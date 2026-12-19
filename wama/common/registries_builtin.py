@@ -654,6 +654,30 @@ register(Registry(
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────
+# MESURES (2026-12-19, `WAMA_QUALITE §10.13`) — les ensembles d'évaluation DÉJÀ mesurés (lots du
+# compte d'évaluation, bancs rangés), par TÂCHE, et ce qui y manque. Dérivé des mesures elles-mêmes
+# (`ResultEvaluation`) : le catalogue `common/catalog/measures.py` les lit, il ne tient aucune table.
+# ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _entries_measures() -> dict:
+    from .catalog.measures import entries
+    return entries()
+
+
+register(Registry(
+    key='measures', label='Mesures internes', nature=DERIVED,
+    source="Les mesures rangées (`ResultEvaluation`) : lots d'évaluation du compte d'évaluation et "
+           "bancs du model manager, chacun relié à la tâche des modèles qu'il a mesurés",
+    count=lambda: len(_entries_measures()), entries=_entries_measures,
+    provenance=SYSTEM,
+    doc='docs/construction/ia/WAMA_QUALITE.md §10.13',
+    description="Ce que WAMA mesure elle-même, par tâche : chaque lot d'évaluation et chaque banc "
+                "déjà passés, et les modèles installés qui n'y sont pas encore. Un modèle installé "
+                "y entre de lui-même : une card de plus dans les lots, un passage de plus des bancs.",
+))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────
 # BRIQUES UI (2026-10-10, ouverture du chantier SURFACES) — décision de Fabien : un CATALOGUE des
 # briques (« consulter ce qui existe »), pas une ressource de la médiathèque. Universelles :
 # Médias, Data, Lab, Studio. Le Studio lira la même liste pour sa palette de diagramme.

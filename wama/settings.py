@@ -939,6 +939,11 @@ if ENABLE_CELERY:
         # Indexation des médias de la file par contenu (2026-10-19, `WAMA_MEMORY §7sexies`) : même
         # carte, même règle — sérialisée derrière les traitements, au palier le plus bas.
         'common.index_media': {'queue': 'gpu', 'priority': _prio('_media_index')},
+        # Mesure INTERNE d'un modèle (2026-12-19, `WAMA_QUALITE §10.13`) : l'entrée dans les mesures
+        # existantes ne fait que poser des cards et mettre des passages en file (CPU) ; le rejeu d'un
+        # banc charge le modèle sur la carte — derrière les traitements, au palier le plus bas.
+        'model_manager.enroll_models': {'queue': 'default'},
+        'model_manager.replay_bench': {'queue': 'gpu', 'priority': _prio('_measure_replay')},
     }
     CELERY_TASK_DEFAULT_QUEUE = 'default'
 

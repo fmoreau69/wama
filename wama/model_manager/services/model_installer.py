@@ -3095,6 +3095,10 @@ def record_provenance(spec: dict, res: dict, owner=None) -> dict:
         logger.warning("provenance non enregistrée après installation : %s", e, exc_info=True)
         res['provenance'] = {'erreur': f"{type(e).__name__}: {e}"}
     queue_benchmarks(res, getattr(sync, 'added_keys', None) or [])
+    # La mesure INTERNE (2026-12-19, `WAMA_QUALITE §10.13`) : le modèle installé ENTRE dans les lots
+    # et bancs déjà passés de sa tâche — seul son passage se paie, il y gagne sa note et sa vitesse.
+    from wama.common.catalog.measures import queue_enrollment
+    res['measures_queued'] = queue_enrollment(res.get('benchmarks_queued') or [])
     from .succession import installed_keys
     steps = integration_steps(installed_keys(res) or getattr(sync, 'added_keys', None) or [])
     if steps:

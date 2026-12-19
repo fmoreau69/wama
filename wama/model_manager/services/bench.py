@@ -1492,6 +1492,68 @@ SWEEPING = ('detect-recall', 'detect-boxes')
 #: compte le servent (`--user`).
 ACCOUNT_BOUND = (ModelTask.OCR.value,)
 
+#: Ce que le banc a RANGÉ (`ResultEvaluation.object_type`) → le protocole qui le REJOUE (2026-12-19,
+#: `WAMA_QUALITE §10.13` M2) : les mesures par tâche (`common/catalog/measures.py`) y font ENTRER un
+#: modèle installé, sur la même référence, le même échantillon et le même seuil. L'étalonnage
+#: (`DetectionCalibration:*`, `score_calibration`) n'y est pas : il n'entre pas dans le choix.
+REPLAY = {RECALL_OBJECT: 'detect-recall', BOXES_OBJECT: 'detect-boxes',
+          UPSCALE_OBJECT: ModelTask.UPSCALE.value, DENOISE_OBJECT: ModelTask.DENOISE.value,
+          DEPTH_ORDER_OBJECT: 'depth-order', DEPTH_METRIC_OBJECT: 'depth-metric',
+          OCR_TESTS_OBJECT: ModelTask.OCR.value}
+
+
+def recorded_protocol(entry, object_type: str):
+    """Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
+    ne dépend pas du modèle. L'agrandissement le nomme du FACTEUR du modèle (`UPSCALE_PROTOCOL`) :
+    un modèle ×4 n'entre pas dans l'ensemble ×2 (`_bench_upscale`, même lecture de `scale`)."""
+    if object_type == UPSCALE_OBJECT:
+        scale = int((entry.capabilities or {}).get('scale') or 0)
+        return UPSCALE_PROTOCOL.format(scale=scale) if scale >= 2 else ''
+    return None
+
+
+def _items_read(detail: dict):
+    """Le nombre d'éléments qu'une mesure rangée a lus (images, pages), None s'il ne se lit pas."""
+    count = detail.get('images') or detail.get('pages')
+    if count is None and detail.get('unit') == 'image':
+        count = detail.get('reference_length')
+    return int(count) if count else None
+
+
+def replay_options(protocol: str, reference: str, details: list) -> tuple:
+    """`(échantillon, seuil, refus)` pour rejouer `protocol` sur `reference` COMME les mesures déjà
+    rangées (`details`, leurs détails) : le nombre d'éléments qu'elles ont lus — l'échantillon
+    régulier (`_sampled`) le reproduit à l'identique — et leur seuil, chacun le plus fréquent.
+    Refus (texte) : une référence qui n'est pas un banc nommé lisible (`benchmark_reference`)."""
+    from collections import Counter
+    try:
+        path = benchmark_reference(reference)
+    except Exception as e:
+        return 0, None, f"racine des jeux de données illisible : {e}"
+    if not os.path.isfile(path):
+        return 0, None, f"« {reference} » n'est pas un banc nommé disponible ({path})"
+    counts = Counter(c for c in (_items_read(d) for d in details) if c)
+    thresholds = Counter(d['threshold'] for d in details if d.get('threshold') is not None)
+    limit = counts.most_common(1)[0][0] if counts and protocol in SAMPLING else 0
+    threshold = thresholds.most_common(1)[0][0] if thresholds else None
+    return limit, threshold, ''
+
+
+def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
+           threshold: Optional[float] = None) -> list:
+    """Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
+    seuil, le même échantillon) et `--record` — l'entrée d'un modèle dans un banc déjà passé."""
+    options = {}
+    if protocol not in (ModelTask.TEXT_GENERATION.value, ModelTask.CAPTIONING.value):
+        options['conf'] = threshold if threshold is not None else 0.25
+    if protocol in RECORDING:
+        options['record'] = True
+    if protocol in SAMPLING:
+        options['limit'] = limit
+    if protocol in SWEEPING:
+        options['sweep'] = False
+    return run_bench(protocol, benchmark_reference(benchmark), models=[model_key], **options)
+
 
 def available_tasks() -> list:
     """Taches pour lesquelles un protocole existe — les autres restent a ecrire."""

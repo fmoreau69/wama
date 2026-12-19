@@ -2351,6 +2351,34 @@ def _registry_management_refusal(user):
     return {'error': 'forbidden',
             'detail': "Gérer les modèles (chercher, prospecter, installer) est réservé aux développeurs."}
 
+
+@tool_effect(WRITE)
+def measure_model(user, model_key: str, dry_run: bool = False) -> dict:
+    """
+    MEASURE a model inside WAMA: make it ENTER the evaluations already in place for its task — one
+    more card in each evaluation lot that already compares models of that task (same audio or
+    image, same reference, the lot's reference settings), one more pass of each bench already run
+    (same reference, same sample, same threshold). Only this model's processing is paid; it gains
+    its internal quality score AND its learned speed, which the automatic choice and the
+    fast/quality slider read. Installing a model already does it by itself: use this tool when the
+    user asks to measure, re-measure or compare a model that is installed.
+
+    Args:
+        model_key: catalogue key of the model (as list_ai_models gives it).
+        dry_run:   True = say which lots and benches it would enter, without posting anything.
+
+    Returns:
+        {"model", "task", "entered": [{"set", "label", "card"? | "queued"?}],
+         "skipped": [{"set", "label", "reason" | "error"}]} or {"error"} — an empty `entered` with
+        no `skipped` means nothing in WAMA measures that task yet: say so.
+    """
+    refusal = _registry_management_refusal(user)
+    if refusal:
+        return refusal
+    from wama.common.catalog.measures import enroll
+    return enroll((model_key or '').strip(), dry_run=bool(dry_run))
+
+
 @tool_effect(WRITE)
 def search_models(user, query: str, limit: int = 20, max_results: int = 5) -> dict:
     """

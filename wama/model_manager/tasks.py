@@ -200,6 +200,31 @@ def flag_unused_models_task():
     return flag()
 
 
+@shared_task(name='model_manager.enroll_models')
+def enroll_models_task(keys):
+    """
+    Fait ENTRER des modèles dans les mesures déjà en place de leur tâche (`WAMA_QUALITE §10.13`,
+    M2) : une card de plus dans chaque lot d'évaluation, un passage de plus de chaque banc rangé
+    (`common/catalog/measures.enroll`). Ne calcule rien lui-même : les cards partent dans la file de
+    leur app, les bancs sur la file GPU (`replay_bench_task`) — d'où la file `default`.
+    """
+    from wama.common.catalog.measures import enroll
+    return [enroll(key) for key in (keys or [])]
+
+
+@shared_task(name='model_manager.replay_bench')
+def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int = 0,
+                      threshold=None):
+    """
+    Rejoue UN protocole du banc pour UN modèle, rangé (`bench.replay`) : l'entrée d'un modèle dans un
+    banc déjà passé. Calcul GPU : file `gpu`, palier bas, derrière tout traitement d'utilisateur.
+    Chaque passage apprend aussi la vitesse du modèle (`eta_estimator.record_run`).
+    """
+    from .services.bench import replay
+    measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold)
+    return [{'model': m.get('model'), 'error': m.get('error')} for m in measures]
+
+
 @shared_task(name='model_manager.flag_unused_libraries')
 def flag_unused_libraries_task():
     """

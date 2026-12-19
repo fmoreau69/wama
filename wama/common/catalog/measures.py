@@ -1,0 +1,379 @@
+"""
+LES MESURES DE WAMA, PAR TÂCHE — ce qui est déjà mesuré, sur quoi, et comment un modèle y ENTRE
+(`WAMA_QUALITE.md §10.13`, marches M1-M2 ; décisions de Fabien du 2026-12-19).
+
+UNE MESURE EST ATTACHÉE À UNE TÂCHE, JAMAIS À UNE APP — comme un modèle : une app tire ses modèles
+par leurs capacités, et ses mesures par la tâche de ce qu'elle tire. Le producteur porte sa
+capacité de mesure (décision du 2026-11-19, `§10.8`) ; ce module en est le catalogue, au domicile
+décidé le 2026-11-29 (`common/catalog/`, montré comme registre `measures`).
+
+DÉRIVÉ, JAMAIS RECOPIÉ. Un ENSEMBLE D'ÉVALUATION est ce que WAMA a DÉJÀ mesuré :
+  • un LOT du compte d'évaluation (`EVALUATION_USERNAME`) d'une surface évaluable
+    (`result_evaluation.register_evaluation`) : ses cards mesurées contre la référence qu'elles
+    portent — posé par exemple par `asr_eval_corpus` depuis un manifeste `dataset` ;
+  • un BANC nommé (`manage.py bench --record`) : ce que le banc a rangé et sait rejouer
+    (`bench.REPLAY`), sur une référence `benchmarks/<nom>` que le manifeste `dataset` déclare.
+La TÂCHE d'un ensemble est celle des modèles qu'il a mesurés (`capabilities['task']`) : aucune
+liste « telle mesure pour tel modèle » n'est écrite, les deux se lisent.
+
+UN MODÈLE ENTRE DANS LES MESURES EXISTANTES (`enroll`) — « un banc d'évaluation déjà en place
+pourrait simplement faire entrer le nouveau modèle dans le(s) lot(s) d'évaluation déjà existant(s) » :
+  • dans un lot : la CONFIGURATION DE RÉFÉRENCE du lot (celle que le plus de modèles ont passée,
+    réglages `EvaluationSpec.config_params`) est dupliquée par le geste commun (⧉, qui la garde
+    dans son lot), son select de modèle changé, puis lancée — par les outils de l'assistant, donc
+    par les vues de l'app, comme un utilisateur ;
+  • dans un banc : un passage du protocole sur la même référence, le même échantillon et le même
+    seuil, pour ce seul modèle, sur la file GPU au palier bas (`model_manager.replay_bench`).
+Seul son passage se paie : il gagne sa note ET sa vitesse apprise (`eta_estimator.record_run`,
+écrit par chaque passage) — ce qui rend son lot de tirage chronométré, donc le curseur rapide/qualité
+lisible en secondes (`eta_estimator.comparable_speeds`).
+
+Lecture seule partout, sauf `enroll`. Best-effort : une entrée manquée se dit, ne lève pas.
+"""
+from __future__ import annotations
+
+import logging
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+#: Le compte qui porte les lots d'évaluation (créé le 2026-10-01 ; il nourrit l'ETA, décision de
+#: Fabien du 30/09 — `nightly_tests.TEST_USERNAMES` ne le compte pas).
+EVALUATION_USERNAME = 'wama_evaluation'
+
+LOTS, BENCH = 'lots', 'bench'
+
+#: Modèles mesurés qu'il faut à un lot pour COMPARER une tâche — la règle du rang
+#: (`internal_quality` : un rang ne se lit que parmi plusieurs modèles ; `model_selector` : l'étage
+#: interne exige deux modèles sur la même échelle).
+MIN_COMPARED = 2
+
+
+@dataclass
+class EvaluationSet:
+    """Un ensemble déjà mesuré : où un modèle de même tâche peut ENTRER."""
+    key: str
+    runner: str
+    tasks: frozenset
+    #: Modèles déjà mesurés (ou en cours de l'être) dans l'ensemble.
+    models: set = field(default_factory=set)
+    label: str = ''
+    #: Lot : la surface évaluable, le lot, la card de la configuration de référence.
+    surface: str = ''
+    batch_id: Optional[int] = None
+    reference_card: Optional[int] = None
+    #: Banc : le protocole qui rejoue, la référence nommée, l'échantillon et le seuil d'origine.
+    protocol: str = ''
+    benchmark: str = ''
+    limit: int = 0
+    threshold: Optional[float] = None
+    #: Banc : les modèles que le protocole PREND sur cette référence (`bench.CANDIDATES` — un
+    #: détecteur de plaques n'est pas un candidat du banc des visages), None = la tâche suffit.
+    candidates: Optional[frozenset] = None
+    #: Banc : le rangement et le protocole RANGÉS (`ResultEvaluation.object_type` / `.protocol`).
+    object_type: str = ''
+    recorded: str = ''
+    #: Rejouable ? Sinon, pourquoi (une référence qui n'est pas un banc nommé…).
+    reason: str = ''
+
+    @property
+    def replayable(self) -> bool:
+        return not self.reason
+
+
+def model_task(model) -> str:
+    """La tâche PRINCIPALE d'un modèle du catalogue, '' sans elle."""
+    return str((getattr(model, 'capabilities', None) or {}).get('task') or '')
+
+
+def _tasks_of(model_keys) -> frozenset:
+    from wama.model_manager.models import AIModel
+    return frozenset(t for t in (model_task(m) for m in AIModel.objects.filter(
+        model_key__in=list(model_keys))) if t)
+
+
+# ── les ensembles déjà mesurés ────────────────────────────────────────────────────────────────
+
+def _bench_sets() -> List[EvaluationSet]:
+    """Ce que le banc a rangé, groupé par (rangement, protocole, métrique, référence)."""
+    from wama.common.models import ResultEvaluation
+    from wama.model_manager.services.bench import (
+        CANDIDATES, RECALL_APP, REPLAY, benchmark_reference, replay_options,
+    )
+
+    rows = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type__in=list(REPLAY))
+            .exclude(model_key='').only('object_type', 'protocol', 'metric', 'reference_name',
+                                        'model_key', 'detail'))
+    groups: Dict[tuple, list] = defaultdict(list)
+    for r in rows:
+        groups[(r.object_type, r.protocol, r.metric, r.reference_name)].append(r)
+    sets = []
+    for (object_type, protocol, metric, reference), members in sorted(groups.items()):
+        limit, threshold, reason = replay_options(REPLAY[object_type], reference,
+                                                  [m.detail or {} for m in members])
+        keys = {m.model_key for m in members}
+        protocol_key = REPLAY[object_type]
+        candidates = None
+        if not reason and protocol_key in CANDIDATES:
+            try:
+                candidates = frozenset(m.model_key for m in CANDIDATES[protocol_key](
+                    benchmark_reference(reference)))
+            except Exception as e:
+                reason = f"candidats illisibles : {type(e).__name__}: {e}"
+        sets.append(EvaluationSet(
+            key=f'{BENCH}:{object_type}:{protocol}:{metric}:{reference}', runner=BENCH,
+            tasks=_tasks_of(keys), models=keys,
+            label=f'banc {REPLAY[object_type]} — {reference} ({metric}, {protocol})',
+            protocol=REPLAY[object_type], benchmark=reference, limit=limit,
+            threshold=threshold, reason=reason, candidates=candidates,
+            object_type=object_type, recorded=protocol))
+    return sets
+
+
+def _evaluation_user():
+    from django.contrib.auth import get_user_model
+    return get_user_model().objects.filter(username=EVALUATION_USERNAME).first()
+
+
+def _lot_sets() -> List[EvaluationSet]:
+    """Les lots du compte d'évaluation de chaque surface évaluable, avec leur configuration de
+    référence : celle que le plus de modèles distincts ont passée."""
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.result_evaluation import evaluable_surfaces, evaluation_spec
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.model_manager.models import AIModel
+
+    user = _evaluation_user()
+    if user is None:
+        return []
+    sets = []
+    for surface in evaluable_surfaces():
+        spec = evaluation_spec(surface)
+        element_model = PreviewRegistry.get_model(surface)
+        if spec is None or element_model is None:
+            continue
+        measured: Dict[int, set] = defaultdict(set)
+        for object_id, key in (ResultEvaluation.objects
+                               .filter(user=user, app=surface, object_type=element_model.__name__)
+                               .exclude(model_key='').values_list('object_id', 'model_key')):
+            measured[object_id].add(key)
+        lots: Dict[int, object] = {}
+        for card in element_model.objects.filter(pk__in=list(measured)):
+            lot = batch_of(card)
+            if lot is not None:
+                lots.setdefault(lot.pk, lot)
+        for lot in lots.values():
+            cards = list(batch_elements(lot, element_model))
+            by_config: Dict[tuple, set] = defaultdict(set)
+            first_card: Dict[tuple, int] = {}
+            models, lot_measured = set(), set()
+            for card in cards:
+                config = tuple(getattr(card, p, None) for p in spec.config_params)
+                keys = measured.get(card.pk) or set()
+                models |= keys
+                lot_measured |= keys
+                by_config[config] |= keys
+                if keys:
+                    first_card.setdefault(config, card.pk)
+                # Une card posée et pas encore mesurée compte : on ne la repose pas.
+                for f in _model_fields(surface):
+                    value = getattr(card, f['name'], '')
+                    if value and value != 'auto':
+                        models.add(str(value))
+            # Un lot ne COMPARE une tâche qu'à partir de deux modèles mesurés (la règle du rang,
+            # `internal_quality.internal_scores`) : un lot d'un seul modèle est un essai de
+            # configurations (dégradations, modes de langue), pas une comparaison où entrer.
+            per_task = Counter(model_task(m) for m in AIModel.objects.filter(
+                model_key__in=list(lot_measured)))
+            compared = frozenset(t for t, n in per_task.items() if t and n >= MIN_COMPARED)
+            if not first_card or not compared:
+                continue
+            reference_config = max(first_card, key=lambda c: (len(by_config[c]), -first_card[c]))
+            sets.append(EvaluationSet(
+                key=f'{LOTS}:{surface}:{lot.pk}', runner=LOTS,
+                tasks=compared, models=models,
+                label=f'lot d’évaluation {surface} #{lot.pk} ({len(cards)} cards)',
+                surface=surface, batch_id=lot.pk, reference_card=first_card[reference_config]))
+    return sets
+
+
+def evaluation_sets() -> List[EvaluationSet]:
+    """Tous les ensembles déjà mesurés, lots et bancs."""
+    return _lot_sets() + _bench_sets()
+
+
+# ── les cases manquantes ──────────────────────────────────────────────────────────────────────
+
+def _model_fields(surface: str) -> list:
+    """Les selects de modèle de la surface, avec la liste de tâches qu'ils proposent."""
+    from wama.common.utils.auto_model import catalog_fields
+    from wama.common.utils.app_modes import surface_routes
+    base, _prefix = surface_routes(surface)
+    return list(catalog_fields(base) or [])
+
+
+def field_for_task(surface: str, task: str) -> str:
+    """Le select de modèle de la surface qui propose la tâche `task`, '' s'il n'y en a pas."""
+    for f in _model_fields(surface):
+        tasks = str((f.get('options_query') or {}).get('task') or '')
+        if task and task in [t.strip() for t in tasks.split(',')]:
+            return f['name']
+    return ''
+
+
+def eligible(model, eval_set: EvaluationSet) -> bool:
+    """Le modèle peut-il entrer dans cet ensemble ? Sa tâche est la sienne, et pour un lot l'app
+    a un select de modèle qui la propose."""
+    task = model_task(model)
+    if not task or task not in eval_set.tasks:
+        return False
+    if eval_set.candidates is not None and model.model_key not in eval_set.candidates:
+        return False
+    if eval_set.runner == BENCH:
+        from wama.model_manager.services.bench import recorded_protocol
+        recorded = recorded_protocol(model, eval_set.object_type)
+        if recorded is not None and recorded != eval_set.recorded:
+            return False
+    return eval_set.runner != LOTS or bool(field_for_task(eval_set.surface, task))
+
+
+def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None) -> List[dict]:
+    """Les cases (modèle, ensemble) que rien n'a encore mesurées : `[{model, set, label,
+    replayable, reason}]`. Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure
+    à la demande, il coûte un quota)."""
+    from wama.model_manager.models import AIModel
+    sets = evaluation_sets() if sets is None else sets
+    if model_keys is None:
+        models = [m for m in AIModel.objects.filter(is_available=True, is_downloaded=True)]
+    else:
+        models = list(AIModel.objects.filter(model_key__in=list(model_keys)))
+    cells = []
+    for m in models:
+        for s in sets:
+            if m.model_key in s.models or not eligible(m, s):
+                continue
+            cells.append({'model': m.model_key, 'set': s.key, 'label': s.label,
+                          'replayable': s.replayable, 'reason': s.reason})
+    return cells
+
+
+def coverage() -> dict:
+    """`{tâche: {ensembles, mesurés, manquants}}` — la couverture des mesures, par tâche."""
+    from wama.model_manager.models import AIModel
+    sets = evaluation_sets()
+    cells = missing_cells(sets=sets)
+    measured = {k for s in sets for k in s.models}
+    task_of = {m.model_key: model_task(m) for m in AIModel.objects.filter(
+        model_key__in=list(measured | {c['model'] for c in cells}))}
+    out: Dict[str, dict] = {}
+
+    def row(task):
+        return out.setdefault(task, {'sets': 0, 'measured': set(), 'missing': set()})
+
+    for s in sets:
+        for task in s.tasks:
+            row(task)['sets'] += 1
+        for key in s.models:
+            if task_of.get(key) in s.tasks:
+                row(task_of[key])['measured'].add(key)
+    for c in cells:
+        row(task_of[c['model']])['missing'].add(c['model'])
+    return {task: {'sets': r['sets'], 'measured': sorted(r['measured']),
+                   'missing': sorted(r['missing'])} for task, r in sorted(out.items())}
+
+
+# ── l'entrée d'un modèle ──────────────────────────────────────────────────────────────────────
+
+def _enter_lot(model, eval_set: EvaluationSet) -> dict:
+    """Une card de plus dans le lot : la configuration de référence, ce modèle, lancée."""
+    from wama import tool_api
+    from wama.common.services.result_evaluation import evaluation_spec
+    from wama.common.utils.preview_registry import PreviewRegistry
+
+    user = _evaluation_user()
+    surface = eval_set.surface
+    model_field = field_for_task(surface, model_task(model))
+    copied = tool_api.duplicate_item(user, surface, eval_set.reference_card)
+    if copied.get('error') or not copied.get('new_id'):
+        return {'error': copied.get('error') or 'duplication sans identifiant'}
+    new_id = copied['new_id']
+    updated = tool_api.update_item_settings(user, surface, new_id, {model_field: model.model_key})
+    if updated.get('error'):
+        return {'error': updated['error'], 'card': new_id}
+    # La référence reste UN fichier partagé (règle d'`asr_eval_corpus`) : si le geste de copie l'a
+    # vidée, elle se repose depuis la card d'origine — sans elle, la mesure ne serait pas prise.
+    spec = evaluation_spec(surface)
+    element_model = PreviewRegistry.get_model(surface)
+    source = element_model.objects.get(pk=eval_set.reference_card)
+    card = element_model.objects.get(pk=new_id)
+    reference = getattr(source, spec.reference_field, None)
+    if reference and not getattr(card, spec.reference_field, None):
+        setattr(card, spec.reference_field, reference.name)
+        card.save(update_fields=[spec.reference_field])
+    start = getattr(tool_api, f'start_{surface}', None)
+    if start is None:
+        return {'error': f"aucun outil start_{surface}", 'card': new_id}
+    started = start(user, new_id)
+    if isinstance(started, dict) and started.get('error'):
+        return {'error': started['error'], 'card': new_id}
+    return {'card': new_id, 'started': True}
+
+
+def _enter_bench(model, eval_set: EvaluationSet) -> dict:
+    from wama.model_manager.tasks import replay_bench_task
+    result = replay_bench_task.delay(eval_set.protocol, eval_set.benchmark, model.model_key,
+                                     eval_set.limit, eval_set.threshold)
+    return {'queued': True, 'task_id': getattr(result, 'id', '')}
+
+
+def enroll(model_key: str, *, dry_run: bool = False) -> dict:
+    """Fait ENTRER `model_key` dans chaque ensemble de sa tâche qui ne l'a pas encore mesuré.
+    Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste."""
+    from wama.model_manager.models import AIModel
+    model = AIModel.objects.filter(model_key=model_key).first()
+    if model is None:
+        return {'model': model_key, 'error': 'modèle inconnu du catalogue'}
+    entered, skipped = [], []
+    for s in evaluation_sets():
+        if model_key in s.models or not eligible(model, s):
+            continue
+        if not s.replayable:
+            skipped.append({'set': s.key, 'label': s.label, 'reason': s.reason})
+            continue
+        if dry_run:
+            entered.append({'set': s.key, 'label': s.label, 'dry_run': True})
+            continue
+        try:
+            outcome = _enter_lot(model, s) if s.runner == LOTS else _enter_bench(model, s)
+        except Exception as e:
+            logger.warning('[measures] entrée de %s dans %s : %s', model_key, s.key, e,
+                           exc_info=True)
+            outcome = {'error': f'{type(e).__name__}: {e}'}
+        target = skipped if outcome.get('error') else entered
+        target.append({'set': s.key, 'label': s.label, **outcome})
+    return {'model': model_key, 'task': model_task(model), 'entered': entered, 'skipped': skipped}
+
+
+def queue_enrollment(keys) -> list:
+    """Met en file l'entrée des modèles `keys` (installation) — best-effort, comme le banc tiers."""
+    keys = [k for k in (keys or []) if k]
+    if not keys:
+        return []
+    try:
+        from wama.model_manager.tasks import enroll_models_task
+        enroll_models_task.delay(keys)
+        return keys
+    except Exception as e:
+        logger.warning('[measures] entrée non mise en file après installation : %s', e,
+                       exc_info=True)
+        return []
+
+
+def entries() -> dict:
+    """Les ensembles par clé — les fiches du registre `measures`."""
+    return {s.key: {'runner': s.runner, 'tasks': sorted(s.tasks), 'models': len(s.models),
+                    'label': s.label, 'replayable': s.replayable, 'reason': s.reason}
+            for s in evaluation_sets()}
