@@ -43,4 +43,5 @@ def api_queue_content_search(request):
         queued = True
     return JsonResponse({'hits': result['hits'], 'pending': len(result['pending']),
                          'indexed': result['indexed'], 'queued': queued,
+                         'searched': result.get('searched', ''),
                          'unavailable': bool(result.get('unavailable'))})

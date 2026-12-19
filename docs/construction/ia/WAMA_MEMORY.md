@@ -518,9 +518,30 @@ Gardes : `tests_media_index` (`SearchTest`, trois cas V8 de la barre), contre-é
 **Les langues — mesure du même jour (compte 1, 12 paires FR/EN, anonymizer, imager, reader,
 converter).** EmbeddingGemma-2 est multilingue, mais pas symétrique : « visage » 2 / « face » 24
 (anonymizer), « chat » 0 / « cat » 3 (imager), « personne » 10 / « person » 2 (reader), « route » 2 /
-« road » 0. Aucune langue ne domine ; leur UNION rendrait plus que chacune. ⏳ À décider : traduire
-la requête par la couche commune (`WAMA_LLM`) et chercher les deux formes — au prix d'un appel de
-modèle de langage par requête (latence, carte), ou d'un cache des requêtes traduites.
+« road » 0. Aucune langue ne domine ; leur UNION rendrait plus que chacune. ~~⏳ À décider : traduire
+la requête par la couche commune (`WAMA_LLM`) et chercher les deux formes~~ → tranché le jour même.
+
+**✅ Décision de Fabien (2026-12-19) : l'index est en ANGLAIS, la langue de WAMA — pas d'union.**
+*« L'indexation doit être systématiquement et complètement en anglais, sinon on mélange les
+langues. »* Les images n'ont pas de langue : c'est la REQUÊTE qui se traduit, et tout index de TEXTE à
+venir (les descriptions du Describer, marche 3 de `PROSPECTION_PIPELINE` session du 2026-12-18)
+s'écrira en anglais.
+- `media_index.english_query` : la requête par `TranslatorService` (le service commun, modèle par
+  défaut `ollama:translategemma:12b`, langue d'origine DÉTECTÉE, cache 30 jours) ; échec ⇒ la requête
+  telle quelle. La casse se garde (« Face » et « face » ne rendent pas le même vecteur : 31 contre 24).
+  `SEARCH_LANGUAGE = 'en'`, références neutres passées en anglais (« an image », « a photo », « image »
+  : sur 56 requêtes anglaises, 50 identiques, 6 qui retrouvent davantage — « headlight » → la Peugeot).
+- la forme cherchée revient dans la réponse (`searched`) et la barre la dit au survol : « Cherché en
+  anglais : « car » » — une traduction ne se fait jamais en silence (`ROADMAP §10.B`).
+- coût mesuré : 0,12 à 0,16 s par traduction modèle chargé, 27 à 30 s au premier chargement ; puis le
+  cache. Mesure de bout en bout sur les files du compte 1 : « voiture » → car, « visage » → face,
+  « Gesicht » → face, « chat » → cat, « personne » → person.
+- limites connues : un mot des deux langues reste ambigu (« route » rendu « route », pas « road ») ;
+  une requête d'un seul signe (« 車 ») n'est pas cherchée (seuil de 2 caractères du serveur, 3 de la
+  barre).
+Gardes : `tests_media_index` (`test_the_query_is_searched_in_english_whatever_its_language`,
+`test_a_failed_translation_searches_the_query_as_typed`), contre-épreuves rouges (traduction retirée,
+casse non gardée).
 
 **Revérification du 2026-10-20 — trois recopies ramenées, un chantier ouvert.**
 - ramenées : l'adresse d'un fournisseur (le moteur réécrivait `external_sources._probe_url`,

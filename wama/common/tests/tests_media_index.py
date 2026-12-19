@@ -212,15 +212,39 @@ class SearchTest(_MediaCase):
                                        space=MEDIA.key, embedding_model=MEDIA.model, embedding=vec)
         self.queries = [_axis(0)] + [_axis(1)] * len(media_index.NEUTRAL_QUERIES)
 
-    def _search(self, user, addresses, query='voiture'):
+    def _search(self, user, addresses, query='voiture', translated=None):
+        translated = translated or {'ok': True, 'text': 'car.', 'cached': False}
         with mock.patch('wama.common.vectors.service_client.embed',
-                        return_value=self.queries) as embed:
+                        return_value=self.queries) as embed, \
+                mock.patch('wama.common.utils.translator.TranslatorService.translate',
+                           return_value=translated) as translate:
+            self.translate = translate
             return media_index.search(user, query, addresses), embed
 
     def test_the_offset_to_the_neutral_query_decides(self):
         result, embed = self._search(self.me, [('describer', self.car.pk), ('describer', self.cat.pk)])
         self.assertEqual([h['pk'] for h in result['hits']], [self.car.pk])
-        self.assertEqual(embed.call_args.args[1], ['voiture', *media_index.NEUTRAL_QUERIES])
+        self.assertEqual(embed.call_args.args[1], ['car', *media_index.NEUTRAL_QUERIES])
+
+    def test_the_query_is_searched_in_english_whatever_its_language(self):
+        """Fabien, 2026-12-19: the index is in English, the language of WAMA; the query is translated
+        to it, its language detected (any language, not only French)."""
+        result, embed = self._search(self.me, [('describer', self.car.pk)], query='Gesicht',
+                                     translated={'ok': True, 'text': 'Face.', 'cached': False})
+        self.assertEqual(('Gesicht', 'auto', 'en'), self.translate.call_args.args)
+        self.assertEqual('Face', result['searched'], 'the trailing full stop of the model is dropped')
+        result, embed = self._search(self.me, [('describer', self.car.pk)], query='gesicht',
+                                     translated={'ok': True, 'text': 'Face', 'cached': False})
+        self.assertEqual('face', embed.call_args.args[1][0],
+                         'a lowercase query is searched lowercase: the vector depends on the case')
+        self.assertTrue(all(not any(ch in n for ch in 'éèà') and not n.startswith('une')
+                            for n in media_index.NEUTRAL_QUERIES), 'the neutral references are English')
+
+    def test_a_failed_translation_searches_the_query_as_typed(self):
+        result, embed = self._search(self.me, [('describer', self.car.pk)],
+                                     translated={'ok': False, 'error': 'down'})
+        self.assertEqual('voiture', embed.call_args.args[1][0])
+        self.assertEqual('voiture', result['searched'])
         self.assertTrue(embed.call_args.kwargs['query'], 'la requête porte le préfixe de l’espace')
 
     def test_a_search_keeps_the_model_loaded_only_when_the_governor_grants_it(self):

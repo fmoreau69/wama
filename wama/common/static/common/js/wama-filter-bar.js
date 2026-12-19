@@ -346,6 +346,11 @@
                         why.push(d.pending + " élément(s) pas encore indexé(s) : leur indexation est en cours, "
                                  + 'en tâche de fond — relancez la recherche dans un moment.');
                     }
+                    // La requête est cherchée dans la langue de WAMA, l'anglais (2026-12-19) : la
+                    // forme traduite se dit au survol, une traduction ne se fait jamais en silence.
+                    if (d.searched && d.searched.toLowerCase() !== q) {
+                        why.push('Cherché en anglais : « ' + d.searched + ' ».');
+                    }
                     showNote(parts.join(' · '), why.join(' '));
                     appliquerClient();
                 }).catch(function () {

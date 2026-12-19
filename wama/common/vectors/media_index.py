@@ -46,8 +46,21 @@ BATCH = 16
 MAX_IMAGES_PER_ELEMENT = 8
 
 #: Les requêtes NEUTRES — la référence de chaque image (cf. en-tête). La meilleure des trois
-#: compte : une image très « photo » ou très « image » est ramenée à elle-même.
-NEUTRAL_QUERIES = ('une image', 'une photo', 'image')
+#: compte : une image très « photo » ou très « image » est ramenée à elle-même. En ANGLAIS depuis le
+#: 2026-12-19, comme la requête (`english_query`) : sur 56 requêtes anglaises des files du compte 1,
+#: 50 rendent la même chose qu'avec les neutres françaises, 6 retrouvent davantage (« headlight » →
+#: les photos de la Peugeot).
+NEUTRAL_QUERIES = ('an image', 'a photo', 'image')
+
+#: La langue de la recherche — celle de WAMA (décision de Fabien, 2026-12-19 : « l'indexation doit être
+#: systématiquement et complètement en anglais, sinon on mélange les langues »). Les images n'ont pas
+#: de langue ; la REQUÊTE se traduit vers elle, et tout index de texte à venir (les descriptions du
+#: Describer) s'écrit en elle.
+SEARCH_LANGUAGE = 'en'
+
+#: Délai de la traduction d'une requête. Modèle déjà chargé : ~0,13 s ; à froid, le chargement de
+#: translategemma:12b s'y ajoute (27 s mesurés le 2026-12-19).
+TRANSLATE_TIMEOUT_S = 60
 
 #: Écart minimal à la référence pour qu'une image réponde (mesure du 2026-10-19, cf. en-tête).
 MIN_OFFSET = 0.01
@@ -212,6 +225,31 @@ def purge() -> int:
     return removed
 
 
+def english_query(query: str, user=None) -> str:
+    """`query` dans la langue de la recherche (`SEARCH_LANGUAGE`), par le service de traduction
+    commun (`TranslatorService`, langue d'origine DÉTECTÉE, cache 30 jours) — n'importe quelle langue
+    d'entrée, pas seulement le français (« Gesicht » → face, « 車 » → car, mesuré). Un mot qui existe
+    dans les deux langues reste ambigu (« route » rendu « route », pas « road »). Traduction
+    impossible : la requête telle quelle, la recherche dégrade, elle n'échoue pas.
+
+    La CASSE de la requête se garde : le modèle de traduction met une majuscule aux noms
+    (« Gesicht » → « Face »), et le vecteur n'est pas le même (31 réponses contre 24 pour « face »
+    sur une file de l'anonymizer, mesuré le 2026-12-19). Une requête tapée en minuscules — la barre
+    les envoie ainsi — est cherchée en minuscules."""
+    from wama.common.utils.translator import TranslatorService
+    try:
+        result = TranslatorService(user=user).translate(query, 'auto', SEARCH_LANGUAGE,
+                                                        timeout=TRANSLATE_TIMEOUT_S)
+    except Exception:
+        logger.warning('[media_index] traduction de la requête impossible', exc_info=True)
+        return query
+    text = (result.get('text') or '').strip().strip('.').strip() if result.get('ok') else ''
+    if not text:
+        logger.info('[media_index] requête non traduite : %s', result.get('error'))
+        return query
+    return text.lower() if query == query.lower() else text
+
+
 def search(user, query: str, addresses) -> dict:
     """Les éléments, parmi `addresses` (les cards que la page montre), dont une image répond à
     `query`. Seuls comptent ceux que `user` a le droit de LISTER (`scoping.listable_by`).
@@ -255,9 +293,11 @@ def search(user, query: str, addresses) -> dict:
     result['pending'].sort()
     if not rows or len(query) < 2:
         return result
+    searched = english_query(query, user)
+    result['searched'] = searched
     # Une recherche est un GESTE qui en appelle d'autres (on affine le mot) : résidence courte si
     # le gouverneur l'accorde, comme le rappel du RAG — sinon ~5 s de chargement à chaque frappe.
-    qvecs = vectors.embed(MEDIA.key, [query, *NEUTRAL_QUERIES], query=True,
+    qvecs = vectors.embed(MEDIA.key, [searched, *NEUTRAL_QUERIES], query=True,
                           keep_alive=vectors.interactive_keep_alive(MEDIA.key))
     if len(qvecs) != 1 + len(NEUTRAL_QUERIES):
         result['unavailable'] = True

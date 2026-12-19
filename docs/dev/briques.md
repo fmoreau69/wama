@@ -1919,12 +1919,13 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 - **Domicile** : `wama/common/vectors/media_index.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7sexies](../construction/ia/WAMA_MEMORY.md)
 - **Module** : L'index des médias de la file par CONTENU — `WAMA_MEMORY.md §7sexies`.
-- **API publique** (6) :
+- **API publique** (7) :
   - `surfaces() -> dict` — `{surface: modèle d'élément}` — les surfaces de détail déclarées (`DetailRegistry`).
   - `element_images(instance, limit: int=MAX_IMAGES_PER_ELEMENT) -> list` — `[(champ, chemin relatif)]` des images que l'élément porte et qui existent sur le disque —
   - `pending(addresses=None, limit: int=None) -> list` — Les images à (re)vectoriser : absentes de l'index, vectorisées par un autre modèle, ou
   - `index(addresses=None, *, limit: int=512) -> dict` — Vectorise ce qui attend (`pending`), par lots. Rend un résumé.
   - `purge() -> int` — Retire les vecteurs dont l'élément n'existe plus, ou dont le fichier a disparu. Rend le
+  - `english_query(query: str, user=None) -> str` — `query` dans la langue de la recherche (`SEARCH_LANGUAGE`), par le service de traduction
   - `search(user, query: str, addresses) -> dict` — Les éléments, parmi `addresses` (les cards que la page montre), dont une image répond à
 
 ### Reprise après une panne passagère d'une source
