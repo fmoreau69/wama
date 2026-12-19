@@ -115,3 +115,38 @@ class HeldOutAgreementTest(SimpleTestCase):
         obs = _scene(self.HEIGHTS, ranges=(3, 5, 7, 9, 11))
         scales, _ = object_height_scales(obs)
         self.assertIsNone(held_out_agreement(obs, scales)['mad_before'])
+
+
+def _footprint_views(obj, length, width, n=6, dist=8.0):
+    """Vues au sol d'un rectangle `length` × `width` : n vues d'un coin (face arrière + face droite) et n
+    vues de dos seul — les trois points de la ligne basse de son contour."""
+    corner = [(obj, 'car', dist, (-width, 0.0), (0.0, 0.0), (0.0, length))] * n
+    back = [(obj, 'car', dist, (-width / 2, 0.0), (0.0, 0.0), (width / 2, 0.0))] * n
+    return corner + back
+
+
+class ObjectFootprintsTest(SimpleTestCase):
+    """Étape 2 (2026-12-18) : largeur et longueur lues sur la ligne basse du contour."""
+    DIMS = {'car': (4.5, 1.8)}
+
+    def test_a_corner_gives_the_width_and_the_length(self):
+        from wama_data.functions.geometry.object_dimensions import object_footprints
+        dims, rep = object_footprints(_footprint_views('a', 4.2, 1.7), self.DIMS)
+        self.assertEqual((1.7, 4.2, 6), (dims['a']['width'], dims['a']['length'], dims['a']['corners']))
+        self.assertEqual(1.7, dims['a']['width_extent'], 'the smallest extent is the back seen squarely')
+        self.assertEqual(1, rep['measured'])
+
+    def test_aligned_points_are_one_face_and_too_few_views_measure_nothing(self):
+        from wama_data.functions.geometry.object_dimensions import _face_lengths, object_footprints
+        self.assertEqual(('face', 2.0), _face_lengths((-1.0, 0.0), (0.0, 0.0), (1.0, 0.0)))
+        self.assertIsNone(_face_lengths((-1.0, 0.0), (0.0, 0.0), (0.7, 0.7)), '45° : neither a corner nor a face')
+        dims, rep = object_footprints(_footprint_views('a', 4.2, 1.7, n=2), self.DIMS)   # 4 vues < 5
+        self.assertEqual(({}, 1), (dims, rep['too_few_views']))
+
+    def test_far_views_and_implausible_sizes_are_left_out(self):
+        from wama_data.functions.geometry.object_dimensions import object_footprints
+        dims, _ = object_footprints(_footprint_views('a', 4.2, 1.7, dist=30.0), self.DIMS)
+        self.assertEqual({}, dims, 'beyond the near range the ground reference is not trusted')
+        dims, _ = object_footprints(_footprint_views('b', 12.0, 1.7), self.DIMS)
+        self.assertIsNone(dims['b']['length'], 'a car of 12 m is a wrong class, not a size')
+        self.assertEqual(1.7, dims['b']['width'])

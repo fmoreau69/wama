@@ -35,6 +35,18 @@
           "pitch_deg",
           "height_m"
         ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "detections",
+        "description": "Contours de segmentation des détections (passe « Contours des objets ») : sans eux, pas de rapport de largeur et longueur.",
+        "group": "reference",
+        "key": "contours",
+        "optional": true,
+        "produced_fields": [],
+        "required_fields": [
+          "polygons"
+        ]
       }
     ],
     "key": "cam_analyzer.object_dimensions",
@@ -65,7 +77,7 @@
       "per-object"
     ]
   },
-  "description": "La PASSE `object_dimensions` du volet (session-wide, CPU) : pour chaque objet (segment continu d'un identifiant de suivi local), compare sur ses vues PROCHES (moins de 15 m, boîte entière) la projection sol du bas de boîte — indépendante de sa taille — à la distance par la hauteur de boîte, et appelle la brique pure `object_height_scales`. Range un facteur de hauteur RELATIF par objet ; servi sous ⚑ object_dimensions par le tracking 360° et les indicateurs. Contrôle : l'écart à la projection sol entre 15 et 25 m, avant et après le facteur (`held_out_agreement`).",
+  "description": "La PASSE `object_dimensions` du volet (session-wide, CPU) : pour chaque objet (segment continu d'un identifiant de suivi local), compare sur ses vues PROCHES (moins de 15 m, boîte entière) la projection sol du bas de boîte — indépendante de sa taille — à la distance par la hauteur de boîte, et appelle la brique pure `object_height_scales`. Range un facteur de hauteur RELATIF par objet ; servi sous ⚑ object_dimensions par le tracking 360° et les indicateurs. Contrôle : l'écart à la projection sol entre 15 et 25 m, avant et après le facteur (`held_out_agreement`). Et, quand les détections portent leur contour (passe « Contours des objets »), la largeur et la longueur au sol lues sur la ligne basse du contour (`object_footprints`) — en RAPPORT seul, par caméra : la médiane d'une classe connue mesure l'échelle de sa projection sol.",
   "key": "cam_analyzer.object_dimensions",
   "manifest_kind": "function",
   "name": "Dimensions des objets (passe)",

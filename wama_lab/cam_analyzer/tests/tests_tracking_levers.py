@@ -288,6 +288,51 @@ class ObjectDimensionsTest(SimpleTestCase):
                          'une dépendance déclarée périmerait le tracking des sessions qui ne l’ont jamais jouée')
 
 
+class FarObjectHeightTest(SimpleTestCase):
+    """⚑ far_object_height (2026-12-19, `CHAINE §[E]` 3bis) : au loin, la hauteur de boîte prend le
+    relais de la projection sol, par un fondu — jamais un saut — et sur une boîte entière seule."""
+
+    def test_the_weight_fades_in_without_a_jump(self):
+        w = mt.far_blend_weight
+        start, blend = mt.FAR_HEIGHT_FROM_M, mt.FAR_HEIGHT_BLEND_M
+        self.assertEqual(w((0.0, start - 1)), 0.0)
+        self.assertEqual(w((0.0, start)), 0.0)
+        self.assertAlmostEqual(w((0.0, start + blend / 2)), 0.5)
+        self.assertEqual(w((0.0, start + blend + 5)), 1.0)
+        self.assertAlmostEqual(w((3.0, 4.0), start=0.0, blend=10.0), 0.5, msg='la distance au sol, pas la seule profondeur')
+
+    def test_declared_off_and_only_after_a_ground_placement(self):
+        f = {x.key: x for x in FEATURES}['far_object_height']
+        self.assertFalse(f.default)
+        self.assertEqual((f.scope, set(f.processes)), ('compute', {'global_tracking'}))
+        src = inspect.getsource(mt.annotate_global_tracks)
+        ground = src.index("ego = ground_ego(_gproj[pos], d.get('bbox'))")
+        blend = src.index('_w = far_blend_weight(ego)')
+        pinhole_fallback = src.index("_psrc = 'pinhole'")
+        self.assertLess(ground, blend)
+        self.assertLess(blend, pinhole_fallback,
+                        'le relais ne joue que derrière une projection sol, qui refuse les boîtes coupées')
+        self.assertIn("dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])\n                        if alt is not None",
+                      src, 'la hauteur de l’objet ne vient que de ⚑ object_dimensions')
+        self.assertIn("'far_height_used'", src)
+
+
+class OffRoadMovingTracksTest(SimpleTestCase):
+    """Métrique #7 : « qui roule » se MESURE (2026-12-19) — ne pas être qualifié garé ne suffisait pas :
+    un garé non reconnu est légitimement hors chaussée et gonflait la part des mobiles « sortis »."""
+
+    def test_a_drifting_parked_car_does_not_roll_a_passing_car_does(self):
+        drift = [(i, i * 1.0, 0.3 * (i % 3), 0.0, 'car') for i in range(60)]        # 60 s, ±0,6 m
+        passing = [(i, i * 0.5, 0.0, 3.0 * i, 'car') for i in range(10)]            # 27 m en 4,5 s
+        slow_long = [(i, i * 10.0, 0.0, 1.5 * i, 'car') for i in range(10)]         # 13,5 m en 90 s
+        self.assertFalse(mt.track_rolls(drift))
+        self.assertTrue(mt.track_rolls(reversed(passing)), 'les positions se lisent dans l’ordre des instants')
+        self.assertFalse(mt.track_rolls(slow_long), 'une dérive lente et longue ne roule pas')
+        self.assertFalse(mt.track_rolls(passing[:1]))
+        src = inspect.getsource(mt.annotate_global_tracks)
+        self.assertIn('and track_rolls(track_hist.get(g, ()))}', src)
+
+
 class ServerHeadingTest(SimpleTestCase):
     """Le cap d'un véhicule qui roule vient de la vitesse LISSÉE du serveur (2026-10-02) : la trace
     de la page, vidée à chaque saut, faisait dessiner un véhicule qui traverse dans l'axe de la route."""

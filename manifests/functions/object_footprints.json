@@ -1,0 +1,95 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "aggregate",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par vue proche d'un objet entier : distance de référence, les trois points au sol (m) de la ligne basse de son contour, et le gabarit de sa classe.",
+        "group": "travail",
+        "key": "views",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "object",
+          "class",
+          "reference_m",
+          "left_x",
+          "left_y",
+          "near_x",
+          "near_y",
+          "right_x",
+          "right_y",
+          "class_length",
+          "class_width"
+        ]
+      }
+    ],
+    "key": "object_footprints",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par objet : largeur et longueur au coin, et par la règle minimum / maximum (m) ; None hors des bornes plausibles de sa classe.",
+        "key": "dims",
+        "optional": false,
+        "produced_fields": [
+          "object",
+          "width",
+          "length",
+          "width_extent",
+          "length_extent",
+          "corners",
+          "views",
+          "class"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 5,
+        "description": "Vues proches minimum pour qu’un objet soit mesuré.",
+        "key": "min_obs",
+        "label": "Vues proches (minimum)",
+        "max": 1000,
+        "min": 1,
+        "type": "int",
+        "unit": ""
+      }
+    ],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "geometry",
+      "segmentation",
+      "per-object",
+      "calibration"
+    ]
+  },
+  "description": "Largeur et longueur au sol de chaque objet, lues sur la LIGNE BASSE de son contour de segmentation dans ses vues proches : ses deux extrémités et son coin le plus proche, projetés au sol. Deux faces vues : la courte est une largeur, la longue une longueur ; et la règle minimum / maximum (plus petite emprise = largeur, plus grande = longueur). Justes en moyenne, bruitées objet par objet : leur médiane sur une classe connue mesure l'échelle de la projection sol d'une caméra.",
+  "key": "object_footprints",
+  "manifest_kind": "function",
+  "name": "Largeur et longueur d'un objet (détourage)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:object_footprints",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

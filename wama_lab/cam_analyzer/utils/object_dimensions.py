@@ -36,10 +36,29 @@ SEGMENT_GAP_S = 4.0
 FULL_BOX_MARGIN_PX = 8.0
 
 
+def contour_ground_points(projector, polygons, *, column_px=2.0):
+    """Les trois points AU SOL (m, repère caméra) de la ligne basse d'un contour : son extrémité gauche,
+    son point le plus proche (le plus bas de l'image) et son extrémité droite — chacun pris au plus bas
+    de sa colonne (`column_px`), là où l'objet touche le sol. Rend (gauche, proche, droite) ou None si
+    l'un ne se projette pas. Le plus grand morceau du contour seul : les autres sont des débris."""
+    pts = max(polygons or [[]], key=len)
+    if len(pts) < 3:
+        return None
+    xs = [p[0] for p in pts]
+    x0, x1 = min(xs), max(xs)
+    left = max((p for p in pts if p[0] <= x0 + column_px), key=lambda p: p[1])
+    right = max((p for p in pts if p[0] >= x1 - column_px), key=lambda p: p[1])
+    near = max(pts, key=lambda p: p[1])
+    out = [projector.project(p[0], p[1]) for p in (left, near, right)]
+    return None if any(o is None for o in out) else tuple((o[0], o[1]) for o in out)
+
+
 def collect_views(session):
     """Vues `(objet, groupe, référence_m, boîte_m)` des caméras dotées d'une projection sol, et les
-    segments de chaque identifiant local. Rend `(vues, segments, caméras)` — `segments` =
-    {(caméra, track_id, image de début): image de fin}."""
+    segments de chaque identifiant local. Rend `(vues, segments, caméras, emprises)` — `segments` =
+    {(caméra, track_id, image de début): image de fin} ; `emprises` = vues du DÉTOURAGE
+    `(objet, classe, référence_m, gauche, proche, droite)` des détections qui portent leur contour
+    (passe « Contours des objets »), pour `object_footprints`."""
     from wama_data.functions.geometry.frame_edges import bbox_edges
     from wama_data.functions.geometry.object_dimensions import CHECK_RANGE_M
     from .distance_speed import CLASS_REAL_HEIGHT_M
@@ -47,7 +66,7 @@ def collect_views(session):
     DF = apps.get_model('cam_analyzer', 'DetectionFrame')
     geo = camera_geometry(session)
     projectors = {p: gp for p in geo for gp in [ground_projector_for(session, p, geo[p])] if gp is not None}
-    views, segments = [], {}
+    views, segments, footprints = [], {}, []
     far = CHECK_RANGE_M[1]
     for cam in session.cameras.filter(position__in=list(projectors)):
         pos, gp, g = cam.position, projectors[cam.position], geo[cam.position]
@@ -78,18 +97,45 @@ def collect_views(session):
                 # même axe des deux côtés : la profondeur le long de l'axe optique (`pinhole_ego`
                 # rend (latéral, distance_m × dist_scale))
                 views.append(((pos, tid, seg[0]), (pos, cls), ge[1], dm * g['dist_scale']))
-    return views, segments, sorted(projectors)
+                if d.get('polygons'):
+                    three = contour_ground_points(gp, d['polygons'])
+                    if three is not None:
+                        footprints.append(((pos, tid, seg[0]), cls, ge[1]) + three)
+    return views, segments, sorted(projectors), footprints
+
+
+def footprint_report(footprints):
+    """Largeur et longueur au DÉTOURAGE (`object_footprints`), en RAPPORT seulement — jamais servies au
+    placement. Mesuré le 2026-12-19 sur `4da52df3` (4722 objets) : justes en moyenne (voiture : largeur
+    au coin 1,88 m, longueur à la plus grande emprise 4,45 m), mais trop dispersées objet par objet
+    (largeur p10-p90 1,3-2,6 m, quand une voiture réelle tient entre 1,65 et 1,95 m), et elles ne
+    décaleraient le centre que de ≈ 0,3 m (`CHAINE §[E]` 3bis). Ce qu'elles disent à l'échelle d'une
+    CAMÉRA en revanche est un étalon : la
+    médiane d'une classe connue, lue par une caméra, mesure l'échelle de sa projection sol. Rend le
+    rapport global et, par caméra, les médianes des voitures. Sans contour (« Contours des objets » non
+    jouée) : None."""
+    if not footprints:
+        return None
+    from wama_data.functions.geometry.object_dimensions import object_footprints
+    from .prediction_adapter import CLASS_DIMS
+    _dims, rep = object_footprints(footprints, CLASS_DIMS)
+    rep['cars_by_camera'] = {}
+    for cam in sorted({v[0][0] for v in footprints}):
+        _d, r = object_footprints([v for v in footprints if v[0][0] == cam], CLASS_DIMS)
+        rep['cars_by_camera'][cam] = (r['p10_p50_p90_n'] or {}).get('car')
+    return rep
 
 
 def measure_object_scales(session):
     """Le corps de la passe : vues → facteurs (brique pure) → contrôle loin de l'apprentissage.
     Rend `(table, rapport)` ; `table` vide et `rapport['skipped']` quand rien ne se mesure."""
     from wama_data.functions.geometry.object_dimensions import held_out_agreement, object_height_scales
-    views, segments, cams = collect_views(session)
+    views, segments, cams, footprints = collect_views(session)
     if not cams:
         return {}, {'skipped': "aucune calibration sol : lancer « Calculs profondeur » ou un "
                                "« Tracking 360° » avec ⚑ Calibration sol auto"}
     scales, report = object_height_scales(views)
+    report['footprint'] = footprint_report(footprints)
     report['check_15_25m'] = held_out_agreement(views, scales)
     report['cameras'] = cams
     report['views'] = len(views)

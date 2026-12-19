@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-19
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **⚑ `far_object_height` (OFF) — au loin, la distance par la hauteur de boîte prend le relais de la projection sol** (`multicam_tracker.far_blend_weight`, fondu de 25 à 31 m de distance sol, boîte entière seule, derrière la projection sol ; hauteur de la classe, de l'objet si ⚑ `object_dimensions` ON ; `results_summary` `far_height_used`, `placement_source` suffixé `+height`). **Métrique #7 corrigée** : « qui roule » se mesure (`track_rolls`, ≥ 10 m nets à ≥ 2 m/s), et ventilation par caméra × méthode (`off_road['by_source']`). **Largeur et longueur au DÉTOURAGE** (`object_footprints`, pure, au catalogue ; `object_dimensions.contour_ground_points`) rangées au RAPPORT de la passe « Dimensions des objets », jamais servies au placement. | Étape 2 de `CHAINE §[E]` 3bis (Fabien, 2026-12-18) : placer juste au-delà de 15 m, voitures sur la route. La projection sol divague au loin (tangage) ; la hauteur de boîte n'en dépend pas. Les dimensions au détourage sont justes en médiane (voiture 1,88 × 4,45 m) mais trop dispersées objet par objet (largeur p10-p90 1,31-2,55 m) pour placer — elles décalent le centre de ≈ 0,3 m quand l'erreur lointaine se compte en mètres ; leur médiane par caméra désigne la droite (2,18 m de large). | A/B sur `4da52df3`, rejeu de `_run_global_tracking`, un bras par transaction annulée, base vérifiée intacte : hors chaussée > 3 m 25-40 m 19,2 → 10,9 %, 40-80 m 20,6 → 13,3 %, 0-15 et 15-25 m inchangés, étalement des garés 1,01 → 1,05 m, relais ratés 74 → 67 ; **caméra droite dégradée** (55 → 66 %, 54 → 72 %). Départ à 15 m et à 20 m mesurés, écartés (15-25 m et étalement dégradés) ; facteur par objet sans gain. Tests : `FarObjectHeightTest`, `OffRoadMovingTracksTest`, `ObjectFootprintsTest`, contre-épreuves rouges. Annulation : ⚑ OFF (défaut). Navigateur non ouvert. |
+
 ## 2026-12-18
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

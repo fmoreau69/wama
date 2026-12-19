@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 #: du bord que cela n'est ni « sur la voie » ni « garée » (placement latéral ± 0,8 m, mesuré par
 #: rangée le 2026-09-30). Dans le doute, pas garé : on ne fige jamais un véhicule qui peut partir.
 OFF_ROAD_MARGIN_M = 0.5
+#: Métrique #7 (mobiles hors chaussée) : un véhicule ROULE s'il a parcouru au moins ce déplacement net
+#: (m) à au moins cette vitesse moyenne (m/s) — un garé qui dérive ne fait ni l'un ni l'autre.
+OFF_ROAD_MOVING_M, OFF_ROAD_MOVING_MS = 10.0, 2.0
 #: Familles qui peuvent être GARÉES (jamais un piéton immobile sur un trottoir).
 PARKABLE_FAMILIES = ('four_wheel', 'two_wheel')
 #: Garde contre les MOBILES placés hors des voies par une erreur latérale : déplacement net /
@@ -627,6 +630,33 @@ def hermite_ghost(p0, v0, p1, v1, gap_s, a):
     return hermite_gap(p0, v0, p1, v1, gap_s, a)
 
 
+def track_rolls(hist, *, min_m=OFF_ROAD_MOVING_M, min_ms=OFF_ROAD_MOVING_MS):
+    """Un track ROULE-t-il ? Positions brutes `(image, instant, est, nord, classe)` : déplacement NET
+    (première → dernière, par instant) d'au moins `min_m`, à `min_ms` de moyenne au moins — un garé
+    dont le placement dérive ne fait ni l'un ni l'autre. Métrique #7."""
+    hs = sorted(hist, key=lambda h: h[1])
+    if len(hs) < 2:
+        return False
+    (t0, e0, n0), (t1, e1, n1) = hs[0][1:4], hs[-1][1:4]
+    dist = math.hypot(e1 - e0, n1 - n0)
+    return dist >= min_m and dist / max(t1 - t0, 1e-6) >= min_ms
+
+
+#: ⚑ far_object_height : distance sol (m) où la hauteur de boîte commence à prendre le relais, et
+#: longueur du fondu (m) jusqu'au relais complet. 25 m mesuré le 2026-12-19 sur `4da52df3` (métrique #7) :
+#: à 15 ou 20 m, la tranche 15-25 m se dégradait (11,2 → 12,1-12,4 %) et l'étalement des garés montait
+#: de 1,01 à 1,10-1,19 m ; à 25 m, l'une et l'autre restent (11,5 %, 1,05 m) et le lointain garde son gain.
+FAR_HEIGHT_FROM_M, FAR_HEIGHT_BLEND_M = 25.0, 6.0
+
+
+def far_blend_weight(ego, *, start=FAR_HEIGHT_FROM_M, blend=FAR_HEIGHT_BLEND_M):
+    """Poids (0 à 1) de la hauteur de boîte face à la projection sol pour une position caméra
+    (latéral, longitudinal) : 0 en deçà de `start` m, 1 au-delà de `start + blend`, linéaire entre —
+    jamais de saut de position à la frontière."""
+    r = math.hypot(ego[0], ego[1])
+    return min(1.0, max(0.0, (r - start) / blend))
+
+
 def range_fix(ego, curve):
     """⚑ range_correction : position caméra (latéral, longitudinal) dont la DISTANCE est corrigée par
     une courbe de biais (`placement_metrics.correct_range`) — la direction est gardée. Sans courbe : telle
@@ -865,7 +895,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # SOURCE DE PLACEMENT par détection (gap G7 rendu VISIBLE, 2026-09-05) : le repli
     # `ground_ego → pinhole` était silencieux, donc un A/B ⚑ ON/OFF comparait du pinhole à un
     # MÉLANGE sol+pinhole sans le dire. Chaque détection reçoit `placement_source` ∈
-    # {'ground:homographie', 'ground:depth', 'pinhole', 'pinhole_relaxed'} et les compteurs
+    # {'ground:homographie', 'ground:depth', 'pinhole', 'pinhole_relaxed'} — suffixe '+height' quand
+    # ⚑ far_object_height y a fondu la hauteur de boîte — et les compteurs
     # remontent au rapport — un placement mixte se COMPTE au lieu de se supposer.
     _gc_src = {p: ((v or {}).get('source') or 'homographie')
                for p, v in (((session.config or {}).get('ground_calib')) or {}).items()
@@ -912,6 +943,13 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     if _feat.get('object_dimensions', False):
         logger.info('hauteur réelle des objets (⚑ object_dimensions) : %s',
                     'facteurs rangés' if _obj else "aucun facteur : passe « Dimensions des objets » à lancer")
+    # ⚑ far_object_height (2026-12-18) : au loin, la hauteur de boîte prend le relais de la projection
+    # sol, que le tangage de la navette y fait divaguer. Fondu entre FAR_HEIGHT_FROM_M et
+    # FAR_HEIGHT_FROM_M + FAR_HEIGHT_BLEND_M de distance sol, boîte entière seule (la projection sol
+    # refuse une boîte coupée). Hauteur de la CLASSE, ou de l'objet si ⚑ object_dimensions est ON —
+    # mesuré le 2026-12-19 : le facteur par objet n'y gagne rien (40-80 m : 14,4 % contre 13,8 %).
+    _far_h = _feat.get('far_object_height', False)
+    _far_used = 0
 
     per_cam = {}
     for c in cams:
@@ -980,6 +1018,15 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(pos, 'homographie')
                         ego = range_fix(ego, _rb_applied.get((pos, 'ground')))   # ⚑ range_correction
+                    _w = far_blend_weight(ego) if (_far_h and ego is not None) else 0.0
+                    if _w > 0:                                                    # ⚑ far_object_height
+                        alt = pinhole_ego(d, iw, ih, fov_v_deg, fov_h_deg=_g['fov_h'],
+                                          dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])
+                        if alt is not None:
+                            alt = range_fix(alt, _rb_applied.get((pos, 'box')))
+                            ego = (ego[0] + _w * (alt[0] - ego[0]), ego[1] + _w * (alt[1] - ego[1]))
+                            _psrc += '+height'
+                            _far_used += 1
                 if ego is None:
                     ego = pinhole_ego(d, iw, ih, fov_v_deg,
                                       fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])
@@ -1958,9 +2005,14 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             _fp = road_footprint(session, gt, to_local)
             _fe = _fp.boundary if _fp is not None and not _fp.is_empty else None
         if _fe is not None:
+            # « Qui roule » se MESURE (`track_rolls`) : ne pas être qualifié garé ne suffit pas — un garé
+            # non reconnu (fragment, dérive de placement) est légitimement hors chaussée. Corrigé le
+            # 2026-12-19 ; les latérales restent les plus mauvaises après correction (droite 15-25 m :
+            # 30,9 → 36,0 %), ce n'étaient donc pas seulement des garés (`CHAINE §[E]` 3bis).
             _still = set(stationary_gids)
-            _veh = {g for g, v in cls_votes.items() if g not in _still and dominant_family(v) in PARKABLE_FAMILIES}
-            _by_cam = {}
+            _veh = {g for g, v in cls_votes.items() if g not in _still and dominant_family(v) in PARKABLE_FAMILIES
+                    and track_rolls(track_hist.get(g, ()))}
+            _by_cam, _by_src = {}, {}
             for pos, (_iw, _ih, frames) in per_cam.items():
                 _mx, _my = _geo[pos]['mount']
                 for fn, f in frames.items():
@@ -1972,12 +2024,17 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     for d in ws:
                         e, n = d['world_en'][0], d['world_en'][1]
                         x, y = world_to_vehicle(e, n, se, sn, sh)
-                        _by_cam.setdefault(pos, []).append(
-                            (math.hypot(x - _mx, y - _my), road_side_m(e, n, _fp, _fe)))
-            off_road = {'all': off_road_by_range([o for v in _by_cam.values() for o in v],
+                        _ob = (math.hypot(x - _mx, y - _my), road_side_m(e, n, _fp, _fe))
+                        _by_cam.setdefault(pos, []).append(_ob)
+                        _by_src.setdefault(f"{pos}:{d.get('placement_source')}", []).append(_ob)
+            off_road = {'moving_tracks': len(_veh),
+                        'all': off_road_by_range([o for v in _by_cam.values() for o in v],
                                                  margin_m=OFF_ROAD_MARGIN_M),
                         'by_camera': {c: off_road_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
-                                      for c, v in _by_cam.items()}}
+                                      for c, v in _by_cam.items()},
+                        # par caméra ET méthode de placement : quelle méthode fait sortir les mobiles
+                        'by_source': {k: off_road_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
+                                      for k, v in sorted(_by_src.items())}}
             logger.info('[tracking 360°] mobiles hors chaussée par portée : %s', off_road['all'])
     except Exception:
         logger.warning('off_road_by_range (contrôle qualité) échoué', exc_info=True)
@@ -2020,6 +2077,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             # détections dont la distance par la hauteur de boîte a pris le facteur de SON objet
             # (⚑ object_dimensions) — None bascule coupée, 0 si la passe n'a rien rangé
             'object_scales_applied': _obj.applied if _obj is not None else None,
+            # détections placées au loin par la hauteur de boîte (⚑ far_object_height), None bascule coupée
+            'far_height_used': _far_used if _far_h else None,
             # courbes de biais de distance de CE calcul (⚑ range_correction les applique au suivant)
             'range_bias': range_bias,
             # accord de distance entre caméras (métrique #5) — mesure seule

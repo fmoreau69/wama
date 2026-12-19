@@ -525,6 +525,19 @@ FEATURES = [
             "classe, comportement historique.",
             default=False, scope='compute',
             processes=('global_tracking', 'indicators')),
+    Feature('far_object_height', 'Au loin, la distance par la hauteur réelle',
+            "Au loin, la projection sol se dégrade : un tangage d'un degré de la navette (freinage, "
+            "dos-d'âne) y déplace l'objet de plusieurs mètres, et elle comprime les distances (rapport "
+            "0,5 à 30-40 m avant correction). La distance par la hauteur de boîte n'en dépend pas. Sur une "
+            "boîte ENTIÈRE, le placement passe progressivement de la projection sol (25 m) à la hauteur de "
+            "boîte (31 m et au-delà), avec la hauteur de sa classe — ou celle de l'objet si ⚑ Hauteur "
+            "réelle de chaque objet est ON ; chaque méthode garde sa correction de portée "
+            "(⚑ range_correction). Mesuré le 2026-12-19 sur ENA_CASA_P97 (métrique #7, mobiles à plus de "
+            "3 m de la chaussée) : 25-40 m 19,2 → 10,9 %, 40-80 m 20,6 → 13,3 %, en deçà inchangé ; la "
+            "caméra droite se dégrade au-delà de 25 m (55 → 66 %). OFF = la projection sol jusqu'à 40 m, "
+            "comportement historique.",
+            default=False, scope='compute',
+            processes=('global_tracking',)),
     Feature('depth_estimation', 'Profondeur monoculaire (1ère passe)',
             "Profondeur par image (ZoeDepth KITTI, MIT, par défaut depuis le 2026-09-28 ; Depth Pro "
             "au choix via config['depth_model']). Chaîne en 3 ÉTAGES DÉCOUPLÉS (« analyse d'abord, "

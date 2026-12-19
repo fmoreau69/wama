@@ -350,7 +350,10 @@ _spec('object_dimensions', 'Dimensions des objets (passe)',
       "projection sol du bas de boîte — indépendante de sa taille — à la distance par la hauteur de "
       "boîte, et appelle la brique pure `object_height_scales`. Range un facteur de hauteur RELATIF par "
       "objet ; servi sous ⚑ object_dimensions par le tracking 360° et les indicateurs. Contrôle : "
-      "l'écart à la projection sol entre 15 et 25 m, avant et après le facteur (`held_out_agreement`).",
+      "l'écart à la projection sol entre 15 et 25 m, avant et après le facteur (`held_out_agreement`). "
+      "Et, quand les détections portent leur contour (passe « Contours des objets »), la largeur et la "
+      "longueur au sol lues sur la ligne basse du contour (`object_footprints`) — en RAPPORT seul, par "
+      "caméra : la médiane d'une classe connue mesure l'échelle de sa projection sol.",
       FC.ENRICHER, 'cam_analyzer.tasks:compute_object_dimensions_task', ['vision', 'distance', 'per-object'],
       inputs=[PortSpec('detections', DT.DETECTIONS, required_fields=['bbox', 'class_name', 'track_id',
                                                                     'distance_m'],
@@ -358,7 +361,11 @@ _spec('object_dimensions', 'Dimensions des objets (passe)',
                                    "(passe « Distance »). La passe RELIT, elle ne ré-infère jamais."),
               PortSpec('ground_calib', DT.SCALAR, required_fields=['pitch_deg', 'height_m'],
                        description="Calibration sol par caméra : la RÉFÉRENCE. Sans elle, rien ne se "
-                                   "mesure (la passe le dit et échoue).", group='reference')],
+                                   "mesure (la passe le dit et échoue).", group='reference'),
+              PortSpec('contours', DT.DETECTIONS, optional=True, required_fields=['polygons'],
+                       description="Contours de segmentation des détections (passe « Contours des "
+                                   "objets ») : sans eux, pas de rapport de largeur et longueur.",
+                       group='reference')],
       outputs=[PortSpec('object_scales', DT.TABLE,
                         produced_fields=['camera', 'track_id', 'frame_start', 'frame_end', 'relative'],
                         description="Un facteur par objet mesuré, rangé dans `config['object_scales']` ; "

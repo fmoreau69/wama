@@ -2251,6 +2251,13 @@ def compute_object_dimensions_task(self, session_id: str):
                  f"bornes) ; facteur relatif p10/p50/p90 {report.get('relative_p10_p50_p90')} ; contrôle "
                  f"15-25 m ({chk.get('objects')} objets) : écart à la projection sol {chk.get('mad_before')} → "
                  f"{chk.get('mad_after')} — servi si ⚑ Hauteur réelle de chaque objet est ON")
+        _fp = report.get('footprint')
+        if _fp:
+            _console(session.user_id,
+                     "Dimensions au détourage (rapport seul) : médianes des voitures par caméra — " + " · ".join(
+                         f"{c} largeur {(v.get('width') or [None, None])[1]} m, longueur "
+                         f"{(v.get('length_extent') or [None, None])[1]} m"
+                         for c, v in (_fp.get('cars_by_camera') or {}).items() if v))
         return {'session_id': session_id, **report}
     except Exception as e:
         logger.error(f"compute_object_dimensions_task failed: {e}", exc_info=True)
