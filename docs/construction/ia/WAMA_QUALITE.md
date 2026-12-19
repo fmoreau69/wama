@@ -3366,20 +3366,41 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   commun (`tool_api.duplicate_item`), son select de modèle changé (`update_item_settings`), lancée
   (`start_<surface>`) ; dans un banc, un passage pour ce seul modèle (`model_manager.replay_bench`,
   file gpu, palier bas `_measure_replay`). `qwen3-asr-0.6b` entrerait dans les 19 lots (essai à blanc).
-- 🔄 **M3** — ✅ l'installation (`model_installer`, à côté de `queue_benchmarks`) ; ✅ la nuit
+- ✅ **M3** — ✅ l'installation (`model_installer`, à côté de `queue_benchmarks`) ; ✅ la nuit
   (`b8e7a0d7f`, scénario `common.measures.catch_up`, au plus `NIGHTLY_ENTRIES` = 20 entrées) ;
-  ✅ l'outil `measure_model` de l'assistant et la commande `measure_models` ; ⏳ le bouton de la
-  card du model manager.
-- 🔄 **M4** — ✅ la transcription apprenait sa vitesse sous le NOM DU MOTEUR : 1 modèle installé
+  ✅ l'outil `measure_model` de l'assistant et la commande `measure_models` ; ✅ le bouton
+  « Mesurer… » de la card du model manager (`a3e77a26c`, route `api_model_measure` : aperçu à
+  blanc puis mise en file ; l'outil passe désormais par cette vue). L'installation met en file
+  sur les clés qu'elle a ATTEINTES (`installed_keys`), plus sur celles du banc tiers.
+- ✅ **M4** — ✅ la transcription apprenait sa vitesse sous le NOM DU MOTEUR : 1 modèle installé
   sur 11 chronométré, Canary et Parakeet partageaient `transcriber:nemo` ; elle apprend sous la
   clé de catalogue (`4f041d711`). ✅ imager, reader, anonymizer, enhancer apprennent sous une clé
   d'opération plus fine (facteur, débruitage, image/vidéo), qui reste : `record_run(catalogue_key=)`
   apprend dans le même geste la ligne du MODÈLE, même unité seulement (`889963858`), passée par le
   squelette (le modèle de chaque process) et par l'imager. ✅ la couverture dit par tâche les
-  modèles installés SANS vitesse apprise (`measure_models`). ⏳ vérifier app par app que la glu
-  NOMME son modèle au squelette (`models`), sans quoi la ligne ne s'apprend pas ; ⏳ dire sous le
-  select qu'un lot n'est pas chronométré (le curseur retombe sur la VRAM sans le dire).
-- ⏳ M5 à M9.
+  modèles installés SANS vitesse apprise (`measure_models`). ✅ (`77f2ab7d6`) la glu n'a plus à
+  nommer son modèle : le squelette lit la ligne d'exécution (`_line_models`, le modèle de la card
+  pour une étape qui l'emploie) au lieu de `_step_models`, qui ne rendait rien pour elle ;
+  ✅ sous le select, la prévision dit les modèles locaux SANS vitesse apprise (`model_selector.
+  _unclocked` → `predict_model_choice` → « coût lu à la mémoire, sans vitesse apprise : … »).
+  Aucun tirage ne change aujourd'hui ; ils changeront à mesure que les vitesses s'apprennent.
+- ⏳ **M5** (contraintes d'usage déclarées sur les jeux, lecture restreinte).
+- ✅ **M6** (`538efe9`) — `internal_quality.dominance` + motif `dominated` d'`unused_models` :
+  dominé = un autre modèle installé de sa tâche meilleur sur CHAQUE échelle partagée sur au moins
+  `MIN_PAIRED_ITEMS` (5) éléments, intervalle apparié disjoint de 0, sans coûter plus (vitesse
+  apprise de même unité, sinon empreinte mémoire ; coût inconnu → pas de dominance). Le seuil
+  vient de la base : 247 des 278 paires « moins bonnes » reposaient sur UN élément, dont
+  l'intervalle est un point. Blocages durs seuls (refus récent, poids nécessaires) ; l'usage et
+  les choix sont DITS dans la raison. Base réelle : 3 dominés — FrWhisper (par Whisper
+  Large-v3), `reader:doctr` (par PaddleOCR-VL 1.6, 144 pages), Canary 1B v2 (par Qwen3-ASR 1.7B).
+  Ils seront proposés à la prochaine nuit (`flag`), après relance des workers.
+- ⏳ **M7** (mesure interne des LLM, GPU), **M8** (indice unifié des notes tierces).
+- ✅ **M9** — un modèle NOMMÉ est honoré ou le refus est dit, par la porte commune
+  `check_chat_model` (catalogue, clés, profil) : l'ARBITRE par le paramètre `decider` de la
+  délégation (cette vague seulement, il ne siège pas ; refusé → `decider_refused` dans le
+  résultat, arbitre tiré) ; le modèle du TOUR par l'outil `set_my_assistant_model` (le réglage
+  durable du sélecteur web, de `!modele` et de l'API v1), qui dit qu'il vaut à partir du message
+  suivant — le modèle d'un tour est tiré avant la lecture de la demande.
 - ⚠ Relevé en passant, pas à moi : `tests_task_skeleton_contract.test_no_glue_composes_its_output_place_by_hand`
   rouge sur HEAD (`avatarizer/workers.py::_restore_face`, `67ec0a489`/`2745d2840`) ;
   `tests_inspecteur_registre` rouge sur `_supervision.html` (sans l'hôte de l'inspecteur).

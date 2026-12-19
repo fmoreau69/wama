@@ -613,6 +613,48 @@ class CouncilTest(TestCase):
         self.assertEqual(['albert:x'], lot)
         self.assertEqual(('ilaas', 'z'), lane)
 
+    def test_an_arbiter_named_by_the_request_is_honoured_or_its_refusal_said(self):
+        """`WAMA_QUALITE §10.13` M9 : le 19/12, « Qwen4 arbitre » avait été ignoré sans un mot —
+        l'arbitre se tirait au plancher, seul le réglage `council_decider` le désignait. Un arbitre
+        NOMMÉ (`decider`) passe la porte commune (`check_chat_model`) : admis, il arbitre et ne
+        siège pas ; refusé, le concile se tient avec l'arbitre tiré et le résultat le DIT."""
+        user = User.objects.create(username='council_named_arbiter')
+        args = {'task': 'Q', 'agents': ['facts', 'critique'], 'decide': 'synthesis',
+                'decider': 'albert:named'}
+
+        def wave(check):
+            with mock.patch('wama.common.services.development_models.development_candidates',
+                            # `mistral:w` ahead of it : the draw alone would never pick the named one.
+                            return_value=['albert:x', 'ilaas:z', 'mistral:w', 'albert:named']), \
+                    mock.patch('wama.common.services.development_models.dev_cloud_keys',
+                               return_value=set()), \
+                    mock.patch('wama.model_manager.services.cloud_models.is_cloud_key',
+                               return_value=True), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               side_effect=lambda *a, candidates, **k: candidates[0]), \
+                    mock.patch.object(assistant_engine, 'assistant_settings', return_value={}), \
+                    mock.patch.object(assistant_engine, 'check_chat_model', return_value=check), \
+                    mock.patch.object(assistant_engine, '_delegate',
+                                      return_value=({'report': 'r'}, [], {})) as delegate, \
+                    mock.patch.object(assistant_engine, '_synthesise',
+                                      return_value=({'text': 'conclu'}, {'role': 'decider'}, {})
+                                      ) as synthesise:
+                result, _, _ = assistant_engine._delegate_wave(
+                    user, args, provider='albert', llm_model='x', depth=0, deadline=None, budget=6)
+            sat = {(c.kwargs['provider'], c.kwargs['llm_model']) for c in delegate.call_args_list}
+            return result, sat, synthesise.call_args.kwargs['lane']
+
+        result, sat, lane = wave((None, 0))
+        self.assertEqual(('albert', 'named'), lane)
+        self.assertNotIn(('albert', 'named'), sat, 'the named arbiter never sits')
+        self.assertNotIn('decider_refused', result)
+        result, sat, lane = wave(("Ce modèle distant n'est pas ouvert par vos clés d'API.", 403))
+        self.assertNotIn(lane, sat, 'the drawn arbiter, never one that sat')
+        self.assertIn('albert:named', result['decider_refused'])
+        self.assertIn("n'est pas ouvert par vos clés", result['decider_refused'])
+        # A named arbiter without a decision to make is refused as well, and SAID.
+        self.assertIn('synthesis', assistant_engine._named_decider(user, 'albert:named', 'vote')[1])
+
     def test_a_saturated_local_lane_may_give_way_to_a_remote_one(self):
         """« Cloud si WAMA est saturé » (`ROADMAP §8d` étape 4) : ses distants entrent au lot d'une
         vague, et chaque tirage de couloir les passe à la bascule commune — jamais au tirage direct,

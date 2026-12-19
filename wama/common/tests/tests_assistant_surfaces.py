@@ -530,6 +530,18 @@ class AssistantModelApiTest(TestCase):
         self.client.logout()
         self.assertIn(self.client.get(self.URL).status_code, (401, 403))
 
+    def test_the_assistant_honours_a_named_model_or_says_its_refusal(self):
+        """`WAMA_QUALITE §10.13` M9 : le 19/12, « Qwen4 orchestrateur » avait été ignoré sans un mot
+        — l'assistant n'avait aucun geste pour changer le modèle qu'on lui nommait. Son outil écrit
+        le même réglage que cette API, et dit à partir de quand il vaut ; un refus est dit."""
+        from wama import tool_api
+        done = tool_api.set_my_assistant_model(self.user, 'ollama:local-chat')
+        self.assertEqual('ollama:local-chat', self.client.get(self.URL).json()['model'])
+        self.assertIn('prochain message', done['message'])
+        refused = tool_api.set_my_assistant_model(self.user, 'inconnu:xyz')
+        self.assertIn('inconnu:xyz', refused['error'])
+        self.assertEqual('ollama:local-chat', self.client.get(self.URL).json()['model'])
+
 
 class FournisseurNonDeclareTest(TestCase):
 

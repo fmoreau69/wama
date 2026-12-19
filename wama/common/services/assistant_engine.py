@@ -1804,6 +1804,11 @@ _COUNCIL_NEEDS_MODELS = ("Concile non réuni : il demande au moins deux modèles
 _NO_ARBITER = ("Aucun arbitre disponible hors des modèles qui ont donné un avis. Dis à "
                "l'utilisateur que le concile n'a pas d'arbitre : la conclusion que tu tires des "
                "rapports est la TIENNE (le modèle du tour), pas celle du concile.")
+#: L'arbitre NOMMÉ dans la demande (`decider` de la délégation, 2026-12-19 — `WAMA_QUALITE §10.13`
+#: M9) que la porte commune refuse (`check_chat_model`) : le concile se tient avec l'arbitre tiré, et
+#: le refus se DIT (le 19/12, « Qwen4 arbitre » avait été ignoré sans un mot).
+_DECIDER_REFUSED = ("L'arbitre demandé ({key}) n'est pas retenu : {reason} L'arbitre a été tiré à "
+                    "sa place. Dis-le à l'utilisateur.")
 _ARBITER_FAILED = ("Arbitre en échec ({models}) : {error}. Dis à l'utilisateur que l'arbitre du "
                    "concile a échoué : la conclusion que tu tires des rapports est la TIENNE (le "
                    "modèle du tour), pas celle du concile.")
@@ -1915,8 +1920,10 @@ def _delegate_tool() -> tuple:
         "\"review\" for a question worth a deep answer (each agent first ranks the others' "
         "anonymised reports, then the decider concludes with that ranking). A \"six hats\" "
         "council (De Bono) is agents facts, intuition, benefits, critique, ideas with "
-        "decide=\"synthesis\" — the decider is the blue hat.")
-    line = f"\n- {DELEGATE_TOOL}(task, domain, tasks, agents, decide, options): {description}"
+        "decide=\"synthesis\" — the decider is the blue hat. When the user NAMES the model that "
+        "must arbitrate, give its catalogue key in `decider` (find it with list_ai_models): it is "
+        "honoured, or the result says why not — tell the user either way.")
+    line = f"\n- {DELEGATE_TOOL}(task, domain, tasks, agents, decide, options, decider): {description}"
     task_property = {'type': 'string',
                      'description': 'The complete task, understandable without this conversation.'}
     domain_property = {'type': 'string', 'enum': domains}
@@ -1930,18 +1937,23 @@ def _delegate_tool() -> tuple:
                                                                 'domain': domain_property}}},
             'agents': {'type': 'array', 'items': domain_property},
             'decide': {'type': 'string', 'enum': list(DECISION_MODES)},
-            'options': {'type': 'array', 'items': {'type': 'string'}}}}}}
+            'options': {'type': 'array', 'items': {'type': 'string'}},
+            'decider': {'type': 'string',
+                        'description': 'Catalogue key of the arbiter the user named, if any.'}}}}}
     return line, spec
 
 
-def _chosen_decider_key(user) -> str:
-    """Clé de l'arbitre CHOISI (`council_decider`, réglage de l'assistant), '' en « auto »."""
+def _chosen_decider_key(user, named: str = '') -> str:
+    """Clé de l'arbitre CHOISI, '' en « auto » : celui que la DEMANDE nomme (`named`, validé par
+    `_delegate_wave`), sinon le réglage de l'assistant (`council_decider`)."""
     from wama.common.utils.auto_model import is_auto
+    if named:
+        return named
     chosen = assistant_settings(user).get('council_decider') if user is not None else None
     return '' if is_auto(chosen) else str(chosen)
 
 
-def _sub_agent_candidates(user, council: bool = False) -> tuple:
+def _sub_agent_candidates(user, council: bool = False, decider: str = '') -> tuple:
     """(lot, clés distantes admises) d'un sous-agent : le lot de l'assistant outillé
     (`agent_candidates`) tel que l'admet le tirage automatique (`allowed_cloud_keys` — le profil dit
     jusqu'où une requête sort), l'abonnement retiré (sa boucle ignore les bornes d'un sous-agent).
@@ -1956,7 +1968,7 @@ def _sub_agent_candidates(user, council: bool = False) -> tuple:
     if council:
         cloud = development_models.dev_cloud_keys(user)
         lot = development_models.development_candidates(user)
-        chosen = _chosen_decider_key(user)
+        chosen = _chosen_decider_key(user, decider)
         lot = [k for k in lot if k != chosen]
     else:
         # « Cloud si WAMA est saturé » (2026-12-14) : ses distants entrent au LOT, comme pour le
@@ -1966,7 +1978,8 @@ def _sub_agent_candidates(user, council: bool = False) -> tuple:
     return [k for k in lot if k.partition(':')[0] not in excluded], cloud
 
 
-def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = False) -> list:
+def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = False,
+                     decider: str = '') -> list:
     """Les COULOIRS d'une vague de sous-agents (`WAMA_HARNESS §7.4` étape 2 bis, décision de Fabien
     du 29/10) : un par SERVEUR — une source du catalogue —, au plus `count`. Le premier est le
     modèle du tour ; les suivants sont le TIRAGE COMMUN rejoué en écartant les sources déjà prises,
@@ -2002,7 +2015,7 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
     parent_local = provider in _LOCAL_PROVIDERS
     parent_key = turn_model_key(provider, llm_model)
     try:
-        lot, cloud = _sub_agent_candidates(user, council=council)
+        lot, cloud = _sub_agent_candidates(user, council=council, decider=decider)
     except Exception:
         logger.debug("[ai_chat] couloirs de sous-agents indisponibles — un seul", exc_info=True)
         return [parent]
@@ -2042,7 +2055,8 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
     return lanes or [parent]
 
 
-def _decider_lane(user, provider, llm_model, exclude: set, failed=()) -> tuple | None:
+def _decider_lane(user, provider, llm_model, exclude: set, failed=(),
+                  decider: str = '') -> tuple | None:
     """(fournisseur, modèle) du DÉCIDEUR : le tirage commun au curseur « Qualité » sur les
     candidats du concile (`_sub_agent_candidates(council=True)`), HORS des modèles qui ont donné un
     avis (`exclude`) — un juge LLM favorise ses propres réponses —, et DISTANT quand il y en a (la
@@ -2059,13 +2073,16 @@ def _decider_lane(user, provider, llm_model, exclude: set, failed=()) -> tuple |
     est appelé sans outil (`_synthesise` : tour sans outil → `wama_tools=False`).
 
     `failed` : les arbitres déjà en échec dans cette vague, choisi compris — le remplaçant se tire
-    hors d'eux, comme le remplaçant d'un agent (2026-12-08)."""
-    chosen = _chosen_decider_key(user)
+    hors d'eux, comme le remplaçant d'un agent (2026-12-08).
+
+    `decider` : l'arbitre que la DEMANDE nomme (2026-12-19, M9), déjà admis par `_delegate_wave` —
+    il prime sur le réglage, pour cette vague seulement."""
+    chosen = _chosen_decider_key(user, decider)
     if chosen and chosen not in failed:
         return _lane_of(chosen)
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
-        lot, cloud = _sub_agent_candidates(user, council=True)
+        lot, cloud = _sub_agent_candidates(user, council=True, decider=decider)
         others = [k for k in lot if k not in exclude and k not in failed]
         key = _draw_key(user, [k for k in others if is_cloud_key(k)] or others, cloud, 100)
         if key is not None:
@@ -2102,7 +2119,7 @@ def _lane_of(key: str) -> tuple:
     return SOURCE_PROVIDERS.get(source, source), model_id or None
 
 
-def _replacement_lane(user, taken: set, council: bool = False) -> tuple | None:
+def _replacement_lane(user, taken: set, council: bool = False, decider: str = '') -> tuple | None:
     """Le couloir qui REMPLACE un agent en panne ou sans réponse (2026-11-04, épreuve du council
     sur les pipelines imbriqués : deux agents sur cinq perdus — connexion coupée, « busy » —, un
     troisième sans réponse, et aucun remplacé). Le tirage commun rejoué AU MOMENT de la panne, donc
@@ -2121,7 +2138,7 @@ def _replacement_lane(user, taken: set, council: bool = False) -> tuple | None:
         return None
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
-        lot, cloud = _sub_agent_candidates(user, council=council)
+        lot, cloud = _sub_agent_candidates(user, council=council, decider=decider)
         free = [k for k in lot if k not in taken]
         remote = [k for k in free if is_cloud_key(k)]
         local_lane = any(not is_cloud_key(k) for k in taken)
@@ -2191,10 +2208,12 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         suffix = _VOTE_SUFFIX.format(options=' | '.join(options))
         tasks = [{**t, 'task': f"{str(t.get('task') or '').strip()}{suffix}"}
                  if str(t.get('task') or '').strip() else t for t in tasks]
+    # L'arbitre NOMMÉ par la demande (M9) : admis par la porte commune, ou refusé en le disant.
+    decider, decider_refused = _named_decider(user, args.get('decider'), decide)
     # Le décideur est un sous-agent de plus : sa place se réserve avant la vague.
     room = max(budget - (decide in ('synthesis', 'review')), 0)
     kept, dropped = tasks[:room], tasks[room:]
-    lanes = _sub_agent_lanes(user, provider, llm_model, len(kept), council=council)
+    lanes = _sub_agent_lanes(user, provider, llm_model, len(kept), council=council, decider=decider)
     if council and len(kept) > 1 and len(set(lanes)) < 2:
         return ({'error': _COUNCIL_NEEDS_MODELS.format(
             lanes=', '.join(turn_model_key(*lane) or '?' for lane in lanes))}, [], {})
@@ -2219,7 +2238,7 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         replaced = None
         if 'error' in result:
             with lock:
-                spare = _replacement_lane(user, taken, council=council)
+                spare = _replacement_lane(user, taken, council=council, decider=decider)
                 if spare is not None:
                     taken.add(turn_model_key(*spare))
                     lanes.append(spare)
@@ -2244,6 +2263,8 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
                     result.get('model', ''), [step['tool'] for step in steps],
                     'échec' if 'error' in result else 'rapport rendu')
     tool_result = {'reports': reports}
+    if decider_refused:
+        tool_result['decider_refused'] = decider_refused
     if dropped:
         tool_result['not_run'] = _DELEGATIONS_EXHAUSTED.format(limit=MAX_DELEGATIONS_PER_TURN)
     if not reports or all('error' in r for r in reports):
@@ -2272,18 +2293,18 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
                for i, report in enumerate(reports) if 'error' not in report}
         failed, decision = [], None
         for _ in range(DECIDER_ATTEMPTS):
-            decider = _decider_lane(user, provider, llm_model, sat, failed)
-            if decider is None:
+            lane = _decider_lane(user, provider, llm_model, sat, failed, decider)
+            if lane is None:
                 break
             decision, entry, decider_usage = _synthesise(
-                user, question, anonymised, lane=decider,
+                user, question, anonymised, lane=lane,
                 depth=depth, deadline=deadline, reviews=reviews)
             trace.append(entry)
             _add_usage(usage, decider_usage)
             if 'error' not in decision:
                 break
-            failed.append(turn_model_key(*decider))
-            logger.info("[ai_chat] décideur en échec : %s", decider)
+            failed.append(turn_model_key(*lane))
+            logger.info("[ai_chat] décideur en échec : %s", lane)
         if decision is None:
             decision = {'error': _NO_ARBITER}
         elif 'error' in decision:
@@ -2296,6 +2317,25 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
             decision['ranking'] = ranking
         tool_result['decision'] = decision
     return tool_result, trace, usage
+
+
+def _named_decider(user, value, decide) -> tuple:
+    """(clé admise, refus dit) de l'arbitre que la DEMANDE nomme (`decider` de la délégation,
+    2026-12-19 — `WAMA_QUALITE §10.13` M9). La porte est celle du choix d'un modèle de conversation
+    (`check_chat_model` : le catalogue, les clés et le profil du compte), la même que le réglage
+    `council_decider` ; un arbitre sans décision à rendre (`decide` absent ou vote) est refusé lui
+    aussi. Rend ('', '') sans arbitre nommé."""
+    key = str(value or '').strip()
+    if not key:
+        return '', ''
+    if decide not in ('synthesis', 'review'):
+        reason = "seule une décision `synthesis` ou `review` a un arbitre."
+    else:
+        error, _code = check_chat_model(user, key)
+        if not error:
+            return key, ''
+        reason = error.rstrip('.') + '.'
+    return '', _DECIDER_REFUSED.format(key=key, reason=reason)
 
 
 def _add_usage(total: dict, more: dict) -> None:

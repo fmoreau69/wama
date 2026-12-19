@@ -3110,9 +3110,9 @@ le passé.*
   **Surface outils courante** (couche factuelle auto-générée, ROADMAP §16.9 ①) :
 
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
-- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **204** — transverses : 125 · surfaces hors catalogue : 45 · apps de WAMA : 34
-- Outils décrits (`tool_descriptions()`, dérivé) : **204/204**
-- Arguments documentés (types/choix/bornes/défauts) : **706**
+- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **207** — transverses : 127 · surfaces hors catalogue : 46 · apps de WAMA : 34
+- Outils décrits (`tool_descriptions()`, dérivé) : **207/207**
+- Arguments documentés (types/choix/bornes/défauts) : **710**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :

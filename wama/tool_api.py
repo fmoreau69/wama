@@ -1029,6 +1029,39 @@ def set_brick_keys(user, brick: str, action: str = '', keys: list = None) -> dic
 
 
 @tool_effect(WRITE)
+def set_overlay_layers(user, layers: dict = None) -> dict:
+    """
+    Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
+    (boxes, contours, labels, confidence, track number, zone, and what an app adds: distance,
+    speed, TTC… in the cam_analyzer). The choice is this user's, the same on every overlay of
+    every page, like the buttons on an overlay. It never changes a result.
+
+    Args:
+        layers: {layer key: true | false | null} — null puts the layer back to its default.
+                Empty: only list the layers and what is shown.
+
+    Returns:
+        {"layers": [{key, label, group, default, shown}], "message"} or {"error"}.
+    """
+    # La brique COMMUNE (`common/utils/overlay_layers`) : la validation et la garde au compte sont
+    # celles des boutons de la surcouche — rien n'est redit ici.
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    from wama.common.utils.overlay_layers import all_layers, resolve, save_user_layers, user_layers
+    if layers:
+        problems = save_user_layers(user, layers)
+        if problems:
+            return {'error': 'Couches refusées : ' + ' ; '.join(problems)}
+    shown = resolve(user_layers(user))
+    return {'layers': [{'key': key, 'label': layer.label, 'group': layer.group,
+                        'default': layer.default, 'shown': shown[key]}
+                       for key, layer in all_layers().items()],
+            'message': ("Couches enregistrées pour votre compte — les surcouches ouvertes les "
+                        "prennent au prochain chargement de la page." if layers
+                        else "Couches de surcouche et ce que vous en montrez.")}
+
+
+@tool_effect(WRITE)
 def reset_page_layout(user, page: str) -> dict:
     """
     Put the layout of a page back to its default, for this user — what "Par défaut" does in the
@@ -8038,6 +8071,33 @@ def _discussion_to_delete(args: dict, user) -> bool:
     return row is not None and not conversation_store.in_use(user, row)
 
 
+@tool_effect(WRITE)
+def set_my_assistant_model(user, model_key: str) -> dict:
+    """
+    Change the model YOU (the assistant) think with for this user — when the user NAMES the model
+    that must lead the conversation ("use Qwen4", "switch to Albert"). Find its catalogue key with
+    list_ai_models first; 'auto' gives the choice back to the automatic draw.
+
+    Honoured from the user's NEXT message: this turn already runs on its model (the model of a
+    turn is drawn before the request is read). Refused with the reason when the catalogue, the
+    user's API keys or their profile do not open it. Tell the user either way. To name the ARBITER
+    of a council, give `decider` to the delegation tool instead.
+
+    The same durable setting as the web selector, `!modele` of the channels and
+    `POST /api/v1/assistant/model/` (`assistant_engine.set_chat_model`, validated by
+    `check_chat_model`) — `WAMA_QUALITE §10.13` M9, 2026-12-19.
+    """
+    if not getattr(user, 'is_authenticated', False):
+        return {'error': "Changer le modèle de l'assistant demande un compte identifié."}
+    from wama.common.services.assistant_engine import set_chat_model
+    result = set_chat_model(user, str(model_key or ''))
+    if 'error' in result:
+        return {'error': f"Modèle non retenu : {result['error']}"}
+    return {'model': result['model'],
+            'message': (f"Modèle de l'assistant : {result['model']} — à partir du prochain message ; "
+                        "ce tour reste sur le modèle qui l'a commencé.")}
+
+
 @tool_effect(WRITE, approval='Supprimer la discussion', when=_discussion_to_delete)
 def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str = '') -> dict:
     """
@@ -8641,6 +8701,7 @@ TOOL_REGISTRY = {
     'list_my_memories': list_my_memories,
     'list_my_discussions': list_my_discussions,
     'manage_my_discussion': manage_my_discussion,
+    'set_my_assistant_model': set_my_assistant_model,
     # Ce que le navigateur du compte a vu échouer (T4, 2026-12-01) — `common/services/page_errors`.
     'get_my_page_errors': get_my_page_errors,
     # …et les autres pages du compte, chacune par la brique de sa page (2026-10-14).
@@ -8798,6 +8859,7 @@ TOOL_REGISTRY = {
     'add_page_brick':         add_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
     'set_brick_keys':         set_brick_keys,
+    'set_overlay_layers':     set_overlay_layers,
     'list_studio_pipelines':  list_studio_pipelines,
     'run_studio_pipeline':    run_studio_pipeline,
     'get_studio_run_status':  get_studio_run_status,
@@ -8864,6 +8926,7 @@ TOOL_APP_OVERRIDE = {
     'remove_page_brick':   None,
     'add_page_brick':      None,
     'set_brick_keys':      None,
+    'set_overlay_layers':  None,
     # Ouvrir une page : transverse — le droit est celui de la PAGE, décidé dans le corps par la
     # brique de navigation (même décision que le menu).
     'open_page':           None,
@@ -8886,6 +8949,8 @@ TOOL_APP_OVERRIDE = {
     'get_my_calendar':       None,
     'list_my_discussions':   None,
     'manage_my_discussion':  None,
+    # The model the assistant thinks with for the caller (2026-12-19, M9) : their own setting.
+    'set_my_assistant_model': None,
     'list_my_notifications': None,
     'list_my_shares':        None,
     # La SUPERVISION (2026-12-02) : transverse — ce qui attend le compte, tous domaines ; chaque
