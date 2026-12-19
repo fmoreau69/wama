@@ -775,6 +775,12 @@ _STACK_STATE_JS = """() => {
         const r = el.getBoundingClientRect();
         panels[id] = {
             sections: [...el.querySelectorAll('.wama-brick-section')].map(s => s.dataset.slot),
+            // Réduites en BANDE (B17, marche 2) : leur hauteur, celle de leur titre montré, leur
+            // corps montré ou non.
+            reduced: [...el.querySelectorAll('.wama-brick-section.is-reduced')].map(s => s.dataset.slot),
+            heights: Object.fromEntries([...el.querySelectorAll('.wama-brick-section')].map(s => {
+                const head = s.querySelector(':scope > .wama-brick-head'), body = s.querySelector(':scope > .wama-brick-body');
+                return [s.dataset.slot, [s.offsetHeight, head ? head.offsetHeight : 0, body ? body.offsetHeight : 0]]; })),
             // Gardé à l'écran = rangé dans le cadre FIXE des bords (2026-10-27), pas fixe lui-même.
             docked: el.dataset.docked || '', fixed: !!el.closest('.wama-dock-frame')
                 && getComputedStyle(el.closest('.wama-dock-frame')).position === 'fixed',
@@ -1131,9 +1137,25 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 and abs(row_height(b) - low) <= 2 and abs(row_height(a) - row_height(b)) <= 1,
                 f"la ligne prend la taille de son premier panneau, pas du plus grand "
                 f"({row_height(b)} / {row_height(a)} px, premier {low} px, {kept.get('docked')})")
+        # RÉDUITE EN BANDE (B17, marche 2, 2026-12-19) : dans cette ligne basse, la pile n'a pas la
+        # place de ses deux briques — celle dont la part tombe sous le minimum ne montre plus que
+        # son titre (il en gardait 16 px de corps illisible, mesuré), et rend sa place à l'autre ;
+        # la ligne rendue à la page, elle se rouvre.
+        sizes = (a.get('heights') or {})
+        squeezed = [s for s in a.get('sections') or [] if s in (a.get('reduced') or [])]
+        verdict(squeezed and all(sizes[s][1] > 0 and sizes[s][2] == 0 for s in squeezed)
+                and all(sizes[s][2] > 0 for s in a.get('sections') or [] if s not in squeezed)
+                and len(squeezed) < len(a.get('sections') or []),
+                f"une pile trop basse : la brique sous le minimum réduite à son titre, l'autre "
+                f"garde son corps ({a.get('sections')}, réduites {squeezed}, [section, titre, corps] "
+                f"{sizes})")
         press(third, 'fa-thumbtack')
         pick('Dans la page')
         settle('rendre à la page')
+        back = state()['panels'].get(first) or {}
+        verdict(back.get('sections') == a.get('sections') and not back.get('reduced'),
+                f"la ligne défaite, la pile reprend sa hauteur : la bande se rouvre "
+                f"({back.get('sections')}, réduites {back.get('reduced')}, {back.get('heights')})")
 
         # Le GLISSER-DÉPOSER (2026-10-27, Fabien : « par simple drag&drop aux extrémités de la
         # zone centrale, on visualise directement si l'élément va se fixer ») : les mêmes gestes
@@ -2286,6 +2308,40 @@ def _joint_gesture(page, app, queue, entry, verdict):
             f"{app} : Maj tenue, la frontière se décolle, la card ne suit pas ({held})")
 
 
+#: La brique `id` du centre : réduite en bande ou non, la hauteur de son titre et de son corps
+#: montrés, et ce qu'en dit la liste de la disposition (`bricks()`).
+_BAND_STATE_JS = """(id) => {
+    const s = document.querySelector('.wama-centre-grid .wama-brick-section[data-slot="' + id + '"]');
+    if (!s) return null;
+    const head = s.querySelector(':scope > .wama-brick-head'), body = s.querySelector(':scope > .wama-brick-body');
+    const row = (window.WamaLayout.page().bricks() || []).filter(r => r.id === id)[0] || {};
+    return {reduced: s.classList.contains('is-reduced'), head: head ? head.offsetHeight : 0,
+            body: body ? body.offsetHeight : 0, listed: !!row.reduced}; }"""
+
+
+def _band_gesture(page, app, queue, lock, verdict):
+    """RÉDUIRE EN BANDE (B17, marche 2, 2026-12-19 — Fabien : « une brique UI trop réduite devient une
+    sorte d'onglet qui porte juste son titre ») : la file ramenée à une rangée ne montre plus que son
+    titre, figée comme modifiable ; rendue à quatre rangées, elle se rouvre. Par le geste nommé
+    (`move`), celui de la poignée et de l'assistant."""
+    band = lambda: page.evaluate(_BAND_STATE_JS, queue)  # noqa: E731
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 12, 'h': 1}])
+    page.wait_for_timeout(900)
+    low = band() or {}
+    verdict(low.get('reduced') and low.get('listed') and low.get('head', 0) > 0 and low.get('body') == 0,
+            f"{app} : la file ramenée à une rangée, réduite à son titre ({low})")
+    lock()
+    frozen = band() or {}
+    verdict(frozen.get('reduced') and frozen.get('head', 0) > 0 and frozen.get('body') == 0,
+            f"{app} : figée, la bande garde son titre ({frozen})")
+    lock()
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 12, 'h': 4}])
+    page.wait_for_timeout(900)
+    high = band() or {}
+    verdict(not high.get('reduced') and not high.get('listed') and high.get('body', 0) > 0,
+            f"{app} : rendue à quatre rangées, la file se rouvre ({high})")
+
+
 def _centre_gestures(page, url, app, domains, stored, verdict):
     """Les gestes de `check_centre_layout` sur la page `url` ; un geste impossible est un verdict rouge.
     `domains` : les liens de domaine de l'app (`navigation.domain_links`), vide pour un seul domaine."""
@@ -2370,6 +2426,9 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
             _joint_gesture(page, app, queue, entry, verdict)
             page.click('.wama-layout-banner [data-page-layout="reset"]')
             page.wait_for_timeout(900)
+        _band_gesture(page, app, queue, lock, verdict)
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        page.wait_for_timeout(900)
         lock()
         page.wait_for_timeout(500)
         unfit = state()['unfit']

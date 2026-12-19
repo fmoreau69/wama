@@ -176,6 +176,7 @@
             var rec = { slot: slot, def: def, el: el, section: section, head: head, body: body,
                         brick: {}, zone: zone, place: placeIn(zone, place) };
             frames[slot.id] = rec;
+            watchBand(el);
             if (placed) putSolo(slot.id, rec.place, gridOf(zone));
             return rec;
         }
@@ -215,8 +216,8 @@
         // `fill` suit son contenu et c'est la page qui défile.
         // Une rangée ÉPINGLÉE à un bord garde la règle d'avant (l'emplacement le déclare, `slot.fit`) :
         // elle prend la hauteur de son premier panneau (Fabien, 2026-10-28), et une `content` qui y
-        // rétrécissait écrasait la pile voisine (`check_surface_stack`, 2026-12-19) — ce que tiendra
-        // le seuil minimum → bande (marche 2), pas encore posé.
+        // rétrécissait écrasait la pile voisine (`check_surface_stack`, 2026-12-19) — la brique qui y
+        // tombe sous le minimum se réduit désormais à son titre (`syncBands`, ci-dessous).
         function followsContent(rec) {
             var node = rec.el.gridstackNode;
             if (rec.resizing || !node || !node.grid) return false;
@@ -291,6 +292,44 @@
                 new global.MutationObserver(function () { watch(); refit(rec); })
                     .observe(rec.body, { childList: true });
             }
+        }
+
+        // ── RÉDUITE EN BANDE (B17, marche 2, 2026-12-19 — Fabien y tient) : sous sa taille minimale,
+        // une brique ne montre que sa barre de titre ; on l'agrandit, elle se rouvre. La règle est
+        // celle de l'interface (`WamaLayout.reduces`, `bandsOf`), lue de la place que son PANNEAU
+        // reçoit — seule, sa hauteur ; dans une pile, la part de son poids —, jamais de sa taille du
+        // moment, que la réduction change : réduite dans une pile, elle rend sa place aux autres
+        // (CSS). Une rangée ÉPINGLÉE prend la hauteur de son premier panneau : une pile posée à côté
+        // d'un panneau bas y gardait 16 px de corps illisible (48 px, `check_surface_stack`), elle y
+        // montre son titre. Relue quand un panneau change de taille, de pile, ou se fige.
+        var bandsQueued = false;
+        var bandWatch = global.ResizeObserver ? new global.ResizeObserver(function () { queueBands(); }) : null;
+        function queueBands() {
+            if (bandsQueued) return;
+            bandsQueued = true;
+            (global.requestAnimationFrame || global.setTimeout)(syncBands);
+        }
+        /** Le panneau `el` (une brique seule ou une pile) : sa taille se suit. */
+        function watchBand(el) {
+            var content = el.querySelector('.grid-stack-item-content');
+            if (bandWatch && content) bandWatch.observe(content);
+            queueBands();
+        }
+        function syncBands() {
+            bandsQueued = false;
+            var reduced = {};
+            var follows = function (id) { return !!frames[id] && followsContent(frames[id]); };
+            containers().forEach(function (key) {
+                var content = containerEl(key).querySelector('.grid-stack-item-content');
+                var height = content ? content.clientHeight : 0;
+                var list = layout.stacks[key];
+                (list ? Layout.bandsOf(list, height, CELL_HEIGHT, follows)
+                      : Layout.reduces(height, CELL_HEIGHT, follows(key)) ? [key] : [])
+                    .forEach(function (id) { reduced[id] = true; });
+            });
+            Object.keys(frames).forEach(function (id) {
+                frames[id].section.classList.toggle('is-reduced', !!reduced[id]);
+            });
         }
 
         // ── EMPILER des briques en UN panneau : la brique IMBRIQUÉE, commune à tout moteur depuis le
@@ -376,6 +415,7 @@
             place.id = list[0].id;
             g.makeWidget(el, place);
             shells[list[0].id] = el;
+            watchBand(el);
             return el;
         }
         /** Retire un panneau de sa zone (sans détruire ses briques) : rend sa place et sa zone. */
@@ -407,6 +447,7 @@
                 syncShown();
                 pins.apply();
                 persistLayout();
+                queueBands();                    // une pile change : la part de chacune aussi
             },
         });
 
@@ -744,6 +785,8 @@
                 var place = hiddenPlaces[groupOf(s.id) || s.id] || frames[s.id].place;
                 return Object.assign({ id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
                          removed: isRemoved(s.id), added: !!s.added, empty: frames[s.id].section.hidden,
+                         // Réduite à sa barre de titre (`syncBands`).
+                         reduced: frames[s.id].section.classList.contains('is-reduced'),
                          w: place.w, h: place.h },
                          // Ce que la brique refuse : l'interface le fait respecter aux gestes nommés.
                          Layout.limitsOf(s));
@@ -891,6 +934,7 @@
             showFrozen(layout.frozen);
             refitAll();                          // figée, un titre sans outils se masque
             pins.apply();                        // rendue modifiable, un panneau épinglé reste immobile
+            queueBands();
             persistLayout();
             emit('layout', { frozen: layout.frozen });
             emit('resize');

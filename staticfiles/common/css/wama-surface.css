@@ -46,6 +46,14 @@
 .wama-surface-panel.is-frozen .wama-brick-head:not(.has-tools) { display: none; }
 .wama-surface-page.is-frozen .wama-brick-title, .wama-centre-grid.is-frozen .wama-brick-title,
 .wama-surface-panel.is-frozen .wama-brick-title { font-weight: 500; color: var(--wama-edit-muted); }
+/* RÉDUITE EN BANDE (B17, marche 2, 2026-12-19, `WamaLayout.reduces`) : sous sa taille minimale, la
+   brique ne montre que sa barre de titre — figée aussi, sans quoi plus rien ne la nommerait ; dans une
+   pile, elle rend sa place aux autres. */
+.wama-brick-section.is-reduced > .wama-brick-body { display: none; }
+.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
+.wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools),
+.wama-centre-grid.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools),
+.wama-surface-panel.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools) { display: flex; }
 
 /* Panneau ÉPINGLÉ en haut ou en bas de la fenêtre (2026-10-26) : il ne défile plus avec la page.
    Calé entre les deux volets (les marges communes `--wama-left-gutter` / `--wama-right-gutter`,

@@ -1385,6 +1385,49 @@ class LayoutInterfaceTest(SimpleTestCase):
                       layout)
         self.assertIn('rows = Math.min(rows, MAX_ROWS);', layout, 'the server refuses a place past the ceiling')
 
+    def test_under_its_minimum_a_brick_shows_its_title_only_and_a_pile_judges_each_by_its_share(self):
+        """REDUCE TO A BAND (B17, step 2 of the order of 2026-12-19 ; Fabien, 2026-12-13 : « a UI
+        brick reduced too far becomes a kind of tab carrying just its title », height first). The
+        minimum lies between a place of ONE row (room for its title alone) and one of TWO (its title
+        and a row of body — the transport, measured : 46 px of body) ; a brick that follows its
+        content is never reduced (its height IS its content : a queue's bar fits on one row). In a
+        pile each brick is judged on the share its weight WOULD get, never on its current size, which
+        the reduction changes : a pile beside a low pinned panel kept 16 px of unreadable body (48 px
+        measured, `check_surface_stack`). The engine asks the interface, watches every panel's size,
+        and hides the body by CSS — the title stays shown on a frozen page."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout, row = 46;
+            return {
+                below: L.BAND_BELOW,
+                one: L.reduces(34, row, false), two: L.reduces(78, row, false),
+                squeezed: L.reduces(48, row, false), follows: L.reduces(34, row, true),
+                hidden: L.reduces(0, row, false),
+                pile: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184, row),
+                pileFollows: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184, row,
+                                       function (id) { return id === 'objects'; }),
+                roomy: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 368, row),
+            };
+        })()''')
+        self.assertEqual(1.5, out['below'])
+        self.assertEqual([True, False, True, False, False],
+                         [out['one'], out['two'], out['squeezed'], out['follows'], out['hidden']])
+        self.assertEqual(['objects'], out['pile'])
+        self.assertEqual([], out['pileFollows'])
+        self.assertEqual([], out['roomy'])
+        layout = _js(LAYOUT_JS)
+        for shown in ("(list ? Layout.bandsOf(list, height, CELL_HEIGHT, follows)",
+                      ": Layout.reduces(height, CELL_HEIGHT, follows(key)) ? [key] : [])",
+                      "frames[id].section.classList.toggle('is-reduced', !!reduced[id]);",
+                      "frames[slot.id] = rec;\n            watchBand(el);",
+                      "shells[list[0].id] = el;\n            watchBand(el);",
+                      "reduced: frames[s.id].section.classList.contains('is-reduced'),"):
+            self.assertIn(shown, layout)
+        css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
+        self.assertIn('.wama-brick-section.is-reduced > .wama-brick-body { display: none; }', css)
+        self.assertIn('.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
+        self.assertIn('.wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools)', css)
+
     def test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still(self):
         """The MAGNETISM (Fabien, 2026-12-19) : two bricks side by side share their border — the
         neighbour follows the edge one drags, its opposite edge staying put ; a gap between them

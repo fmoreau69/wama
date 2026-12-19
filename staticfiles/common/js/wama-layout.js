@@ -1325,6 +1325,35 @@
         return !!(slot && slot.fit) || chosen !== 'page';
     }
 
+    // ── RÉDUIRE en bande (B17, marche 2 de l'ordre du 2026-12-19 ; Fabien, 2026-12-13 : « comme
+    // dans Ableton Live, une brique UI trop réduite devient une sorte d'onglet qui porte juste son
+    // titre » — il y tient). Sous sa taille MINIMALE, une brique ne montre plus que sa barre de
+    // titre : son corps se masque, la place qu'elle ne prend plus va aux voisines de sa pile ; on
+    // l'agrandit, elle se rouvre. La HAUTEUR d'abord (`WAMA_VOLETS §3-ter`, « la hauteur
+    // d'abord ») : la bande est horizontale. Rien ne se garde de plus — la réduction se LIT de la
+    // taille, que la disposition garde déjà.
+    /** Le minimum, en rangées de la grille : une place d'UNE rangée n'a la place que de son titre,
+     *  une place de DEUX a celle du titre et d'une rangée de corps (le transport, mesuré : 46 px
+     *  de corps). La frontière passe entre les deux, pour une part de pile ou une rangée épinglée,
+     *  dont la hauteur ne compte pas en rangées. */
+    var BAND_BELOW = 1.5;
+    /** La brique, haute de `height` px dans une grille de rangées de `cell` px, se RÉDUIT-ELLE en
+     *  bande ? Jamais celle qui suit son contenu (`follows`) : sa hauteur EST son contenu (la barre
+     *  d'une file tient sur une rangée). Pure. */
+    function reduces(height, cell, follows) {
+        return !follows && height > 0 && height < BAND_BELOW * (cell || 46);
+    }
+    /** Les briques RÉDUITES d'une pile haute de `height` px qui partage sa hauteur par poids
+     *  (`list` : `[{id, h}]`, `h` le poids) — d'après la part que chacune RECEVRAIT, pas sa taille
+     *  du moment, que la réduction change (la bande rend sa place aux autres). `follows(id)` : la
+     *  brique suit-elle son contenu ? Rend la liste des ids réduits, dans l'ordre de la pile. Pure. */
+    function bandsOf(list, height, cell, follows) {
+        var total = (list || []).reduce(function (s, e) { return s + (e.h > 0 ? e.h : 1); }, 0) || 1;
+        return (list || []).filter(function (e) {
+            return reduces(height * (e.h > 0 ? e.h : 1) / total, cell, follows ? follows(e.id) : false);
+        }).map(function (e) { return e.id; });
+    }
+
     // ── Les FRONTIÈRES JOINTES — le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS
     // §3-ter`) : « deux briques juxtaposées suivent la frontière que l'on déplace ; si un espace est
     // présent entre les deux, seul le bord que l'on déplace bouge ». Il remplace « aucun espace vide »
@@ -1420,7 +1449,7 @@
         fromStored: fromStored, toStored: toStored,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, DETACH_KEY: DETACH_KEY,
+        follows: follows, DETACH_KEY: DETACH_KEY, BAND_BELOW: BAND_BELOW, reduces: reduces, bandsOf: bandsOf,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,

@@ -2414,7 +2414,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
 | B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
 | B16 | Trois formes à ne pas confondre : la brique réduite (bande à titre vertical), le groupe superposé (onglets à titres horizontaux), le menu d'une app finalisée (barre d'onglets à gauche, une OPTION du groupe, figée par le cadenas) | DOC:1971-1977 |
-| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ⏳ le seuil minimum → bande | DOC:1978-1983, DOC:2022 |
+| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ✅ le seuil minimum → bande, en hauteur, le même jour (`WamaLayout.reduces`) ; ⏳ en largeur (décision sur la finesse de la grille) | DOC:1978-1983, DOC:2022 |
 | B18 | Onglets de l'aperçu = briques d'aperçu de chaque process, superposées (acté) ; la barre des étapes est une brique à part | DOC:1897-1898, DOC:2051-2053 |
 | B19 | Densité = préréglage d'agencement de la brique « card » (Détaillé, Affiné, Compact comme préréglages système, des variantes par état), rendu en CSS pour toute la file, jamais calculé card par card en JS | DOC:1940-1947, DOC:2026-2028 |
 | B20 | Généraliser : tout agencement est le préréglage d'une brique composée (page, file, card), rangé dans `PageLayout` sous la clé de la brique | DOC:1948-1949 |
@@ -2954,8 +2954,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     l'appel du moteur) ; geste `_joint_gesture` du scénario `centre_layout`, 32/32 (anonymizer,
     avatarizer). Contre-épreuves ROUGES : sans le suivi, le cas V8 ; avec le moteur de HEAD, les
     deux gestes de frontière jointe dans les deux apps (28/32).
-  - **Reste de la marche 2** : la réduction en bande (la hauteur d'abord), puis lâcher sur une
-    frontière jointe insère entre les deux.
+  - **Reste de la marche 2** : la réduction en bande (la hauteur d'abord — ✅ le soir même,
+    ci-dessous), puis lâcher sur une frontière jointe insère entre les deux.
 - **Avis du concile du 2026-12-19 sur la HAUTEUR des briques** (forme `review`, 4 agents : dev,
   critique, ideas, methodology ; couloirs `albert:gemma-4-31b-it`, `ilaas:gemma-4-31b`,
   `ilaas:qwen-3.8-27b`, `albert:deepseek-v4-flash-0731` ; arbitre `albert:gpt-oss-120b`, qui n'a
@@ -3029,11 +3029,51 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **Restes** :
     - une rangée ÉPINGLÉE garde la règle d'avant (`slot.fit`). Elle prend la hauteur de son
       premier panneau, et une pile posée à côté d'un panneau bas y est écrasée : à 60 px avec
-      HEAD, juste au-dessus du seuil. C'est le seuil minimum → bande (marche 2) qui le tiendra ;
+      HEAD, juste au-dessus du seuil. C'est le seuil minimum → bande (marche 2) qui le tiendra
+      (✅ le soir même, ci-dessous : la brique écrasée y montre son titre) ;
     - le transport du composer déclare 3 rangées et en cache 24 à 29 px (mesuré, inchangé). Une
       page ne peut pas encore déclarer qu'une brique de SURFACE suit son contenu : la déclaration
       d'emplacement passerait par le générateur des jumelles (`surfaces_gen._slot`) ;
     - le moteur dockview (en attente) lit encore `slot.fit || zone === 'panel'`.
+- **✅ RÉDUIRE EN BANDE, la hauteur (marche 2) — livré le 2026-12-19.** Ordre gardé par Fabien
+  (« on garde l'ordre prévu, déroule la bande »), la hauteur d'abord comme prévu ci-dessus.
+  - **Mesuré d'abord** : sur les 8 surfaces témoins, ouvertes et figées, aucune brique déclarée
+    n'a moins d'un corps de rangée (le transport, à deux rangées : 46 px de corps, le plus bas).
+    Dans `check_surface_stack`, la pile posée à côté d'un panneau épinglé bas gardait 16 à 28 px de
+    corps illisible (48 et 61 px de brique).
+  - **La règle** vit dans l'interface, pure : `WamaLayout.reduces(hauteur, rangée, suit)` et
+    `bandsOf(pile, hauteur, rangée, suit)`. Le minimum (`BAND_BELOW`, une rangée et demie) passe
+    entre une place d'UNE rangée (la place du titre seul) et une place de DEUX (le titre et une
+    rangée de corps). Une brique qui suit son contenu n'est jamais réduite : sa hauteur est son
+    contenu (la barre d'une file tient sur une rangée). Dans une pile, chaque brique est jugée sur
+    la part que son poids RECEVRAIT, jamais sur sa taille du moment, que la réduction change.
+  - **Réduite**, une brique ne montre que sa barre de titre, figée comme modifiable (sans elle,
+    plus rien ne la nommerait) ; dans une pile elle rend sa place aux autres ; agrandie, elle se
+    rouvre. Rien de plus ne se garde : la réduction se LIT de la taille, que la disposition garde
+    déjà. La liste de la disposition le dit (`bricks()`, `reduced`).
+  - **Le moteur gridstack** suit la taille de chaque panneau (`ResizeObserver`, `syncBands`) et
+    masque le corps par CSS (`is-reduced`, `wama-surface.css`).
+  - **Mesuré après** : les mêmes 8 surfaces, ouvertes et figées, identiques à la photo d'avant
+    (hauteur, corps, ce qu'il cache : 0 différence). Scénarios : `centre_layout` 40/40, avec un
+    geste neuf `_band_gesture` (la file ramenée à une rangée, réduite à son titre, figée, puis
+    rouverte ; anonymizer, avatarizer) ; `surface_stack` 24/24 (la pile trop basse : la brique
+    sous le minimum réduite, l'autre garde son corps ; la ligne défaite, elle se rouvre) ;
+    `surface_layout` 10/10. `panel_layout` et `panel_fit` rouges, à l'identique avec le moteur de
+    HEAD : le modèle du transcriber porte une colonne `usage` non migrée (travail en cours d'une
+    autre session).
+  - **Contre-épreuves ROUGES** : la règle neutralisée, le cas V8 ; le moteur de HEAD,
+    `centre_layout` 36/40 et `surface_stack` 23/24.
+  - **Garde** : V8 `test_under_its_minimum_a_brick_shows_its_title_only_and_a_pile_judges_each_by_its_share`
+    (le minimum, la brique qui suit, la pile jugée par part, l'appel du moteur, le CSS).
+  - **Reste de la marche 2** :
+    - la bande dans la LARGEUR (le titre à la verticale). ⚠ Mesuré : une colonne de la grille
+      (12 colonnes) fait 51 px de large dans une fenêtre de 1280 px, 70 à 1500 et 105 à 1920, quand
+      une barre de titre fait 27 à 32 px de haut. Une bande d'une colonne serait deux à quatre fois
+      plus large qu'un onglet d'Ableton. Une grille plus fine (48 colonnes : 13 à 26 px) changerait
+      toutes les places déclarées (`surfaces.py`, le générateur des jumelles) et gardées
+      (`PageLayout`, les réglages des comptes). **Décision de Fabien attendue** ;
+    - lâcher sur une frontière jointe insère entre les deux ;
+    - le moteur dockview (en attente) n'applique pas encore la règle.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
