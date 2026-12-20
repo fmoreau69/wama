@@ -255,8 +255,15 @@ def listing_fingerprint(folder) -> dict:
 # PUBLIE (`model_installer.published_mismatches`). Le jeu arrive dans `incoming/` (zone de DÉPÔT de
 # l'arborescence décidée le 2026-12-01), et ne se range sous `sources/` qu'entier et vérifié.
 
-#: Adresse d'un jeu du Hub, telle que la porte `body.source.origin`.
-HUB_DATASETS = 'https://huggingface.co/datasets/'
+def hub_datasets() -> str:
+    """Adresse d'un jeu du Hub, telle que la porte `body.source.origin` — l'adresse DÉCLARÉE de la
+    source (`external_sources`, son domicile), pas l'adresse effective qu'un miroir peut remplacer :
+    une origine de manifeste est une identité publique (revérification du 2026-12-20 : elle était
+    recopiée ici)."""
+    from wama.common.external_sources import HUGGINGFACE, get
+    return f"{get(HUGGINGFACE).base.rstrip('/')}/datasets/"
+
+
 #: Zone de dépôt du partage : un jeu y arrive, puis se range.
 INCOMING = 'incoming'
 #: Ce que la librairie du Hub pose dans un dossier de téléchargement : son état, pas le jeu.
@@ -270,9 +277,10 @@ def hub_origin(manifest: dict) -> tuple:
     import re
     source = _source(manifest)
     origin = str(source.get('origin') or '').rstrip('/')
-    if not origin.startswith(HUB_DATASETS):
+    hub = hub_datasets()
+    if not origin.startswith(hub):
         return '', f"origine hors du Hub ({origin or 'aucune'}) : la route ne sait tirer qu'un jeu du Hub"
-    repo = origin[len(HUB_DATASETS):]
+    repo = origin[len(hub):]
     if repo.count('/') != 1:
         return '', f"origine {origin} : « organisation/jeu » attendu"
     version = str(source.get('version') or '')
@@ -354,6 +362,10 @@ def acquire(key: str, *, user=None, apply: bool = False, corpus: dict = None, ro
     if published is None:
         return {'ok': False, 'error': f"fichiers publiés de {repo}@{revision[:8]} illisibles "
                                       "(dépôt injoignable ou accès refusé)"}
+    if not published:
+        # Revérification du 2026-12-20 : une liste vide passait toutes les vérifications — rien de
+        # faux, rien d'absent — et rangeait un dossier vide comme un jeu.
+        return {'ok': False, 'error': f"{repo}@{revision[:8]} ne publie aucun fichier : rien à ranger"}
     plan = {'repo': repo, 'revision': revision, 'files': len(published),
             'bytes': sum((s.lfs['size'] if getattr(s, 'lfs', None) else s.size) or 0 for s in published),
             'target': str(target)}
@@ -381,7 +393,7 @@ def acquire(key: str, *, user=None, apply: bool = False, corpus: dict = None, ro
         if _is_access_refusal(e):
             return {'ok': False, 'reason': 'gated', 'staging': str(staging),
                     'error': f"{repo} est à accès contrôlé : le compte du jeton doit avoir accepté "
-                             f"ses conditions sur {HUB_DATASETS}{repo} (jeton : Profil → Clés d'API)"}
+                             f"ses conditions sur {hub_datasets()}{repo} (jeton : Profil → Clés d'API)"}
         return {'ok': False, 'staging': str(staging), 'error': f"{type(e).__name__}: {e}"}
     received = _received(staging)
     wrong, unknown = published_mismatches(staging, received, published)

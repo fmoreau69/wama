@@ -198,11 +198,12 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     `task` (2026-12-20, décision de Fabien : « remplace DEFAULT_MODEL par le tirage commun ») : le
     modèle d'une TÂCHE de langage tiré pour `user` hors de tout select — le traducteur commun
     (`translator.TranslatorService`, tâche `translation`). Le même tirage, borné à la tâche, avec
-    les distants que le profil ouvre ; un généraliste n'y entre qu'avec une note pour la tâche
+    les distants que le profil ouvre (au niveau « cloud si WAMA est saturé », ceux qu'il ouvre quand
+    le local tiré est saturé) ; un généraliste n'y entre qu'avec une note pour la tâche
     (`model_selector._secondary_task_readings`). Il rend le modèle retenu LOCAL compris — aucun
     funnel local ne décide d'une tâche —, '' quand le catalogue n'en propose aucun. `report` (le
     tirage d'une tâche) : rempli par le sélecteur — étage, phrase, modèles considérés —, ce que la
-    photo des tirages lit (`draw_snapshot`, famille `service`)."""
+    photo des tirages lit (`draw_snapshot`, famille `service`) ; un tirage qui lève y laisse `error`."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
@@ -215,7 +216,12 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud = allowed_cloud_keys(user, automatic=True)
         if task:
+            # Le niveau « cloud si WAMA est saturé » : ses distants n'entrent que si le local tiré est
+            # saturé (`relieved_by_cloud`) — passés ici, puisque le domaine n'est pas un select qui les
+            # déclare (revérification du 2026-12-20).
+            from wama.model_manager.services.cloud_models import saturation_cloud_keys
             key = resolve_model_choice(AUTO, spec={'task': task}, cloud_keys=list(cloud or []),
+                                       saturation_keys=saturation_cloud_keys(user),
                                        user=user, fallback='',
                                        **({'report': report} if report is not None else {}))
             return '' if is_auto(key) else str(key or '')
@@ -224,8 +230,12 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
         key = resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
                                    cloud_keys=cloud, user=user)
         return key if key in set(cloud) else ''
-    except Exception:
+    except Exception as exc:
         logger.debug('[llm_utils] tirage du modèle de langage indisponible', exc_info=True)
+        if report is not None:
+            # L'appelant retombe sur son repli ; la photo des tirages, elle, doit voir que le tirage a
+            # levé (revérification du 2026-12-20 : il ressemblait à un repli voulu).
+            report['error'] = f'{type(exc).__name__}: {exc}'
         return ''
 
 

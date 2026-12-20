@@ -671,6 +671,7 @@ class TranslationBenchTest(TestCase):
         entry = mock.Mock(model_key='ollama:translator', pk=11, execution='local')
         account = mock.Mock(is_authenticated=True)
         with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
                 mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
             measure = bench._bench_translation(entry, self.reference, user=account)
             speed.assert_not_called()          # without --record, the draw reads nothing new
@@ -692,6 +693,16 @@ class TranslationBenchTest(TestCase):
         self.assertEqual(4, bench._items_read(row.detail))
         self.assertEqual(bench.TRANSLATION_OBJECT, next(
             k for k, v in bench.REPLAY.items() if v == 'translation'))
+        # Like every bench that loads a LOCAL model (revérification du 2026-12-20) : refused, and
+        # said, under `WAMA_GPU_SAFE_MODE` ; a remote one loads nothing here and is still measured.
+        with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=True):
+            with self.assertRaisesRegex(RuntimeError, 'WAMA_GPU_SAFE_MODE'):
+                bench._bench_translation(entry, self.reference, user=account)
+            from wama.model_manager.models import EXECUTION_CLOUD
+            remote = mock.Mock(model_key='ilaas:translator', pk=12, execution=EXECUTION_CLOUD)
+            self.assertIn('fr-en/1', bench._bench_translation(remote, self.reference,
+                                                              user=account)['per_item'])
 
     def test_the_translation_bench_draws_translators_and_measures_remote_ones_for_an_account(self):
         from wama.model_manager.models import EXECUTION_CLOUD
@@ -701,7 +712,11 @@ class TranslationBenchTest(TestCase):
         missing = mock.Mock(is_downloaded=False, execution='local')
         with mock.patch.object(bench, 'models_for_task', return_value=[local, remote, missing]) as task:
             self.assertEqual([local, remote], bench.translation_candidates('ref.json'))
-        self.assertEqual('translation', task.call_args.args[0])
+            # One rule for what the bench can run (revérification du 2026-12-20 : written three times).
+            self.assertEqual([local, remote], bench.ocr_candidates('ref.json'))
+            self.assertEqual([local, remote], bench.runnable_for_task('ocr', secondary=True))
+        self.assertEqual(('translation', 'ocr', 'ocr'), tuple(c.args[0] for c in task.call_args_list))
+        self.assertTrue(task.call_args.kwargs['secondary'])
         for table in (bench.ACCOUNT_BOUND, bench.RECORDING, bench.SAMPLING, bench.GROUND_TRUTH):
             self.assertIn('translation', table)
 

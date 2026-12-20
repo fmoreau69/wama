@@ -203,11 +203,16 @@ class RemoteCallForTheUserTest(SimpleTestCase):
                               ({'ilaas:gemma-4-31b'}, 'ilaas:gemma-4-31b')):
             with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
                        return_value=opened), \
+                    patch('wama.model_manager.services.cloud_models.saturation_cloud_keys',
+                          return_value={'albert:relief'}), \
                     patch('wama.common.utils.auto_model.resolve_model_choice',
                           return_value=drawn) as draw:
                 self.assertEqual(drawn, llm_utils.drawn_llm(_User(), task='translation'))
             self.assertEqual({'task': 'translation'}, draw.call_args.kwargs['spec'])
             self.assertEqual(sorted(opened), sorted(draw.call_args.kwargs['cloud_keys']))
+            # Revérification du 2026-12-20 : the « cloud when WAMA is saturated » level is honoured —
+            # no select declares it here, so the draw receives it from the profile.
+            self.assertEqual({'albert:relief'}, set(draw.call_args.kwargs['saturation_keys']))
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \
                 patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
             self.assertEqual('', llm_utils.drawn_llm(_User(), task='translation'))

@@ -99,3 +99,11 @@ class DrawSnapshotTest(TestCase):
         self.assertEqual('ollama:translator-test:1b', drawn['chosen'], drawn)
         self.assertTrue(drawn['stage'], 'the report of the draw reaches the photo')
         self.assertEqual(2, entry.call_count, 'drawn through the entry point the service uses')
+        # Revérification du 2026-12-20 : a draw that raises under the brick's fallback is noted with
+        # its error — it looked like a chosen local translator.
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                        side_effect=RuntimeError('catalogue unreadable')):
+            shot = draw_snapshot.take(accounts=[user], families=['service'], states=['rest'])
+        broken = shot['draws']['service|translator|snapshot_translator|rest|-']
+        self.assertEqual((translator.LOCAL_MODEL, 'RuntimeError: catalogue unreadable'),
+                         (broken['chosen'], broken.get('error')))

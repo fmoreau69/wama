@@ -5,7 +5,6 @@ l'appellent. Ce qui est tenu : le passthrough, le modèle désigné par une CLÉ
 locale gouvernée pour `ollama:*`, `chat_with_catalog_model` sinon, avec la clé de l'utilisateur),
 l'ancien nom nu accepté, l'aperçu au fil des morceaux, et un cache qui distingue les modèles.
 """
-import re
 import shutil
 from pathlib import Path
 from unittest import mock
@@ -560,54 +559,16 @@ class OneTranslationPathTest(SimpleTestCase):
     THIRD_PARTY_TRANSLATORS = ('deep_translator', 'googletrans', 'argostranslate', 'deepl',
                                'libretranslatepy', 'translate')
 
-    #: Une app JUMELLE (`wama/<app>_NN/`, gitignorée) recopie la glu de sa source : elle suit la
-    #: source à sa régénération (`app_sandbox substitute <jumelle> backends`), c'est la source qu'on lit.
-    TWIN = re.compile(r'^[a-z_]+_\d\d$')
-
-    def _importers(self, root):
-        import ast
-        found = []
-        for path in Path(root).rglob('*.py'):
-            relative = path.relative_to(root).parts
-            if (relative and self.TWIN.match(relative[0])) or any(
-                    part.startswith(('venv', '.')) or part == 'vendor' for part in relative):
-                continue
-            try:
-                tree = ast.parse(path.read_text(encoding='utf-8'))
-            except (SyntaxError, UnicodeDecodeError):
-                continue
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                elif isinstance(node, ast.ImportFrom) and not node.level:
-                    names = [node.module or '']
-                else:
-                    continue
-                if any(name.split('.')[0] in self.THIRD_PARTY_TRANSLATORS for name in names):
-                    found.append(f'{path}:{node.lineno}')
-        return found
-
     def test_no_code_translates_through_a_third_party_library(self):
-        from django.conf import settings
-        base = Path(settings.BASE_DIR)
-        self.assertEqual([], [hit for root in ('wama', 'wama_lab', 'wama_data')
-                              for hit in self._importers(base / root)])
-
-    def test_the_describer_translates_through_the_common_translator_with_the_account(self):
-        from wama.describer.backends import text_backend
-        account, said = object(), []
-        with mock.patch.object(translator.TranslatorService, 'translate',
-                               return_value={'ok': True, 'text': 'Un chat.', 'model': 'm'}) as run, \
-                mock.patch.object(translator.TranslatorService, '__init__',
-                                  return_value=None) as built:
-            self.assertEqual('Un chat.', text_backend.translate_to_french('A cat.', said.append,
-                                                                          user=account))
-        built.assert_called_once_with(user=account)
-        self.assertEqual(('A cat.', 'auto', 'fr'), run.call_args.args)
-        with mock.patch.object(translator.TranslatorService, 'translate',
-                               return_value={'ok': False, 'error': 'refusé'}):
-            self.assertEqual('A cat.', text_backend.translate_to_french('A cat.', said.append))
-        self.assertIn('refusé', said[-1])
+        """The walk and the reading are the library inventory's (`library_index.code_files`, its
+        import cache) : the sandbox twins — copies of their source — and the vendored engines are
+        already pruned there (revérification du 2026-12-20 : this guard had its own walker)."""
+        from wama.common.services import library_index
+        banned = set(self.THIRD_PARTY_TRANSLATORS)
+        self.assertEqual([], sorted(str(path) for path in library_index.code_files()
+                                    if library_index._modules_du_fichier(path) & banned))
+    # The Describer's own use (its account carried from the worker to the translator) is held in
+    # its module : `describer/tests_pipeline.VideoCardRunTest` (revérification du 2026-12-20).
 
 
 class _TwinCtx:

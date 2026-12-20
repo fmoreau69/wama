@@ -540,7 +540,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (37) :
+- **API publique** (38) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -567,7 +567,8 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `score_page(scorer, tests: list, text: str) -> list` — `[(test, réussi)]` d'une page : ses tests, plus le test de page non vide que le banc ajoute à
   - `ocr_scores(judged: list) -> dict` — Les parts de tests réussis : `all` (hors page non vide, la note du banc), par catégorie de
   - `page_families(ref: dict, entries: list) -> dict` — `{famille: [chemins des pages]}` des pages mesurées dont la catégorie appartient à une famille
-  - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
+  - `runnable_for_task(task: str, *, secondary: bool=False) -> list` — Les modèles de `task` que le banc peut faire tourner : installés en local, et ceux servis par
+  - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue que le banc peut faire tourner (`runnable_for_task`).
   - `read_translation_reference(sample: str) -> dict` — Une référence de traduction : `format` (`dataset_formats.TRANSLATION_READERS`), `root` (le
   - `sampled_by_pair(entries: list, pairs: list, limit: int) -> list` — L'échantillon régulier (`_sampled`) pris DANS chaque paire, `limit` étant le total : autant de
   - `translation_candidates(sample: str) -> list` — Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
@@ -2530,7 +2531,7 @@ Posture et domaine de l'assistant (science, design, dev) + rappel du contexte de
 
 ### Traduction de texte
 
-Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache (clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de l'utilisateur, locale par la voie Ollama gouvernée. Défaut (2026-12-19, décision de Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` (translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn 127.0.0.1:8005, à la demande, dans la liste des services ; squelette commun des services, aucun tenant : le modèle est à l'Ollama hôte, que le gouverneur décharge lui-même) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : `translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app déclare la spécialité `translation` (`options_resolution`)
+Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache (clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de l'utilisateur, locale par la voie Ollama gouvernée. Sans modèle désigné (2026-12-20, décision de Fabien) : pour un compte connu, le TIRAGE COMMUN de la tâche `translation` (`drawn_translator` → `llm_utils.drawn_llm(task=…)` : notes FLORES+, distants que son profil ouvre au tirage automatique), `LOCAL_MODEL` (translategemma) sans compte, quand le tirage ne rend rien, et en REPLI d'un tiré refusé ou muet — jamais d'un modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn 127.0.0.1:8005, à la demande, dans la liste des services ; squelette commun des services, aucun tenant : le modèle est à l'Ollama hôte, que le gouverneur décharge lui-même) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : `translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app déclare la tâche `translation` (`options_query.task` ; la spécialité `options_resolution` jusqu'au 2026-12-20)
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
@@ -3206,7 +3207,7 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
-- **API publique** (18) :
+- **API publique** (19) :
   - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
   - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
   - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
@@ -3221,6 +3222,7 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
   - `write_report(measure: dict) -> Path`
   - `read_report() -> dict` — Le dernier rapport de présence, ou `{}` : la page dit alors « pas encore vérifié ».
   - `listing_fingerprint(folder) -> dict` — `{files, bytes, listing_sha256}` d'un dossier : l'empreinte de sa LISTE (chemin et taille de
+  - `hub_datasets() -> str` — Adresse d'un jeu du Hub, telle que la porte `body.source.origin` — l'adresse DÉCLARÉE de la
   - `hub_origin(manifest: dict) -> tuple` — `(dépôt, révision)` d'un jeu publié sur le Hub, ou `('', raison)` : la route ne tire qu'une
   - `provenance_card(manifest: dict, repo: str, revision: str, count: int) -> str` — Le `README.wama.md` d'un jeu acquis, écrit DEPUIS son manifeste (rien n'y est saisi à part).
   - `acquire(key: str, *, user=None, apply: bool=False, corpus: dict=None, root=None, say=logger.info) -> dict` — Tire le jeu `key` tel que son manifeste le déclare, le vérifie, le range — ou, sans `apply`,

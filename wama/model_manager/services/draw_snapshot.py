@@ -267,6 +267,10 @@ def take(accounts=None, families=None, states=None, cursors=CURSOR_POSITIONS) ->
                         shots[label] = {'chosen': chosen or '', 'stage': report.get('stage', ''),
                                         'basis': report.get('basis', ''),
                                         'considered': considered}
+                        if report.get('error'):
+                            # Un tirage qui lève SOUS une brique qui retombe sur son repli (le
+                            # traducteur commun) : le repli est noté, et l'erreur avec lui.
+                            shots[label]['error'] = report['error']
     return {'taken_at': datetime.now().isoformat(timespec='seconds'),
             'states': {s: MACHINE_STATES[s] for s in states},
             'cursors': list(cursors), 'accounts': [account_label(u) for u in accounts],

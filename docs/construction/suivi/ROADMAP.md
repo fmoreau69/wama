@@ -3160,7 +3160,7 @@ Middleware active la langue selon UserProfile.preferred_language
 | pièce | état | à écrire |
 |---|---|---|
 | **Moteur de rendu** (lookup `.mo`, `{% trans %}`, `gettext`, `makemessages`/`compilemessages`) | ✅ **fourni par Django** | **rien** — il n'y a jamais eu de code à produire ici |
-| **Cerveau de traduction** (ce qui remplira les `.po`) | ✅ **ÉCRIT** — `common/utils/translator.py` : `TranslatorService` (translategemma:12b via `llm_chat`), cache Django 30 j clé sha256, découpage ~4000 c, **glossaire « ne pas traduire »**, passthrough si source == cible. Plus `common/utils/lang_routing.py` (décideur) | **rien** — il est déjà utilisé en runtime par la traduction IN |
+| **Cerveau de traduction** (ce qui remplira les `.po`) | ✅ **ÉCRIT** — `common/utils/translator.py` : `TranslatorService` (translategemma:12b via `llm_chat` au relevé ; depuis le 2026-12-20, modèle TIRÉ par la tâche `translation` pour le compte, translategemma en repli — `WAMA_LLM §2bis`), cache Django 30 j clé sha256, découpage ~4000 c, **glossaire « ne pas traduire »**, passthrough si source == cible. Plus `common/utils/lang_routing.py` (décideur) | **rien** — il est déjà utilisé en runtime par la traduction IN |
 | **Plomberie de locale** | ⏳ **absente, mais MINUSCULE** : `LOCALE_PATHS` + dossier `locale/`, un middleware qui pose la langue depuis `preferred_language`, et un pilote `translate_po` (aucune commande de ce nom dans `common/management/commands/`) | ~1 j au total (cf. table d'étapes) |
 | **LE CORPUS** — les `{% trans %}` à poser, puis les traductions à produire | ⏳ **c'est 95 % du chantier** : **2 gabarits sur 128** taggés, 3 fichiers Python, et le générateur d'apps qui en fabrique de nouveaux non taggés à chaque régénération | **3-6 semaines** |
 
@@ -3322,6 +3322,9 @@ produire le prompt optimisé directement dans la langue/format du modèle cible)
 > carte langue par modèle + hook pré-génération (`prompt_pipeline`, `PROMPT_TARGETS`), outil
 > `translate_text` ; 🔄 l'app est née au bac à sable (`translator_01`, `d82cd006`), promotion ⏳ ;
 > ⏳ `enrich_prompt` en outil, brancher `translate_output()`, réglage de langue de sortie.
+> ✅ *(2026-12-20)* le MODÈLE du traducteur n'est plus figé : la traduction est une tâche mesurée
+> (chrF sur FLORES+, `bench --task translation`), et le traducteur commun la TIRE pour le compte
+> (`drawn_translator`) — `WAMA_LLM §2bis`, `WAMA_QUALITE §10.13`. ⏳ paires au-delà de fr↔en.
 
 | Étape | Effort | Fichier / Note |
 |-------|--------|----------------|

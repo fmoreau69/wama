@@ -3510,18 +3510,6 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   résultat, arbitre tiré) ; le modèle du TOUR par l'outil `set_my_assistant_model` (le réglage
   durable du sélecteur web, de `!modele` et de l'API v1), qui dit qu'il vaut à partir du message
   suivant — le modèle d'un tour est tiré avant la lecture de la demande.
-- ⚠ Relevé en passant, pas à moi : `tests_task_skeleton_contract.test_no_glue_composes_its_output_place_by_hand`
-  rouge sur HEAD (`avatarizer/workers.py::_restore_face`, `67ec0a489`/`2745d2840`) ;
-  `tests_inspecteur_registre` rouge sur `_supervision.html` (sans l'hôte de l'inspecteur).
-
----
-
-## Voir aussi
-- `docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F4b` — le plan acté de la
-  qualification nocturne comparative (source de ce document, non recopiée)
-- `docs/construction/suivi/ROADMAP.md §16.5` (garde-fous), `§16.7` (ordre, `RunOutcome`),
-  `§16.2 « llmfit »` (ce qui a été retenu et retiré de l'outil tiers)
-- `docs/construction/ia/WAMA_LLM.md` — les leviers (skills, contrats, RAG, routage) et l'état
 - 🔄 **La TRADUCTION, tâche mesurée (2026-12-20, décision de Fabien : « oui pour la tâche
   translation et FLORES+ »)** — ✅ la tâche `translation` (`ModelTask.TRANSLATION`, tag Hugging Face,
   catégorie `nlp`) : tâche PRINCIPALE de translategemma (qui portait jusque-là la spécialité
@@ -3535,7 +3523,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   phrase par le traducteur COMMUN (`TranslatorService`, modèle désigné, sans cache, compte pour un
   distant — `ACCOUNT_BOUND`), jugée par chrF (`sacrebleu`) ; l'item est la phrase (`100 − chrF`), le
   chrF du corpus par paire voyage au détail ; rangé (`TranslationBench`, `REPLAY`), donc M1–M3 le
-  reprennent sans rien de plus. Les PAIRES et les langues sont des données de la référence (`pairs`,
+  reprennent — pour un modèle LOCAL : un distant n'est pas rejoué (⚠ plus bas). Les PAIRES et les langues sont des données de la référence (`pairs`,
   `files`) : le multilingue (au-delà de fr↔en, demandé par Fabien pour plus tard) n'est pas du code.
   ✅ le lecteur `flores_jsonl` (`dataset_formats.TRANSLATION_READERS`), le sujet `text` des jeux.
   ✅ FLORES+ entré par la ROUTE des jeux (`datasets.acquire`, `manage.py acquire_dataset` —
@@ -3576,6 +3564,46 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   bloc « la traduction est une TÂCHE ».
   ⚠ Le rejeu par la mesure (`replay_bench_task`) ne passe pas de compte : un modèle DISTANT n'y entre
   pas plus que pour l'OCR (écart d'avant, non élargi ici).
+  **Revérification du 2026-12-20 (relecteur à contexte neuf, chaque écart confronté au code)** —
+  ✅ ramenés : la règle « le banc peut faire tourner ce modèle » écrite trois fois (`bench.py`, OCR,
+  traduction, modèles nommés en secondaire) → `bench.runnable_for_task` ; le banc de traduction ne
+  lisait pas `WAMA_GPU_SAFE_MODE` (seul banc local dans ce cas) ; le tirage de la tâche n'honorait
+  pas le niveau « cloud si WAMA est saturé » (`drawn_llm(task=…)` passe désormais
+  `saturation_cloud_keys`) ; la garde « une seule voie de traduction » avait son propre parcours du
+  code (→ `library_index.code_files`), et celle du Describer ne jouait pas le worker (→
+  `describer/tests_pipeline`) ; `datasets.acquire` rangeait un dépôt qui ne publie AUCUN fichier, et
+  recopiait l'adresse du Hub (→ `hub_datasets()`, l'adresse déclarée de la source) ; un tirage qui
+  lève sous le repli du traducteur ressemblait, à la photo, à un translategemma voulu (→ `error`
+  porté par le rapport du tirage et noté par `draw_snapshot`).
+  ⏳ restent, nommés :
+  1. **`sacrebleu` n'est pas déclaré par la route** — au venv comme dépendance seulement
+     (`perception_models`, NeMo), sans manifeste `library` ni ligne de `requirements` ; le banc
+     l'importe directement (`bench._bench_translation`). Précédent : `rapidfuzz` a le sien.
+  2. **Le modèle du traducteur n'est ni nommé à la ligne du process ni passé à la route**
+     (`ctx.ensure_model`) par ses glus — le Describer (`workers._describe_step` ne nomme que le modèle
+     de vision ou de langage), comme le pipeline de prompts de toutes les apps (`WAMA_LLM §2bis`).
+  3. **Condition mesurée ≠ condition servie** : le banc traduit avec la langue SOURCE déclarée
+     (`fr`/`en`), le Describer et la recherche de la médiathèque appellent avec `auto`, sous une
+     autre consigne (`translator.py`, branche de détection) — la note FLORES+ ne la mesure pas.
+  4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
+     (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
+     conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases
+     compteraient chrF 0. Une décision avant le premier de ces modèles.
+  5. **Le tirage du service se fait AVANT le passthrough et le cache** (`TranslatorService.__init__`) :
+     ~50 ms sans distant, ~0,7 s avec — payés aussi par une recherche de médiathèque déjà en cache.
+     La clé de cache porte le modèle tiré, d'où l'ordre.
+- ⚠ Relevé en passant, pas à moi : `tests_task_skeleton_contract.test_no_glue_composes_its_output_place_by_hand`
+  rouge sur HEAD (`avatarizer/workers.py::_restore_face`, `67ec0a489`/`2745d2840`) ;
+  `tests_inspecteur_registre` rouge sur `_supervision.html` (sans l'hôte de l'inspecteur).
+
+---
+
+## Voir aussi
+- `docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F4b` — le plan acté de la
+  qualification nocturne comparative (source de ce document, non recopiée)
+- `docs/construction/suivi/ROADMAP.md §16.5` (garde-fous), `§16.7` (ordre, `RunOutcome`),
+  `§16.2 « llmfit »` (ce qui a été retenu et retiré de l'outil tiers)
+- `docs/construction/ia/WAMA_LLM.md` — les leviers (skills, contrats, RAG, routage) et l'état
   mesuré de la chaîne de prompt ; `§5` ligne 12 pour le QC mort
 - `docs/construction/ia/WAMA_MEMORY.md §7bis` — captation des gestes (`RunOutcome`)
 - `docs/construction/ia/WAMA_APPRENTISSAGE.md` — déclarer / déclencher / réingérer, A2-A4, simulateur

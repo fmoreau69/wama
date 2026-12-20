@@ -313,6 +313,17 @@ class AcquireTest(_FakeShare):
         self.assertEqual(datasets.listing_fingerprint(target), result['fingerprint'])
         self.assertEqual([], list((self.root / datasets.INCOMING).iterdir()))
 
+    def test_a_revision_that_publishes_nothing_puts_nothing_in_place(self):
+        """Revérification du 2026-12-20 : an empty list passed every check (nothing wrong, nothing
+        missing) and put an empty folder in place as a dataset."""
+        result, pulled = self.acquire(served={}, published={})
+        self.assertFalse(result['ok'])
+        self.assertIn('aucun fichier', result['error'])
+        pulled.assert_not_called()
+        self.assertFalse((self.root / 'sources/pub/aaaaaaaa').exists())
+        # The address it reads is the one the Hub source declares (`external_sources`).
+        self.assertEqual('https://huggingface.co/datasets/', datasets.hub_datasets())
+
     def test_without_apply_it_only_says_the_plan(self):
         result, pulled = self.acquire(apply=False)
         self.assertEqual((True, 2), (result['dry_run'], result['files']))

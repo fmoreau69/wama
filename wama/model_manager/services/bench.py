@@ -1311,12 +1311,19 @@ def page_families(ref: dict, entries: list) -> dict:
     return found
 
 
-def ocr_candidates(sample: str) -> list:
-    """Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
-    télécharger — leur accès se règle par compte, `--user`)."""
+def runnable_for_task(task: str, *, secondary: bool = False) -> list:
+    """Les modèles de `task` que le banc peut faire tourner : installés en local, et ceux servis par
+    un fournisseur (rien à télécharger — leur accès se règle par compte, `--user`). Une règle, lue par
+    les candidats de l'OCR, de la traduction et des modèles nommés en tâche secondaire (revérification
+    du 2026-12-20 : elle était écrite trois fois)."""
     from wama.model_manager.models import EXECUTION_CLOUD
-    return [m for m in models_for_task(ModelTask.OCR.value, installed_only=False)
+    return [m for m in models_for_task(task, installed_only=False, secondary=secondary)
             if m.is_downloaded or m.execution == EXECUTION_CLOUD]
+
+
+def ocr_candidates(sample: str) -> list:
+    """Les modèles d'OCR du catalogue que le banc peut faire tourner (`runnable_for_task`)."""
+    return runnable_for_task(ModelTask.OCR.value)
 
 
 def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0, user=None,
@@ -1413,7 +1420,9 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
 TRANSLATION_PROTOCOL = 'sentence_chrf_v1'
 TRANSLATION_OBJECT = 'TranslationBench'
 TRANSLATION_METRIC = 'translation_chrf_gap'
-#: La librairie qui calcule chrF (installée par la route, manifeste `library`).
+#: La librairie qui calcule chrF. ⚠ Revérification du 2026-12-20 : elle n'est au venv que comme
+#: DÉPENDANCE (`perception_models`, NeMo), sans manifeste `library` propre ni ligne de
+#: `requirements` — ⏳ la déclarer par la route (`WAMA_QUALITE §10.13`, « La TRADUCTION, tâche mesurée »).
 TRANSLATION_SCORER = 'sacrebleu'
 #: L'unité du temps appris : le caractère du texte source, comme une synthèse vocale.
 TRANSLATION_UNIT = 'char'
@@ -1464,9 +1473,7 @@ def sampled_by_pair(entries: list, pairs: list, limit: int) -> list:
 def translation_candidates(sample: str) -> list:
     """Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
     de conversation, qui l'exerce en secondaire, entre par son nom (`run_bench(models=…)`)."""
-    from wama.model_manager.models import EXECUTION_CLOUD
-    return [m for m in models_for_task(ModelTask.TRANSLATION.value, installed_only=False)
-            if m.is_downloaded or m.execution == EXECUTION_CLOUD]
+    return runnable_for_task(ModelTask.TRANSLATION.value)
 
 
 def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
@@ -1477,8 +1484,14 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     import hashlib
 
     from sacrebleu.metrics import CHRF
+    from wama.common.services.resource_governor import gpu_safe_mode
     from wama.common.utils.translator import TranslatorService
+    from wama.model_manager.models import EXECUTION_CLOUD
 
+    # Comme l'OCR : un modèle LOCAL se charge sur la carte, refusé EN LE DISANT sous
+    # `WAMA_GPU_SAFE_MODE` (revérification du 2026-12-20 : seul banc local qui ne le lisait pas).
+    if entry.execution != EXECUTION_CLOUD and gpu_safe_mode():
+        raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de traduction refusé")
     ref = read_translation_reference(sample)
     if record:
         keep_other_set(entry, TRANSLATION_OBJECT, TRANSLATION_METRIC, ref.get('name'))
@@ -1718,11 +1731,9 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, **option
         # Fabien : « on pourra évaluer en interne dans WAMA pour le tirage auto ») — installé, ou
         # servi par un fournisseur. Sans `--models`, le banc reste celui des spécialistes : il ne
         # lance pas en silence chaque modèle de conversation qui voit.
-        from wama.model_manager.models import EXECUTION_CLOUD
         known = {m.model_key for m in candidates}
-        candidates = candidates + [
-            m for m in models_for_task(task, installed_only=False, secondary=True)
-            if m.model_key not in known and (m.is_downloaded or m.execution == EXECUTION_CLOUD)]
+        candidates = candidates + [m for m in runnable_for_task(task, secondary=True)
+                                   if m.model_key not in known]
         candidates = [m for m in candidates if m.name in wanted or m.model_key in wanted]
         # Un modèle NOMMÉ que la tâche n'a pas pour candidat se dit (2026-12-06 : deux modèles de
         # langue à vision demandés au banc de lecture ont été passés sans un mot).

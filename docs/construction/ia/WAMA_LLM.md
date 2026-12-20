@@ -1577,9 +1577,13 @@ modèle DÉSIGNÉ (la card du Translator) ne se remplace jamais. La réponse dit
 compte. Le traducteur local a son SERVICE (`wama/common/translation/`, 127.0.0.1:8005, à la demande,
 dans la liste des services du model manager ; `INFRA_WSL_VS_WINDOWS §Carte des services`). Gardes :
 `tests_translator` (`DefaultTranslatorTest`, `TranslationServiceClientTest`), `tests_vram_governance`
-(tenant du service, dérivé du script). ⏳ Le tirage « Auto » de l'app Translator reste au domaine
+(tenant du service, dérivé du script). ~~⏳ Le tirage « Auto » de l'app Translator reste au domaine
 `specialization: translation` (translategemma seul) : y ouvrir les généralistes distants relève de la
-marche 2 (choix par la note).
+marche 2 (choix par la note).~~ ✅ Soldé le 2026-12-20 : le Translator tire par la TÂCHE
+`translation`, un généraliste y entre par sa note FLORES+ (bloc « la traduction est une TÂCHE »
+ci-dessous). ⏳ La spécialité elle-même n'a plus de déclarant (aucun manifeste ne la porte, la
+découverte l'écrit vide) mais son chemin vit encore (`auto_model.RESOLUTION_KEYS`,
+`model_selector._specialization_ok`) : la retirer est une décision (revérification du 2026-12-20).
 
 **⭐ 2026-12-19 — cartographie de TOUTE la traduction de WAMA** (demande de Fabien : « cartographier
 partout où il y a de la traduction dans WAMA et tout porter sur le service de traduction — on ne va
@@ -1599,10 +1603,13 @@ Hors traduction, et laissés tels quels : un texte RÉDIGÉ directement dans une
 la langue de sortie) — c'est une consigne de rédaction, pas une traduction ; la traduction de la
 PAROLE par un modèle de transcription, que le Transcriber évite (`language` imposé).
 Garde : `tests_translator.OneTranslationPathTest` (aucun module n'importe une librairie de
-traduction tierce, par AST ; le Describer passe par le traducteur commun avec le compte) ;
+traduction tierce, par le parcours de l'inventaire des librairies `library_index.code_files`) et,
+depuis la revérification du 2026-12-20, `describer/tests_pipeline.VideoCardRunTest` (la tâche
+entière : le compte de la card va du worker au traducteur commun) ;
 contre-épreuve : l'ancien `text_backend` rend les deux tests rouges. ✅ La librairie `deep-translator`,
-sans appelant, est RETIRÉE par la route le même jour (décision de Fabien, `REMOVAL_LEDGER R308`). ⏳ Le modèle du traducteur reste fixé par `DEFAULT_MODEL` : le confier au tirage
-commun demande d'abord que la note de TRADUCTION d'un généraliste existe (§ capacités, mesure M1).
+sans appelant, est RETIRÉE par la route le même jour (décision de Fabien, `REMOVAL_LEDGER R308`). ~~⏳ Le modèle du traducteur reste fixé par `DEFAULT_MODEL` : le confier au tirage
+commun demande d'abord que la note de TRADUCTION d'un généraliste existe (§ capacités, mesure M1).~~
+✅ Soldé le 2026-12-20, ci-dessous (notes FLORES+ rangées, `DEFAULT_MODEL` retiré).
 **2026-12-20 — la traduction est une TÂCHE** (décision de Fabien : « oui pour la tâche translation
 et FLORES+ ») : `ModelTask.TRANSLATION`, tâche principale de translategemma (ex-spécialité), tâche
 SECONDAIRE de tout modèle de conversation ; le Translator tire par elle (`options_query.task`), un

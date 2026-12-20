@@ -1949,10 +1949,12 @@ MECHANISMS = (
               "(clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, "
               "découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est "
               "une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de "
-              "l'utilisateur, locale par la voie Ollama gouvernée. Défaut (2026-12-19, décision de "
-              "Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` "
-              "(translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un "
-              "modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn "
+              "l'utilisateur, locale par la voie Ollama gouvernée. Sans modèle désigné (2026-12-20, "
+              "décision de Fabien) : pour un compte connu, le TIRAGE COMMUN de la tâche "
+              "`translation` (`drawn_translator` → `llm_utils.drawn_llm(task=…)` : notes FLORES+, "
+              "distants que son profil ouvre au tirage automatique), `LOCAL_MODEL` (translategemma) "
+              "sans compte, quand le tirage ne rend rien, et en REPLI d'un tiré refusé ou muet — "
+              "jamais d'un modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn "
               "127.0.0.1:8005, à la demande, dans la liste des services ; squelette commun des "
               "services, aucun tenant : le modèle est à l'Ollama hôte, que le gouverneur décharge "
               "lui-même) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle "
@@ -1960,7 +1962,8 @@ MECHANISMS = (
               "`translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, "
               "bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, "
               "unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app "
-              "déclare la spécialité `translation` (`options_resolution`)",
+              "déclare la tâche `translation` (`options_query.task` ; la spécialité "
+              "`options_resolution` jusqu'au 2026-12-20)",
               'wama/common/utils/translator.py', 'docs/construction/suivi/ROADMAP.md §10',
               annexes=('wama/common/utils/lang_routing.py',
                        'wama/common/translation/service.py',

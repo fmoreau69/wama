@@ -597,6 +597,13 @@ comme `asr_eval_corpus`, avec les attentes longues communes (`network_retry.RATE
 Gardé par `tests_datasets_registry.AcquireTest` (contre-épreuves rouges : empreinte, reprise,
 attentes longues, révision figée, place prise). ⏳ Une origine hors du Hub (Zenodo, site d'un
 jeu, archive) : le geste la refuse en le disant ; elle entrera avec son premier jeu.
+Revérification du 2026-12-20 : ✅ une révision qui ne publie AUCUN fichier n'est plus rangée (un
+dossier vide passait toutes les vérifications) ; l'adresse du Hub que porte une origine est lue à sa
+source (`datasets.hub_datasets()`, l'adresse DÉCLARÉE d'`external_sources`), plus recopiée. ⏳ Le
+geste n'écrit pas la ligne de `MOVES.csv` que l'arborescence prévoit au rangement (« manifeste +
+MOVES.csv », ci-dessus), et l'empreinte qu'il rend se recopie à la main dans le manifeste ; ⏳
+`asr_eval_corpus` tire encore des fichiers de jeux du Hub sans les confronter à l'empreinte publiée —
+« le patron vit une fois » vaut pour un jeu rangé ENTIER, pas pour un corpus extrait.
 ✅ **FLORES+** (2026-12-20, traduction ; `WAMA_QUALITE §10.13`, « La TRADUCTION, tâche mesurée ») —
 entré par ce geste : `sources/flores_plus/678db6d4/`, accès contrôlé (conditions acceptées par le
 compte de Fabien), CC BY-SA 4.0 ; banc `benchmarks/translation_flores_plus_fr_en_v1`

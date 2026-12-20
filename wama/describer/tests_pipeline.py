@@ -304,6 +304,29 @@ class VideoCardRunTest(_Cards):
                           [(c.kwargs.get('app_id'), c.kwargs.get('field'))
                            for c in draw.call_args_list])
 
+    def test_a_french_description_is_translated_by_the_common_translator_for_the_card_account(self):
+        """2026-12-19 (Fabien : « on ne va pas laisser 2 chemins parallèles pour la traduction ») :
+        the description is translated by the common translator, FOR the card's account — its cloud
+        guard, its draw. Played through the whole run, worker included (revérification du
+        2026-12-20 : the guard called `translate_to_french` alone, so dropping the account in the
+        worker stayed green). A refused translation keeps the text, and says so."""
+        from wama.common.utils import translator
+        answer = {'ok': True, 'text': 'Une voiture rouge.', 'model': 'm'}
+        with mock.patch.object(translator.TranslatorService, '__init__', return_value=None) as built, \
+                mock.patch.object(translator.TranslatorService, 'translate',
+                                  return_value=answer) as run:
+            card = self._run(self._video(output_language='fr'))
+        self.assertTrue(built.call_args_list, 'the description was not translated')
+        self.assertEqual({self.user}, {c.kwargs.get('user') for c in built.call_args_list})
+        self.assertEqual(('auto', 'fr'), run.call_args.args[1:])
+        self.assertEqual('Une voiture rouge.', card.result_text)
+        with mock.patch.object(translator.TranslatorService, '__init__', return_value=None), \
+                mock.patch.object(translator.TranslatorService, 'translate',
+                                  return_value={'ok': False, 'error': 'refusé'}):
+            card = self._run(self._video(output_language='fr'))
+        self.assertEqual(JOB_SUCCESS, self._states(card)['describe'])
+        self.assertIn('a red car', card.result_text)
+
 
 class CardContextReadByTheProcessesTest(_Cards):
     """The documents joined to a card guide its DESCRIPTION, its summary and its coherence check
