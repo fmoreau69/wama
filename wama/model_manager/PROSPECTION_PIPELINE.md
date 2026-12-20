@@ -7517,5 +7517,54 @@ référence) ; TTS Arena V2 n'a aucun export (veille du 2026-12-13) ; Open ASR e
 sont déjà des sources ; AgentBreaking reste à lire ; `lm-eval-harness` n'est pas une source de notes
 mais un exécutant possible de la mesure interne des LLM (`WAMA_QUALITE §10.13`, décision 7).
 
-⏳ À construire (marche M8 du plan de `WAMA_QUALITE §10.13`) : l'ajustement, ses intervalles, le
-seuil de recouvrement mesuré, la photo des tirages avant/après (`draw_snapshot --compare`).
+✅ **Marche 1 construite le 2026-12-20 — l'ajustement et sa mesure, en lecture seule** (aucun
+tirage ne le lit ; module `model_manager/services/unified_index.py`, relevé `manage.py
+unified_index [--task] [--stability SEUIL]`, gardes `model_manager/tests/tests_unified_index.py`) :
+- **La place déclarée par la source** (décision 7) : la NATURE à côté du sens, sur chaque source de
+  `benchmark_sync.SOURCES` (`NATURE_CAPACITY` / `NATURE_PREFERENCE`, lue par `source_nature` ;
+  Artificial Analysis : l'indice d'intelligence des LLM est une capacité, ses Elo de médias une
+  préférence) ; l'USAGE par catégorie (`CATEGORIES[…]['usage']` : la langue des bancs de
+  transcription, `fr` / `en`). Une famille = tâche × nature × usage.
+- **Les notes brutes à l'échelle logit** par leur nature, jamais par un min-max : un pourcentage par
+  `logit(p)` (un taux d'erreur à l'envers), un Elo par `Elo · ln 10 / 400`. Les sous-notes publiées
+  par jeu (FLEURS, AMI, MLS…) sont des bancs à part entière.
+- **Le calcul** : `y = a_banc · θ_modèle + c_banc`, moindres carrés alternés, intervalle par modèle ;
+  l'ANCRAGE (marche 1) se DÉRIVE — tous les modèles notés par le plus de bancs, jamais une coupe à
+  égalité (cinq FLUX presque égaux pris par ordre alphabétique donnaient une unité minuscule et des
+  capacités à 10,9).
+- **Un modèle d'une source à l'autre** : son dépôt quand la source le publie, sinon son nom
+  normalisé sans les parenthèses de réglage. L'identité de la synchro (`_identity`) est trop
+  grossière ici (80 entrées LLM d'AA → 27 identités, 16 ambiguës ; texte→image : 3 modèles communs
+  AA ↔ Arena par l'identité, 26 par le nom). Une clé portée par deux entrées d'un même banc (deux
+  réglages d'un modèle) est écartée de ce banc.
+- **Deux bancs se relient** à `BRIDGE_MIN_PAIRS` modèles communs et `BRIDGE_MIN_CORRELATION` (la
+  règle du pont de versions) ; un banc se JUGE sur l'ajustement des AUTRES, sans lui — jugé sur un
+  ajustement qu'il avait tiré vers lui, un banc fautif faisait sortir des bancs sains à sa place.
+
+**Relevé du 2026-12-20 (sources en cache)** — 2 303 notes, 19 familles :
+
+| famille | bancs reliés | signalés | modèles | stabilité (30 % des notes communes retirées, 12 tirages) : dérive médiane / pire, en unités d'ancrage |
+|---|---|---|---|---|
+| transcription · capacité · en | 12 | Voxpopuli (0,80) | 60 | 0,18 / 0,42 |
+| transcription · capacité · fr | 7 | Linagora (moyenne 0,74, TEDx 0,58, YouTube 0,52) | 59 | 0,44 / 0,66 |
+| texte→image · préférence | 2 (AA, Arena) | — | 107 | 0,14 / 0,32 |
+| image→image · préférence | 2 | — | 80 | 0,21 / 0,38 |
+| texte→musique · préférence | 2 | — | 19 | 0,19 / 0,26 |
+| texte→vidéo · préférence | 2 (8 communs) | — | 64 | 0,39 / 1,32 |
+| image→vidéo · préférence | 2 (8 communs) | — | 66 | 1,11 / ∞ (un retrait les délie) |
+| OCR · capacité | 2 | — | 36 | 0,50 / ∞ |
+
+Le rang se garde partout (ρ de Spearman médian ≥ 0,99) ; c'est la VALEUR qui dérive. Le nombre de
+modèles communs exigé ne départage rien (3, 5, 8, 12 : mêmes résultats, les familles reliées en
+partagent bien plus) — la stabilité, si. ⚠ **Le cas déclencheur n'est PAS résolu par l'indice** :
+l'indice d'AA des LLM est une CAPACITÉ (18 notes une fois les réglages ambigus écartés), l'Elo de
+l'Arena une PRÉFÉRENCE (231) — deux familles qui ne se relient jamais (décision 1). Il faut une
+seconde source de CAPACITÉ des LLM, ou la mesure interne (M7). Les Linagora signalés : leurs
+enregistrements (TEDx, YouTube) rangent les modèles autrement que les bancs de lecture — un usage à
+part, pas une erreur, à déclarer comme tel.
+
+⏳ **Marche 2** : brancher l'indice dans `model_selector._quality_ladder` à la place des étages
+« banc unique / échelle commune / centile partagé », avec la photo des tirages avant/après
+(`draw_snapshot --compare`) ; figer et versionner l'ancrage (décision 5) ; trancher le seuil de
+STABILITÉ (proposé : dérive médiane < 0,5 unité d'ancrage, ce qui garde transcription, image,
+édition, musique et OCR, et laisse la vidéo en échelles à part) ; l'usage des sous-bancs signalés.

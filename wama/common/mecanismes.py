@@ -862,9 +862,14 @@ MECHANISMS = (
               "exact avant la famille + version ; `provenance` (indépendant / vérifié / "
               "auto-déclaré) et `matched_by` écrits avec chaque banc, rang centile réservé aux "
               "bancs indépendants ; banc mis en file À L'INSTALLATION (`queue_benchmarks`), "
-              "synchro chaque nuit, cache disque des sources",
+              "synchro chaque nuit, cache disque des sources. Depuis le 2026-12-20 (M8 marche 1, "
+              "lecture seule) : la NATURE déclarée par source (capacité / préférence) et l'INDICE "
+              "UNIFIÉ (`unified_index` : notes brutes reliées par les modèles communs, capacité par "
+              "modèle, bancs qui ne collent pas signalés, stabilité mesurée)",
               'wama/model_manager/services/benchmark_sync.py', 'docs/construction/ia/WAMA_QUALITE.md',
-              annexes=('wama/model_manager/management/commands/sync_benchmarks.py',)),
+              annexes=('wama/model_manager/management/commands/sync_benchmarks.py',
+                       'wama/model_manager/services/unified_index.py',
+                       'wama/model_manager/management/commands/unified_index.py')),
     Mechanism('internal_quality', 'Mesure interne des modèles',
               "Étage 3 qualité : ce que WAMA a MESURÉ elle-même contre une référence humaine "
               "(`ResultEvaluation`), agrégé par modèle — taux de CORPUS, échelle nommée "

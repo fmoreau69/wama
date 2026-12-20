@@ -1,0 +1,48 @@
+"""
+`manage.py unified_index` — le RELEVÉ de l'indice unifié des notes tierces (marche 1, lecture seule :
+rien n'est écrit, aucun tirage ne le lit encore). Par famille (tâche, nature, usage) : les bancs
+reliés, à part et signalés, la tête de l'indice, et avec `--stability` la stabilité mesurée aux
+seuils de recouvrement demandés (`unified_index.stability`). Décisions : `PROSPECTION_PIPELINE.md`,
+« Indice unifié » ; plan : `WAMA_QUALITE §10.13` M8.
+"""
+from django.core.management.base import BaseCommand
+
+
+class Command(BaseCommand):
+    help = "Relevé de l'indice unifié des notes tierces (lecture seule)."
+
+    def add_arguments(self, parser):
+        parser.add_argument('--task', default='', help='Une seule tâche (ex. transcription).')
+        parser.add_argument('--top', type=int, default=5, help='Modèles affichés en tête par famille.')
+        parser.add_argument('--stability', type=int, action='append', default=[], metavar='SEUIL',
+                            help='Mesurer la stabilité à ce seuil de recouvrement (répétable).')
+        parser.add_argument('--repeats', type=int, default=12)
+
+    def handle(self, *args, **opts):
+        from wama.model_manager.services import unified_index as ui
+        obs = ui.observations(cache='read')
+        for family, rows in sorted(ui.families(obs).items(), key=lambda kv: -len(kv[1])):
+            if opts['task'] and family[0] != opts['task']:
+                continue
+            result = ui.family_index(rows)
+            self.stdout.write(f"{' · '.join(p for p in family if p)} — {len(rows)} notes ; "
+                              f"reliés {len(result['linked'])}, à part {len(result['apart'])}, "
+                              f"signalés {len(result['flagged'])}")
+            for scale, r in sorted(result['flagged'].items()):
+                self.stdout.write(f"   signalé : {scale} (corrélation sans lui : "
+                                  f"{'—' if r is None else f'{r:.2f}'})")
+            fit = result['fit']
+            if not fit:
+                continue
+            names = {o['key']: o['name'] for o in rows}
+            ranked = sorted(fit['theta'].items(), key=lambda kv: -kv[1])[:opts['top']]
+            self.stdout.write(f"   {len(fit['theta'])} modèles, ancrage de {len(fit['anchor'])}")
+            for key, value in ranked:
+                self.stdout.write(f"   {value:+.2f} ± {fit['se'][key]:.2f}  {names.get(key, key)}")
+            for threshold in opts['stability']:
+                st = ui.stability(rows, threshold, repeats=opts['repeats'])
+                self.stdout.write(
+                    f"   seuil {threshold} : " + ('ne se relie pas' if st is None else
+                                                  f"dérive médiane {st['median_drift']:.3f}, pire "
+                                                  f"{st['worst_drift']:.3f}, rang ρ "
+                                                  f"{st['median_rank_correlation']}"))

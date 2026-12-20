@@ -147,8 +147,10 @@ CATEGORIES = {
     # MLS du fichier par langue — c'est ce que le transcriber fait ici), l'anglais ensuite
     # (colonne `avg` du leaderboard principal, population plus large). Un modèle mesuré sur
     # les deux porte les deux bancs (`bancs`), l'index vient du principal apparié.
-    'speech-to-text-fr': {'open_asr': 'multilingual_fr', 'open_asr_value': None},
-    'speech-to-text': {'open_asr': 'english_short', 'open_asr_value': 'avg'},
+    # `usage` (2026-12-20, `unified_index`) : la langue parlée — l'indice unifié ne relie que des
+    # bancs du même usage (décision 7 de l'« Indice unifié », `PROSPECTION_PIPELINE`).
+    'speech-to-text-fr': {'open_asr': 'multilingual_fr', 'open_asr_value': None, 'usage': 'fr'},
+    'speech-to-text': {'open_asr': 'english_short', 'open_asr_value': 'avg', 'usage': 'en'},
     # ── 2026-09-02 : les EMBEDDINGS — MTEB, résultats bruts ─────────────────────────────
     # Le jeu est DÉCLARÉ ici, et c'est le point : sans le paquet `mteb` (lourd, non
     # installé) on ne reproduit pas la moyenne officielle « MTEB(Multilingual) » ; on
@@ -169,7 +171,7 @@ CATEGORIES = {
     # (`load_linagora_asr`) : 34 modèles passés par le MÊME harnais sur sept jeux français (dont
     # SUMM-RE, des réunions). Second banc du français, après Open ASR : il ne déplace aucun index
     # existant et note ceux qu'Open ASR ne connaît pas (Kyutai, LinTO).
-    'speech-to-text-fr-linagora': {'linagora_asr': True},
+    'speech-to-text-fr-linagora': {'linagora_asr': True, 'usage': 'fr'},
     # ── 2026-10-29 : les TABLEAUX PUBLIÉS par l'auteur des modèles (`PUBLISHED_TABLES`) ────────────
     # Une catégorie par jeu et métrique : COCO boîtes, COCO masques, ImageNet top-1, COCO pose,
     # DOTA v1. Les modèles affinés (visages, plaques) n'y entrent pas : leur identité n'est pas
@@ -1727,30 +1729,45 @@ PROVENANCE_VERIFIED = 'verified'
 PROVENANCE_SELF_DECLARED = 'self_declared'
 PROVENANCES = (PROVENANCE_INDEPENDENT, PROVENANCE_VERIFIED, PROVENANCE_SELF_DECLARED)
 
+#: La NATURE d'une note (2026-12-20, `WAMA_QUALITE §10.13` décision 2 ; `PROSPECTION_PIPELINE`,
+#: « Indice unifié », décision 7 — la source déclare sa place) : une CAPACITÉ est une épreuve à bonne
+#: réponse (WER, tests de page, mAP, indice d'intelligence), une PRÉFÉRENCE un choix d'humains entre
+#: deux sorties (Elo d'arène). Elles ne se relient jamais (`unified_index`). Déclarée par source,
+#: ou par catégorie quand une source publie les deux (`'nature'` callable, comme `direction`).
+NATURE_CAPACITY = 'capacity'
+NATURE_PREFERENCE = 'preference'
+NATURES = (NATURE_CAPACITY, NATURE_PREFERENCE)
+
 SOURCES = (
     {'key': 'aa', 'label': 'Artificial Analysis', 'priority': 1,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'artificial-analysis', 'loader': lambda: load_aa(),
      'value': lambda e: e.get('value'),
      'scale': lambda e, cat: e.get('scale'),
+     # L'indice d'intelligence des LLM est une capacité ; les médias, un Elo de préférence.
+     'nature': lambda cat: (NATURE_PREFERENCE if CATEGORIES.get(cat, {}).get('aa_field') == 'elo'
+                            else NATURE_CAPACITY),
      'meta': _meta_aa},
     {'key': 'arena', 'label': 'Arena (leaderboard-dataset, CC-BY-4.0)', 'priority': 2,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'arena', 'loader': lambda: load_arena(),
      'value': lambda e: e.get('elo'),
      'scale': lambda e, cat: f'arena_elo_{CATEGORIES[cat]["arena"]}',
+     'nature': NATURE_PREFERENCE,
      'meta': _meta_arena},
     {'key': 'open_asr', 'label': 'Open ASR Leaderboard (Hugging Face, hf-audio)', 'priority': 3,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'open-asr', 'loader': lambda: load_open_asr(),
      'value': lambda e: e.get('wer'), 'direction': 'lower',
      'scale': lambda e, cat: f'open_asr_wer_{CATEGORIES[cat]["open_asr"]}',
+     'nature': NATURE_CAPACITY,
      'meta': _meta_open_asr},
     {'key': 'mteb', 'label': 'MTEB results (embeddings-benchmark/results, CC0-1.0)', 'priority': 4,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'mteb', 'loader': lambda: load_mteb(),
      'value': lambda e: e.get('score'),
      'scale': lambda e, cat: 'mteb_fr_retrieval',
+     'nature': NATURE_CAPACITY,
      'meta': _meta_mteb},
     # 2026-10-10 : DERNIÈRE priorité — une valeur auto-déclarée ne porte l'index que si aucun
     # banc indépendant n'a apparié le modèle. Sa provenance se lit PAR ENTRÉE (`verified`).
@@ -1760,6 +1777,7 @@ SOURCES = (
      'value': lambda e: e.get('value'),
      'direction': lambda e: 'lower' if e.get('lower_is_better') else 'higher',
      'scale': lambda e, cat: _hf_bench_scale(cat),
+     'nature': NATURE_CAPACITY,
      'meta': _meta_hf_bench},
     # 2026-10-29 : un harnais unique pour 34 modèles sur sept jeux français — indépendant, sauf
     # pour les modèles de son propre auteur (provenance lue par entrée).
@@ -1768,6 +1786,7 @@ SOURCES = (
      'source_name': 'linagora-asr', 'loader': lambda: load_linagora_asr(),
      'value': lambda e: e.get('value'), 'direction': 'lower',
      'scale': lambda e, cat: 'linagora_wer_fr_7_datasets',
+     'nature': NATURE_CAPACITY,
      'meta': _meta_linagora},
     # 2026-10-29 : les tableaux d'AUTEURS (`PUBLISHED_TABLES`), en dernier — leur échelle est
     # portée par l'entrée (le même jeu et la même métrique qu'un autre banc gardent SON nom :
@@ -1779,11 +1798,18 @@ SOURCES = (
      'value': lambda e: e.get('value'),
      'direction': lambda e: 'lower' if e.get('lower_is_better') else 'higher',
      'scale': lambda e, cat: e.get('scale'),
+     'nature': NATURE_CAPACITY,
      'meta': _meta_published},
 )
 
 #: Ordre de consultation — figé une fois, pas retrié à chaque modèle.
 SOURCES_BY_PRIORITY = tuple(sorted(SOURCES, key=lambda s: s['priority']))
+
+
+def source_nature(source: dict, cat: str) -> str:
+    """La nature (`NATURES`) des notes d'une source pour une catégorie — déclarée sur la source."""
+    n = source.get('nature', NATURE_CAPACITY)
+    return n(cat) if callable(n) else n
 
 
 def category_task(cat: str):
