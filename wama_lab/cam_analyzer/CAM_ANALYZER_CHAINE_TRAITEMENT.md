@@ -1044,6 +1044,26 @@ de la carte sépare la part de la POSE (fixe brut contre position recalée par l
 sur la droite de `cf6bea64` (puis de `4da52df3`, même profil 4), confronter ses passages piétons
 projetés aux mêmes passages vus par l'avant et à l'IGN, courbe d'erreur par portée ; plus tard,
 bâtiments IGN et panneaux normés comme références indépendantes.
+✅ *Mesuré le 2026-12-20* (`cf6bea64`, SAM3 droite : 2 082 images en 23 min ; lecture seule) : bord de
+contact des passages piétons SAM3, projeté par la calibration de la caméra, contre le BORD du passage
+segmenté sur l'orthophoto IGN (`ortho_markings`, 14 fenêtres sur 28 ; écart médian, appariement ≤ 8 m),
+par portée depuis la caméra, sous deux poses de la navette :
+
+| caméra | pose | 2-5 m | 5-8 m | 8-12 m | 12-20 m | 20-40 m |
+|---|---|---|---|---|---|---|
+| avant | GPS sans recalage par la voie | 2,04 | 3,35 | 2,11 | 2,01 | 1,55 (n=112) |
+| avant | recalée par la voie (⚑ ON, celle de la chaîne) | 1,24 | 0,95 | 0,90 | 1,15 | 0,83 (n=123) |
+| droite | GPS sans recalage par la voie | 4,49 | 5,39 | 5,62 | 6,04 (n=64) | — |
+| droite | recalée par la voie | 1,09 | 1,06 | 0,60 | 1,03 (n=80) | — |
+
+Lecture : sans recalage, la droite porte un biais RADIAL de −2 à −3 m que la pose recalée efface
+(+0,4 à −0,2 m) — c'était l'erreur latérale du GPS, vue dans l'axe de la caméra droite. Avec la pose
+de la chaîne, la droite place ses marquages comme l'avant (≈ 1 m, sans croissance jusqu'à 20 m) : sa
+calibration sol PROCHE n'est pas en cause. Son décrochage au-delà de 25 m (hors chaussée 48 → 60 %
+sous ⚑ `far_object_height`) reste donc à chercher dans le LOINTAIN, où aucun passage ne la contrôle
+(aucun au-delà de 20 m) : un écart de tangage invisible à 12 m croît comme le carré de la portée. ⏳
+une référence lointaine pour la droite (façades IGN, rangées de garés), et la même mesure sur
+`4da52df3` (sa ligne SAM3 droite est en attente, même profil).
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
