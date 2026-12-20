@@ -76,6 +76,15 @@ Métrique #8 — **écart à une RÉFÉRENCE géoréférencée, par portée** (`
   plateforme se lit sur toutes les caméras et baisse quand la pose est corrigée ; une erreur de CAMÉRA
   lui est propre et croît avec la portée. Née du diagnostic de la caméra droite du cam_analyzer.
 
+Métrique #9 — **écart à la chaussée LE LONG DU RAYON, par portée** (`ray_road_gap_by_range`,
+  2026-12-20) : la #7 dit qu'un mobile sort de la chaussée, pas dans quel SENS la caméra se trompe —
+  le bord le plus proche peut être celui d'une autre rue, de côté. Ici, seule la DISTANCE est en cause :
+  le rayon de la caméra vers le mobile coupe la chaussée sur des plages de portée connues de la carte
+  (`ray_road_intervals`), et un véhicule qui roule est dans l'une d'elles. L'écart signé à la plage la
+  plus proche (> 0 : la chaussée est plus loin, la caméra place trop près) est une référence de PORTÉE
+  indépendante des caméras, qui vaut au loin, là où aucun marquage ne se voit (#8). Née du diagnostic de
+  la caméra droite du cam_analyzer, sans garés lointains ni façades au pied visible.
+
 Pur (numpy) : le cœur `track_position_spread` ne dépend ni de Django ni de pandas et se teste
 hors serveur. Le wrapper `placement_spread` (FunctionSpec) l'adapte à un `TypedFrame`.
 """
@@ -413,6 +422,69 @@ def reference_gap_by_range(observations, *, bins=REFERENCE_GAP_BINS):
                     'gap_p50_m': round(float(np.median(gaps)), 2) if rows else None,
                     'gap_p90_m': round(float(np.percentile(gaps, 90)), 2) if rows else None,
                     'radial_p50_m': round(float(np.median([r for _, r in rows])), 2) if rows else None})
+    return out
+
+
+def ray_road_intervals(camera, point, footprint, *, max_m=80.0):
+    """Plages de portée (m) où le rayon caméra → point traverse la chaussée — l'entrée de la #9.
+    `camera`, `point` = (est, nord) en mètres ; `footprint` = emprise de chaussée (géométrie shapely,
+    ex. `geo.road_zones.road_zone_union`). Rend [(début, fin), …] triées, portées comptées depuis la
+    caméra jusqu'à `max_m` ; [] si le rayon ne coupe aucune chaussée."""
+    from shapely.geometry import LineString
+    ux, uy = point[0] - camera[0], point[1] - camera[1]
+    norm = float(np.hypot(ux, uy))
+    if norm == 0.0 or footprint is None or footprint.is_empty:
+        return []
+    ux, uy = ux / norm, uy / norm
+    ray = LineString([camera, (camera[0] + ux * max_m, camera[1] + uy * max_m)])
+    cut = ray.intersection(footprint)
+    parts = getattr(cut, 'geoms', [cut])
+    out = []
+    for part in parts:
+        if part.is_empty or part.geom_type != 'LineString':
+            continue
+        ts = [(x - camera[0]) * ux + (y - camera[1]) * uy for x, y in part.coords]
+        out.append((round(min(ts), 3), round(max(ts), 3)))
+    return sorted(out)
+
+
+def ray_road_gap(range_m, intervals, *, max_gap_m=15.0):
+    """Écart signé (m) d'une portée placée à la plage de chaussée la plus proche sur son rayon — cœur
+    pur de la #9. 0.0 dans une plage ; > 0 la chaussée est plus LOIN (la caméra place trop près), < 0
+    plus près (trop loin) ; None sans plage à moins de `max_gap_m` (aucune rue sur le rayon : rien à
+    juger)."""
+    best = None
+    for lo, hi in intervals:
+        if lo <= range_m <= hi:
+            return 0.0
+        gap = lo - range_m if range_m < lo else hi - range_m
+        if best is None or abs(gap) < abs(best):
+            best = gap
+    if best is None or abs(best) > max_gap_m:
+        return None
+    return round(float(best), 3)
+
+
+def ray_road_gap_by_range(observations, *, bins=OFF_ROAD_BINS, margin_m=0.5):
+    """La #9 par tranche de portée. `observations` = [(portée placée (m), écart `ray_road_gap` ou
+    None)]. Rend [{'lo', 'hi', 'n', 'judged', 'on_road_share', 'too_near_share', 'too_far_share',
+    'off_gap_p50_m'}, …] : `judged` = positions dont le rayon coupe une chaussée assez près ; les parts
+    se comptent sur elles, à `margin_m` près (l'emprise est approchée) ; `off_gap_p50_m` = écart médian
+    des positions hors chaussée (signe = sens de l'erreur), None sans elles."""
+    observations = list(observations)
+    out = []
+    for lo, hi in bins:
+        rows = [g for r, g in observations if r is not None and lo <= r < hi]
+        judged = [float(g) for g in rows if g is not None]
+        off = [g for g in judged if abs(g) > margin_m]
+
+        def share(k, judged=judged):
+            return round(k / len(judged), 4) if judged else None
+        out.append({'lo': lo, 'hi': hi, 'n': len(rows), 'judged': len(judged),
+                    'on_road_share': share(len(judged) - len(off)),
+                    'too_near_share': share(sum(1 for g in off if g > 0)),
+                    'too_far_share': share(sum(1 for g in off if g < 0)),
+                    'off_gap_p50_m': round(float(np.median(off)), 2) if off else None})
     return out
 
 
@@ -960,6 +1032,49 @@ OFF_ROAD_SPEC = register(FunctionSpec(
     ],
     cost={'cpu_bound': True},
     fn=off_road_frame,
+))
+
+
+def ray_road_gap_frame(observations: TypedFrame, *, margin_m=0.5) -> TypedFrame:
+    """Wrapper FunctionSpec de la métrique #9 : une ligne par tranche de portée."""
+    import pandas as pd
+    df = observations.df
+    gaps = [None if pd.isna(g) else float(g) for g in df['ray_gap_m']]
+    res = ray_road_gap_by_range(zip(df['range_m'], gaps), margin_m=margin_m)
+    return TypedFrame(pd.DataFrame(res), DataType.TABLE)
+
+
+RAY_ROAD_GAP_SPEC = register(FunctionSpec(
+    key='ray_road_gap_by_range',
+    name='Écart à la chaussée le long du rayon, par portée',
+    description="Mesure la justesse des DISTANCES d'une caméra contre la carte des rues, sans vérité "
+                "terrain sur les objets : un véhicule qui roule est sur la chaussée, et le rayon de la "
+                "caméra vers lui la coupe sur des plages de portée connues. Part des positions dans une "
+                "plage, trop près ou trop loin, et écart médian des autres, par tranche de portée — une "
+                "référence qui vaut au loin, là où aucun marquage ne se voit.",
+    category=FunctionCategory.INDICATOR,
+    tags=['geometry', 'placement-quality', 'ab-metric', 'road', 'range'],
+    inputs=[
+        PortSpec('observations', DataType.TABLE, required_fields=['range_m', 'ray_gap_m'],
+                 description="Une ligne par position d'un véhicule en mouvement, placée par une caméra : "
+                             "portée depuis la caméra (m) et écart signé à la plage de chaussée la plus "
+                             "proche sur le rayon (m, > 0 : la caméra place trop près ; vide sans rue sur "
+                             "le rayon)."),
+    ],
+    outputs=[
+        PortSpec('bands', DataType.TABLE,
+                 produced_fields=['lo', 'hi', 'n', 'judged', 'on_road_share', 'too_near_share',
+                                  'too_far_share', 'off_gap_p50_m'],
+                 description="Une ligne par tranche : positions jugées, parts sur la chaussée, trop près "
+                             "et trop loin, écart médian des positions hors chaussée (m, signé)."),
+    ],
+    params=[
+        ParamSpec('margin_m', 'float', 0.5, 0.0, 5.0, unit='m',
+                  description="En deçà de cet écart, une position compte sur la chaussée.",
+                  label='Marge'),
+    ],
+    cost={'cpu_bound': True},
+    fn=ray_road_gap_frame,
 ))
 
 

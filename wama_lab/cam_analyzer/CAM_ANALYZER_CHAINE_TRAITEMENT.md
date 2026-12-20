@@ -1156,6 +1156,36 @@ d'image vaut ≈ 1 m à 25 m et ≈ 2,5 m à 40 m. Sur ce parcours (périurbain,
 une référence de PORTÉE pour la droite ; elles resteraient une référence de CAP (arêtes verticales des
 bâtiments contre les coins IGN), qui ne dit rien de la portée.
 
+**Métrique #9 — la chaussée LE LONG DU RAYON (2026-12-20)** — la suite proposée et acceptée le même jour
+(« Ok pour […] la suite que tu proposes ») : la #7 dit qu'un mobile sort de la chaussée, pas dans quel
+SENS la caméra se trompe (le bord le plus proche peut être celui d'une autre rue, de côté — c'était le
+défaut du relevé (B) plus haut). Le rayon de la caméra vers le mobile coupe l'emprise IGN sur des plages
+de portée (`geometry.ray_road_intervals`) ; un véhicule qui roule est dans l'une d'elles, et l'écart
+signé à la plus proche dit trop près (> 0) ou trop loin (`ray_road_gap`, `ray_road_gap_by_range`, brique
+pure WAMA Data, `FunctionSpec` auto-déclarée). Calculée à chaque tracking 360°, à côté de la #7 et sur
+la même population (`track_rolls`), mais sur les placements BRUTS de chaque caméra (ceux de l'accord entre
+caméras, avant lissage), une position par objet, caméra et demi-seconde (`RAY_ROAD_STEP_S`, ~0,3 ms le
+rayon) : `results_summary['off_road']['ray_by_camera' | 'ray_by_source']`, une ligne de console par caméra.
+Mesure seule, sans bascule. Jouée le jour même, neutralisée, sur `4da52df3` (OFF = config en service ; ON
+= ⚑ `range_curve_same_pitch`, courbes du 29/10 ramenées à leur tangage) — part dans la chaussée / trop
+près / trop loin, par tranche 0-15 / 15-25 / 25-40 / 40-80 m :
+
+| caméra | OFF | ON |
+|---|---|---|
+| arrière | 63/18/19 · 53/25/22 · 55/20/25 · 59/17/25 % | **79/8/13 · 67/15/18 · 69/11/20** · 59/14/28 % |
+| droite | 40/31/29 · 50/27/23 · 35/34/31 (n=140) · 47/12/41 (n=32) % | 39/39/22 · 39/33/28 · 35/44/21 (n=66) · — (n=2) |
+| gauche | 49/12/39 · 50/36/14 · 40/25/35 · 37/18/46 % | inchangée (l'ancre) |
+| avant | 52/13/35 · 56/11/34 · 58/9/33 · 61/8/31 % | 64/10/26 · 63/10/28 · 60/9/32 · 62/8/31 % |
+
+Lecture : la #9 VOIT le défaut de la courbe périmée (arrière, part dans la chaussée +14 à +16 points jusqu'à 40 m
+sous la bascule) — elle mesure ce qu'elle doit. Pour la droite, elle ne confirme PAS le « trop loin » du
+relevé (B) au bord le plus proche : sur son rayon, la droite place plutôt trop PRÈS (écart médian des
+positions dehors +0,6 à +3,8 m jusqu'à 40 m), mais au loin l'échantillon est maigre (140 positions jugées
+à 25-40 m, 32 au-delà) — pas de conclusion sur sa portée lointaine. ⚠ Limite : un rayon qui file LE LONG
+de sa rue (l'avant, l'arrière dans l'axe) ne la quitte qu'au bout, et l'écart à ce bout ne dit rien de la
+portée — d'où le « trop loin » de −5 m de l'avant dès 0-15 m. ⏳ Ne juger que les rayons qui COUPENT une
+rue (angle entre le rayon et l'axe de la rue traversée), à décider après lecture des cas.
+
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
 ligne basse de son contour donne trois points au sol (ses deux extrémités et son coin le plus proche,

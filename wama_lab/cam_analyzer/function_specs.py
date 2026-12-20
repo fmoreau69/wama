@@ -253,7 +253,10 @@ _spec('off_road', 'Mobiles hors chaussée par portée (métrique #7)',
       "AFFICHÉES des véhicules qui roulent (`track_rolls`), écart signé au bord de l'emprise IGN "
       "(`road_side_m`), par tranche de distance à leur caméra, par caméra et par méthode de placement. "
       "Calculée en fin de tracking 360° via la brique commune WAMA Data `geometry.off_road_by_range` "
-      "(pure), sans vérité terrain. Sert à juger tout levier de distance lointaine (⚑ far_object_height).",
+      "(pure), sans vérité terrain. Sert à juger tout levier de distance lointaine (⚑ far_object_height). "
+      "Avec elle, la métrique #9 (2026-12-20, `geometry.ray_road_gap_by_range`) : les positions BRUTES de "
+      "chaque caméra jugées le long de son rayon contre la plage de chaussée qu'il traverse — le SENS de "
+      "l'erreur de portée (trop près / trop loin), au loin où aucun marquage ne se voit.",
       FC.INDICATOR, 'cam_analyzer.utils.multicam_tracker:annotate_global_tracks',
       ['geo', 'placement-quality', 'ab-metric', 'no-ground-truth'],
       inputs=[PortSpec('detections', DT.DETECTIONS,
@@ -261,10 +264,13 @@ _spec('off_road', 'Mobiles hors chaussée par portée (métrique #7)',
                        description="Détections posées en monde et suivies ; l'emprise de chaussée vient du "
                                    "réseau IGN le long du trajet.")],
       outputs=[PortSpec('off_road', DT.SCALAR,
-                        produced_fields=['moving_tracks', 'all', 'by_camera', 'by_source'],
+                        produced_fields=['moving_tracks', 'all', 'by_camera', 'by_source',
+                                         'ray_by_camera', 'ray_by_source'],
                         description="Par tranche (0-15, 15-25, 25-40, 40-80 m) : part sortie de plus de "
                                     "3 m, écart médian, p90 des sorties. PLUS BAS = MEILLEUR ; "
-                                    "`moving_tracks` dit sur combien de véhicules elle porte.")])
+                                    "`moving_tracks` dit sur combien de véhicules elle porte. `ray_by_*` "
+                                    "(#9) : parts sur la chaussée du rayon, trop près, trop loin, et écart "
+                                    "médian signé des autres (> 0 : la caméra place trop près).")])
 
 # ── Profondeur monoculaire (⚑ depth_estimation, §[E]) ─────────────────────────
 # Passes couplées session qui DÉLÈGUENT tout le calcul aux briques PURES WAMA Data

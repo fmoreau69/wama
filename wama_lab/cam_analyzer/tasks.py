@@ -3022,6 +3022,13 @@ def _run_global_tracking(session):
                                       "l'emprise IGN n'explique plus) : " + " · ".join(
                 f"{b['lo']:.0f}-{b['hi']:.0f} m {b['far_off_share'] * 100:.1f} % (n={b['n']}, "
                 f"sortie p90 {b['off_p90_m']} m)" for b in _or['all'] if b['n']))
+        # Le sens de l'erreur de PORTÉE (métrique #9, 2026-12-20) : par caméra, la part trop près / trop loin
+        # de la chaussée que son rayon traverse.
+        for _p, _bands in sorted((_or.get('ray_by_camera') or {}).items()):
+            _cells = [f"{b['lo']:.0f}-{b['hi']:.0f} m trop près {b['too_near_share'] * 100:.0f} % / trop loin "
+                      f"{b['too_far_share'] * 100:.0f} % (n={b['judged']})" for b in _bands if b['judged']]
+            if _cells:
+                _console(session.user_id, f"Portée contre la chaussée du rayon, {_p} : " + " · ".join(_cells))
         # Continuité de suivi (2026-10-01) : chaînes éclatées, doublons probables entre caméras, et
         # pourquoi le recollement n'a pas eu lieu — l'A/B de tout levier du tracking.
         _ct = _gt.get('continuity') or {}

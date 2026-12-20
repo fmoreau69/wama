@@ -25,6 +25,9 @@ OFF_ROAD_MARGIN_M = 0.5
 #: (m, `robust_displacement`) — le double de la garde des garés (`PARKED_MOVE_M`), dont il garde le
 #: plancher de vitesse (`PARKED_SPEED_FLOOR_MPS`) : la métrique ne retient que les mobiles sans doute.
 OFF_ROAD_MOVING_M = 10.0
+#: Métrique #9 (écart à la chaussée le long du rayon) : une position jugée par objet, caméra et pas de
+#: temps (s) — le rayon coûte ~0,3 ms contre l'emprise IGN (mesuré le 2026-12-20, 3 706 sommets).
+RAY_ROAD_STEP_S = 0.5
 #: Familles qui peuvent être GARÉES (jamais un piéton immobile sur un trottoir).
 PARKABLE_FAMILIES = ('four_wheel', 'two_wheel')
 #: Garde contre les MOBILES placés hors des voies par une erreur latérale : déplacement net /
@@ -2097,6 +2100,26 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                         'by_source': {k: off_road_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
                                       for k, v in sorted(_by_src.items())}}
             logger.info('[tracking 360°] mobiles hors chaussée par portée : %s', off_road['all'])
+            # Métrique #9 (2026-12-20) : la même population, placée par CHAQUE caméra (mesures brutes de
+            # l'accord entre caméras, avant lissage), jugée LE LONG DU RAYON de sa caméra : dans quelle plage
+            # de chaussée ce rayon devrait-il la mettre ? Le sens de l'erreur de PORTÉE, au loin où aucun
+            # marquage ne se voit. Une position par objet, caméra et demi-seconde (coût : ~0,3 ms le rayon).
+            from wama_data.functions.geometry.placement_metrics import (ray_road_gap, ray_road_gap_by_range,
+                                                                         ray_road_intervals)
+            _ray_cam, _ray_src, _ray_last = {}, {}, {}
+            for _t, pos, g, e, n, ce, cn, _src in _rooted:
+                if g not in _veh or _t < _ray_last.get((pos, g), -1e9) + RAY_ROAD_STEP_S:
+                    continue
+                _ray_last[(pos, g)] = _t
+                _r = math.hypot(e - ce, n - cn)
+                _ob = (_r, ray_road_gap(_r, ray_road_intervals((ce, cn), (e, n), _fp)))
+                _ray_cam.setdefault(pos, []).append(_ob)
+                _ray_src.setdefault(f'{pos}:{_src}', []).append(_ob)
+            off_road['ray_by_camera'] = {c: ray_road_gap_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
+                                         for c, v in _ray_cam.items()}
+            off_road['ray_by_source'] = {k: ray_road_gap_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
+                                         for k, v in sorted(_ray_src.items())}
+            logger.info('[tracking 360°] écart à la chaussée le long du rayon : %s', off_road['ray_by_camera'])
     except Exception:
         logger.warning('off_road_by_range (contrôle qualité) échoué', exc_info=True)
 

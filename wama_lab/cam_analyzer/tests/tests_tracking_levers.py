@@ -406,6 +406,18 @@ class OffRoadMovingTracksTest(SimpleTestCase):
         src = inspect.getsource(mt.annotate_global_tracks)
         self.assertIn('and track_rolls(track_hist.get(g, ()))}', src)
 
+    def test_the_ray_metric_judges_each_camera_raw_placement_of_the_same_moving_cars(self):
+        """Métrique #9 (2026-12-20) : la population de la #7, mais placée par CHAQUE caméra (avant
+        lissage), une position par objet, caméra et pas de temps, jugée contre la chaussée de son rayon."""
+        src = inspect.getsource(mt.annotate_global_tracks)
+        block = src[src.index('ray_road_intervals)'):src.index("'ray_by_source'")]
+        self.assertIn('for _t, pos, g, e, n, ce, cn, _src in _rooted:', block)
+        self.assertIn('if g not in _veh or _t < _ray_last.get((pos, g), -1e9) + RAY_ROAD_STEP_S:', block)
+        self.assertIn('ray_road_gap(_r, ray_road_intervals((ce, cn), (e, n), _fp))', block)
+        self.assertGreater(src.index('ray_road_intervals)'), src.index('_veh = {g for g, v in cls_votes.items()'))
+        from wama_lab.cam_analyzer import tasks
+        self.assertIn("_or.get('ray_by_camera')", inspect.getsource(tasks._run_global_tracking))
+
 
 class ServerHeadingTest(SimpleTestCase):
     """Le cap d'un véhicule qui roule vient de la vitesse LISSÉE du serveur (2026-10-02) : la trace

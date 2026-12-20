@@ -26,14 +26,16 @@
       {
         "cardinality": "one",
         "data_type": "scalar",
-        "description": "Par tranche (0-15, 15-25, 25-40, 40-80 m) : part sortie de plus de 3 m, écart médian, p90 des sorties. PLUS BAS = MEILLEUR ; `moving_tracks` dit sur combien de véhicules elle porte.",
+        "description": "Par tranche (0-15, 15-25, 25-40, 40-80 m) : part sortie de plus de 3 m, écart médian, p90 des sorties. PLUS BAS = MEILLEUR ; `moving_tracks` dit sur combien de véhicules elle porte. `ray_by_*` (#9) : parts sur la chaussée du rayon, trop près, trop loin, et écart médian signé des autres (> 0 : la caméra place trop près).",
         "key": "off_road",
         "optional": false,
         "produced_fields": [
           "moving_tracks",
           "all",
           "by_camera",
-          "by_source"
+          "by_source",
+          "ray_by_camera",
+          "ray_by_source"
         ],
         "required_fields": []
       }
@@ -49,7 +51,7 @@
       "no-ground-truth"
     ]
   },
-  "description": "Métrique A/B OBJECTIVE de l'objectif « les voitures suivent la route » (2026-12-18) : positions AFFICHÉES des véhicules qui roulent (`track_rolls`), écart signé au bord de l'emprise IGN (`road_side_m`), par tranche de distance à leur caméra, par caméra et par méthode de placement. Calculée en fin de tracking 360° via la brique commune WAMA Data `geometry.off_road_by_range` (pure), sans vérité terrain. Sert à juger tout levier de distance lointaine (⚑ far_object_height).",
+  "description": "Métrique A/B OBJECTIVE de l'objectif « les voitures suivent la route » (2026-12-18) : positions AFFICHÉES des véhicules qui roulent (`track_rolls`), écart signé au bord de l'emprise IGN (`road_side_m`), par tranche de distance à leur caméra, par caméra et par méthode de placement. Calculée en fin de tracking 360° via la brique commune WAMA Data `geometry.off_road_by_range` (pure), sans vérité terrain. Sert à juger tout levier de distance lointaine (⚑ far_object_height). Avec elle, la métrique #9 (2026-12-20, `geometry.ray_road_gap_by_range`) : les positions BRUTES de chaque caméra jugées le long de son rayon contre la plage de chaussée qu'il traverse — le SENS de l'erreur de portée (trop près / trop loin), au loin où aucun marquage ne se voit.",
   "key": "cam_analyzer.off_road",
   "manifest_kind": "function",
   "name": "Mobiles hors chaussée par portée (métrique #7)",

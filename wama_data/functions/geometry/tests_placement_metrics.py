@@ -223,6 +223,50 @@ class ReferenceGapTest(SimpleTestCase):
         self.assertEqual(reference_gap_by_range(obs[:4])[0], out.df.to_dict('records')[0])
 
 
+class RayRoadGapTest(SimpleTestCase):
+    """Métrique #9 (2026-12-20) : écart, le long du rayon de la caméra, à la chaussée qu'il coupe."""
+
+    def test_the_ray_crosses_the_road_where_the_map_says(self):
+        from shapely.geometry import box
+        from wama_data.functions.geometry.placement_metrics import ray_road_intervals
+        roads = box(-3, -50, 3, 50).union(box(20, -4, 60, 4))   # sa rue (nord-sud), une rue vers l'est
+        self.assertEqual([(0.0, 3.0), (20.0, 60.0)], ray_road_intervals((0.0, 0.0), (35.0, 0.0), roads))
+        self.assertEqual([(0.0, 3.162)], ray_road_intervals((0.0, 0.0), (30.0, 10.0), roads, max_m=25.0),
+                         'un rayon de biais sort de sa rue plus loin, et passe au nord de l’autre')
+        self.assertEqual([], ray_road_intervals((0.0, 0.0), (0.0, 0.0), roads))
+        self.assertEqual([], ray_road_intervals((10.0, 10.0), (15.0, 10.0), box(-3, -50, 3, 50)))
+
+    def test_the_gap_says_which_way_the_camera_is_wrong(self):
+        from wama_data.functions.geometry.placement_metrics import ray_road_gap
+        plages = [(0.0, 3.0), (20.0, 28.0)]
+        self.assertEqual(0.0, ray_road_gap(24.0, plages))
+        self.assertEqual(-4.0, ray_road_gap(32.0, plages), 'au-delà de la rue : la caméra place trop loin')
+        self.assertEqual(2.0, ray_road_gap(18.0, plages), 'en deçà : trop près')
+        self.assertEqual(-5.0, ray_road_gap(8.0, plages), 'la plage la plus proche, même sa propre rue')
+        self.assertIsNone(ray_road_gap(50.0, plages, max_gap_m=15.0), 'aucune rue assez près sur le rayon')
+        self.assertIsNone(ray_road_gap(5.0, []))
+
+    def test_the_bands_count_the_judged_positions_and_the_way_they_miss(self):
+        import pandas as pd
+        from wama.common.catalog.data_types import DataType, TypedFrame
+        from wama_data.functions.geometry.placement_metrics import ray_road_gap_by_range, ray_road_gap_frame
+        obs = ([(8.0, 0.0)] * 3 + [(8.0, 0.4)]                       # près : dans la marge
+               + [(30.0, -4.0)] * 3 + [(30.0, 2.0), (30.0, 0.0), (30.0, None)]   # loin : 3 trop loin, 1 trop près
+               + [(None, 1.0)])
+        near, mid, far, beyond = ray_road_gap_by_range(obs, margin_m=0.5)
+        self.assertEqual((4, 4, 1.0, 0.0), (near['n'], near['judged'], near['on_road_share'], near['too_far_share']))
+        self.assertIsNone(near['off_gap_p50_m'])
+        self.assertEqual((0, 0, None), (mid['n'], mid['judged'], mid['on_road_share']))
+        self.assertEqual((6, 5), (far['n'], far['judged']))
+        self.assertEqual((0.2, 0.2, 0.6, -4.0), (far['on_road_share'], far['too_near_share'],
+                                                 far['too_far_share'], far['off_gap_p50_m']))
+        self.assertEqual(0, beyond['n'])
+        df = pd.DataFrame([(8.0, 0.0), (30.0, -4.0), (30.0, None)], columns=['range_m', 'ray_gap_m'])
+        out = ray_road_gap_frame(TypedFrame(df, DataType.TABLE))
+        self.assertEqual(ray_road_gap_by_range([(8.0, 0.0), (30.0, -4.0), (30.0, None)])[2],
+                         out.df.to_dict('records')[2])
+
+
 class RangeBiasTest(SimpleTestCase):
     """Métrique #4 (2026-10-05) : biais de distance par portée, arbitré par « un garé ne bouge pas »."""
 
