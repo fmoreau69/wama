@@ -248,6 +248,21 @@ s'affiche en lecture seule. **Silence total si le prompt part tel quel.**
   poser des paroles ou changer la voix ne l'affiche pas périmée — sa photo ne portait pas ces
   réglages. Le ▶ de la card rejoue alors tout (`steps_to_run` : « tous à jour → tous ») et
   repose la photo ; seul le badge « périmé » manque.
+  ⚠ **Corrigé le 2026-12-20 (card #3199, Fabien : « J'ai demandé une instrumentale, mais il y a du
+  chant »)**. « Sans paroles fournies, la pièce est instrumentale » (plus haut) était FAUX pour
+  YuE2 dès que la partition suivie porte une voix `Vocal` : un cover (partition SheetSage2) ou une
+  partition planifiée. Mesuré sur #3199 : 157 notes en `Vocal`, aucune parole envoyée, et le
+  moteur les a vocalisées. La recette du moteur pour l'instrumental déplace la mélodie de `Vocal`
+  vers `Ins` et dit « no vocals » au style (`vendor/yue/README.md` : « the skill moves the vocal
+  melody into the instrumental part before rendering » ; `skills/yue2-music/instrumental/
+  SKILL.md`). Le backend l'applique désormais quand le rendu n'a aucun mot à chanter
+  (`YuE2Backend.instrumental_abc`, qui appelle la conversion vendorisée
+  `instrumentalize.convert_score`, et `instrumental_style`). Les libellés de section inconnus du
+  moteur (`% silence` de SheetSage2) sont retirés avant, et une partition non convertible fait
+  échouer le rendu en le disant, au lieu de chanter. Mesuré sur la partition de #3199 :
+  `Vocal` 157 → 0 notes, `Ins` 1981 → 2138, chaque note gardée, tempo et `cot` inchangés. Garde :
+  `tests_score_input.…test_without_lyrics_the_sung_melody_moves_to_the_instrumental_voice`
+  (contre-épreuve rouge).
 - **Paroles ÉCOUTÉES** (2026-11-03, décision de Fabien : les récupérer d'une chanson et les poser
   dans le champ `lyrics`). Un cover par YuE2 ne recevait ni texte ni langue : `SongRequest` n'a pas
   d'audio (`vendor/yue/src/yue2/protocol.py`), SheetSage2 ne rend que des notes, et le composer

@@ -287,6 +287,55 @@ class EnginesFollowOrRefuseTheScoreTest(SimpleTestCase):
         self.assertNotIn("c'", body, 'not a note of the flute')
         self.assertEqual('melody', cot_for_score(sheet), 'a melody without chords : the cover chain')
 
+    def _render_with(self, prompt, abc_text):
+        """What the YuE2 engine receives from `generate` for `prompt` and a given ABC score : the
+        vendored pipeline is replaced by a recorder — nothing is loaded, nothing rendered."""
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from wama.common.backends.yue2_3b_backend import YuE2Backend
+        received = {}
+
+        def pipeline(**kwargs):
+            received.update(kwargs)
+            return SimpleNamespace(save=lambda path: path, audio=None, sample_rate=0)
+        engine = YuE2Backend()
+        engine._pipeline, engine._warm = pipeline, True
+        with tempfile.TemporaryDirectory() as tmp:
+            given = Path(tmp, 'score.abc')
+            given.write_text(abc_text, encoding='utf-8')
+            engine.generate(model_id='m-a-p/YuE2-3B', prompt=prompt, duration=30,
+                            output_path=str(Path(tmp, 'out.wav')), score_path=str(given))
+        return received
+
+    def test_without_lyrics_the_sung_melody_moves_to_the_instrumental_voice(self):
+        """2026-12-20, card #3199 (Fabien : « J'ai demandé une instrumentale, mais il y a du
+        chant ») : no lyrics reached the engine, but the score's `Vocal` voice carried 157 notes,
+        and YuE2 sang them. The engine's own recipe for instrumental music moves every `Vocal`
+        note into `Ins` and says « no vocals » in the style (`instrumentalize.convert_score`). A
+        section label the engine does not know (`% silence`, written by SheetSage2) does not stop
+        it. Counter-proof : with lyrics, the score and the style are given as they are."""
+        from pathlib import Path
+        from wama.common.backends.yue2_3b_backend import YuE2Backend
+        reader = YuE2Backend.import_vendored('abc_tools', subdir=YuE2Backend.SCORE_READER_DIR)
+        native = (Path(__file__).resolve().parents[1] / 'backends' / 'vendor' / 'yue' / 'examples'
+                  / 'score.abc').read_text(encoding='utf-8')
+        native = native.replace('% chorus', '% silence', 1)
+        sung = reader.parse_abc(native).voices['Vocal'].notes
+        self.assertTrue(sung, 'non-vacuity : the witness score has a sung melody')
+
+        plain = self._render_with('modern rock, drums, bass', native)
+        played = reader.parse_abc(plain['abc'])
+        self.assertEqual([], played.voices['Vocal'].notes, 'nothing left to sing')
+        self.assertTrue(all(note in played.voices['Ins'].notes for note in sung),
+                        'every sung note is played, unchanged')
+        self.assertEqual('Instrumental, modern rock, drums, bass, no vocals', plain['style'])
+        self.assertEqual('[instrumental]', plain['lyrics'], 'the split convention, unchanged')
+
+        song = self._render_with('modern rock\n\n[verse]\nla mer', native)
+        self.assertEqual(sung, reader.parse_abc(song['abc']).voices['Vocal'].notes)
+        self.assertEqual('modern rock', song['style'])
+
     def test_a_score_already_in_yue2_form_or_without_voices_is_left_as_it_is(self):
         from wama.common.backends.yue2_3b_backend import lead_sheet_abc
         sheet = ('X:1\nL:1/16\nV: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n'

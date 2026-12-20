@@ -358,6 +358,45 @@ class YuE2Backend(MusicGenerationBackend):
             "notes": events,
         }
 
+    @classmethod
+    def instrumental_abc(cls, abc: str) -> str:
+        """La partition que YuE2 joue SANS CHANTER (2026-12-20, card #3199 : « J'ai demandé une
+        instrumentale, mais il y a du chant ») : la mélodie de la voix `Vocal` passe dans la voix
+        `Ins`, `Vocal` ne garde que silences et accords — la conversion DU MOTEUR
+        (`instrumentalize.convert_score`, vendorisée, importée telle quelle), que sa recette
+        prescrit pour toute musique instrumentale, cover compris (`skills/yue2-music/instrumental/
+        SKILL.md` : « 将 Vocal 旋律移到 Ins 后重新生成音频 » ; `README.md` : « the skill moves the
+        vocal melody into the instrumental part before rendering »). Sans paroles, une voix `Vocal`
+        qui porte des notes est CHANTÉE quand même — mesuré : 157 notes vocalisées sur #3199.
+
+        Les libellés de section que le moteur ne connaît pas (`% silence` de SheetSage2) sont
+        retirés avant : sa conversion les refuse, et ils ne portent aucune note. Lève `ValueError`
+        quand la partition ne se convertit pas — jamais un rendu chanté à la place."""
+        mover = cls.import_vendored("instrumentalize", subdir=cls.SCORE_COMPILER_DIR)
+        known = cls.import_vendored("compile_score", subdir=cls.SCORE_COMPILER_DIR).SECTIONS
+        kept = [line for line in (abc or "").split("\n")
+                if not (line.startswith("% ") and line[2:].strip() not in known)]
+        try:
+            converted, check = mover.convert_score("\n".join(kept))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"Partition non jouable sans voix par YuE2 : {exc}") from exc
+        logger.info("[YuE2Backend] instrumental : %s notes de « Vocal » passées dans « Ins » "
+                    "(%s notes d'« Ins » raccourcies)", check["vocal_notes_before"],
+                    len(check["affected_ins_notes"]))
+        return converted
+
+    @staticmethod
+    def instrumental_style(style: str) -> str:
+        """Le style d'un rendu sans voix, dans les mots de la recette du moteur (« Instrumental, warm
+        solo piano, lyrical and gentle, no vocals » — `instrumental/SKILL.md`) : ce qu'il dit déjà
+        n'est pas répété."""
+        style = (style or "").strip()
+        if "instrumental" not in style.lower():
+            style = f"Instrumental, {style}" if style else "Instrumental"
+        if "no vocals" not in style.lower():
+            style = f"{style}, no vocals"
+        return style
+
     def _seed(self, sampling: Optional[dict]) -> int:
         """La graine de la card (`sampling['seed']`), sinon `SEED` — le pipeline exige un entier."""
         seed = self.sampling_seed({'options': sampling or {}})
@@ -434,6 +473,17 @@ class YuE2Backend(MusicGenerationBackend):
 
         # Découpage du prompt
         style, lyrics = split_caption_lyrics(prompt)
+        # SANS PAROLES, LE RENDU EST INSTRUMENTAL (2026-12-20) : le composer n'en donne pas quand la
+        # voix n'est pas voulue (`composer/utils/vocals.prepare_prompt`), et la découpe pose alors la
+        # seule balise `[instrumental]`. Une partition dont la voix `Vocal` porte des notes était
+        # pourtant chantée — la recette du moteur la fait passer dans `Ins` et dit « no vocals » au
+        # style (`instrumental_abc`, `instrumental_style`). « Sans paroles » = aucun mot hors des
+        # balises de structure (« 最终歌词为空或只有曲式标签 », `instrumental/SKILL.md`).
+        if not any(line.strip() and not line.strip().startswith("[")
+                   for line in (lyrics or "").splitlines()):
+            style = self.instrumental_style(style)
+            if abc:
+                abc = self.instrumental_abc(abc)
 
         # Le moteur ne gère pas explicitement la durée ; on le loggue.
         logger.info(
