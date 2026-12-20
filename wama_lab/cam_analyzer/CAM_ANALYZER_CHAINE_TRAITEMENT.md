@@ -1124,6 +1124,16 @@ elle), sinon elle attend le calcul suivant.
 ⏳ Référence vraiment INDÉPENDANTE au loin : les façades IGN (BD TOPO, `geo.ign_vector.fetch_buildings`),
 mesurées par la même brique que la #8 (`reference_gap` sur les emprises de bâtiments) — il faut le pied
 des façades segmenté dans l'image (SAM3, invites déclarées au profil `sam3_markings_prompts`).
+❌ *Essayé le 2026-12-20* (test SAM3 d'une image, invites essayées `building` et « bottom edge of a
+building wall where it meets the ground », sans toucher au profil ; droite de `4da52df3`, les six images
+de la planche de 24 où un bâtiment se voit — 6286, 35624, 48198, 52389, 60771, 81727) : SAM3 détoure bien
+les BÂTIMENTS (2 à 8 masques par image à 0,4-0,8, aucun sur 81727), mais l'invite « pied de façade » ne
+rend RIEN, et le bas des masques n'est jamais le pied du mur : haie, muret, clôture ou voiture devant, sur
+les six. Projeter ce bas au sol placerait trop LOIN par construction. Et la résolution borne la mesure
+même sans masquage : 384 × 248 px, 53° de champ vertical → 0,21°/px ; à 2,4 m de hauteur, une ligne
+d'image vaut ≈ 1 m à 25 m et ≈ 2,5 m à 40 m. Sur ce parcours (périurbain, haies), les façades ne sont pas
+une référence de PORTÉE pour la droite ; elles resteraient une référence de CAP (arêtes verticales des
+bâtiments contre les coins IGN), qui ne dit rien de la portée.
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
