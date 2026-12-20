@@ -581,11 +581,11 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 ### Benchmark tiers confronté
 
-Étage 2 qualité (a priori < benchmark < mesure) : AA + Elo Arena (texte, image, vidéo, VISION, document) + Open ASR (WER, sens 'bas') + MTEB (embeddings, jeu FRANÇAIS déclaré) appariés au catalogue, prospection incluse. Depuis le 10/10 : la MUSIQUE d'AA (chansons, instrumental) et les CLASSEMENTS des jeux de référence officiels du Hub (olmOCR-Bench, MDPBench, Real5-OmniDocBench, ParseBench — valeurs déclarées, `provenance` par entrée) ; appariement par DÉPÔT exact avant la famille + version ; `provenance` (indépendant / vérifié / auto-déclaré) et `matched_by` écrits avec chaque banc, rang centile réservé aux bancs indépendants ; banc mis en file À L'INSTALLATION (`queue_benchmarks`), synchro chaque nuit, cache disque des sources. Depuis le 2026-12-20 (M8 marche 1, lecture seule) : la NATURE déclarée par source (capacité / préférence) et l'INDICE UNIFIÉ (`unified_index` : notes brutes reliées par les modèles communs, capacité par modèle, bancs qui ne collent pas signalés, stabilité mesurée)
+Étage 2 qualité (a priori < benchmark < mesure) : AA + Elo Arena (texte, image, vidéo, VISION, document) + Open ASR (WER, sens 'bas') + MTEB (embeddings, jeu FRANÇAIS déclaré) appariés au catalogue, prospection incluse. Depuis le 10/10 : la MUSIQUE d'AA (chansons, instrumental) et les CLASSEMENTS des jeux de référence officiels du Hub (olmOCR-Bench, MDPBench, Real5-OmniDocBench, ParseBench — valeurs déclarées, `provenance` par entrée) ; appariement par DÉPÔT exact avant la famille + version ; `provenance` (indépendant / vérifié / auto-déclaré) et `matched_by` écrits avec chaque banc, rang centile réservé aux bancs indépendants ; banc mis en file À L'INSTALLATION (`queue_benchmarks`), synchro chaque nuit, cache disque des sources. Depuis le 2026-12-20 (M8) : la NATURE et l'UNITÉ déclarées par source, et l'INDICE UNIFIÉ (`unified_index` : notes brutes INDÉPENDANTES reliées par les modèles communs, capacité par modèle sur un ancrage figé et versionné, bancs qui ne collent pas signalés, familles instables écartées), écrit par la synchro dans chaque banc apparié et lu par l'étage `unified` du tirage
 
 - **Domicile** : `wama/model_manager/services/benchmark_sync.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Signal qualité « BENCHMARK TIERS CONFRONTÉ » — 2e étage de l'échelle des signaux.
-- **API publique** (34) :
+- **API publique** (36) :
   - `class SourceUnavailable(Exception)` — Réseau/clé/format absents — la source est SKIPPÉE, jamais un score partiel inventé.
   - `aa_scale(spec: dict, version=None) -> str` — L'échelle d'une catégorie AA, VERSIONNÉE quand la réponse déclare la version de son indice.
   - `load_aa()` — {'categorie': [{'nom','slug','valeur','echelle','identite'}]} ; motifs par catégorie.
@@ -605,6 +605,8 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `shared_percentile_values(pool) -> dict` — `{id(m): rang centile}` sur les modèles du lot qui en portent un, chacun lu dans la
   - `orderable_value(m)` — La valeur d'un `benchmark_index` telle qu'on peut la TRIER (plus grand = meilleur), ou
   - `source_nature(source: dict, cat: str) -> str` — La nature (`NATURES`) des notes d'une source pour une catégorie — déclarée sur la source.
+  - `source_unit(source: dict, cat: str)` — L'unité (`UNITS`) des notes d'une source pour une catégorie — déclarée sur la source, None
+  - `entry_provenance(source: dict, entry: dict) -> str` — QUI a produit la note d'une entrée (`PROVENANCES`) : l'entrée le précise, sinon la source le
   - `category_task(cat: str)` — La tâche du catalogue qu'un banc mesure — lecture INVERSE de `TASK_TO_BENCH_CATEGORY`,
   - `leaderboard_repos(cache: str='read')` — Les CLASSEMENTS comme source de DÉCOUVERTE (2026-10-10, demande de Fabien) :
   - `percentile_rank(value, population, key, direction: str='higher')` — Position de `valeur` dans la population de SON banc, en centiles (0-100), ou None.

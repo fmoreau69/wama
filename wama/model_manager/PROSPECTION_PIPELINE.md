@@ -7569,22 +7569,53 @@ seconde source de CAPACITÉ des LLM, ou la mesure interne (M7). Les Linagora sig
 enregistrements (TEDx, YouTube) rangent les modèles autrement que les bancs de lecture — un usage à
 part, pas une erreur, à déclarer comme tel.
 
-⏳ **Marche 2** : brancher l'indice dans `model_selector._quality_ladder` à la place des étages
-« banc unique / échelle commune / centile partagé », avec la photo des tirages avant/après
-(`draw_snapshot --compare`) ; figer et versionner l'ancrage (décision 5) ; trancher le seuil de
-STABILITÉ (proposé : dérive médiane < 0,5 unité d'ancrage, ce qui garde transcription, image,
-édition, musique et OCR, et laisse la vidéo en échelles à part) ; l'usage des sous-bancs signalés.
-Relevés par la revérification du 2026-12-20 (relecteur au contexte neuf, confirmés au code), à
-régler à cette marche :
+✅ **Marche 2 construite le 2026-12-20 — l'indice SERT le tirage** (Fabien : « continue le plan :
+M8 marche 2 » ; le seuil proposé à la marche 1 est donc retenu) :
+- **L'ancrage FIGÉ et VERSIONNÉ** (décision 5) : `unified_index.ANCHORS`, relevé ce jour par
+  `derived_anchor` pour les sept familles reliées, `INDEX_VERSION = 1` écrit avec chaque capacité ;
+  le tirage ne lit que la version courante. Une famille sans ancrage figé, ou dont les sources ne
+  notent plus `ANCHOR_SIZE` modèles et la moitié de l'ancrage, n'est pas servie (« version
+  nouvelle ») ; le relevé `manage.py unified_index` propose l'ancrage à figer.
+- **Le seuil de STABILITÉ** : dérive médiane < 0,5 unité d'ancrage (`STABILITY_MAX_DRIFT`, 12
+  tirages, 30 % des notes communes retirées).
+- **L'UNITÉ déclarée par source** (`benchmark_sync.UNITS`, `source_unit` : `percent`, `elo`) —
+  `to_logit` lit l'unité, jamais la nature ; une catégorie sans unité est nommée et laissée hors de
+  l'indice. **La PROVENANCE lue** : seules les notes indépendantes entrent
+  (`benchmark_sync.entry_provenance`, la règle du rang centile du 2026-10-10, désormais écrite une
+  fois pour les deux lectures inter-échelles).
+- **Écrit par la synchro, lu par le tirage** : `synchronize` calcule l'indice servi sur les sources
+  qu'elle vient de lire (≈ 5 s ; un échec est journalisé et n'ôte aucune note) et écrit dans chaque
+  banc apparié `unified = {family, capacity, se, range, version}` (la source la plus précise si
+  deux familles notent la catégorie) ; l'étage `unified` de `model_selector._quality_ladder`, avant
+  « banc unique / échelle commune / centile / échelle la plus partagée », classe le lot sur la
+  famille qui en note le plus de modèles (`lot_capacities` ; deux familles à égalité : il
+  s'abstient). Les étages remplacés restent pour ce que l'indice ne sert pas.
+
+**Mesuré le 2026-12-20** (synchro réelle, sources en cache, 264 lignes appariées) : servies
+`transcription/capacity/en` (60 modèles, dérive 0,18), `transcription/capacity/fr` (57, 0,31 —
+0,44 avec les deux notes auto-déclarées de Linagora), `text-to-image/preference` (107, 0,14),
+`image-to-image/preference` (80, 0,21), `text-to-music/preference` (19, 0,19) ; écartées : la
+vidéo (instable), l'OCR (toutes ses notes sont auto-déclarées), les LLM, le TTS, la vision,
+l'embedding (un seul banc). 71 bancs du catalogue portent une capacité. **Photo des tirages**
+(`draw_snapshot`, 5 472 tirages, même base, étage neutralisé puis actif) : **0 choix changé** ; 48
+tirages de transcription passent de `percentile` à `unified`, avec le même modèle (lot du
+Transcriber lu sur la famille française : canary-1b-v2 +0,68, parakeet-tdt-0.6b-v3 +0,36,
+qwen3-asr-1.7b +0,34, whisper +0,05, VibeVoice-ASR −2,04, kyutai −2,68). La synchro elle-même ne
+change aucun tirage (photo d'avant = photo à étage neutralisé). L'imager n'a qu'UN modèle installé
+noté par l'indice (flux-1-dev) : l'étage ne compare rien et passe la main.
+
+⏳ **Restes, consignés** (relevés par la revérification du 2026-12-20, non réglés à la marche 2) :
 - **l'USAGE des sous-bancs** : AMI (réunions), Earnings22 (appels), TED-LIUM (conférences),
   Voxpopuli, les jeux de Linagora sont des usages au sens de M5 ; ils n'ont pas de manifeste
-  `dataset` déclaré, donc `measures.dataset_of_reference` / `usage_of` ne les lisent pas — les
-  déclarer (contraintes `USAGE_CONSTRAINTS`) les rangerait par usage, comme la mesure interne ;
-- **la PROVENANCE** (`independent` / `verified` / `self_declared`, portée par chaque entrée) n'est
-  pas lue : une valeur auto-déclarée pèse autant qu'une indépendante (Fabien : sources modulaires,
-  « nombres, provenance ») ;
-- **l'unité** : `to_logit` suppose une capacité en pourcentage 0-100 — mesuré vrai pour les 14
-  bancs de capacité du jour (notes de 3 à 96) ; une source à fractions 0-1 dégénérerait en silence,
-  il faut une unité DÉCLARÉE par source avant d'en ajouter une ;
+  `dataset` déclaré, donc `measures.dataset_of_reference` / `usage_of` ne les lisent pas. Dans
+  l'indice ils restent des colonnes de leur famille (la capacité est générale) ; un tirage pour un
+  usage déclaré lirait le sous-banc de cet usage — à faire en les déclarant (contraintes
+  `USAGE_CONSTRAINTS`), comme la mesure interne ;
+- **la LANGUE du lot** : le tirage ne la reçoit pas ; l'étage lit la famille qui note le plus de
+  modèles (la française aujourd'hui pour le Transcriber, 8 contre 7). La langue déclarée d'une
+  card la trancherait ;
 - **les intervalles** sont optimistes : `sigma` d'un petit banc presque parfait tend vers zéro
-  (`max(n - 2, 1)`, plancher 1e-6) et l'intervalle de ses modèles avec lui.
+  (`max(n - 2, 1)`, plancher 1e-6) et l'intervalle de ses modèles avec lui ; l'étage ne rend donc
+  aucune égalité (`ties`, réservées à la mesure interne) ;
+- **les LLM** (cas déclencheur) : une seule famille de capacité, un seul banc (AA) — une seconde
+  source de capacité ou la mesure interne (M7) ; **la vidéo** : 8 modèles communs, instable.

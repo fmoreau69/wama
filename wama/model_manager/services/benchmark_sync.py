@@ -1739,6 +1739,15 @@ NATURE_CAPACITY = 'capacity'
 NATURE_PREFERENCE = 'preference'
 NATURES = (NATURE_CAPACITY, NATURE_PREFERENCE)
 
+#: L'UNITÉ d'une note (2026-12-20, M8 marche 2 — revérification du même jour : l'indice unifié
+#: supposait un pourcentage 0-100 pour toute capacité, une source à fractions 0-1 y aurait dégénéré
+#: en silence). Déclarée par source, ou par catégorie (`'unit'` callable, comme `nature`) ; une
+#: source sans unité déclarée n'entre pas dans l'indice, et le relevé la nomme. Mesuré le jour de
+#: la déclaration : capacités de 0,9 à 95,6, Elo de 743 à 1 595.
+UNIT_PERCENT = 'percent'
+UNIT_ELO = 'elo'
+UNITS = (UNIT_PERCENT, UNIT_ELO)
+
 SOURCES = (
     {'key': 'aa', 'label': 'Artificial Analysis', 'priority': 1,
      'provenance': PROVENANCE_INDEPENDENT,
@@ -1748,27 +1757,29 @@ SOURCES = (
      # L'indice d'intelligence des LLM est une capacité ; les médias, un Elo de préférence.
      'nature': lambda cat: (NATURE_PREFERENCE if CATEGORIES.get(cat, {}).get('aa_field') == 'elo'
                             else NATURE_CAPACITY),
+     'unit': lambda cat: (UNIT_ELO if CATEGORIES.get(cat, {}).get('aa_field') == 'elo'
+                          else UNIT_PERCENT),
      'meta': _meta_aa},
     {'key': 'arena', 'label': 'Arena (leaderboard-dataset, CC-BY-4.0)', 'priority': 2,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'arena', 'loader': lambda: load_arena(),
      'value': lambda e: e.get('elo'),
      'scale': lambda e, cat: f'arena_elo_{CATEGORIES[cat]["arena"]}',
-     'nature': NATURE_PREFERENCE,
+     'nature': NATURE_PREFERENCE, 'unit': UNIT_ELO,
      'meta': _meta_arena},
     {'key': 'open_asr', 'label': 'Open ASR Leaderboard (Hugging Face, hf-audio)', 'priority': 3,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'open-asr', 'loader': lambda: load_open_asr(),
      'value': lambda e: e.get('wer'), 'direction': 'lower',
      'scale': lambda e, cat: f'open_asr_wer_{CATEGORIES[cat]["open_asr"]}',
-     'nature': NATURE_CAPACITY,
+     'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_open_asr},
     {'key': 'mteb', 'label': 'MTEB results (embeddings-benchmark/results, CC0-1.0)', 'priority': 4,
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'mteb', 'loader': lambda: load_mteb(),
      'value': lambda e: e.get('score'),
      'scale': lambda e, cat: 'mteb_fr_retrieval',
-     'nature': NATURE_CAPACITY,
+     'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_mteb},
     # 2026-10-10 : DERNIÈRE priorité — une valeur auto-déclarée ne porte l'index que si aucun
     # banc indépendant n'a apparié le modèle. Sa provenance se lit PAR ENTRÉE (`verified`).
@@ -1778,7 +1789,7 @@ SOURCES = (
      'value': lambda e: e.get('value'),
      'direction': lambda e: 'lower' if e.get('lower_is_better') else 'higher',
      'scale': lambda e, cat: _hf_bench_scale(cat),
-     'nature': NATURE_CAPACITY,
+     'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_hf_bench},
     # 2026-10-29 : un harnais unique pour 34 modèles sur sept jeux français — indépendant, sauf
     # pour les modèles de son propre auteur (provenance lue par entrée).
@@ -1787,7 +1798,7 @@ SOURCES = (
      'source_name': 'linagora-asr', 'loader': lambda: load_linagora_asr(),
      'value': lambda e: e.get('value'), 'direction': 'lower',
      'scale': lambda e, cat: 'linagora_wer_fr_7_datasets',
-     'nature': NATURE_CAPACITY,
+     'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_linagora},
     # 2026-10-29 : les tableaux d'AUTEURS (`PUBLISHED_TABLES`), en dernier — leur échelle est
     # portée par l'entrée (le même jeu et la même métrique qu'un autre banc gardent SON nom :
@@ -1799,7 +1810,7 @@ SOURCES = (
      'value': lambda e: e.get('value'),
      'direction': lambda e: 'lower' if e.get('lower_is_better') else 'higher',
      'scale': lambda e, cat: e.get('scale'),
-     'nature': NATURE_CAPACITY,
+     'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_published},
 )
 
@@ -1811,6 +1822,21 @@ def source_nature(source: dict, cat: str) -> str:
     """La nature (`NATURES`) des notes d'une source pour une catégorie — déclarée sur la source."""
     n = source.get('nature', NATURE_CAPACITY)
     return n(cat) if callable(n) else n
+
+
+def source_unit(source: dict, cat: str):
+    """L'unité (`UNITS`) des notes d'une source pour une catégorie — déclarée sur la source, None
+    sans déclaration (l'indice unifié ne la lit pas : il ne devine aucune unité)."""
+    u = source.get('unit')
+    return u(cat) if callable(u) else u
+
+
+def entry_provenance(source: dict, entry: dict) -> str:
+    """QUI a produit la note d'une entrée (`PROVENANCES`) : l'entrée le précise, sinon la source le
+    déclare. Une seule écriture (2026-12-20) : le rang centile et l'indice unifié, les deux lectures
+    INTER-ÉCHELLES, ne lisent qu'une note indépendante — tirée d'un classement auto-déclaré, elle
+    mettrait la parole d'un auteur au niveau d'une mesure tierce (règle du 2026-10-10)."""
+    return (entry or {}).get('provenance') or source.get('provenance', PROVENANCE_INDEPENDENT)
 
 
 def category_task(cat: str):
@@ -1918,12 +1944,13 @@ def value_range(population, key):
     return [min(values), max(values)] if values else None
 
 
-def _benchmark_for_category(m, cat, alias, sources, populations=None):
+def _benchmark_for_category(m, cat, alias, sources, populations=None, unified=None):
     """
     Mesure d'UNE catégorie pour un modèle → `(banc, idents)`, `banc` à None si non apparié.
     `populations` (facultatif) : `{échelle: (population, valeur, sens)}`, rempli au passage des
     échelles INDÉPENDANTES rencontrées — le pont d'une note retirée y lit son rang
-    (`bridge_retired_notes`).
+    (`bridge_retired_notes`). `unified` (facultatif) : l'indice unifié servi
+    (`unified_index.served_index`) — la capacité de l'entrée appariée y est lue (`'unified'`).
 
     Extrait tel quel du corps de `synchronize` le 2026-09-01 pour qu'il puisse être appelé
     UNE FOIS PAR MÉTIER (cf. `_local_categories`) : la logique d'appariement, elle, est
@@ -1975,6 +2002,7 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None):
     # noté par l'Arena — or c'est sur une échelle commune que deux modèles de porteurs différents
     # se comparent le mieux (`common_scale_values`). Une liste, l'ordre compte (jsonb trie les clés).
     scales = []
+    capacities = []
     for s in SOURCES_BY_PRIORITY:
         candidates = cands.get(s['key']) or []
         if not candidates:
@@ -1982,6 +2010,11 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None):
         # La variante qui CORRESPOND, pas la mieux notée (cf. `_choose_variant`).
         chosen = _choose_variant(variant_name, candidates, s['value'], _direction(s, candidates[0]))
         benchmark.update(s['meta'](chosen, candidates))
+        if unified:
+            from .unified_index import entry_capacity
+            found = entry_capacity(unified, s, cat, chosen)
+            if found:
+                capacities.append(found)
         if s['value'](chosen) is not None:
             entry = {'scale': s['scale'](chosen, cat), 'value': s['value'](chosen),
                      'direction': _direction(s, chosen)}
@@ -1997,8 +2030,7 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None):
             # porteur seul ne donnait que le sien, et deux porteurs se comparaient par deux
             # populations alors que l'Arena les classait tous deux (`shared_percentile_values`).
             # Même règle que le rang du porteur : un banc indépendant seulement.
-            if (chosen.get('provenance')
-                    or s.get('provenance', PROVENANCE_INDEPENDENT)) == PROVENANCE_INDEPENDENT:
+            if entry_provenance(s, chosen) == PROVENANCE_INDEPENDENT:
                 entry['percentile_rank'] = percentile_rank(entry['value'], population,
                                                            s['value'], entry['direction'])
                 entry['population'] = len(population)
@@ -2011,13 +2043,16 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None):
             carrier, carried = s, chosen
     benchmark['value'], benchmark['scale'] = value, scale
     benchmark['scales'] = scales
+    # La CAPACITÉ à l'indice unifié (M8 marche 2, 2026-12-20) : de toutes les sources qui l'apparient,
+    # la plus précise (le plus petit écart-type) — deux familles (capacité, préférence) peuvent noter
+    # la même catégorie ; une seule capacité par banc, comme une seule valeur porteuse.
+    if capacities:
+        benchmark['unified'] = min(capacities, key=lambda u: (u['se'], u['family']))
     # FIABILITÉ, déclarée et tracée (2026-10-10) : COMMENT la valeur a été rattachée au modèle
     # (égalité confirmée, dépôt exact, ou famille + version) et QUI l'a produite — la source le
     # déclare, une entrée peut le préciser (classements HF : `verified` ou auto-déclaré).
     benchmark['matched_by'] = how.get(carrier['key']) if carrier else None
-    benchmark['provenance'] = ((carried.get('provenance')
-                                or carrier.get('provenance', PROVENANCE_INDEPENDENT))
-                               if carrier else None)
+    benchmark['provenance'] = entry_provenance(carrier, carried) if carrier else None
     # Le SENS de l'échelle voyage avec la valeur : sans lui, un consommateur trierait un WER
     # comme un Elo. Toujours écrit, même 'haut' — un lecteur ne teste pas sa présence.
     benchmark['direction'] = _direction(carrier, carried) if carrier else 'higher'
@@ -2295,6 +2330,17 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
     if not sources:
         raise SourceUnavailable(' ; '.join(f'{k}: {v}' for k, v in unavailable.items()))
     unavailable_names = {s['source_name'] for s in SOURCES_BY_PRIORITY if s['key'] in unavailable}
+    # L'INDICE UNIFIÉ (M8 marche 2, 2026-12-20, `PROSPECTION_PIPELINE`, « Indice unifié ») : calculé
+    # sur les sources que la synchro vient de lire — aucune seconde lecture —, puis lu par chaque
+    # appariement. Les seules familles servies sont reliées, ancrées sur leur groupe FIGÉ et
+    # stables ; les autres sont nommées au rapport avec leur raison. Un échec du calcul ne prive
+    # pas la synchro de ses notes : il est dit, et aucune capacité n'est écrite.
+    from . import unified_index
+    try:
+        served, refused = unified_index.served_index(unified_index.observations(loaded=sources))
+    except Exception as e:  # noqa: BLE001 — le calcul de l'indice ne fait pas échouer la synchro
+        logger.exception('[benchmark_sync] indice unifié non calculé')
+        served, refused = {}, {'*': f'{type(e).__name__}: {e}'}
 
     # Les quatre issues sont EXHAUSTIVES et disjointes : leur somme vaut le nombre de lignes
     # examinées. Ce n'était pas le cas avant le 2026-09-01 — `without_identity` n'existait pas et
@@ -2308,7 +2354,10 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
                # Parmi les deux précédentes : celles qui gardent la note d'une synchro passée.
                'kept_stale': [],
                # Parmi celles-ci : la note retirée convertie vers une échelle actuelle (estimée).
-               'bridged': []}
+               'bridged': [],
+               # L'indice unifié : `{famille: modèles}` servies, `{famille: raison}` écartées.
+               'unified': {'served': {label: len(f['theta']) for label, f in served.items()},
+                           'refused': refused}}
     populations = {}            # {échelle: (population, valeur, sens)} : le rang d'une note pontée
     retired = []                # les lignes qui gardent une note retirée : candidates à un pont
     today = timezone.now().date().isoformat()
@@ -2337,7 +2386,7 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
         alias = ALIAS.get(m.model_key)
         benchmarks, idents = [], []
         for cat in cats:
-            benchmark, ids = _benchmark_for_category(m, cat, alias, sources, populations)
+            benchmark, ids = _benchmark_for_category(m, cat, alias, sources, populations, served)
             idents = idents or ids
             if benchmark:
                 benchmarks.append(benchmark)

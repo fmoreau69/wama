@@ -3471,13 +3471,15 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   ⚠ Discipline git : `af7dc5ee3` (M9) a emporté `set_overlay_layers` de `wama/tool_api.py`, travail
   d'une autre instance (commité par elle une minute après dans `4a191c099` pour le reste) —
   historique non réécrit (le push est à Fabien), signalé.
-- 🔄 **M8** — ✅ marche 1 (2026-12-20, lecture seule, aucun tirage ne la lit) : la nature
-  déclarée par source (`benchmark_sync.NATURES`, `source_nature`) et l'usage par catégorie (langue
-  des bancs de transcription) ; l'ajustement `unified_index` (notes brutes à l'échelle logit,
-  capacité par modèle, difficulté et pente par banc, intervalles, ancrage dérivé), les bancs qui ne
-  collent pas SIGNALÉS, la stabilité mesurée ; relevé `manage.py unified_index`. Chiffres, cas
-  déclencheur (non résolu : l'indice d'AA des LLM est une capacité, l'Arena une préférence) et
-  ⏳ marche 2 au domicile, `PROSPECTION_PIPELINE`, « Indice unifié ».
+- ✅ **M8** — marche 1 (2026-12-20, lecture seule) : la nature déclarée par source
+  (`benchmark_sync.NATURES`, `source_nature`) et la langue par catégorie (bancs de transcription) ;
+  l'ajustement `unified_index` (notes brutes à l'échelle logit, capacité par modèle, difficulté et
+  pente par banc, intervalles), les bancs qui ne collent pas SIGNALÉS, la stabilité mesurée ; relevé
+  `manage.py unified_index`. Marche 2 (2026-12-20) : l'indice SERT le tirage — ancrage figé et
+  versionné, seuil de stabilité, unité et provenance déclarées, capacité écrite par la synchro des
+  bancs, étage `unified` de `model_selector._quality_ladder` avant les étages des bancs tiers.
+  Chiffres, photo des tirages, cas déclencheur (non résolu : l'indice d'AA des LLM est une capacité,
+  l'Arena une préférence) et restes ⏳ au domicile, `PROSPECTION_PIPELINE`, « Indice unifié ».
 - ⏳ **M7** (mesure interne des LLM, GPU) — cadré le 2026-12-20, non lancé. **Mesuré** sur
   l'historique (120 jours, 4 097 commits) : **381** correctifs touchent UN fichier de tests et un ou
   deux fichiers de code, sans autre fichier que `.py`/`.md` — par lignes de code changées : 67 de

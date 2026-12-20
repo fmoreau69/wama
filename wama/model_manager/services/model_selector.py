@@ -324,6 +324,7 @@ def _quality_scalars(pool, family=None):
 STAGE_LABELS = {
     'internal': 'mesure WAMA',
     'family': 'banc tiers (sous-indice)',
+    'unified': 'bancs tiers (indice unifié)',
     'benchmark': 'banc tiers',
     'common_scale': 'banc tiers (échelle commune)',
     'percentile': 'rang centile des bancs',
@@ -438,6 +439,19 @@ def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadd
                   if len(scales) == 1 else None)
         if ladder:
             return ladder
+
+    # Étage INDICE UNIFIÉ (M8 marche 2, 2026-12-20 — `PROSPECTION_PIPELINE`, « Indice unifié »,
+    # décision 8) : la capacité que la synchro a tirée des notes BRUTES de tous les bancs d'une même
+    # famille, reliés par leurs modèles communs, sur un ancrage figé. Il remplace les étages « banc
+    # unique / échelle commune / centile partagé » là où il sert : deux modèles notés par deux bancs
+    # différents d'une famille servie se comparent sur une seule échelle, sans rang de population.
+    # Une famille non servie (non reliée, instable : la vidéo, les LLM) n'y entre pas, et les étages
+    # suivants la classent comme avant. La mesure interne passe toujours devant.
+    from .unified_index import lot_capacities
+    _unified_family, capacities, unified_bounds = lot_capacities(batch)
+    ladder = stage(capacities, 'unified', unified_bounds)
+    if ladder:
+        return ladder
 
     # Étage benchmark TIERS : le sous-ensemble mesuré doit AUSSI partager une seule échelle
     # (un Elo et un Intelligence Index ne se classent pas ensemble — `benchmarks_comparable`).

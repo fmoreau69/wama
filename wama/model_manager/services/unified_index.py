@@ -1,11 +1,14 @@
 """
-L'indice UNIFIÉ des notes TIERCES — marche 1 (2026-12-20, `WAMA_QUALITE §10.13` M8 ; décisions au
-domicile `PROSPECTION_PIPELINE.md`, « Indice unifié des notes tierces — décisions du 2026-12-19 »).
+L'indice UNIFIÉ des notes TIERCES — marches 1 et 2 (2026-12-20, `WAMA_QUALITE §10.13` M8 ; décisions
+au domicile `PROSPECTION_PIPELINE.md`, « Indice unifié des notes tierces — décisions du 2026-12-19 »).
 
-Ce que fait ce module, et rien de plus : relier les notes BRUTES de bancs différents d'une même
-FAMILLE (tâche × nature) par les modèles qu'ils notent en commun, et en tirer une CAPACITÉ par
-modèle, avec son intervalle. Il ne range rien en base et aucun tirage ne le lit encore (marche 2,
-après la mesure de stabilité, avec sa photo `draw_snapshot` avant/après).
+Ce que fait ce module : relier les notes BRUTES de bancs différents d'une même FAMILLE (tâche ×
+nature × langue) par les modèles qu'ils notent en commun, et en tirer une CAPACITÉ par modèle, avec
+son intervalle. Marche 2 : la synchro des bancs (`benchmark_sync.synchronize`) calcule l'indice
+SERVI (`served_index` : familles reliées, ancrées sur leur groupe FIGÉ, stables) et écrit la capacité
+de chaque modèle apparié dans son banc (`benchmark_meta['benchmarks'][…]['unified']`) ; le tirage la
+lit par `lot_capacities` (`model_selector._quality_ladder`, étage `unified`). Une note n'y entre que
+d'une source INDÉPENDANTE et d'unité DÉCLARÉE (`benchmark_sync.entry_provenance`, `source_unit`).
 
 Le calcul (patron du « benchmark stitching » d'Epoch) : chaque banc `s` a une pente `a_s` et un
 décalage `c_s`, chaque modèle `m` une capacité `θ_m`, et la note ramenée à l'échelle logit vaut
@@ -16,8 +19,10 @@ par leur NATURE (`benchmark_sync.NATURES`), jamais par un min-max :
     compte autant que de 50 à 70 % (décision 4) ;
   • préférence (Elo) : déjà une échelle logit, `Elo · ln 10 / 400`.
 Aucun plafond : la capacité n'a pas de bornes. Un groupe d'ANCRAGE fixe le zéro et l'unité
-(moyenne 0, écart-type 1 sur ses modèles — décision 5) ; dans cette marche il se DÉRIVE des
-données (les modèles notés par le plus de bancs), le figer et le versionner est la marche 2.
+(moyenne 0, écart-type 1 sur ses modèles — décision 5) : FIGÉ par famille (`ANCHORS`, relevé le
+2026-12-20 par `derived_anchor`, les modèles notés par le plus de bancs) et VERSIONNÉ
+(`INDEX_VERSION`) — changer de méthode ou d'ancrage est une version nouvelle, et le tirage ne
+compare jamais deux versions.
 
 Deux bancs se relient quand ils partagent assez de modèles et les rangent dans le même ordre — la
 règle déjà posée pour le PONT entre deux versions d'un classement (`BRIDGE_MIN_PAIRS`,
@@ -37,18 +42,172 @@ PERCENT_FLOOR = 0.5
 #: Itérations de l'ajustement alterné, et l'écart sous lequel il est tenu pour convergé.
 FIT_ITERATIONS = 500
 FIT_TOLERANCE = 1e-8
-#: Le moins de modèles qui fondent l'ancrage dérivé (marche 1).
+#: Le moins de modèles qui fondent l'ancrage dérivé, et le moins de modèles de l'ancrage FIGÉ qu'une
+#: famille doit encore noter pour être servie (avec la moitié de l'ancrage figé).
 ANCHOR_SIZE = 5
 
+#: La VERSION de l'indice (décision 5) : la méthode et les ancrages figés ci-dessous. Écrite avec
+#: chaque capacité ; le tirage ne lit que la version courante.
+INDEX_VERSION = 1
 
-def to_logit(value: float, direction: str, nature: str) -> Optional[float]:
-    """Une note brute ramenée à l'échelle logit, plus haut = meilleur ; None si elle ne s'y ramène
-    pas (pourcentage hors de 0-100)."""
-    from .benchmark_sync import NATURE_PREFERENCE
+#: Le seuil de STABILITÉ (décision 7, « le seuil se mesure ») : dérive MÉDIANE des capacités, en
+#: unités d'ancrage, quand on retire au hasard 30 % des notes communes (`stability`, 12 tirages).
+#: Proposé à la marche 1 et retenu le 2026-12-20 (Fabien : « continue le plan : M8 marche 2 ») :
+#: sous 0,5 se trouvent les transcriptions (0,18 et 0,44), l'image (0,14), l'édition (0,21) et la
+#: musique (0,19) ; la vidéo (8 modèles communs, ∞) reste en échelles à part.
+STABILITY_MAX_DRIFT = 0.5
+STABILITY_REPEATS = 12
+
+#: Les ANCRAGES FIGÉS de la version 1, par famille (`family_label`) — relevés le 2026-12-20 par
+#: `derived_anchor` sur les notes indépendantes des sources en cache. Une famille sans ancrage figé
+#: n'est pas servie : le relevé (`manage.py unified_index`) propose le sien, à figer dans une version.
+ANCHORS = {
+    'image-to-image/preference': (
+        'name:flux-2-dev',
+        'name:flux-2-flex',
+        'name:flux-2-klein-4b',
+        'name:flux-2-klein-9b',
+        'name:flux-2-max',
+        'name:flux-2-pro',
+        'name:gpt-image-2',
+        'name:gpt-image-2-5-flare',
+        'name:gpt-image-2-5-sunburst',
+        'name:gpt-image-2-6-flare',
+        'name:gpt-image-2-6-sunburst',
+        'name:ideogram-4-5',
+        'name:mai-image-2-5',
+        'name:mai-image-2-6',
+        'name:mai-image-2-7',
+        'name:qwen-image-2-0-pro',
+        'name:qwen-image-2-1',
+        'name:seedream-4-5',
+        'name:seedream-5-0-lite',
+        'name:seedream-5-0-pro',
+        'name:seedream-5-5',
+        'name:wan-2-6-image',
+    ),
+    'image-to-video/preference': (
+        'name:dreamina-seedance-2-0',
+        'name:dreamina-seedance-2-5',
+        'name:grok-imagine-video-1-5',
+        'name:happyhorse-1-0',
+        'name:hidream-o1-video-1-0',
+        'name:muse-video-2',
+        'name:skyreels-v4',
+        'name:wan-3-0',
+    ),
+    'text-to-image/preference': (
+        'name:flux-1-dev',
+        'name:flux-2-dev',
+        'name:flux-2-flex',
+        'name:flux-2-klein-4b',
+        'name:flux-2-klein-9b',
+        'name:flux-2-max',
+        'name:flux-2-pro',
+        'name:gpt-image-2',
+        'name:gpt-image-2-5-flare',
+        'name:gpt-image-2-5-sunburst',
+        'name:gpt-image-2-6-flare',
+        'name:gpt-image-2-6-sunburst',
+        'name:krea-2-large',
+        'name:krea-2-medium',
+        'name:mai-image-2-5',
+        'name:mai-image-2-6',
+        'name:mai-image-2-7',
+        'name:qwen-image-2-0-pro',
+        'name:qwen-image-2-1',
+        'name:qwen-image-3-0-pro',
+        'name:recraft-v4-1-flash',
+        'name:recraft-v4-1-utility-pro',
+        'name:seedream-4-5',
+        'name:seedream-5-0-lite',
+        'name:seedream-5-0-pro',
+        'name:seedream-5-5',
+    ),
+    'text-to-music/preference': (
+        'name:eleven-music-v2',
+        'name:eleven-music-v2-5',
+        'name:lyria-3-5',
+        'name:lyria-3-pro',
+        'name:melodia-v3',
+        'name:minimax-music-2-6',
+        'name:minimax-music-3-0',
+        'name:mureka-v9',
+        'name:mureka-v9-5',
+        'name:mureka-v9-6',
+        'name:suno-v6',
+        'name:suno-v6-mini',
+    ),
+    'text-to-video/preference': (
+        'name:dreamina-seedance-2-0',
+        'name:dreamina-seedance-2-5',
+        'name:grok-imagine-video-1-5',
+        'name:happyhorse-1-0',
+        'name:muse-video-2',
+        'name:runway-gen-4-5',
+        'name:skyreels-v4',
+        'name:wan-3-0',
+    ),
+    'transcription/capacity/en': (
+        'repo:abr-ai/niagara-19m-batch.en',
+        'repo:abr-ai/niagara-38m-batch.en',
+        'repo:bosonai/higgs-audio-v3-stt',
+        'repo:coherelabs/cohere-transcribe-03-2026',
+        'repo:distil-whisper/distil-large-v3.5',
+        'repo:edge0/ark-asr-0.6b',
+        'repo:edge0/ark-asr-3b',
+        'repo:espnet/owsm_ctc_v4_1b',
+        'repo:facebook/omniasr-ctc-7b-v2',
+        'repo:facebook/omniasr-llm-7b-v2',
+        'repo:ibm-granite/granite-4.0-1b-speech',
+        'repo:ibm-granite/granite-speech-4.1-2b',
+        'repo:ibm-granite/granite-speech-4.1-2b-nar',
+        'repo:microsoft/vibevoice-asr-hf',
+        'repo:mistralai/voxtral-mini-3b-2507',
+        'repo:mistralai/voxtral-mini-4b-realtime-2602',
+        'repo:mistralai/voxtral-small-24b-2507',
+        'repo:nvidia/canary-1b-v2',
+        'repo:nvidia/canary-qwen-2.5b',
+        'repo:nvidia/parakeet-ctc-1.1b',
+        'repo:nvidia/parakeet-tdt-0.6b-v2',
+        'repo:nvidia/parakeet-tdt-0.6b-v3',
+        'repo:openai/whisper-large-v3',
+        'repo:openai/whisper-large-v3-turbo',
+        'repo:reson8/resonant-1',
+        'repo:smallestai/pulse',
+    ),
+    'transcription/capacity/fr': (
+        'repo:coherelabs/cohere-transcribe-03-2026',
+        'repo:hojoai/hojo-asr-multi-v1',
+        'repo:microsoft/vibevoice-asr-hf',
+        'repo:mistralai/voxtral-mini-3b-2507',
+        'repo:mistralai/voxtral-mini-4b-realtime-2602',
+        'repo:mistralai/voxtral-small-24b-2507',
+        'repo:nvidia/canary-1b-v2',
+        'repo:nvidia/nemotron-3.5-asr-streaming-0.6b',
+        'repo:nvidia/parakeet-tdt-0.6b-v3',
+        'repo:openai/whisper-large-v3',
+        'repo:openai/whisper-large-v3-turbo',
+        'repo:openmoss-team/moss-transcribe-diarize',
+        'repo:qwen/qwen3-asr-1.7b-hf',
+    ),
+}
+
+
+def family_label(family: tuple) -> str:
+    """Le nom d'une famille, `tâche/nature[/langue]` — la clé d'`ANCHORS` et des capacités écrites."""
+    return '/'.join(p for p in family if p)
+
+
+def to_logit(value: float, direction: str, unit: str) -> Optional[float]:
+    """Une note brute ramenée à l'échelle logit, plus haut = meilleur, par son UNITÉ déclarée
+    (`benchmark_sync.UNITS`) ; None si elle ne s'y ramène pas (pourcentage hors de 0-100, unité
+    inconnue)."""
+    from .benchmark_sync import UNIT_ELO, UNIT_PERCENT
     v = float(value)
-    if nature == NATURE_PREFERENCE:
+    if unit == UNIT_ELO:
         return v * math.log(10) / 400.0
-    if not 0 <= v <= 100:
+    if unit != UNIT_PERCENT or not 0 <= v <= 100:
         return None
     p = (100.0 - v) if direction == 'lower' else v
     p = min(max(p, PERCENT_FLOOR), 100.0 - PERCENT_FLOOR) / 100.0
@@ -69,37 +228,63 @@ def _entry_key(entry: dict) -> str:
     return f'name:{name}' if name else ''
 
 
-def observations(cache: str = 'read', missing: Optional[list] = None) -> List[dict]:
+def entry_family(source: dict, cat: str) -> Optional[tuple]:
+    """La FAMILLE des notes d'une source pour une catégorie, `(tâche, nature, langue)` — None pour
+    une catégorie qu'aucune tâche ne déclare. Une seule écriture : l'indice (`observations`) et la
+    lecture d'une capacité appariée (`entry_capacity`) la partagent."""
+    from .benchmark_sync import CATEGORIES, category_task, source_nature
+    task = category_task(cat)
+    if not task:
+        return None
+    # La LANGUE déclarée de la catégorie (un banc de transcription), '' sinon — jamais un « usage » :
+    # ce mot nomme les combinaisons de conditions d'enregistrement
+    # (`manifests.builtin.dataset.USAGE_PROFILES`, revérification du 2026-12-20).
+    return task, source_nature(source, cat), CATEGORIES.get(cat, {}).get('language') or ''
+
+
+def observations(cache: str = 'read', missing: Optional[list] = None,
+                 loaded: Optional[dict] = None) -> List[dict]:
     """Les notes tierces brutes, une par (modèle, banc) : `{family: (tâche, nature, langue), scale,
     key, name, value, direction, y}`. Les sous-notes publiées par jeu (`datasets` : FLEURS, MLS…)
     sont des bancs à part entière, chacun sa difficulté. Une clé que plusieurs entrées d'un même
     banc portent (variantes de réglage) est AMBIGUË : écartée de ce banc. Une source indisponible
-    est sautée et, si `missing` est donnée, NOMMÉE dedans (le relevé la dit).
-    ⚠ `cache='read'` relit le cache disque des sources et le rafraîchit s'il a vieilli, comme la
-    synchro (`benchmark_sync._load_source`) : rien n'est écrit au catalogue."""
-    from .benchmark_sync import (CATEGORIES, SOURCES_BY_PRIORITY, _direction, _load_source,
-                                 category_task, source_nature)
+    est sautée et, si `missing` est donnée, NOMMÉE dedans (le relevé la dit) — de même une catégorie
+    dont la source ne déclare pas l'unité. Seules les notes INDÉPENDANTES entrent
+    (`benchmark_sync.entry_provenance`, la règle du rang centile) : relier des échelles, c'est
+    comparer des mondes, et la parole d'un auteur n'y vaut pas une mesure tierce.
+    `loaded` : `{clé de source: {catégorie: entrées}}` déjà lues (la synchro) — aucune relecture.
+    ⚠ Sans `loaded`, `cache='read'` relit le cache disque des sources et le rafraîchit s'il a
+    vieilli, comme la synchro (`benchmark_sync._load_source`) : rien n'est écrit au catalogue."""
+    from .benchmark_sync import (PROVENANCE_INDEPENDENT, SOURCES_BY_PRIORITY, _direction,
+                                 _load_source, entry_provenance, source_unit)
     rows: Dict[tuple, list] = {}
     for source in SOURCES_BY_PRIORITY:
-        try:
-            by_category, _reasons = _load_source(source, cache=cache)
-        except Exception as e:
-            if missing is not None:
-                missing.append(f"{source['key']} ({type(e).__name__})")
-            continue
-        for cat, entries in by_category.items():
-            task = category_task(cat)
-            if not task:
+        if loaded is not None:
+            if source['key'] not in loaded:
+                if missing is not None:
+                    missing.append(f"{source['key']} (indisponible)")
                 continue
-            nature = source_nature(source, cat)
-            # La LANGUE déclarée de la catégorie (un banc de transcription), '' sinon — jamais un
-            # « usage » : ce mot nomme les combinaisons de conditions d'enregistrement
-            # (`manifests.builtin.dataset.USAGE_PROFILES`, revérification du 2026-12-20).
-            family = (task, nature, CATEGORIES.get(cat, {}).get('language') or '')
+            by_category = loaded[source['key']]
+        else:
+            try:
+                by_category, _reasons = _load_source(source, cache=cache)
+            except Exception as e:
+                if missing is not None:
+                    missing.append(f"{source['key']} ({type(e).__name__})")
+                continue
+        for cat, entries in by_category.items():
+            family = entry_family(source, cat)
+            if not family:
+                continue
+            unit = source_unit(source, cat)
+            if not unit:
+                if missing is not None:
+                    missing.append(f"{source['key']} ({cat} : unité non déclarée)")
+                continue
             for e in entries:
                 key = _entry_key(e)
                 value = source['value'](e)
-                if not key:
+                if not key or entry_provenance(source, e) != PROVENANCE_INDEPENDENT:
                     continue
                 direction = _direction(source, e)
                 scale = source['scale'](e, cat)
@@ -115,7 +300,7 @@ def observations(cache: str = 'read', missing: Optional[list] = None) -> List[di
                     except (TypeError, ValueError):
                         continue
                 for column, v in columns:
-                    y = to_logit(v, direction, nature)
+                    y = to_logit(v, direction, unit)
                     if y is None:
                         continue
                     rows.setdefault((family, column, key), []).append(
@@ -335,13 +520,14 @@ def _spearman(xs: List[float], ys: List[float]) -> Optional[float]:
 
 
 def stability(obs: List[dict], min_pairs: int, *, drop: float = 0.3, repeats: int = 20,
-              seed: int = 0) -> Optional[dict]:
+              seed: int = 0, anchor: Optional[List[str]] = None) -> Optional[dict]:
     """La STABILITÉ de l'indice d'une famille au seuil `min_pairs` (décision 7 : le seuil de
     recouvrement se MESURE) : on retire au hasard une part `drop` des modèles COMMUNS à deux bancs
     (de l'un des deux), on réajuste, et on compare aux capacités de l'ajustement complet sur les
     modèles restants. `{median_drift, worst_drift, median_rank_correlation, repeats}` — dérive en
-    écarts-types de l'ancrage ; None si la famille ne se relie pas à ce seuil."""
-    base = family_index(obs, min_pairs=min_pairs)
+    écarts-types de l'ancrage (`anchor`, dérivé sans lui) ; None si la famille ne se relie pas à ce
+    seuil."""
+    base = family_index(obs, min_pairs=min_pairs, anchor=anchor)
     if base['fit'] is None:
         return None
     anchor = base['fit']['anchor']
@@ -372,3 +558,80 @@ def stability(obs: List[dict], min_pairs: int, *, drop: float = 0.3, repeats: in
             'median_rank_correlation': (correlations[len(correlations) // 2]
                                         if correlations else None),
             'repeats': repeats}
+
+
+def served_index(obs: List[dict], repeats: int = STABILITY_REPEATS) -> Tuple[dict, dict]:
+    """L'indice SERVI au tirage (marche 2) : `({famille: {theta, se, range, drift}}, {famille:
+    raison})`. Une famille n'est servie que reliée (au moins deux bancs), ancrée sur son groupe FIGÉ
+    (`ANCHORS` — au moins `ANCHOR_SIZE` de ses modèles et la moitié du groupe encore notés, sinon
+    l'unité aurait bougé : une version nouvelle) et STABLE (`STABILITY_MAX_DRIFT`). Toute autre est
+    nommée avec sa raison, et le tirage garde pour elle les étages des bancs tiers."""
+    from .benchmark_sync import BRIDGE_MIN_PAIRS
+    served, refused = {}, {}
+    for family, rows in sorted(families(obs).items()):
+        label = family_label(family)
+        frozen = list(ANCHORS.get(label) or ())
+        result = family_index(rows, anchor=frozen or None)
+        fitted = result['fit']
+        if not fitted:
+            refused[label] = 'bancs non reliés'
+            continue
+        if not frozen:
+            refused[label] = 'ancrage non figé'
+            continue
+        present = [k for k in frozen if k in fitted['theta']]
+        if len(present) < max(ANCHOR_SIZE, (len(frozen) + 1) // 2):
+            refused[label] = f'ancrage figé absent ({len(present)}/{len(frozen)}) : version nouvelle'
+            continue
+        st = stability(rows, BRIDGE_MIN_PAIRS, repeats=repeats, anchor=frozen)
+        drift = st['median_drift'] if st else float('inf')
+        if not drift < STABILITY_MAX_DRIFT:
+            refused[label] = f'instable (dérive médiane {drift:.2f} ≥ {STABILITY_MAX_DRIFT})'
+            continue
+        theta = fitted['theta']
+        served[label] = {'theta': theta, 'se': fitted['se'], 'drift': drift,
+                         'range': [min(theta.values()), max(theta.values())]}
+    return served, refused
+
+
+def entry_capacity(served: dict, source: dict, cat: str, entry: dict) -> Optional[dict]:
+    """La capacité d'une entrée appariée par la synchro, telle qu'elle s'écrit dans son banc :
+    `{family, capacity, se, range, version}`, None si sa famille n'est pas servie ou si l'indice ne la
+    note pas (banc signalé ou à part, clé ambiguë, note auto-déclarée)."""
+    family = entry_family(source, cat)
+    found = served.get(family_label(family)) if family else None
+    key = _entry_key(entry or {})
+    if not found or key not in found['theta']:
+        return None
+    return {'family': family_label(family), 'capacity': round(found['theta'][key], 4),
+            'se': round(found['se'][key], 4), 'range': [round(v, 4) for v in found['range']],
+            'version': INDEX_VERSION}
+
+
+def lot_capacities(pool) -> Tuple[str, dict, Optional[tuple]]:
+    """Ce que l'étage `unified` du tirage compare (`model_selector._quality_ladder`) : `(famille,
+    {id(m): capacité}, (bas, haut))` de la famille qui note le PLUS de modèles du lot ; `('', {},
+    None)` sans elle. Lit les capacités écrites par la synchro dans les bancs de chaque modèle
+    (`benchmark_meta['benchmarks']`, aussi la vue d'une tâche secondaire, `benchmark_sync.TaskNote`),
+    de la version courante seulement, jamais d'une note PÉRIMÉE. Deux familles qui notent autant de
+    modèles : rien ne dit laquelle croire (la langue du lot, par exemple), l'étage s'abstient — la
+    règle de l'échelle la plus partagée (`benchmark_sync.most_shared_scale`)."""
+    from .benchmark_sync import STALE_KEY
+    by_family: Dict[str, dict] = {}
+    bounds: Dict[str, tuple] = {}
+    for m in pool:
+        meta = getattr(m, 'benchmark_meta', None) or {}
+        if meta.get(STALE_KEY):
+            continue
+        for bench in meta.get('benchmarks') or []:
+            u = bench.get('unified') if isinstance(bench, dict) else None
+            if not u or u.get('version') != INDEX_VERSION:
+                continue
+            by_family.setdefault(u['family'], {}).setdefault(id(m), u['capacity'])
+            bounds[u['family']] = tuple(u['range'])
+    if not by_family:
+        return '', {}, None
+    ranked = sorted(by_family, key=lambda f: -len(by_family[f]))
+    if len(ranked) > 1 and len(by_family[ranked[0]]) == len(by_family[ranked[1]]):
+        return '', {}, None
+    return ranked[0], by_family[ranked[0]], bounds.get(ranked[0])

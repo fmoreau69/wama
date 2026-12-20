@@ -406,3 +406,49 @@ class BridgeBetweenVersionsTest(TestCase):
         self.assertEqual([('imager:old', self.NEW, 7.5, 8)], report)
         bridged = AIModel.objects.get(model_key='imager:old').benchmark_meta[bs.BRIDGED_KEY]
         self.assertEqual((7.5, 3), (bridged['value'], bridged['population']))
+
+
+class UnifiedCapacityWrittenTest(_SourcesFactices, TestCase):
+    """M8 marche 2 (2026-12-20) : the synchronisation computes the unified index on the sources it
+    has just read and writes, in each matched bench, the capacity of the entry it matched — and a
+    failure of the index never costs the synchronisation its notes."""
+
+    def _entry(self):
+        return {'name': 'FLUX.2 [dev]', 'slug': 'flux-2-dev', 'identity': None,
+                'repo': 'black-forest-labs/flux.2-dev', 'value': 1100.0,
+                'scale': 'aa_elo_text_to_image'}
+
+    def _served(self, key='repo:black-forest-labs/flux.2-dev'):
+        return ({'text-to-image/preference': {'theta': {key: 1.25}, 'se': {key: 0.2},
+                                              'range': [-2.0, 1.5], 'drift': 0.1}}, {})
+
+    def test_the_capacity_of_the_matched_entry_is_written_in_its_bench(self):
+        from wama.model_manager.services import unified_index
+        _row('imager:flux2', 'FLUX.2 dev', platform_ref='huggingface:black-forest-labs/FLUX.2-dev')
+        with self._sources({'text-to-image': [self._entry()]}), \
+                patch.object(unified_index, 'served_index', return_value=self._served()):
+            r = bs.synchronize(dry_run=False)
+        meta = AIModel.objects.get(model_key='imager:flux2').benchmark_meta
+        self.assertEqual({'family': 'text-to-image/preference', 'capacity': 1.25, 'se': 0.2,
+                          'range': [-2.0, 1.5], 'version': unified_index.INDEX_VERSION},
+                         meta['benchmarks'][0]['unified'])
+        self.assertEqual({'text-to-image/preference': 1}, r['unified']['served'])
+
+    def test_an_entry_the_index_does_not_rate_gets_no_capacity(self):
+        from wama.model_manager.services import unified_index
+        _row('imager:flux2', 'FLUX.2 dev', platform_ref='huggingface:black-forest-labs/FLUX.2-dev')
+        with self._sources({'text-to-image': [self._entry()]}), \
+                patch.object(unified_index, 'served_index', return_value=self._served('repo:other')):
+            bs.synchronize(dry_run=False)
+        meta = AIModel.objects.get(model_key='imager:flux2').benchmark_meta
+        self.assertNotIn('unified', meta['benchmarks'][0])
+
+    def test_a_failing_index_is_said_and_the_notes_are_still_written(self):
+        from wama.model_manager.services import unified_index
+        _row('imager:flux2', 'FLUX.2 dev', platform_ref='huggingface:black-forest-labs/FLUX.2-dev')
+        with self._sources({'text-to-image': [self._entry()]}), \
+                patch.object(unified_index, 'served_index', side_effect=ValueError('boom')), \
+                self.assertLogs('wama.model_manager.services.benchmark_sync', 'ERROR'):
+            r = bs.synchronize(dry_run=False)
+        self.assertEqual({'*': 'ValueError: boom'}, r['unified']['refused'])
+        self.assertEqual(1100.0, AIModel.objects.get(model_key='imager:flux2').benchmark_index)

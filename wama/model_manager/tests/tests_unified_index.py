@@ -1,6 +1,6 @@
-"""L'indice unifié des notes tierces, marche 1 (`services/unified_index.py`, `WAMA_QUALITE §10.13`
-M8 ; décisions à `PROSPECTION_PIPELINE.md`, « Indice unifié »). Sur des notes SYNTHÉTIQUES : aucun
-disque, aucune base."""
+"""L'indice unifié des notes tierces, marches 1 et 2 (`services/unified_index.py`, `WAMA_QUALITE
+§10.13` M8 ; décisions à `PROSPECTION_PIPELINE.md`, « Indice unifié »). Sur des notes SYNTHÉTIQUES :
+aucun disque, aucune base."""
 import math
 import random
 from unittest import mock
@@ -34,15 +34,25 @@ def _synthetic(models=30, seed=1):
 
 class UnifiedIndexTest(SimpleTestCase):
 
-    def test_a_note_goes_to_the_logit_scale_by_its_nature(self):
-        from wama.model_manager.services.benchmark_sync import NATURE_CAPACITY, NATURE_PREFERENCE
-        self.assertAlmostEqual(math.log(10), ui.to_logit(1400, 'higher', NATURE_PREFERENCE)
-                               - ui.to_logit(1000, 'higher', NATURE_PREFERENCE))
-        self.assertAlmostEqual(ui.to_logit(90, 'higher', NATURE_CAPACITY),
-                               ui.to_logit(10, 'lower', NATURE_CAPACITY),
+    def test_a_note_goes_to_the_logit_scale_by_its_declared_unit(self):
+        from wama.model_manager.services.benchmark_sync import UNIT_ELO, UNIT_PERCENT
+        self.assertAlmostEqual(math.log(10), ui.to_logit(1400, 'higher', UNIT_ELO)
+                               - ui.to_logit(1000, 'higher', UNIT_ELO))
+        self.assertAlmostEqual(ui.to_logit(90, 'higher', UNIT_PERCENT),
+                               ui.to_logit(10, 'lower', UNIT_PERCENT),
                                msg='an error rate reads the other way round')
-        self.assertAlmostEqual(_logit(0.9), ui.to_logit(90, 'higher', NATURE_CAPACITY))
-        self.assertIsNone(ui.to_logit(120, 'higher', NATURE_CAPACITY))
+        self.assertAlmostEqual(_logit(0.9), ui.to_logit(90, 'higher', UNIT_PERCENT))
+        self.assertIsNone(ui.to_logit(120, 'higher', UNIT_PERCENT))
+        self.assertIsNone(ui.to_logit(0.9, 'higher', None), 'no unit is ever guessed')
+
+    def test_every_source_states_the_unit_of_each_bench_it_rates(self):
+        """M8 marche 2 : the index reads a note by its DECLARED unit — a source added without one
+        would stay out of it (named), never be read as a percentage by default."""
+        from wama.model_manager.services import benchmark_sync
+        for source in benchmark_sync.SOURCES:
+            for cat in benchmark_sync.CATEGORIES:
+                self.assertIn(benchmark_sync.source_unit(source, cat), benchmark_sync.UNITS,
+                              f"{source['key']} / {cat}")
 
     def test_the_fit_finds_the_order_of_the_capacities_across_benches(self):
         theta, obs = _synthetic()
@@ -103,7 +113,8 @@ class UnifiedIndexTest(SimpleTestCase):
         families : a French and an English transcription bench never relate."""
         from wama.model_manager.services import benchmark_sync
         source = {'key': 'asr', 'value': lambda e: e['v'], 'scale': lambda e, cat: cat,
-                  'nature': benchmark_sync.NATURE_CAPACITY, 'direction': 'lower'}
+                  'nature': benchmark_sync.NATURE_CAPACITY, 'direction': 'lower',
+                  'unit': benchmark_sync.UNIT_PERCENT}
         loaded = {'speech-to-text-fr': [{'repo': 'a/b', 'v': 5}],
                   'speech-to-text': [{'repo': 'a/b', 'v': 6}]}
         with mock.patch.object(benchmark_sync, 'SOURCES_BY_PRIORITY', (source,)), \
@@ -138,9 +149,9 @@ class UnifiedIndexTest(SimpleTestCase):
         key (two settings of a model) say nothing of it."""
         from wama.model_manager.services import benchmark_sync
         capacity = {'key': 'cap', 'value': lambda e: e['v'], 'scale': lambda e, cat: 'cap_scale',
-                    'nature': benchmark_sync.NATURE_CAPACITY}
+                    'nature': benchmark_sync.NATURE_CAPACITY, 'unit': benchmark_sync.UNIT_PERCENT}
         preference = {'key': 'pref', 'value': lambda e: e['v'], 'scale': lambda e, cat: 'elo',
-                      'nature': benchmark_sync.NATURE_PREFERENCE}
+                      'nature': benchmark_sync.NATURE_PREFERENCE, 'unit': benchmark_sync.UNIT_ELO}
         loaded = {'cap': {'cat': [{'name': 'Model A', 'v': 60}, {'name': 'Model B (Low)', 'v': 40},
                                   {'name': 'Model B (High)', 'v': 70}]},
                   'pref': {'cat': [{'name': 'Model A', 'v': 1200}]}}
@@ -152,3 +163,114 @@ class UnifiedIndexTest(SimpleTestCase):
         self.assertEqual({('task', 'capacity', ''), ('task', 'preference', '')},
                          {o['family'] for o in obs})
         self.assertEqual(['name:model-a'], sorted(o['key'] for o in obs if o['scale'] == 'cap_scale'))
+
+    def test_only_independent_notes_with_a_declared_unit_enter(self):
+        """M8 marche 2 : linking scales compares worlds — an author's own note (`self_declared`) never
+        counts there as a third-party measure (`benchmark_sync.entry_provenance`, the percentile
+        rule) ; a category whose source declares no unit is NAMED, not read."""
+        from wama.model_manager.services import benchmark_sync
+        source = {'key': 'mixed', 'value': lambda e: e['v'], 'scale': lambda e, cat: 's',
+                  'nature': benchmark_sync.NATURE_CAPACITY,
+                  'unit': lambda cat: benchmark_sync.UNIT_PERCENT if cat == 'measured' else None}
+        loaded = {'mixed': {'measured': [{'repo': 'a/one', 'v': 50},
+                                         {'repo': 'a/two', 'v': 60, 'provenance': 'self_declared'}],
+                            'unitless': [{'repo': 'a/three', 'v': 0.5}]}}
+        missing = []
+        with mock.patch.object(benchmark_sync, 'SOURCES_BY_PRIORITY', (source,)), \
+                mock.patch.object(benchmark_sync, 'category_task', return_value='task'):
+            obs = ui.observations(loaded=loaded, missing=missing)
+        self.assertEqual(['repo:a/one'], [o['key'] for o in obs])
+        self.assertEqual(['mixed (unitless : unité non déclarée)'], missing)
+
+
+class ServedIndexTest(SimpleTestCase):
+    """M8 marche 2 : what the draw is served — a family linked, anchored on its FROZEN group and
+    stable ; every other one named with its reason."""
+
+    def setUp(self):
+        _theta, self.obs = _synthetic()
+        self.anchor = ui.derived_anchor(self.obs)
+        self.label = ui.family_label(FAMILY)
+
+    def _served(self, anchors, drift=0.1):
+        with mock.patch.object(ui, 'ANCHORS', anchors), \
+                mock.patch.object(ui, 'stability', return_value={'median_drift': drift}):
+            return ui.served_index(self.obs)
+
+    def test_a_linked_anchored_stable_family_is_served(self):
+        served, refused = self._served({self.label: tuple(self.anchor)})
+        self.assertEqual({}, refused)
+        self.assertEqual(30, len(served[self.label]['theta']))
+        low, high = served[self.label]['range']
+        self.assertEqual(min(served[self.label]['theta'].values()), low)
+        self.assertGreater(high, low)
+
+    def test_without_a_frozen_anchor_the_family_is_not_served(self):
+        self.assertEqual({self.label: 'ancrage non figé'}, self._served({})[1])
+
+    def test_a_frozen_anchor_the_sources_no_longer_rate_calls_for_a_new_version(self):
+        gone = tuple(f'gone{i}' for i in range(6)) + tuple(self.anchor[:2])
+        self.assertIn('version nouvelle', self._served({self.label: gone})[1][self.label])
+
+    def test_an_unstable_family_is_not_served(self):
+        refused = self._served({self.label: tuple(self.anchor)}, drift=ui.STABILITY_MAX_DRIFT)[1]
+        self.assertIn('instable', refused[self.label])
+
+    def test_the_frozen_anchor_fixes_the_unit_not_the_data(self):
+        """Décision 5 : the frozen group sets the zero and the unit — mean 0, sd 1 on it, even when
+        the data would derive another group."""
+        frozen = ('m21', 'm23', 'm25', 'm27', 'm29', 'm1')
+        self.assertNotEqual(set(frozen), set(self.anchor))
+        served, _refused = self._served({self.label: frozen})
+        theta = served[self.label]['theta']
+        values = [theta[k] for k in frozen]
+        mean = sum(values) / len(values)
+        self.assertAlmostEqual(0.0, mean, places=6)
+        self.assertAlmostEqual(1.0, math.sqrt(sum((v - mean) ** 2 for v in values) / len(values)),
+                               places=6)
+
+    def test_the_capacity_written_for_a_matched_entry(self):
+        from wama.model_manager.services import benchmark_sync
+        served, _refused = self._served({self.label: tuple(self.anchor)})
+        # The synthetic keys are bare ; a source entry is keyed by its name (`_entry_key`).
+        found = served[self.label]
+        served[self.label] = {**found, 'theta': {f'name:{k}': v for k, v in found['theta'].items()},
+                              'se': {f'name:{k}': v for k, v in found['se'].items()}}
+        source = {'key': 'src', 'nature': benchmark_sync.NATURE_CAPACITY}
+        with mock.patch.object(benchmark_sync, 'category_task', return_value='task'):
+            found = ui.entry_capacity(served, source, 'cat', {'name': 'm3'})
+            self.assertIsNone(ui.entry_capacity(served, source, 'cat', {'name': 'unknown'}))
+        self.assertEqual((self.label, ui.INDEX_VERSION), (found['family'], found['version']))
+        self.assertAlmostEqual(served[self.label]['theta']['name:m3'], found['capacity'], places=3)
+
+
+class LotCapacitiesTest(SimpleTestCase):
+    """M8 marche 2 : the stage of the draw reads the capacities the synchronisation wrote."""
+
+    @staticmethod
+    def _model(*capacities, stale=False):
+        benches = [{'category': f'c{i}', 'unified': {'family': f, 'capacity': c, 'se': 0.1,
+                                                     'range': [-3, 3], 'version': v}}
+                   for i, (f, c, v) in enumerate(capacities)]
+        meta = {'benchmarks': benches, **({'stale_since': '2026-12-01'} if stale else {})}
+        return type('Model', (), {'benchmark_meta': meta})()
+
+    def test_the_family_rating_the_most_models_of_the_lot_is_read(self):
+        v = ui.INDEX_VERSION
+        lot = [self._model(('t/en', 1.0, v), ('t/fr', 0.2, v)), self._model(('t/en', -0.5, v)),
+               self._model(('t/en', 0.0, v)), self._model(('t/fr', 0.9, v))]
+        family, values, bounds = ui.lot_capacities(lot)
+        self.assertEqual('t/en', family)
+        self.assertEqual({id(lot[0]): 1.0, id(lot[1]): -0.5, id(lot[2]): 0.0}, values)
+        self.assertEqual((-3, 3), bounds)
+
+    def test_two_families_rating_as_many_models_leave_the_stage(self):
+        v = ui.INDEX_VERSION
+        lot = [self._model(('t/en', 1.0, v)), self._model(('t/fr', 0.9, v))]
+        self.assertEqual(('', {}, None), ui.lot_capacities(lot), 'nothing says which to believe')
+
+    def test_another_version_and_a_stale_note_are_never_read(self):
+        v = ui.INDEX_VERSION
+        lot = [self._model(('t/en', 1.0, v - 1)), self._model(('t/en', 0.5, v), stale=True),
+               self._model(('t/en', 0.1, v))]
+        self.assertEqual({id(lot[2]): 0.1}, ui.lot_capacities(lot)[1])

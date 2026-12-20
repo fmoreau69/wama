@@ -656,3 +656,46 @@ class RetiredNoteTest(TestCase):
         self.assertEqual('2026-11-02', summary['retired_since'])
         self.assertEqual({'value': 18.0, 'scale': 'aa_intelligence_index_v5', 'pairs': 9}, summary['estimate'])
         self.assertNotIn('retired_since', _benchmark_summary(self._current('ollama:qwen3.8', 16.0, 17.4, 17.0)))
+
+
+class UnifiedIndexStageTest(TestCase):
+    """M8 marche 2 (2026-12-20, `PROSPECTION_PIPELINE`, « Indice unifié », décision 8) : two models
+    rated by two DIFFERENT benches of a served family compare on the unified capacity, before the
+    single-bench, common-scale and percentile stages it replaces ; a lot it does not cover keeps
+    them."""
+
+    @staticmethod
+    def _rated(key, value, scale, *, capacity=None, prior=None):
+        m = _row(key, benchmark_index=value, scale=scale, vram=4.0, quality_index=prior)
+        if capacity is not None:
+            from wama.model_manager.services.unified_index import INDEX_VERSION
+            m.benchmark_meta['benchmarks'] = [
+                {'category': 'text-to-image', 'value': value, 'scale': scale,
+                 'unified': {'family': 'text-to-image/preference', 'capacity': capacity, 'se': 0.2,
+                             'range': [-3.0, 2.0], 'version': INDEX_VERSION}}]
+        return m
+
+    def test_two_benches_of_one_family_compare_on_the_unified_capacity(self):
+        from wama.model_manager.services.model_selector import STAGE_LABELS, _quality_ladder
+        # Raw notes on two benches say nothing together ; the priors rank the other way round.
+        lot = [self._rated('a', 1100.0, 'aa_elo_text_to_image', capacity=0.4, prior=90.0),
+               self._rated('b', 1300.0, 'arena_elo_text_to_image', capacity=1.1, prior=10.0)]
+        ladder = _quality_ladder(lot)
+        self.assertEqual('unified', ladder.stage)
+        self.assertIn('unified', STAGE_LABELS)
+        self.assertEqual({id(lot[0]): 0.4, id(lot[1]): 1.1}, ladder.values)
+        self.assertEqual((-3.0, 2.0), ladder.bounds)
+        self.assertEqual('b', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
+
+    def test_without_capacities_the_former_stages_decide_as_before(self):
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = [self._rated('a', 1100.0, 'aa_elo_text_to_image'),
+               self._rated('b', 1300.0, 'aa_elo_text_to_image')]
+        self.assertEqual('benchmark', _quality_ladder(lot).stage)
+
+    def test_a_single_rated_model_does_not_win_by_default(self):
+        """« Un étage classe s'il compare » (2026-11-10) : one capacity in the lot gives way."""
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = [self._rated('a', 1100.0, 'aa_elo_text_to_image', capacity=0.4),
+               self._rated('b', 1300.0, 'aa_elo_text_to_image')]
+        self.assertEqual('benchmark', _quality_ladder(lot).stage)

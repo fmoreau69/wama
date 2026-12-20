@@ -862,10 +862,11 @@ MECHANISMS = (
               "exact avant la famille + version ; `provenance` (indépendant / vérifié / "
               "auto-déclaré) et `matched_by` écrits avec chaque banc, rang centile réservé aux "
               "bancs indépendants ; banc mis en file À L'INSTALLATION (`queue_benchmarks`), "
-              "synchro chaque nuit, cache disque des sources. Depuis le 2026-12-20 (M8 marche 1, "
-              "lecture seule) : la NATURE déclarée par source (capacité / préférence) et l'INDICE "
-              "UNIFIÉ (`unified_index` : notes brutes reliées par les modèles communs, capacité par "
-              "modèle, bancs qui ne collent pas signalés, stabilité mesurée)",
+              "synchro chaque nuit, cache disque des sources. Depuis le 2026-12-20 (M8) : la NATURE "
+              "et l'UNITÉ déclarées par source, et l'INDICE UNIFIÉ (`unified_index` : notes brutes "
+              "INDÉPENDANTES reliées par les modèles communs, capacité par modèle sur un ancrage "
+              "figé et versionné, bancs qui ne collent pas signalés, familles instables écartées), "
+              "écrit par la synchro dans chaque banc apparié et lu par l'étage `unified` du tirage",
               'wama/model_manager/services/benchmark_sync.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/model_manager/management/commands/sync_benchmarks.py',
                        'wama/model_manager/services/unified_index.py',

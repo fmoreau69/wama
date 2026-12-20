@@ -1,16 +1,18 @@
 """
-`manage.py unified_index` — le RELEVÉ de l'indice unifié des notes tierces (marche 1 : rien n'est
-écrit au catalogue, aucun tirage ne le lit encore ; le cache disque des sources se rafraîchit s'il a
-vieilli, comme à la synchro). Par famille (tâche, nature, langue) : les bancs
-reliés, à part et signalés, la tête de l'indice, et avec `--stability` la stabilité mesurée aux
-seuils de recouvrement demandés (`unified_index.stability`). Décisions : `PROSPECTION_PIPELINE.md`,
-« Indice unifié » ; plan : `WAMA_QUALITE §10.13` M8.
+`manage.py unified_index` — le RELEVÉ de l'indice unifié des notes tierces. Il n'écrit rien au
+catalogue : la capacité de chaque modèle s'y écrit à la synchro des bancs (`benchmark_sync.
+synchronize`, marche 2) ; le cache disque des sources se rafraîchit s'il a vieilli, comme à la
+synchro. Par famille (tâche, nature, langue) : les bancs reliés, à part et signalés, la tête de
+l'indice, et avec `--stability` la stabilité mesurée aux seuils de recouvrement demandés
+(`unified_index.stability`) ; puis l'indice SERVI au tirage (`served_index`) : les familles
+servies, les écartées avec leur raison, et l'ancrage proposé d'une famille qui n'en a pas de figé.
+Décisions : `PROSPECTION_PIPELINE.md`, « Indice unifié » ; plan : `WAMA_QUALITE §10.13` M8.
 """
 from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Relevé de l'indice unifié des notes tierces (lecture seule)."
+    help = "Relevé de l'indice unifié des notes tierces (n'écrit rien au catalogue)."
 
     def add_arguments(self, parser):
         parser.add_argument('--task', default='', help='Une seule tâche (ex. transcription).')
@@ -24,11 +26,13 @@ class Command(BaseCommand):
         missing = []
         obs = ui.observations(cache='read', missing=missing)
         if missing:
-            self.stdout.write('sources indisponibles, absentes du relevé : ' + ', '.join(missing))
+            self.stdout.write('sources ou catégories absentes du relevé : ' + ', '.join(missing))
         for family, rows in sorted(ui.families(obs).items(), key=lambda kv: -len(kv[1])):
             if opts['task'] and family[0] != opts['task']:
                 continue
-            result = ui.family_index(rows)
+            # L'ancrage FIGÉ de la famille quand elle en a un (`ANCHORS`), dérivé sinon.
+            frozen = list(ui.ANCHORS.get(ui.family_label(family)) or ()) or None
+            result = ui.family_index(rows, anchor=frozen)
             self.stdout.write(f"{' · '.join(p for p in family if p)} — {len(rows)} notes ; "
                               f"reliés {len(result['linked'])}, à part {len(result['apart'])}, "
                               f"signalés {len(result['flagged'])}")
@@ -44,9 +48,23 @@ class Command(BaseCommand):
             for key, value in ranked:
                 self.stdout.write(f"   {value:+.2f} ± {fit['se'][key]:.2f}  {names.get(key, key)}")
             for threshold in opts['stability']:
-                st = ui.stability(rows, threshold, repeats=opts['repeats'])
+                st = ui.stability(rows, threshold, repeats=opts['repeats'], anchor=frozen)
                 self.stdout.write(
                     f"   seuil {threshold} : " + ('ne se relie pas' if st is None else
                                                   f"dérive médiane {st['median_drift']:.3f}, pire "
                                                   f"{st['worst_drift']:.3f}, rang ρ "
                                                   f"{st['median_rank_correlation']}"))
+        if opts['task']:
+            obs = [o for o in obs if o['family'][0] == opts['task']]
+        served, refused = ui.served_index(obs)
+        self.stdout.write(f"\nIndice servi au tirage (version {ui.INDEX_VERSION}, dérive médiane "
+                          f"< {ui.STABILITY_MAX_DRIFT}) :")
+        for label, found in served.items():
+            self.stdout.write(f"   servi : {label} — {len(found['theta'])} modèles, dérive "
+                              f"{found['drift']:.2f}")
+        for label, why in refused.items():
+            self.stdout.write(f"   écarté : {label} — {why}")
+            if why == 'ancrage non figé':
+                rows = [o for o in obs if ui.family_label(o['family']) == label]
+                self.stdout.write("      ancrage proposé (à figer dans une version nouvelle) : "
+                                  + ', '.join(ui.family_index(rows)['fit']['anchor']))
