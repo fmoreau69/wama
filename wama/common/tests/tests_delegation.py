@@ -655,6 +655,48 @@ class CouncilTest(TestCase):
         # A named arbiter without a decision to make is refused as well, and SAID.
         self.assertIn('synthesis', assistant_engine._named_decider(user, 'albert:named', 'vote')[1])
 
+    def test_the_drawn_arbiter_has_its_seat_reserved_before_the_lanes(self):
+        """Mesuré le 2026-12-20 (concile du cadre) : five remote models and one local in the lot,
+        five hats took the five remote ones, and the arbiter drawn AFTER the opinions only found the
+        local one — on a full card, « Arbitre en échec ». The arbiter's seat is reserved first : a
+        remote arbiter that never sits, the local completing the opinions. With too few models for
+        two opinions besides it, nothing is reserved."""
+        user = User.objects.create(username='council_reserved_arbiter')
+        remote = ['albert:a', 'albert:b', 'ilaas:c', 'ilaas:d', 'albert:e']
+
+        def wave(lot):
+            with mock.patch('wama.common.services.development_models.development_candidates',
+                            return_value=lot), \
+                    mock.patch('wama.common.services.development_models.dev_cloud_keys',
+                               return_value=set()), \
+                    mock.patch('wama.model_manager.services.cloud_models.is_cloud_key',
+                               side_effect=lambda k: not k.startswith('ollama:')), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               side_effect=lambda *a, candidates, **k: candidates[0]), \
+                    mock.patch.object(assistant_engine, 'assistant_settings', return_value={}), \
+                    mock.patch.object(assistant_engine, '_delegate',
+                                      return_value=({'report': 'r'}, [], {})) as delegate, \
+                    mock.patch.object(assistant_engine, '_synthesise',
+                                      return_value=({'text': 'conclu'}, {'role': 'decider'}, {})
+                                      ) as synthesise:
+                assistant_engine._delegate_wave(
+                    user, {'task': 'Q', 'agents': ['facts', 'intuition', 'benefits', 'critique', 'ideas'],
+                           'decide': 'synthesis'},
+                    provider='albert', llm_model='a', depth=0, deadline=None, budget=6)
+            sat = {(c.kwargs['provider'], c.kwargs['llm_model']) for c in delegate.call_args_list}
+            return sat, synthesise.call_args.kwargs['lane']
+
+        sat, lane = wave(remote + ['ollama:q'])
+        self.assertEqual(('albert', 'a'), lane, 'the best remote, drawn first')
+        self.assertNotIn(lane, sat, 'the reserved arbiter never sits')
+        self.assertIn(('ollama', 'q'), sat, 'the local completes the opinions')
+        self.assertEqual('', assistant_engine._reserved_arbiter(user, 'vote'), 'nothing to conclude')
+        with mock.patch('wama.common.services.development_models.development_candidates',
+                        return_value=['albert:a', 'ilaas:c']), \
+                mock.patch('wama.common.services.development_models.dev_cloud_keys', return_value=set()):
+            self.assertEqual('', assistant_engine._reserved_arbiter(user, 'synthesis'),
+                             'two models : both give an opinion, nothing reserved')
+
     def test_a_saturated_local_lane_may_give_way_to_a_remote_one(self):
         """« Cloud si WAMA est saturé » (`ROADMAP §8d` étape 4) : ses distants entrent au lot d'une
         vague, et chaque tirage de couloir les passe à la bascule commune — jamais au tirage direct,

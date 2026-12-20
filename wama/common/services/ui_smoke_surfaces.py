@@ -2311,6 +2311,44 @@ def _joint_gesture(page, app, queue, entry, verdict):
             f"{app} : Maj tenue, la frontière se décolle, la card ne suit pas ({held})")
 
 
+
+def _insert_gesture(page, app, queue, entry, verdict):
+    """INSÉRER sur une frontière jointe (marche 2, 2026-12-20 — « lâcher sur une frontière jointe
+    insère entre les deux ») : la file et la card côte à côte, la barre glissée par son titre et
+    lâchée sur leur frontière se pose ENTRE les deux, chacune lui cédant sa part. gridstack seul la
+    poserait dessus et pousserait les deux vers le bas (contre-épreuve du jour)."""
+    toolbar = page.evaluate("() => { const el = [...document.querySelectorAll('.wama-centre-grid > .grid-stack-item')]"
+                            ".find(e => (e.dataset.panel || '').startsWith('toolbar')); return el ? el.dataset.panel : null; }")
+    if not toolbar:
+        verdict(False, f"{app} : pas de barre à insérer")
+        return
+    # La file à quatre rangées : la barre, juste dessous, reste dans la fenêtre (la souris la saisit).
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 24, 'h': 4}])
+    page.wait_for_timeout(500)
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 24, 'y': 0, 'w': 24}])
+    page.wait_for_timeout(900)
+    page.evaluate('() => window.scrollTo(0, 0)')
+    head = page.locator(f'.wama-centre-grid .grid-stack-item[gs-id="{toolbar}"] .wama-brick-head').first.bounding_box()
+    seam = page.evaluate("""([q, e]) => {
+        const a = document.querySelector('.wama-centre-grid .grid-stack-item[gs-id="' + q + '"]').getBoundingClientRect();
+        const b = document.querySelector('.wama-centre-grid .grid-stack-item[gs-id="' + e + '"]').getBoundingClientRect();
+        return {x: (a.right + b.left) / 2, y: Math.max(a.top, b.top) + Math.min(a.height, b.height) / 2}; }""",
+                         [queue, entry])
+    x0, y0 = head['x'] + 30, head['y'] + head['height'] / 2
+    page.mouse.move(x0, y0)
+    page.mouse.down()
+    for step in range(1, 21):
+        page.mouse.move(x0 + (seam['x'] - x0) * step / 20, y0 + (seam['y'] - y0) * step / 20)
+        page.wait_for_timeout(40)
+    said = page.evaluate("() => { const c = document.querySelector('.wama-dock-chip'); return c ? c.textContent : ''; }")
+    page.mouse.up()
+    page.wait_for_timeout(1200)
+    got = page.evaluate(_CENTRE_PLACES_JS, [queue, toolbar, entry])
+    verdict(said.startswith('Insérer entre'), f"{app} : la frontière visée se dit ({said!r})")
+    verdict(got.get(queue) == [0, 16] and got.get(toolbar) == [16, 16] and got.get(entry) == [32, 16],
+            f"{app} : la barre lâchée sur la frontière jointe s'insère entre la file et la card ({got})")
+
+
 #: La brique `id` du centre : réduite en bande ou non, la hauteur de son titre et de son corps
 #: montrés, et ce qu'en dit la liste de la disposition (`bricks()`).
 _BAND_STATE_JS = """(id) => {
@@ -2322,7 +2360,11 @@ _BAND_STATE_JS = """(id) => {
             body: body ? body.offsetHeight : 0, listed: !!row.reduced,
             narrow: s.classList.contains('is-narrow'), listedNarrow: !!row.narrow,
             headWidth: head ? head.offsetWidth : 0,
-            vertical: head ? getComputedStyle(head).writingMode : ''}; }"""
+            vertical: head ? getComputedStyle(head).writingMode : '',
+            // Les outils VISIBLES de son titre : la croix, et les autres (2026-12-20).
+            cross: !!(head && [...head.querySelectorAll('.wama-brick-remove')].some(b => b.offsetWidth > 0)),
+            tools: head ? [...head.querySelectorAll('button')].filter(b => b.offsetWidth > 0
+                && !b.classList.contains('wama-brick-remove')).length : 0}; }"""
 
 
 def _band_gesture(page, app, queue, lock, verdict):
@@ -2356,10 +2398,14 @@ def _band_gesture(page, app, queue, lock, verdict):
             and thin.get('vertical') == 'vertical-rl' and thin.get('body') == 0
             and thin.get('head', 0) > thin.get('headWidth', 0) > 0,
             f"{app} : ramenée à deux colonnes, la file montre son titre à la verticale ({thin})")
+    # Seule la croix reste, pour fermer l'onglet (Fabien, 2026-12-20).
+    verdict(thin.get('cross') and thin.get('tools') == 0,
+            f"{app} : la bande verticale ne garde que sa croix ({thin})")
     lock()
     thin_frozen = band() or {}
-    verdict(thin_frozen.get('narrow') and thin_frozen.get('head', 0) > 0 and thin_frozen.get('body') == 0,
-            f"{app} : figée, la bande verticale garde son titre ({thin_frozen})")
+    verdict(thin_frozen.get('narrow') and thin_frozen.get('head', 0) > 0 and thin_frozen.get('body') == 0
+            and not thin_frozen.get('cross'),
+            f"{app} : figée, la bande verticale garde son titre, sans croix ({thin_frozen})")
     lock()
     page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 4}])
     page.wait_for_timeout(900)
@@ -2451,6 +2497,9 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         entry = next((p for p in s['panels'] if p.startswith('entry_card')), None)
         if entry:
             _joint_gesture(page, app, queue, entry, verdict)
+            page.click('.wama-layout-banner [data-page-layout="reset"]')
+            page.wait_for_timeout(900)
+            _insert_gesture(page, app, queue, entry, verdict)
             page.click('.wama-layout-banner [data-page-layout="reset"]')
             page.wait_for_timeout(900)
         _band_gesture(page, app, queue, lock, verdict)

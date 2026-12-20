@@ -1518,7 +1518,9 @@ class LayoutInterfaceTest(SimpleTestCase):
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-brick-section.is-narrow > .wama-brick-body { display: none; }', css)
         self.assertIn('flex: 1 1 auto; writing-mode: vertical-rl;', css)
-        self.assertIn('.wama-brick-section.is-narrow > .wama-brick-head > :not(.wama-brick-title) { display: none; }', css)
+        # Its title tools go, but the CROSS, to close the tab (Fabien, 2026-12-20).
+        self.assertIn('.wama-brick-section.is-narrow .wama-brick-stack-tools > :not(.wama-brick-remove) { display: none; }', css)
+        self.assertIn(".classList.add('wama-brick-remove');", layout)
         self.assertIn('.wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools)', css)
 
     def test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still(self):
@@ -1583,6 +1585,45 @@ class LayoutInterfaceTest(SimpleTestCase):
         direct = re.findall(r"\b\w+\.on\('(?:resize\w*|drag\w*)'", layout)
         self.assertEqual([], direct, 'only the list registers a gesture')
         self.assertIn("g.on(name, function (e, el) { list.forEach(function (f) { f(e, el); }); });", layout)
+        # INSERTING on a joined border (marche 2, 2026-12-20 : « lâcher sur une frontière jointe insère
+        # entre les deux ») — gridstack only pushes down. The joined vertical borders, then the brick
+        # between : its own width, at most a THIRD of theirs, each giving its share, keeping one
+        # column ; a fixed neighbour, or no room, and nothing is inserted.
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout;
+            var at = {q: {x: 0, y: 0, w: 24, h: 12}, e: {x: 24, y: 0, w: 24, h: 3}, t: {x: 0, y: 12, w: 48, h: 1},
+                      g: {x: 0, y: 13, w: 10, h: 2}, h: {x: 12, y: 13, w: 10, h: 2}};
+            var seams = L.seams(at, 't'), s = seams[0];
+            return {
+                seams: seams,
+                wide: L.insertAt(at, s, {w: 48}),
+                own: L.insertAt(at, s, {w: 6}),
+                uneven: L.insertAt({a: {x: 0, y: 0, w: 36, h: 4}, b: {x: 36, y: 0, w: 12, h: 4}},
+                                   {left: 'a', right: 'b', x: 36, y: 0, h: 4}, {w: 48}),
+                tight: L.insertAt({a: {x: 0, y: 0, w: 1, h: 2}, b: {x: 1, y: 0, w: 1, h: 2}},
+                                  {left: 'a', right: 'b', x: 1, y: 0, h: 2}, {w: 4}),
+                fixed: L.insertAt(at, s, {w: 6}, {fixed: function (id) { return id === 'e'; }}),
+                skipped: L.seams(at, 'e'),
+            };
+        })()''')
+        self.assertEqual([{'left': 'q', 'right': 'e', 'x': 24, 'y': 0, 'h': 3}], out['seams'],
+                         'one joined border : the gap between g and h is none')
+        self.assertEqual({'place': {'x': 16, 'y': 0, 'w': 16, 'h': 3},
+                          'moves': {'q': {'x': 0, 'y': 0, 'w': 16, 'h': 12}, 'e': {'x': 32, 'y': 0, 'w': 16, 'h': 3}}},
+                         out['wide'], 'a full-width brick takes a third, each neighbour gives half of it')
+        self.assertEqual({'x': 21, 'y': 0, 'w': 6, 'h': 3}, out['own']['place'], 'its own width when it fits')
+        self.assertEqual({'a': {'x': 0, 'y': 0, 'w': 24, 'h': 4}, 'b': {'x': 40, 'y': 0, 'w': 8, 'h': 4}},
+                         out['uneven']['moves'], 'each gives in proportion to its width')
+        self.assertIsNone(out['tight'], 'no room : each keeps one column')
+        self.assertIsNone(out['fixed'], 'a fixed neighbour gives nothing')
+        self.assertEqual([], out['skipped'], 'the dragged brick has no border of its own')
+        # The drop target is the interface's (taken at the START of the gesture, the engine moving
+        # bricks while one hovers) ; the engine gives the borders in pixels and applies the plan.
+        common = _js('common/js/wama-layout.js')
+        self.assertIn("if (host.seams) dropping.seams = host.seams(key, size || host.placeOf(key)) || [];", common)
+        self.assertIn("else if (t.kind === 'seam') host.insert(d.key, t.plan);", common)
+        self.assertIn("var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });", layout)
+        self.assertIn("seams: seamTargets, insert: insertAt,", layout)
         self.assertIn("onGesture(g, 'resizestop', function () { emit('resize'); });", layout)
 
     def test_every_brick_has_a_known_height_kind_and_every_slot_carries_it(self):

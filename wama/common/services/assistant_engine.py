@@ -2100,6 +2100,35 @@ def _decider_lane(user, provider, llm_model, exclude: set, failed=(),
     return None
 
 
+def _reserved_arbiter(user, decide, named: str = '') -> str:
+    """La clé de l'arbitre d'une vague qui CONCLUT (`synthesis`, `review`), tirée AVANT les couloirs
+    et retirée du lot des avis, comme un arbitre choisi (`_sub_agent_candidates`). Rend `named`
+    quand un arbitre est déjà choisi — par la demande ou le réglage `council_decider` — ou qu'il n'y
+    a rien à conclure.
+
+    Mesuré le 2026-12-20 (concile du cadre, compte de Fabien) : le lot du concile comptait cinq
+    distants et un local ; les cinq chapeaux prenaient les cinq distants, l'arbitre tiré APRÈS les
+    avis ne trouvait plus que le local, et la carte (23,6 Go sur 24 occupés) ne le chargeait pas en
+    3 min — « Arbitre en échec », comme le 14/12. Un agent perdu coûte un avis sur cinq ; l'arbitre
+    perdu, la conclusion. Sa place se réserve donc d'abord : le meilleur distant au curseur
+    « Qualité » (la règle de `_decider_lane`), et le local complète les avis s'il le faut
+    (`_sub_agent_lanes`). Sans distant, ou quand il ne resterait pas deux modèles pour les avis (un
+    concile en demande deux, `_COUNCIL_NEEDS_MODELS`), rien n'est réservé : l'arbitre se tire après
+    les avis, comme avant."""
+    if decide not in ('synthesis', 'review') or user is None or _chosen_decider_key(user, named):
+        return named
+    try:
+        from wama.model_manager.services.cloud_models import is_cloud_key
+        lot, cloud = _sub_agent_candidates(user, council=True)
+        remote = [k for k in lot if is_cloud_key(k)]
+        if not remote or len(lot) < 3:
+            return ''
+        return _draw_key(user, remote, cloud, 100) or ''
+    except Exception:
+        logger.debug("[ai_chat] arbitre réservé indisponible", exc_info=True)
+        return ''
+
+
 def _draw_key(user, candidates: list, cloud, quality_intent) -> str | None:
     """La clé de catalogue que le TIRAGE COMMUN retient parmi `candidates`, None s'il n'en rend
     aucune — UNE lecture pour les couloirs, le décideur et le remplaçant d'un agent en panne."""
@@ -2218,6 +2247,8 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
                  if str(t.get('task') or '').strip() else t for t in tasks]
     # L'arbitre NOMMÉ par la demande (M9) : admis par la porte commune, ou refusé en le disant.
     decider, decider_refused = _named_decider(user, args.get('decider'), decide)
+    # Sinon, l'arbitre tiré a sa place RÉSERVÉE avant les couloirs (`_reserved_arbiter`).
+    decider = _reserved_arbiter(user, decide, decider)
     # Le décideur est un sous-agent de plus : sa place se réserve avant la vague.
     room = max(budget - (decide in ('synthesis', 'review')), 0)
     kept, dropped = tasks[:room], tasks[room:]

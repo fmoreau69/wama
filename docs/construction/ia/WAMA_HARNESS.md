@@ -990,6 +990,22 @@ cessent : ce qui est mesuré, c'est la voie native, pas la cause de l'échec par
 LOCAL quand plus aucun distant n'est libre** (`_replacement_lane`), à la règle même des couloirs —
 un seul couloir local par vague. Mesuré le 2026-12-13 : le lot du concile du compte de Fabien
 comptait autant de distants que de chapeaux, et un avis perdu n'était pas remplacé.
+✅ **2026-12-20 — la place de l'arbitre se RÉSERVE avant les couloirs** (Fabien : « on règle le
+problème de l'arbitre qui ne passe plus »). Mesuré sous son compte, concile du cadre (six
+chapeaux) : lot de six — cinq distants, `qwen3.8` local ; les cinq chapeaux prenaient les cinq
+distants, l'arbitre tiré APRÈS les avis ne trouvait que le local, carte à 23,6 Go sur 24 : « Ollama :
+aucune réponse depuis 3 min », sans remplaçant possible — la même panne que le 14/12 et le 08/12.
+Un agent perdu coûte un avis sur cinq, l'arbitre perdu la conclusion. **Fait**
+(`assistant_engine._reserved_arbiter`, appelé par `_delegate_wave`) : une vague qui CONCLUT
+(`synthesis`, `review`) tire d'abord son arbitre parmi les distants du lot, au curseur « Qualité »,
+et le passe comme un arbitre nommé (`decider`) : il sort du lot des avis, arbitre en premier, et
+son remplaçant se tire comme avant ; le local complète les avis. Rien n'est réservé quand un
+arbitre est déjà choisi (demande, `council_decider`), sans distant, ou quand il ne resterait pas
+deux modèles pour les avis. `run_council.py` annonce les couloirs et l'arbitre par le même chemin.
+Garde `test_the_drawn_arbiter_has_its_seat_reserved_before_the_lanes`, contre-épreuve rouge
+(`('albert', 'a') != ('ollama', 'q')`). Rejoué sur le même dossier : arbitre Albert
+`gemma-4-31b-it`, couloirs ILaaS `gemma-4-31b`, Albert `deepseek-v4-flash`, ILaaS `qwen-3.8-27b`,
+Albert `gpt-oss-120b`, local `qwen3.8` — cinq avis, décision rendue, 605 s.
 *JEV* (TypeSafe AI) : un modèle de DÉCISION qui ne génère pas de texte — il rend une option parmi
 celles qu'on lui donne, avec ses probabilités ; rapide et peu cher, pensé comme premier étage d'une
 cascade (on accepte ses verdicts sûrs, on escalade les autres vers un LLM) ; plus faible quand le

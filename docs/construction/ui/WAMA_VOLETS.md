@@ -3153,8 +3153,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **Garde** : V8 `test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content`.
     **Contre-épreuves ROUGES** : `narrows` neutralisée ; la brique réduite qui suit encore son
     contenu ; le moteur du commit d'avant, `centre_layout` 42/46 (les quatre gestes de largeur).
-  - **Restes de la marche 2** : lâcher sur une frontière jointe insère entre les deux ; la hauteur
-    d'une pile ; le moteur dockview (en attente) n'applique aucune des deux bandes.
+  - **Restes de la marche 2** : lâcher sur une frontière jointe insère entre les deux (✅ le
+    2026-12-20, bloc ci-dessous) ; la hauteur d'une pile ; le moteur dockview (en attente)
+    n'applique aucune des deux bandes.
 - ✅ **REVÉRIFICATION des marches ① et ② — 2026-12-20** (demande de Fabien : « une /reverif
   complète de tout ce qui a été fait jusque là ») sur `793cb0d0a`, `40d26f8f3`, `7c07e1f78`,
   `22a151d80`, `c3a8ad6e3`, `bf0dcbfa9` ; relecteur au contexte neuf, puis lecture confrontée au code.
@@ -3187,7 +3188,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - les deux moteurs déclarent chacun `CELL_HEIGHT = 46` (d'avant ce chantier ; l'interface porte
       désormais `ROW_HEIGHT`, que les moteurs pourraient lire) ;
     - réduite dans la largeur, une brique perd ses outils de titre, la croix comprise : on l'élargit
-      pour la retirer (voulu, rien n'y tiendrait — à juger par Fabien) ;
+      pour la retirer (voulu, rien n'y tiendrait — à juger par Fabien) → *tranché le jour même : elle
+      garde sa croix (bloc « La bande dans la largeur garde sa CROIX » ci-dessous)* ;
     - trois briques de PAGE restent `content` alors qu'elles remplissent leur place
       (`cam_analyzer_player`, `face_analyzer_player`, `studio_canvas`) : montées par leurs propres
       gabarits, sans effet aujourd'hui — à classer à la marche 7 (Lab) ;
@@ -3206,6 +3208,75 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     (`4a191c099`, qui annexe `surfaces.py`, `volet.py` et `wama-preview-overlay.js`, déjà
     comptés ailleurs) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
     `user_datasets.py:134`).
+- ✅ **Marche 2 — LÂCHER SUR UNE FRONTIÈRE JOINTE INSÈRE ENTRE LES DEUX — 2026-12-20** (Fabien :
+  « poursuis avec l'insertion sur frontière »). gridstack, au lâcher, pose une brique par-dessus et
+  pousse vers le BAS ; la règle est dans l'interface, pure :
+  - `WamaLayout.seams(places, skip)` — les frontières VERTICALES jointes d'une zone (deux briques
+    bout à bout, qui se recouvrent en hauteur ; `joinedBy`, celle du magnétisme) ;
+    `WamaLayout.insertAt(places, seam, own, opts)` — la brique prend sa largeur, au plus un TIERS
+    de celle des deux voisines, chacune cédant au prorata de la sienne et gardant une colonne ; sa
+    hauteur, celle qu'elles partagent ; une voisine fixe, ou la place qui manque, et rien n'est
+    inséré (null).
+  - La cible de dépôt `seam` de `WamaLayout.edges` (à côté de `edge`, `stack`, `beside`, `cell`) :
+    frontières prises au DÉBUT du geste (le moteur bouge les briques pendant le survol), bande de
+    12 px de part et d'autre, la place dessinée et « Insérer entre « A » et « B » » dit ; le geste
+    vient d'un panneau de la page, du volet ou de la palette. Le moteur gridstack donne les
+    frontières en pixels (`seamTargets`, grille pleine seulement) et applique le plan (`insertAt`).
+  - Garde V8 dans `test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still`
+    (une frontière, pleine largeur → un tiers, sa largeur quand elle tient, prorata, place qui
+    manque, voisine fixe) ; geste navigateur `_insert_gesture` de `centre_layout` (la barre lâchée
+    sur la frontière file | card : 16 | 16 | 16, la frontière dite). **Contre-épreuves ROUGES** : le
+    prorata retiré (V8) ; le moteur sans la cible `seam` (`centre_layout` 47/52 : gridstack seul
+    pose la barre par-dessus, `[0, 48]`, dans les deux apps). `centre_layout` **52/52**.
+- ✅ **La bande dans la largeur garde sa CROIX — 2026-12-20** (Fabien : « ne laisser que la croix
+  pour pouvoir fermer l'onglet. C'est généralement ce qui est fait ») — l'écart « la croix
+  comprise » ci-dessus est tranché : une brique réduite dans la largeur garde le seul bouton
+  « Retirer de la page » (`.wama-brick-remove`, en bas de la bande), modifiable seulement — figée,
+  les outils de titre restent masqués. Garde V8 (règle CSS et classe posée par le moteur), contre-
+  épreuve ROUGE ; geste `_band_gesture` (« ne garde que sa croix », aucune croix figée).
+  ⏳ Le panneau des briques UI (palette, `/common/ui-bricks/`) à reprendre plus tard (« rien d'urgent »).
+- 🔎 **Le transport qui coupe son contenu n'est PAS propre au composer — 2026-12-20** (question de
+  Fabien : « c'est du commun, pas du spécifique »). Mesuré (pixels cachés par brique, figée /
+  modifiable) : `anonymizer.review_video` transport 18 / 23 px, `composer.score` transport 24 / 29
+  px et `source` 8 / 40 px, `reader.score` `source` 8 / 40 px, `anonymizer.review` réglages 6 px
+  ouverts ; le transport du transcriber (deux rangées) rien. Cause commune : une brique `content`
+  au centre dont la PAGE déclare la hauteur garde cette hauteur (voie 1, `7c07e1f78`) — un contenu
+  plus haut (un transport à plus de contrôles) est coupé. Proposition : au centre, la hauteur
+  déclarée d'une brique `content` devient un PLANCHER — elle grandit à son contenu, ne descend
+  jamais sous la hauteur déclarée (l'essai « tout `content` suit » du 19/12 réduisait les Actions
+  5 → 4 rangées et écrasait la rangée épinglée ; le plancher l'évite). ⏳ décision de Fabien.
+- 🗳 **Avis du concile du 2026-12-20 — le cadre, fixe / verrouillé, les réglages en colonnes**
+  (six chapeaux, compte de Fabien ; 1ᵉʳ tour arbitre `qwen3.8` local en échec — corrigé le jour
+  même, `WAMA_HARNESS` « la place de l'arbitre se RÉSERVE » — ; 2ᵉ tour : avis ILaaS `gemma-4-31b`,
+  Albert `deepseek-v4-flash`, ILaaS `qwen-3.8-27b`, Albert `gpt-oss-120b`, local `qwen3.8`, arbitre
+  Albert `gemma-4-31b-it`, cinq avis rendus, dossier : neuf faits mesurés, trois questions).
+  - **Q1, le cadre** — les deux tours divergent : au 1ᵉʳ, faits et intuition « A, trancher à la
+    marche 4 », bénéfices et idées « B (+ C), maintenant », critique « C en principe maintenant, le
+    reste à la marche 4 » ; au 2ᵉ, l'arbitre retient **B + C** (trois zones imposées,
+    redimensionnables, repliables en bande ; le cadre déclaré par la page pour une app publiée ;
+    l'assistant hors du volet droit, ancré en haut à droite par défaut ; en-tête et pied hors
+    briques) et « trancher maintenant », pour ne pas construire la marche 4 sur un cadre à défaire.
+    Le chapeau vert propose aussi « le cadre est la topologie de la grille » (zones nommées qu'on
+    ne supprime pas, l'app déclare celles qu'elle active) et « il faut d'abord livrer la marche 2 ».
+  - **Q2, fixe / verrouillé** — unanime aux deux tours sauf un avis : **une seule notion à
+    options** — un verrou avec sa SOURCE (système, page, utilisateur ; le plus fort l'emporte, le
+    verrou système ne se lève pas) et ses AXES (déplacer, retailler, retirer, ÊTRE POUSSÉ —
+    `locked` de gridstack, inutilisé aujourd'hui) ; le cadenas de page devient le verrou de toute la
+    page et domine ; un verrou par brique, discret. Le contradicteur du 2ᵉ tour craint la charge
+    d'un verrou par brique.
+  - **Q3, colonnes** — l'arbitre retient **B par défaut + un bouton (1 / auto / max)**, l'app
+    déclarant seulement qu'un groupe PEUT passer en colonnes. ⚠ **Fait 9 du dossier faux** — relevé
+    par le chapeau jaune du 1ᵉʳ tour, vérifié : DANS une brique, la largeur de la brique décide
+    déjà (`wama-surface.css:26-30`, `container: wama-brick`, une colonne sous 280 px) ; la requête
+    sur la fenêtre (`wama-params.css:78`) ne vaut qu'hors des briques. « Corrige un défaut majeur »
+    (arbitre) et « aucun code actuel » (contradicteur du 2ᵉ tour) reposent sur ce fait faux. Ce qui
+    manque réellement : l'automatique hors agencement, au-delà de deux colonnes (un volet en bas,
+    pleine largeur, reste à deux), et tout choix de l'utilisateur.
+  - **dockable** (hors dossier, mesuré) : modifiable, toute brique s'épingle ; `dockable: true`,
+    déclaré par le seul transport dans son module JS (`brick-media-transport.js`), veut dire
+    « épinglable même figée » ; `dockable: false` refuse l'épingle, aucune brique ne le déclare. À
+    porter au registre (`UIBrick`) sous un nom qui dit ce qu'il fait.
+  - ⏳ **décision de Fabien attendue** sur les trois questions et le plancher du transport.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

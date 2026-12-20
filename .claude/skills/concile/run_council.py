@@ -56,10 +56,12 @@ def run(args) -> None:
           flush=True)
     # Les couloirs que le moteur va tirer, DITS avant de lancer (2026-12-07 : un concile lancé
     # sous un compte « 100 % local » a tourné sur un seul petit modèle sans que rien ne le montre).
-    lanes = ae._sub_agent_lanes(user, provider, llm_model, len(agents), council=True)
+    # L'arbitre RÉSERVÉ avant les couloirs, comme le fait la vague (`_reserved_arbiter`, 2026-12-20).
+    reserved = ae._reserved_arbiter(user, decide)
+    lanes = ae._sub_agent_lanes(user, provider, llm_model, len(agents), council=True, decider=reserved)
     exclude = {ae.turn_model_key(*lane) for lane in lanes}
     print('couloirs :', [ae.turn_model_key(*lane) for lane in lanes],
-          '· arbitre :', ae._decider_lane(user, provider, llm_model, exclude), flush=True)
+          '· arbitre :', ae._decider_lane(user, provider, llm_model, exclude, decider=reserved), flush=True)
     started = time.monotonic()
     payload = {'task': dossier, 'agents': agents, 'decide': decide}
     if options:

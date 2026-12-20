@@ -56,13 +56,17 @@
 .wama-surface-panel.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools) { display: flex; }
 /* RÉDUITE EN BANDE DANS LA LARGEUR (B17, marche 2, 2026-12-20, `WamaLayout.narrows`) : trop étroite,
    la brique ne montre que son titre, écrit à la VERTICALE sur toute sa hauteur — la bande d'Ableton.
-   Ses outils de titre se retirent (rien n'y tiendrait) ; le titre reste la poignée, figé aussi. */
+   Ses outils de titre se retirent (rien n'y tiendrait), sauf la CROIX, pour fermer l'onglet comme
+   ailleurs (Fabien, 2026-12-20) — modifiable seulement, comme toujours ; le titre reste la poignée,
+   figé aussi. */
 .wama-brick-section.is-narrow > .wama-brick-body { display: none; }
 .wama-brick-section.is-narrow > .wama-brick-head {
   flex: 1 1 auto; writing-mode: vertical-rl; min-height: 0; padding: .5rem .2rem; border-bottom: none;
   justify-content: flex-start; overflow: hidden;
 }
-.wama-brick-section.is-narrow > .wama-brick-head > :not(.wama-brick-title) { display: none; }
+.wama-brick-section.is-narrow > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-stack-tools),
+.wama-brick-section.is-narrow .wama-brick-stack-tools > :not(.wama-brick-remove) { display: none; }
+.wama-brick-section.is-narrow .wama-brick-stack-tools { margin-top: auto; }
 .wama-brick-section.is-narrow > .wama-brick-head > .wama-brick-title { margin: 0; white-space: nowrap; }
 .wama-surface-page.is-frozen .wama-brick-section.is-narrow > .wama-brick-head,
 .wama-centre-grid.is-frozen .wama-brick-section.is-narrow > .wama-brick-head,

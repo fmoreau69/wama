@@ -513,6 +513,7 @@
             rowWidthOf: function (id) { return frames[id].def.rowWidth; },
             labelOf: labelOf, shownOf: shownOf, openWindow: windows.open,
             titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, nest: stacking.join, moveTo: moveTo,
+            seams: seamTargets, insert: insertAt,
             keyOf: function (id) { return groupOf(id) || id; },
             quietly: quietly,
             pinned: function () { syncLayoutTools(); persistLayout(); },
@@ -730,8 +731,11 @@
                     rec.dockBtn.setAttribute('aria-pressed', edge ? 'true' : 'false');
                 }
                 // La croix : retirer cette brique de la page (masquée, figée, comme les outils de pile).
+                // Seul outil gardé par une brique réduite en bande dans la largeur (Fabien, 2026-12-20 :
+                // « ne laisser que la croix pour pouvoir fermer l'onglet », comme ailleurs).
                 if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark',
-                    'Retirer de la page (la palette des briques la remet)', function () { removeBrick(id); }));
+                    'Retirer de la page (la palette des briques la remet)', function () { removeBrick(id); }))
+                    .classList.add('wama-brick-remove');
                 rec.head.classList.toggle('has-tools', !!rec.hasTools
                     || !!(rec.dockBtn && !rec.dockBtn.hidden && (dockable || edge)));
             });
@@ -810,6 +814,49 @@
                     at.grid.makeWidget(el, sized(key, place));
                 }
                 at.grid.update(el, { x: at.grid === panel ? 0 : Math.min(at.x, COLUMNS - el.gridstackNode.w), y: at.y });
+            } finally { resetting = was; }
+            settle();
+        }
+        /** Les frontières JOINTES de la grille du centre où le panneau `key` (de place `own`) peut
+         *  s'insérer, au début du geste : la règle de l'interface (`WamaLayout.seams`, `insertAt`) sur
+         *  les places du moment, et leurs pixels — `at`, la frontière, `rect`, la place qu'il aurait.
+         *  Grille pleine seulement (une colonne n'a pas de frontière verticale). */
+        function seamTargets(key, own) {
+            if (!onFullGrid()) return [];
+            var live = livePlaces(), places = {};
+            Object.keys(live).forEach(function (id) { if (live[id].zone === 'grid') places[id] = live[id]; });
+            var width = own && own.grid === panel ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;
+            var r = grid.el.getBoundingClientRect(), cw = grid.cellWidth(), ch = grid.getCellHeight(true);
+            var fixed = function (id) { return !lets(id, 'move'); };
+            return Layout.seams(places, key).map(function (seam) {
+                var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });
+                if (!plan) return null;
+                var p = plan.place;
+                return Object.assign(seam, { plan: plan,
+                    at: { left: r.left + seam.x * cw, top: r.top + seam.y * ch, height: seam.h * ch },
+                    rect: { left: r.left + p.x * cw, top: r.top + p.y * ch, width: p.w * cw, height: p.h * ch } });
+            }).filter(Boolean);
+        }
+        /** Le panneau `key` s'INSÈRE sur une frontière jointe (`plan`, de `WamaLayout.insertAt`) : ses
+         *  deux voisines se retaillent, il prend la place entre elles — venu du volet aussi. */
+        function insertAt(key, plan) {
+            var el = containerEl(key), node = el && el.gridstackNode;
+            if (!node || !node.grid || !plan) return;      // épinglé, garé ou dans une autre fenêtre
+            var was = resetting;
+            resetting = true;
+            try {
+                if (node.grid !== grid) {
+                    node.grid.removeWidget(el, false, false);
+                    delete el.dataset.fromPanel;
+                    grid.el.appendChild(el);
+                    var at = fit(plan.place, grid);
+                    at.id = key;
+                    grid.makeWidget(el, sized(key, at));
+                }
+                grid.batchUpdate();
+                Object.keys(plan.moves).forEach(function (id) { grid.update(containerEl(id), plan.moves[id]); });
+                grid.update(el, plan.place);
+                grid.batchUpdate(false);
             } finally { resetting = was; }
             settle();
         }

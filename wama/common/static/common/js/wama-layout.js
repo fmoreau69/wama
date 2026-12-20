@@ -787,6 +787,16 @@
                 return { kind: 'beside', other: other, edge: el.dataset.docked, before: before, rect: box,
                          said: 'À côté de « ' + host.labelOf(other) + ' »' };
             }
+            // Une FRONTIÈRE JOINTE de la page (2026-12-20) : lâchée dessus, la brique s'insère entre
+            // les deux — prises au DÉBUT du geste (`host.seams`), le moteur bougeant les briques
+            // pendant le survol.
+            var seam = seamUnder(x, y);
+            if (seam) {
+                var sr = seam.rect;
+                return { kind: 'seam', plan: seam.plan,
+                         rect: { left: sr.left - f.left, top: sr.top - f.top, width: sr.width, height: sr.height },
+                         said: 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »' };
+            }
             var title = pageTitleUnder(x, y, key);
             if (title) {
                 var tr = title.rect;
@@ -797,6 +807,18 @@
                          said: 'Empiler dans « ' + host.labelOf(title.key) + ' »' };
             }
             return near ? edgeTarget() : null;
+        }
+        // px : de part et d'autre d'une frontière jointe, la bande qui y insère.
+        var SEAM_ZONE = 12;
+        /** La frontière jointe de la page sous le pointeur (`dropping.seams`, prises au début du
+         *  geste : `[{left, right, at: {left, top, height}, plan, rect}]`, en px de la fenêtre). */
+        function seamUnder(x, y) {
+            var list = (dropping && dropping.seams) || [];
+            for (var i = 0; i < list.length; i++) {
+                var at = list[i].at;
+                if (Math.abs(x - at.left) <= SEAM_ZONE && y >= at.top && y <= at.top + at.height) return list[i];
+            }
+            return null;
         }
         /** Le TITRE d'un panneau de la PAGE sous le pointeur (2026-10-28, Fabien : empiler dans la
          *  page d'un glisser, puis épingler la pile d'un seul geste). Le titre et non le corps : le
@@ -843,15 +865,18 @@
             dropChip.style.left = Math.max(0, Math.min(left, f.width - w)) + 'px';
             dropChip.style.top = Math.max(0, Math.min(top, f.height - h)) + 'px';
         }
-        function startDrop(key, fromDock) {
+        function startDrop(key, fromDock, size) {
             if (layout.frozen || !key) return;
             dropping = { key: key, fromDock: fromDock, target: null, titles: host.titles(key),
-                         places: {} };
+                         places: {}, seams: [] };
             // La place de chaque panneau de la page AU DÉBUT du geste : une pile s'y posera.
             dropping.titles.forEach(function (t) {
                 if (!dropping.places[t.key]) dropping.places[t.key] = host.placeOf(t.key);
             });
             frame.classList.add('is-dropping');
+            // Les frontières jointes, d'après les places du DÉBUT (`own` : la place du panneau glissé,
+            // ou celle qu'aura la brique de la palette — `dragIn` les relit).
+            if (host.seams) dropping.seams = host.seams(key, size || host.placeOf(key)) || [];
         }
         function moveDrop(x, y) {
             if (!dropping) return;
@@ -882,6 +907,7 @@
             if (t.kind === 'stay') return;
             if (t.kind === 'cell') host.moveTo(d.key, t);
             else if (t.kind === 'stack') host.nest(t.other, d.key, t.place);
+            else if (t.kind === 'seam') host.insert(d.key, t.plan);
             else if (t.kind === 'beside') pin(Docks.put(layout.docked, d.key, t.edge, t.other, t.before));
             else pin(Docks.put(layout.docked, d.key, t.edge));
         }
@@ -894,7 +920,8 @@
          *  (`putBack`, `add`), puis elle va où on l'a lâchée ; ailleurs, rien ne se pose. */
         function dragIn(id, label, size) {
             if (layout.frozen || !host.wide()) return null;
-            startDrop(id, false);
+            startDrop(id, false, size);
+            if (!dropping) return null;
             dropping.label = label;
             return {
                 move: function (x, y) {
@@ -1477,6 +1504,48 @@
         });
         return { place: place, moves: moves };
     }
+    // ── INSÉRER sur une frontière jointe (marche 2 de l'ordre du 2026-12-19, `WAMA_VOLETS §3-ter` :
+    // « lâcher sur une frontière jointe insère entre les deux »). gridstack, au lâcher, pousse les
+    // briques vers le BAS, jamais de côté (mesuré, 2026-12-14) : la règle est ici, pure ; le moteur
+    // l'applique au lâcher.
+    /** Les frontières VERTICALES jointes de `places` (`{id: {x, y, w, h}}`, une même zone) : deux
+     *  briques bout à bout dans la largeur qui se recouvrent en hauteur — `[{left, right, x, y, h}]`,
+     *  `x` la colonne de la frontière, `y`/`h` la hauteur qu'elles partagent. `skip` : une brique qui
+     *  n'y compte pas (celle qu'on glisse). Pure. */
+    function seams(places, skip) {
+        var ids = Object.keys(places).filter(function (id) { return id !== String(skip) && places[id]; });
+        var out = [];
+        ids.forEach(function (a) {
+            ids.forEach(function (b) {
+                var A = places[a], B = places[b];
+                if (a === b || !joinedBy(A, B, 'e')) return;
+                var top = Math.max(A.y, B.y), bottom = Math.min(A.y + A.h, B.y + B.h);
+                out.push({ left: a, right: b, x: B.x, y: top, h: bottom - top });
+            });
+        });
+        return out;
+    }
+    /** La brique de place `own` lâchée sur la frontière `seam` (`seams`) : elle prend la place
+     *  entre les deux, sur la hauteur qu'elles partagent ; sa largeur, la sienne, au plus un TIERS
+     *  de la leur (la grille en garde la finesse : trois briques égales au plus large) ; chacune la
+     *  donne au prorata de sa largeur et garde au moins `opts.min` (1) colonne. Une brique que
+     *  `opts.fixed(id)` dit fixe ne cède rien : l'insertion n'a pas lieu (null), comme lorsque la
+     *  place manque. Rend `{place, moves: {voisine: place}}`. Pure. */
+    function insertAt(places, seam, own, opts) {
+        opts = opts || {};
+        var min = opts.min || 1, fixed = opts.fixed || function () { return false; };
+        var L = places[seam.left], R = places[seam.right];
+        if (!L || !R || fixed(seam.left) || fixed(seam.right)) return null;
+        var total = L.w + R.w;
+        var n = Math.max(1, Math.min(own && own.w > 0 ? own.w : total, Math.floor(total / 3)));
+        var fromL = Math.min(L.w - min, Math.round(n * L.w / total)), fromR = n - fromL;
+        if (fromR > R.w - min) { fromR = R.w - min; fromL = n - fromR; }
+        if (fromL < 0 || fromR < 0 || L.w - fromL < min || R.w - fromR < min) return null;
+        var moves = {};
+        moves[seam.left] = { x: L.x, y: L.y, w: L.w - fromL, h: L.h };
+        moves[seam.right] = { x: R.x + fromR, y: R.y, w: R.w - fromR, h: R.h };
+        return { place: { x: L.x + L.w - fromL, y: seam.y, w: n, h: seam.h }, moves: moves };
+    }
     /** Les gestes nommés du moteur passent par la règle : un geste qu'une brique refuse n'a pas
      *  lieu (faux), quel que soit le moteur. Le moteur dit ce que chaque brique refuse par sa
      *  liste (`bricks()`, dont chaque ligne prend `limitsOf` de son emplacement). */
@@ -1508,7 +1577,7 @@
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, DETACH_KEY: DETACH_KEY, detaching: detaching, BAND_BELOW: BAND_BELOW, ROW_HEIGHT: ROW_HEIGHT, reduces: reduces, bandsOf: bandsOf,
+        follows: follows, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, BAND_BELOW: BAND_BELOW, ROW_HEIGHT: ROW_HEIGHT, reduces: reduces, bandsOf: bandsOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
