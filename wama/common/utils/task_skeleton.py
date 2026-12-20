@@ -1458,18 +1458,26 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # n'est pas du temps de traitement.
         ctx.ensure_model(resolved_key)
         with _time_guard(limit_s):
-            if pipeline is not None and only is None:
-                # Relance COMPLÈTE : ce qu'un process désactivé avait rendu quitte la card, libéré
-                # et annoncé (`AppPipeline.release_absent`, décision de Fabien du 2026-10-22).
-                process_runs.safely(pipeline.release_absent, item)
             # Un PASSAGE d'une répétition refait TOUT : ne rejouer que ce qui n'était plus à jour (un
             # résumé échoué) mesurerait deux fois le même résultat. Re-livrée, la tâche poursuit SON plan.
             # Le lancement REPREND-il ? Il est RE-LIVRÉ (`ctx.redelivered` : attente, changement de
             # file) et ses lignes portent déjà sa tâche (le plan de la première livraison) — Celery
             # garde l'identifiant à travers une re-livraison.
-            planned_here = (pipeline is not None
-                            and any(row.task_id == task_ref for row in pipeline.rows(item).values()))
+            def planned_by_this_task():
+                return (pipeline is not None
+                        and any(row.task_id == task_ref for row in pipeline.rows(item).values()))
+            planned_here = planned_by_this_task()
             resuming = only is None and ctx.redelivered and planned_here
+            if pipeline is not None and only is None and not resuming:
+                # Relance COMPLÈTE : ce qu'un process désactivé avait rendu quitte la card, libéré
+                # et annoncé (`AppPipeline.release_absent`, décision de Fabien du 2026-10-22).
+                # Jugé au modèle de CE lancement, celui que `steps_to_run` lit — et jamais à une
+                # REPRISE, qui n'est pas une relance (card #3199, 2026-12-20) : sous « auto » le
+                # modèle demandé est inconnu (None), la partition réduite que le YuE2 tiré IMPOSE ne
+                # comptait plus — ligne effacée et fichier libéré à chaque changement de file, la
+                # reprise la rejouait, et la card bouclait gpu → default → gpu sans fin.
+                process_runs.safely(pipeline.release_absent, item, resolved_key)
+                planned_here = planned_by_this_task()
             again = (pipeline is not None and only is None and bool(passes_of(item, app_id))
                      and not planned_here)
             steps = _selected_steps(app_id, item, process, pipeline, processes, resolved_key,

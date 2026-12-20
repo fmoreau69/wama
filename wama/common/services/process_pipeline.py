@@ -1756,7 +1756,7 @@ class AppPipeline:
                 cleared.append(field)
         return cleared
 
-    def release_absent(self, item) -> list:
+    def release_absent(self, item, model_key=None) -> list:
         """Relance COMPLÈTE de la card (son ▶, pas celui d'un process) : un process qui ne compte
         plus pour l'élément (`still_counts` — désactivé, ou que l'élément ne demande plus) perd sa
         ligne et sa sortie. La sortie est LIBÉRÉE (`release_card_file` : elle reste sur le disque,
@@ -1767,10 +1767,16 @@ class AppPipeline:
         le pré-traitement dans les réglages et que l'on relance la tâche complète »* — et seulement
         alors : un ▶ borné (« le prétraitement seul ») garde tout, l'audio produit sert ensuite aux
         étapes qu'on relance. Jusque-là le fichier restait sur la card, montré par l'aperçu alors
-        que la page de correction ne le proposait plus."""
+        que la page de correction ne le proposait plus.
+
+        `model_key` : le modèle du LANCEMENT (le squelette passe celui qu'il a retenu, que
+        `steps_to_run` lit aussi) ; None : celui que la card demande (`requested_model`). Sous
+        « auto », la card ne demande aucun modèle : une étape que le modèle tiré IMPOSE (la
+        partition réduite d'un cover YuE2) ne comptait plus et perdait sa sortie (card #3199,
+        2026-12-20)."""
         from wama.common.utils.queue_duplication import release_card_file
         rows = self.rows(item)
-        model_key = self.requested_model(item)
+        model_key = model_key or self.requested_model(item)
         gone = [spec for spec in self.specs
                 if spec.key in rows and not self.still_counts(spec, item, model_key)]
         cleared = []

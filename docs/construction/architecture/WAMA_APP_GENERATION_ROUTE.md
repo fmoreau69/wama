@@ -7768,6 +7768,14 @@ cette ligne disait qu'il n'en gardait aucune). Choix par process : décision ouv
 >   tout : le cas de Fabien — « tâche complète sans prétraitement, puis le prétraitement SEUL, puis
 >   les étapes suivantes sur l'audio préparé » — tient tel quel (garde `…test_leveling_added_later
 >   _and_run_alone_then_feeds_the_next_steps`) ;
+>   ⚠ **Corrigé le 2026-12-20 (card composer #3199, boucle sans fin)** : le retrait jugeait au
+>   modèle que la card DEMANDE — None sous « auto » — et tournait à CHAQUE livraison, re-livraisons
+>   comprises. La partition réduite que le YuE2 tiré impose perdait sa ligne et son fichier à chaque
+>   changement de file ; la reprise la rejouait sur la file GPU, puis le rendu, puis la sortie
+>   repartait sur la file par défaut… Désormais il juge au modèle du LANCEMENT (celui que
+>   `steps_to_run` lit) et ne joue jamais à une REPRISE, qui n'est pas une relance (garde
+>   `tests_process_governance…test_a_step_imposed_by_the_drawn_model_survives_the_change_of_queue`,
+>   contre-épreuve rouge) ;
 > - **2026-10-22 — un process peut ne pas LIRE ses amonts** (`ProcessSpec.upstream_switch`, un
 >   booléen de l'élément, déclaré au schéma) : à faux, il lit l'entrée de la card pour le type qu'il
 >   consomme ; ces amonts ne le concernent plus (`read_upstreams` : photo, péremption, relance,

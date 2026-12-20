@@ -262,6 +262,52 @@ class EachProcessOnItsQueueTest(_Base):
         self.assertEqual('SUCCESS', item.status)
         self.assertEqual(JOB_SUCCESS, self._states(item)['convert'])
 
+    def _imposed_by_the_draw(self):
+        """`score` is switched off on the card and IMPOSED only by the model this launch draws —
+        the reduced score of a YuE2 cover under « auto » (card #3199, 2026-12-20). The pipeline
+        declares no `model_of`: the card requests no model, as under « auto »."""
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('score', gpu=True, toggle='score_switch_not_a_field'),
+            ProcessSpec('render', depends_on=('score',), gpu=True),
+            ProcessSpec('output', depends_on=('render',)),
+        ), label='Demo')
+        patch = mock.patch.object(AppPipeline, 'imposed', classmethod(
+            lambda cls, spec, model_key: spec.key == 'score' and model_key == 'family:drawn'))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_step_imposed_by_the_drawn_model_survives_the_change_of_queue(self):
+        """Card #3199 (2026-12-20): at each change of queue the full-relaunch release judged the
+        steps with the model the card REQUESTS (None under « auto ») — the imposed score lost its
+        line, the resumed launch replayed it on the GPU, and the card looped gpu → default → gpu
+        for ever. A resumed launch is not a relaunch, and the release reads the launch's model."""
+        self._imposed_by_the_draw()
+        item = self._element('gov_imposed_resume')
+        task, sent = _task('gpu')
+        with self.assertRaises(_Resent):
+            self._run(item, task, model_key='family:drawn')
+        self.assertEqual(['score', 'render'], self.calls)
+        self.assertEqual('default', sent[0]['queue'])
+        self.calls.clear()
+        task, sent = _task('default', retries=1)
+        item = self._run(item, task, model_key='family:drawn')
+        self.assertEqual([], sent, 'never handed back to the GPU queue')
+        self.assertEqual(['output'], self.calls, 'the score and the render are not played again')
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual(JOB_SUCCESS, self._states(item)['score'])
+
+    def test_a_new_launch_keeps_the_line_of_a_step_the_drawn_model_imposes(self):
+        """The release of a full relaunch reads the model of the LAUNCH, as `steps_to_run` does:
+        a line the drawn model imposes is not released (its file would be, and announced)."""
+        self._imposed_by_the_draw()
+        item = self._run(self._element('gov_imposed_new'), _task()[0], model_key='family:drawn')
+        self.assertEqual(JOB_SUCCESS, self._states(item)['score'])
+        self.pipeline.release_absent(item, 'family:drawn')
+        self.assertIn('score', self._states(item))
+        self.pipeline.release_absent(item)
+        self.assertNotIn('score', self._states(item),
+                         'the counter-proof: under the requested model (None) it no longer counts')
+
     def test_a_new_launch_of_an_up_to_date_card_still_plays_everything(self):
         """The counter-proof: « all up to date → all » stays the rule of a NEW launch (the user asks
         for a result again) — only a resumed launch reads it as finished."""
