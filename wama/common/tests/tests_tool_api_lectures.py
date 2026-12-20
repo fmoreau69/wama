@@ -839,6 +839,23 @@ class CardFileTracksTest(TestCase):
         self.assertEqual(2, edit('split', mark=1, at=5).get('edits'))
         self.assertEqual(['migrated', 'assistant'], [e['place'] for e in reversed(
             card_history.entries(self.item)['entries'])][:2])
+        # Each line of the ONE history says WHERE it was made (decision 2 of 2026-12-08) : its place,
+        # and its target named as the time zone names the track ; the panel of the clicked card
+        # carries it (decision 6), its two bricks with it — nothing for an item without a gesture.
+        from django.urls import reverse
+
+        from wama.common.history_views import history_panel
+        self.assertEqual({f'Cuts — {self.mm._place_label(self.item, port)}'},
+                         {e['target_label'] for e in card_history.entries(self.item)['entries']})
+        self.assertEqual((2, True), (history_panel('imager', self.item, self.moi)['total'],
+                                     history_panel('imager', self.item, self.moi)['editable']))
+        self.assertEqual({}, history_panel('imager', _item(self.moi), self.moi), 'no gesture, no brick')
+        self.client.force_login(self.moi)
+        detail = self.client.get(reverse('common:unified_detail', args=['imager', self.item.pk])).json()
+        self.assertEqual((2, {'versions': 'revision_history', 'history': 'surface_actions'}),
+                         (detail['history']['total'], detail['bricks']['slots']), detail)
+        self.assertTrue(any(s.endswith('brick-surface-actions.js') or 'brick-surface-actions.js?' in s
+                            for s in detail['bricks']['scripts']), detail['bricks'])
         self.assertEqual(1, edit('undo').get('edits'))
         self.assertEqual(1, len(port_edits(self.item, port, 0)[self.KEY]), 'the adopted mask stays')
         # The list after a request is computed apart from where it is kept (`revised_edits`) — the

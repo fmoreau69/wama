@@ -26,7 +26,23 @@
         } catch (e) { return iso || ''; }
     }
 
+    /** AU VOLET, pour la card qu'on y regarde (décision 6 du 2026-12-08, `wama-inspector.js`,
+     *  `fillCardBricks`) : ce que le détail de la card en dit (`version_panel`, `ctx.config.card`),
+     *  rendu et branché par la brique commune des versions (`WamaCardVersions`) — regarder, comparer,
+     *  reprendre AU SERVEUR, télécharger, supprimer. Il n'y a pas de page qui édite : « Reprendre »
+     *  y remplace le résultat de la card au lieu de charger un éditeur. */
+    function mountForCard(body, ctx) {
+        var V = global.WamaCardVersions;
+        var versions = ctx.config.card;
+        body.classList.add('wama-brick-revisions');
+        if (!V) { body.textContent = 'Versions indisponibles ici.'; return {}; }
+        body.innerHTML = V.render(versions);
+        V.bind(body, versions, ctx.config.hooks || {});
+        return {};
+    }
+
     function mount(body, ctx) {
+        if (ctx.config.card) return mountForCard(body, ctx);
         var App = global.WamaApp || {};
         var url = ctx.config.revisions_url || '';
         /** `?field=` du champ édité, quand ce n'est pas le principal. */

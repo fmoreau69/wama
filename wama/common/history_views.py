@@ -23,6 +23,23 @@ def _int(value, default: int) -> int:
         return default
 
 
+def history_panel(app_name: str, item, user) -> dict:
+    """Ce que le volet montre de l'historique de `item` — la jumelle de `version_panel` (décision 6 du
+    2026-12-08 : « deux briques au volet droit, contextuelles […] la card cliquée montre les siennes ») :
+    `{url, total, undo, redo, editable}`, et `{}` pour une card sans geste — la brique de l'historique
+    ne paraît qu'une fois un geste fait. La liste elle-même se lit à `url` (la route de l'historique),
+    comme la ligne de temps ; défaire et rétablir y restent à qui peut MODIFIER la card."""
+    from django.urls import reverse
+
+    from wama.common.services import card_history
+    from wama.common.utils.scoping import can_edit
+    found = card_history.totals(item)
+    if not found['total']:
+        return {}
+    return {'url': reverse('common:api_card_history', args=[app_name, item.pk]), 'total': found['total'],
+            'undo': found['undo'], 'redo': found['redo'], 'editable': bool(can_edit(user, item))}
+
+
 @login_required
 @require_http_methods(['GET', 'POST'])
 def card_history(request, app_name: str, pk):

@@ -682,7 +682,14 @@
                 .then(function (d) {
                     var targets = (d && d.targets) || {}, changed = [];
                     // …et la card ENTIÈRE (« Tout défaire » / « Tout rétablir » de la barre).
-                    marks.history_card = { undo: (d && d.undo) || 0, redo: (d && d.redo) || 0 };
+                    var before = marks.history_card;
+                    marks.history_card = { undo: (d && d.undo) || 0, redo: (d && d.redo) || 0, total: (d && d.total) || 0 };
+                    // L'historique de la card a bougé ICI (un geste, un pas) : les autres vues de la
+                    // même card le relisent — la liste des gestes du volet (`brick-surface-actions.js`).
+                    if (before && JSON.stringify(before) !== JSON.stringify(marks.history_card)) {
+                        document.dispatchEvent(new CustomEvent('wama:card-history',
+                            { detail: { url: marks.history_url, from: root } }));
+                    }
                     marks.tracks.forEach(function (t) {
                         if (!t.history) return;
                         var line = targets[t.key] || {}, now = { undo: line.undo || 0, redo: line.redo || 0 };
@@ -783,7 +790,17 @@
             bar.appendChild(chips);
             readShown();
             // Les comptes de la card entière : une lecture à l'ouverture, puis après chaque pas.
-            if (marks.history_url) recount();
+            if (marks.history_url) {
+                recount();
+                // Un pas fait AILLEURS sur la même card (la brique de l'historique du volet, une page
+                // d'édition) : la zone recompte et relit les pistes qu'il a touchées.
+                document.addEventListener('wama:card-history', function (e) {
+                    if (!e.detail || e.detail.url !== marks.history_url || e.detail.from === root || !root.isConnected) return;
+                    recount().then(function (changed) {
+                        return Promise.all(changed.filter(function (k) { return rows[k]; }).map(reread));
+                    });
+                });
+            }
             return true;
         }
 

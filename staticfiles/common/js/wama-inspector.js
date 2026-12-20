@@ -580,6 +580,41 @@
     function hideDetail() {
       if (infoHost) infoHost.innerHTML = '';
       if (infoSection) infoSection.style.display = 'none';
+      fillCardBricks(null, null);
+    }
+    // Les BRIQUES que le volet monte pour la card regardée (décision 6 du 2026-12-08,
+    // `WAMA_COLLABORATION §7.0bis`) : « Versions » et l'historique de ses gestes, celles des pages
+    // d'édition, par le noyau des surfaces hors d'une page (`WamaSurface.view`) — comme une face de la
+    // visionneuse. Le détail dit lesquelles (`bricks.slots`, section → brique, `volet.card_bricks`) et
+    // ce que chacune montre sous la clé de sa section (`versions`, `history`) ; sans rien à montrer, la
+    // section reste masquée. `mounted` : une sélection plus récente l'emporte sur un montage en route.
+    var mounted = 0;
+    function fillCardBricks(card, d, version) {
+      var turn = ++mounted;
+      var bricks = d && d.bricks;
+      document.querySelectorAll('[data-card-brick]').forEach(function (host) {
+        var slot = host.dataset.cardBrick, section = host.closest('.right-panel-section');
+        var shows = d && d[slot], brick = bricks && bricks.slots && bricks.slots[slot];
+        host.innerHTML = '';
+        if (section) section.style.display = 'none';
+        if (!card || !shows || !brick || !global.WamaApp || !WamaApp.loadScripts) return;
+        (bricks.styles || []).forEach(function (href) { WamaApp.loadStyle(href); });
+        WamaApp.loadScripts(bricks.scripts || []).then(function () {
+          if (turn !== mounted || !global.WamaSurface) return;
+          host.innerHTML = '';
+          if (section) section.style.display = '';
+          global.WamaSurface.view({
+            config: { pk: card.dataset.id, card: shows, hooks: {
+              show: function (number) { showVersion(card, number); },
+              changed: function (number) {
+                showVersion(card, String(version || '') === String(number) ? '' : version);
+              },
+              restored: function () { rereadCard(card); },
+            } },
+            slots: [{ brick: brick, body: host }],
+          });
+        });
+      });
     }
     // `version` (2026-12-03) : la card telle qu'elle était à cette version gardée ('' : telle qu'elle est).
     function fillDetail(card, version) {
@@ -593,17 +628,8 @@
       fetch(durl).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d || d.error) { hideDetail(); return; }
         infoHost.innerHTML = renderDetailChips(d);
-        // Les VERSIONS gardées de la card, sous ses infos — rien pour une card qui n'en a pas.
-        if (V && d.versions) {
-          infoHost.insertAdjacentHTML('beforeend', _section('Versions', V.render(d.versions)));
-          V.bind(infoHost, d.versions, {
-            show: function (number) { showVersion(card, number); },
-            changed: function (number) {
-              showVersion(card, String(version || '') === String(number) ? '' : version);
-            },
-            restored: function () { rereadCard(card); },
-          });
-        }
+        // Ses VERSIONS et son HISTORIQUE : deux briques, chacune dans sa section (`fillCardBricks`).
+        fillCardBricks(card, d, version);
         if (infoSection) infoSection.style.display = '';
         // Identité + désélection remontées ici → le bandeau Paramètres (#N redondant) est masqué.
         // (Apps portées au détail : le bandeau est RETIRÉ du template — §21.3.6 ; on ne proxifie
@@ -1029,6 +1055,17 @@
         function (c) { return c.classList.contains(HL); })[0];
       const at = card && global.WamaShare && WamaShare.coordonnees(card);
       if (at && at.surface === e.detail.surface && e.detail.pks.indexOf(at.pk) >= 0) showVersion(card, '');
+    });
+
+    // Un PREMIER geste sur la card regardée (la zone temporelle de l'aperçu l'annonce,
+    // `wama:card-history`) : la brique de l'historique, absente tant qu'il n'y en avait aucun, paraît.
+    document.addEventListener('wama:card-history', function () {
+      const section = document.getElementById('history-section');
+      if (itemId == null || !section || section.style.display !== 'none') return;
+      const card = Array.prototype.filter.call(
+        qc.querySelectorAll(CARD_SEL + '[data-id="' + itemId + '"]'),
+        function (c) { return c.classList.contains(HL); })[0];
+      if (card) fillDetail(card, '');
     });
 
     // La visionneuse refermée sur une AUTRE card que celle d'où on l'a ouverte la désigne

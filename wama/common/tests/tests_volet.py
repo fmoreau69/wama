@@ -499,13 +499,36 @@ class PanelBricksTest(TestCase):
         source = ((root / 'templates' / 'base.html').read_text(encoding='utf-8')
                   + (root / 'common' / 'templates' / 'common' / '_assistant_avatar.html')
                   .read_text(encoding='utf-8'))
-        self.assertEqual(['assistant', 'top', 'preview', 'info', 'settings', 'actions'],
+        self.assertEqual(['assistant', 'top', 'preview', 'info', 'versions', 'history', 'settings', 'actions'],
                          [s.id for s in PANEL_SLOTS], "l'ordre des sections est celui de base.html")
         for slot in PANEL_SLOTS:
             self.assertIn(f'id="{slot.element}"', source, f'{slot.id} : élément absent du volet')
             self.assertEqual(('panel', 0, 1), (slot.zone, slot.x, slot.w), 'la colonne du volet')
         self.assertEqual([0] + [s.y + s.h for s in PANEL_SLOTS[:-1]], [s.y for s in PANEL_SLOTS],
                          'chacune sous la précédente')
+
+    def test_the_card_bricks_of_the_panel_are_the_registry_bricks_of_the_edit_pages(self):
+        """Décision 6 du 2026-12-08 (`WAMA_COLLABORATION §7.0bis`) : « Versions » et l'historique des
+        gestes au volet, pour la card cliquée — les briques MÊMES des pages d'édition, montées par le
+        noyau des surfaces (`volet.card_bricks`), chacune dans un hôte de sa section ; le volet ne
+        rend plus les versions lui-même (une seule écriture, la brique)."""
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from wama.common.surfaces import BRICKS
+        from wama.common.utils.volet import PANEL_SLOTS, card_bricks
+        root = Path(settings.BASE_DIR) / 'wama'
+        base = (root / 'templates' / 'base.html').read_text(encoding='utf-8')
+        found = card_bricks()
+        self.assertEqual({'versions': 'revision_history', 'history': 'surface_actions'}, found)
+        for slot_id, brick in found.items():
+            self.assertFalse(BRICKS[brick].is_page, f'{brick} : une brique de surface')
+            self.assertIn(f'data-card-brick="{slot_id}"', base, f'{slot_id} : aucun hôte dans sa section')
+            self.assertIn(brick, {s.brick for s in PANEL_SLOTS if s.id == slot_id})
+        inspector = (root / 'common' / 'static' / 'common' / 'js' / 'wama-inspector.js').read_text(encoding='utf-8')
+        self.assertNotIn('V.render(', inspector, 'les versions se rendent par leur brique, pas par le volet')
+        self.assertIn('WamaSurface.view(', inspector)
 
     def test_every_section_of_the_panel_follows_its_content_height(self):
         """2026-10-30 (Fabien : « sinon on se retrouve avec du scroll dans toutes les briques ») :
@@ -1608,12 +1631,15 @@ class PageControlsTest(TestCase):
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et
         l'assistant les nomme toutes."""
         from wama.common.surfaces import BRICKS
-        from wama.common.utils.volet import PANEL_SLOTS, always_there, page_bricks
+        from wama.common.utils.volet import PANEL_SLOTS, always_there, card_bricks, page_bricks
         bricks = {slot.id: slot.brick for slot in PANEL_SLOTS}
         self.assertEqual({'assistant': 'assistant_panel', 'top': '', 'preview': 'item_preview',
-                          'info': 'item_details', 'settings': 'settings_panel',
+                          'info': 'item_details', 'versions': 'revision_history',
+                          'history': 'surface_actions', 'settings': 'settings_panel',
                           'actions': 'inspector_panel'}, bricks)
-        for key in filter(None, bricks.values()):
+        # Une brique de PAGE, sauf celles que le volet monte pour la card regardée (décision 6 du
+        # 2026-12-08) : les briques de surface des versions et de l'historique (`card_bricks`).
+        for key in set(filter(None, bricks.values())) - set(card_bricks().values()):
             self.assertTrue(BRICKS[key].is_page, key)
         named = {b['key'] for b in page_bricks('common')['bricks']}
         # …et celles que la page de base charge partout (la visionneuse ; le menu de card depuis le

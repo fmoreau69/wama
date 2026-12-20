@@ -308,6 +308,22 @@
                 </div>
                 <div id="inspectorInfo"></div>
             </div>
+            {% comment %}Les VERSIONS et l'HISTORIQUE de la card cliquée (décision 6 du 2026-12-08,
+              `WAMA_COLLABORATION §7.0bis`) : les briques `revision_history` et `surface_actions`
+              du registre, montées par l'inspecteur pour la card regardée (`volet.card_bricks`) ;
+              masquées tant qu'elle n'a ni version gardée, ni geste fait.{% endcomment %}
+            <div class="right-panel-section" id="versions-section" style="display:none;">
+                <div class="right-panel-section-title">
+                    <i class="fas fa-code-branch me-1"></i> Versions
+                </div>
+                <div data-card-brick="versions"></div>
+            </div>
+            <div class="right-panel-section" id="history-section" style="display:none;">
+                <div class="right-panel-section-title">
+                    <i class="fas fa-clock-rotate-left me-1"></i> Historique
+                </div>
+                <div data-card-brick="history"></div>
+            </div>
             {% endif %}
 
             {% if volet.parametres %}

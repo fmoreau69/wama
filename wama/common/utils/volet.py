@@ -131,9 +131,24 @@ PANEL_SLOTS = _stacked(
     ('top', 'right-panel-top', 4),              # propre à chaque page : pas une brique
     ('preview', 'media-section', 7, 'item_preview'),
     ('info', 'info-section', 6, 'item_details'),
+    # Les VERSIONS et l'HISTORIQUE de la card cliquée (décision 6 du 2026-12-08,
+    # `WAMA_COLLABORATION §7.0bis`) : les briques des pages d'édition, montées pour la card du volet
+    # (`card_bricks`), et seulement quand elle en a — gardée pour l'une, un geste fait pour l'autre.
+    ('versions', 'versions-section', 5, 'revision_history'),
+    ('history', 'history-section', 5, 'surface_actions'),
     ('settings', 'settings-section', 10, 'settings_panel'),
     ('actions', 'actions-section', 4, 'inspector_panel'),
 )
+
+
+def card_bricks() -> dict:
+    """Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
+    celles des `PANEL_SLOTS` qui ne sont pas des briques de page (leur script s'inscrit au noyau des
+    surfaces, `WamaSurface.view` les monte hors d'une page d'édition). Lu par le détail d'une card
+    (`detail_registry.unified_detail`), qui dit leurs scripts, et par le volet (`wama-inspector.js`)."""
+    from wama.common.surfaces import BRICKS
+    return {slot.id: slot.brick for slot in PANEL_SLOTS
+            if slot.brick in BRICKS and not BRICKS[slot.brick].is_page}
 
 
 #: Les briques du CENTRE d'une page d'app (étape ④), par leur clé au registre des briques

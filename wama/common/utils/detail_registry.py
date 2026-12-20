@@ -698,6 +698,19 @@ def unified_detail(request, app_name: str, pk: int):
         versions = version_panel(app_name, instance, viewer)
         if versions:
             detail = {**detail, 'versions': {**versions, 'shown': request.GET.get('version') or ''}}
+        # L'HISTORIQUE de la card (décision 6 du 2026-12-08) : la jumelle des versions, dès un geste fait.
+        from wama.common.history_views import history_panel
+        history = history_panel(app_name, instance, viewer)
+        if history:
+            detail = {**detail, 'history': history}
+        if versions or history:
+            # Les scripts des briques que le volet monte pour elle (`volet.card_bricks`), chargés à la
+            # demande comme ceux d'une face de la visionneuse (`preview_utils._face_scripts`).
+            from wama.common.utils.preview_utils import _face_scripts, _face_styles
+            from wama.common.utils.volet import card_bricks
+            bricks = list(card_bricks().values())
+            detail = {**detail, 'bricks': {'slots': card_bricks(), 'scripts': _face_scripts(bricks),
+                                           'styles': _face_styles(bricks)}}
         return JsonResponse(detail)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

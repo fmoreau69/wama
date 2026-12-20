@@ -343,6 +343,17 @@ transcriber y retrouve son volet : actions, document, intervenants ; le centre a
 temps. Gardes : `tests_surfaces.SurfaceLayoutTest`, scénario `common.surface_layout` (passage
 d'un panneau dans la colonne, retour par « Disposition par défaut »).
 
+**2026-12-21 — les VERSIONS et l'HISTORIQUE de la card au volet des pages d'application.** Deux
+sections de plus (`volet.PANEL_SLOTS`, `versions` et `history`), qui portent les briques des pages
+d'édition (`revision_history`, `surface_actions`) montées pour la card regardée (`volet.card_bricks`,
+`WamaSurface.view`) ; contextuelles, retirables, remises par la palette. Domicile de la décision :
+`WAMA_COLLABORATION §7.0bis`, « Décision 6 terminée ». Ce qui décide qu'une brique s'AJOUTE à une page
+(question de Fabien du 2026-12-20) : sur une page d'application, rien ne s'ajoute — ses briques sont
+celles qu'elle déclare, on les retire et on les remet (`volet._why_not`) ; sur une page d'édition, ce
+dont la brique a besoin (`UIBrick.fits_*`, jugé par `Surface.fit`). ⏳ **Intention de Fabien (même jour),
+rien de construit** : un sous-process AJOUTÉ par l'utilisateur au pipeline d'une app doit offrir à la
+palette la brique d'interface qui lui correspond.
+
 **Épingler un panneau en haut ou en bas de la fenêtre — ✅ 2026-10-26** (Fabien : *« locker le
 transport en bas ou en haut de page pour qu'il ne défile pas avec la page »*). Le geste est au
 noyau (`wama-surface.js`, bouton `.wama-brick-dock`), la brique le DÉCLARE (`dockable: true` à son

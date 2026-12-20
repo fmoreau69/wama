@@ -396,27 +396,54 @@ def gesture_name(gesture: dict) -> str:
     return str(gesture.get('gesture') or (inner.get('gesture') if isinstance(inner, dict) else '') or '')
 
 
+def target_labels(card) -> dict:
+    """Ce qu'une ligne de l'historique dit de sa CIBLE, `{cible: libellé}` — le nom que la piste porte
+    là où on la voit (`media_marks.card_tracks` : une piste déclarée par l'app, celle d'un fichier
+    d'entrée « <piste> — <place> », une piste de réglage) ; le champ qu'écrit une page d'édition par
+    son nom de champ (`edit:<champ>`). Une cible qu'on ne sait plus nommer garde sa clé. Ne lève jamais :
+    l'historique se lit même quand une piste ne se lit plus."""
+    from wama.common.utils.media_marks import card_tracks
+    try:
+        out = {track.key: str(track.label) for track in card_tracks(card)}
+    except Exception:
+        logger.info("[card_history] pistes de %s illisibles : cibles nommées par leur clé", address(card))
+        out = {}
+    meta = getattr(card, '_meta', None)
+    for field in (meta.concrete_fields if meta is not None else ()):
+        out.setdefault(edit_target(field.name), str(field.verbose_name))
+    return out
+
+
 def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
     """L'historique de la card tel qu'un écran le liste — du plus récent au plus ancien : pour chaque
-    geste son rang, sa cible, son lieu, son auteur, sa date, son état et son nom. Rend `{'entries',
-    'total', 'undo', 'redo'}` ; une liste vide sans table."""
-    from wama.common.models import CardGesture
-    empty = {'entries': [], 'total': 0, 'undo': 0, 'redo': 0}
-    if not ready() or getattr(card, 'pk', None) is None:
-        return empty
+    geste son rang, sa cible et ce qu'elle se nomme (`target_labels`), son lieu, son auteur, sa date,
+    son état et son nom. C'est ce qui RELIE chaque geste de la liste UNIQUE à la zone où il a été fait
+    (`WAMA_COLLABORATION §7.0bis`, décision 2 : « chaque ligne dit OÙ le geste a été fait »). Rend
+    `{'entries', 'total', 'undo', 'redo'}` ; une liste vide sans table."""
+    found = totals(card, version)
+    if not found['total']:
+        return {'entries': [], **found}
     rows = _rows(card, version)
-    total = rows.count()
-    if not total:
-        return empty
     out = []
+    labels = target_labels(card)
     for row in rows.select_related('user').order_by('-seq')[offset:offset + max(1, limit)]:
-        out.append({'seq': row.seq, 'target': row.target, 'place': row.place,
+        out.append({'seq': row.seq, 'target': row.target, 'target_label': labels.get(row.target, row.target),
+                    'place': row.place,
                     'place_label': PLACES.get(row.place, ''), 'by': row.user.username if row.user_id else '',
                     'at': row.created_at.isoformat(timespec='seconds') if row.created_at else '',
                     'state': row.state, 'gesture': gesture_name(row.gesture)})
-    undone = rows.filter(state=CardGesture.UNDONE).count()
-    made = rows.filter(state=CardGesture.DONE).count()
-    return {'entries': out, 'total': total, 'undo': made, 'redo': undone}
+    return {'entries': out, **found}
+
+
+def totals(card, version: int = 0) -> dict:
+    """`{'total', 'undo', 'redo'}` de l'historique de la card : combien de gestes, combien se défont
+    (faits), combien se rétablissent (défaits) — sans lire les lignes ; des zéros sans table."""
+    from wama.common.models import CardGesture
+    if not ready() or getattr(card, 'pk', None) is None:
+        return {'total': 0, 'undo': 0, 'redo': 0}
+    rows = _rows(card, version)
+    return {'total': rows.count(), 'undo': rows.filter(state=CardGesture.DONE).count(),
+            'redo': rows.filter(state=CardGesture.UNDONE).count()}
 
 
 def copy(source, target_card) -> int:
