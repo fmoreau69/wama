@@ -3552,10 +3552,21 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   avant à 12:12, `draw_snapshot --compare`) : AUCUN tirage de traduction ne change — seul candidat, il
   était déjà tiré partout (base `prior`) ; les 48 changements relevés sont des tirages de
   transcription (bases `percentile` → `unified`, chantier M8 d'une session sœur).
-  ⏳ Un généraliste n'y entre qu'en le NOMMANT (`--models`), et sa note rangée l'ouvre au tirage
-  automatique de la traduction : une décision de Fabien, pas un effet de bord. Repère pour la
-  décider : l'essai non rangé de `ilaas:gemma-4-31b` (10 phrases, ci-dessus) dépasse de ~11 points
-  translategemma:12b sur la référence entière — deux populations différentes, donc à confirmer.
+  ✅ Un généraliste n'y entre qu'en le NOMMANT (`--models`), et sa note rangée l'ouvre au tirage
+  automatique de la traduction — décision de Fabien le 2026-12-20 (« Oui, lance le passage de
+  gemma-4-31b sur FLORES+ ») : `ilaas:gemma-4-31b`, même population (2 024 phrases), 0 échec, chrF
+  du corpus **72,63 en→fr** et **70,73 fr→en**, chrF moyen par phrase 71,86, 0,51 s par phrase par
+  ILaaS (compte de Fabien). Il dépasse translategemma:12b de **~2,5 points** sur la même population
+  (et non ~11 : l'essai de 10 phrases surestimait). Tirages (photo `before_g31_translation_2026-12-20`
+  prise avant que la note ne soit écrite) : **30 changent, tous `app|translator_01.model`**, pour les
+  deux comptes que le profil ouvre au distant (Fabien, Démo_IATOU) — `ilaas:gemma-4-31b` partout sauf
+  au repos aux curseurs 0 et 15, qui gardent translategemma:12b (vu désormais par la mesure interne
+  au lieu de l'a priori). `system` et `fmoreau` ne bougent pas, et `task|translation` non plus :
+  un tirage par la seule tâche n'a pas l'ouverture DÉCLARÉE d'un select (`options_cloud`,
+  `auto_model.resolve_model_choice`, `declared_cloud_keys` seulement avec un champ) — il reste local,
+  par construction, pas par un écart.
+  ⏳ `translator.DEFAULT_MODEL` (`ilaas:gemma-4-31b`, figé) peut désormais céder au tirage commun :
+  les notes existent. Une décision, pas faite ici.
   ⚠ Le rejeu par la mesure (`replay_bench_task`) ne passe pas de compte : un modèle DISTANT n'y entre
   pas plus que pour l'OCR (écart d'avant, non élargi ici).
   mesuré de la chaîne de prompt ; `§5` ligne 12 pour le QC mort
