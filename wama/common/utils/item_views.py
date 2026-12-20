@@ -509,12 +509,9 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         if batch_model is not None:
             # Les lots VIDÉS par ce retrait sont purgés par le signal du lot ; restent ceux qui
             # n'avaient aucun élément — retirés comme `batch_delete` retire un lot, fichier compris.
-            from wama.common.services import batch_identity, batch_settings, card_activity
+            # Ses états (réglages, nom, cards laissées de côté) partent par `BatchMixin.delete`.
             from wama.common.utils.queue_duplication import release_card_files
             for empty in batch_model.objects.filter(user=user, **{f'{items_related}__isnull': True}):
-                batch_settings.forget(empty)
-                batch_identity.forget(empty)
-                card_activity.forget(empty)
                 release_card_files(empty)
                 empty.delete()
         return JsonResponse({'success': True, 'deleted': removed})

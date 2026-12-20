@@ -698,31 +698,31 @@
      * se désactivent. Activer n'est JAMAIS l'effet de bord d'un autre geste sur la sélection : ce
      * sont des gestes à part. Une requête ; la file relit ensuite l'état de toutes ses cards.
      */
-    function selectionActiveEntries(cibles, d) {
-        var avec = cibles.filter(contained);
-        if (!d.cardActiveUrl || avec.length < 2) return [];
-        function envoyer(champs, ok) {
+    function selectionActiveEntries(targets, d) {
+        var held = targets.filter(contained);
+        if (!d.cardActiveUrl || held.length < 2) return [];
+        function post(fields, ok) {
             var fd = new FormData();
-            avec.forEach(function (c) { fd.append('ids', c.dataset.id); });
-            Object.keys(champs).forEach(function (k) { fd.append(k, champs[k]); });
+            held.forEach(function (c) { fd.append('ids', c.dataset.id); });
+            Object.keys(fields).forEach(function (k) { fd.append(k, fields[k]); });
             fetch(d.cardActiveUrl, { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd })
                 .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
                 .then(function (res) {
                     if (!res || res.error) { dire('Impossible — ' + ((res && res.error) || 'refusé'), 'error'); return; }
-                    var queue = file(avec[0]);
+                    var queue = file(held[0]);
                     if (queue) readInactive(queue);
                     dire(ok, 'ok');
                 });
         }
-        var n = ' (' + avec.length + ')';
+        var n = ' (' + held.length + ')';
         return [
             { icone: 'fas fa-toggle-on', libelle: 'Activer seulement la sélection' + n,
-              agir: function () { envoyer({ only: 'true' },
+              agir: function () { post({ only: 'true' },
                   'Seule la sélection est active dans ses lots — les autres cards restent à leur place.'); } },
             { icone: 'fas fa-toggle-off', libelle: 'Désactiver' + n,
-              agir: function () { envoyer({ active: 'false' }, 'Désactivées — rien n’est retiré.'); } },
+              agir: function () { post({ active: 'false' }, 'Désactivées — rien n’est retiré.'); } },
             { icone: 'fas fa-toggle-on', libelle: 'Réactiver' + n,
-              agir: function () { envoyer({ active: 'true' }, 'Réactivées.'); } },
+              agir: function () { post({ active: 'true' }, 'Réactivées.'); } },
         ];
     }
 

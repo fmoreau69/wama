@@ -126,12 +126,12 @@ def compute(pipeline, elements, values: list, models: list) -> list:
 def plan_for(elements) -> list:
     """Les étapes d'un lot à partir de ses cards : le pipeline, les réglages (`settings_snapshot`,
     la règle de la révision) et le modèle demandé, lus des déclarations de leur app — `[]` pour une
-    app sans pipeline ou un lot sans card active. Une card désactivée dans ce que sa source compose
-    (`card_activity.is_active`) n'y entre pas."""
-    from wama.common.services.card_activity import is_active
+    app sans pipeline ou un lot sans card active. Une card désactivée dans ce qui la contient — sa
+    source qui la compose, ou son lot (`card_activity.active_only`, lue en masse) — n'y entre pas."""
+    from wama.common.services.card_activity import active_only
     from wama.common.services.process_pipeline import pipeline_of
     from wama.common.services.revisions import settings_snapshot
-    elements = [e for e in elements or () if is_active(e)]
+    elements = active_only(elements)
     if not elements:
         return []
     pipeline = pipeline_of(elements[0])
@@ -431,11 +431,13 @@ def lot_state(item, app_id: str, card_model=None) -> tuple:
     se TIRE pour le lancement de sa card (`step_model`) : `card_model`, le résolveur que l'app
     déclare au squelette — les cards d'un lot sont d'une même app."""
     from wama.common.models import JOB_SUCCESS
-    from wama.common.services.card_activity import is_active
+    from wama.common.services.card_activity import inactive_ids
     from wama.common.services.process_pipeline import pipeline_of
     from wama.common.services.process_runs import OPEN_STATES
     cards, last = [], None
-    for card in lot_cards(item):
+    members = lot_cards(item)
+    off = inactive_ids(members)
+    for card in members:
         pipeline = pipeline_of(card)
         if pipeline is None:
             continue
@@ -444,7 +446,7 @@ def lot_state(item, app_id: str, card_model=None) -> tuple:
             if (task and row.task_id == task and row.status == JOB_SUCCESS and row.finished_at
                     and (last is None or row.finished_at > last[0])):
                 last = (row.finished_at, pipeline, row, card)
-        if card.status in OPEN_STATES and is_active(card):
+        if card.status in OPEN_STATES and str(card.pk) not in off:
             cards.append((card.pk, card_steps(pipeline, card, launch_facts(app_id, card),
                                               app_id=app_id, card_model=card_model)))
     loaded = None
@@ -968,12 +970,21 @@ def _next_pass(app_id: str, members, own=None) -> dict:
     user = get_user_model().objects.filter(pk=first.get('user')).first()
     declared = declaration_for(type(members[0][0]))
     chosen = gesture(first.get('mode') or SEQUENTIAL, user) if user is not None else None
+    from wama.common.services.card_activity import inactive_ids
+    off = inactive_ids([card for card, _played in members])
     told = {}
     try:
         for card, played in members:
             following = {**{key: played.get(key) for key in _PASS_KEYS},
                          'number': played['number'] + 1}
             denied = (404, 'compte ou application introuvable')
+            if str(card.pk) in off:
+                # Désactivée pendant la répétition : elle la quitte, comme une card que « Tout
+                # lancer » saute (revérification du 2026-12-20) — ce n'est pas une erreur.
+                end_passes(card)
+                told[card.pk] = (f"Card désactivée : passage {following['number']} sur "
+                                 f"{following['total']} non lancé, la répétition s'arrête pour elle.")
+                continue
             if user is not None and declared is not None:
                 _item, _task, denied = start_one_item(declared, card.pk, user=user,
                                                       passes=following, batch_mode=chosen)

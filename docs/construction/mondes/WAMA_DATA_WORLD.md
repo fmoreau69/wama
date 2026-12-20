@@ -3607,6 +3607,13 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    `resource_governor.cpu_place`, prise par la porte des fonctions du catalogue pour tout calcul qui
    déclare `cpu_bound` (`ROADMAP §Gouvernance`, point 3). ⏳ La RAM dans l'admission, puis la
    concurrence de la file relevée pour lancer les cards en parallèle.
+   Revérification du même jour (relecteur à contexte neuf) : la place se prend désormais par un
+   champ numéroté (`HSETNX`, deux candidats ne prennent plus la même) et un détenteur au pid mort
+   la rend sans attendre l'heure du TTL. ⏳ Restent, confirmés au code : (a) une seconde porte
+   d'exécution, `wama_data/view.py:241` (`apply()`), appelle `spec.fn` sans place (dormante,
+   tests seuls) ; (b) les fonctions du Lab qui déclarent `cpu_bound` avec `binding=APP`
+   (`cam_analyzer/function_specs.py`) ne passent pas par la porte ; (c) un calcul qui attend une
+   place ne le dit qu'au journal, pas sur sa card.
 9. **But de validation** : quand le monde Data est prêt, rejouer le traitement COMPLET d'une
    passation déjà traitée par BIND (algorithmes du dépôt BIND, `wama-dev-ai/corpus.py:72-90`,
    `bind:`) et vérifier qu'on retombe sur les mêmes résultats.

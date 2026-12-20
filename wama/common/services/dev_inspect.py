@@ -350,7 +350,9 @@ def dev_read_code(user, path: str, start_line: int = 0, end_line: int = 0) -> di
 
 
 def _line_count(p) -> int:
-    with p.open('rb') as handle:
+    """Le compte de lignes du MÊME lecteur que la tranche et la recherche (un `\r` seul y termine
+    une ligne : compter les `\n` en binaire numérotait autrement — revérification du 2026-12-20)."""
+    with p.open('r', encoding='utf-8', errors='replace', newline='') as handle:
         return sum(1 for _ in handle)
 
 

@@ -328,7 +328,21 @@ class BatchMixin:
         # Un batch nettoie son fichier partagé quand il est supprimé (quel que soit le déclencheur :
         # vue, signal de batch vidé, cascade). Centralise un nettoyage jusque-là éparpillé.
         self.cleanup_files()
+        self.forget_states()
         return super().delete(*args, **kwargs)
+
+    def forget_states(self) -> None:
+        """Ce que WAMA retient d'un lot hors de sa ligne — sa référence de réglages, son nom, les
+        cards qu'il laisse de côté — part avec lui, quel que soit le déclencheur (revérification du
+        2026-12-20 : les lots vidés par « tout effacer » partaient par le signal du lot sans eux)."""
+        from wama.common.services import batch_identity, batch_settings, card_activity
+        for state in (batch_settings, batch_identity, card_activity):
+            try:
+                state.forget(self)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).debug(
+                    "[BatchMixin] état du lot %s non oublié", self.pk, exc_info=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -759,6 +759,33 @@ def batch_of(element):
     return getattr(link, 'batch', None) if link is not None else None
 
 
+def prefetch_batches(elements) -> None:
+    """Le jumeau EN MASSE de `batch_of` : charge en une requête par modèle la ligne de liaison et
+    le lot de `elements` (mêmes deux formes de rattachement, même règle de liaison que
+    `link_row_of`), pour que `batch_of` les lise ensuite sans requête par élément. Ajouté le
+    2026-12-20 (revérification) : lire l'activation d'une file de 500 cards coûtait deux requêtes
+    par card. Un modèle sans lot n'est pas touché."""
+    from collections import defaultdict
+
+    from django.db.models import prefetch_related_objects
+
+    by_model = defaultdict(list)
+    for element in elements or ():
+        if element is not None and getattr(element, 'pk', None) is not None:
+            by_model[type(element)].append(element)
+    for model, group in by_model.items():
+        lookups = []
+        if any(getattr(f, 'many_to_one', False) and f.name == 'batch' for f in model._meta.get_fields()):
+            lookups.append('batch')
+        for f in model._meta.related_objects:
+            if getattr(f, 'one_to_one', False) and any(
+                    getattr(x, 'many_to_one', False) and x.name == 'batch'
+                    for x in f.related_model._meta.get_fields()):
+                lookups.append(f'{f.get_accessor_name()}__batch')
+        if lookups:
+            prefetch_related_objects(group, *lookups)
+
+
 def link_row_of(element):
     """La LIGNE qui rattache `element` à son lot : la ligne de liaison (forme par liaison, qui
     porte ses propres champs — `output_filename` du synthesizer et du composer), l'élément

@@ -4670,9 +4670,12 @@ def list_my_items(user, app: str = '', limite: int = 25, statut: str = 'all', q:
 
     Returns:
         {"items": [{"app","monde","id","titre","statut","statut_libelle","modele","date","chips",
-                    "batch_id"}], "total", "returned"} or {"error"}
+                    "batch_id","active"}], "total", "returned"} or {"error"}
         `batch_id` = the batch the item belongs to (a single item is a batch of one in its queue),
         None when its app has no batches.
+        `active` = False when the item is turned OFF in what contains it (its batch, or the source
+        card that composes it): it keeps its place and settings, and « start all » / a batch's ▶
+        skip it. `set_card_active` turns it back on.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -4687,7 +4690,7 @@ def list_my_items(user, app: str = '', limite: int = 25, statut: str = 'all', q:
 
     lignes, total = entrees(user, apps=[app] if app else None, limite=limite,
                             statut=statut or 'all', q=q or '')
-    batches = _batches_of(lignes)
+    batches, off = _batches_of(lignes)
     items = [{
         'app': e.app,
         'monde': e.monde,
@@ -4700,36 +4703,43 @@ def list_my_items(user, app: str = '', limite: int = 25, statut: str = 'all', q:
         'date': e.date.isoformat() if getattr(e, 'date', None) else None,
         'chips': e.chips or [],
         'batch_id': batches.get((e.app, e.pk)),
+        'active': (e.app, e.pk) not in off,
     } for e in lignes]
     return {'items': items, 'total': total, 'returned': len(items)}
 
 
-def _batches_of(entries) -> dict:
-    """`{(app, pk): id du lot}` des lignes du journal — le lot de chaque élément par la lecture
-    commune (`batch_common.batch_of`), une requête par app. Les outils de la FILE (ranger,
-    déplacer, lancer un lot) prennent des identifiants de lot que `list_my_items` promettait sans
-    les rendre (relevé par la relecture du 2026-12-01). Un lot illisible ne casse rien : la ligne
-    n'en dit pas."""
+def _batches_of(entries) -> tuple[dict, set]:
+    """`({(app, pk): id du lot}, {(app, pk) désactivés})` des lignes du journal — le lot de chaque
+    élément par la lecture commune (`batch_common.batch_of`), une requête par app. Les outils de la
+    FILE (ranger, déplacer, lancer un lot) prennent des identifiants de lot que `list_my_items`
+    promettait sans les rendre (relevé par la relecture du 2026-12-01). Les DÉSACTIVÉS par la
+    lecture commune `card_activity.inactive_ids` (revérification du 2026-12-20 : l'assistant
+    écrivait l'activation sans pouvoir la lire). Un lot illisible ne casse rien : la ligne n'en
+    dit pas."""
     from collections import defaultdict
 
+    from wama.common.services.card_activity import inactive_ids
     from wama.common.utils.batch_common import batch_of
     from wama.common.utils.preview_registry import PreviewRegistry
     by_app = defaultdict(list)
     for e in entries:
         by_app[e.app].append(e.pk)
-    found = {}
+    found, off = {}, set()
     for app, pks in by_app.items():
         model = PreviewRegistry.get_model(app)
         if model is None:
             continue
         try:
-            for element in model.objects.filter(pk__in=pks):
+            elements = list(model.objects.filter(pk__in=pks))
+            for element in elements:
                 batch = batch_of(element)
                 if batch is not None:
                     found[(app, element.pk)] = batch.pk
+            inactive = inactive_ids(elements)
+            off |= {(app, element.pk) for element in elements if str(element.pk) in inactive}
         except Exception:
             logger.debug("[tool_api] lots illisibles pour %s", app, exc_info=True)
-    return found
+    return found, off
 
 
 def _queue_places(viewer, items) -> dict:
@@ -9491,12 +9501,19 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
                 return {'error': f'{label} #{item_id} : {refused[1]}'}
             return {'task_id': t.id, 'status': 'started', 'item_id': item_id}
 
-        started, errors, _skipped = start_queue(declaration, user)
+        started, errors, skipped = start_queue(declaration, user)
+        # Les cards sautées se DISENT (revérification du 2026-12-20) : désactivées dans ce qui les
+        # contient, ou pas lançables en l'état — jamais « rien en attente » quand il y en a.
+        said = (f"{len(skipped)} élément(s) non lancé(s) : désactivé(s) dans leur lot ou leur source, "
+                f"ou pas lançable(s) en l'état.") if skipped else ''
         if not started and not errors:
-            return {'error': spec.get('empty_msg', 'Aucun élément en attente.')}
+            return {'error': said or spec.get('empty_msg', 'Aucun élément en attente.'),
+                    **({'skipped': skipped} if skipped else {})}
         result = {'status': 'started', 'item_id': None, 'count': len(started), 'ids': started}
         if errors:
             result['errors'] = errors
+        if skipped:
+            result.update(skipped=skipped, note=said)
         return result
 
     _start.__name__ = _start.__qualname__ = f'start_{app_id}'

@@ -165,6 +165,16 @@ class BatchStepRunTest(TestCase):
         self.spoken.refresh_from_db()
         self.assertEqual('RUNNING', self.spoken.status)
 
+    def test_a_card_its_batch_turned_off_is_skipped_and_said(self):
+        """Revérification du 2026-12-20 : « Tout lancer » et le ▶ du lot sautaient les cards
+        désactivées, le ▶ d'une ÉTAPE sur le lot les lançait — même règle partout."""
+        from wama.common.services import card_activity
+        card_activity.set_active(self.spoken, False)
+        code, body = self._post('speak')
+        self.assertEqual([], self.sent)
+        reasons = {row['id']: row['reason'] for row in body['skipped']}
+        self.assertEqual('card désactivée', reasons[self.spoken.pk])
+
     def test_a_batch_where_no_card_starts_answers_400_with_the_reasons(self):
         AvatarJob.objects.filter(pk=self.spoken.pk).update(status='RUNNING')
         code, body = self._post('speak')

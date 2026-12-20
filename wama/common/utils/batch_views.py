@@ -1198,9 +1198,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
     @require_POST
     def batch_delete(request, pk):
         b = _batch(request, pk)
-        batch_settings.forget(b)                  # la référence part avec le lot
-        batch_identity.forget(b)                  # son nom aussi
-        card_activity.forget(b)                   # et ce qu'il laissait de côté
+        # Sa référence de réglages, son nom et ce qu'il laissait de côté partent avec lui
+        # (`BatchMixin.delete`, quel que soit le déclencheur).
         # Chaque élément par LE geste de retrait (`item_views.discard_element`, 2026-10-29) —
         # celui de « tout effacer » : révoquer sa tâche en file, `on_delete`, libérer, la ligne.
         from wama.common.utils.item_views import discard_element

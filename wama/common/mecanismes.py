@@ -151,7 +151,10 @@ MECHANISMS = (
               "déclare `cost={'cpu_bound': True}` prend une place partagée (Redis) avant de "
               "tourner et attend sans place libre — par la porte des fonctions du catalogue "
               "(`function_process.run_pure_function`) ; places = `WAMA_CPU_PLACES`, sinon les "
-              "cœurs moins `CPU_RESERVED_CORES`. La RAM n'entre pas encore dans l'admission",
+              "cœurs moins `CPU_RESERVED_CORES`. Une place est un champ numéroté pris par `HSETNX` "
+              "(deux candidats ne prennent jamais la même) ; un détenteur au pid mort la rend sans "
+              "attendre le TTL (`_dead_in_space`, la règle du registre VRAM). La RAM n'entre pas "
+              "encore dans l'admission",
               'wama/common/services/resource_governor.py', 'docs/construction/suivi/PROJECT_STATUS.md §0'),
     Mechanism('backend_contract', 'Contrat de backend',
               "Cycle de vie commun des porteurs de modèle — ALIMENTATION du gouverneur "
@@ -4981,8 +4984,13 @@ MECHANISMS = (
               "d'une source désactivée l'est aussi ; « Tout lancer » et le ▶ du lot sautent les "
               "désactivées (`active_only`), comme le plan et les cycles du lot ; gestes de "
               "sélection « Désactiver (N) », « Réactiver (N) », « Activer seulement la sélection » "
-              "(`set_many`, `keep_only`) — jamais l'effet de bord d'un autre geste. ⏳ les calques "
-              "(la composition d'un lot), l'export d'un lot, une card hors de tout lot (refus nommé)",
+              "(`set_many`, `keep_only` : les autres cards du MÊME contenant) — jamais l'effet de "
+              "bord d'un autre geste. Revérification du 2026-12-20 : le ▶ d'une étape sur un lot "
+              "et la répétition d'un lot sautent aussi les désactivées ; l'état d'un lot part avec "
+              "lui quel que soit le déclencheur (`BatchMixin.delete`) ; la file le lit en masse "
+              "(`batch_common.prefetch_batches`) ; l'assistant le LIT (`list_my_items`, `active`). "
+              "⏳ les calques (la composition d'un lot), l'export d'un lot, une card hors de tout "
+              "lot (refus nommé)",
               'wama/common/services/card_activity.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('derived_cards', 'process_pipeline', 'tool_api')),

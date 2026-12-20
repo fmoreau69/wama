@@ -89,7 +89,9 @@ def start_on_batch(work_model, elements, process, *, user):
     simple pour permettre de relancer un sous-process sur toutes les cards filles ») — LE ▶ de la
     bande d'une card (`start_one_process`), fille par fille, avec le lancement que l'app DÉCLARE
     (`declaration_for`, comme le clic droit sur une sélection). Une fille où l'étape n'a pas lieu,
-    déjà en cours ou que `user` ne peut pas modifier est passée, et DITE.
+    déjà en cours, que `user` ne peut pas modifier, ou DÉSACTIVÉE dans ce qui la contient
+    (`card_activity`, comme « Tout lancer » et le ▶ du lot — revérification du 2026-12-20) est
+    sautée, et DITE.
     Rend `({'started': [ids], 'skipped': [{'id', 'reason'}]}, None)`, ou `(None, (statut, message))`
     pour un modèle sans lancement déclaré."""
     from django.http import Http404
@@ -99,8 +101,15 @@ def start_on_batch(work_model, elements, process, *, user):
     declaration = declaration_for(work_model)
     if declaration is None:
         return None, (400, f"{work_model.__name__} : aucun lancement déclaré")
+    from wama.common.services.card_activity import inactive_ids
+
+    elements = list(elements)
+    off = inactive_ids(elements)
     started, skipped = [], []
     for element in elements:
+        if str(element.pk) in off:
+            skipped.append({'id': element.pk, 'reason': 'card désactivée'})
+            continue
         try:
             item, _task, refused = start_one_process(
                 work_model, element.pk, process, user=user, task_for=declaration.task_of,

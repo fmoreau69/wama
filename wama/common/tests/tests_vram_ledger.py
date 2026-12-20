@@ -925,18 +925,50 @@ class CpuPlacesTest(_AvecRegistre):
 
     def test_no_more_places_are_taken_than_there_are_and_a_released_one_is_taken_again(self):
         take = gov._cpu_try_take
-        self.assertTrue(take(self.redis, 'a', 2))
-        self.assertTrue(take(self.redis, 'b', 2))
-        self.assertFalse(take(self.redis, 'c', 2))
-        self.redis.hdel(gov._CPU_KEY, 'a')
-        self.assertTrue(take(self.redis, 'c', 2))
+        slot_a = take(self.redis, 'a', 2)
+        self.assertIsNotNone(slot_a)
+        self.assertIsNotNone(take(self.redis, 'b', 2))
+        self.assertIsNone(take(self.redis, 'c', 2))
+        gov._cpu_give_back(self.redis, slot_a, 'a')
+        self.assertIsNotNone(take(self.redis, 'c', 2))
         self.assertEqual({'b', 'c'}, set(gov.cpu_holders()))
 
+    def test_two_candidates_that_both_saw_a_free_place_never_both_take_it(self):
+        """Revérification du 2026-12-20 : écrire puis relire admettait deux candidats arrivés
+        ensemble. Une place est un champ pris par HSETNX : le second trouve la place prise."""
+        real = gov._cpu_live
+        with mock.patch.object(gov, '_cpu_live', side_effect=lambda client, now: {}):
+            first = gov._cpu_try_take(self.redis, 'first', 1)
+            second = gov._cpu_try_take(self.redis, 'second', 1)
+        self.assertEqual('0', first)
+        self.assertIsNone(second)
+        self.assertEqual(['first'], [h for h, _ in real(self.redis, self.t).values()])
+
     def test_a_line_whose_holder_stopped_beating_frees_its_place(self):
-        self.assertTrue(gov._cpu_try_take(self.redis, 'dead', 1))
+        self.assertIsNotNone(gov._cpu_try_take(self.redis, 'dead', 1))
         self.t += gov.CPU_PLACE_TTL_S + 1
-        self.assertTrue(gov._cpu_try_take(self.redis, 'alive', 1))
+        self.assertIsNotNone(gov._cpu_try_take(self.redis, 'alive', 1))
         self.assertEqual(['alive'], list(gov.cpu_holders()))
+
+    def test_a_place_held_by_a_dead_process_is_freed_without_waiting_for_the_ttl(self):
+        """Même règle que le registre VRAM (`_dead_owners`) : dans le même espace de pid, un
+        détenteur dont le pid est mort rend sa place tout de suite (relance, arrêt brutal)."""
+        with mock.patch.object(gov, '_pid_space', return_value='boot-a/pid:[1]'), \
+                mock.patch('wama.common.utils.process_control._pid_alive',
+                           side_effect=lambda pid: pid != 4242):
+            self.assertIsNotNone(gov._cpu_try_take(self.redis, 'function:x:4242#ab', 1))
+            self.assertIsNotNone(gov._cpu_try_take(self.redis, 'function:y:77#cd', 1))
+            self.assertEqual(['function:y:77#cd'], list(gov.cpu_holders()))
+
+    def test_an_error_that_is_not_the_register_s_is_not_swallowed_while_waiting(self):
+        """La fin de durée d'une tâche (une Exception) pendant l'attente ne fait plus tourner le
+        calcul « non compté » : elle remonte."""
+        class Stop(Exception):
+            pass
+        with mock.patch.object(gov, '_cpu_try_take', side_effect=Stop()):
+            with self.assertRaises(Stop):
+                with gov.cpu_place('probe'):
+                    self.fail('the computation must not run')
 
     def test_the_place_is_held_during_the_block_and_given_back_even_when_it_raises(self):
         with gov.cpu_place('probe'):

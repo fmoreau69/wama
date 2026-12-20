@@ -35,6 +35,12 @@ son plan et ses cycles la sautent. Une card hors de tout lot n'a pas de contenan
 désactive pas (refus nommé). Activer n'est JAMAIS l'effet de bord d'un geste sur une sélection
 (Fabien, même jour) : c'est un geste à part, « Activer seulement la sélection » compris
 (`keep_only`).
+⚠ Une exception EXISTANTE, relevée à la revérification du 2026-12-20 : la refusion du composer
+lancée sur une sélection de pistes (`composer.tasks.remix_from_selection`, process
+`from_selection`) ÉCRIT le même réglage (« Pistes à retirer ») — c'est l'un des écrivains du fait
+unique (`ROUTE §10.7.6`, décisions du 2026-12-01/02), pas un second chemin, mais l'activation y
+suit un geste sur une sélection. ⏳ À trancher par Fabien : la garder telle (le geste DIT qu'il
+refusionne la sélection), ou la faire passer par `keep_only` puis la refusion.
 """
 from __future__ import annotations
 
@@ -121,9 +127,13 @@ def is_active(card, _depth: int = 0) -> bool:
 
 
 def inactive_ids(items) -> set:
-    """Les identifiants (texte) des cards de `items` qui sont désactivées — les lots lus en UNE
-    requête (le menu de card en demande jusqu'à 500 à la fois)."""
+    """Les identifiants (texte) des cards de `items` qui sont désactivées — les lots et leurs
+    lignes de liaison chargés en masse (`prefetch_batches`), l'état des lots lu en UNE requête :
+    le compte de requêtes ne grandit pas avec le nombre de cards (le menu de card en demande
+    jusqu'à 500 à la fois). Une card dérivée lit encore sa source une fois."""
+    from wama.common.utils.batch_common import prefetch_batches
     items = [item for item in items or () if getattr(item, 'pk', None) is not None]
+    prefetch_batches(items)
     known = _lot_inactive([_lot_of(item) for item in items
                            if not composing_setting(item)[1]])
     out = set()
@@ -244,15 +254,33 @@ def keep_only(cards) -> int:
     """« Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
     la source qui compose leurs parties), les cards choisies s'activent, les AUTRES se désactivent.
     Un geste à part, jamais l'effet d'un autre geste sur la sélection. Rend le nombre de cards dont
-    l'état a changé."""
+    l'état a changé. Les « autres » sont celles du MÊME contenant qu'une card choisie
+    (revérification du 2026-12-20 : prises dans le lot, elles pouvaient écrire le réglage d'une
+    autre source que celles des cards choisies, que personne n'avait vérifiée)."""
     from wama.common.services.batch_plan import lot_cards
-    chosen = {(type(card), str(card.pk)) for card in cards or ()}
+    cards = list(cards or ())
+    chosen = {(type(card), str(card.pk)) for card in cards}
+    held_in = {_container_key(card) for card in cards} - {None}
     seen, others = set(), []
-    for card in cards or ():
+    for card in cards:
         for member in lot_cards(card):
             key = (type(member), str(member.pk))
             if key in seen or key in chosen:
                 continue
             seen.add(key)
-            others.append(member)
-    return set_many(list(cards or ()), True) + set_many(others, False)
+            if _container_key(member) in held_in:
+                others.append(member)
+    return set_many(cards, True) + set_many(others, False)
+
+
+def _container_key(card):
+    """Ce qui CONTIENT `card` (la source qui compose ses parties, sinon son lot), comme clé ; None
+    sans contenant."""
+    source, setting = composing_setting(card)
+    if setting:
+        return ('source', type(source), source.pk)
+    lot = _lot_of(card)
+    if lot is None:
+        return None
+    from wama.common.services.batch_settings import address
+    return ('lot',) + tuple(address(lot).values())

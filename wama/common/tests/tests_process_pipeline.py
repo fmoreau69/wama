@@ -3233,6 +3233,30 @@ class ACardTurnedOffTest(TestCase):
             card_activity.set_active(self._source(), False)
 
     @_on_each_composing_surface
+    def test_keeping_only_a_part_touches_no_other_source_than_its_own(self):
+        """Revérification du 2026-12-20 : « Activer seulement la sélection » prenait les autres
+        cards dans le LOT ; une part d'une AUTRE source rangée dans le même lot y voyait le
+        réglage de sa source écrit — une source que personne n'avait vérifiée. Les autres sont
+        celles du MÊME contenant qu'une card choisie."""
+        from unittest import mock
+        from wama.common.services import card_activity
+        other_source = _instance(self.model, self.user)
+        stranger = _instance(self.model, self.user)
+        stranger.derived_from, stranger.derived_role = other_source, self.OTHER_ROLE
+        stranger.save(update_fields=['derived_from', 'derived_role'])
+        sibling = _instance(self.model, self.user)
+        sibling.derived_from, sibling.derived_role = self.source, self.OTHER_ROLE
+        sibling.save(update_fields=['derived_from', 'derived_role'])
+        members = [self._part(), self.model.objects.get(pk=sibling.pk),
+                   self.model.objects.get(pk=stranger.pk)]
+        with mock.patch('wama.common.services.batch_plan.lot_cards', return_value=members):
+            card_activity.keep_only([self._part()])
+        self.assertIn(self.OTHER_ROLE.casefold(), getattr(self._source(), self.setting).casefold(),
+                      'the sibling of the same source goes off')
+        self.assertEqual('', getattr(self.model.objects.get(pk=other_source.pk), self.setting) or '',
+                         'another source is never written')
+
+    @_on_each_composing_surface
     def test_the_setting_is_reachable_ahead_and_outdates_what_composes(self):
         """The setting is a setting of the app's SCHEMA in every context (panel, card, lot) — the
         Studio's node and the assistant's add tool read the schema — and turning a part off
@@ -3366,8 +3390,28 @@ class ALotTurnsItsCardsOffTest(TestCase):
                 self.assertFalse(BatchActivity.objects.filter(**address(lot)).exists(),
                                  'the row goes when nothing is left aside')
                 card_activity.set_active(b, False)
-                card_activity.forget(lot)
-                self.assertTrue(card_activity.is_active(b), 'the state goes with its lot')
+                where = address(lot)
+                lot.delete()       # what the lot's signal does to a lot « clear all » emptied
+                self.assertFalse(BatchActivity.objects.filter(**where).exists(),
+                                 'the state goes with its lot, whatever deletes it')
+
+    def test_reading_a_queue_s_activation_costs_the_same_for_three_cards_or_six(self):
+        """Revérification du 2026-12-20 : `inactive_ids` lisait le lot de chaque card à part
+        (deux requêtes par card, jusqu'à 500 cards par lecture du menu). Le lot se charge en masse
+        (`batch_common.prefetch_batches`) : le compte ne dépend plus du nombre de cards."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from wama.common.services import card_activity
+        for app, model in _lot_surfaces():
+            with self.subTest(app=app):
+                _lot, cards6 = self._lot(model, 6)
+                counts = []
+                for cards in (cards6[:3], cards6):
+                    fresh = list(model.objects.filter(pk__in=[c.pk for c in cards]))
+                    with CaptureQueriesContext(connection) as seen:
+                        card_activity.inactive_ids(fresh)
+                    counts.append(len(seen))
+                self.assertEqual(counts[0], counts[1], counts)
 
     def test_a_card_in_no_lot_has_nothing_containing_it(self):
         from wama.common.services import card_activity
@@ -3414,6 +3458,9 @@ class ALotTurnsItsCardsOffTest(TestCase):
         self.assertTrue(said['only'], said)
         self.assertEqual(400, self.client.post(url, {'ids': [a.pk]}).status_code,
                          'neither active nor only')
+        # The assistant READS the state it writes (revérification du 2026-12-20).
+        listed = {row['id']: row['active'] for row in tool_api.list_my_items(self.user, app=app)['items']}
+        self.assertEqual((False, False, True), (listed[a.pk], listed[b.pk], listed[c.pk]), listed)
         done = tool_api.set_card_active(self.user, app, ids=[a.pk, b.pk, c.pk], active=True)
         self.assertEqual(set(), card_activity.inactive_ids([a, b, c]), done)
         stranger = get_user_model().objects.create_user('lot_off_stranger', password='x')

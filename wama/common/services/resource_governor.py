@@ -497,7 +497,11 @@ def vram_reservation(owner: str, gb: float):
 # nombre de calculs simultanés. Un calcul qui DÉCLARE `cost={'cpu_bound': True}` (`FunctionSpec`)
 # prend une PLACE avant de tourner et la rend après ; sans place libre, il attend. Le compte est
 # PARTAGÉ (Redis, comme le registre VRAM) : il vaut pour tous les processus — workers, Studio.
-# Une ligne porte `<admis>:<battement>` ; un détenteur vivant la rafraîchit, un mort sort au TTL.
+# Une place est un CHAMP NUMÉROTÉ du registre, pris par `HSETNX` : l'écriture est atomique, deux
+# candidats ne prennent jamais la même (revérification du 2026-12-20 : la première forme, écrire
+# puis relire, en admettait deux). La ligne porte `<détenteur>|<admis>|<battement>|<espace de pid>` ;
+# un détenteur vivant la rafraîchit, un détenteur MORT sort sans attendre le TTL (même règle que
+# le registre VRAM, `_dead_in_space`), une ligne sans battement sort au TTL.
 # ⏳ La mémoire vive n'entre pas encore dans l'admission (`ROADMAP §Gouvernance`, point 3).
 
 _CPU_KEY = "wama:cpu:places"
@@ -520,76 +524,99 @@ def cpu_places() -> int:
 def cpu_holders() -> dict[str, float]:
     """Les places TENUES : `{détenteur: instant d'admission}`, les lignes mortes retirées."""
     client = _redis()
-    return {} if client is None else _cpu_live(client, _now())
+    return {} if client is None else {
+        holder: admitted for holder, admitted in _cpu_live(client, _now()).values()}
 
 
-def _cpu_live(client, now: float) -> dict[str, float]:
-    live, dead = {}, []
-    for raw_holder, raw in (client.hgetall(_CPU_KEY) or {}).items():
-        holder = raw_holder.decode() if isinstance(raw_holder, bytes) else str(raw_holder)
+def _cpu_line(holder: str, admitted: float, beat: float) -> str:
+    return f"{holder}|{admitted:.3f}|{beat:.3f}|{_pid_space() or ''}"
+
+
+def _cpu_live(client, now: float) -> dict[str, tuple[str, float]]:
+    """`{place: (détenteur, admis)}` des places vivantes ; les lignes illisibles, sans battement
+    depuis le TTL ou tenues par un process mort sont retirées."""
+    live, dead, spaces = {}, [], {}
+    for raw_slot, raw in (client.hgetall(_CPU_KEY) or {}).items():
+        slot = raw_slot.decode() if isinstance(raw_slot, bytes) else str(raw_slot)
         text = raw.decode() if isinstance(raw, bytes) else str(raw)
         try:
-            admitted, beat = (float(part) for part in text.split(':', 1))
+            holder, admitted, beat, space = text.rsplit('|', 3)
+            admitted, beat = float(admitted), float(beat)
         except ValueError:
-            dead.append(holder)
+            dead.append(slot)
             continue
         if now - beat > CPU_PLACE_TTL_S:
-            dead.append(holder)
-        else:
-            live[holder] = admitted
+            dead.append(slot)
+            continue
+        live[slot] = (holder, admitted)
+        spaces[holder] = space
+    gone = _dead_in_space(spaces)
+    dead += [slot for slot, (holder, _) in live.items() if holder in gone]
     if dead:
         client.hdel(_CPU_KEY, *dead)
-    return live
+    return {slot: line for slot, line in live.items() if slot not in dead}
 
 
-def _cpu_try_take(client, holder: str, places: int) -> bool:
-    """Prend une place si le compte le permet. Deux candidats peuvent écrire ensemble : après
-    écriture, seuls les `places` premiers ADMIS gardent la leur, l'autre la rend et attend."""
+def _cpu_try_take(client, holder: str, places: int) -> str | None:
+    """La place prise par `holder` (son numéro), ou None quand toutes sont tenues."""
     now = _now()
-    if len(_cpu_live(client, now)) >= places:
-        return False
-    client.hset(_CPU_KEY, holder, f"{now:.3f}:{now:.3f}")
-    client.expire(_CPU_KEY, CPU_PLACE_TTL_S * 2)
-    live = _cpu_live(client, now)
-    if holder in sorted(live, key=lambda h: (live[h], h))[:places]:
-        return True
-    client.hdel(_CPU_KEY, holder)
-    return False
+    taken = _cpu_live(client, now)
+    for slot in map(str, range(places)):
+        if slot not in taken and client.hsetnx(_CPU_KEY, slot, _cpu_line(holder, now, now)):
+            client.expire(_CPU_KEY, CPU_PLACE_TTL_S * 2)
+            return slot
+    return None
+
+
+def _cpu_give_back(client, slot: str, holder: str) -> None:
+    """Rend la place `slot` si `holder` la tient encore (une ligne retirée puis reprise par un
+    autre n'est jamais effacée par l'ancien détenteur)."""
+    if _cpu_holder_of(client.hget(_CPU_KEY, slot)) == holder:
+        client.hdel(_CPU_KEY, slot)
+
+
+def _cpu_holder_of(raw) -> str:
+    text = raw.decode() if isinstance(raw, bytes) else (raw or '')
+    return text.rsplit('|', 3)[0]
 
 
 @contextmanager
 def cpu_place(label: str):
     """Tient une place CPU le temps d'un bloc — attend qu'une se libère, la rend même si le bloc
-    lève. Sans Redis, rien ne borne (comme le registre VRAM) : le calcul tourne."""
+    lève. Sans Redis, ou registre illisible, rien ne borne (comme le registre VRAM) : le calcul
+    tourne, et on le dit. Une erreur qui n'est PAS du registre (fin de durée d'une tâche) passe."""
     import threading
     import time
     import uuid
+
+    from redis.exceptions import RedisError
 
     client = _redis()
     if client is None:
         yield
         return
     holder = f"{label}:{os.getpid()}#{uuid.uuid4().hex[:8]}"
-    places, said = cpu_places(), False
+    places, said, slot = cpu_places(), False, None
     try:
-        while not _cpu_try_take(client, holder, places):
+        while (slot := _cpu_try_take(client, holder, places)) is None:
             if not said:
                 logger.info(f"[ResourceGovernor] {label} attend une place CPU ({places} tenues)")
                 said = True
             time.sleep(CPU_WAIT_POLL_S)
-    except Exception as exc:
-        # Un registre illisible ne bloque pas un calcul : il tourne, et on le dit.
+    except RedisError as exc:
         logger.warning(f"[ResourceGovernor] place CPU de {label} non comptée : {exc}")
         yield
         return
-    admitted = cpu_holders().get(holder, _now())
+    admitted = _now()
     stop = threading.Event()
 
     def _beat():
         while not stop.wait(CPU_PLACE_HEARTBEAT_S):
             try:
-                client.hset(_CPU_KEY, holder, f"{admitted:.3f}:{_now():.3f}")
-            except Exception:
+                if _cpu_holder_of(client.hget(_CPU_KEY, slot)) == holder:
+                    client.hset(_CPU_KEY, slot, _cpu_line(holder, admitted, _now()))
+                    client.expire(_CPU_KEY, CPU_PLACE_TTL_S * 2)
+            except RedisError:
                 pass
 
     beat = threading.Thread(target=_beat, daemon=True, name=f"cpu-place:{holder}")
@@ -600,8 +627,8 @@ def cpu_place(label: str):
         stop.set()
         beat.join(timeout=10)
         try:
-            client.hdel(_CPU_KEY, holder)
-        except Exception as exc:
+            _cpu_give_back(client, slot, holder)
+        except RedisError as exc:
             logger.debug(f"[ResourceGovernor] place CPU de {label} : {exc}")
 
 
@@ -681,11 +708,20 @@ def _dead_owners(owners, client) -> set:
                   for k, v in (client.hgetall(_PID_SPACE_KEY) or {}).items()}
     except Exception:
         return set()
+    return _dead_in_space({owner: spaces.get(owner) for owner in owners})
+
+
+def _dead_in_space(spaces: dict) -> set:
+    """`{détenteur: espace de pid noté par l'écrivain}` → les détenteurs dont le pid est MORT dans
+    l'espace de CE process. La règle de `_dead_owners`, partagée avec les places CPU (2026-12-20)."""
+    here = _pid_space()
+    if not here:
+        return set()
     from wama.common.utils.process_control import _pid_alive
     dead = set()
-    for owner in owners:
+    for owner, space in spaces.items():
         pid = owner_pid(owner)
-        if pid and spaces.get(owner) == here and not _pid_alive(pid):
+        if pid and space == here and not _pid_alive(pid):
             dead.add(owner)
     return dead
 
