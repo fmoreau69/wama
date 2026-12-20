@@ -86,7 +86,15 @@ def run_pure_function(spec, frames_by_port: dict, params: dict):
     # Les réglages passent par LA porte de la fonction (`FunctionSpec.call_params` : le pont vers
     # `Param`, puis `checked_values`) — types ET bornes, refus nommés. L'ancienne coercition locale
     # ne connaissait que les types : une borne déclarée n'était tenue nulle part au lancement.
-    result = spec.fn(positional, **keywords, **spec.call_params(params))
+    call = spec.call_params(params)
+    if (getattr(spec, 'cost', None) or {}).get('cpu_bound'):
+        # Un calcul CPU DÉCLARÉ prend une place du gouverneur (2026-12-20) : le nombre de calculs
+        # simultanés est borné pour tous les processus, et un calcul attend sa place.
+        from wama.common.services.resource_governor import cpu_place
+        with cpu_place(f"function:{spec.key}"):
+            result = spec.fn(positional, **keywords, **call)
+    else:
+        result = spec.fn(positional, **keywords, **call)
     if not isinstance(result, TypedFrame):
         raise ValueError(f"la fonction n'a pas rendu un TypedFrame ({type(result).__name__}) — "
                          f"contrat `pure` non honoré (noyau branché à la place du wrapper ?)")

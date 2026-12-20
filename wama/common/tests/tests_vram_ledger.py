@@ -916,3 +916,64 @@ class CardFreeIsTheDriverFreeTest(SimpleTestCase):
     def test_without_the_field_total_minus_used_stands(self):
         card = self._read('16, 6402, 24564, 40, NVIDIA GeForce RTX 4090')
         self.assertEqual(card['memory_free_gb'], 17.74)
+
+
+class CpuPlacesTest(_AvecRegistre):
+    """The governor's CPU PLACES (2026-12-20, Fabien : « oui pour le gouverneur avec places CPU ») :
+    a computation that declares `cost={'cpu_bound': True}` takes a shared place before it runs and
+    gives it back after ; without a free place it waits. Same register as the VRAM ledger."""
+
+    def test_no_more_places_are_taken_than_there_are_and_a_released_one_is_taken_again(self):
+        take = gov._cpu_try_take
+        self.assertTrue(take(self.redis, 'a', 2))
+        self.assertTrue(take(self.redis, 'b', 2))
+        self.assertFalse(take(self.redis, 'c', 2))
+        self.redis.hdel(gov._CPU_KEY, 'a')
+        self.assertTrue(take(self.redis, 'c', 2))
+        self.assertEqual({'b', 'c'}, set(gov.cpu_holders()))
+
+    def test_a_line_whose_holder_stopped_beating_frees_its_place(self):
+        self.assertTrue(gov._cpu_try_take(self.redis, 'dead', 1))
+        self.t += gov.CPU_PLACE_TTL_S + 1
+        self.assertTrue(gov._cpu_try_take(self.redis, 'alive', 1))
+        self.assertEqual(['alive'], list(gov.cpu_holders()))
+
+    def test_the_place_is_held_during_the_block_and_given_back_even_when_it_raises(self):
+        with gov.cpu_place('probe'):
+            self.assertEqual(1, len(gov.cpu_holders()))
+            self.assertTrue(next(iter(gov.cpu_holders())).startswith('probe:'))
+        self.assertEqual({}, gov.cpu_holders())
+        with self.assertRaises(ValueError):
+            with gov.cpu_place('probe'):
+                raise ValueError('boom')
+        self.assertEqual({}, gov.cpu_holders())
+
+    def test_the_catalogue_gate_takes_a_place_only_for_a_declared_cpu_computation(self):
+        import pandas as pd
+        from types import SimpleNamespace
+        from wama.common.catalog.data_types import DataType, TypedFrame
+        from wama.common.services.function_process import run_pure_function
+        held = []
+
+        def probe(frame, **_):
+            held.append(len(gov.cpu_holders()))
+            return frame
+
+        port = SimpleNamespace(key='x', optional=False, cardinality='one')
+        frame = TypedFrame(pd.DataFrame({'a': [1]}), DataType.TABLE)
+        for cost in ({'cpu_bound': True}, {}):
+            spec = SimpleNamespace(key='probe', inputs=[port], outputs=[], cost=cost,
+                                   call_params=lambda params: {}, fn=probe)
+            run_pure_function(spec, {'x': frame}, {})
+        self.assertEqual([1, 0], held)
+        self.assertEqual({}, gov.cpu_holders())
+
+    def test_the_number_of_places_is_declared_or_the_cores_less_a_reserve(self):
+        with mock.patch.dict(os.environ, {'WAMA_CPU_PLACES': '3'}):
+            self.assertEqual(3, gov.cpu_places())
+        with mock.patch.dict(os.environ, {'WAMA_CPU_PLACES': ''}), \
+                mock.patch.object(os, 'cpu_count', return_value=8):
+            self.assertEqual(8 - gov.CPU_RESERVED_CORES, gov.cpu_places())
+        with mock.patch.dict(os.environ, {'WAMA_CPU_PLACES': ''}), \
+                mock.patch.object(os, 'cpu_count', return_value=1):
+            self.assertEqual(1, gov.cpu_places())

@@ -3603,6 +3603,10 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    (`resource_governor.py:38-46`) ; `FunctionSpec.cost={'cpu_bound': True}` est déclaré
    (`function_catalog.py:253`) et lu par personne ; la file `default` tourne en
    `--autoscale=4,1` (`scripts/wama_services.sh:103-112`).
+   ✅ **Places CPU construites le 2026-12-20** (Fabien : « oui pour le gouverneur avec places CPU ») :
+   `resource_governor.cpu_place`, prise par la porte des fonctions du catalogue pour tout calcul qui
+   déclare `cpu_bound` (`ROADMAP §Gouvernance`, point 3). ⏳ La RAM dans l'admission, puis la
+   concurrence de la file relevée pour lancer les cards en parallèle.
 9. **But de validation** : quand le monde Data est prêt, rejouer le traitement COMPLET d'une
    passation déjà traitée par BIND (algorithmes du dépôt BIND, `wama-dev-ai/corpus.py:72-90`,
    `bind:`) et vérifier qu'on retombe sur les mêmes résultats.

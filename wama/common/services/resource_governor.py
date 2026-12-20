@@ -35,10 +35,14 @@ CE QU'IL COUVRE (état au 2026-11-05)
   4. Libération INTER-process : `request_release` / `obtain_vram`, servis par les tenants de
      chaque process (`Tenant`, `serve_release_requests`), sur accord de l'utilisateur.
 
+  5. PLACES CPU (2026-12-20) — `cpu_place` / `cpu_places` / `cpu_holders` : un calcul qui
+     déclare `cost={'cpu_bound': True}` prend une place partagée avant de tourner
+     (`function_process.run_pure_function`, la porte des fonctions du catalogue).
+
 CE QU'IL NE COUVRE PAS ENCORE (cf. ROADMAP §Gouvernance des ressources)
 ======================================================================
-  - Admission CPU/RAM sur la file `default` (rien aujourd'hui : `--autoscale=4,1`
-    sans conscience mémoire).
+  - Admission RAM sur la file `default` (`--autoscale=4,1` sans conscience mémoire) ; le CPU
+    n'y est borné que pour les fonctions qui le déclarent.
   - Équité entre utilisateurs : la file est FIFO strict, un batch de 50 items
     d'un utilisateur affame les autres.
   - Le CHOIX du déchargement : `MemoryManager.get_memory_strategy`, sur la vue de son process
@@ -483,6 +487,122 @@ def vram_reservation(owner: str, gb: float):
         stop.set()
         battement.join(timeout=10)
         release_reservation(owner)
+
+
+# ---------------------------------------------------------------------------
+# PLACES CPU — l'admission d'un calcul CPU (2026-12-20)
+# ---------------------------------------------------------------------------
+# Décision de Fabien du 2026-12-20 (« oui pour le gouverneur avec places CPU », `WAMA_DATA_WORLD
+# §11.8bis` point 8) : le monde Data calcule surtout sur le processeur, et rien ne bornait le
+# nombre de calculs simultanés. Un calcul qui DÉCLARE `cost={'cpu_bound': True}` (`FunctionSpec`)
+# prend une PLACE avant de tourner et la rend après ; sans place libre, il attend. Le compte est
+# PARTAGÉ (Redis, comme le registre VRAM) : il vaut pour tous les processus — workers, Studio.
+# Une ligne porte `<admis>:<battement>` ; un détenteur vivant la rafraîchit, un mort sort au TTL.
+# ⏳ La mémoire vive n'entre pas encore dans l'admission (`ROADMAP §Gouvernance`, point 3).
+
+_CPU_KEY = "wama:cpu:places"
+#: Cœurs laissés au serveur web, à la base et au système quand `WAMA_CPU_PLACES` n'est pas posé.
+CPU_RESERVED_CORES = 2
+CPU_PLACE_TTL_S = RESERVATION_TTL_S
+CPU_PLACE_HEARTBEAT_S = RESERVATION_HEARTBEAT_S
+CPU_WAIT_POLL_S = 0.5
+
+
+def cpu_places() -> int:
+    """Le nombre de calculs CPU admis en même temps : `WAMA_CPU_PLACES`, sinon les cœurs du
+    processus moins `CPU_RESERVED_CORES` (au moins 1)."""
+    raw = os.environ.get("WAMA_CPU_PLACES", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, (os.cpu_count() or 1) - CPU_RESERVED_CORES)
+
+
+def cpu_holders() -> dict[str, float]:
+    """Les places TENUES : `{détenteur: instant d'admission}`, les lignes mortes retirées."""
+    client = _redis()
+    return {} if client is None else _cpu_live(client, _now())
+
+
+def _cpu_live(client, now: float) -> dict[str, float]:
+    live, dead = {}, []
+    for raw_holder, raw in (client.hgetall(_CPU_KEY) or {}).items():
+        holder = raw_holder.decode() if isinstance(raw_holder, bytes) else str(raw_holder)
+        text = raw.decode() if isinstance(raw, bytes) else str(raw)
+        try:
+            admitted, beat = (float(part) for part in text.split(':', 1))
+        except ValueError:
+            dead.append(holder)
+            continue
+        if now - beat > CPU_PLACE_TTL_S:
+            dead.append(holder)
+        else:
+            live[holder] = admitted
+    if dead:
+        client.hdel(_CPU_KEY, *dead)
+    return live
+
+
+def _cpu_try_take(client, holder: str, places: int) -> bool:
+    """Prend une place si le compte le permet. Deux candidats peuvent écrire ensemble : après
+    écriture, seuls les `places` premiers ADMIS gardent la leur, l'autre la rend et attend."""
+    now = _now()
+    if len(_cpu_live(client, now)) >= places:
+        return False
+    client.hset(_CPU_KEY, holder, f"{now:.3f}:{now:.3f}")
+    client.expire(_CPU_KEY, CPU_PLACE_TTL_S * 2)
+    live = _cpu_live(client, now)
+    if holder in sorted(live, key=lambda h: (live[h], h))[:places]:
+        return True
+    client.hdel(_CPU_KEY, holder)
+    return False
+
+
+@contextmanager
+def cpu_place(label: str):
+    """Tient une place CPU le temps d'un bloc — attend qu'une se libère, la rend même si le bloc
+    lève. Sans Redis, rien ne borne (comme le registre VRAM) : le calcul tourne."""
+    import threading
+    import time
+    import uuid
+
+    client = _redis()
+    if client is None:
+        yield
+        return
+    holder = f"{label}:{os.getpid()}#{uuid.uuid4().hex[:8]}"
+    places, said = cpu_places(), False
+    try:
+        while not _cpu_try_take(client, holder, places):
+            if not said:
+                logger.info(f"[ResourceGovernor] {label} attend une place CPU ({places} tenues)")
+                said = True
+            time.sleep(CPU_WAIT_POLL_S)
+    except Exception as exc:
+        # Un registre illisible ne bloque pas un calcul : il tourne, et on le dit.
+        logger.warning(f"[ResourceGovernor] place CPU de {label} non comptée : {exc}")
+        yield
+        return
+    admitted = cpu_holders().get(holder, _now())
+    stop = threading.Event()
+
+    def _beat():
+        while not stop.wait(CPU_PLACE_HEARTBEAT_S):
+            try:
+                client.hset(_CPU_KEY, holder, f"{admitted:.3f}:{_now():.3f}")
+            except Exception:
+                pass
+
+    beat = threading.Thread(target=_beat, daemon=True, name=f"cpu-place:{holder}")
+    beat.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        beat.join(timeout=10)
+        try:
+            client.hdel(_CPU_KEY, holder)
+        except Exception as exc:
+            logger.debug(f"[ResourceGovernor] place CPU de {label} : {exc}")
 
 
 def reservations(exclude: str | None = None) -> dict[str, float]:

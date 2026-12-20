@@ -132,7 +132,7 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_runtime_side.py',)),
     Mechanism('resource_governor', 'Gouverneur de ressources',
               "Arbitre la VRAM entre process : réservation, résidence, attente, libération ; "
-              "priorités de file (aucune admission CPU ni RAM). Il choisit la PRÉCISION de "
+              "priorités de file ; places CPU (aucune admission RAM). Il choisit la PRÉCISION de "
               "chargement parmi celles qu'un moteur déclare (`chosen_precision`, 2026-11-05), "
               "juge sur ce que la carte peut libérer (`card_ceiling_gb`) et compte un modèle "
               "résident là où il est SERVI (`served_resident_gb`) ; il ne choisit ni le modèle "
@@ -146,7 +146,12 @@ MECHANISMS = (
               "`mem_get_info` ne voit que son process. Vider le cache de l'allocateur CUDA d'un "
               "process est UN geste, `release_cached_vram` (2026-12-16 : le squelette l'appelle à "
               "l'issue d'une tâche en échec ou arrêtée à sa durée max ; la libération après "
-              "déchargement, le bouton « Clear GPU » et le nettoyeur du model manager y passent)",
+              "déchargement, le bouton « Clear GPU » et le nettoyeur du model manager y passent). "
+              "PLACES CPU depuis le 2026-12-20 (`cpu_place`, décision de Fabien) : un calcul qui "
+              "déclare `cost={'cpu_bound': True}` prend une place partagée (Redis) avant de "
+              "tourner et attend sans place libre — par la porte des fonctions du catalogue "
+              "(`function_process.run_pure_function`) ; places = `WAMA_CPU_PLACES`, sinon les "
+              "cœurs moins `CPU_RESERVED_CORES`. La RAM n'entre pas encore dans l'admission",
               'wama/common/services/resource_governor.py', 'docs/construction/suivi/PROJECT_STATUS.md §0'),
     Mechanism('backend_contract', 'Contrat de backend',
               "Cycle de vie commun des porteurs de modèle — ALIMENTATION du gouverneur "
