@@ -45,6 +45,8 @@ ROUTE = {
 DATA = {
     'wama/model_manager/services/benchmark_sync.py': "benchmark result tables (datasets)",
     'wama/transcriber/management/commands/asr_eval_corpus.py': "evaluation corpus (dataset)",
+    'wama/common/services/datasets.py': "a published dataset pulled by its `dataset` manifest "
+                                        "(`acquire`, revision pinned, published digests checked)",
     'wama/common/tts/voice_refs.py': "reference voices (audio files of the media library)",
     # A response body written to a file (seen since 2026-11-06, `download_calls.writes_a_response_body`):
     'wama/common/utils/video_utils.py': "a media the user imports by its URL (`url_ingest`)",

@@ -1,0 +1,46 @@
+{
+  "manifest_kind": "dataset",
+  "key": "flores_plus",
+  "schema_version": "1.0",
+  "name": "FLORES+",
+  "description": "Les mêmes phrases (articles de Wikinews, Wikivoyage et Wikibooks) traduites par des professionnels dans plus de 200 langues, sous le même identifiant d'une langue à l'autre : la référence ouverte de la traduction automatique. WAMA y mesure la traduction de chaque modèle (`bench --task translation`, chrF), paire par paire — le français et l'anglais d'abord.",
+  "world": "data",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://huggingface.co/datasets/openlanguagedata/flores_plus"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/flores_plus/678db6d4",
+      "license": "CC-BY-SA-4.0",
+      "license_origin": "en-tête de la fiche du jeu (license: cc-by-sa-4.0) ; accès contrôlé : conditions du jeu acceptées par le compte Hugging Face de la personne qui le tire (son jeton, Profil → Clés d'API)",
+      "license_url": "https://huggingface.co/datasets/openlanguagedata/flores_plus",
+      "author": "Meta (FLORES-200), puis Open Language Data Initiative (FLORES+)",
+      "origin": "https://huggingface.co/datasets/openlanguagedata/flores_plus",
+      "version": "678db6d442be1fba659c835c24dffb50e079ce38",
+      "state": "published",
+      "splits": {
+        "dev": {"role": "validation", "count": 997, "description": "phrases par langue, pour régler"},
+        "devtest": {"role": "test", "count": 1012, "description": "phrases par langue, pour évaluer — celles que mesure WAMA"}
+      },
+      "fingerprint": {
+        "files": 528,
+        "bytes": 239155800,
+        "listing_sha256": "18a64c8939ae8122eafb4fada4673d570ee69ab752740c9fdd1613b467548dd7"
+      }
+    },
+    "tasks": ["translation"],
+    "subjects": ["text"],
+    "annotations": {"format": "flores_jsonl", "classes": []},
+    "personal_data": "none",
+    "benchmarks": ["translation_flores_plus_fr_en_v1"],
+    "issues": [
+      "Jeu très cité : un modèle récent peut l'avoir vu à l'entraînement ou s'y être réglé. Une note ici compare des modèles entre eux, elle ne dit pas la qualité sur un texte jamais vu.",
+      "Des phrases d'articles encyclopédiques et de guides : ni conversation, ni consigne courte, ni texte technique du labo."
+    ],
+    "cited_as": ["FLORES-200, NLLB Team 2022", "FLORES+, Open Language Data Initiative"]
+  }
+}

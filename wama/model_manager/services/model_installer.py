@@ -240,10 +240,8 @@ def verify_hf_snapshot(repo_id: str, snapshot, *, token=None) -> dict:
     `.part` que `download_asset` efface, et une nouvelle installation ne retire que lui. Des
     empreintes illisibles refusent l'installation — on ne déclare pas vérifié ce qu'on n'a pas
     lu. Rend {'ok': True, 'verified': {'against': 'published', 'count': n}, 'revision'} ou
-    {'ok': False, 'error', ['removed']}.
+    {'ok': False, 'error', ['removed']}. Le contrôle fichier par fichier est `published_mismatches`.
     """
-    from wama.common.utils.provenance import git_blob_sha1, sha256_of
-
     from .prospector import hub_files, local_inventory
 
     snapshot = Path(snapshot)
@@ -255,27 +253,10 @@ def verify_hf_snapshot(repo_id: str, snapshot, *, token=None) -> dict:
     if published is None:
         return {'ok': False, 'error': f"empreintes publiées de {repo_id}@{revision[:8]} "
                                       "illisibles — installation non vérifiée, donc refusée"}
-    by_name = {s.rfilename: s for s in published}
     files = local_inventory(snapshot)
     if not files:
         return {'ok': False, 'error': f"{snapshot} est vide"}
-    wrong, unknown = [], []
-    for rel, size in files:
-        sibling = by_name.get(rel)
-        if sibling is None:
-            unknown.append(rel)
-            continue
-        path = snapshot / rel
-        lfs = getattr(sibling, 'lfs', None)
-        published_size = lfs['size'] if lfs else sibling.size
-        if published_size is not None and size != published_size:
-            wrong.append((path, f"{rel} : {size} o reçus, {published_size} publiés"))
-            continue
-        expected = str(lfs['sha256'] if lfs else (sibling.blob_id or '')).lower()
-        measured = sha256_of(path, limite=_NO_SIZE_CAP) if lfs else git_blob_sha1(path)
-        if not expected or measured != expected:
-            wrong.append((path, f"{rel} : empreinte {measured[:12]}…, "
-                                f"{expected[:12] or '(aucune)'}… publiée"))
+    wrong, unknown = published_mismatches(snapshot, files, published)
     if unknown:
         return {'ok': False, 'error': f"{repo_id}@{revision[:8]} : fichier(s) absent(s) du dépôt "
                                       f"à cette révision — {', '.join(unknown[:3])}"}
@@ -292,6 +273,35 @@ def verify_hf_snapshot(repo_id: str, snapshot, *, token=None) -> dict:
                          + '; '.join(reason for _, reason in wrong[:3])}
     return {'ok': True, 'revision': revision,
             'verified': {'against': 'published', 'count': len(files)}}
+
+
+def published_mismatches(root, files, published) -> tuple:
+    """`([(chemin, raison)], [fichiers inconnus])` : chaque fichier reçu `(chemin relatif, taille)`
+    sous `root`, confronté à ce que le Hub PUBLIE pour la révision tirée (`prospector.hub_files`) —
+    sa taille, puis son `sha256` (fichier LFS) ou son identifiant git (les autres). Le contrôle d'une
+    installation (`verify_hf_snapshot`) et celui d'un jeu de données (`datasets.acquire`,
+    2026-12-20) : UNE règle d'empreinte, quel que soit ce qu'on tire du Hub."""
+    from wama.common.utils.provenance import git_blob_sha1, sha256_of
+
+    by_name = {s.rfilename: s for s in published}
+    wrong, unknown = [], []
+    for rel, size in files:
+        sibling = by_name.get(rel)
+        if sibling is None:
+            unknown.append(rel)
+            continue
+        path = Path(root) / rel
+        lfs = getattr(sibling, 'lfs', None)
+        published_size = lfs['size'] if lfs else sibling.size
+        if published_size is not None and size != published_size:
+            wrong.append((path, f"{rel} : {size} o reçus, {published_size} publiés"))
+            continue
+        expected = str(lfs['sha256'] if lfs else (sibling.blob_id or '')).lower()
+        measured = sha256_of(path, limite=_NO_SIZE_CAP) if lfs else git_blob_sha1(path)
+        if not expected or measured != expected:
+            wrong.append((path, f"{rel} : empreinte {measured[:12]}…, "
+                                f"{expected[:12] or '(aucune)'}… publiée"))
+    return wrong, unknown
 
 
 def duplicate_weight_files(files) -> list:

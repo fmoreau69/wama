@@ -576,6 +576,31 @@ conditions de la BnF, citées au README.wama.md) ; bancs `benchmarks/ocr_fr_benc
 pages) et `…_handwritten_v1` (77 pages : manuscrits et formulaires, sous-partie DÉCLARÉE par
 `groups` dans la référence), protocole `bench --task ocr` ; manifeste `manifests/datasets/fr_bench_pdf2md.json`.
 Deux vocabulaires ont gagné leur premier jeu : le sujet `document` et le format `olmocr_tests`.
+✅ **Le patron devient un GESTE de WAMA (2026-12-20)** — Fabien : *« On fait tout par la route, on
+éprouve la route, on la corrige si besoin »*. Jusqu'ici, chaque jeu ci-dessus était entré par un
+script de session qui rejouait le patron. Il vit désormais une fois, dans `datasets.acquire`
+(commande `manage.py acquire_dataset <clé> [--apply] [--user <compte>]`). Le geste ne lit que le
+MANIFESTE : l'origine (`body.source.origin`, un dépôt du Hub), la révision FIGÉE (`version`, un
+commit de 40 caractères — une branche est refusée), la place (`ref`, sous `sources/`). Sans
+`--apply`, il dit le plan. Avec, le jeu arrive dans `incoming/`, fichier par fichier, avec le jeton
+de la personne qui lance (`api_keys.download_token`). Chaque fichier est confronté à l'empreinte
+que le Hub publie, par le contrôle des installations de modèles (`model_installer.
+published_mismatches`, extrait de `verify_hf_snapshot`). Le jeu n'est rangé sous `sources/`
+qu'entier et vérifié, par un renommage sur le même partage, avec sa fiche `README.wama.md` écrite
+depuis le manifeste. Le geste rend l'empreinte de la liste, à recopier dans la fiche et que
+`check_datasets --fingerprint` recompte. Une place déjà prise n'est jamais réécrite.
+⚠ **Ce que l'épreuve a corrigé** : `snapshot_download` AVALE le 429 du Hub. Au 172ᵉ fichier de
+FLORES+ sur 528, il a rendu en silence le dossier à moitié rempli (« Returning existing
+local_dir… »), et aucune reprise ne pouvait le voir. Le geste tire donc fichier par fichier,
+comme `asr_eval_corpus`, avec les attentes longues communes (`network_retry.RATE_LIMIT_WAITS_S`,
+60 → 240 s). Le contrôle de complétude, qui avait refusé de ranger le dépôt partiel, reste.
+Gardé par `tests_datasets_registry.AcquireTest` (contre-épreuves rouges : empreinte, reprise,
+attentes longues, révision figée, place prise). ⏳ Une origine hors du Hub (Zenodo, site d'un
+jeu, archive) : le geste la refuse en le disant ; elle entrera avec son premier jeu.
+✅ **FLORES+** (2026-12-20, traduction ; `WAMA_QUALITE §10.13`, « La TRADUCTION, tâche mesurée ») —
+entré par ce geste : `sources/flores_plus/678db6d4/`, accès contrôlé (conditions acceptées par le
+compte de Fabien), CC BY-SA 4.0 ; banc `benchmarks/translation_flores_plus_fr_en_v1`
+(`bench --task translation`, chrF) ; manifeste `manifests/datasets/flores_plus.json`.
 
 **Décisions de Fabien** :
 1. ✅ l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) — 2026-12-01 (« a priori ok ») ;

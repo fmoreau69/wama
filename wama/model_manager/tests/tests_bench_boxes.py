@@ -607,6 +607,27 @@ class TranslationBenchTest(TestCase):
                        'files': {'fr': 'devtest/fra_Latn.jsonl', 'en': 'devtest/eng_Latn.jsonl'},
                        'pairs': [['fr', 'en'], ['en', 'fr']]}, f)
 
+    def test_the_command_says_the_chrf_of_each_pair(self):
+        """Seen at the first pass on FLORES+ (2026-12-20) : `translation` is in `CANDIDATES`, so the
+        command printed it as a recall bench (« rappel None dans-contenant None ms/img »)."""
+        from io import StringIO
+
+        from django.core.management import call_command
+        from wama.model_manager.management.commands import bench as command
+        measure = {'model': 'ilaas:m', 'error': None, 'outputs': 10, 'mean_confidence': None,
+                   'inference_s': 29.6, 'vram_gb': None, 'saturated': False, 'chrf_gap': 0.385,
+                   's_per_sentence': 2.96, 'failures': {'en-fr/4': 'quota'},
+                   'scores': {'fr-en': {'chrf': 63.1, 'sentences': 5}, 'en-fr': {'chrf': 60.2, 'sentences': 5}}}
+        out = StringIO()
+        with mock.patch.dict(command.CANDIDATES, {'translation': lambda media: ['ilaas:m']}), \
+                mock.patch.object(command, 'run_bench', return_value=[measure]):
+            call_command('bench', task='translation', media=self.reference, stdout=out)
+        text = out.getvalue()
+        for told in ('chrF moyen par phrase 61.5', 'fr-en    chrF du corpus 63.1', 'phrases en echec 1',
+                     'echec en-fr/4 : quota'):
+            self.assertIn(told, text)
+        self.assertNotIn('rappel', text)
+
     def test_a_reference_pairs_the_sentences_present_in_both_languages(self):
         from wama.model_manager.services.bench import read_translation_reference, sampled_by_pair
         ref = read_translation_reference(self.reference)

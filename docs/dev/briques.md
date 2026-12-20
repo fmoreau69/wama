@@ -536,11 +536,11 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 ### Banc de comparaison
 
-Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
+Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte), et depuis le 2026-12-20 la TRADUCTION contre les phrases publiées d'un jeu aligné (`translation`, lecteurs `TRANSLATION_READERS` : FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la référence) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (34) :
+- **API publique** (37) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -568,6 +568,9 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `ocr_scores(judged: list) -> dict` — Les parts de tests réussis : `all` (hors page non vide, la note du banc), par catégorie de
   - `page_families(ref: dict, entries: list) -> dict` — `{famille: [chemins des pages]}` des pages mesurées dont la catégorie appartient à une famille
   - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
+  - `read_translation_reference(sample: str) -> dict` — Une référence de traduction : `format` (`dataset_formats.TRANSLATION_READERS`), `root` (le
+  - `sampled_by_pair(entries: list, pairs: list, limit: int) -> list` — L'échantillon régulier (`_sampled`) pris DANS chaque paire, `limit` étant le total : autant de
+  - `translation_candidates(sample: str) -> list` — Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
   - `recorded_protocol(entry, object_type: str)` — Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
@@ -796,12 +799,13 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (88) :
+- **API publique** (89) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
   - `pull_hf_model(repo_id: str, category: str, family: str | None=None, dry_run: bool=False, allow_patterns=None, meter=None, token=None)` — Télécharge un modèle HuggingFace DANS LE BON DOSSIER (catégorie WAMA) via l'API officielle
   - `verify_hf_snapshot(repo_id: str, snapshot, *, token=None) -> dict` — Chaque fichier d'un snapshot du Hub confronté à ce que le Hub PUBLIE pour cette révision :
+  - `published_mismatches(root, files, published) -> tuple` — `([(chemin, raison)], [fichiers inconnus])` : chaque fichier reçu `(chemin relatif, taille)`
   - `duplicate_weight_files(files) -> list` — Fichiers de poids à NE PAS tirer parce que leur jumeau `.safetensors` existe — même
   - `format_duplicates(repo_id: str) -> list` — Les jumeaux de format d'un dépôt HF — un appel HTTP, la règle vient de
   - `weight_for_spec(spec: dict)` — Poids en Go de ce qu'un descripteur d'installation va TIRER, ou None si indéterminable.
@@ -1026,7 +1030,7 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
   - `hf_task_to_wama(pipeline_tag: str, tags=())` — (tâche NÔTRE, model_type) d'un dépôt HF, d'après son tag de pipeline ET les tags de sa
   - `card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str='') -> dict` — Ce que la CARTE HuggingFace dit d'un modèle, traduit en faits WAMA — MÉCANIQUEMENT, jamais
   - `prospect_hf(task: str, limit: int=15, library: str | None=None, min_downloads: int=0, search: str | None=None, sort: str='downloads')` — Top modèles HF d'une `task` (par téléchargements), avec flag « déjà dans WAMA ».
-  - `hub_files(repo_id: str, revision: str=None, token=None)` — Les fichiers d'un dépôt TELS QUE LE HUB LES PUBLIE (`RepoSibling` : nom, taille, blob git,
+  - `hub_files(repo_id: str, revision: str=None, token=None, repo_type: str='model')` — Les fichiers d'un dépôt TELS QUE LE HUB LES PUBLIE (`RepoSibling` : nom, taille, blob git,
   - `local_revision(snapshot_root)` — Le dossier dont les chemins de `local_inventory` sont RELATIFS : la révision la plus
   - `local_inventory(snapshot_root)` — `[(chemin relatif, taille)]` d'un modèle INSTALLÉ — le jumeau LOCAL de `_siblings`
   - `installed_weights_complete(snapshot_root) -> bool` — Un modèle installé porte-t-il des POIDS complets ? — LE jugement « téléchargé » (2026-09-28).
@@ -3193,11 +3197,11 @@ Le cycle sandbox → vérifié → promu (WAMA_MANIFEST_ARCHITECTURE §4) reçoi
 
 ### Registre des jeux de données
 
-Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifestes `dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, licences, banc et outil `list_datasets` lisent ce module. MIXTE depuis le 2026-12-05 : le jeu d'un COMPTE est un manifeste en base, à son auteur, sur la même page (`user_datasets` : déposer, partager, retirer, rendre système — un jeu promu entre au corpus, `corpus.follow_authored` ; outil `save_my_dataset`)
+Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifestes `dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, licences, banc et outil `list_datasets` lisent ce module. MIXTE depuis le 2026-12-05 : le jeu d'un COMPTE est un manifeste en base, à son auteur, sur la même page (`user_datasets` : déposer, partager, retirer, rendre système — un jeu promu entre au corpus, `corpus.follow_authored` ; outil `save_my_dataset`). Depuis le 2026-12-20, l'ACQUISITION d'un jeu publié par son manifeste (`acquire`, commande `acquire_dataset`) : révision figée, fichier par fichier avec la reprise des corpus d'évaluation, chaque fichier confronté à l'empreinte que le Hub publie avant d'être rangé sous `sources/`, sa fiche de provenance (`CARD_FILE`) écrite depuis le manifeste
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
-- **API publique** (15) :
+- **API publique** (18) :
   - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
   - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
   - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
@@ -3212,6 +3216,9 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
   - `write_report(measure: dict) -> Path`
   - `read_report() -> dict` — Le dernier rapport de présence, ou `{}` : la page dit alors « pas encore vérifié ».
   - `listing_fingerprint(folder) -> dict` — `{files, bytes, listing_sha256}` d'un dossier : l'empreinte de sa LISTE (chemin et taille de
+  - `hub_origin(manifest: dict) -> tuple` — `(dépôt, révision)` d'un jeu publié sur le Hub, ou `('', raison)` : la route ne tire qu'une
+  - `provenance_card(manifest: dict, repo: str, revision: str, count: int) -> str` — Le `README.wama.md` d'un jeu acquis, écrit DEPUIS son manifeste (rien n'y est saisi à part).
+  - `acquire(key: str, *, user=None, apply: bool=False, corpus: dict=None, root=None, say=logger.info) -> dict` — Tire le jeu `key` tel que son manifeste le déclare, le vérifie, le range — ou, sans `apply`,
   - `cards(report: dict=None, user=None) -> list` — Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
 
 ### Rendu vidéo image par image, à horodatages d'origine

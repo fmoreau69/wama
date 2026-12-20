@@ -3532,10 +3532,20 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   reprennent sans rien de plus. Les PAIRES et les langues sont des données de la référence (`pairs`,
   `files`) : le multilingue (au-delà de fr↔en, demandé par Fabien pour plus tard) n'est pas du code.
   ✅ le lecteur `flores_jsonl` (`dataset_formats.TRANSLATION_READERS`), le sujet `text` des jeux.
-  ⏳ l'acquisition de FLORES+ (dépôt à accès contrôlé, révision `678db6d4` : `403` tant que le
-  compte du jeton n'a pas accepté ses conditions), son manifeste `dataset` (écrit, commité avec les
-  données et leur empreinte), puis la référence `benchmarks/translation_flores_plus_fr_en_v1`
-  (devtest, fr→en et en→fr) et le premier passage.
+  ✅ FLORES+ entré par la ROUTE des jeux (`datasets.acquire`, `manage.py acquire_dataset` —
+  `WAMA_APPRENTISSAGE §8ter`, « Le patron devient un GESTE », éprouvée et corrigée ce jour-là :
+  le Hub limite ses appels, d'où un tirage fichier par fichier) : `sources/flores_plus/678db6d4/`,
+  528 fichiers vérifiés contre l'empreinte publiée, comptes de la fiche relus (997 / 1012 phrases),
+  empreinte recomptée par `check_datasets --fingerprint` (0 écart) ; manifeste
+  `manifests/datasets/flores_plus.json` ; référence `benchmarks/translation_flores_plus_fr_en_v1`
+  (devtest, fr→en et en→fr, 2 024 phrases). Essai NON rangé (10 phrases, `ilaas:gemma-4-31b`,
+  compte de Fabien) : chrF du corpus 81,3 en→fr et 76,1 fr→en, chrF moyen par phrase 77,2,
+  0 échec, ~3 s par phrase. L'essai a corrigé l'affichage de `bench` (la traduction s'imprimait
+  comme un banc de rappel, puis l'écart — une FRACTION — était lu comme des points de chrF).
+  ⏳ le premier passage RANGÉ (`--record`) sur translategemma:12b, seul candidat par sa tâche
+  principale (~12,7 Go par Ollama : à lancer GPU libre) — il crée l'ensemble de mesure que M2/M3
+  reprennent ensuite. Un généraliste n'y entre qu'en le NOMMANT, et sa note rangée l'ouvre au
+  tirage automatique de la traduction : une décision, pas un effet de bord.
   ⚠ Le rejeu par la mesure (`replay_bench_task`) ne passe pas de compte : un modèle DISTANT n'y entre
   pas plus que pour l'OCR (écart d'avant, non élargi ici).
   mesuré de la chaîne de prompt ; `§5` ligne 12 pour le QC mort

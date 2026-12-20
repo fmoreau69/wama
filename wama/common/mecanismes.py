@@ -2804,9 +2804,14 @@ MECHANISMS = (
               "licences, banc et outil `list_datasets` lisent ce module. MIXTE depuis le "
               "2026-12-05 : le jeu d'un COMPTE est un manifeste en base, à son auteur, sur la même "
               "page (`user_datasets` : déposer, partager, retirer, rendre système — un jeu promu "
-              "entre au corpus, `corpus.follow_authored` ; outil `save_my_dataset`)",
+              "entre au corpus, `corpus.follow_authored` ; outil `save_my_dataset`). Depuis le "
+              "2026-12-20, l'ACQUISITION d'un jeu publié par son manifeste (`acquire`, commande "
+              "`acquire_dataset`) : révision figée, fichier par fichier avec la reprise des corpus "
+              "d'évaluation, chaque fichier confronté à l'empreinte que le Hub publie avant d'être "
+              "rangé sous `sources/`, sa fiche de provenance (`CARD_FILE`) écrite depuis le manifeste",
               'wama/common/services/datasets.py', 'docs/construction/ia/WAMA_APPRENTISSAGE.md',
               annexes=('wama/common/management/commands/check_datasets.py',
+                       'wama/common/management/commands/acquire_dataset.py',
                        'wama/common/utils/image_overlap.py',
                        'wama/common/services/user_datasets.py'),
               depends_on=('manifests', 'license_audit')),

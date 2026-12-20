@@ -445,19 +445,20 @@ def _siblings(repo_id: str):
     return None if files is None else [(s.rfilename, s.size or 0) for s in files]
 
 
-def hub_files(repo_id: str, revision: str = None, token=None):
+def hub_files(repo_id: str, revision: str = None, token=None, repo_type: str = 'model'):
     """Les fichiers d'un dépôt TELS QUE LE HUB LES PUBLIE (`RepoSibling` : nom, taille, blob git,
     et pour un fichier LFS son `sha256`), à une révision — la requête de l'inventaire
     (`_siblings`), et celle qui vérifie une installation (`model_installer.verify_hf_snapshot`,
     2026-11-05 : le Hub publie l'empreinte de chaque fichier, l'installation ne la lisait pas).
 
     `token` : celui du téléchargement (`False` = aucun, jamais le jeton de l'instance à la place).
-    None = dépôt injoignable — même distinction que `_siblings`.
+    `repo_type` : `dataset` pour un jeu de données (`datasets.acquire`, 2026-12-20) — la même
+    lecture, le même contrôle. None = dépôt injoignable — même distinction que `_siblings`.
     """
     try:
         from huggingface_hub import HfApi
-        info = _hub_call(lambda: HfApi().model_info(repo_id, revision=revision, files_metadata=True,
-                                                    token=token), repo_id)
+        info = _hub_call(lambda: HfApi().repo_info(repo_id, repo_type=repo_type, revision=revision,
+                                                   files_metadata=True, token=token), repo_id)
         return list(info.siblings or [])
     except Exception as e:
         logger.debug("[hub_files] fichiers publiés de %s indéterminables : %s", repo_id, e)

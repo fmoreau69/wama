@@ -13,7 +13,7 @@
         "work_image"
       ],
       "inputs_required": [
-        "prompt"
+        "work_text"
       ],
       "modalities": [
         "text",
@@ -28,12 +28,10 @@
       "params_total_b": 12.2,
       "recommended_temperature": null,
       "recommended_top_p": 0.95,
-      "specialisation": "translation",
-      "task": "text-generation",
+      "specialisation": "",
+      "task": "translation",
       "tasks": [
-        "text-generation",
-        "captioning",
-        "ocr"
+        "translation"
       ],
       "thinking": false,
       "tools": false,
@@ -57,10 +55,17 @@
       },
       "quantization": "Q4_K_M",
       "vram_measured": {
-        "at": "2026-12-06T06:55:50+00:00",
-        "last_gb": 10.23,
+        "at": "2026-12-19T01:59:38+00:00",
+        "last_gb": 12.7,
         "max_gb": 13.09,
-        "n": 39
+        "n": 42,
+        "recent": [
+          13.09,
+          10.23,
+          12.73,
+          12.7,
+          12.7
+        ]
       },
       "vram_provenance": "heuristic"
     },
@@ -72,7 +77,7 @@
       "author": "Google",
       "description_short": "Google's 12B instruction-tuned translation model based on Gemma 3, supporting text and image inputs across 55 languages.",
       "license": "gemma-terms",
-      "model_type": "llm",
+      "model_type": "nlp",
       "platform_ref": "ollama:translategemma",
       "source": "ollama"
     },

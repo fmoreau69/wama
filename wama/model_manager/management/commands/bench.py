@@ -173,6 +173,8 @@ class Command(BaseCommand):
                         -(((x.get('metres') or {}).get('all') or {}).get('delta1') or 0))
             if task == 'ocr':
                 return (x['error'] is not None, -(((x.get('scores') or {}).get('all') or {}).get('rate') or 0))
+            if task == 'translation':                   # écart au chrF : plus bas = mieux
+                return (x['error'] is not None, x.get('chrf_gap') if x.get('chrf_gap') is not None else 101)
             if recall:
                 return (x['error'] is not None, -(x.get('recall') or 0))
             return (x['error'] is not None, -(x['outputs'] or 0))
@@ -220,6 +222,16 @@ class Command(BaseCommand):
                 for name, row in sorted((m.get('scores') or {}).items()):
                     if name != 'all':
                         self.stdout.write(f"      {name:<20s} {row['rate']}  ({row['passed']}/{row['tests']})")
+                continue
+            elif task == 'translation':
+                gap = m.get('chrf_gap')             # une FRACTION : écart total / (100 × phrases)
+                line += (f"  chrF moyen par phrase {round(100 * (1 - gap), 2) if gap is not None else '—'}"
+                         f"  {m.get('s_per_sentence')} s/phrase  phrases en echec {len(m.get('failures') or {})}")
+                self.stdout.write(line)
+                for pair, row in sorted((m.get('scores') or {}).items()):
+                    self.stdout.write(f"      {pair:<8s} chrF du corpus {row['chrf']}  ({row['sentences']} phrases)")
+                for path, error in list((m.get('failures') or {}).items())[:3]:
+                    self.stdout.write(f"      echec {path} : {error[:120]}")
                 continue
             elif recall and 'precision' in m:
                 sizes = ' '.join(f"{k}:{v['recall']}" for k, v in sorted((m.get('by_size') or {}).items()))

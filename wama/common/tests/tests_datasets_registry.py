@@ -253,6 +253,112 @@ class ShareControlTest(_FakeShare):
                          datasets.listing_fingerprint(self.root / 'sources/here/v1')['listing_sha256'])
 
 
+class AcquireTest(_FakeShare):
+    """`datasets.acquire` (2026-12-20): a published dataset enters the share by its manifest — pinned
+    revision, every file checked against the digest the Hub publishes BEFORE it is put in place, the
+    place never rewritten, a passing refusal of the source retried (the 429 that stopped FLORES+)."""
+
+    REVISION = 'a' * 40
+    FILES = {'devtest/fra_Latn.jsonl': b'{"text": "Bonjour"}\n', 'README.md': b'# card\n'}
+
+    def setUp(self):
+        super().setUp()
+        self.corpus['pub'] = _dataset()
+        self.corpus['pub']['body']['source'].update(
+            ref='sources/pub/aaaaaaaa', origin='https://huggingface.co/datasets/org/pub',
+            version=self.REVISION)
+
+    @staticmethod
+    def _sibling(name, data):
+        import hashlib
+        from types import SimpleNamespace
+        blob = hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+        return SimpleNamespace(rfilename=name, size=len(data), blob_id=blob, lfs=None)
+
+    def acquire(self, *, served=None, published=None, failures=(), apply=True):
+        served = dict(self.FILES if served is None else served)
+        published = [self._sibling(n, d) for n, d in (self.FILES if published is None else published).items()]
+        failures = list(failures)
+
+        def download(repo, name, **kwargs):
+            """One file at a time; a file the Hub does not serve answers like the Hub: it raises."""
+            if failures:
+                raise failures.pop(0)
+            self.asked = {'repo_id': repo, **kwargs}
+            (Path(kwargs['local_dir']) / '.cache/huggingface').mkdir(parents=True, exist_ok=True)
+            if name not in served:
+                return None
+            path = Path(kwargs['local_dir']) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(served[name])
+            return str(path)
+
+        with mock.patch('wama.model_manager.services.prospector.hub_files', return_value=published), \
+                mock.patch('huggingface_hub.hf_hub_download', side_effect=download) as pulled, \
+                mock.patch('wama.common.utils.network_retry.time.sleep') as self.slept:
+            result = datasets.acquire('pub', apply=apply, corpus=self.corpus, root=self.root)
+        return result, pulled
+
+    def test_the_dataset_lands_in_place_checked_and_labelled(self):
+        result, _ = self.acquire()
+        target = self.root / 'sources/pub/aaaaaaaa'
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(('org/pub', 'dataset', self.REVISION),
+                         (self.asked['repo_id'], self.asked['repo_type'], self.asked['revision']))
+        self.assertEqual({'against': 'published', 'count': 2}, result['verified'])
+        self.assertEqual(self.FILES['devtest/fra_Latn.jsonl'], (target / 'devtest/fra_Latn.jsonl').read_bytes())
+        self.assertFalse((target / '.cache').exists())
+        self.assertIn(self.REVISION, (target / datasets.CARD_FILE).read_text(encoding='utf-8'))
+        # The fingerprint to copy into the card is the one `check_datasets --fingerprint` recounts.
+        self.assertEqual(datasets.listing_fingerprint(target), result['fingerprint'])
+        self.assertEqual([], list((self.root / datasets.INCOMING).iterdir()))
+
+    def test_without_apply_it_only_says_the_plan(self):
+        result, pulled = self.acquire(apply=False)
+        self.assertEqual((True, 2), (result['dry_run'], result['files']))
+        self.assertFalse(pulled.called)
+        self.assertFalse((self.root / 'sources/pub').exists())
+
+    def test_a_file_that_is_not_the_published_one_puts_nothing_in_place(self):
+        result, _ = self.acquire(served={**self.FILES, 'README.md': b'# altered\n'})
+        self.assertFalse(result['ok'])
+        self.assertIn('README.md', result['error'])
+        self.assertFalse((self.root / 'sources/pub').exists())
+
+    def test_a_file_that_did_not_arrive_puts_nothing_in_place(self):
+        result, _ = self.acquire(served={'README.md': self.FILES['README.md']})
+        self.assertIn('non reçu : devtest/fra_Latn.jsonl', result['error'])
+        self.assertFalse((self.root / 'sources/pub').exists())
+
+    def test_a_passing_refusal_of_the_source_is_retried(self):
+        from types import SimpleNamespace
+        busy = Exception('429 Too Many Requests')
+        busy.response = SimpleNamespace(status_code=429, headers={})
+        result, pulled = self.acquire(failures=[busy, busy])
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(4, pulled.call_count)         # the first file asked three times, then the second
+        # The source's window is counted in minutes: the long waits of the evaluation corpora.
+        self.assertEqual([60, 120], [c.args[0] for c in self.slept.call_args_list])
+
+    def test_only_a_pinned_origin_on_the_hub_is_pulled(self):
+        source = self.corpus['pub']['body']['source']
+        for field, value, told in (('version', 'main', 'révision figée'),
+                                   ('origin', 'https://example.org/pub', 'hors du Hub')):
+            with self.subTest(field=field):
+                saved = source[field]
+                source[field] = value
+                result, pulled = self.acquire()
+                source[field] = saved
+                self.assertIn(told, result['error'])
+                self.assertFalse(pulled.called)
+
+    def test_a_dataset_in_place_is_never_rewritten(self):
+        (self.root / 'sources/pub/aaaaaaaa').mkdir(parents=True)
+        result, pulled = self.acquire()
+        self.assertEqual((False, True), (result['ok'], result['present']))
+        self.assertFalse(pulled.called)
+
+
 class CommonImagesTest(_FakeShare):
     """The same photo under another name, resized, mirrored or on a black band (2026-12-02)."""
 

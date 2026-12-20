@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 RETRY_WAITS_S = (10, 30)
 #: Plafond de l'attente que la source demande (`Retry-After`).
 MAX_WAIT_S = 60
+#: Attentes LONGUES d'un corpus tiré FICHIER PAR FICHIER d'une source qui limite le nombre d'appels
+#: (le Hub : un 429 dès le 2ᵉ fichier le 2026-09-29, jeton compris ; au 172ᵉ de FLORES+ le
+#: 2026-12-20) — sa fenêtre se compte en minutes. `asr_eval_corpus` et `datasets.acquire`.
+RATE_LIMIT_WAITS_S = (60, 120, 180, 240)
 #: Statuts HTTP d'une source passagèrement indisponible ou saturée.
 TRANSIENT_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
 #: Classes d'erreur d'une connexion (par NOM : `requests`, `urllib3`, `httpx` et `huggingface_hub`

@@ -240,6 +240,170 @@ def listing_fingerprint(folder) -> dict:
             'listing_sha256': hashlib.sha256(''.join(sorted(lines)).encode('utf-8')).hexdigest()}
 
 
+# ── L'ACQUISITION d'un jeu publié, par son manifeste (2026-12-20) ─────────────────────────
+# Fabien, 2026-12-20 : « On fait tout par la route, on éprouve la route, on la corrige si besoin » ;
+# FLORES+ « rentre dans les datasets d'évaluation avec tout le système d'évaluation ». Le patron était
+# écrit (`WAMA_APPRENTISSAGE §8ter`, « Premiers jeux entrés », 2026-12-01 : le jeu tel que publié sous
+# `sources/<jeu>/<version>/`, l'empreinte publiée vérifiée AVANT, sa provenance dans `README.wama.md`)
+# et joué jusqu'ici par un script de session à chaque jeu (DIODE, DDAD, fr-bench-pdf2md). Le geste
+# vit ICI, une fois, et ne lit que le MANIFESTE : l'origine (`body.source.origin`, adresse du dépôt),
+# la révision FIGÉE (`version`, un commit), la place sur le partage (`ref`), la licence.
+# Le téléchargement est celui des corpus d'évaluation (`asr_eval_corpus`) : fichier par fichier, la
+# reprise commune aux attentes longues d'une source qui limite ses appels (`network_retry.
+# RATE_LIMIT_WAITS_S`, un 429 du Hub compris) ; jeton de la personne qui lance
+# (`api_keys.download_token`), refus d'accès dit comme tel, chaque fichier confronté à ce que le Hub
+# PUBLIE (`model_installer.published_mismatches`). Le jeu arrive dans `incoming/` (zone de DÉPÔT de
+# l'arborescence décidée le 2026-12-01), et ne se range sous `sources/` qu'entier et vérifié.
+
+#: Adresse d'un jeu du Hub, telle que la porte `body.source.origin`.
+HUB_DATASETS = 'https://huggingface.co/datasets/'
+#: Zone de dépôt du partage : un jeu y arrive, puis se range.
+INCOMING = 'incoming'
+#: Ce que la librairie du Hub pose dans un dossier de téléchargement : son état, pas le jeu.
+HUB_STATE_DIR = '.cache'
+
+
+def hub_origin(manifest: dict) -> tuple:
+    """`(dépôt, révision)` d'un jeu publié sur le Hub, ou `('', raison)` : la route ne tire qu'une
+    origine FIGÉE — un commit, jamais une branche ni « la dernière » (règle des origines,
+    `AGENTS.md` § LIBRAIRIES ET MODÈLES PAR LA ROUTE)."""
+    import re
+    source = _source(manifest)
+    origin = str(source.get('origin') or '').rstrip('/')
+    if not origin.startswith(HUB_DATASETS):
+        return '', f"origine hors du Hub ({origin or 'aucune'}) : la route ne sait tirer qu'un jeu du Hub"
+    repo = origin[len(HUB_DATASETS):]
+    if repo.count('/') != 1:
+        return '', f"origine {origin} : « organisation/jeu » attendu"
+    version = str(source.get('version') or '')
+    if not re.fullmatch(r'[0-9a-f]{40}', version):
+        return '', f"version « {version} » : la révision figée (un commit de 40 caractères) est exigée"
+    return repo, version
+
+
+def _received(folder: Path) -> list:
+    """`[(chemin relatif, taille)]` de ce qui est arrivé, l'état de la librairie du Hub exclu."""
+    return sorted((path.relative_to(folder).as_posix(), path.stat().st_size)
+                  for path in folder.rglob('*')
+                  if path.is_file() and HUB_STATE_DIR not in path.relative_to(folder).parts)
+
+
+def provenance_card(manifest: dict, repo: str, revision: str, count: int) -> str:
+    """Le `README.wama.md` d'un jeu acquis, écrit DEPUIS son manifeste (rien n'y est saisi à part)."""
+    from django.utils import timezone
+    source = _source(manifest)
+    splits = '; '.join(f"`{name}` ({split.get('count', '?')}, {split.get('role', '')})"
+                       for name, split in (source.get('splits') or {}).items())
+    benchmarks = (manifest.get('body') or {}).get('benchmarks') or []
+    return '\n'.join(line for line in (
+        f"# {manifest.get('name') or manifest.get('key')} — révision {revision[:8]}",
+        '',
+        f"- **Jeu** : {manifest.get('description') or ''}",
+        f"- **Auteur** : {source.get('author') or 'non établi'}",
+        f"- **Licence** : {source.get('license') or 'non établie'} — {source.get('license_origin') or ''}"
+        + (f" ({source['license_url']})" if source.get('license_url') else ''),
+        f"- **Origine** : dépôt Hugging Face `{repo}` (type dataset), révision `{revision}`.",
+        f"- **Empreinte** : chacun des {count} fichiers vérifié contre l'empreinte que le Hub publie à "
+        "cette révision (SHA-256 des fichiers LFS, SHA-1 de blob git des autres), taille comprise, "
+        "AVANT d'être rangé ici.",
+        f"- **Acquis le** : {timezone.now().date().isoformat()}, par WAMA (`manage.py acquire_dataset "
+        f"{manifest.get('key')}`), tel que publié — rien n'est modifié ici.",
+        f"- **Découpages** : {splits}" if splits else None,
+        f"- **Bancs** : {', '.join(f'`benchmarks/{name}`' for name in benchmarks)}" if benchmarks else None,
+    ) if line is not None) + '\n'
+
+
+def acquire(key: str, *, user=None, apply: bool = False, corpus: dict = None, root=None,
+            say=logger.info) -> dict:
+    """Tire le jeu `key` tel que son manifeste le déclare, le vérifie, le range — ou, sans `apply`,
+    dit ce qui serait fait (plan : dépôt, révision, nombre de fichiers et d'octets publiés, place).
+
+    Rend `{'ok': True, 'target', 'verified': {'against': 'published', 'count'}, 'fingerprint'}` (la
+    fiche doit porter cette empreinte : `check_datasets --fingerprint` la recompte), ou
+    `{'ok': False, 'error'}`. Un jeu déjà rangé n'est jamais réécrit (`sources/` est immuable) ; un
+    fichier dont l'empreinte diffère laisse le dépôt dans `incoming/`, rien n'est rangé.
+    `say(texte)` : ce que l'appelant dit pendant une attente (la commande l'écrit à l'écran)."""
+    import shutil
+
+    from wama.accounts.api_keys import download_token
+    from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S, with_retries
+    from wama.model_manager.services.model_installer import _is_access_refusal, published_mismatches
+    from wama.model_manager.services.prospector import hub_files
+
+    corpus = corpus if corpus is not None else manifests()
+    manifest = corpus.get(key)
+    if manifest is None:
+        return {'ok': False, 'error': f"aucun manifeste `dataset` « {key} »"}
+    source = _source(manifest)
+    ref = str(source.get('ref') or '').strip('/')
+    if source.get('type') != 'share' or not ref.startswith('sources/'):
+        return {'ok': False, 'error': f"« {key} » ne se range pas sous `sources/` du partage ({ref or 'aucune place'})"}
+    repo, revision = hub_origin(manifest)
+    if not repo:
+        return {'ok': False, 'error': revision}
+    root = Path(root or share_root())
+    if not root.is_dir():
+        return {'ok': False, 'error': f"partage des jeux injoignable ({root})"}
+    target = root / ref
+    if target.exists():
+        return {'ok': False, 'present': True, 'target': str(target),
+                'error': f"{ref} existe déjà — un jeu rangé n'est jamais réécrit "
+                         f"(`check_datasets --fingerprint {key}` le recompte)"}
+    token = download_token(user, 'huggingface')
+    published = hub_files(repo, revision=revision, token=token, repo_type='dataset')
+    if published is None:
+        return {'ok': False, 'error': f"fichiers publiés de {repo}@{revision[:8]} illisibles "
+                                      "(dépôt injoignable ou accès refusé)"}
+    plan = {'repo': repo, 'revision': revision, 'files': len(published),
+            'bytes': sum((s.lfs['size'] if getattr(s, 'lfs', None) else s.size) or 0 for s in published),
+            'target': str(target)}
+    if not apply:
+        return {'ok': True, 'dry_run': True, **plan}
+
+    staging = root / INCOMING / key / revision[:8]
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
+        from huggingface_hub import hf_hub_download
+        # FICHIER PAR FICHIER, comme `asr_eval_corpus` : `snapshot_download` AVALE le 429 du Hub et
+        # rend en silence le dossier à moitié rempli (vécu sur FLORES+ le 2026-12-20, au 172ᵉ
+        # fichier sur 528) — aucune reprise ne le voit. Un fichier, lui, lève, et la reprise commune
+        # attend la fenêtre de la source. Un fichier déjà reçu à cette révision ne se redemande pas
+        # (la librairie le sait par son état local) : relancer reprend où l'on s'était arrêté.
+        for n, sibling in enumerate(published, 1):
+            with_retries(lambda: hf_hub_download(repo, sibling.rfilename, repo_type='dataset',
+                                                 revision=revision, local_dir=str(staging),
+                                                 token=token),
+                         repo, waits=RATE_LIMIT_WAITS_S, max_wait_s=RATE_LIMIT_WAITS_S[-1],
+                         on_retry=lambda attempt, total, wait, reason: say(
+                             f"{repo} : {reason} au fichier {n}/{len(published)} — nouvel essai "
+                             f"{attempt}/{total} dans {wait:g} s"))
+    except Exception as e:
+        if _is_access_refusal(e):
+            return {'ok': False, 'reason': 'gated', 'staging': str(staging),
+                    'error': f"{repo} est à accès contrôlé : le compte du jeton doit avoir accepté "
+                             f"ses conditions sur {HUB_DATASETS}{repo} (jeton : Profil → Clés d'API)"}
+        return {'ok': False, 'staging': str(staging), 'error': f"{type(e).__name__}: {e}"}
+    received = _received(staging)
+    wrong, unknown = published_mismatches(staging, received, published)
+    missing = sorted({s.rfilename for s in published} - {rel for rel, _ in received})
+    if wrong or unknown or missing:
+        return {'ok': False, 'staging': str(staging),
+                'error': f"{repo}@{revision[:8]} : rien n'est rangé — "
+                         + '; '.join([reason for _, reason in wrong[:3]]
+                                     + [f"absent du dépôt : {rel}" for rel in unknown[:3]]
+                                     + [f"non reçu : {rel}" for rel in missing[:3]])}
+    shutil.rmtree(staging / HUB_STATE_DIR, ignore_errors=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging.rename(target)                    # même partage : un renommage, jamais copie puis effacement
+    # `incoming/<jeu>/` devenu vide part ; `incoming/` reste (dossier de l'arborescence décidée).
+    if not any(staging.parent.iterdir()):
+        staging.parent.rmdir()
+    (target / CARD_FILE).write_text(provenance_card(manifest, repo, revision, len(received)),
+                                    encoding='utf-8')
+    return {'ok': True, **plan, 'verified': {'against': 'published', 'count': len(received)},
+            'fingerprint': listing_fingerprint(target)}
+
+
 # ── Les fiches : ce que montrent la page et l'assistant ───────────────────────────────────
 
 def cards(report: dict = None, user=None) -> list:
