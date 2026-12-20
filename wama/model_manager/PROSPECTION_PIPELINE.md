@@ -7660,3 +7660,48 @@ par la prévision, provenance de `leaderboard_repos` par `entry_provenance`) :
   (« une capacité ne bouge que si l'on apprend du neuf ») n'a pas de trace dans le temps ;
 - l'unité « percent » de `hf_bench` et des tableaux d'auteurs est déclarée pour toute la source,
   sans vérification par banc (non lue aujourd'hui : leurs notes ne sont pas indépendantes).
+
+**Avis du concile du 2026-12-20** (six chapeaux, cinq couloirs distants : Albert gemma-4-31b-it,
+deepseek-v4-flash, gpt-oss-120b ; ILaaS gemma-4-31b, qwen-3.8-27b ; 521 s) sur quatre questions — le
+critère de stabilité, l'ancrage figé à moitié présent, les égalités, la langue du lot. ⚠ **L'arbitre
+local (ollama qwen3.8) n'a pas répondu en 3 min (GPU occupé) : aucune conclusion du concile** ; la
+synthèse ci-dessous est celle de la session, faite des cinq avis, chacun relu contre le code.
+- **Stabilité** — blanc et jaune : seuil défendable, toutes les familles servies sont loin dessous ;
+  noir : la règle ne lit que la dérive MÉDIANE (vérifié, `served_index`, `drift = st['median_drift']`),
+  jette la pire dérive et la corrélation de rangs que `stability` calcule déjà, et un seuil qui laisse
+  passer une dérive six fois l'écart-type de l'ajustement est « un seuil de non-effondrement » ;
+  vert : corrélation de rangs, part de paires inversées, test de permutation. **Mesuré par la
+  session pour trancher** (12 tirages, ancrage figé) : corrélation de rangs médiane 0,995 à 0,999
+  partout (l'ORDRE tient) ; pire dérive 0,32 (texte→image), 0,38 (édition), 0,42 (transcription en),
+  **0,52 (transcription fr)**, **∞ (musique : un tirage sur 12 délie ses deux bancs)**. Un critère
+  « pire cas < 0,5 » écarterait donc le français et la musique. (Un avis divisait la dérive par
+  l'écart-type de l'ajustement — 0,31 / 0,05 = « 6,2 σ » : erreur d'unité, la dérive est déjà en
+  écarts-types de l'ancrage.)
+- **Ancrage à moitié présent** — blanc : ancrage strictement immuable (sinon non servi) ; jaune : le
+  comportement tolère une panne de source et le test de stabilité freine la dérive ; noir : écrire la
+  fraction présente (`18/22`) avec chaque capacité et en faire dépendre la version ; vert : version
+  qui monte au premier retrait, ou repli DIT sur les étages des bancs. Mesuré : l'ancrage est complet
+  dans les cinq familles servies (22/22, 26/26, 12/12, 26/26, 13/13) — latent.
+- **Égalités** — unanimes pour en déclarer : jaune « |Δ| < 1,5 · √(se_a² + se_b²) », blanc « ≤ 2 se »,
+  noir « |Δ| < k · max(se_a, se_b, dérive de la famille), k = 1 », et le bloc d'indiscernables se
+  départage par la mesure interne puis un critère déclaré (vitesse, mémoire) — jamais au hasard ;
+  vert : tirage pondéré (refusé ici : non reproductible). Exemple réel : parakeet +0,36 et
+  qwen3-asr-1.7b +0,34 en français (écart 0,02, se 0,05, dérive 0,31).
+- **Langue du lot** — tous : la langue DÉCLARÉE du lot (card, select) choisit la famille ; sans
+  langue, noir : l'étage s'abstient (les étages des bancs prennent le relais) plutôt que la famille la
+  plus nombreuse ; jaune : la langue détectée, repli sur la règle actuelle si la détection doute.
+  Mesuré : les classements divergent (qwen3-asr-1.7b +0,90 en, +0,34 fr ; canary −0,26 en, +0,68 fr).
+
+⏳ **Décision de Fabien attendue** sur les quatre points (propositions de la session dans le message
+du 2026-12-20, reprises ici quand tranchées).
+
+⏳ **Proposé le même jour, à la demande de Fabien — lire ces informations depuis la gestion des
+modèles et la constellation** (« peut-être est-ce déjà tiré vu que c'est schéma-driven ») : ce ne
+l'est pas. Mesuré : TROIS lecteurs des mêmes faits, écrits chacun à la main — les lignes « Qualité »
+du volet (`model_manager/templates/model_manager/index.html`, `MODEL_DETAIL_SCHEMA`, rangée par rangée
+en JS), `tool_api._benchmark_summary` / `_internal_summary` pour l'assistant, et la fiche de la
+constellation (`model_scene.py`, le seul indice a priori) ; aucun ne montre la capacité unifiée, la
+vitesse apprise ni la dominance. Forme proposée : UNE lecture serveur des faits de qualité d'un modèle
+(ordonnés, en clair), servie par l'API de la liste, rendue par la section `kv` de `WamaDetails`, par
+une section de la fiche de la constellation et par `get_ai_model` — plus une coloration « mesuré
+par » (étage qui le classe) dans la constellation, rien d'autre.
