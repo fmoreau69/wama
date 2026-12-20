@@ -3417,12 +3417,16 @@ def compute_vehicle_tables_task(self, session_id: str):
 
 @shared_task(bind=True)
 def sam3_test_frame_task(self, session_id: str, position: str, frame_number: int,
-                         min_confidence: float = 0.0, calibrate: bool = False):
+                         min_confidence: float = 0.0, calibrate: bool = False, prompts=None):
     """
     Diagnostic : lance SAM3 sur UNE frame choisie et met en cache TOUS les masks
     (polygones + scores, seuil `min_confidence`, 0 = tout) → permet de vérifier si
     SAM3 accroche un passage clairement visible et de régler le seuil, SANS lancer
     un scan complet (charge GPU minime). Résultat en cache `sam3_test_<session>`.
+
+    `prompts` ([{label, prompt}], 2026-12-20) : invites ESSAYÉES à la place de celles du profil, sans
+    toucher au profil — essayer un repère neuf (pied des façades, référence lointaine de la caméra
+    droite) avant de le déclarer. Sans elles : les invites du profil, comme avant.
 
     Si `calibrate=True` : utilise en plus le meilleur passage détecté sur cette
     frame pour calibrer l'homographie sol (cœur partagé avec l'auto-scan) puis
@@ -3446,7 +3450,7 @@ def sam3_test_frame_task(self, session_id: str, position: str, frame_number: int
         if not ok:
             cache.set(key, {'status': 'error', 'error': 'Frame introuvable'}, 600)
             return
-        prompts = list(getattr(session.profile, 'sam3_markings_prompts', []) or [])
+        prompts = list(prompts or getattr(session.profile, 'sam3_markings_prompts', []) or [])
         from .utils.sam3_road_analyzer import SAM3RoadAnalyzer
         _free_memory_before_sam3(session.user_id)   # libérer la VRAM avant SAM3
         from .utils.features import enabled as _feat_on

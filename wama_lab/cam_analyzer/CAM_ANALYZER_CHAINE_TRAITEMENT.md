@@ -1108,6 +1108,19 @@ Fabien)* — deux références EXISTANTES essayées au-delà de 20 m :
 ⚠ Relevé en passant, non établi : la courbe de biais persistée de la droite (`config['range_bias']`,
 boîte 1,37 / 1,60 / 1,62 de 4 à 20 m, Tracking 360° du 2026-10-29) ne se retrouve pas au rejeu avec la
 géométrie actuelle (0,99 / 1,11 / 1,28), et ⚑ `range_correction` est ON sur les deux sessions.
+✅ *Établi le même jour* (vraie `measure_range_bias`, entrées du tracking, lecture seule) : la courbe est
+PÉRIMÉE pour la **droite** et l'**arrière**, à jour pour l'avant et la gauche — exactement les deux caméras
+dont ⚑ `offset_pitch_calib` change le tangage (droite 20,75 → 19,0°, arrière 17,5 → 16,25° ; avant
+13,05 → 13,05°, gauche = l'ancre). Cause : le tracking du 2026-10-29 a appris DANS LE MÊME calcul le
+tangage par l'écartement des garés et la courbe de portée sur la projection de l'ANCIEN tangage ; le
+calcul suivant appliquerait les deux — la référence proche de la courbe (projection sol) a changé sous
+elle. Rapport mesuré / vrai après la correction en service, au prochain Tracking 360° (4-10 / 10-15 /
+15-20 / 20-25 / 25-30 / 30-40 m) : arrière sol **1,07 / 1,15 / 1,30 / 1,34 / 1,37 / 1,26** (trop loin
+jusqu'à 37 %, contre 1,03-1,10 dans les positions en base) ; droite sol 1,02 / 1,07 / 1,17, boîte
+0,87 / 0,90 / 0,85. Avant et gauche : 0,96-1,01. Les positions EN BASE (tracking du 29/10) ne sont pas
+touchées : droite sol corrigé 0,97 / 0,86 / 0,75 (trop près au loin), arrière 1,03-1,10. ⏳ Décision de
+Fabien : une courbe ne s'applique que sous le tangage sur lequel elle a été apprise (le retenir avec
+elle), sinon elle attend le calcul suivant.
 ⏳ Référence vraiment INDÉPENDANTE au loin : les façades IGN (BD TOPO, `geo.ign_vector.fetch_buildings`),
 mesurées par la même brique que la #8 (`reference_gap` sur les emprises de bâtiments) — il faut le pied
 des façades segmenté dans l'image (SAM3, invites déclarées au profil `sam3_markings_prompts`).

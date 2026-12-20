@@ -174,6 +174,42 @@ class PassLinesTest(TestCase):
         pt.mark_completed(self.session, 'sam3_markings')
         self.assertEqual(self.panel('sam3_markings'), [('front', JOB_SUCCESS), ('right', JOB_PENDING)])
 
+    def test_the_sam3_frame_check_tries_given_prompts_and_keeps_the_profile_ones_otherwise(self):
+        """Le test SAM3 d'UNE image (2026-12-20, référence lointaine de la caméra droite) essaie des
+        invites données sans toucher au profil ; sans elles, celles du profil, comme avant."""
+        import os
+        from django.conf import settings
+        from wama_lab.cam_analyzer import tasks
+        path = os.path.join(settings.MEDIA_ROOT, self.front.video_file.name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not os.path.exists(path):
+            open(path, 'wb').close()
+            self.addCleanup(os.remove, path)
+        self.profile.sam3_markings_prompts = [{'label': 'crossing', 'prompt': 'zebra crossing'}]
+        self.profile.save()
+        video = mock.MagicMock()
+        video.read.return_value = (True, object())
+        sam3 = mock.MagicMock()
+        sam3.analyze_frame.return_value = [{'type': 'sam3_marking', 'label': 'building', 'confidence': 0.8}]
+        tried = [{'label': 'building', 'prompt': 'building'}]
+
+        def play(**kw):
+            with mock.patch('wama_lab.cam_analyzer.utils.sam3_road_analyzer.SAM3RoadAnalyzer',
+                            return_value=sam3) as cls, \
+                    mock.patch.object(tasks.cv2, 'VideoCapture', return_value=video), \
+                    mock.patch.object(tasks, '_free_memory_before_sam3'):
+                tasks.sam3_test_frame_task.run(str(self.session.id), 'front', 5, **kw)
+            return cls.call_args.kwargs['marking_prompts'], cache.get(f'sam3_test_{self.session.id}')
+
+        used, result = play(prompts=tried)
+        self.assertEqual(used, tried)
+        self.assertEqual((result['status'], result['prompts'], result['count']), ('done', ['building'], 1))
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.sam3_markings_prompts, [{'label': 'crossing', 'prompt': 'zebra crossing'}])
+        used, result = play()
+        self.assertEqual(used, [{'label': 'crossing', 'prompt': 'zebra crossing'}])
+        self.assertEqual(result['prompts'], ['zebra crossing'])
+
     def test_the_sam3_task_runs_only_the_cameras_to_do_and_calibrates_from_the_front_only(self):
         """La tâche joue les caméras en attente (la droite ajoutée), pas celle qui est faite ; les
         marquages d'une autre caméra que l'avant ne calibrent rien — ils servent à la contrôler."""
