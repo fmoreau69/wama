@@ -3567,8 +3567,9 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   un tirage par la seule tâche n'a pas l'ouverture DÉCLARÉE d'un select (`options_cloud`,
   `auto_model.resolve_model_choice`, `declared_cloud_keys` seulement avec un champ) — il reste local,
   par construction, pas par un écart.
-  ⏳ `translator.DEFAULT_MODEL` (`ilaas:gemma-4-31b`, figé) peut désormais céder au tirage commun :
-  les notes existent. Une décision, pas faite ici.
+  ✅ `translator.DEFAULT_MODEL` (`ilaas:gemma-4-31b`, figé) a cédé au tirage commun de la tâche pour
+  le compte, le même jour (décision de Fabien) — détail et mesure avant/après : `WAMA_LLM.md §2bis`,
+  bloc « la traduction est une TÂCHE ».
   ⚠ Le rejeu par la mesure (`replay_bench_task`) ne passe pas de compte : un modèle DISTANT n'y entre
   pas plus que pour l'OCR (écart d'avant, non élargi ici).
   mesuré de la chaîne de prompt ; `§5` ligne 12 pour le QC mort

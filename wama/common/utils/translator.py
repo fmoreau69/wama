@@ -1,8 +1,9 @@
 """
 TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
 
-Traduit du texte — par défaut Gemma 4 31B souverain pour un compte connu, translategemma local
-sinon et en repli (`DEFAULT_MODEL`, `LOCAL_MODEL`, 2026-12-19) — avec :
+Traduit du texte — par défaut le modèle que le tirage COMMUN retient pour la tâche `translation` et
+le compte (`llm_utils.drawn_llm(user, task=…)`, 2026-12-20), translategemma local sans compte et en
+repli (`LOCAL_MODEL`) — avec :
 - **passthrough** si langue source == cible (zéro appel) ;
 - **cache** (Django cache) pour ne pas retraduire ;
 - **glossaire do-not-translate** (termes métier Lescot) injecté en consigne ;
@@ -38,15 +39,15 @@ _MARKUP = re.compile(r'</?t\d+>', re.IGNORECASE)
 _CHUNK_CHARS = 4000  # ~ sous la fenêtre de traduction effective de translategemma (~2K tokens)
 
 
-#: Le modèle de traduction par défaut — décision de Fabien du 2026-12-19, sur mesure (`WAMA_LLM.md
-#: §2bis`) : Gemma 4 31B chez ILaaS (souverain, sans limite de débit) rendait 21 requêtes courtes
-#: justes sur 22 et TRADUISAIT une phrase-consigne, là où translategemma:12b (18/22, 7,5 Go de carte)
-#: l'exécutait. Il ne vaut que pour un compte CONNU : sa garde (« 100 % local », clé, confidentialité)
-#: passe par `chat_with_source` ; sans compte, la clé de l'instance ne part jamais — `LOCAL_MODEL`.
-DEFAULT_MODEL = 'ilaas:gemma-4-31b'
-#: Le traducteur LOCAL — le défaut d'avant le 2026-12-19, et le REPLI du défaut : compte inconnu,
-#: cloud refusé par sa garde, fournisseur qui ne répond pas. C'est lui que sert le service de
-#: traduction (`wama/common/translation/service.py`).
+#: La TÂCHE par laquelle le traducteur se tire (`ModelTask.TRANSLATION`, nommée ici en clair : ce
+#: module s'importe sans Django).
+TRANSLATION_TASK = 'translation'
+#: Le traducteur LOCAL — le REPLI du tirage : compte inconnu (la clé de l'instance ne part jamais),
+#: catalogue muet, modèle tiré qui ne répond pas. C'est lui que sert le service de traduction
+#: (`wama/common/translation/service.py`).
+#: Le défaut d'un compte connu était FIGÉ du 2026-12-19 au 2026-12-20 (`DEFAULT_MODEL`,
+#: `ilaas:gemma-4-31b`, sur une mesure de 22 requêtes, `WAMA_LLM.md §2bis`) ; il est TIRÉ depuis que
+#: la traduction est notée (chrF sur FLORES+, `WAMA_QUALITE §10.13`) — décision de Fabien.
 LOCAL_MODEL = 'ollama:translategemma:12b'
 #: Repère « pas de réglage » : la température stable de `llm_utils` (lue à l'appel, ce module
 #: s'importe sans Django).
@@ -58,6 +59,19 @@ PROMPT_VERSION = 2
 
 def _known(user) -> bool:
     return user is not None and bool(getattr(user, 'is_authenticated', False))
+
+
+def drawn_translator(user) -> str:
+    """Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
+    la tâche `translation` (`llm_utils.drawn_llm`, distants que son profil ouvre au tirage
+    automatique) ; `LOCAL_MODEL` sans compte ou quand le tirage ne rend rien. Mesuré à l'écriture
+    (2026-12-20, 22 comptes actifs) : il rend à chacun le modèle qui le servait déjà — le distant
+    figé pour les 4 comptes que la garde acceptait, le local pour les 18 en « 100 % local », qui
+    n'essaient plus d'abord un distant refusé."""
+    if not _known(user):
+        return LOCAL_MODEL
+    from wama.common.utils.llm_utils import drawn_llm
+    return drawn_llm(user, task=TRANSLATION_TASK) or LOCAL_MODEL
 
 
 def local_chat(prompt: str, *, temperature, timeout) -> tuple:
@@ -81,10 +95,10 @@ class TranslatorService:
         from wama.common.utils.model_keys import catalog_key
         chosen = (model or '').strip()
         #: Un modèle DÉSIGNÉ (la card d'une app) se garde, même refusé : l'écran l'annonce. Le
-        #: défaut seul se replie sur le local.
+        #: modèle tiré seul se replie sur le local.
         self.chosen = bool(chosen)
         if not chosen:
-            chosen = DEFAULT_MODEL if _known(user) else LOCAL_MODEL
+            chosen = drawn_translator(user)
         # Un nom Ollama nu (`translategemma:12b`, la forme d'avant) reste accepté.
         self.model = catalog_key(chosen, 'ollama')
         self.glossary = list(glossary or [])
@@ -229,7 +243,7 @@ class TranslatorService:
         return chunks
 
     @staticmethod
-    def _cache_key(text, src, tgt, glossary, model=DEFAULT_MODEL):
+    def _cache_key(text, src, tgt, glossary, model=LOCAL_MODEL):
         # Le MODÈLE fait partie de la clé : deux modèles ne rendent pas la même traduction. La
         # CONSIGNE aussi, par sa version : une consigne corrigée ne doit pas resservir 30 jours ce
         # que l'ancienne rendait de faux (2026-10-16, « auto » rendu non traduit).
@@ -272,7 +286,7 @@ def glossary_terms(glossary) -> list:
 def translate_text(text: str, source_language: str, target_language: str, *,
                    model: str = "", user=None, glossary=None, on_chunk=None,
                    timeout: int = 120) -> str:
-    """La traduction de `text`. `model` : une clé de catalogue (vide = `DEFAULT_MODEL` pour un compte connu, repli `LOCAL_MODEL`) ;
+    """La traduction de `text`. `model` : une clé de catalogue (vide = le tirage de la tâche pour le compte, `drawn_translator`) ;
     `source_language` « auto » ou vide : la langue d'origine se détecte ; `glossary` : les termes
     à garder tels quels (liste, ou texte un terme par ligne) ; `on_chunk(texte traduit jusqu'ici)`
     après chaque morceau."""

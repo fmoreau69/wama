@@ -98,23 +98,36 @@ class _User:
 
 
 class DefaultTranslatorTest(SimpleTestCase):
-    """2026-12-19 (decision of Fabien, on measure — `WAMA_LLM.md §2bis`): the default translator is
-    Gemma 4 31B on ILaaS for a KNOWN account, translategemma local otherwise, and the local one takes
-    over when the default is refused or silent — never when a card designated its model."""
+    """2026-12-19 (decision of Fabien, on measure — `WAMA_LLM.md §2bis`): a FIXED default, Gemma 4
+    31B on ILaaS, for a KNOWN account. 2026-12-20 (decision of Fabien, once the translation notes
+    existed — chrF on FLORES+, `WAMA_QUALITE §10.13`): the default is the COMMON draw of the
+    `translation` task for that account (`llm_utils.drawn_llm(task=…)`, the remotes its profile
+    opens). Unchanged: translategemma local without an account or an empty draw, and the local one
+    takes over when the drawn model is refused or silent — never when a card designated its model."""
 
     def _service(self, **kw):
         return translator.TranslatorService(use_cache=False, **kw)
 
-    def test_a_known_account_gets_the_sovereign_default_and_an_unknown_one_the_local(self):
-        self.assertEqual(translator.DEFAULT_MODEL, self._service(user=_User()).model)
-        self.assertEqual('ilaas:gemma-4-31b', translator.DEFAULT_MODEL)
-        # Without an account the instance key would leave unguarded: the local translator.
-        self.assertEqual(translator.LOCAL_MODEL, self._service().model)
-        self.assertEqual(translator.LOCAL_MODEL, translator.TranslatorService(user=None).model)
+    def test_a_known_account_gets_the_task_draw_and_an_unknown_one_the_local(self):
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value='ilaas:gemma-4-31b') as draw:
+            self.assertEqual('ilaas:gemma-4-31b', self._service(user=_User()).model)
+            # Without an account the instance key would leave unguarded: the local translator.
+            self.assertEqual(translator.LOCAL_MODEL, self._service().model)
+            self.assertEqual(translator.LOCAL_MODEL, translator.TranslatorService(user=None).model)
+        draw.assert_called_once()
+        self.assertEqual(translator.TRANSLATION_TASK, draw.call_args.kwargs['task'])
+        self.assertFalse(hasattr(translator, 'DEFAULT_MODEL'))       # no second, frozen way
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value=''):
+            self.assertEqual(translator.LOCAL_MODEL, self._service(user=_User()).model)
 
-    def test_a_refused_default_falls_back_to_the_local_translator_for_the_whole_text(self):
-        with mock.patch.object(llm_utils, 'chat_with_catalog_model',
-                               return_value=(None, 'profil 100 % local')) as remote, \
+    def test_the_task_named_here_is_the_catalogue_task(self):
+        from wama.model_manager.models import ModelTask
+        self.assertEqual(ModelTask.TRANSLATION.value, translator.TRANSLATION_TASK)
+
+    def test_a_refused_draw_falls_back_to_the_local_translator_for_the_whole_text(self):
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value='ilaas:gemma-4-31b'), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  return_value=(None, 'profil 100 % local')) as remote, \
                 mock.patch.object(llm_utils, 'llm_chat', return_value=('Hello', None)) as local:
             out = self._service(user=_User()).translate('Bonjour', 'fr', 'en')
         self.assertEqual(('Hello', translator.LOCAL_MODEL), (out['text'], out['model']))

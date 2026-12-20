@@ -191,6 +191,28 @@ class RemoteCallForTheUserTest(SimpleTestCase):
             self.assertEqual('', llm_utils.drawn_llm(_User(), app_id='reader'))
             self.assertEqual('auto', llm_utils.card_llm_key('auto', app_id='reader', user=_User()))
 
+    def test_a_task_draw_keeps_a_local_model_and_opens_what_the_profile_opens(self):
+        """2026-12-20 (Fabien : « remplace DEFAULT_MODEL par le tirage commun ») : outside any select,
+        the model of a TASK (the common translator) is the common draw bounded to that task, with the
+        remotes the profile opens — and, unlike the plain language-model draw, a LOCAL model it
+        retains is returned (no local funnel decides a task). Without a remote opened, it still
+        draws (locally)."""
+        class _User:
+            is_authenticated = True
+        for opened, drawn in ((set(), 'ollama:translategemma:12b'),
+                              ({'ilaas:gemma-4-31b'}, 'ilaas:gemma-4-31b')):
+            with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                       return_value=opened), \
+                    patch('wama.common.utils.auto_model.resolve_model_choice',
+                          return_value=drawn) as draw:
+                self.assertEqual(drawn, llm_utils.drawn_llm(_User(), task='translation'))
+            self.assertEqual({'task': 'translation'}, draw.call_args.kwargs['spec'])
+            self.assertEqual(sorted(opened), sorted(draw.call_args.kwargs['cloud_keys']))
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \
+                patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
+            self.assertEqual('', llm_utils.drawn_llm(_User(), task='translation'))
+        self.assertEqual('', llm_utils.drawn_llm(None, task='translation'))
+
     def test_the_card_model_is_named_to_the_route_a_local_one_without_waiting_for_room(self):
         """2026-12-13 : `card_llm_choice` nomme le modèle de langage de la card à la ligne du process
         et à la route (`ctx.ensure_model`) — un Ollama retiré y fait échouer la tâche en le disant.

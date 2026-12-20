@@ -1608,9 +1608,22 @@ et FLORES+ ») : `ModelTask.TRANSLATION`, tâche principale de translategemma (e
 SECONDAIRE de tout modèle de conversation ; le Translator tire par elle (`options_query.task`), un
 généraliste n'y entre au tirage automatique qu'avec une note pour la traduction. Cette note se
 MESURE désormais par le banc (`bench --task translation`, chrF sur FLORES+) — détail, état et ce qui
-reste : `WAMA_QUALITE §10.13`, bloc « La TRADUCTION, tâche mesurée ». ⏳ `DEFAULT_MODEL` tient
+reste : `WAMA_QUALITE §10.13`, bloc « La TRADUCTION, tâche mesurée ». ~~⏳ `DEFAULT_MODEL` tient
 toujours le traducteur commun ; il passera au tirage par la tâche quand les premières notes seront
-rangées. ⏳ Le multilingue au-delà de fr↔en (Fabien, même jour : « plus tard ») : des paires de plus
+rangées.~~ ✅ **Fait le même jour** (décision de Fabien : « Oui, remplace DEFAULT_MODEL par le tirage
+commun »), une fois rangées les notes FLORES+ de translategemma:12b et de `ilaas:gemma-4-31b` :
+`DEFAULT_MODEL` est RETIRÉ ; un appel qui ne désigne pas de modèle prend le tirage commun de la
+tâche `translation` POUR le compte (`translator.drawn_translator` → `llm_utils.drawn_llm(user,
+task=…)` : `resolve_model_choice(spec={'task': …})` avec les distants que le profil ouvre au tirage
+automatique, le patron du modèle de langage hors select — qui, pour une tâche, rend aussi un modèle
+LOCAL). Inchangé : `LOCAL_MODEL` sans compte ou sur un tirage vide, le repli local d'un modèle tiré
+refusé ou muet, un modèle DÉSIGNÉ jamais remplacé. Mesuré avant d'écrire, sur les 22 comptes actifs :
+la garde de l'appel (`cloud_access`) acceptait l'ancien défaut exactement pour les 4 comptes que le
+tirage automatique ouvre ; le tirage rend à chacun le modèle qui le servait déjà (4 × gemma-4-31b,
+18 × translategemma local — qui n'essaient plus d'abord un distant refusé), relu après par le service
+lui-même. Coût : un tirage par service construit (~50 ms sans distant, ~0,7 s avec). Gardes :
+`tests_translator.DefaultTranslatorTest`, `tests_llm_adoption` (tirage d'une tâche), contre-épreuves
+rouges. ⏳ Le multilingue au-delà de fr↔en (Fabien, même jour : « plus tard ») : des paires de plus
 dans la référence, aucun code.
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV

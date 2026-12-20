@@ -1708,8 +1708,9 @@ def search_publications(user, query: str, max_results: int = 10, sources=None,
 
 @tool_effect(READ)
 def translate_text(user, text, source_lang='fr', target_lang='en', glossary=None):
-    """Traduit un texte par le traducteur commun (TranslatorService : Gemma 4 31B souverain pour
-    l'utilisateur, translategemma local en repli). Passthrough si source==target."""
+    """Traduit un texte par le traducteur commun (TranslatorService : le modèle que le tirage de la
+    tâche de traduction retient pour l'utilisateur, translategemma local en repli). Passthrough si
+    source==target."""
     from wama.common.utils.translator import TranslatorService
     res = TranslatorService(user=user).translate(text or '', source_lang, target_lang,
                                                  glossary=glossary)

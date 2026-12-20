@@ -2163,7 +2163,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
   - `card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str='llm_model') -> str` — La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
   - `card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str='llm_model', owner: str='Cette application', auto=None, requested=None) -> tuple` — `(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
-  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
+  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='') -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
   - `llm_catalog_key(model: str, provider) -> str` — La clé de catalogue d'un modèle de langage appelé — ce que la ligne d'exécution du process
   - `llm_of_key(key: str) -> tuple` — `(nom, fournisseur)` d'une clé de catalogue de modèle de langage — `('', None)` pour une clé
   - `chat_for_user(messages: list, *, model=None, provider=None, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=No…` — L'appel des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
@@ -2533,11 +2533,12 @@ Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache 
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
-- **API publique** (5) :
+- **API publique** (6) :
+  - `drawn_translator(user) -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
   - `local_chat(prompt: str, *, temperature, timeout) -> tuple` — La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
   - `class TranslatorService`
   - `glossary_terms(glossary) -> list` — Les termes d'un glossaire : une liste telle quelle, un TEXTE un terme par ligne (la forme
-  - `translate_text(text: str, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, timeout: int=120) -> str` — La traduction de `text`. `model` : une clé de catalogue (vide = `DEFAULT_MODEL` pour un compte connu, repli `LOCAL_MODEL`) ;
+  - `translate_text(text: str, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, timeout: int=120) -> str` — La traduction de `text`. `model` : une clé de catalogue (vide = le tirage de la tâche pour le compte, `drawn_translator`) ;
   - `translate_document(path, out_path, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, progress_callback=Non…` — Le document `path` TRADUIT dans `out_path`, sa forme d'origine conservée (même format :
 
 ## Manifestes & registres
@@ -2905,7 +2906,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
   - `search_publications(user, query: str, max_results: int=10, sources=None, year_from: int=None, year_to: int=None) -> dict` — Search the SCHOLARLY literature directly in the publication databases WAMA connects to (the
-  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : Gemma 4 31B souverain pour
+  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : le modèle que le tirage de la
   - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
@@ -5774,7 +5775,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
   - `search_publications(user, query: str, max_results: int=10, sources=None, year_from: int=None, year_to: int=None) -> dict` — Search the SCHOLARLY literature directly in the publication databases WAMA connects to (the
-  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : Gemma 4 31B souverain pour
+  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : le modèle que le tirage de la
   - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).

@@ -167,7 +167,8 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
     return key, model, provider
 
 
-def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) -> str:
+def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
+              task: str = '') -> str:
     """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
     tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision) ; un distant quand
     son profil ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
@@ -192,7 +193,14 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) 
     (catalogue muet). Sans select (`app_id` vide), rien ne change : un distant ou ''.
     Le tirage lit LUI-MÊME l'ouverture du select (2026-12-14) : la passer ici en était une copie, qui
     privait le modèle de langage d'une card de la bascule « cloud si WAMA est saturé »
-    (`resolve_model_choice` ne la joue que pour l'ouverture qu'il lit)."""
+    (`resolve_model_choice` ne la joue que pour l'ouverture qu'il lit).
+
+    `task` (2026-12-20, décision de Fabien : « remplace DEFAULT_MODEL par le tirage commun ») : le
+    modèle d'une TÂCHE de langage tiré pour `user` hors de tout select — le traducteur commun
+    (`translator.TranslatorService`, tâche `translation`). Le même tirage, borné à la tâche, avec
+    les distants que le profil ouvre ; un généraliste n'y entre qu'avec une note pour la tâche
+    (`model_selector._secondary_task_readings`). Il rend le modèle retenu LOCAL compris — aucun
+    funnel local ne décide d'une tâche —, '' quand le catalogue n'en propose aucun."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
@@ -204,6 +212,10 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) 
             return '' if is_auto(key) else str(key)
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud = allowed_cloud_keys(user, automatic=True)
+        if task:
+            key = resolve_model_choice(AUTO, spec={'task': task}, cloud_keys=list(cloud or []),
+                                       user=user, fallback='')
+            return '' if is_auto(key) else str(key or '')
         if not cloud:
             return ''
         key = resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
