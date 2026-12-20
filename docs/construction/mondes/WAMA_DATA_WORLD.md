@@ -3493,6 +3493,32 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
 5. **Assembler des bases = un geste explicite de FUSION** des cards sélectionnées ou actives (pas
    une concaténation implicite du lot). Mesuré : aucun geste de fusion de cards (le `merge` du
    glisser-déposer forme un lot, `queue_manipulation.py:330-361`).
+   ⚠ **Corrigé le même jour (Fabien : « pour la fusion, tu te trompes »)** : la fusion de cards
+   EXISTE, propre au Composer — la REFUSION des pistes séparées. Lu au code : sous-process
+   optionnel `remix` de la card qui PORTE le lot des pistes (`composer/function_specs.py:352-361`),
+   sortie `remix_audio` posée SUR elle, aucune card neuve (`composer/tasks.py:671-717`, décision du
+   2026-11-17) ; les pistes retenues se choisissent par une SÉLECTION (« refusionner », clic droit,
+   `ProcessSpec.from_selection` → `remix_from_selection`, l.649-668) ou par la DÉSACTIVATION des cards
+   de pistes (`composes_derived='remix_without'`), avec un niveau par piste (`remix_levels`) ;
+   l'ORIGINAL n'est jamais réécrit (`common/utils/stem_mix.py` : mélange = original + Σ(gain−1)·piste) ;
+   la refusion s'exporte comme toute sortie d'étape. **C'est le patron de la fusion Data** : une
+   étape de la card qui porte le lot, sur les membres choisis ou actifs, ses paramètres déclarés,
+   les sources intactes.
+   **La JOINTURE de segments non contigus** (question de Fabien : « on est en data, la jointure peut
+   rendre un traitement complètement différent selon la jointure ; conserve-t-on l'intégrité des
+   données et le mécanisme de jointure se fait au calcul ? ») — proposition (⏳) : **oui aux deux**.
+   La source n'est jamais réécrite ; la jointure est une MÉTHODE déclarée, paramètre de l'étape qui
+   fusionne, appliquée au calcul, son résultat une table dérivée du `.wdat` de travail, refaite
+   (périmée) quand la méthode change, et tracée (chaque ligne garde son segment d'origine, comme
+   `segment_margins` garde `source` ; les pertes dites, comme l'audit de D33). Trois familles,
+   chacune une fonction du catalogue : (a) **juxtaposition** — le temps d'origine gardé, le trou est
+   une ABSENCE, les calculs se font par segment (`calc_per_segment`) puis s'agrègent : la seule sans
+   perte, défaut proposé ; (b) **concaténation sur un temps recalé** (continu, le temps d'origine
+   gardé en colonne) — ce que fait l'extraction des Médias (`media_marks.extract_segments`, ROUTE
+   l.11053-11068 : la card née saute ce qui est hors d'elle, sans raccord) ; (c) **raccord** aux
+   jonctions (fenêtre de fondu, lissage, interpolation à travers la jonction) — il CHANGE des
+   valeurs : les lignes touchées le disent. Le recollage d'un trou court DANS une série existe déjà
+   (`conditional(gap_tolerance=…)`, `core/segmentation.py:234-272`) — c'est un autre geste.
 6. **Lots imbriqués** (un lot projet qui contient les lots d'expérimentation) : ⚠ contredit ⑪
    (« grouper est une VUE, jamais des lots imbriqués ») — à trancher. Le `.wds` (D26) englobe les
    `.wdat` d'un lot ET les ressources qu'ils citent (médias, vidéos, audios) — ajout du 2026-12-20,
@@ -3519,6 +3545,47 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    expérimentation est un MANIFESTE, pas un dossier. Défauts du concile : trois agents sur quatre
    n'ont pas pu relire les docs (lectures refusées sur des chemins relatifs nus) et ont jugé sur les
    faits du dossier, qui avaient été vérifiés avant. **Décision de Fabien attendue.**
+   ✅ **Option C accordée par Fabien le 2026-12-20**, qui demande une seconde passe avec deux
+   éléments : les « dossiers » de classement du gestionnaire de fichiers (les PROJETS comme filtre,
+   `WAMA_COLLABORATION §4.9` — multi-appartenance, imbrication par simple lien, rien ne se déplace)
+   se superposent en partie aux lots ; le risque des lots imbriqués est une DIVERGENCE de pipeline
+   entre un lot et ses sous-lots, mais l'imbrication permet de lancer un pipeline sur le lot et ses
+   sous-lots. Et : *« une expérimentation n'est pas seulement un manifeste. Le manifeste est la
+   description complète du dataset. Le dossier est le dossier de classement/rangement qui sera mis
+   en place dans le filemanager, mais aussi le dossier qui contient l'ensemble des données »*.
+   Fait relevé pour cette passe : aujourd'hui aucun lancement ne descend d'un lot dans un lot
+   imbriqué (`derived_cards.family_lot`, l.140-161 : les gestes d'un lot portent sur SES cards) ;
+   l'ordonnanceur DÉCLARE les types « composition » et « lot imbriqué », non construits (ROUTE
+   l.7182-7195, marche 7 ⏳ l.7666) ; aucune cascade de réglages lot parent → sous-lot
+   (`param_schema.effective_settings`, l.1085).
+   **Avis du concile du 2026-12-20, seconde passe** (4 agents en `review` — dev ILaaS
+   `gemma-4-31b`, critique Albert `deepseek-v4-flash`, méthodologie ILaaS `qwen-3.8-27b`, design
+   Albert `gpt-oss-120b` ; arbitre Albert `gemma-4-31b-it`, le même modèle que l'agent dev chez un
+   autre fournisseur ; options : A deux rôles séparés, lots plats ; B le lot parent comme
+   COMPOSITION ; C' l'arbre des lots en miroir de l'arbre des dossiers) : **C' rejetée à
+   l'unanimité** (elle lie les pipelines à l'arborescence, qui n'est qu'un ENCODAGE du plan, et casse
+   « une card = un lot » dès qu'un fichier est dans deux projets) ; **B pour trois agents, A pour la
+   critique**, et tous convergent sur la condition : B n'est justifiée que si le lot parent a une
+   ÉTAPE PROPRE (agrégation, statistiques inter-participants, fusion) qui consomme ses sous-lots —
+   sinon A et ⑪ suffisent. Ce que B exige : (1) un seul déclarant des sous-lots, le `.wds` ou le
+   dossier connecté — un projet de classement ne crée JAMAIS de lot ; (2) le ▶ du parent lance les
+   cards actives des sous-lots PUIS l'étape propre du parent (type « composition » de
+   l'ordonnanceur, patron de la refusion du Composer) ; (3) une cascade de réglages parent →
+   sous-lot. Apport de la critique (meilleure classée, avec la méthodologie, rang moyen 1,5) : dans
+   un plan d'expérience, un sous-lot qui s'écarte des réglages du parent rend l'agrégation
+   invalide — l'écart n'est pas une « surcharge visible » de commodité (le scénario des Médias)
+   mais une DÉVIATION DE PROTOCOLE, enregistrée, qui invalide ce qui a déjà été traité. Lancer « tout
+   un projet » = « Tout lancer » sur ce que le filtre de projets affiche (à construire avec
+   `WAMA_COLLABORATION §4.9`, marche 3). Réserves : le dossier connecté est vivant (re-dériver ou
+   figer, et garder les réglages résolus de chaque exécution). Défauts : la critique n'a pas pu
+   relire la route (appels épuisés) ; le design confond manifeste et `.wdat` et croit D1 ouverte —
+   ses arguments sur ces points sont écartés. La lecture des gros documents par l'assistant a été
+   réparée avant cette passe (`dev_inspect`, `a3dc89db4`).
+   Mon avis (Claude) : **B**, parce que la condition est remplie — le Data Analyzer fera des
+   statistiques inter-participants (participant = observation, scénario = facteur), qui sont
+   l'étape propre de l'expérimentation ; et les réglages d'un sous-lot HÉRITÉS et VERROUILLÉS par
+   défaut, un écart étant une déviation de protocole dite et enregistrée. **Décision de Fabien
+   attendue** : B, et le verrou des réglages des sous-lots.
 7. **Le report vers la source** (⑩.2 point 4) : une colonne déjà présente et IDENTIQUE n'est pas un
    conflit — l'utilisateur en est informé et on lui propose de ne pas la réécrire.
 8. **Le calcul est surtout CPU** : il faut paralléliser (plusieurs cœurs) dans WAMA. Mesuré : le
