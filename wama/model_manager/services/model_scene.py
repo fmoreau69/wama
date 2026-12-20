@@ -39,6 +39,12 @@ def model_scene(user=None) -> dict:
     rows = list(AIModel.objects.catalogue_visible_to(user).filter(is_proposed=False)
                 .order_by('model_type', 'source', 'model_key'))
     catalog_url = reverse('model_manager:index')
+    # La FICHE DE QUALITÉ (2026-12-20) : celle du volet de la gestion des modèles et de l'assistant
+    # (`quality_facts.QUALITY_FACTS`), et l'étage le plus fort qu'il porte pour la coloration.
+    from .model_selector import STAGE_LABELS
+    from .quality_facts import SIGNALS, fact_rows, internal_readings, quality_facts_for, strongest_signal
+    internal = internal_readings(m.model_key for m in rows)
+    facts = quality_facts_for(rows, internal=internal)
     nodes, sources = [], {}
     for m in rows:
         q = qualifier(model_licence(m))
@@ -61,7 +67,8 @@ def model_scene(user=None) -> dict:
                             'license': q['famille']},
             'sets': {'tasks': tasks, 'modalities': mods},
             'cats': {'type': m.model_type, 'hosting': m.hosting or 'third_party',
-                     'license': str(q['rang']), 'state': state},
+                     'license': str(q['rang']), 'state': state,
+                     'signal': strongest_signal(m, internal.get(m.model_key) or [])},
             'tip': [f"{type_label.get(m.model_type, m.model_type)} · {src['label']}",
                     hosting_label.get(m.hosting, m.hosting or 'distant')
                     + (f' · {vram:g} Go de VRAM' if local and vram else ''),
@@ -83,8 +90,8 @@ def model_scene(user=None) -> dict:
                         ['Disque', f'{m.disk_gb:g} Go'] if m.disk_gb else None,
                         ['Licence', f"{q['id'] or 'inconnue'} — {q['famille']}"],
                         ['Auteur', m.author] if m.author else None,
-                        ['Indice de qualité', f'{m.quality_index:.2f}'] if m.quality_index is not None else None,
                     ) if r]},
+                    {'title': 'Qualité', 'type': 'kv', 'rows': fact_rows(facts.get(m.model_key) or [])},
                 ],
             },
         })
@@ -106,6 +113,10 @@ def model_scene(user=None) -> dict:
                                   'absent': '--wc-state-absent'},
                       'legend': [['Installé', 'installed'], ['Disponible (distant)', 'available'],
                                  ['Non installé', 'absent']]},
+            # L'étage le plus fort de la cascade du tirage que chaque modèle porte (2026-12-20) —
+            # libellés du tirage (`STAGE_LABELS`), jamais recopiés.
+            'signal': {'palette': {s: f'--wc-signal-{s}' for s in SIGNALS},
+                       'legend': [[STAGE_LABELS[s], s] for s in SIGNALS]},
         },
     }
 
@@ -126,7 +137,8 @@ def register_scene():
              'on': False},
         ),
         colorings=({'key': 'type', 'label': 'Type'}, {'key': 'hosting', 'label': 'Hébergement'},
-                   {'key': 'license', 'label': 'Licence'}, {'key': 'state', 'label': 'Installation'}),
+                   {'key': 'license', 'label': 'Licence'}, {'key': 'state', 'label': 'Installation'},
+                   {'key': 'signal', 'label': 'Classé par'}),
         forces_hint="La distance entre deux modèles se calcule de ces facteurs ; changez leur "
                     "poids, la constellation se réarrange.",
         factors=(

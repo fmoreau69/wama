@@ -1135,22 +1135,17 @@ def api_models_db(request):
     # d'effacé ; `prospector.repack_proposals`). L'original dit ses variantes proposées.
     from .services.prospector import fold_repacks
     queryset, proposed_variants = fold_repacks(queryset)
-    try:
-        from .services.internal_quality import internal_scores
-        internal = internal_scores(m.model_key for m in queryset)
-    except Exception:
-        internal = {}
     # Et le RAPPORT qui présente chaque échelle (2026-11-05, demande de Fabien) : lu dans les pages
     # des rapports (`common.reports`), qui disent ce qu'elles évaluent — jamais une liste écrite ici.
+    # La FICHE DE QUALITÉ de chaque modèle (2026-12-20) : la déclaration `quality_facts.QUALITY_FACTS`,
+    # rendue par le volet (`facts`) — la page n'écrit plus aucune ligne de qualité.
+    from .services.quality_facts import internal_readings, quality_facts_for
+    internal = internal_readings(m.model_key for m in queryset)
     try:
-        from wama.common.reports import reports_evaluating
-        evaluated_in = reports_evaluating(internal)
+        facts = quality_facts_for(queryset, internal=internal)
     except Exception:
-        evaluated_in = {}
-    for key, scales in internal.items():
-        for scale in scales:
-            scale['reports'] = [{k: r[k] for k in ('label', 'date', 'url')}
-                                for r in evaluated_in.get(key, ()) if scale['scale'] in r['scales']]
+        logger.debug('[api_models_db] fiche de qualité illisible', exc_info=True)
+        facts = {}
 
     # Ce que le profil de CET utilisateur ouvre, rabattu à la lecture (filtre « Pour moi »,
     # 2026-10-16) — la règle d'admission commune, jamais recopiée : `chosen` = ce qu'il peut
@@ -1178,6 +1173,7 @@ def api_models_db(request):
         data['open_to_me'] = not remote or model.model_key in chosen
         data['drawn_for_me'] = not remote or model.model_key in drawn
         data['internal_quality'] = internal.get(model.model_key) or []
+        data['quality_facts'] = facts.get(model.model_key) or []
         # Exécutable ? Le verdict des selects d'app et de l'assistant (`backend_missing`), rabattu
         # à la lecture comme la résidence (2026-11-08) : la carte disait « téléchargé, disponible »
         # d'ACE-Step 1.5 alors que le Composer le grisait « backend absent » — « disponible » ne dit

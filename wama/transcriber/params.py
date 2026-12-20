@@ -89,8 +89,12 @@ PARAMS = derive_from_model(
             # annonçait Qwen3-ASR quand le lancement tirait Whisper.
             # `usage` (2026-12-19) : le CHAMP de la card qui nomme son usage — lu sur l'élément au
             # lancement, envoyé par le navigateur pour la prévision (`auto_model.FIELD_RESOLUTION_KEYS`).
+            # `language` (2026-12-20) : le champ qui porte la langue de la card (celle que la
+            # transcription a entendue, '' avant) — le modèle porte une capacité par langue, la
+            # card tire celle de SA langue (`unified_index.lot_capacities`).
             options_resolution={"priority": ["whisper", "vibevoice", "qwen"],
-                                "available_inputs": ["work_audio"], "usage": "usage"},
+                                "available_inputs": ["work_audio"], "usage": "usage",
+                                "language": "language"},
             # Les modèles DISTANTS que la clé de l'utilisateur ouvre (Albert…), selon son niveau
             # cloud — et, depuis le même soir, le tirage « auto » les reçoit aussi pour un profil
             # « cloud autorisé » (`auto_model.declared_cloud_keys`).

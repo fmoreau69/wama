@@ -192,9 +192,11 @@ class ServedIndexTest(SimpleTestCase):
         self.anchor = ui.derived_anchor(self.obs)
         self.label = ui.family_label(FAMILY)
 
-    def _served(self, anchors, drift=0.1):
+    def _served(self, anchors, drift=0.1, unlinked=0, rho=0.999):
+        st = {'median_drift': drift, 'unlinked': unlinked, 'median_rank_correlation': rho,
+              'repeats': 12}
         with mock.patch.object(ui, 'ANCHORS', anchors), \
-                mock.patch.object(ui, 'stability', return_value={'median_drift': drift}):
+                mock.patch.object(ui, 'stability', return_value=st):
             return ui.served_index(self.obs)
 
     def test_a_linked_anchored_stable_family_is_served(self):
@@ -209,12 +211,23 @@ class ServedIndexTest(SimpleTestCase):
         self.assertEqual({self.label: 'ancrage non figé'}, self._served({})[1])
 
     def test_a_frozen_anchor_the_sources_no_longer_rate_calls_for_a_new_version(self):
-        gone = tuple(f'gone{i}' for i in range(6)) + tuple(self.anchor[:2])
-        self.assertIn('version nouvelle', self._served({self.label: gone})[1][self.label])
+        """The frozen anchor is rated WHOLE or the family is not served (2026-12-20, Fabien's
+        decision on the council's opinion) : ONE anchor model gone would move the unit under the same
+        version — the rule before tolerated half the anchor. The family keeps the lower stages."""
+        one_gone = tuple(self.anchor) + ('gone',)
+        reason = self._served({self.label: one_gone})[1][self.label]
+        self.assertIn('incomplet', reason)
+        self.assertIn(f'{len(self.anchor)}/{len(one_gone)}', reason)
 
     def test_an_unstable_family_is_not_served(self):
-        refused = self._served({self.label: tuple(self.anchor)}, drift=ui.STABILITY_MAX_DRIFT)[1]
-        self.assertIn('instable', refused[self.label])
+        """Three conditions (2026-12-20 — « le seuil à 0,5, mais lui seul n'est pas suffisant ») :
+        the median drift, NO trial that unlinks the family (music : 1 in 12), and the order kept."""
+        anchor = {self.label: tuple(self.anchor)}
+        self.assertIn('dérive médiane', self._served(anchor, drift=ui.STABILITY_MAX_DRIFT)[1][self.label])
+        self.assertIn('délie la famille dans 1', self._served(anchor, unlinked=1)[1][self.label])
+        self.assertIn('corrélation de rangs',
+                      self._served(anchor, rho=ui.STABILITY_MIN_RANK_CORRELATION - 0.01)[1][self.label])
+        self.assertEqual({}, self._served(anchor)[1])
 
     def test_the_frozen_anchor_fixes_the_unit_not_the_data(self):
         """Décision 5 : the frozen group sets the zero and the unit — mean 0, sd 1 on it, even when
@@ -241,6 +254,7 @@ class ServedIndexTest(SimpleTestCase):
             found = ui.entry_capacity(served, source, 'cat', {'name': 'm3'})
             self.assertIsNone(ui.entry_capacity(served, source, 'cat', {'name': 'unknown'}))
         self.assertEqual((self.label, ui.INDEX_VERSION), (found['family'], found['version']))
+        self.assertEqual(0.1, found['drift'], 'the family drift travels with the capacity (ties)')
         self.assertAlmostEqual(served[self.label]['theta']['name:m3'], found['capacity'], places=3)
 
 
@@ -259,15 +273,42 @@ class LotCapacitiesTest(SimpleTestCase):
         v = ui.INDEX_VERSION
         lot = [self._model(('t/en', 1.0, v), ('t/fr', 0.2, v)), self._model(('t/en', -0.5, v)),
                self._model(('t/en', 0.0, v)), self._model(('t/fr', 0.9, v))]
-        family, values, bounds = ui.lot_capacities(lot)
-        self.assertEqual('t/en', family)
-        self.assertEqual({id(lot[0]): 1.0, id(lot[1]): -0.5, id(lot[2]): 0.0}, values)
-        self.assertEqual((-3, 3), bounds)
+        found = ui.lot_capacities(lot)
+        self.assertEqual('t/en', found.family)
+        self.assertEqual({id(lot[0]): 1.0, id(lot[1]): -0.5, id(lot[2]): 0.0}, found.values)
+        self.assertEqual((-3, 3), found.bounds)
 
     def test_two_families_rating_as_many_models_leave_the_stage(self):
         v = ui.INDEX_VERSION
         lot = [self._model(('t/en', 1.0, v)), self._model(('t/fr', 0.9, v))]
-        self.assertEqual(('', {}, None), ui.lot_capacities(lot), 'nothing says which to believe')
+        self.assertEqual(('', {}, None), ui.lot_capacities(lot)[:3], 'nothing says which to believe')
+
+    def test_the_language_of_the_card_picks_the_family_of_that_language(self):
+        """« C'est le modèle qui porte ses langues […] la card n'a qu'à tirer les infos » (Fabien,
+        2026-12-20) : a model carries one capacity per language ; the card's language keeps its own
+        family, and a family without a language stays."""
+        v = ui.INDEX_VERSION
+        lot = [self._model(('t/c/en', 1.0, v), ('t/c/fr', 0.2, v)), self._model(('t/c/fr', 0.9, v)),
+               self._model(('t/c/en', 0.5, v))]
+        self.assertEqual('', ui.lot_capacities(lot).family, 'no language : two each, abstains')
+        found = ui.lot_capacities(lot, 'fr')
+        self.assertEqual(('t/c/fr', {id(lot[0]): 0.2, id(lot[1]): 0.9}), (found.family, found.values))
+        self.assertEqual('t/c/en', ui.lot_capacities(lot, 'en').family)
+        neutral = [self._model(('i/preference', 1.0, v)), self._model(('i/preference', 0.4, v))]
+        self.assertEqual('i/preference', ui.lot_capacities(neutral, 'fr').family)
+
+    def test_capacities_within_the_noise_are_ties(self):
+        """Two capacities closer than the largest of their standard errors and of the family drift
+        do not tell (`TIE_FACTOR`, council's black hat, k = 1) — the draw lets the cheaper one stay."""
+        v = ui.INDEX_VERSION
+        u = lambda c, se, drift: {'family': 't/c/fr', 'capacity': c, 'se': se, 'drift': drift,
+                                  'range': [-3, 3], 'version': v}
+        model = lambda *caps: type('Model', (), {'benchmark_meta': {'benchmarks': [
+            {'category': 'c', 'unified': list(caps)}]}})()
+        lot = [model(u(0.36, 0.05, 0.31)), model(u(0.34, 0.05, 0.31)), model(u(0.68, 0.05, 0.31))]
+        ties = ui.lot_capacities(lot).ties
+        self.assertIn(frozenset((id(lot[0]), id(lot[1]))), ties)
+        self.assertNotIn(frozenset((id(lot[0]), id(lot[2]))), ties, '0.32 apart : told apart')
 
     def test_another_version_and_a_stale_note_are_never_read(self):
         v = ui.INDEX_VERSION
@@ -286,6 +327,6 @@ class LotCapacitiesTest(SimpleTestCase):
                 {'category': 'llm', 'unified': [u('l/capacity', cap, 0.1), u('l/preference', pref, 0.3)]}]}})()
 
         lot = [both(0.5, 1.0), self._model(('l/preference', 0.2, v)), self._model(('l/preference', 0.9, v))]
-        family, values, _bounds = ui.lot_capacities(lot)
-        self.assertEqual('l/preference', family)
-        self.assertEqual({id(lot[0]): 0.5, id(lot[1]): 0.2, id(lot[2]): 0.9}, values)
+        found = ui.lot_capacities(lot)
+        self.assertEqual('l/preference', found.family)
+        self.assertEqual({id(lot[0]): 0.5, id(lot[1]): 0.2, id(lot[2]): 0.9}, found.values)

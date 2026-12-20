@@ -37,6 +37,10 @@
  *        { k: 'Statique', value: 'foo' },
  *     ], hideIfEmpty: true }            // section masquée si toutes lignes vides
  *   { section: 'Capacités', kv: 'capabilities' }   // dict -> lignes clé/valeur
+ *   { section: 'Qualité', facts: 'quality_facts' }  // liste SERVIE de faits -> lignes (2026-12-20)
+ *        // un fait : { label, text, links: [{ label, url, date }] } — tout est échappé ici ;
+ *        // la page ne déclare que la clé, le serveur déclare les lignes (ex. la fiche de qualité
+ *        // d'un modèle, `model_manager/services/quality_facts.py`).
  *   { section: 'Chemin local', code: 'local_path' }
  *
  * Toute valeur null/undefined/'' fait disparaître la ligne (et la section si
@@ -107,6 +111,21 @@
         }).join('');
     }
 
+    // Une liste de faits servis `[{label, text, links}]` en lignes ; un lien s'ouvre à côté (un
+    // rapport). Un fait sans texte ne fait pas de ligne.
+    function factRows(facts) {
+        if (!Array.isArray(facts)) return '';
+        return facts.map(function (f) {
+            if (!f || isEmpty(f.text)) return '';
+            const links = (f.links || []).map(function (l) {
+                return ' <a href="' + esc(l.url) + '" target="_blank" rel="noopener">'
+                    + '<i class="fas fa-chart-column me-1"></i>' + esc(l.label) + '</a>'
+                    + (l.date ? ' (' + esc(l.date) + ')' : '');
+            }).join('');
+            return rowHtml(f.label, esc(f.text) + links);
+        }).join('');
+    }
+
     function sectionTitle(t) {
         return '<div class="wai-section-title">' + esc(t) + '</div>';
     }
@@ -134,6 +153,12 @@
             // Dict clé/valeur
             if (sec.kv !== undefined) {
                 const rows = kvRows(data ? data[sec.kv] : null);
+                if (rows) html += (sec.section ? sectionTitle(sec.section) : '') + rows;
+                return;
+            }
+            // Faits SERVIS (2026-12-20) : la déclaration vit côté serveur, la page n'en nomme que la clé.
+            if (sec.facts !== undefined) {
+                const rows = factRows(data ? data[sec.facts] : null);
                 if (rows) html += (sec.section ? sectionTitle(sec.section) : '') + rows;
                 return;
             }

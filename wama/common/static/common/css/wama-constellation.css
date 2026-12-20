@@ -72,6 +72,12 @@
   --wc-state-installed: var(--wama-pres-ok);
   --wc-state-available: var(--wama-pres-media);
   --wc-state-absent: var(--wama-pres-todo);
+  /* L'étage le plus fort de la cascade du tirage qu'un modèle porte (`quality_facts.SIGNALS`). */
+  --wc-signal-internal: var(--wama-pres-ok);
+  --wc-signal-unified: var(--bs-teal);
+  --wc-signal-benchmark: var(--wama-pres-trans);
+  --wc-signal-prior: var(--bs-yellow);
+  --wc-signal-none: var(--wama-pres-todo);
   --wc-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --wc-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 

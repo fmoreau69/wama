@@ -1366,18 +1366,18 @@ class FamilyFieldRefinementTest(SimpleTestCase):
         listed = 'var FIELD_REFINEMENTS = [' + ', '.join(f"'{k}'" for k in fields)
         self.assertIn(listed + '];', js, 'the browser sends the same field refinements as the server reads')
 
-    def _drawn_usage(self, item):
+    def _drawn_usage(self, item, key='usage'):
         from types import SimpleNamespace
         from unittest import mock
         with mock.patch('wama.common.utils.auto_model.declared_resolution',
-                        return_value={'usage': 'usage'}), \
+                        return_value={key: key}), \
                 mock.patch('wama.common.utils.auto_model.catalog_domain',
                            return_value={'task': 'transcription'}), \
                 mock.patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
                 mock.patch('wama.model_manager.services.select_model_id', return_value='m') as draw:
             resolve_model_choice('auto', app_id='any_app', item=SimpleNamespace(user=None, **item),
                                  quality_intent=50)
-        return draw.call_args.kwargs.get('usage')
+        return draw.call_args.kwargs.get(key)
 
     def test_the_usage_is_the_value_of_the_declared_field(self):
         """2026-12-19 (`WAMA_QUALITE §10.13` M5 marche 2) — the USAGE a card declares (a meeting, an
@@ -1388,6 +1388,16 @@ class FamilyFieldRefinementTest(SimpleTestCase):
         self.assertEqual('', self._drawn_usage({'usage': 'auto'}), '« auto » : the whole measure')
         self.assertEqual(('phone', ''), (read_refinement('usage', 'phone'),
                                          read_refinement('usage', 'auto')))
+
+    def test_the_language_is_the_value_of_the_declared_field(self):
+        """2026-12-20 (Fabien : « c'est le modèle qui porte ses langues […] la card n'a qu'à tirer
+        les infos ») — the LANGUAGE the card carries reaches the draw like the usage : the model's
+        capacity of THAT language ranks it (`unified_index.lot_capacities`)."""
+        from wama.common.utils.auto_model import read_refinement
+        self.assertEqual('fr', self._drawn_usage({'language': 'fr'}, key='language'))
+        self.assertEqual('', self._drawn_usage({'language': ''}, key='language'), 'unknown : none')
+        self.assertEqual(('en', ''), (read_refinement('language', 'en'),
+                                      read_refinement('language', 'auto')))
 
     def test_a_declared_usage_field_offers_the_declared_usages(self):
         """Generic, over every app schema : a catalog select that names a usage field

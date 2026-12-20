@@ -1739,6 +1739,16 @@ PROVENANCE_INDEPENDENT = 'independent'
 PROVENANCE_VERIFIED = 'verified'
 PROVENANCE_SELF_DECLARED = 'self_declared'
 PROVENANCES = (PROVENANCE_INDEPENDENT, PROVENANCE_VERIFIED, PROVENANCE_SELF_DECLARED)
+#: Ce qu'une provenance et un appariement (`matched_by`, écrit par `_apply_benchmarks`) disent, en
+#: clair — la fiche de qualité d'un modèle les lit ici (`quality_facts`, 2026-12-20 : ces libellés
+#: vivaient dans le gabarit de la gestion des modèles).
+PROVENANCE_LABELS = {
+    PROVENANCE_INDEPENDENT: 'banc indépendant (même protocole pour tous les modèles)',
+    PROVENANCE_VERIFIED: "déclarée par l'auteur, vérifiée par la plateforme",
+    PROVENANCE_SELF_DECLARED: "déclarée par l'auteur ou un relais, non vérifiée",
+}
+MATCHED_BY_LABELS = {'repo': 'dépôt exact', 'identity': 'famille + version',
+                     'alias': 'équivalence confirmée'}
 
 #: La NATURE d'une note (2026-12-20, `WAMA_QUALITE §10.13` décision 2 ; `PROSPECTION_PIPELINE`,
 #: « Indice unifié », décision 7 — la source déclare sa place) : une CAPACITÉ est une épreuve à bonne
@@ -1748,6 +1758,7 @@ PROVENANCES = (PROVENANCE_INDEPENDENT, PROVENANCE_VERIFIED, PROVENANCE_SELF_DECL
 NATURE_CAPACITY = 'capacity'
 NATURE_PREFERENCE = 'preference'
 NATURES = (NATURE_CAPACITY, NATURE_PREFERENCE)
+NATURE_LABELS = {NATURE_CAPACITY: 'capacité', NATURE_PREFERENCE: 'préférence humaine'}
 
 #: L'UNITÉ d'une note (2026-12-20, M8 marche 2 — revérification du même jour : l'indice unifié
 #: supposait un pourcentage 0-100 pour toute capacité, une source à fractions 0-1 y aurait dégénéré

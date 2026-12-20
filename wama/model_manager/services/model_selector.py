@@ -380,11 +380,12 @@ class QualityLadder(NamedTuple):
     restriction: str = ''
 
 
-def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadder:
+def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -> QualityLadder:
     """L'échelle des signaux de `_quality_scalars`, avec l'étage et les bornes (cf. `QualityLadder`).
     Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI. `requires` : ce que
     le tirage exige des modèles (`select_model`) — il choisit la mesure interne qui compte quand le
-    lot en a plusieurs (`_internal_values`)."""
+    lot en a plusieurs (`_internal_values`). `language` : la langue que la card déclare — elle choisit
+    la famille de l'indice unifié (`unified_index.lot_capacities`)."""
     from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale, current_note_views,
                                  most_shared_scale, orderable_value, scale_population_bounds,
                                  shared_percentile_values)
@@ -426,12 +427,12 @@ def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadd
     # de qualité : elle ne prend la place de personne.
     single = None
 
-    def stage(values, name, bounds=None, restriction=''):
+    def stage(values, name, bounds=None, restriction='', ties=frozenset()):
         nonlocal single
         if len(values) >= 2:
-            return QualityLadder(values, False, name, bounds, restriction=restriction)
+            return QualityLadder(values, False, name, bounds, ties=ties, restriction=restriction)
         if values and single is None:
-            single = QualityLadder(values, False, name, bounds, restriction=restriction)
+            single = QualityLadder(values, False, name, bounds, ties=ties, restriction=restriction)
         return None
 
     if family:
@@ -453,8 +454,10 @@ def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadd
     # Une famille non servie (non reliée, instable : la vidéo, les LLM) n'y entre pas, et les étages
     # suivants la classent comme avant. La mesure interne passe toujours devant.
     from .unified_index import lot_capacities
-    unified_family, capacities, unified_bounds = lot_capacities(batch)
-    ladder = stage(capacities, 'unified', unified_bounds, unified_family)
+    # Ses ÉGALITÉS (2026-12-20, `unified_index.TIE_FACTOR`) se départagent comme celles de la mesure
+    # WAMA : le moins coûteux reste (`_without_costlier_twins`).
+    lot = lot_capacities(batch, language)
+    ladder = stage(lot.values, 'unified', lot.bounds, lot.family, lot.ties)
     if ladder:
         return ladder
 
@@ -621,7 +624,7 @@ def domain_q(domain: dict):
 
 
 def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_intent=None,
-                  report: Optional[dict] = None, requires=None, usage=None):
+                  report: Optional[dict] = None, requires=None, usage=None, language=''):
     """
     Parmi `models`, le meilleur compromis QUALITÉ/COÛT au poids du CURSEUR (0-100) :
 
@@ -659,7 +662,7 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # L'échelle ne couvre que les modèles COMPARABLES entre eux (2026-09-26) : le classement
     # se fait sur eux, pas sur le lot entier. Un modèle que rien ne mesure ne gagne pas par
     # défaut — et il ne fait plus tomber les autres d'un étage.
-    ladder = _quality_ladder(pool, family, requires, usage)
+    ladder = _quality_ladder(pool, family, requires, usage, language)
     values = ladder.values
     rankable = [m for m in pool if id(m) in values] or pool
 
@@ -966,6 +969,7 @@ def select_model(
     availability_probe=None,
     benchmark_family: Optional[str] = None,
     usage: Optional[str] = None,
+    language: Optional[str] = None,
     specialization: Optional[str] = None,
     quality_intent=None,
     cloud_keys=None,
@@ -1011,6 +1015,10 @@ def select_model(
         usage:           l'USAGE de la card (`manifests.builtin.dataset.USAGE_PROFILES` — réunion,
                          entretien…, 2026-12-19) : la mesure WAMA restreinte aux jeux qui le
                          servent passe devant la mesure entière (`_internal_values`).
+        language:        la LANGUE que la card déclare ('fr', 'en' — 2026-12-20) : le modèle porte
+                         une capacité de l'indice unifié PAR langue, celle de la card la choisit
+                         (`unified_index.lot_capacities`) ; sans elle, l'étage s'abstient quand deux
+                         langues notent autant de modèles.
         specialization:  spécialité EXIGÉE ('translation'…). Sans elle, les modèles
                          spécialisés sont ÉCARTÉS du lot (cf. `_specialization_ok`).
         quality_intent:  curseur de qualité 0-100 (cf. `_best_by_vram` — poids dans le
@@ -1156,9 +1164,9 @@ def select_model(
             loaded = [m for m in pool if m.is_loaded or m.model_key in residents]
             if loaded:
                 return _best_by_vram(loaded, budget, benchmark_family, quality_intent, report,
-                                     requires, usage)
+                                     requires, usage, language or '')
         return _best_by_vram(pool, budget, benchmark_family, quality_intent, report, requires,
-                             usage)
+                             usage, language or '')
 
     # Priorité explicite : le 1er palier ayant des candidats l'emporte (domine la VRAM).
     if priority:

@@ -7589,9 +7589,11 @@ M8 marche 2 » ; le seuil proposé à la marche 1 est donc retenu) :
   `derived_anchor` pour les sept familles reliées, `INDEX_VERSION = 1` écrit avec chaque capacité ;
   le tirage ne lit que la version courante. Une famille sans ancrage figé, ou dont les sources ne
   notent plus `ANCHOR_SIZE` modèles et la moitié de l'ancrage, n'est pas servie (« version
-  nouvelle ») ; le relevé `manage.py unified_index` propose l'ancrage à figer.
+  nouvelle ») ; le relevé `manage.py unified_index` propose l'ancrage à figer. → *Durci le
+  2026-12-20 : l'ancrage figé ENTIER, sinon non servi (décisions tranchées, plus bas).*
 - **Le seuil de STABILITÉ** : dérive médiane < 0,5 unité d'ancrage (`STABILITY_MAX_DRIFT`, 12
-  tirages, 30 % des notes communes retirées).
+  tirages, 30 % des notes communes retirées). → *Complété le 2026-12-20 : aucun tirage délié et
+  corrélation de rangs ≥ 0,98 (`stability_refusal`, plus bas).*
 - **L'UNITÉ déclarée par source** (`benchmark_sync.UNITS`, `source_unit` : `percent`, `elo`) —
   `to_logit` lit l'unité, jamais la nature ; une catégorie sans unité est nommée et laissée hors de
   l'indice. **La PROVENANCE lue** : seules les notes indépendantes entrent
@@ -7635,10 +7637,12 @@ noté par l'indice (flux-1-dev) : l'étage ne compare rien et passe la main.
   `USAGE_CONSTRAINTS`), comme la mesure interne ;
 - **la LANGUE du lot** : le tirage ne la reçoit pas ; l'étage lit la famille qui note le plus de
   modèles (la française aujourd'hui pour le Transcriber, 8 contre 7). La langue déclarée d'une
-  card la trancherait ;
+  card la trancherait ; ✅ *réglé le 2026-12-20 (`select_model(language=)`, plus bas)* ;
 - **les intervalles** sont optimistes : `sigma` d'un petit banc presque parfait tend vers zéro
   (`max(n - 2, 1)`, plancher 1e-6) et l'intervalle de ses modèles avec lui ; l'étage ne rend donc
-  aucune égalité (`ties`, réservées à la mesure interne) ;
+  aucune égalité (`ties`, réservées à la mesure interne) ; → *l'étage rend ses égalités depuis le
+  2026-12-20, la DÉRIVE de la famille servant de plancher à l'écart (`TIE_FACTOR`) ; l'optimisme de
+  `sigma` reste ⏳* ;
 - **les LLM** (cas déclencheur) : une seule famille de capacité, un seul banc (AA) — une seconde
   source de capacité ou la mesure interne (M7) ; **la vidéo** : 8 modèles communs, instable.
 
@@ -7656,6 +7660,7 @@ par la prévision, provenance de `leaderboard_repos` par `entry_provenance`) :
   et l'unité bougent sous la même `INDEX_VERSION`, alors qu'une capacité recopiée d'une nuit où sa
   source manquait garde l'ancienne. Mesurer le décalage (ajustement avec et sans les absents sur
   les présents communs) et le borner, ou servir sur l'ancrage COMPLET seulement : décision à prendre ;
+  ✅ *tranché le 2026-12-20 : l'ancrage COMPLET seulement* ;
 - **pas d'historique des capacités** (`HISTORY_KEY` ne garde que les échelles) : la décision 6
   (« une capacité ne bouge que si l'on apprend du neuf ») n'a pas de trace dans le temps ;
 - l'unité « percent » de `hf_bench` et des tableaux d'auteurs est déclarée pour toute la source,
@@ -7692,10 +7697,79 @@ synthèse ci-dessous est celle de la session, faite des cinq avis, chacun relu c
   plus nombreuse ; jaune : la langue détectée, repli sur la règle actuelle si la détection doute.
   Mesuré : les classements divergent (qwen3-asr-1.7b +0,90 en, +0,34 fr ; canary −0,26 en, +0,68 fr).
 
-⏳ **Décision de Fabien attendue** sur les quatre points (propositions de la session dans le message
-du 2026-12-20, reprises ici quand tranchées).
+✅ **Tranchés par Fabien le 2026-12-20** (« ok pour tes recommandations » ; « le seuil à 0,5, mais
+lui seul n'est pas suffisant comme l'a indiqué le concile » ; « c'est le modèle qui porte ses
+langues […] la card n'a qu'à tirer les infos ») et **construits le jour même** :
+- **Stabilité — trois conditions** (`unified_index.stability_refusal`, une écriture pour la synchro
+  et le relevé) : dérive médiane < 0,5 ; AUCUN tirage où un retrait de ponts délie la famille
+  (`stability()['unlinked']`) ; corrélation de rangs médiane ≥ 0,98
+  (`STABILITY_MIN_RANK_CORRELATION`, mesurée de 0,995 à 0,999). La musique (1 tirage délié sur 12)
+  cesse d'être servie : ses tirages reviennent aux étages des bancs. Le pire cas reste lu, pas exigé
+  (il écarterait le français, 0,52).
+- **Ancrage figé ENTIER, sinon non servi** (`served_index`) : un modèle d'ancrage absent déplacerait
+  l'unité sous la même version ; la raison dit « `manage.py unified_index` propose le nouveau, à
+  figer dans une version », et le relevé le propose. ⚠ **Un modèle NOUVEAU n'y touche jamais** :
+  il n'est pas de l'ancrage, la famille reste servie (la crainte de Fabien, « un nouveau modèle […]
+  ferait tomber toute la famille » : non, voir la cascade ci-dessous).
+- **Égalités, k = 1** (`unified_index.TIE_FACTOR`, `LotCapacities.ties`) : deux capacités dont
+  l'écart reste sous le plus grand de leurs écarts-types et de la dérive de leur famille ne se
+  distinguent pas ; la synchro écrit la dérive avec chaque capacité (`entry_capacity`, `drift`). Le
+  tirage les départage comme à la mesure WAMA : le moins coûteux reste, l'autre s'efface
+  (`model_selector._without_costlier_twins`, décision du 2026-12-01) — jamais au hasard.
+- **La langue de la card** (`select_model(language=)`, affinage `language` d'`auto_model`
+  (`RESOLUTION_KEYS`, champ de l'élément), `FIELD_REFINEMENTS` de `wama-params.js` pour la
+  prévision) : le modèle porte une capacité par langue (une famille chacune), la card déclare son
+  champ de langue au schéma (`options_resolution.language`, le Transcriber : `language`, la langue
+  entendue, vide avant la première passe) et `lot_capacities(pool, language)` écarte les familles
+  d'une autre langue. Sans langue, l'étage s'abstient toujours entre deux langues qui notent autant.
+  ⏳ La jumelle `transcriber_01` ne porte ni `usage` (19/12) ni `language` : à régénérer.
+- Gardes : `tests_unified_index` (`ServedIndexTest`, `LotCapacitiesTest` : langue, égalités),
+  `tests_signal_scale_subset.UnifiedIndexStageTest` (le jumeau coûteux s'efface),
+  `tests_auto_model.FamilyFieldRefinementTest` (la langue lue sur la card) ; contre-épreuve :
+  `TIE_FACTOR` à 0, filtre de langue retiré, tirage délié ignoré → quatre rouges, vert restauré.
 
-⏳ **Proposé le même jour, à la demande de Fabien — lire ces informations depuis la gestion des
+**La CASCADE — lecture de la demande de Fabien du 2026-12-20** (« à chaque niveau : l'ancrage qui
+sert la famille et l'écart d'un modèle qui n'a rien à un niveau donné ; le modèle écarté pourrait
+retomber dans le tirage s'il a une note au niveau inférieur »). Mesuré au code, l'essentiel y est :
+- l'échelle (`model_selector._quality_ladder`) : mesure WAMA (famille, usage, entière) → indice
+  unifié → banc unique → échelle commune → centile → échelle la plus partagée → indice a priori ;
+  **le premier étage qui COMPARE au moins deux modèles du lot classe** (« un étage classe s'il
+  compare », 2026-11-10) ; un étage qui ne compare rien passe la main à l'étage inférieur ;
+- **un modèle sans note à l'étage retenu est écarté de CET étage, jamais la famille** : il est jugé
+  par `unrated_verdicts` (Q10 — dominé / gagne / indéterminé, sur ce que les étages inférieurs
+  disent de lui) ; indéterminé, la prudence garde le meilleur noté. Un modèle neuf sans aucune note
+  ne prive donc jamais le lot de son tirage automatique ;
+- **l'ancrage n'existe qu'à l'étage unifié** (les autres étages lisent des notes brutes d'une même
+  échelle, sans zéro ni unité à fixer) : une famille non servie y tombe aux étages des bancs, jamais
+  hors du tirage ;
+- ⏳ **complément proposé, non construit** : resserrer le verdict Q10 d'un modèle écarté par ce que
+  les étages inférieurs disent de lui ET des modèles classés (aujourd'hui les bornes de l'étage
+  retenu) — à mesurer à la photo des tirages avant d'en décider.
+- **Les sous-usages** (décision de Fabien, point 5) : la mesure WAMA seule les classe ; les
+  sous-bancs tiers (AMI, Earnings22…) restent des colonnes de leur famille.
+
+**Photo des tirages** : avant `cascade_before_1220`, après `cascade_after_1220`
+(`logs/draw_snapshots/`) — différences ci-dessous.
+
+✅ **Construit le 2026-12-20** (Fabien : « il faut corriger ça pour que ce soit complètement
+schéma-driven […] On ne réinvente rien ») : la FICHE DE QUALITÉ d'un modèle est déclarée UNE fois,
+`model_manager/services/quality_facts.py` (`QUALITY_FACTS` : clé, libellé, lecteur — dans l'ordre de
+l'échelle : classé par, mesure WAMA avec les liens de ses rapports, indice unifié par famille, banc
+tiers, rang centile, autres bancs, historique, appariement, provenance, échelle, indice a priori,
+réserve, vitesse apprise, retrait proposé avec sa raison). Trois surfaces la LISENT : la liste
+(`api_models_db`, champ `quality_facts`, rendu par la forme `facts` de `WamaDetails` — la section
+« Qualité » écrite à la main dans le gabarit, 94 lignes, est retirée, et l'infobulle du badge lit les
+mêmes lignes), l'assistant (`get_ai_model`, clé `quality`) et la constellation (section « Qualité » de
+la fiche, coloration « Classé par » — `--wc-signal-*`). Lectures uniques ramenées : la mesure interne
+et ses rapports (`internal_readings`, à la place de deux copies dans la vue et `tool_api`), les
+capacités courantes (`unified_index.current_capacities`, la même lecture que le tirage), la vitesse
+apprise par lot (`eta_estimator.learned_speeds`). Garde : `tests_internal_quality.
+EachScaleLeadsToItsReportTest.test_the_three_surfaces_show_the_same_quality_sheet` (contre-épreuve :
+la ligne « Indice unifié » retirée → rouge). ⚠ Coût : `reports_evaluating` coûte 11 s à froid
+(0,01 s ensuite, en cache) — préexistant dans la liste, la constellation le paie désormais à son
+premier appel par processus.
+
+*Proposition d'origine, gardée pour la trace :* **lire ces informations depuis la gestion des
 modèles et la constellation** (« peut-être est-ce déjà tiré vu que c'est schéma-driven ») : ce ne
 l'est pas. Mesuré : TROIS lecteurs des mêmes faits, écrits chacun à la main — les lignes « Qualité »
 du volet (`model_manager/templates/model_manager/index.html`, `MODEL_DETAIL_SCHEMA`, rangée par rangée

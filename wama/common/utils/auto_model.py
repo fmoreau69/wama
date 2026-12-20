@@ -308,17 +308,21 @@ def launch_key(item, app_id: str, field: str) -> str:
 #: nomme son USAGE (`manifests.builtin.dataset.USAGE_PROFILES` — réunion, entretien…) ; le tirage
 #: classe sur la mesure WAMA des jeux qui le servent (`select_model(usage=…)`), à défaut sur toute
 #: la mesure ; « auto » ou vide : aucun usage.
+#: `language` (2026-12-20, décision de Fabien : « c'est le modèle qui porte ses langues […] la card
+#: n'a qu'à tirer les infos ») : le CHAMP de l'élément qui porte sa langue ; le tirage classe sur la
+#: capacité de l'indice unifié de CETTE langue (`select_model(language=…)`) ; « auto » ou vide :
+#: aucune langue.
 RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specialization', 'requires',
-                   'benchmark_family', 'usage')
+                   'benchmark_family', 'usage', 'language')
 #: Les affinages à valeur UNIQUE (les autres sont des listes).
-SCALAR_RESOLUTION_KEYS = ('voice', 'specialization', 'benchmark_family', 'usage')
+SCALAR_RESOLUTION_KEYS = ('voice', 'specialization', 'benchmark_family', 'usage', 'language')
 #: Les affinages qui nomment un CHAMP de l'élément : leur valeur se lit sur lui, jamais au schéma.
-FIELD_RESOLUTION_KEYS = ('needs', 'voice', 'benchmark_family', 'usage')
+FIELD_RESOLUTION_KEYS = ('needs', 'voice', 'benchmark_family', 'usage', 'language')
 #: Parmi eux, ceux qui ne font que CLASSER (revérification du 2026-12-20) : aucun modèle n'en sort
 #: inéligible, et à « auto » (la valeur par défaut) le tirage est celui de toute la mesure — il se
 #: reproduit sans l'élément. `needs` et `voice` RESTREIGNENT l'éligibilité : eux seuls rendent un
 #: tirage dépendant de l'élément (`unused_models._draw_domains`).
-RANKING_RESOLUTION_KEYS = ('benchmark_family', 'usage')
+RANKING_RESOLUTION_KEYS = ('benchmark_family', 'usage', 'language')
 #: Le DÉTECTEUR qui tranche au lancement une famille laissée à « auto » (`options_resolution`,
 #: 2026-12-07, décision de Fabien) : un nom de `FAMILY_DETECTORS`. Hors de `RESOLUTION_KEYS` — ce
 #: n'est pas un affinage passé au sélecteur, c'est ce qui DONNE sa valeur à `benchmark_family`.
@@ -437,7 +441,7 @@ def read_refinement(key: str, text: str):
     `voice` et `specialization` en valeur, les autres en liste (`a,b`)."""
     if key == 'needs':
         return read_needs(text)
-    if key in ('benchmark_family', 'usage'):
+    if key in RANKING_RESOLUTION_KEYS:
         return field_family(text)
     if key in SCALAR_RESOLUTION_KEYS:
         return str(text or '').strip()
@@ -599,8 +603,8 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
                 if key in overrides:
                     continue
                 value = (launch_family(app_id, item, ctx, name=field) if item is not None else '')
-            elif key == 'usage':
-                # L'usage que l'élément déclare ; « auto » ou vide : aucun (la mesure entière).
+            elif key in ('usage', 'language'):
+                # L'usage, la langue que l'élément déclare ; « auto » ou vide : aucun.
                 value = field_family(getattr(item, value, None)) if item is not None else ''
             overrides.setdefault(key, value)
     # Distants DÉCLARÉS au schéma et autorisés par le profil (`declared_cloud_keys`) ; un

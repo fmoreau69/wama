@@ -1093,42 +1093,22 @@ document.addEventListener('DOMContentLoaded', function() {
     // sur la carte d'un modèle et sous le select d'une app.
     function benchVal(v) { return WamaModelHelp.benchValue(v); }
 
-    // FIABILITÉ d'une valeur de banc (2026-10-10) : QUI l'a produite (`provenance`) et COMMENT
-    // elle a été rattachée au modèle (`matched_by`) — écrits par `benchmark_sync`. Une valeur
-    // ancienne, synchronisée avant ces champs, vient d'un banc indépendant (les seuls d'alors).
-    const BENCH_PROVENANCE = {
-        independent: 'banc indépendant (même protocole pour tous les modèles)',
-        verified: "déclarée par l'auteur, vérifiée par la plateforme",
-        self_declared: "déclarée par l'auteur ou un relais, non vérifiée",
-    };
-    const BENCH_MATCHED_BY = {
-        repo: 'dépôt exact', identity: 'famille + version', alias: 'équivalence confirmée',
-    };
-    function benchProvenance(meta) {
-        const who = BENCH_PROVENANCE[meta.provenance || 'independent'] || meta.provenance;
-        return meta.hf_bench_source ? `${who} — ${meta.hf_bench_source}` : who;
-    }
-
+    // Le SURVOL de la pastille de banc (2026-12-20) : les lignes de la fiche de qualité servie
+    // (`quality_facts`) — la provenance, l'appariement, l'échelle, le rang et les autres bancs y sont
+    // déclarés une fois, côté serveur, comme dans le volet.
     function benchBadge(model, extraClass) {
         if (model.benchmark_index == null) return '';
         const meta = model.benchmark_meta || {};
         const echelle = meta.scale || meta.category || 'échelle non nommée';
-        const bancs = Array.isArray(meta.benchmarks) ? meta.benchmarks : [];
-        const autres = bancs.length > 1
-            ? '\nAutres métiers mesurés : ' + bancs.slice(1)
-                .map(b => `${b.category} ${benchVal(b.value)} (${b.scale})`).join(', ')
-            : '';
-        const rang = meta.percentile_rank != null
-            ? `\nRang : ${meta.percentile_rank}e centile sur ${meta.population || '?'} modèles `
-              + `du banc. C'est la seule lecture comparable D'UN BANC A L'AUTRE — un rang, `
-              + `pas une note, et calculé sur une population qui contient des modeles fermés.`
-            : '';
-        const titre = `Performance d'un banc tiers (${meta.source || 'source non nommée'}), `
-            + `distincte de la confiance de prospection.\nProvenance : ${benchProvenance(meta)}.`
-            + `\nÉchelle : ${echelle} — une valeur `
-            + `n'est comparable qu'à une valeur de la MÊME échelle (un Intelligence Index `
-            + `~0-70 et un Elo ~1000-1500 ne se classent pas ensemble, et deux Elo de bancs `
-            + `différents non plus).${rang}${autres}`;
+        const lines = (model.quality_facts || []).filter(function (f) {
+            return ['unified', 'benchmark', 'provenance', 'scale', 'percentile', 'other_benches']
+                .indexOf(f.key) >= 0;
+        }).map(function (f) { return f.label + ' : ' + f.text; });
+        const titre = 'Performance d\'un banc tiers, distincte de la confiance de prospection.\n'
+            + lines.join('\n')
+            + '\nUne valeur n\'est comparable qu\'à une valeur de la MÊME échelle (un Intelligence '
+            + 'Index ~0-70 et un Elo ~1000-1500 ne se classent pas ensemble, et deux Elo de bancs '
+            + 'différents non plus) ; le rang centile est un rang, pas une note.';
         return `<span class="badge bench-badge bg-info-subtle text-info border border-info ${extraClass || ''}"`
             + ` title="${titre.replace(/"/g, '&quot;')}">bench ${benchVal(model.benchmark_index)}`
             + `<span class="opacity-75 ms-1" style="font-size:.85em">${echelle}</span></span>`;
@@ -1709,100 +1689,12 @@ document.addEventListener('DOMContentLoaded', function() {
             } },
         ] },
         {% comment %} Section QUALITÉ — visible pour TOUS les modèles (installés comme
-        proposés), à ne pas confondre avec « Confiance » de la section Prospection :
-        la confiance est le verdict d'un agent LLM sur l'opportunité d'ADOPTER un candidat ;
-        le benchmark est une PERFORMANCE mesurée par un banc tiers. Deux étages distincts
-        (a priori < benchmark tiers < mesure interne). Précision demandée par Fabien 19/08. {% endcomment %}
-        { section: 'Qualité', rows: [
-            { k: 'Benchmark tiers', get: function (m) {
-                if (m.benchmark_index == null) return '';
-                const meta = m.benchmark_meta || {};
-                return benchVal(m.benchmark_index) + (meta.source ? ' — ' + meta.source : '')
-                    + (meta.direction === 'lower' ? ' (plus bas = mieux)' : '')
-                    + (meta.stale_since ? ' — note retirée du classement, plus donnée par sa source '
-                        + 'depuis le ' + meta.stale_since : '')
-                    + (meta.bridged ? ' — estimée ≈ ' + benchVal(meta.bridged.value) + ' sur '
-                        + meta.bridged.scale + ' (pont de ' + meta.bridged.pairs + ' modèles notés des deux côtés)' : '');
-            } },
-            {% comment %} L'HISTORIQUE COURT (2026-12-05, décision de Fabien) : la dernière note vue
-            sur chaque échelle — une version de classement = une échelle —, avec sa date. {% endcomment %}
-            { k: 'Historique des notes', get: function (m) {
-                const history = (m.benchmark_meta || {}).history || {};
-                return Object.keys(history).map(function (scale) {
-                    return scale + ' : ' + benchVal(history[scale].value) + ' (' + history[scale].at + ')';
-                }).join(' · ');
-            } },
-            {% comment %} Le NOM TIERS apparié est affiché exprès : c'est le seul moyen pour
-            un humain de repérer un mauvais appariement (l'appariement est automatique et
-            conservateur, mais pas infaillible). {% endcomment %}
-            { k: 'Apparié à', get: function (m) {
-                const meta = m.benchmark_meta || {};
-                const name = meta.aa_name || meta.arena_name || meta.open_asr_name
-                    || meta.mteb_name || meta.hf_bench_name || '';
-                const how = BENCH_MATCHED_BY[meta.matched_by];
-                return name && how ? name + ' (' + how + ')' : name;
-            } },
-            { k: 'Provenance', get: function (m) {
-                return m.benchmark_index == null ? '' : benchProvenance(m.benchmark_meta || {});
-            } },
-            { k: 'Échelle', get: function (m) {
-                const meta = m.benchmark_meta || {};
-                return meta.scale || meta.category || '';
-            } },
-            {% comment %} Le rang est la SEULE lecture comparable entre bancs : les valeurs,
-            elles, ne le sont pas (Intelligence Index ~0-70 vs Elo ~1000-1500). Il est
-            ORDINAL — 90e et 80e centile ne disent pas « 10 % meilleur » — et calculé sur la
-            population du banc, qui contient des modèles fermés qu'on ne peut pas exécuter.
-            D'où la mention explicite de l'effectif. {% endcomment %}
-            { k: 'Rang dans son banc', get: function (m) {
-                const meta = m.benchmark_meta || {};
-                if (meta.percentile_rank == null) return '';
-                return meta.percentile_rank + 'e centile sur ' + (meta.population || '?')
-                    + ' modèles du banc (rang, pas une note)';
-            } },
-            {% comment %} Un modèle peut exercer PLUSIEURS métiers et être mesuré sur plusieurs
-            bancs (ltx-video : T2V et I2V, tous deux chez AA). L'index porté par la card est
-            celui du métier principal ; les autres se lisent ici, chacun avec SON échelle —
-            jamais agrégés, la moyenne de deux échelles n'existe pas. {% endcomment %}
-            { k: 'Autres bancs', get: function (m) {
-                const bancs = (m.benchmark_meta || {}).benchmarks || [];
-                return bancs.length > 1
-                    ? bancs.slice(1).map(function (b) {
-                        return b.category + ' ' + benchVal(b.value) + ' (' + b.scale + ')';
-                      }).join(' · ')
-                    : '';
-            } },
-            {% comment %} Étage 3 — la MESURE INTERNE (2026-09-23, `services/internal_quality`) :
-            ce que WAMA a mesuré elle-même contre une référence humaine. En LECTURE seulement
-            (elle n'entre dans aucun tri). L'accumulation est DITE — une note sur trois phrases est
-            une anecdote — et le rang ne vaut qu'entre modèles mesurés sur les MÊMES références.
-            Chaque échelle mène au RAPPORT qui la présente (`reports`, lu dans les pages des rapports
-            par `common.reports.reports_evaluating`, 2026-11-05). {% endcomment %}
-            { k: 'Mesure interne', get: function (m) { return m.internal_quality || []; },
-              render: function (scales) {
-                const esc = WamaApp.escapeHtml;
-                return scales.map(function (s) {
-                    const rank = s.rank != null
-                        ? ' · ' + s.rank + '/' + s.population + ' sur les mêmes références' : '';
-                    const reports = (s.reports || []).map(function (r) {
-                        return ' <a href="' + esc(r.url) + '" target="_blank" rel="noopener" data-evaluation-report>'
-                            + '<i class="fas fa-chart-column me-1"></i>' + esc(r.label) + '</a>'
-                            + (r.date ? ' (' + esc(r.date) + ')' : '');
-                    }).join('');
-                    return esc(WamaModelHelp.internalValueText(s)
-                        + ' — ' + s.items + ' élément' + (s.items > 1 ? 's' : '') + ', '
-                        + s.references + ' référence' + (s.references > 1 ? 's' : '') + ', '
-                        + Math.round(s.reference_words) + ({ character: ' caractères',
-                            second: ' s de parole' }[s.unit] || ' mots') + rank) + reports;
-                }).join('<br>');
-            } },
-            { k: 'Indice a priori', get: function (m) {
-                return m.quality_index != null ? m.quality_index : '';
-            } },
-            { k: 'Réserve', get: function (m) {
-                return (m.benchmark_meta || {}).local_quant || '';
-            } },
-        ] },
+        proposés), à ne pas confondre avec « Confiance » de la section Prospection (le verdict d'un
+        agent LLM sur l'opportunité d'ADOPTER un candidat). Ses lignes sont DÉCLARÉES côté serveur,
+        dans l'ordre de la cascade du tirage (`services/quality_facts.QUALITY_FACTS`, 2026-12-20,
+        demande de Fabien : « complètement schéma-driven ») et servies par `api_models_db`
+        (`quality_facts`) ; la constellation et l'assistant montrent les mêmes. {% endcomment %}
+        { section: 'Qualité', facts: 'quality_facts' },
         { section: 'Ressources', rows: [
             { k: 'VRAM', field: 'vram_gb', suffix: ' Go' },
             { k: 'VRAM exigée', get: function (m) {

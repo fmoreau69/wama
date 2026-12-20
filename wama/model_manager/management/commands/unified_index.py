@@ -53,18 +53,21 @@ class Command(BaseCommand):
                     f"   seuil {threshold} : " + ('ne se relie pas' if st is None else
                                                   f"dérive médiane {st['median_drift']:.3f}, pire "
                                                   f"{st['worst_drift']:.3f}, rang ρ "
-                                                  f"{st['median_rank_correlation']}"))
+                                                  f"{st['median_rank_correlation']}, "
+                                                  f"déliés {st['unlinked']}/{st['repeats']}"))
         if opts['task']:
             obs = [o for o in obs if o['family'][0] == opts['task']]
         served, refused = ui.served_index(obs)
-        self.stdout.write(f"\nIndice servi au tirage (version {ui.INDEX_VERSION}, dérive médiane "
-                          f"< {ui.STABILITY_MAX_DRIFT}) :")
+        self.stdout.write(f"\nIndice servi au tirage (version {ui.INDEX_VERSION} ; ancrage figé "
+                          f"entier, dérive médiane < {ui.STABILITY_MAX_DRIFT}, aucun tirage délié, "
+                          f"corrélation de rangs ≥ {ui.STABILITY_MIN_RANK_CORRELATION}) :")
         for label, found in served.items():
             self.stdout.write(f"   servi : {label} — {len(found['theta'])} modèles, dérive "
                               f"{found['drift']:.2f}")
         for label, why in refused.items():
             self.stdout.write(f"   écarté : {label} — {why}")
-            if why == 'ancrage non figé':
+            # Sans ancrage figé, ou figé mais incomplet (2026-12-20) : le relevé propose le nouveau.
+            if why == 'ancrage non figé' or why.startswith('ancrage figé incomplet'):
                 rows = [o for o in obs if ui.family_label(o['family']) == label]
                 self.stdout.write("      ancrage proposé (à figer dans une version nouvelle) : "
                                   + ', '.join(ui.family_index(rows)['fit']['anchor']))

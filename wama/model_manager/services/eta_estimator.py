@@ -287,26 +287,11 @@ def _learned(model_key: str, unit: str) -> Optional[Tuple[Optional[float], float
 # ⚠ Une clé d'OPÉRATION d'app (`anonymizer:blur:img`, `converter:video:gif`…) n'est pas une
 # vitesse de modèle : elle mesure une tâche entière, et n'est lue par aucune comparaison.
 
-def learned_speed(model_key: str) -> Optional[Tuple[str, float, int]]:
-    """(unité, secondes par unité, échantillons) APPRIS pour ce modèle à son lieu de calcul
-    (`compute_place` : ce matériel, ou la source d'un modèle distant), ou None."""
-    try:
-        from wama.model_manager.models import ModelRuntimeStat
-        stat = ModelRuntimeStat.objects.filter(
-            model_key=model_key, hardware_fingerprint=compute_place(model_key), samples__gte=1
-        ).first()
-        if stat:
-            return stat.unit, stat.per_unit_ema_seconds, stat.samples
-    except Exception:
-        pass
-    return None
-
-
-def comparable_speeds(model_keys) -> dict:
-    """`{model_key: secondes par unité}` APPRISES sur ce matériel pour TOUT le lot, ou {} s'il
-    n'est pas comparable : un modèle sans mesure, ou deux unités différentes (des secondes par
-    jeton et par image ne se rangent pas ensemble). Règle de lot de l'échelle des signaux : on
-    ne compare pas un modèle chronométré à un modèle qui ne l'est pas."""
+def learned_speeds(model_keys) -> dict:
+    """`{model_key: (unité, secondes par unité, échantillons)}` APPRIS pour chaque modèle à son lieu
+    de calcul (`compute_place` : ce matériel, ou la source d'un modèle distant) — une requête pour le
+    lot (2026-12-20, la fiche de qualité de tout le catalogue) ; un modèle jamais chronométré y est
+    absent."""
     keys = list(dict.fromkeys(k for k in model_keys if k))
     if not keys:
         return {}
@@ -316,13 +301,28 @@ def comparable_speeds(model_keys) -> dict:
         places = {key: compute_place(key) for key in keys}
         rows = ModelRuntimeStat.objects.filter(
             model_key__in=keys, hardware_fingerprint__in=set(places.values()), samples__gte=1)
-        found = {r.model_key: (r.unit, r.per_unit_ema_seconds) for r in rows
-                 if r.hardware_fingerprint == places[r.model_key]}
+        return {r.model_key: (r.unit, r.per_unit_ema_seconds, r.samples) for r in rows
+                if r.hardware_fingerprint == places[r.model_key]}
     except Exception:
         return {}
-    if set(found) != set(keys) or len({unit for unit, _ in found.values()}) != 1:
+
+
+def learned_speed(model_key: str) -> Optional[Tuple[str, float, int]]:
+    """(unité, secondes par unité, échantillons) APPRIS pour ce modèle à son lieu de calcul, ou
+    None (`learned_speeds` pour un seul modèle)."""
+    return learned_speeds([model_key]).get(model_key)
+
+
+def comparable_speeds(model_keys) -> dict:
+    """`{model_key: secondes par unité}` APPRISES sur ce matériel pour TOUT le lot, ou {} s'il
+    n'est pas comparable : un modèle sans mesure, ou deux unités différentes (des secondes par
+    jeton et par image ne se rangent pas ensemble). Règle de lot de l'échelle des signaux : on
+    ne compare pas un modèle chronométré à un modèle qui ne l'est pas."""
+    keys = list(dict.fromkeys(k for k in model_keys if k))
+    found = learned_speeds(keys)
+    if not keys or set(found) != set(keys) or len({unit for unit, _s, _n in found.values()}) != 1:
         return {}
-    return {key: seconds for key, (_, seconds) in found.items()}
+    return {key: seconds for key, (_unit, seconds, _n) in found.items()}
 
 
 # ── API publique ─────────────────────────────────────────────────────────────

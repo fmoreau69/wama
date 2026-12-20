@@ -117,6 +117,45 @@ class EachScaleLeadsToItsReportTest(TestCase):
         self.assertEqual(['/reports/transcription/'], [r['url'] for r in scales['internal_wer_text_v1']])
         self.assertEqual([], scales['internal_cer_text_v1'])
 
+    def test_the_three_surfaces_show_the_same_quality_sheet(self):
+        """The QUALITY SHEET (`quality_facts.QUALITY_FACTS`, 2026-12-20 — Fabien : « complètement
+        schéma-driven ») : the model manager list, the assistant and the model constellation show the
+        SAME lines, declared once server-side — the WAMA measure with its report, the unified-index
+        capacity a bench carries, the stage it brings to a draw."""
+        from unittest import mock
+        from wama import tool_api
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.model_scene import model_scene
+        from wama.model_manager.services.unified_index import INDEX_VERSION
+        AIModel.objects.filter(model_key='transcriber:whisper').update(
+            benchmark_index=5.0, benchmark_meta={
+                'scale': 'open_asr_wer_multilingual_fr', 'direction': 'lower',
+                'benchmarks': [{'category': 'speech-to-text', 'value': 5.0,
+                                'scale': 'open_asr_wer_multilingual_fr',
+                                'unified': [{'family': 'transcription/capacity/fr', 'capacity': 0.68,
+                                             'se': 0.05, 'range': [-3.0, 1.8],
+                                             'version': INDEX_VERSION}]}]})
+        self.client.force_login(self.user)
+        with mock.patch('wama.common.reports.report_evaluations', side_effect=self._evaluated):
+            rows = self.client.get('/model-manager/api/models/db/?source=transcriber').json()['models']
+            assistant = tool_api.get_ai_model(self.user, 'transcriber:whisper')['quality']
+            scene = model_scene(self.user)
+        listed = next(r for r in rows if r['model_key'] == 'transcriber:whisper')['quality_facts']
+        node = next(n for n in scene['nodes'] if n['id'] == 'transcriber:whisper')
+        drawn = next(s for s in node['detail']['sections'] if s['title'] == 'Qualité')['rows']
+
+        def lines(facts):
+            return [(f['label'], f['text']) for f in facts]
+        self.assertEqual(lines(listed), lines(assistant))
+        self.assertEqual([label for label, _text in lines(listed)], [row[0] for row in drawn])
+        by_label = dict(lines(listed))
+        self.assertEqual('mesure WAMA', by_label['Classé par'])
+        self.assertIn('transcription · capacité · fr : +0.68 ± 0.05', by_label['Indice unifié'])
+        report = next(f for f in listed if f['links'])
+        self.assertEqual(['/reports/transcription/'], [link['url'] for link in report['links']])
+        self.assertEqual('internal', node['cats']['signal'])
+        self.assertIn('internal', scene['colorings']['signal']['palette'])
+
 
 def _upscaler(key, vram_gb):
     from wama.model_manager.models import AIModel

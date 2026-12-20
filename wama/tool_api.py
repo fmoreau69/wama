@@ -2219,19 +2219,16 @@ def _benchmark_summary(m):
     return out
 
 
-def _internal_summary(m) -> list:
+def _internal_summary(m, internal=None) -> list:
     """Ce que WAMA a MESURÉ elle-même de ce modèle (`internal_quality`, étage 3), chaque échelle
-    avec le rapport qui la présente (`common.reports.reports_evaluating`) — la lecture du model
-    manager, jamais une seconde."""
-    from wama.common.reports import reports_evaluating
-    from wama.model_manager.services.internal_quality import internal_scores
-    scales = internal_scores([m.model_key]).get(m.model_key) or []
-    reports = reports_evaluating([m.model_key]).get(m.model_key) or []
+    avec le rapport qui la présente — la lecture du model manager (`quality_facts.internal_readings`),
+    jamais une seconde ; `internal` : celle que l'appelant a déjà faite."""
+    from wama.model_manager.services.quality_facts import internal_readings
+    internal = internal_readings([m.model_key]) if internal is None else internal
     return [{**{k: s[k] for k in ('scale', 'value', 'direction', 'items', 'unit', 'rank',
                                   'population', 'measured_until')},
-             'reports': [{'label': r['label'], 'date': r['date'], 'url': r['url']}
-                         for r in reports if s['scale'] in r['scales']]}
-            for s in scales]
+             'reports': s.get('reports') or []}
+            for s in internal.get(m.model_key) or []]
 
 
 @tool_effect(READ)
@@ -2247,8 +2244,11 @@ def get_ai_model(user, model_key: str) -> dict:
     applies — `license` is then only the licence of its weights, for information),
     platform_ref, quality_index, `benchmark` (third-party score, or null), `internal_quality`
     (what WAMA measured itself against human references, each scale with the WAMA `reports`
-    that present it — give the user that link), states. For the install choices of a proposal,
-    see get_install_options.
+    that present it — give the user that link), `quality` (the model's QUALITY SHEET in plain
+    words, the one the model manager and the model constellation show: what ranks it in an automatic
+    draw, WAMA measures, unified-index capacity per family, third-party bench, learned speed, a
+    removal proposal with its reason — each {label, text, links?}), states. For the install choices
+    of a proposal, see get_install_options.
     """
     from wama.common.services.license_audit import served_under_terms, service_terms
     from wama.model_manager.models import AIModel
@@ -2262,6 +2262,10 @@ def get_ai_model(user, model_key: str) -> dict:
     # son service ; non établies, elles sont dites telles (`text` vide).
     terms = (dict(zip(('text', 'url'), service_terms(m.source)))
              if served_under_terms(m) else None)
+    # La FICHE DE QUALITÉ (2026-12-20) : la lecture du volet et de la constellation, en clair
+    # (`quality_facts.QUALITY_FACTS`) — l'assistant dit ce que la page montre.
+    from wama.model_manager.services.quality_facts import internal_readings, quality_facts_for
+    internal = internal_readings([m.model_key])
     return {
         'key': m.model_key, 'name': m.name, 'source': m.source, 'origin': m.origin_label,
         'type': m.model_type,
@@ -2276,7 +2280,9 @@ def get_ai_model(user, model_key: str) -> dict:
         'available': m.is_available, 'proposed': m.is_proposed,
         'last_used_at': m.last_used_at.isoformat() if m.last_used_at else None,
         'benchmark': _benchmark_summary(m),
-        'internal_quality': _internal_summary(m),
+        'internal_quality': _internal_summary(m, internal),
+        'quality': [{k: f[k] for k in ('label', 'text', 'links') if f.get(k)}
+                    for f in quality_facts_for([m], internal=internal).get(m.model_key) or []],
         **_runnable_verdict(m),
     }
 

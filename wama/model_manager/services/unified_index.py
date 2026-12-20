@@ -35,15 +35,15 @@ from __future__ import annotations
 import math
 import random
 import re
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 #: Une note en pourcentage se borne avant le logit : 0 % ou 100 % y vaudraient l'infini.
 PERCENT_FLOOR = 0.5
 #: Itérations de l'ajustement alterné, et l'écart sous lequel il est tenu pour convergé.
 FIT_ITERATIONS = 500
 FIT_TOLERANCE = 1e-8
-#: Le moins de modèles qui fondent l'ancrage dérivé, et le moins de modèles de l'ancrage FIGÉ qu'une
-#: famille doit encore noter pour être servie (avec la moitié de l'ancrage figé).
+#: Le moins de modèles qui fondent l'ancrage dérivé (`derived_anchor`). L'ancrage FIGÉ, lui, doit être
+#: noté ENTIER pour que la famille soit servie (`served_index`, 2026-12-20).
 ANCHOR_SIZE = 5
 
 #: La VERSION de l'indice (décision 5) : la méthode et les ancrages figés ci-dessous. Écrite avec
@@ -59,6 +59,12 @@ INDEX_VERSION = 1
 #: échelles à part (texte→vidéo valait 0,39 à la marche 1, sur l'ancrage DÉRIVÉ, toutes notes).
 STABILITY_MAX_DRIFT = 0.5
 STABILITY_REPEATS = 12
+#: Le seuil SEUL ne suffit pas (avis du concile du 2026-12-20, chapeau noir ; décision de Fabien du
+#: même jour, « le seuil à 0,5, mais lui seul n'est pas suffisant ») : la médiane ne dit ni un tirage
+#: où un retrait de ponts DÉLIE la famille (la musique : 1 sur 12, dérive infinie), ni un ordre qui se
+#: brouille. Une famille servie n'est déliée par AUCUN des tirages, et l'ordre de ses modèles y garde
+#: une corrélation de rangs médiane d'au moins ce seuil (mesurée de 0,995 à 0,999 le 2026-12-20).
+STABILITY_MIN_RANK_CORRELATION = 0.98
 
 #: Les ANCRAGES FIGÉS de la version 1, par famille (`family_label`) — relevés le 2026-12-20 par
 #: `derived_anchor` sur les notes indépendantes des sources en cache. Une famille sans ancrage figé
@@ -526,9 +532,9 @@ def stability(obs: List[dict], min_pairs: int, *, drop: float = 0.3, repeats: in
     """La STABILITÉ de l'indice d'une famille au seuil `min_pairs` (décision 7 : le seuil de
     recouvrement se MESURE) : on retire au hasard une part `drop` des modèles COMMUNS à deux bancs
     (de l'un des deux), on réajuste, et on compare aux capacités de l'ajustement complet sur les
-    modèles restants. `{median_drift, worst_drift, median_rank_correlation, repeats}` — dérive en
-    écarts-types de l'ancrage (`anchor`, dérivé sans lui) ; None si la famille ne se relie pas à ce
-    seuil."""
+    modèles restants. `{median_drift, worst_drift, median_rank_correlation, unlinked, repeats}` —
+    dérive en écarts-types de l'ancrage (`anchor`, dérivé sans lui), `unlinked` : les tirages où le
+    retrait a DÉLIÉ la famille (dérive infinie) ; None si la famille ne se relie pas à ce seuil."""
     base = family_index(obs, min_pairs=min_pairs, anchor=anchor)
     if base['fit'] is None:
         return None
@@ -559,15 +565,42 @@ def stability(obs: List[dict], min_pairs: int, *, drop: float = 0.3, repeats: in
     return {'median_drift': drifts[len(drifts) // 2], 'worst_drift': drifts[-1],
             'median_rank_correlation': (correlations[len(correlations) // 2]
                                         if correlations else None),
+            'unlinked': sum(1 for d in drifts if d == float('inf')),
             'repeats': repeats}
+
+
+def stability_refusal(st: Optional[dict]) -> str:
+    """La raison pour laquelle une famille n'est PAS stable, '' si elle l'est — les trois conditions
+    (`STABILITY_MAX_DRIFT`, aucun tirage délié, `STABILITY_MIN_RANK_CORRELATION`), écrites une fois
+    pour la synchro (`served_index`) et le relevé (`manage.py unified_index`)."""
+    if not st:
+        return 'instable (non reliée sans ses ponts)'
+    drift = st.get('median_drift', float('inf'))
+    if not drift < STABILITY_MAX_DRIFT:
+        return f'instable (dérive médiane {drift:.2f} ≥ {STABILITY_MAX_DRIFT})'
+    if st.get('unlinked'):
+        return (f"instable (un retrait de ponts délie la famille dans {st['unlinked']} tirage(s) "
+                f"sur {st.get('repeats')})")
+    rho = st.get('median_rank_correlation')
+    if rho is None or rho < STABILITY_MIN_RANK_CORRELATION:
+        return (f'instable (corrélation de rangs médiane '
+                f"{'inconnue' if rho is None else f'{rho:.3f}'} < {STABILITY_MIN_RANK_CORRELATION})")
+    return ''
 
 
 def served_index(obs: List[dict], repeats: int = STABILITY_REPEATS) -> Tuple[dict, dict]:
     """L'indice SERVI au tirage (marche 2) : `({famille: {theta, se, range, drift}}, {famille:
     raison})`. Une famille n'est servie que reliée (au moins deux bancs), ancrée sur son groupe FIGÉ
-    (`ANCHORS` — au moins `ANCHOR_SIZE` de ses modèles et la moitié du groupe encore notés, sinon
-    l'unité aurait bougé : une version nouvelle) et STABLE (`STABILITY_MAX_DRIFT`). Toute autre est
-    nommée avec sa raison, et le tirage garde pour elle les étages des bancs tiers."""
+    ENTIER (`ANCHORS`) et STABLE (`stability_refusal`). Toute autre est nommée avec sa raison, et le
+    tirage garde pour elle les étages des bancs tiers — elle n'est jamais privée de tirage.
+
+    L'ancrage ENTIER (2026-12-20, décision de Fabien sur l'avis du concile : « si l'ancrage est
+    incomplet, la famille n'est plus servie ») : il fixe le zéro et l'unité de la famille ; un modèle
+    d'ancrage que les sources ne notent plus déplacerait l'unité sous la même version (écart 6 de la
+    revérification du 2026-12-20 — la règle d'avant tolérait la moitié). Un modèle NOUVEAU n'y touche
+    jamais : il n'est pas de l'ancrage, il reçoit sa capacité ou n'en a pas, et la famille reste
+    servie. Le relevé (`manage.py unified_index`) propose le nouvel ancrage, figé ensuite dans une
+    version (`INDEX_VERSION`)."""
     from .benchmark_sync import BRIDGE_MIN_PAIRS
     served, refused = {}, {}
     for family, rows in sorted(families(obs).items()):
@@ -582,14 +615,16 @@ def served_index(obs: List[dict], repeats: int = STABILITY_REPEATS) -> Tuple[dic
             refused[label] = 'ancrage non figé'
             continue
         present = [k for k in frozen if k in fitted['theta']]
-        if len(present) < max(ANCHOR_SIZE, (len(frozen) + 1) // 2):
-            refused[label] = f'ancrage figé absent ({len(present)}/{len(frozen)}) : version nouvelle'
+        if len(present) < len(frozen):
+            refused[label] = (f'ancrage figé incomplet ({len(present)}/{len(frozen)}) : '
+                              f'`manage.py unified_index` propose le nouveau, à figer dans une version')
             continue
         st = stability(rows, BRIDGE_MIN_PAIRS, repeats=repeats, anchor=frozen)
-        drift = st['median_drift'] if st else float('inf')
-        if not drift < STABILITY_MAX_DRIFT:
-            refused[label] = f'instable (dérive médiane {drift:.2f} ≥ {STABILITY_MAX_DRIFT})'
+        reason = stability_refusal(st)
+        if reason:
+            refused[label] = reason
             continue
+        drift = st['median_drift']
         theta = fitted['theta']
         served[label] = {'theta': theta, 'se': fitted['se'], 'drift': drift,
                          'range': [min(theta.values()), max(theta.values())]}
@@ -607,34 +642,87 @@ def entry_capacity(served: dict, source: dict, cat: str, entry: dict) -> Optiona
         return None
     return {'family': family_label(family), 'capacity': round(found['theta'][key], 4),
             'se': round(found['se'][key], 4), 'range': [round(v, 4) for v in found['range']],
-            'version': INDEX_VERSION}
+            'drift': round(found.get('drift') or 0.0, 4), 'version': INDEX_VERSION}
 
 
-def lot_capacities(pool) -> Tuple[str, dict, Optional[tuple]]:
-    """Ce que l'étage `unified` du tirage compare (`model_selector._quality_ladder`) : `(famille,
-    {id(m): capacité}, (bas, haut))` de la famille qui note le PLUS de modèles du lot ; `('', {},
-    None)` sans elle. Lit les capacités écrites par la synchro dans les bancs de chaque modèle
-    (`benchmark_meta['benchmarks']`, aussi la vue d'une tâche secondaire, `benchmark_sync.TaskNote`),
-    de la version courante seulement, jamais d'une note PÉRIMÉE. Deux familles qui notent autant de
-    modèles : rien ne dit laquelle croire (la langue du lot, par exemple), l'étage s'abstient — la
-    règle de l'échelle la plus partagée, écrite une fois (`benchmark_sync.most_covering`) ; la note
-    périmée, celle des étages inter-échelles (`benchmark_sync.is_retired`)."""
-    from .benchmark_sync import is_retired, most_covering
+def current_capacities(model) -> List[dict]:
+    """Les capacités que la synchro a écrites dans les bancs d'un modèle (`benchmark_meta
+    ['benchmarks'][…]['unified']`, aussi la vue d'une tâche secondaire, `benchmark_sync.TaskNote`), de
+    la version courante seulement, une par famille ; [] pour une note PÉRIMÉE (la règle des étages
+    inter-échelles, `benchmark_sync.is_retired`). La lecture du tirage (`lot_capacities`) et de la fiche
+    de qualité (`quality_facts`)."""
+    from .benchmark_sync import is_retired
+    if is_retired(model):
+        return []
+    out, seen = [], set()
+    for bench in (getattr(model, 'benchmark_meta', None) or {}).get('benchmarks') or []:
+        found = bench.get('unified') if isinstance(bench, dict) else None
+        # Une capacité par famille (la synchro les écrit TOUTES depuis la revérification du
+        # 2026-12-20) ; une seule, sous la forme de la première écriture, se lit pareil.
+        for u in (found if isinstance(found, list) else [found] if found else []):
+            if u.get('version') == INDEX_VERSION and u.get('family') not in seen:
+                seen.add(u.get('family'))
+                out.append(u)
+    return out
+
+
+def family_language(family: str) -> str:
+    """La langue d'une famille (`tâche/nature/langue`), '' pour une famille sans langue."""
+    parts = str(family or '').split('/')
+    return parts[2] if len(parts) > 2 else ''
+
+
+#: La règle d'ÉGALITÉ de l'étage (2026-12-20, décision de Fabien sur l'avis du concile — chapeau noir,
+#: k = 1) : deux capacités ne se distinguent pas quand leur écart reste sous le plus grand de leurs
+#: écarts-types ET de la dérive de leur famille (`stability`, ce qu'un retrait de ponts déplace un
+#: modèle). Une paire indiscernable se départage comme à la mesure WAMA : le moins coûteux reste,
+#: l'autre s'efface (`model_selector._without_costlier_twins`, décision du 2026-12-01) — jamais au
+#: hasard.
+TIE_FACTOR = 1.0
+
+
+class LotCapacities(NamedTuple):
+    """Ce que l'étage `unified` compare : la famille, `{id(m): capacité}`, les bornes de la famille
+    (`(bas, haut)`, None sans elle), et les paires `{frozenset({id(a), id(b)})}` indiscernables."""
+    family: str
+    values: dict
+    bounds: Optional[tuple]
+    ties: frozenset = frozenset()
+
+
+def lot_capacities(pool, language: str = '') -> LotCapacities:
+    """Ce que l'étage `unified` du tirage compare (`model_selector._quality_ladder`) : la famille qui
+    note le PLUS de modèles du lot, ses capacités (`current_capacities`), ses bornes et ses égalités
+    (`TIE_FACTOR`) ; vide sans elle.
+
+    `language` (2026-12-20, décision de Fabien : « c'est le modèle qui porte ses langues […] la card
+    n'a qu'à tirer les infos ») : la langue que la card déclare. Le modèle porte une capacité PAR
+    langue (une famille chacune) ; la langue de la card écarte les familles d'une autre langue, une
+    famille sans langue reste. Sans langue, deux familles qui notent autant de modèles : rien ne dit
+    laquelle croire, l'étage s'abstient — la règle de l'échelle la plus partagée, écrite une fois
+    (`benchmark_sync.most_covering`)."""
+    from .benchmark_sync import most_covering
     by_family: Dict[str, dict] = {}
-    bounds: Dict[str, tuple] = {}
+    entries: Dict[str, dict] = {}
     for m in pool:
-        if is_retired(m):
-            continue
-        for bench in (getattr(m, 'benchmark_meta', None) or {}).get('benchmarks') or []:
-            found = bench.get('unified') if isinstance(bench, dict) else None
-            # Une capacité par famille (la synchro les écrit TOUTES depuis la revérification du
-            # 2026-12-20) ; une seule, sous la forme de la première écriture, se lit pareil.
-            for u in (found if isinstance(found, list) else [found] if found else []):
-                if u.get('version') != INDEX_VERSION:
-                    continue
-                by_family.setdefault(u['family'], {}).setdefault(id(m), u['capacity'])
-                bounds[u['family']] = tuple(u['range'])
+        for u in current_capacities(m):
+            if language and family_language(u['family']) not in ('', language):
+                continue
+            by_family.setdefault(u['family'], {}).setdefault(id(m), u['capacity'])
+            entries.setdefault(u['family'], {}).setdefault(id(m), u)
     family = most_covering(by_family)
     if family is None:
-        return '', {}, None
-    return family, by_family[family], bounds.get(family)
+        return LotCapacities('', {}, None)
+    rows = entries[family]
+    ties = set()
+    ids = sorted(rows)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            ua, ub = rows[a], rows[b]
+            margin = TIE_FACTOR * max(float(ua.get('se') or 0), float(ub.get('se') or 0),
+                                      float(ua.get('drift') or 0), float(ub.get('drift') or 0))
+            if abs(float(ua['capacity']) - float(ub['capacity'])) < margin:
+                ties.add(frozenset((a, b)))
+    any_row = next(iter(rows.values()))
+    return LotCapacities(family, by_family[family], tuple(any_row['range']) if any_row.get('range')
+                         else None, frozenset(ties))

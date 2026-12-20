@@ -699,6 +699,24 @@ class UnifiedIndexStageTest(TestCase):
         self.assertEqual('unified', ladder.stage)
         self.assertEqual('a', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
 
+    def test_capacities_the_index_cannot_tell_apart_leave_the_cheaper_one(self):
+        """The TIES of the stage (`unified_index.TIE_FACTOR`, 2026-12-20, Fabien's decision on the
+        council's opinion) give way like those of the WAMA measure (`_without_costlier_twins`) :
+        0.05 apart under a standard error of 0.2, the heavier model steps aside, even at full quality —
+        never a draw at random ; a gap the index can tell still counts."""
+        from wama.model_manager.services.model_selector import _quality_ladder
+        heavy = self._rated('heavy', 1300.0, 'arena_elo_text_to_image', capacity=1.05)
+        light = self._rated('light', 1100.0, 'aa_elo_text_to_image', capacity=1.0)
+        heavy.vram_gb, light.vram_gb = 20.0, 6.0
+        self.assertEqual(frozenset({frozenset((id(heavy), id(light)))}), _quality_ladder([heavy, light]).ties)
+        report = {}
+        self.assertEqual('light', _best_by_vram([heavy, light], budget_gb=None, quality_intent=100,
+                                                report=report).model_key)
+        self.assertEqual(['heavy'], report['set_aside'])
+        heavy.benchmark_meta['benchmarks'][0]['unified']['capacity'] = 1.5
+        self.assertEqual('heavy', _best_by_vram([heavy, light], budget_gb=None,
+                                                quality_intent=100).model_key)
+
     def test_without_capacities_the_former_stages_decide_as_before(self):
         from wama.model_manager.services.model_selector import _quality_ladder
         lot = [self._rated('a', 1100.0, 'aa_elo_text_to_image'),

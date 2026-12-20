@@ -3484,6 +3484,10 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   bancs, étage `unified` de `model_selector._quality_ladder` avant les étages des bancs tiers.
   Chiffres, photo des tirages, cas déclencheur (non résolu : l'indice d'AA des LLM est une capacité,
   l'Arena une préférence) et restes ⏳ au domicile, `PROSPECTION_PIPELINE`, « Indice unifié ».
+  Complété le 2026-12-20 sur les décisions de Fabien (avis du concile) : stabilité à trois
+  conditions, ancrage figé entier, égalités (k = 1, le jumeau coûteux s'efface), langue de la card
+  au tirage (`select_model(language=)`, affinage `language`) ; fiche de qualité déclarée une fois
+  (`quality_facts`) et lue par la liste, l'assistant et la constellation — même domicile.
 - ⏳ **M7** (mesure interne des LLM, GPU) — cadré le 2026-12-20, non lancé. **Mesuré** sur
   l'historique (120 jours, 4 097 commits) : **381** correctifs touchent UN fichier de tests et un ou
   deux fichiers de code, sans autre fichier que `.py`/`.md` — par lignes de code changées : 67 de

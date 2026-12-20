@@ -429,8 +429,10 @@ class UnifiedCapacityWrittenTest(_SourcesFactices, TestCase):
                 patch.object(unified_index, 'served_index', return_value=self._served()):
             r = bs.synchronize(dry_run=False)
         meta = AIModel.objects.get(model_key='imager:flux2').benchmark_meta
+        # La dérive de la famille voyage avec la capacité (2026-12-20) : la règle d'égalité la lit.
         self.assertEqual([{'family': 'text-to-image/preference', 'capacity': 1.25, 'se': 0.2,
-                           'range': [-2.0, 1.5], 'version': unified_index.INDEX_VERSION}],
+                           'range': [-2.0, 1.5], 'drift': 0.1,
+                           'version': unified_index.INDEX_VERSION}],
                          meta['benchmarks'][0]['unified'])
         self.assertEqual({'text-to-image/preference': 1}, r['unified']['served'])
 
