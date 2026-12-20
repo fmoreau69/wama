@@ -237,12 +237,64 @@ class RangeCorrectionWiringTest(SimpleTestCase):
         src = inspect.getsource(mt.annotate_global_tracks)
         self.assertIn('measure_range_bias(', src)
         self.assertIn("'range_bias': range_bias", src)
-        self.assertIn("range_fix(ego, _rb_applied.get((pos, 'ground')))", src)
+        self.assertIn("range_fix(ego, _rb_applied.get((pos, 'ground')),", src)
         self.assertIn("range_fix(e, _rb_applied.get((pos, 'box')))", src)   # dans `_box_ego` (2026-12-19)
         from wama_lab.cam_analyzer import tasks
         task_src = inspect.getsource(tasks._run_global_tracking)
         self.assertIn("_cfg['range_bias']", task_src)
         self.assertIn("'config'] if _config_changed", task_src)
+
+    # ⚑ range_curve_same_pitch (2026-12-20) : une courbe sol apprise sous un autre tangage s'applique au
+    # point RAMENÉ sous ce tangage — mesuré sur 4da52df3, arrière jusqu'à 36 % trop loin sinon.
+    STORED = {'rear': {'reference': 'ground', 'pitch_deg': 17.5, 'ground': CURVE, 'box': CURVE},
+              'front': {'reference': 'ground', 'pitch_deg': 13.05, 'ground': CURVE},
+              'left': {'reference': 'ground', 'ground': CURVE, 'box': CURVE},     # d'avant : tangage inconnu
+              'roof': {'reference': 'box', 'box': CURVE}}                         # sans projection sol
+    HEIGHTS = {'rear': 2.4, 'front': 2.4, 'left': 2.4}
+
+    def test_a_ground_curve_learned_under_another_pitch_is_applied_to_the_point_brought_back(self):
+        applied, shifts, held = mt.range_curves_to_apply(
+            self.STORED, {'rear': 16.25, 'front': 13.05, 'left': 22.5}, self.HEIGHTS, same_pitch=True)
+        self.assertEqual(sorted(applied), [('front', 'ground'), ('left', 'box'), ('rear', 'box'),
+                                           ('rear', 'ground'), ('roof', 'box')],
+                         'la courbe de hauteur de boîte ne dépend pas du tangage')
+        self.assertEqual(shifts, {'rear': (2.4, 16.25, 17.5)}, 'au tangage inchangé, rien à ramener')
+        self.assertEqual(held, {'left': (None, 22.5)})
+        _, _, held = mt.range_curves_to_apply(self.STORED, {'rear': 16.25}, {}, same_pitch=True)
+        self.assertIn('rear', held, 'sans hauteur de caméra, rien ne ramène le point')
+
+    def test_the_point_brought_back_takes_the_far_error_off(self):
+        """Le cas mesuré : sous 16,25°, un point de l'arrière est placé plus loin que sous 17,5° ; ramené
+        sous 17,5° avant la courbe, il revient où la courbe sait le corriger."""
+        flat = [{'lo': 4.0, 'hi': 40.0, 'ratio': 1.0}]
+        _, fwd = mt.range_fix((0.0, 39.0), flat, (2.4, 16.25, 17.5))
+        self.assertLess(fwd, 30.0)
+        self.assertEqual((0.0, 39.0), mt.range_fix((0.0, 39.0), flat, None))
+        self.assertEqual((0.0, 90.0), mt.range_fix((0.0, 90.0), flat, (2.4, 16.25, 14.0)),
+                         'au-delà de l’horizon du tangage d’apprentissage : tel quel')
+
+    def test_without_the_switch_every_plausible_curve_applies_as_is(self):
+        applied, shifts, held = mt.range_curves_to_apply(self.STORED, {'rear': 16.25}, same_pitch=False)
+        self.assertEqual(sorted(applied), [('front', 'ground'), ('left', 'box'), ('left', 'ground'),
+                                           ('rear', 'box'), ('rear', 'ground'), ('roof', 'box')])
+        self.assertEqual((shifts, held), ({}, {}))
+        self.assertEqual(mt.range_curves_to_apply(None, {}, same_pitch=True), ({}, {}, {}))
+
+    def test_the_pitch_is_kept_with_the_curve_and_persisted_by_the_task(self):
+        f = {x.key: x for x in FEATURES}['range_curve_same_pitch']
+        self.assertEqual((f.default, f.scope), (False, 'compute'))
+        src = inspect.getsource(mt.annotate_global_tracks)
+        self.assertIn("same_pitch=_feat.get('range_curve_same_pitch', False))", src)
+        self.assertIn("_v['pitch_deg'] = _ref_pitch.get(_p)", src)
+        self.assertLess(src.index('_ref_pitch = {'), src.index('range_curves_to_apply('),
+                        'la courbe se juge contre le tangage de la projection de CE calcul')
+        self.assertIn("_rb_shift.get(pos))", src)
+        self.assertIn('shifts=_rb_shift)', src, 'le résiduel de contrôle ramène le point comme le placement')
+        self.assertIn("'range_curves_shifted': _rb_shift", src)
+        self.assertIn("'range_curves_held': _rb_held", src)
+        from wama_lab.cam_analyzer import tasks
+        task_src = inspect.getsource(tasks._run_global_tracking)
+        self.assertIn("('ground', 'box', 'objects', 'reference', 'pitch_deg')", task_src)
 
 
 class ObjectDimensionsTest(SimpleTestCase):

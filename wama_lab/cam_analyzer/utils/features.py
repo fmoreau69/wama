@@ -298,6 +298,19 @@ FEATURES = [
             "saisir pour une nouvelle vue caméra. Tracking à rejouer (deux fois la 1ʳᵉ fois).",
             default=False, scope='compute',
             processes=TRACKING),
+    Feature('range_curve_same_pitch', 'Courbe de portée gardée avec son tangage',
+            "La courbe de portée par projection sol (⚑ Distances corrigées par la portée) juge la projection "
+            "d'UN tangage : au loin, un degré déplace le point d'un quart de sa portée. Le tracking apprend "
+            "dans le même calcul le tangage par l'écartement des garés (⚑ Inclinaison des caméras) et la "
+            "courbe sous l'ancien tangage ; le calcul suivant appliquait les deux. Mesuré le 2026-12-20 sur "
+            "ENA_CASA_P97 : arrière placé jusqu'à 36 % trop loin. La courbe retient son tangage, et chaque "
+            "point projeté est RAMENÉ sous ce tangage avant d'être corrigé (géométrie du sol plat, hauteur "
+            "de la caméra) — attendre un tangage identique ne corrigerait presque jamais, il bouge d'un "
+            "calcul à l'autre. Une courbe d'avant le 2026-12-20 n'a pas de tangage retenu : elle attend la "
+            "suivante (dit en console). La courbe par hauteur de boîte ne dépend pas du tangage. Tracking à "
+            "rejouer deux fois. OFF = la courbe appliquée telle quelle, comportement historique.",
+            default=False, scope='compute',
+            processes=TRACKING),
     Feature('offset_pitch_calib', "Inclinaison des caméras par l'écartement des garés (mesure automatique)",
             "Une voiture garée ne bouge pas : sa distance à la trajectoire de la navette ne doit pas "
             "dépendre de la caméra qui la voit. À chaque calcul du tracking, on cherche pour chaque caméra "
@@ -593,7 +606,7 @@ FEATURE_FAMILIES = (
                    'auto_ground_calib', 'offset_pitch_calib', 'sam3_homography'),
                   "Où sont les caméras sur la navette, ce qu'elles voient et comment elles regardent le sol."),
     FeatureFamily('object_placement', 'Distances et placement des objets',
-                  ('range_correction', 'vehicle_center_placement', 'cut_box_inner_edge',
+                  ('range_correction', 'range_curve_same_pitch', 'vehicle_center_placement', 'cut_box_inner_edge',
                    'object_dimensions', 'far_object_height', 'depth_estimation',
                    'track_speed_unified'),
                   "Comment une détection devient une position au sol : distance, centre, taille réelle."),

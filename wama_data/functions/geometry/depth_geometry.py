@@ -134,6 +134,30 @@ def plane_pitch_height(normal, offset):
     return pitch_deg, height_m
 
 
+def ground_point_at_pitch(lateral_m, forward_m, height_m, from_pitch_deg, to_pitch_deg, *,
+                          min_depression_deg=0.5):
+    """Le point au sol que le MÊME pixel donnerait sous un autre tangage (caméra à `height_m` du sol,
+    sol plat, pitch > 0 vers le bas) : (latéral, avant) en mètres dans le repère horizontal de la
+    caméra, mesurés sous `from_pitch_deg`, rendus sous `to_pitch_deg`. Exact pour une projection sol
+    sténopé (le pixel est retrouvé, puis reprojeté) ; None si le rayon passe à moins de
+    `min_depression_deg` sous l'horizon d'un des deux tangages (au-delà, le sol n'est plus mesurable).
+
+    Sert à juger une mesure apprise sous un tangage contre une projection faite sous un autre (cam_analyzer,
+    ⚑ range_curve_same_pitch, 2026-12-20) : au loin, un degré y déplace le point d'un quart de sa portée."""
+    if forward_m is None or forward_m <= 0 or height_m is None or height_m <= 0:
+        return None
+    p0, p1 = math.radians(from_pitch_deg), math.radians(to_pitch_deg)
+    alpha = math.atan2(height_m, forward_m) - p0        # angle du rayon sous l'axe optique (y = tan α)
+    floor = math.radians(min_depression_deg)
+    if p0 + alpha < floor or p1 + alpha < floor:
+        return None
+    y = math.tan(alpha)
+    den0 = y * math.cos(p0) + math.sin(p0)              # = (hauteur / distance le long du rayon) / ‖(x, y, 1)‖
+    den1 = y * math.cos(p1) + math.sin(p1)
+    x = lateral_m * den0 / height_m
+    return (height_m * x / den1, height_m * (math.cos(p1) - y * math.sin(p1)) / den1)
+
+
 def anchor_depth_scale(height_fitted_m, height_ref_m, *, bounds=(0.1, 10.0)):
     """Facteur d'échelle d'une profondeur monoculaire, ancré sur la hauteur CONNUE de la caméra.
 

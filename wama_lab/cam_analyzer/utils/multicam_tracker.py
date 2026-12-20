@@ -640,12 +640,20 @@ def track_rolls(hist, *, min_m=OFF_ROAD_MOVING_M, min_ms=PARKED_SPEED_FLOOR_MPS)
     return dist >= min_m and speed >= min_ms
 
 
-def range_fix(ego, curve):
+def range_fix(ego, curve, shift=None):
     """⚑ range_correction : position caméra (latéral, longitudinal) dont la DISTANCE est corrigée par
     une courbe de biais (`placement_metrics.correct_range`) — la direction est gardée. Sans courbe : telle
-    quelle."""
+    quelle. `shift` = (hauteur, tangage de la projection, tangage d'apprentissage de la courbe) : le point
+    est d'abord ramené sous le tangage où la courbe a été apprise (⚑ range_curve_same_pitch) ; un point
+    que ce tangage ne voit pas au sol reste tel quel, sans correction."""
     if curve is None or ego is None:
         return ego
+    if shift is not None:
+        from wama_data.functions.geometry.depth_geometry import ground_point_at_pitch
+        moved = ground_point_at_pitch(ego[0], ego[1], *shift)
+        if moved is None:
+            return ego
+        ego = moved
     from wama_data.functions.geometry.placement_metrics import correct_range
     r = math.hypot(ego[0], ego[1])
     if r <= 0:
@@ -654,7 +662,7 @@ def range_fix(ego, curve):
     return (ego[0] * k, ego[1] * k)
 
 
-def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=None):
+def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=None, shifts=None):
     """Courbes de BIAIS DE DISTANCE de chaque caméra, mesurées sur les garés de CE calcul (2026-10-05,
     demande de Fabien : « le plus universel possible, par mesure automatisée — ne pas refaire ça à la
     main pour chaque nouvelle vue caméra »). Arbitre : un garé ne bouge pas (`placement_metrics.
@@ -664,11 +672,12 @@ def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=Non
     `per_cam` = {caméra: (largeur, hauteur, {image: DetectionFrame})} ; `parked` = gids des garés ;
     `projectors` = {caméra: GroundProjector} (la référence PROCHE ; sans projecteur, la hauteur de boîte
     sert de référence) ; `pose_at(image)` → (e, n, cap) de la navette ; `applied` = {(caméra, méthode):
-    courbe} appliquée pendant ce calcul — son résiduel (`<méthode>_corrige`) est le contrôle automatique.
+    courbe} appliquée pendant ce calcul — son résiduel (`<méthode>_corrige`) est le contrôle automatique ;
+    `shifts` = {caméra: (hauteur, tangage, tangage d'apprentissage)} ramène la projection sol au tangage
+    de sa courbe avant de l'appliquer, comme le placement (`range_fix`).
     Rend {caméra: {'objects', 'reference', 'ground', 'box', 'ground_corrige'?, 'box_corrige'?}}."""
-    from wama_data.functions.geometry.placement_metrics import (
-        correct_range, range_bias_curve, static_range_ratios)
-    applied = applied or {}
+    from wama_data.functions.geometry.placement_metrics import range_bias_curve, static_range_ratios
+    applied, shifts = applied or {}, shifts or {}
     parked = set(parked or ())
     out = {}
     for pos, (iw, ih, frames) in per_cam.items():
@@ -694,10 +703,11 @@ def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=Non
                 xv, yv = _cam_to_vehicle(ref[0], ref[1], g['yaw'])
                 re_, rn_ = ego_to_world(se, sn, sh, xv + g['mount'][0], yv + g['mount'][1])
                 ranges = {'ground': math.hypot(*ge) if ge else None, 'box': math.hypot(*pe) if pe else None}
-                for method in ('ground', 'box'):
+                for method, ego in (('ground', ge), ('box', pe)):
                     c = applied.get((pos, method))
-                    if c is not None and ranges[method] is not None:
-                        ranges[f'{method}_corrige'] = correct_range(ranges[method], c)
+                    if c is not None and ego is not None:
+                        fixed = range_fix(ego, c, shifts.get(pos) if method == 'ground' else None)
+                        ranges[f'{method}_corrige'] = math.hypot(*fixed)
                 obs.append((d['global_track_id'], ce, cn, re_, rn_, math.hypot(*ref), ranges))
         ratios, used = static_range_ratios(obs)
         if not used:
@@ -705,6 +715,47 @@ def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=Non
         out[pos] = {'objects': used, 'reference': 'ground' if gp is not None else 'box',
                     **{m: range_bias_curve(pairs) for m, pairs in ratios.items()}}
     return out
+
+
+#: Écart (°) sous lequel le tangage d'apprentissage d'une courbe de portée est celui en service.
+RANGE_CURVE_PITCH_TOL_DEG = 0.01
+
+
+def range_curves_to_apply(range_bias, pitches, heights=None, *, same_pitch=False):
+    """Courbes de portée à appliquer à CE calcul (⚑ range_correction), lues de `config['range_bias']`
+    = {caméra: {'ground', 'box', 'reference', 'pitch_deg'?}} ; `pitches` = {caméra: tangage de la
+    projection sol de ce calcul}, `heights` = {caméra: hauteur de la caméra (m)}. Une courbe s'applique si
+    elle est plausible (`range_curve_is_usable`).
+
+    Sous `same_pitch` (⚑ range_curve_same_pitch, 2026-12-20) : la courbe de projection SOL juge la
+    projection d'un tangage, et au loin un degré déplace le point d'un quart de sa portée. Mesuré sur
+    `4da52df3` : le tracking du 2026-10-29 a appris le tangage par l'écartement des garés ET la courbe sous
+    l'ancien tangage ; les deux appliqués ensemble placent l'arrière jusqu'à 36 % trop loin. Et ce tangage
+    bouge d'un calcul à l'autre (avant 13,05 ↔ 14,05°, droite 19 → 23,25° en cinq passages) : attendre un
+    tangage identique ne corrigerait presque jamais. Le point est donc RAMENÉ sous le tangage
+    d'apprentissage (`depth_geometry.ground_point_at_pitch`, sténopé sur sol plat) avant la courbe. Une
+    courbe sol dont le tangage d'apprentissage ou la hauteur est inconnu (d'avant le 2026-12-20) attend ;
+    la courbe de hauteur de boîte, qui ne dépend pas du tangage, s'applique toujours.
+    Rend ({(caméra, méthode): courbe}, {caméra: (hauteur, tangage, tangage d'apprentissage)} à ramener,
+    {caméra: (tangage d'apprentissage, tangage en service)} en attente)."""
+    from wama_data.functions.geometry.placement_metrics import range_curve_is_usable
+    heights = heights or {}
+    applied, shifts, held = {}, {}, {}
+    for pos, v in (range_bias or {}).items():
+        v = v or {}
+        for method in ('ground', 'box'):
+            curve = v.get(method)
+            if not (curve and range_curve_is_usable(curve)[0]):
+                continue
+            if same_pitch and method == 'ground':
+                learned, now, h = v.get('pitch_deg'), pitches.get(pos), heights.get(pos)
+                if learned is None or now is None or not h:
+                    held[pos] = (learned, now)
+                    continue
+                if abs(learned - now) > RANGE_CURVE_PITCH_TOL_DEG:
+                    shifts[pos] = (h, now, learned)
+            applied[(pos, method)] = curve
+    return applied, shifts, held
 
 
 #: Recherche d'inclinaison par l'écartement des garés : ±5° autour du tangage en service, par pas de 1°
@@ -924,15 +975,20 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # précédent (`measure_range_bias`, plus bas, sur ses garés) — par caméra et par méthode, sans rien à
     # saisir pour une nouvelle vue. Une courbe n'est appliquée que si elle est plausible
     # (`range_curve_is_usable` : rapports bornés, distance corrigée croissante).
-    from wama_data.functions.geometry.placement_metrics import range_curve_is_usable
-    _rb_applied = {}
+    # Tangage de la projection sol de CE calcul, par caméra — celle que la mesure de portée prend pour
+    # référence proche : retenu avec la courbe, il dit sous quel tangage elle a été apprise.
+    _gcal = (session.config or {}).get('ground_calib') or {}
+    _ref_pitch = {p: (_pitch_used.get(p) if p in _gproj else (_gcal.get(p) or {}).get('pitch_deg'))
+                  for p in _geo}
+    _rb_applied, _rb_shift, _rb_held = {}, {}, {}
     if _feat.get('range_correction', False):
-        for _pos, _v in (((session.config or {}).get('range_bias')) or {}).items():
-            for _m in ('ground', 'box'):
-                _c = (_v or {}).get(_m)
-                if _c and range_curve_is_usable(_c)[0]:
-                    _rb_applied[(_pos, _m)] = _c
-        logger.info('correction de portée (⚑ range_correction) : %s', sorted(_rb_applied) or 'aucune courbe')
+        _rb_applied, _rb_shift, _rb_held = range_curves_to_apply(
+            (session.config or {}).get('range_bias'), _ref_pitch,
+            {p: (_gcal.get(p) or {}).get('height_m') for p in _geo},
+            same_pitch=_feat.get('range_curve_same_pitch', False))
+        logger.info('correction de portée (⚑ range_correction) : %s ; ramenées au tangage d\'apprentissage : '
+                    '%s ; en attente : %s', sorted(_rb_applied) or 'aucune courbe', _rb_shift or 'aucune',
+                    _rb_held or 'aucune')
     # ⚑ object_dimensions (2026-12-18) : hauteur RÉELLE de chaque objet, apprise de près par la passe
     # « Dimensions des objets » (`utils/object_dimensions`) — son facteur RELATIF multiplie la distance
     # par la hauteur de boîte de CET objet ; la part commune à la caméra reste à ⚑ range_correction.
@@ -1023,7 +1079,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     ego = ground_ego(_gproj[pos], d.get('bbox'))
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(pos, 'homographie')
-                        ego = range_fix(ego, _rb_applied.get((pos, 'ground')))   # ⚑ range_correction
+                        ego = range_fix(ego, _rb_applied.get((pos, 'ground')),   # ⚑ range_correction
+                                        _rb_shift.get(pos))                     # ⚑ range_curve_same_pitch
                         if _far_h:                                                # ⚑ far_object_height
                             ego, _relayed = far_height_relay(ego, d.get('bbox'), (iw, ih), _box_ego)
                             if _relayed:
@@ -1899,7 +1956,11 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
         _meas_proj = {p: (_gproj.get(p) or ground_projector_for(session, p, _geo[p])) for p in _geo}
         range_bias = measure_range_bias(
             per_cam, stationary_gids, _geo, {p: gp for p, gp in _meas_proj.items() if gp is not None},
-            lambda fn: _shuttle_pose_at(sh_traj, fn / fps * scale + off), applied=_rb_applied)
+            lambda fn: _shuttle_pose_at(sh_traj, fn / fps * scale + off), applied=_rb_applied,
+            shifts=_rb_shift)
+        for _p, _v in range_bias.items():
+            # le tangage de la référence proche, retenu avec la courbe (⚑ range_curve_same_pitch le lit)
+            _v['pitch_deg'] = _ref_pitch.get(_p) if _v.get('reference') == 'ground' else None
         logger.info('[tracking 360°] biais de distance par portée : %s', {
             p: {m: [b['ratio'] for b in v[m]] for m in v if isinstance(v.get(m), list)}
             for p, v in range_bias.items()})
@@ -2081,6 +2142,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'far_height_used': _far_used if _far_h else None,
             # courbes de biais de distance de CE calcul (⚑ range_correction les applique au suivant)
             'range_bias': range_bias,
+            # ⚑ range_curve_same_pitch : courbes sol ramenées au tangage d'apprentissage, et celles en attente
+            # (tangage d'apprentissage ou hauteur inconnus)
+            'range_curves_shifted': _rb_shift,
+            'range_curves_held': _rb_held,
             # accord de distance entre caméras (métrique #5) — mesure seule
             'camera_agreement': camera_agreement,
             # tangage par caméra qui annule l'écart d'écartement des garés (⚑ offset_pitch_calib l'applique au suivant)

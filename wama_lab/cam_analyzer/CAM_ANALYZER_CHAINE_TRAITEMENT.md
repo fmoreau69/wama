@@ -1118,9 +1118,30 @@ elle. Rapport mesuré / vrai après la correction en service, au prochain Tracki
 15-20 / 20-25 / 25-30 / 30-40 m) : arrière sol **1,07 / 1,15 / 1,30 / 1,34 / 1,37 / 1,26** (trop loin
 jusqu'à 37 %, contre 1,03-1,10 dans les positions en base) ; droite sol 1,02 / 1,07 / 1,17, boîte
 0,87 / 0,90 / 0,85. Avant et gauche : 0,96-1,01. Les positions EN BASE (tracking du 29/10) ne sont pas
-touchées : droite sol corrigé 0,97 / 0,86 / 0,75 (trop près au loin), arrière 1,03-1,10. ⏳ Décision de
-Fabien : une courbe ne s'applique que sous le tangage sur lequel elle a été apprise (le retenir avec
-elle), sinon elle attend le calcul suivant.
+touchées : droite sol corrigé 0,97 / 0,86 / 0,75 (trop près au loin), arrière 1,03-1,10. Décision de
+Fabien (2026-12-20) : garder le tangage avec la courbe.
+✅ *Fait le même jour*, ⚑ `range_curve_same_pitch` (OFF par défaut) — `multicam_tracker.range_curves_to_apply`,
+`range_fix`, `depth_geometry.ground_point_at_pitch`. La courbe retient le tangage de sa projection
+(`config['range_bias'][caméra]['pitch_deg']`) ; sous un autre tangage, le point projeté est RAMENÉ sous ce
+tangage (même pixel, sol plat, hauteur de `ground_calib`) avant la courbe ; la courbe de hauteur de boîte
+s'applique toujours. *La première forme (attendre un tangage identique) a été mesurée et abandonnée* : le
+tangage par l'écartement des garés BOUGE d'un calcul à l'autre, courbes appliquées ou non (cinq passages
+neutralisés : avant 13,05 ↔ 14,05°, droite 19,0 → 21,5 → 19,0 → 20,5 → 20,25°, arrière 16,25 → 15,5°) —
+une courbe ne s'appliquait plus qu'un passage sur cinq. A/B de la forme retenue, trois passages
+neutralisés de la vraie `annotate_global_tracks` (écritures bloquées : 3 `bulk_update`), passage 1 = courbes
+du 29/10 avec le tangage où elles ont été apprises : arrière sol corrigé **1,12 / 0,97 / 1,00 / 1,02 /
+1,00 / 0,93** (contre 1,28 / 1,10 / 1,28 / 1,29 / 1,36 / 1,24 sans la bascule), puis 1,00-1,02 aux passages
+2 et 3 ; avant 0,94-1,00 au passage 3 sous un tangage passé de 13,05 à 13,55° ; arrière hors chaussée
+(#7, au-delà de 3 m) 25-40 m **17,9 → 6,3-10,0 %**, 40-80 m **18,0 → 11,6-12,9 %**. La droite reste sans
+référence au loin (sol jugé jusqu'à 15 m seulement ; une courbe de boîte à 2,74 sur une tranche maigre,
+écartée par `range_curve_is_usable` au passage suivant). Script : scratchpad `ab_shift.py`.
+⏳ **Le tangage par l'écartement des garés est MAL DÉTERMINÉ** (relevé ci-dessus, non corrigé) :
+`offset_pitch_search` s'arrête à ±1° d'un passage à l'autre sur une même session (grille de 1° puis
+±0,75° autour du meilleur point : l'écart médian des garés est plat près de son minimum, et l'ancre
+change avec sa propre courbe). Au loin, 1° vaut un quart de la portée — ⚑ `range_curve_same_pitch` en
+absorbe l'effet là où une courbe sol existe, pas au-delà de sa dernière tranche ni sur une caméra sans
+garés lointains (la droite) : la projection y suit le tangage du passage. À trancher : un critère d'arrêt (ne
+changer le tangage que si l'écart baisse franchement), ou une incertitude rendue avec le tangage.
 ⏳ Référence vraiment INDÉPENDANTE au loin : les façades IGN (BD TOPO, `geo.ign_vector.fetch_buildings`),
 mesurées par la même brique que la #8 (`reference_gap` sur les emprises de bâtiments) — il faut le pied
 des façades segmenté dans l'image (SAM3, invites déclarées au profil `sam3_markings_prompts`).

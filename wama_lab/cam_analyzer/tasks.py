@@ -2906,7 +2906,8 @@ def _run_global_tracking(session):
         if _rb:
             rs['range_bias'] = _rb
             _cfg = dict(session.config or {})
-            _cfg['range_bias'] = {p: {k: v[k] for k in ('ground', 'box', 'objects', 'reference') if k in v}
+            _cfg['range_bias'] = {p: {k: v[k] for k in ('ground', 'box', 'objects', 'reference', 'pitch_deg')
+                                      if k in v}
                                   for p, v in _rb.items()}
             session.config = _cfg
             _config_changed = True
@@ -2919,6 +2920,16 @@ def _run_global_tracking(session):
                          f"4-10…30-40 m : sol {_fmt(_v.get('ground'))} · hauteur de boîte {_fmt(_v.get('box'))}"
                          + (f" · après correction : sol {_fmt(_v['ground_corrige'])}" if _v.get('ground_corrige') else '')
                          + (f", boîte {_fmt(_v['box_corrige'])}" if _v.get('box_corrige') else ''))
+        # ⚑ range_curve_same_pitch : courbes sol ramenées au tangage où elles ont été apprises, et celles
+        # tenues à l'écart faute de connaître ce tangage — elles attendent la courbe apprise ici.
+        for _p, (_h, _now, _learned) in (_gt.get('range_curves_shifted') or {}).items():
+            _console(session.user_id,
+                     f"Courbe de portée {_p} : projection à {_now}° ramenée à {_learned}°, tangage où la "
+                     f"courbe a été apprise")
+        for _p, (_learned, _now) in (_gt.get('range_curves_held') or {}).items():
+            _console(session.user_id,
+                     f"Courbe de portée sol {_p} non appliquée : tangage d'apprentissage inconnu (courbe "
+                     f"d'avant le 2026-12-20) — la courbe apprise ici servira au suivant")
         # Accord de DISTANCE entre caméras (2026-10-05, métrique #5) : un objet vu par deux caméras doit
         # être placé au même endroit par les deux. Mesure seule, au résumé et en console.
         _ca = _gt.get('camera_agreement') or {}

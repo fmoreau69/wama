@@ -54,6 +54,42 @@ class PitchSignTest(SimpleTestCase):
         self.assertAlmostEqual(pitch, 8.0, delta=0.1)
 
 
+def level_ground_hit(x, y, pitch_down_deg, height_m):
+    """Point au sol (latéral, avant) du rayon de coordonnées normalisées (x, y) d'une caméra penchée,
+    par ROTATION explicite (axes de la caméra exprimés dans le repère niveau, comme
+    `synthetic_road_depth`) — sans la formule testée."""
+    th = math.radians(pitch_down_deg)
+    right, down, optical = (1.0, 0.0, 0.0), (0.0, math.cos(th), -math.sin(th)), (0.0, math.sin(th), math.cos(th))
+    ray = [x * right[i] + y * down[i] + optical[i] for i in range(3)]
+    t = height_m / ray[1]
+    return t * ray[0], t * ray[2]
+
+
+class GroundPointAtPitchTest(SimpleTestCase):
+    """`ground_point_at_pitch` (2026-12-20) : le même pixel sous un autre tangage."""
+
+    def test_the_same_pixel_lands_where_the_other_pitch_puts_it(self):
+        from wama_data.functions.geometry.depth_geometry import ground_point_at_pitch
+        for x, y in ((0.0, 0.05), (-0.8, 0.02), (0.6, 0.3), (1.2, -0.1)):
+            lat0, fwd0 = level_ground_hit(x, y, 19.0, 2.4)
+            lat1, fwd1 = level_ground_hit(x, y, 20.75, 2.4)
+            got = ground_point_at_pitch(lat0, fwd0, 2.4, 19.0, 20.75)
+            self.assertAlmostEqual(lat1, got[0], places=6)
+            self.assertAlmostEqual(fwd1, got[1], places=6)
+        lat, fwd = level_ground_hit(0.3, 0.1, 17.0, 2.4)
+        self.assertEqual((round(lat, 9), round(fwd, 9)),
+                         tuple(round(v, 9) for v in ground_point_at_pitch(lat, fwd, 2.4, 17.0, 17.0)))
+
+    def test_far_it_moves_a_lot_and_beyond_the_horizon_it_gives_up(self):
+        from wama_data.functions.geometry.depth_geometry import ground_point_at_pitch
+        _, near = ground_point_at_pitch(0.0, 5.0, 2.4, 17.5, 16.25)
+        _, far = ground_point_at_pitch(0.0, 30.0, 2.4, 17.5, 16.25)
+        self.assertLess(near / 5.0, 1.1)
+        self.assertGreater(far / 30.0, 1.3, 'au loin, 1,25° de tangage en moins éloigne le point d’un tiers')
+        self.assertIsNone(ground_point_at_pitch(0.0, 60.0, 2.4, 17.5, 14.0), 'rayon passé au-dessus de l’horizon')
+        self.assertIsNone(ground_point_at_pitch(0.0, None, 2.4, 17.5, 16.0))
+
+
 class VerticalFocalTest(SimpleTestCase):
     def test_the_vertical_focal_recovers_pitch_and_height_on_non_square_pixels(self):
         pitch, height = fit_camera_orientation(synthetic_road_depth(22.0, 2.4), FX, FY)
