@@ -59,6 +59,17 @@ class Command(BaseCommand):
             # Le PONT d'une note retirée (2026-12-05) : son estimation sur une échelle actuelle.
             self.stdout.write(f"  pont : {key} ≈ {value} ({scale}, estimée sur {pairs} modèles "
                               f"notés des deux côtés)")
+        unified = r.get('unified') or {}
+        if unified:
+            # L'INDICE UNIFIÉ (M8 marche 2, 2026-12-20) : ce que le tirage compare sur une seule
+            # échelle, et ce qu'il laisse aux étages des bancs, avec la raison — sans cette ligne,
+            # une famille écartée ne se lisait que dans le rapport (revérification du 2026-12-20).
+            served = ', '.join(f'{f} ({n})' for f, n in sorted((unified.get('served') or {}).items()))
+            self.stdout.write(f"Indice unifié servi : {served or 'aucune famille'}")
+            for family, reason in sorted((unified.get('refused') or {}).items()):
+                self.stdout.write(self.style.WARNING(f"  écartée {family} : {reason}"))
+            for name in unified.get('skipped') or []:
+                self.stdout.write(self.style.WARNING(f"  hors de l'indice : {name}"))
         if r['without_identity']:
             # Ces lignes ne tombaient dans AUCUN compteur avant le 2026-09-01 : le total
             # affiché était inférieur au catalogue examiné, sans que rien ne le signale.

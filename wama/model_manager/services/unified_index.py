@@ -53,8 +53,10 @@ INDEX_VERSION = 1
 #: Le seuil de STABILITÉ (décision 7, « le seuil se mesure ») : dérive MÉDIANE des capacités, en
 #: unités d'ancrage, quand on retire au hasard 30 % des notes communes (`stability`, 12 tirages).
 #: Proposé à la marche 1 et retenu le 2026-12-20 (Fabien : « continue le plan : M8 marche 2 ») :
-#: sous 0,5 se trouvent les transcriptions (0,18 et 0,44), l'image (0,14), l'édition (0,21) et la
-#: musique (0,19) ; la vidéo (8 modèles communs, ∞) reste en échelles à part.
+#: mesuré sur l'ancrage figé et les seules notes indépendantes, sous 0,5 se trouvent les
+#: transcriptions (en 0,18, fr 0,31), l'image (0,14), l'édition (0,21) et la musique (0,19) ; la
+#: vidéo (8 modèles communs) dérive à l'infini — un retrait délie ses deux bancs — et reste en
+#: échelles à part (texte→vidéo valait 0,39 à la marche 1, sur l'ancrage DÉRIVÉ, toutes notes).
 STABILITY_MAX_DRIFT = 0.5
 STABILITY_REPEATS = 12
 
@@ -615,23 +617,24 @@ def lot_capacities(pool) -> Tuple[str, dict, Optional[tuple]]:
     (`benchmark_meta['benchmarks']`, aussi la vue d'une tâche secondaire, `benchmark_sync.TaskNote`),
     de la version courante seulement, jamais d'une note PÉRIMÉE. Deux familles qui notent autant de
     modèles : rien ne dit laquelle croire (la langue du lot, par exemple), l'étage s'abstient — la
-    règle de l'échelle la plus partagée (`benchmark_sync.most_shared_scale`)."""
-    from .benchmark_sync import STALE_KEY
+    règle de l'échelle la plus partagée, écrite une fois (`benchmark_sync.most_covering`) ; la note
+    périmée, celle des étages inter-échelles (`benchmark_sync.is_retired`)."""
+    from .benchmark_sync import is_retired, most_covering
     by_family: Dict[str, dict] = {}
     bounds: Dict[str, tuple] = {}
     for m in pool:
-        meta = getattr(m, 'benchmark_meta', None) or {}
-        if meta.get(STALE_KEY):
+        if is_retired(m):
             continue
-        for bench in meta.get('benchmarks') or []:
-            u = bench.get('unified') if isinstance(bench, dict) else None
-            if not u or u.get('version') != INDEX_VERSION:
-                continue
-            by_family.setdefault(u['family'], {}).setdefault(id(m), u['capacity'])
-            bounds[u['family']] = tuple(u['range'])
-    if not by_family:
+        for bench in (getattr(m, 'benchmark_meta', None) or {}).get('benchmarks') or []:
+            found = bench.get('unified') if isinstance(bench, dict) else None
+            # Une capacité par famille (la synchro les écrit TOUTES depuis la revérification du
+            # 2026-12-20) ; une seule, sous la forme de la première écriture, se lit pareil.
+            for u in (found if isinstance(found, list) else [found] if found else []):
+                if u.get('version') != INDEX_VERSION:
+                    continue
+                by_family.setdefault(u['family'], {}).setdefault(id(m), u['capacity'])
+                bounds[u['family']] = tuple(u['range'])
+    family = most_covering(by_family)
+    if family is None:
         return '', {}, None
-    ranked = sorted(by_family, key=lambda f: -len(by_family[f]))
-    if len(ranked) > 1 and len(by_family[ranked[0]]) == len(by_family[ranked[1]]):
-        return '', {}, None
-    return ranked[0], by_family[ranked[0]], bounds.get(ranked[0])
+    return family, by_family[family], bounds.get(family)

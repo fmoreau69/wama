@@ -183,7 +183,10 @@ unique** → **valeur sur une échelle COMMUNE** (ajouté le 2026-10-30, décisi
 porteurs différents, mais une échelle que tout le lot mesuré porte aussi — l'Arena derrière un
 porteur AA ; la synchro écrit toutes les échelles d'un modèle, `benchmark_meta['scales']`, lues par
 `benchmark_sync.common_scale_values`) → **rang centile (inter-échelles)** → a priori → VRAM (local
-seulement). Le rang vient
+seulement). → *Depuis le 2026-12-20 (M8 marche 2, §10.13) : l'**indice unifié** s'insère après le
+sous-indice — la capacité tirée des notes brutes de tous les bancs d'une famille servie, sur un
+ancrage figé (`unified_index.lot_capacities`, étage `unified`) ; les étages ci-dessus restent pour
+les familles qu'il ne sert pas (`PROSPECTION_PIPELINE`, « Indice unifié »).* Le rang vient
 APRÈS la valeur brute, jamais avant : à échelle unique, le score exact dit plus que le rang. Il
 ne perd personne au passage (il est écrit en même temps que `benchmark_index`, donc il couvre
 le même sous-ensemble). ⚠ Ses deux réserves restent entières et se redisent partout où il
@@ -3471,7 +3474,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   ⚠ Discipline git : `af7dc5ee3` (M9) a emporté `set_overlay_layers` de `wama/tool_api.py`, travail
   d'une autre instance (commité par elle une minute après dans `4a191c099` pour le reste) —
   historique non réécrit (le push est à Fabien), signalé.
-- ✅ **M8** — marche 1 (2026-12-20, lecture seule) : la nature déclarée par source
+- ✅ **M8** (marches 1 et 2 ; restes ⏳ — ⚠ la marche M8 de ce chantier, l'indice unifié, n'est
+  PAS la méthode « M8 — A/B humain » du §2, relevé par la revérification du 2026-12-20) — marche 1 (2026-12-20, lecture seule) : la nature déclarée par source
   (`benchmark_sync.NATURES`, `source_nature`) et la langue par catégorie (bancs de transcription) ;
   l'ajustement `unified_index` (notes brutes à l'échelle logit, capacité par modèle, difficulté et
   pente par banc, intervalles), les bancs qui ne collent pas SIGNALÉS, la stabilité mesurée ; relevé

@@ -686,6 +686,18 @@ class UnifiedIndexStageTest(TestCase):
         self.assertEqual({id(lot[0]): 0.4, id(lot[1]): 1.1}, ladder.values)
         self.assertEqual((-3.0, 2.0), ladder.bounds)
         self.assertEqual('b', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
+        self.assertEqual('text-to-image/preference', ladder.restriction,
+                         'the forecast says which family ranked the lot')
+
+    def test_on_one_bench_the_unified_capacity_still_ranks_first(self):
+        """Décision 8 : the capacity REPLACES the single-bench stage — on one scale too, where the
+        bench stage would rank on its own (the capacities here invert the raw notes)."""
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = [self._rated('a', 1100.0, 'aa_elo_text_to_image', capacity=1.1),
+               self._rated('b', 1300.0, 'aa_elo_text_to_image', capacity=0.4)]
+        ladder = _quality_ladder(lot)
+        self.assertEqual('unified', ladder.stage)
+        self.assertEqual('a', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
 
     def test_without_capacities_the_former_stages_decide_as_before(self):
         from wama.model_manager.services.model_selector import _quality_ladder

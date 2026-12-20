@@ -585,7 +585,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/benchmark_sync.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Signal qualité « BENCHMARK TIERS CONFRONTÉ » — 2e étage de l'échelle des signaux.
-- **API publique** (36) :
+- **API publique** (37) :
   - `class SourceUnavailable(Exception)` — Réseau/clé/format absents — la source est SKIPPÉE, jamais un score partiel inventé.
   - `aa_scale(spec: dict, version=None) -> str` — L'échelle d'une catégorie AA, VERSIONNÉE quand la réponse déclare la version de son indice.
   - `load_aa()` — {'categorie': [{'nom','slug','valeur','echelle','identite'}]} ; motifs par catégorie.
@@ -598,6 +598,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `load_mteb()` — {'embedding': [{'nom','slug','score','identite','taches','revision'}]} depuis le dépôt
   - `benchmarks_comparable(pool) -> bool` — Vrai si les `benchmark_index` du lot peuvent être ORDONNÉS entre eux.
   - `most_shared_scale(pool) -> tuple` — `(échelle, valeurs ordonnables)` de l'échelle qui note le PLUS de modèles du lot — au moins
+  - `most_covering(groups: dict)` — La clé du groupe `{clé: {id(m): valeur}}` qui couvre le PLUS de modèles du lot — au moins
   - `common_scale_values(pool) -> dict` — `{id(m): valeur ordonnable}` sur la première échelle (priorité des sources) que TOUT le lot
   - `common_scale(pool) -> tuple` — `(échelle, sens, valeurs)` de `common_scale_values` — l'échelle retenue dite avec ses valeurs,
   - `scale_population_bounds(pool, scale=None)` — Bornes ORDONNABLES (plus haut = meilleur) de la population d'une échelle, lues sur le lot :

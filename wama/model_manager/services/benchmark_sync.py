@@ -1376,12 +1376,22 @@ def most_shared_scale(pool) -> tuple:
         for scale, value, direction in entries:
             found.setdefault((scale, direction), {})[id(m)] = (
                 -float(value) if direction == 'lower' else float(value))
-    ranked = sorted(found.items(), key=lambda entry: len(entry[1]), reverse=True)
-    if not ranked or len(ranked[0][1]) < 2 or (len(ranked) > 1
-                                               and len(ranked[1][1]) == len(ranked[0][1])):
+    best = most_covering(found)
+    if best is None:
         return None, {}
-    (scale, _direction), values = ranked[0]
-    return scale, values
+    return best[0], found[best]
+
+
+def most_covering(groups: dict):
+    """La clé du groupe `{clé: {id(m): valeur}}` qui couvre le PLUS de modèles du lot — au moins
+    deux, et plus que tout autre ; None sinon (à égalité, rien ne dit lequel croire). Une seule
+    écriture de la règle, lue par l'échelle la plus partagée (`most_shared_scale`) et par la famille
+    de l'indice unifié qu'un lot compare (`unified_index.lot_capacities`, 2026-12-20)."""
+    ranked = sorted(groups, key=lambda key: len(groups[key]), reverse=True)
+    if not ranked or len(groups[ranked[0]]) < 2 or (
+            len(ranked) > 1 and len(groups[ranked[1]]) == len(groups[ranked[0]])):
+        return None
+    return ranked[0]
 
 
 def common_scale_values(pool) -> dict:
@@ -1887,7 +1897,7 @@ def leaderboard_repos(cache: str = 'read'):
                              'value': float(value), 'direction': _direction(source, e),
                              'scale': source['scale'](e, cat), 'source': source['key'],
                              'source_label': source['label'],
-                             'provenance': e.get('provenance') or source.get('provenance')})
+                             'provenance': entry_provenance(source, e)})
             if not rows:
                 continue
             # Une échelle porte un sens UNIQUE (même jeu, même métrique) : le premier le dit.
@@ -2043,11 +2053,13 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None, unified=No
             carrier, carried = s, chosen
     benchmark['value'], benchmark['scale'] = value, scale
     benchmark['scales'] = scales
-    # La CAPACITÉ à l'indice unifié (M8 marche 2, 2026-12-20) : de toutes les sources qui l'apparient,
-    # la plus précise (le plus petit écart-type) — deux familles (capacité, préférence) peuvent noter
-    # la même catégorie ; une seule capacité par banc, comme une seule valeur porteuse.
+    # Les CAPACITÉS à l'indice unifié (M8 marche 2, 2026-12-20) : une par famille qui apparie le
+    # modèle, la plus précise d'abord (le plus petit écart-type). Deux familles (capacité, préférence)
+    # peuvent noter la même catégorie — les LLM, AA et l'Arena : n'en garder qu'une rendait « sans
+    # note » le modèle d'un lot que l'AUTRE famille classe (`unified_index.lot_capacities` choisit
+    # la famille du lot ; revérification du 2026-12-20).
     if capacities:
-        benchmark['unified'] = min(capacities, key=lambda u: (u['se'], u['family']))
+        benchmark['unified'] = sorted(capacities, key=lambda u: (u['se'], u['family']))
     # FIABILITÉ, déclarée et tracée (2026-10-10) : COMMENT la valeur a été rattachée au modèle
     # (égalité confirmée, dépôt exact, ou famille + version) et QUI l'a produite — la source le
     # déclare, une entrée peut le préciser (classements HF : `verified` ou auto-déclaré).
@@ -2336,8 +2348,10 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
     # stables ; les autres sont nommées au rapport avec leur raison. Un échec du calcul ne prive
     # pas la synchro de ses notes : il est dit, et aucune capacité n'est écrite.
     from . import unified_index
+    skipped = []                # une source absente cette nuit, une catégorie sans unité : nommées
     try:
-        served, refused = unified_index.served_index(unified_index.observations(loaded=sources))
+        served, refused = unified_index.served_index(
+            unified_index.observations(missing=skipped, loaded=sources))
     except Exception as e:  # noqa: BLE001 — le calcul de l'indice ne fait pas échouer la synchro
         logger.exception('[benchmark_sync] indice unifié non calculé')
         served, refused = {}, {'*': f'{type(e).__name__}: {e}'}
@@ -2357,7 +2371,7 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
                'bridged': [],
                # L'indice unifié : `{famille: modèles}` servies, `{famille: raison}` écartées.
                'unified': {'served': {label: len(f['theta']) for label, f in served.items()},
-                           'refused': refused}}
+                           'refused': refused, 'skipped': skipped}}
     populations = {}            # {échelle: (population, valeur, sens)} : le rang d'une note pontée
     retired = []                # les lignes qui gardent une note retirée : candidates à un pont
     today = timezone.now().date().isoformat()

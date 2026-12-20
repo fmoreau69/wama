@@ -340,6 +340,10 @@ def _restriction_label(ladder) -> str:
     `USAGE_PROFILES`) ; '' pour la mesure entière ou une famille (non dite, comme avant)."""
     from .internal_quality import USAGE_TAG
     restriction = getattr(ladder, 'restriction', '') or ''
+    if getattr(ladder, 'stage', '') == 'unified' and restriction:
+        # La FAMILLE de l'indice unifié qui a classé le lot (`unified_index.family_label`) : un lot
+        # de transcription se classe en anglais OU en français, et la prévision le dit.
+        return f', {restriction}'
     if not restriction.startswith(USAGE_TAG):
         return ''
     from wama.common.manifests.builtin.dataset import USAGE_PROFILES
@@ -371,7 +375,8 @@ class QualityLadder(NamedTuple):
     #: — ce qui rend le seuil de qualité lisible (`_below_quality_floor`).
     direction: str = ''
     #: La part de la mesure interne retenue : une famille, `usage:<usage>` (`internal_quality.
-    #: usage_tag`), '' pour la mesure entière — la prévision dit sur quoi le tirage a classé.
+    #: usage_tag`), '' pour la mesure entière ; à l'étage `unified`, la famille de l'indice qui a
+    #: classé le lot — la prévision dit sur quoi le tirage a classé.
     restriction: str = ''
 
 
@@ -421,12 +426,12 @@ def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadd
     # de qualité : elle ne prend la place de personne.
     single = None
 
-    def stage(values, name, bounds=None):
+    def stage(values, name, bounds=None, restriction=''):
         nonlocal single
         if len(values) >= 2:
-            return QualityLadder(values, False, name, bounds)
+            return QualityLadder(values, False, name, bounds, restriction=restriction)
         if values and single is None:
-            single = QualityLadder(values, False, name, bounds)
+            single = QualityLadder(values, False, name, bounds, restriction=restriction)
         return None
 
     if family:
@@ -448,8 +453,8 @@ def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadd
     # Une famille non servie (non reliée, instable : la vidéo, les LLM) n'y entre pas, et les étages
     # suivants la classent comme avant. La mesure interne passe toujours devant.
     from .unified_index import lot_capacities
-    _unified_family, capacities, unified_bounds = lot_capacities(batch)
-    ladder = stage(capacities, 'unified', unified_bounds)
+    unified_family, capacities, unified_bounds = lot_capacities(batch)
+    ladder = stage(capacities, 'unified', unified_bounds, unified_family)
     if ladder:
         return ladder
 

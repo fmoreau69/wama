@@ -272,5 +272,20 @@ class LotCapacitiesTest(SimpleTestCase):
     def test_another_version_and_a_stale_note_are_never_read(self):
         v = ui.INDEX_VERSION
         lot = [self._model(('t/en', 1.0, v - 1)), self._model(('t/en', 0.5, v), stale=True),
-               self._model(('t/en', 0.1, v))]
-        self.assertEqual({id(lot[2]): 0.1}, ui.lot_capacities(lot)[1])
+               self._model(('t/en', 0.1, v)), self._model(('t/en', 0.3, v))]
+        self.assertEqual({id(lot[2]): 0.1, id(lot[3]): 0.3}, ui.lot_capacities(lot)[1])
+
+    def test_one_bench_rated_by_two_families_counts_in_both(self):
+        """The synchronisation writes ONE capacity per family of a bench (a LLM : AA capacity and
+        Arena preference) ; the lot's family reads it even when it is not the most precise."""
+        v = ui.INDEX_VERSION
+
+        def both(pref, cap):
+            u = lambda f, c, se: {'family': f, 'capacity': c, 'se': se, 'range': [-3, 3], 'version': v}
+            return type('Model', (), {'benchmark_meta': {'benchmarks': [
+                {'category': 'llm', 'unified': [u('l/capacity', cap, 0.1), u('l/preference', pref, 0.3)]}]}})()
+
+        lot = [both(0.5, 1.0), self._model(('l/preference', 0.2, v)), self._model(('l/preference', 0.9, v))]
+        family, values, _bounds = ui.lot_capacities(lot)
+        self.assertEqual('l/preference', family)
+        self.assertEqual({id(lot[0]): 0.5, id(lot[1]): 0.2, id(lot[2]): 0.9}, values)

@@ -7585,17 +7585,25 @@ M8 marche 2 » ; le seuil proposé à la marche 1 est donc retenu) :
   fois pour les deux lectures inter-échelles).
 - **Écrit par la synchro, lu par le tirage** : `synchronize` calcule l'indice servi sur les sources
   qu'elle vient de lire (≈ 5 s ; un échec est journalisé et n'ôte aucune note) et écrit dans chaque
-  banc apparié `unified = {family, capacity, se, range, version}` (la source la plus précise si
-  deux familles notent la catégorie) ; l'étage `unified` de `model_selector._quality_ladder`, avant
-  « banc unique / échelle commune / centile / échelle la plus partagée », classe le lot sur la
-  famille qui en note le plus de modèles (`lot_capacities` ; deux familles à égalité : il
-  s'abstient). Les étages remplacés restent pour ce que l'indice ne sert pas.
+  banc apparié `unified = [{family, capacity, se, range, version}, …]`, une capacité par famille
+  qui note la catégorie, la plus précise d'abord ; `manage.py sync_benchmarks` dit les familles
+  servies, écartées (avec leur raison) et les sources laissées hors de l'indice. L'étage `unified`
+  de `model_selector._quality_ladder`, avant « banc unique / échelle commune / centile / échelle la
+  plus partagée », classe le lot sur la famille qui en note le plus de modèles (`lot_capacities`,
+  règle `benchmark_sync.most_covering`, partagée avec l'échelle la plus partagée : au moins deux,
+  deux familles à égalité → il s'abstient) ; la prévision dit la famille (`QualityLadder.
+  restriction`). Les étages remplacés restent pour les lots que l'indice ne couvre pas ; dans un lot
+  qu'il couvre EN PARTIE, un modèle noté hors de la famille du lot (banc à part, note
+  auto-déclarée, note retirée pontée) y est « sans note » et jugé par `unrated_verdicts` — la règle
+  de l'échelle la plus partagée (effet mesuré nul le 2026-12-20).
 
 **Mesuré le 2026-12-20** (synchro réelle, sources en cache, 264 lignes appariées) : servies
 `transcription/capacity/en` (60 modèles, dérive 0,18), `transcription/capacity/fr` (57, 0,31 —
 0,44 avec les deux notes auto-déclarées de Linagora), `text-to-image/preference` (107, 0,14),
 `image-to-image/preference` (80, 0,21), `text-to-music/preference` (19, 0,19) ; écartées : la
-vidéo (instable), l'OCR (toutes ses notes sont auto-déclarées), les LLM, le TTS, la vision,
+vidéo (instable : dérive infinie sur l'ancrage figé, un retrait délie ses deux bancs — 0,39 à la
+marche 1 pour texte→vidéo, sur l'ancrage dérivé et toutes notes), l'OCR (toutes ses notes sont
+auto-déclarées), les LLM, le TTS, la vision,
 l'embedding (un seul banc). 71 bancs du catalogue portent une capacité. **Photo des tirages**
 (`draw_snapshot`, 5 472 tirages, même base, étage neutralisé puis actif) : **0 choix changé** ; 48
 tirages de transcription passent de `percentile` à `unified`, avec le même modèle (lot du
@@ -7619,3 +7627,22 @@ noté par l'indice (flux-1-dev) : l'étage ne compare rien et passe la main.
   aucune égalité (`ties`, réservées à la mesure interne) ;
 - **les LLM** (cas déclencheur) : une seule famille de capacité, un seul banc (AA) — une seconde
   source de capacité ou la mesure interne (M7) ; **la vidéo** : 8 modèles communs, instable.
+
+⏳ **Et relevés par le relecteur à contexte neuf de la même revérification** (confirmés au code ; les
+écarts de forme sont réglés : une capacité par famille, règle d'égalité et note périmée lues à leur
+domicile, place de l'étage gardée par un test, familles dites par `sync_benchmarks`, famille dite
+par la prévision, provenance de `leaderboard_repos` par `entry_provenance`) :
+- **la TÂCHE du lot** : `lot_capacities` lit les bancs de tous les métiers d'un modèle de tâche
+  principale (seule la vue `TaskNote` d'une tâche secondaire est restreinte) ; `_quality_ladder` ne
+  reçoit pas la tâche. Mesuré le 2026-12-20 : 14 modèles portent deux familles, toutes deux de
+  transcription (en, fr) — c'est le reste « langue du lot » ; aucun ne mêle deux tâches. À régler
+  avec lui : la tâche et la langue passées au tirage ;
+- **l'ancrage figé à moitié présent** : la famille reste servie tant qu'elle note `ANCHOR_SIZE`
+  modèles et la moitié de l'ancrage, mais l'ajustement se normalise sur les SEULS présents — le zéro
+  et l'unité bougent sous la même `INDEX_VERSION`, alors qu'une capacité recopiée d'une nuit où sa
+  source manquait garde l'ancienne. Mesurer le décalage (ajustement avec et sans les absents sur
+  les présents communs) et le borner, ou servir sur l'ancrage COMPLET seulement : décision à prendre ;
+- **pas d'historique des capacités** (`HISTORY_KEY` ne garde que les échelles) : la décision 6
+  (« une capacité ne bouge que si l'on apprend du neuf ») n'a pas de trace dans le temps ;
+- l'unité « percent » de `hf_bench` et des tableaux d'auteurs est déclarée pour toute la source,
+  sans vérification par banc (non lue aujourd'hui : leurs notes ne sont pas indépendantes).
