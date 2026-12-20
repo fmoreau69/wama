@@ -64,10 +64,25 @@ class TacheDeclareeTest(TestCase):
         self.assertNotIn('work_image', ocr.get('inputs_optional') or [])
         self.assertEqual(['work_file'], ocr['inputs_required'])
 
-    def test_une_specialite_declaree_survit_a_la_decouverte(self):
+    def test_a_translator_is_of_the_translation_task_and_a_chat_model_translates_as_secondary(self):
+        """2026-12-20 (Fabien, the `translation` task): translategemma was a `text-generation` model
+        marked by a SPECIALITY that kept it out of the generalist pool. It now carries the task, its
+        category (`nlp`) keeps it out of the chat draws, and the speciality is written EMPTY — the
+        sync merges key by key, the old value would have survived and kept it out of the task's
+        draw. Every chat model lists translation among its tasks, after its principal one."""
         caps = self._caps('translategemma:12b', {'completion', 'vision'})
-        self.assertEqual(('text-generation', 'translation'),
-                         (caps['task'], caps.get('specialisation')))
+        self.assertEqual(('translation', ['translation'], ''),
+                         (caps['task'], caps['tasks'], caps['specialisation']))
+        self.assertEqual(ModelType.NLP, _type_ollama(caps['task']))
+        chat = self._caps('qwen3:8b', {'completion'})
+        self.assertEqual(['text-generation', 'translation'], chat['tasks'])
+        seeing = self._caps('qwen3.8:latest', {'completion', 'vision'})
+        self.assertEqual(['text-generation', 'translation', 'captioning', 'ocr'], seeing['tasks'])
+        # Counter-checks: an OCR or an embedding model translates nothing; an undeclared family
+        # gets no speciality key at all.
+        for name, raw in (('glm-ocr:latest', {'completion', 'vision'}), ('bge-m3:latest', {'embedding'})):
+            self.assertNotIn('translation', self._caps(name, raw).get('tasks') or [], name)
+        self.assertNotIn('specialisation', chat)
 
     def test_la_categorie_est_un_membre_de_l_enum_pas_une_chaine(self):
         """Le sync lit `.value` : une chaîne le faisait échouer en silence (mesuré le 16/09)."""

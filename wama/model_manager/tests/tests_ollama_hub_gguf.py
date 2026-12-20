@@ -568,7 +568,7 @@ class ProposalCapabilitiesTest(SimpleTestCase):
         # go, and so do the tasks its sight opened (2026-12-18, `models.MODALITY_TASKS`).
         from wama.model_manager.models import default_inputs_for
         before = p.card_facts('image-text-to-text', ['conversational'])['capabilities']
-        self.assertEqual(['text-generation', 'captioning', 'ocr'], before['tasks'])
+        self.assertEqual(['text-generation', 'translation', 'captioning', 'ocr'], before['tasks'])
         after = p._task_capabilities(before, 'ocr')
         self.assertEqual(default_inputs_for('ocr').get('inputs_required'),
                          after.get('inputs_required'))

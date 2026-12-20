@@ -311,8 +311,10 @@ class TranslateDocumentTest(SimpleTestCase):
 
 
 class TranslationIsDeclaredNotWrittenTest(SimpleTestCase):
-    """The translation SPECIALITY is declared on the schema (`options_resolution`), read by the
-    draw and by the `codegen` role — never passed by hand in a glue."""
+    """The translation is declared on the schema, read by the draw and by the `codegen` role — never
+    passed by hand in a glue. Since 2026-12-20 the Translator's select declares the TASK
+    (`options_query.task`, `ModelTask.TRANSLATION`) instead of the speciality: a generalist with a
+    note for the task may enter the draw; the speciality refinement stays a generic key."""
 
     def test_the_declared_speciality_reaches_the_draw_as_a_single_value(self):
         from wama.common.utils import auto_model
@@ -327,12 +329,12 @@ class TranslationIsDeclaredNotWrittenTest(SimpleTestCase):
         from wama.common.tests.tests_dev_ai_bridge import _charger
         codegen = _charger('run_codegen')
         llm_model = [{'manifest_kind': 'model', 'body': {'identity': {'model_type': 'llm'}}}]
-        select = {'name': 'model', 'options_resolution': {'specialization': 'translation'}}
+        select = {'name': 'model', 'options_query': {'task': 'translation'}}
         man = {'body': {'params': {'schemas': {'P': [select]}}}}
         bricks = [names for _key, names in codegen._triggered(llm_model, man)]
         self.assertIn(('translate_text', 'translate_document'), bricks)
         self.assertNotIn(('chat_with_catalog_model',), bricks)
-        # Counter-proof : without the declared speciality, the bare LLM call is what it sees.
+        # Counter-proof : without the declared task, the bare LLM call is what it sees.
         plain = {'body': {'params': {'schemas': {'P': [{'name': 'model'}]}}}}
         self.assertEqual([('chat_with_catalog_model',)],
                          [names for _key, names in codegen._triggered(llm_model, plain)])

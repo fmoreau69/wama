@@ -31,6 +31,11 @@ class ModelType(models.TextChoices):
     # range `token-classification` ; aucun type existant ne convenait : `embedding` aurait fait
     # entrer ces détecteurs dans le relevé des vectoriseurs (`benchmark_sync._mteb_markers`),
     # `llm` produit du texte, ces modèles n'en produisent pas.
+    # Et la TRADUCTION (2026-12-20, décision de Fabien : la tâche `translation`) — Hugging Face la
+    # range aussi en NLP. Un TRADUCTEUR spécialisé (translategemma) produit du texte, mais il n'est
+    # pas un modèle de conversation : rangé en `llm`, il entrerait dans tous les tirages
+    # `model_type: llm` (assistant, résumés). Les généralistes, eux, gardent leur catégorie et
+    # exercent la traduction en tâche SECONDAIRE (`MODALITY_TASKS`).
     NLP = 'nlp', 'Langage naturel (NLP)'
 
     # `summarization` RETIRE le 2026-08-05 : zero modele l'a jamais porte, et resumer est un
@@ -116,6 +121,13 @@ class ModelTask(models.TextChoices):
     # identifiants… repérés par passage (début, fin, type) pour être occultés. Plus fin que le
     # `token-classification` de HuggingFace, qui couvre aussi la NER générale et l'étiquetage.
     PII_DETECTION = 'pii-detection', 'Détection de données personnelles'
+    # La TRADUCTION d'un texte (2026-12-20, décision de Fabien : « la mesure de WAMA a besoin de
+    # savoir où tirer un généraliste ») — le tag Hugging Face. Tâche principale d'un traducteur
+    # (translategemma), SECONDAIRE de tout modèle de génération de texte (`MODALITY_TASKS`) : un
+    # généraliste n'entre au tirage automatique de la traduction qu'avec une note pour elle
+    # (`model_selector._secondary_task_readings`, la règle du 18/12). La langue n'est pas dans la
+    # tâche : les paires se déclarent sur la référence qui mesure (`bench`), pour toutes les langues.
+    TRANSLATION = 'translation', 'Traduction'
     CAPTIONING = 'captioning', 'Légendage'
     # generation visuelle
     TEXT_TO_IMAGE = 'text-to-image', 'Texte → image'
@@ -232,6 +244,7 @@ TASK_TO_PLATFORM_TAGS = {
     ModelTask.TEXT_GENERATION:    ('text-generation',              None,        'completion', None),
     ModelTask.FEATURE_EXTRACTION: ('feature-extraction',           None,        'embedding',  None),
     ModelTask.PII_DETECTION:      ('token-classification',         None,        None,        None),
+    ModelTask.TRANSLATION:        ('translation',                  None,        None,        None),
     ModelTask.CAPTIONING:         ('image-to-text',                None,        'vision',    'Multimodal'),
     ModelTask.TEXT_TO_IMAGE:      ('text-to-image',                None,        None,        None),
     ModelTask.IMAGE_TO_IMAGE:     ('image-to-image',               None,        None,        None),
@@ -313,6 +326,7 @@ TASK_TO_MODEL_TYPE = {
     ModelTask.TEXT_GENERATION:    ModelType.LLM,
     ModelTask.FEATURE_EXTRACTION: ModelType.EMBEDDING,
     ModelTask.PII_DETECTION:      ModelType.NLP,
+    ModelTask.TRANSLATION:        ModelType.NLP,
     ModelTask.CAPTIONING:         ModelType.VLM,
     ModelTask.TEXT_TO_IMAGE:      ModelType.DIFFUSION,
     ModelTask.IMAGE_TO_IMAGE:     ModelType.DIFFUSION,
@@ -470,6 +484,9 @@ TASK_DEFAULT_INPUTS = {
     ModelTask.FEATURE_EXTRACTION: (('text',),                      ('prompt',),               ()),
     # Le document de l'Anonymizer (son texte extrait), ou le texte qu'un appel distant enverrait.
     ModelTask.PII_DETECTION:      (('text', 'document'),           ('work_file',),            ('prompt',)),
+    # Le texte à traduire est un CONTENU (`work_text`, la règle de la synthèse vocale) — le port du
+    # Translator.
+    ModelTask.TRANSLATION:        (('text',),                      ('work_text',),            ()),
     ModelTask.CAPTIONING:         (('image',),                     ('work_file',),            ()),
     ModelTask.TEXT_TO_IMAGE:      (('image',),                     ('prompt',),               ()),
     ModelTask.IMAGE_TO_IMAGE:     (('image',),                     ('prompt', 'work_image'),  ()),
@@ -524,8 +541,11 @@ ADDED_MODALITIES = (('vision', 'image', 'work_image'), ('audio', 'audio', 'work_
 #: Par tâche principale, parce que la même découverte range aussi un modèle de PLONGEMENTS qui voit
 #: (`embeddinggemma-2`) : il prend l'image en entrée, il ne la décrit pas. L'audio n'ouvre rien tant
 #: qu'aucune tâche n'a été mesurée sur un modèle de conversation qui écoute.
+#: Le TEXTE, modalité de la tâche elle-même, ouvre la traduction (2026-12-20, décision de Fabien) :
+#: tout modèle de conversation traduit ; ce qu'il en fait BIEN, sa note le dit.
 MODALITY_TASKS = {
-    ModelTask.TEXT_GENERATION.value: {'image': (ModelTask.CAPTIONING.value, ModelTask.OCR.value)},
+    ModelTask.TEXT_GENERATION.value: {'image': (ModelTask.CAPTIONING.value, ModelTask.OCR.value),
+                                      'text': (ModelTask.TRANSLATION.value,)},
 }
 
 
@@ -557,7 +577,10 @@ def capabilities_for_task(caps: dict, task: str) -> dict:
     kept = {k: v for k, v in caps.items() if k not in TASK_DERIVED}
     out = {**kept, **default_inputs_for(task), 'task': task}
     flags = {flag: bool(out.get(flag)) for flag, _modality, _token in ADDED_MODALITIES}
-    return add_flagged_modalities(out, flags) if any(flags.values()) else out
+    # Les tâches qu'ouvre la tâche ELLE-MÊME (la traduction d'un modèle de conversation, 2026-12-20)
+    # s'écrivent aussi sans drapeau.
+    opens = opened_tasks(task, default_inputs_for(task).get('modalities') or ())
+    return add_flagged_modalities(out, flags) if any(flags.values()) or opens else out
 
 
 def model_tasks(caps: dict) -> list:
@@ -664,10 +687,12 @@ def add_flagged_modalities(caps: dict, flags: dict) -> dict:
                                + [token for _, token in added])
     task = canonical_task(caps.get('task') or '')
     if task:
-        # Les modalités que les DRAPEAUX donnent, déjà écrites ou non : une ligne relue porte son
-        # image depuis la passe précédente, et ses tâches ouvertes ne doivent pas en dépendre.
+        # Les modalités de la TÂCHE (`TASK_DEFAULT_INPUTS`, le texte d'un modèle de conversation —
+        # 2026-12-20) et celles que les DRAPEAUX donnent, déjà écrites ou non : une ligne relue porte
+        # son image depuis la passe précédente, et ses tâches ouvertes ne doivent pas en dépendre.
         flagged = [modality for flag, modality, _token in ADDED_MODALITIES if flags.get(flag)]
-        caps['tasks'] = [task] + [t for t in opened_tasks(task, flagged) if t != task]
+        own = list(default_inputs_for(task).get('modalities') or [])
+        caps['tasks'] = [task] + [t for t in opened_tasks(task, own + flagged) if t != task]
     return caps
 
 

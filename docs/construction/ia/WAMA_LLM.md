@@ -1603,6 +1603,15 @@ traduction tierce, par AST ; le Describer passe par le traducteur commun avec le
 contre-épreuve : l'ancien `text_backend` rend les deux tests rouges. ✅ La librairie `deep-translator`,
 sans appelant, est RETIRÉE par la route le même jour (décision de Fabien, `REMOVAL_LEDGER R308`). ⏳ Le modèle du traducteur reste fixé par `DEFAULT_MODEL` : le confier au tirage
 commun demande d'abord que la note de TRADUCTION d'un généraliste existe (§ capacités, mesure M1).
+**2026-12-20 — la traduction est une TÂCHE** (décision de Fabien : « oui pour la tâche translation
+et FLORES+ ») : `ModelTask.TRANSLATION`, tâche principale de translategemma (ex-spécialité), tâche
+SECONDAIRE de tout modèle de conversation ; le Translator tire par elle (`options_query.task`), un
+généraliste n'y entre au tirage automatique qu'avec une note pour la traduction. Cette note se
+MESURE désormais par le banc (`bench --task translation`, chrF sur FLORES+) — détail, état et ce qui
+reste : `WAMA_QUALITE §10.13`, bloc « La TRADUCTION, tâche mesurée ». ⏳ `DEFAULT_MODEL` tient
+toujours le traducteur commun ; il passera au tirage par la tâche quand les premières notes seront
+rangées. ⏳ Le multilingue au-delà de fr↔en (Fabien, même jour : « plus tard ») : des paires de plus
+dans la référence, aucun code.
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 

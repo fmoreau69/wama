@@ -60,7 +60,7 @@ class OcrVisionLanguageModelTaskTest(TestCase):
         facts = p.card_facts('image-text-to-text', ['conversational'])
         self.assertEqual(('text-generation', 'llm'), (facts['task'], facts['model_type']))
         caps = facts['capabilities']
-        self.assertEqual((True, ['text-generation', 'captioning', 'ocr']),
+        self.assertEqual((True, ['text-generation', 'translation', 'captioning', 'ocr']),
                          (caps.get('vision'), caps.get('tasks')))
         self.assertIn('image', caps['modalities'])
         self.assertIn('work_image', caps['inputs_optional'])

@@ -237,3 +237,23 @@ def read_olmocr_tests(root) -> list:
 
 #: Format déclaré par une référence de banc de LECTURE → son lecteur.
 OCR_READERS = {'olmocr_tests': read_olmocr_tests}
+
+
+# ── TRADUCTION : des phrases ALIGNÉES d'une langue à l'autre (2026-12-20, FLORES+) ────────────────
+# Un jeu de traduction publie, par langue, les MÊMES phrases sous le même identifiant. Un lecteur rend
+# `{identifiant: phrase}` d'un fichier ; la référence du banc dit quels fichiers (une langue chacun) et
+# quelles PAIRES mesurer (`bench.read_translation_reference`) — ajouter une langue est une donnée.
+
+def read_flores_jsonl(path) -> dict:
+    """Disposition FLORES+ (`openlanguagedata/flores_plus`) : un `.jsonl` par langue et par partie
+    (`devtest/fra_Latn.jsonl`), une ligne JSON par phrase — `id` (le même dans chaque langue),
+    `text`, plus des métadonnées (domaine, sujet, adresse) que la mesure ne lit pas."""
+    import json
+
+    with open(path, encoding='utf-8') as source:
+        rows = [json.loads(line) for line in source if line.strip()]
+    return {str(row['id']): row['text'] for row in rows}
+
+
+#: Format déclaré par une référence de banc de TRADUCTION → son lecteur.
+TRANSLATION_READERS = {'flores_jsonl': read_flores_jsonl}

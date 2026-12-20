@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 #: (et son absence des benchmarks tiers y rendait l'étage de mesure inerte).
 #: Déclaration HUMAINE, jamais devinée ; un modèle spécialisé n'est retenu que si l'appelant
 #: demande sa spécialité (`select_model(specialisation='translation')`).
+#: (2026-12-20 : translategemma porte désormais la TÂCHE `translation` — plus aucune famille ne
+#: déclare de spécialité.)
 #: ⚠ REMPLACE `SPECIALISATIONS_OLLAMA` le 2026-09-16 : la spécialité ne suffisait pas, c'est la
 #: TÂCHE qui manquait. La découverte écrivait `task='text-generation'` pour TOUT ce qui n'est pas
 #: un embedding, et en déduisait `model_type='llm'` — mesuré : `glm-ocr` (OCR) déclarait donc
@@ -43,7 +45,10 @@ logger = logging.getLogger(__name__)
 #: `task` : vocabulaire `ModelTask`. La CATÉGORIE s'en DÉRIVE (`model_type_for_task`) — jamais
 #: posée à la main. `specialisation` : écarte du pool généraliste tant qu'on ne la demande pas.
 FAMILLES_OLLAMA = {
-    'translategemma': {'task': 'text-generation', 'specialisation': 'translation'},
+    # La TÂCHE `translation` (2026-12-20, décision de Fabien) : sa catégorie (`nlp`) le tient hors des
+    # tirages de conversation, que la spécialité `translation` assurait jusque-là ; et l'app Translator
+    # le tire par la tâche, où un généraliste noté pour elle peut aussi entrer.
+    'translategemma': {'task': 'translation'},
     # `params` : le seul réglage que GLM-OCR LIT est la langue (`glm_ocr_backend._ocr_image`,
     # mesuré le 2026-09-29) — fait porté jusqu'au 2026-10-07 par une ligne en DOUBLE
     # `reader:glm-ocr`, retirée avec le select du reader par source : un modèle Ollama se déclare
@@ -3472,8 +3477,11 @@ class ModelRegistry:
         if brutes:
             for drapeau in ('completion', 'vision', 'audio', 'tools', 'thinking', 'embedding'):
                 caps[drapeau] = drapeau in brutes
-        if declaration.get('specialisation'):
-            caps['specialisation'] = declaration['specialisation']
+        # Écrite pour toute famille DÉCLARÉE, vide comprise (2026-12-20) : la synchronisation fusionne
+        # clé par clé, et la spécialité que translategemma portait jusqu'à sa tâche `translation`
+        # survivait en base — elle l'aurait écarté du tirage par tâche (`_specialization_ok`).
+        if declaration:
+            caps['specialisation'] = declaration.get('specialisation') or ''
         # Réglages que le MOTEUR lit (`params`, capacité canonique — l'UI grise les autres).
         if declaration.get('params') is not None:
             caps['params'] = list(declaration['params'])

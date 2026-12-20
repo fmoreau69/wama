@@ -182,11 +182,12 @@ BRICKS_BY_TRIGGER = {
     # (`full_layout_instruction`), deux glus de suite n'envoyaient pas le fond au modèle.
     ('surface_rerun', None): ('document_layout', ('adjustment_basis', 'adjust_layout',
                                                   'full_layout_messages', 'finish_document')),
-    # La SPÉCIALITÉ que le schéma déclare au tirage (`options_resolution.specialization`,
-    # 2026-10-28) dit le MÉTIER de l'app : une app de traduction emploie la brique de traduction —
-    # document compris, forme conservée —, pas l'appel LLM nu (la 1ʳᵉ glu du Translator, écrite à
-    # la main, relisait le document en texte brut et rendait un `.md`).
-    ('specialization', 'translation'): ('translator', ('translate_text', 'translate_document')),
+    # La TÂCHE que le select déclare au tirage (`options_query.task` ; jusqu'au 2026-12-20 la
+    # spécialité `options_resolution.specialization`, 2026-10-28) dit le MÉTIER de l'app : une app de
+    # traduction emploie la brique de traduction — document compris, forme conservée —, pas l'appel
+    # LLM nu (la 1ʳᵉ glu du Translator, écrite à la main, relisait le document en texte brut et
+    # rendait un `.md`).
+    ('task', 'translation'): ('translator', ('translate_text', 'translate_document')),
     # Un réglage qui reprend de l'entrée la propriété `needs_ocr` (`Param.default_from`,
     # 2026-10-29) : l'app a un process « OCR des scans et des images », dont le process suivant relit
     # les lignes pour la couche texte (`ocr=`). La glu de l'OCR elle-même est APPELÉE, pas montrée :
@@ -222,21 +223,22 @@ def _triggered(resolus: list, man: dict, process: str = None) -> list:
     fields = [field for schema in ((body.get('params') or {}).get('schemas') or {}).values()
               for field in schema or [] if isinstance(field, dict)]
     param_flags = {flag for field in fields for flag, on in field.items() if on is True}
-    specializations = {(field.get('options_resolution') or {}).get('specialization')
-                       for field in fields}
+    query_tasks = {task.strip() for field in fields
+                   for task in str((field.get('options_query') or {}).get('task') or '').split(',')
+                   if task.strip()}
     reruns = {s.get('reruns') for s in body.get('surfaces') or [] if isinstance(s, dict)}
     input_properties = {(field.get('default_from') or {}).get('property') for field in fields
                         if isinstance(field.get('default_from'), dict)}
     capabilities = {name for name, on in (body.get('capabilities') or {}).items() if on is True}
     # Une brique de MÉTIER appelle elle-même le LLM : la montrer avec l'appel nu inviterait la glu
     # à contourner la brique (et le juge réclamerait l'appel nu « non appelé »).
-    if specializations & {value for kind, value in BRICKS_BY_TRIGGER if kind == 'specialization'}:
+    if query_tasks & {value for kind, value in BRICKS_BY_TRIGGER if kind == 'task'}:
         model_types = model_types - {'llm'}
     return [v for (kind, value), v in BRICKS_BY_TRIGGER.items()
             if (kind == 'model_type' and value in model_types)
             or (kind == 'facet' and value in facets)
             or (kind == 'param_flag' and value in param_flags)
-            or (kind == 'specialization' and value in specializations)
+            or (kind == 'task' and value in query_tasks)
             or (kind == 'input_property' and value in input_properties)
             or (kind == 'capability' and value in capabilities)
             or (kind == 'surface_rerun' and process and process in reruns)]

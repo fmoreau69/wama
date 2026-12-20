@@ -3596,6 +3596,9 @@ Deux voies, complémentaires :
   règle de gabarit « un port de consigne = une colonne ») ; sélecteur `options_query: {model_type:
   llm}` — translategemma est rangé `text-generation` + `specialisation: translation`, la requête
   `task: translation` ne trouvait rien et le repli servait… les modèles de l'imager.
+  → *2026-12-20 : la traduction EST une tâche (`ModelTask.TRANSLATION`, principale de translategemma,
+  secondaire de tout modèle de conversation) ; le select du Translator se déclare
+  `options_query: {task: translation}` et trouve translategemma par elle (`WAMA_QUALITE §10.13`).*
 - **Né** : `translator_01` (`app_sandbox create --from-manifest`, smoke de file habitée vert). Glu
   écrite par le superviseur sur les briques : `TranslatorService` (modèle tiré par
   `resolve_model_choice(..., specialisation='translation')` → translategemma), lecture du document

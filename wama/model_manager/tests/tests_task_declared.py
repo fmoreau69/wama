@@ -61,9 +61,10 @@ def _chat_caps(sees: bool) -> dict:
 class SightOpensTasksTest(SimpleTestCase):
 
     def test_a_chat_model_that_sees_describes_and_reads(self):
-        self.assertEqual(['text-generation', 'captioning', 'ocr'], _chat_caps(True)['tasks'])
-        # Counter-check: a chat model that does not see opens nothing.
-        self.assertEqual(['text-generation'], _chat_caps(False)['tasks'])
+        self.assertEqual(['text-generation', 'translation', 'captioning', 'ocr'], _chat_caps(True)['tasks'])
+        # Counter-check: a chat model that does not see opens no task of sight — the text it
+        # converses in opens translation (2026-12-20, Fabien: the `translation` task).
+        self.assertEqual(['text-generation', 'translation'], _chat_caps(False)['tasks'])
 
     def test_an_embedding_model_that_sees_does_not_describe(self):
         # `embeddinggemma-2` is listed under `vision` by Ollama: it takes an image, it does not
@@ -122,6 +123,36 @@ class SecondaryTaskSelectAndDrawTest(TestCase):
         self.assertIsNone(select_model(None, model_type='ocr', task='ocr',
                                        candidates=['ollama:seer'], prefer_loaded=False,
                                        vram_budget_gb=24.0))
+
+    def test_a_translation_draw_keeps_the_translator_and_a_chat_model_measured_beside_it(self):
+        """2026-12-20 (Fabien) : the Translator draws by the `translation` task. Its select offers
+        every chat model (they all translate, as a secondary task), the automatic draw keeps the
+        translator alone until WAMA has measured a chat model on the translator's references."""
+        from wama.common.models import ResultEvaluation
+
+        from ..services.bench import (
+            RECALL_APP, TRANSLATION_METRIC, TRANSLATION_OBJECT, TRANSLATION_PROTOCOL,
+        )
+        from ..services.model_selector import _secondary_task_readings
+        translator = AIModel.objects.create(
+            model_key='ollama:translator', name='translator', model_type='nlp', source='ollama',
+            is_downloaded=True, vram_gb=7.0,
+            capabilities={**default_inputs_for('translation'), 'task': 'translation'})
+        keys = {k for k, _ in get_registry_models(None, task='translation')[0]}
+        self.assertEqual({'ollama:translator', 'ollama:seer', 'ollama:blind'}, keys)
+        lot = self._rows() + [translator]
+        kept = {m.model_key for m in _secondary_task_readings(lot, 'translation')}
+        self.assertEqual({'reader:ocr-a', 'ollama:translator'}, kept)
+        # Measured by WAMA on the SAME references as the translator: the chat model enters.
+        for model in (translator, AIModel.objects.get(model_key='ollama:blind')):
+            ResultEvaluation.objects.create(
+                app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=model.pk,
+                metric=TRANSLATION_METRIC, model_key=model.model_key, value=0.4,
+                direction='lower', protocol=TRANSLATION_PROTOCOL, reference_sha256='flores',
+                reference_name='translation_flores_plus_fr_en_v1',
+                detail={'errors': 40, 'reference_length': 100})
+        kept = {m.model_key for m in _secondary_task_readings(lot, 'translation')}
+        self.assertEqual({'reader:ocr-a', 'ollama:translator', 'ollama:blind'}, kept)
 
     def test_a_secondary_task_with_a_note_is_drawn_by_that_note(self):
         from ..services.benchmark_sync import TaskNote

@@ -317,17 +317,14 @@
             ],
             "default": "auto",
             "group": "modele",
-            "help": "Modèle de traduction (Auto = tirage au lancement selon la qualité visée).",
+            "help": "Modèle de traduction (Auto = tirage au lancement selon la qualité visée : un traducteur, ou un modèle de conversation mesuré par WAMA pour la traduction).",
             "icon": "fa-microchip",
             "label": "Modèle",
             "name": "model",
             "options_auto": true,
             "options_cloud": true,
             "options_query": {
-              "model_type": "llm"
-            },
-            "options_resolution": {
-              "specialization": "translation"
+              "task": "translation"
             },
             "options_source": "catalog",
             "section": "settings",

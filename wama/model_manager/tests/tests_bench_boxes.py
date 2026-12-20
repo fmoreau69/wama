@@ -585,6 +585,106 @@ class OcrTestsBenchTest(TestCase):
         self.assertIn("pas un candidat de la tâche 'ocr'", by_model['albert:gemma-4-31b-it'])
 
 
+class TranslationBenchTest(TestCase):
+    """2026-12-20 (Fabien : « oui pour la tâche translation et FLORES+ ») : the TRANSLATION of the
+    sentences of an aligned set (FLORES+ layout), each through the common translator with the
+    designated model, judged against the published translation by chrF (sacrebleu) ; the pairs and
+    their languages are data of the reference ; the item is the sentence, its gap `100 − chrF`."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='wama_test_translation_')
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, 'devtest'))
+        sentences = {'fra_Latn': ['Le chat dort.', 'Il pleut à Paris.', 'Une phrase seule.'],
+                     'eng_Latn': ['The cat is sleeping.', 'It is raining in Paris.']}
+        for lang, texts in sentences.items():
+            with open(os.path.join(self.root, 'devtest', f'{lang}.jsonl'), 'w', encoding='utf-8') as f:
+                for k, text in enumerate(texts):
+                    f.write(json.dumps({'id': k + 1, 'text': text, 'iso_639_3': lang[:3]}) + '\n')
+        self.reference = os.path.join(self.root, 'reference.json')
+        with open(self.reference, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'tr_set', 'format': 'flores_jsonl', 'root': '.',
+                       'files': {'fr': 'devtest/fra_Latn.jsonl', 'en': 'devtest/eng_Latn.jsonl'},
+                       'pairs': [['fr', 'en'], ['en', 'fr']]}, f)
+
+    def test_a_reference_pairs_the_sentences_present_in_both_languages(self):
+        from wama.model_manager.services.bench import read_translation_reference, sampled_by_pair
+        ref = read_translation_reference(self.reference)
+        self.assertEqual(['fr-en/1', 'fr-en/2', 'en-fr/1', 'en-fr/2'], [e['path'] for e in ref['entries']],
+                         'the sentence with no English is left out')
+        first = ref['entries'][0]
+        self.assertEqual(('Le chat dort.', 'The cat is sleeping.', 'fr', 'en'),
+                         (first['source'], first['reference'], first['source_lang'], first['target_lang']))
+        # The sample is taken IN each pair : as many sentences per direction, even for an odd total
+        # (a regular sample of the whole list would take two French sentences and one English).
+        self.assertEqual(['fr-en/1', 'en-fr/1'],
+                         [e['path'] for e in sampled_by_pair(ref['entries'], ref['pairs'], 3)])
+        # Counter-check : a pair whose language has no file is refused, never guessed.
+        with open(self.reference, 'w', encoding='utf-8') as f:
+            json.dump({'format': 'flores_jsonl', 'root': '.', 'files': {'fr': 'devtest/fra_Latn.jsonl'},
+                       'pairs': [['fr', 'de']]}, f)
+        with self.assertRaisesRegex(ValueError, 'de'):
+            read_translation_reference(self.reference)
+
+    def test_each_sentence_goes_through_the_common_translator_and_is_judged_by_chrf(self):
+        try:
+            import sacrebleu  # noqa: F401
+        except ImportError:
+            self.skipTest('sacrebleu is not installed')
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        answers = {'Le chat dort.': 'The cat is sleeping.', 'The cat is sleeping.': 'Le chat dort.',
+                   'It is raining in Paris.': 'Il pleut à Paris.'}
+        built = []
+
+        class Service:
+            def __init__(self, model='', user=None, use_cache=True, **_):
+                built.append((model, user, use_cache))
+
+            def translate(self, text, source_lang, target_lang, **_):
+                if text not in answers:
+                    return {'ok': False, 'error': 'modèle refusé'}
+                return {'ok': True, 'text': answers[text]}
+
+        entry = mock.Mock(model_key='ollama:translator', pk=11, execution='local')
+        account = mock.Mock(is_authenticated=True)
+        with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
+            measure = bench._bench_translation(entry, self.reference, user=account)
+            speed.assert_not_called()          # without --record, the draw reads nothing new
+            bench._bench_translation(entry, self.reference, record=True, user=account)
+        self.assertEqual(('ollama:translator', account, False), built[0],
+                         'the designated model, for the account, without the cache')
+        self.assertEqual(['fr-en/2'], list(measure['failures']), 'a refused sentence is a result')
+        self.assertEqual([0.0, 100.0], measure['per_item']['fr-en/1'])
+        self.assertEqual([100.0, 100.0], measure['per_item']['fr-en/2'])
+        self.assertEqual(100.0, measure['scores']['en-fr']['chrf'])
+        row = ResultEvaluation.objects.get(model_key='ollama:translator')
+        self.assertEqual((0.25, 'lower', bench.TRANSLATION_PROTOCOL, 'tr_set', 4),
+                         (row.value, row.direction, row.protocol, row.reference_name,
+                          row.detail['sentences']))
+        self.assertEqual([100.0, 100.0], row.detail[PER_ITEM_KEY]['fr-en/2'])
+        self.assertEqual(('ollama:translator', 'char'),
+                         (speed.call_args.args[0], speed.call_args.kwargs['unit']))
+        # The measure system replays it as it was read : the same number of sentences.
+        self.assertEqual(4, bench._items_read(row.detail))
+        self.assertEqual(bench.TRANSLATION_OBJECT, next(
+            k for k, v in bench.REPLAY.items() if v == 'translation'))
+
+    def test_the_translation_bench_draws_translators_and_measures_remote_ones_for_an_account(self):
+        from wama.model_manager.models import EXECUTION_CLOUD
+        from wama.model_manager.services import bench
+        local = mock.Mock(is_downloaded=True, execution='local')
+        remote = mock.Mock(is_downloaded=False, execution=EXECUTION_CLOUD)
+        missing = mock.Mock(is_downloaded=False, execution='local')
+        with mock.patch.object(bench, 'models_for_task', return_value=[local, remote, missing]) as task:
+            self.assertEqual([local, remote], bench.translation_candidates('ref.json'))
+        self.assertEqual('translation', task.call_args.args[0])
+        for table in (bench.ACCOUNT_BOUND, bench.RECORDING, bench.SAMPLING, bench.GROUND_TRUTH):
+            self.assertIn('translation', table)
+
+
 class ContainmentCountsTest(SimpleTestCase):
     """The recall bench on containers (moved here from `tests_detection_ensemble`, 2026-10-12 :
     a test of the bench is part of the bench, not a consumer of it)."""

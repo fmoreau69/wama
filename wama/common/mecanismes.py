@@ -895,7 +895,10 @@ MECHANISMS = (
               "une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), "
               "et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par "
               "page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, "
-              "modèles distants mesurés par compte) — "
+              "modèles distants mesurés par compte), et depuis le 2026-12-20 la TRADUCTION contre "
+              "les phrases publiées d'un jeu aligné (`translation`, lecteurs `TRANSLATION_READERS` : "
+              "FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la "
+              "référence) — "
               "rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage",
               'wama/model_manager/services/bench.py', 'docs/construction/suivi/ROADMAP.md §16.2',
               # Ses tests sont SON corps, pas des consommateurs (2026-10-12 : deux fichiers de

@@ -105,7 +105,7 @@ class DesignatedRepoOutsideTheSweepTest(TestCase):
         caps = kw['capabilities']
         self.assertEqual(('llm', 'text-generation', True),
                          (kw['model_type'], caps['task'], caps.get('vision')))
-        self.assertEqual(['text-generation', 'captioning', 'ocr'], caps['tasks'])
+        self.assertEqual(['text-generation', 'translation', 'captioning', 'ocr'], caps['tasks'])
 
     def test_an_uninstalled_repo_can_be_proposed_again(self):
         """2026-10-11 : la ligne d'un modèle désinstallé reste (son historique) ; elle ne doit plus

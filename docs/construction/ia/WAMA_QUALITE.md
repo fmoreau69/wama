@@ -1263,7 +1263,7 @@ l'état de la mesure interne aujourd'hui.
 | `ocr` — reader | **humaine** : texte corrigé ; par construction : rendu d'un document numérique → image → OCR (référence exacte, gratuite) | M1 non horodaté entre moteurs (docTR / olmOCR / glm-ocr) | M5 LLM (correction post-OCR — même risque de réécriture qu'en §8.2) | Arena **document** (LLM frontière ; nos moteurs n'y sont pas) ; **classements officiels du Hub** (olmOCR-Bench, MDPBench, Real5-OmniDocBench, ParseBench — valeurs DÉCLARÉES, 2026-10-10) | prétraitement, moteur par type de document, correction LLM bornée | ⏳ |
 | `text-generation` — assistant, enrichissement, résumé/cohérence du transcriber, rôles wama-dev-ai | **par construction** : consignes à réponse vérifiable (rubrique M3, anglais, versionnée) ; humaine : corrections de résumé (non captées) | M6 entre LLM ; **M9** (température) ; M7 (relance, correction) | M5 LLM d'une autre famille (`qc.py`) | AA Intelligence Index, scores par famille d'épreuves (`benchmark_meta['family_scores']`, lus par `select_model(benchmark_family=…)`), Arena text | **skills** de rôle (`assistant-*.md`) et d'enrichissement (`<app>-<domaine>.md`), `prompt_contract` par modèle, contenu RAG, tier de modèle | ⏳ (débit ✅ depuis le 14/09, coût seulement) |
 | `feature-extraction` — embeddings du RAG | **tierce** : jeu français déclaré (MTEB, 4 tâches) ; **interne** : paires question → passage attendues sur le corpus du labo | rappel croisé (deux modèles, mêmes requêtes : recouvrement des k premiers) | — | MTEB `mteb_fr_retrieval` | découpage (`chunking`), niveau de rappel, modèle | banc tiers ✅ · interne ⏳ |
-| spécialisation `translation` — translategemma, `TranslatorService` | humaine (rare) | **M10** aller-retour ; M6 entre modèles multilingues | M5 LLM d'une autre famille | — (AA n'expose pas la traduction) | **glossaire** ne-pas-traduire, découpage, modèle | ⏳ |
+| `translation` — translategemma (tâche principale), tout modèle de conversation (secondaire), `TranslatorService` *(tâche depuis le 2026-12-20, ex-spécialisation)* | **par construction : FLORES+** (traductions publiées, alignées) | **chrF** contre la référence (`bench --task translation`, 2026-12-20) ; M10 aller-retour ; M6 entre modèles multilingues | M5 LLM d'une autre famille | — (AA n'expose pas la traduction) | **glossaire** ne-pas-traduire, découpage, modèle | 🔄 |
 | `text-to-speech` — synthesizer, service TTS | par construction : le texte d'entrée | **M10** voix → ASR qualifié → WER ; M4 intelligibilité | M5 (faible : un juge ne « voit » pas la prosodie) | AA Elo TTS, Arena TTS (XTTS : 919, seul du lot) | voix, moteur, paramètres ; M8 (subjectif) | ⏳ |
 | `audio-enhance` — enhancer | **par construction** : bruiter un audio propre → SNR gagné, ou ASR-après vs ASR-avant | M4 DNSMOS | — | — | moteur, paramètres | ⏳ (gratuit à construire) |
 | `denoise` (image) — enhancer, converter | **par construction** : bruiter une image nette → LPIPS contre l'original | — | — | — | moteur, curseur | ✅ **LPIPS (2026-12-04)** : `bench --task denoise --benchmark upscale_div2k_val_v1 --record` — mêmes 100 images que l'agrandissement, bruit gaussien σ = 25 reproductible ; LUE au tri. GaterV3 0,112 · IRCNN moyen 0,215 · IRCNN fort 0,279 (`PROSPECTION_PIPELINE`, session du 2026-12-04) |
@@ -3477,6 +3477,28 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
 - `docs/construction/suivi/ROADMAP.md §16.5` (garde-fous), `§16.7` (ordre, `RunOutcome`),
   `§16.2 « llmfit »` (ce qui a été retenu et retiré de l'outil tiers)
 - `docs/construction/ia/WAMA_LLM.md` — les leviers (skills, contrats, RAG, routage) et l'état
+- 🔄 **La TRADUCTION, tâche mesurée (2026-12-20, décision de Fabien : « oui pour la tâche
+  translation et FLORES+ »)** — ✅ la tâche `translation` (`ModelTask.TRANSLATION`, tag Hugging Face,
+  catégorie `nlp`) : tâche PRINCIPALE de translategemma (qui portait jusque-là la spécialité
+  `translation`, écrite désormais vide par la découverte — la synchronisation fusionne clé par clé),
+  tâche SECONDAIRE de tout modèle de conversation (`MODALITY_TASKS` : le TEXTE ouvre la traduction,
+  `add_flagged_modalities` lit aussi les modalités de la tâche). Le Translator tire PAR LA TÂCHE
+  (`options_query: {"task": "translation"}`, brouillon et jumelle régénérée) : un généraliste n'y entre
+  au tirage automatique qu'avec une note pour elle (`_secondary_task_readings`, règle du 18/12) ; le
+  générateur de glu reconnaît le métier par la tâche du select (`run_codegen.BRICKS_BY_TRIGGER`).
+  ✅ le protocole `translation` du banc (`bench._bench_translation`, `sentence_chrf_v1`) : chaque
+  phrase par le traducteur COMMUN (`TranslatorService`, modèle désigné, sans cache, compte pour un
+  distant — `ACCOUNT_BOUND`), jugée par chrF (`sacrebleu`) ; l'item est la phrase (`100 − chrF`), le
+  chrF du corpus par paire voyage au détail ; rangé (`TranslationBench`, `REPLAY`), donc M1–M3 le
+  reprennent sans rien de plus. Les PAIRES et les langues sont des données de la référence (`pairs`,
+  `files`) : le multilingue (au-delà de fr↔en, demandé par Fabien pour plus tard) n'est pas du code.
+  ✅ le lecteur `flores_jsonl` (`dataset_formats.TRANSLATION_READERS`), le sujet `text` des jeux.
+  ⏳ l'acquisition de FLORES+ (dépôt à accès contrôlé, révision `678db6d4` : `403` tant que le
+  compte du jeton n'a pas accepté ses conditions), son manifeste `dataset` (écrit, commité avec les
+  données et leur empreinte), puis la référence `benchmarks/translation_flores_plus_fr_en_v1`
+  (devtest, fr→en et en→fr) et le premier passage.
+  ⚠ Le rejeu par la mesure (`replay_bench_task`) ne passe pas de compte : un modèle DISTANT n'y entre
+  pas plus que pour l'OCR (écart d'avant, non élargi ici).
   mesuré de la chaîne de prompt ; `§5` ligne 12 pour le QC mort
 - `docs/construction/ia/WAMA_MEMORY.md §7bis` — captation des gestes (`RunOutcome`)
 - `docs/construction/ia/WAMA_APPRENTISSAGE.md` — déclarer / déclencher / réingérer, A2-A4, simulateur

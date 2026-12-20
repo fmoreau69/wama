@@ -1401,6 +1401,137 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
     return out
 
 
+# ── TRADUCTION : des phrases traduites, arbitre = la traduction publiée (2026-12-20, FLORES+) ─────────
+# Décision de Fabien du 2026-12-20 (« oui pour la tâche translation et FLORES+ ») : un modèle traduit
+# chaque phrase d'une paire déclarée par la référence COMME WAMA traduit — le service commun
+# (`TranslatorService`, la clé du modèle désignée, le compte qui sert un modèle distant), sans cache —
+# et la traduction est jugée contre celle du jeu par chrF (`sacrebleu`, sa mise en œuvre de
+# référence). L'item est la PHRASE : son écart `100 − chrF` sur 100, donc une échelle « plus bas est
+# mieux » comme celle de l'OCR (`internal_quality`, `errors / reference_length`) ; le chrF du corpus,
+# le chiffre que les publications donnent, voyage au détail par paire. Les paires et les langues sont
+# des DONNÉES de la référence (`pairs`, `files`) : en mesurer une de plus n'est pas du code.
+TRANSLATION_PROTOCOL = 'sentence_chrf_v1'
+TRANSLATION_OBJECT = 'TranslationBench'
+TRANSLATION_METRIC = 'translation_chrf_gap'
+#: La librairie qui calcule chrF (installée par la route, manifeste `library`).
+TRANSLATION_SCORER = 'sacrebleu'
+#: L'unité du temps appris : le caractère du texte source, comme une synthèse vocale.
+TRANSLATION_UNIT = 'char'
+
+
+def read_translation_reference(sample: str) -> dict:
+    """Une référence de traduction : `format` (`dataset_formats.TRANSLATION_READERS`), `root` (le
+    dossier publié, relatif au fichier de référence), `files` — `{langue ISO 639-1: fichier sous
+    root}` — et `pairs` — `[[source, cible], …]`, les langues de `files`. Rend la référence avec ses
+    `entries` : une par phrase et par paire, `{'path': '<source>-<cible>/<id>', 'group':
+    '<source>-<cible>', 'source', 'reference', 'source_lang', 'target_lang'}` — seules les phrases
+    présentes dans les deux langues."""
+    import json
+    from wama.common.utils.dataset_formats import TRANSLATION_READERS
+    with open(sample, encoding='utf-8') as f:
+        ref = json.load(f)
+    if ref.get('format') not in TRANSLATION_READERS:
+        raise ValueError(f"{sample} : format inconnu {ref.get('format')!r} "
+                         f"({', '.join(TRANSLATION_READERS)})")
+    root = beside_reference(sample, ref.get('root') or '')
+    files = ref.get('files') or {}
+    pairs = [tuple(p) for p in ref.get('pairs') or []]
+    unknown = sorted({lang for pair in pairs for lang in pair} - set(files))
+    if not pairs or unknown:
+        raise ValueError(f"{sample} : paires absentes ou langues sans fichier ({unknown})")
+    read = TRANSLATION_READERS[ref['format']]
+    texts = {lang: read(os.path.join(root, files[lang])) for lang in {l for p in pairs for l in p}}
+    entries = []
+    for source, target in pairs:
+        group = f'{source}-{target}'
+        entries += [{'path': f'{group}/{sid}', 'group': group, 'source': text,
+                     'reference': texts[target][sid], 'source_lang': source, 'target_lang': target}
+                    for sid, text in sorted(texts[source].items()) if sid in texts[target]]
+    ref['root'], ref['pairs'], ref['entries'] = root, pairs, entries
+    return ref
+
+
+def sampled_by_pair(entries: list, pairs: list, limit: int) -> list:
+    """L'échantillon régulier (`_sampled`) pris DANS chaque paire, `limit` étant le total : autant de
+    phrases par sens — un total lu par une mesure rangée se rejoue donc à l'identique (`replay_options`)."""
+    if not limit:
+        return entries
+    each = max(1, limit // len(pairs))
+    return [e for source, target in pairs
+            for e in _sampled([x for x in entries if x['group'] == f'{source}-{target}'], each)]
+
+
+def translation_candidates(sample: str) -> list:
+    """Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
+    de conversation, qui l'exerce en secondaire, entre par son nom (`run_bench(models=…)`)."""
+    from wama.model_manager.models import EXECUTION_CLOUD
+    return [m for m in models_for_task(ModelTask.TRANSLATION.value, installed_only=False)
+            if m.is_downloaded or m.execution == EXECUTION_CLOUD]
+
+
+def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
+                       user=None, **_) -> dict:
+    """Les phrases d'une référence de traduction passées par UN modèle (cf. `TRANSLATION_PROTOCOL`).
+    `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant. Une
+    phrase refusée ou en erreur est un résultat : une traduction vide, donc un chrF nul."""
+    import hashlib
+
+    from sacrebleu.metrics import CHRF
+    from wama.common.utils.translator import TranslatorService
+
+    ref = read_translation_reference(sample)
+    if record:
+        keep_other_set(entry, TRANSLATION_OBJECT, TRANSLATION_METRIC, ref.get('name'))
+    entries = sampled_by_pair(ref['entries'], ref['pairs'], limit)
+    service = TranslatorService(model=entry.model_key, user=user, use_cache=False)
+    chrf = CHRF()
+    per_item, failures, by_pair, elapsed, chars = {}, {}, {}, 0.0, 0
+    for item in entries:
+        start = time.perf_counter()
+        try:
+            res = service.translate(item['source'], item['source_lang'], item['target_lang'])
+        except Exception as exc:
+            res = {'ok': False, 'error': f"{type(exc).__name__}: {exc}"}
+        elapsed += time.perf_counter() - start
+        chars += len(item['source'])
+        text = res.get('text') or '' if res.get('ok') else ''
+        if not res.get('ok'):
+            failures[item['path']] = str(res.get('error') or '')[:300]
+        score = chrf.sentence_score(text, [item['reference']]).score
+        per_item[item['path']] = [round(100.0 - score, 3), 100.0]
+        pair = by_pair.setdefault(item['group'], {'hypotheses': [], 'references': []})
+        pair['hypotheses'].append(text)
+        pair['references'].append(item['reference'])
+    scores = {group: {'sentences': len(p['hypotheses']),
+                      'chrf': round(chrf.corpus_score(p['hypotheses'], [p['references']]).score, 2)}
+              for group, p in by_pair.items()}
+    gap = sum(e for e, _n in per_item.values())
+    length = sum(n for _e, n in per_item.values())
+    rate = round(gap / length, 4) if length else None
+    if record and rate is not None:
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.eta_estimator import record_run
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
+        # La population : les phrases retenues (sens et identifiant), le jugement et sa version.
+        digest = hashlib.sha256('\n'.join(i['path'] for i in entries).encode('utf-8'))
+        digest.update(f'{ref["format"]}:{TRANSLATION_SCORER}:{chrf.get_signature()}'.encode('utf-8'))
+        ResultEvaluation.objects.update_or_create(
+            app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=entry.pk,
+            metric=TRANSLATION_METRIC,
+            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+                      'protocol': TRANSLATION_PROTOCOL, 'reference_sha256': digest.hexdigest(),
+                      'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
+                      'detail': {'errors': round(gap, 3), 'reference_length': length,
+                                 'unit': 'chrf_point', 'sentences': len(entries), 'scores': scores,
+                                 'failures': len(failures), PER_ITEM_KEY: per_item,
+                                 'ms_per_sentence': round(1000 * elapsed / len(entries), 1)}})
+    return {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
+            'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores,
+            'failures': failures, 'per_item': per_item, 'chrf_gap': rate,
+            's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
+
+
 #: Les tâches dont un détecteur peut entrer à un banc de rappel : à classes, et à VOCABULAIRE OUVERT
 #: (2026-11-24 — SAM3, LocateAnything : la classe de la référence leur est donnée en description).
 DETECTION_BENCH_TASKS = (ModelTask.DETECT.value, ModelTask.SEGMENT.value,
@@ -1469,28 +1600,32 @@ PROTOCOLS: dict[str, Callable] = {
     'depth-metric': _bench_depth_metric,
     # La LECTURE de documents, arbitre = les tests publiés d'un banc par page — cf. `_bench_ocr`.
     ModelTask.OCR.value: _bench_ocr,
+    # La TRADUCTION, arbitre = la traduction publiée d'un jeu aligné — cf. `_bench_translation`.
+    ModelTask.TRANSLATION.value: _bench_translation,
 }
 
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
 CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidates,
               'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates,
-              'depth-metric': depth_order_candidates, ModelTask.OCR.value: ocr_candidates}
+              'depth-metric': depth_order_candidates, ModelTask.OCR.value: ocr_candidates,
+              ModelTask.TRANSLATION.value: translation_candidates}
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
-             ModelTask.DENOISE.value, 'depth-order', 'depth-metric', ModelTask.OCR.value)
+             ModelTask.DENOISE.value, 'depth-order', 'depth-metric', ModelTask.OCR.value,
+             ModelTask.TRANSLATION.value)
 SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
-            'depth-order', 'depth-metric', ModelTask.OCR.value)
+            'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value)
 #: Protocoles jugés contre une VÉRITÉ (vraies boîtes, image d'origine, profondeur mesurée) — leur
 #: tableau dit une qualité ; les autres comparent des coûts ou des sorties (la vitesse range sa
 #: mesure, mais sans vérité : `RECORDING` ne le dit pas).
 GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
-                'depth-order', 'depth-metric', ModelTask.OCR.value)
+                'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value)
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 #: Protocoles qui peuvent mesurer un modèle DISTANT : la clé et le profil de confidentialité d'un
 #: compte le servent (`--user`).
-ACCOUNT_BOUND = (ModelTask.OCR.value,)
+ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value)
 
 #: Ce que le banc a RANGÉ (`ResultEvaluation.object_type`) → le protocole qui le REJOUE (2026-12-19,
 #: `WAMA_QUALITE §10.13` M2) : les mesures par tâche (`common/catalog/measures.py`) y font ENTRER un
@@ -1499,7 +1634,7 @@ ACCOUNT_BOUND = (ModelTask.OCR.value,)
 REPLAY = {RECALL_OBJECT: 'detect-recall', BOXES_OBJECT: 'detect-boxes',
           UPSCALE_OBJECT: ModelTask.UPSCALE.value, DENOISE_OBJECT: ModelTask.DENOISE.value,
           DEPTH_ORDER_OBJECT: 'depth-order', DEPTH_METRIC_OBJECT: 'depth-metric',
-          OCR_TESTS_OBJECT: ModelTask.OCR.value}
+          OCR_TESTS_OBJECT: ModelTask.OCR.value, TRANSLATION_OBJECT: ModelTask.TRANSLATION.value}
 
 
 def recorded_protocol(entry, object_type: str):
@@ -1513,8 +1648,8 @@ def recorded_protocol(entry, object_type: str):
 
 
 def _items_read(detail: dict):
-    """Le nombre d'éléments qu'une mesure rangée a lus (images, pages), None s'il ne se lit pas."""
-    count = detail.get('images') or detail.get('pages')
+    """Le nombre d'éléments qu'une mesure rangée a lus (images, pages, phrases), None s'il ne se lit pas."""
+    count = detail.get('images') or detail.get('pages') or detail.get('sentences')
     if count is None and detail.get('unit') == 'image':
         count = detail.get('reference_length')
     return int(count) if count else None

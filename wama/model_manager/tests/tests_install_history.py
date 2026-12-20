@@ -376,7 +376,7 @@ class EmbeddingRoleWinsOverVisionTest(TestCase):
         vlm = AIModel.objects.get(model_key='proposed:ollama:minicpm-v4.6:latest')
         self.assertEqual((vlm.model_type, vlm.capabilities['task'], vlm.capabilities['vision']),
                          ('llm', 'text-generation', True))
-        self.assertEqual(['text-generation', 'captioning', 'ocr'], vlm.capabilities['tasks'])
+        self.assertEqual(['text-generation', 'translation', 'captioning', 'ocr'], vlm.capabilities['tasks'])
 
     def test_a_row_already_written_as_vlm_is_corrected_by_the_next_pass(self):
         AIModel.objects.create(model_key='proposed:ollama:embeddinggemma-2:latest',
