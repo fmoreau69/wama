@@ -234,6 +234,8 @@
         function followsContent(rec) {
             var node = rec.el.gridstackNode;
             if (rec.resizing || !node || !node.grid) return false;
+            // Réduite dans la largeur, son corps est masqué : rien à suivre (`syncBands`).
+            if (rec.section.classList.contains('is-narrow')) return false;
             if (node.grid !== grid && node.grid !== panel) return !sizedByHand[rec.slot.id] && !!rec.slot.fit;
             var zone = node.grid === panel ? 'panel' : 'grid';
             return Layout.follows(rec.slot, zone, chosenHeight(rec, zone));
@@ -328,9 +330,27 @@
             if (bandWatch && content) bandWatch.observe(content);
             queueBands();
         }
+        // Dans la LARGEUR (2026-12-20, `WamaLayout.narrows`) : trop étroit, le panneau — une brique
+        // seule ou une pile entière, qui en partage la largeur — ne montre que des titres écrits à la
+        // verticale (`is-narrow`). Une brique ainsi réduite ne suit plus son contenu, masqué
+        // (`followsContent`) : elle garde sa hauteur ; élargie, elle se rouvre et le suit de nouveau.
         function syncBands() {
             bandsQueued = false;
-            var reduced = {};
+            var reduced = {}, narrow = {};
+            containers().forEach(function (key) {
+                var content = containerEl(key).querySelector('.grid-stack-item-content');
+                var list = layout.stacks[key];
+                if (Layout.narrows(content ? content.clientWidth : 0, CELL_HEIGHT)) {
+                    (list ? list.map(function (e) { return e.id; }) : [key])
+                        .forEach(function (id) { narrow[id] = true; });
+                }
+            });
+            var reopened = [];
+            Object.keys(frames).forEach(function (id) {
+                var was = frames[id].section.classList.contains('is-narrow');
+                frames[id].section.classList.toggle('is-narrow', !!narrow[id]);
+                if (was && !narrow[id]) reopened.push(frames[id]);
+            });
             var follows = function (id) { return !!frames[id] && followsContent(frames[id]); };
             containers().forEach(function (key) {
                 var content = containerEl(key).querySelector('.grid-stack-item-content');
@@ -338,11 +358,12 @@
                 var list = layout.stacks[key];
                 (list ? Layout.bandsOf(list, height, CELL_HEIGHT, follows)
                       : Layout.reduces(height, CELL_HEIGHT, follows(key)) ? [key] : [])
-                    .forEach(function (id) { reduced[id] = true; });
+                    .forEach(function (id) { if (!narrow[id]) reduced[id] = true; });
             });
             Object.keys(frames).forEach(function (id) {
                 frames[id].section.classList.toggle('is-reduced', !!reduced[id]);
             });
+            reopened.forEach(refit);
         }
 
         // ── EMPILER des briques en UN panneau : la brique IMBRIQUÉE, commune à tout moteur depuis le
@@ -801,6 +822,8 @@
                          removed: isRemoved(s.id), added: !!s.added, empty: frames[s.id].section.hidden,
                          // Réduite à sa barre de titre (`syncBands`).
                          reduced: frames[s.id].section.classList.contains('is-reduced'),
+                         // Réduite dans la largeur, son titre à la verticale (`syncBands`).
+                         narrow: frames[s.id].section.classList.contains('is-narrow'),
                          w: place.w, h: place.h },
                          // Ce que la brique refuse : l'interface le fait respecter aux gestes nommés.
                          Layout.limitsOf(s));

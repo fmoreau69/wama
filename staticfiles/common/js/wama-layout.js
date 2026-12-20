@@ -1384,6 +1384,17 @@
             return reduces(height * (e.h > 0 ? e.h : 1) / total, cell, follows ? follows(e.id) : false);
         }).map(function (e) { return e.id; });
     }
+    /** La brique, large de `width` px dans une grille de rangées de `cell` px, se réduit-elle en
+     *  bande dans la LARGEUR (B17, marche 2, 2026-12-20 — permise par la grille de 48 colonnes) ?
+     *  Le MÊME minimum que la hauteur (`BAND_BELOW` rangées, 69 px) : une brique a une taille
+     *  minimale, quel que soit le sens. Réduite, elle ne montre que son titre, écrit à la VERTICALE
+     *  (la bande d'Ableton) ; une pile partage la largeur de son panneau, elle s'y réduit entière.
+     *  Une brique qui suit son contenu le suit en HAUTEUR : sa largeur, elle, se choisit — elle
+     *  s'y réduit comme une autre, et ne suit plus son contenu le temps de l'être (son corps est
+     *  masqué : le suivre l'écraserait à la hauteur de sa barre). Pure. */
+    function narrows(width, cell) {
+        return width > 0 && width < BAND_BELOW * (cell || 46);
+    }
 
     // ── Les FRONTIÈRES JOINTES — le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS
     // §3-ter`) : « deux briques juxtaposées suivent la frontière que l'on déplace ; si un espace est
@@ -1482,6 +1493,7 @@
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
         follows: follows, DETACH_KEY: DETACH_KEY, BAND_BELOW: BAND_BELOW, reduces: reduces, bandsOf: bandsOf,
+        narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,

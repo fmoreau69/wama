@@ -2414,7 +2414,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
 | B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
 | B16 | Trois formes à ne pas confondre : la brique réduite (bande à titre vertical), le groupe superposé (onglets à titres horizontaux), le menu d'une app finalisée (barre d'onglets à gauche, une OPTION du groupe, figée par le cadenas) | DOC:1971-1977 |
-| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ✅ le seuil minimum → bande, en hauteur, le même jour (`WamaLayout.reduces`) ; ⏳ en largeur (la grille, passée à 48 colonnes le 2026-12-20, le permet désormais : §3-ter) | DOC:1978-1983, DOC:2022 |
+| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ✅ le seuil minimum → bande, en hauteur, le même jour (`WamaLayout.reduces`) ; ✅ en largeur le 2026-12-20, sur la grille de 48 colonnes (`WamaLayout.narrows`, titre à la verticale, §3-ter) | DOC:1978-1983, DOC:2022 |
 | B18 | Onglets de l'aperçu = briques d'aperçu de chaque process, superposées (acté) ; la barre des étapes est une brique à part | DOC:1897-1898, DOC:2051-2053 |
 | B19 | Densité = préréglage d'agencement de la brique « card » (Détaillé, Affiné, Compact comme préréglages système, des variantes par état), rendu en CSS pour toute la file, jamais calculé card par card en JS | DOC:1940-1947, DOC:2026-2028 |
 | B20 | Généraliser : tout agencement est le préréglage d'une brique composée (page, file, card), rangé dans `PageLayout` sous la clé de la brique | DOC:1948-1949 |
@@ -3074,7 +3074,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       (`PageLayout`, les réglages des comptes). ~~Décision de Fabien attendue~~ → **décidé le
       2026-12-20** (« Ok pour la grille de 48 colonnes, déroule […] il nous faut de la finesse »,
       puis « n'introduire aucune régression nulle part ») : la grille est passée à 48, ci-dessous ;
-      la bande en largeur elle-même reste à faire ;
+      la bande en largeur elle-même ✅ livrée le même jour (ci-dessous) ;
     - lâcher sur une frontière jointe insère entre les deux ;
     - le moteur dockview (en attente) n'applique pas encore la règle.
 
@@ -3123,6 +3123,38 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - ⚠ La garde de bord ne voit pas UN emplacement oublié dans une surface convertie (le bord est
     tenu par un autre) — la photo l'a établi pour ce changement-ci.
 
+- ✅ **RÉDUIRE EN BANDE, la LARGEUR (marche 2) — livré le 2026-12-20**, juste après la grille de
+  48 colonnes (Fabien : « Ok, tu peux poursuivre » ; décision du 2026-12-13, « une brique UI trop
+  étroite se ferme et seul son onglet subsiste », la bande d'Ableton).
+  - **Mesuré d'abord** : la brique la plus étroite des 8 surfaces témoins et des 3 pages d'apps
+    fait 139 px (une disposition gardée en douzièmes, à 1 500 px de fenêtre) ; déclarée, 209 px.
+  - **La règle** vit dans l'interface, pure : `WamaLayout.narrows(largeur, rangée)`, le MÊME
+    minimum que la hauteur (`BAND_BELOW`, 69 px) — une brique a une taille minimale quel que soit
+    le sens. Une pile partage la largeur de son panneau : elle se réduit entière. La bande dans la
+    largeur l'emporte sur celle de la hauteur (une brique n'est jamais les deux).
+  - **Réduite**, la brique ne montre que son titre, écrit à la VERTICALE sur toute sa hauteur
+    (`is-narrow`, `wama-surface.css`, `writing-mode: vertical-rl`) ; ses outils de titre se
+    retirent (rien n'y tiendrait), le titre reste la poignée, figé comme modifiable. Elle ne suit
+    plus son contenu le temps de l'être (son corps est masqué : le suivre l'écraserait à la hauteur
+    de sa barre) et le suit de nouveau une fois élargie (`syncBands` la recale). La liste de la
+    disposition le dit (`bricks()`, `narrow`). Rien ne se garde : la réduction se lit de la taille.
+  - **Mesuré après** : la photo des 8 surfaces et des 3 pages ne montre aucune brique réduite, et
+    les mêmes rectangles que le code du commit d'avant photographié le même jour — sauf la
+    disposition gardée de l'avatarizer, qui diffère d'une photo à l'autre sur le code d'avant
+    aussi : la passe précédente de la sonde, dans le même onglet, ouvre le cadenas et la page
+    envoie sa disposition par défaut par-dessus celle que la sonde vient d'écrire en base. Sondé
+    seul (trois ouvertures, avatarizer et anonymizer), la disposition gardée tient et s'applique.
+    Artefact de la sonde, pas un défaut de WAMA. Vu au navigateur (capture) : la file à deux
+    colonnes porte son titre à la verticale, ouverte comme figée.
+  - **Scénarios** : `centre_layout` 46/46 (`_band_gesture` étendu : la file ramenée à deux
+    colonnes, titre vertical, figée, puis rendue à toute la largeur, rouverte ; anonymizer,
+    avatarizer), `surface_layout` 10/10, `surface_stack` 24/24, `surface_palette` 12/12,
+    `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 13/13.
+  - **Garde** : V8 `test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content`.
+    **Contre-épreuves ROUGES** : `narrows` neutralisée ; la brique réduite qui suit encore son
+    contenu ; le moteur du commit d'avant, `centre_layout` 42/46 (les quatre gestes de largeur).
+  - **Restes de la marche 2** : lâcher sur une frontière jointe insère entre les deux ; la hauteur
+    d'une pile ; le moteur dockview (en attente) n'applique aucune des deux bandes.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

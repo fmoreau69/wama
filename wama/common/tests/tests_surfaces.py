@@ -1487,6 +1487,35 @@ class LayoutInterfaceTest(SimpleTestCase):
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-body { display: none; }', css)
         self.assertIn('.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
+
+    def test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content(self):
+        """REDUCE TO A BAND IN WIDTH (B17, step 2, 2026-12-20 — made possible by the 48-column grid ;
+        Fabien : « a UI brick too narrow closes and only its tab remains », like Ableton's plugin
+        pane). The SAME minimum as the height (`BAND_BELOW` rows, 69 px) : a brick has a minimal size
+        whatever the direction. A pile shares its panel's width, it narrows whole. A narrowed brick
+        stops following its content (its body is hidden : following it would crush it to its bar's
+        height) and follows it again once widened. Narrow wins over the height band. Measured
+        before : the narrowest declared brick is 139 px wide (`legacy`, 1 500 px) — none switches."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout, row = 46;
+            return [L.narrows(40, row), L.narrows(68, row), L.narrows(69, row), L.narrows(139, row),
+                    L.narrows(0, row)];
+        })()''')
+        self.assertEqual([True, True, False, False, False], out)
+        layout = _js(LAYOUT_JS)
+        for shown in ("if (Layout.narrows(content ? content.clientWidth : 0, CELL_HEIGHT)) {",
+                      "(list ? list.map(function (e) { return e.id; }) : [key])",
+                      "frames[id].section.classList.toggle('is-narrow', !!narrow[id]);",
+                      ".forEach(function (id) { if (!narrow[id]) reduced[id] = true; });",
+                      "reopened.forEach(refit);",
+                      "if (rec.section.classList.contains('is-narrow')) return false;",
+                      "narrow: frames[s.id].section.classList.contains('is-narrow'),"):
+            self.assertIn(shown, layout)
+        css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
+        self.assertIn('.wama-brick-section.is-narrow > .wama-brick-body { display: none; }', css)
+        self.assertIn('flex: 1 1 auto; writing-mode: vertical-rl;', css)
+        self.assertIn('.wama-brick-section.is-narrow > .wama-brick-head > :not(.wama-brick-title) { display: none; }', css)
         self.assertIn('.wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools)', css)
 
     def test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still(self):

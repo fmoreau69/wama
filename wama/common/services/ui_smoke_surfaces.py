@@ -2319,14 +2319,18 @@ _BAND_STATE_JS = """(id) => {
     const head = s.querySelector(':scope > .wama-brick-head'), body = s.querySelector(':scope > .wama-brick-body');
     const row = (window.WamaLayout.page().bricks() || []).filter(r => r.id === id)[0] || {};
     return {reduced: s.classList.contains('is-reduced'), head: head ? head.offsetHeight : 0,
-            body: body ? body.offsetHeight : 0, listed: !!row.reduced}; }"""
+            body: body ? body.offsetHeight : 0, listed: !!row.reduced,
+            narrow: s.classList.contains('is-narrow'), listedNarrow: !!row.narrow,
+            headWidth: head ? head.offsetWidth : 0,
+            vertical: head ? getComputedStyle(head).writingMode : ''}; }"""
 
 
 def _band_gesture(page, app, queue, lock, verdict):
     """RÉDUIRE EN BANDE (B17, marche 2, 2026-12-19 — Fabien : « une brique UI trop réduite devient une
     sorte d'onglet qui porte juste son titre ») : la file ramenée à une rangée ne montre plus que son
-    titre, figée comme modifiable ; rendue à quatre rangées, elle se rouvre. Par le geste nommé
-    (`move`), celui de la poignée et de l'assistant."""
+    titre, figée comme modifiable ; rendue à quatre rangées, elle se rouvre. Dans la LARGEUR
+    (2026-12-20) : ramenée à deux colonnes, son titre à la verticale ; élargie, elle se rouvre. Par
+    le geste nommé (`move`), celui de la poignée et de l'assistant."""
     band = lambda: page.evaluate(_BAND_STATE_JS, queue)  # noqa: E731
     page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 1}])
     page.wait_for_timeout(900)
@@ -2343,6 +2347,26 @@ def _band_gesture(page, app, queue, lock, verdict):
     high = band() or {}
     verdict(not high.get('reduced') and not high.get('listed') and high.get('body', 0) > 0,
             f"{app} : rendue à quatre rangées, la file se rouvre ({high})")
+    # Dans la LARGEUR (2026-12-20, grille de 48 colonnes) : ramenée à deux colonnes, la file ne
+    # montre que son titre à la verticale, sur toute sa hauteur ; élargie, elle se rouvre.
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 2, 'h': 6}])
+    page.wait_for_timeout(900)
+    thin = band() or {}
+    verdict(thin.get('narrow') and thin.get('listedNarrow') and not thin.get('reduced')
+            and thin.get('vertical') == 'vertical-rl' and thin.get('body') == 0
+            and thin.get('head', 0) > thin.get('headWidth', 0) > 0,
+            f"{app} : ramenée à deux colonnes, la file montre son titre à la verticale ({thin})")
+    lock()
+    thin_frozen = band() or {}
+    verdict(thin_frozen.get('narrow') and thin_frozen.get('head', 0) > 0 and thin_frozen.get('body') == 0,
+            f"{app} : figée, la bande verticale garde son titre ({thin_frozen})")
+    lock()
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 4}])
+    page.wait_for_timeout(900)
+    wide = band() or {}
+    verdict(not wide.get('narrow') and not wide.get('listedNarrow') and wide.get('body', 0) > 0
+            and wide.get('vertical') != 'vertical-rl',
+            f"{app} : rendue à toute la largeur, la file se rouvre ({wide})")
 
 
 def _centre_gestures(page, url, app, domains, stored, verdict):
