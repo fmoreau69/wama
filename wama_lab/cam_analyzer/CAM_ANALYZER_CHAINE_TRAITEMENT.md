@@ -1093,6 +1093,24 @@ partout. La gauche ne voit aucun passage au-delà de 12 m ; l'arrière garde un 
 miroir de celui de la droite sous la pose GPS (+0,1 à +0,6 m contre −2 à −3 m) — non expliqué : ses
 passages sont vus à d'autres instants, où l'erreur du GPS peut différer (non vérifié). ⏳ inchangé : la
 référence LOINTAINE (au-delà de 20 m, aucune caméra n'a de passage pour se contrôler).
+🔄 *Référence lointaine de la droite, première mesure (2026-12-20, `4da52df3`, lecture seule ; demande de
+Fabien)* — deux références EXISTANTES essayées au-delà de 20 m :
+· **Garés** (métrique #4, point fixe pris sur les vues proches 4-12 m de TOUTES les caméras au lieu de la
+  seule caméra jugée) : inutilisable pour la droite — **3 à 8 garés** vus au-delà de 25 m avec une
+  référence proche, contre 214-247 pour l'avant et l'arrière ; leurs écarts (35-45 m) sont des erreurs
+  d'association du suivi, pas une mesure. Le rejeu redonne la #4 en service pour avant / arrière / gauche
+  (avant, sol : 0,87 à 20-25 m, 0,76 à 25-40 m, 0,55 à 40-80 m — la compression connue).
+· **Chaussée IGN avec le SENS** (métrique #7 + part radiale du bord le plus proche) : la droite place
+  peu de mobiles au-delà de 25 m (447 positions à 25-40 m, 79 à 40-80 m, contre 17 000 à 27 000 pour
+  l'avant et l'arrière) ; dehors à 65 % et 54 %, et alors surtout TROP LOIN (225 contre 66 ; 42 contre
+  1), médiane 4,4 et 5,7 m au-delà du bord — le contraire de la compression sol de l'avant et de
+  l'arrière. Petit échantillon, et une autre rue sur le rayon fausse le sens.
+⚠ Relevé en passant, non établi : la courbe de biais persistée de la droite (`config['range_bias']`,
+boîte 1,37 / 1,60 / 1,62 de 4 à 20 m, Tracking 360° du 2026-10-29) ne se retrouve pas au rejeu avec la
+géométrie actuelle (0,99 / 1,11 / 1,28), et ⚑ `range_correction` est ON sur les deux sessions.
+⏳ Référence vraiment INDÉPENDANTE au loin : les façades IGN (BD TOPO, `geo.ign_vector.fetch_buildings`),
+mesurées par la même brique que la #8 (`reference_gap` sur les emprises de bâtiments) — il faut le pied
+des façades segmenté dans l'image (SAM3, invites déclarées au profil `sam3_markings_prompts`).
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
