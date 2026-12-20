@@ -29,6 +29,9 @@ PARAMS = derive_from_model(
         # `quality_intent_of(item, 'transcriber')`. Il arbitre DANS le palier de la politique
         # « Whisper d'abord » (`options_resolution` du select), il ne la remplace pas.
         "quality_intent",
+        # L'usage de l'enregistrement (2026-12-19, `WAMA_QUALITE §10.13` M5 marche 2) : le tirage
+        # « auto » classe sur la mesure WAMA des jeux qui le servent (`options_resolution.usage`).
+        "usage",
         "hotwords",
         "clean_mode",
         "preprocess_audio",
@@ -84,8 +87,10 @@ PARAMS = derive_from_model(
             # exige autre chose ne sort pas du tirage). Déclarées ICI, lues par le lancement ET la
             # prévision — jusqu'au 2026-10-01 elles vivaient dans le gestionnaire, et la prévision
             # annonçait Qwen3-ASR quand le lancement tirait Whisper.
+            # `usage` (2026-12-19) : le CHAMP de la card qui nomme son usage — lu sur l'élément au
+            # lancement, envoyé par le navigateur pour la prévision (`auto_model.FIELD_RESOLUTION_KEYS`).
             options_resolution={"priority": ["whisper", "vibevoice", "qwen"],
-                                "available_inputs": ["work_audio"]},
+                                "available_inputs": ["work_audio"], "usage": "usage"},
             # Les modèles DISTANTS que la clé de l'utilisateur ouvre (Albert…), selon son niveau
             # cloud — et, depuis le même soir, le tirage « auto » les reçoit aussi pour un profil
             # « cloud autorisé » (`auto_model.declared_cloud_keys`).
@@ -120,6 +125,12 @@ PARAMS = derive_from_model(
                                       {"field": "llm_model", "equals": "auto"}]}]},
             stales=("transcribe", "denoise", "summarize", "coherence"),
         ),
+        "usage": dict(
+            type="select", label="Usage de l'enregistrement", icon="fa-people-group",
+            help="Réunion, entretien, conférence… : le modèle « auto » est choisi sur ce que WAMA "
+                 "a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur "
+                 "toute sa mesure. « Auto » : toute la mesure.",
+            show_if={"field": "backend", "equals": "auto"}, stales=("transcribe",)),
         "hotwords": dict(
             chip=True,
             type="textarea", label="Mots-clés contextuels", icon="fa-tags",

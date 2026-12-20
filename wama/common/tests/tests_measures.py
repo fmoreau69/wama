@@ -16,7 +16,7 @@ import tempfile
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.common.catalog import measures
 from wama.common.models import ResultEvaluation
@@ -228,3 +228,31 @@ class LotEntryTest(TestCase):
                 case['model'].objects.filter(pk=case['cards'][0].pk).update(
                     **{case['field']: case['newcomer']})
                 self.assertIn(case['newcomer'], self._set_of(case)[0].models)
+
+
+class UsageProfilesTest(SimpleTestCase):
+    """2026-12-19 (`WAMA_QUALITE §10.13` M5 marche 2) — an USAGE a card declares is a COMBINATION
+    of the constraints a dataset declares (`USAGE_CONSTRAINTS`), never a vocabulary of its own ; a
+    dataset serves it when, for every constraint the usage sets, it declares an allowed value."""
+
+    def test_every_usage_is_spoken_in_the_constraints_vocabulary(self):
+        from wama.common.manifests.builtin.dataset import USAGE_CONSTRAINTS, USAGE_PROFILES
+        for key, profile in USAGE_PROFILES.items():
+            self.assertTrue(profile.get('label'), key)
+            self.assertTrue(profile.get('constraints'), key)
+            for name, allowed in profile['constraints'].items():
+                self.assertIn(name, USAGE_CONSTRAINTS, key)
+                self.assertTrue(set(allowed) <= set(USAGE_CONSTRAINTS[name]), (key, name))
+            self.assertNotIn('fidelity', profile['constraints'],
+                             'the fidelity is the type of the reference, not a situation')
+
+    def test_a_dataset_serves_a_usage_only_by_what_it_declares(self):
+        corpus = {'meet': {'body': {'usage': {'speakers': ['few', 'many'], 'overlap': 'some'}}},
+                  'quiet': {'body': {'usage': {'speakers': 'few', 'overlap': 'none'}}},
+                  'silent': {'body': {}},
+                  'call': {'body': {'usage': {'sound': ['phone', 'degraded']}}}}
+        self.assertEqual({'meet'}, measures.usage_datasets('meeting', corpus))
+        self.assertEqual({'call'}, measures.usage_datasets('phone', corpus))
+        self.assertEqual(set(), measures.usage_datasets('lecture', corpus),
+                         'a constraint the set does not declare is not served')
+        self.assertEqual(set(), measures.usage_datasets('nothing-declared', corpus))

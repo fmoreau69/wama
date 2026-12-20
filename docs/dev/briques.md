@@ -938,10 +938,11 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 
 - **Domicile** : `wama/model_manager/services/internal_quality.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
-- **API publique** (6) :
+- **API publique** (7) :
   - `scale_name(metric: str, protocol: str) -> str`
+  - `usage_tag(usage: str) -> str`
   - `measured_families(min_models: int=2) -> set` — Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
-  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='') -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
+  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='') -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
   - `item_measures(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='') -> Dict[str, Dict[tuple, List[float]]]` — Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
   - `dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]` — Les modèles DOMINÉS du lot — `{clé: {'by', 'measures': [{metric, protocol, items, low,
   - `indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='') -> set` — Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.

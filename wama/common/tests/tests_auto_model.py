@@ -1366,6 +1366,52 @@ class FamilyFieldRefinementTest(SimpleTestCase):
         listed = 'var FIELD_REFINEMENTS = [' + ', '.join(f"'{k}'" for k in fields)
         self.assertIn(listed + '];', js, 'the browser sends the same field refinements as the server reads')
 
+    def _drawn_usage(self, item):
+        from types import SimpleNamespace
+        from unittest import mock
+        with mock.patch('wama.common.utils.auto_model.declared_resolution',
+                        return_value={'usage': 'usage'}), \
+                mock.patch('wama.common.utils.auto_model.catalog_domain',
+                           return_value={'task': 'transcription'}), \
+                mock.patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
+                mock.patch('wama.model_manager.services.select_model_id', return_value='m') as draw:
+            resolve_model_choice('auto', app_id='any_app', item=SimpleNamespace(user=None, **item),
+                                 quality_intent=50)
+        return draw.call_args.kwargs.get('usage')
+
+    def test_the_usage_is_the_value_of_the_declared_field(self):
+        """2026-12-19 (`WAMA_QUALITE §10.13` M5 marche 2) — the USAGE a card declares (a meeting, an
+        interview…) reaches the draw like the family : read on the element, « auto » asks none,
+        and the forecast reads the form's value the same way."""
+        from wama.common.utils.auto_model import read_refinement
+        self.assertEqual('meeting', self._drawn_usage({'usage': 'meeting'}))
+        self.assertEqual('', self._drawn_usage({'usage': 'auto'}), '« auto » : the whole measure')
+        self.assertEqual(('phone', ''), (read_refinement('usage', 'phone'),
+                                         read_refinement('usage', 'auto')))
+
+    def test_a_declared_usage_field_offers_the_declared_usages(self):
+        """Generic, over every app schema : a catalog select that names a usage field
+        (`options_resolution.usage`) names a field of the same schema whose choices are the declared
+        usages (`manifests.builtin.dataset.usage_choices`) — never a list of the app's own."""
+        from wama.common.manifests.builtin.dataset import usage_choices
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import schema_for_app
+        expected = [value for value, _label in usage_choices()]
+        found = []
+        for app_id in APP_CATALOG:
+            schema = schema_for_app(app_id) or []
+            by_name = {p.get('name'): p for p in schema}
+            for p in schema:
+                name = ((p.get('options_resolution') or {}).get('usage'))
+                if not name:
+                    continue
+                found.append(app_id)
+                field = by_name.get(name)
+                self.assertIsNotNone(field, f'{app_id} : the usage field « {name} » is not in the schema')
+                self.assertEqual(expected, [c[0] if isinstance(c, (list, tuple)) else c
+                                            for c in field.get('choices') or []], app_id)
+        self.assertIn('transcriber', found, 'the transcriber declares its usage')
+
 
 class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
     """`play_drawn_model` (2026-12-04): WAMA chose the model, so WAMA tries the next one."""

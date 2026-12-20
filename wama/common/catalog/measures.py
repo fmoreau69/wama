@@ -88,6 +88,22 @@ def model_task(model) -> str:
     return str((getattr(model, 'capabilities', None) or {}).get('task') or '')
 
 
+#: L'échelle PRINCIPALE d'une tâche mesurée sur plusieurs (2026-12-20, décision ④ de
+#: `WAMA_QUALITE §10.13` — Fabien : « on fait les 2 avec des scores dissociés ») : quand le tirage
+#: trouve plusieurs échelles comparables d'une même tâche, celle-ci tranche ; les autres restent
+#: dissociées, jamais additionnées. Un modèle meilleur sur toutes l'est aussi sur la principale :
+#: classer sur elle respecte la dominance. Mesuré le jour même : seule la transcription en porte
+#: deux sur les mêmes lots (WER et CER, neuf modèles) ; la diarisation deux, un seul modèle.
+PRINCIPAL_METRICS = {'transcription': 'wer', 'diarization': 'der'}
+
+
+def principal_metric(tasks) -> str:
+    """L'échelle principale des tâches `tasks` (les modèles d'un lot), '' quand elles n'en déclarent
+    pas une seule."""
+    found = {PRINCIPAL_METRICS.get(str(t or '')) for t in tasks} - {None}
+    return found.pop() if len(found) == 1 else ''
+
+
 def dataset_of_reference(reference_name: str, corpus: Optional[dict] = None) -> str:
     """La clé du jeu (manifeste `dataset`) d'où vient une référence mesurée, '' sans jeu déclaré —
     M5, 2026-12-19. Un BANC nommé se rattache au jeu qui le déclare (`body.benchmarks`, la lecture
@@ -110,6 +126,29 @@ def usage_of(dataset_key: str, corpus: Optional[dict] = None) -> dict:
     from wama.common.services.datasets import manifests
     manifest = (corpus if corpus is not None else manifests()).get(dataset_key) or {}
     return dict((manifest.get('body') or {}).get('usage') or {})
+
+
+def serves_usage(declared: dict, profile: str) -> bool:
+    """Un jeu d'usage `declared` (`usage_of`) sert-il l'usage `profile` d'une card
+    (`USAGE_PROFILES`) ? Pour chaque contrainte que l'usage pose, le jeu déclare au moins une des
+    valeurs admises ; un jeu qui ne déclare pas la contrainte ne la sert pas. Usage inconnu : non."""
+    from wama.common.manifests.builtin.dataset import USAGE_PROFILES
+    constraints = (USAGE_PROFILES.get(profile) or {}).get('constraints')
+    if not constraints:
+        return False
+    for name, allowed in constraints.items():
+        value = declared.get(name)
+        values = value if isinstance(value, list) else [value] if value else []
+        if not set(values) & set(allowed):
+            return False
+    return True
+
+
+def usage_datasets(profile: str, corpus: Optional[dict] = None) -> set:
+    """Les jeux qui servent l'usage `profile` d'une card (`serves_usage`) — M5 marche 2."""
+    from wama.common.services.datasets import manifests
+    corpus = corpus if corpus is not None else manifests()
+    return {key for key in corpus if serves_usage(usage_of(key, corpus), profile)}
 
 
 def usage_label(dataset_key: str, corpus: Optional[dict] = None) -> str:

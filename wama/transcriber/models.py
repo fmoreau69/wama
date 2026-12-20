@@ -8,6 +8,7 @@ from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, Processing
 from wama.common.backends.pyannote_diarizer import (
     DEFAULT_MODEL as DEFAULT_DIARIZATION_MODEL, pipeline_choices,
 )
+from wama.common.manifests.builtin.dataset import usage_choices
 
 
 class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
@@ -75,6 +76,12 @@ class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # (`auto_model.quality_intent_of`) ; comme les huit autres apps qui tirent « auto ».
     quality_intent = models.IntegerField(null=True, blank=True,
                                          help_text="Curseur rapide/qualité 0-100 du tirage auto")
+    # L'USAGE de l'enregistrement (2026-12-19, `WAMA_QUALITE §10.13` M5 marche 2) — réunion,
+    # entretien, conférence… : le tirage « auto » classe sur la mesure WAMA des jeux qui le servent
+    # (`params.py`, `options_resolution.usage` du select), à défaut sur toute la mesure. Les choix
+    # sont les usages déclarés (`manifests.builtin.dataset.usage_choices`), jamais recopiés ici.
+    # `db_default` : le code en service avant le redémarrage insère sans elle.
+    usage = models.CharField(max_length=16, choices=usage_choices, default='auto', db_default='auto')
 
     # VibeVoice-specific options
     hotwords = models.TextField(blank=True, default='')  # Domain-specific terms

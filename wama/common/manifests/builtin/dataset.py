@@ -83,6 +83,32 @@ USAGE_CONSTRAINTS = {
     'fidelity': {'verbatim': 'Verbatim (mot à mot)', 'coherence': 'Cohérence (le sens)'},
 }
 
+#: Les USAGES qu'une card peut déclarer (2026-12-19, `WAMA_QUALITE §10.13` M5 marche 2) — chacun une
+#: COMBINAISON des contraintes ci-dessus, jamais un vocabulaire de plus : un jeu sert un usage quand,
+#: pour chaque contrainte que l'usage pose, il déclare au moins une des valeurs admises
+#: (`common/catalog/measures.usage_datasets`). Le tirage « auto » d'une card classe sur la mesure de
+#: son usage quand WAMA en a une, sinon sur toute sa mesure (`model_selector._internal_values`). La
+#: FIDÉLITÉ n'y entre pas : c'est le type de la référence, donc de la métrique, pas une situation
+#: d'enregistrement.
+USAGE_PROFILES = {
+    'meeting': {'label': 'Réunion', 'constraints': {'speakers': ['few', 'many'],
+                                                    'overlap': ['some']}},
+    'interview': {'label': 'Entretien', 'constraints': {'speakers': ['few'],
+                                                        'sound': ['field', 'close_talk', 'room']}},
+    'lecture': {'label': 'Conférence, cours', 'constraints': {'speakers': ['one'],
+                                                              'sound': ['room', 'close_talk']}},
+    'podcast': {'label': 'Podcast', 'constraints': {'speakers': ['one', 'few'],
+                                                    'sound': ['close_talk']}},
+    'phone': {'label': 'Téléphone', 'constraints': {'sound': ['phone']}},
+}
+
+
+def usage_choices():
+    """Les choix du champ d'usage d'une card : « Auto » (aucun usage, la mesure entière), puis les
+    usages déclarés ci-dessus — un callable, comme `pyannote_diarizer.pipeline_choices` : le modèle
+    ne les recopie pas, et un usage neuf n'appelle pas de migration."""
+    return [('auto', 'Auto')] + [(key, profile['label']) for key, profile in USAGE_PROFILES.items()]
+
 #: L'état de la source PUBLIQUE, pas de notre copie. `withdrawn` : retirée par ses auteurs — elle
 #: survit par ses copies et ses dérivés, et ne se cite plus comme un jeu disponible.
 SOURCE_STATES = {'published': 'Publiée', 'withdrawn': 'Retirée par ses auteurs',

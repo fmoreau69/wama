@@ -2497,6 +2497,13 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   spécialité déclarée lui montre la brique de ce métier à la place de l'appel LLM nu
   (`run_codegen.BRICKS_BY_TRIGGER`, `translation` → `translator.translate_text` /
   `translate_document`). Garde : `tests_translator.TranslationIsDeclaredNotWrittenTest`.
+  ✅ **2026-12-20 — l'USAGE d'une card, clé `usage` lue dans un CHAMP** (`WAMA_QUALITE §10.13` M5
+  marche 2) : même forme que `benchmark_family` ci-dessous (`SCALAR_` et `FIELD_RESOLUTION_KEYS`,
+  `FIELD_REFINEMENTS` du JS) ; le Transcriber la déclare (`{"usage": "usage"}`), son champ offre les
+  usages déclarés (`manifests.builtin.dataset.usage_choices`, jamais une liste de l'app — garde
+  générique sur tous les schémas : `tests_auto_model.FamilyFieldRefinementTest.
+  test_a_declared_usage_field_offers_the_declared_usages`). « auto » : aucun usage, la mesure
+  entière. Aucun détecteur : l'usage se DÉCLARE.
   ✅ **2026-12-06 — le TYPE des pages, clé `benchmark_family` lue dans un CHAMP** : le tirage
   classe sur la mesure WAMA restreinte à une famille (`select_model(benchmark_family=…)`,
   `WAMA_QUALITE §0`) ; le Reader la déclare lue dans son champ `mode` (`{"benchmark_family":
@@ -3112,7 +3119,7 @@ le passé.*
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
 - Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **207** — transverses : 127 · surfaces hors catalogue : 46 · apps de WAMA : 34
 - Outils décrits (`tool_descriptions()`, dérivé) : **207/207**
-- Arguments documentés (types/choix/bornes/défauts) : **710**
+- Arguments documentés (types/choix/bornes/défauts) : **711**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :

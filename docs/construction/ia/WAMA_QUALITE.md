@@ -457,7 +457,7 @@ apparaît en l'évaluant entre dans le commun.
   pertinent est l'USAGE de WAMA — corrections des utilisateurs comme références (déjà captées par
   le transcriber), jeu FIGÉ de prompts tirés de demandes réelles pour la génération ; (d) une
   tâche sans corpus admis n'a pas de mesure d'entrée, et le sélecteur le dit.
-- **④ DEUX ÉCHELLES D'UNE TÂCHE — dissociées, jamais additionnées** (Fabien : *« on fait les 2 avec
+- ✅ (2026-12-20, `measures.PRINCIPAL_METRICS`, cf. M5 marche 2 plus bas) **④ DEUX ÉCHELLES D'UNE TÂCHE — dissociées, jamais additionnées** (Fabien : *« on fait les 2 avec
   des scores dissociés qui rentrent dans le calcul s'ils existent »*). Aujourd'hui
   `_internal_values` s'abstient devant deux échelles comparables (`model_selector.py:225-226`) ;
   il faut donc une DÉCLARATION PAR TÂCHE, dans le commun, de l'échelle PRINCIPALE ; la seconde ne
@@ -3384,17 +3384,39 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   ✅ sous le select, la prévision dit les modèles locaux SANS vitesse apprise (`model_selector.
   _unclocked` → `predict_model_choice` → « coût lu à la mémoire, sans vitesse apprise : … »).
   Aucun tirage ne change aujourd'hui ; ils changeront à mesure que les vitesses s'apprennent.
-- 🔄 **M5** — ✅ marche 1 : les CONTRAINTES d'usage se déclarent sur le jeu (`body.usage` du
+- ✅ **M5** — marche 1 : les CONTRAINTES d'usage se déclarent sur le jeu (`body.usage` du
   manifeste `dataset`, vocabulaire fermé `manifests.builtin.dataset.USAGE_CONSTRAINTS` : son,
   voix, chevauchement, fidélité verbatim / cohérence), posées sur SUMM-RE, CFPP et FLEURS-CS ; une
   note se rattache à son jeu par le nom de sa référence (`measures.dataset_of_reference`, la clé
   du jeu en tête — `asr_eval_corpus.asset_name`), l'usage s'en lit (`measures.usage_of`) ; la
   dominance (M6) se juge USAGE PAR USAGE, et un usage partagé sur trop peu d'éléments la BLOQUE.
   Remesuré : FrWhisper, Canary 1B v2 (et Whisper Large-v3, qui sortait dominé sur le seul FLEURS
-  pendant l'écriture) ne le sont plus — il ne reste que `reader:doctr`. ⏳ marche 2 : la card
-  déclare son usage (un réglage du schéma, aux mêmes contraintes) et le tirage lit d'abord la
-  mesure de cet usage, à défaut le jeu entier (`model_selector._internal_values`, patron
-  `benchmark_family`) ; les enregistrements du labo (Bonneuil, COASALIM) n'ont pas de jeu déclaré.
+  pendant l'écriture) ne le sont plus — il ne reste que `reader:doctr`. ✅ marche 2 (2026-12-20) :
+  les USAGES d'une card se déclarent comme COMBINAISONS de ces contraintes, jamais un vocabulaire de
+  plus (`dataset.USAGE_PROFILES` — réunion, entretien, conférence, podcast, téléphone ; la fidélité
+  n'y entre pas, c'est le type de la référence) ; un jeu sert un usage quand il déclare, pour chaque
+  contrainte posée, une valeur admise (`measures.serves_usage` / `usage_datasets`). La card du
+  Transcriber porte le réglage `usage` (choix lus de `dataset.usage_choices`, migration additive
+  `transcriber/0040`, jouée le jour même), visible quand le modèle est « auto », nommé par le select
+  (`options_resolution.usage`) ; l'affinage `usage` rejoint `auto_model.RESOLUTION_KEYS` (lu sur
+  l'élément au lancement, envoyé par le navigateur pour la prévision — `FIELD_REFINEMENTS`). Le
+  tirage le passe jusqu'à `_internal_values`, où la part de mesure de l'usage
+  (`internal_quality.usage_tag`, lignes entières dont la référence vient d'un jeu qui le sert) passe
+  après la famille et devant la mesure entière, à deux modèles au moins ; la prévision le dit
+  (« mesure WAMA, usage Réunion »). Et la décision ④ (plus haut) est construite :
+  `measures.PRINCIPAL_METRICS` (transcription → WER, diarisation → DER) tranche quand plusieurs
+  échelles d'une tâche restent comparables — avant, `_internal_values` s'abstenait TOUJOURS devant
+  le couple WER/CER de la transcription. Photo des tirages avant/après (`draw_snapshot`, HEAD en
+  worktree — ⚠ y relier `venvs/` et `venv_linux/`, sans quoi tout moteur s'y dit non importable et
+  la photo ne tire rien) : **0 tirage changé sur 5 292**. Mesuré pourquoi : jeux servant
+  réunion/entretien = CFPP + SUMM-RE, podcast = SUMM-RE, conférence et téléphone = aucun ; la part
+  « réunion » porte 9 modèles mais sur deux jeux de références distincts (5 et 3 modèles), donc
+  deux échelles — l'étage s'abstient encore, à raison (« on ne compare pas sur des bancs
+  différents »). Ce qui débloque : les **112 cases manquantes** des 19 lots de transcription, toutes
+  rejouables, que le rattrapage de M4 comble (nuit, bouton « Mesurer »). Les enregistrements du labo
+  (Bonneuil, COASALIM) n'ont toujours pas de jeu déclaré. ⚠ La jumelle `transcriber_01` garde une
+  COPIE du modèle et du schéma (`models:revert`, `params:revert` — `app_sandbox list`) d'avant le
+  2026-12-10 : elle n'a ni `quality_intent` ni `usage` ; à régénérer à part.
 - ✅ **M6** (`538efe9`) — `internal_quality.dominance` + motif `dominated` d'`unused_models` :
   dominé = un autre modèle installé de sa tâche meilleur sur CHAQUE échelle partagée sur au moins
   `MIN_PAIRED_ITEMS` (5) éléments, intervalle apparié disjoint de 0, sans coûter plus (vitesse

@@ -190,8 +190,8 @@ def is_cloud(model) -> bool:
     return getattr(model, 'execution', None) == EXECUTION_CLOUD
 
 
-def _internal_values(batch, requires=None, family=None) -> tuple:
-    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens)` : la valeur (plus
+def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
+    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction)` : la valeur (plus
     haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
     références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '')` si rien ne
     s'y compare ; les paires `{frozenset({id(a), id(b)})}` que la mesure ne DISTINGUE pas
@@ -218,19 +218,24 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
     modèle en fonction de ce qu'il fait le mieux ») — `benchmark_family`, le même paramètre que
     l'étage des bancs tiers : la mesure restreinte aux items de cette famille (les pages manuscrites
     d'un banc de lecture, `internal_quality.FAMILIES_KEY`) passe devant la mesure entière quand au
-    moins deux modèles du lot la portent ; sinon la mesure entière compte, comme sans famille."""
+    moins deux modèles du lot la portent ; sinon la mesure entière compte, comme sans famille.
+    Et l'USAGE de la card (2026-12-19, `WAMA_QUALITE §10.13` M5 marche 2 — décision 2 : « une card
+    tire sur la mesure de son usage, à défaut sur le jeu entier ») : la mesure restreinte aux
+    références des jeux qui le servent (`internal_quality.usage_tag`) passe après la famille et
+    devant la mesure entière, aux mêmes conditions (deux modèles au moins). `restriction` : la
+    famille ou l'usage retenu, '' pour la mesure entière — la prévision le dit."""
     keyed = {}
     for m in batch:
         if getattr(m, 'model_key', ''):
             keyed.setdefault(m.model_key, []).append(m)
     if len(keyed) < 2:
-        return {}, set(), ''
+        return {}, set(), '', ''
     try:
-        from .internal_quality import internal_scores
-        scores = internal_scores(list(keyed), family=family or '')
+        from .internal_quality import internal_scores, usage_tag
+        scores = internal_scores(list(keyed), family=family or '', usage=usage or '')
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
-        return {}, set(), ''
+        return {}, set(), '', ''
     groups = {}
     for key, entries in scores.items():
         for e in entries:
@@ -238,8 +243,11 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
                      e.get('requirement') or '', e.get('family') or '')
             groups.setdefault(group, {})[key] = e['value']
     comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
-    # La famille demandée, si au moins deux modèles la portent ; sinon les mesures entières.
+    # La famille demandée, si au moins deux modèles la portent ; sinon l'usage de la card ; sinon
+    # les mesures entières.
+    tag = usage_tag(usage or '')
     comparable = ([(g, values) for g, values in comparable if family and g[6] == family]
+                  or [(g, values) for g, values in comparable if tag and g[6] == tag]
                   or [(g, values) for g, values in comparable if not g[6]])
     if len(comparable) > 1:
         # La mesure de l'exigence du tirage ; à défaut (rien d'exigé, ou une exigence qu'aucune
@@ -247,8 +255,14 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
         wanted = set(requires or ())
         comparable = ([(g, values) for g, values in comparable if g[5] in wanted]
                       or [(g, values) for g, values in comparable if not g[5]])
+    if len(comparable) > 1:
+        # Plusieurs ÉCHELLES d'une tâche (WER et CER d'une transcription) : la principale déclarée
+        # tranche (`measures.PRINCIPAL_METRICS`, décision ④ du 2026-12-20) ; sans elle, abstention.
+        from wama.common.catalog.measures import model_task, principal_metric
+        principal = principal_metric(model_task(m) for m in batch)
+        comparable = [(g, values) for g, values in comparable if g[3] == principal] or comparable
     if len(comparable) != 1:
-        return {}, set(), ''
+        return {}, set(), '', ''
     (_scale, _refs, direction, metric, protocol, _requirement, chosen_family), values = comparable[0]
     sign = -1.0 if direction == 'lower' else 1.0
     try:
@@ -260,7 +274,7 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
     ties = {frozenset((id(a), id(b))) for pair in twins
             for a in keyed[sorted(pair)[0]] for b in keyed[sorted(pair)[1]]}
     return ({id(m): sign * value for key, value in values.items() for m in keyed[key]}, ties,
-            direction)
+            direction, chosen_family)
 
 
 def _quality_scalars(pool, family=None):
@@ -318,6 +332,20 @@ STAGE_LABELS = {
     'vram': 'taille seule, aucune note',
     'none': 'aucune note',
 }
+
+
+def _restriction_label(ladder) -> str:
+    """L'usage sur lequel la mesure interne retenue est restreinte, en clair (« , usage Réunion »,
+    `USAGE_PROFILES`) ; '' pour la mesure entière ou une famille (non dite, comme avant)."""
+    from .internal_quality import USAGE_TAG
+    restriction = getattr(ladder, 'restriction', '') or ''
+    if not restriction.startswith(USAGE_TAG):
+        return ''
+    from wama.common.manifests.builtin.dataset import USAGE_PROFILES
+    name = restriction[len(USAGE_TAG):]
+    return f", usage {(USAGE_PROFILES.get(name) or {}).get('label') or name}"
+
+
 #: Le choix d'un modèle SANS note, gagnant même au pire (`unrated_verdicts`).
 UNRATED_WIN_LABEL = 'le plus léger, coût mesuré, sans note'
 
@@ -341,9 +369,12 @@ class QualityLadder(NamedTuple):
     #: Le sens de la mesure interne retenue ('lower' : un TAUX D'ERREUR, 0 = parfait), '' ailleurs
     #: — ce qui rend le seuil de qualité lisible (`_below_quality_floor`).
     direction: str = ''
+    #: La part de la mesure interne retenue : une famille, `usage:<usage>` (`internal_quality.
+    #: usage_tag`), '' pour la mesure entière — la prévision dit sur quoi le tirage a classé.
+    restriction: str = ''
 
 
-def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
+def _quality_ladder(pool, family=None, requires=None, usage=None) -> QualityLadder:
     """L'échelle des signaux de `_quality_scalars`, avec l'étage et les bornes (cf. `QualityLadder`).
     Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI. `requires` : ce que
     le tirage exige des modèles (`select_model`) — il choisit la mesure interne qui compte quand le
@@ -372,9 +403,10 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal, ties, direction = _internal_values(batch, requires, family)
+    internal, ties, direction, restriction = _internal_values(batch, requires, family, usage)
     if internal:
-        return QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction)
+        return QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction,
+                             restriction=restriction)
 
     # ⚠ UN ÉTAGE CLASSE S'IL COMPARE (2026-11-10, régression du Composer relevée par Fabien :
     # « on ne laisse pas un tel piège en suspens »). La règle de la mesure interne — au moins DEUX
@@ -570,7 +602,7 @@ def domain_q(domain: dict):
 
 
 def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_intent=None,
-                  report: Optional[dict] = None, requires=None):
+                  report: Optional[dict] = None, requires=None, usage=None):
     """
     Parmi `models`, le meilleur compromis QUALITÉ/COÛT au poids du CURSEUR (0-100) :
 
@@ -608,7 +640,7 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # L'échelle ne couvre que les modèles COMPARABLES entre eux (2026-09-26) : le classement
     # se fait sur eux, pas sur le lot entier. Un modèle que rien ne mesure ne gagne pas par
     # défaut — et il ne fait plus tomber les autres d'un étage.
-    ladder = _quality_ladder(pool, family, requires)
+    ladder = _quality_ladder(pool, family, requires, usage)
     values = ladder.values
     rankable = [m for m in pool if id(m) in values] or pool
 
@@ -704,7 +736,7 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
             'below_floor': [m.model_key for m in below_floor],
             'chosen': choice.model_key,
             'basis': (UNRATED_WIN_LABEL if id(choice) in verdicts
-                      else STAGE_LABELS.get(ladder.stage, '')),
+                      else STAGE_LABELS.get(ladder.stage, '') + _restriction_label(ladder)),
             # Le lot n'est pas CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le coût a été lu
             # à la VRAM ; les modèles locaux sans vitesse apprise ici en sont la cause — leur
             # entrée dans les mesures (`measures.enroll`) l'apprend.
@@ -914,6 +946,7 @@ def select_model(
     priority: Optional[List[str]] = None,
     availability_probe=None,
     benchmark_family: Optional[str] = None,
+    usage: Optional[str] = None,
     specialization: Optional[str] = None,
     quality_intent=None,
     cloud_keys=None,
@@ -956,6 +989,9 @@ def select_model(
                          52,0 en général mais 68,1 en coding. Vaut aussi pour la MESURE WAMA
                          (2026-12-06) : la part d'un banc interne qui mesure cette famille
                          (le type de page d'un document lu — `_internal_values`).
+        usage:           l'USAGE de la card (`manifests.builtin.dataset.USAGE_PROFILES` — réunion,
+                         entretien…, 2026-12-19) : la mesure WAMA restreinte aux jeux qui le
+                         servent passe devant la mesure entière (`_internal_values`).
         specialization:  spécialité EXIGÉE ('translation'…). Sans elle, les modèles
                          spécialisés sont ÉCARTÉS du lot (cf. `_specialization_ok`).
         quality_intent:  curseur de qualité 0-100 (cf. `_best_by_vram` — poids dans le
@@ -1101,8 +1137,9 @@ def select_model(
             loaded = [m for m in pool if m.is_loaded or m.model_key in residents]
             if loaded:
                 return _best_by_vram(loaded, budget, benchmark_family, quality_intent, report,
-                                     requires)
-        return _best_by_vram(pool, budget, benchmark_family, quality_intent, report, requires)
+                                     requires, usage)
+        return _best_by_vram(pool, budget, benchmark_family, quality_intent, report, requires,
+                             usage)
 
     # Priorité explicite : le 1er palier ayant des candidats l'emporte (domine la VRAM).
     if priority:

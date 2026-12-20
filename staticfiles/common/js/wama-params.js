@@ -2073,7 +2073,7 @@
   // Les affinages du tirage « auto » qui nomment UN champ de l'élément, dont la valeur part avec la
   // prévision sous leur propre nom — `auto_model.FIELD_RESOLUTION_KEYS`, hors `needs` (des paires) ;
   // `tests_auto_model` vérifie que les deux listes disent la même chose.
-  var FIELD_REFINEMENTS = ['benchmark_family', 'voice'];
+  var FIELD_REFINEMENTS = ['benchmark_family', 'usage', 'voice'];
 
   var OPTION_SOURCES = global.WAMA_OPTION_SOURCES || {
     voices: '/common/api/voices/',

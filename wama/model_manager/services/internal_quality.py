@@ -57,6 +57,40 @@ def _family_items(detail: dict, family: str):
     return {str(name): per_item[name] for name in names if name in per_item}
 
 
+#: La part d'une échelle restreinte à l'USAGE d'une card (2026-12-19, `WAMA_QUALITE §10.13` M5
+#: marche 2) se marque comme une famille, préfixée : `usage:<usage>` (`USAGE_PROFILES`). Une famille
+#: range des items DANS une ligne ; un usage retient des lignes ENTIÈRES, celles dont la référence
+#: vient d'un jeu qui le sert (`measures.usage_datasets`). Même chemin ensuite : la sélection, les
+#: paires indiscernables.
+USAGE_TAG = 'usage:'
+
+
+def usage_tag(usage: str) -> str:
+    return f'{USAGE_TAG}{usage}' if usage else ''
+
+
+class _UsageRows:
+    """Les lignes qui servent un usage : `serves(reference_name)` — le jeu de la référence
+    (`measures.dataset_of_reference`) parmi ceux qui servent l'usage, lu une fois par nom."""
+
+    def __init__(self, usage: str):
+        from wama.common.catalog.measures import dataset_of_reference, usage_datasets
+        from wama.common.services.datasets import manifests
+        self._corpus = manifests() if usage else {}
+        self._datasets = usage_datasets(usage, self._corpus) if usage else set()
+        self._of = dataset_of_reference
+        self._known: Dict[str, bool] = {}
+
+    def __bool__(self):
+        return bool(self._datasets)
+
+    def serves(self, reference_name: str) -> bool:
+        name = str(reference_name or '')
+        if name not in self._known:
+            self._known[name] = self._of(name, self._corpus) in self._datasets
+        return self._known[name]
+
+
 def measured_families(min_models: int = 2) -> set:
     """Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
     celles sur lesquelles le tirage peut CLASSER (`model_selector._internal_values` : une famille
@@ -78,13 +112,15 @@ def measured_families(min_models: int = 2) -> set:
 
 
 def internal_scores(model_keys: Optional[Iterable[str]] = None,
-                    family: str = '') -> Dict[str, List[dict]]:
+                    family: str = '', usage: str = '') -> Dict[str, List[dict]]:
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
 
     `family` (2026-12-06) : ajoute, pour chaque ligne qui range ses items par familles
     (`FAMILIES_KEY`), l'échelle restreinte aux items de CETTE famille — même nom d'échelle, marquée
     `family` ; sans elle, rien ne change pour les autres lecteurs. La sélection lit celle de la
     famille demandée (`model_selector._internal_values`).
+    `usage` (2026-12-19, M5 marche 2) : de même, l'échelle restreinte aux lignes dont la référence
+    vient d'un jeu qui sert cet usage, marquée `usage:<usage>` (`USAGE_TAG`).
 
     Une échelle : `{scale, metric, protocol, direction, value, items, references,
     reference_set, reference_words, unit, requirement, family, measured_until, population, rank}` —
@@ -106,8 +142,10 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
         rows = rows.filter(model_key__in=list(model_keys))
 
     groups: Dict[tuple, dict] = {}
+    serving = _UsageRows(usage)
     for r in rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
-                       'object_id', 'app', 'reference_sha256', 'detail', 'measured_at'):
+                       'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
+                       'measured_at'):
         detail = r.detail or {}
         # La ligne entière, et — `family` demandée — la part de ses items qui en sont.
         parts = [('', r.reference_sha256, float(detail.get('errors') or 0),
@@ -117,6 +155,10 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
             counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]
             parts.append((family, f'{r.reference_sha256}:{family}',
                           sum(e for e, _n in counts), sum(n for _e, n in counts)))
+        # — et, `usage` demandé, la ligne entière quand sa référence sert cet usage.
+        if serving and serving.serves(r.reference_name):
+            tag = usage_tag(usage)
+            parts.append((tag, f'{r.reference_sha256}:{tag}', parts[0][2], parts[0][3]))
         for part_family, reference, errors, length in parts:
             key = (r.model_key, r.metric, r.protocol, r.direction, part_family)
             g = groups.setdefault(key, {'errors': 0, 'reference_words': 0, 'items': set(),
@@ -187,18 +229,26 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
     référence ont donc le même item, ce qui permet de les APPARIER (`indistinguishable_pairs`).
     Deux lignes d'un modèle sur la même référence (deux cards du même fichier) s'additionnent.
     `family` : les seuls items de cette famille (`FAMILIES_KEY`) ; une ligne qui ne la range pas
-    n'en a aucun."""
+    n'en a aucun. Une famille `usage:<usage>` (`USAGE_TAG`) : les lignes entières dont la référence
+    sert cet usage."""
     from wama.common.models import ResultEvaluation
 
     rows = (ResultEvaluation.objects.filter(model_key__in=list(model_keys), metric=metric,
                                             protocol=protocol, direction=direction)
-            .exclude(value__isnull=True).only('model_key', 'reference_sha256', 'detail'))
+            .exclude(value__isnull=True).only('model_key', 'reference_sha256', 'reference_name',
+                                              'detail'))
+    serving = (_UsageRows(family[len(USAGE_TAG):]) if family.startswith(USAGE_TAG) else None)
     measures: Dict[str, Dict[tuple, List[float]]] = {}
     for r in rows:
         detail = r.detail or {}
-        per_item = _family_items(detail, family) if family else detail.get(PER_ITEM_KEY)
-        if family and not per_item:
-            continue
+        if serving is not None:
+            if not serving.serves(r.reference_name):
+                continue
+            per_item = detail.get(PER_ITEM_KEY)
+        else:
+            per_item = _family_items(detail, family) if family else detail.get(PER_ITEM_KEY)
+            if family and not per_item:
+                continue
         if isinstance(per_item, dict) and per_item:
             parts = {(r.reference_sha256, str(name)): counts for name, counts in per_item.items()}
         else:

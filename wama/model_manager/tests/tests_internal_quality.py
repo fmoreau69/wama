@@ -284,6 +284,46 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual((1, 2), (scales['text']['rank'], scales['text']['population']))
         self.assertEqual(0.055, scales['']['value'], 'the whole row stays as it was')
 
+    #: Two datasets of two usages (`USAGE_PROFILES`) : a meeting set, a lecture set.
+    USAGE_CORPUS = {'meet': {'body': {'usage': {'speakers': 'many', 'overlap': 'some'}}},
+                    'talk': {'body': {'usage': {'speakers': 'one', 'sound': 'room'}}}}
+
+    def _usage_rows(self):
+        """« big » is better on the lecture references and on the whole, « small » on the meeting
+        ones ; the references carry their dataset's key in their name (`dataset_of_reference`), and
+        their items, so that the paired comparison can tell the two apart."""
+        for object_id, (model_key, set_key, errors) in enumerate(
+                [('enhancer:big', 'meet', 30), ('enhancer:small', 'meet', 20),
+                 ('enhancer:big', 'talk', 5), ('enhancer:small', 'talk', 40)], start=1):
+            row = self._items_row(object_id, model_key, [errors] * 10)
+            row.reference_sha256 = f'{set_key}-sha'
+            row.reference_name = f'{set_key}_test_{object_id}'
+            row.save()
+
+    def test_the_usage_asked_reads_the_measure_of_the_sets_that_serve_it(self):
+        """2026-12-19 (`WAMA_QUALITE §10.13` M5 marche 2, décision 2 : « une card tire sur la mesure
+        de son usage, à défaut sur le jeu entier ») — the draw of a meeting card ranks on the
+        meeting references ; a usage no set serves, or none, ranks on the whole ; the forecast
+        says the usage it ranked on."""
+        from unittest import mock
+
+        from wama.model_manager.services.model_selector import select_model
+        self._usage_rows()
+
+        def drawn(usage):
+            report = {}
+            with mock.patch('wama.common.services.datasets.manifests',
+                            return_value=self.USAGE_CORPUS):
+                key = select_model(model_type='upscaling', quality_intent=100, usage=usage,
+                                   report=report).model_key
+            return key, report.get('basis', '')
+        self.assertEqual('enhancer:big', drawn(None)[0], 'no usage : the whole measure')
+        key, basis = drawn('meeting')
+        self.assertEqual('enhancer:small', key)
+        self.assertIn('usage Réunion', basis)
+        self.assertEqual('enhancer:big', drawn('lecture')[0])
+        self.assertEqual('enhancer:big', drawn('phone')[0], 'a usage no set serves : the whole')
+
     def test_a_family_a_draw_can_rank_on_is_carried_by_two_models(self):
         """What the Reader asks before sorting its pages : a type one model alone carries would
         not change the draw (it reads the whole measure), an empty one neither."""
@@ -292,6 +332,32 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual(set(), measured_families(), 'one model alone ranks nothing')
         self._family_row(2, 'enhancer:small', [2] * 20)
         self.assertEqual({'faces', 'text'}, measured_families())
+
+
+class PrincipalScaleTest(TestCase):
+    """Décision ④ of `WAMA_QUALITE §10.13` (2026-12-20) — two scales of ONE task on the same lots
+    (the WER and the CER of a transcription) : the declared principal one ranks
+    (`measures.PRINCIPAL_METRICS`), the other stays apart ; a task that declares none abstains."""
+
+    def setUp(self):
+        for object_id, (key, wer, cer) in enumerate([('asr:a', 0.30, 0.10), ('asr:b', 0.20, 0.15)],
+                                                    start=1):
+            for metric, value in (('wer', wer), ('cer', cer)):
+                _bench_row(object_id, key, value, metric=metric, reference='talk-sha')
+
+    def _values(self, task):
+        from types import SimpleNamespace
+
+        from wama.model_manager.services.model_selector import _internal_values
+        models = [SimpleNamespace(model_key=k, capabilities={'task': task}) for k in ('asr:a', 'asr:b')]
+        values, _ties, _direction, _restriction = _internal_values(models)
+        return {m.model_key: values.get(id(m)) for m in models}
+
+    def test_the_principal_scale_ranks_and_without_it_the_stage_abstains(self):
+        ranked = self._values('transcription')
+        self.assertGreater(ranked['asr:b'], ranked['asr:a'], 'the WER ranks : « b » is better')
+        self.assertEqual({'asr:a': None, 'asr:b': None}, self._values('no-principal-task'),
+                         'two scales, none principal : the stage abstains, as before')
 
 
 class CostlierTwinsTest(SimpleTestCase):
