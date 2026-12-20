@@ -3542,10 +3542,20 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   compte de Fabien) : chrF du corpus 81,3 en→fr et 76,1 fr→en, chrF moyen par phrase 77,2,
   0 échec, ~3 s par phrase. L'essai a corrigé l'affichage de `bench` (la traduction s'imprimait
   comme un banc de rappel, puis l'écart — une FRACTION — était lu comme des points de chrF).
-  ⏳ le premier passage RANGÉ (`--record`) sur translategemma:12b, seul candidat par sa tâche
-  principale (~12,7 Go par Ollama : à lancer GPU libre) — il crée l'ensemble de mesure que M2/M3
-  reprennent ensuite. Un généraliste n'y entre qu'en le NOMMANT, et sa note rangée l'ouvre au
-  tirage automatique de la traduction : une décision, pas un effet de bord.
+  ✅ le premier passage RANGÉ (2026-12-20, `manage.py bench --task translation --benchmark
+  translation_flores_plus_fr_en_v1 --record`) sur `ollama:translategemma:12b`, seul candidat par sa
+  tâche principale (Q4_K_M, 8,1 Go en VRAM mesurés par Ollama — et non ~12,7 Go comme écrit la veille) :
+  les 2 024 phrases, 0 échec, chrF du corpus **69,9 en→fr** et **68,92 fr→en**, chrF moyen par phrase
+  69,47 (écart rangé 0,3053), 0,48 s par phrase (`ResultEvaluation` n° 2743). L'ensemble de mesure
+  existe (`measures.evaluation_sets()` : `bench:TranslationBench:sentence_chrf_v1:…`, relié au jeu
+  `flores_plus`, rejeu sur 2 024 phrases), `missing_cells` n'y relève aucune case. Tirages (photo
+  avant à 12:12, `draw_snapshot --compare`) : AUCUN tirage de traduction ne change — seul candidat, il
+  était déjà tiré partout (base `prior`) ; les 48 changements relevés sont des tirages de
+  transcription (bases `percentile` → `unified`, chantier M8 d'une session sœur).
+  ⏳ Un généraliste n'y entre qu'en le NOMMANT (`--models`), et sa note rangée l'ouvre au tirage
+  automatique de la traduction : une décision de Fabien, pas un effet de bord. Repère pour la
+  décider : l'essai non rangé de `ilaas:gemma-4-31b` (10 phrases, ci-dessus) dépasse de ~11 points
+  translategemma:12b sur la référence entière — deux populations différentes, donc à confirmer.
   ⚠ Le rejeu par la mesure (`replay_bench_task`) ne passe pas de compte : un modèle DISTANT n'y entre
   pas plus que pour l'OCR (écart d'avant, non élargi ici).
   mesuré de la chaîne de prompt ; `§5` ligne 12 pour le QC mort
