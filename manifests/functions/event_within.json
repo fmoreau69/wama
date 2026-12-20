@@ -49,8 +49,8 @@
     "params": [
       {
         "choices": null,
-        "default": true,
-        "description": "Bornes strictement intérieures (défaut) ou égalité admise.",
+        "default": false,
+        "description": "Égalité des bornes admise (défaut, D32) ou bornes strictement intérieures.",
         "key": "strict",
         "label": "Bornes strictes",
         "max": null,

@@ -128,7 +128,7 @@ def segments_states(signal: TypedFrame, column: str = 'value', ignore: str = '',
 
 
 def segments_within(segments: TypedFrame, reference: TypedFrame,
-                          strict: bool = True) -> TypedFrame:
+                          strict: bool = False) -> TypedFrame:
     """Ne garde que les segments inclus dans un segment de référence."""
     def _lire(f):
         return [{'start': s, 'end': _fin(e)}
@@ -319,15 +319,16 @@ register(FunctionSpec(
                  description="Contexte auquel on restreint."),
     ],
     outputs=[_SORTIE],
-    params=[ParamSpec('strict', 'bool', True,
-                      description="Bornes strictement intérieures (défaut) ou égalité admise.",
+    params=[ParamSpec('strict', 'bool', False,
+                      description="Égalité des bornes admise (défaut, D32) ou bornes strictement "
+                                  "intérieures.",
                       label='Bornes strictes')],
     cost={'cpu_bound': True},
     fn=segments_within,
 ))
 
 
-def events_within(events: TypedFrame, reference: TypedFrame, strict: bool = True) -> TypedFrame:
+def events_within(events: TypedFrame, reference: TypedFrame, strict: bool = False) -> TypedFrame:
     """Ne garde que les événements dont l'INSTANT tombe dans un segment de référence.
 
     Le pendant événement de `segments_within` — la restriction « Situation : … » que l'écran
@@ -359,8 +360,9 @@ register(FunctionSpec(
     ],
     outputs=[PortSpec('events', DataType.EVENTS,
                       description="Les événements retenus, colonnes inchangées.")],
-    params=[ParamSpec('strict', 'bool', True,
-                      description="Bornes strictement intérieures (défaut) ou égalité admise.",
+    params=[ParamSpec('strict', 'bool', False,
+                      description="Égalité des bornes admise (défaut, D32) ou bornes strictement "
+                                  "intérieures.",
                       label='Bornes strictes')],
     cost={'cpu_bound': True},
     fn=events_within,

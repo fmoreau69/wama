@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 from .segmentation import (around, edges, overlapping, conditional, states, close, join, pair, pair_by_key,
-                           margins, spatial_margins, hysteresis_mask, open_ones, within)
+                           margins, spatial_margins, hysteresis_mask, open_ones, times_within,
+                           within)
 
 from ..corpus import REAL_BASE, absence_reason
 
@@ -295,11 +296,17 @@ class EnsemblistesTest(unittest.TestCase):
         self.ref = [{'start': 0.0, 'end': 100.0}, {'start': 200.0, 'end': 300.0}]
 
     def test_inclusion_stricte(self):
+        """D32 (2026-12-20) : equal bounds are INSIDE by default — a sub-situation that starts
+        with its parent belongs to it, as the Media holder keeps a mark that starts with it
+        (`marks._holder`) ; `strict=True` keeps the original behaviour, on request."""
         segs = [{'start': 10.0, 'end': 20.0},      # dedans
-                {'start': 0.0, 'end': 100.0},      # bornes égales → exclu en strict
+                {'start': 0.0, 'end': 100.0},      # bornes égales → dedans par défaut, exclu en strict
                 {'start': 150.0, 'end': 160.0}]    # dehors
-        self.assertEqual(len(within(segs, self.ref)), 1)
-        self.assertEqual(len(within(segs, self.ref, strict=False)), 2)
+        self.assertEqual(len(within(segs, self.ref)), 2)
+        self.assertEqual(len(within(segs, self.ref, strict=True)), 1)
+        self.assertEqual(within(self.ref, self.ref), self.ref)           # within(X, X) == X
+        self.assertEqual(times_within([0.0, 100.0, 150.0], self.ref), [True, True, False])
+        self.assertEqual(times_within([0.0, 100.0], self.ref, strict=True), [False, False])
 
     def test_chevauchement_n_exige_pas_l_inclusion(self):
         segs = [{'start': 90.0, 'end': 150.0}]     # à cheval sur la borne

@@ -402,7 +402,7 @@ def states(times: Sequence[float], values: Sequence[Any], *,
 # ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def within(segments: Sequence[Segment], reference: Sequence[Segment], *,
-                 strict: bool = True) -> List[Segment]:
+                 strict: bool = False) -> List[Segment]:
     """Ne garde que les segments INCLUS dans l'un des segments de référence.
 
     ⚠ Cette opération n'appartient pas au Segmenter : dans l'outil d'origine elle est réutilisée
@@ -410,8 +410,13 @@ def within(segments: Sequence[Segment], reference: Sequence[Segment], *,
     restreint un ensemble à un contexte — d'où sa place ici parmi les opérations, et non dans un
     mode de segmentation.
 
-    `strict` reproduit le comportement d'origine (bornes strictement intérieures) ; `False` accepte
-    l'égalité des bornes, ce qu'on veut quand la référence a été produite par le même découpage.
+    Par défaut, l'ÉGALITÉ des bornes est admise (D32, décision de Fabien du 2026-12-20) : une
+    sous-situation qui commence quand sa mère commence est DEDANS, comme dans le monde Médias, où le
+    porteur d'une marque contient son début (`common/catalog/marks._holder`) ; sinon
+    `within(X, X)` rendait ∅. La fin reste FERMÉE ici, et c'est voulu : un segment du monde Data
+    finit sur son dernier échantillon (`states`, `conditional`), là où un segment des Médias finit
+    où le suivant commence. `strict=True` garde le comportement d'origine (bornes strictement
+    intérieures), pour qui le demande.
     """
     starts = [r['start'] for r in reference]
     ends = [r['end'] if r['end'] is not None else float('inf') for r in reference]
@@ -427,7 +432,7 @@ def within(segments: Sequence[Segment], reference: Sequence[Segment], *,
 
 
 def times_within(times: Sequence[float], reference: Sequence[Segment], *,
-                 strict: bool = True) -> List[bool]:
+                 strict: bool = False) -> List[bool]:
     """Masque : chaque INSTANT tombe-t-il dans l'un des segments de référence ?
 
     Le pendant ÉVÉNEMENT de `within()` — « les événements présents dans une situation » (le
@@ -435,7 +440,7 @@ def times_within(times: Sequence[float], reference: Sequence[Segment], *,
     événement n'a qu'une borne). Rend un MASQUE et non une sélection : c'est l'appelant qui
     filtre son cadre, la fonction pure ne connaît pas les colonnes qui l'accompagnent.
 
-    `strict` garde la convention de `within()` : bornes strictement intérieures par défaut.
+    `strict` garde la convention de `within()` : bornes ADMISES par défaut (D32, 2026-12-20).
     Une fin OUVERTE de la référence contient tout instant postérieur à son début.
     """
     starts = [r['start'] for r in reference]
