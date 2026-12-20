@@ -74,6 +74,11 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   (`AGENTS.md` § UN TEST NE TOURNE QUE PAR LE LANCEUR WAMA).
 - **Patch de venv** → `patches/apply_patches.py` ; **migration** → additive, le code en service la
   lit sans casser.
+- **Une brique COMMUNE se rejoue sur TOUS les scénarios qui l'exercent**, pas sur celui que vise
+  le livrable (vécu le 2026-12-20, `f50f0de59` : l'insertion sur frontière, vérifiée sur
+  `centre_layout` seul, cassait la palette du volet du journal — `panel_layout` — vue au livrable
+  SUIVANT, qui rejouait les sept). Le contexte que le livrable ne vise pas (page sans grille,
+  téléphone, figé) est celui qu'il casse.
 - Ce qu'on découvre en route et qui n'est PAS dans la demande : le DIRE à Fabien, ne pas
   l'élargir en silence.
 
