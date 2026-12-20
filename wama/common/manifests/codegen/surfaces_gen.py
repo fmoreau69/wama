@@ -99,7 +99,7 @@ def _hook_ref(path: str, app_key: str) -> tuple:
 
 def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> str:
     """'' si la surface se génère, sinon la raison du refus."""
-    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, ZONES
+    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, ZONES, grid_factor
     key = surface.get('key') or ''
     if not _KEY_RE.match(key):
         return f"clé de surface invalide : {key!r} (underscore_case)"
@@ -108,7 +108,7 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     if surface.get('_unsupported'):
         return (f"surface {key} : crochet(s) sans chemin, une fonction anonyme ne se déclare pas "
                 f"({', '.join(surface['_unsupported'])})")
-    known = {'key', 'label', 'slots', *_FIRST, *_data_fields(), *SURFACE_HOOKS, '_unsupported'}
+    known = {'key', 'label', 'columns', 'slots', *_FIRST, *_data_fields(), *SURFACE_HOOKS, '_unsupported'}
     unknown = sorted(set(surface) - known)
     if unknown:
         return (f"surface {key} : {', '.join(unknown)} non généré(s) par ce gabarit (crochets "
@@ -121,6 +121,11 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     slots = surface.get('slots') or []
     if not slots:
         return f"surface {key} : aucun emplacement"
+    # L'unité des places de la grille (2026-12-20) : celle que la surface dit, des douzièmes sinon.
+    try:
+        factor = grid_factor(surface.get('columns'))
+    except ValueError as e:
+        return f"surface {key} : {e}"
     for slot in slots:
         if slot.get('brick') not in BRICKS:
             return (f"surface {key} : brique inconnue {slot.get('brick')!r} "
@@ -134,6 +139,8 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
             return f"surface {key} : zone inconnue {zone!r} pour {slot.get('id')!r} ({', '.join(ZONES)})"
         columns = PANEL_COLUMNS if zone == 'panel' else GRID_COLUMNS
         x, w = int(slot.get('x', 0)), int(slot.get('w', 0))
+        if zone == 'grid':
+            x, w = x * factor, w * factor
         if not slot.get('id') or w <= 0 or int(slot.get('h', 0)) <= 0 or x < 0 or x + w > columns:
             return f"surface {key} : emplacement {slot.get('id')!r} hors de sa zone ({zone}, {columns} colonne(s))"
         # L'onglet de l'aperçu qui monte aussi la brique (2026-11-19, `BrickSlot.face`) : une étape.
@@ -162,8 +169,12 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     return ''
 
 
-def _slot(slot: dict) -> str:
-    args = [repr(slot['id']), repr(slot['brick'])] + [str(int(slot.get(k, 0))) for k in 'xywh']
+def _slot(slot: dict, factor: int = 1) -> str:
+    """L'emplacement écrit en Python, ses places de la grille portées dans l'unité du jour par
+    `factor` (`surfaces.grid_factor` de la surface, 2026-12-20)."""
+    scale = factor if (slot.get('zone') or 'grid') == 'grid' else 1
+    args = [repr(slot['id']), repr(slot['brick'])] + [
+        str(int(slot.get(k, 0)) * (scale if k in 'xw' else 1)) for k in 'xywh']
     if slot.get('options'):
         args.append(repr(dict(slot['options'])))
     if (slot.get('zone') or 'grid') != 'grid':
@@ -177,6 +188,8 @@ def _slot(slot: dict) -> str:
 def render_surfaces(manifest: dict) -> tuple:
     """(source, raison) — `surfaces.py` complet, ou (None, raison) sans surface déclarée ou si une
     surface est refusée."""
+    from wama.common.surfaces import grid_factor
+
     from ..builtin.app import _GEN_MARK
     surfaces = declared_surfaces(manifest)
     app_key = manifest.get('key') or ''
@@ -216,7 +229,8 @@ def render_surfaces(manifest: dict) -> tuple:
     from wama.common.manifests.codegen.tasks_gen import declared_glue_holes
     lines += declared_glue_holes(manifest, [], mark, set(), modules={'surfaces'})
     for surface in surfaces:
-        slots = ',\n           '.join(_slot(s) for s in surface['slots'])
+        factor = grid_factor(surface.get('columns'))     # vérifiée par `_check`
+        slots = ',\n           '.join(_slot(s, factor) for s in surface['slots'])
         edits = surface.get('edits')
         args = [
             f"app=_APP, key={surface['key']!r}, label={surface['label']!r}",

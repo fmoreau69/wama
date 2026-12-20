@@ -560,14 +560,16 @@ def _surfaces(app_id) -> list:
     import dataclasses
     from ..codegen.surfaces_gen import SURFACE_OWN
     try:
-        from wama.common.surfaces import surfaces_of
+        from wama.common.surfaces import GRID_COLUMNS, surfaces_of
         declared = surfaces_of(app_id)
     except Exception as e:
         logger.debug('[manifest] surfaces de %s illisibles : %s', app_id, e)
         return []
     out = []
     for surface in declared:
-        entry = {'key': surface.key, 'label': surface.label,
+        # L'UNITÉ des places de la grille (2026-12-20, `surfaces.GRID_COLUMNS`) : un manifeste qui ne
+        # la dit pas est en douzièmes, et le gabarit l'y lit (`surfaces.grid_factor`).
+        entry = {'key': surface.key, 'label': surface.label, 'columns': GRID_COLUMNS,
                  'slots': [slot.to_dict() for slot in surface.slots]}
         unsupported = []
         for f in dataclasses.fields(surface):

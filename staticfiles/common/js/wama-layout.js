@@ -166,9 +166,37 @@
     // .clean_layout` et lue par tout WAMA (agencements, « Par défaut », pages disposées) :
     //   { slots: {id: {x, y, w, h, zone, sized?}} | null, frozen, docked: {bord: [[id…]…]},
     //     stacks: {tête: [{id, h}…]}, removed: [id…], added: [clé…] }
-    // Des places sur une grille de 12 colonnes (la colonne du volet : une seule) : la forme de
+    // Des places sur une grille de 48 colonnes (la colonne du volet : une seule) : la forme de
     // WAMA, pas l'intérieur d'une librairie — gridstack la lit telle quelle. Les deux fonctions
     // ci-dessous la traduisent dans le vocabulaire et retour, pour tout moteur qui pense en arbre.
+    // 48 depuis le 2026-12-20 (décision de Fabien, la bande en largeur), 12 avant : la forme gardée
+    // dit son unité (`columns`) ; une place qui ne la dit pas est en douzièmes (`surfaces.grid_factor`,
+    // `inColumns`).
+
+    /** Colonnes de la grille : `surfaces.GRID_COLUMNS`, que la page passe aux moteurs (`columns`) —
+     *  ce défaut ne sert qu'à qui ne la passe pas, et un test le confronte au serveur. */
+    var COLUMNS = 48;
+    /** L'unité d'une place écrite avant le 2026-12-20 (`surfaces.LEGACY_GRID_COLUMNS`). */
+    var LEGACY_COLUMNS = 12;
+
+    /** Les places `slots` (`{id: {x, y, w, h, zone}}`) écrites sur `from` colonnes — des douzièmes
+     *  s'il n'est pas dit —, dans l'unité de `to` : la règle de `surfaces.grid_factor`, pour une
+     *  disposition que ce NAVIGATEUR a gardée (le serveur convertit les siennes). La colonne du volet
+     *  n'a pas d'unité ; une unité qui ne divise pas la grille rend null (la place ne se devine pas). */
+    function inColumns(slots, from, to) {
+        from = from || LEGACY_COLUMNS;
+        to = to || COLUMNS;
+        if (!slots || from === to) return slots || null;
+        if (to % from) return null;
+        var k = to / from, out = {};
+        Object.keys(slots).forEach(function (id) {
+            var p = slots[id] || {}, q = {};
+            Object.keys(p).forEach(function (f) { q[f] = p[f]; });
+            if ((p.zone || 'grid') === 'grid') { q.x = p.x * k; q.w = p.w * k; }
+            out[id] = q;
+        });
+        return out;
+    }
 
     /** Les bords d'épinglage, dans l'ordre où ils se lisent. */
     var EDGES = ['top', 'bottom', 'left', 'right'];
@@ -222,12 +250,14 @@
      *  qui pense en arbre. `sizeOf(id)` → `{w, h}` : la largeur relative et la hauteur en rangées
      *  de chaque brique (celles que le moteur mesure) ; `previous`, la disposition gardée d'avant
      *  — une brique hors des zones (épinglée, garée) y garde sa place. Les colonnes se partagent
-     *  les 12 de la grille au prorata des largeurs, une colonne au moins chacune ; la colonne du
+     *  les `columns` de la grille (`COLUMNS` à défaut) au prorata des largeurs, une colonne au moins
+     *  chacune ; la colonne du
      *  volet n'en a qu'une : des briques côte à côte y passent l'une sous l'autre (`flattened`).
      *  Une SUPERPOSITION (`tabs`) n'a pas encore de forme gardée : elle se garde imbriquée, et
      *  `flattened` le dit. Rend `{layout, flattened: [id…]}`. */
-    function toStored(desc, slots, sizeOf, previous) {
+    function toStored(desc, slots, sizeOf, previous, columns) {
         previous = previous || {};
+        columns = columns || COLUMNS;
         var places = {}, stacks = {}, docked = {}, flattened = [];
         function sizeOfLeaf(node) {
             var ids = node.brick !== undefined ? [node.brick] : (node.nest || node.tabs);
@@ -283,7 +313,7 @@
             return tallest;
         }
         var zones = desc.zones || {};
-        if (zones.centre) place(zones.centre, 'grid', 0, 0, 12);
+        if (zones.centre) place(zones.centre, 'grid', 0, 0, columns);
         if (zones.panel) place(zones.panel, 'panel', 0, 0, 1);
         EDGES.forEach(function (edge) {
             var node = desc.edges && desc.edges[edge];
@@ -321,7 +351,8 @@
             if (!present[s.id] && away.indexOf(s.id) < 0) removed.push(s.id);
         });
         return {
-            layout: { slots: places, frozen: !!desc.frozen, docked: docked, stacks: stacks, removed: removed },
+            layout: { slots: places, columns: columns, frozen: !!desc.frozen, docked: docked, stacks: stacks,
+                      removed: removed },
             flattened: flattened,
         };
     }
@@ -1446,7 +1477,8 @@
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune,
         fromPlaces: fromPlaces, fromColumn: fromColumn, fromDock: fromDock, same: same, show: show,
-        fromStored: fromStored, toStored: toStored,
+        fromStored: fromStored, toStored: toStored, COLUMNS: COLUMNS, LEGACY_COLUMNS: LEGACY_COLUMNS,
+        inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
         follows: follows, DETACH_KEY: DETACH_KEY, BAND_BELOW: BAND_BELOW, reduces: reduces, bandsOf: bandsOf,

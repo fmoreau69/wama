@@ -829,7 +829,7 @@ class PanelBricksTest(TestCase):
         places[mover.id].update(x=0, y=bottom, h=1)
         places[sized.id]['h'] = sized.h + 1
         save_user_app_settings(self.account, home['app'], {home['setting']: {
-            'slots': places, 'frozen': False, 'docked': {'bottom': [[pinned.id]]},
+            'slots': places, 'columns': 48, 'frozen': False, 'docked': {'bottom': [[pinned.id]]},
             'stacks': {sized.id: [{'id': sized.id, 'h': 2}, {'id': under.id, 'h': 2}]}}})
         row, = arranged_pages(self.account)
         changes = {c['key']: c['names'] for c in row['changes']}
@@ -1371,7 +1371,7 @@ class CentreBricksTest(TestCase):
                                 json.dumps({'slots': {'queue': {'x': 2, 'y': 0, 'w': 12, 'h': 8,
                                                                 'zone': 'grid'}}}),
                                 content_type='application/json')
-        self.assertEqual(400, wide.status_code, 'la grille du centre a douze colonnes')
+        self.assertEqual(400, wide.status_code, 'une place qui dépasse la grille du centre')
 
     def test_the_centre_is_mounted_by_the_panel_module_on_the_common_engine(self):
         """Le module du volet monte aussi le centre (une seule disposition par page) ; la barre

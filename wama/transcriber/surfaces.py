@@ -77,12 +77,12 @@ register_surface(Surface(
     model='transcriber.Transcript',
     # Au centre, le texte et le temps ; au VOLET (sa colonne, 2026-10-21), les actions, le
     # document et les intervenants — là où l'éditeur d'origine les avait.
-    slots=(BrickSlot('segments', 'segment_list', 0, 0, 12, 10,
+    slots=(BrickSlot('segments', 'segment_list', 0, 0, 48, 10,
                      {'latest': 'latest', 'names': 'speaker_map'}),
-           BrickSlot('timeline', 'media_timeline', 0, 10, 12, 4,
+           BrickSlot('timeline', 'media_timeline', 0, 10, 48, 4,
                      {'role': 'audio', 'segments': True, 'quality': True, 'minimap': True,
                       'zoom': True, 'boundaries': 'retime'}),
-           BrickSlot('transport', 'media_transport', 0, 14, 12, 2,
+           BrickSlot('transport', 'media_transport', 0, 14, 48, 2,
                      {'role': 'audio', 'wave': False, 'goto': True, 'speed': 'steps',
                       # Rouvrir une transcription reprend où on s'était arrêté (Fabien, 16/11).
                       'remember': True,
@@ -92,7 +92,7 @@ register_surface(Surface(
                       'keys': {'jump_back': ['ArrowLeft'], 'jump_forward': ['ArrowRight'],
                                'jump_back_far': ['Shift+ArrowLeft'],
                                'jump_forward_far': ['Shift+ArrowRight']}}),
-           BrickSlot('writing', 'playback_writing', 0, 16, 12, 3),
+           BrickSlot('writing', 'playback_writing', 0, 16, 48, 3),
            BrickSlot('actions', 'surface_actions', 0, 0, 1, 6, zone='panel'),
            BrickSlot('document', 'item_settings', 0, 6, 1, 5,
                      {'title': 'Document', 'fields': ['title', 'meeting_date'], 'facts': 'facts'},

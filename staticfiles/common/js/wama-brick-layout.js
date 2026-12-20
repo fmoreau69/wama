@@ -90,11 +90,18 @@
         var emit = opts.emit || function () {};
 
         // ── Grille ────────────────────────────────────────────────────────────────────────
-        var COLUMNS = opts.columns || 12;
+        // `surfaces.GRID_COLUMNS` (48 depuis le 2026-12-20), passé par la page.
+        var COLUMNS = opts.columns || Layout.COLUMNS;
         // Le plafond de lignes et les bords d'épinglage sont ceux que le serveur applique
         // (`surfaces.MAX_LAYOUT_ROWS`, `DOCK_EDGES`), passés par la page — jamais recopiés ici.
         var MAX_ROWS = opts.maxRows || Infinity;
         var layout = opts.layout || { slots: null, frozen: true, stored: false };
+        // Une disposition rendue dans une autre unité (une gardée illisible, rendue telle quelle,
+        // 2026-12-20) se lit dans celle de la grille.
+        if (layout.slots && layout.columns && layout.columns !== COLUMNS) {
+            layout.slots = Layout.inColumns(layout.slots, layout.columns, COLUMNS);
+            layout.columns = COLUMNS;
+        }
         // La COLONNE du volet (2026-10-21, décision de Fabien) : une seconde zone, d'une colonne —
         // on y réordonne, on y règle la hauteur, une brique passe d'une zone à l'autre en la
         // glissant. Absente (page sans volet), tout reste dans la grille. Sans grille (le volet
@@ -106,7 +113,10 @@
             handle: '.wama-brick-head', resizable: { handles: 'e, se, s, sw, w' },
             staticGrid: !!layout.frozen, acceptWidgets: !!panelRoot,
             // Téléphone : une colonne, les panneaux dans l'ordre de la grille (option de gridstack).
-            columnOpts: { breakpointForWindow: true, breakpoints: [{ w: NARROW, c: 1 }], layout: 'list' },
+            // Au-dessus du seuil, gridstack prend `columnMax` — 12 s'il n'est pas dit (relevé le
+            // 2026-12-20, la grille passant à 48 : toutes les briques rognées à 12, empilées).
+            columnOpts: { breakpointForWindow: true, breakpoints: [{ w: NARROW, c: 1 }], layout: 'list',
+                          columnMax: COLUMNS },
         }, root) : null;
         var panel = panelRoot ? global.GridStack.init({
             column: 1, cellHeight: CELL_HEIGHT, margin: 6, float: false, minRow: 2,
@@ -131,7 +141,10 @@
                                     : { x: place.x, y: place.y, w: place.w, h: place.h };
         }
         // Une disposition gardée par ce navigateur AVANT la garde par compte est reprise une fois.
-        var migrated = !layout.stored && readLayout(opts.key);
+        // Elle dit son unité depuis le 2026-12-20 (`{columns, slots}`, `keepHere`) ; avant, elle
+        // n'était que ses places, en douzièmes (`WamaLayout.inColumns`).
+        var here = !layout.stored && readLayout(opts.key);
+        var migrated = here ? Layout.inColumns(here.columns ? here.slots : here, here.columns, COLUMNS) : null;
         if (migrated) layout.slots = migrated;
         var saved = layout.slots || {};
         /** Les briques du volet dont la hauteur a été réglée À LA MAIN : elles ne suivent plus leur
@@ -422,7 +435,8 @@
         function take(key) {
             var el = containerEl(key), node = el.gridstackNode, place = placeOf(key);
             var g = (place && place.grid) || zones[0];
-            var at = place ? { x: place.x, y: place.y, w: place.w, h: place.h } : { x: 0, y: 0, w: 4, h: 4 };
+            var at = place ? { x: place.x, y: place.y, w: place.w, h: place.h }
+                           : { x: 0, y: 0, w: Math.round(COLUMNS / 3), h: 4 };     // un tiers de la grille
             if (node && node.grid) node.grid.removeWidget(el, false, false);
             if (el.parentNode) el.parentNode.removeChild(el);
             pins.forget(key, el);
@@ -846,10 +860,11 @@
         var persistTimer = null, persisting = Promise.resolve();
         function sendLayout() {
             persistTimer = null;
-            if (!opts.url) { writeLayout(opts.key, layout.slots); return Promise.resolve(); }
+            if (!opts.url) { keepHere(layout.slots); return Promise.resolve(); }
             return App.csrfFetch(opts.url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ slots: layout.slots, frozen: !!layout.frozen,
+                // L'unité des places (2026-12-20) : sans elle, le serveur les lit en douzièmes.
+                body: JSON.stringify({ slots: layout.slots, columns: COLUMNS, frozen: !!layout.frozen,
                                        docked: layout.docked || {},
                                        stacks: layout.stacks || {},
                                        removed: layout.removed || [],
@@ -857,7 +872,11 @@
             }).then(App.jsonOrExplain).then(function (res) {
                 if (res && res.error) throw new Error(res.error);
                 writeLayout(opts.key, null);
-            }).catch(function () { writeLayout(opts.key, layout.slots); });
+            }).catch(function () { keepHere(layout.slots); });
+        }
+        /** Garder la disposition dans CE navigateur, en secours : ses places et leur unité. */
+        function keepHere(places) {
+            writeLayout(opts.key, places ? { columns: COLUMNS, slots: places } : null);
         }
         function persistLayout() {
             clearTimeout(persistTimer);

@@ -30,7 +30,6 @@
     'use strict';
 
     var CELL_HEIGHT = 46;
-    var COLUMNS = 12;
     /** L'écart entre deux groupes, en px : celui des panneaux de la grille. */
     var GAP = 6;
 
@@ -51,6 +50,8 @@
 
     function create(opts) {
         var dv = global.dockview;
+        // Les colonnes de la grille où sont écrites les places déclarées (`surfaces.GRID_COLUMNS`).
+        var COLUMNS = opts.columns || Layout.COLUMNS;
         var root = opts.root;
         var page = opts.page || root;
         var emit = opts.emit || function () {};
@@ -377,7 +378,8 @@
             grid.concat(column).forEach(function (s) {
                 var panel = api.getPanel(s.id);
                 if (!panel) return;
-                panel.group.api.setSize({ width: Math.round(width * (s.zone === 'panel' ? 3 : s.w) / COLUMNS),
+                // Le volet : un quart de la largeur (3 des 12 colonnes d'avant le 2026-12-20).
+                panel.group.api.setSize({ width: Math.round(width * (s.zone === 'panel' ? COLUMNS / 4 : s.w) / COLUMNS),
                                           height: s.h * CELL_HEIGHT });
             });
         }

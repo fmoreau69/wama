@@ -4190,6 +4190,7 @@
           "context.classes"
         ],
         "available": "wama.anonymizer.surfaces._review_available",
+        "columns": 48,
         "documents": [
           "detections"
         ],
@@ -4231,9 +4232,10 @@
           {
             "brick": "image_boxes",
             "h": 14,
+            "height": "fill",
             "id": "image",
             "options": {},
-            "w": 9,
+            "w": 36,
             "x": 0,
             "y": 0,
             "zone": "grid"
@@ -4241,36 +4243,40 @@
           {
             "brick": "object_list",
             "h": 5,
+            "height": "scroll",
             "id": "objects",
             "options": {},
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 0,
             "zone": "grid"
           },
           {
             "brick": "surface_actions",
             "h": 5,
+            "height": "content",
             "id": "actions",
             "options": {},
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 9,
             "zone": "grid"
           },
           {
             "brick": "revision_history",
             "h": 5,
+            "height": "scroll",
             "id": "versions",
             "options": {},
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 14,
             "zone": "grid"
           },
           {
             "brick": "object_tracking",
             "h": 4,
+            "height": "content",
             "id": "tracking",
             "options": {
               "notice": {
@@ -4278,14 +4284,15 @@
                 "text": "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer sa zone (✕)."
               }
             },
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 5,
             "zone": "grid"
           },
           {
             "brick": "item_settings",
             "h": 14,
+            "height": "content",
             "id": "settings",
             "options": {
               "title": "Réglages du floutage"
@@ -4312,6 +4319,7 @@
           "context.classes"
         ],
         "available": "wama.anonymizer.surfaces._review_available",
+        "columns": 48,
         "context": {
           "chain_gap": "max_interpolation_frames"
         },
@@ -4356,13 +4364,14 @@
           {
             "brick": "image_boxes",
             "h": 12,
+            "height": "fill",
             "id": "video",
             "options": {
               "role": "video",
               "title": "Vidéo et zones",
               "video": true
             },
-            "w": 9,
+            "w": 36,
             "x": 0,
             "y": 0,
             "zone": "grid"
@@ -4370,6 +4379,7 @@
           {
             "brick": "media_transport",
             "h": 2,
+            "height": "content",
             "id": "transport",
             "options": {
               "jump": 5,
@@ -4379,7 +4389,7 @@
               "step": true,
               "volume": true
             },
-            "w": 9,
+            "w": 36,
             "x": 0,
             "y": 12,
             "zone": "grid"
@@ -4387,36 +4397,40 @@
           {
             "brick": "object_list",
             "h": 5,
+            "height": "scroll",
             "id": "objects",
             "options": {},
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 0,
             "zone": "grid"
           },
           {
             "brick": "surface_actions",
             "h": 5,
+            "height": "content",
             "id": "actions",
             "options": {},
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 9,
             "zone": "grid"
           },
           {
             "brick": "revision_history",
             "h": 5,
+            "height": "scroll",
             "id": "versions",
             "options": {},
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 14,
             "zone": "grid"
           },
           {
             "brick": "object_tracking",
             "h": 4,
+            "height": "content",
             "id": "tracking",
             "options": {
               "notice": {
@@ -4424,14 +4438,15 @@
                 "text": "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer sa zone (✕), sur toute la séquence."
               }
             },
-            "w": 3,
-            "x": 9,
+            "w": 12,
+            "x": 36,
             "y": 5,
             "zone": "grid"
           },
           {
             "brick": "item_settings",
             "h": 14,
+            "height": "content",
             "id": "settings",
             "options": {
               "title": "Réglages du floutage"

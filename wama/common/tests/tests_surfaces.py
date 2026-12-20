@@ -704,39 +704,68 @@ class SurfaceLayoutTest(TestCase):
         return self.client.post(self.url, json.dumps(payload), content_type='application/json')
 
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
-        self.assertEqual({'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [], 'added': [],
-                          'stored': False}, self._config(self.user)['layout'])
-        place ={'image': {'x': 3, 'y': 0, 'w': 9, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 3, 'h': 5}}
-        res = self._post({'slots': place, 'frozen': True})
+        self.assertEqual({'slots': None, 'columns': 48, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'added': [], 'stored': False}, self._config(self.user)['layout'])
+        place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
+        res = self._post({'slots': place, 'columns': 48, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
-        self.assertEqual({'slots': kept, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [], 'added': [],
-                          'stored': True}, self._config(self.user)['layout'])
+        self.assertEqual({'slots': kept, 'columns': 48, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'added': [], 'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
         # Another account (who cannot open this element) still has the declared layout.
         from wama.common.surface_views import _layout_of
         from wama.common.surfaces import surface
-        self.assertEqual({'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [], 'added': [],
-                          'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
+        self.assertEqual({'slots': None, 'columns': 48, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'added': [], 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
+
+    def test_a_place_that_does_not_say_its_unit_is_read_in_twelfths(self):
+        """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
+        finesse ») : a layout an account kept before, an arranged page validated before, or one sent
+        by a page opened before, says no unit — it is read in TWELFTHS and lands at the SAME place
+        (`surfaces.grid_factor`). Nothing is rewritten in the base. The panel column has no unit."""
+        from wama.common.models import UserAppSetting
+        from wama.common.surface_views import _layout_of
+        from wama.common.surfaces import grid_factor, surface
+        self.assertEqual((4, 4, 1), (grid_factor(None), grid_factor(12), grid_factor(48)))
+        old = {'image': {'x': 3, 'y': 0, 'w': 9, 'h': 12}, 'actions': {'x': 0, 'y': 2, 'w': 1, 'h': 5, 'zone': 'panel'}}
+        # Kept in the base before the change : read at the same place, in the unit of the day.
+        UserAppSetting.objects.create(user=self.user, app='anonymizer', name='surface_layout.review',
+                                      value={'slots': old, 'frozen': True})
+        read = _layout_of(surface('anonymizer', 'review'), self.user)
+        self.assertEqual({'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12, 'zone': 'grid'},
+                          'actions': {'x': 0, 'y': 2, 'w': 1, 'h': 5, 'zone': 'panel'}}, read['slots'])
+        self.assertEqual(48, read['columns'])
+        # Sent by a page opened before : the same.
+        self.client.force_login(self.user)
+        res = self._post({'slots': old, 'frozen': True})
+        self.assertEqual(200, res.status_code, res.content)
+        self.assertEqual(read['slots'], res.json()['layout']['slots'])
+        # Counter-proof : said in the unit of the day, nothing is multiplied.
+        now = self._post({'slots': read['slots'], 'columns': 48, 'frozen': True}).json()['layout']
+        self.assertEqual(read['slots'], now['slots'])
 
     def test_back_to_the_declared_layout_keeps_following_the_surface(self):
         self.client.force_login(self.user)
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
-        self.assertEqual({'slots': None, 'frozen': False, 'docked': {}, 'stacks': {}, 'removed': [], 'added': [],
-                          'stored': True}, self._config(self.user)['layout'])
+        self.assertEqual({'slots': None, 'columns': 48, 'frozen': False, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'added': [], 'stored': True}, self._config(self.user)['layout'])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
         self.client.force_login(self.user)
-        res = self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 12, 'h': 4},
-                                    'gone': {'x': 0, 'y': 4, 'w': 2, 'h': 2}}})
-        self.assertEqual({'image': {'x': 0, 'y': 0, 'w': 12, 'h': 4, 'zone': 'grid'}},
+        res = self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 48, 'h': 4},
+                                    'gone': {'x': 0, 'y': 4, 'w': 8, 'h': 2}}, 'columns': 48})
+        self.assertEqual({'image': {'x': 0, 'y': 0, 'w': 48, 'h': 4, 'zone': 'grid'}},
                          res.json()['layout']['slots'])
-        for bad in ({'x': 8, 'y': 0, 'w': 6, 'h': 4}, {'x': 0, 'y': -1, 'w': 2, 'h': 2},
-                    {'x': 0, 'y': 0, 'w': 0, 'h': 2}, {'x': 'a', 'y': 0, 'w': 2, 'h': 2}, 'x'):
-            self.assertEqual(400, self._post({'slots': {'image': bad}}).status_code, bad)
+        for bad in ({'x': 32, 'y': 0, 'w': 24, 'h': 4}, {'x': 0, 'y': -1, 'w': 8, 'h': 2},
+                    {'x': 0, 'y': 0, 'w': 0, 'h': 2}, {'x': 'a', 'y': 0, 'w': 8, 'h': 2}, 'x'):
+            self.assertEqual(400, self._post({'slots': {'image': bad}, 'columns': 48}).status_code, bad)
+        # An UNIT the grid does not divide into is refused, never guessed (2026-12-20).
+        self.assertEqual(400, self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 5, 'h': 4}},
+                                          'columns': 5}).status_code)
         self.assertEqual(400, self._post(['frozen']).status_code)
         self.assertEqual(404, self.client.post('/common/surface/anonymizer/nothing/layout/', '{}',
                                                content_type='application/json').status_code)
@@ -757,8 +786,9 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual({'actions': sized}, self._post({'slots': {'actions': sized}}).json()['layout']['slots'])
         self.assertNotIn('sized', self._post({'slots': {'actions': {**place, 'sized': 'yes'}}})
                          .json()['layout']['slots']['actions'])
-        in_grid = {'x': 0, 'y': 3, 'w': 4, 'h': 5, 'zone': 'grid', 'sized': True}
-        self.assertEqual({'actions': in_grid}, self._post({'slots': {'actions': in_grid}}).json()['layout']['slots'])
+        in_grid = {'x': 0, 'y': 3, 'w': 16, 'h': 5, 'zone': 'grid', 'sized': True}
+        self.assertEqual({'actions': in_grid},
+                         self._post({'slots': {'actions': in_grid}, 'columns': 48}).json()['layout']['slots'])
         for bad in ({'x': 0, 'y': 0, 'w': 2, 'h': 2, 'zone': 'panel'},
                     {'x': 1, 'y': 0, 'w': 1, 'h': 2, 'zone': 'panel'},
                     {'x': 0, 'y': 0, 'w': 2, 'h': 2, 'zone': 'sidebar'}):
@@ -1002,10 +1032,22 @@ class SurfaceLayoutTest(TestCase):
         from wama.common.surfaces import BrickSlot, Surface, register_surface
         for slot in (BrickSlot('a', 'surface_actions', 0, 0, 2, 3, zone='panel'),
                      BrickSlot('a', 'surface_actions', 0, 0, 2, 3, zone='sidebar'),
-                     BrickSlot('a', 'surface_actions', 8, 0, 6, 3)):
+                     BrickSlot('a', 'surface_actions', 32, 0, 24, 3)):
             with self.assertRaises(ValueError, msg=slot):
                 register_surface(Surface(app='nothing', key='wrong', label='x', model='anonymizer.Media',
                                          slots=(slot,), reads={}, edits='x'))
+
+    def test_every_declared_surface_spans_the_whole_grid(self):
+        """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
+        finesse ») and every declared place with it, x4 : a page laid out in the old twelfths would
+        still register (12 <= 48) and show at a quarter of its width. Every surface declared that day
+        reached the right edge of its grid — a surface whose grid places stop short of it is said."""
+        from wama.common.surfaces import GRID_COLUMNS, SURFACES, load_all
+        load_all()
+        short = {page: max(s.x + s.w for s in found.slots if s.zone == 'grid')
+                 for page, found in SURFACES.items() if any(s.zone == 'grid' for s in found.slots)}
+        self.assertTrue(short)
+        self.assertEqual({}, {page: right for page, right in short.items() if right != GRID_COLUMNS})
 
     def test_the_panel_of_a_surface_is_its_column_under_the_assistant(self):
         self.client.force_login(self.user)
@@ -1227,10 +1269,29 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertTrue(back['layout']['frozen'])
         self.assertEqual([], back['flattened'])
         self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(t,u)'], read(json.dumps(back['layout'])))
-        # Columns share the 12 columns by their widths.
+        # Columns share the columns of the grid by their widths — the 48 of the grid since 2026-12-20,
+        # whose count the kept layout says ; a grid of another count is passed.
+        stored = self._call(engine, f'{L}.toStored({{zones:{{centre:{{columns:[{{brick:"a"}},{{brick:"b"}}]}}}},edges:{{}}}},'
+                                    f' {S}, function (id) {{ return {{w: id === "a" ? 2 : 1, h: 4}}; }}).layout')
+        cols = stored['slots']
+        self.assertEqual((0, 32, 32, 16, 48), (cols['a']['x'], cols['a']['w'], cols['b']['x'], cols['b']['w'],
+                                               stored['columns']))
         cols = self._call(engine, f'{L}.toStored({{zones:{{centre:{{columns:[{{brick:"a"}},{{brick:"b"}}]}}}},edges:{{}}}},'
-                                  f' {S}, function (id) {{ return {{w: id === "a" ? 2 : 1, h: 4}}; }}).layout.slots')
+                                  f' {S}, function (id) {{ return {{w: id === "a" ? 2 : 1, h: 4}}; }}, null, 12).layout.slots')
         self.assertEqual((0, 8, 8, 4), (cols['a']['x'], cols['a']['w'], cols['b']['x'], cols['b']['w']))
+        # The interface's grid is the server's (`surfaces.GRID_COLUMNS`), and a place a browser kept
+        # without its unit is read in twelfths, the panel column untouched (`inColumns`).
+        from wama.common.surfaces import GRID_COLUMNS, LEGACY_GRID_COLUMNS
+        self.assertEqual([GRID_COLUMNS, LEGACY_GRID_COLUMNS],
+                         self._call(engine, f'[{L}.COLUMNS, {L}.LEGACY_COLUMNS]'))
+        self.assertEqual({'a': {'x': 12, 'y': 1, 'w': 36, 'h': 2}, 'p': {'x': 0, 'y': 0, 'w': 1, 'h': 3, 'zone': 'panel'}},
+                         self._call(engine, f'{L}.inColumns({{a:{{x:3,y:1,w:9,h:2}},p:{{x:0,y:0,w:1,h:3,zone:"panel"}}}})'))
+        self.assertEqual({'a': {'x': 3, 'y': 1, 'w': 9, 'h': 2}},
+                         self._call(engine, f'{L}.inColumns({{a:{{x:3,y:1,w:9,h:2}}}}, 48, 48)'))
+        self.assertIsNone(self._call(engine, f'{L}.inColumns({{a:{{x:3,y:1,w:9,h:2}}}}, 5)'))
+        # gridstack takes `columnMax` above its last breakpoint, 12 when it is not said : the grid
+        # engine says it is its own count (measured on 2026-12-20 : every brick cut to 12, stacked).
+        self.assertIn("layout: 'list',\n                          columnMax: COLUMNS }", _js(LAYOUT_JS))
         # A kept stack whose first brick the page no longer declares : its other bricks stay nested,
         # headed by the first one still there (the grid's own rule, `buildAll`) — none is lost.
         self.assertEqual(['centre=rows(columns(a,b),nest(t,u))', 'panel=rows(p1,p2)'],
@@ -1529,7 +1590,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                                 for a, b in [([s for s in p.slots if s.zone == 'grid'] + [None, None])[:2]]
                                 if a and b and a.brick != b.brick)
         place = lambda s: {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h, 'zone': s.zone}
-        arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'removed': [held.id],
+        arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'columns': 48, 'removed': [held.id],
                     'stacks': {free.id: [{'id': free.id, 'h': 2}, {'id': held.id, 'h': 2}]}}
         pinned = {'docked': {'bottom': [[held.id]]}}
         # Counter-proof : by default, everything is kept.
@@ -4968,7 +5029,8 @@ class ComposerScoreSurfaceTest(TestCase):
                           'surface_actions', 'revision_history', 'stem_mixer'],
                          [s.brick for s in score.slots])
         view = score.slots[0]
-        self.assertEqual((0, 12), (view.x, view.w), 'the input score, the whole width')
+        from wama.common.surfaces import GRID_COLUMNS
+        self.assertEqual((0, GRID_COLUMNS), (view.x, view.w), 'the input score, the whole width')
         self.assertEqual(('parts_score',), score.also_edits)
         self.assertEqual('reference_score', score.fields[0])
         # 2026-11-19 (Fabien, 18/11) : two « Partition » views, ONE list of origins and forms — the

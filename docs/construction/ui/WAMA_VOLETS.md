@@ -2164,7 +2164,7 @@ AFFICHAGE de la même brique, plus tard — rien ne l'attend.
 qu'elle offre en plus :
 - employé : glisser et retailler ; passer d'une grille à l'autre (`acceptWidgets`, centre ↔ volet —
   la colonne du volet est DÉJÀ une grille d'une colonne, `wama-brick-layout.js:175-177`) ; figer
-  (`staticGrid`, le cadenas) ; une colonne sous 768 px (`columnOpts`) ; 12 colonnes, rangée de 46 px
+  (`staticGrid`, le cadenas) ; une colonne sous 768 px (`columnOpts`) ; 12 colonnes (48 depuis le 2026-12-20), rangée de 46 px
   (`:67,156`) ;
 - offert, non employé : les grilles IMBRIQUÉES (`subGridOpts`, et `subGridDynamic` qui en crée une
   quand on lâche une brique SUR une autre) ; la hauteur au contenu (`sizeToContent` — écarté le
@@ -2320,7 +2320,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 
 | # | fonctionnalité | où | persistance | garde | dépend de gridstack ? | maquette dockview |
 |---|---|---|---|---|---|---|
-| A1 | Grille du centre : 12 colonnes, rangées de 46 px, marge 6, `float:false` (aucun trou en hauteur, les briques remontent) | BL:67, BL:167-173 ; S:80 | compte (`slots` x/y/w/h) | TS `test_the_kernel_reads_the_bounds_the_server_applies` (745) ; nocturne `common.surface_layout` | oui | partiel : un arbre de découpes, pas de grille de 12 colonnes (DL:47-72) |
+| A1 | Grille du centre : 12 colonnes (48 depuis le 2026-12-20, §3-ter), rangées de 46 px, marge 6, `float:false` (aucun trou en hauteur, les briques remontent) | BL:67, BL:167-173 ; S:80 | compte (`slots` x/y/w/h) | TS `test_the_kernel_reads_the_bounds_the_server_applies` (745) ; nocturne `common.surface_layout` | oui | partiel : un arbre de découpes, pas de grille de 12 colonnes (DL:47-72) |
 | A2 | Colonne du volet : une grille d'une colonne, `minRow` 2, poignée de retaille au sud seulement | BL:174-178 ; S:84-86 | compte (`zone: panel`) | TS `test_a_place_in_the_panel_column_is_kept_with_its_zone` (698) et `test_the_panel_of_a_surface_is_its_column_under_the_assistant` (922) | oui | partiel : le volet est masqué, ses briques forment une colonne à droite (DL:96-98) |
 | A3 | Faire passer une brique du centre au volet et l'inverse (`acceptWidgets`) ; largeur remise à l'arrivée au centre (`FROM_PANEL_W`) | BL:167-173, BL:187-195, BL:1202-1220, BL:1529-1542 | compte (`zone`) | `common.surface_layout` (geste « vers le volet ») ; TV `test_a_centre_brick_and_a_panel_section_in_the_grid_are_kept` (1339) ; nocturne `common.centre_layout` | oui (`removeWidget` / `makeWidget` dans `_TO_PANEL_JS`, UIS:326-335) | non : la notion de zone n'existe pas dans la maquette |
 | A4 | Déplacer une brique en la saisissant par sa barre de titre (`handle: '.wama-brick-head'`, barre fabriquée avant `makeWidget`) | BL:205-244, BL:247-252 | compte | `common.surface_layout`, `common.centre_layout`, `common.panel_layout` | oui | oui : on glisse l'onglet |
@@ -2414,7 +2414,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
 | B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
 | B16 | Trois formes à ne pas confondre : la brique réduite (bande à titre vertical), le groupe superposé (onglets à titres horizontaux), le menu d'une app finalisée (barre d'onglets à gauche, une OPTION du groupe, figée par le cadenas) | DOC:1971-1977 |
-| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ✅ le seuil minimum → bande, en hauteur, le même jour (`WamaLayout.reduces`) ; ⏳ en largeur (décision sur la finesse de la grille) | DOC:1978-1983, DOC:2022 |
+| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ✅ le seuil minimum → bande, en hauteur, le même jour (`WamaLayout.reduces`) ; ⏳ en largeur (la grille, passée à 48 colonnes le 2026-12-20, le permet désormais : §3-ter) | DOC:1978-1983, DOC:2022 |
 | B18 | Onglets de l'aperçu = briques d'aperçu de chaque process, superposées (acté) ; la barre des étapes est une brique à part | DOC:1897-1898, DOC:2051-2053 |
 | B19 | Densité = préréglage d'agencement de la brique « card » (Détaillé, Affiné, Compact comme préréglages système, des variantes par état), rendu en CSS pour toute la file, jamais calculé card par card en JS | DOC:1940-1947, DOC:2026-2028 |
 | B20 | Généraliser : tout agencement est le préréglage d'une brique composée (page, file, card), rangé dans `PageLayout` sous la clé de la brique | DOC:1948-1949 |
@@ -2431,7 +2431,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
    - Des tests unitaires vérifient la chaîne `GridStack.init(` (TV:1208) et le chemin `gridstack-13.3.0` (TV:464, TS:498).
    - Conséquence : changer de librairie rend ces gardes rouges ou aveugles. Il faut les réécrire en lisant l'état de WAMA, et non celui de la librairie, AVANT le changement. Sinon plus rien ne prouve l'absence de régression.
 2. **Le format enregistré est celui d'une grille.**
-   - Une disposition est faite d'entiers x/y/w/h sur 12 colonnes, de rangées de 46 px, de `MAX_LAYOUT_ROWS` 400, d'un volet d'une colonne, et des clés `docked`, `stacks`, `removed`, `added`, `sized`.
+   - Une disposition est faite d'entiers x/y/w/h sur 12 colonnes (48 depuis le 2026-12-20, l'unité dite par `columns`), de rangées de 46 px, de `MAX_LAYOUT_ROWS` 400, d'un volet d'une colonne, et des clés `docked`, `stacks`, `removed`, `added`, `sized`.
    - Ce format est vérifié par `clean_layout`, comparé par `layout_changes` (selon l'ordre), et rangé dans `UserAppSetting` et dans `PageLayout` (agencements validés, partagés, choisis).
    - dockview enregistre un arbre (`toJSON`) qu'aucune de ces règles ne connaît. Il faut une conversion dans les deux sens, ou migrer les dispositions de tous les comptes et toutes les lignes de `PageLayout` sans rien perdre.
 3. **L'épingle aux bords est entièrement écrite sur gridstack.**
@@ -2651,7 +2651,7 @@ l'interface de bout en bout », puis gridstack sans aucune régression, puis doc
 en sont les **moteurs d'agencement**. Elle porte les deux natures que WAMA distingue déjà : la
 disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › Agencements »).
 - **Constat qui tranche le format** : la disposition gardée par compte (`surfaces.clean_layout` :
-  places sur 12 colonnes, `stacks`, `docked`, `removed`, `added`, `frozen`, `sized`) est DÉJÀ la
+  places sur 12 colonnes — 48 depuis le 2026-12-20 —, `stacks`, `docked`, `removed`, `added`, `frozen`, `sized`) est DÉJÀ la
   forme de WAMA, pas celle de gridstack. Elle est lue par tout le serveur : agencements,
   « Par défaut », pages disposées (`volet.arranged_pages`), retrait et ajout de briques. Elle reste
   donc LA forme gardée. Aucune migration, aucun changement côté serveur.
@@ -3071,9 +3071,57 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       une barre de titre fait 27 à 32 px de haut. Une bande d'une colonne serait deux à quatre fois
       plus large qu'un onglet d'Ableton. Une grille plus fine (48 colonnes : 13 à 26 px) changerait
       toutes les places déclarées (`surfaces.py`, le générateur des jumelles) et gardées
-      (`PageLayout`, les réglages des comptes). **Décision de Fabien attendue** ;
+      (`PageLayout`, les réglages des comptes). ~~Décision de Fabien attendue~~ → **décidé le
+      2026-12-20** (« Ok pour la grille de 48 colonnes, déroule […] il nous faut de la finesse »,
+      puis « n'introduire aucune régression nulle part ») : la grille est passée à 48, ci-dessous ;
+      la bande en largeur elle-même reste à faire ;
     - lâcher sur une frontière jointe insère entre les deux ;
     - le moteur dockview (en attente) n'applique pas encore la règle.
+
+- ✅ **LA GRILLE DU CENTRE PASSE DE 12 À 48 COLONNES — livré le 2026-12-20** (décision de Fabien
+  du jour, préalable de la bande en largeur ; « n'introduire aucune régression nulle part »).
+  - **Pourquoi 48** : une frontière ne tombe que sur une ligne de colonne. À 12, une colonne faisait
+    51 à 105 px (de 1 280 à 1 920 px de fenêtre) et bornait à 12 les briques côte à côte ; à 48,
+    13 à 26 px, l'épaisseur d'une barre de titre couchée (27 à 32 px) en une ou deux colonnes.
+    24 aurait laissé 26 à 52 px, trop large dès 1 500 px.
+  - **La règle, une seule** (`surfaces.grid_factor`, `LEGACY_GRID_COLUMNS`) : une place de la
+    grille qui ne dit pas son unité est en DOUZIÈMES et se lit à la même place (×4). Elle vaut
+    pour les dispositions gardées par les comptes (`clean_layout`, à la lecture comme à
+    l'écriture), les agencements validés (`PageLayout`), une page ouverte avant le changement, les
+    manifestes d'app (`surfaces_gen`, un brouillon comme `app_drafts/writer.json`) et une
+    disposition gardée par un navigateur (`WamaLayout.inColumns`). **Rien n'est réécrit en
+    base** : la conversion se fait à la lecture, la disposition dit désormais son unité
+    (`columns: 48`, rendue par `clean_layout` et `declared_layout`, envoyée par le moteur, gardée
+    par le navigateur en `{columns, slots}`). Une unité qui ne divise pas la grille est refusée,
+    jamais devinée. La colonne du volet n'a pas d'unité.
+  - **Converti à la source** : les places de toutes les surfaces déclarées (×4 par l'AST, 114
+    valeurs dans 11 fichiers, jumelles locales comprises), la taille d'ajout des briques
+    (`UIBrick.size`, défaut `(24, 6)`), le partage des colonnes de `WamaLayout.toStored`, le moteur
+    dockview (le volet = un quart), la largeur de repli d'un panneau sans place (un tiers), la
+    section `surfaces` des cinq manifestes d'app du corpus (avec `columns`), les gestes des
+    scénarios (`_joint_gesture`, `_band_gesture`, une section posée au centre).
+  - **Deux pièges relevés en route** : gridstack prend `columnOpts.columnMax` au-dessus de son
+    dernier seuil, 12 s'il n'est pas dit — à 12 colonnes la coïncidence le cachait ; sans lui,
+    toutes les briques rognées à 12 et empilées (vu à la photo, 78 rectangles faux). Et
+    `volet._keep_bricks` recopiait la disposition clé par clé sans `columns` : ses places, déjà
+    converties, auraient été relues en douzièmes (l'outil `add_page_brick` refusait).
+  - **Mesuré** : photo AVANT sur le code de HEAD (fichiers échangés puis rendus, vérifiés octet par
+    octet) et APRÈS, 8 surfaces témoins et 3 pages d'apps à 1 500 × 1 000, disposition déclarée
+    figée et ouverte, puis une disposition gardée en douzièmes : **160 rectangles, 0 différence**.
+    La disposition gardée reste en douzièmes en base après l'ouverture de la page. Le générateur
+    rend `writer_01` à l'identique depuis son brouillon en douzièmes.
+  - **Scénarios** : `centre_layout` 40/40 (deux passages ; un troisième, le premier à froid de la
+    série, a vu « Disposition par défaut » de l'avatarizer rendre un autre ordre — 39/40, non
+    reproduit, à surveiller), `surface_layout` 10/10, `surface_stack` 24/24, `surface_palette`
+    12/12, `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 13/13.
+  - **Gardes** : `SurfaceLayoutTest.test_a_place_that_does_not_say_its_unit_is_read_in_twelfths`
+    (base, route, contre-épreuve sans multiplication) et
+    `test_every_declared_surface_spans_the_whole_grid` (une surface restée en douzièmes) ; le test
+    V8 du format (`toStored` sur 48, `inColumns`, `COLUMNS` du serveur, `columnMax`). **Contre-épreuves
+    ROUGES** : `grid_factor` qui rend 1, une surface laissée en douzièmes, `columnMax` retiré,
+    `inColumns` neutralisé.
+  - ⚠ La garde de bord ne voit pas UN emplacement oublié dans une surface convertie (le bord est
+    tenu par un autre) — la photo l'a établi pour ce changement-ci.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22

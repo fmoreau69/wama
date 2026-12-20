@@ -18,7 +18,7 @@ def _text_available(item) -> tuple:
 register_surface(Surface(
     app='describer', key='text', label='Corriger le texte',
     model='describer.Description',
-    slots=(BrickSlot('text', 'text_sections', 0, 0, 12, 20, {'title': 'Description'}),
+    slots=(BrickSlot('text', 'text_sections', 0, 0, 48, 20, {'title': 'Description'}),
            BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
            BrickSlot('proposals', 'text_proposals', 0, 5, 1, 12, zone='panel'),
            BrickSlot('versions', 'revision_history', 0, 17, 1, 4, zone='panel')),

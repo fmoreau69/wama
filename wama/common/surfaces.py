@@ -77,8 +77,31 @@ from wama.common.utils.overlay_layers import COMMON_KEYS as OVERLAY_COMMON_KEYS
 
 #: Mondes où une brique se monte — par défaut TOUS : une brique est universelle (décision 10/10).
 WORLDS = ('media', 'data', 'lab', 'studio')
-#: Colonnes de la grille de mise en page (gridstack, défaut 12).
-GRID_COLUMNS = 12
+#: Colonnes de la grille de mise en page (gridstack). 48 depuis le 2026-12-20 (décision de Fabien,
+#: `WAMA_VOLETS §3-ter`, la bande en largeur : « il nous faut de la finesse ») — une colonne mesure
+#: 13 à 26 px de 1 280 à 1 920 px de fenêtre, la place d'une barre de titre couchée, quand les 12
+#: d'avant en mesuraient 51 à 105 et bornaient à 12 les briques côte à côte.
+GRID_COLUMNS = 48
+#: L'unité de toute place écrite AVANT le 2026-12-20 : une disposition gardée par un compte, un
+#: agencement validé, un manifeste d'app, une disposition gardée par un navigateur. Une place qui ne
+#: dit pas ses colonnes est en douzièmes, et se lit dans l'unité du jour (`grid_factor`) — rien n'est
+#: réécrit en base, rien n'est perdu.
+LEGACY_GRID_COLUMNS = 12
+
+
+def grid_factor(columns) -> int:
+    """Le facteur qui porte une place de la GRILLE écrite sur `columns` colonnes dans l'unité du jour
+    (`GRID_COLUMNS`) : 4 pour une place en douzièmes, 1 pour une place à jour. `columns` absent (une
+    place écrite avant le 2026-12-20, qui ne le disait pas) : des douzièmes. Une unité qui ne divise
+    pas la grille lève `ValueError` — une place ne se lit jamais au jugé. UNE règle pour les
+    dispositions (`clean_layout`) et les manifestes (`surfaces_gen`)."""
+    try:
+        columns = int(columns or LEGACY_GRID_COLUMNS)
+    except (TypeError, ValueError):
+        raise ValueError(f'unité de grille illisible : {columns!r}')
+    if columns < 1 or GRID_COLUMNS % columns:
+        raise ValueError(f'unité de grille inconnue : {columns} colonnes')
+    return GRID_COLUMNS // columns
 #: Les deux ZONES d'une surface (2026-10-21, décision de Fabien) : la grille du centre et la
 #: COLONNE du volet droit — une colonne, pas une seconde grille libre : on y réordonne et on y
 #: règle la hauteur ; une brique passe de l'une à l'autre. Le volet a sa largeur à lui.
@@ -608,8 +631,9 @@ class UIBrick:
     #:   `fits_axis` : une LIGNE DE TEMPS — un axe qu'une brique de la page charge (`Surface.timed`) ;
     #:                 la brique n'a besoin que de lui (le métronome, 2026-12-06).
     fits_axis: bool = False
-    #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille).
-    size: tuple = (6, 6)
+    #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille — des 48 colonnes
+    #: depuis le 2026-12-20, `GRID_COLUMNS`).
+    size: tuple = (24, 6)
     #: Ce que l'utilisateur peut en faire sur une page (2026-12-16, proposé par Fabien le 15/12,
     #: `WAMA_VOLETS §3-ter`) : la RETIRER de la page (`removable`), la RÉAGENCER — la placer, la
     #: retailler, l'imbriquer, l'épingler, l'ouvrir dans une autre fenêtre (`movable`). Oui par
@@ -1323,7 +1347,9 @@ def clean_layout(surface: Surface, payload) -> dict:
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'stacks': {tête: [{id, h}]},
     'removed': [id, …], 'added': [brique, …]}` (`docked` et `stacks` le 2026-10-26, `_clean_docked`,
     `_clean_stacks` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05, `_clean_added`).
-    `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface si elle change. Seuls les
+    `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface si elle change. `columns`
+    (2026-12-20) : l'unité des places de la grille, `GRID_COLUMNS` à la sortie ; absente à l'entrée,
+    des douzièmes (`grid_factor`). Seuls les
     emplacements déclarés — et ceux des briques ajoutées — sont gardés (un emplacement retiré depuis
     est oublié) ; une place hors de sa zone lève `ValueError`. Une place sans `zone` est dans la
     grille — là où toute place était gardée avant la colonne du volet."""
@@ -1344,6 +1370,10 @@ def clean_layout(surface: Surface, payload) -> dict:
         if not isinstance(raw, dict):
             raise ValueError('disposition illisible')
         slots = {}
+        # L'UNITÉ des places (2026-12-20, la grille passe de 12 à 48 colonnes) : celle que la
+        # disposition dit, des douzièmes sinon — une disposition gardée avant, ou envoyée par une page
+        # ouverte avant, se lit à la même place (`grid_factor`).
+        factor = grid_factor(payload.get('columns'))
         for slot_id, place in raw.items():
             if slot_id not in movable:
                 continue
@@ -1354,6 +1384,8 @@ def clean_layout(surface: Surface, payload) -> dict:
                 raise ValueError(f'place illisible : {slot_id}')
             if zone not in ZONES:
                 raise ValueError(f'zone inconnue : {slot_id}')
+            if zone == 'grid':                     # en douzièmes si la disposition ne dit pas son unité
+                x, w = x * factor, w * factor
             columns = PANEL_COLUMNS if zone == 'panel' else GRID_COLUMNS
             if x < 0 or w < 1 or x + w > columns or y < 0 or h < 1 or y + h > MAX_LAYOUT_ROWS:
                 raise ValueError(f'place hors de sa zone : {slot_id}')
@@ -1375,7 +1407,7 @@ def clean_layout(surface: Surface, payload) -> dict:
     docked = {edge: kept for edge, kept in (
         (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
         for edge, rows in docked.items()) if kept}
-    return {'slots': slots, 'frozen': payload.get('frozen') is True,
+    return {'slots': slots, 'columns': GRID_COLUMNS, 'frozen': payload.get('frozen') is True,
             'docked': docked, 'stacks': stacks, 'removed': removed, 'added': added}
 
 
@@ -1383,8 +1415,8 @@ def declared_layout() -> dict:
     """La disposition d'un compte qui n'a rien disposé : la DÉCLARÉE, FIGÉE (décision de Fabien du
     2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
-    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [], 'added': [],
-            'stored': False}
+    return {'slots': None, 'columns': GRID_COLUMNS, 'frozen': True, 'docked': {}, 'stacks': {},
+            'removed': [], 'added': [], 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1684,7 +1716,7 @@ register_brick(UIBrick(
                 "un PDF s'ouvre dans la visionneuse du navigateur. Pour corriger un texte lu, ou "
                 "trancher entre deux lectures, en regardant la page.",
     script='common/js/surfaces/brick-source-view.js',
-    consumes=('image', 'document'), fits_reads=('image',), size=(6, 10)))
+    consumes=('image', 'document'), fits_reads=('image',), size=(24, 10)))
 
 register_brick(UIBrick(
     key='revision_history', name='Versions',
@@ -1695,7 +1727,7 @@ register_brick(UIBrick(
                 "(§7.1). Montée seulement quand les versions de la card sont activées "
                 "(`Surface.for_versions`, 2026-12-13).",
     script='common/js/surfaces/brick-revision-history.js',
-    consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(4, 6)))
+    consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(16, 6)))
 
 register_brick(UIBrick(
     key=PROPOSALS_BRICK, name='Propositions',
@@ -1806,7 +1838,7 @@ register_brick(UIBrick(
                 "`wama-clipboard.js`).",
     script='common/js/surfaces/brick-media-timeline.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
-    consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(12, 4),
+    consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(48, 4),
     shortcuts=(Shortcut(('KeyC',), "prendre / quitter l'outil Bornes", 'page', option='boundaries',
                         targets=('[data-timeline="boundaries"]',), names=('boundaries',)),
                Shortcut(('Escape',), "quitter l'outil Bornes", 'page', option='boundaries',
@@ -1863,7 +1895,7 @@ register_brick(UIBrick(
                 "Maj+M reste la touche du transport.",
     script='common/js/surfaces/brick-metronome.js',
     requires=('common/css/wama-transport.css', AXIS_SCRIPT, 'common/js/wama-metronome.js'),
-    fits_axis=True, size=(4, 4)))
+    fits_axis=True, size=(16, 4)))
 
 register_brick(UIBrick(
     key='object_tracking', name="Suivi d'objet",
@@ -2048,7 +2080,7 @@ register_brick(UIBrick(
     key='surface_actions', name='Actions de la surface',
     description="Annuler / rétablir (historique commun), enregistrer, appliquer — rejouer le "
                 "process que la modification a périmé.",
-    script='common/js/surfaces/brick-surface-actions.js', fits_edits=True, size=(3, 3),
+    script='common/js/surfaces/brick-surface-actions.js', fits_edits=True, size=(12, 3),
     # Dites par leur CARACTÈRE : en azerty, Z n'est pas à la place de `KeyZ` (`wama-history.js`).
     shortcuts=(Shortcut(('Ctrl+z',), 'annuler', 'page', handled_by='common/js/wama-history.js',
                         targets=('.wama-brick-actions .wama-undo',), names=('undo',)),

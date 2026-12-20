@@ -40,8 +40,8 @@ def _text_available(item) -> tuple:
 register_surface(Surface(
     app='reader', key='score', label='Éditer la partition',
     model='reader.ReadingItem',
-    slots=(BrickSlot('score', 'score_view', 0, 0, 12, 14, {'title': 'Partition lue'}),
-           BrickSlot('source', 'text_sections', 0, 14, 12, 6, {'title': 'Source ABC'}),
+    slots=(BrickSlot('score', 'score_view', 0, 0, 48, 14, {'title': 'Partition lue'}),
+           BrickSlot('source', 'text_sections', 0, 14, 48, 6, {'title': 'Source ABC'}),
            BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
            BrickSlot('versions', 'revision_history', 0, 5, 1, 6, zone='panel')),
     reads={},
@@ -53,8 +53,8 @@ register_surface(Surface(
 register_surface(Surface(
     app='reader', key='text', label='Corriger le texte',
     model='reader.ReadingItem',
-    slots=(BrickSlot('source', 'source_view', 0, 0, 6, 20, {'title': 'Page lue'}),
-           BrickSlot('text', 'text_sections', 6, 0, 6, 20, {'title': 'Texte lu'}),
+    slots=(BrickSlot('source', 'source_view', 0, 0, 24, 20, {'title': 'Page lue'}),
+           BrickSlot('text', 'text_sections', 24, 0, 24, 20, {'title': 'Texte lu'}),
            BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
            BrickSlot('proposals', 'text_proposals', 0, 5, 1, 12, zone='panel'),
            BrickSlot('versions', 'revision_history', 0, 17, 1, 4, zone='panel')),

@@ -2261,7 +2261,9 @@ def _joint_gesture(page, app, queue, entry, verdict):
     bord droit reste) ; écartées d'une colonne, seul le bord tiré bouge. Sans le magnétisme, gridstack
     pousse la voisine SOUS la file et laisse un trou quand on la rétrécit (contre-épreuve du jour)."""
     places = lambda: page.evaluate(_CENTRE_PLACES_JS, [queue, entry])  # noqa: E731
-    column = page.evaluate("() => document.querySelector('.wama-centre-grid').getBoundingClientRect().width / 12")
+    # Une colonne en px : la largeur de la grille sur SES colonnes (48 depuis le 2026-12-20).
+    column = page.evaluate("() => { const g = document.querySelector('.wama-centre-grid'); "
+                           "return g.getBoundingClientRect().width / g.gridstack.getColumn(); }")
 
     def drag(columns, detach=False):
         page.evaluate('() => window.scrollTo(0, 0)')
@@ -2284,27 +2286,28 @@ def _joint_gesture(page, app, queue, entry, verdict):
         page.wait_for_timeout(900)
         return places()
 
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 6}])
+    # Des places sur les 48 colonnes de la grille (les gestes d'avant le 2026-12-20, ×4).
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 24}])
     page.wait_for_timeout(500)
-    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 6, 'y': 0, 'w': 6}])
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 24, 'y': 0, 'w': 24}])
     page.wait_for_timeout(900)
-    grown = drag(2)
-    verdict(grown.get(queue) == [0, 8] and grown.get(entry) == [8, 4],
+    grown = drag(8)
+    verdict(grown.get(queue) == [0, 32] and grown.get(entry) == [32, 16],
             f"{app} : la file élargie, la card jointe suit sa frontière ({grown})")
-    shrunk = drag(-3)
-    verdict(shrunk.get(queue) == [0, 5] and shrunk.get(entry) == [5, 7],
+    shrunk = drag(-12)
+    verdict(shrunk.get(queue) == [0, 20] and shrunk.get(entry) == [20, 28],
             f"{app} : la file rétrécie, la card jointe suit sans laisser de trou ({shrunk})")
-    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 7, 'y': 0, 'w': 5}])
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 28, 'y': 0, 'w': 20}])
     page.wait_for_timeout(900)
-    apart = drag(-1)
-    verdict(apart.get(queue) == [0, 4] and apart.get(entry) == [7, 5],
-            f"{app} : écartées d'une colonne, seul le bord tiré bouge ({apart})")
+    apart = drag(-4)
+    verdict(apart.get(queue) == [0, 16] and apart.get(entry) == [28, 20],
+            f"{app} : écartées de quatre colonnes, seul le bord tiré bouge ({apart})")
     # Au CHOIX (décision de Fabien du 2026-12-19) : jointes, mais la touche Maj tenue pendant le
     # geste décolle la frontière — la card garde sa place et sa largeur (gridstack la pousse dessous).
-    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 4, 'y': 0, 'w': 8}])
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 16, 'y': 0, 'w': 32}])
     page.wait_for_timeout(900)
-    held = drag(2, detach=True)
-    verdict(held.get(queue) == [0, 6] and held.get(entry) == [4, 8],
+    held = drag(8, detach=True)
+    verdict(held.get(queue) == [0, 24] and held.get(entry) == [16, 32],
             f"{app} : Maj tenue, la frontière se décolle, la card ne suit pas ({held})")
 
 
@@ -2325,7 +2328,7 @@ def _band_gesture(page, app, queue, lock, verdict):
     titre, figée comme modifiable ; rendue à quatre rangées, elle se rouvre. Par le geste nommé
     (`move`), celui de la poignée et de l'assistant."""
     band = lambda: page.evaluate(_BAND_STATE_JS, queue)  # noqa: E731
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 12, 'h': 1}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 1}])
     page.wait_for_timeout(900)
     low = band() or {}
     verdict(low.get('reduced') and low.get('listed') and low.get('head', 0) > 0 and low.get('body') == 0,
@@ -2335,7 +2338,7 @@ def _band_gesture(page, app, queue, lock, verdict):
     verdict(frozen.get('reduced') and frozen.get('head', 0) > 0 and frozen.get('body') == 0,
             f"{app} : figée, la bande garde son titre ({frozen})")
     lock()
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 12, 'h': 4}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 4}])
     page.wait_for_timeout(900)
     high = band() or {}
     verdict(not high.get('reduced') and not high.get('listed') and high.get('body', 0) > 0,
@@ -2390,7 +2393,7 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         section = page.evaluate("() => { const el = document.querySelector('.wama-panel-column > .grid-stack-item');"
                                 " return el ? el.dataset.panel : null; }")
         if section:
-            page.evaluate(_CENTRE_MOVE_JS, [section, {'x': 8, 'y': 0, 'w': 4, 'h': 4}])
+            page.evaluate(_CENTRE_MOVE_JS, [section, {'x': 32, 'y': 0, 'w': 16, 'h': 4}])
             page.wait_for_timeout(900)
             kept = stored() or {}
             verdict((kept.get('slots') or {}).get(section, {}).get('zone') == 'grid',

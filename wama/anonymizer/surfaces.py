@@ -116,14 +116,14 @@ def _review_available(media) -> tuple:
 register_surface(Surface(
     app='anonymizer', key='review', label='Corriger les détections',
     model='anonymizer.Media',
-    slots=(BrickSlot('image', 'image_boxes', 0, 0, 9, 14),
-           BrickSlot('objects', 'object_list', 9, 0, 3, 5),
-           BrickSlot('actions', 'surface_actions', 9, 9, 3, 5),
+    slots=(BrickSlot('image', 'image_boxes', 0, 0, 36, 14),
+           BrickSlot('objects', 'object_list', 36, 0, 12, 5),
+           BrickSlot('actions', 'surface_actions', 36, 9, 12, 5),
            # Les VERSIONS des corrections (2026-11-16) : chaque enregistrement en garde une.
-           BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
+           BrickSlot('versions', 'revision_history', 36, 14, 12, 5),
            # Un objet NON détecté, désigné d'un clic : segmenté, proposé, accepté ou refusé — AU-DESSUS des
            # versions (2026-12-04 : en bas de page, hors de vue, Fabien ne trouvait pas le geste).
-           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, _tracking_options()),
+           BrickSlot('tracking', 'object_tracking', 36, 5, 12, 4, _tracking_options()),
            SETTINGS_SLOT),
     reads={'image': 'file', 'detections': 'detections_file'},
     documents=('detections',),
@@ -144,20 +144,20 @@ register_surface(Surface(
 register_surface(Surface(
     app='anonymizer', key='review_video', label='Corriger les détections',
     model='anonymizer.Media',
-    slots=(BrickSlot('video', 'image_boxes', 0, 0, 9, 12,
+    slots=(BrickSlot('video', 'image_boxes', 0, 0, 36, 12,
                      {'role': 'video', 'video': True, 'title': 'Vidéo et zones'}),
            # Les commandes seules : la vidéo est posée sur l'axe par la brique des zones. Celles
            # d'une correction image par image (options du transport commun, 2026-11-15) : le pas
            # d'une image, le curseur de position (la page n'a pas de ligne de temps), le son de la
            # vidéo, et la position reprise à la réouverture de la page.
-           BrickSlot('transport', 'media_transport', 0, 12, 9, 2,
+           BrickSlot('transport', 'media_transport', 0, 12, 36, 2,
                      {'media': False, 'jump': 5, 'step': True, 'position': True, 'volume': True,
                       'remember': True}),
-           BrickSlot('objects', 'object_list', 9, 0, 3, 5),
-           BrickSlot('actions', 'surface_actions', 9, 9, 3, 5),
-           BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
+           BrickSlot('objects', 'object_list', 36, 0, 12, 5),
+           BrickSlot('actions', 'surface_actions', 36, 9, 12, 5),
+           BrickSlot('versions', 'revision_history', 36, 14, 12, 5),
            # Un objet NON détecté, désigné d'un clic : suivi sur toute la séquence, proposé.
-           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, _tracking_options(', sur toute la séquence')),
+           BrickSlot('tracking', 'object_tracking', 36, 5, 12, 4, _tracking_options(', sur toute la séquence')),
            SETTINGS_SLOT),
     reads={'video': 'file', 'detections': 'detections_file'},
     documents=('detections',),

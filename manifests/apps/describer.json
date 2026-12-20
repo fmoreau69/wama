@@ -2584,6 +2584,7 @@
     "surfaces": [
       {
         "available": "wama.describer.surfaces._text_available",
+        "columns": 48,
         "edits": "result_text",
         "key": "text",
         "label": "Corriger le texte",
@@ -2598,7 +2599,7 @@
             "options": {
               "title": "Description"
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 0,
             "zone": "grid"

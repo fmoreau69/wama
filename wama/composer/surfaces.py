@@ -119,14 +119,14 @@ register_surface(Surface(
     # que la page édite, la seconde sur celle du morceau produit — chacune passe à toute autre
     # origine pour comparer. Remplace « Partition de référence » / « Partition jouée » (2026-11-08),
     # dont chacune ne montrait que son côté.
-    slots=(BrickSlot('score', 'score_view', 0, 0, 12, 14, {
+    slots=(BrickSlot('score', 'score_view', 0, 0, 48, 14, {
                'media': 'audio', 'title': 'Partition', 'versions': SCORE_VERSIONS,
                'kinds': WORK_KINDS}),
-           BrickSlot('transport', 'media_transport', 0, 14, 12, 3, {'role': 'audio'}),
-           BrickSlot('rendered', 'score_view', 0, 17, 12, 12, {
+           BrickSlot('transport', 'media_transport', 0, 14, 48, 3, {'role': 'audio'}),
+           BrickSlot('rendered', 'score_view', 0, 17, 48, 12, {
                'media': 'audio', 'title': 'Partition comparée', 'versions': SCORE_VERSIONS,
                'kinds': WORK_KINDS, 'origin': 'Audio généré'}),
-           BrickSlot('source', 'text_sections', 0, 29, 12, 6, {'title': 'Source ABC'}),
+           BrickSlot('source', 'text_sections', 0, 29, 48, 6, {'title': 'Source ABC'}),
            BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
            BrickSlot('versions', 'revision_history', 0, 5, 1, 6, zone='panel'),
            # Le MIXAGE en temps réel des pistes séparées (2026-11-17, décision de Fabien : « le

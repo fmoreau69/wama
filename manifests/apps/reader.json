@@ -2489,6 +2489,7 @@
     "surfaces": [
       {
         "available": "wama.reader.surfaces._score_available",
+        "columns": 48,
         "edits": "score_file",
         "key": "score",
         "label": "Éditer la partition",
@@ -2497,11 +2498,12 @@
           {
             "brick": "score_view",
             "h": 14,
+            "height": "scroll",
             "id": "score",
             "options": {
               "title": "Partition lue"
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 0,
             "zone": "grid"
@@ -2509,11 +2511,12 @@
           {
             "brick": "text_sections",
             "h": 6,
+            "height": "scroll",
             "id": "source",
             "options": {
               "title": "Source ABC"
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 14,
             "zone": "grid"
@@ -2521,6 +2524,7 @@
           {
             "brick": "surface_actions",
             "h": 5,
+            "height": "content",
             "id": "actions",
             "options": {},
             "w": 1,
@@ -2531,6 +2535,7 @@
           {
             "brick": "revision_history",
             "h": 6,
+            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 1,
@@ -2547,6 +2552,7 @@
       },
       {
         "available": "wama.reader.surfaces._text_available",
+        "columns": 48,
         "edits": "result_text",
         "key": "text",
         "label": "Corriger le texte",
@@ -2558,11 +2564,12 @@
           {
             "brick": "source_view",
             "h": 20,
+            "height": "fill",
             "id": "source",
             "options": {
               "title": "Page lue"
             },
-            "w": 6,
+            "w": 24,
             "x": 0,
             "y": 0,
             "zone": "grid"
@@ -2570,18 +2577,20 @@
           {
             "brick": "text_sections",
             "h": 20,
+            "height": "scroll",
             "id": "text",
             "options": {
               "title": "Texte lu"
             },
-            "w": 6,
-            "x": 6,
+            "w": 24,
+            "x": 24,
             "y": 0,
             "zone": "grid"
           },
           {
             "brick": "surface_actions",
             "h": 5,
+            "height": "content",
             "id": "actions",
             "options": {},
             "w": 1,
@@ -2592,6 +2601,7 @@
           {
             "brick": "text_proposals",
             "h": 12,
+            "height": "scroll",
             "id": "proposals",
             "options": {},
             "w": 1,
@@ -2602,6 +2612,7 @@
           {
             "brick": "revision_history",
             "h": 4,
+            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 1,

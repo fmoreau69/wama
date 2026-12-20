@@ -158,7 +158,11 @@ def _layout_of(found, user) -> dict:
         except ValueError:
             kept = None
         if kept is None:
+            # … dans SON unité (2026-12-20 : des douzièmes si elle ne la dit pas), que le moteur
+            # convertit (`WamaLayout.inColumns`).
+            from wama.common.surfaces import LEGACY_GRID_COLUMNS
             return {**declared_layout(), 'slots': stored.get('slots') or None,
+                    'columns': stored.get('columns') or LEGACY_GRID_COLUMNS,
                     'frozen': stored.get('frozen') is True, 'stacks': stored.get('stacks') or {},
                     'stored': True}
         # Une disposition qui ne change rien laisse passer un agencement validé.

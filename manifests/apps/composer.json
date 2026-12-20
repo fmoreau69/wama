@@ -3966,6 +3966,7 @@
           "parts_score"
         ],
         "available": "wama.composer.surfaces._score_available",
+        "columns": 48,
         "context": {
           "stems": "stem_tracks"
         },
@@ -3999,6 +4000,7 @@
           {
             "brick": "score_view",
             "h": 14,
+            "height": "scroll",
             "id": "score",
             "options": {
               "kinds": {
@@ -4050,7 +4052,7 @@
                 }
               ]
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 0,
             "zone": "grid"
@@ -4058,11 +4060,12 @@
           {
             "brick": "media_transport",
             "h": 3,
+            "height": "content",
             "id": "transport",
             "options": {
               "role": "audio"
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 14,
             "zone": "grid"
@@ -4070,6 +4073,7 @@
           {
             "brick": "score_view",
             "h": 12,
+            "height": "scroll",
             "id": "rendered",
             "options": {
               "kinds": {
@@ -4122,7 +4126,7 @@
                 }
               ]
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 17,
             "zone": "grid"
@@ -4130,11 +4134,12 @@
           {
             "brick": "text_sections",
             "h": 6,
+            "height": "scroll",
             "id": "source",
             "options": {
               "title": "Source ABC"
             },
-            "w": 12,
+            "w": 48,
             "x": 0,
             "y": 29,
             "zone": "grid"
@@ -4142,6 +4147,7 @@
           {
             "brick": "surface_actions",
             "h": 5,
+            "height": "content",
             "id": "actions",
             "options": {},
             "w": 1,
@@ -4152,6 +4158,7 @@
           {
             "brick": "revision_history",
             "h": 6,
+            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 1,
@@ -4163,6 +4170,7 @@
             "brick": "stem_mixer",
             "face": "separate",
             "h": 9,
+            "height": "content",
             "id": "mixer",
             "options": {
               "empty": "Pas de pistes séparées : cocher « Séparation des pistes » dans les réglages de la card, puis la lancer.",

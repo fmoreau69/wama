@@ -911,7 +911,9 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     """Garde pour `user` la disposition `current` dont seules les briques changent (`removed`,
     `added`), par l'écriture commune (`keep_layout`) ; rend la disposition gardée, ou `{'error'}`
     sans rien écrire. Pour retirer et pour poser."""
-    payload = {k: current.get(k) for k in ('slots', 'frozen', 'docked', 'stacks', 'removed', 'added')}
+    # `columns` (2026-12-20) : l'unité des places — sans elle, `clean_layout` les relirait en douzièmes.
+    payload = {k: current.get(k) for k in ('slots', 'columns', 'frozen', 'docked', 'stacks', 'removed',
+                                           'added')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:
