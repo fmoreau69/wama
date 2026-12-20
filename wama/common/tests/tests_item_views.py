@@ -102,6 +102,18 @@ class ItemViewsTest(_ItemViewsFixture):
         code, body = self._post(views['start_all'])
         self.assertEqual((200, [ready.pk], [empty.pk]), (code, body['started'], body['skipped']))
 
+    def test_start_all_skips_a_card_its_lot_turned_off(self):
+        """2026-12-20 (Fabien : l'activation portée par le lot, pour toute card) : « tout lancer »
+        saute une card désactivée — elle garde sa place, elle est comptée parmi les sautées."""
+        from wama.common.services import card_activity
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        _lot, (off, on) = _lot_de(AvatarJob, self.user, 2)
+        self.assertTrue(card_activity.set_active(off, False))
+        code, body = self._post(self.views['start_all'])
+        self.assertEqual((200, [on.pk], [off.pk]), (code, body['started'], body['skipped']))
+        off.refresh_from_db()
+        self.assertEqual('PENDING', off.status, 'left where it was')
+
     def test_a_task_that_cannot_be_sent_gives_the_card_back_to_the_queue(self):
         broken = SimpleNamespace(delay=mock.Mock(side_effect=ConnectionError('broker down')))
         views = make_item_views(work_model=AvatarJob, app_id='avatarizer', task=broken,

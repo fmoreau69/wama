@@ -254,12 +254,17 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
     `apply_settings` doit donc rester SANS effet hors de l'élément ; un geste à effets (un fichier
     libéré) passe par `on_queue_settings`, appelé sous le verrou seulement.
     `scope` : le périmètre choisi au menu (`START_SCOPES`) ; vide = la règle que l'app déclare.
-    Rend `(lancés, erreurs, sautés)` — sautés : non lançables en l'état (`startable`)."""
+    Rend `(lancés, erreurs, sautés)` — sautés : non lançables en l'état (`startable`), ou
+    DÉSACTIVÉES dans ce qui les contient (`card_activity`, 2026-12-20 : une card désactivée garde sa
+    place et ne part pas)."""
+    from wama.common.services.card_activity import active_only
     from wama.common.utils.process_control import begin_processing
-    candidates = list(declaration.to_start(user, scope))
-    skipped = []
+    listed = list(declaration.to_start(user, scope))
+    candidates = active_only(listed)
+    kept = {item.pk for item in candidates}
+    skipped = [item.pk for item in listed if item.pk not in kept]
     if declaration.startable is not None:
-        skipped = [item.pk for item in candidates if not declaration.startable(item)]
+        skipped += [item.pk for item in candidates if not declaration.startable(item)]
         candidates = [item for item in candidates if item.pk not in skipped]
     if settings is not None and apply_settings is not None:
         for item in candidates:                       # sur des copies : rien n'est sauvé ici
@@ -504,11 +509,12 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         if batch_model is not None:
             # Les lots VIDÉS par ce retrait sont purgés par le signal du lot ; restent ceux qui
             # n'avaient aucun élément — retirés comme `batch_delete` retire un lot, fichier compris.
-            from wama.common.services import batch_identity, batch_settings
+            from wama.common.services import batch_identity, batch_settings, card_activity
             from wama.common.utils.queue_duplication import release_card_files
             for empty in batch_model.objects.filter(user=user, **{f'{items_related}__isnull': True}):
                 batch_settings.forget(empty)
                 batch_identity.forget(empty)
+                card_activity.forget(empty)
                 release_card_files(empty)
                 empty.delete()
         return JsonResponse({'success': True, 'deleted': removed})

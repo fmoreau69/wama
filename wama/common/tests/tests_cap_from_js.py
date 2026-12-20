@@ -2457,14 +2457,27 @@ class PreviewModalTest(SimpleTestCase):
         """Revérification of 2026-12-01 (`card_activity`) : the queue REPLACES a card it refreshes
         (`replaceWith`), and the server does not write the state in the card's template — the card
         menu keeps the states it read or set, and gives them back to every card that comes in."""
+        # 2026-12-13 (`c93cc338b`) : the watching of a queue is shared with the card versions
+        # (`followQueue`) — this guard read the old inline observer and was left red since.
         marking = self._body('wama-card-menu.js', 'function markInactiveCards')
-        self.assertIn('applyInactive(queue);', marking[marking.index('new MutationObserver('):])
+        self.assertIn('followQueue(queue, readInactive, function () { applyInactive(queue); });', marking)
+        follow = self._body('wama-card-menu.js', 'function followQueue')
+        self.assertLess(follow.index('if (each) each();'), follow.index('cardCameIn('),
+                        'the kept states go back on EVERY change, before any re-read')
         # 2026-12-02 : the state is a SETTING of the source card, that its ⚙, the selection or the
         # assistant change too — the states are READ AGAIN when a whole card comes in (the queue
         # replaced the source), never on a progress text ; what the server says REPLACES what was
         # kept (a card turned back on elsewhere is active again).
-        self.assertIn('if (!cardCameIn(records || [])) return;', marking)
-        self.assertIn('readInactive(queue); }, REREAD_AFTER_MS)', marking)
+        self.assertIn('if (!cardCameIn(records || [])) return;', follow)
+        self.assertIn('read(queue); }, REREAD_AFTER_MS)', follow)
+        # 2026-12-20 (the activation carried by the lot) : every card of the queue, not only the
+        # derived ones, and the same gesture on a selection — one request.
+        apply = self._body('wama-card-menu.js', 'function applyInactive')
+        self.assertIn("querySelectorAll('.wama-card[data-id]:not(.is-batch)')", apply)
+        self.assertNotIn('.wama-derived', apply)
+        selection = self._body('wama-card-menu.js', 'function selectionActiveEntries')
+        self.assertIn("fd.append('ids', c.dataset.id)", selection)
+        self.assertIn("{ only: 'true' }", selection)
         reading = self._body('wama-card-menu.js', 'function readInactive')
         self.assertLess(reading.index('inactiveKeys.delete('), reading.index('inactiveKeys.add('))
         # The gesture wrote a setting of the SOURCE card : it is asked again (what its processes

@@ -104,6 +104,16 @@ class DirectFormBatchViewsTest(TestCase):
         # Ce qui TOURNE n'est pas relancé (`begin_processing` le refuse) → rien de plus.
         self.assertEqual(json.loads(self._post('batch_start', self.lot.pk).content)['count'], 0)
 
+    def test_batch_start_skips_a_card_the_lot_turned_off(self):
+        """2026-12-20 (l'activation portée par le lot) : le ▶ du lot ne lance que ses cards ACTIVES ;
+        la card désactivée garde sa place et son statut."""
+        from wama.common.services import card_activity
+        self.assertTrue(card_activity.set_active(self.a, False))
+        r = self._post('batch_start', self.lot.pk)
+        self.assertEqual(([self.b.id], 1), (self.task.calls, json.loads(r.content)['count']))
+        self.a.refresh_from_db()
+        self.assertEqual('PENDING', self.a.status)
+
     def test_batch_start_relaunches_failed_and_finished_items_by_default(self):
         """Idiome MESURÉ (describer, reader, transcriber, avatarizer) : ▶ de lot relance tout ce
         qui ne tourne pas — un échec se relance, un succès se refait. `start_only_pending=True`

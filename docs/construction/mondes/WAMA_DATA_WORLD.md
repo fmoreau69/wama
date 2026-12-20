@@ -3481,6 +3481,15 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    pour une card DÉRIVÉE (l'état est le réglage de sa source, `card_activity.py:12-25`) et
    « Tout lancer » comme ▶ du lot l'ignorent (`item_views.py:474-489`, `batch_views.py:899-944`) ;
    seuls le plan et les cycles du lot la lisent (`batch_plan.py:126-134`).
+   ✅ **Décidé et construit le 2026-12-20** (Fabien : « oui pour l'activation portée par le lot […]
+   un fonctionnement général et commun dans tout WAMA, pour toutes les cards, même imbriquées ») :
+   une card qui n'est pas une partie composée a pour contenant son LOT, qui retient ses membres
+   désactivés (`common.BatchActivity`, adressée comme `BatchSettings`) ; une card dérivée d'une
+   source désactivée l'est aussi ; « Tout lancer » et le ▶ du lot sautent les désactivées
+   (`card_activity.active_only`) ; gestes de sélection « Désactiver (N) », « Réactiver (N) »,
+   « Activer seulement la sélection (N) » (`set_many`, `keep_only`), route et outil `set_card_active`
+   compris. Une card hors de tout lot ne se désactive pas (refus nommé). Domicile :
+   `WAMA_MECANISMES`, entrée `card_activity`.
 5. **Assembler des bases = un geste explicite de FUSION** des cards sélectionnées ou actives (pas
    une concaténation implicite du lot). Mesuré : aucun geste de fusion de cards (le `merge` du
    glisser-déposer forme un lot, `queue_manipulation.py:330-361`).
@@ -3489,6 +3498,27 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    `.wdat` d'un lot ET les ressources qu'ils citent (médias, vidéos, audios) — ajout du 2026-12-20,
    D26 ne parlait pas des médias ; chargé dans la card d'entrée, il rend son arborescence. La
    forme de la card d'entrée attend la décision de `CARD_DESIGN` (l.1638-1717).
+   Fabien, le 2026-12-20 : *« il faut aligner sur le monde média. Je ne veux pas de divergence
+   injustifiée d'un monde à l'autre. Donc oui, on réutilise les lots imbriqués, d'autant que ce sont
+   les lots qui portent les pipelines de lots »* — question soumise au concile.
+   **Avis du concile du 2026-12-20** (4 agents en `review` — dev et design sur Albert, critique et
+   méthodologie sur ILaaS ; arbitre Albert `gpt-oss-120b`, qui n'a pas siégé ; dossier : la règle ⑪,
+   le film et sa révision, l'imbrication des dérivées, les types de lots, F6 projets-filtres, F9 une
+   card = un lot) : **unanimité pour l'option C** — une imbrication ENREGISTRÉE seulement quand une
+   STRUCTURE unique la déclare (l'arborescence d'un `.wds`, d'un dossier connecté
+   projet/expérimentation), et qui porte alors ses pipelines de lot ; tout regroupement TRANSVERSE
+   (participant, groupe, scénario, plusieurs projets) reste une vue filtrée + activation. Arguments
+   retenus : (1) le film du monde Médias a été RÉVISÉ le 2026-11-24 (ROUTE l.10627-10634, vérifié) —
+   ses séquences sont des SEGMENTS, seule la composition imbrique : aligner sur les Médias, c'est
+   imbriquer ce qu'une source DÉCLARE, comme le film porte ses plans ; (2) un « lot projet »
+   contenant ses cards briserait F9 (une card dans un seul lot) dès qu'un fichier est dans deux
+   projets (F6) : le projet reste un filtre. Le meilleur classé en relecture (méthodologie, rang
+   moyen 1,0) ajoute la question qui tranche : *un plan de traitement PAR expérimentation, ou un
+   seul plan sur le lot plat activé ?* — dans le second cas, ⑪ + activation suffisent. Réserves :
+   le `.wds` n'a pas de code ; un dossier connecté est vivant (le lot le fige-t-il ?) ; une
+   expérimentation est un MANIFESTE, pas un dossier. Défauts du concile : trois agents sur quatre
+   n'ont pas pu relire les docs (lectures refusées sur des chemins relatifs nus) et ont jugé sur les
+   faits du dossier, qui avaient été vérifiés avant. **Décision de Fabien attendue.**
 7. **Le report vers la source** (⑩.2 point 4) : une colonne déjà présente et IDENTIQUE n'est pas un
    conflit — l'utilisateur en est informé et on lui propose de ne pas la réécrire.
 8. **Le calcul est surtout CPU** : il faut paralléliser (plusieurs cœurs) dans WAMA. Mesuré : le

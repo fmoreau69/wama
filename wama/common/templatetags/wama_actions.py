@@ -134,16 +134,18 @@ def _result_import_url(surface):
 
 def _card_active_url(surface):
     """Route commune « activer / désactiver une card » (pk 0) pour une surface dont l'aperçu existe
-    ET dont un process COMPOSE les cards dérivées (`ProcessSpec.composes_derived`) ; None sinon —
-    le menu n'offre pas un geste que rien ne recevrait (revérification du 2026-12-01 : il l'offrait
-    sur toute card dérivée de toute app)."""
+    ET dont une card peut être CONTENUE : un process qui compose ses cards dérivées
+    (`ProcessSpec.composes_derived`), ou un LOT (2026-12-20 : l'activation portée par le lot, pour
+    toute card) ; None sinon — le menu n'offre pas un geste que rien ne recevrait."""
     from django.urls import reverse
     from wama.common.services.process_pipeline import app_pipeline
+    from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.preview_utils import PreviewRegistry
     if not PreviewRegistry.is_registered(surface):
         return None
     pipeline = app_pipeline(surface)
-    if pipeline is None or not any(spec.composes_derived for spec in pipeline.specs):
+    composes = pipeline is not None and any(spec.composes_derived for spec in pipeline.specs)
+    if not composes and batch_model_for(PreviewRegistry.get_model(surface)) is None:
         return None
     return reverse('common:api_card_active', args=[surface, 0])
 

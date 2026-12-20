@@ -4934,7 +4934,7 @@ MECHANISMS = (
               annexes=('wama/common/history_views.py',),
               depends_on=('setting_tracks', 'media_marks', 'process_runs', 'surfaces', 'history',
                           'queue_front')),
-    Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
+    Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la contient)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "
               "de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un "
@@ -4948,8 +4948,16 @@ MECHANISMS = (
               "sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la "
               "liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle "
               "ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, "
-              "seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition "
-              "d'un lot), l'export d'un lot",
+              "seconde vérité, née après les cards) est retirée. GÉNÉRALISÉ le 2026-12-20 (Fabien : "
+              "« partout et pour toutes les cards, même imbriquées », l'activation PORTÉE PAR LE "
+              "LOT) : une card qui n'est pas une partie composée a pour contenant son LOT, qui "
+              "retient ses membres désactivés (`BatchActivity`, adressée comme `BatchSettings` — "
+              "UNE vérité par card : la source si elle compose, sinon le lot) ; une card dérivée "
+              "d'une source désactivée l'est aussi ; « Tout lancer » et le ▶ du lot sautent les "
+              "désactivées (`active_only`), comme le plan et les cycles du lot ; gestes de "
+              "sélection « Désactiver (N) », « Réactiver (N) », « Activer seulement la sélection » "
+              "(`set_many`, `keep_only`) — jamais l'effet de bord d'un autre geste. ⏳ les calques "
+              "(la composition d'un lot), l'export d'un lot, une card hors de tout lot (refus nommé)",
               'wama/common/services/card_activity.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('derived_cards', 'process_pipeline', 'tool_api')),

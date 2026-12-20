@@ -1879,6 +1879,36 @@ class BatchLabel(models.Model):
         return f"{self.app}:{self.batch_type}#{self.batch_id} · {self.label}"
 
 
+class BatchActivity(models.Model):
+    """Les cards qu'un LOT laisse de côté — ses membres DÉSACTIVÉS (2026-12-20, décision de Fabien :
+    « un fonctionnement général et commun dans tout WAMA, pour toutes les cards, même imbriquées »).
+    La règle de `card_activity` : ce qui CONTIENT une card dit si elle en fait partie — la card
+    source pour ce qu'elle compose (son réglage déclaré), le lot pour ses membres (cette ligne).
+    UNE ligne par lot qui a des membres désactivés, retirée quand il n'en a plus.
+
+    Même adressage que `BatchSettings` et `BatchLabel` (`app` = label Django du modèle de LOT,
+    `batch_id` en texte) : une table commune plutôt qu'une colonne sur les modèles de lot.
+    """
+
+    app = models.CharField(max_length=32, db_index=True)
+    batch_type = models.CharField(max_length=64)
+    batch_id = models.CharField(max_length=64)
+    #: Les identifiants (texte) des cards du lot désactivées.
+    inactive = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Cards désactivées d’un lot'
+        verbose_name_plural = 'Cards désactivées des lots'
+        constraints = [
+            models.UniqueConstraint(fields=['app', 'batch_type', 'batch_id'],
+                                    name='batch_activity_unique_lot'),
+        ]
+
+    def __str__(self):
+        return f"{self.app}:{self.batch_type}#{self.batch_id} · {len(self.inactive or [])} désactivée(s)"
+
+
 class PipelineExtension(models.Model):
     """Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
     marche 2 (forme validée par Fabien le 2026-11-10). UNE ligne par card qui ajoute quelque chose ;

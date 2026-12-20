@@ -21,8 +21,20 @@ retirer » pour la refusion du composer). Ce réglage EST l'état :
 Le réglage est une liste TAPÉE de noms ; sa découpe et ce qu'un nom désigne sont UNE règle, celle
 des cards dérivées (`derived_cards.part_names`, `names_part` : le rôle ou le libellé de la partie,
 sans la casse) — la glu qui compose lit le réglage par elle aussi (`composer.tasks.removed_stems`).
-Une card dont la source ne compose rien est active, et ne se désactive pas : le geste n'est offert
-que là où un process compose (`wama_actions._card_active_url`).
+
+GÉNÉRALISÉ LE 2026-12-20 (décision de Fabien : « un mécanisme essentiel et nécessaire partout et
+pour toutes les cards, même imbriquées » ; l'activation est PORTÉE PAR LE LOT). La règle est la
+même, élargie à l'autre contenant d'une card : CE QUI CONTIENT une card dit si elle en fait partie.
+  • une card dérivée dont la source COMPOSE ses parties : le réglage déclaré de la source (ci-dessus) ;
+  • toute autre card d'un lot : le LOT, qui retient ses membres désactivés (`BatchActivity`, table
+    commune adressée comme `BatchSettings`) ;
+  • IMBRIQUÉE : une card dérivée d'une source désactivée l'est aussi — désactiver une card, c'est
+    laisser de côté ce qu'elle porte.
+Une card désactivée garde sa place, ses réglages et ses fichiers ; « Tout lancer », le ▶ du lot,
+son plan et ses cycles la sautent. Une card hors de tout lot n'a pas de contenant : elle ne se
+désactive pas (refus nommé). Activer n'est JAMAIS l'effet de bord d'un geste sur une sélection
+(Fabien, même jour) : c'est un geste à part, « Activer seulement la sélection » compris
+(`keep_only`).
 """
 from __future__ import annotations
 
@@ -56,26 +68,125 @@ def _named(card, value) -> bool:
     return any(names_part(name, role, label) for name in part_names(value))
 
 
-def is_active(card) -> bool:
-    """La card est-elle active dans ce que sa source compose ? Son nom (rôle ou libellé) absent du
-    réglage déclaré — et toute card dont la source ne compose rien."""
+#: Profondeur au-delà de laquelle une chaîne de sources n'est plus suivie (une boucle de données).
+_MAX_DEPTH = 16
+
+
+def _lot_of(card):
+    from wama.common.utils.batch_common import batch_of
+    try:
+        return batch_of(card)
+    except Exception:                      # une card sans rattachement lisible n'a pas de lot
+        return None
+
+
+def _lot_inactive(lots) -> dict:
+    """`{adresse du lot: {ids désactivés}}` — UNE requête pour tous les lots donnés."""
+    from django.db.models import Q
+
+    from wama.common.models import BatchActivity
+    from wama.common.services.batch_settings import address
+    keys = {tuple(address(lot).values()) for lot in lots if lot is not None}
+    if not keys:
+        return {}
+    query = Q()
+    for app, kind, pk in keys:
+        query |= Q(app=app, batch_type=kind, batch_id=pk)
+    return {(r.app, r.batch_type, r.batch_id): {str(i) for i in (r.inactive or [])}
+            for r in BatchActivity.objects.filter(query)}
+
+
+def _own_active(card, lot_inactive=None) -> bool:
+    """La card est-elle active dans SON contenant, sans regarder ce qui la porte ?"""
     source, setting = composing_setting(card)
-    if not setting:
+    if setting:
+        return not _named(card, getattr(source, setting, ''))
+    lot = _lot_of(card)
+    if lot is None:
         return True
-    return not _named(card, getattr(source, setting, ''))
+    from wama.common.services.batch_settings import address
+    known = lot_inactive if lot_inactive is not None else _lot_inactive([lot])
+    return str(card.pk) not in known.get(tuple(address(lot).values()), set())
+
+
+def is_active(card, _depth: int = 0) -> bool:
+    """La card est-elle active ? Active dans son contenant (le réglage de la source qui compose ses
+    parties, ou son lot), et — imbriquée — la card dont elle dérive l'est aussi."""
+    if not _own_active(card):
+        return False
+    source = getattr(card, 'derived_from', None) if getattr(card, 'derived_from_id', None) else None
+    if source is None or _depth >= _MAX_DEPTH:
+        return True
+    return is_active(source, _depth + 1)
 
 
 def inactive_ids(items) -> set:
-    """Les identifiants (texte) des cards de `items` qui sont désactivées."""
-    return {str(item.pk) for item in items
-            if getattr(item, 'pk', None) is not None and not is_active(item)}
+    """Les identifiants (texte) des cards de `items` qui sont désactivées — les lots lus en UNE
+    requête (le menu de card en demande jusqu'à 500 à la fois)."""
+    items = [item for item in items or () if getattr(item, 'pk', None) is not None]
+    known = _lot_inactive([_lot_of(item) for item in items
+                           if not composing_setting(item)[1]])
+    out = set()
+    for item in items:
+        if not _own_active(item, known):
+            out.add(str(item.pk))
+            continue
+        source = getattr(item, 'derived_from', None) if getattr(item, 'derived_from_id', None) else None
+        if source is not None and not is_active(source, 1):
+            out.add(str(item.pk))
+    return out
+
+
+def active_only(items) -> list:
+    """`items` sans ses cards désactivées, dans leur ordre — ce que lancent « Tout lancer » et le
+    ▶ d'un lot."""
+    items = list(items or ())
+    off = inactive_ids(items)
+    return [item for item in items if str(item.pk) not in off]
+
+
+def _write_lot(lot, ids, active: bool) -> int:
+    """Pose l'état de `ids` (texte) dans le lot, sous VERROU de sa ligne ; rend le nombre de cards
+    dont l'état a changé. La ligne part quand plus rien n'est désactivé."""
+    from django.db import transaction
+
+    from wama.common.models import BatchActivity
+    from wama.common.services.batch_settings import address
+    with transaction.atomic():
+        row, _created = BatchActivity.objects.select_for_update().get_or_create(**address(lot))
+        before = {str(i) for i in (row.inactive or [])}
+        after = (before - set(ids)) if active else (before | set(ids))
+        if after == before:
+            if not after:
+                row.delete()
+            return 0
+        if after:
+            row.inactive = sorted(after, key=lambda i: (len(i), i))
+            row.save(update_fields=['inactive', 'updated_at'])
+        else:
+            row.delete()
+        return len(after ^ before)
+
+
+def forget(lot) -> int:
+    """Le lot disparaît : ce qu'il laissait de côté aussi (appelé avec `batch_settings.forget`)."""
+    from wama.common.models import BatchActivity
+    from wama.common.services.batch_settings import address
+    try:
+        return BatchActivity.objects.filter(**address(lot)).delete()[0]
+    except Exception:
+        logger.warning("[card_activity] état du lot %s non retiré", address(lot), exc_info=True)
+        return 0
 
 
 def set_active(card, active: bool) -> bool:
-    """Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté —
-    par l'écrivain de réglages DÉCLARÉ de l'app, celui de sa ⚙, de son lot, du Studio et de la
-    sélection (`batch_views.write_element_settings`), avec ses règles et ses refus. Rend True quand
-    le réglage a changé. Lève `RuntimeError` en le disant quand rien ne compose cette card, ou que
+    """Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
+      • card dérivée dont la source compose ses parties : son nom retiré du réglage déclaré de la
+        source, ou ajouté — par l'écrivain de réglages DÉCLARÉ de l'app, celui de sa ⚙, de son lot,
+        du Studio et de la sélection (`batch_views.write_element_settings`), avec ses règles et ses
+        refus ;
+      • card d'un lot : son identifiant retiré de ce que le lot laisse de côté, ou ajouté.
+    Lève `RuntimeError` en le disant quand rien ne contient cette card (hors de tout lot), ou que
     l'app refuse la valeur."""
     from django.db import transaction
 
@@ -83,7 +194,11 @@ def set_active(card, active: bool) -> bool:
     from wama.common.utils.derived_cards import names_part, part_names
     source, setting = composing_setting(card)
     if not setting:
-        raise RuntimeError("Rien ne compose cette card : elle ne se désactive pas.")
+        lot = _lot_of(card)
+        if lot is None:
+            raise RuntimeError("Cette card n'est dans aucun lot : rien ne la contient, elle ne se "
+                               "désactive pas.")
+        return bool(_write_lot(lot, [str(card.pk)], active))
     role, label = card.derived_role, getattr(card, 'derived_label', '')
     element_declaration(type(source))        # un processus sans les vues de l'app les charge
     # Lire, modifier, écrire sous VERROU de la ligne de la source : deux cards désactivées au même
@@ -105,3 +220,39 @@ def set_active(card, active: bool) -> bool:
             raise RuntimeError(str(refused)) from refused
     setattr(source, setting, value)          # la source déjà chargée par l'appelant suit
     return True
+
+
+def set_many(cards, active: bool) -> int:
+    """Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
+    UNE écriture). Rend le nombre de cards dont l'état a changé ; une card sans contenant est
+    passée (elle ne se désactive pas), les autres reçoivent le geste."""
+    from wama.common.services.batch_settings import address
+    by_lot, changed = {}, 0
+    for card in cards or ():
+        if composing_setting(card)[1]:
+            changed += int(set_active(card, active))
+            continue
+        lot = _lot_of(card)
+        if lot is not None:
+            by_lot.setdefault(tuple(address(lot).values()), (lot, []))[1].append(str(card.pk))
+    for lot, ids in by_lot.values():
+        changed += _write_lot(lot, ids, active)
+    return changed
+
+
+def keep_only(cards) -> int:
+    """« Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
+    la source qui compose leurs parties), les cards choisies s'activent, les AUTRES se désactivent.
+    Un geste à part, jamais l'effet d'un autre geste sur la sélection. Rend le nombre de cards dont
+    l'état a changé."""
+    from wama.common.services.batch_plan import lot_cards
+    chosen = {(type(card), str(card.pk)) for card in cards or ()}
+    seen, others = set(), []
+    for card in cards or ():
+        for member in lot_cards(card):
+            key = (type(member), str(member.pk))
+            if key in seen or key in chosen:
+                continue
+            seen.add(key)
+            others.append(member)
+    return set_many(list(cards or ()), True) + set_many(others, False)

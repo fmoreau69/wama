@@ -1255,11 +1255,14 @@ _ACTIVE_WORDS = {'true': True, '1': True, 'false': False, '0': False}
 
 
 def card_active(request, app_name: str, pk):
-    """ACTIVER ou DÉSACTIVER une card dans ce qui la compose (2026-12-01, décision de Fabien : « on
-    a qu'à la désactiver ») — jumelle de l'outil `set_card_active`. Adressée comme l'aperçu.
-      • POST `{active}` (formulaire ou JSON) : il faut pouvoir MODIFIER l'élément ET sa card
-        source, dont le geste écrit le réglage (`scoping.editable_or_404`) ; la card reste à sa
+    """ACTIVER ou DÉSACTIVER une card dans ce qui la contient (2026-12-01, décision de Fabien : « on
+    a qu'à la désactiver » ; généralisé à toute card d'un lot le 2026-12-20) — jumelle de l'outil
+    `set_card_active`. Adressée comme l'aperçu.
+      • POST `{active}` (formulaire ou JSON) : il faut pouvoir MODIFIER l'élément — et sa card
+        source quand le geste écrit son réglage (`scoping.editable_or_404`) ; la card reste à sa
         place avec ses réglages et ses fichiers (`card_activity`) ;
+      • POST `{ids, active}` (`pk` 0) : le même geste sur une SÉLECTION ; `{ids, only: true}` :
+        « Activer seulement la sélection » — les autres cards de leurs lots se désactivent ;
       • GET `?ids=1,2,…` (`pk` 0) : `{inactive: [ids]}` parmi les cards que le compte peut voir
         (`scoping.listable_by`) — UNE requête pour que le menu de card montre les désactivées."""
     import json
@@ -1283,18 +1286,41 @@ def card_active(request, app_name: str, pk):
         return JsonResponse({'app': app_name, 'inactive': sorted(card_activity.inactive_ids(seen))})
     if request.method != 'POST':
         return JsonResponse({'error': 'GET ou POST.'}, status=405)
-    instance = editable_or_404(model_class, _viewer(request), pk=pk)
-    # Le geste ÉCRIT un réglage de la card SOURCE (2026-12-02) : il faut pouvoir la modifier aussi.
-    holder = card_activity.composing_setting(instance)[0]
-    if holder is not None:
-        editable_or_404(type(holder), _viewer(request), pk=holder.pk)
-    raw = request.POST.get('active')
-    if raw is None:
+    try:
+        body = json.loads(request.body or b'{}') if not request.POST else {}
+    except (ValueError, AttributeError):
+        body = {}
+    body = body if isinstance(body, dict) else {}
+
+    def _editable(card_pk):
+        card = editable_or_404(model_class, _viewer(request), pk=card_pk)
+        # Le geste ÉCRIT un réglage de la card SOURCE (2026-12-02) : il faut pouvoir la modifier aussi.
+        holder = card_activity.composing_setting(card)[0]
+        if holder is not None:
+            editable_or_404(type(holder), _viewer(request), pk=holder.pk)
+        return card
+
+    def _flag(name):
+        raw = request.POST.get(name, body.get(name))
+        return raw if isinstance(raw, bool) else _ACTIVE_WORDS.get(str(raw).strip().lower())
+
+    ids = [i for i in (request.POST.getlist('ids') or body.get('ids') or []) if str(i).strip()][:500]
+    if ids:
+        # Une SÉLECTION : `only` = activer seulement elle ; sinon `active` pour chacune.
+        cards = [_editable(i) for i in ids]
+        only, active = _flag('only'), _flag('active')
+        if not only and active is None:
+            return JsonResponse({'error': "Attendu : active = true ou false, ou only = true."},
+                                status=400)
         try:
-            raw = (json.loads(request.body or b'{}') or {}).get('active')
-        except (ValueError, AttributeError):
-            raw = None
-    active = raw if isinstance(raw, bool) else _ACTIVE_WORDS.get(str(raw).strip().lower())
+            changed = (card_activity.keep_only(cards) if only
+                       else card_activity.set_many(cards, active))
+        except RuntimeError as refused:
+            return JsonResponse({'app': app_name, 'error': str(refused)}, status=400)
+        return JsonResponse({'app': app_name, 'ids': [c.pk for c in cards], 'only': bool(only),
+                             'active': True if only else active, 'changed': changed})
+    instance = _editable(pk)
+    active = _flag('active')
     if active is None:
         return JsonResponse({'error': "Attendu : active = true ou false."}, status=400)
     result = {'app': app_name, 'id': instance.pk}

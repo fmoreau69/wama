@@ -44,7 +44,8 @@ from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
-from wama.common.services import batch_identity, batch_plan, batch_settings, card_pipelines, revisions
+from wama.common.services import (batch_identity, batch_plan, batch_settings, card_activity,
+                                  card_pipelines, revisions)
 from wama.common.utils.batch_common import attach_to_batch, batch_elements
 from wama.common.utils.process_control import begin_processing, passes_asked
 from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
@@ -921,7 +922,9 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         chosen = batch_plan.gesture(mode, user)
         repeated = batch_plan.repetition(passes, user, mode, keep)
         started = []
-        for item in _members(request, b):
+        # Une card DÉSACTIVÉE dans le lot (`card_activity`, 2026-12-20) garde sa place et ne part pas.
+        from wama.common.services.card_activity import active_only
+        for item in active_only(_members(request, b)):
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
             if start_only_pending and passes == 1 and getattr(item, 'status', '') != 'PENDING':
                 continue
@@ -1197,6 +1200,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         b = _batch(request, pk)
         batch_settings.forget(b)                  # la référence part avec le lot
         batch_identity.forget(b)                  # son nom aussi
+        card_activity.forget(b)                   # et ce qu'il laissait de côté
         # Chaque élément par LE geste de retrait (`item_views.discard_element`, 2026-10-29) —
         # celui de « tout effacer » : révoquer sa tâche en file, `on_delete`, libérer, la ligne.
         from wama.common.utils.item_views import discard_element

@@ -3227,7 +3227,9 @@ class ACardTurnedOffTest(TestCase):
         self.assertFalse(card_activity.is_active(self._part()), 'its role, whatever the case')
         self.assertTrue(card_activity.set_active(self._part(), True))
         self.assertEqual('Another part', getattr(self._source(), self.setting))
-        with self.assertRaisesMessage(RuntimeError, 'Rien ne compose'):
+        # The source itself : nothing composes it, and it is in no lot — nothing contains it
+        # (2026-12-20 : the lot is the other container).
+        with self.assertRaisesMessage(RuntimeError, "n'est dans aucun lot"):
             card_activity.set_active(self._source(), False)
 
     @_on_each_composing_surface
@@ -3258,19 +3260,23 @@ class ACardTurnedOffTest(TestCase):
         card_activity.set_active(self._part(), False)
         self.assertNotEqual(before, pipeline.snapshot(spec, self._source()), 'outdated')
 
-    def test_the_card_menu_offers_it_only_where_a_process_composes_the_derived_cards(self):
+    def test_the_card_menu_offers_it_where_something_can_contain_a_card(self):
         """Revérification of 2026-12-01 : the gesture was offered on every derived card of every
-        app with a preview — it is offered where a process of the app's pipeline DECLARES it
-        composes them (`composes_derived`), read for every registered surface."""
+        app with a preview — it is offered where something CONTAINS a card : a process of the
+        app's pipeline that DECLARES it composes its derived cards (`composes_derived`), or — since
+        2026-12-20, the activation carried by the lot — a LOT model. Read for every registered
+        surface."""
         from wama.common.services.process_pipeline import app_pipeline
         from wama.common.templatetags.wama_actions import _card_active_url
+        from wama.common.utils.batch_common import batch_model_for
         from wama.common.utils.preview_utils import PreviewRegistry
         offered = 0
         for app in PreviewRegistry.list_registered():
             pipeline = app_pipeline(app)
             composes = bool(pipeline and any(s.composes_derived for s in pipeline.specs))
+            contains = composes or batch_model_for(PreviewRegistry.get_model(app)) is not None
             with self.subTest(app=app):
-                self.assertEqual(composes, _card_active_url(app) is not None)
+                self.assertEqual(contains, _card_active_url(app) is not None)
             offered += composes
         self.assertGreaterEqual(offered, 1, 'at least one app composes its derived cards')
 
@@ -3313,6 +3319,107 @@ class ACardTurnedOffTest(TestCase):
         self.assertEqual(400, self.client.post(
             reverse('common:api_card_active', args=[self.app, self.source.pk]),
             {'active': 'false'}).status_code)
+
+
+def _lot_surfaces() -> list:
+    """Every preview surface whose cards live in a LOT — `(app, model)`, read from the registries,
+    never named."""
+    from wama.common.utils.batch_common import batch_model_for
+    from wama.common.utils.preview_utils import PreviewRegistry
+    return [(app, PreviewRegistry.get_model(app)) for app in sorted(PreviewRegistry.list_registered())
+            if PreviewRegistry.get_model(app) is not None
+            and batch_model_for(PreviewRegistry.get_model(app)) is not None]
+
+
+class ALotTurnsItsCardsOffTest(TestCase):
+    """2026-12-20 (Fabien : « un fonctionnement général et commun dans tout WAMA, pour toutes les
+    cards, même imbriquées » ; l'activation PORTÉE PAR LE LOT) : the rule of `ACardTurnedOffTest`
+    widened to the other container of a card. A card of a lot is turned off BY ITS LOT, which keeps
+    the cards it leaves aside (`BatchActivity`) — one truth per card : its composing source if it
+    has one, else its lot. Held on EVERY surface whose cards live in a lot."""
+
+    def _lot(self, model, n=3):
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        self.user = get_user_model().objects.create_superuser(
+            f'lot_off_{model._meta.label_lower}'.replace('.', '_')[:60], password='x')
+        return _lot_de(model, self.user, n)
+
+    def test_a_card_of_a_lot_is_turned_off_by_its_lot_on_every_surface(self):
+        from wama.common.models import BatchActivity
+        from wama.common.services import card_activity
+        surfaces = _lot_surfaces()
+        self.assertGreater(len(surfaces), 5, 'the surfaces whose cards live in a lot')
+        for app, model in surfaces:
+            with self.subTest(app=app):
+                lot, (a, b, c) = self._lot(model)
+                self.assertTrue(card_activity.is_active(a))
+                self.assertTrue(card_activity.set_active(a, False))
+                self.assertFalse(card_activity.set_active(a, False), 'already off : unchanged')
+                self.assertEqual({str(a.pk)}, card_activity.inactive_ids([a, b, c]))
+                self.assertEqual([b, c], card_activity.active_only([a, b, c]))
+                # « Activer seulement la sélection » : the OTHER cards of the lot go off.
+                self.assertEqual(1, card_activity.keep_only([b]), 'only c changed : a was off')
+                self.assertEqual({str(a.pk), str(c.pk)}, card_activity.inactive_ids([a, b, c]))
+                self.assertEqual(2, card_activity.set_many([a, c], True))
+                self.assertEqual(set(), card_activity.inactive_ids([a, b, c]))
+                from wama.common.services.batch_settings import address
+                self.assertFalse(BatchActivity.objects.filter(**address(lot)).exists(),
+                                 'the row goes when nothing is left aside')
+                card_activity.set_active(b, False)
+                card_activity.forget(lot)
+                self.assertTrue(card_activity.is_active(b), 'the state goes with its lot')
+
+    def test_a_card_in_no_lot_has_nothing_containing_it(self):
+        from wama.common.services import card_activity
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        app, model = _lot_surfaces()[0]
+        user = get_user_model().objects.create_user('lot_off_alone', password='x')
+        alone = _instance(model, user)
+        self.assertTrue(card_activity.is_active(alone))
+        with self.assertRaisesMessage(RuntimeError, "n'est dans aucun lot"):
+            card_activity.set_active(alone, False)
+
+    def test_a_card_derived_from_a_card_turned_off_is_off_too(self):
+        """« même imbriquées » : turning a card off leaves aside what it carries."""
+        from wama.common.services import card_activity
+        surfaces = [(app, model) for app, model in _lot_surfaces()
+                    if any(f.name == 'derived_from' for f in model._meta.get_fields())]
+        if not surfaces:
+            self.skipTest('no surface whose cards derive from one another')
+        app, model = surfaces[0]
+        _lot, (source, _other, _third) = self._lot(model)
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        part = _instance(model, self.user)
+        model.objects.filter(pk=part.pk).update(derived_from=source, derived_role='nested part')
+        part = model.objects.get(pk=part.pk)
+        self.assertTrue(card_activity.is_active(part))
+        card_activity.set_active(source, False)
+        part = model.objects.get(pk=part.pk)
+        self.assertFalse(card_activity.is_active(part))
+        self.assertIn(str(part.pk), card_activity.inactive_ids([part]))
+
+    def test_the_route_and_the_tool_take_a_selection(self):
+        from django.urls import reverse
+        from wama import tool_api
+        from wama.common.services import card_activity
+        app, model = _lot_surfaces()[0]
+        _lot, (a, b, c) = self._lot(model)
+        url = reverse('common:api_card_active', args=[app, 0])
+        self.client.force_login(self.user)
+        said = self.client.post(url, {'ids': [a.pk, b.pk], 'active': 'false'}).json()
+        self.assertEqual((False, 2), (said['active'], said['changed']), said)
+        listed = self.client.get(url, {'ids': f'{a.pk},{b.pk},{c.pk}'}).json()
+        self.assertEqual(sorted([str(a.pk), str(b.pk)]), listed['inactive'])
+        said = self.client.post(url, {'ids': [c.pk], 'only': 'true'}).json()
+        self.assertTrue(said['only'], said)
+        self.assertEqual(400, self.client.post(url, {'ids': [a.pk]}).status_code,
+                         'neither active nor only')
+        done = tool_api.set_card_active(self.user, app, ids=[a.pk, b.pk, c.pk], active=True)
+        self.assertEqual(set(), card_activity.inactive_ids([a, b, c]), done)
+        stranger = get_user_model().objects.create_user('lot_off_stranger', password='x')
+        self.client.force_login(stranger)
+        self.assertEqual(404, self.client.post(url, {'ids': [a.pk], 'active': 'false'}).status_code)
+        self.assertEqual(set(), card_activity.inactive_ids([a]), 'nothing written for a stranger')
 
 
 class AnAddedProcessRunsByTheCommonGlueTest(TestCase):

@@ -5458,23 +5458,29 @@ def undo_item_gestures(user, app: str, pk: int, redo: bool = False, track: str =
 
 
 @tool_effect(WRITE)
-def set_card_active(user, app: str, pk, active: bool) -> dict:
+def set_card_active(user, app: str, pk=0, active: bool = True, ids: list = None,
+                    only: bool = False) -> dict:
     """
-    Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
-    the composer leaves the mix, a layer leaves what its holder composes. The item keeps its place,
-    its settings and its files; turning it back on brings it back. What the holder composes from
-    its items reads this state (the composer's remix of its separated tracks), and a result already
-    made becomes outdated. This state IS a setting of the holder — the one that names the items
-    left aside (the composer's `remix_without`, « Pistes à retirer ») : turning an item off adds its
-    name there, and that setting can be given ahead, before the items exist (add_to_<app>).
+    Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
+    leaves what the batch runs (« run all », the batch ▶, its plan) ; a separated track of the
+    composer leaves the mix, a layer leaves what its holder composes ; an item derived from an item
+    turned off is off too. The item keeps its place, its settings and its files ; turning it back
+    on brings it back. For a derived item whose holder composes its parts, this state IS a setting
+    of the holder (the composer's `remix_without`, « Pistes à retirer »), which can be given ahead
+    (add_to_<app>) ; for any other item, its batch keeps the items it leaves aside. An item in no
+    batch has nothing containing it and cannot be turned off.
 
     Args:
-        app:    app id the item belongs to.
-        pk:     item id.
-        active: false to turn it off, true to turn it back on.
+        app:    app id the items belong to.
+        pk:     item id (one item).
+        active: false to turn off, true to turn back on.
+        ids:    several item ids instead of `pk` — the same gesture on a selection.
+        only:   with `ids` : keep ONLY these items active — the other items of their batches are
+                turned off (« Activer seulement la sélection »).
 
     Returns:
-        {"app","id","active","changed": whether its state changed} or {"error"}
+        {"app","id","active","changed"} for one item ; {"app","ids","active","only","changed":
+        number of items whose state changed} for a selection ; or {"error"}
     """
     if refusal := _refus_app(user, app):
         return refusal
@@ -5484,15 +5490,25 @@ def set_card_active(user, app: str, pk, active: bool) -> dict:
     model = PreviewRegistry.get_model(app) if PreviewRegistry.is_registered(app) else None
     if model is None:
         return {'error': f"App inconnue : '{app}'."}
-    instance = model.objects.filter(pk=pk).first()
-    if instance is None:
-        return {'error': f"Élément #{pk} introuvable dans '{app}'."}
-    # Le geste écrit un réglage de la card SOURCE (2026-12-02) : il faut pouvoir la modifier aussi.
-    holder = card_activity.composing_setting(instance)[0]
-    if not can_edit(user, instance) or (holder is not None and not can_edit(user, holder)):
-        return {'error': 'forbidden', 'hint': "Cet élément n'est pas modifiable par ce compte."}
+    wanted = [i for i in (ids or []) if str(i).strip()] or [pk]
+    cards = []
+    for one in wanted:
+        instance = model.objects.filter(pk=one).first()
+        if instance is None:
+            return {'error': f"Élément #{one} introuvable dans '{app}'."}
+        # Le geste écrit un réglage de la card SOURCE quand elle compose ses parties (2026-12-02) :
+        # il faut pouvoir la modifier aussi.
+        holder = card_activity.composing_setting(instance)[0]
+        if not can_edit(user, instance) or (holder is not None and not can_edit(user, holder)):
+            return {'error': 'forbidden', 'hint': f"L'élément #{one} n'est pas modifiable par ce compte."}
+        cards.append(instance)
     try:
-        changed = card_activity.set_active(instance, bool(active))
+        if ids:
+            changed = (card_activity.keep_only(cards) if only
+                       else card_activity.set_many(cards, bool(active)))
+            return {'app': app, 'ids': [c.pk for c in cards], 'only': bool(only),
+                    'active': True if only else bool(active), 'changed': changed}
+        changed = card_activity.set_active(cards[0], bool(active))
     except RuntimeError as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}
     return {'app': app, 'id': pk, 'active': bool(active), 'changed': changed}

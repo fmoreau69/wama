@@ -626,10 +626,11 @@
     }
 
     /**
-     * « Désactiver » / « Réactiver » — une card DÉRIVÉE (rangée sous sa source, `.wama-derived`)
-     * sort de ce que sa source compose, sans être retirée (2026-12-01, décision de Fabien : « on a
-     * qu'à la désactiver ») : ses réglages et ses fichiers restent, la réactiver la rend. Route
-     * commune `data-card-active-url` (pk 0) ; l'état se lit sur la card (`INACTIVE_CLASS`).
+     * « Désactiver » / « Réactiver » — une card sort de ce qui la CONTIENT, sans être retirée
+     * (2026-12-01, décision de Fabien : « on a qu'à la désactiver ») : une card dérivée sort de ce
+     * que sa source compose, toute card d'un lot sort de ce que le lot lance (généralisé le
+     * 2026-12-20, `card_activity`). Ses réglages et ses fichiers restent, la réactiver la rend.
+     * Route commune `data-card-active-url` (pk 0) ; l'état se lit sur la card (`INACTIVE_CLASS`).
      */
     var INACTIVE_CLASS = 'wama-card-inactive';
     // Les cards DÉSACTIVÉES lues ou réglées, par file (`app:id`) : une card RAFRAÎCHIE par la file
@@ -640,7 +641,7 @@
     function activityKey(queue, id) { return (queue.dataset.wamaDnd || '') + ':' + id; }
 
     function applyInactive(queue) {
-        queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)').forEach(function (c) {
+        queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)').forEach(function (c) {
             c.classList.toggle(INACTIVE_CLASS, inactiveKeys.has(activityKey(queue, c.dataset.id)));
         });
     }
@@ -663,8 +664,11 @@
             .then(function (fresh) { if (fresh && source.isConnected) source.replaceWith(fresh); });
     }
 
+    /** Une card a-t-elle un CONTENANT où l'on peut la désactiver : sa source, ou un lot ? */
+    function contained(card) { return !!(card.closest('.wama-derived') || lotDe(card)); }
+
     function cardActiveEntry(card, d) {
-        if (!d.cardActiveUrl || !card.dataset.id || !card.closest('.wama-derived')) return null;
+        if (!d.cardActiveUrl || !card.dataset.id || !contained(card)) return null;
         var inactive = card.classList.contains(INACTIVE_CLASS);
         return {
             icone: inactive ? 'fas fa-toggle-off' : 'fas fa-toggle-on',
@@ -680,12 +684,46 @@
                         if (key) { if (res.active) inactiveKeys.delete(key); else inactiveKeys.add(key); }
                         card.classList.toggle(INACTIVE_CLASS, !res.active);
                         if (res.changed) refreshSourceCard(card);
-                        dire(res.active ? 'Réactivée : elle entre de nouveau dans ce que compose sa card.'
-                                        : 'Désactivée : ce que compose sa card se fait sans elle — '
-                                          + 'rien n’est retiré.', 'ok');
+                        dire(res.active ? 'Réactivée : elle entre de nouveau dans ce qui la contient.'
+                                        : 'Désactivée : son lot (ou ce que compose sa card) se fait '
+                                          + 'sans elle — rien n’est retiré.', 'ok');
                     });
             },
         };
+    }
+
+    /**
+     * Les mêmes gestes sur une SÉLECTION (2026-12-20, décision de Fabien) : « Désactiver (N) »,
+     * « Réactiver (N) » et « Activer seulement la sélection (N) » — les autres cards de leurs lots
+     * se désactivent. Activer n'est JAMAIS l'effet de bord d'un autre geste sur la sélection : ce
+     * sont des gestes à part. Une requête ; la file relit ensuite l'état de toutes ses cards.
+     */
+    function selectionActiveEntries(cibles, d) {
+        var avec = cibles.filter(contained);
+        if (!d.cardActiveUrl || avec.length < 2) return [];
+        function envoyer(champs, ok) {
+            var fd = new FormData();
+            avec.forEach(function (c) { fd.append('ids', c.dataset.id); });
+            Object.keys(champs).forEach(function (k) { fd.append(k, champs[k]); });
+            fetch(d.cardActiveUrl, { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd })
+                .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
+                .then(function (res) {
+                    if (!res || res.error) { dire('Impossible — ' + ((res && res.error) || 'refusé'), 'error'); return; }
+                    var queue = file(avec[0]);
+                    if (queue) readInactive(queue);
+                    dire(ok, 'ok');
+                });
+        }
+        var n = ' (' + avec.length + ')';
+        return [
+            { icone: 'fas fa-toggle-on', libelle: 'Activer seulement la sélection' + n,
+              agir: function () { envoyer({ only: 'true' },
+                  'Seule la sélection est active dans ses lots — les autres cards restent à leur place.'); } },
+            { icone: 'fas fa-toggle-off', libelle: 'Désactiver' + n,
+              agir: function () { envoyer({ active: 'false' }, 'Désactivées — rien n’est retiré.'); } },
+            { icone: 'fas fa-toggle-on', libelle: 'Réactiver' + n,
+              agir: function () { envoyer({ active: 'true' }, 'Réactivées.'); } },
+        ];
     }
 
     /**
@@ -829,11 +867,11 @@
 
     var REREAD_AFTER_MS = 400;         // une rafale de cards remplacées, puis UNE relecture
 
-    /** Lit les cards dérivées DÉSACTIVÉES d'une file — UNE requête — et REMPLACE l'état retenu de
+    /** Lit les cards DÉSACTIVÉES d'une file — UNE requête — et REMPLACE l'état retenu de
      *  ces cards : ce que le serveur dit fait foi (une card réactivée ailleurs redevient active). */
     function readInactive(queue) {
         var cards = Array.prototype.slice.call(
-            queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)'));
+            queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)'));
         if (!cards.length) return;
         var ids = cards.map(function (c) { return c.dataset.id; });
         fetch(queue.dataset.cardActiveUrl + '?ids=' + encodeURIComponent(ids.join(',')),
@@ -860,7 +898,7 @@
         });
     }
 
-    /** Les cards dérivées DÉSACTIVÉES d'une file, marquées au chargement — UNE requête par file. */
+    /** Les cards DÉSACTIVÉES d'une file, marquées au chargement — UNE requête par file. */
     function markInactiveCards() {
         document.querySelectorAll('[data-wama-dnd][data-card-active-url]').forEach(function (queue) {
             // Une card remplacée par un rafraîchissement — ou désactivée après le chargement —
@@ -1026,6 +1064,9 @@
         if (!estLot && !recue && cibles.length === 1) {
             var activeEntry = cardActiveEntry(card, d);
             if (activeEntry) entrees.push(activeEntry);
+        }
+        if (!estLot && !selectionRecue && cibles.length > 1) {
+            selectionActiveEntries(cibles, d).forEach(function (entry) { entrees.push(entry); });
         }
         // Une version se garde par qui peut MODIFIER la card : son propriétaire, ou qui y collabore.
         if (cibles.length === 1 && (!recue || enCollaboration(recue))) {
