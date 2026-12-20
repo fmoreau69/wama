@@ -69,7 +69,7 @@ automatique, geste « Terminer » et sa suite côté serveur (`saved`), RÉGLAGE
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields as dataclass_fields, replace
 from typing import Callable, Optional
 
 from wama.common.file_cache import FileCache
@@ -804,6 +804,13 @@ class BrickSlot:
                 **({'face': self.face} if self.face else {}),
                 **({'added': True} if self.added else {}),
                 'height': brick_height(self.brick), **brick_limits(self.brick)}
+
+
+#: Ce qu'un emplacement DÉCLARE — les champs de `BrickSlot`, ceux qu'un manifeste d'app écrit. Le
+#: reste de `BrickSlot.to_dict()` (`height`, `removable`, `movable`) se LIT au registre des briques
+#: pour la page : un manifeste ne le porte pas, le gabarit le refuse (revérification du 2026-12-20 —
+#: un `"height"` écrit dans un manifeste ne changeait rien, sans erreur).
+SLOT_FIELDS = tuple(f.name for f in dataclass_fields(BrickSlot))
 
 
 #: Les contenus témoins qui sont une VARIANTE d'un type de données (2026-12-02) : `detections:qualified`

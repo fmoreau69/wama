@@ -560,7 +560,7 @@ def _surfaces(app_id) -> list:
     import dataclasses
     from ..codegen.surfaces_gen import SURFACE_OWN
     try:
-        from wama.common.surfaces import GRID_COLUMNS, surfaces_of
+        from wama.common.surfaces import GRID_COLUMNS, SLOT_FIELDS, surfaces_of
         declared = surfaces_of(app_id)
     except Exception as e:
         logger.debug('[manifest] surfaces de %s illisibles : %s', app_id, e)
@@ -570,7 +570,11 @@ def _surfaces(app_id) -> list:
         # L'UNITÉ des places de la grille (2026-12-20, `surfaces.GRID_COLUMNS`) : un manifeste qui ne
         # la dit pas est en douzièmes, et le gabarit l'y lit (`surfaces.grid_factor`).
         entry = {'key': surface.key, 'label': surface.label, 'columns': GRID_COLUMNS,
-                 'slots': [slot.to_dict() for slot in surface.slots]}
+                 # Ce que l'emplacement DÉCLARE (`surfaces.SLOT_FIELDS`) : sa nature de hauteur et ses
+                 # refus se lisent au registre des briques, pas au manifeste (revérification du
+                 # 2026-12-20).
+                 'slots': [{k: v for k, v in slot.to_dict().items() if k in SLOT_FIELDS}
+                           for slot in surface.slots]}
         unsupported = []
         for f in dataclasses.fields(surface):
             if f.name in SURFACE_OWN:

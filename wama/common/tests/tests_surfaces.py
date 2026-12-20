@@ -1037,17 +1037,20 @@ class SurfaceLayoutTest(TestCase):
                 register_surface(Surface(app='nothing', key='wrong', label='x', model='anonymizer.Media',
                                          slots=(slot,), reads={}, edits='x'))
 
-    def test_every_declared_surface_spans_the_whole_grid(self):
+    def test_every_declared_surface_is_written_in_the_grid_of_the_day(self):
         """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
         finesse ») and every declared place with it, x4 : a page laid out in the old twelfths would
-        still register (12 <= 48) and show at a quarter of its width. Every surface declared that day
-        reached the right edge of its grid — a surface whose grid places stop short of it is said."""
-        from wama.common.surfaces import GRID_COLUMNS, SURFACES, load_all
+        still register (12 <= 48) and show at a quarter of its width. A surface written in 48ths
+        reaches past the twelfth column ; one left in twelfths never does. (Revérification du
+        2026-12-20 : the first writing demanded the right edge itself, a convention every surface
+        follows that day but not a rule — a page may legitimately stop short of it.)"""
+        from wama.common.surfaces import GRID_COLUMNS, LEGACY_GRID_COLUMNS, SURFACES, load_all
         load_all()
-        short = {page: max(s.x + s.w for s in found.slots if s.zone == 'grid')
+        right = {page: max(s.x + s.w for s in found.slots if s.zone == 'grid')
                  for page, found in SURFACES.items() if any(s.zone == 'grid' for s in found.slots)}
-        self.assertTrue(short)
-        self.assertEqual({}, {page: right for page, right in short.items() if right != GRID_COLUMNS})
+        self.assertTrue(right)
+        self.assertEqual({}, {page: edge for page, edge in right.items()
+                              if not LEGACY_GRID_COLUMNS < edge <= GRID_COLUMNS})
 
     def test_the_panel_of_a_surface_is_its_column_under_the_assistant(self):
         self.client.force_login(self.user)
@@ -1565,7 +1568,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         # By CHOICE (Fabien, 2026-12-19) : the key the interface names, held during the gesture,
         # unsticks the border — only the dragged edge moves, a neighbour that followed goes back.
         self.assertEqual('shiftKey', self._call(engine, 'window.WamaLayout.DETACH_KEY'))
-        self.assertIn('var detached = detachHeld || !!(e && e[Layout.DETACH_KEY]);', layout)
+        self.assertIn('var detached = Layout.detaching(e);', layout)
+        # The held key is followed ONCE by the interface, not by every engine created (revérification
+        # du 2026-12-20) ; an event carrying it detaches by itself.
+        self.assertEqual([True, False], self._call(
+            engine, "[window.WamaLayout.detaching({shiftKey: true}), window.WamaLayout.detaching({})]"))
+        self.assertNotIn("global.addEventListener('keydown'", layout)
         self.assertIn("var out = detached ? { place: placeOfNode(n), moves: {} }", layout)
         self.assertIn('if (!out.moves[id]) out.moves[id] = { x: jointStart[id].x, w: jointStart[id].w };', layout)
         # gridstack keeps ONE handler per gesture event (`_gsEventHandler[name] = callback`) : a
@@ -1600,7 +1608,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         for found in SURFACES.values():
             for slot in found.slots:
                 self.assertEqual(BRICKS[slot.brick].height, slot.to_dict()['height'], slot.id)
-        for slot in (*PANEL_SLOTS, *centre_slots('describer')):
+        # The centre bricks are the same for every page, only their domains vary : read with none.
+        for slot in (*PANEL_SLOTS, *centre_slots('')):
             self.assertEqual(brick_height(slot.brick or slot.kind), slot.to_dict()['height'], slot.id)
             if slot.kind:
                 self.assertEqual(brick_height(slot.kind) == 'content', slot.fit, slot.id)
@@ -5584,6 +5593,9 @@ class SurfacesGeneratorTest(SimpleTestCase):
             'brick': ('slots', 0, 'brick', 'no_such_brick', 'brique inconnue'),
             'grid': ('slots', 0, 'w', 13, 'hors de sa zone (grid'),
             'zone': ('slots', 0, 'zone', 'sidebar', 'zone inconnue'),
+            # Read from the brick registry, never declared by a slot (revérification du 2026-12-20).
+            'height': ('slots', 0, 'height', 'fill', 'que le registre des briques déclare'),
+            'movable': ('slots', 0, 'movable', False, 'que le registre des briques déclare'),
         }
         for name, (facet, index, field, value, expected) in cases.items():
             with self.subTest(case=name):

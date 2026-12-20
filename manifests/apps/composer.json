@@ -4000,7 +4000,6 @@
           {
             "brick": "score_view",
             "h": 14,
-            "height": "scroll",
             "id": "score",
             "options": {
               "kinds": {
@@ -4060,7 +4059,6 @@
           {
             "brick": "media_transport",
             "h": 3,
-            "height": "content",
             "id": "transport",
             "options": {
               "role": "audio"
@@ -4073,7 +4071,6 @@
           {
             "brick": "score_view",
             "h": 12,
-            "height": "scroll",
             "id": "rendered",
             "options": {
               "kinds": {
@@ -4134,7 +4131,6 @@
           {
             "brick": "text_sections",
             "h": 6,
-            "height": "scroll",
             "id": "source",
             "options": {
               "title": "Source ABC"
@@ -4147,7 +4143,6 @@
           {
             "brick": "surface_actions",
             "h": 5,
-            "height": "content",
             "id": "actions",
             "options": {},
             "w": 1,
@@ -4158,7 +4153,6 @@
           {
             "brick": "revision_history",
             "h": 6,
-            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 1,
@@ -4170,7 +4164,6 @@
             "brick": "stem_mixer",
             "face": "separate",
             "h": 9,
-            "height": "content",
             "id": "mixer",
             "options": {
               "empty": "Pas de pistes séparées : cocher « Séparation des pistes » dans les réglages de la card, puis la lancer.",

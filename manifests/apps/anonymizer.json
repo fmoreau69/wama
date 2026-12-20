@@ -4232,7 +4232,6 @@
           {
             "brick": "image_boxes",
             "h": 14,
-            "height": "fill",
             "id": "image",
             "options": {},
             "w": 36,
@@ -4243,7 +4242,6 @@
           {
             "brick": "object_list",
             "h": 5,
-            "height": "scroll",
             "id": "objects",
             "options": {},
             "w": 12,
@@ -4254,7 +4252,6 @@
           {
             "brick": "surface_actions",
             "h": 5,
-            "height": "content",
             "id": "actions",
             "options": {},
             "w": 12,
@@ -4265,7 +4262,6 @@
           {
             "brick": "revision_history",
             "h": 5,
-            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 12,
@@ -4276,7 +4272,6 @@
           {
             "brick": "object_tracking",
             "h": 4,
-            "height": "content",
             "id": "tracking",
             "options": {
               "notice": {
@@ -4292,7 +4287,6 @@
           {
             "brick": "item_settings",
             "h": 14,
-            "height": "content",
             "id": "settings",
             "options": {
               "title": "Réglages du floutage"
@@ -4364,7 +4358,6 @@
           {
             "brick": "image_boxes",
             "h": 12,
-            "height": "fill",
             "id": "video",
             "options": {
               "role": "video",
@@ -4379,7 +4372,6 @@
           {
             "brick": "media_transport",
             "h": 2,
-            "height": "content",
             "id": "transport",
             "options": {
               "jump": 5,
@@ -4397,7 +4389,6 @@
           {
             "brick": "object_list",
             "h": 5,
-            "height": "scroll",
             "id": "objects",
             "options": {},
             "w": 12,
@@ -4408,7 +4399,6 @@
           {
             "brick": "surface_actions",
             "h": 5,
-            "height": "content",
             "id": "actions",
             "options": {},
             "w": 12,
@@ -4419,7 +4409,6 @@
           {
             "brick": "revision_history",
             "h": 5,
-            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 12,
@@ -4430,7 +4419,6 @@
           {
             "brick": "object_tracking",
             "h": 4,
-            "height": "content",
             "id": "tracking",
             "options": {
               "notice": {
@@ -4446,7 +4434,6 @@
           {
             "brick": "item_settings",
             "h": 14,
-            "height": "content",
             "id": "settings",
             "options": {
               "title": "Réglages du floutage"

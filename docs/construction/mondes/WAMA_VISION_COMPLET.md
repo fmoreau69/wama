@@ -139,6 +139,10 @@ volet, centre des pages d'apps, pages d'édition — que chacun dispose à sa ma
 par page, épinglé, empilé, ouvert dans une autre fenêtre) ; chaque brique déclare ses raccourcis
 clavier (une touche, un propriétaire), que l'aide de la page, les infobulles et l'assistant lisent
 de la même source ; le cadenas et l'aide vivent dans l'en-tête de toute page (`WAMA_VOLETS §3-ter`).
+*Constaté le 2026-12-20* : chaque brique déclare sa NATURE de hauteur (à son contenu, qui remplit sa
+place, ou qui défile) ; deux briques jointes partagent la frontière qu'on déplace (Maj la décolle) ;
+une brique ramenée sous sa taille minimale ne montre plus que son titre, à la verticale quand elle
+est trop étroite ; la grille du centre compte 48 colonnes (`WAMA_VOLETS §3-ter`, marches ① et ②).
 
 ## 1.3 L'IA est dans la chaîne, pas à côté 📜
 

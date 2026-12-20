@@ -1368,11 +1368,14 @@
      *  de corps). La frontière passe entre les deux, pour une part de pile ou une rangée épinglée,
      *  dont la hauteur ne compte pas en rangées. */
     var BAND_BELOW = 1.5;
+    /** La hauteur d'une rangée de la grille, quand un appelant ne dit pas la sienne (les moteurs
+     *  passent toujours leur `CELL_HEIGHT`). Une seule écriture ici (revérification du 2026-12-20). */
+    var ROW_HEIGHT = 46;
     /** La brique, haute de `height` px dans une grille de rangées de `cell` px, se RÉDUIT-ELLE en
      *  bande ? Jamais celle qui suit son contenu (`follows`) : sa hauteur EST son contenu (la barre
      *  d'une file tient sur une rangée). Pure. */
     function reduces(height, cell, follows) {
-        return !follows && height > 0 && height < BAND_BELOW * (cell || 46);
+        return !follows && height > 0 && height < BAND_BELOW * (cell || ROW_HEIGHT);
     }
     /** Les briques RÉDUITES d'une pile haute de `height` px qui partage sa hauteur par poids
      *  (`list` : `[{id, h}]`, `h` le poids) — d'après la part que chacune RECEVRAIT, pas sa taille
@@ -1393,7 +1396,7 @@
      *  s'y réduit comme une autre, et ne suit plus son contenu le temps de l'être (son corps est
      *  masqué : le suivre l'écraserait à la hauteur de sa barre). Pure. */
     function narrows(width, cell) {
-        return width > 0 && width < BAND_BELOW * (cell || 46);
+        return width > 0 && width < BAND_BELOW * (cell || ROW_HEIGHT);
     }
 
     // ── Les FRONTIÈRES JOINTES — le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS
@@ -1406,6 +1409,19 @@
      *  le magnétisme par défaut, au choix) : tenue pendant le retaillage, seul le bord tiré bouge,
      *  comme sans magnétisme. Le nom de la propriété de l'événement qui la dit (`shiftKey`, « Maj »). */
     var DETACH_KEY = 'shiftKey';
+    // La touche TENUE, suivie une fois pour la page (revérification du 2026-12-20 : chaque moteur
+    // créé ajoutait trois écouteurs à la fenêtre, jamais retirés). Un événement de geste qui la porte
+    // suffit ; à défaut (gridstack ne transmet pas toujours la touche), la dernière frappe le dit.
+    var detachHeld = false;
+    if (global.addEventListener) {
+        global.addEventListener('keydown', function (e) { if (e[DETACH_KEY]) detachHeld = true; });
+        global.addEventListener('keyup', function (e) {
+            if ((e.key || '').toLowerCase() === DETACH_KEY.replace(/Key$/, '')) detachHeld = false;
+        });
+        global.addEventListener('blur', function () { detachHeld = false; });
+    }
+    /** Le geste `e` (un événement, ou rien) décolle-t-il la frontière ? */
+    function detaching(e) { return detachHeld || !!(e && e[DETACH_KEY]); }
     /** Pour chaque bord : l'axe, la taille, et de quel côté de la brique il est. */
     var JOINT_AXES = { e: ['x', 'w', 1], w: ['x', 'w', -1], s: ['y', 'h', 1], n: ['y', 'h', -1] };
     /** Les places `a` et `b` se touchent-elles par le bord `edge` de `a` (bout à bout, et se
@@ -1492,7 +1508,7 @@
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, DETACH_KEY: DETACH_KEY, BAND_BELOW: BAND_BELOW, reduces: reduces, bandsOf: bandsOf,
+        follows: follows, DETACH_KEY: DETACH_KEY, detaching: detaching, BAND_BELOW: BAND_BELOW, ROW_HEIGHT: ROW_HEIGHT, reduces: reduces, bandsOf: bandsOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,

@@ -99,7 +99,7 @@ def _hook_ref(path: str, app_key: str) -> tuple:
 
 def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> str:
     """'' si la surface se génère, sinon la raison du refus."""
-    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, ZONES, grid_factor
+    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, SLOT_FIELDS, ZONES, grid_factor
     key = surface.get('key') or ''
     if not _KEY_RE.match(key):
         return f"clé de surface invalide : {key!r} (underscore_case)"
@@ -127,6 +127,12 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     except ValueError as e:
         return f"surface {key} : {e}"
     for slot in slots:
+        # Ce que l'emplacement DÉCLARE, rien d'autre (revérification du 2026-12-20) : sa nature de
+        # hauteur et ses refus se lisent au registre des briques — écrits ici, ils ne changeraient rien.
+        extra = sorted(set(slot) - set(SLOT_FIELDS))
+        if extra:
+            return (f"surface {key} : l'emplacement {slot.get('id')!r} porte {', '.join(extra)}, que le "
+                    f"registre des briques déclare (un emplacement dit : {', '.join(SLOT_FIELDS)})")
         if slot.get('brick') not in BRICKS:
             return (f"surface {key} : brique inconnue {slot.get('brick')!r} "
                     f"(connues : {', '.join(sorted(BRICKS))})")

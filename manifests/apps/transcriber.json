@@ -3568,7 +3568,6 @@
           {
             "brick": "segment_list",
             "h": 10,
-            "height": "scroll",
             "id": "segments",
             "options": {
               "latest": "latest",
@@ -3582,7 +3581,6 @@
           {
             "brick": "media_timeline",
             "h": 4,
-            "height": "fill",
             "id": "timeline",
             "options": {
               "boundaries": "retime",
@@ -3600,7 +3598,6 @@
           {
             "brick": "media_transport",
             "h": 2,
-            "height": "content",
             "id": "transport",
             "options": {
               "goto": true,
@@ -3631,7 +3628,6 @@
           {
             "brick": "playback_writing",
             "h": 3,
-            "height": "content",
             "id": "writing",
             "options": {},
             "w": 48,
@@ -3642,7 +3638,6 @@
           {
             "brick": "surface_actions",
             "h": 6,
-            "height": "content",
             "id": "actions",
             "options": {},
             "w": 1,
@@ -3653,7 +3648,6 @@
           {
             "brick": "item_settings",
             "h": 5,
-            "height": "content",
             "id": "document",
             "options": {
               "facts": "facts",
@@ -3671,7 +3665,6 @@
           {
             "brick": "speaker_names",
             "h": 6,
-            "height": "content",
             "id": "speakers",
             "options": {
               "setting": "speaker_map",
@@ -3685,7 +3678,6 @@
           {
             "brick": "text_proposals",
             "h": 10,
-            "height": "scroll",
             "id": "proposals",
             "options": {},
             "w": 1,

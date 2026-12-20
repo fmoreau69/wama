@@ -3116,7 +3116,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     12/12, `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 13/13.
   - **Gardes** : `SurfaceLayoutTest.test_a_place_that_does_not_say_its_unit_is_read_in_twelfths`
     (base, route, contre-épreuve sans multiplication) et
-    `test_every_declared_surface_spans_the_whole_grid` (une surface restée en douzièmes) ; le test
+    `test_every_declared_surface_spans_the_whole_grid` — devenue `test_every_declared_surface_is_written_in_the_grid_of_the_day` à la revérification (une surface restée en douzièmes) ; le test
     V8 du format (`toStored` sur 48, `inColumns`, `COLUMNS` du serveur, `columnMax`). **Contre-épreuves
     ROUGES** : `grid_factor` qui rend 1, une surface laissée en douzièmes, `columnMax` retiré,
     `inColumns` neutralisé.
@@ -3155,6 +3155,57 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     contenu ; le moteur du commit d'avant, `centre_layout` 42/46 (les quatre gestes de largeur).
   - **Restes de la marche 2** : lâcher sur une frontière jointe insère entre les deux ; la hauteur
     d'une pile ; le moteur dockview (en attente) n'applique aucune des deux bandes.
+- ✅ **REVÉRIFICATION des marches ① et ② — 2026-12-20** (demande de Fabien : « une /reverif
+  complète de tout ce qui a été fait jusque là ») sur `793cb0d0a`, `40d26f8f3`, `7c07e1f78`,
+  `22a151d80`, `c3a8ad6e3`, `bf0dcbfa9` ; relecteur au contexte neuf, puis lecture confrontée au code.
+  - **Aucun écart bloquant.** Aucun chemin ne lit une place de 48 colonnes en douzièmes ni
+    l'inverse, aucun ne perd `columns` avant validation (relu : `clean_layout` et tous ses lecteurs,
+    `_keep_bricks`, les deux vues POST, le générateur, l'extraction, le navigateur).
+  - **Corrigés le jour même** :
+    - un manifeste d'app portait par emplacement ce que le REGISTRE déclare (`height`, et les refus
+      `removable` / `movable`) : `BrickSlot.to_dict()` le donne à la page, l'extraction le
+      recopiait (41 clés dans cinq manifestes), et le gabarit l'ignorait sans rien dire — un
+      `"height"` écrit à la main n'aurait rien changé. Désormais `surfaces.SLOT_FIELDS` (les champs
+      de `BrickSlot`) : l'extraction n'écrit qu'eux, `surfaces_gen._check` refuse les autres ;
+    - la carte des mécanismes (`mecanismes.py`, entrée `surfaces`) ne disait rien de la hauteur par
+      nature, du magnétisme, des bandes ni de l'unité de la grille ;
+    - la touche Maj était suivie par TROIS écouteurs ajoutés à la fenêtre à chaque moteur créé,
+      jamais retirés : suivie une fois par l'interface (`WamaLayout.detaching`) ;
+    - la hauteur d'une rangée écrite deux fois dans les règles pures : `WamaLayout.ROW_HEIGHT` ;
+    - la garde des 48 colonnes exigeait que toute surface touche le bord droit — une convention du
+      jour, pas une règle : elle exige désormais d'être écrite dans la grille du jour (au-delà de
+      la 12ᵉ colonne) ; un test de contrat qui nommait une app (`centre_slots('describer')`) lit
+      les briques du centre sans app.
+    Gardes et contre-épreuves ROUGES : `SurfacesGeneratorTest` (cas `height`, `movable`),
+    `TheSurfacesOfAnExistingAppAreExtractedTest` (aucune clé hors `SLOT_FIELDS`), V8 `detaching`,
+    la garde de grille (une surface laissée en douzièmes). Scénarios rejoués après : les sept verts
+    (`centre_layout` 46/46, Maj compris).
+  - **Confirmés, laissés — à leur domicile ici** :
+    - les gardes du MOTEUR lisent des lignes de source (`assertIn`) : elles tiennent l'écriture,
+      pas le comportement, que seuls les scénarios nocturnes exercent (gridstack ne tourne pas sous
+      V8). Les règles, elles, sont testées par leur comportement ;
+    - les deux moteurs déclarent chacun `CELL_HEIGHT = 46` (d'avant ce chantier ; l'interface porte
+      désormais `ROW_HEIGHT`, que les moteurs pourraient lire) ;
+    - réduite dans la largeur, une brique perd ses outils de titre, la croix comprise : on l'élargit
+      pour la retirer (voulu, rien n'y tiendrait — à juger par Fabien) ;
+    - trois briques de PAGE restent `content` alors qu'elles remplissent leur place
+      (`cam_analyzer_player`, `face_analyzer_player`, `studio_canvas`) : montées par leurs propres
+      gabarits, sans effet aujourd'hui — à classer à la marche 7 (Lab) ;
+    - `PanelSlot.fit` redit au centre ce que `height` porte (dérivé, donc cohérent) ;
+    - `grid_factor` accepte `columns: 1` ou `True` (facteur 48) et lit `0` comme des douzièmes ;
+    - une disposition validée d'un compte (`page_layouts._publish`) gardée en douzièmes se réécrit
+      une fois en 48 à sa publication suivante.
+  - **Infirmé** : « le moteur dockview ne convertit pas une disposition rendue en douzièmes » — il
+    ne lit aucune place gardée (`DOCK_GAPS` : `kept`, `places`), rien à convertir aujourd'hui ; et
+    `toStored`, hors des tests, n'a pas encore de moteur qui l'appelle (le format gardé de la
+    maquette dockview, `9ad9f1ca3`) : à brancher avec elle.
+  - **Hors de ce chantier, relevé** : les trois rouges d'avant (`PageControlsTest` — une touche
+    écrite à la main dans `brick-segment-list.js`, `c76b98804` ; `PagesDeclarantesTest` — l'aside
+    d'une page sans section ; `TrackLanesTest` — les gestes `earlier`/`later`, `02e87df5e`) ;
+    `tests_mecanismes_scan.OneFileOneOwnerTest` rouge par l'entrée `overlay_layers`
+    (`4a191c099`, qui annexe `surfaces.py`, `volet.py` et `wama-preview-overlay.js`, déjà
+    comptés ailleurs) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
+    `user_datasets.py:134`).
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

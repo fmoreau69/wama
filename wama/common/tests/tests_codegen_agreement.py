@@ -539,6 +539,13 @@ class TheSurfacesOfAnExistingAppAreExtractedTest(_Rendered):
         self.assertEqual('wama.common.surfaces.validate_text',
                          _surface(self.manifests['reader'], 'text')['validate'])
         self.assertNotIn('model', surfaces[0], 'the item model is the one of `processing`')
+        # What a slot DECLARES only (revérification du 2026-12-20) : its height kind and refusals are
+        # read from the brick registry for the page — a manifest carrying them changed nothing.
+        from wama.common.surfaces import SLOT_FIELDS
+        for app in ('anonymizer', 'reader'):
+            for surface in self.manifests[app]['body']['surfaces']:
+                for slot in surface['slots']:
+                    self.assertEqual(set(), set(slot) - set(SLOT_FIELDS), (app, surface['key'], slot['id']))
 
     def test_the_reader_surfaces_render_with_their_holes_and_common_imports(self):
         from wama.common.manifests.codegen.surfaces_gen import render_surfaces

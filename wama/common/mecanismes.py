@@ -554,7 +554,15 @@ MECHANISMS = (
               "pas de la grille y passe (15→16/12) — les bords d'épinglage (`edges`), le glisser et la "
               "brique imbriquée (`nests`), les autres fenêtres (`windows`, `popup`) — et la règle "
               "des gestes par brique (`GATES`, `allows`, `limitsOf` : `UIBrick.removable` / "
-              "`movable`, `brick_limits`) : un moteur n'écrit plus que son placement",
+              "`movable`, `brick_limits`) : un moteur n'écrit plus que son placement. 2026-12-19→20 "
+              "(`WAMA_VOLETS §3-ter`, marches ① et ②, décisions de Fabien) : la HAUTEUR par nature "
+              "(`UIBrick.height` content / fill / scroll, `brick_height` ; `follows`, `fitLimit` : au "
+              "centre, la hauteur que donne la page tient), le MAGNÉTISME des frontières jointes "
+              "(`joints`, Maj décolle : `DETACH_KEY`), la RÉDUCTION EN BANDE sous la taille minimale "
+              "(`reduces` / `bandsOf` en hauteur, `narrows` en largeur, titre à la verticale), et la "
+              "grille du centre en 48 colonnes : une place qui ne dit pas son unité est en douzièmes "
+              "(`grid_factor`, `LEGACY_GRID_COLUMNS`, `inColumns`) ; un manifeste ne porte que ce que "
+              "l'emplacement déclare (`SLOT_FIELDS`)",
               'wama/common/surfaces.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/surface_views.py',

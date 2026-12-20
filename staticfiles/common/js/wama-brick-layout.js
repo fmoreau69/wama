@@ -1051,15 +1051,9 @@
         // (`WamaLayout.DETACH_KEY`, Maj) tenue pendant le geste décolle la frontière — seul le bord
         // tiré bouge, et une voisine qui suivait déjà reprend sa place.
         if (grid) {
-            var jointStart = null, followed = {}, detachHeld = false;
+            var jointStart = null, followed = {};
             var placeOfNode = function (n) { return { x: n.x, y: n.y, w: n.w, h: n.h }; };
             var nodeOf = function (id) { return grid.engine.nodes.filter(function (o) { return o.id === id; })[0]; };
-            var detachKey = Layout.DETACH_KEY.replace(/Key$/, '');          // `shiftKey` → `shift`
-            global.addEventListener('keydown', function (e) { if (e[Layout.DETACH_KEY]) detachHeld = true; });
-            global.addEventListener('keyup', function (e) {
-                if ((e.key || '').toLowerCase() === detachKey) detachHeld = false;
-            });
-            global.addEventListener('blur', function () { detachHeld = false; });
             onGesture(grid, 'resizestart', function () {
                 jointStart = {};
                 followed = {};
@@ -1068,7 +1062,7 @@
             onGesture(grid, 'resize', function (e, el) {
                 var n = el && el.gridstackNode;
                 if (!jointStart || !n || !jointStart[n.id]) return;
-                var detached = detachHeld || !!(e && e[Layout.DETACH_KEY]);
+                var detached = Layout.detaching(e);   // la touche tenue, suivie par l'interface
                 var out = detached ? { place: placeOfNode(n), moves: {} }
                     : Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {
                         edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });
