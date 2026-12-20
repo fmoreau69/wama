@@ -7259,6 +7259,20 @@ NOMINATIVE des tirages qui changent (modèle tiré ou étage qui a classé). Dom
   l'assistant par famille d'épreuves (`resolve_turn_model`, qui reçoit pour cela `quality_intent` et
   `report`) ; les rôles de développement (`development_model(report=…)`). Pour chaque tirage : le
   modèle tiré, l'étage, la phrase qui le dit, les modèles CONSIDÉRÉS.
+  ✅ **2026-12-20, famille `service`** (demande de Fabien : « ajoute le traducteur à la photo des
+  tirages ») : le modèle qu'une BRIQUE commune tire pour un compte hors de tout select — le
+  traducteur commun, par son entrée `translator.drawn_translator(user, report=…)`, sans curseur
+  (aucune card ne porte le sien). C'est le troisième tirage de la tâche `translation`, distinct de
+  `task|translation` (local seul) et du select de l'app Translator (curseur, `options_cloud`) ; il
+  était le seul des trois que la photo ne voyait pas, alors qu'il sert les prompts de toutes les
+  apps, la recherche de la médiathèque, le Describer et l'outil de l'assistant. Première photo
+  (4 comptes × 3 états) : `gemma-4-31b` pour les comptes ouverts au distant, par la mesure interne
+  au repos (les deux candidats comparés) et par le banc à 12 et 6 Go libres (translategemma, 8,1 Go
+  plus la marge, n'y tient plus) ; translategemma pour un compte « 100 % local » au repos, et AUCUN
+  candidat à 12 et 6 Go — le service retombe alors sur `LOCAL_MODEL` sans tirage, ce que la photo
+  rend visible ; le système, toujours local sans tirage. Garde : `tests_draw_snapshot`
+  (`test_the_common_translator_is_photographed_through_its_own_draw`), contre-épreuves rouges
+  (famille retirée, rapport non transmis).
 - **La machine est posée** (`machine_at`) : VRAM libre 24 / 12 / 6 Go, aucun résident, rien de
   saturé, aucune source en panne — sinon deux photos ne se comparent pas. ⚠ « Aucun résident » ne
   valait, jusqu'à la revérification du soir, que pour le registre partagé : la colonne `is_loaded`

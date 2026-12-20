@@ -74,3 +74,28 @@ class DrawSnapshotTest(TestCase):
         drawn = {d.name.split('.')[0] for d in draw_snapshot.all_draws(['app'])}
         self.assertTrue(expected, 'no app declares a model select: the guard would see nothing')
         self.assertEqual(set(), expected - drawn)
+
+    def test_the_common_translator_is_photographed_through_its_own_draw(self):
+        """2026-12-20 (Fabien : « ajoute le traducteur à la photo des tirages ») : the model the
+        common translator takes for an account (`translator.drawn_translator`) is a draw of its own —
+        neither `task|translation` nor the Translator's select. Without an account, the local
+        translator without any draw; for an account, the draw of the task, read once (no cursor)."""
+        from django.contrib.auth import get_user_model
+        from wama.common.utils import translator
+        from wama.model_manager.models import default_inputs_for
+        AIModel.objects.create(
+            model_key='ollama:translator-test:1b', name='translator-test', model_type='nlp',
+            source='ollama', vram_gb=1.0, is_available=True, is_downloaded=True,
+            capabilities={**default_inputs_for('translation'), 'task': 'translation'})
+        user = get_user_model().objects.create_user('snapshot_translator')
+        with mock.patch.object(translator, 'drawn_translator',
+                               wraps=translator.drawn_translator) as entry:
+            shot = draw_snapshot.take(accounts=[None, user], families=['service'], states=['rest'])
+        self.assertEqual({'service|translator|system|rest|-', 'service|translator|snapshot_translator|rest|-'},
+                         set(shot['draws']))
+        self.assertEqual(translator.LOCAL_MODEL,
+                         shot['draws']['service|translator|system|rest|-']['chosen'])
+        drawn = shot['draws']['service|translator|snapshot_translator|rest|-']
+        self.assertEqual('ollama:translator-test:1b', drawn['chosen'], drawn)
+        self.assertTrue(drawn['stage'], 'the report of the draw reaches the photo')
+        self.assertEqual(2, entry.call_count, 'drawn through the entry point the service uses')

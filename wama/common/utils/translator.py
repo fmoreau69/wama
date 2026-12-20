@@ -61,17 +61,18 @@ def _known(user) -> bool:
     return user is not None and bool(getattr(user, 'is_authenticated', False))
 
 
-def drawn_translator(user) -> str:
+def drawn_translator(user, report: dict = None) -> str:
     """Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
     la tâche `translation` (`llm_utils.drawn_llm`, distants que son profil ouvre au tirage
     automatique) ; `LOCAL_MODEL` sans compte ou quand le tirage ne rend rien. Mesuré à l'écriture
     (2026-12-20, 22 comptes actifs) : il rend à chacun le modèle qui le servait déjà — le distant
     figé pour les 4 comptes que la garde acceptait, le local pour les 18 en « 100 % local », qui
-    n'essaient plus d'abord un distant refusé."""
+    n'essaient plus d'abord un distant refusé. `report` : celui du tirage (la photo des tirages,
+    famille `service`)."""
     if not _known(user):
         return LOCAL_MODEL
     from wama.common.utils.llm_utils import drawn_llm
-    return drawn_llm(user, task=TRANSLATION_TASK) or LOCAL_MODEL
+    return drawn_llm(user, task=TRANSLATION_TASK, report=report) or LOCAL_MODEL
 
 
 def local_chat(prompt: str, *, temperature, timeout) -> tuple:

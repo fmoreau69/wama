@@ -18,7 +18,13 @@ par une copie de leur logique :
   • `assistant` : le tour de l'assistant, une fois par famille d'épreuves que ses domaines
     déclarent (`assistant_engine.resolve_turn_model`) ;
   • `development` : le modèle des rôles de développement (`development_models.development_model`),
-    sans curseur (il est fixé).
+    sans curseur (il est fixé) ;
+  • `service` (2026-12-20, demande de Fabien : « ajoute le traducteur à la photo des tirages ») : le
+    modèle qu'une BRIQUE commune tire pour un compte hors de tout select — le traducteur commun
+    (`translator.drawn_translator` : prompts des apps, recherche de la médiathèque, descriptions du
+    Describer, outil de l'assistant), sans curseur (aucune card ne porte le sien : 50). Il n'est NI
+    `task|translation` (local seul : un tirage par la tâche n'ouvre aucun distant), NI le select de
+    l'app Translator (son curseur, son `options_cloud`) — trois tirages de la même tâche.
 
 LA MACHINE EST UNE ENTRÉE DE LA PHOTO, pas un bruit : la VRAM libre, les modèles résidents, la
 saturation et les sources en panne changent d'une minute à l'autre et changent le tirage. Deux
@@ -156,9 +162,22 @@ def _assistant_draws() -> list:
     return draws
 
 
+def _service_draws() -> list:
+    from wama.common.utils.translator import drawn_translator
+
+    def translator_call(user, intent, report):
+        return drawn_translator(user, report=report)
+    return [Draw('service', 'translator', translator_call, uses_cursor=False)]
+
+
+#: Les familles de tirages, dans l'ordre de la photo (`development` naît avec `assistant`).
+FAMILIES = ('app', 'task', 'assistant', 'development', 'service')
+
+
 def all_draws(families=None) -> list:
     """Tous les tirages déclarés de WAMA (cf. docstring du module), bornés à `families`."""
-    builders = {'app': _app_draws, 'task': _task_draws, 'assistant': _assistant_draws}
+    builders = {'app': _app_draws, 'task': _task_draws, 'assistant': _assistant_draws,
+                'service': _service_draws}
     draws = []
     for name, build in builders.items():
         if families and name not in families and not (name == 'assistant'

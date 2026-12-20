@@ -168,7 +168,7 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
 
 
 def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
-              task: str = '') -> str:
+              task: str = '', report: dict = None) -> str:
     """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
     tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision) ; un distant quand
     son profil ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
@@ -200,7 +200,9 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     (`translator.TranslatorService`, tâche `translation`). Le même tirage, borné à la tâche, avec
     les distants que le profil ouvre ; un généraliste n'y entre qu'avec une note pour la tâche
     (`model_selector._secondary_task_readings`). Il rend le modèle retenu LOCAL compris — aucun
-    funnel local ne décide d'une tâche —, '' quand le catalogue n'en propose aucun."""
+    funnel local ne décide d'une tâche —, '' quand le catalogue n'en propose aucun. `report` (le
+    tirage d'une tâche) : rempli par le sélecteur — étage, phrase, modèles considérés —, ce que la
+    photo des tirages lit (`draw_snapshot`, famille `service`)."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
@@ -214,7 +216,8 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
         cloud = allowed_cloud_keys(user, automatic=True)
         if task:
             key = resolve_model_choice(AUTO, spec={'task': task}, cloud_keys=list(cloud or []),
-                                       user=user, fallback='')
+                                       user=user, fallback='',
+                                       **({'report': report} if report is not None else {}))
             return '' if is_auto(key) else str(key or '')
         if not cloud:
             return ''

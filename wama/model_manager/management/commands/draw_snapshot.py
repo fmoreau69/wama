@@ -15,7 +15,8 @@ from wama.model_manager.services import draw_snapshot
 
 class Command(BaseCommand):
     help = ("Photographie le modèle que chaque tirage déclaré retient (apps, process par tâche, "
-            "assistant, développement), par compte, état de la machine et cran du curseur ; "
+            "assistant, développement, briques communes comme le traducteur), par compte, état de "
+            "la machine et cran du curseur ; "
             "--compare dit nommément les tirages qui ont changé depuis une photo enregistrée.")
 
     def add_arguments(self, parser):
@@ -26,7 +27,7 @@ class Command(BaseCommand):
                             help="Compte à photographier (répétable ; « system » = sans compte). "
                                  "Défaut : le système et chaque administrateur actif.")
         parser.add_argument('--family', action='append', default=None,
-                            choices=('app', 'task', 'assistant', 'development'),
+                            choices=draw_snapshot.FAMILIES,
                             help="Ne photographier que cette famille de tirages (répétable).")
         parser.add_argument('--state', action='append', default=None,
                             choices=tuple(draw_snapshot.MACHINE_STATES),
