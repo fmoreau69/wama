@@ -41,6 +41,10 @@ MAX_LIST = 100
 #: Fenêtre lue en fin de log (octets) : un log pèse parfois des dizaines de Mo.
 LOG_WINDOW_BYTES = 4 * 1024 * 1024
 MAX_CODE_BYTES = 1024 * 1024
+#: Au-delà de `MAX_CODE_BYTES`, un fichier se lit par TRANCHE et se cherche ligne à ligne, jusqu'à
+#: ce plafond (2026-12-20 : la route `WAMA_APP_GENERATION_ROUTE.md`, 1,3 Mo, et `PROJECT_STATUS.md`,
+#: 2,9 Mo, étaient illisibles et invisibles à la recherche — le concile jugeait sans les docs).
+MAX_STREAM_BYTES = 16 * 1024 * 1024
 DEFAULT_CODE_LINES = 400
 MAX_MATCHES = 100
 MAX_MATCH_CHARS = 240
@@ -324,17 +328,30 @@ def dev_read_code(user, path: str, start_line: int = 0, end_line: int = 0) -> di
     p = _code_path(path)
     if not p.is_file():
         raise DevToolError(f"fichier introuvable : {path!r}")
-    if p.stat().st_size > MAX_CODE_BYTES:
-        raise DevToolError("fichier trop gros — demande une tranche d'un fichier plus petit")
-    raw = p.read_bytes()
-    if b'\x00' in raw[:4096]:
-        raise DevToolError("fichier binaire refusé")
-    all_lines = raw.decode('utf-8', errors='replace').splitlines()
+    size = p.stat().st_size
+    if size > MAX_STREAM_BYTES:
+        raise DevToolError("fichier trop gros pour être lu, même par tranche")
+    with p.open('rb') as handle:
+        if b'\x00' in handle.read(4096):
+            raise DevToolError("fichier binaire refusé")
     start = max(int(start_line or 1), 1)
+    if size > MAX_CODE_BYTES and not (start_line or end_line):
+        # Un gros fichier se lit par TRANCHE : on dit combien il a de lignes, pour la choisir.
+        raise DevToolError(f"fichier de {_line_count(p)} lignes : demander une tranche "
+                           "(start_line, end_line), ou chercher d'abord avec dev_search_code")
     end = int(end_line) if end_line else start + DEFAULT_CODE_LINES - 1
-    body = '\n'.join(f"{n:>5}\t{ln}" for n, ln in enumerate(all_lines[start - 1:end], start))
-    return {'path': str(p.relative_to(base_dir().resolve())), 'total_lines': len(all_lines),
-            'text': _clip(body)}
+    kept, total = [], 0
+    with p.open('r', encoding='utf-8', errors='replace', newline='') as handle:
+        for total, line in enumerate(handle, 1):
+            if start <= total <= end:
+                kept.append(f"{total:>5}\t{line.rstrip(chr(13) + chr(10))}")
+    return {'path': str(p.relative_to(base_dir().resolve())), 'total_lines': total,
+            'text': _clip('\n'.join(kept))}
+
+
+def _line_count(p) -> int:
+    with p.open('rb') as handle:
+        return sum(1 for _ in handle)
 
 
 #: Ce que `dev_git` sait lire — des sous-commandes de LECTURE, rien d'autre (décision de Fabien du
@@ -519,19 +536,22 @@ def dev_search_code(user, pattern: str, path: str = '.', glob: str = '*.py', reg
                     or full.is_symlink():
                 continue
             try:
-                if full.stat().st_size > MAX_CODE_BYTES:
+                if full.stat().st_size > MAX_STREAM_BYTES:
                     continue
-                raw = full.read_bytes()
+                with full.open('rb') as handle:
+                    if b'\x00' in handle.read(4096):
+                        continue
+                scanned += 1
+                # Ligne à ligne : un gros document (la route, le suivi) se cherche aussi.
+                with full.open('r', encoding='utf-8', errors='replace', newline='') as handle:
+                    for n, line in enumerate(handle, 1):
+                        if matcher.search(line):
+                            matches.append(f"{rel.as_posix()}:{n}: {line.strip()[:MAX_MATCH_CHARS]}")
+                            if len(matches) >= cap:
+                                return {'matches': matches, 'files_scanned': scanned,
+                                        'truncated': True}
             except OSError:
                 continue
-            if b'\x00' in raw[:4096]:
-                continue
-            scanned += 1
-            for n, line in enumerate(raw.decode('utf-8', errors='replace').splitlines(), 1):
-                if matcher.search(line):
-                    matches.append(f"{rel.as_posix()}:{n}: {line.strip()[:MAX_MATCH_CHARS]}")
-                    if len(matches) >= cap:
-                        return {'matches': matches, 'files_scanned': scanned, 'truncated': True}
     out = {'matches': matches, 'files_scanned': scanned, 'truncated': False}
     if not scanned:
         # Aucune correspondance parce qu'aucun FICHIER n'a été lu se dit : sans cela, « rien

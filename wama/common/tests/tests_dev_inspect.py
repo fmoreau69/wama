@@ -277,6 +277,25 @@ class FilesTest(_Base):
         res = self._call(self.admin, 'dev_read_code', path='pkg/a.py')
         self.assertEqual('    1\tx = 1\n    2\ty = 2', res['text'])
 
+    def test_a_file_past_the_whole_read_cap_is_read_by_slice_and_searched(self):
+        """2026-12-20 : the route doc (1.3 MB) was refused even by slice and skipped by the search —
+        the council judged without the docs. A large file is read by SLICE (asked whole, it says
+        its line count) and searched line by line."""
+        lines = [f'line {n}' for n in range(1, 31)] + ['needle here']
+        (self.root / 'pkg' / 'big.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        with mock.patch.object(dev_inspect, 'MAX_CODE_BYTES', 64):
+            whole = self._call(self.admin, 'dev_read_code', path='pkg/big.md')
+            self.assertIn('31 lignes', whole['error'])
+            part = self._call(self.admin, 'dev_read_code', path='pkg/big.md',
+                              start_line=30, end_line=31)
+            self.assertEqual('   30\tline 30\n   31\tneedle here', part['text'])
+            self.assertEqual(31, part['total_lines'])
+            found = self._call(self.admin, 'dev_search_code', pattern='needle', glob='*.md')
+            self.assertEqual(['pkg/big.md:31: needle here'], found['matches'])
+            with mock.patch.object(dev_inspect, 'MAX_STREAM_BYTES', 64):
+                self.assertIn('error', self._call(self.admin, 'dev_read_code', path='pkg/big.md',
+                                                  start_line=1, end_line=2))
+
     def test_dev_read_code_refuses_secrets_escapes_and_symlinks(self):
         (self.root / '.env').write_text('SECRET=1', encoding='utf-8')
         (self.root / 'pkg' / 'blob.bin').write_bytes(b'\x00\x01')
