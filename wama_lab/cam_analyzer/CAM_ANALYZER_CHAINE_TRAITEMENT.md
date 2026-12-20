@@ -1072,8 +1072,27 @@ le même jour, SAM3 lancé sur toutes celles qui ne l'avaient pas), la mesure ci
 poses — `ortho_markings.camera_marking_control`, sur la brique pure WAMA Data
 `geometry.reference_gap_by_range` (métrique #8, la seule à vérité indépendante des caméras). Résultat
 dans `results_summary['marking_control']`, lignes lisibles à la console et dans l'info-bulle de la
-passe au panneau. Une MESURE : rien ne la lit dans la chaîne. ⏳ La jouer sur les deux sessions quand
-leurs SAM3 seront faits, et y lire gauche et arrière.
+passe au panneau. Une MESURE : rien ne la lit dans la chaîne.
+✅ *Jouée le 2026-12-20 par son ▶ (route `launch_session_passes`) sur `4da52df3` et `cf6bea64`*, SAM3
+fait sur les quatre caméras des deux : résultats IDENTIQUES entre l'original et la copie (mêmes vidéos,
+mêmes détections SAM3 — 740 / 294 / 619 / 385 sur gauche / arrière / avant / droite, comme les contours
+le 2026-12-17), et avant/droite identiques au centième à la mesure du script ci-dessus (rien perdu au
+passage en passe). Gauche et arrière, écart médian (m) :
+
+| caméra | pose | 2-5 m | 5-8 m | 8-12 m | 12-20 m | 20-40 m |
+|---|---|---|---|---|---|---|
+| gauche | GPS sans recalage par la voie | 1,64 | 1,36 | 2,85 | — | — |
+| gauche | recalée par la voie | 1,43 | 1,26 (n=1504) | 1,65 | — | — |
+| arrière | GPS sans recalage par la voie | 2,75 | 2,03 | 2,98 | 1,44 | 1,47 (n=22) |
+| arrière | recalée par la voie | 1,55 | 1,10 | 1,31 | 1,53 | 1,10 (n=22) |
+
+Lecture : sous la pose de la chaîne, les QUATRE caméras placent leurs passages proches à 0,6-1,7 m
+(médiane), sans croissance avec la portée là où il y a des passages ; la pose GPS seule est moins bonne
+partout. La gauche ne voit aucun passage au-delà de 12 m ; l'arrière garde un radial de −1 m à 2-5 m
+(place trop loin) et la gauche de +0,6/+0,7 m à 5-12 m (trop près). La gauche ne porte pas le biais
+miroir de celui de la droite sous la pose GPS (+0,1 à +0,6 m contre −2 à −3 m) — non expliqué : ses
+passages sont vus à d'autres instants, où l'erreur du GPS peut différer (non vérifié). ⏳ inchangé : la
+référence LOINTAINE (au-delà de 20 m, aucune caméra n'a de passage pour se contrôler).
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
