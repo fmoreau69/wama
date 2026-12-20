@@ -1643,6 +1643,18 @@ class AppPipeline:
         dans le schéma (`ProcessSpec.writes`), qu'on y relit sans que cela la périme."""
         return tuple(dict.fromkeys(self.watched_of(spec) + tuple(spec.writes)))
 
+    def gear_settings(self, spec: ProcessSpec) -> tuple:
+        """La PORTÉE de la ⚙ de l'étape `spec` — ses réglages (`step_settings`) et son interrupteur
+        (`ProcessSpec.toggle`) : ce que sa ⚙ MONTRE, sur la card (`data-only`) comme au nœud du
+        Studio (`node_params.step_schema`). Tout autre champ qu'une condition d'un réglage montré lit
+        y est PORTÉ, caché (`param_schema.carried_names`), jamais montré ni écrit (2026-12-20,
+        Fabien : « les modales de réglage des sous-process ne sont censées porter que les réglages
+        relatifs au sous-process sélectionné. Celle du rendu comporte tous les réglages » — la
+        condition du curseur de qualité nomme l'interrupteur et le modèle de CHAQUE étape, et la
+        portée les montrait tous). `step_settings` seul décide qu'une étape A une ⚙ : un
+        interrupteur seul est déjà la case de la bande."""
+        return tuple(dict.fromkeys(self.step_settings(spec) + ((spec.toggle,) if spec.toggle else ())))
+
     def _split_settings(self, spec: ProcessSpec) -> tuple:
         """Les réglages qui décident du travail d'un process détaché : ceux qu'il surveille, et
         son interrupteur — que son aval d'origine surveillait quand il faisait ce travail."""
@@ -1887,6 +1899,8 @@ class AppPipeline:
                 'watched': list(self.watched_of(spec)),
                 # Ce que sa ⚙ montre : ce qu'il surveille, puis ce qu'il écrit (`step_settings`).
                 'settings': list(self.step_settings(spec)),
+                # La portée de cette ⚙ : ses réglages et son interrupteur (`gear_settings`).
+                'gear': list(self.gear_settings(spec)),
                 # L'interrupteur d'un `optional` (case à cocher de la bande) et son état.
                 'toggle': spec.toggle,
                 'enabled': self.switched_on(spec, item, model_key),
@@ -2162,8 +2176,7 @@ def unread_settings(item, pipeline=None) -> tuple:
     readers = {}
     for spec in pipeline.specs:
         active = pipeline.step_state(spec, item, model)[0] == 'active'
-        names = pipeline.step_settings(spec) + ((spec.toggle,) if spec.toggle else ())
-        for name in names:
+        for name in pipeline.gear_settings(spec):
             readers[name] = readers.get(name, False) or active
     return tuple(name for name, read in readers.items() if not read)
 

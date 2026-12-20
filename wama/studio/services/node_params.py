@@ -49,11 +49,17 @@ def node_label(app: str) -> str:
 def step_schema(pipeline, process) -> list:
     """Le schéma de la ⚙ de l'étape `process` — celle que montre la card (`scoped_names`, jumeau
     serveur de `scopedSchema`). Lu par le nœud d'étape, par son contexte (`graph_flow`) et par
-    son exécuteur (`tasks._run_app_process`, qui écrit sur l'élément ce que le nœud a décidé)."""
-    from wama.common.utils.param_schema import schema_for_app, scoped_names
+    son exécuteur (`tasks._run_app_process`, qui écrit sur l'élément ce que le nœud a décidé).
+    Sa portée est celle de la ⚙ (`gear_settings`, l'interrupteur de l'étape compris) ; une commande
+    hors d'elle est un porteur CACHÉ (`carried_names`, 2026-12-20) : lu sur l'élément désigné
+    (`graph_flow._step_carriers`), jamais écrit par l'exécuteur, comme `media_type`."""
+    from wama.common.utils.param_schema import carried_names, schema_for_app, scoped_names
     app_schema = schema_for_app(pipeline.app)
-    kept = set(scoped_names(app_schema, pipeline.step_settings(process)))
-    return [p for p in app_schema if p.get('name') in kept]
+    names = pipeline.gear_settings(process)
+    kept = set(scoped_names(app_schema, names))
+    carried = set(carried_names(app_schema, names))
+    return [dict(p, type='hidden', carried=True) if p.get('name') in carried else p
+            for p in app_schema if p.get('name') in kept]
 
 
 #: Le nom du champ qui désigne l'élément que traite un nœud fonction — l'étape d'une card et la
@@ -87,10 +93,11 @@ def _function_schema(spec) -> list:
                              help=f'Le numéro de la card dont lancer l’étape « {step} ».')
                        for n in required]
             # La ⚙ de l'étape, par la règle de la card (`param_schema.scoped_names`, jumeau de
-            # `wama-params.js::scopedSchema`) : ce qu'elle surveille, le champ qui COMMANDE la
-            # condition d'un réglage retenu (l'interrupteur du résumé, sans lequel le type de
-            # résumé restait masqué pour toujours), et les porteurs cachés (`media_type`, que
-            # l'élément désigné porte — `graph_flow._step_carriers`).
+            # `wama-params.js::scopedSchema`) : ce qu'elle surveille et son interrupteur
+            # (`gear_settings` — celui du résumé, sans lequel le type de résumé restait masqué pour
+            # toujours), et les porteurs cachés que l'élément désigné porte
+            # (`graph_flow._step_carriers`) : `media_type`, et le champ qui ne fait que COMMANDER la
+            # condition d'un réglage retenu (2026-12-20).
             watched = step_schema(pipeline, process)
         else:
             # Ce que le nœud n'a pas à DEMANDER (2026-12-15, vu au navigateur sur l'image → 3D,

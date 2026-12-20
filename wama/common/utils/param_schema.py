@@ -887,7 +887,8 @@ def scoped_names(schema, names) -> List[str]:
     la card, 2026-10-13), même règle — garde de parité `tests_cap_from_js`. Lu par le nœud d'étape
     du Studio, qui montre la ⚙ de son étape, et par son exécuteur, qui écrit ce que le nœud a décidé
     (2026-10-18 : une seconde règle cachait l'interrupteur de l'étape et ne l'écrivait jamais — une
-    étape éteinte sur l'élément ne se lançait pas)."""
+    étape éteinte sur l'élément ne se lançait pas). Les commandes hors de `names` y sont PORTÉES, pas
+    montrées (`carried_names`, 2026-12-20)."""
     wanted = set(names or ())
     grew = True
     while grew:
@@ -901,6 +902,19 @@ def scoped_names(schema, names) -> List[str]:
                     grew = True
     return [_pget(p, 'name') for p in schema
             if _pget(p, 'type') == 'hidden' or _pget(p, 'name') in wanted]
+
+
+def carried_names(schema, names) -> List[str]:
+    """Ceux des réglages de `scoped_names` que la ⚙ PORTE sans les montrer : un champ qui ne commande
+    qu'une condition (le curseur de qualité du composer lit l'interrupteur et le modèle de CHAQUE
+    étape) n'est pas un réglage de cette étape. Il y est porteur caché, à la valeur de l'élément, pour
+    que la condition se juge comme sur la ⚙ entière — ni montré, ni écrit (2026-12-20, Fabien : « les
+    modales de réglage des sous-process ne sont censées porter que les réglages relatifs au
+    sous-process sélectionné »). `names` est la portée de l'étape (`AppPipeline.gear_settings`, son
+    interrupteur compris). JUMEAU SERVEUR de la marque `carried` de `wama-params.js::scopedSchema`."""
+    own = set(names or ())
+    hidden = {_pget(p, 'name') for p in schema if _pget(p, 'type') == 'hidden'}
+    return [name for name in scoped_names(schema, names) if name not in own and name not in hidden]
 
 
 def settings_outside_nature(schema, values) -> set:

@@ -8473,6 +8473,31 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   ces noms (+ les porteurs `hidden`), groupes vides retirés, titre suffixé du process — l'app
 >   garde son unique ouvreur, zéro ligne par app. Portée consommée par la modale suivante
 >   seulement, périmée seule après 3 s (garde V8 `tests_cap_from_js.ScopedSettingsModalTest`).
+>   ⚠ **Corrigé le 2026-12-20 (Fabien : « les modales de réglage des sous-process ne sont censées
+>   porter que les réglages relatifs au sous-process sélectionné. Celle du rendu comporte tous les
+>   réglages »)**. La règle du 2026-10-13 ajoutait à la portée le champ qui COMMANDE la condition
+>   d'un réglage retenu, et le MONTRAIT. Or la condition du curseur de qualité du composer nomme
+>   l'interrupteur et le modèle de CHAQUE étape. Mesuré : la ⚙ « Rendu » rendait 22 des 28
+>   réglages, et le défaut touchait toutes les apps à pipeline (la ⚙ « Résumé » du transcriber
+>   montrait le moteur, le débruitage et le modèle de langue). Désormais :
+>   - la portée est `AppPipeline.gear_settings`, soit ce que le process surveille et écrit
+>     (`step_settings`) plus son interrupteur (`ProcessSpec.toggle`, qui n'y entrait jusque-là que
+>     comme « commande ») ; `step_settings` seul décide qu'une étape A une ⚙, puisqu'un
+>     interrupteur seul est déjà la case de la bande ;
+>   - toute autre commande est PORTÉE : réglage caché (`carried`) à la valeur de la card, qui
+>     laisse la condition se juger comme dans la ⚙ entière, jamais posté (`WamaParams.read`) ;
+>   - jumeau serveur `param_schema.carried_names`, que lit le nœud d'étape du Studio
+>     (`node_params.step_schema`) : le porteur est lu sur l'élément désigné et jamais écrit par
+>     l'exécuteur, comme `media_type`.
+>
+>   Gardes :
+>   - `ScopedSettingsModalTest.test_a_field_that_only_commands_a_condition_is_carried_not_shown`,
+>     `…_carried_commands_are_the_same_in_the_browser_and_on_the_server` (générique, schémas réels)
+>     et `…_carried_field_is_never_posted` ;
+>   - `WhatTheCardShowsTest.test_the_scope_of_a_step_gear_holds_its_switch_but_a_switch_alone_makes_no_gear` ;
+>   - `tests_node_settings` (porteurs cachés au nœud).
+>
+>   Contre-épreuves rouges, brique neutralisée.
 > - ✅ **SECTIONS PAR PROCESS dans la modale et le volet (2026-10-26, demande de Fabien : « des
 >   sections automatiques en accordéon par sous-process »)** : sans groupes déclarés
 >   (`ParamGroup`), `WamaParams.render` range chaque réglage dans la section du SEUL process

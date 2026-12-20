@@ -1766,6 +1766,61 @@ class ScopedSettingsModalTest(SimpleTestCase):
                     ".map(function (p) {{ return p.name; }})"))
                 self.assertEqual(browser, scoped_names(schema, wanted))
 
+    def test_a_field_that_only_commands_a_condition_is_carried_not_shown(self):
+        """2026-12-20 (Fabien : « Celle du rendu comporte tous les réglages ») : the condition of the
+        quality slider names the switch and the model of EVERY step, and the scope SHOWED them all.
+        A command outside the scope is carried — hidden, its value read by the condition — and the
+        step's own switch, in the scope, stays shown."""
+        schema = ("[{name: 'render_switch', type: 'toggle'},"
+                  " {name: 'other_switch', type: 'toggle'}, {name: 'other_model', type: 'select'},"
+                  " {name: 'intent', type: 'intent', show_if: {any: [{field: 'model', equals: 'auto'},"
+                  "   {all: ['other_switch', {field: 'other_model', equals: 'auto'}]}]}},"
+                  " {name: 'model', type: 'select'}, {name: 'unrelated', type: 'select'}]")
+        out = self.v8.eval(f"window.WamaParams.scopedSchema({schema}, ['render_switch', 'intent', 'model'])"
+                           ".map(function (p) {{ return p.name + ':' + p.type + (p.carried ? ':carried' : ''); }})")
+        self.assertEqual(['render_switch:toggle', 'other_switch:hidden:carried',
+                          'other_model:hidden:carried', 'intent:intent', 'model:select'], list(out))
+
+    def test_the_carried_commands_are_the_same_in_the_browser_and_on_the_server(self):
+        """Generic, every step of every app pipeline, on the REAL schemas : what the card's gear
+        carries is what the Studio step node carries (`param_schema.carried_names`), and a gear
+        never SHOWS anything outside its scope (`AppPipeline.gear_settings`)."""
+        import json
+        from wama.common.services.process_pipeline import APP_PIPELINES, _load_declarations
+        from wama.common.utils.param_schema import carried_names, schema_for_app
+        _load_declarations()
+        carried_somewhere = 0
+        for app, pipeline in sorted(APP_PIPELINES.items()):
+            schema = json.loads(json.dumps(schema_for_app(app), default=str))
+            for spec in pipeline.specs:
+                names = list(pipeline.gear_settings(spec))
+                kept = self.v8.eval(
+                    f"window.WamaParams.scopedSchema({json.dumps(schema)}, {json.dumps(names)})"
+                    ".map(function (p) { return [p.name, p.type === 'hidden', !!p.carried]; })")
+                with self.subTest(step=f'{app}.{spec.key}'):
+                    shown = [name for name, hidden, _ in kept if not hidden]
+                    self.assertFalse(set(shown) - set(names), 'a gear shows only its scope')
+                    browser = [name for name, _, carried in kept if carried]
+                    self.assertEqual(browser, carried_names(schema, names))
+                    carried_somewhere += bool(browser)
+        self.assertGreater(carried_somewhere, 0, 'non-vacuity : some step carries a command')
+
+    def test_a_carried_field_is_never_posted(self):
+        """The gear of one step never writes the switch of another : `read` skips a carried field."""
+        out = self.v8.eval("""(function () {
+            function input(name, value, data) {
+                return {type: 'hidden', value: value, dataset: data || {},
+                        getAttribute: function (a) { return a === 'name' ? name : null; }};
+            }
+            var host = {querySelectorAll: function (sel) {
+                return sel === '[data-replace-own="1"]' ? [] : [
+                    input('intent', '2'), input('other_switch', 'true', {carried: '1'}),
+                    input('media_type', 'audio')];
+            }};
+            return JSON.stringify(window.WamaParams.read(host));
+        })()""")
+        self.assertEqual({'intent': '2', 'media_type': 'audio'}, __import__('json').loads(out))
+
     def test_a_scope_is_taken_once_by_the_next_modal_and_expires_by_itself(self):
         # `settingsModal` itself builds a DOM modal (too DOM-bound for V8) : what it does first —
         # take the pending scope — is exercised through the same function, exposed.

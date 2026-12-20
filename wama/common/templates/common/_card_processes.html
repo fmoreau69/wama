@@ -23,9 +23,12 @@ Variables :
               Masqué par le CSS tant que la card est en vol.
               Et son ⚙ « réglages de ce process » : le MÊME bouton `.settings-btn[data-id]` que
               celui de la card (donc le même ouvreur d'app, `WamaQueueActions.onSettings`), avec
-              `data-only` = les réglages que le process SURVEILLE (`ProcessSpec.watched`) : la
-              brique `queue-actions.js` le passe à `WamaParams.scopeNextModal`, et la modale
-              commune ne rend que ces champs — rien à écrire par app. Absent sans `watched`.
+              `data-only` = la PORTÉE de sa ⚙ (`AppPipeline.gear_settings` : ce que le process
+              surveille et écrit, et son interrupteur) : la brique `queue-actions.js` le passe à
+              `WamaParams.scopeNextModal`, et la modale commune ne montre que ces champs — un champ
+              qui ne fait que commander une condition y est porté, caché, jamais posté
+              (2026-12-20). Rien à écrire par app. Absent sans réglage (un interrupteur seul est
+              déjà la case de la bande).
   settings_url — (optionnel) route de réglages de la card (`<app>:update_settings`). Avec elle,
               un process `optional` qui DÉCLARE son interrupteur (`ProcessSpec.toggle`, ligne
               `toggle` / `enabled`) gagne sa CASE À COCHER : la cocher écrit ce champ par cette

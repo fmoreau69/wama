@@ -279,9 +279,12 @@ class AProcessNodeIsTheStepOfItsCardTest(TestCase):
         réglages d'app du nœud sont exactement ceux de la ⚙ de l'étape sur la card — ce qu'elle
         surveille (`watched_of`) et ce qu'elle écrit (`writes`, 2026-11-08) — `step_settings` —, plus le champ qui COMMANDE un réglage retenu, plus les porteurs
         cachés (`scoped_names`, jumeau de `scopedSchema`, 2026-10-18). Une seconde règle,
-        écrite pour le nœud seul, cachait l'interrupteur de l'étape et ne l'écrivait jamais."""
+        écrite pour le nœud seul, cachait l'interrupteur de l'étape et ne l'écrivait jamais.
+        Depuis le 2026-12-20, la portée est `gear_settings` (l'interrupteur de l'étape compris), et
+        un champ qui ne fait que commander une condition y est PORTÉ, caché (`carried_names`) : le
+        nœud ne montre et l'exécuteur n'écrit que les réglages de l'étape."""
         from wama.common.services.process_pipeline import APP_PIPELINES, _load_declarations
-        from wama.common.utils.param_schema import schema_for_app, scoped_names
+        from wama.common.utils.param_schema import carried_names, schema_for_app, scoped_names
         from wama.studio.services.node_params import node_schema
         _load_declarations()
         measured = 0
@@ -293,9 +296,12 @@ class AProcessNodeIsTheStepOfItsCardTest(TestCase):
                 if schema is None:
                     continue          # étape hors catalogue (le process « Sortie » commun)
                 shown = {p['name'] for p in schema['params']} & app_names
+                hidden = {p['name'] for p in schema['params'] if p.get('type') == 'hidden'}
+                scope = pipeline.gear_settings(process)
                 with self.subTest(step=f'{app}.{process.key}'):
-                    self.assertEqual(set(scoped_names(app_schema, pipeline.step_settings(process))),
-                                     shown)
+                    self.assertEqual(set(scoped_names(app_schema, scope)), shown)
+                    self.assertLessEqual(set(carried_names(app_schema, scope)), hidden,
+                                         'a mere command is carried, hidden — never shown nor written')
                 measured += 1
         self.assertGreater(measured, 15, 'non-vacuité : les étapes des pipelines d’app')
 

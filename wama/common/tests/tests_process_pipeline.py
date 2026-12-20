@@ -1156,6 +1156,26 @@ class WhatTheCardShowsTest(TestCase):
         self.assertIn('lyrics', [p for p in pipeline.graph()['nodes']
                                  if p['id'] == 'write'][0]['process']['writes'])
 
+    def test_the_scope_of_a_step_gear_holds_its_switch_but_a_switch_alone_makes_no_gear(self):
+        """2026-12-20 : the gear of a step is scoped to its settings AND its switch (`gear_settings`
+        → `data-only`) — every other command is carried, not shown (`carried_names`). A step whose
+        only setting is its switch gets no gear : the band already holds its checkbox."""
+        from django.template.loader import render_to_string
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('render', label='Rendu', watched=('duration',)),
+            ProcessSpec('summary', label='Résumé', depends_on=('render',), degree='optional',
+                        toggle='wants_summary', watched=('summary_type',)),
+            ProcessSpec('level', label='Niveau', depends_on=('render',), degree='optional',
+                        toggle='wants_level'),
+        ), label='Demo')
+        self.assertEqual(('summary_type', 'wants_summary'), pipeline.gear_settings(pipeline.spec('summary')))
+        self.assertEqual(('duration',), pipeline.gear_settings(pipeline.spec('render')))
+        item = _Element(status=JOB_PENDING, wants_summary=True, wants_level=True)
+        rows = list(pipeline.card_rows(item))
+        html = render_to_string('common/_card_processes.html', {'processes': rows, 'card_id': 7})
+        self.assertRegex(html, r'data-process="summary" data-only="summary_type,wants_summary"')
+        self.assertNotRegex(html, r'data-process="level" data-only=', 'a switch alone : no gear')
+
     # ── the switch of an optional process (3.2) and non-file outputs ───────────────────────────
     def _with_an_option(self):
         return AppPipeline('demo_pipeline', (

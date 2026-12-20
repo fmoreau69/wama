@@ -182,8 +182,10 @@
   registerRenderer('hidden', function (p, api) {
     const v = api.value;
     const many = Array.isArray(v);
+    // `carried` (2026-12-20) : la commande d'une condition, PORTÉE par la ⚙ d'une étape sans être
+    // l'un de ses réglages (`scopedSchema`) — lue par les conditions, jamais postée (`read`).
     return '<input type="hidden" id="' + api.id + '" ' + api.idAttr +
-      (many ? ' data-any-of="1"' : '') +
+      (many ? ' data-any-of="1"' : '') + (p.carried ? ' data-carried="1"' : '') +
       ' value="' + esc(many ? v.join('|') : (v != null ? v : '')) + '">';
   }, { standalone: true, noRow: true });
 
@@ -2994,7 +2996,7 @@
       var url = EFFECT_URL + encodeURIComponent(p.effect_source) + '/';
       var slider = container.querySelector('#' + CSS.escape(perCtx(p.dom_id, ctx) || ('wp-' + ctx + '-' + p.name)));
       if (!slider || !global.fetch) return;
-      var carriers = (schema || []).filter(function (q) { return q.type === 'hidden' && q.name; });
+      var carriers = (schema || []).filter(function (q) { return q.type === 'hidden' && q.name && !q.carried; });
       function tell(write, atRender) {
         var asked = String(slider.value);
         var query = carriers.map(function (q) {
@@ -3798,6 +3800,7 @@
     // radios : une seule valeur par nom ; on prend la cochée.
     container.querySelectorAll('[name],[data-param]').forEach(function (el) {
       if (el.dataset && el.dataset.unset) return;   // tenu : affiché, jamais posté (`holdField`)
+      if (el.dataset && el.dataset.carried) return; // porté pour une condition (`scopedSchema`)
       const n = el.getAttribute('name') || el.getAttribute('data-param');
       if (el.type === 'radio') { if (el.checked) out[n] = el.value; }
       else out[n] = _fieldValue(el);
@@ -3997,7 +4000,19 @@
         });
       });
     }
-    return (schema || []).filter(function (p) { return p.type === 'hidden' || wanted[p.name]; });
+    // Un champ qui ne fait que COMMANDER une condition n'est pas un réglage de ce process : il est
+    // PORTÉ, caché, à la valeur de la card — la condition se juge comme sur la ⚙ entière —, ni montré
+    // ni posté (`carried`, 2026-12-20, Fabien : « les modales de réglage des sous-process ne sont
+    // censées porter que les réglages relatifs au sous-process sélectionné. Celle du rendu comporte
+    // tous les réglages » — la condition du curseur de qualité du composer nomme l'interrupteur et
+    // le modèle de CHAQUE étape). Jumeau serveur : `param_schema.carried_names`.
+    const own = {};
+    (names || []).forEach(function (n) { own[n] = true; });
+    return (schema || []).filter(function (p) { return p.type === 'hidden' || wanted[p.name]; })
+      .map(function (p) {
+        return (p.type === 'hidden' || own[p.name])
+          ? p : Object.assign({}, p, { type: 'hidden', carried: true });
+      });
   }
 
   function scopedGroups(groups, schema) {
