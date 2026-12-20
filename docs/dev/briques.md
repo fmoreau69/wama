@@ -157,7 +157,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
 
 - **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
-- **API publique** (70) :
+- **API publique** (73) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
   - `configure_cuda_process_when_torch_loads() -> None` — Le plafond CUDA du processus, posé au PREMIER IMPORT de torch plutôt qu'au démarrage
   - `capped_child_env(env: dict | None=None) -> dict` — L'environnement d'un SOUS-PROCESSUS Python qui charge torch, avec le plafond CUDA du
@@ -167,6 +167,9 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `reserve_vram(owner: str, gb: float, *, allocated: bool | str=False, expires_in_s: float | None=None) -> bool` — Déclare que `owner` détient `gb` de VRAM. Écrase la ligne existante du même
   - `release_reservation(owner: str) -> bool` — Libère la RÉSERVATION de `owner` dans le registre Redis. Sans effet s'il n'en avait pas.
   - `vram_reservation(owner: str, gb: float)` — Réserve `gb` pour la DURÉE d'un bloc, puis libère — y compris si le bloc lève.
+  - `cpu_places() -> int` — Le nombre de calculs CPU admis en même temps : `WAMA_CPU_PLACES`, sinon les cœurs du
+  - `cpu_holders() -> dict[str, float]` — Les places TENUES : `{détenteur: instant d'admission}`, les lignes mortes retirées.
+  - `cpu_place(label: str)` — Tient une place CPU le temps d'un bloc — attend qu'une se libère, la rend même si le bloc
   - `reservations(exclude: str | None=None) -> dict[str, float]` — Réservations VIVANTES (Go par owner). Les lignes plus vieilles que
   - `reserved_gb(exclude: str | None=None) -> float` — Total BRUT réservé, tous détenteurs et process confondus (sauf `exclude`).
   - `line_age_s(owner: str) -> float | None` — Secondes depuis le PREMIER dépôt de la ligne de `owner` (`_LOADED_KEY` : son chargement,
@@ -2587,7 +2590,7 @@ Un worker publie plusieurs vues du même instant (`publish_partial(variant=, lab
   - `at_version(request, app_name, instance)` — `(élément, None)` — l'élément tel qu'il était à la version `?version=N` (`revisions.item_at`,
   - `unified_marks(request, app_name: str, pk)` — Les PISTES de marques d'un élément, pour la PAGE — la zone temporelle sous son aperçu
   - `unified_marks_edit(request, app_name: str, pk)` — Un GESTE d'une card sur une piste d'un de ses fichiers d'entrée — masquer un segment, le
-  - `card_active(request, app_name: str, pk)` — ACTIVER ou DÉSACTIVER une card dans ce qui la compose (2026-12-01, décision de Fabien : « on
+  - `card_active(request, app_name: str, pk)` — ACTIVER ou DÉSACTIVER une card dans ce qui la contient (2026-12-01, décision de Fabien : « on
   - `unified_preview(request, app_name: str, pk: int)` — Unified preview endpoint for any registered app.
   - `with_playback_copy(data, request)` — Une vidéo que le navigateur ne lit pas — ou un audio qu'il ne POSITIONNE pas juste, un MP3
   - `register_app_preview(app_name: str, model_class, file_field: str='input_file', user_field: str='user', duration_field: str=None, width_field: str=None, height_…` — Convenience function to register an app with common field patterns.
@@ -2974,7 +2977,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `get_item_history(user, app: str, pk: int, limit: int=50, offset: int=0) -> dict` — The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
   - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
-  - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
+  - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
@@ -3531,7 +3534,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (64) :
+- **API publique** (65) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3579,6 +3582,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ProcessRun(models.Model)` — La LIGNE D'EXÉCUTION d'un process : « tel process, pour telle card, dans tel état » —
   - `class BatchSettings(models.Model)` — Les réglages de RÉFÉRENCE d'un lot — ce que la card mère tient (`MODES_QUEUE_UX §5ter`,
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
+  - `class BatchActivity(models.Model)` — Les cards qu'un LOT laisse de côté — ses membres DÉSACTIVÉS (2026-12-20, décision de Fabien :
   - `class PipelineExtension(models.Model)` — Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
   - `class SettingTrack(models.Model)` — La PISTE d'un réglage d'une card : ses IMAGES CLÉS (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①,
   - `class CardGesture(models.Model)` — Un GESTE de l'HISTORIQUE d'une card (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du
@@ -4528,17 +4532,21 @@ Un connecteur par base (OpenAlex, Crossref, HAL, arXiv) derrière UN contrat : u
 - **API publique** (1) :
   - `static_v(path)` — URL statique + `?v=<mtime>` pour casser le cache navigateur au changement.
 
-### Card désactivée (active / inactive dans ce qui la compose)
+### Card désactivée (active / inactive dans ce qui la contient)
 
-Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active` — par l'écrivain de réglages déclaré, `write_element_settings`, et il faut pouvoir modifier la card source), LU sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition d'un lot), l'export d'un lot
+Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active` — par l'écrivain de réglages déclaré, `write_element_settings`, et il faut pouvoir modifier la card source), LU sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. GÉNÉRALISÉ le 2026-12-20 (Fabien : « partout et pour toutes les cards, même imbriquées », l'activation PORTÉE PAR LE LOT) : une card qui n'est pas une partie composée a pour contenant son LOT, qui retient ses membres désactivés (`BatchActivity`, adressée comme `BatchSettings` — UNE vérité par card : la source si elle compose, sinon le lot) ; une card dérivée d'une source désactivée l'est aussi ; « Tout lancer » et le ▶ du lot sautent les désactivées (`active_only`), comme le plan et les cycles du lot ; gestes de sélection « Désactiver (N) », « Réactiver (N) », « Activer seulement la sélection » (`set_many`, `keep_only`) — jamais l'effet de bord d'un autre geste. ⏳ les calques (la composition d'un lot), l'export d'un lot, une card hors de tout lot (refus nommé)
 
 - **Domicile** : `wama/common/services/card_activity.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce que sa card source COMPOSE — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 », revue le 2026-12-02.
-- **API publique** (4) :
+- **API publique** (8) :
   - `composing_setting(card) -> tuple` — `(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
-  - `is_active(card) -> bool` — La card est-elle active dans ce que sa source compose ? Son nom (rôle ou libellé) absent du
-  - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées.
-  - `set_active(card, active: bool) -> bool` — Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté —
+  - `is_active(card, _depth: int=0) -> bool` — La card est-elle active ? Active dans son contenant (le réglage de la source qui compose ses
+  - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées — les lots lus en UNE
+  - `active_only(items) -> list` — `items` sans ses cards désactivées, dans leur ordre — ce que lancent « Tout lancer » et le
+  - `forget(lot) -> int` — Le lot disparaît : ce qu'il laissait de côté aussi (appelé avec `batch_settings.forget`).
+  - `set_active(card, active: bool) -> bool` — Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
+  - `set_many(cards, active: bool) -> int` — Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
+  - `keep_only(cards) -> int` — « Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
 
 ### Chemins média
 
@@ -5581,7 +5589,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (64) :
+- **API publique** (65) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -5629,6 +5637,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ProcessRun(models.Model)` — La LIGNE D'EXÉCUTION d'un process : « tel process, pour telle card, dans tel état » —
   - `class BatchSettings(models.Model)` — Les réglages de RÉFÉRENCE d'un lot — ce que la card mère tient (`MODES_QUEUE_UX §5ter`,
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
+  - `class BatchActivity(models.Model)` — Les cards qu'un LOT laisse de côté — ses membres DÉSACTIVÉS (2026-12-20, décision de Fabien :
   - `class PipelineExtension(models.Model)` — Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
   - `class SettingTrack(models.Model)` — La PISTE d'un réglage d'une card : ses IMAGES CLÉS (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①,
   - `class CardGesture(models.Model)` — Un GESTE de l'HISTORIQUE d'une card (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du
@@ -5844,7 +5853,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `get_item_history(user, app: str, pk: int, limit: int=50, offset: int=0) -> dict` — The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
   - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
-  - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
+  - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
