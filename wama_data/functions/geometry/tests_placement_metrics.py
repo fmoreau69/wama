@@ -189,6 +189,40 @@ class OffRoadByRangeTest(SimpleTestCase):
         self.assertEqual(off_road_by_range(obs)[:2], out.df.to_dict('records')[:2])   # tranches peuplées
 
 
+class ReferenceGapTest(SimpleTestCase):
+    """Métrique #8 (2026-12-20) : écart d'un point au bord d'un marquage de référence, sa part le long
+    du rayon de la caméra, et leur résumé par tranche de portée."""
+    SQUARE = [[(10.0, -2.0), (14.0, -2.0), (14.0, 2.0), (10.0, 2.0)]]   # bord proche à 10 m à l'est
+
+    def test_the_gap_is_to_the_nearest_edge_and_signed_along_the_ray(self):
+        from wama_data.functions.geometry.placement_metrics import reference_gap
+        short = reference_gap((9.0, 0.0), (0.0, 0.0), self.SQUARE)     # placé 1 m trop près
+        self.assertEqual((1.0, 1.0), tuple(round(v, 6) for v in short))
+        inside = reference_gap((11.0, 0.0), (0.0, 0.0), self.SQUARE)   # dedans : 1 m du bord proche
+        self.assertEqual((1.0, -1.0), tuple(round(v, 6) for v in inside))
+        aside = reference_gap((12.0, 3.0), (12.0, 10.0), self.SQUARE)  # vu du nord : le rayon descend
+        self.assertEqual((1.0, 1.0), tuple(round(v, 6) for v in aside))
+        self.assertIsNone(reference_gap((30.0, 0.0), (0.0, 0.0), self.SQUARE, max_gap_m=8.0))
+        self.assertIsNone(reference_gap((1.0, 0.0), (0.0, 0.0), []))
+
+    def test_the_bands_give_median_p90_and_radial_where_seen(self):
+        import pandas as pd
+        from wama.common.catalog.data_types import DataType, TypedFrame
+        from wama_data.functions.geometry.placement_metrics import (reference_gap_by_range,
+                                                                     reference_gap_frame)
+        obs = [(3.0, 1.0, 1.0), (3.0, 3.0, -2.0), (3.0, 2.0, 0.5), (15.0, 0.5, 0.0), (50.0, 9.0, 9.0),
+               (None, 1.0, 1.0)]
+        bands = reference_gap_by_range(obs)
+        self.assertEqual((3, 2.0, 0.5), (bands[0]['n'], bands[0]['gap_p50_m'], bands[0]['radial_p50_m']))
+        self.assertAlmostEqual(2.8, bands[0]['gap_p90_m'], places=6)
+        self.assertEqual((0, None), (bands[1]['n'], bands[1]['gap_p50_m']))
+        self.assertEqual(1, bands[3]['n'])
+        self.assertEqual(sum(b['n'] for b in bands), 4, 'hors des tranches et portée inconnue écartées')
+        out = reference_gap_frame(TypedFrame(pd.DataFrame(obs[:4], columns=['range_m', 'gap_m', 'radial_m']),
+                                             DataType.TABLE))
+        self.assertEqual(reference_gap_by_range(obs[:4])[0], out.df.to_dict('records')[0])
+
+
 class RangeBiasTest(SimpleTestCase):
     """Métrique #4 (2026-10-05) : biais de distance par portée, arbitré par « un garé ne bouge pas »."""
 

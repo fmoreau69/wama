@@ -1,0 +1,70 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "indicator",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Un point de contact de marquage par ligne : portée depuis sa caméra (m), écart au bord du marquage de référence (m), part radiale (m, > 0 : la caméra place trop près).",
+        "group": "travail",
+        "key": "observations",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "range_m",
+          "gap_m",
+          "radial_m"
+        ]
+      }
+    ],
+    "key": "reference_gap_by_range",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par tranche de portée : écart médian et p90 au bord de la référence, part radiale médiane (signe = trop près / trop loin).",
+        "key": "bands",
+        "optional": false,
+        "produced_fields": [
+          "lo",
+          "hi",
+          "n",
+          "gap_p50_m",
+          "gap_p90_m",
+          "radial_p50_m"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "geometry",
+      "placement-quality",
+      "ab-metric",
+      "ground-truth",
+      "markings"
+    ]
+  },
+  "description": "Mesure, contre une vérité indépendante des caméras (marquages segmentés sur une orthophoto), l'écart des marquages vus par une caméra et placés en monde : écart au bord du marquage de référence et sa part le long du rayon de la caméra, par tranche de portée. Sépare l'erreur de la pose (commune aux caméras) de celle d'une caméra (qui croît avec la portée).",
+  "key": "reference_gap_by_range",
+  "manifest_kind": "function",
+  "name": "Écart à une référence géoréférencée, par portée",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:reference_gap_by_range",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

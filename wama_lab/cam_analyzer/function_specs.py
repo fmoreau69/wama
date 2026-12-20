@@ -511,6 +511,26 @@ _spec('ortho_recalage', 'Recalage absolu ortho', "Segmente les passages piétons
                         uncertainty={'model': 'declared',
                                      'note': 'dispersion par intersection dans le rapport'},
                         derived_from=['orthophoto', 'segmentation'])])
+_spec('marking_control', 'Contrôle des caméras (passages piétons IGN)',
+      "Métrique #8, la seule à vérité INDÉPENDANTE des caméras (2026-12-20) : pour chaque caméra qui "
+      "porte des passages piétons SAM3 (`sam3_positions` du profil), bord de contact projeté par SA "
+      "calibration et placé en monde, confronté au bord du même passage segmenté sur l'orthophoto, par "
+      "tranche de portée, sous deux poses de la navette (GPS sans recalage, recalée par la voie). Une "
+      "erreur de pose se lit sur toutes les caméras et baisse avec le recalage ; une erreur de caméra lui "
+      "est propre et croît avec la portée. Calcul via la brique commune WAMA Data "
+      "`geometry.reference_gap_by_range` (pure). Mesure seule : rien ne la lit dans la chaîne.",
+      FC.INDICATOR, 'cam_analyzer.tasks:compute_marking_control_task',
+      ['geo', 'placement-quality', 'ab-metric', 'ground-truth'],
+      inputs=[PortSpec('markings', DT.DETECTIONS, required_fields=['label', 'polygon'],
+                       description="Passages piétons SAM3 de chaque caméra, en coordonnées image."),
+              PortSpec('recalage', DT.SCALAR, required_fields=['de_m', 'dn_m'], group='reference',
+                       description="Passages segmentés sur l'orthophoto par `ortho_recalage` "
+                                   "(`ortho_markings`) : la référence.")],
+      outputs=[PortSpec('marking_control', DT.TABLE,
+                        produced_fields=['cameras', 'windows_with_ortho', 'tracks'],
+                        description="Par caméra et par pose, une ligne par tranche de portée : écart "
+                                    "médian et p90 au bord du passage de référence, part radiale "
+                                    "médiane (> 0 : la caméra place trop près). PLUS BAS = MEILLEUR.")])
 _spec('ortho_correction', 'Correction de trajectoire (ortho)',
       "CALCULE les ancres de correction tirées du recalage mesuré ; la bascule ⚑ ortho_correction "
       "choisit à la lecture de les appliquer (serveur : `ego_pose.effective_gps_track` ; affichage : "

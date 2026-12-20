@@ -68,6 +68,14 @@ Métrique #7 — **mobiles HORS de la chaussée, par portée** (`off_road_by_ran
   approximation (largeur supposée, parkings, entrées) : la marge l'absorbe, et l'on compare des
   variantes entre elles, jamais à zéro.
 
+Métrique #8 — **écart à une RÉFÉRENCE géoréférencée, par portée** (`reference_gap_by_range`,
+  2026-12-20) : la seule de ces métriques qui a une vérité, indépendante des caméras. Un marquage au
+  sol vu par une caméra (son bord de contact) et le même marquage segmenté sur une orthophoto doivent
+  coïncider : l'écart au bord du polygone de référence le plus proche, et sa part le long du rayon de
+  la caméra (> 0 : la caméra place trop près), par tranche de portée. Une erreur de POSE de la
+  plateforme se lit sur toutes les caméras et baisse quand la pose est corrigée ; une erreur de CAMÉRA
+  lui est propre et croît avec la portée. Née du diagnostic de la caméra droite du cam_analyzer.
+
 Pur (numpy) : le cœur `track_position_spread` ne dépend ni de Django ni de pandas et se teste
 hors serveur. Le wrapper `placement_spread` (FunctionSpec) l'adapte à un `TypedFrame`.
 """
@@ -360,6 +368,51 @@ def off_road_by_range(observations, *, bins=OFF_ROAD_BINS, margin_m=0.5, far_mar
                                       if vals else None),
                     'side_p50_m': round(float(np.median(vals)), 2) if vals else None,
                     'off_p90_m': round(float(np.percentile(off, 90)), 2) if off else None})
+    return out
+
+
+#: Tranches de portée (m) de la métrique #8 : un marquage au sol ne se voit que près.
+REFERENCE_GAP_BINS = ((2.0, 5.0), (5.0, 8.0), (8.0, 12.0), (12.0, 20.0), (20.0, 40.0))
+
+
+def reference_gap(point, camera, polygons, *, max_gap_m=8.0):
+    """Écart d'un point placé au BORD du polygone de référence le plus proche — cœur pur de la
+    métrique #8. `point` et `camera` = (est, nord) en mètres, `polygons` = [[(est, nord), …], …].
+    Rend (écart (m), part le long du rayon caméra → point (m)) ou None au-delà de `max_gap_m` (autre
+    marquage, fausse détection). Radial > 0 : la référence est PLUS LOIN que le point — la caméra
+    place trop près."""
+    e, n = point
+    best = None
+    for poly in polygons:
+        for (ae, an), (be, bn) in zip(poly, list(poly[1:]) + list(poly[:1])):
+            dx, dy = be - ae, bn - an
+            length2 = dx * dx + dy * dy
+            u = 0.0 if length2 == 0 else max(0.0, min(1.0, ((e - ae) * dx + (n - an) * dy) / length2))
+            qe, qn = ae + u * dx, an + u * dy
+            gap = float(np.hypot(e - qe, n - qn))
+            if best is None or gap < best[0]:
+                best = (gap, qe, qn)
+    if best is None or best[0] > max_gap_m:
+        return None
+    ux, uy = e - camera[0], n - camera[1]
+    norm = float(np.hypot(ux, uy)) or 1.0
+    return best[0], ((best[1] - e) * ux + (best[2] - n) * uy) / norm
+
+
+def reference_gap_by_range(observations, *, bins=REFERENCE_GAP_BINS):
+    """Écarts à la référence par tranche de portée. `observations` = [(portée (m), écart (m),
+    radial (m))]. Rend [{'lo', 'hi', 'n', 'gap_p50_m', 'gap_p90_m', 'radial_p50_m'}, …] — vides
+    (`n` = 0, valeurs None) là où rien n'a été vu."""
+    observations = list(observations)
+    out = []
+    for lo, hi in bins:
+        rows = [(float(g), float(r)) for rng, g, r in observations
+                if rng is not None and g is not None and lo <= rng < hi]
+        gaps = [g for g, _ in rows]
+        out.append({'lo': lo, 'hi': hi, 'n': len(rows),
+                    'gap_p50_m': round(float(np.median(gaps)), 2) if rows else None,
+                    'gap_p90_m': round(float(np.percentile(gaps, 90)), 2) if rows else None,
+                    'radial_p50_m': round(float(np.median([r for _, r in rows])), 2) if rows else None})
     return out
 
 
@@ -907,6 +960,41 @@ OFF_ROAD_SPEC = register(FunctionSpec(
     ],
     cost={'cpu_bound': True},
     fn=off_road_frame,
+))
+
+
+def reference_gap_frame(observations: TypedFrame) -> TypedFrame:
+    """Wrapper FunctionSpec de la métrique #8 : une ligne par tranche de portée."""
+    import pandas as pd
+    df = observations.df
+    res = reference_gap_by_range(zip(df['range_m'], df['gap_m'], df['radial_m']))
+    return TypedFrame(pd.DataFrame(res), DataType.TABLE)
+
+
+REFERENCE_GAP_SPEC = register(FunctionSpec(
+    key='reference_gap_by_range',
+    name='Écart à une référence géoréférencée, par portée',
+    description="Mesure, contre une vérité indépendante des caméras (marquages segmentés sur une "
+                "orthophoto), l'écart des marquages vus par une caméra et placés en monde : écart au bord "
+                "du marquage de référence et sa part le long du rayon de la caméra, par tranche de "
+                "portée. Sépare l'erreur de la pose (commune aux caméras) de celle d'une caméra (qui "
+                "croît avec la portée).",
+    category=FunctionCategory.INDICATOR,
+    tags=['geometry', 'placement-quality', 'ab-metric', 'ground-truth', 'markings'],
+    inputs=[
+        PortSpec('observations', DataType.TABLE, required_fields=['range_m', 'gap_m', 'radial_m'],
+                 description="Un point de contact de marquage par ligne : portée depuis sa caméra (m), "
+                             "écart au bord du marquage de référence (m), part radiale (m, > 0 : la "
+                             "caméra place trop près)."),
+    ],
+    outputs=[
+        PortSpec('bands', DataType.TABLE,
+                 produced_fields=['lo', 'hi', 'n', 'gap_p50_m', 'gap_p90_m', 'radial_p50_m'],
+                 description="Une ligne par tranche de portée : écart médian et p90 au bord de la "
+                             "référence, part radiale médiane (signe = trop près / trop loin)."),
+    ],
+    cost={'cpu_bound': True},
+    fn=reference_gap_frame,
 ))
 
 

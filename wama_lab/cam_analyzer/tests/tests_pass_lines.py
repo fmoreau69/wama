@@ -275,3 +275,57 @@ class PassLinesTest(TestCase):
             views.delete_session(req, new.id)
         self.assertFalse(ProcessRun.objects.filter(object_id=str(new_id)).exists())
         self.assertTrue(process_runs.lines(self.session).exists(), "l'original garde les siennes")
+
+    def test_the_camera_control_measures_each_camera_on_both_shuttle_tracks_through_its_pass(self):
+        """Passe « Contrôle des caméras » (2026-12-20) : chaque caméra à passages SAM3 confrontée aux
+        passages de l'orthophoto. Navette immobile vers le nord ; chaque caméra voit son passage à
+        10 m. Le passage de l'avant est 1 m plus loin ; celui de la droite 3 m plus loin, mais à 1 m
+        avec la pose recalée de 2 m vers l'est. La passe range le résultat, le résumé lisible et l'état."""
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.models import DetectionFrame
+        from wama_lab.cam_analyzer.utils import marking_world, ortho_markings
+        right = CameraView.objects.create(session=self.session, position='right',
+                                          video_file='cam_analyzer/test/right.mp4')
+        m_lon = 111320.0 * 0.7071067811865476
+
+        def square(e0, e1, n0, n1):
+            return {'poly_latlon': [[45.0 + n / 111320.0, 5.0 + e / m_lon]
+                                    for e, n in ((e0, n0), (e1, n0), (e1, n1), (e0, n1))]}
+        self.session.intersection_windows = [{'t_enter': 0.0, 't_exit': 10.0, 'lat': 45.0, 'lon': 5.0}]
+        self.session.results_summary = {
+            'ortho_markings': {'0': [square(-5, 5, 11, 15), square(13, 17, -5, 5)]},
+            'lane_map_recalage': {'track': [{'ts': float(t), 'de_m': 2.0, 'dn_m': 0.0} for t in range(11)]}}
+        self.session.save()
+        for cam in (self.front, right):
+            DetectionFrame.objects.create(camera=cam, frame_number=1, timestamp=5.0, detections=[
+                {'type': 'sam3_marking', 'label': 'crossing', 'polygon': [[10, 200], [60, 200], [60, 150]]}])
+        track = [{'lat': 45.0, 'lon': 5.0, 'ts': float(t), 'heading': 0.0} for t in range(11)]
+        gp = mock.Mock()
+        gp.project.return_value = (0.0, 10.0)                 # 10 m devant la caméra
+        geometry = {'front': {'yaw': 0.0, 'mount': (0.0, 0.0)}, 'right': {'yaw': 90.0, 'mount': (0.0, 0.0)}}
+        with mock.patch('wama_lab.cam_analyzer.utils.ego_pose.effective_gps_track', return_value=track), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.camera_geometry',
+                           return_value=geometry), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.antenna_offset',
+                           return_value=(0.0, 0.0)), \
+                mock.patch.object(marking_world, '_projector_for', return_value=(gp, True)), \
+                mock.patch.object(tasks, 'close_old_connections'), \
+                mock.patch.object(tasks, '_console'):
+            tasks.compute_marking_control_task.run(str(self.session.id))
+        self.session.refresh_from_db()
+        control = self.session.results_summary['marking_control']
+
+        def near_band(pos, track_name):
+            band = control['cameras'][pos]['tracks'][track_name][2]   # 8-12 m
+            return band['n'] > 0, band['gap_p50_m'], band['radial_p50_m']
+        self.assertEqual(near_band('front', 'gps'), (True, 1.0, 1.0))
+        self.assertEqual(near_band('front', 'lane'), (True, 1.0, 1.0))
+        self.assertEqual(near_band('right', 'gps'), (True, 3.0, 3.0))
+        self.assertEqual(near_band('right', 'lane'), (True, 1.0, 1.0))
+        self.assertEqual((True, False), (control['cameras']['front']['calibrates'],
+                                         control['cameras']['right']['calibrates']))
+        line = self.line('marking_control')
+        self.assertEqual(line.status, JOB_SUCCESS)
+        self.assertEqual(line.output_summary['cameras'], ['front', 'right'])
+        self.assertIn('right, recalée par la voie : 8-12 m 1.0', line.output_summary['lines'])
+        self.assertEqual(ortho_markings.CONTROL_MAX_RANGE_M, 40.0)

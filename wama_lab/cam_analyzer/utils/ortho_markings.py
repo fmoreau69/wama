@@ -175,6 +175,126 @@ PASS_LATERAL_M = 6.0
 PASS_MIN_OBS = 5
 
 
+def ortho_polygons(ortho, window_index, to_local):
+    """Passages piétons segmentés sur l'orthophoto pour une fenêtre (`results_summary
+    ['ortho_markings']`), en repère local (est, nord) — polygones d'au moins 3 sommets."""
+    polys = [[to_local(p[0], p[1]) for p in oc.get('poly_latlon') or []]
+             for oc in ortho.get(str(window_index)) or ortho.get(window_index) or []]
+    return [p for p in polys if len(p) >= 3]
+
+
+#: Portée maximale du contrôle des caméras (m) : au-delà, aucun marquage ne se voit au sol.
+CONTROL_MAX_RANGE_M = 40.0
+
+
+def camera_marking_control(session, positions=None):
+    """Contrôle de CHAQUE caméra par les passages piétons de l'orthophoto (2026-12-20, diagnostic de
+    la caméra droite ; métrique #8, `placement_metrics.reference_gap_by_range`).
+
+    Pour chaque caméra qui porte des passages SAM3 : bord de contact (`contact_points`), projeté par
+    SA calibration (`marking_world._projector_for`), placé en monde par DEUX poses de la navette —
+    `gps` (trace effective sans recalage par la voie NI ortho : la référence n'est pas lue pour
+    placer ce qu'elle juge) et `lane` (la même, recalée par la voie, si le calcul existe) — puis
+    confronté au bord du passage ortho le plus proche. Une erreur de pose se lit sur toutes les
+    caméras et baisse de `gps` à `lane` ; une erreur de caméra lui est propre et croît avec la portée.
+    La caméra qui calibre (`SAM3_CALIBRATION_POSITION`) est mesurée aussi, marquée : son écart est ce
+    que le recalage ortho mesure déjà, pas un contrôle indépendant.
+
+    Rend {'cameras': {position: {'calibrates', 'frames', 'detections', 'tracks': {pose: [tranches]}}},
+    'windows_with_ortho', 'tracks'} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses
+    de la navette jouées : `gps`, et `lane` quand le recalage par la voie est calculé)."""
+    from wama_data.functions.geometry.placement_metrics import (reference_gap,
+                                                                 reference_gap_by_range)
+    from ..models import DetectionFrame
+    from .ego_pose import apply_lane_map_correction, effective_gps_track
+    from .marking_world import _LABEL_KIND, _projector_for, contact_points
+    from .pass_tracking import CAMERA_POSITIONS, SAM3_CALIBRATION_POSITION
+    from .prediction_adapter import (make_local_frame, shuttle_trajectory, antenna_offset,
+                                     camera_geometry, ego_to_world, _shuttle_pose_at,
+                                     video_to_gps_time)
+    rs = session.results_summary or {}
+    ortho = rs.get('ortho_markings') or {}
+    if not ortho:
+        return {'reason': 'aucun passage ortho segmenté (lancer « Recalage ortho »)'}
+    base = effective_gps_track(session, lane_map=False)
+    if len(base) < 2:
+        return {'reason': 'trace GPS absente'}
+    tracks = {'gps': base}
+    lane_rows = (rs.get('lane_map_recalage') or {}).get('track') or []
+    if lane_rows:
+        tracks['lane'] = apply_lane_map_correction(base, lane_rows)
+    to_local = make_local_frame(base)
+    trajs = {k: shuttle_trajectory(t, to_local, antenna=antenna_offset(session)) for k, t in tracks.items()}
+    windows = session.intersection_windows or []
+    polys_by_window = {}
+    for wi, w in enumerate(windows):
+        polys = ortho_polygons(ortho, wi, to_local)
+        if polys and w.get('t_enter') is not None and w.get('t_exit') is not None:
+            polys_by_window[wi] = polys
+    geo = camera_geometry(session)
+    wanted = [p for p in CAMERA_POSITIONS if positions is None or p in positions]
+    cameras = {}
+    for cam in sorted(session.cameras.filter(position__in=wanted),
+                      key=lambda c: CAMERA_POSITIONS.index(c.position)):
+        g = geo.get(cam.position)
+        gp = _projector_for(cam, g)[0] if g else None
+        if gp is None:
+            cameras[cam.position] = {'reason': 'aucune calibration sol'}
+            continue
+        yaw, mnt = math.radians(g['yaw']), g.get('mount') or (0.0, 0.0)
+        obs = {k: [] for k in tracks}
+        frames = detections = 0
+        for wi, polys in polys_by_window.items():
+            w = windows[wi]
+            qs = (DetectionFrame.objects.filter(camera=cam, timestamp__gte=w['t_enter'],
+                                                timestamp__lte=w['t_exit'])
+                  .order_by('frame_number').only('detections', 'timestamp'))
+            for df in qs.iterator(chunk_size=500):
+                dets = [d for d in (df.detections or []) if d.get('type') == 'sam3_marking'
+                        and _LABEL_KIND.get((d.get('label') or d.get('class_name') or '').lower()) == 'crossing']
+                if not dets:
+                    continue
+                frames += 1
+                tg = video_to_gps_time(session, df.timestamp)
+                for d in dets:
+                    pts = contact_points(d, gp, yaw, mnt, max_range_m=CONTROL_MAX_RANGE_M)
+                    if not pts:
+                        continue
+                    detections += 1
+                    for k, traj in trajs.items():
+                        se, sn, sh = _shuttle_pose_at(traj, tg)
+                        camera_world = ego_to_world(se, sn, sh, mnt[0], mnt[1])
+                        for lat_v, lon_v in pts:
+                            gap = reference_gap(ego_to_world(se, sn, sh, lat_v, lon_v), camera_world, polys)
+                            if gap is not None:
+                                obs[k].append((math.hypot(lat_v - mnt[0], lon_v - mnt[1]), gap[0], gap[1]))
+        if not detections:
+            cameras[cam.position] = {'reason': 'aucun passage piéton SAM3 dans les fenêtres à référence'}
+            continue
+        cameras[cam.position] = {
+            'calibrates': cam.position == SAM3_CALIBRATION_POSITION, 'frames': frames,
+            'detections': detections,
+            'tracks': {k: reference_gap_by_range(v) for k, v in obs.items()}}
+    return {'cameras': cameras, 'windows_with_ortho': len(polys_by_window), 'tracks': list(tracks)}
+
+
+def control_lines(control) -> list:
+    """Le contrôle en lignes lisibles (console, info-bulle de la passe) : par caméra et par pose,
+    l'écart médian de chaque tranche de portée."""
+    names = {'gps': 'GPS sans recalage', 'lane': 'recalée par la voie'}
+    lines = []
+    for pos, cam in (control.get('cameras') or {}).items():
+        if cam.get('reason'):
+            lines.append(f"{pos} : {cam['reason']}")
+            continue
+        for track_name, bands in cam['tracks'].items():
+            cells = ' · '.join(f"{b['lo']:g}-{b['hi']:g} m {b['gap_p50_m']}" for b in bands if b['n'])
+            lines.append(f"{pos}{' (calibre)' if cam['calibrates'] else ''}, "
+                         f"{names.get(track_name, track_name)} : "
+                         f"{cells or 'aucun point'}")
+    return lines
+
+
 def measure_passes(session):
     """Écart LE LONG DE LA MARCHE, passage par passage, entre un passage piéton vu par la caméra
     avant et le même passage sur l'orthophoto (2026-10-01).
@@ -216,9 +336,7 @@ def measure_passes(session):
     yaw, mnt = math.radians(geo['yaw']), geo.get('mount') or (0.0, 0.0)
     passes = []
     for wi, w in enumerate(session.intersection_windows or []):
-        polys = [[to_local(p[0], p[1]) for p in oc.get('poly_latlon') or []]
-                 for oc in ortho.get(str(wi)) or ortho.get(wi) or []]
-        polys = [p for p in polys if len(p) >= 3]
+        polys = ortho_polygons(ortho, wi, to_local)
         if not polys or w.get('t_enter') is None or w.get('t_exit') is None:
             continue
         report['windows'] += 1

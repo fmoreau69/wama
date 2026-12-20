@@ -1064,6 +1064,16 @@ sous ⚑ `far_object_height`) reste donc à chercher dans le LOINTAIN, où aucun
 (aucun au-delà de 20 m) : un écart de tangage invisible à 12 m croît comme le carré de la portée. ⏳
 une référence lointaine pour la droite (façades IGN, rangées de garés), et la même mesure sur
 `4da52df3` (sa ligne SAM3 droite est en attente, même profil).
+✅ *Devenu une PASSE le 2026-12-20* (Fabien : « par la route du cam analyzer en ajoutant les étapes au
+pipeline », « l'UI qui doit aussi comporter ces étapes ») : « Contrôle des caméras (passages piétons
+IGN) », `marking_control`, étage CALCULS, après `sam3_markings`, `ortho_recalage` et
+`lane_map_recalage`. Pour chaque caméra déclarée en SAM3 au profil (les quatre sur le profil 4 depuis
+le même jour, SAM3 lancé sur toutes celles qui ne l'avaient pas), la mesure ci-dessus, sous les deux
+poses — `ortho_markings.camera_marking_control`, sur la brique pure WAMA Data
+`geometry.reference_gap_by_range` (métrique #8, la seule à vérité indépendante des caméras). Résultat
+dans `results_summary['marking_control']`, lignes lisibles à la console et dans l'info-bulle de la
+passe au panneau. Une MESURE : rien ne la lit dans la chaîne. ⏳ La jouer sur les deux sessions quand
+leurs SAM3 seront faits, et y lire gauche et arrière.
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la

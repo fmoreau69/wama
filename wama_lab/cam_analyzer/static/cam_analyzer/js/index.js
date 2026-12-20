@@ -1261,6 +1261,9 @@ document.addEventListener('DOMContentLoaded', function () {
         if (summary.count != null) lines.push(`Nombre : ${summary.count}`);
         if (summary.events_count != null) lines.push(`Évènements : ${summary.events_count}`);
         if (summary.scanned != null) lines.push(`Frames analysées : ${summary.scanned}`);
+        // Le résumé LISIBLE qu'une passe range elle-même (`lines`, 2026-12-20 — le contrôle des
+        // caméras y met ses écarts par portée) : montré tel quel, sans table par passe ici.
+        if (Array.isArray(summary.lines)) summary.lines.forEach(l => lines.push(String(l)));
         const params = p.parameters || {};
         const watched = Object.keys(params);
         if (watched.length) {

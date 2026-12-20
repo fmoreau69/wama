@@ -48,7 +48,7 @@ CROSSING_MAX_HALF_M = 4.0   # demi-longueur max d'un passage piéton dessiné (u
 CROSSING_ON_ROAD_M = 3.5    # un passage PARALLÈLE à la rue ne peut pas être sur la trajectoire
 
 
-def contact_points(det, gp, yaw_rad, mount, max_lateral_m=15.0):
+def contact_points(det, gp, yaw_rad, mount, max_lateral_m=15.0, max_range_m=MAX_RANGE_M):
     """Points de CONTACT AU SOL d'un marquage SAM3, en repère VÉHICULE (latéral droite, avant),
     origine = centre arrière : la caméra est replacée par son orientation et son montage.
 
@@ -57,7 +57,8 @@ def contact_points(det, gp, yaw_rad, mount, max_lateral_m=15.0):
     la PCA se verrouille sur l'axe du corridor (biais mesuré 2 itérations de suite). On garde, par
     colonne (8 paquets en u), le point le plus BAS : une profondeur par colonne → l'étendue restante
     est la vraie latérale. Partagé par l'agrégation monde et la mesure par passage du recalage ortho
-    (2026-10-01)."""
+    (2026-10-01) ; le contrôle des caméras (`ortho_markings.camera_marking_control`, 2026-12-20)
+    élargit `max_range_m` : la portée est ce qu'il mesure."""
     pts = det.get('polygon') or []
     if not pts and det.get('bbox'):
         b = det['bbox']
@@ -73,7 +74,7 @@ def contact_points(det, gp, yaw_rad, mount, max_lateral_m=15.0):
         if not xy:
             continue
         X, Y = xy
-        if not (MIN_RANGE_M <= Y <= MAX_RANGE_M) or abs(X) > max_lateral_m:
+        if not (MIN_RANGE_M <= Y <= max_range_m) or abs(X) > max_lateral_m:
             continue
         # caméra → véhicule (rotation yaw + montage)
         out.append((Y * math.sin(yaw_rad) + X * math.cos(yaw_rad) + mount[0],

@@ -51,6 +51,9 @@ MEASURED_NOT_DECLARED = {
     ('lane_map_recalage', 'lane_map_recalage'): 'effective_gps_track(lane_map=False) : sa propre correction',
     ('ortho_correction', 'ortho_recalage'): "effective_gps_track(ortho=False) : la mesure ne lit pas sa correction",
     ('ortho_correction', 'ortho_correction'): 'idem, `ortho=False`',
+    ('lane_map_recalage', 'marking_control'): "effective_gps_track(lane_map=False) : le contrôle des "
+                                              "caméras joue lui-même la pose recalée et celle qui ne l'est pas",
+    ('ortho_correction', 'marking_control'): 'idem, `lane_map=False` coupe aussi l’ortho',
     ('gps_latency', 'yolo_detect'): "l'analyse recalcule les FENÊTRES (passe « Fenêtres », déclarée)",
     ('gps_latency', 'yolopv2_lanes'): 'idem',
     ('sam3_homography', 'yolo_detect'): "distances géométriques de l'analyse (geometry_enabled) : "

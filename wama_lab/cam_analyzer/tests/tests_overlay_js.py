@@ -178,6 +178,33 @@ class GpsErrorLayerTest(SimpleTestCase):
         self.assertIsNone(self.at(0.5, rows='[{ts: 7, de_m: 1, dn_m: 1}]'))
 
 
+class PassTooltipLinesTest(SimpleTestCase):
+    """L'info-bulle d'une passe du panneau montre le résumé LISIBLE que la passe range elle-même
+    (`output_summary['lines']`, 2026-12-20 : le contrôle des caméras y met ses écarts par portée)."""
+
+    def setUp(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter le module')
+        self.ctx = MiniRacer()
+        self.ctx.eval('const passStatusLabel = (p) => p.status;')
+        self.ctx.eval(extract_function(SERVED_JS.read_text(encoding='utf-8'), '_formatPassTooltip'))
+
+    def tip(self, summary):
+        return self.ctx.eval('_formatPassTooltip(%s)' % json.dumps({'status': 'SUCCESS',
+                                                                    'output_summary': summary}))
+
+    def test_the_lines_a_pass_writes_follow_its_state(self):
+        tip = self.tip({'cameras': ['front', 'right'],
+                        'lines': ['front (calibre), GPS sans recalage : 8-12 m 2.11',
+                                  'right, recalée par la voie : 8-12 m 0.6']})
+        self.assertEqual(tip.split('\n'), ['État : SUCCESS', 'Caméras : front, right',
+                                           'front (calibre), GPS sans recalage : 8-12 m 2.11',
+                                           'right, recalée par la voie : 8-12 m 0.6'])
+        self.assertEqual(self.tip({'lines': 'pas une liste'}), 'État : SUCCESS')
+
+
 class UnifiedTrackMeasuresTest(SimpleTestCase):
     """⚑ track_speed_unified (2026-12-19, Fabien: one distance and one speed per object, whatever the
     camera): the labels read the object's WORLD position (the one of the top view) and its smoothed

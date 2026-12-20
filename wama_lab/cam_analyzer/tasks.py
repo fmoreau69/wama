@@ -3291,6 +3291,49 @@ def compute_ortho_correction_task(self, session_id: str):
 
 
 @shared_task(bind=True)
+def compute_marking_control_task(self, session_id: str):
+    """Passe « Contrôle des caméras (passages piétons IGN) » (2026-12-20, CALCUL, CPU) : chaque
+    caméra qui porte des passages SAM3 confrontée aux passages de l'orthophoto, par portée et sous
+    deux poses de la navette (`ortho_markings.camera_marking_control`, métrique #8). Une MESURE :
+    rien ne la lit dans la chaîne. Produit `results_summary['marking_control']`."""
+    close_old_connections()
+    from .models import AnalysisSession
+    from .utils.pass_tracking import mark_started, mark_completed, mark_failed
+    from .utils.ortho_markings import camera_marking_control, control_lines
+
+    session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
+    uid = session.user_id
+    try:
+        mark_started(session, 'marking_control', session.profile)
+        control = camera_marking_control(session)
+        if control.get('reason'):
+            mark_failed(session, 'marking_control', control['reason'])
+            _console(uid, f"Contrôle des caméras : {control['reason']}.")
+            return {'session_id': session_id, 'reason': control['reason']}
+        rs = session.results_summary or {}
+        rs['marking_control'] = control
+        session.results_summary = rs
+        session.save(update_fields=['results_summary'])
+        lines = control_lines(control)
+        measured = [p for p, c in control['cameras'].items() if not c.get('reason')]
+        mark_completed(session, 'marking_control', output_summary={
+            'cameras': measured, 'windows_with_ortho': control['windows_with_ortho'], 'lines': lines})
+        _console(uid, f"Contrôle des caméras par les passages IGN ({control['windows_with_ortho']} "
+                      f"fenêtres à référence) — écart médian au bord du passage, par portée :")
+        for line in lines:
+            _console(uid, f"  {line}")
+        return {'session_id': session_id, 'cameras': measured}
+    except Exception as e:
+        logger.error(f"compute_marking_control_task failed: {e}", exc_info=True)
+        try:
+            mark_failed(session, 'marking_control', str(e))
+            _console(uid, f"Contrôle des caméras : échec ({e})")
+        except Exception:
+            pass
+        return {'error': str(e), 'session_id': session_id}
+
+
+@shared_task(bind=True)
 def compute_indicators_task(self, session_id: str):
     """Passe INDICATEURS (CALCUL, CPU, re-jouable) : DÉRIVE les indicateurs de trafic des données
     déjà stockées, sans re-détecter — (a) tracks globaux 360° (continuité + hand-off), (b) TTC/PET

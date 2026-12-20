@@ -149,7 +149,8 @@ class SwitchPhotoPerPassTest(SimpleTestCase):
         self.assertNotIn('global_tracking', stale, "le tracking ne dépend pas de SAM3 (registre)")
 
     def test_the_lane_map_bias_stales_the_lane_map_pass(self):
-        self.assertEqual(self._stale({'gps_bias_kalman': False}), {'lane_map_recalage'})
+        # … et le contrôle des caméras par la cascade (2026-12-20) : il mesure la pose recalée par la voie
+        self.assertEqual(self._stale({'gps_bias_kalman': False}), {'lane_map_recalage', 'marking_control'})
 
     def test_a_pass_launched_before_the_photo_is_not_staled_by_a_switch(self):
         """Sinon toutes les passes qui lisent une bascule seraient périmées d'un coup à la mise à

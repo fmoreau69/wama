@@ -152,6 +152,12 @@ PASSES: tuple = (
     # `lane_map_recalage` (et même absence de dépendance déclarée du tracking vers elle).
     Pass('ortho_correction', label='Correction de trajectoire ortho (ancres)', stage='calcul', depends_on=('ortho_recalage',),
          task='compute_ortho_correction_task', eta_size='windows'),
+    # Contrôle des caméras (2026-12-20, diagnostic de la caméra droite) : chaque caméra confrontée
+    # par ses passages SAM3 aux passages de l'orthophoto, par portée, sous la pose GPS et la pose
+    # recalée par la voie. Une MESURE que rien ne lit ; ses amonts sont ce qu'elle confronte.
+    Pass('marking_control', label='Contrôle des caméras (passages piétons IGN)', stage='calcul',
+         depends_on=('sam3_markings', 'ortho_recalage', 'lane_map_recalage'),
+         task='compute_marking_control_task', eta_size='windows'),
     # Dimensions des objets (2026-12-18, `CHAINE §[E]` 3bis) : hauteur RÉELLE de chaque objet apprise
     # de près contre la projection sol, servie sous ⚑ object_dimensions. Avant le tracking, sans
     # dépendance déclarée de lui vers elle — même raison que `lane_map_recalage`. `on_demand` : l'A/B

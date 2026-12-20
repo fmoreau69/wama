@@ -21,7 +21,10 @@ from wama.common.utils.feature_flags import (Feature, FeatureFamily, RECOMPUTE_S
 # `tests_feature_scopes`.
 #: placent quelque chose avec la pose navette et la géométrie des caméras
 PLACEMENT_READERS = ('camera_intrinsics', 'depth_calc', 'lane_map_recalage', 'ortho_recalage',
-                'ortho_correction', 'global_tracking', 'indicators')
+                'ortho_correction', 'marking_control', 'global_tracking', 'indicators')
+#: … qui prennent la pose SANS les recalages voie et ortho (`effective_gps_track(lane_map=False)`) :
+#: ces deux bascules ne les périment pas — le contrôle des caméras joue les deux poses lui-même
+UNCORRECTED_TRACK_READERS = ('marking_control',)
 #: relisent la trajectoire de la NAVETTE (trace GPS effective) sans placer d'objet par caméra — les
 #: bascules qui façonnent cette trajectoire les périment aussi (2026-10-29)
 SHUTTLE_TRACK_READERS = ('vehicle_tables',)
@@ -103,7 +106,8 @@ FEATURES = [
             "choisit de l'appliquer, au tracking comme à l'affichage. OFF = trajectoire "
             "brute, l'offset restant mesuré et rapporté.",
             default=False, scope='hybrid',
-            processes=tuple(p for p in PLACEMENT_READERS if not p.startswith('ortho_')) + SHUTTLE_TRACK_READERS),
+            processes=tuple(p for p in PLACEMENT_READERS if not p.startswith('ortho_')
+                            and p not in UNCORRECTED_TRACK_READERS) + SHUTTLE_TRACK_READERS),
     Feature('marking_axis_snap', 'Passages piétons calés sur le corridor',
             "Un passage piéton agrégé en monde (SAM3, toutes caméras, tous passages) prend "
             "l'orientation la plus proche de la rue de la navette ou de sa perpendiculaire, et une "
@@ -455,7 +459,8 @@ FEATURES = [
             "OFF = pose GPS (filtrée ou brute), comportement historique. Une fois la passe faite, la "
             "navette bascule tout de suite ; les objets suivis au prochain « Tracking 360° ».",
             default=False, scope='hybrid',
-            processes=tuple(p for p in PLACEMENT_READERS if p != 'lane_map_recalage') + SHUTTLE_TRACK_READERS),
+            processes=tuple(p for p in PLACEMENT_READERS if p != 'lane_map_recalage'
+                            and p not in UNCORRECTED_TRACK_READERS) + SHUTTLE_TRACK_READERS),
     Feature('imu_command', "Accéléromètre en commande du filtre navette",
             "Le filtre de trajectoire navette (⚑ `shuttle_filter`) cesse de supposer "
             "« accélération inconnue ±0,8 m/s² » et prend l'accélération MESURÉE par "
@@ -478,7 +483,7 @@ FEATURES = [
             "distances géométriques de l'ANALYSE (profil `geometry_enabled`) ne suivent qu'une "
             "nouvelle détection : la bascule ne périme pas la détection YOLO (des heures de GPU).",
             default=True, scope='compute',
-            processes=('ortho_recalage', 'ortho_correction', 'global_tracking')),
+            processes=('ortho_recalage', 'ortho_correction', 'marking_control', 'global_tracking')),
     Feature('display_ema', "Lissage EMA d'affichage (repli par frame)",
             "En repli ③ (détection sans ancre ni world_en : frames postérieures au dernier calcul, "
             "ou véhicule non qualifié stationné), la distance et le latéral affichés sont lissés "
