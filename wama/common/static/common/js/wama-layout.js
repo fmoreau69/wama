@@ -1380,7 +1380,19 @@
         if (chosen === 'hand') return false;
         if (zone === 'panel') return true;
         if (heightOf(slot) === 'fill') return false;
-        return !!(slot && slot.fit) || chosen !== 'page';
+        // Une `content` que la page déclare au centre suit son contenu AU-DESSUS de sa hauteur
+        // déclarée (`floorOf`, 2026-12-20) ; une `scroll` y tient la sienne.
+        return !!(slot && slot.fit) || chosen !== 'page' || heightOf(slot) === 'content';
+    }
+    /** Le PLANCHER, en rangées, de la brique d'emplacement `slot` posée dans `zone` quand elle suit
+     *  son contenu : la hauteur que la PAGE lui déclare au centre, pour une `content` qu'elle ne
+     *  déclare pas à la hauteur de son contenu (`slot.fit`) — elle grandit à son contenu, jamais
+     *  sous cette hauteur (décision de Fabien du 2026-12-20, « le plancher du transport » : une
+     *  hauteur qui TENAIT coupait les contrôles du transport — 18 à 29 px mesurés —, et suivre sans
+     *  plancher réduisait les Actions et écrasait la rangée épinglée, 19/12). 0 ailleurs. Pure. */
+    function floorOf(slot, zone, chosen) {
+        if (zone !== 'grid' || chosen !== 'page' || !slot || slot.fit || heightOf(slot) !== 'content') return 0;
+        return slot.h > 0 ? slot.h : 0;
     }
 
     // ── RÉDUIRE en bande (B17, marche 2 de l'ordre du 2026-12-19 ; Fabien, 2026-12-13 : « comme
@@ -1577,7 +1589,7 @@
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, BAND_BELOW: BAND_BELOW, ROW_HEIGHT: ROW_HEIGHT, reduces: reduces, bandsOf: bandsOf,
+        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, BAND_BELOW: BAND_BELOW, ROW_HEIGHT: ROW_HEIGHT, reduces: reduces, bandsOf: bandsOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,

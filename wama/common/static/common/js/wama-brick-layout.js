@@ -223,8 +223,10 @@
         //
         // AU CENTRE (2026-12-19, décision de Fabien, voie 1 de l'avis du concile) : la règle est
         // celle de l'interface (`WamaLayout.follows`), la nature lue face au contenant. La hauteur
-        // que la PAGE déclare à cet endroit est une hauteur choisie, qui tient (la partition
-        // au-dessus du transport), sauf ce qu'elle déclare à la hauteur de son contenu (`slot.fit`) ;
+        // que la PAGE déclare à cet endroit est une hauteur choisie, qui tient pour une `scroll` (la
+        // partition au-dessus du transport) et sert de PLANCHER à une `content` (2026-12-20,
+        // `WamaLayout.floorOf` : le transport grandit à ses contrôles), sauf ce qu'elle déclare à la
+        // hauteur de son contenu (`slot.fit`) ;
         // sans hauteur choisie (ajoutée depuis la palette, venue du volet) une brique qui n'est pas
         // `fill` suit son contenu et c'est la page qui défile.
         // Une rangée ÉPINGLÉE à un bord garde la règle d'avant (l'emplacement le déclare, `slot.fit`) :
@@ -278,9 +280,11 @@
             var chrome = rec.el.clientHeight - rec.body.clientHeight;
             var rows = Math.max(1, Math.ceil((contentHeight(rec.body) + chrome) / cell));
             if (node.grid === panel) rows = Math.min(rows, panelFitRows(rec, cell));
-            // Au centre, une brique qui suit son contenu n'a d'autre borne que la hauteur d'une
-            // disposition (`maxRows`, celle que le serveur valide).
-            rows = Math.min(rows, MAX_ROWS);
+            // Au centre, une brique qui suit son contenu ne descend pas sous le plancher que la page
+            // lui déclare (`WamaLayout.floorOf`, 2026-12-20), et n'a d'autre borne que la hauteur
+            // d'une disposition (`maxRows`, celle que le serveur valide).
+            var zone = node.grid === panel ? 'panel' : node.grid === grid ? 'grid' : '';
+            rows = Math.min(Math.max(rows, Layout.floorOf(rec.slot, zone, chosenHeight(rec, zone))), MAX_ROWS);
             if (rows === node.h) return;
             // Ce n'est pas un geste : la hauteur suit le contenu, rien ne se garde pour autant.
             var was = resetting;
@@ -820,9 +824,11 @@
         /** Les frontières JOINTES de la grille du centre où le panneau `key` (de place `own`) peut
          *  s'insérer, au début du geste : la règle de l'interface (`WamaLayout.seams`, `insertAt`) sur
          *  les places du moment, et leurs pixels — `at`, la frontière, `rect`, la place qu'il aurait.
-         *  Grille pleine seulement (une colonne n'a pas de frontière verticale). */
+         *  Grille pleine seulement (une colonne n'a pas de frontière verticale), et une page qui en a
+         *  une : sans grille du centre (le volet seul), `onFullGrid` lit la fenêtre (revérifié le
+         *  2026-12-20 : la palette du volet du journal levait « reading 'el' » de `grid` nul). */
         function seamTargets(key, own) {
-            if (!onFullGrid()) return [];
+            if (!grid || !onFullGrid()) return [];
             var live = livePlaces(), places = {};
             Object.keys(live).forEach(function (id) { if (live[id].zone === 'grid') places[id] = live[id]; });
             var width = own && own.grid === panel ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;

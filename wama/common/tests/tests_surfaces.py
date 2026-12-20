@@ -1421,7 +1421,13 @@ class LayoutInterfaceTest(SimpleTestCase):
         (`fitLimit` bounds it). The engine asks the interface and owns none of it. A first writing
         made every centre `content` brick follow : the Actions brick of a surface, 4 rows instead of
         its declared 5, then gave its height to a pinned row and squashed the pile beside it to
-        48 px (`check_surface_stack`, measured) — not the way Fabien validated."""
+        48 px (`check_surface_stack`, measured) — not the way Fabien validated.
+
+        2026-12-20 (Fabien : « ok pour le plancher du transport ») : the height the page declares to
+        a `content` brick in the centre is a FLOOR, not a height that holds — measured, the transport
+        of `anonymizer.review_video` hid 18 to 23 px of its controls, `composer.score`'s 24 to 29 px.
+        It follows its content and never goes below the declared rows (`floorOf`) : the Actions
+        brick keeps its 5 rows, the transport grows to its controls. A `scroll` brick still holds."""
         engine = self._v8()
         out = self._call(engine, '''(function () {
             var L = window.WamaLayout, who = ['page', '', 'hand'];
@@ -1436,7 +1442,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             return table;
         })()''')
         #                          page   nobody  hand
-        self.assertEqual({'grid:content': [False, True, False],
+        self.assertEqual({'grid:content': [True, True, False],
                           'grid:fill': [False, False, False],
                           'grid:scroll': [False, True, False],
                           'grid:fit': [True, True, False],
@@ -1444,10 +1450,25 @@ class LayoutInterfaceTest(SimpleTestCase):
                           'panel:fill': [True, True, False],
                           'panel:scroll': [True, True, False],
                           'panel:fit': [True, True, False]}, out)
+        floors = self._call(engine, '''(function () {
+            var L = window.WamaLayout;
+            return [L.floorOf({height: 'content', h: 5}, 'grid', 'page'),
+                    L.floorOf({h: 3}, 'grid', 'page'),
+                    L.floorOf({height: 'content', h: 5}, 'grid', ''),
+                    L.floorOf({height: 'content', h: 5}, 'grid', 'hand'),
+                    L.floorOf({height: 'content', h: 5}, 'panel', 'page'),
+                    L.floorOf({height: 'content', h: 5, fit: true}, 'grid', 'page'),
+                    L.floorOf({height: 'scroll', h: 5}, 'grid', 'page'),
+                    L.floorOf({height: 'content'}, 'grid', 'page'),
+                    L.floorOf(null, 'grid', 'page')];
+        })()''')
+        self.assertEqual([5, 3, 0, 0, 0, 0, 0, 0, 0], floors,
+                         'a floor only for what the page declares `content` in the centre')
         layout = _js(LAYOUT_JS)
+        self.assertIn('rows = Math.min(Math.max(rows, Layout.floorOf(rec.slot, zone, chosenHeight(rec, zone))), MAX_ROWS);',
+                      layout)
         self.assertIn("return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid' ? 'page' : '';",
                       layout)
-        self.assertIn('rows = Math.min(rows, MAX_ROWS);', layout, 'the server refuses a place past the ceiling')
 
     def test_under_its_minimum_a_brick_shows_its_title_only_and_a_pile_judges_each_by_its_share(self):
         """REDUCE TO A BAND (B17, step 2 of the order of 2026-12-19 ; Fabien, 2026-12-13 : « a UI
@@ -1624,6 +1645,9 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertIn("else if (t.kind === 'seam') host.insert(d.key, t.plan);", common)
         self.assertIn("var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });", layout)
         self.assertIn("seams: seamTargets, insert: insertAt,", layout)
+        # A page without a centre grid (the panel alone) has no seam : `onFullGrid` reads the window
+        # there, and the palette of the journal's panel threw on a null `grid` (`check_panel_layout`).
+        self.assertIn("if (!grid || !onFullGrid()) return [];", layout)
         self.assertIn("onGesture(g, 'resizestop', function () { emit('resize'); });", layout)
 
     def test_every_brick_has_a_known_height_kind_and_every_slot_carries_it(self):

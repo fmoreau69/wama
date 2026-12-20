@@ -3244,7 +3244,27 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   plus haut (un transport à plus de contrôles) est coupé. Proposition : au centre, la hauteur
   déclarée d'une brique `content` devient un PLANCHER — elle grandit à son contenu, ne descend
   jamais sous la hauteur déclarée (l'essai « tout `content` suit » du 19/12 réduisait les Actions
-  5 → 4 rangées et écrasait la rangée épinglée ; le plancher l'évite). ⏳ décision de Fabien.
+  5 → 4 rangées et écrasait la rangée épinglée ; le plancher l'évite). ~~⏳ décision de Fabien~~ →
+  ✅ **décidé et livré le jour même** (Fabien : « Ok pour le plancher du transport ») :
+  - règle pure `WamaLayout.floorOf(slot, zone, chosen)` — au centre, pour une `content` que la page
+    déclare (`chosen === 'page'`, hors `slot.fit`), sa hauteur déclarée en rangées ; 0 ailleurs.
+    `follows` rend vrai pour elle ; une `scroll` tient toujours la sienne (la partition, la liste des
+    segments, la `source` ABC — qui défile en elle, voulu). Le moteur : `refit` prend
+    `max(contenu, plancher)`, bornée par `MAX_ROWS`. Une hauteur réglée à la main tient toujours.
+  - **Mesuré avant / après** (sonde des rectangles et des pixels cachés, 9 surfaces et 2 pages
+    d'app, figées, ouvertes, disposition gardée en douzièmes ; 187 rectangles) : transport
+    `anonymizer.review_video` 92 → 138 px, `composer.score` 138 → 184 px, plus rien de caché ; les
+    briques dessous descendent d'une rangée ; rien d'autre ne bouge (une différence au volet du
+    transcriber était le bruit de la sonde : une seconde photo après la rend à sa valeur d'avant).
+  - Garde V8 étendue (`test_in_the_centre_a_scroll_brick_holds_the_height_someone_chose_and_follows_its_content_otherwise` :
+    table de `follows`, neuf cas de `floorOf`, la ligne du moteur) ; contre-épreuve ROUGE (plancher
+    à 0). Scénarios : les sept verts (`surface_stack` 24/24 : rien d'écrasé).
+  - ⚠ **Régression de l'insertion (`f50f0de59`) trouvée par les sept scénarios rejoués ici** :
+    sans grille du centre (le volet du journal), `onFullGrid` lit la fenêtre, et `seamTargets`
+    lisait `grid.el` d'une grille nulle — la palette du volet levait « reading 'el' »
+    (`panel_layout` 23/26). Corrigée (`if (!grid || !onFullGrid())`), 25/25. L'insertion n'avait
+    été rejouée que sur `centre_layout` : *un geste neuf de l'interface commune se rejoue sur les
+    sept scénarios, pas sur celui qu'il vise.*
 - 🗳 **Avis du concile du 2026-12-20 — le cadre, fixe / verrouillé, les réglages en colonnes**
   (six chapeaux, compte de Fabien ; 1ᵉʳ tour arbitre `qwen3.8` local en échec — corrigé le jour
   même, `WAMA_HARNESS` « la place de l'arbitre se RÉSERVE » — ; 2ᵉ tour : avis ILaaS `gemma-4-31b`,
