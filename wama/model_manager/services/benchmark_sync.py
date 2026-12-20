@@ -147,10 +147,11 @@ CATEGORIES = {
     # MLS du fichier par langue — c'est ce que le transcriber fait ici), l'anglais ensuite
     # (colonne `avg` du leaderboard principal, population plus large). Un modèle mesuré sur
     # les deux porte les deux bancs (`bancs`), l'index vient du principal apparié.
-    # `usage` (2026-12-20, `unified_index`) : la langue parlée — l'indice unifié ne relie que des
-    # bancs du même usage (décision 7 de l'« Indice unifié », `PROSPECTION_PIPELINE`).
-    'speech-to-text-fr': {'open_asr': 'multilingual_fr', 'open_asr_value': None, 'usage': 'fr'},
-    'speech-to-text': {'open_asr': 'english_short', 'open_asr_value': 'avg', 'usage': 'en'},
+    # `language` (2026-12-20, `unified_index`) : la langue parlée — l'indice unifié ne relie que
+    # des bancs de la même langue (décision 7 de l'« Indice unifié », `PROSPECTION_PIPELINE`) ; le
+    # mot des jeux déclarés (`manifests/datasets/*.json`, `language`).
+    'speech-to-text-fr': {'open_asr': 'multilingual_fr', 'open_asr_value': None, 'language': 'fr'},
+    'speech-to-text': {'open_asr': 'english_short', 'open_asr_value': 'avg', 'language': 'en'},
     # ── 2026-09-02 : les EMBEDDINGS — MTEB, résultats bruts ─────────────────────────────
     # Le jeu est DÉCLARÉ ici, et c'est le point : sans le paquet `mteb` (lourd, non
     # installé) on ne reproduit pas la moyenne officielle « MTEB(Multilingual) » ; on
@@ -171,7 +172,7 @@ CATEGORIES = {
     # (`load_linagora_asr`) : 34 modèles passés par le MÊME harnais sur sept jeux français (dont
     # SUMM-RE, des réunions). Second banc du français, après Open ASR : il ne déplace aucun index
     # existant et note ceux qu'Open ASR ne connaît pas (Kyutai, LinTO).
-    'speech-to-text-fr-linagora': {'linagora_asr': True, 'usage': 'fr'},
+    'speech-to-text-fr-linagora': {'linagora_asr': True, 'language': 'fr'},
     # ── 2026-10-29 : les TABLEAUX PUBLIÉS par l'auteur des modèles (`PUBLISHED_TABLES`) ────────────
     # Une catégorie par jeu et métrique : COCO boîtes, COCO masques, ImageNet top-1, COCO pose,
     # DOTA v1. Les modèles affinés (visages, plaques) n'y entrent pas : leur identité n'est pas

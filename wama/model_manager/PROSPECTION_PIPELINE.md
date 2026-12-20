@@ -7523,8 +7523,10 @@ unified_index [--task] [--stability SEUIL]`, gardes `model_manager/tests/tests_u
 - **La place déclarée par la source** (décision 7) : la NATURE à côté du sens, sur chaque source de
   `benchmark_sync.SOURCES` (`NATURE_CAPACITY` / `NATURE_PREFERENCE`, lue par `source_nature` ;
   Artificial Analysis : l'indice d'intelligence des LLM est une capacité, ses Elo de médias une
-  préférence) ; l'USAGE par catégorie (`CATEGORIES[…]['usage']` : la langue des bancs de
-  transcription, `fr` / `en`). Une famille = tâche × nature × usage.
+  préférence) ; la LANGUE par catégorie (`CATEGORIES[…]['language']`, `fr` / `en`, le mot des jeux
+  déclarés). Une famille = tâche × nature × langue. ⚠ Pas « usage » : le mot nomme depuis M5 les
+  combinaisons de conditions d'enregistrement (`dataset.USAGE_PROFILES`) — la première écriture
+  l'employait pour la langue, corrigée à la revérification du 2026-12-20.
 - **Les notes brutes à l'échelle logit** par leur nature, jamais par un min-max : un pourcentage par
   `logit(p)` (un taux d'erreur à l'envers), un Elo par `Elo · ln 10 / 400`. Les sous-notes publiées
   par jeu (FLEURS, AMI, MLS…) sont des bancs à part entière.
@@ -7538,8 +7540,12 @@ unified_index [--task] [--stability SEUIL]`, gardes `model_manager/tests/tests_u
   AA ↔ Arena par l'identité, 26 par le nom). Une clé portée par deux entrées d'un même banc (deux
   réglages d'un modèle) est écartée de ce banc.
 - **Deux bancs se relient** à `BRIDGE_MIN_PAIRS` modèles communs et `BRIDGE_MIN_CORRELATION` (la
-  règle du pont de versions) ; un banc se JUGE sur l'ajustement des AUTRES, sans lui — jugé sur un
-  ajustement qu'il avait tiré vers lui, un banc fautif faisait sortir des bancs sains à sa place.
+  règle du pont de versions, et sa droite des moindres carrés, `_linear_bridge`, une seule) ; un
+  banc se JUGE sur l'ajustement des AUTRES, sans lui — jugé sur un ajustement qu'il avait tiré vers
+  lui, un banc fautif faisait sortir des bancs sains à sa place. Après chaque banc sorti, la famille
+  se RELIE à nouveau (il pouvait être le seul pont entre deux groupes : le plus grand reste, l'autre
+  passe à part) ; un banc qui partage trop peu de modèles pour être jugé reste à part, jamais
+  signalé. Une source indisponible est NOMMÉE par le relevé, jamais sautée en silence.
 
 **Relevé du 2026-12-20 (sources en cache)** — 2 303 notes, 19 familles :
 
@@ -7568,3 +7574,17 @@ part, pas une erreur, à déclarer comme tel.
 (`draw_snapshot --compare`) ; figer et versionner l'ancrage (décision 5) ; trancher le seuil de
 STABILITÉ (proposé : dérive médiane < 0,5 unité d'ancrage, ce qui garde transcription, image,
 édition, musique et OCR, et laisse la vidéo en échelles à part) ; l'usage des sous-bancs signalés.
+Relevés par la revérification du 2026-12-20 (relecteur au contexte neuf, confirmés au code), à
+régler à cette marche :
+- **l'USAGE des sous-bancs** : AMI (réunions), Earnings22 (appels), TED-LIUM (conférences),
+  Voxpopuli, les jeux de Linagora sont des usages au sens de M5 ; ils n'ont pas de manifeste
+  `dataset` déclaré, donc `measures.dataset_of_reference` / `usage_of` ne les lisent pas — les
+  déclarer (contraintes `USAGE_CONSTRAINTS`) les rangerait par usage, comme la mesure interne ;
+- **la PROVENANCE** (`independent` / `verified` / `self_declared`, portée par chaque entrée) n'est
+  pas lue : une valeur auto-déclarée pèse autant qu'une indépendante (Fabien : sources modulaires,
+  « nombres, provenance ») ;
+- **l'unité** : `to_logit` suppose une capacité en pourcentage 0-100 — mesuré vrai pour les 14
+  bancs de capacité du jour (notes de 3 à 96) ; une source à fractions 0-1 dégénérerait en silence,
+  il faut une unité DÉCLARÉE par source avant d'en ajouter une ;
+- **les intervalles** sont optimistes : `sigma` d'un petit banc presque parfait tend vers zéro
+  (`max(n - 2, 1)`, plancher 1e-6) et l'intervalle de ses modèles avec lui.

@@ -1,6 +1,7 @@
 """
-`manage.py unified_index` — le RELEVÉ de l'indice unifié des notes tierces (marche 1, lecture seule :
-rien n'est écrit, aucun tirage ne le lit encore). Par famille (tâche, nature, usage) : les bancs
+`manage.py unified_index` — le RELEVÉ de l'indice unifié des notes tierces (marche 1 : rien n'est
+écrit au catalogue, aucun tirage ne le lit encore ; le cache disque des sources se rafraîchit s'il a
+vieilli, comme à la synchro). Par famille (tâche, nature, langue) : les bancs
 reliés, à part et signalés, la tête de l'indice, et avec `--stability` la stabilité mesurée aux
 seuils de recouvrement demandés (`unified_index.stability`). Décisions : `PROSPECTION_PIPELINE.md`,
 « Indice unifié » ; plan : `WAMA_QUALITE §10.13` M8.
@@ -20,7 +21,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         from wama.model_manager.services import unified_index as ui
-        obs = ui.observations(cache='read')
+        missing = []
+        obs = ui.observations(cache='read', missing=missing)
+        if missing:
+            self.stdout.write('sources indisponibles, absentes du relevé : ' + ', '.join(missing))
         for family, rows in sorted(ui.families(obs).items(), key=lambda kv: -len(kv[1])):
             if opts['task'] and family[0] != opts['task']:
                 continue

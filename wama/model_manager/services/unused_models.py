@@ -94,8 +94,11 @@ def _draw_domains():
     (`options_resolution`, hors ceux qui lisent un champ de l'élément)."""
     from wama.common.app_registry import APP_CATALOG
     from wama.common.sandbox import non_sandbox_apps
-    from wama.common.utils.auto_model import (FIELD_RESOLUTION_KEYS, RESOLUTION_KEYS,
-                                              catalog_fields, forecast_is_silent)
+    from wama.common.utils.auto_model import (FIELD_RESOLUTION_KEYS, RANKING_RESOLUTION_KEYS,
+                                              RESOLUTION_KEYS, catalog_fields, forecast_is_silent)
+    # Un affinage qui ne fait que CLASSER (usage, famille d'épreuves) laisse le tirage « auto »
+    # reproductible : seuls ceux qui restreignent l'éligibilité le rendent dépendant de l'élément.
+    restricting = tuple(k for k in FIELD_RESOLUTION_KEYS if k not in RANKING_RESOLUTION_KEYS)
     out = []
     for app in non_sandbox_apps(APP_CATALOG):
         try:
@@ -114,14 +117,14 @@ def _draw_domains():
             if field.get('options_auto') == 'group' and ',' in str(domain.get('task') or ''):
                 for task in str(domain['task']).split(','):
                     out.append((app, field.get('name'), {**domain, 'task': task.strip()},
-                                any(declared.get(key) for key in FIELD_RESOLUTION_KEYS)))
+                                any(declared.get(key) for key in restricting)))
                 continue
             # La règle PROPRE de l'app, qui dépend des entrées de chaque élément — « auto » `silent`,
             # ou une liste de plusieurs tâches que l'app tranche au lancement : la prévision se tait
             # (`auto_model.forecast_is_silent`), le tirage commun ne la reproduit pas.
             dependent = (forecast_is_silent(field.get('options_auto'), domain.get('task'),
                                             declared.get('needs'))
-                         or any(declared.get(key) for key in FIELD_RESOLUTION_KEYS))
+                         or any(declared.get(key) for key in restricting))
             out.append((app, field.get('name'), domain, dependent))
     return out
 

@@ -314,6 +314,11 @@ RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specializa
 SCALAR_RESOLUTION_KEYS = ('voice', 'specialization', 'benchmark_family', 'usage')
 #: Les affinages qui nomment un CHAMP de l'élément : leur valeur se lit sur lui, jamais au schéma.
 FIELD_RESOLUTION_KEYS = ('needs', 'voice', 'benchmark_family', 'usage')
+#: Parmi eux, ceux qui ne font que CLASSER (revérification du 2026-12-20) : aucun modèle n'en sort
+#: inéligible, et à « auto » (la valeur par défaut) le tirage est celui de toute la mesure — il se
+#: reproduit sans l'élément. `needs` et `voice` RESTREIGNENT l'éligibilité : eux seuls rendent un
+#: tirage dépendant de l'élément (`unused_models._draw_domains`).
+RANKING_RESOLUTION_KEYS = ('benchmark_family', 'usage')
 #: Le DÉTECTEUR qui tranche au lancement une famille laissée à « auto » (`options_resolution`,
 #: 2026-12-07, décision de Fabien) : un nom de `FAMILY_DETECTORS`. Hors de `RESOLUTION_KEYS` — ce
 #: n'est pas un affinage passé au sélecteur, c'est ce qui DONNE sa valeur à `benchmark_family`.

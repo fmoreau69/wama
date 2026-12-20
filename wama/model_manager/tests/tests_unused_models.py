@@ -296,13 +296,21 @@ class TheSimulatedDrawTest(SimpleTestCase):
                   {'name': 'voiced', 'options_source': 'catalog', 'options_auto': True,
                    'options_query': {'source': 'app'}, 'options_resolution': {'voice': 'voice'}},
                   {'name': 'common', 'options_source': 'catalog', 'options_auto': True,
-                   'options_query': {'source': 'app'}, 'options_resolution': {'priority': ['x']}}]
+                   'options_query': {'source': 'app'}, 'options_resolution': {'priority': ['x']}},
+                  # Revérification du 2026-12-20 : un affinage qui ne fait que CLASSER (l'usage de
+                  # la card, la famille d'épreuves) laisse « auto » reproductible — sans cette règle,
+                  # dix modèles de transcription perdaient tout verdict de retrait (« usage non
+                  # mesurable ») dès que le select a déclaré `usage`.
+                  {'name': 'ranked', 'options_source': 'catalog', 'options_auto': True,
+                   'options_query': {'source': 'app'},
+                   'options_resolution': {'usage': 'usage', 'benchmark_family': 'pages'}}]
         with mock.patch('wama.common.sandbox.non_sandbox_apps', return_value=['app']), \
                 mock.patch('wama.common.utils.auto_model.catalog_fields', return_value=fields):
             domains = unused._draw_domains()
-        self.assertEqual([('own', True), ('voiced', True), ('common', False)],
+        self.assertEqual([('own', True), ('voiced', True), ('common', False), ('ranked', False)],
                          [(name, dependent) for _app, name, _d, dependent in domains])
         self.assertEqual(['x'], domains[2][2]['priority'], 'a constant refinement is kept')
+        self.assertEqual({'source': 'app'}, domains[3][2], 'a field name never enters the draw')
 
     def test_several_tasks_are_the_app_s_own_draw_and_a_group_draws_in_each(self):
         """Une liste de plusieurs tâches : l'app tranche « auto » au lancement (l'anonymizer, par la

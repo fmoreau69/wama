@@ -193,7 +193,7 @@ def is_cloud(model) -> bool:
 def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
     """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction)` : la valeur (plus
     haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
-    références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '')` si rien ne
+    références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '', '')` si rien ne
     s'y compare ; les paires `{frozenset({id(a), id(b)})}` que la mesure ne DISTINGUE pas
     (2026-12-01, `internal_quality.indistinguishable_pairs` — cf. `_without_costlier_twins`) ; le
     sens de l'échelle retenue (`direction`, 2026-12-07 : le seuil de qualité le lit).

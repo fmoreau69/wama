@@ -69,26 +69,33 @@ def _entry_key(entry: dict) -> str:
     return f'name:{name}' if name else ''
 
 
-def observations(cache: str = 'read') -> List[dict]:
-    """Les notes tierces brutes, une par (modèle, banc) : `{family: (tâche, nature, usage), scale, key,
-    name, value, direction, y}`. Les sous-notes publiées par jeu (`datasets` : FLEURS, MLS…) sont
-    des bancs à part entière, chacun sa difficulté. Une clé que plusieurs entrées d'un même banc
-    portent (variantes de réglage) est AMBIGUË : écartée de ce banc."""
+def observations(cache: str = 'read', missing: Optional[list] = None) -> List[dict]:
+    """Les notes tierces brutes, une par (modèle, banc) : `{family: (tâche, nature, langue), scale,
+    key, name, value, direction, y}`. Les sous-notes publiées par jeu (`datasets` : FLEURS, MLS…)
+    sont des bancs à part entière, chacun sa difficulté. Une clé que plusieurs entrées d'un même
+    banc portent (variantes de réglage) est AMBIGUË : écartée de ce banc. Une source indisponible
+    est sautée et, si `missing` est donnée, NOMMÉE dedans (le relevé la dit).
+    ⚠ `cache='read'` relit le cache disque des sources et le rafraîchit s'il a vieilli, comme la
+    synchro (`benchmark_sync._load_source`) : rien n'est écrit au catalogue."""
     from .benchmark_sync import (CATEGORIES, SOURCES_BY_PRIORITY, _direction, _load_source,
                                  category_task, source_nature)
     rows: Dict[tuple, list] = {}
     for source in SOURCES_BY_PRIORITY:
         try:
             by_category, _reasons = _load_source(source, cache=cache)
-        except Exception:
+        except Exception as e:
+            if missing is not None:
+                missing.append(f"{source['key']} ({type(e).__name__})")
             continue
         for cat, entries in by_category.items():
             task = category_task(cat)
             if not task:
                 continue
             nature = source_nature(source, cat)
-            # L'USAGE déclaré de la catégorie (la langue d'un banc de transcription), '' sinon.
-            family = (task, nature, CATEGORIES.get(cat, {}).get('usage') or '')
+            # La LANGUE déclarée de la catégorie (un banc de transcription), '' sinon — jamais un
+            # « usage » : ce mot nomme les combinaisons de conditions d'enregistrement
+            # (`manifests.builtin.dataset.USAGE_PROFILES`, revérification du 2026-12-20).
+            family = (task, nature, CATEGORIES.get(cat, {}).get('language') or '')
             for e in entries:
                 key = _entry_key(e)
                 value = source['value'](e)
@@ -124,16 +131,19 @@ def families(obs: Iterable[dict]) -> Dict[tuple, List[dict]]:
     return out
 
 
+def _line(xs: List[float], ys: List[float]) -> Tuple[float, float, Optional[float]]:
+    """`(pente, ordonnée, corrélation)` de `ys` sur `xs` — la droite des moindres carrés du pont de
+    versions (`benchmark_sync._linear_bridge`), une seule ; sans variation : pente nulle, ordonnée
+    à la moyenne, corrélation None."""
+    from .benchmark_sync import _linear_bridge
+    found = _linear_bridge(list(zip(xs, ys))) if xs else None
+    if found is None:
+        return 0.0, (sum(ys) / len(ys) if ys else 0.0), None
+    return found
+
+
 def _pearson(xs: List[float], ys: List[float]) -> Optional[float]:
-    n = len(xs)
-    if n < 3:
-        return None
-    mx, my = sum(xs) / n, sum(ys) / n
-    sxx = sum((x - mx) ** 2 for x in xs)
-    syy = sum((y - my) ** 2 for y in ys)
-    if not sxx or not syy:
-        return None
-    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / math.sqrt(sxx * syy)
+    return _line(xs, ys)[2] if len(xs) >= 3 else None
 
 
 def linked_scales(obs: List[dict], min_pairs: int, min_correlation: float) -> Tuple[set, dict]:
@@ -215,13 +225,7 @@ def fit(obs: List[dict], anchor: Optional[List[str]] = None) -> dict:
     iterations = 0
     for iterations in range(1, FIT_ITERATIONS + 1):
         for s, cells in by_scale.items():
-            xs = [theta[k] for k, _y in cells]
-            ys = [y for _k, y in cells]
-            n = len(xs)
-            mx, my = sum(xs) / n, sum(ys) / n
-            sxx = sum((x - mx) ** 2 for x in xs)
-            a[s] = (sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx) if sxx > 1e-12 else 0.0
-            c[s] = my - a[s] * mx
+            a[s], c[s], _r = _line([theta[k] for k, _y in cells], [y for _k, y in cells])
         new = {}
         for m, cells in by_model.items():
             den = sum(a[s] ** 2 for s, _y in cells)
@@ -241,14 +245,11 @@ def fit(obs: List[dict], anchor: Optional[List[str]] = None) -> dict:
         xs = [theta[k] for k, _y in cells]
         ys = [y for _k, y in cells]
         n = len(xs)
-        mx, my = sum(xs) / n, sum(ys) / n
-        sxx = sum((x - mx) ** 2 for x in xs)
-        a[s] = (sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx) if sxx > 1e-12 else 0.0
-        c[s] = my - a[s] * mx
+        a[s], c[s], r = _line(xs, ys)
         residuals = [y - (a[s] * x + c[s]) for x, y in zip(xs, ys)]
-        sigma = math.sqrt(sum(r * r for r in residuals) / max(n - 2, 1))
+        sigma = math.sqrt(sum(e * e for e in residuals) / max(n - 2, 1))
         scales[s] = {'a': a[s], 'c': c[s], 'sigma': sigma, 'n': n,
-                     'correlation': _pearson(xs, ys)}
+                     'correlation': r if n >= 3 else None}
     # L'intervalle d'une capacité : ce que ses bancs en disent, pondéré par leur bruit.
     se = {}
     for m, cells in by_model.items():
@@ -271,14 +272,22 @@ def family_index(obs: List[dict], min_pairs: Optional[int] = None,
     result = None
     # Un banc se juge sur l'ajustement des AUTRES (sans lui) — jugé sur un ajustement qu'il a tiré
     # vers lui, un banc fautif faisait sortir des bancs sains à sa place (contre-épreuve du
-    # 2026-12-20). Le pire seul sort, puis on réajuste.
+    # 2026-12-20). Le pire seul sort ; après chaque sortie, la famille se RELIE à nouveau (le
+    # banc sorti pouvait être le seul pont entre deux groupes — revérification du 2026-12-20). Un
+    # banc qui partage trop peu de modèles avec les autres pour être jugé reste À PART, jamais
+    # signalé : « trop peu de données » n'est pas « ne colle pas ».
     while len(linked) >= 2:
-        fitness = {s: _fit_without(obs, linked, s) for s in sorted(linked)}
-        worst = min(fitness, key=lambda s: (fitness[s] is not None, fitness[s] or 0.0))
-        if fitness[worst] is not None and fitness[worst] >= min_correlation:
+        fitness = {s: _fit_without(obs, linked, s, min_pairs, min_correlation)
+                   for s in sorted(linked)}
+        unknown = {s for s, value in fitness.items() if value is None}
+        if unknown:
+            linked = _component(obs, linked - unknown, min_pairs, min_correlation)
+            continue
+        worst = min(fitness, key=fitness.get)
+        if fitness[worst] >= min_correlation:
             break
         flagged[worst] = fitness[worst]
-        linked = linked - {worst}
+        linked = _component(obs, linked - {worst}, min_pairs, min_correlation)
     if len(linked) >= 2:
         kept = [o for o in obs if o['scale'] in linked]
         result = fit(kept, anchor or derived_anchor(kept))
@@ -286,10 +295,28 @@ def family_index(obs: List[dict], min_pairs: Optional[int] = None,
             'flagged': flagged, 'pairs': pairs}
 
 
-def _fit_without(obs: List[dict], linked: set, scale: str) -> Optional[float]:
-    """La corrélation des notes de `scale` aux capacités ajustées SANS lui, sur ses modèles que les
-    autres bancs notent — None s'ils sont moins de trois."""
-    others = [o for o in obs if o['scale'] in linked and o['scale'] != scale]
+def _component(obs: List[dict], scales: set, min_pairs: int, min_correlation: float) -> set:
+    """Le plus grand groupe RELIÉ parmi `scales` (`linked_scales` sur leurs seules notes)."""
+    return linked_scales([o for o in obs if o['scale'] in scales], min_pairs, min_correlation)[0]
+
+
+def _fit_without(obs: List[dict], linked: set, scale: str, min_pairs: int,
+                 min_correlation: float) -> Optional[float]:
+    """La corrélation des notes de `scale` aux capacités ajustées SANS lui — sur le plus grand
+    groupe que les autres forment encore reliés (un pont retiré peut couper la famille : un
+    ajustement de groupes déliés n'a pas d'échelle commune) —, sur ses modèles qu'ils notent ;
+    None s'ils sont moins de trois."""
+    rest = linked - {scale}
+    if len(rest) > 1:
+        group = _component(obs, rest, min_pairs, min_correlation)
+        if not group:
+            # Les autres ne se relient qu'à travers lui : il se juge contre celui qui partage le
+            # plus de modèles avec lui.
+            own = {o['key'] for o in obs if o['scale'] == scale}
+            group = {max(sorted(rest), key=lambda s: len(own & {o['key'] for o in obs
+                                                                  if o['scale'] == s}))}
+        rest = group
+    others = [o for o in obs if o['scale'] in rest]
     theta = fit(others)['theta'] if others else {}
     own = [(theta[o['key']], o['y']) for o in obs if o['scale'] == scale and o['key'] in theta]
     if len(own) < 3:

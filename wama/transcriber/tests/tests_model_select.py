@@ -183,7 +183,11 @@ class ThePreviewSaysWhatTheLaunchDrawsTest(TestCase):
     def _preview(self, with_resolution=True):
         query = dict(self.field['options_query'], auto='1', cloud='1')
         if with_resolution:
-            query.update({k: ','.join(v) for k, v in self.field['options_resolution'].items()})
+            # Comme le navigateur (`FIELD_REFINEMENTS`) : un affinage qui nomme un CHAMP envoie la
+            # VALEUR de ce champ (ici « auto », le défaut), jamais le nom du champ épelé.
+            from wama.common.utils.auto_model import FIELD_RESOLUTION_KEYS
+            query.update({k: ('auto' if k in FIELD_RESOLUTION_KEYS else ','.join(v))
+                          for k, v in self.field['options_resolution'].items()})
         response = self.client.get('/model-manager/api/models/options/', query)
         return response.json()['auto_preview']['id']
 

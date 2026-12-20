@@ -3417,6 +3417,26 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   (Bonneuil, COASALIM) n'ont toujours pas de jeu déclaré. ⚠ La jumelle `transcriber_01` garde une
   COPIE du modèle et du schéma (`models:revert`, `params:revert` — `app_sandbox list`) d'avant le
   2026-12-10 : elle n'a ni `quality_intent` ni `usage` ; à régénérer à part.
+  **Revérification du 2026-12-20** (relecteur au contexte neuf, écarts confirmés au code) :
+  ✅ corrigé — déclarer `usage` rendait le select du Transcriber « dépendant de l'élément » pour les
+  propositions de retrait (`unused_models._draw_domains`) : **10 modèles de transcription** avaient
+  perdu tout verdict (« usage non mesurable »), ce qu'aucune photo de tirage ne voyait. Un affinage
+  qui ne fait que CLASSER laisse « auto » reproductible (`auto_model.RANKING_RESOLUTION_KEYS` :
+  `usage`, `benchmark_family`) ; mesuré avant/après sur les 156 modèles locaux : 10 retrouvent leur
+  vraie raison (utilisé, tiré automatiquement, historique trop court), aucun ne devient
+  proposable, rien d'autre ne bouge. ✅ le test de contrat ne nomme plus d'app ; la requête de
+  prévision de `tests_model_select` envoie la VALEUR du champ, comme le navigateur. ⏳ restent :
+  ① l'affichage des résultats tient sa métrique principale par SURFACE (`result_evaluation`,
+  `spec.metrics[0]` = WER) quand le tirage la tient par TÂCHE (`PRINCIPAL_METRICS`) — une ligne de
+  diarisation y affiche le WER ; l'affichage devrait lire la tâche ; ② ④ n'est qu'en partie
+  construit : la seconde échelle ne départage pas deux modèles INDISCERNABLES sur la principale
+  (la règle « par dominance » de la décision) ; ③ deux lectures de l'usage pour une même mesure — la dominance
+  regroupe par signature de contraintes (`usage_label`), le tirage par profil servi
+  (`usage_datasets`) ; ④ les profils ne sont pas rattachés à une tâche et discriminent peu
+  aujourd'hui (réunion, entretien, podcast servis par SUMM-RE) ; ⑤ le Transcriber porte déjà
+  `summary_type = meeting` (la FORME du résumé, `document_export`) : deux réglages diront
+  « réunion », natures différentes — à présenter ensemble ; ⑥ le select ASR du Describer
+  (`priority` whisper) ne déclare pas l'usage.
 - ✅ **M6** (`538efe9`) — `internal_quality.dominance` + motif `dominated` d'`unused_models` :
   dominé = un autre modèle installé de sa tâche meilleur sur CHAQUE échelle partagée sur au moins
   `MIN_PAIRED_ITEMS` (5) éléments, intervalle apparié disjoint de 0, sans coûter plus (vitesse
@@ -3458,7 +3478,26 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   collent pas SIGNALÉS, la stabilité mesurée ; relevé `manage.py unified_index`. Chiffres, cas
   déclencheur (non résolu : l'indice d'AA des LLM est une capacité, l'Arena une préférence) et
   ⏳ marche 2 au domicile, `PROSPECTION_PIPELINE`, « Indice unifié ».
-- ⏳ **M7** (mesure interne des LLM, GPU).
+- ⏳ **M7** (mesure interne des LLM, GPU) — cadré le 2026-12-20, non lancé. **Mesuré** sur
+  l'historique (120 jours, 4 097 commits) : **381** correctifs touchent UN fichier de tests et un ou
+  deux fichiers de code, sans autre fichier que `.py`/`.md` — par lignes de code changées : 67 de
+  1 à 10, 158 de 11 à 40, 117 de 41 à 120, 39 au-delà — la matière du jeu existe. **Tracé, par l'existant** : chaque tâche = l'état du
+  parent, le fichier de garde du correctif posé, la garde ROUGE constatée (sinon la tâche sort) ;
+  l'exécutant = le rôle `task` de wama-dev-ai en écriture (`run_task.py`, édits proposés et contrôlés,
+  `--apply`), le modèle tiré pour le compte ; le verdict = la garde verte ET le reste de son module
+  vert. **Ce qui manque, et pourquoi ce n'est pas une marche de fin de session** : un arbre ISOLÉ
+  par tâche (`git worktree`, `.env`, migrations recopiées, venvs reliés, base de test à part —
+  recette d'`AGENTS.md`, discipline git), joué dans la file de nuit sans tenir le GPU des
+  utilisateurs. Ordre proposé : ① manifeste `dataset` des tâches dérivé de l'historique (sans GPU) ;
+  ② le passage d'une tâche en arbre isolé, à blanc (garde rouge puis verte avec le VRAI correctif :
+  la tâche est jouable) ; ③ les modèles, file de nuit, lots sur `wama_evaluation`. Relevé par la
+  revérification du 2026-12-20 : la **contamination** — un correctif public du dépôt a pu être vu à
+  l'entraînement ; le manifeste de ① déclare la date de chaque tâche et ne garde pour un modèle que
+  celles d'après sa coupure (la lecture `datasets.seen_in_training`) ; l'**application** des édits
+  du rôle `task` sans geste humain est le palier « application directe » qu'`AGENTS.md` réserve à
+  une décision de Fabien (ici dans un arbre jetable, jamais le dépôt — à lui faire trancher) ; la
+  **sortie** : des lignes `ResultEvaluation` par un protocole de banc (le patron de `bench.REPLAY`),
+  pour que M1-M3 la prennent sans rien de plus.
 - ✅ **M9** — un modèle NOMMÉ est honoré ou le refus est dit, par la porte commune
   `check_chat_model` (catalogue, clés, profil) : l'ARBITRE par le paramètre `decider` de la
   délégation (cette vague seulement, il ne siège pas ; refusé → `decider_refused` dans le

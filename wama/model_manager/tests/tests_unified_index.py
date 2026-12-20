@@ -76,6 +76,50 @@ class UnifiedIndexTest(SimpleTestCase):
         self.assertNotIn('loose', result['linked'])
         self.assertNotIn('loose', result['fit']['scales'])
 
+    def test_after_a_bridge_is_flagged_only_one_connected_group_is_fitted(self):
+        """Revérification du 2026-12-20 : a flagged bench can be the only bridge between two groups ;
+        fitting both groups together would give them no common scale. The largest group stays,
+        the other is set apart."""
+        rng = random.Random(3)
+        theta = {f'm{i}': rng.gauss(0, 1) for i in range(40)}
+        obs = [_obs('left1', f'm{i}', theta[f'm{i}']) for i in range(0, 20)]
+        obs += [_obs('left2', f'm{i}', 1.2 * theta[f'm{i}'] + 0.3) for i in range(0, 20)]
+        obs += [_obs('right1', f'm{i}', 0.9 * theta[f'm{i}']) for i in range(28, 40)]
+        obs += [_obs('right2', f'm{i}', 0.7 * theta[f'm{i}'] - 1) for i in range(28, 40)]
+        # The only bench rating both groups : it links them, then is judged not to fit.
+        obs += [_obs('bridge', f'm{i}', theta[f'm{i}']) for i in (*range(10, 20), *range(28, 38))]
+        self.assertEqual({'left1', 'left2', 'right1', 'right2', 'bridge'},
+                         ui.linked_scales(obs, 8, 0.8)[0], 'the bridge links the two groups')
+        with mock.patch.object(ui, '_fit_without',
+                               side_effect=lambda o, linked, s, *a: 0.1 if s == 'bridge' else 0.99):
+            result = ui.family_index(obs, min_pairs=8, min_correlation=0.8)
+        self.assertEqual({'bridge': 0.1}, result['flagged'])
+        self.assertEqual(['left1', 'left2'], result['linked'])
+        self.assertEqual(['right1', 'right2'], result['apart'])
+        self.assertEqual({'left1', 'left2'}, set(result['fit']['scales']))
+
+    def test_benches_of_two_languages_are_two_families(self):
+        """The LANGUAGE a category declares (`benchmark_sync.CATEGORIES[…]['language']`) splits the
+        families : a French and an English transcription bench never relate."""
+        from wama.model_manager.services import benchmark_sync
+        source = {'key': 'asr', 'value': lambda e: e['v'], 'scale': lambda e, cat: cat,
+                  'nature': benchmark_sync.NATURE_CAPACITY, 'direction': 'lower'}
+        loaded = {'speech-to-text-fr': [{'repo': 'a/b', 'v': 5}],
+                  'speech-to-text': [{'repo': 'a/b', 'v': 6}]}
+        with mock.patch.object(benchmark_sync, 'SOURCES_BY_PRIORITY', (source,)), \
+                mock.patch.object(benchmark_sync, '_load_source', return_value=(loaded, {})):
+            obs = ui.observations()
+        self.assertEqual({'fr', 'en'}, {o['family'][2] for o in obs})
+
+    def test_a_source_that_fails_is_named_not_silently_skipped(self):
+        from wama.model_manager.services import benchmark_sync
+        broken = {'key': 'broken', 'value': lambda e: 1, 'scale': lambda e, cat: 's'}
+        missing = []
+        with mock.patch.object(benchmark_sync, 'SOURCES_BY_PRIORITY', (broken,)), \
+                mock.patch.object(benchmark_sync, '_load_source', side_effect=OSError('down')):
+            self.assertEqual([], ui.observations(missing=missing))
+        self.assertEqual(['broken (OSError)'], missing)
+
     def test_a_bench_sharing_too_few_models_stays_a_scale_apart(self):
         theta, obs = _synthetic()
         obs += [_obs('island', k, theta[k]) for k in sorted(theta)[:3]]

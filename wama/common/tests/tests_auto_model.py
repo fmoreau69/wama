@@ -1410,7 +1410,9 @@ class FamilyFieldRefinementTest(SimpleTestCase):
                 self.assertIsNotNone(field, f'{app_id} : the usage field « {name} » is not in the schema')
                 self.assertEqual(expected, [c[0] if isinstance(c, (list, tuple)) else c
                                             for c in field.get('choices') or []], app_id)
-        self.assertIn('transcriber', found, 'the transcriber declares its usage')
+        # Aucun nom d'app dans un test de contrat (AGENTS.md) : la boucle doit seulement avoir
+        # trouvé une déclaration à juger, sinon elle ne prouverait rien.
+        self.assertTrue(found, 'no app declares a usage field : the loop judged nothing')
 
 
 class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
