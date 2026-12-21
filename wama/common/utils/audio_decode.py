@@ -242,6 +242,27 @@ def decode_kept(path, target_sr: int, kept, channels: int = 1):
     return np.ascontiguousarray(flat[:frames * channels].reshape(frames, channels).T)
 
 
+def decode_used(path, target_sr: int, kept=None, *, mono: bool = True):
+    """Le son qu'une card EMPLOIE d'un fichier, `(signal float32, fréquence)` — la lecture d'un
+    moteur qui reçoit le FICHIER SOURCE et la coupe en POINTAGES (`kept` : `[[début, fin], …]`,
+    secondes de la source, `TaskContext.kept_ranges`) : ses plages bout à bout, décodées en
+    mémoire (`decode_kept`), aucun fichier — `ROUTE §10.7.14 ⑱`, la coupe reste virtuelle jusqu'au
+    moteur. Sans coupe, le fichier entier.
+
+    `mono` : tableau à une dimension, à `target_sr` GARANTI (`decode_audio_at`, ce qu'attend un
+    modèle). Sinon `(canaux, temps)` aux canaux d'origine : sous une coupe à `target_sr` ; sans
+    coupe tel que `decode_audio` le rend (fréquence native par soundfile — la fréquence rendue fait
+    foi, le moteur rééchantillonne à son besoin)."""
+    if not kept:
+        if mono:
+            return decode_audio_at(path, target_sr)
+        return decode_audio(path, target_sr=target_sr, mono=False)
+    if mono:
+        return decode_kept(path, target_sr, kept, channels=1)[0], int(target_sr)
+    _rate, channels = native_audio(path)
+    return decode_kept(path, target_sr, kept, channels=channels), int(target_sr)
+
+
 def native_audio(path) -> tuple:
     """`(fréquence, canaux)` d'origine du son de `path` — ce qu'un moteur décode sous une coupe pour
     ne rien perdre (`decode_kept` à la fréquence du fichier) — ou le REFUS dit, une seule fois pour

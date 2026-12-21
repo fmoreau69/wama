@@ -163,6 +163,7 @@ class AudioCppBackend(MusicGenerationBackend):
         on_audio: Optional[Callable] = None,
         score_path: Optional[str] = None,
         sampling: Optional[dict] = None,   # non transmis : cf. `default_temperature`, `reads_seed`
+        kept=None,                         # contrat commun — ne va qu'avec `melody_path`, refusé
     ) -> str:
         self.refuse_score(score_path, 'audio.cpp')
         from wama.common.services.resource_governor import vram_reservation

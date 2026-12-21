@@ -51,6 +51,7 @@ class SourceSeparationBackend(BaseModelBackend):
         output_dir: str,
         progress_callback: Optional[Callable[[int], None]] = None,
         stems: Optional[Sequence[str]] = None,
+        kept: Optional[Sequence] = None,
     ) -> Dict[str, str]:
         """Écrit une piste WAV par source de `audio_path` dans `output_dir` et rend
         `{piste: chemin absolu}`, dans l'ordre du modèle (`vocals`, `drums`…).
@@ -61,7 +62,13 @@ class SourceSeparationBackend(BaseModelBackend):
         `progress_callback` : reçoit un pourcentage (0-100) ;
         `stems`             : les sources DEMANDÉES (clés de `midi_score.INSTRUMENT_LABELS`), pour un
                               modèle par requête ; None = celles du modèle. Ignoré par un modèle à
-                              liste fixe.
+                              liste fixe ;
+        `kept`              : la coupe de la card en POINTAGES sur `audio_path` (`[[début, fin], …]`,
+                              secondes de la source, `TaskContext.kept_ranges`) — seules ces plages
+                              sont séparées, bout à bout, et les pistes ne couvrent qu'elles ; None
+                              ou [] : le fichier entier. ⚠ LIRE L'ENTRÉE PAR
+                              `audio_decode.decode_used(audio_path, <fréquence>, kept, mono=…)` :
+                              en mémoire, aucun fichier de la zone (`ROUTE §10.7.14 ⑱`).
 
         Les pistes sont à la fréquence d'échantillonnage du modèle et gardent les canaux de la
         source : un modèle qui ne travaille qu'en mono sépare chaque canal à part et recompose

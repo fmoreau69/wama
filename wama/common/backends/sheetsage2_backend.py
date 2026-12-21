@@ -96,6 +96,7 @@ class SheetSage2Backend(ScoreExtractionBackend):
         output_dir: Optional[str] = None,
         melody_only: bool = True,
         progress_callback: Optional[Callable[[int], None]] = None,
+        kept=None,
     ) -> str:
         if self._model is None:
             self.load()
@@ -103,12 +104,21 @@ class SheetSage2Backend(ScoreExtractionBackend):
             progress_callback(0)
         import torch
         self.marks = None
+        audio, given = audio_path, {}
+        if kept:
+            # La coupe de la card en pointages : ses plages seules, décodées en mémoire — le modèle
+            # accepte un signal avec sa fréquence (« waveform with sampling_rate », son `transcribe`).
+            from wama.common.utils.audio_decode import decode_used
+            rate = int(self._model.config.sampling_rate)
+            audio, _rate = decode_used(audio_path, rate, kept)
+            given = {'sampling_rate': rate}
         with torch.inference_mode():
-            result = self._model.transcribe(audio_path, output_dir=output_dir,
-                                            melody_only=melody_only)
+            result = self._model.transcribe(audio, output_dir=output_dir,
+                                            melody_only=melody_only, **given)
         # Ce que la passe a décodé EN PLUS de la partition (parties, mesures, tonalité, accords) :
-        # gardé avant tout refus — la structure se lit même quand la notation échoue.
-        self.marks = music_marks(result)
+        # gardé avant tout refus — la structure se lit même quand la notation échoue. Pas sous une
+        # coupe : la passe n'a entendu qu'une partie du fichier (le contrat, `kept`).
+        self.marks = None if kept else music_marks(result)
         abc = (result or {}).get("abc")
         if not abc:
             raise RuntimeError("SheetSage2 n'a produit aucune partition : "

@@ -447,6 +447,7 @@ class YuE2Backend(MusicGenerationBackend):
         on_audio: Optional[Callable] = None,
         score_path: Optional[str] = None,
         sampling: Optional[dict] = None,   # la graine seule : cf. `reads_seed`
+        kept=None,                         # contrat commun — ne va qu'avec `melody_path`, refusé
     ) -> str:
         """
         Génère un fichier audio à partir du *prompt*.

@@ -9,7 +9,7 @@ jamais. Le contrat de tâche (`backend_inventory.TASK_CONTRACTS`) est ce qui dit
 méthode écrire, et aux deux backends existants ce qu'ils ont en commun.
 """
 from abc import abstractmethod
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from .base import BaseModelBackend
 
@@ -75,6 +75,7 @@ class MusicGenerationBackend(BaseModelBackend):
         on_audio: Optional[Callable] = None,
         score_path: Optional[str] = None,
         sampling: Optional[dict] = None,
+        kept: Optional[Sequence] = None,
     ) -> str:
         """Écrit l'audio généré dans `output_path` et rend ce chemin.
 
@@ -99,7 +100,12 @@ class MusicGenerationBackend(BaseModelBackend):
                               (`{'options': sampling}`, le contrat uniforme). Un moteur qui n'en
                               transmet pas un le DÉCLARE (`default_temperature = None`,
                               `reads_seed = False`, `default_top_p = None`) : sa fiche le dit et
-                              le réglage se grise sous lui.
+                              le réglage se grise sous lui ;
+        `kept`              : la coupe de la card en POINTAGES sur `melody_path` (`[[début, fin],
+                              …]`, secondes de la source, `TaskContext.kept_ranges`) — la mélodie
+                              reprise est celle de ces plages, bout à bout ; donnée seulement avec
+                              `melody_path`. ⚠ LIRE LA MÉLODIE PAR `audio_decode.decode_used` : en
+                              mémoire, aucun fichier de la zone (`ROUTE §10.7.14 ⑱`).
         """
 
     def plan_score(self, model_id: str, prompt: str,

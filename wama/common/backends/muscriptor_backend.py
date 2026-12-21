@@ -253,17 +253,19 @@ class MuScriptorBackend(MidiExtractionBackend):
         audio_path: str,
         output_dir: Optional[str] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
+        kept=None,
     ) -> bytes:
         if self._model is None:
             self.load()
         import torch
         from muscriptor.events import ProgressEvent
         from muscriptor.utils.beats import BeatDetectionError
-        from wama.common.utils.audio_decode import decode_audio_at
+        from wama.common.utils.audio_decode import decode_used
 
         if progress_callback:
             progress_callback(0)
-        samples, rate = decode_audio_at(audio_path, SAMPLE_RATE)
+        # `kept` : la coupe de la card en pointages — ses plages seules, décodées en mémoire.
+        samples, rate = decode_used(audio_path, SAMPLE_RATE, kept)
         wav = torch.from_numpy(samples).float().unsqueeze(0)          # [1, T], mono 16 kHz
         downbeat = None
         try:

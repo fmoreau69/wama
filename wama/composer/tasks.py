@@ -320,8 +320,34 @@ def _extract_score(gen, ctx):
     if not gen.melody_reference:
         raise RuntimeError("Aucun audio à reprendre : le fichier du cover est absent.")
     # L'audio que le cover reprend (2026-11-18) : la refusion quand `cover_from_remix` est coché.
-    return _reduced_score(gen, ctx, cover_audio(gen, 'extract_score'),
-                          field='extracted_score', nature='score', label='Partition réduite')
+    audio = cover_audio(gen, 'extract_score')
+    return _reduced_score(gen, ctx, audio, field='extracted_score', nature='score',
+                          label='Partition réduite', kept=_heard_kept(gen, ctx, audio))
+
+
+def _input_path(card) -> str:
+    """Le chemin ABSOLU de l'entrée de `card` (le morceau repris) ; '' sans entrée."""
+    from django.conf import settings
+    name = getattr(card.melody_reference, 'name', '')
+    return os.path.join(settings.MEDIA_ROOT, name) if name else ''
+
+
+def _heard_kept(gen, ctx, audio_abs: str) -> list:
+    """Les POINTAGES de ce que la card GARDE de son entrée quand le process l'entend (`cut_inputs`,
+    `ctx.kept_ranges` : `[[début, fin], …]`, secondes de la source) — la zone d'une card extraite,
+    sans ses masques (décisions de Fabien du 2026-12-21 : « la card extraite doit proposer
+    uniquement la zone extraite […] sur tous les sous-process » ; « des pointages temporels
+    virtuels, pas de coupes numériques de fichier »). Ils vont au MOTEUR avec le fichier source
+    (`kept=`, le contrat de sa tâche), qui ne lit que ces plages, en mémoire ; aucun fichier de la
+    zone n'est écrit. [] sans coupe, ou quand `audio_abs` n'est pas l'entrée de la card (la
+    refusion, déjà tirée de la zone)."""
+    own = bool(audio_abs) and os.path.normpath(audio_abs) == os.path.normpath(_input_path(gen))
+    return ctx.kept_ranges('work_audio') if own else []
+
+
+def _cut(kept) -> dict:
+    """Les arguments de la coupe pour un moteur : `{'kept': …}` sous une coupe, rien sans."""
+    return {'kept': kept} if kept else {}
 
 
 def cover_audio(gen, process: str, model_key=None):
@@ -358,10 +384,12 @@ def _rendered_score(gen, ctx):
                           label='Partition réduite jouée')
 
 
-def _reduced_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str):
+def _reduced_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str, kept=()):
     """Un audio → sa partition RÉDUITE (mélodie et accords), rangée comme une sortie de la card
     (`field`) — le corps commun des deux process de partition réduite (entrée, rendu), comme
-    `_full_score` l'est des deux partitions complètes. Même modèle, même ETA (par élément)."""
+    `_full_score` l'est des deux partitions complètes. Même modèle, même ETA (par élément).
+    `kept` : les pointages de la coupe sur `audio_abs` (`_heard_kept`) — le moteur n'en lit que les
+    plages, et les repères de la partition reviennent sur l'axe de la source."""
     import tempfile
 
     from wama.common.backends.manager import backend_for_key
@@ -383,7 +411,7 @@ def _reduced_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: 
             def extract(melody_only):
                 return backend.extract_score(model_id=model_id(extractor_key), audio_path=audio_abs,
                                              output_dir=annexes, melody_only=melody_only,
-                                             progress_callback=ctx.progress)
+                                             progress_callback=ctx.progress, **_cut(kept))
             try:
                 text = extract(False)
             except RuntimeError as error:
@@ -391,9 +419,14 @@ def _reduced_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: 
                             "mélodie seule")
                 text = extract(True)
         # Ce que la passe a décodé en plus de la partition (parties, mesures, tonalité, accords)
-        # reste aux pistes de CET audio — `ROUTE §10.7.14 ㉑`, « garder ce qui est jeté ».
+        # reste aux pistes de CET audio — `ROUTE §10.7.14 ㉑`, « garder ce qui est jeté ». Sous une
+        # coupe, la passe n'a entendu qu'une partie du fichier, datée sur ses seules plages : rien
+        # n'est rangé aux pistes du fichier entier (⏳ `ROUTE §10.7.14 ⑱`, l'analyse d'une coupe).
         from .utils.music_marks import keep
-        if keep(backend, audio_abs):
+        if kept:
+            ctx.console("[Composer] Structure du morceau non rangée : la partition est tirée de la "
+                        "seule zone gardée")
+        elif keep(backend, audio_abs):
             ctx.console("[Composer] Structure du morceau gardée (parties, mesures, tonalité, "
                         "accords)")
     except Exception:
@@ -405,6 +438,8 @@ def _reduced_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: 
         except Exception:
             logger.warning("[composer] modèle d'extraction de #%s non déchargé", gen.pk,
                            exc_info=True)
+    from wama.common.utils.score_timing import sync_on_source
+    text = sync_on_source(text, kept)
     score_rel, abs_path = ctx.output_place('.abc', nature=nature, model=model_id(extractor_key))
     name = os.path.basename(score_rel)
     with open(abs_path, 'w', encoding='utf-8') as handle:
@@ -458,10 +493,13 @@ def _separate(gen, ctx):
     backend = backend_class()
     work = tempfile.mkdtemp(prefix='wama_stems_')
     try:
+        # Ce que la card GARDE de son entrée (`cut_inputs`), en pointages : ses pistes ne couvrent
+        # que cette zone, bout à bout — celles de cards qui naissent avec leur propre fichier.
         try:
             written = backend.separate_sources(model_id=model_id(separator_key), audio_path=audio_abs,
                                                output_dir=work, progress_callback=ctx.progress,
-                                               stems=requested)
+                                               stems=requested,
+                                               **_cut(_heard_kept(gen, ctx, audio_abs)))
         except Exception:
             ctx.reset_progress()
             raise
@@ -701,7 +739,10 @@ def _remix(gen, ctx):
                      + ([', '.join(leveled)] if leveled else []))
     ctx.console("[Composer] Refusion : " + said)
     ctx.progress(10)
-    samples, rate = mix(os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name), stems, gains)
+    # L'original tel que la card le GARDE (`cut_inputs`, en pointages) : ses pistes ont été tirées
+    # de cette zone.
+    original = os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name)
+    samples, rate = mix(original, stems, gains, kept=_heard_kept(gen, ctx, original))
     ctx.progress(80)
     nature = 'remix' + ''.join(f'-{k.replace(" ", "_")}' for k in removed) + ('-mix' if leveled else '')
     rel, abs_path = ctx.output_place('.wav', nature=nature, model='stem_mix')
@@ -721,18 +762,27 @@ def _parts(gen, ctx):
     """GLU du process `parts` : l'audio de l'ENTRÉE — le morceau à reprendre (cover) — → sa
     partition complète, à côté de la partition réduite qu'en tire `extract_score` (sur l'entrée
     depuis le 2026-10-26, décision de Fabien : les deux décrivent le même morceau)."""
-    from django.conf import settings
     if not gen.melody_reference:
         raise RuntimeError("Aucun audio à reprendre : la partition complète se lit sur l'entrée.")
-    audio_abs = os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name)
     # Une PISTE séparée tient le temps de son mélange : sa pulsation se lit sur l'entrée de la card
     # d'origine (`derived_cards.origin_of`, 2026-11-15) — une voix seule n'a pas de batterie.
     from wama.common.utils.derived_cards import origin_of
     origin = origin_of(gen)
-    pulse_abs = (os.path.join(settings.MEDIA_ROOT, origin.melody_reference.name)
-                 if origin is not gen and origin.melody_reference else audio_abs)
-    return _full_score(gen, ctx, audio_abs, field='parts_score', nature='score',
-                       label='Partition complète', pulse_abs=pulse_abs)
+    audio = _input_path(gen)
+    kept = _heard_kept(gen, ctx, audio)
+    if origin is gen or not origin.melody_reference:
+        return _full_score(gen, ctx, audio, field='parts_score', nature='score',
+                           label='Partition complète', kept=kept)
+    # La piste a été tirée des seules plages que l'origine GARDE (`_separate` sous une coupe) : sa
+    # pulsation se lit sur les mêmes, en pointages sur l'entrée de l'origine.
+    from wama.common.utils.media_cut import CutRefused, card_kept
+    try:
+        pulse_kept = card_kept(origin, 'work_audio').get('kept') or []
+    except CutRefused:
+        pulse_kept = []
+    return _full_score(gen, ctx, audio, field='parts_score', nature='score',
+                       label='Partition complète', pulse_abs=_input_path(origin),
+                       pulse_kept=pulse_kept, kept=kept)
 
 
 def _rendered_parts(gen, ctx):
@@ -748,7 +798,7 @@ def _rendered_parts(gen, ctx):
 
 
 def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str,
-                pulse_abs: str = ''):
+                pulse_abs: str = '', pulse_kept=(), kept=()):
     """Un audio → sa partition complète, une partie par instrument, rangée comme une sortie de la
     card (`field`) — le corps commun des deux process de partition complète (2026-10-16).
 
@@ -757,7 +807,10 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
     attend (`ctx.ensure_model`) ; DÉCHARGÉ aussitôt (la règle d'`extract_score`). Le moteur rend un
     MIDI ; la notation est la brique commune `midi_score`, qui place les notes sur les temps JOUÉS
     du morceau (`audio_rhythm`) quand le moteur n'a pas trouvé de tempo constant — ceux de
-    `pulse_abs` quand il est donné (le mélange d'une piste séparée), de l'audio lu sinon."""
+    `pulse_abs` quand il est donné (le mélange d'une piste séparée, lu aux pointages `pulse_kept`
+    de la coupe de son origine), de l'audio lu sinon. `kept` : les pointages de la coupe sur
+    `audio_abs` — le moteur et la grille des temps n'en lisent que les plages, et les repères
+    reviennent sur l'axe de la source (`score_timing.sync_on_source`)."""
     from wama.common.backends.manager import backend_for_key
     from wama.common.utils.audio_rhythm import beat_grid
     from wama.common.utils.midi_score import midi_to_abc
@@ -775,7 +828,7 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
     backend = backend_class()
     try:
         midi = backend.extract_midi(model_id=model_id(extractor_key), audio_path=audio_abs,
-                                    progress_callback=ctx.progress)
+                                    progress_callback=ctx.progress, **_cut(kept))
     except Exception:
         ctx.reset_progress()
         raise
@@ -785,9 +838,12 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
         except Exception:
             logger.warning("[composer] modèle de partition complète de #%s non déchargé", gen.pk,
                            exc_info=True)
-    grid = beat_grid(pulse_abs or audio_abs) or {}
+    grid = (beat_grid(pulse_abs, kept=pulse_kept) if pulse_abs
+            else beat_grid(audio_abs, kept=kept)) or {}
     # Le titre du MORCEAU, pas le numéro de la card (2026-11-13, demande de Fabien).
     text = midi_to_abc(midi, title=gen.work_title or f'#{gen.pk}', beat_times=grid.get('beats'))
+    from wama.common.utils.score_timing import sync_on_source
+    text = sync_on_source(text, kept)
     score_rel, abs_path = ctx.output_place('.abc', nature=nature, model=model_id(extractor_key))
     name = os.path.basename(score_rel)
     with open(abs_path, 'w', encoding='utf-8') as handle:
@@ -807,13 +863,16 @@ def _extract_lyrics(gen, ctx):
     horodatées (`input_lyrics_timed`, 2026-11-08), et le champ « Paroles » s'il est vide. YuE2 ne
     reçoit ni cet audio ni son texte : « transcribe and correct the words; align section tags and
     lyric order with the score » (`vendor/yue/docs/covers.md`)."""
-    from django.conf import settings
     if not gen.melody_reference:
         raise RuntimeError("Aucun audio à reprendre : les paroles se lisent sur l'entrée.")
     score = _name(gen.extracted_score)
-    return _heard_lyrics(gen, ctx, os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name),
-                         score=score, field='input_lyrics_timed',
-                         source_name=gen.melody_reference.name, marks=_score_marks(score))
+    marks = _score_marks(score)
+    audio = _input_path(gen)
+    # Ce que la card GARDE de son entrée (`cut_inputs`), en pointages : l'écoute n'entend que ces
+    # plages et rend ses mots sur l'axe de la SOURCE, celui des repères de la partition.
+    return _heard_lyrics(gen, ctx, audio, score=score, field='input_lyrics_timed',
+                         source_name=gen.melody_reference.name, marks=marks,
+                         kept=_heard_kept(gen, ctx, audio))
 
 
 def _rendered_lyrics(gen, ctx):
@@ -909,7 +968,7 @@ def _score_marks(score: str):
 
 
 def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
-                  source_name: str = '', marks=None) -> dict:
+                  source_name: str = '', marks=None, kept=()) -> dict:
     """Un audio → ses paroles : le corps commun des deux écoutes (entrée, sortie — « le même
     comportement », 2026-11-08). Le modèle est celui que la card désigne (`lyrics_model`) ou le
     tirage ; absent, la ROUTE l'installe et la tâche attend ; DÉCHARGÉ aussitôt (la règle
@@ -925,7 +984,9 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
 
     `marks` : les REPÈRES de la partition sur CET audio (`_score_marks`) — donnés seulement quand
     la partition en est tirée (l'entrée) ; le rendu suit le temps écrit, ses sections se posent à
-    sa durée."""
+    sa durée. `kept` : les pointages de la coupe sur `audio_abs` — l'écoute n'entend que ces plages
+    (la route du transcriber sous une coupe, `whisper_utils.transcribe_audio(kept=…)`), ses segments
+    et ses mots restent sur l'axe de la SOURCE ; le JSON garde ces plages."""
     import json
 
     from wama.common.services.acoustic_alignment import timed_words
@@ -943,7 +1004,7 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     ctx.console(f"[Composer] Écoute des paroles : {key} — {os.path.basename(audio_abs)}")
     try:
         heard = transcribe_audio(audio_abs, model_key=key, user=gen.user, duration=duration,
-                                 vad_filter=False)
+                                 vad_filter=False, kept=list(kept) or None)
     except Exception:
         ctx.reset_progress()
         raise
@@ -965,7 +1026,8 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     with open(abs_path, 'w', encoding='utf-8') as handle:
         json.dump({'words': timed['words'], 'language': timed['language'], 'duration': duration,
                    'aligner': timed['aligner'], 'alignment': timed['report'],
-                   'note': timed['reason']}, handle, ensure_ascii=False)
+                   'note': timed['reason'], **({'kept': kept} if kept else {})},
+                  handle, ensure_ascii=False)
     out['fields'][field] = rel
     out['output_ref'] = rel
     # L'aval CHANTE les mots, il ne lit pas leurs heures : des heures mieux posées ne périment pas
@@ -1090,6 +1152,9 @@ def _render(gen, ctx):
             on_audio=partial.audio_sink(),
             # Température, graine et top_p de la card, sinon ceux du moteur (2026-10-22).
             sampling=sampling_options(gen),
+            # Ce que la card GARDE de son entrée (`cut_inputs`), en pointages : la mélodie reprise
+            # est celle de cette zone ; un modèle qui ne prend pas l'audio ne reçoit rien ici.
+            **_cut(_heard_kept(gen, ctx, melody_abs)),
         )
     except Exception:
         ctx.reset_progress()

@@ -15,18 +15,23 @@ Les pistes d'une séparation sont calées à l'échantillon sur leur original : 
 fréquence (`audio_decode.decode_stereo`), elles se superposent sans décalage. Un mélange qui
 dépasserait la pleine échelle est ramené dessous (jamais écrêté).
 
-    mix(original, stems, gains, rate) -> ((2, n) float32, rate)
+    mix(original, stems, gains, rate, kept) -> ((2, n) float32, rate)
     write_wav(path, samples, rate)
 """
 from __future__ import annotations
 
 
-def mix(original: str, stems: dict, gains: dict, rate: int = 44100):
+def mix(original: str, stems: dict, gains: dict, rate: int = 44100, kept=None):
     """L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
-    (1 = telle quelle, 0 = retirée ; une clé sans gain reste à 1)."""
+    (1 = telle quelle, 0 = retirée ; une clé sans gain reste à 1). `kept` : la coupe de la card en
+    POINTAGES sur l'original (`TaskContext.kept_ranges`) — ses pistes ont été séparées de ces seules
+    plages, bout à bout : l'original en est lu de même, en mémoire (`decode_kept`, deux canaux)."""
     import numpy as np
-    from .audio_decode import decode_stereo
-    base, rate = decode_stereo(original, rate)
+    from .audio_decode import decode_kept, decode_stereo
+    if kept:
+        base = decode_kept(original, rate, kept, channels=2)
+    else:
+        base, rate = decode_stereo(original, rate)
     out = base.copy()
     for key, gain in (gains or {}).items():
         path = (stems or {}).get(key)

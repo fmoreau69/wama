@@ -446,6 +446,21 @@ class ScoreMarksTest(SimpleTestCase):
         self.assertIsNone(sync_of(abc))
         self.assertEqual(abc.rstrip('\n'), with_sync(once, []).rstrip('\n'), 'no pair : no marks')
 
+    def test_a_score_drawn_from_a_cut_carries_its_marks_on_the_axis_of_the_source(self):
+        """2026-12-21 (#3199, a card extracted from another : it keeps 123.08–343.17 s of a 622 s
+        source). A score drawn from the kept ranges put end to end is dated on them ; the preview and
+        the score page play the SOURCE, skipping what is masked — its marks come back there. A bar
+        that spans a cut does not stretch over the masked part : two marks at the junction."""
+        from wama.common.utils.score_timing import sync_of, sync_on_source, with_sync
+        abc = with_sync('X:1\nM:4/4\nQ:1/4=60\nK:C\nC4|D4|E4|\n', [(0, 0.0), (4000, 4.0), (8000, 8.0)])
+        self.assertEqual([(0.0, 123.08), (4000.0, 127.08), (8000.0, 131.08)],
+                         sync_of(sync_on_source(abc, [[123.08, 343.17]])))
+        self.assertEqual([(0.0, 10.0), (2999.0, 13.0), (3000.0, 20.0), (4000.0, 21.0), (8000.0, 25.0)],
+                         sync_of(sync_on_source(abc, [[10.0, 13.0], [20.0, 30.0]])))
+        self.assertEqual(abc, sync_on_source(abc, []), 'no cut : unchanged')
+        bare = 'X:1\nK:C\nC4|\n'
+        self.assertEqual(bare, sync_on_source(bare, [[10.0, 13.0]]), 'no marks : unchanged')
+
     def test_dated_beats_set_each_written_bar_padded_ends_and_metre_changes_included(self):
         """SheetSage2 dates its beats (instant, position, beats per bar, beat value) and WRITES its
         bars — measured on 2026-11-15 on two real outputs : a first span of an eighth « padded …

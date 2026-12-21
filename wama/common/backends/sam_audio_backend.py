@@ -219,12 +219,14 @@ class SamAudioBackend(SourceSeparationBackend):
         output_dir: str,
         progress_callback: Optional[Callable[[int], None]] = None,
         stems: Optional[Sequence[str]] = None,
+        kept: Optional[Sequence] = None,
     ) -> Dict[str, str]:
         """Le modèle travaille en MONO : un son de plusieurs canaux se sépare canal par canal
         (`audio_decode.per_channel`), et chaque piste est recomposée avec les canaux de la source
         (`merge_channels`). Jusqu'au 2026-12-14 la source était réduite à un canal et toutes les
         pistes sortaient mono — le même défaut que la restauration audio (Fabien : « on ne
-        transforme pas un fichier stéréo en fichier mono »)."""
+        transforme pas un fichier stéréo en fichier mono »). `kept` : la coupe de la card en
+        pointages, sur l'axe de la source comme celui de chaque canal — ses plages seules sont lues."""
         import tempfile
 
         from wama.common.utils import audio_decode
@@ -240,14 +242,15 @@ class SamAudioBackend(SourceSeparationBackend):
         name = Path(audio_path).stem
         channels = int(probe_audio(str(audio_path)).get('channels') or 0)
         if channels <= 1:          # un canal, ou illisible : la lecture le dit
-            written = self._separate_one(audio_path, output_dir, name, requested, progress_callback)
+            written = self._separate_one(audio_path, output_dir, name, requested, progress_callback,
+                                         kept=kept)
         else:
             # Le dossier de travail à côté des pistes (même disque) ; retiré quoi qu'il arrive.
             with tempfile.TemporaryDirectory(prefix='wama_channels_', dir=output_dir) as folder:
                 def one_channel(source, index, step):
                     target = os.path.join(folder, f'channel_{index}_stems')
                     os.makedirs(target)
-                    return self._separate_one(source, target, name, requested, step)
+                    return self._separate_one(source, target, name, requested, step, kept=kept)
                 parts = audio_decode.per_channel(audio_path, folder, one_channel,
                                                  progress_callback)
                 written = {}
@@ -262,16 +265,18 @@ class SamAudioBackend(SourceSeparationBackend):
         return written
 
     def _separate_one(self, audio_path: str, output_dir: str, name: str, requested: list,
-                      progress_callback=None) -> Dict[str, str]:
+                      progress_callback=None, kept=None) -> Dict[str, str]:
         """Les pistes demandées d'un son MONO (`audio_path`), écrites dans `output_dir` sous le nom
         `name` de la source — le travail du modèle, pour un canal."""
         import numpy as np
         import soundfile as sf
         import torch
-        from wama.common.utils.audio_decode import decode_audio
+        from wama.common.utils.audio_decode import decode_used
 
         rate = int(self._processor.audio_sampling_rate)
-        samples, _ = decode_audio(audio_path, target_sr=rate, mono=True)
+        # À la fréquence du modèle GARANTIE (un WAV se lisait à la sienne, prise pour celle du
+        # modèle) ; sous une coupe, ses plages seules, en mémoire.
+        samples, _ = decode_used(audio_path, rate, kept)
         wav = torch.from_numpy(np.asarray(samples, dtype=np.float32)).reshape(1, -1)
         if wav.numel() == 0:
             raise RuntimeError(f"SAM Audio : aucun signal lu dans {os.path.basename(audio_path)}")

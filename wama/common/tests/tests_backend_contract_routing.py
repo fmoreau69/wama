@@ -211,6 +211,71 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
         self.assertEqual(2, at.call_count)
         kept.assert_called_once_with('in.wav', 48000, [[1.0, 2.0]], channels=1)
 
+    def test_the_common_reader_reads_the_pointers_of_a_cut_or_the_whole_file(self):
+        """`audio_decode.decode_used` (2026-12-21, Fabien : « des pointages temporels virtuels, pas
+        de coupes numériques de fichier ») : under a cut, the kept ranges decoded in memory, mono or
+        with the channels of the source ; without, the whole file. No file is written."""
+        from unittest import mock
+
+        import numpy as np
+
+        from wama.common.utils import audio_decode
+        whole, cut = np.zeros(8, dtype='float32'), np.ones((2, 3), dtype='float32')
+        with mock.patch.object(audio_decode, 'decode_audio_at', return_value=(whole, 22050)) as at, \
+                mock.patch.object(audio_decode, 'decode_audio', return_value=(whole, 44100)) as full, \
+                mock.patch.object(audio_decode, 'decode_kept', return_value=cut) as kept, \
+                mock.patch.object(audio_decode, 'native_audio', return_value=(44100, 2)), \
+                mock.patch.object(audio_decode, 'write_kept',
+                                  side_effect=AssertionError('no digital cut of the file')):
+            read = [audio_decode.decode_used('in.wav', 22050),
+                    audio_decode.decode_used('in.wav', 22050, [], mono=False),
+                    audio_decode.decode_used('in.wav', 22050, [[1.0, 2.0]]),
+                    audio_decode.decode_used('in.wav', 22050, [[1.0, 2.0]], mono=False)]
+        self.assertEqual([22050, 44100, 22050, 22050], [rate for _samples, rate in read],
+                         'the rate returned is the one of the samples')
+        self.assertIs(whole, read[0][0])
+        self.assertIs(whole, read[1][0])
+        self.assertEqual((3,), read[2][0].shape, 'mono : one dimension')
+        self.assertIs(cut, read[3][0])
+        at.assert_called_once_with('in.wav', 22050)
+        full.assert_called_once_with('in.wav', target_sr=22050, mono=False)
+        self.assertEqual([mock.call('in.wav', 22050, [[1.0, 2.0]], channels=1),
+                          mock.call('in.wav', 22050, [[1.0, 2.0]], channels=2)], kept.call_args_list)
+
+    def test_every_engine_of_a_contract_that_hands_the_cut_takes_its_pointers(self):
+        """Generic, on the declarations (`TASK_CONTRACTS`) : when a task contract's method takes
+        `kept` — the cut of the card, in pointers on the source (`ROUTE §10.7.14 ⑱`) — every engine
+        of that contract takes it too, in the same method. A caller hands it only under a cut ; an
+        engine without it would fail exactly there, on the extracted card (#3199, 2026-12-21)."""
+        import ast
+        import importlib
+        import inspect
+        from pathlib import Path
+
+        from wama.common.services.backend_inventory import TASK_CONTRACTS, contract_engines
+        package = Path(importlib.import_module('wama.common.backends').__file__).parent
+        checked = 0
+        for task, (module, class_name, _binding) in TASK_CONTRACTS.items():
+            base = getattr(importlib.import_module(f'wama.common.backends.{module}'), class_name)
+            methods = {name for name, member in vars(base).items()
+                       if callable(member) and getattr(member, '__isabstractmethod__', False)
+                       and 'kept' in inspect.signature(member).parameters}
+            for engine, (engine_module, engine_class) in contract_engines(task).items():
+                tree = ast.parse((package / f"{engine_module.rsplit('.', 1)[-1]}.py")
+                                 .read_text(encoding='utf-8'))
+                for node in ast.walk(tree):
+                    if not (isinstance(node, ast.ClassDef) and node.name == engine_class):
+                        continue
+                    for method in node.body:
+                        if isinstance(method, ast.FunctionDef) and method.name in methods:
+                            taken = {a.arg for a in method.args.args + method.args.kwonlyargs}
+                            with self.subTest(task=task, engine=engine, method=method.name):
+                                checked += 1
+                                self.assertTrue('kept' in taken or method.args.kwarg,
+                                                f'{engine_class}.{method.name} does not take the cut')
+        self.assertGreaterEqual(checked, 6, 'the separation, score, midi, music and restoration '
+                                            'engines are read')
+
     def test_the_door_reaches_the_engine_by_the_key_and_hands_it_only_what_it_names(self):
         from unittest import mock
 

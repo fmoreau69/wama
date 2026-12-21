@@ -17,6 +17,7 @@ de l'audio (`audio_rhythm`, première et dernière).
 
     with_sync(abc, pairs) -> str      la partition avec ses repères (remplace ceux qu'elle avait)
     sync_of(abc) -> [(ms, s)] | None  ses repères
+    sync_on_source(abc, kept) -> str  ses repères, tirés d'une coupe, sur l'axe de la source
     written_bar_ms(bar_quarters, tempi) -> [ms]   l'instant écrit de chaque barre (tempo par mesure)
     written_measures(abc) -> [noires]           la longueur écrite de chaque mesure
     bar_lines_from_beats(beats, written)        leurs barres sur une grille de temps DATÉS
@@ -69,6 +70,32 @@ def audio_at(pairs, ms: float) -> float:
                                  else next(k for k in range(len(p) - 1) if p[k + 1][0] > ms))
     (a_ms, a_s), (b_ms, b_s) = p[i], p[i + 1]
     return a_s + (ms - a_ms) * (b_s - a_s) / (b_ms - a_ms) if b_ms != a_ms else a_s
+
+
+def written_at(pairs, s: float) -> float:
+    """Le temps écrit (ms) de l'instant d'audio `s`, par les repères `pairs` — l'inverse
+    d'`audio_at`, même règle (au prorata entre deux, prolongé au-delà par la pente extrême)."""
+    return audio_at([(b, a) for a, b in pairs], s)
+
+
+def sync_on_source(abc: str, kept) -> str:
+    """La partition tirée de ce qu'une card GARDE d'un audio (`kept` : `[[début, fin], …]`, les
+    plages de sa coupe, bout à bout — `TaskContext.kept_ranges`), ses repères ramenés sur l'axe de
+    la SOURCE (`media_cut.source_time`) : celui de l'aperçu, des marques et de la page d'édition,
+    qui jouent le fichier entier en sautant ce qui est masqué (`ROUTE §10.7.14 ⑱`). À chaque
+    jointure entre deux plages, deux repères — la fin de l'une, le début de la suivante, une
+    milliseconde écrite plus loin — : une mesure qui enjambe une coupe ne s'étire pas sur la partie
+    masquée. Rendue telle quelle sans repères ou sans coupe."""
+    from .media_cut import kept_shifts, source_time
+    pairs = sync_of(abc)
+    shifts = kept_shifts(kept or ())
+    if not pairs or not shifts:
+        return abc
+    moved = [(ms, source_time(s, kept)) for ms, s in pairs]
+    for (_low, high, shift), (next_low, _high, _shift) in zip(shifts, shifts[1:]):
+        ms = round(written_at(pairs, high - shift))
+        moved = [pair for pair in moved if not ms - 1 <= pair[0] <= ms] + [(ms - 1, high), (ms, next_low)]
+    return with_sync(abc, sorted(moved))
 
 
 def bar_lines_from_beats(beats, written):

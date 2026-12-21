@@ -301,6 +301,36 @@ class LyricsProcessesTest(TestCase):
         self.assertEqual(('fr', 5.0), (data['language'], data['duration']))
         self.assertIn('aligneur', data['note'])
 
+    def test_under_the_card_cut_the_ear_gets_the_source_and_its_kept_pointers(self):
+        """2026-12-21, Fabien (#3199, extraite de #2764) : « la card extraite doit proposer uniquement
+        la zone extraite […] sur tous les sous-process », puis « des pointages temporels virtuels,
+        pas de coupes numériques de fichier ». The ear gets the SOURCE and the ranges the card keeps
+        (`_heard_kept` → `transcribe_audio(kept=…)`, the transcriber's route under a cut, which
+        hears only them and dates its words on the source axis — guarded by
+        `transcriber.tests.tests_editor`) ; the glue writes no file of the zone, and the timed file
+        says which ranges were heard."""
+        import json
+        kept = [[10.0, 12.0], [20.0, 25.0]]
+        with mock.patch('wama.common.utils.media_cut.card_kept',
+                        return_value={'kept': kept, 'duration': 30.0, 'kept_duration': 7.0}), \
+                mock.patch('wama.common.utils.audio_decode.write_kept',
+                           side_effect=AssertionError('no digital cut of the file')):
+            gen = self._run(self._cover())
+        self.assertEqual([('song.mp3', kept)],
+                         [(name, kwargs.get('kept')) for name, kwargs in self.listened],
+                         'the SOURCE, with the pointers of what the card keeps')
+        data = json.loads((Path(self.tmp) / gen.input_lyrics_timed.name).read_text(encoding='utf-8'))
+        self.assertEqual(kept, data['kept'])
+
+    def test_without_a_cut_the_ear_gets_the_whole_file_and_no_pointers(self):
+        """The counter-case : a card that keeps everything is heard as before."""
+        gen = self._run(self._cover())
+        self.assertEqual([('song.mp3', None)],
+                         [(name, kwargs.get('kept')) for name, kwargs in self.listened])
+        import json
+        data = json.loads((Path(self.tmp) / gen.input_lyrics_timed.name).read_text(encoding='utf-8'))
+        self.assertNotIn('kept', data)
+
     def test_a_song_without_words_leaves_the_field_empty_and_goes_on(self):
         self.heard = []
         gen = self._run(self._cover())

@@ -15,7 +15,7 @@ SheetSage2 → partition de la mélodie → YuE2 » que la documentation du mote
 (`vendor/yue/skills/yue2-music/references/models-and-setup.md:19-27`).
 """
 from abc import abstractmethod
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from .base import BaseModelBackend
 
@@ -66,6 +66,7 @@ class ScoreExtractionBackend(BaseModelBackend):
         output_dir: Optional[str] = None,
         melody_only: bool = True,
         progress_callback: Optional[Callable[[int], None]] = None,
+        kept: Optional[Sequence] = None,
     ) -> str:
         """Rend le TEXTE ABC de la partition de `audio_path`.
 
@@ -76,7 +77,15 @@ class ScoreExtractionBackend(BaseModelBackend):
         `melody_only`       : True = la MÉLODIE seule, sans accords — la forme qu'un COVER
                               reprend (la consigne de rendu redonne le style) ; False = la
                               partition complète (accords compris), pour éditer un morceau ;
-        `progress_callback` : reçoit un pourcentage (0-100).
+        `progress_callback` : reçoit un pourcentage (0-100) ;
+        `kept`              : la coupe de la card en POINTAGES sur `audio_path` (`[[début, fin], …]`,
+                              secondes de la source, `TaskContext.kept_ranges`) — seules ces plages
+                              sont lues, bout à bout ; la partition et ses repères sont datés sur
+                              elles (l'appelant les ramène sur la source, `score_timing.
+                              sync_on_source`), et rien n'est déposé aux pistes du fichier (`marks`
+                              reste vide : la passe n'en a entendu qu'une partie). None ou [] : le
+                              fichier entier. ⚠ LIRE L'ENTRÉE PAR `audio_decode.decode_used` : en
+                              mémoire, aucun fichier de la zone (`ROUTE §10.7.14 ⑱`).
 
         Un audio dont aucune partition utilisable ne se construit (trop court, sans pulsation
         ni tonalité décodables) LÈVE en le disant — jamais une partition vide."""

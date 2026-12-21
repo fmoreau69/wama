@@ -81,6 +81,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "optional",
           "eta": "composer.tasks:separate_eta",
           "gpu": true,
@@ -107,6 +110,9 @@
         "params": {},
         "process": {
           "composes_derived": "remix_without",
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "optional",
           "eta": "composer.tasks:remix_eta",
           "from_selection": "composer.tasks:remix_from_selection",
@@ -136,6 +142,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "optional",
           "eta": "composer.tasks:extract_score_eta",
           "gpu": true,
@@ -164,6 +173,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "optional",
           "eta": "composer.tasks:parts_eta",
           "gpu": true,
@@ -189,6 +201,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "optional",
           "eta": "composer.tasks:lyrics_eta",
           "gpu": true,
@@ -261,6 +276,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "required",
           "eta": "composer.tasks:render_eta",
           "gpu": true,

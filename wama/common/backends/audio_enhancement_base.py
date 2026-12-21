@@ -62,18 +62,16 @@ class AudioEnhancementBackend(BaseModelBackend):
     def read_input(work_audio: str, rate: int, kept=None):
         """Le son que la card EMPLOIE, MONO à `rate` Hz : tableau numpy float32 à UNE dimension
         (`torch.from_numpy(...)` pour un moteur torch). Sous une coupe (`kept`), les plages gardées
-        bout à bout ; sans coupe, le fichier entier. UN geste pour les deux cas, par les briques
-        communes (`audio_decode.decode_kept`, `decode_audio_at`) — pour un moteur qui travaille en
+        bout à bout ; sans coupe, le fichier entier. UN geste pour les deux cas, par la brique
+        commune (`audio_decode.decode_used`, celle de tout moteur qui reçoit la coupe) — pour un moteur qui travaille en
         mono à une fréquence fixe ; un moteur qui garde la fréquence d'origine lit lui-même
         (`native_audio`). MONO SANS RIEN PERDRE : appelé par la porte (`restore_audio`), le moteur
         reçoit UN canal de la source à la fois, et la porte recompose les canaux.
 
         Écrit le 2026-12-03 : le rôle `backend` refaisait d'un passage à l'autre la même paire
         d'erreurs — la brique de coupe appelée sans coupe, un tableau pris pour un tenseur."""
-        from wama.common.utils.audio_decode import decode_audio_at, decode_kept
-        if kept:
-            return decode_kept(work_audio, rate, kept, channels=1)[0]
-        return decode_audio_at(work_audio, rate)[0]
+        from wama.common.utils.audio_decode import decode_used
+        return decode_used(work_audio, rate, kept)[0]
 
     @abstractmethod
     def enhance(

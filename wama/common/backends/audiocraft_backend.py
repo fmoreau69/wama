@@ -11,7 +11,7 @@ import gc
 import io
 import logging
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from wama.common.backends.music_generation_base import MusicGenerationBackend
 
@@ -152,6 +152,7 @@ class AudioCraftBackend(MusicGenerationBackend):
         on_audio: Optional[Callable] = None,
         score_path: Optional[str] = None,
         sampling: Optional[dict] = None,
+        kept: Optional[Sequence] = None,
     ) -> str:
         """
         Generate audio and save to output_path.
@@ -163,6 +164,8 @@ class AudioCraftBackend(MusicGenerationBackend):
             duration: Duration in seconds (max 30)
             output_path: Absolute path where the .wav will be saved
             melody_path: Optional path to a melody reference audio (musicgen-melody only)
+            kept: la coupe de la card en pointages sur `melody_path` (le contrat commun) : la
+                  mélodie de ces plages, bout à bout, décodée en mémoire
             progress_callback: Optional callable(percent: int)
 
         Returns:
@@ -221,6 +224,7 @@ class AudioCraftBackend(MusicGenerationBackend):
                 wav = self._generate_music(
                     audiocraft_name, prompt, duration, melody_path,
                     progress_callback, on_audio, temperature=temperature, weights=weights,
+                    kept=kept,
                 )
             else:
                 wav = self._generate_sfx(
@@ -280,6 +284,7 @@ class AudioCraftBackend(MusicGenerationBackend):
         on_audio: Optional[Callable] = None,
         temperature: float = 1.0,
         weights: str = '',
+        kept: Optional[Sequence] = None,
     ):
         """Load MusicGen from its local `weights` folder, generate, unload. `audiocraft_name`
         still decides the melody conditioning."""
@@ -297,10 +302,12 @@ class AudioCraftBackend(MusicGenerationBackend):
 
         if melody_path and audiocraft_name == 'melody':
             import torch
-            import torchaudio
-            melody, sr = torchaudio.load(melody_path)
+            from wama.common.utils.audio_decode import decode_used
+            # La mélodie que la card EMPLOIE (`kept` : sa coupe, en pointages), décodée en mémoire
+            # par la brique commune — `torchaudio.load` est cassé en WSL (`reference_torchcodec`).
+            samples, sr = decode_used(melody_path, model.sample_rate, kept, mono=False)
             # MusicGen expects (batch, channels, time) or None
-            melody = melody.unsqueeze(0)  # (1, C, T)
+            melody = torch.from_numpy(samples).unsqueeze(0)  # (1, C, T)
             # Prompt vide → description None : conditionnement par la SEULE mélodie
             # (audiocraft accepte des entrées None dans descriptions).
             wav = model.generate_with_chroma([prompt or None], melody, sr, progress=True)

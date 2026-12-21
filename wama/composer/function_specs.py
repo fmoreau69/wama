@@ -335,6 +335,15 @@ def _requested_model(gen):
     return None if is_auto(gen.model) else normalize(gen.model)
 
 
+#: La COUPE de l'audio repris (`cut_inputs`, `ROUTE §10.7.14 ⑱` ; décision de Fabien du 2026-12-21 :
+#: « la card extraite doit proposer uniquement la zone extraite en lecture, en pistes, en affichage et
+#: sur tous les sous-process ») : chaque process qui ENTEND l'entrée de la card n'en reçoit que ce
+#: qu'elle garde — sa zone extraite, sans ses masques —, en POINTAGES sur le fichier source passés à
+#: son moteur (`tasks._heard_kept` ; « des pointages temporels virtuels, pas de coupes numériques de
+#: fichier »), aucun fichier de la zone ; ce qu'il date est sur l'axe de la source. Ceux du rendu
+#: lisent le rendu.
+CUT = ('work_audio',)
+
 PIPELINE = register_app_pipeline(_APP, (
     # PISTES SÉPARÉES (2026-11-12, demande de Fabien) : en tête, sans amont — l'audio repris seul
     # en décide. Ce qu'elle produit, ce sont des CARDS (une par piste, dans le lot de celle-ci,
@@ -344,7 +353,8 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('separate', label='Séparation des pistes', watched=('melody_reference', 'source_url'),
                 degree=OPTIONAL, toggle='separate_stems', gpu=True, share=1, needs=MAKES_MUSIC,
                 applies=_separate_applies, available=_separate_available,
-                outputs=('stems_index',), eta='composer.tasks:separate_eta'),
+                outputs=('stems_index',), eta='composer.tasks:separate_eta',
+                cut_inputs=CUT),
     # REFUSION (2026-11-16, demande de Fabien) : après les pistes séparées, qu'elle lit (leur
     # index) ; l'original moins les pistes retirées. Sans GPU. Rien ne la lit : aucun aval.
     # Cochée d'office quand le cover la reprend (`required_by_steps`, 2026-11-18) : le rendu et la
@@ -353,7 +363,7 @@ PIPELINE = register_app_pipeline(_APP, (
                 watched=('melody_reference', 'source_url'),
                 required_by_steps=('extract_score', 'render'),
                 degree=OPTIONAL, toggle='remix_stems', applies=_remix_applies,
-                outputs=('remix_audio',), eta='composer.tasks:remix_eta',
+                outputs=('remix_audio',), eta='composer.tasks:remix_eta', cut_inputs=CUT,
                 # Clic droit sur des pistes choisies (2026-11-16) : elles restent, les autres partent.
                 from_selection='composer.tasks:remix_from_selection',
                 # L'état de ses cards de pistes EST « Pistes à retirer » (2026-12-02) : désactiver
@@ -375,7 +385,8 @@ PIPELINE = register_app_pipeline(_APP, (
                 degree=OPTIONAL, toggle='extract_reduced_score', required_by=COVERS_BY_SCORE,
                 needs=MAKES_MUSIC, gpu=True, share=1, applies=_extract_applies,
                 available=_extract_available,
-                outputs=('extracted_score',), eta='composer.tasks:extract_score_eta'),
+                outputs=('extracted_score',), eta='composer.tasks:extract_score_eta',
+                cut_inputs=CUT),
     # PARTITION COMPLÈTE de l'ENTRÉE (2026-10-16 ; sur l'entrée depuis le 2026-10-26, décision de
     # Fabien : « la partition doit refléter cet audio d'entrée ») : optionnelle (`extract_parts`),
     # à côté de la partition extraite — le même audio, une partie par instrument. Le rendu ne la
@@ -385,7 +396,7 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('parts', label='Partition complète', watched=('melody_reference', 'source_url'),
                 degree=OPTIONAL, toggle='extract_parts', gpu=True, share=2, needs=MAKES_MUSIC,
                 applies=_parts_applies, available=_parts_available,
-                outputs=('parts_score',), eta='composer.tasks:parts_eta'),
+                outputs=('parts_score',), eta='composer.tasks:parts_eta', cut_inputs=CUT),
     # Les PAROLES de l'entrée (2026-11-03, décision de Fabien) : après la partition, dont elles
     # prennent les sections, avant ce qui les chante. Depuis le 2026-11-08 (« même comportement en
     # entrée et en sortie ») : une case (`extract_input_lyrics`, cochée par défaut — l'écoute était
@@ -406,7 +417,7 @@ PIPELINE = register_app_pipeline(_APP, (
                 # Sa face : les mots horodatés de son JSON en lignes datées (2026-11-18, Fabien : elle
                 # disait « Preview not available » — `FILE_FORMATS`, forme commune).
                 result_format='timed_words',
-                eta='composer.tasks:lyrics_eta'),
+                eta='composer.tasks:lyrics_eta', cut_inputs=CUT),
     # ÉCRIRE LES PAROLES (2026-11-08, décision de Fabien) : une ÉTAPE, avant la partition composée —
     # YuE2 bâtit la structure de sa partition sur les sections des paroles —, écrites à la LONGUEUR
     # du morceau. C'était une écriture cachée au début du premier process qui lisait la consigne.
@@ -441,7 +452,7 @@ PIPELINE = register_app_pipeline(_APP, (
                 upstream_switch='cover_from_remix', switched_types=('audio',),
                 toggle='generate_audio',
                 watched=_RENDER_WATCHED, gpu=True, share=3, outputs=('audio_output',),
-                eta='composer.tasks:render_eta'),
+                eta='composer.tasks:render_eta', cut_inputs=CUT),
     # Les réglages de SORTIE (format, qualité) : process COMMUN (`output_process`), toujours joué.
     output_spec(depends_on=('render',)),
     # PARTITION DE SORTIE (2026-10-26, décision de Fabien : « on propose les deux, l'entrée et la

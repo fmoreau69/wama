@@ -32,18 +32,23 @@ HOP = 512
 CACHE_SECONDS = 7 * 86400
 
 
-def beat_grid(path: str):
-    """`{beats, chroma, duration}` de l'audio `path` (voir l'en-tête) ; None s'il est illisible."""
+def beat_grid(path: str, kept=None):
+    """`{beats, chroma, duration}` de l'audio `path` (voir l'en-tête) ; None s'il est illisible.
+    `kept` : la coupe d'une card en POINTAGES sur `path` (`[[début, fin], …]`) — la grille de ses
+    seules plages, bout à bout, décodées en mémoire (`audio_decode.decode_used`) : celle d'un
+    moteur qui les a lues de même, datée sur le même axe."""
     try:
         key = f'wama_audio_rhythm:v2:{path}:{int(os.path.getmtime(path))}'
     except OSError:
         return None
+    if kept:
+        key += ':' + ','.join(f'{float(low):.3f}-{float(high):.3f}' for low, high in kept)
     from django.core.cache import cache
     grid = cache.get(key)
     if grid is not None:
         return grid
     try:
-        grid = compute_beat_grid(path)
+        grid = compute_beat_grid(path, kept)
     except Exception as error:      # un audio qu'on ne sait pas lire n'a pas de grille, rien de plus
         logger.warning('[audio_rhythm] %s : %s', path, error)
         return None
@@ -51,12 +56,12 @@ def beat_grid(path: str):
     return grid
 
 
-def compute_beat_grid(path: str) -> dict:
+def compute_beat_grid(path: str, kept=None) -> dict:
     import librosa
     import numpy as np
 
-    from .audio_decode import decode_audio_at
-    samples, rate = decode_audio_at(path, SAMPLE_RATE)
+    from .audio_decode import decode_used
+    samples, rate = decode_used(path, SAMPLE_RATE, kept)
     _tempo, frames = librosa.beat.beat_track(y=samples, sr=rate, hop_length=HOP, units='frames')
     times = librosa.frames_to_time(frames, sr=rate, hop_length=HOP)
     first, last = attacks(samples, rate)

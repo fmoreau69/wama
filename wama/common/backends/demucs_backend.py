@@ -205,19 +205,21 @@ class DemucsBackend(SourceSeparationBackend):
         output_dir: str,
         progress_callback: Optional[Callable[[int], None]] = None,
         stems=None,
+        kept=None,
     ) -> Dict[str, str]:
         # `stems` : liste fixe chez Demucs — le modèle rend toujours ses pistes (le contrat).
+        # `kept` : la coupe de la card en pointages — ses plages seules, décodées en mémoire.
         import numpy as np
         import soundfile as sf
         import torch
         from demucs.apply import BagOfModels, apply_model
         from demucs.audio import convert_audio
-        from wama.common.utils.audio_decode import decode_audio
+        from wama.common.utils.audio_decode import decode_used
 
         self.load(model_id)
         if progress_callback:
             progress_callback(0)
-        samples, rate = decode_audio(audio_path, target_sr=self._model.samplerate, mono=False)
+        samples, rate = decode_used(audio_path, self._model.samplerate, kept, mono=False)
         wav = torch.from_numpy(np.atleast_2d(np.asarray(samples, dtype=np.float32)))
         if wav.numel() == 0:
             raise RuntimeError(f"Demucs : aucun signal lu dans {os.path.basename(audio_path)}")

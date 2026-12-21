@@ -14,7 +14,7 @@ La mise en NOTATION (MIDI → ABC lisible) n'est pas du ressort du moteur : c'es
 `common/utils/midi_score.py`, la même pour tout moteur de cette tâche.
 """
 from abc import abstractmethod
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from .base import BaseModelBackend
 
@@ -44,6 +44,7 @@ class MidiExtractionBackend(BaseModelBackend):
         audio_path: str,
         output_dir: Optional[str] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
+        kept: Optional[Sequence] = None,
     ) -> bytes:
         """Rend les OCTETS d'un fichier MIDI de `audio_path` : une piste par instrument, nommée
         (son instrument), la batterie sur le canal de percussion ; tempo et métrique écrits quand
@@ -52,6 +53,11 @@ class MidiExtractionBackend(BaseModelBackend):
         `model_id`          : identifiant du modèle (dernier segment de sa clé de catalogue) ;
         `audio_path`        : chemin absolu de l'audio (tout format que `audio_decode` lit) ;
         `output_dir`        : dossier où le moteur peut ranger ses fichiers annexes — facultatif ;
-        `progress_callback` : reçoit un pourcentage (0-100).
+        `progress_callback` : reçoit un pourcentage (0-100) ;
+        `kept`              : la coupe de la card en POINTAGES sur `audio_path` (`[[début, fin], …]`,
+                              secondes de la source, `TaskContext.kept_ranges`) — seules ces plages
+                              sont lues, bout à bout, et le MIDI est daté sur elles ; None ou [] : le
+                              fichier entier. ⚠ LIRE L'ENTRÉE PAR `audio_decode.decode_used` : en
+                              mémoire, aucun fichier de la zone (`ROUTE §10.7.14 ⑱`).
 
         Un audio dont rien n'est transcrit LÈVE en le disant — jamais un MIDI vide."""

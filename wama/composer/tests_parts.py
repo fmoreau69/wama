@@ -79,8 +79,10 @@ class _Separator:
     def unload(self):
         _Separator.unloaded += 1
 
-    def separate_sources(self, model_id, audio_path, output_dir, progress_callback=None, stems=None):
-        _Separator.calls.append({'model_id': model_id, 'audio_path': audio_path, 'stems': stems})
+    def separate_sources(self, model_id, audio_path, output_dir, progress_callback=None, stems=None,
+                         kept=None):
+        _Separator.calls.append({'model_id': model_id, 'audio_path': audio_path, 'stems': stems,
+                                 'kept': kept})
         out = {}
         for stem in ('vocals', 'drums'):
             path = Path(output_dir) / f'{stem}.wav'
@@ -106,6 +108,7 @@ class _InputProcessCase(TestCase):
         self.installed = True
         self.draws, self.asked = [], []
         self.pulses = []                       # the audios whose played beats were asked for
+        self.pulse_cuts = []                   # ... and the pointers of the cut they were read at
         catalogue_rows()
 
     def _draw(self, source=None, requested=None, fallback=None, task=None, **domain):
@@ -141,7 +144,8 @@ class _InputProcessCase(TestCase):
                 mock.patch('wama.composer.utils.model_choice.stem_separation_available',
                            side_effect=lambda: self.installed), \
                 mock.patch('wama.common.utils.audio_rhythm.beat_grid',
-                           side_effect=lambda path: self.pulses.append(path)), \
+                           side_effect=lambda path, kept=None: self.pulses.append(path)
+                           or self.pulse_cuts.append(kept)), \
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
                            side_effect=lambda app, field, text, **kw: text), \
                 mock.patch('wama.common.utils.model_readiness.warn_if_weights_missing'), \
@@ -197,6 +201,44 @@ class FullScoreTest(_InputProcessCase):
         self._run(extract_parts=True, melody_reference=mix)
         self.assertEqual(str(Path(settings.MEDIA_ROOT) / mix), str(Path(self.pulses[-1])),
                          'a card of its own reads its own pulse')
+
+    def test_under_a_cut_the_engines_get_the_source_and_its_kept_pointers(self):
+        """2026-12-21, Fabien (#3199, extraite de #2764) : « des pointages temporels virtuels, pas de
+        coupes numériques de fichier ». The full score's engine and its beat grid get the SOURCE
+        and the ranges the card keeps ; a track separated from a cut card reads the pulse of its
+        mix at the pointers of the ORIGIN's cut. No file of the zone is written."""
+        from django.conf import settings
+        kept = [[1.0, 2.0], [3.0, 4.5]]
+        mix = self._cover()
+        source = ComposerGeneration.objects.create(user=self.user, prompt='pop song',
+                                                   model=COVER_MODEL, melody_reference=mix)
+        cut = {source.pk: kept}
+
+        def card_kept(card, port, rank=0):
+            ranges = cut.get(card.pk) or []
+            return {'kept': ranges, 'duration': 5.0, 'kept_duration': 2.5} if ranges else {}
+        with mock.patch('wama.common.utils.media_cut.card_kept', side_effect=card_kept), \
+                mock.patch('wama.common.utils.audio_decode.write_kept',
+                           side_effect=AssertionError('no digital cut of the file')):
+            ComposerGeneration.objects.filter(pk=source.pk).update(extract_parts=True,
+                                                                   status='RUNNING')
+            gen = self._run(ComposerGeneration.objects.get(pk=source.pk))
+            self.assertEqual('SUCCESS', gen.status, gen.error_message)
+            self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
+                             (str(Path(_Transcriber.calls[-1]['audio_path'])),
+                              _Transcriber.calls[-1].get('kept')), 'the source, with its pointers')
+            self.assertEqual(kept, self.pulse_cuts[-1], 'the beats : at the same pointers')
+            voice = 'users/1/temp/voice.wav'
+            (Path(self.tmp) / voice).write_bytes(b'RIFF' + b'\0' * 64)
+            track = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, status='RUNNING',
+                extract_parts=True, melody_reference=voice, derived_from=source,
+                derived_role='vocals')
+            self._run(track)
+        self.assertIsNone(_Transcriber.calls[-1].get('kept'), 'the track is a file of its own')
+        self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
+                         (str(Path(self.pulses[-1])), self.pulse_cuts[-1]),
+                         'its pulse : the mix, at the pointers of the origin')
 
     def test_the_climb_to_the_origin_is_bounded(self):
         """2026-11-16 : a test double that makes up a new source at each access (`MagicMock`) sent
@@ -496,7 +538,7 @@ class StemSeparationTest(_InputProcessCase):
         from wama.common.services import card_activity
         mixed = []
 
-        def fake_mix(original, stems, gains):
+        def fake_mix(original, stems, gains, kept=None):
             mixed.append(dict(gains))
             return np.zeros((2, 64)), 44100
 

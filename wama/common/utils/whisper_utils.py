@@ -63,6 +63,7 @@ def transcribe_audio(
     model_key: Optional[str] = None,
     user=None,
     duration: float = 0.0,
+    kept=None,
 ) -> WhisperResult:
     """
     Transcrit un fichier audio/vidéo VIA un backend de transcription du transcriber.
@@ -82,6 +83,10 @@ def transcribe_audio(
                          distant sans utilisateur est refusé : il partirait avec la clé de l'instance.
         duration:        Durée de l'audio (s) : au-delà de ce qu'un moteur accepte, l'audio est
                          découpé (règle du transcriber). 0 = inconnue, pas de découpage.
+        kept:            La coupe d'une card en POINTAGES sur `audio_path` (`[[début, fin], …]`,
+                         `TaskContext.kept_ranges`) : seules ces plages sont entendues, par la
+                         route du transcriber sous une coupe (`workers._transcribe_maybe_chunked`), et les
+                         segments rendus sont sur l'axe de la SOURCE. None : le fichier entier.
 
     Returns:
         WhisperResult avec .text, .language, .duration, .segments.
@@ -104,15 +109,20 @@ def transcribe_audio(
         wanted = TranscriberBackendManager.model_for_request(backend, model_key)
         if not (backend.load(wanted) if wanted else backend.load()):
             raise RuntimeError(f"Chargement du modèle « {model_key} » impossible")
-        # Le découpage d'un audio plus long que le moteur ne l'accepte : la règle du transcriber,
-        # reprise telle quelle (un moteur illimité — Whisper — passe en direct).
+        # Le découpage d'un audio plus long que le moteur ne l'accepte, et la coupe de la card : la
+        # règle du transcriber, reprise telle quelle (un moteur illimité — Whisper — passe en direct).
         from wama.transcriber.workers import _transcribe_maybe_chunked
-        res = _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs)
+        res = _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs,
+                                        kept=kept)
     else:
         backend = get_backend('whisper')
         if not backend.load(model_name):        # no-op si déjà chargé avec ce modèle
             raise RuntimeError(f"Chargement du modèle Whisper '{model_name}' impossible")
-        res = backend.transcribe(audio_path, **kwargs)
+        if kept:
+            from wama.transcriber.workers import _transcribe_maybe_chunked
+            res = _transcribe_maybe_chunked(backend, audio_path, 0.0, kwargs, kept=kept)
+        else:
+            res = backend.transcribe(audio_path, **kwargs)
     if not res.success:
         raise RuntimeError(res.error or 'Transcription échouée')
 

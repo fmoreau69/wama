@@ -322,6 +322,7 @@ class AceStepBackend(MusicGenerationBackend):
         on_audio: Optional[Callable] = None,
         score_path: Optional[str] = None,
         sampling: Optional[dict] = None,
+        kept=None,
     ) -> str:
         """Génère un morceau et l'écrit dans `output_path` (WAV 16-bit)."""
         self.load(model_id)
@@ -354,6 +355,11 @@ class AceStepBackend(MusicGenerationBackend):
 
         # Mélodie de référence → reference_audio (supportée par ACE-Step)
         reference_audio = melody_path
+        if kept and melody_path:
+            # Le moteur lit sa référence par son CHEMIN : une coupe ne s'y donne pas en pointages
+            # (le contrat, `kept`) — refusée en le disant plutôt que d'entendre tout le fichier.
+            raise ValueError("ACE-Step lit l'audio de référence entier : il ne reprend pas "
+                             "la seule zone gardée d'une card coupée.")
 
         # ── Construction des paramètres du moteur ────────────────────────────
         inference_mod = self.import_vendored('acestep.inference')
