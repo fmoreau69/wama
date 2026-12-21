@@ -138,14 +138,17 @@ class CheminDeLotTest(SimpleTestCase):
         # le généré ne recompose plus `group_into_batches_by_nature` à côté d'elle.
         # Et un lot dont aucune ligne ne tient est refusé par la porte commune (2026-12-06), comme
         # dans les apps réelles — il rendait 200 sans rien créer.
+        # Une ligne qui désigne un fichier de l'arbre de l'utilisateur le POINTE, comme dans les apps
+        # réelles (`reference_or_copy`, 2026-12-21 — le généré copiait toujours).
         for brique in ('parse_batch_file_from_request', 'consolidate_arrival(',
-                       'copy_into_app_input', 'raise NoLineRetained('):
+                       'reference_or_copy(', 'raise NoLineRetained('):
             self.assertIn(brique, corps, f'{brique} : la brique commune n\'est plus utilisée')
+        self.assertNotIn('copy_into_app_input', corps, 'une ligne du lot recopie un fichier qu\'elle pourrait pointer')
         self.assertNotIn('group_into_batches_by_nature', corps, 'regroupement recomposé à côté de la fabrique')
 
     def test_a_copied_batch_line_records_its_provenance(self):
         """Le lot généré était le dernier site de copie sans trace de provenance (instance
-        des tests de robustesse, 23/09, D20/D21) : après `copy_into_app_input`, la copie se
+        des tests de robustesse, 23/09, D20/D21) : après `reference_or_copy`, l'entrée se
         souvient de sa source par la brique `provenance.record_origin`."""
         corps = _fonction(self.src, 'batch_create') or ''
         self.assertIn('record_origin(rel, kind=kind_of(_rel_src), ref=_rel_src', corps)

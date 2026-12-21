@@ -1178,7 +1178,8 @@ def batch_preview(request):
     # le bouton ne produisait rien : le dernier maillon bouchonné du chemin de lot. Rien de
     # neuf n'est écrit ici, tout existait —
     #   `parse_batch_file_from_request` (lecture du fichier, déjà utilisée par batch_preview),
-    #   `copy_into_app_input` (copie sûre + chemin relatif MEDIA_ROOT),
+    #   `reference_or_copy` (le fichier de l'arbre de l'utilisateur POINTÉ, copié sinon — la même
+    #   décision que les apps réelles, 2026-12-21 : le générateur copiait toujours),
     #   `consolidate_arrival` (le regroupement à l'arrivée déclaré par la fabrique, un lot par
     #   nature — conventions §9 ; 2026-10-16, il était recopié ici).
     #
@@ -1242,7 +1243,7 @@ def {_nom_bc}(request):
     from pathlib import Path as _Path
     from django.conf import settings as _settings
     from wama.common.utils.batch_parsers import line_post, parse_batch_file_from_request
-    from wama.common.utils.media_paths import InputRefused, copy_into_app_input, designated_source
+    from wama.common.utils.media_paths import InputRefused, designated_source, reference_or_copy
     from wama.common.utils.source_ingest import is_remote{bc_domain_import}
 
     user = _user(request)
@@ -1287,12 +1288,14 @@ def {_nom_bc}(request):
                     avertissements.append('Introuvable ou inaccessible : ' + src)
                     continue
                 {bc_nature_fichier}{bc_reglages}
-                _dest, rel = copy_into_app_input(absolu, '{app}', user.id, 'input')
+                # Un fichier DÉJÀ dans l'arbre de l'utilisateur est POINTÉ, jamais recopié (règle de
+                # Fabien, 2026-09-23 puis 2026-12-21) : la brique décide, le site ne sait rien.
+                _dest, rel = reference_or_copy(absolu, '{app}', user.id, 'input')
                 {bc_nom_fichier}
                 obj = {item}.objects.create(**kwargs)
                 obj.{d['input_field']}.name = rel
                 obj.save(update_fields=['{d['input_field']}'])
-                # Provenance : la copie se souvient de sa source (brique commune, 2026-09-23 —
+                # Provenance : l'entrée se souvient de sa source (brique commune, 2026-09-23 —
                 # le lot généré était le dernier site de copie sans trace, D20/D21).
                 from wama.common.utils.provenance import kind_of, record_origin
                 record_origin(rel, kind=kind_of(_rel_src), ref=_rel_src, source_path=str(absolu))
