@@ -524,7 +524,12 @@ _spec('marking_control', 'Contrôle des caméras (passages piétons IGN)',
       "tranche de portée, sous deux poses de la navette (GPS sans recalage, recalée par la voie). Une "
       "erreur de pose se lit sur toutes les caméras et baisse avec le recalage ; une erreur de caméra lui "
       "est propre et croît avec la portée. Calcul via la brique commune WAMA Data "
-      "`geometry.reference_gap_by_range` (pure). Mesure seule : rien ne la lit dans la chaîne.",
+      "`geometry.reference_gap_by_range` (pure). Même passe, mêmes images (2026-12-21) : la position de "
+      "la NAVETTE le long de la route — les bandes vues à moins de 15 m glissées le long de la route "
+      "jusqu'à tomber dans les passages de l'orthophoto ; par fenêtre, la médiane des glissements des "
+      "images prises au niveau du passage (la part de la caméra s'y annule), son intervalle à 95 % et sa "
+      "pente par caméra (brique pure `geometry.landmark_abeam_offset`). Mesure seule : rien ne la lit "
+      "dans la chaîne.",
       FC.INDICATOR, 'cam_analyzer.tasks:compute_marking_control_task',
       ['geo', 'placement-quality', 'ab-metric', 'ground-truth'],
       inputs=[PortSpec('markings', DT.DETECTIONS, required_fields=['label', 'polygon'],
@@ -533,10 +538,13 @@ _spec('marking_control', 'Contrôle des caméras (passages piétons IGN)',
                        description="Passages segmentés sur l'orthophoto par `ortho_recalage` "
                                    "(`ortho_markings`) : la référence.")],
       outputs=[PortSpec('marking_control', DT.TABLE,
-                        produced_fields=['cameras', 'windows_with_ortho', 'tracks'],
+                        produced_fields=['cameras', 'pose_along', 'windows_with_ortho', 'tracks'],
                         description="Par caméra et par pose, une ligne par tranche de portée : écart "
                                     "médian et p90 au bord du passage de référence, part radiale "
-                                    "médiane (> 0 : la caméra place trop près). PLUS BAS = MEILLEUR.")])
+                                    "médiane (> 0 : la caméra place trop près). PLUS BAS = MEILLEUR. "
+                                    "`pose_along`, par pose : erreur de la navette le long de la route "
+                                    "par fenêtre (> 0 : dessinée en arrière), σ et intervalle à 95 %, "
+                                    "pente par caméra, et les images retenues pour rejouer l'analyse.")])
 _spec('ortho_correction', 'Correction de trajectoire (ortho)',
       "CALCULE les ancres de correction tirées du recalage mesuré ; la bascule ⚑ ortho_correction "
       "choisit à la lecture de les appliquer (serveur : `ego_pose.effective_gps_track` ; affichage : "

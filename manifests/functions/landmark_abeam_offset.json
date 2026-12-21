@@ -1,0 +1,96 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "indicator",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par image retenue (`usable_alignment`) : passage, caméra, glissement le long de la route (m, > 0 : la carte place le repère plus loin) et milieu des repères vus, le long de la route, relatif à la caméra (m).",
+        "group": "travail",
+        "key": "observations",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "pass",
+          "camera",
+          "shift_m",
+          "m"
+        ]
+      }
+    ],
+    "key": "landmark_abeam_offset",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "derived_from": [
+          "gps",
+          "image",
+          "segmentation",
+          "orthophoto"
+        ],
+        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière), intervalle à 95 % et σ par rééchantillonnage des images. Pentes par caméra dans `meta['slopes']`.",
+        "estimate_field": "offset_m",
+        "estimates": "offset",
+        "key": "passes",
+        "optional": false,
+        "produced_fields": [
+          "pass",
+          "frames",
+          "offset_m",
+          "ci95_m",
+          "sigma_m",
+          "abs_m_p50",
+          "cameras"
+        ],
+        "required_fields": [],
+        "uncertainty": {
+          "field": "sigma_m"
+        }
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 3.0,
+        "description": "Un repère est « au niveau » de la caméra quand son milieu est à moins de cette distance d'elle, le long de la route.",
+        "key": "abeam_m",
+        "label": "Au niveau du repère",
+        "max": 10.0,
+        "min": 0.5,
+        "type": "float",
+        "unit": "m"
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "geometry",
+      "placement-quality",
+      "ground-truth",
+      "markings",
+      "pose",
+      "uncertainty"
+    ]
+  },
+  "description": "Mesure, contre des repères au sol connus sur une carte (passages piétons segmentés sur une orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance des caméras s'annule, avec son intervalle de confiance. La pente avec la distance du repère sépare l'erreur propre d'une caméra d'une erreur de pose qui varie pendant le passage.",
+  "key": "landmark_abeam_offset",
+  "manifest_kind": "function",
+  "name": "Position le long de la route, au niveau d'un repère",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:landmark_abeam_offset",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

@@ -185,6 +185,29 @@ def ortho_polygons(ortho, window_index, to_local):
 
 #: Portée maximale du contrôle des caméras (m) : au-delà, aucun marquage ne se voit au sol.
 CONTROL_MAX_RANGE_M = 40.0
+#: Portée maximale d'une bande de passage posée sur la carte pour lire la position de la navette le long
+#: de la route (m) : plus loin, la bande projetée s'étire et sa surface ne dit plus où elle est.
+ALIGN_MAX_RANGE_M = 15.0
+
+
+def _vehicle_polygons(dets, gp, yaw, mnt, max_range_m=ALIGN_MAX_RANGE_M):
+    """Bandes de passage piéton d'une image, en repère VÉHICULE (latéral, avant) : TOUS les sommets
+    projetés — une bande peinte est au sol, contrairement à un véhicule dont seul le bas touche le sol.
+    Une bande dont un sommet ne se projette pas, ou passe au-delà de `max_range_m` de la caméra, est
+    écartée entière (sa surface serait fausse)."""
+    out = []
+    for d in dets:
+        poly = d.get('polygon') or []
+        if len(poly) < 3:
+            continue
+        pts = [gp.project(p[0], p[1]) for p in poly[:60]]
+        if any(not q for q in pts):
+            continue
+        veh = [(float(Y * math.sin(yaw) + X * math.cos(yaw) + mnt[0]),
+                float(Y * math.cos(yaw) - X * math.sin(yaw) + mnt[1])) for X, Y in pts]
+        if max(math.hypot(a - mnt[0], b - mnt[1]) for a, b in veh) <= max_range_m:
+            out.append(veh)
+    return out
 
 
 def camera_marking_control(session, positions=None):
@@ -200,9 +223,20 @@ def camera_marking_control(session, positions=None):
     La caméra qui calibre (`SAM3_CALIBRATION_POSITION`) est mesurée aussi, marquée : son écart est ce
     que le recalage ortho mesure déjà, pas un contrôle indépendant.
 
+    Même passe, mêmes images : la POSITION DE LA NAVETTE LE LONG DE LA ROUTE (2026-12-21, demande de
+    Fabien : « commence par la navette au niveau d'un repère »). Les bandes vues à moins de
+    `ALIGN_MAX_RANGE_M`, entières, sont glissées le long de la route jusqu'à tomber dans les passages de
+    l'orthophoto (`landmark_alignment.along_alignment`) ; par fenêtre, la médiane des glissements des
+    images prises AU NIVEAU du passage (la part de la caméra s'y annule) et son intervalle de confiance
+    (`abeam_offsets`), puis la pente par caméra (`along_slopes`). Rangé sous `pose_along`.
+
     Rend {'cameras': {position: {'calibrates', 'frames', 'detections', 'tracks': {pose: [tranches]}}},
-    'windows_with_ortho', 'tracks'} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses
-    de la navette jouées : `gps`, et `lane` quand le recalage par la voie est calculé)."""
+    'pose_along': {pose: {'observations', 'passes', 'slopes', 'rejected'}}, 'windows_with_ortho',
+    'tracks'} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses de la navette jouées :
+    `gps`, et `lane` quand le recalage par la voie est calculé). `observations` = [fenêtre, caméra,
+    temps GPS (s), glissement (m), m (m), plateau (m)] — gardées pour rejouer l'analyse sans la vidéo."""
+    from wama_data.functions.geometry.landmark_alignment import (abeam_offsets, along_alignment,
+                                                                 along_slopes, usable_alignment)
     from wama_data.functions.geometry.placement_metrics import (reference_gap,
                                                                  reference_gap_by_range)
     from ..models import DetectionFrame
@@ -234,6 +268,8 @@ def camera_marking_control(session, positions=None):
     geo = camera_geometry(session)
     wanted = [p for p in CAMERA_POSITIONS if positions is None or p in positions]
     cameras = {}
+    aligned = {k: [] for k in tracks}
+    rejected = {k: {'no_match': 0, 'ambiguous': 0} for k in tracks}
     for cam in sorted(session.cameras.filter(position__in=wanted),
                       key=lambda c: CAMERA_POSITIONS.index(c.position)):
         g = geo.get(cam.position)
@@ -256,6 +292,23 @@ def camera_marking_control(session, positions=None):
                     continue
                 frames += 1
                 tg = video_to_gps_time(session, df.timestamp)
+                bands = _vehicle_polygons(dets, gp, yaw, mnt)
+                if bands:
+                    along = [b for v in bands for _, b in v]
+                    m = (min(along) + max(along)) / 2 - mnt[1]
+                    for k, traj in trajs.items():
+                        se, sn, sh = _shuttle_pose_at(traj, tg)
+                        ue, un = math.sin(math.radians(sh)), math.cos(math.radians(sh))
+                        ref = [[((e - se) * un - (n - sn) * ue, (e - se) * ue + (n - sn) * un) for e, n in P]
+                               for P in polys]
+                        a = along_alignment(bands, ref)
+                        if a is None:
+                            rejected[k]['no_match'] += 1
+                        elif not usable_alignment(a):
+                            rejected[k]['ambiguous'] += 1
+                        else:
+                            aligned[k].append([str(wi), cam.position, round(float(tg), 2), a['shift_m'],
+                                               round(float(m), 2), a['plateau_m']])
                 for d in dets:
                     pts = contact_points(d, gp, yaw, mnt, max_range_m=CONTROL_MAX_RANGE_M)
                     if not pts:
@@ -275,7 +328,14 @@ def camera_marking_control(session, positions=None):
             'calibrates': cam.position == SAM3_CALIBRATION_POSITION, 'frames': frames,
             'detections': detections,
             'tracks': {k: reference_gap_by_range(v) for k, v in obs.items()}}
-    return {'cameras': cameras, 'windows_with_ortho': len(polys_by_window), 'tracks': list(tracks)}
+    along_by_track = {}
+    for k, rows in aligned.items():
+        flat = [(w, c, s, m) for w, c, _, s, m, _ in rows]
+        passes = abeam_offsets(flat)
+        along_by_track[k] = {'observations': rows, 'passes': passes, 'slopes': along_slopes(flat, passes),
+                             'rejected': rejected[k]}
+    return {'cameras': cameras, 'pose_along': along_by_track, 'windows_with_ortho': len(polys_by_window),
+            'tracks': list(tracks)}
 
 
 def control_lines(control) -> list:
@@ -292,6 +352,21 @@ def control_lines(control) -> list:
             lines.append(f"{pos}{' (calibre)' if cam['calibrates'] else ''}, "
                          f"{names.get(track_name, track_name)} : "
                          f"{cells or 'aucun point'}")
+    for track_name, along in (control.get('pose_along') or {}).items():
+        passes = along.get('passes') or []
+        name = names.get(track_name, track_name)
+        if not passes:
+            lines.append(f"navette le long de la route, {name} : aucun passage vu au niveau d'un passage piéton")
+            continue
+        offs = sorted(p['offset_m'] for p in passes)
+        sig = sorted(p['sigma_m'] for p in passes if p.get('sigma_m') is not None)
+        lines.append(f"navette le long de la route, {name} : {len(passes)} passages au niveau d'un passage "
+                     f"piéton, écart médian {offs[len(offs) // 2]} m (de {offs[0]} à {offs[-1]} ; > 0 = "
+                     f"dessinée en arrière)" + (f", σ médian {sig[len(sig) // 2]} m" if sig else ''))
+        slopes = ' · '.join(f"{c} {v['slope']}" + (f" [{v['ci95'][0]} ; {v['ci95'][1]}]" if v.get('ci95') else '')
+                            for c, v in (along.get('slopes') or {}).items())
+        if slopes:
+            lines.append(f"  pente avec la distance du repère, {name} : {slopes}")
     return lines
 
 

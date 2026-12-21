@@ -317,9 +317,8 @@ class PassLinesTest(TestCase):
         passages de l'orthophoto. Navette immobile vers le nord ; chaque caméra voit son passage à
         10 m. Le passage de l'avant est 1 m plus loin ; celui de la droite 3 m plus loin, mais à 1 m
         avec la pose recalée de 2 m vers l'est. La passe range le résultat, le résumé lisible et l'état."""
-        from wama_lab.cam_analyzer import tasks
         from wama_lab.cam_analyzer.models import DetectionFrame
-        from wama_lab.cam_analyzer.utils import marking_world, ortho_markings
+        from wama_lab.cam_analyzer.utils import ortho_markings
         right = CameraView.objects.create(session=self.session, position='right',
                                           video_file='cam_analyzer/test/right.mp4')
         m_lon = 111320.0 * 0.7071067811865476
@@ -335,21 +334,9 @@ class PassLinesTest(TestCase):
         for cam in (self.front, right):
             DetectionFrame.objects.create(camera=cam, frame_number=1, timestamp=5.0, detections=[
                 {'type': 'sam3_marking', 'label': 'crossing', 'polygon': [[10, 200], [60, 200], [60, 150]]}])
-        track = [{'lat': 45.0, 'lon': 5.0, 'ts': float(t), 'heading': 0.0} for t in range(11)]
         gp = mock.Mock()
         gp.project.return_value = (0.0, 10.0)                 # 10 m devant la caméra
-        geometry = {'front': {'yaw': 0.0, 'mount': (0.0, 0.0)}, 'right': {'yaw': 90.0, 'mount': (0.0, 0.0)}}
-        with mock.patch('wama_lab.cam_analyzer.utils.ego_pose.effective_gps_track', return_value=track), \
-                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.camera_geometry',
-                           return_value=geometry), \
-                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.antenna_offset',
-                           return_value=(0.0, 0.0)), \
-                mock.patch.object(marking_world, '_projector_for', return_value=(gp, True)), \
-                mock.patch.object(tasks, 'close_old_connections'), \
-                mock.patch.object(tasks, '_console'):
-            tasks.compute_marking_control_task.run(str(self.session.id))
-        self.session.refresh_from_db()
-        control = self.session.results_summary['marking_control']
+        control = self._play_marking_control(gp)
 
         def near_band(pos, track_name):
             band = control['cameras'][pos]['tracks'][track_name][2]   # 8-12 m
@@ -365,3 +352,60 @@ class PassLinesTest(TestCase):
         self.assertEqual(line.output_summary['cameras'], ['front', 'right'])
         self.assertIn('right, recalée par la voie : 8-12 m 1.0', line.output_summary['lines'])
         self.assertEqual(ortho_markings.CONTROL_MAX_RANGE_M, 40.0)
+
+    def _play_marking_control(self, gp):
+        """La passe « Contrôle des caméras » jouée sur la session de `setUp` (+ une caméra droite créée par
+        l'appelant) : navette immobile vers le nord en (45°, 5°), caméras sans montage, projecteur `gp`."""
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils import marking_world
+        track = [{'lat': 45.0, 'lon': 5.0, 'ts': float(t), 'heading': 0.0} for t in range(11)]
+        geometry = {'front': {'yaw': 0.0, 'mount': (0.0, 0.0)}, 'right': {'yaw': 90.0, 'mount': (0.0, 0.0)}}
+        with mock.patch('wama_lab.cam_analyzer.utils.ego_pose.effective_gps_track', return_value=track), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.camera_geometry',
+                           return_value=geometry), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.antenna_offset',
+                           return_value=(0.0, 0.0)), \
+                mock.patch.object(marking_world, '_projector_for', return_value=(gp, True)), \
+                mock.patch.object(tasks, 'close_old_connections'), \
+                mock.patch.object(tasks, '_console'):
+            tasks.compute_marking_control_task.run(str(self.session.id))
+        self.session.refresh_from_db()
+        return self.session.results_summary['marking_control']
+
+    def test_the_camera_control_reads_the_shuttle_along_the_road_where_a_crossing_is_abeam(self):
+        """La même passe lit la position de la navette LE LONG de la route (2026-12-21). La caméra droite
+        voit, sur trois images, une bande de 4 m au niveau de la navette (de 2 m derrière à 2 m devant,
+        à 3 m sur le côté) ; l'orthophoto place ce passage 1 m plus loin : la navette est dessinée 1 m en
+        arrière, sous les deux poses (le recalage par la voie ne déplace qu'en travers). L'avant voit la
+        même bande de face, 0,5 m le long de la route dans un passage de 4 m : trop court pour dire où,
+        l'image est écartée."""
+        from wama_lab.cam_analyzer.models import DetectionFrame
+        right = CameraView.objects.create(session=self.session, position='right',
+                                          video_file='cam_analyzer/test/right.mp4')
+        m_lon = 111320.0 * 0.7071067811865476
+        band = {'poly_latlon': [[45.0 + n / 111320.0, 5.0 + e / m_lon]
+                                for e, n in ((-6, -1), (6, -1), (6, 3), (-6, 3))]}
+        self.session.intersection_windows = [{'t_enter': 0.0, 't_exit': 10.0, 'lat': 45.0, 'lon': 5.0}]
+        self.session.results_summary = {
+            'ortho_markings': {'0': [band]},
+            'lane_map_recalage': {'track': [{'ts': float(t), 'de_m': 2.0, 'dn_m': 0.0} for t in range(11)]}}
+        self.session.save()
+        stripe = [[60, 60], [140, 60], [140, 70], [60, 70]]   # u → 2 m derrière / devant, v → 3-3,5 m
+        for cam in (self.front, right):
+            for i, ts in enumerate((4.0, 5.0, 6.0)):
+                DetectionFrame.objects.create(camera=cam, frame_number=i + 1, timestamp=ts, detections=[
+                    {'type': 'sam3_marking', 'label': 'crossing', 'polygon': stripe}])
+        gp = mock.Mock()
+        gp.project.side_effect = lambda u, v: ((u - 100.0) / 20.0, v / 20.0)
+        control = self._play_marking_control(gp)
+        for track_name in ('gps', 'lane'):
+            along = control['pose_along'][track_name]
+            self.assertEqual(along['passes'], [{'pass': '0', 'frames': 3, 'offset_m': 1.0, 'ci95_m': [1.0, 1.0],
+                                                'sigma_m': 0.0, 'abs_m_p50': 0.0, 'cameras': ['right']}])
+            self.assertEqual(along['rejected']['ambiguous'], 3, "l'avant : une bande trop courte")
+            self.assertEqual([row[:2] + row[3:] for row in along['observations']],
+                             [['0', 'right', 1.0, 0.0, 0.4]] * 3)
+        lines = self.line('marking_control').output_summary['lines']
+        self.assertIn("navette le long de la route, GPS sans recalage : 1 passages au niveau d'un passage "
+                      "piéton, écart médian 1.0 m (de 1.0 à 1.0 ; > 0 = dessinée en arrière), σ médian 0.0 m",
+                      lines)

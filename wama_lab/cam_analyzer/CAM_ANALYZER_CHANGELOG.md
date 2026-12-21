@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-21
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **La navette au niveau d'un repère — sa position LE LONG de la route** (mesure seule, pas de bascule), dans la passe « Contrôle des caméras » : par image, les bandes de passage piéton vues à moins de 15 m, tous sommets projetés, glissées le long de la route jusqu'à tomber dans les passages de l'orthophoto ; par fenêtre, la médiane des images prises au niveau du passage (la part de la caméra s'y annule), son intervalle à 95 % et σ ; la pente par caméra. Brique pure WAMA Data `geometry/landmark_alignment.py` (`along_alignment`, `abeam_offsets`, `along_slopes`, `FunctionSpec` `landmark_abeam_offset` à facette estimateur, manifeste exporté). Résultat `marking_control['pose_along'][pose]`, images retenues gardées pour rejouer l'analyse ; lignes de console. | Fabien, 2026-12-21 : « commence par la navette au niveau d'un repère », et des garanties sur l'incertitude des mesures en vue d'une publication ; principe : ne pas corriger un paramètre qui en compense un autre — une grandeur isolée par ses repères. | Première forme (deux bords symétriques sur une ligne d'image) mesurée et abandonnée : SAM3 détoure chaque bande, les latérales regardent à −70° / +65,5° (0 image utile à droite). Rejeu neutralisé de la vraie passe, `4da52df3`, 20 s : 13 fenêtres sous la pose recalée par la voie, navette de −2,05 à +5,25 m le long de la route, σ médian 0,41 m ; pentes avant −0,18, arrière −0,16, gauche +0,40 — deux lectures (caméras ou pose qui dérive pendant le passage) consignées (`CHAINE`, « La navette AU NIVEAU d'un repère »), longueur des bandes de l'arrière 3,8-4,2 m pour 4,7 m (pas 20 % trop loin). Tests : `tests_landmark_alignment` (8, neuf), `tests_pass_lines` (+1, le test du contrôle factorise son jeu). Contre-épreuves rouges : signe du glissement inversé (2 échecs), filtre « au niveau » retiré (3). Navigateur non ouvert. |
+
 ## 2026-12-20
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

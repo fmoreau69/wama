@@ -1189,6 +1189,64 @@ de sa rue (l'avant, l'arrière dans l'axe) ne la quitte qu'au bout, et l'écart 
 portée — d'où le « trop loin » de −5 m de l'avant dès 0-15 m. ⏳ Ne juger que les rayons qui COUPENT une
 rue (angle entre le rayon et l'axe de la rue traversée), à décider après lecture des cas.
 
+**La navette AU NIVEAU d'un repère — sa position LE LONG de la route (2026-12-21)** — demande de Fabien
+(« commence par la navette au niveau d'un repère » ; « il faut essayer de valider certains réglages […]
+être capable de donner un minimum de garanties sur les estimations, mesure de l'erreur, imprécision,
+incertitude de mesure ») et son principe : ne pas corriger un paramètre qui compenserait l'erreur d'un
+autre. Les leviers appris par session (⚑ `offset_pitch_calib`, ⚑ `range_correction`) mettent les
+caméras d'accord entre elles, donc absorbent toute autre erreur ; il faut des repères qui ISOLENT chaque
+grandeur. Celle-ci isole la pose de la navette le long de la route.
+· *Ce que SAM3 rend, vu sur les images* (`4da52df3`, droite fenêtre 6, gauche fenêtre 1) : il détoure
+  chaque BANDE blanche d'un passage, pas le passage entier, sur une image clé toutes les 2 s. Les
+  latérales ne regardent pas à 90° (gauche −70°, droite +65,5°, `camera_geometry`) et voient surtout les
+  passages des rues LATÉRALES. *Première forme essayée et abandonnée* (sonde en lecture seule) : les deux
+  bords d'un passage symétriques sur une ligne d'image — 35 images gardées sur 743 à gauche, 0 sur 396 à
+  droite, un passage de 4,7 m à 2,5 m remplit le champ.
+· *Forme retenue* — brique pure WAMA Data `geometry/landmark_alignment.py` (`FunctionSpec`
+  `landmark_abeam_offset`, facette estimateur `offset`, σ par passage) : pour chaque image, les bandes vues
+  à moins de 15 m (`ortho_markings.ALIGN_MAX_RANGE_M`), TOUS leurs sommets projetés (une bande peinte est
+  au sol), placées sous la pose de la navette, sont GLISSÉES le long de la route jusqu'à tomber au mieux
+  dans les passages de l'orthophoto (`along_alignment`, part de surface couverte sur une grille de 5 cm ;
+  > 0 = la carte place le passage plus loin, la navette est dessinée en ARRIÈRE). Une image ne compte que
+  si son plateau de glissements presque aussi bons fait moins de 2 m, sans second plateau (bandes
+  répétées, deux passages) ni optimum au bord de la recherche de ±8 m (un passage voisin répond mieux).
+  Par fenêtre, la médiane des images prises AU NIVEAU du passage (son milieu à moins de 3 m de la caméra
+  le long de la route) : la part de la caméra s'y annule, quelles que soient ses erreurs de hauteur,
+  d'inclinaison ou d'échelle (`abeam_offsets`, intervalle à 95 % par rééchantillonnage des images, dès
+  trois images). Rangée dans la passe « Contrôle des caméras » (mêmes images, mêmes poses),
+  `results_summary['marking_control']['pose_along'][pose]` : `passes`, `slopes`, `rejected`, et les
+  `observations` gardées (fenêtre, caméra, temps GPS, glissement, m, plateau) pour rejouer l'analyse sans
+  la vidéo. Mesure seule, sans bascule.
+· *Jouée le jour même, la vraie fonction de la passe, écritures neutralisées* (`4da52df3`, 20 s) — pose
+  recalée par la voie : **13 fenêtres** lues au niveau d'un passage, navette dessinée de **−2,05 à
+  +5,25 m** le long de la route selon la fenêtre (médiane +1,55 m), **σ médian 0,41 m** là où trois images
+  ou plus le disent ; pose GPS seule : 8 fenêtres, de −6,65 à +7,45 m. 265 images retenues sur 616
+  (185 sans passage correspondant, 166 ambiguës). Cinq fenêtres portent une navette dessinée 4,4 à
+  5,25 m en arrière (fenêtres 2, 9, 25, 10, 18) — du même ordre que ce que `measure_passes` relevait à
+  la caméra avant (« 5 à 7 m trop en arrière à 2983 s ») ; la correspondance fenêtre par fenêtre n'est
+  pas faite.
+· *La PENTE avec la distance du repère* (`along_slopes`, par caméra, intervalle par rééchantillonnage des
+  fenêtres) : avant **−0,18** [−0,27 ; −0,08], arrière **−0,16** [−0,28 ; −0,07], droite −0,30, gauche
+  **+0,40** [+0,17 ; +0,55]. Deux lectures possibles, qui ne se corrigent pas de la même façon : (1)
+  chaque caméra place les bandes trop loin (avant, arrière, droite) ou trop près (gauche) le long de la
+  route ; (2) la pose de la navette DÉRIVE pendant le passage (l'avant voit le passage avant la navette,
+  l'arrière après : une même pente sur les deux est la signature d'une pose qui varie, pas des caméras).
+  Contrôle indépendant du GPS (sonde `stripe_length.py`) : la longueur au sol d'une bande ENTIÈRE vue par
+  l'arrière fait 3,8-4,2 m à 0-15 m pour un passage de 4,7 m sur l'orthophoto — l'arrière ne place donc
+  PAS 20 % trop loin ; la lecture (2) est la plus probable pour l'avant et l'arrière, non établie. La
+  gauche, de pente opposée, porte une erreur propre (bandes de 3,4 m à 0-6 m).
+· *Ce que la mesure ne sépare pas — son budget d'incertitude*, à chiffrer avant toute publication : un
+  décalage du MONTAGE d'une caméra le long de la navette (il entre tel quel : à mesurer au mètre sur le
+  véhicule) ; un décalage d'HORLOGE vidéo ↔ GPS (vitesse × délai : des passages à vitesses différentes le
+  séparent) ; le LACET d'une latérale (distance latérale du repère × tangente de l'erreur : 0,1-0,3 m à
+  3-8 m pour 2°) ; le géoréférencement de l'orthophoto ; et la part restante de la caméra au niveau du
+  repère, au plus pente × distance (0,2 × 1 m ≈ 0,2 m).
+⏳ À trancher par Fabien : (a) départager les lectures (1) et (2) — vitesse GPS contre défilement des
+garés, ou pose ajustée PAR IMAGE au lieu d'une par fenêtre ; (b) la mesure « un repère devant, un repère
+derrière » (schéma 3b), qui en découle ; (c) seulement ensuite, corriger la pose par ces mesures (comme
+`ortho_correction` le fait déjà avec la seule caméra avant) puis mesurer l'inclinaison des caméras sur
+une pose sûre, rattachée au montage et non à la session.
+
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
 ligne basse de son contour donne trois points au sol (ses deux extrémités et son coin le plus proche,
