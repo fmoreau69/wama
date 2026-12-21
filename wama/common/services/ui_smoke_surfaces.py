@@ -846,13 +846,14 @@ _SAFE_AREA_JS = """() => {
 _FRAME_BOX_JS = """() => { const r = document.querySelector('.wama-dock-frame').getBoundingClientRect();
     return {x: r.left, y: r.top, w: r.width, h: r.height}; }"""
 
-#: Ce que montre un glisser en cours : le repère (un TRAIT d'insertion pour superposer en onglets,
-#: depuis le 2026-12-21), la pastille. Les bandes de bord ne s'éclairent plus : un bord n'épingle
-#: plus d'un glisser.
+#: Ce que montre un glisser en cours : la zone de bord active, le repère (un TRAIT d'insertion pour
+#: superposer en onglets, depuis le 2026-12-21), la pastille.
 _DROP_SHOWN_JS = """() => {
     const f = document.querySelector('.wama-dock-frame');
+    const active = f.querySelector('.wama-dock-zone.is-active');
     const hint = f.querySelector('.wama-dock-hint'), chip = f.querySelector('.wama-dock-chip');
     return {dropping: f.classList.contains('is-dropping'),
+            zone: active && getComputedStyle(active).display !== 'none' ? active.dataset.edge : '',
             hint: !!hint && getComputedStyle(hint).display !== 'none',
             line: !!hint && hint.classList.contains('is-line'),
             chip: chip && getComputedStyle(chip).display !== 'none' ? chip.textContent : ''}; }"""
@@ -1188,19 +1189,20 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"la ligne défaite, la pile reprend sa hauteur : la bande se rouvre "
                 f"({back.get('sections')}, réduites {back.get('reduced')}, {back.get('heights')})")
 
-        # Le GLISSER-DÉPOSER (2026-10-27) : les mêmes gestes que les menus, à la souris — à côté,
-        # rendu à la page. ⚠ Depuis le 2026-12-21 (grammaire unique, Fabien) un BORD DE LA PAGE
-        # n'épingle plus : il pose le panneau dans la page, comme ailleurs ; épingler est le geste
-        # explicite de l'épingle du titre.
+        # Le GLISSER-DÉPOSER (2026-10-27, Fabien : « par simple drag&drop aux extrémités de la
+        # zone centrale, on visualise directement si l'élément va se fixer ») : les mêmes gestes
+        # que les menus, à la souris — la zone d'un bord, à côté, rendu à la page, imbriqué. Les
+        # zones de bord, retirées par la marche 3, RÉTABLIES le soir même (Fabien : « il faut
+        # garder les zones et les afficher comme c'était déjà le cas ») : ce geste les garde.
         frame = lambda: page.evaluate(_FRAME_BOX_JS)
         f = frame()
-        shown = drag(third, (f['x'] + 8, f['y'] + f['h'] * 0.5))
-        kept, now = settle('glisser au bord de la page'), state()
-        verdict(shown.get('dropping') and 'pingl' not in shown.get('chip', '')
-                and not (now['panels'].get(third) or {}).get('fixed') and not kept.get('tabs')
-                and kept.get('docked') == {'bottom': [[first]]},
-                f"glisser au bord de la page : rien ne s'épingle, le panneau reste dans la page "
-                f"({shown}, {kept.get('docked')})")
+        shown = drag(third, (f['x'] + f['w'] / 2, f['y'] + 8))
+        kept, now = settle('glisser au bord du haut'), state()
+        verdict(shown.get('dropping') and shown.get('zone') == 'top' and 'haut' in shown.get('chip', '')
+                and (now['panels'].get(third) or {}).get('docked') == 'top'
+                and kept.get('docked') == {'top': [[third]], 'bottom': [[first]]},
+                f"glisser au bord : la zone du haut s'éclaire, la pastille le dit, lâché il s'y "
+                f"place ({shown}, {kept.get('docked')})")
         box = now['panels'][first]['rect']
         shown = drag(third, (box[2] - (box[2] - box[0]) * 0.1, (box[1] + box[3]) / 2))
         kept, now = settle('glisser à côté'), state()
@@ -1217,14 +1219,14 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         box = now['panels'][first]['rect']
         shown = drag(third, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
         kept, now = settle('glisser au centre'), state()
-        # Le CENTRE d'une brique ne fait rien (2026-12-21 ; il empilait jusque-là) : la pastille dit
-        # où viser, rien ne bouge.
-        verdict('Visez son titre' in shown.get('chip', '') and not shown.get('hint')
-                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second]
+        # Son CENTRE l'IMBRIQUE (Fabien, 2026-12-21 : « déposer à l'intérieur d'une brique UI hors
+        # des bords place la brique à l'intérieur de celle sur laquelle on dépose »).
+        verdict(shown.get('hint') and 'Imbriquer' in shown.get('chip', '')
+                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second, third]
                 and kept.get('docked') == {'bottom': [[first]]} and not kept.get('tabs')
                 and (now['panels'].get(first) or {}).get('fixed'),
-                f"glisser au centre d'un panneau épinglé : rien ne bouge, la pastille dit où viser "
-                f"({shown}, {kept.get('stacks')}, {kept.get('docked')})")
+                f"glisser au centre d'un panneau épinglé : imbriqué dedans ({shown}, "
+                f"{kept.get('stacks')}, {kept.get('docked')})")
 
         # Téléphone : une colonne fixe n'y a pas sa place — le panneau reste dans la page, et
         # rien n'est réécrit (le bord reste gardé pour la fenêtre large).

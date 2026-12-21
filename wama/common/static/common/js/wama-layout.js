@@ -763,19 +763,32 @@
         // .track`) ou venu de la palette —, une pastille DIT ce que fera le lâcher, la même partout :
         //   • sur le TITRE (l'onglet) d'un autre panneau, SUPERPOSER en onglets, à la place que montre
         //     le trait (moitié gauche : avant cet onglet, moitié droite : après) ;
+        //   • dans la ZONE DE BORD de la zone centrale (le cadre), y PLACER le panneau, de ce côté —
+        //     l'imbrication par zone : il ne défile plus avec la page ;
+        //   • au bord d'un panneau épinglé, poser À CÔTÉ, de ce côté ; à son centre, l'IMBRIQUER ;
         //   • sur une FRONTIÈRE JOINTE de la page, INSÉRER entre les deux ;
-        //   • au bord d'un panneau épinglé, poser À CÔTÉ, de ce côté ; son centre, rien ;
         //   • dans le vide de la page, POSER (le moteur, le magnétisme).
-        // Un bord de la PAGE n'épingle plus (il le faisait d'un glisser depuis le 2026-10-27) :
-        // ÉPINGLER est un geste explicite, l'épingle du titre (`menu`), ou le défaut que la page
-        // déclare. Lâché hors de toute cible, un panneau épinglé revient dans la page. Les MÊMES
-        // gestes que les menus : le glisser n'est qu'un autre chemin vers eux. Tout se dessine DANS
-        // le cadre. Ce que le moteur ajoute (`host`) : les titres des panneaux (`titles(key)` →
-        // `[{key, head, rect, index}]` : `index`, la place de cet onglet dans son panneau), la case
-        // visée d'une zone (`cellAt`), la place d'un panneau (`placeOf`), superposer
-        // (`superpose(target, moving, index, place)`), poser à une case (`moveTo`), le panneau d'une
-        // brique (`keyOf`) — et il appelle `startDrop` / `moveDrop` / `endDrop` depuis son propre
-        // glisser.
+        // Les zones de bord ont été retirées puis RÉTABLIES le 2026-12-21 (Fabien : « il faut garder
+        // les zones et les afficher comme c'était déjà le cas ») — le cadre est la zone centrale,
+        // bornée par l'en-tête, le pied et les volets : y placer un panneau, c'est déjà l'imbriquer
+        // de ce côté. L'épingle du titre (`menu`) reste l'autre chemin. Lâché hors de toute cible,
+        // un panneau épinglé revient dans la page. Les MÊMES gestes que les menus : le glisser n'est
+        // qu'un autre chemin vers eux. Tout se dessine DANS le cadre. Ce que le moteur ajoute
+        // (`host`) : les titres des panneaux (`titles(key)` → `[{key, head, rect, index}]` : `index`,
+        // la place de cet onglet dans son panneau), la case visée d'une zone (`cellAt`), la place
+        // d'un panneau (`placeOf`), superposer (`superpose(target, moving, index, place)`), imbriquer
+        // (`nest(target, moving, place)`), poser à une case (`moveTo`), le panneau d'une brique
+        // (`keyOf`) — et il appelle `startDrop` / `moveDrop` / `endDrop` depuis son propre glisser.
+        var EDGE_ZONE = 56;                 // px : la zone d'un bord, qui y place le panneau
+        var EDGE_FIRST = 16;                // px : au plus près du bord, le bord l'emporte sur un panneau
+        var dropZones = {};
+        Object.keys(regions).forEach(function (edge) {
+            var zone = document.createElement('div');
+            zone.className = 'wama-dock-zone';
+            zone.dataset.edge = edge;
+            frame.appendChild(zone);
+            dropZones[edge] = zone;
+        });
         var dropHint = document.createElement('div');
         dropHint.className = 'wama-dock-hint';
         var dropChip = document.createElement('div');
@@ -785,11 +798,20 @@
         var dropping = null;                // {key, fromDock, target}
 
         function pointIn(r, x, y) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
-        /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'tabs' | 'seam' | 'beside' | 'stay' | 'none',
-         *  …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre. */
+        /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'tabs' | 'nest' | 'seam' | 'beside'
+         *  | 'stay', …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre. */
         function dropTarget(x, y, key) {
             var f = frame.getBoundingClientRect();
             if (x < f.left || x > f.right || y < f.top || y > f.bottom) return null;
+            var dist = { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x };
+            var near = '';
+            Object.keys(dist).forEach(function (edge) {
+                if (allowed(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
+            });
+            function edgeTarget() {
+                return { kind: 'edge', edge: near, said: EDGE_SAID[near].replace('Épinglé', 'Épingler') };
+            }
+            if (near && dist[near] <= EDGE_FIRST) return edgeTarget();
             // Le TITRE (l'onglet) sous le pointeur, épinglé ou dans la page : c'est lui qui superpose.
             var title = titleUnder(x, y, key);
             var items = frame.querySelectorAll('.wama-dock-row > [data-panel]');
@@ -802,10 +824,12 @@
                 var column = isSide(el.dataset.docked);
                 var t = column ? (y - r.top) / r.height : (x - r.left) / r.width;
                 var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
-                // Le CENTRE d'une brique simple ne fait rien (Fabien, 2026-12-21) : on vise son titre
-                // pour superposer, un de ses bords pour poser à côté.
+                // Son CENTRE l'IMBRIQUE (Fabien, 2026-12-21 : « déposer à l'intérieur d'une brique
+                // UI hors des bords place la brique à l'intérieur de celle sur laquelle on dépose ») ;
+                // ses côtés posent à côté.
                 if (t > 0.3 && t < 0.7) {
-                    return { kind: 'none', said: 'Visez son titre pour superposer, un bord pour poser à côté' };
+                    return { kind: 'nest', other: other, rect: box,
+                             said: 'Imbriquer dans « ' + host.labelOf(other) + ' »' };
                 }
                 var before = t <= 0.3;
                 if (column) {
@@ -828,7 +852,8 @@
                          rect: { left: sr.left - f.left, top: sr.top - f.top, width: sr.width, height: sr.height },
                          said: 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »' };
             }
-            return title ? tabsTarget(title, x, f) : null;
+            if (title) return tabsTarget(title, x, f);
+            return near ? edgeTarget() : null;
         }
         // px : l'épaisseur du TRAIT qui montre où l'onglet s'insère.
         var TAB_LINE = 4;
@@ -879,6 +904,10 @@
         var STACK_HOLD = 24;
         function showDrop(x, y) {
             var t = dropping.target;
+            Object.keys(dropZones).forEach(function (edge) {
+                dropZones[edge].classList.toggle('is-off', !allowed(edge));
+                dropZones[edge].classList.toggle('is-active', !!t && t.kind === 'edge' && t.edge === edge);
+            });
             dropHint.classList.toggle('is-shown', !!(t && t.rect));
             dropHint.classList.toggle('is-line', !!(t && t.kind === 'tabs'));
             if (t && t.rect) {
@@ -938,11 +967,13 @@
         function settleDrop(d) {
             var t = d.target;
             if (!t) { if (d.fromDock) pin(Docks.without(layout.docked, d.key)); return; }
-            if (t.kind === 'stay' || t.kind === 'none') return;
+            if (t.kind === 'stay') return;
             if (t.kind === 'cell') host.moveTo(d.key, t);
             else if (t.kind === 'tabs') host.superpose(t.other, d.key, t.index, t.place);
+            else if (t.kind === 'nest') host.nest(t.other, d.key, t.place);
             else if (t.kind === 'seam') host.insert(d.key, t.plan);
             else if (t.kind === 'beside') pin(Docks.put(layout.docked, d.key, t.edge, t.other, t.before));
+            else pin(Docks.put(layout.docked, d.key, t.edge));
         }
         // ── Un glisser venu de la PALETTE (2026-12-05) : la brique n'est pas encore sur la page, le
         // moteur ne peut pas mener le geste — mais les repères et les cibles sont les mêmes (un
@@ -966,8 +997,7 @@
                 end: function (bring) {
                     var d = dropping;
                     cancelDrop();
-                    if (!d || !d.target || d.target.kind === 'none' || d.target.kind === 'stay'
-                        || !bring(d.target)) return false;
+                    if (!d || !d.target || d.target.kind === 'stay' || !bring(d.target)) return false;
                     d.key = host.keyOf(id);
                     // `bring` a pu renommer le panneau visé (un onglet sorti de la tête du groupe) :
                     // on le relit par l'onglet visé.

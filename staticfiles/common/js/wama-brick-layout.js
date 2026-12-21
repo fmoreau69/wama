@@ -696,7 +696,14 @@
             wide: function () { return onFullGrid(); },
             rowWidthOf: function (id) { return frames[id].def.rowWidth; },
             labelOf: labelOf, shownOf: shownOf, openWindow: windows.open,
-            titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose, moveTo: moveTo,
+            titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose,
+            // IMBRIQUER au centre d'un panneau épinglé (rétabli le 2026-12-21) : jamais dans un
+            // groupe d'onglets ni un groupe dans une pile — superposer n'est pas imbriquer.
+            nest: function (own, other, at) {
+                if (layout.tabs[own] || layout.tabs[other]) return;
+                stacking.join(own, other, at);
+            },
+            moveTo: moveTo,
             seams: seamTargets, insert: insertAt,
             keyOf: function (id) { return groupOf(id) || id; },
             quietly: quietly,

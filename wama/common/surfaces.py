@@ -233,12 +233,13 @@ _FILE_MECHANISMS = FileCache()
 #: dans le JS de la disposition (`wama-brick-layout.js`) jusqu'au 2026-10-29, hors de portée du
 #: serveur.
 #: La grammaire de dépôt (2026-12-21, `WAMA_VOLETS §3-ter`) : le titre (l'onglet) d'un autre panneau
-#: SUPERPOSE, une frontière jointe INSÈRE entre les deux ; ÉPINGLER est un geste explicite, l'épingle.
+#: SUPERPOSE, la zone d'un bord y PLACE, le centre d'un panneau IMBRIQUE, une frontière jointe INSÈRE.
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
-               "pour les superposer en onglets, à la place que montre le trait, sur la frontière de "
-               "deux panneaux pour l’insérer entre eux — et retaillez-le par son coin. L’épingle de "
-               "son titre le garde au bord de la fenêtre (haut, bas, gauche, droite) ou l’ouvre dans "
-               "une autre fenêtre, même figée.")
+               "pour les superposer en onglets, à la place que montre le trait, dans la zone d’un bord "
+               "pour l’y placer (il ne défile plus), au centre d’un panneau placé au bord pour l’y "
+               "imbriquer, sur la frontière de deux panneaux pour l’insérer entre eux — et "
+               "retaillez-le par son coin. L’épingle de son titre fait de même par un menu, même "
+               "figée, ou l’ouvre dans une autre fenêtre.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
                    "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "

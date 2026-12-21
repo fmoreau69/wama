@@ -940,8 +940,11 @@ class SurfaceLayoutTest(TestCase):
         tab's are ours), never by listeners of the kernel's own; every cue is drawn INSIDE the
         frame; a drop goes through the very gestures of the menus.
         2026-12-21 (Fabien, ONE drop grammar, aligned on Adobe Premiere, `WAMA_VOLETS §3-ter`) : a
-        title SUPERPOSES, a joined seam inserts, the side of a pinned panel puts beside — and a page
-        EDGE no longer pins (pinning is the title's pin, an explicit gesture)."""
+        title SUPERPOSES, a joined seam inserts, the side of a pinned panel puts beside. The same
+        evening, Fabien: « il faut garder les zones et les afficher comme c'était déjà le cas » —
+        the EDGE ZONES of the central zone (the frame) are back and PLACE a panel on that side
+        (nesting by zone), and the centre of a pinned panel NESTS into it (« déposer à l'intérieur
+        d'une brique UI hors des bords place la brique à l'intérieur »)."""
         engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
         # the page panel's pointer and a tab's drag out of its group (2026-12-21), in the engine;
         # the row grip (2026-10-28) and the pinned panel's drag, common to every engine since
@@ -961,22 +964,30 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('settleDrop(d);', common.split('function dragIn(', 1)[1].split('\n        }\n', 1)[0])
         drop = common.split('function settleDrop(d)', 1)[1].split('\n        }\n', 1)[0]
         for gesture in ('host.superpose(t.other, d.key, t.index, t.place)', 'host.moveTo(d.key, t)',
-                        'host.insert(d.key, t.plan)',
-                        'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)', 'Docks.without(layout.docked, d.key)'):
+                        'host.insert(d.key, t.plan)', 'host.nest(t.other, d.key, t.place)',
+                        'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)',
+                        'Docks.put(layout.docked, d.key, t.edge))', 'Docks.without(layout.docked, d.key)'):
             self.assertIn(gesture, drop)
-        # Counter-proof : a drop no longer pins to an edge, nor piles (`nest` is the menu's).
-        for gone in ('Docks.put(layout.docked, d.key, t.edge))', 'host.nest('):
-            self.assertNotIn(gone, drop)
         target = common.split('function dropTarget(x, y, key)', 1)[1].split('\n        }\n', 1)[0]
-        for gone in ("kind: 'edge'", "kind: 'stack'", 'EDGE_ZONE', 'Empiler'):
+        for kind in ("kind: 'edge'", "kind: 'nest'", 'EDGE_ZONE', 'EDGE_FIRST', 'Imbriquer dans'):
+            self.assertIn(kind, target)
+        # the old word for a nest is gone ; the centre is no longer a no-op
+        for gone in ("kind: 'stack'", 'Empiler', "kind: 'none'"):
             self.assertNotIn(gone, target)
-        self.assertNotIn('wama-dock-zone', common)
+        # the zones are drawn in the frame and lit while dragging (the one that would place, stronger)
+        self.assertIn("zone.className = 'wama-dock-zone';", common)
+        self.assertIn("dropZones[edge].classList.toggle('is-active', !!t && t.kind === 'edge' && t.edge === edge);",
+                      common)
+        # the engine nests through the common pile, never into a tab group
+        self.assertIn('if (layout.tabs[own] || layout.tabs[other]) return;\n                stacking.join(own, other, at);',
+                      engine)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
         self.assertIn("onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });", engine)
-        self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose, '
-                      'moveTo: moveTo,', engine)
+        self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose,',
+                      engine)
+        self.assertIn('            moveTo: moveTo,', engine)
         # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel or a pile in a zone
         self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,', engine)
         self.assertIn('Layout.fillNest(content, list, sectionOf);', engine)

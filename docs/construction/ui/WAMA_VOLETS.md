@@ -2357,7 +2357,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | A23 | Largeur propre déclarée par une brique épinglée (`rowWidth`, par exemple 17rem pour `playback_writing`) | BL:855-861 ; SURF:739-743 ; `brick-playback-writing.js:212` | déclarée | aucune relevée | non | non |
 | A24 | Une brique peut refuser l'épingle (`dockable:false`) ou ne proposer que certains bords (`dockEdges`) | BL:519-527, BL:572-581 ; `brick-media-transport.js:249` | déclarée | aucune relevée | non | non |
 | A25 | Bords latéraux grisés quand l'écran est étroit | BL:589-621 | — | `common.surface_stack` (téléphone) | partiel | non |
-| A26 | Glisser un panneau vers un bord : zones de dépôt (`EDGE_ZONE` 56, `EDGE_FIRST` 16), repère, puce de bord — **RETIRÉ le 2026-12-21** (grammaire unique de Fabien : un bord de la page n'épingle plus, l'épingle du titre seule ; zones et bandes retirées de `WamaLayout.edges` et de `wama-surface.css`) | BL:1008-1023, BL:1113-1179, BL:1262-1274 ; CSS:118-133 | compte | TS `test_dragging_a_panel_goes_through_the_common_gestures` (ex-`…_to_an_edge_…`) ; `_DROP_SHOWN_JS` ; `common.surface_stack` (vers le bord du haut) | oui (`dragstart` / `dragstop`, classe `ui-draggable-dragging` en BL:1088, pointeur suivi par `WamaGestures.track`) | partiel : repères natifs de dockview, mais pas les bords de la PAGE |
+| A26 | Glisser un panneau vers un bord : zones de dépôt (`EDGE_ZONE` 56, `EDGE_FIRST` 16), repère, puce de bord — retiré par la marche 3 puis **RÉTABLI le soir même** (2026-12-21, Fabien : « il faut garder les zones et les afficher comme c'était déjà le cas » ; placer dans la zone d'un bord = imbriquer de ce côté, à l'intérieur de la zone centrale) ; le centre d'un panneau épinglé l'IMBRIQUE | BL:1008-1023, BL:1113-1179, BL:1262-1274 ; CSS:118-133 | compte | TS `test_dragging_a_panel_goes_through_the_common_gestures` (ex-`…_to_an_edge_…`) ; `_DROP_SHOWN_JS` ; `common.surface_stack` (vers le bord du haut) | oui (`dragstart` / `dragstop`, classe `ui-draggable-dragging` en BL:1088, pointeur suivi par `WamaGestures.track`) | partiel : repères natifs de dockview, mais pas les bords de la PAGE |
 | A27 | Cible de dépôt calculée : bord, rester, empiler, à côté, et empiler sur un titre de la page (`STACK_HOLD` 24) — **changé le 2026-12-21** : superposer sur un titre ou un onglet (trait d'insertion), frontière jointe, à côté ; le centre ne fait rien, un bord de la page n'épingle plus (`WamaLayout.edges`, `dropTarget`) | BL:1033-1112 | compte | `common.surface_stack` (superposer par le titre, ouvrir un onglet, sortir, bord de la page, centre) | oui | partiel : glisser au centre d'un groupe = superposer en onglets |
 | A28 | Glisser un panneau épinglé par son titre pour le ramener dans la page | BL:1276-1295 | compte | `common.surface_stack` (« vers la page ») | partiel | non |
 | A29 | « Dans la page » : désépingler un panneau, ou tous (`undock`, `undockAll`) | BL:929-942 | compte | `common.surface_stack` (« Dans la page ») | oui (`makeWidget`) | non |
@@ -3447,11 +3447,19 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
        c'est la brique composée, **marche 4** (pas livré) ;
     3. **frontière jointe = interposer** (✅ marche 2, `seam`) ;
     4. **près d'un bord libre = magnétisme** (✅ marche 2) ;
-    5. **figer = un geste explicite** : l'épingle du titre (menu, permise figée) ou le défaut que la
-       page déclare. **Un bord de la page ne fige plus** (`REMOVAL_LEDGER R312`) ;
-    6. **le centre d'une brique simple ne fait rien** — la pastille dit « Visez son titre pour
-       superposer, un bord pour poser à côté » ; le centre d'une brique COMPOSÉE rejouera les mêmes
-       gestes un niveau plus bas (récursion, marche 4).
+    5. **figer = sur les bords de la brique parente**, par un geste explicite de l'utilisateur ou par
+       le défaut que la page déclare : la ZONE DE BORD de la zone centrale (le cadre des bords) y
+       place la brique, l'épingle du titre fait de même par un menu (permise figée) ;
+    6. **le centre d'une brique, hors de ses bords, l'IMBRIQUE** : la brique lâchée entre à
+       l'intérieur de celle visée, qui devient sa parente.
+    ⚠ **Corrigé le soir même (2026-12-21, Fabien)** : la marche 3 avait d'abord RETIRÉ les zones de
+    bord (« un bord de la page ne fige plus », `R312`) et rendu le centre d'une brique inerte
+    (« Visez son titre… »). Ce n'était pas la demande : *« il faut garder les zones et les afficher
+    comme c'était déjà le cas […] Déposer à l'intérieur d'une brique UI hors des bords, place la
+    brique à l'intérieur de celle sur laquelle on dépose […] La pile n'existe plus, elle est
+    remplacée par l'imbrication »*. Les zones sont rétablies, à l'identique (`EDGE_ZONE` 56,
+    `EDGE_FIRST` 16, `.wama-dock-zone`), le centre d'un panneau épinglé imbrique (`kind: 'nest'`,
+    `host.nest`) — premier pas de la **marche 4**, qui généralise l'imbrication à toute brique.
     Et de Premiere : l'espace vide de la barre d'onglets déplace le groupe entier ; un groupe
     s'affiche en onglets en haut (défaut), plus tard en onglets à gauche (le menu d'une app, B16) ou
     en accordéon — options d'affichage, ⏳.
@@ -3477,7 +3485,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **Prouvé** : V8 `LayoutInterfaceTest.test_a_tab_group_is_made_by_the_interface_and_put_down_by_the_engine`,
     le format gardé (aller-retour avec l'onglet ouvert), serveur
     `SurfaceLayoutTest.test_superposed_panels_are_kept_with_their_open_tab`, la grammaire
-    `test_dragging_a_panel_goes_through_the_common_gestures` (aucune cible `edge` ni `stack`), le
+    `test_dragging_a_panel_goes_through_the_common_gestures` (aucune cible `stack` ; `edge` et `nest`
+    depuis la correction du soir), le
     contrat des moteurs (`DOCK_GAPS` += `superpose`, `showTab`). **Contre-épreuves ROUGES** (mutation
     en processus, rien d'écrit) : une brique admise dans une pile ET un groupe ; le serveur qui oublie
     les groupes ; la brique lâchée qui ne passe pas au premier plan ; l'onglet ouvert perdu au format
@@ -3485,8 +3494,18 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     worktree de HEAD + ces seuls fichiers (l'arbre portait la migration non jouée d'une autre session,
     `anonymizer` 0055, qui fait échouer tout témoin) : **les sept verts** — `surface_stack` **26/26**
     (superposer par le titre, cliquer un onglet, « Sortir », un bord de la page qui n'épingle pas, le
-    centre d'un panneau épinglé qui ne fait rien), `centre_layout` 52/52, `surface_layout` 10/10,
-    `surface_palette` 12/12, `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 8/8.
+    centre d'un panneau épinglé qui ne fait rien — ces deux gestes RÉÉCRITS par la correction du
+    soir : la zone du haut s'éclaire, visible, et y place le panneau ; le centre l'imbrique),
+    `centre_layout` 52/52, `surface_layout` 10/10, `surface_palette` 12/12, `brick_keys` 7/7,
+    `panel_layout` 25/25, `panel_fit` 8/8.
+  - **La correction du soir, prouvée** : la grammaire (`test_dragging_a_panel_goes_through_the_common_gestures`)
+    — quatre contre-épreuves ROUGES en processus (le lâcher au bord qui ne fait rien, la zone jamais
+    éclairée, le centre inerte, l'imbrication admise dans un groupe d'onglets) ; au navigateur, les
+    sept scénarios verts (`surface_stack` 26/26) sur un worktree de HEAD + ces fichiers et une COPIE
+    de la base (`32c0c3b5f`, d'une autre session, porte les migrations `anonymizer` 0055-0056, non
+    jouées sur la base réelle : appliquées dans la copie seule) ; trois contre-épreuves AU NAVIGATEUR
+    (`page.route`, posées 4/4), ROUGES sur leurs gestes : le code de dépôt de HEAD, les zones cachées
+    (leur règle d'affichage retirée — le scénario exige désormais la zone VISIBLE), le centre inerte.
   - **Restes** :
     - ⏳ non joués au navigateur : tirer un onglet hors du groupe ou à une autre place PAR LE
       GLISSER (l'outil « Sortir » l'est), tirer le groupe par l'espace vide de sa barre ;
