@@ -2257,6 +2257,13 @@ WAMA (`/reports/transcription/`, menu « Présentations & annexes » › Rapport
 WAMA le **génère** à chaque campagne. C'est la SORTIE LISIBLE du tableau corpus × modèles × réglages
 de P4 (ci-dessus) : une case recalculée la nuit → le rapport se régénère.
 
+**Schémas explicatifs (2026-12-21, demande de Fabien)** — tout rapport généré dessine avec UNE grammaire,
+`scripts/reports/schema_drawing.py` (vue de côté et perspective, symboles, cotes, légende ; couleurs = jetons
+`--sch-*` de `report_shell.html`, clair et sombre ; un schéma n'écrit aucune couleur). Une app déclare ses
+schémas dans `scripts/reports/<app>_schemas.py` (`SCHEMAS`, chacun avec ce qu'il explique) ; leurs nombres
+se calculent. Premier adopteur : le rapport du cam_analyzer (`CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Les
+schémas explicatifs ») ; garde `wama/common/tests/tests_app_about.ReportSchemasTest`.
+
 **Ce qui existe et se réutilise (ne pas réécrire)** :
 | brique | ce qu'elle apporte |
 |---|---|

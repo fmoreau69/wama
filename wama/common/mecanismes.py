@@ -3461,9 +3461,14 @@ MECHANISMS = (
               "DÉCLARENT une fois — gabarit, titre, apps dont ils parlent (aucune pour un rapport "
               "TRANSVERSAL, que seul le menu porte). Le menu « Présentations "
               "& annexes » de l'accueil les liste, l'onglet « À propos » d'une app montre les siens ; "
-              "leur date se LIT dans la page, où le générateur l'écrit (`scripts/reports/`)",
+              "leur date se LIT dans la page, où le générateur l'écrit (`scripts/reports/`). "
+              "2026-12-21 : leurs SCHÉMAS explicatifs ont une grammaire commune (`schema_drawing.py` : "
+              "vue de côté et perspective, symboles, cotes, légende, couleurs = jetons `--sch-*` de "
+              "l'enveloppe) ; une app déclare les siens dans `<app>_schemas.SCHEMAS`, chacun avec ce "
+              "qu'il explique (passes, familles de bascules, résultats)",
               'wama/common/reports.py',
-              "docs/construction/ia/WAMA_QUALITE.md §Rapports d'évaluation GÉNÉRÉS"),
+              "docs/construction/ia/WAMA_QUALITE.md §Rapports d'évaluation GÉNÉRÉS",
+              annexes=('scripts/reports/schema_drawing.py', 'scripts/reports/report_shell.html')),
     Mechanism('volet', 'Déclaration du volet par la page',
               "Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais "
               "ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien "

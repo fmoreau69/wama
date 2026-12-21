@@ -1229,12 +1229,17 @@ grandeur. Celle-ci isole la pose de la navette le long de la route.
   fenêtres) : avant **−0,18** [−0,27 ; −0,08], arrière **−0,16** [−0,28 ; −0,07], droite −0,30, gauche
   **+0,40** [+0,17 ; +0,55]. Deux lectures possibles, qui ne se corrigent pas de la même façon : (1)
   chaque caméra place les bandes trop loin (avant, arrière, droite) ou trop près (gauche) le long de la
-  route ; (2) la pose de la navette DÉRIVE pendant le passage (l'avant voit le passage avant la navette,
-  l'arrière après : une même pente sur les deux est la signature d'une pose qui varie, pas des caméras).
-  Contrôle indépendant du GPS (sonde `stripe_length.py`) : la longueur au sol d'une bande ENTIÈRE vue par
-  l'arrière fait 3,8-4,2 m à 0-15 m pour un passage de 4,7 m sur l'orthophoto — l'arrière ne place donc
-  PAS 20 % trop loin ; la lecture (2) est la plus probable pour l'avant et l'arrière, non établie. La
-  gauche, de pente opposée, porte une erreur propre (bandes de 3,4 m à 0-6 m).
+  route ; (2) la pose de la navette DÉRIVE pendant le passage (l'avant voit le passage avant que la
+  navette l'atteigne, l'arrière après) : une dérive donne la MÊME pente à TOUTES les caméras. ⚠ Le signe
+  ne départage pas : des caméras qui placent trop loin donnent aussi une pente négative à l'avant comme à
+  l'arrière (*corrigé le même jour, à la mise en schéma : la première rédaction disait qu'une même pente
+  avant/arrière signait la dérive*). Ce qui penche : avant, arrière et droite sont proches (−0,16 à
+  −0,30), et un contrôle indépendant du GPS (sonde `stripe_length.py`) — la longueur au sol d'une bande
+  ENTIÈRE vue par l'arrière fait 3,8-4,2 m à 0-15 m pour un passage de 4,7 m sur l'orthophoto : l'arrière
+  ne place donc PAS 20 % trop loin. La lecture (2) est la plus probable pour l'avant et l'arrière, non
+  établie. La gauche, de pente opposée, porte une erreur propre (bandes de 3,4 m à 0-6 m).
+  Schéma : « Un repère sûr dit où est vraiment la navette », rapport du cam_analyzer (`/reports/cam-analyzer/`,
+  section « Le placement, en schémas »).
 · *Ce que la mesure ne sépare pas — son budget d'incertitude*, à chiffrer avant toute publication : un
   décalage du MONTAGE d'une caméra le long de la navette (il entre tel quel : à mesurer au mètre sur le
   véhicule) ; un décalage d'HORLOGE vidéo ↔ GPS (vitesse × délai : des passages à vitesses différentes le
@@ -1243,9 +1248,25 @@ grandeur. Celle-ci isole la pose de la navette le long de la route.
   repère, au plus pente × distance (0,2 × 1 m ≈ 0,2 m).
 ⏳ À trancher par Fabien : (a) départager les lectures (1) et (2) — vitesse GPS contre défilement des
 garés, ou pose ajustée PAR IMAGE au lieu d'une par fenêtre ; (b) la mesure « un repère devant, un repère
-derrière » (schéma 3b), qui en découle ; (c) seulement ensuite, corriger la pose par ces mesures (comme
-`ortho_correction` le fait déjà avec la seule caméra avant) puis mesurer l'inclinaison des caméras sur
-une pose sûre, rattachée au montage et non à la session.
+derrière » (second dessin du schéma du repère), qui en découle ; (c) seulement ensuite, corriger la pose
+par ces mesures (comme `ortho_correction` le fait déjà avec la seule caméra avant) puis mesurer
+l'inclinaison des caméras sur une pose sûre, rattachée au montage et non à la session.
+
+**Les schémas explicatifs (2026-12-21)** — demande de Fabien (« des schémas, dessins, graphiques simples à
+comprendre, homogènes dans leur forme et style » ; dessins 2D en perspective avec cotes, lignes, flèches,
+rattachés aux étapes du pipeline et aux familles de bascules). Une GRAMMAIRE commune à tous les rapports
+(`scripts/reports/schema_drawing.py` : vue de côté et perspective, symboles, cotes, légende ; couleurs lues
+dans les jetons `--sch-*` de l'enveloppe `report_shell.html`, clair et sombre) ; les schémas du cam_analyzer
+DÉCLARÉS une fois (`scripts/reports/cam_analyzer_schemas.SCHEMAS`), chacun avec ce qu'il explique — passes
+(`PASSES`), familles de bascules (`FEATURE_FAMILIES`), résultats (ports de sortie du catalogue) ; le
+générateur du rapport les place, renvoie vers eux depuis la table des passes et dit ce qu'ils expliquent.
+Leurs nombres sont CALCULÉS : géométrie du sol plat, et pour le schéma du repère la brique même de la mesure
+sur la scène dessinée. Trois schémas : la distance par l'inclinaison (1° d'erreur sur 17,5°, caméra à 2,4 m :
++0,8 m soit 8 % à 10 m, +8,4 m soit 28 % à 30 m), la ligne de visée contre la chaussée (métrique #9, et le
+cas où elle ne juge rien), le repère sûr (glissement et plateau ; décalage e contre pente c). Le rapport
+porte aussi le tableau de `pose_along` dès que la passe « Contrôle des caméras » a tourné avec le code du
+2026-12-21. Gardé par `wama/common/tests/tests_app_about.ReportSchemasTest`. ⏳ Schémas du rapport des
+exports (colonnes) et des autres étapes, au fil des mesures.
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la

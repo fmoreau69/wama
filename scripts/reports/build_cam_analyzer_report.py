@@ -2,7 +2,9 @@
 # « Présentations & annexes » › Rapports, `wama.common.reports.REPORTS`). Les FAITS viennent des registres et de la
 # base, jamais recopiés à la main : les passes et leurs dépendances (`pass_tracking.PASSES`), ce que fait
 # chacune (`READER` ci-dessous, en repli le `FunctionSpec` du catalogue), les bascules (`features.FEATURES`), la session (profil, caméras,
-# volumes, indicateurs du dernier tracking). Le texte qui les relie est écrit ici.
+# volumes, indicateurs du dernier tracking). Le texte qui les relie est écrit ici. Les schémas explicatifs
+# (2026-12-21) sont déclarés dans `cam_analyzer_schemas.SCHEMAS`, dessinés par la grammaire commune
+# `schema_drawing.py` ; chacun est placé avec ce qu'il explique (passe, famille de bascules, résultat).
 #
 # Usage (racine du dépôt) — lit la base, n'écrit que le gabarit :
 #     python manage.py shell < scripts/reports/build_cam_analyzer_report.py
@@ -16,12 +18,14 @@ from pathlib import Path
 from wama.common.catalog import function_catalog as fc
 from wama_lab.cam_analyzer.models import (AnalysisSession, ConflictEvent, DetectionFrame, LaneEvent,
                                           TemporalSegment)
-from wama_lab.cam_analyzer.utils.features import FEATURES, effective
+from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES, FEATURES, effective
 from wama_lab.cam_analyzer.utils.pass_tracking import PASSES
 
 HERE = Path('scripts/reports')
 sys.path.insert(0, str(HERE))
 from shell_page import date_fr, esc, fill_shell  # noqa: E402
+from schema_drawing import figure, num  # noqa: E402
+from cam_analyzer_schemas import SCHEMAS, result_port, unresolved  # noqa: E402
 
 OUT = Path('wama/templates/includes/wama_rapport_cam_analyzer.html')
 SESSION_NAME = 'ENA_CASA_P97_20220404_124000_seg'
@@ -103,6 +107,13 @@ READER = {
                   "(TTC) et le temps post-empiètement (PET).",
     'conflicts': "Repère les situations de conflit (approche frontale, suivi rapproché, dépassement) et leur "
                  "donne une gravité.",
+    'object_contours': "Détoure chaque usager détecté (son contour, pas seulement sa boîte) et le garde : de quoi "
+                       "mesurer sa largeur et sa longueur réelles.",
+    'object_dimensions': "Apprend la hauteur réelle de chaque usager sur ses vues proches, pour mieux le placer "
+                         "quand il est loin.",
+    'marking_control': "Vérifie chaque caméra et la position de la navette contre les passages piétons de "
+                       "l'orthophoto IGN : écart des passages vus, et erreur de la navette le long de la route "
+                       "au niveau d'un passage. Une mesure : rien ne la lit dans la chaîne.",
 }
 unwritten = [p.key for p in PASSES if p.key not in READER]
 if unwritten:
@@ -116,13 +127,19 @@ def describe(p):
     return first_sentence(spec.description) if spec else ''
 
 
+def schema_links(pass_key):
+    """Les schémas qui expliquent cette passe (déclarés dans `cam_analyzer_schemas.SCHEMAS`)."""
+    return ''.join(f'<br><a href="#schema-{s.key}">→ schéma : {esc(s.title)}</a>'
+                   for s in SCHEMAS if pass_key in s.passes)
+
+
 def stage_rows(stage):
     out = []
     for p in PASSES:
         if p.stage != stage:
             continue
         deps = ', '.join(by_key[d].label for d in p.depends_on if d in by_key) or '—'
-        out.append(f'<tr><td><strong>{esc(p.label)}</strong></td><td>{esc(describe(p))}</td>'
+        out.append(f'<tr><td><strong>{esc(p.label)}</strong></td><td>{esc(describe(p))}{schema_links(p.key)}</td>'
                    f'<td>{esc(deps)}</td><td>{"GPU" if p.gpu else "processeur"}</td></tr>')
     return ''.join(out)
 
@@ -212,6 +229,57 @@ flags_off = [f for f in compute_flags if not eff.get(f.key)]
 flag_items = ''.join(f'<li>{esc(f.label)}</li>' for f in flags_on)
 flags_off_text = ', '.join(f'« {esc(f.label)} »' for f in flags_off) or 'aucune'
 
+# ── Les schémas : chacun dit ce qu'il explique, lu aux registres ─────────────────────────────
+missing_attachments = unresolved()
+if missing_attachments:
+    print('⚠ schémas rattachés à ce qui n\'existe plus :', '; '.join(missing_attachments))
+family_by_key = {f.key: f for f in FEATURE_FAMILIES}
+
+
+def explains(schema):
+    parts = [f'passe « {esc(by_key[k].label)} »' for k in schema.passes if k in by_key]
+    parts += [f'bascules « {esc(family_by_key[k].label)} »' for k in schema.families if k in family_by_key]
+    by_spec = {}
+    for result in schema.results:
+        spec, _port = result_port(result)
+        if spec:
+            by_spec.setdefault(spec.name, []).append(result)
+    parts += [f'résultat « {esc(name)} » (' + ', '.join(f'<code>{esc(r)}</code>' for r in results) + ')'
+              for name, results in by_spec.items()]
+    return 'Explique : ' + ' · '.join(parts) if parts else ''
+
+
+schemas_html = ''.join(figure(f'schema-{s.key}', f'{i}. {s.title}', s.caption, s.draw(), s.legend, explains(s))
+                       for i, s in enumerate(SCHEMAS, 1))
+
+# La position de la navette le long de la route, au niveau d'un repère (« Contrôle des caméras »).
+TRACK_LABEL = {'gps': 'GPS sans recalage', 'lane': 'recalée par la voie'}
+pose_along = (rs.get('marking_control') or {}).get('pose_along') or {}
+
+
+def pose_along_rows():
+    out = []
+    for track, along in pose_along.items():
+        passes = along.get('passes') or []
+        offs = sorted(p['offset_m'] for p in passes)
+        sig = sorted(p['sigma_m'] for p in passes if p.get('sigma_m') is not None)
+        slopes = ', '.join(f"{LABEL.get(c, c)} {num(v['slope'], 2)}" for c, v in (along.get('slopes') or {}).items())
+        out.append(f'<tr><td>{esc(TRACK_LABEL.get(track, track))}</td><td>{len(passes)}</td>'
+                   f'<td>{num(offs[len(offs) // 2], 2) + " m" if offs else "—"}</td>'
+                   f'<td>{f"{num(offs[0], 2)} à {num(offs[-1], 2)} m" if offs else "—"}</td>'
+                   f'<td>{num(sig[len(sig) // 2], 2) + " m" if sig else "—"}</td><td>{esc(slopes or "—")}</td></tr>')
+    return ''.join(out)
+
+
+if pose_along:
+    pose_along_html = ('<div class="tbl"><table><thead><tr><th>Position de la navette</th><th>Passages lus au '
+                       'niveau d\'un repère</th><th>Erreur médiane (&gt; 0 : dessinée en arrière)</th>'
+                       '<th>D\'un passage à l\'autre</th><th>Incertitude d\'un passage (σ médian)</th>'
+                       '<th>Pente par caméra</th></tr></thead><tbody>' + pose_along_rows() + '</tbody></table></div>')
+else:
+    pose_along_html = ('<p>Pas encore calculée sur cette session : la passe « '
+                       + esc(by_key['marking_control'].label) + ' » est à relancer.</p>')
+
 # ── Les intersections : ce que la base contient aujourd'hui ─────────────────────────────────
 conf = ConflictEvent.objects.filter(session=s)
 sev = Counter(conf.values_list('severity', flat=True))
@@ -279,6 +347,17 @@ ne garde qu'après une comparaison chiffrée. {len(flags_on)} des {len(compute_f
 actives sur cette session. Désactivées : {flags_off_text}. Actives :</p>
 <ul style="columns:2 260px;column-gap:32px">{flag_items}</ul>
 
+<h2>Le placement, en schémas</h2>
+<p>Placer un usager au sol, c'est combiner la position de la navette et ce que voit chaque caméra. Les
+réglages appris par session mettent les caméras d'accord entre elles, mais une erreur peut en compenser une
+autre : chaque grandeur se vérifie donc contre des <strong>repères qui l'isolent</strong>. Les schémas
+ci-dessous disent comment ; chacun nomme l'étape, les bascules et le résultat qu'il explique, et leurs nombres
+sont calculés.</p>
+{schemas_html}
+<p>Mesuré sur cette session, la position de la navette le long de la route au niveau d'un passage piéton
+(schéma 3) :</p>
+{pose_along_html}
+
 <h2>Les intersections : où en est le rapport</h2>
 <p>Le profil vise les <strong>insertions aux intersections</strong>. La base contient aujourd'hui
 {nb(conf.count())} situations de conflit en voie de la navette pendant un passage d'intersection
@@ -311,7 +390,8 @@ page = fill_shell(
              "  bascules) et la base (session, profil, indicateurs). Ne pas l'éditer à la main : relancer le\n"
              "  script. Même enveloppe que le rapport de transcription (`report_shell.html`).\n"),
     foot=("Généré depuis les registres de WAMA et la base de la session : passes et dépendances "
-          "(pass_tracking), fonctions déclarées (catalogue), bascules (features). La chaîne est décrite "
+          "(pass_tracking), fonctions déclarées (catalogue), bascules (features), schémas rattachés à ce "
+          "qu'ils expliquent (cam_analyzer_schemas). La chaîne est décrite "
           "dans CAM_ANALYZER_CHAINE_TRAITEMENT, ses changements dans CAM_ANALYZER_CHANGELOG."),
     body=body.replace('<table>', '<table>'))
 OUT.write_text(page, encoding='utf-8')

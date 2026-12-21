@@ -330,6 +330,64 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
         self.assertEqual('/reports/anonymizer/', found['m:a'][1]['url'])
 
 
+def _report_module(name):
+    """A module of the report generators, loaded by path with its siblings importable (`scripts/` is not a
+    package : the generators put `scripts/reports` on the path)."""
+    import importlib.util
+    import sys
+    folder = str(ROOT / 'scripts' / 'reports')
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'scripts' / 'reports' / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ReportSchemasTest(SimpleTestCase):
+    """Explanatory schemas in the reports (Fabien, 2026-12-21 : « des schémas, dessins, graphiques simples
+    à comprendre, homogènes dans leur forme et style »). ONE grammar (`schema_drawing.py`), its colours read
+    from the envelope's tokens ; each app DECLARES its schemas (`<app>_schemas.SCHEMAS`) with what they
+    explain, and its numbers are computed by the brick of the measure they explain."""
+
+    def schema_modules(self):
+        return [_report_module(p.stem) for p in sorted((ROOT / 'scripts' / 'reports').glob('*_schemas.py'))]
+
+    def test_every_declared_schema_draws_named_svg_without_a_written_colour_and_is_attached(self):
+        import xml.etree.ElementTree as ET
+        modules = self.schema_modules()
+        self.assertTrue(modules, 'at least the cam_analyzer declares its schemas')
+        for module in modules:
+            with self.subTest(module=module.__name__):
+                self.assertEqual([], module.unresolved(), 'every attachment names a declared pass, family, result')
+                for schema in module.SCHEMAS:
+                    drawings = schema.draw()
+                    self.assertTrue(drawings)
+                    for drawing in drawings:
+                        root = ET.fromstring(drawing)
+                        self.assertTrue(root.get('aria-label'))
+                        self.assertEqual([], re.findall(r'#[0-9a-fA-F]{3,8}\b', drawing),
+                                         'a schema names a token, never a colour')
+
+    def test_the_envelope_defines_every_schema_token_in_both_themes(self):
+        sources = ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'scripts' / 'reports').glob('*.py'))
+        used = set(re.findall(r'var\((--sch-[a-z-]+)\)', sources))
+        shell = (ROOT / 'scripts' / 'reports' / 'report_shell.html').read_text(encoding='utf-8')
+        light, dark = shell.split('@media (prefers-color-scheme:dark)', 1)
+        self.assertTrue(used)
+        for theme, css in (('light', light), ('dark', dark)):
+            with self.subTest(theme=theme):
+                self.assertEqual(set(), {t for t in used if f'{t}:' not in css})
+
+    def test_the_landmark_schema_shows_what_the_measure_brick_computes_on_it(self):
+        cam = _report_module('cam_analyzer_schemas')
+        result = cam.landmark_alignment_of_the_scene()
+        self.assertEqual(cam.POSE_ERROR, result['shift_m'], 'the slide drawn is the error drawn')
+        drawing = cam.schema_landmark()[0]
+        self.assertIn(f"glissement mesuré : {cam.num(result['shift_m'])} m", drawing)
+        self.assertIn(f"plateau {cam.num(result['plateau_m'])} m", drawing)
+
+
 class ModelsAndPublicationsLinkTheirReportTest(TestCase):
 
     def test_a_model_row_carries_the_report_that_evaluates_it_and_the_fragment_links_it(self):
