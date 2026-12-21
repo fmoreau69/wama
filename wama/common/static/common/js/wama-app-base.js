@@ -2064,6 +2064,10 @@
     if (!loadingScripts[src]) {
       loadingScripts[src] = new Promise(function (resolve, reject) {
         const tag = document.createElement('script');
+        // Demandé par un geste, attendu tout de suite (2026-12-21) : un script ajouté à la volée part
+        // en priorité BASSE, celle des médias — sur une file d'audios, celui des briques du volet
+        // attendait derrière une cinquantaine de préchargements (`<audio>` des pistes), ~6 s.
+        tag.fetchPriority = 'high';
         tag.src = src;
         tag.onload = function () { resolve(); };
         tag.onerror = function () {

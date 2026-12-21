@@ -153,6 +153,70 @@
         return mx > 1 ? peaks.map(function (v) { return v / 255; }) : peaks;
     }
 
+    /* L'ONDE qu'un lecteur décode lui-même (fichier sous la borne des pics serveur,
+       `preview_utils.needs_server_peaks`) — 2026-12-21. Une file en montre une par card, et
+       l'affichage initialise chaque lecteur (`media-preview.js`, `_soundOnAxis`) : chacun
+       téléchargeait son fichier entier à la fois. Mesuré sur la file du composer : une vingtaine
+       d'audios, dont le même cinq fois ; les connexions du navigateur vers le serveur prises, le
+       détail d'une card cliquée arrivait au bout de 16 s et les briques du volet (Historique,
+       Versions) de 20 à 50 s — Fabien ne les voyait pas. Désormais : DEUX téléchargements à la
+       fois au plus, UN par adresse (gardé pour la page), et l'onde réduite à `WAVE_BINS` pics —
+       le signal entier (des millions d'échantillons) était gardé par lecteur et reparcouru à
+       chaque mise à jour de la lecture. Rend une promesse de pics 0-1, null au-delà de la borne
+       (le corps n'est pas lu : la connexion se libère). */
+    var MAX_DECODE_BYTES = 30 * 1024 * 1024;  // au-delà → pas de décodage onde
+    var WAVE_BINS = 4096;
+    var WAVES_AT_ONCE = 2;
+    var waves = new Map(), wavesRunning = 0, wavesWaiting = [];
+
+    function nextWave() {
+        while (wavesRunning < WAVES_AT_ONCE && wavesWaiting.length) {
+            wavesRunning++;
+            wavesWaiting.shift()();
+        }
+    }
+
+    /** Les pics (max absolu par tranche) d'un signal décodé — pure. */
+    function binPeaks(data, bins) {
+        var n = Math.min(bins, data.length), out = new Float32Array(n);
+        for (var i = 0; i < n; i++) {
+            var start = Math.floor(i * data.length / n), end = Math.floor((i + 1) * data.length / n);
+            var max = 0;
+            for (var j = start; j < end; j++) { var v = Math.abs(data[j]); if (v > max) max = v; }
+            out[i] = max;
+        }
+        return out;
+    }
+
+    function waveOf(url) {
+        if (waves.has(url)) return waves.get(url);
+        var found = new Promise(function (resolve) { wavesWaiting.push(resolve); nextWave(); })
+            .then(function () {
+                return fetch(url).then(function (r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    var len = parseInt(r.headers.get('content-length') || '0', 10);
+                    if (len > MAX_DECODE_BYTES) {
+                        if (r.body && r.body.cancel) r.body.cancel();
+                        return null;
+                    }
+                    return r.arrayBuffer();
+                }).then(function (buf) {
+                    if (!buf) return null;
+                    var ActxClass = global.AudioContext || global.webkitAudioContext;
+                    if (!ActxClass) throw new Error('AudioContext non disponible');
+                    var actx = new ActxClass();
+                    return actx.decodeAudioData(buf).then(function (audioBuf) {
+                        actx.close();
+                        return binPeaks(audioBuf.getChannelData(0), WAVE_BINS);
+                    });
+                });
+            });
+        var release = function () { wavesRunning--; nextWave(); };
+        found.then(release, function () { release(); waves.delete(url); });
+        waves.set(url, found);
+        return found;
+    }
+
     /* Oublie l'état d'un player SANS toucher au DOM (≠ destroy, qui retire l'élément portant
        cet id — ce serait ici le NOUVEAU conteneur). */
     function forget(playerId) {
@@ -230,9 +294,8 @@
             if (loadingEl) loadingEl.style.display = 'none';
         }
 
-        /* Décodage waveform (fetch séparé pour ne pas bloquer la lecture) — sauf si les pics
-           sont déjà là : les dessiner suffit, retélécharger le fichier pour les recalculer non. */
-        var MAX_DECODE_BYTES = 30 * 1024 * 1024;  // au-delà → pas de décodage onde
+        /* Décodage waveform (`waveOf`, fetch séparé pour ne pas bloquer la lecture) — sauf si les
+           pics sont déjà là : les dessiner suffit, retélécharger le fichier pour les recalculer non. */
         if (havePeaks) {
             state.channelData = normalizePeaks(peaks);
             sizeCanvas();
@@ -245,26 +308,10 @@
             if (container.dataset.wave === 'pending') sayWave(container, 'pending');
         } else {
             sayWave(container, 'loading');
-            fetch(audioUrl)
-            .then(function(r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                var len = parseInt(r.headers.get('content-length') || '0', 10);
-                if (len > MAX_DECODE_BYTES) return null;  // trop gros → repli
-                return r.arrayBuffer();
-            })
-            .then(function(buf) {
-                if (!buf) { fallbackTimeline(); return null; }
-                var ActxClass = global.AudioContext || global.webkitAudioContext;
-                if (!ActxClass) throw new Error('AudioContext non disponible');
-                var actx = new ActxClass();
-                return actx.decodeAudioData(buf).then(function(audioBuf) {
-                    actx.close();
-                    return audioBuf;
-                });
-            })
-            .then(function(audioBuf) {
-                if (!audioBuf) return;  // repli déjà géré
-                state.channelData = audioBuf.getChannelData(0);
+            waveOf(audioUrl)
+            .then(function(wave) {
+                if (!wave) { fallbackTimeline(); return; }   // trop gros → repli
+                state.channelData = wave;
                 sizeCanvas();
                 drawWaveform(canvas, state.channelData, 0, state.marks);
                 if (loadingEl) loadingEl.style.display = 'none';

@@ -93,6 +93,32 @@ class CommonAudioPlayerTest(SimpleTestCase):
                          'les pics sont fournis : retélécharger le fichier pour les recalculer est inutile')
         self.assertEqual('none', ctx.eval("WamaAudioPlayer.getAudio('insp').preload"))
 
+    def test_the_page_downloads_two_waveforms_at_once_and_each_file_once(self):
+        """2026-12-21 : a queue shows one player per card, and showing it initialises each one
+        (`media-preview.js`, `_soundOnAxis`) — every player fetched its whole file at once (twenty
+        audios on the composer queue, one of them five times), the browser's connections were all
+        taken, and the card clicked waited 16 s for its details, the panel's History and Versions
+        bricks 20 to 50 s. Two downloads at once, one per address ; a file over the bound is not
+        read, its connection is freed and the next one starts."""
+        ctx = self._ctx()
+        ctx.eval("""(function () {
+            var answers = [], cancelled = 0;
+            fetch = function (url) { fetched.push(url); return new Promise(function (ok) { answers.push(ok); }); };
+            ['/1.wav', '/2.wav', '/1.wav', '/3.wav', '/4.wav'].forEach(function (url, i) {
+                WamaAudioPlayer.init(container('p' + i, url), false);
+            });
+            this.tooBig = function () { answers.shift()({ok: true, body: {cancel: function () { cancelled++; }},
+                                                         headers: {get: function () { return String(99e9); }}}); };
+            this.cancelledCount = function () { return cancelled; };
+        })()""")
+        # A download starts once its turn comes (a promise) : read after the eval.
+        self.assertEqual(['/1.wav', '/2.wav'], list(ctx.eval('fetched.slice()')),
+                         'two waveforms at once, and /1.wav once for its two players')
+        ctx.eval('tooBig()')
+        self.assertEqual(['/1.wav', '/2.wav', '/3.wav'], list(ctx.eval('fetched.slice()')),
+                         'a finished download lets the next one start')
+        self.assertEqual(1, ctx.eval('cancelledCount()'), 'the body of a file over the bound is not read')
+
     def test_a_player_follows_an_axis_through_its_own_rules(self):
         """2026-11-16 : ONE attach of a player's sound to a time axis (`follow`) — the surface
         transport and the preview both take it. The axis plays and places the sound THROUGH the
