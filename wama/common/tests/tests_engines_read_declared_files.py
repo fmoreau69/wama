@@ -548,7 +548,8 @@ class SamAudioReadsItsFolderTest(SimpleTestCase):
 
         handed = []
 
-        def one(self, audio_path, output_dir, name, requested, progress_callback=None):
+        def one(self, audio_path, output_dir, name, requested, progress_callback=None, kept=None):
+            # `kept` (2026-12-21) : la coupe de la card en pointages, passée à chaque canal.
             data, rate = sf.read(audio_path, dtype='float32', always_2d=True)
             handed.append(data.shape[1])
             written = {}

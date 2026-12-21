@@ -352,39 +352,33 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
     `kept` (2026-12-01) : les plages que la card GARDE — l'extraction n'en prend que le son, bout à
     bout, par l'écriture commune du son gardé (`audio_decode.write_kept`)."""
     console = console or _noop
-    temp_audio = None
+    from wama.common.utils.work_dir import work_dir
 
     try:
-        # Extract audio to temp file
-        temp_audio = tempfile.mktemp(suffix='.wav')
+        # La piste, entière ou ce que la card en garde : l'écriture commune du son (16 kHz mono) —
+        # une copie de LECTURE, dans le dossier de travail commun, retiré à la sortie du bloc.
+        with work_dir('describer_track') as folder:
+            from wama.common.utils.audio_decode import write_kept
+            try:
+                temp_audio = write_kept(file_path, kept or None,
+                                        os.path.join(str(folder), 'track.wav'),
+                                        rate=16000, channels=1, timeout=120)
+            except subprocess.CalledProcessError:
+                return ""
 
-        # La piste, entière ou ce que la card en garde : l'écriture commune du son (16 kHz mono).
-        from wama.common.utils.audio_decode import write_kept
-        try:
-            write_kept(file_path, kept or None, temp_audio, rate=16000, channels=1, timeout=120)
-        except subprocess.CalledProcessError:
-            return ""
-
-        from .audio_backend import transcribe_speech
-        if kept:
-            from wama.common.utils.intervals import total_length
-            duration = total_length(kept)
-        else:
-            duration = get_video_duration(file_path)
-        return transcribe_speech(temp_audio, asr_model, user=user, console=console,
-                                 duration=duration)
+            from .audio_backend import transcribe_speech
+            if kept:
+                from wama.common.utils.intervals import total_length
+                duration = total_length(kept)
+            else:
+                duration = get_video_duration(file_path)
+            return transcribe_speech(temp_audio, asr_model, user=user, console=console,
+                                     duration=duration)
 
     except Exception as e:
         logger.warning(f"Audio processing failed: {e}")
         console(f"Avertissement : piste son non transcrite ({e})")
         return ""
-
-    finally:
-        if temp_audio and os.path.exists(temp_audio):
-            try:
-                os.remove(temp_audio)
-            except Exception:
-                pass
 
 
 def condense_transcript(transcript: str, max_words: int, output_language: str = 'fr',

@@ -12129,10 +12129,17 @@ logique »*).
       `tests_midi_score` (repères sur la source, jointures),
       `test_a_process_that_receives_a_cut_input_reads_it_through_the_skeleton` (déclaré = lu) ;
       contre-épreuves rouges sur les quatre.
-      ⏳ La route du Transcriber sous une coupe (`transcriber.workers._transcribe_kept`) ÉCRIT
-      encore chaque plage dans un fichier de travail (son contrat de moteur prend un fichier), comme
-      l'Avatarizer et le Describer (`write_kept`) : contraire à la décision du jour, à porter vers une
-      lecture en mémoire (un contrat de transcription qui reçoit un signal). ⏳ la structure du
+      ✅ *Tranché par Fabien le soir même :* la route du Transcriber sous une coupe
+      (`transcriber.workers._transcribe_kept`, `_transcribe_span`), l'Avatarizer, le Describer et
+      la restauration audio ÉCRIVENT la plage parce que leur moteur ne lit qu'un fichier — c'est une
+      COPIE DE LECTURE, admise (« ok pour la copie de lecture si c'est bien aligné correctement sur
+      le fonctionnement de WAMA »). Alignée le même jour : toute copie de lecture du son
+      (`write_kept`, `split_channels`, `per_channel`, `per_window`) vit dans le dossier de travail
+      commun (`work_dir` : hors de `media/`, retiré même sur erreur) — huit sites faisaient leur
+      propre fichier temporaire (`mktemp`, `NamedTemporaryFile`, `mkdtemp`, un dossier à côté de
+      la sortie, sous `media/`). Garde `tests_media_marks`
+      (`test_a_written_cut_is_a_read_copy_in_the_common_work_folder`, rouge sur la copie de la
+      jumelle `describer_01` avant sa resynchronisation). ⏳ la structure du
       morceau (parties, mesures, tonalité, accords — ㉑) n'est pas rangée au fichier quand la
       partition vient d'une zone (la console le dit) ; la jumelle `composer_01` à sa prochaine
       régénération.

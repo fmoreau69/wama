@@ -3232,7 +3232,11 @@ MECHANISMS = (
               "APRÈS l'appel qui sautait sur exception, et un `except ImportError` qui empêchait "
               "un repli d'exister. Un relevé par motif oriente ; il ne conclut pas. "
               "Porte aussi `purge_job_dir` : la suppression d'une card doit emporter le dossier du "
-              "job — 13 dossiers `job_*` orphelins relevés contre 4 rattachés",
+              "job — 13 dossiers `job_*` orphelins relevés contre 4 rattachés. Depuis le 2026-12-21 "
+              "(Fabien : aucune copie dans WAMA sauf la copie de LECTURE d'un fichier qu'un moteur "
+              "ne lit pas tel quel), c'est le domicile de toute copie de lecture du son — la zone "
+              "d'une card coupée, un canal, une fenêtre (`audio_decode.write_kept`, "
+              "`split_channels`, `per_channel`, `per_window`) ; garde `tests_media_marks`",
               'wama/common/utils/work_dir.py', 'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/backends/codeformer_backend.py',
                        'wama/avatarizer/views.py')),

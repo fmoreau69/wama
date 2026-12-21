@@ -242,16 +242,13 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
     if not cap or not duration or duration <= cap:
         return backend.transcribe(audio_path=audio_path, **kwargs)
 
-    import tempfile
-    import shutil
-    tmp = tempfile.mkdtemp(prefix='wama_chunk_')
-    try:
+    # Les morceaux : des copies de LECTURE, dans le dossier de travail commun (retiré même sur erreur).
+    from wama.common.utils.work_dir import work_dir
+    with work_dir('transcriber_chunks') as tmp:
         passes = [((lambda path: lambda kw: backend.transcribe(audio_path=path, **kw))(cpath),
                    offset, 1.0)
-                  for cpath, offset in _split_audio_chunks(audio_path, cap, tmp)]
+                  for cpath, offset in _split_audio_chunks(audio_path, cap, str(tmp))]
         return _transcribe_passes(kwargs, passes)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _transcribe_passes(kwargs: dict, passes):
@@ -313,31 +310,28 @@ def _transcribe_kept(backend, audio_path: str, kwargs: dict, kept):
     rien en mémoire — le moteur rééchantillonne à SON besoin), passée au moteur par le même chemin
     que l'audio entier (`_transcribe_maybe_chunked` : un moteur borné la découpe encore), ses temps
     recollés sur l'axe de la source. Le contrat des moteurs prend un FICHIER : chaque plage en est
-    un, le temps de son passage, dans un dossier jetable — comme les morceaux d'un audio trop long."""
-    import shutil
-    import tempfile
-
+    un, le temps de son passage — une COPIE DE LECTURE, dans le dossier de travail commun
+    (`work_dir`, hors de `media/`, retiré même sur erreur), comme les morceaux d'un audio trop long."""
     import soundfile as sf
     from wama.common.utils.audio_decode import write_kept
+    from wama.common.utils.work_dir import work_dir
     kept = [[float(low), float(high)] for low, high in kept]
-    tmp = tempfile.mkdtemp(prefix='wama_kept_')
 
-    def heard(rank, low, high):
-        def transcribe(kw):
-            path = write_kept(audio_path, [[low, high]], os.path.join(tmp, f'kept_{rank:03d}.wav'))
-            try:
-                if not sf.info(path).frames:
-                    return None
-                return _transcribe_maybe_chunked(backend, path, high - low, kw)
-            finally:
-                os.remove(path)
-        return transcribe
+    with work_dir('transcriber_kept') as tmp:
+        def heard(rank, low, high):
+            def transcribe(kw):
+                path = write_kept(audio_path, [[low, high]],
+                                  os.path.join(str(tmp), f'kept_{rank:03d}.wav'))
+                try:
+                    if not sf.info(path).frames:
+                        return None
+                    return _transcribe_maybe_chunked(backend, path, high - low, kw)
+                finally:
+                    os.remove(path)
+            return transcribe
 
-    try:
         return _transcribe_passes(kwargs, [(heard(rank, low, high), low, high - low)
                                            for rank, (low, high) in enumerate(kept)])
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 
@@ -1492,26 +1486,21 @@ def _transcribe_span(backend, audio_path: str, start: float, end: float, languag
                      clean_mode: bool = False):
     """Les mots horodatés (temps ABSOLUS) qu'entend `backend` dans [start, end] de l'audio — au
     texte édité si la card le demande, comme sa transcription (`clean_mode`)."""
-    import tempfile
     import soundfile as sf
     from wama.common.utils.audio_decode import write_kept
+    from wama.common.utils.work_dir import work_dir
 
-    with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as handle:
-        path = handle.name
-    try:
-        # La plage écrite de fichier à fichier, 16 kHz mono (le geste des plages coupées).
-        write_kept(audio_path, [[start, end]], path, rate=16000, channels=1)
+    with work_dir('transcriber_span') as folder:
+        # La plage écrite de fichier à fichier, 16 kHz mono (le geste des plages coupées) : une
+        # copie de lecture, dans le dossier de travail commun.
+        path = write_kept(audio_path, [[start, end]], os.path.join(str(folder), 'span.wav'),
+                          rate=16000, channels=1)
         if not sf.info(path).frames:
             return []
         kwargs = {'language': language} if language else {}
         if clean_mode:
             kwargs['clean_mode'] = True
         result = backend.transcribe(audio_path=path, **kwargs)
-    finally:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
     if not result.success:
         raise RuntimeError(result.error or 'transcription de la plage échouée')
     words = []

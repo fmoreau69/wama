@@ -123,11 +123,13 @@ def windowed(instance, enhance, work_audio: str, output_path: str, progress_call
         return enhance(work_audio=work_audio, output_path=output_path,
                        progress_callback=progress_callback, kept=kept)
     import os
-    import tempfile
 
     from wama.common.utils import audio_decode
-    with tempfile.TemporaryDirectory(prefix='wama_windows_',
-                                     dir=os.path.dirname(os.path.abspath(output_path))) as folder:
+    from wama.common.utils.work_dir import work_dir
+    # Les fenêtres et le son gardé : des copies de LECTURE, dans le dossier de travail commun (hors
+    # de `media/`, retiré même sur erreur) — jamais à côté de la sortie, qui est chez l'app.
+    with work_dir('wama_windows') as folder:
+        folder = str(folder)
         source = (audio_decode.write_kept(work_audio, kept, os.path.join(folder, 'kept.wav'),
                                           channels=1, codec='pcm_f32le') if kept else work_audio)
         audio_decode.per_window(
@@ -195,10 +197,10 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
                         source, dest, callback, kept)
 
     import os
-    import tempfile
 
     from wama.common.utils import audio_decode
     from wama.common.utils.media_probe import probe_audio
+    from wama.common.utils.work_dir import work_dir
     source = probe_audio(str(work_audio))
     channels = int(source.get('channels') or 0)
 
@@ -218,9 +220,10 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
         if source:
             conform([output_path])
         return output_path
-    # Le dossier de travail à côté de la sortie (même disque) ; retiré quoi qu'il arrive.
-    with tempfile.TemporaryDirectory(prefix='wama_channels_',
-                                     dir=os.path.dirname(os.path.abspath(output_path))) as folder:
+    # Les canaux séparés et le mélange : des copies de LECTURE, dans le dossier de travail commun
+    # (hors de `media/`, retiré quoi qu'il arrive).
+    with work_dir('wama_channels') as folder:
+        folder = str(folder)
         if mono:
             # Le fichier de TRAVAIL du transcriber, jamais rendu : il repart vers 16 kHz mono.
             mix = audio_decode.write_kept(work_audio, None, os.path.join(folder, 'mix.wav'),

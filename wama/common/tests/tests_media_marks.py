@@ -860,6 +860,51 @@ class MediaCutTest(SimpleTestCase):
             with self.assertRaises(ValueError):
                 audio_decode.native_audio(path)
 
+    def test_a_written_cut_is_a_read_copy_in_the_common_work_folder(self):
+        """2026-12-21, Fabien : no copy in WAMA, except a READ copy of a file an engine cannot read
+        as it is — and « aligned on how WAMA works ». A written cut (`write_kept`), the channels or
+        windows handed to a mono or bounded engine (`split_channels`, `per_channel`, `per_window`)
+        are such copies : every call sits inside a `with work_dir(...)` block (outside `media/`,
+        removed even on error). Eight sites made their own temporary files (`mktemp`,
+        `NamedTemporaryFile`, `mkdtemp`, a `TemporaryDirectory` beside an app's output, under
+        `media/`)."""
+        writers = {'write_kept', 'split_channels', 'per_channel', 'per_window'}
+        import ast
+        from pathlib import Path
+
+        from django.conf import settings
+        root = Path(settings.BASE_DIR)
+        offenders, seen = [], 0
+        for tree_root in ('wama', 'wama_lab', 'wama_data'):
+            for path in (root / tree_root).rglob('*.py'):
+                rel = path.relative_to(root).as_posix()
+                if '/tests' in rel or rel.endswith('common/utils/audio_decode.py'):
+                    continue
+                text = path.read_text(encoding='utf-8', errors='replace')
+                if not any(name in text for name in writers):
+                    continue
+                parents = {}
+                module = ast.parse(text)
+                for node in ast.walk(module):
+                    for child in ast.iter_child_nodes(node):
+                        parents[child] = node
+                for node in ast.walk(module):
+                    if not (isinstance(node, ast.Call) and getattr(node.func, 'attr',
+                            getattr(node.func, 'id', '')) in writers):
+                        continue
+                    seen += 1
+                    up, inside = parents.get(node), False
+                    while up is not None and not inside:
+                        inside = isinstance(up, ast.With) and any(
+                            isinstance(item.context_expr, ast.Call)
+                            and getattr(item.context_expr.func, 'id', '') == 'work_dir'
+                            for item in up.items)
+                        up = parents.get(up)
+                    if not inside:
+                        offenders.append(f'{rel}:{node.lineno}')
+        self.assertGreaterEqual(seen, 9, 'the scan must see the read copies')
+        self.assertEqual([], offenders, 'a read copy outside the common work folder')
+
     def test_the_denoiser_is_bounded_by_the_window_it_gives_the_door(self):
         """2026-07-25 : DeepFilterNet took a 2 h 21 stereo file in one block — 13.7 GB of RSS, the
         GPU worker killed. Its own windowing (2026-12-01) gave way on 2026-12-16 to the door's

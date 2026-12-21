@@ -227,8 +227,6 @@ class SamAudioBackend(SourceSeparationBackend):
         pistes sortaient mono — le même défaut que la restauration audio (Fabien : « on ne
         transforme pas un fichier stéréo en fichier mono »). `kept` : la coupe de la card en
         pointages, sur l'axe de la source comme celui de chaque canal — ses plages seules sont lues."""
-        import tempfile
-
         from wama.common.utils import audio_decode
         from wama.common.utils.media_probe import probe_audio
 
@@ -245,8 +243,11 @@ class SamAudioBackend(SourceSeparationBackend):
             written = self._separate_one(audio_path, output_dir, name, requested, progress_callback,
                                          kept=kept)
         else:
-            # Le dossier de travail à côté des pistes (même disque) ; retiré quoi qu'il arrive.
-            with tempfile.TemporaryDirectory(prefix='wama_channels_', dir=output_dir) as folder:
+            # Les canaux séparés : des copies de LECTURE, dans le dossier de travail commun (hors de
+            # `media/`, retiré quoi qu'il arrive) — jamais à côté des pistes, chez l'app.
+            from wama.common.utils.work_dir import work_dir
+            with work_dir('wama_channels') as folder:
+                folder = str(folder)
                 def one_channel(source, index, step):
                     target = os.path.join(folder, f'channel_{index}_stems')
                     os.makedirs(target)

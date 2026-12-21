@@ -149,12 +149,13 @@ def _transcribe_step(item, ctx):
         # Un AUDIO coupé : ses plages écrites en un fichier (`write_kept`, 16 kHz mono), transcrites
         # par le même appel qu'un audio entier — un échec remonte comme sans coupe.
         import os
-        import tempfile
 
         from wama.common.utils.audio_decode import write_kept
         from wama.common.utils.intervals import total_length
+        from wama.common.utils.work_dir import work_dir
         from .backends.audio_backend import transcribe_speech
-        with tempfile.TemporaryDirectory(prefix='wama_kept_') as folder:
+        # Une copie de LECTURE (le moteur ne lit qu'un fichier), dans le dossier de travail commun.
+        with work_dir('describer_kept') as folder:
             heard = write_kept(item.input_file.path, kept, os.path.join(folder, 'kept.wav'),
                                rate=16000, channels=1)
             text = transcribe_speech(heard, key, user=item.user, console=ctx.console,

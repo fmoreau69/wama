@@ -24,6 +24,26 @@ from wama.common.services.backend_inventory import (
 )
 
 
+def _spy_work_dirs(test) -> list:
+    """`[(préfixe, dossier)]` de chaque dossier de travail commun (`work_dir`) ouvert pendant le
+    test — pour prouver qu'il a servi, qu'il n'est pas à côté de la sortie et qu'il est retiré."""
+    from contextlib import contextmanager
+    from unittest import mock
+
+    from wama.common.utils import work_dir as module
+    made, real = [], module.work_dir
+
+    @contextmanager
+    def spy(prefix='wama_work'):
+        with real(prefix) as path:
+            made.append((prefix, str(path)))
+            yield path
+    patcher = mock.patch.object(module, 'work_dir', spy)
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    return made
+
+
 class ContractRoutingTest(SimpleTestCase):
 
     @classmethod
@@ -351,6 +371,7 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 sf.write(output_path, data * 0.5, 48000, subtype='FLOAT')
                 return output_path
 
+        made = _spy_work_dirs(self)
         with tempfile.TemporaryDirectory() as folder:
             rate, t = 44100, np.arange(44100) / 44100
             left, right = 0.4 * np.sin(2 * np.pi * 440 * t), 0.4 * np.sin(2 * np.pi * 1320 * t)
@@ -418,8 +439,12 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 base.restore_audio('source:some-model', source, os.path.join(folder, 'w.wav'))
                 self.assertEqual(rate, sf.info(os.path.join(folder, 'w.wav')).samplerate,
                                  'a source already above the band : its own rate')
-            leftovers = [n for n in os.listdir(folder) if n.startswith('wama_channels_')]
-            self.assertEqual([], leftovers, 'the working folder is removed')
+            # 2026-12-21 : the channels are READ copies, in the common work folder — never beside
+            # the output (an app's folder, under `media/`) — removed at the end of the block.
+            channels = [path for prefix, path in made if prefix == 'wama_channels']
+            self.assertTrue(channels, 'the channels are split in the common work folder')
+            self.assertEqual([], [p for p in channels if os.path.exists(p) or p.startswith(folder)],
+                             'the working folder is removed, and never beside the output')
 
     def test_an_engine_with_a_window_never_gets_more_and_the_sound_is_rebuilt(self):
         """2026-12-16 (Fabien chose the door) : MossFormer2_SE_48K decoded a 90 s card in one
@@ -464,6 +489,7 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
             WINDOW_SECONDS = None
             handed = []
 
+        made = _spy_work_dirs(self)
         with tempfile.TemporaryDirectory() as folder:
             rate = 44100
             t = np.arange(int(7 * rate)) / rate
@@ -490,7 +516,8 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
             with mock.patch('wama.common.backends.manager.backend_instance_for_key',
                             return_value=WholeEngine()):
                 base.restore_audio('source:some-model', source, os.path.join(folder, 'whole.wav'))
-            leftovers = [n for n in os.listdir(folder) if n.startswith('wama_windows_')]
+            windows = [path for prefix, path in made if prefix == 'wama_windows']
+            leftovers = [p for p in windows if os.path.exists(p) or p.startswith(folder)]
             cut_seconds = sf.info(cut).duration
         self.assertGreater(len(handed), 3, handed)
         self.assertTrue(all(seconds <= 2.0 + 1e-3 for seconds, _ in handed), handed)
@@ -537,7 +564,8 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
         self.assertEqual([(7.0, None)], WholeEngine.handed, 'no window declared : the whole file')
         self.assertEqual(100, progress[-1])
         self.assertEqual(sorted(progress), progress, 'the progress only goes forward')
-        self.assertEqual([], leftovers, 'the working folder is removed')
+        self.assertTrue(windows, 'the windows are written in the common work folder')
+        self.assertEqual([], leftovers, 'the working folder is removed, and never beside the output')
 
     def test_a_key_nothing_serves_is_refused_never_handed_to_another_engine(self):
         from unittest import mock

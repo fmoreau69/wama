@@ -283,8 +283,10 @@ def write_kept(path, kept, dest, rate: int = None, channels: int = None,
     mémoire, quelle que soit la durée. À la fréquence et aux canaux d'origine, sauf `rate` /
     `channels` demandés (le 16 kHz mono d'un moteur de parole). Pour un moteur qui ne lit qu'un
     FICHIER (un sous-processus, un son envoyé au navigateur, le contrat des moteurs de
-    transcription) — le seul cas où la coupe s'écrit ; `dest` est dans un dossier de travail que
-    son appelant retire. Un échec d'ffmpeg lève (`CalledProcessError`, `TimeoutExpired` au-delà
+    transcription) — le seul cas où la coupe s'écrit : une COPIE DE LECTURE (Fabien, 2026-12-21 :
+    aucune copie dans WAMA, sauf celle d'un fichier qu'un moteur ne peut pas lire tel quel), donc
+    `dest` est TOUJOURS dans le dossier de travail commun (`work_dir.work_dir` : hors de `media/`,
+    retiré à la sortie du bloc, même sur erreur — garde `tests_media_marks`). Un échec d'ffmpeg lève (`CalledProcessError`, `TimeoutExpired` au-delà
     de `timeout` secondes), il ne rend jamais un fichier vide.
 
     `codec` : 16 bits par défaut (ce que lit un moteur de parole) ; `pcm_f32le` pour un son qui
