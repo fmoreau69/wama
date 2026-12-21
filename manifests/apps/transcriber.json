@@ -27,6 +27,7 @@
       "models": [
         {
           "bases": [
+            "wama.common.models.DerivedCardMixin",
             "wama.common.models.KeptOutputsMixin",
             "wama.common.models.ProcessingTimeMixin",
             "wama.common.models.ScopedVisibility"

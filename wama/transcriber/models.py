@@ -3,15 +3,19 @@ from functools import cached_property
 from django.db import models
 from django.contrib.auth.models import User
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
-from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, ProcessingTimeMixin, ScopedManager,
-                                ScopedVisibility)
+from wama.common.models import (JOB_STATUS_CHOICES, DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin,
+                                ScopedManager, ScopedVisibility)
 from wama.common.backends.pyannote_diarizer import (
     DEFAULT_MODEL as DEFAULT_DIARIZATION_MODEL, pipeline_choices,
 )
 from wama.common.manifests.builtin.dataset import usage_choices
 
 
-class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
+# `DerivedCardMixin` (2026-12-21, `WAMA_QUALITE §10.12.1`, marche 7 de l'ordonnanceur de lot) : les
+# VARIATIONS d'une transcription (le même audio, un autre modèle) naissent au lancement sous leur card
+# source, dans leur lot rangé sous elle (`derived_cards`) — la décision COMMUNE de l'imbrication des
+# lots (Fabien, 2026-12-09) ; un segment extrait devient aussi une card fille, comme au composer.
+class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # Ingest média déclaratif commun (common/utils/source_ingest.ensure_local_input) :
     # une URL/chemin dans source_url est téléchargée vers audio. mode 'audio' =
     # plateformes média → extraction audio (yt-dlp) / sinon → download direct.

@@ -3198,6 +3198,51 @@ def _on_each_composing_surface(test):
     return run
 
 
+class WhatADerivedCardIsTest(SimpleTestCase):
+    """2026-12-21 (`WAMA_QUALITE §10.12.1`, Fabien : « Ok pour le rôle variation: ») : the SORT of a
+    derived card is read on its role — an extract, a variation, a part — by ONE reading
+    (`derived_cards.role_kind`) ; `derived_relation` (a column) was dropped on 2026-12-09. Every role
+    the common writers give fits the column and carries no separator of a typed list (turning a
+    card off writes it in one, `part_names`)."""
+
+    def test_the_sort_of_a_derived_card_is_read_on_its_role(self):
+        from wama.common.utils import derived_cards as d
+        self.assertEqual(d.SEGMENT, d.role_kind(d.segment_role(3, 7)))
+        self.assertEqual(d.SEGMENT, d.role_kind(d.segments_role([(0, 1), (4, 10)])))
+        self.assertEqual(d.VARIATION, d.role_kind(d.variation_role('transcriber:whisper-large-v3')))
+        self.assertEqual(d.PART, d.role_kind('drums'), 'a part produced by a process of its source')
+        self.assertEqual('', d.role_kind(''), 'a card that derives from nothing')
+
+    def test_a_variation_is_named_by_its_values_and_the_same_values_give_the_same_role(self):
+        from wama.common.utils import derived_cards as d
+        role = d.variation_role('transcriber:whisper-large-v3', [('vad_mode', 'silero')])
+        self.assertEqual('variation:transcriber:whisper-large-v3&vad_mode=silero', role)
+        self.assertEqual(role, d.variation_role('transcriber:whisper-large-v3', [('vad_mode', 'silero')]),
+                         'its identity : relaunching the source reuses the same card')
+        self.assertNotEqual(role, d.variation_role('transcriber:whisper-large-v3', [('vad_mode', 'off')]))
+
+    def test_every_role_fits_its_column_and_carries_no_separator_of_a_typed_list(self):
+        from wama.common.utils import derived_cards as d
+        long_key = 'huggingface:' + 'linagora/linto_stt_fr_fastconformer_pc' * 3
+        roles = [d.segment_role(0, 12345.678), d.segments_role([(i, i + 1) for i in range(40)]),
+                 d.variation_role(long_key, [('hotwords', 'a, b; c\nd')]),
+                 d.variation_role(long_key + 'x', [('hotwords', 'a, b; c\nd')])]
+        for role in roles:
+            with self.subTest(role=role):
+                self.assertLessEqual(len(role), d.ROLE_MAX)
+                self.assertEqual([role], d.part_names(role), 'one name, never split')
+        self.assertNotEqual(roles[2], roles[3], 'cut to its column, its values keep it apart')
+        self.assertEqual(d.VARIATION, d.role_kind(roles[2]))
+
+    def test_a_variation_says_its_model_by_its_short_name_and_a_part_its_role(self):
+        from wama.common.utils import derived_cards as d
+        with mock.patch('wama.common.app_about.short_name', return_value='Whisper large v3'):
+            self.assertEqual('Whisper large v3 · vad_mode=silero', d.role_label(
+                d.variation_role('transcriber:whisper-large-v3', [('vad_mode', 'silero')])))
+        self.assertEqual('drums', d.role_label('drums'))
+        self.assertEqual('Extrait 0:03 – 0:07', d.role_label(d.segment_role(3, 7)))
+
+
 class ACardTurnedOffTest(TestCase):
     """2026-12-01 (Fabien : « on a qu'à la désactiver »), revu le 2026-12-02 (« un alignement
     complet ») : a derived card turned off keeps its place, its settings and its files ; its state

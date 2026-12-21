@@ -53,6 +53,53 @@ SEGMENT_ROLE = 'segment:'
 SEGMENTS_ROLE = 'segments:'
 
 
+#: Le rôle d'une VARIATION (2026-12-21, `WAMA_QUALITE §10.12.1`, décision de Fabien : « Ok pour le
+#: rôle variation: ») : une card du plan d'essais de sa source — la MÊME entrée traitée par un autre
+#: modèle (puis, s'il y en a, d'autres valeurs de réglage). Ses valeurs font son IDENTITÉ : relancer
+#: la source réutilise les mêmes cards. `derived_relation` (un champ) a été abandonné le 2026-12-09 :
+#: la sorte d'une card dérivée se lit sur son rôle, comme celle d'un extrait (`role_kind`).
+VARIATION_ROLE = 'variation:'
+
+#: Les SORTES de cards dérivées, lues sur leur rôle (`role_kind`) — une seule lecture pour toutes.
+SEGMENT, VARIATION, PART = 'segment', 'variation', 'part'
+
+#: Longueur du rôle (colonne `DerivedCardMixin.derived_role`).
+ROLE_MAX = 64
+
+#: Ce qu'un rôle ne porte jamais : les séparateurs d'une liste TAPÉE de parties (`part_names`).
+_ROLE_FORBIDDEN = (',', ';', '\n', '\r')
+
+
+def role_kind(role) -> str:
+    """La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
+    segments), `VARIATION` (une card du plan d'essais de sa source), `PART` (une partie produite par
+    un process de la source — une piste séparée) ; '' pour une card qui ne dérive de rien."""
+    role = str(role or '')
+    if not role:
+        return ''
+    if role.startswith((SEGMENT_ROLE, SEGMENTS_ROLE)):
+        return SEGMENT
+    if role.startswith(VARIATION_ROLE):
+        return VARIATION
+    return PART
+
+
+def variation_role(model_key: str = '', settings=None) -> str:
+    """Le rôle d'une variation : `variation:<clé du modèle>`, puis `&<réglage>=<valeur>` pour chaque
+    autre réglage qui la distingue (dans l'ordre donné). Les mêmes valeurs rendent le même rôle ;
+    au-delà de `ROLE_MAX`, le début reste lisible et une empreinte des valeurs garde l'identité. Un
+    séparateur de liste tapée (`,` `;` retour à la ligne) devient une espace."""
+    import hashlib
+    said = str(model_key or '') + ''.join(f'&{name}={value}' for name, value in (settings or ()))
+    for sep in _ROLE_FORBIDDEN:
+        said = said.replace(sep, ' ')
+    role = f'{VARIATION_ROLE}{said}'
+    if len(role) <= ROLE_MAX:
+        return role
+    digest = hashlib.sha1(said.encode('utf-8')).hexdigest()[:8]
+    return f'{role[:ROLE_MAX - len(digest) - 1]}~{digest}'
+
+
 def segment_role(start: float, end: float) -> str:
     """Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde)."""
     return f"{SEGMENT_ROLE}{float(start):.3f}-{float(end):.3f}"
@@ -91,6 +138,16 @@ def role_label(role: str) -> str:
         except ValueError:
             return role
         return f"Extrait, {count} segments {format_clock(start)} – {format_clock(end)}"
+    if role.startswith(VARIATION_ROLE):
+        # Le modèle par son nom court (celui des pastilles et du plan du lot), puis ses réglages.
+        model_key, _amp, rest = role[len(VARIATION_ROLE):].partition('&')
+        try:
+            from wama.common.app_about import short_name
+            model = short_name(model_key) if model_key else ''
+        except Exception:
+            model = model_key
+        shown = ' · '.join(part for part in (model, rest.replace('&', ' · ')) if part)
+        return shown or role
     return role
 
 

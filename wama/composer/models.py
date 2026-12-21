@@ -304,9 +304,9 @@ class ComposerGeneration(MediaDurationMixin, DerivedCardMixin, KeptOutputsMixin,
         vocabulaire commun des instruments, celui du titre de ses partitions (`work_title`)."""
         if not self.derived_role:
             return ''
-        from wama.common.utils.derived_cards import SEGMENT_ROLE, SEGMENTS_ROLE, role_label
+        from wama.common.utils.derived_cards import PART, role_kind, role_label
         from wama.common.utils.midi_score import instrument_label
-        if self.derived_role.startswith((SEGMENT_ROLE, SEGMENTS_ROLE)):    # extraite : ses bornes
+        if role_kind(self.derived_role) != PART:       # extraite (ses bornes), variation (son modèle)
             return role_label(self.derived_role)
         return instrument_label(self.derived_role) or self.derived_role
 
