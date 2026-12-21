@@ -233,11 +233,13 @@ _FILE_MECHANISMS = FileCache()
 #: dans le JS de la disposition (`wama-brick-layout.js`) jusqu'au 2026-10-29, hors de portée du
 #: serveur.
 #: La grammaire de dépôt (2026-12-21, `WAMA_VOLETS §3-ter`) : le titre (l'onglet) d'un autre panneau
-#: SUPERPOSE, la zone d'un bord y PLACE, le centre d'un panneau IMBRIQUE, une frontière jointe INSÈRE.
+#: SUPERPOSE, la zone d'un bord y PLACE, le centre d'un panneau IMBRIQUE, une frontière jointe INSÈRE ;
+#: depuis la marche 4 (2026-12-21), dans une brique de la page : près d'un de ses bords, de ce côté.
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
                "pour les superposer en onglets, à la place que montre le trait, dans la zone d’un bord "
-               "pour l’y placer (il ne défile plus), au centre d’un panneau placé au bord pour l’y "
-               "imbriquer, sur la frontière de deux panneaux pour l’insérer entre eux — et "
+               "pour l’y placer (il ne défile plus), dans un autre panneau pour l’y imbriquer (près "
+               "d’un de ses bords, de ce côté ; au centre, dessous), sur la frontière de deux "
+               "panneaux pour l’insérer entre eux — et "
                "retaillez-le par son coin. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
@@ -1558,6 +1560,9 @@ NEST_SIZE_MAX = 10_000
 #: Garde contre un arbre envoyé sans fin (un texte JSON, pas une disposition) — pas une limite du
 #: produit : une composition qui a un sens n'a jamais plus de niveaux que la page n'a de briques.
 NEST_DEPTH_MAX = 64
+#: Le plus petit poids gardé : un arrondi à quatre décimales ne rend jamais un zéro, que la
+#: validation refuserait à l'enregistrement suivant (`_weight`, `round4` de `wama-layout.js`).
+NEST_WEIGHT_MIN = 0.0001
 
 
 def nest_ids(node: dict) -> list:
@@ -1598,6 +1603,13 @@ def _legacy_nests(raw, rows: int = 1) -> dict:
     return out
 
 
+def _weight(value: float) -> float:
+    """Un poids de composition à quatre décimales, jamais nul : un zéro, né d'un arrondi après
+    des partages successifs, rendrait la disposition illisible à l'enregistrement suivant
+    (revérification du 2026-12-21). La règle de `wama-layout.js`, `round4`."""
+    return max(NEST_WEIGHT_MIN, round(float(value), 4))
+
+
 def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
     """Une part d'une composition, validée et ramenée à sa forme UNIQUE (la règle de
     `wama-layout.js`, `nestTidy`) : une brique `{'brick', 'size'}` ou une composition
@@ -1609,7 +1621,7 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
     size = node.get('size', 1)
     if isinstance(size, bool) or not isinstance(size, (int, float)) or not 0 < size <= NEST_SIZE_MAX:
         raise ValueError('composition illisible')
-    size = round(float(size), 4)
+    size = _weight(size)
     if 'brick' in node:
         slot_id = node['brick']
         if not isinstance(slot_id, str):
@@ -1630,7 +1642,7 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
             continue
         if direction in kept:                       # même sens : ses parts se fondent dans la mère
             inner = sum(p['size'] for p in kept[direction])
-            parts += [dict(p, size=round(kept['size'] * p['size'] / inner, 4)) for p in kept[direction]]
+            parts += [dict(p, size=_weight(kept['size'] * p['size'] / inner)) for p in kept[direction]]
         else:
             parts.append(kept)
     if not parts:

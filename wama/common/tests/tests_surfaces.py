@@ -1086,6 +1086,14 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual({'objects': {'rows': [{'brick': 'objects', 'size': 3}, {'brick': 'actions', 'size': 2}]}},
                          old['nests'])
         self.assertNotIn('stacks', old, 'the server writes only the composed form')
+        # A weight never rounds to zero (revérification du 2026-12-21) : a zero would make the next
+        # save unreadable (400).
+        tiny = self._post({'nests': {'objects': {'rows': [
+            {'brick': 'objects', 'size': 1},
+            {'rows': [{'brick': 'image', 'size': 1}, {'brick': 'actions', 'size': 10000}], 'size': 0.0001}]}}})
+        self.assertEqual({'objects': {'rows': [{'brick': 'objects', 'size': 1}, {'brick': 'image', 'size': 0.0001},
+                                               {'brick': 'actions', 'size': 0.0001}]}},
+                         tiny.json()['layout']['nests'])
         deep = {'brick': 'objects'}          # undeclared bricks only : without the guard, it would pass
         for i in range(80):
             deep = {'rows': [deep, {'brick': f'gone{i}'}]}
@@ -1196,6 +1204,10 @@ class SurfaceLayoutTest(TestCase):
                 pile: L.bandsOf([{id: "a", h: 3}, {id: "b", h: 1}], 184),
                 node: [L.normalize({nest: {rows: [{brick: "a"}]}}), L.bricksOf({nest: a}),
                        L.prune({nest: a}, function (id) { return id !== "b"; })],
+                unreadable: L.cleanNests({a: {rows: "x"}, b: {rows: [{brick: "b"}, {brick: "c"}]}},
+                                         {a: 1, b: 1, c: 1}),
+                floor: L.nestRoot({rows: [{brick: "a", size: 1},
+                                          {rows: [{brick: "b", size: 1}, {brick: "c", size: 10000}], size: 0.0001}]}),
             });"""))
         self.assertEqual({'rows': [{'brick': 'a', 'size': 1},
                                    {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1}]},
@@ -1221,6 +1233,11 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual(['b'], got['narrow'], 'its share of 200 px is under the minimum')
         self.assertEqual(['b'], got['pile'], 'an old pile reduces as its rows')
         self.assertEqual([{'brick': 'a'}, ['a', 'b'], {'brick': 'a'}], got['node'])
+        # an unreadable shape (a kept layout the server could not read, served as is) is set aside,
+        # it does not stop the page ; a weight never rounds to zero — the rule of the server
+        self.assertEqual({'b': {'rows': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}]}}, got['unreadable'])
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 1}, {'brick': 'b', 'size': 0.0001},
+                                   {'brick': 'c', 'size': 0.0001}]}, got['floor'])
         # the engines read the composition — or the tab group, 2026-12-21 — a brick is in from the
         # interface, never their own loop
         self.assertIn('function groupOf(id) { return Layout.groupOf(layout.nests, id) || '
@@ -1403,9 +1420,17 @@ class LayoutInterfaceTest(SimpleTestCase):
             nests.detach("t"); steps.push(state());
             nests.nest("u", "t", "u", "right"); steps.push(state());
             layout.frozen = true; nests.detach("t"); nests.join("u", "x"); steps.push(state());
+            // revérification du 2026-12-21 : the target IS the panel (a brick alone) — the whole
+            // panel, both heights kept, as the centre of a pinned panel and the menu ; a target the
+            // panel does not hold never loses the panel already taken out of the engine
+            layout.frozen = false;
+            places.v = {x: 0, y: 10, w: 12, h: 3, grid: "g"}; places.w = {x: 0, y: 13, w: 12, h: 2, grid: "g"};
+            nests.nest("v", "w", "v", "bottom"); steps.push(state());
+            places.z = {x: 0, y: 20, w: 12, h: 4, grid: "g"};
+            nests.nest("v", "z", "gone", "bottom"); steps.push(state());
         ''')
         steps = self._call(engine, 'steps')
-        joined, moved, detached, beside, frozen = steps
+        joined, moved, detached, beside, frozen, centre, missing = steps
         self.assertEqual({'t': {'rows': [{'brick': 't', 'size': 3}, {'brick': 'u', 'size': 2}]}}, joined['nests'])
         self.assertEqual(['nest {"rows":[{"brick":"t","size":3},{"brick":"u","size":2}]} 5'], joined['said'],
                          'one under the other, the panel takes both heights')
@@ -1422,6 +1447,11 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(4, beside['kept'])
         # a frozen layout does not move
         self.assertEqual((beside['said'], beside['nests'], 4), (frozen['said'], frozen['nests'], frozen['kept']))
+        self.assertEqual({'rows': [{'brick': 'v', 'size': 3}, {'brick': 'w', 'size': 2}]}, centre['nests']['v'])
+        self.assertEqual('nest {"rows":[{"brick":"v","size":3},{"brick":"w","size":2}]} 5', centre['said'][-1],
+                         'dropped in a brick alone : the panel takes both heights, as join')
+        self.assertEqual({'rows': [{'brick': 'v', 'size': 3}, {'brick': 'w', 'size': 2}, {'brick': 'z', 'size': 4}]},
+                         missing['nests']['v'], 'an unknown target : under the whole panel, nothing lost')
 
     def test_superposed_and_nested_bricks_are_two_different_things(self):
         """Fabien, 2026-12-15 : superposer = des onglets, une seule visible ; imbriquer = une brique

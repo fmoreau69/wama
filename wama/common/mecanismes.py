@@ -3555,7 +3555,7 @@ MECHANISMS = (
               "ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien "
               "(context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de "
               "la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — "
-              "réordonnées, retaillées, empilées, épinglées à un bord, gardées par compte et par "
+              "réordonnées, retaillées, imbriquées, épinglées à un bord, gardées par compte et par "
               "page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet "
               "reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire "
               "son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition "

@@ -48,7 +48,7 @@
 .wama-surface-panel.is-frozen .wama-brick-title { font-weight: 500; color: var(--wama-edit-muted); }
 /* RÉDUITE EN BANDE (B17, marche 2, 2026-12-19, `WamaLayout.reduces`) : sous sa taille minimale, la
    brique ne montre que sa barre de titre — figée aussi, sans quoi plus rien ne la nommerait ; dans une
-   pile, elle rend sa place aux autres. */
+   brique composée, elle rend sa place aux autres. */
 .wama-brick-section.is-reduced > .wama-brick-body { display: none; }
 .wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
 .wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools),
@@ -179,7 +179,9 @@
 .wama-brick-nest { display: flex; min-width: 0; min-height: 0; }
 .wama-brick-nest.is-rows { flex-direction: column; }
 .wama-brick-nest.is-columns { flex-direction: row; }
-.wama-brick-nest > .wama-brick-section, .wama-brick-nest > .wama-brick-nest { flex-shrink: 1; flex-basis: 0; min-width: 0; min-height: 0; }
+/* Le poids d'une part (`fillNest`) : une variable, pas un style en ligne — la règle d'une brique
+   réduite en bande (plus haut, `flex: 0 0 auto`) passe ainsi devant et lui rend sa place. */
+.wama-brick-nest > .wama-brick-section, .wama-brick-nest > .wama-brick-nest { flex-grow: var(--wama-nest-weight, 1); flex-shrink: 1; flex-basis: 0; min-width: 0; min-height: 0; }
 .wama-brick-nest.is-rows > * + * { border-top: 1px solid var(--wama-edit-border); }
 .wama-brick-nest.is-columns > * + * { border-left: 1px solid var(--wama-edit-border); }
 /* Briques SUPERPOSÉES en onglets (2026-12-21, marche 3) : une barre d'onglets — son espace vide est
@@ -201,7 +203,7 @@
 .wama-brick-stack-tools:empty { display: none; }
 .wama-surface-page.is-frozen .wama-brick-stack-tools, .wama-centre-grid.is-frozen .wama-brick-stack-tools,
 .wama-surface-panel.is-frozen .wama-brick-stack-tools { display: none; }
-/* Une brique dont le contenu s'est RETIRÉ (`setShown`, 2026-10-28) : seule dans sa pile, ou son
+/* Une brique dont le contenu s'est RETIRÉ (`setShown`, 2026-10-28) : seule dans sa brique composée, ou son
    panneau épinglé dans sa ligne — une ligne sans panneau montré disparaît. */
 .wama-brick-section[hidden], .wama-dock-row > .grid-stack-item[hidden] { display: none; }
 .wama-dock-row:not(:has(> .grid-stack-item:not([hidden]))) { display: none; }

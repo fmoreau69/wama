@@ -930,6 +930,19 @@ class PanelBricksTest(TestCase):
         # kept as an OLD pile in the base : read as a composed brick, said « Imbriquées »
         self.assertEqual([f'{name(sized)} + {name(under)}'], changes['nested'])
         self.assertIn('unlocked', changes)
+        # Its SHAPE is what counts, not its bricks (revérification du 2026-12-21): against a base
+        # that composes the same two one under the other, side by side is a change, and undoing
+        # the base's composition is said too.
+        from wama.common.utils.volet import layout_changes
+        rows = {'rows': [{'brick': sized.id, 'size': 1}, {'brick': under.id, 'size': 1}]}
+        columns = {'columns': [{'brick': sized.id, 'size': 1}, {'brick': under.id, 'size': 1}]}
+        base = {'slots': None, 'nests': {sized.id: rows}}
+        said = {c['key']: c['names'] for c in layout_changes(
+            surface, {'slots': None, 'nests': {sized.id: columns}}, base)}
+        self.assertEqual({'nested': [f'{name(sized)} + {name(under)}']}, said)
+        self.assertEqual([], layout_changes(surface, {'slots': None, 'nests': {sized.id: rows}}, base))
+        said = {c['key']: c['names'] for c in layout_changes(surface, {'slots': None, 'nests': {}}, base)}
+        self.assertEqual({'unnested': [f'{name(sized)} + {name(under)}']}, said)
         shown = self.client.get(reverse('common:page_layouts_catalog')).content.decode()
         self.assertIn('data-f-redimensionnées="', shown)
         self.assertIn('data-f-épinglées="', shown)

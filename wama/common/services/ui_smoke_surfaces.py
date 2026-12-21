@@ -845,7 +845,12 @@ _SAFE_AREA_JS = """() => {
         }
     });
     document.querySelectorAll('.wama-dock-row > .grid-stack-item').forEach(el => {
-        el.querySelectorAll('.wama-brick-section').forEach(s => {
+        const sections = [...el.querySelectorAll('.wama-brick-section')];
+        const open = sections.filter(s => !s.classList.contains('is-reduced'));
+        sections.forEach(s => {
+            // Réduite en BANDE (B17, 2026-12-19) : son titre seul, par la règle, tant qu'une autre
+            // brique du panneau garde son corps — un panneau tout entier réduit reste un défaut.
+            if (s.classList.contains('is-reduced') && open.length) return;
             const head = s.querySelector('.wama-brick-head');
             if (s.clientHeight < (head ? head.offsetHeight : 0) + 20) {
                 faults.push(s.dataset.slot + ' écrasée (' + s.clientHeight + ' px)');
@@ -1098,7 +1103,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"« Dans la page » : désépinglé, plus de marge ({now['panels'][second]}, "
                 f"{kept.get('docked')})")
 
-        # FIGÉE : la pile épinglée reste à son bord, ses outils d'atelier disparaissent, et
+        # FIGÉE : la brique composée épinglée reste à son bord, ses outils d'atelier disparaissent, et
         # l'épingle ne reste qu'au panneau épinglé — un panneau ordinaire n'en porte plus.
         third = next(s.id for s in surface.slots if s.id not in (first, second))
         press(first, 'fa-object-group')
@@ -1115,7 +1120,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"figée : la brique composée reste épinglée, ses outils masqués, épingle au seul panneau "
                 f"épinglé ({head}, {third} : {other}, {kept.get('docked')})")
 
-        # « Disposition par défaut » défait les PILES (un geste de disposition) ; l'épinglage, une
+        # « Disposition par défaut » défait les COMPOSITIONS (un geste de disposition) ; l'épinglage, une
         # préférence de LECTURE, reste au panneau qui le portait.
         page.click('#wamaLayoutToggle')
         settle()
@@ -1128,8 +1133,8 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"« Disposition par défaut » : compositions défaites, l'épinglage gardé "
                 f"({kept.get('nests')}, {kept.get('docked')})")
 
-        # Une pile ÉPINGLÉE qu'on retouche garde sa bande (2026-10-27, relevé par Fabien) :
-        # empiler un troisième panneau, le détacher, recharger — la bande retombait à une cellule
+        # Une brique composée ÉPINGLÉE qu'on retouche garde sa bande (2026-10-27, relevé par Fabien) :
+        # imbriquer un troisième panneau, le détacher, recharger — la bande retombait à une cellule
         # (46 px), écrasée sur le pied, sa hauteur MESURÉE sur un panneau reconstruit à l'instant.
         third_title = page.evaluate(_MARK_SECTION_JS, third)
         press(first, 'fa-object-group')
@@ -1149,8 +1154,8 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 and after.get('sections') == [first, second] == reloaded.get('sections')
                 and after.get('fixed') and reloaded.get('fixed')
                 and min(tall) > 2 * 46 and abs(tall[0] - tall[1]) <= 2,
-                f"pile épinglée retouchée : sa bande garde sa hauteur après « Détacher » et au "
-                f"rechargement ({tall} px ; piles {full.get('sections')} → {after.get('sections')} → "
+                f"brique composée épinglée retouchée : sa bande garde sa hauteur après « Détacher » et au "
+                f"rechargement ({tall} px ; briques {full.get('sections')} → {after.get('sections')} → "
                 f"{reloaded.get('sections')} ; fixe {after.get('fixed')}/{reloaded.get('fixed')})")
 
         # À CÔTÉ (2026-10-27, Fabien : un petit élément « se placerait à côté, collé au
@@ -1206,16 +1211,19 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 and abs(row_height(b) - low) <= 2 and abs(row_height(a) - row_height(b)) <= 1,
                 f"la ligne prend la taille de son premier panneau, pas du plus grand "
                 f"({row_height(b)} / {row_height(a)} px, premier {low} px, {kept.get('docked')})")
-        # RÉDUITE EN BANDE (B17, marche 2, 2026-12-19) : dans cette ligne basse, la pile n'a pas la
+        # RÉDUITE EN BANDE (B17, marche 2, 2026-12-19) : dans cette ligne basse, la brique composée n'a pas la
         # place de ses deux briques — celle dont la part tombe sous le minimum ne montre plus que
         # son titre (il en gardait 16 px de corps illisible, mesuré), et rend sa place à l'autre ;
         # la ligne rendue à la page, elle se rouvre.
         sizes = (a.get('heights') or {})
         squeezed = [s for s in a.get('sections') or [] if s in (a.get('reduced') or [])]
-        verdict(squeezed and all(sizes[s][1] > 0 and sizes[s][2] == 0 for s in squeezed)
+        # … et ne garde que la hauteur de son titre (revérification du 2026-12-21 : un poids posé en
+        # ligne passait devant la règle, la brique réduite gardait sa part, vide sous son titre).
+        verdict(squeezed and all(sizes[s][1] > 0 and sizes[s][2] == 0 and sizes[s][0] <= sizes[s][1] + 2
+                                 for s in squeezed)
                 and all(sizes[s][2] > 0 for s in a.get('sections') or [] if s not in squeezed)
                 and len(squeezed) < len(a.get('sections') or []),
-                f"une pile trop basse : la brique sous le minimum réduite à son titre, l'autre "
+                f"une brique composée trop basse : la brique sous le minimum réduite à son titre, l'autre "
                 f"garde son corps ({a.get('sections')}, réduites {squeezed}, [section, titre, corps] "
                 f"{sizes})")
         press(third, 'fa-thumbtack')
@@ -1223,7 +1231,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         settle('rendre à la page')
         back = state()['panels'].get(first) or {}
         verdict(back.get('sections') == a.get('sections') and not back.get('reduced'),
-                f"la ligne défaite, la pile reprend sa hauteur : la bande se rouvre "
+                f"la ligne défaite, la brique composée reprend sa hauteur : la bande se rouvre "
                 f"({back.get('sections')}, réduites {back.get('reduced')}, {back.get('heights')})")
 
         # Le GLISSER-DÉPOSER (2026-10-27, Fabien : « par simple drag&drop aux extrémités de la
@@ -1286,6 +1294,9 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                     f"brique composée ({shown}, {kept.get('nests')}, {nest})")
             press(fourth, 'fa-object-ungroup')
             kept = settle('détacher de la brique composée')
+            # Au centre d'une brique seule, chacune garde sa hauteur et le panneau prend leur somme
+            # — la règle du centre d'un panneau épinglé et du menu (revérification du 2026-12-21).
+            heights = [((kept.get('slots') or {}).get(i) or {}).get('h') for i in (third, fourth)]
             box = page.evaluate(_SECTION_BOX_JS, third)
             shown = drag(fourth, (box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.55))
             kept, now = settle('imbriquer au centre'), state()
@@ -1295,8 +1306,12 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                     and composed(kept, third) == [third, fourth]
                     and 'rows' in (kept.get('nests') or {}).get(third, {})
                     and nest.get('dir') == 'rows' and fourth not in now['panels']
-                    and rect.get(fourth) and rect.get(third) and rect[fourth][1] >= rect[third][3] - 1,
-                    f"lâchée au centre d'une brique de la page : dedans, dessous ({shown}, "
+                    and rect.get(fourth) and rect.get(third) and rect[fourth][1] >= rect[third][3] - 1
+                    and all(heights)
+                    and [p.get('size') for p in (kept.get('nests') or {}).get(third, {}).get('rows', [])] == heights
+                    and ((kept.get('slots') or {}).get(third) or {}).get('h') == sum(heights),
+                    f"lâchée au centre d'une brique de la page : dedans, dessous, chacune sa hauteur "
+                    f"({shown}, {heights} → {((kept.get('slots') or {}).get(third) or {}).get('h')}, "
                     f"{kept.get('nests')}, {nest})")
             press(fourth, 'fa-object-ungroup')
             kept = settle('détacher de nouveau')

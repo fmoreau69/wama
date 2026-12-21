@@ -21,7 +21,7 @@
  * ⚠ Essai du 2026-12-15 (`WAMA_VOLETS §3-ter`) : le centre défile d'un bloc, la molette passe, aucune
  * brique ne déborde, les hauteurs ne dérivent plus et une hauteur tirée à la main tient (gardée,
  * relue au rechargement). Restent la colonne du volet posée DANS le centre au lieu du volet, et la
- * pile rendue en onglets au lieu d'une brique imbriquée.
+ * brique composée rendue en onglets au lieu de son arbre (marche 4, 2026-12-21).
  * ⚠ Maquette : la disposition se garde dans le NAVIGATEUR seulement (clé `<layout_key>.dock`), pas
  * par compte — la route `layout` garde la forme de la grille (`surfaces.clean_layout`), et la
  * convertir est une décision qui suit l'essai. Sous 768 px rien n'est encore prévu.
@@ -339,7 +339,7 @@
             resizeTimer = setTimeout(function () { emit('resize'); }, 60);
         }
 
-        // ── Poser la disposition DÉCLARÉE : lignes de la grille, colonne du volet, piles ────────
+        // ── Poser la disposition DÉCLARÉE : lignes de la grille, colonne du volet, compositions
         function isRemoved(id) { return state.removed.indexOf(id) >= 0; }
         function stackOf(id) { return Layout.groupOf(state.nests, id); }
         function addPanel(slot, position) {

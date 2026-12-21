@@ -54,6 +54,7 @@ marquent (`data-wama-brick`) ; une app à plusieurs domaines (onglets) en a un j
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
@@ -752,7 +753,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     Fabien : voir le détail des modifications) : `base`, la déclarée à défaut — le défaut de la page
     (`default_layout`) pour dire si elle est disposée, l'origine pour une tuile (`origin_changes`). `[{key, label, names, facet}]`, dans
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
-    au centre, épinglées, désépinglées, imbriquées, superposées en onglets, et le cadenas laissé
+    au centre, épinglées, désépinglées, imbriquées (une forme neuve), séparées (une brique composée du
+    défaut défaite), superposées en onglets, et le cadenas laissé
     ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
     from wama.common.surfaces import ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout, nest_ids
@@ -804,8 +806,13 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                 for row in rows for i in row}
 
     def composed(kept):
-        """Les briques composées : leurs briques, dans l'ordre de lecture."""
-        return {tuple(nest_ids(node)) for node in (kept.get('nests') or {}).values()}
+        """Les briques composées : leur FORME (sens, sous-compositions, poids — une forme
+        unique, `clean_layout`) vers leurs briques dans l'ordre de lecture. Comparer les seules
+        briques laissait muet un passage côte à côte ↔ l'une sous l'autre face à un défaut qui
+        compose les mêmes, et `keep_layout` effaçait alors la disposition (revérification du
+        2026-12-21)."""
+        return {json.dumps(node, sort_keys=True): tuple(nest_ids(node))
+                for node in (kept.get('nests') or {}).values()}
 
     def superposed(kept):
         """Les groupes d'onglets : leurs briques, dans l'ordre (l'onglet ouvert n'en est pas)."""
@@ -825,8 +832,10 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('to_panel', 'Passées au volet', to_panel), ('to_grid', 'Passées au centre', to_grid),
              ('docked', 'Épinglées', said_pins(pins(layout) - pins(base))),
              ('undocked', 'Désépinglées', said_pins(pins(base) - pins(layout))),
-             ('nested', 'Imbriquées', [' + '.join(title(i) for i in group)
-                                       for group in sorted(composed(layout) - composed(base))]),
+             ('nested', 'Imbriquées', [' + '.join(title(i) for i in group) for group in sorted(
+                 ids for shape, ids in composed(layout).items() if shape not in composed(base))]),
+             ('unnested', 'Séparées', [' + '.join(title(i) for i in group) for group in sorted(
+                 set(composed(base).values()) - set(composed(layout).values()))]),
              ('superposed', 'Superposées', [' | '.join(title(i) for i in group)
                                             for group in sorted(superposed(layout) - superposed(base))]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']

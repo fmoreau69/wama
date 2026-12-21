@@ -512,7 +512,7 @@
      *                            moteur, que les bords lisent et dont ils changent `docked` ;
      *    dockEdges               les bords que le serveur applique (`surfaces.DOCK_EDGES`) ;
      *    frameHost               l'élément où poser le cadre ;
-     *    panels()                les panneaux de la page (une brique, ou la tête de sa pile) ;
+     *    panels()                les panneaux de la page (une brique, ou la tête de sa brique composée) ;
      *    elementOf(key)          l'élément d'un panneau ;
      *    lift(key)               le SORT de sa zone : rend sa place (`{x, y, w, h, …}`, celle du
      *                            moteur), ou null s'il n'est dans aucune ;
@@ -1107,7 +1107,10 @@
 
     function nestDir(node) { return node.rows ? 'rows' : 'columns'; }
     function weightOf(part) { return part.size > 0 ? part.size : 1; }
-    function round4(v) { return Math.round(v * 10000) / 10000; }
+    /** Un poids à quatre décimales, jamais nul (un zéro rendrait la disposition illisible au
+     *  serveur — revérification du 2026-12-21). La règle de `surfaces._weight`. */
+    function round4(v) { return Math.max(NEST_WEIGHT_MIN, Math.round(v * 10000) / 10000); }
+    var NEST_WEIGHT_MIN = 0.0001;
     function withSize(part, size) {
         var out = {};
         Object.keys(part).forEach(function (k) { out[k] = part[k]; });
@@ -1131,7 +1134,10 @@
             return !keep || keep(node.brick) ? { brick: node.brick, size: size } : null;
         }
         var dir = nestDir(node), parts = [];
-        (node[dir] || []).forEach(function (child) {
+        // Une forme illisible (une disposition gardée que le serveur n'a pas pu relire, rendue
+        // telle quelle) s'écarte au lieu d'arrêter la page.
+        if (!Array.isArray(node[dir])) return null;
+        node[dir].forEach(function (child) {
             var kept = nestTidy(child, keep);
             if (!kept) return;
             if (kept[dir]) {
@@ -1339,7 +1345,10 @@
                 el = document.createElement('div');
                 fillNest(el, part, sectionOf);
             }
-            el.style.flexGrow = String(weightOf(part));     // son poids dans le sens de sa mère
+            // Son poids dans le sens de sa mère, par une variable que la feuille lit : un style posé
+            // en ligne passerait devant la règle d'une brique réduite en bande, qui doit rendre sa
+            // place aux autres (revérification du 2026-12-21 ; `wama-surface.css`).
+            el.style.setProperty('--wama-nest-weight', String(weightOf(part)));
             content.appendChild(el);
         });
     }
@@ -1376,7 +1385,8 @@
             }
         }
         /** IMBRIQUER le panneau `other` (une brique seule ou composée) dans le panneau `own`, du côté
-         *  `side` de sa brique `target` — de tout le panneau si `target` est null, sous lui si `side`
+         *  `side` de sa brique `target` — de tout le panneau si `target` est null ou EST le panneau (une
+         *  brique seule), sous lui si `side`
          *  manque (le centre : « déposer à l'intérieur d'une brique UI hors des bords place la brique
          *  à l'intérieur de celle sur laquelle on dépose », Fabien, 2026-12-21). À la place `at` de
          *  `own` quand on la donne (celle qu'il avait quand un glisser l'a visé, avant que le moteur ne
@@ -1390,7 +1400,12 @@
                 var ta = host.take(own), tb = host.take(other);
                 delete layout.nests[own]; delete layout.nests[other];
                 layout.docked = Docks.without(layout.docked, other);
-                var rows = side === 'top' || side === 'bottom', whole = target == null;
+                // La brique visée EST le panneau (une brique seule), ou n'y est pas : tout le
+                // panneau, chacun gardant sa hauteur — la même règle que le centre d'un panneau
+                // épinglé et que le menu (revérification du 2026-12-21) ; une visée absente ne
+                // perd jamais le panneau posé, déjà retiré du moteur.
+                var rows = side === 'top' || side === 'bottom',
+                    whole = target == null || a.brick !== undefined || nestIds(a).indexOf(target) < 0;
                 var tree = nestPut(a, whole ? null : target, b, side,
                                    whole && rows ? [ta.at.h, tb.at.h] : null);
                 var where = at && at.grid === ta.grid ? at : ta.at;

@@ -3536,7 +3536,10 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     s'y fond, une composition d'une part EST cette part. Le serveur la nettoie et la refuse
     (`surfaces._clean_nests` : brique non déclarée oubliée ; refus 400 d'une brique dans deux
     panneaux, d'une tête incohérente, d'un poids hors de `0 < size ≤ 10 000`, d'une profondeur au-delà
-    de 64) ; l'interface porte la même règle (`WamaLayout.nestTidy`, `cleanNests`) et les gestes
+    de 64 ; un poids jamais nul, `NEST_WEIGHT_MIN`) ; l'interface porte la même FORME (`WamaLayout.nestTidy`,
+    `cleanNests`, même fonte, même plancher des poids) en lecture TOLÉRANTE — ce que le serveur refuse à
+    l'écriture (brique en double, poids illisible, forme illisible), elle l'écarte en lisant, sans arrêter
+    la page — et les gestes
     communs à tout moteur (`WamaLayout.nests` : `nest(own, other, target, side, at)`, `join`, `move`,
     `detach`, `dissolveAll` ; fonctions pures `nestPut`, `nestMove`, `nestShare`, `nestPlace`) ; le
     moteur gridstack la dessine (`fillNest` : des conteneurs flex `.wama-brick-nest.is-rows|is-columns`,
@@ -3544,12 +3547,17 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     (`bandsOf`, `narrowsOf`).
   - **L'ancienne pile se LIT, ne s'écrit plus** : `stacks` `{tête: [{id, h}]}` relue en `rows` (ses
     poids dans l'unité du jour, `row_factor`), par le serveur (`_legacy_nests`) comme par l'interface
-    (`cleanNests(…, legacy)`) ; le serveur n'écrit que `nests`. Mesuré en lecture seule le 2026-12-21 :
+    (`cleanNests(…, legacy)`, ses `h` tels quels : mêmes proportions) ; le serveur n'écrit que `nests`. Mesuré en lecture seule le 2026-12-21 :
     **deux** piles gardées en base (un réglage de compte, une page disposée), les deux « timeline »
-    sur « transport » (poids 3 et 2) — relues à l'identique (`test_the_piles_kept_in_the_base_are_read_as_composed_bricks`).
+    sur « transport » (hauteurs 3 et 2) — relues dans les mêmes proportions (poids 12 et 8 dans l'unité
+    du jour, `test_the_piles_kept_in_the_base_are_read_as_composed_bricks`).
   - **La grammaire, points 2 et 6** : lâchée DANS une brique de la page, une brique s'y imbrique —
     sur son bord intérieur (le quart de chaque côté, `NEST_BORDER`), de ce côté (droite / gauche :
-    côte à côte ; haut / bas : l'une sous l'autre), ailleurs (le centre) dessous ; la pastille le dit
+    côte à côte ; haut / bas : l'une sous l'autre), ailleurs (le centre) dessous ; une brique SEULE
+    visée (ou son centre) : chacune garde sa hauteur et le panneau prend leur somme, comme au centre
+    d'un panneau épinglé et au menu — dans une composée, la part visée se partage (règle unifiée à la
+    revérification du 2026-12-21 : le centre d'une brique de la page partageait sa hauteur, celui d'un
+    panneau épinglé l'additionnait) ; la pastille le dit
     (« Imbriquer à droite de « … » », « Imbriquer dans « … » »), le repère montre la moitié visée
     (`WamaLayout.edges` → `sectionTarget`, après les titres et la zone d'un bord ; le moteur donne les
     sections, `pageSections`). La même règle vaut pour une brique tirée de la PALETTE. Le menu du titre
@@ -3573,6 +3581,17 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     comme montée), `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 8/8 ; **trois contre-épreuves
     AU NAVIGATEUR** (`page.route`, posées), ROUGES : le lâcher dans une brique inerte, le côté ignoré,
     une composition côte à côte dessinée l'une sous l'autre.
+  - ✅ **Corrigé à la revérification du 2026-12-21** (relecteur à contexte neuf, chaque écart confronté
+    au code) : une forme changée seule (côte à côte ↔ l'une sous l'autre, poids) face à un défaut qui
+    compose les mêmes briques était muette, et `keep_layout` effaçait la disposition — `volet.layout_changes`
+    compare désormais la FORME et dit « Séparées » une composée du défaut défaite ; le centre unifié
+    (ci-dessus) ; un poids jamais nul ; une forme illisible écartée sans arrêter la page ; l'aide du
+    cadenas (`LAYOUT_HELP`, lue par l'assistant) dit l'imbrication dans une brique. Et un défaut d'AVANT
+    la marche 4, de la marche 2 : une brique réduite en bande dans une composition gardait sa part,
+    vide sous son titre — le poids posé en ligne (`flexGrow`) passait devant la règle `flex: 0 0 auto`
+    de la feuille ; il passe par une variable (`--wama-nest-weight`) et la brique ne garde que son
+    titre (mesuré au navigateur : 84 px → 32 px). La garde permanente « aucune brique écrasée » du
+    scénario, antérieure aux bandes, l'admet quand une autre brique du panneau garde son corps.
   - **Restes de la marche 4** :
     - ⏳ **4.2b** la NATURE d'une brique composée (règle acceptée, bloc « Une seule brique imbriquée »
       ci-dessus : toutes `content` → la somme ; une `fill` → elle remplit ; sinon `scroll`) — pas
@@ -3584,7 +3603,16 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - ⏳ le moteur dockview (maquette en attente) lit `nests` mais n'en dessine pas l'arbre : une
       brique composée y devient un groupe à onglets (`wama-dock-layout.js:352-354`, comme la pile
       avant elle) ;
-    - ⏳ l'assistant n'a toujours aucun outil pour les gestes (même reste que la marche 3).
+    - ⏳ l'assistant n'a toujours aucun outil pour les gestes (même reste que la marche 3) ;
+    - ⏳ relevés à la revérification du 2026-12-21 (relecteur à contexte neuf), non tranchés : le bord
+      intérieur d'une brique qui touche le cadre est hors d'atteinte de ce côté — la zone du bord du
+      cadre (`EDGE_ZONE`, 56 px) passe avant, une brique de moins de ~224 px ne s'y imbrique pas ;
+      un panneau ÉPINGLÉ composé n'offre que son centre entier (`pageSections` ne prend que la page) ;
+      une brique ne remonte pas d'une sous-composition au niveau de sa mère sans être détachée ; des
+      noms d'avant restent dans le code (`stacking`, `restacked`, `openStackMenu`,
+      `.wama-brick-stack-shell`, `check_surface_stack`) — une passe `/renommage-api` ; une
+      sous-composition dont toutes les briques sont réduites en bande garde son poids (la règle
+      `flex: 0 0 auto` d'une section réduite est couverte par le `flexGrow` posé par le moteur).
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

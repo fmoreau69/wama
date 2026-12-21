@@ -491,7 +491,7 @@
         /** La section de la brique `id`, rendue à elle-même : ni poids, ni onglet caché. */
         function sectionOf(id) {
             var section = frames[id].section;
-            section.style.flexGrow = '';
+            section.style.removeProperty('--wama-nest-weight');
             section.classList.remove('is-tab-hidden');
             return section;
         }
