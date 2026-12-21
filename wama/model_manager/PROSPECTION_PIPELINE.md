@@ -7820,3 +7820,31 @@ la lignée) ; une clé `nom (réglage)` pourrait rencontrer un nom de base ident
 (non observé) ; la gemma-4-31b à relire.
 ⚠ **Relancer gunicorn et les workers** : l'indice v2 est écrit en base, le code en service lit la v1
 — l'étage `unified` y est vide jusqu'à la relance.
+
+## Session du 2026-12-21 — Muse Glimmer 1.5 par la route : le tag d'une quantification dynamique
+
+**Demande de Fabien** : « installer Muse Glimmer 1.5, la meilleure version possible pour WAMA », par la
+route complète. Sur les sept propositions de la recherche, `get_install_options` sur
+`proposed:hf:meta-models/Muse-Glimmer-1.5-30B` recommandait `unsloth/Muse-Glimmer-1.5-30B-GGUF` /
+`…-UD-Q5_K_M.gguf` (pilote ollama, 17,9 Gio, VRAM estimée 23,1 Go, `fits`). La proposition
+`muse-glimmer-1.5:latest` de la bibliothèque Ollama n'était pas servie par l'hôte (`model not found`).
+
+**Deux échecs, un défaut de la route.** L'installation a échoué deux fois sur « file does not exist »,
+la première après 11 min 50 s : le poids principal (19,2 Go) puis le projecteur Q4_K_M étaient
+téléchargés en entier. `prospector._gguf_quant` tirait le tag en retirant le préfixe `UD-` (les
+quantifications dynamiques d'Unsloth) : `hf.co/…-GGUF:Q5_K_M`. Mesuré au registre du Hub, en-tête d'un
+client Ollama : sous `:Q5_K_M`, le manifeste désigne le même poids, un autre projecteur et une couche
+de configuration (`4c67476e…`) qui rend **404** ; sous `:UD-Q5_K_M`, toutes les couches sont servies.
+Le préfixe `UD-` fait désormais partie de l'étiquette (`_GGUF_QUANT`) ; garde étendue
+`tests_ollama_hub_gguf.GgufQuantTest` (la règle de HEAD rend `Q5_K_M`). Le tag se calcule dans le
+processus qui demande l'installation et s'enregistre au candidat (`prospect['spec']`) : la relance a
+pris le correctif sans relancer le worker.
+
+**Résultat** : `ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M`, 23 Go de VRAM déclarés
+(projecteur BF16 de 3,85 Go compris), route entière « rien à faire » (proposé par composer, describer,
+imager, reader, transcriber). ⚠ 23 Go sur une carte de 24 : il entre dans le tirage de l'assistant
+seulement chargé ou faute de distant admis (`development_models.responsive_lot`, même jour,
+`ROADMAP §8d`). Le projecteur Q4_K_M du premier essai (1,66 Go) reste dans les blobs d'Ollama sans
+manifeste qui le désigne : Ollama retire ces blobs à son prochain démarrage.
+⏳ L'estimation de VRAM d'`install_options` ne sait pas quel projecteur le Hub joindra au tag : elle
+annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.

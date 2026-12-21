@@ -1648,12 +1648,17 @@ def _ollama_runs_task(task: str) -> bool:
 
 #: Étiquette de quantification dans un nom de fichier GGUF (convention llama.cpp) : celle
 #: qu'Ollama attend après `hf.co/<dépôt>:` pour choisir le fichier.
-_GGUF_QUANT = re.compile(rf'(?i)(?:^|[-_.])({PRECISION_LABEL})(?=\.gguf$)')
+_GGUF_QUANT = re.compile(rf'(?i)(?:^|[-_.])((?:UD-)?{PRECISION_LABEL})(?=\.gguf$)')
 
 
 def _gguf_quant(filename: str) -> str:
     """`PaddleOCR-VL-1.6-q4_k_m.gguf` → `Q4_K_M` ; '' quand le nom n'en porte pas (dépôt à fichier
-    unique : Ollama prend alors le fichier par défaut du dépôt)."""
+    unique : Ollama prend alors le fichier par défaut du dépôt).
+
+    Le préfixe `UD-` des quantifications dynamiques d'Unsloth fait PARTIE de l'étiquette (2026-12-21,
+    Muse Glimmer 1.5) : `…-UD-Q5_K_M.gguf` → `UD-Q5_K_M`. Le Hub sert sous `:Q5_K_M` le même poids
+    mais un manifeste dont la couche de configuration n'existe pas (404) — Ollama échouait sur
+    « file does not exist » après 19 Go téléchargés ; sous `:UD-Q5_K_M`, toutes les couches sont servies."""
     m = _GGUF_QUANT.search(filename or '')
     return m.group(1).upper() if m else ''
 

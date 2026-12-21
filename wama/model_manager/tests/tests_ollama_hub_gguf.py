@@ -55,7 +55,13 @@ class GgufQuantTest(SimpleTestCase):
         for name, quant in (('PaddleOCR-VL-1.6-q4_k_m.gguf', 'Q4_K_M'),
                             ('chandra-ocr-2.Q4_K_M.gguf', 'Q4_K_M'),
                             ('LightOnOCR-3-1B-IQ3_M.gguf', 'IQ3_M'),
-                            ('PaddleOCR-VL-1.6-bf16.gguf', 'BF16')):
+                            ('PaddleOCR-VL-1.6-bf16.gguf', 'BF16'),
+                            # Unsloth dynamic quantisation: the `UD-` prefix belongs to the tag
+                            # (2026-12-21, Muse Glimmer 1.5 — under `:Q5_K_M` the Hub serves a
+                            # manifest whose config layer is 404, the pull failing after 19 GB).
+                            ('Muse-Glimmer-1.5-30B-UD-Q5_K_M.gguf', 'UD-Q5_K_M'),
+                            ('Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf', 'UD-IQ2_XXS'),
+                            ('Muse-Glimmer-1.5-30B-Q8_0.gguf', 'Q8_0')):
             with self.subTest(name=name):
                 self.assertEqual(quant, p._gguf_quant(name))
 
