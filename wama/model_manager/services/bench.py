@@ -1584,6 +1584,9 @@ def recall_candidates(sample: str) -> list:
     return _class_candidates(read_recall_reference(sample)['class'])
 
 
+from .code_bench import (CODE_FIX_OBJECT, CODE_FIX_TASK, bench_code_fix,  # noqa: E402
+                         code_fix_candidates)
+
 # Un protocole par FAMILLE de tache. Ajouter une tache = ajouter une entree ici, jamais une
 # commande de plus.
 PROTOCOLS: dict[str, Callable] = {
@@ -1614,30 +1617,46 @@ PROTOCOLS: dict[str, Callable] = {
     ModelTask.OCR.value: _bench_ocr,
     # La TRADUCTION, arbitre = la traduction publiée d'un jeu aligné — cf. `_bench_translation`.
     ModelTask.TRANSLATION.value: _bench_translation,
+    # Le CODE des modèles de langue, arbitre = la garde d'un correctif de WAMA rejoué dans un arbre
+    # jetable (M7, 2026-12-21) — cf. `code_bench`.
+    CODE_FIX_TASK: bench_code_fix,
 }
 
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
 CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidates,
               'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates,
               'depth-metric': depth_order_candidates, ModelTask.OCR.value: ocr_candidates,
-              ModelTask.TRANSLATION.value: translation_candidates}
+              ModelTask.TRANSLATION.value: translation_candidates,
+              CODE_FIX_TASK: code_fix_candidates}
+
+#: La tâche de modèle d'un protocole qui n'en est pas une — là où un modèle NOMMÉ se cherche
+#: (`run_bench(models=…)`) : le banc du code mesure des modèles de langue.
+MODEL_TASK_OF = {CODE_FIX_TASK: ModelTask.TEXT_GENERATION.value}
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
              ModelTask.DENOISE.value, 'depth-order', 'depth-metric', ModelTask.OCR.value,
-             ModelTask.TRANSLATION.value)
+             ModelTask.TRANSLATION.value, CODE_FIX_TASK)
 SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
-            'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value)
+            'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value,
+            CODE_FIX_TASK)
 #: Protocoles jugés contre une VÉRITÉ (vraies boîtes, image d'origine, profondeur mesurée) — leur
 #: tableau dit une qualité ; les autres comparent des coûts ou des sorties (la vitesse range sa
 #: mesure, mais sans vérité : `RECORDING` ne le dit pas).
 GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
-                'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value)
+                'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value,
+                CODE_FIX_TASK)
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 #: Protocoles qui peuvent mesurer un modèle DISTANT : la clé et le profil de confidentialité d'un
 #: compte le servent (`--user`).
-ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value)
+ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value, CODE_FIX_TASK)
+#: Protocoles rangés qu'aucun geste AUTOMATIQUE ne rejoue (rattrapage de nuit, entrée à l'installation,
+#: `measures.enroll`) — avec la raison que la mesure par tâche affiche (`replay_options`). Le banc du
+#: code : un passage vaut N tâches de plusieurs minutes chacune (arbre, deux lancements de Django, le
+#: rôle) ; sa file et son budget sont une décision à prendre (revérification du 2026-12-21).
+MANUAL_REPLAY = {CODE_FIX_TASK: "banc du code : passage long, lancé à la main (`manage.py bench "
+                                "--task code-fix`) tant que sa file et son budget ne sont pas décidés"}
 
 #: Ce que le banc a RANGÉ (`ResultEvaluation.object_type`) → le protocole qui le REJOUE (2026-12-19,
 #: `WAMA_QUALITE §10.13` M2) : les mesures par tâche (`common/catalog/measures.py`) y font ENTRER un
@@ -1646,7 +1665,8 @@ ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value)
 REPLAY = {RECALL_OBJECT: 'detect-recall', BOXES_OBJECT: 'detect-boxes',
           UPSCALE_OBJECT: ModelTask.UPSCALE.value, DENOISE_OBJECT: ModelTask.DENOISE.value,
           DEPTH_ORDER_OBJECT: 'depth-order', DEPTH_METRIC_OBJECT: 'depth-metric',
-          OCR_TESTS_OBJECT: ModelTask.OCR.value, TRANSLATION_OBJECT: ModelTask.TRANSLATION.value}
+          OCR_TESTS_OBJECT: ModelTask.OCR.value, TRANSLATION_OBJECT: ModelTask.TRANSLATION.value,
+          CODE_FIX_OBJECT: CODE_FIX_TASK}
 
 
 def recorded_protocol(entry, object_type: str):
@@ -1661,7 +1681,8 @@ def recorded_protocol(entry, object_type: str):
 
 def _items_read(detail: dict):
     """Le nombre d'éléments qu'une mesure rangée a lus (images, pages, phrases), None s'il ne se lit pas."""
-    count = detail.get('images') or detail.get('pages') or detail.get('sentences')
+    count = (detail.get('images') or detail.get('pages') or detail.get('sentences')
+             or detail.get('tasks'))
     if count is None and detail.get('unit') == 'image':
         count = detail.get('reference_length')
     return int(count) if count else None
@@ -1679,6 +1700,8 @@ def replay_options(protocol: str, reference: str, details: list) -> tuple:
         return 0, None, f"racine des jeux de données illisible : {e}"
     if not os.path.isfile(path):
         return 0, None, f"« {reference} » n'est pas un banc nommé disponible ({path})"
+    if protocol in MANUAL_REPLAY:
+        return 0, None, MANUAL_REPLAY[protocol]
     counts = Counter(c for c in (_items_read(d) for d in details) if c)
     thresholds = Counter(d['threshold'] for d in details if d.get('threshold') is not None)
     limit = counts.most_common(1)[0][0] if counts and protocol in SAMPLING else 0
@@ -1731,7 +1754,8 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, **option
         # servi par un fournisseur. Sans `--models`, le banc reste celui des spécialistes : il ne
         # lance pas en silence chaque modèle de conversation qui voit.
         known = {m.model_key for m in candidates}
-        candidates = candidates + [m for m in runnable_for_task(task, secondary=True)
+        candidates = candidates + [m for m in runnable_for_task(MODEL_TASK_OF.get(task, task),
+                                                                secondary=True)
                                    if m.model_key not in known]
         candidates = [m for m in candidates if m.name in wanted or m.model_key in wanted]
         # Un modèle NOMMÉ que la tâche n'a pas pour candidat se dit (2026-12-06 : deux modèles de

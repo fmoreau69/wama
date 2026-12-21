@@ -150,6 +150,48 @@ class TaskRoleChecksTest(SimpleTestCase):
         with self.assertRaises(self.task.TaskRefused):
             self.task.apply_output(str(out))
 
+    def test_a_disposable_tree_is_a_registered_worktree_never_the_repository(self):
+        """`--root` (2026-12-21, mesure interne du code M7, « ok pour M7 en copie jetable ») : the
+        edits apply without a human gesture ONLY in a worktree git lists — never the repository,
+        never an arbitrary folder."""
+        from unittest import mock
+        tree = self.root / 'tree'
+        tree.mkdir()
+        listing = f'worktree {self.root}\nHEAD 0\n\nworktree {tree}\nHEAD 0\ndetached\n'
+        run = mock.Mock(return_value=mock.Mock(stdout=listing))
+        with mock.patch('subprocess.run', run):
+            with self.assertRaises(self.task.TaskRefused):
+                self.task.disposable_tree(str(self.root))
+            with self.assertRaises(self.task.TaskRefused):
+                self.task.disposable_tree(str(self.root / 'pkg'))
+            self.assertEqual(tree.resolve(), self.task.disposable_tree(str(tree)))
+        (tree / 'pkg').mkdir()
+        (tree / 'pkg' / 'mod.py').write_text('def total(values):\n    return 1\n', encoding='utf-8')
+        self.task.TREE = tree
+        try:
+            self.assertIn('return 1', self.task.read_text('pkg/mod.py'), 'read in the tree')
+        finally:
+            self.task.TREE = None
+        self.assertIn('sum(values)', self.task.read_text('pkg/mod.py'), 'without --root : the repository')
+        # A proposal made in the tree applies only to it : `--apply` without `--root` refuses it, and a
+        # proposal made for the repository is refused in a tree (revérification 2026-12-21).
+        out = self._proposal_file()
+        data = json.loads(out.read_text())
+        out.write_text(json.dumps({**data, 'root': str(tree)}), encoding='utf-8')
+        with self.assertRaisesRegex(self.task.TaskRefused, "pas pour celui-ci"):
+            self.task.apply_output(str(out))
+        self.assertIn('return sum(values)\n', (self.root / 'pkg' / 'mod.py').read_text(), 'repository untouched')
+        (tree / 'pkg' / 'mod.py').write_text('def total(values):\n    return sum(values)\n', encoding='utf-8')
+        self.task.TREE = tree
+        try:
+            self.task.apply_output(str(out))
+            self.assertIn('sum(values or ())', (tree / 'pkg' / 'mod.py').read_text())
+            out.write_text(json.dumps(data), encoding='utf-8')
+            with self.assertRaisesRegex(self.task.TaskRefused, "pas pour celui-ci"):
+                self.task.apply_output(str(out))
+        finally:
+            self.task.TREE = None
+
 
 class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
     """La surface (assistant, Discord, MCP) lance le rôle ; elle ne peut pas l'APPLIQUER."""
@@ -160,3 +202,11 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         self.assertEqual(['--task', 'où est X ?', '--files', 'wama/a.py', '--write'], argv[2:])
         with self.assertRaises(DevToolError):
             role_command('task', {'apply': 'wama-dev-ai/outputs/task_x.json'})
+
+    def test_a_proposal_made_in_a_disposable_tree_is_nothing_to_decide_here(self):
+        """The code bench (M7) leaves its proposals in the outputs : made for a disposable tree, the
+        supervision must not offer to apply them to the repository (revérification 2026-12-21)."""
+        from wama.common.services.dev_tools import task_output_plan
+        data = {'task': 'corrige', 'proposal': {'edits': [{'path': 'wama/a.py'}]}}
+        self.assertTrue(task_output_plan(data)['applicable'])
+        self.assertFalse(task_output_plan({**data, 'root': '/tmp/wama_code_bench/x'})['applicable'])

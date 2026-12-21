@@ -68,6 +68,32 @@ NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
 
 _RANGE = re.compile(r'^(?P<path>.+?):(?P<start>\d+)-(?P<end>\d+)$')
 
+#: L'arbre où les fichiers se LISENT et s'ÉCRIVENT : le dépôt, ou (`--root`) un arbre JETABLE — un
+#: worktree enregistré de ce dépôt, jamais le dépôt lui-même (2026-12-21, mesure interne du code M7,
+#: `WAMA_QUALITE §10.13` : décision de Fabien, « ok pour M7 en copie jetable » — les édits s'y
+#: appliquent sans geste humain ; dans le dépôt, appliquer reste un geste du superviseur).
+TREE = None
+
+
+def tree_root() -> Path:
+    """L'arbre de lecture et d'écriture : `--root` s'il est donné, sinon le dépôt."""
+    return TREE or REPO_ROOT
+
+
+def disposable_tree(path: str) -> Path:
+    """`path` s'il est un worktree ENREGISTRÉ de ce dépôt et pas le dépôt lui-même ; refus sinon."""
+    import subprocess
+    tree = Path(path).resolve()
+    if tree == REPO_ROOT.resolve():
+        raise TaskRefused("[task] REFUS : --root désigne le dépôt lui-même, pas un arbre jetable")
+    listed = subprocess.run(['git', '-C', str(REPO_ROOT), 'worktree', 'list', '--porcelain'],
+                            capture_output=True, text=True).stdout
+    trees = {Path(line[len('worktree '):]).resolve() for line in listed.splitlines()
+             if line.startswith('worktree ')}
+    if tree not in trees:
+        raise TaskRefused(f"[task] REFUS : {path!r} n'est pas un worktree enregistré du dépôt")
+    return tree
+
 
 class TaskRefused(SystemExit):
     """Refus LISIBLE, avant tout appel au modèle."""
@@ -80,8 +106,8 @@ def parse_scope(spec: str) -> list:
         m = _RANGE.match(raw)
         path, start, end = (m['path'], int(m['start']), int(m['end'])) if m else (raw, None, None)
         rel = path.replace('\\', '/').removeprefix('./')
-        full = (REPO_ROOT / rel).resolve()
-        if REPO_ROOT.resolve() not in full.parents:
+        full = (tree_root() / rel).resolve()
+        if tree_root().resolve() not in full.parents:
             raise TaskRefused(f"[task] REFUS : {path!r} sort du dépôt")
         if any(p.search(rel) for p in NEVER_READ):
             raise TaskRefused(f"[task] REFUS : {rel!r} n'est jamais lu (secret, poids ou données)")
@@ -98,7 +124,7 @@ def parse_scope(spec: str) -> list:
 
 
 def read_text(rel: str) -> str:
-    return (REPO_ROOT / rel).read_text(encoding='utf-8')
+    return (tree_root() / rel).read_text(encoding='utf-8')
 
 
 def numbered(entry: dict) -> str:
@@ -242,12 +268,17 @@ def apply_output(output: str) -> None:
         raise TaskRefused(f"[task] REFUS : {output} n'est pas une proposition d'écriture du rôle task")
     if data.get('status') != 'PENDING_HUMAN_VALIDATION':
         raise TaskRefused(f"[task] REFUS : statut {data.get('status')!r} (déjà appliquée ?)")
+    # Une proposition faite dans un arbre jetable ne s'applique qu'à LUI (revérification du
+    # 2026-12-21 : sans ce contrôle, `--apply` sans `--root` l'aurait posée sur le dépôt).
+    made_in = Path(data['root']).resolve() if data.get('root') else REPO_ROOT.resolve()
+    if made_in != tree_root().resolve():
+        raise TaskRefused(f"[task] REFUS : proposée pour l'arbre {str(made_in)!r}, pas pour celui-ci")
     scope = parse_scope(','.join(e['path'] for e in data['files']))
     concerns, results = check_edits(data['proposal'], scope)
     if concerns:
         raise TaskRefused("[task] REFUS d'appliquer — contrôles refaits :\n  " + '\n  '.join(concerns))
     for path, (_, after) in results.items():
-        (REPO_ROOT / path).write_text(after, encoding='utf-8')
+        (tree_root() / path).write_text(after, encoding='utf-8')
         print(f'[task] écrit : {path}')
     data['status'] = 'APPLIED'
     out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -271,8 +302,14 @@ def main():
     add_llm_arguments(ap, role='dev')
     ap.add_argument('--dry-run', action='store_true',
                     help='Contexte seulement, AUCUN appel LLM')
+    ap.add_argument('--root', metavar='ARBRE',
+                    help="Lire et écrire dans un arbre JETABLE (worktree enregistré du dépôt) au lieu "
+                         "du dépôt — la mesure interne du code (M7)")
     args = ap.parse_args()
 
+    if args.root:
+        global TREE
+        TREE = disposable_tree(args.root)
     if args.apply:
         return apply_output(args.apply)
     if not args.task:
@@ -318,7 +355,9 @@ def main():
                'provider': args.provider, 'model': model,
                'mechanical_checks': checks,
                'verdict': 'clean' if not checks else 'concerns',
-               'proposal': proposal}
+               'proposal': proposal,
+               # L'arbre jetable où la proposition s'applique (`--root`) — jamais le dépôt.
+               **({'root': str(TREE)} if TREE else {})}
     if mode == 'write' and 'raw' not in proposal:
         payload['diff'] = diff
     out = write_output('task', slug_of(args.task), payload)

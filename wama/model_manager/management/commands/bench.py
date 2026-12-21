@@ -63,6 +63,7 @@ chaque modele sur l'Ollama hote (rampe VRAM — cf. INFRA §crashs) : lancer un 
 machine sous les yeux ; refuse sous WAMA_GPU_SAFE_MODE.
 """
 import os
+from collections import Counter
 
 from django.core.management.base import BaseCommand, CommandError
 
@@ -70,6 +71,7 @@ from wama.model_manager.services.bench import (
     ACCOUNT_BOUND, CANDIDATES, GROUND_TRUTH, RECORDING, SAMPLING, SWEEPING, available_tasks,
     models_for_task, run_bench,
 )
+from wama.model_manager.services.code_bench import CODE_FIX_TASK
 
 
 class Command(BaseCommand):
@@ -175,6 +177,8 @@ class Command(BaseCommand):
                 return (x['error'] is not None, -(((x.get('scores') or {}).get('all') or {}).get('rate') or 0))
             if task == 'translation':                   # écart au chrF : plus bas = mieux
                 return (x['error'] is not None, x.get('chrf_gap') if x.get('chrf_gap') is not None else 101)
+            if task == CODE_FIX_TASK:                   # part de tâches échouées : plus bas = mieux
+                return (x['error'] is not None, x.get('failed_rate') if x.get('failed_rate') is not None else 2)
             if recall:
                 return (x['error'] is not None, -(x.get('recall') or 0))
             return (x['error'] is not None, -(x['outputs'] or 0))
@@ -232,6 +236,12 @@ class Command(BaseCommand):
                     self.stdout.write(f"      {pair:<8s} chrF du corpus {row['chrf']}  ({row['sentences']} phrases)")
                 for path, error in list((m.get('failures') or {}).items())[:3]:
                     self.stdout.write(f"      echec {path} : {error[:120]}")
+                continue
+            elif task == CODE_FIX_TASK:
+                verdicts = m.get('verdicts') or {}
+                passed = sum(1 for v in verdicts.values() if v == 'passed')
+                told = '  '.join(f'{v} {n}' for v, n in sorted(Counter(verdicts.values()).items()))
+                self.stdout.write(f"{line}  taches reussies {passed}/{len(verdicts)}  [{told}]")
                 continue
             elif recall and 'precision' in m:
                 sizes = ' '.join(f"{k}:{v['recall']}" for k, v in sorted((m.get('by_size') or {}).items()))

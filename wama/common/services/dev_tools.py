@@ -636,6 +636,11 @@ def task_output_plan(data: dict) -> dict:
                    or {str(f.get('path')) for f in data.get('files') or []
                        if isinstance(f, dict) and f.get('path')})
     asked = ' '.join(str(data.get('task') or '').split())
+    if data.get('root'):
+        # Une proposition faite dans un arbre JETABLE (`run_task.py --root`, mesure du code M7) ne
+        # vise pas le dépôt : rien à décider ici, la commande la refuserait (revérification 2026-12-21).
+        return {'applicable': False, 'app': '', 'title': 'Tâche de développement (arbre jetable)',
+                'summary': '', 'reason': "proposée dans un arbre jetable de la mesure du code, pas pour le dépôt"}
     return {'applicable': True, 'reason': '', 'app': '',
             'title': 'Tâche de développement' + (f" : {asked[:110]}" if asked else ''),
             'summary': ((f"applique {len(edits)} modification(s) proposée(s) à "

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import tempfile
+from pathlib import Path
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
@@ -719,6 +720,238 @@ class TranslationBenchTest(TestCase):
         self.assertTrue(task.call_args.kwargs['secondary'])
         for table in (bench.ACCOUNT_BOUND, bench.RECORDING, bench.SAMPLING, bench.GROUND_TRUTH):
             self.assertIn('translation', table)
+
+
+class CodeFixBenchTest(TestCase):
+    """M7 (2026-12-21, Fabien : « ok pour M7 en copie jetable, lance la mesure du code ») : real fixes
+    of the history replayed in a disposable worktree — the guard red at the parent, green with the
+    true fix, then a model's edits judged by the same guard. No git, no worktree here : the history
+    and the attempts are given."""
+
+    @staticmethod
+    def _commit(subject='fix(x) : y', parents=('p',), files=()):
+        return {'sha': 's' * 40, 'parents': list(parents), 'date': '2026-12-01T00:00:00+01:00',
+                'subject': subject, 'files': list(files)}
+
+    def test_a_task_is_one_fix_touching_one_test_file_and_one_or_two_modified_code_files(self):
+        from wama.model_manager.services import code_bench as cb
+        test, code, doc = ('wama/a/tests/tests_x.py', '4', '0'), ('wama/a/x.py', '3', '1'), ('docs/a.md', '1', '0')
+        with mock.patch.object(cb, '_git', return_value='M\twama/a/x.py\n') as git:
+            task = cb._as_task(self._commit(files=[test, code, doc]))
+            self.assertEqual((['wama/a/x.py'], 'wama/a/tests/tests_x.py', 4),
+                             (task['code'], task['test'], task['lines']))
+            for told, commit in (
+                    ('not a fix', self._commit('feat(x) : y', files=[test, code])),
+                    ('a merge', self._commit(parents=('p', 'q'), files=[test, code])),
+                    ('two test files', self._commit(files=[test, ('wama/a/tests.py', '1', '0'), code])),
+                    ('no code', self._commit(files=[test, doc])),
+                    ('three code files', self._commit(files=[test, code, ('wama/b.py', '1', '0'),
+                                                              ('wama/c.py', '1', '0')])),
+                    ('a manifest', self._commit(files=[test, code, ('manifests/m.json', '1', '0')])),
+                    ('a migration is not code', self._commit(files=[test, ('wama/a/migrations/0001_x.py', '1', '0')]))):
+                with self.subTest(told):
+                    self.assertIsNone(cb._as_task(commit))
+            git.return_value = 'A\twama/a/x.py\n'
+            self.assertIsNone(cb._as_task(self._commit(files=[test, code])),
+                              'a code file ADDED is no correction a model proposes by edits')
+        self.assertEqual('wama.a.tests.tests_x', cb.guard_label('wama/a/tests/tests_x.py'))
+
+    def test_each_tree_has_its_own_test_database_built_without_migrations(self):
+        from wama.model_manager.services import code_bench as cb
+        one, two = cb.tree_database('abc'), cb.tree_database('abc-ollama-m')
+        self.assertNotEqual(one, two, 'two passes in parallel never share their base')
+        self.assertTrue(one.startswith(cb.TEST_DATABASE) and two.startswith(cb.TEST_DATABASE))
+        namespace = {}
+        settings_text = cb._tree_settings(one).replace('from wama.settings import *  # noqa: F401,F403\n', '')
+        settings_text = settings_text.replace('from wama.settings import DATABASES\n',
+                                              "DATABASES = {'default': {'NAME': 'wama_db'}}\n")
+        exec(settings_text, namespace)
+        self.assertEqual({'NAME': one, 'MIGRATE': False, 'TEMPLATE': cb.TEMPLATE_DATABASE},
+                         namespace['DATABASES']['default']['TEST'])
+        self.assertEqual('wama_db', namespace['DATABASES']['default']['NAME'], 'the real base untouched')
+        # Whatever the age of the commit replayed, its tasks and its cache stay in the process : before
+        # 2026-09-29 a test under WSL sent its tasks to the production workers (revérification 2026-12-21).
+        self.assertEqual(('memory://', 'cache+memory://'),
+                         (namespace['CELERY_BROKER_URL'], namespace['CELERY_RESULT_BACKEND']))
+        self.assertEqual('django.core.cache.backends.locmem.LocMemCache',
+                         namespace['CACHES']['default']['BACKEND'])
+
+    def test_the_tree_gets_the_env_without_the_keys_of_the_providers(self):
+        from wama.model_manager.services import code_bench as cb
+        env = ('DJANGO_SECRET_KEY=a\nWAMA_DB_PASSWORD=b\nANTHROPIC_API_KEY=c\nHF_TOKEN=d\n'
+               'WAMA_DISCORD_TOKEN=e\nWAMA_EMAIL_PASSWORD=f\nexport X_WEBHOOK_URL=g\nWAMA_GPU_SAFE_MODE=1\n')
+        self.assertEqual('DJANGO_SECRET_KEY=a\nWAMA_DB_PASSWORD=b\nWAMA_GPU_SAFE_MODE=1\n',
+                         cb.tree_env_file(env))
+
+    def _reference(self):
+        root = tempfile.mkdtemp(prefix='wama_test_code_fix_')
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, 'reference.json')
+        tasks = [{'id': f't{i}', 'sha': f'{i}' * 40, 'parent': 'p', 'date': f'2026-12-0{i}T00:00:00+01:00',
+                  'test': 'wama/a/tests/tests_x.py', 'code': ['wama/a/x.py'], 'playable': True}
+                 for i in range(1, 4)]
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'code_set', 'tasks': tasks}, f)
+        return path
+
+    def test_a_pass_is_the_share_of_failed_tasks_recorded_in_the_coding_family(self):
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import code_bench as cb
+        from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
+        sample = self._reference()
+        entry = mock.Mock(model_key='ilaas:m', pk=7, execution='cloud', benchmark_meta={})
+        attempts = {'t1': {'ilaas:m': {'verdict': 'passed', 'seconds': 10}},
+                    't2': {'ilaas:m': {'verdict': 'no_edit', 'seconds': 5}},
+                    't3': {'ilaas:m': {'verdict': 'failed', 'seconds': 20}}}
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, 'attempt_task') as attempt, \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
+            measure = cb.bench_code_fix(entry, sample)
+            cb.bench_code_fix(entry, sample, record=True)
+        attempt.assert_not_called()             # a pass already played is never replayed
+        # No speed learned : the time of a task is mostly the harness's, and the unit « task » would
+        # overwrite the one the model learned elsewhere (revérification 2026-12-21).
+        speed.assert_not_called()
+        self.assertEqual(0.6667, measure['failed_rate'])
+        row = ResultEvaluation.objects.get(model_key='ilaas:m')
+        self.assertEqual((0.6667, 'lower', cb.CODE_FIX_PROTOCOL, 'code_set'),
+                         (row.value, row.direction, row.protocol, row.reference_name))
+        self.assertEqual({cb.CODE_FAMILY: ['t1', 't2', 't3']}, row.detail[FAMILIES_KEY])
+        self.assertEqual([0, 1], row.detail[PER_ITEM_KEY]['t1'])
+        self.assertEqual('2026-12-02', row.detail['task_dates']['t2'], 'kept for the contamination')
+        # A pass that broke (the harness, not the model) is never recorded — and never kept : it is
+        # played again next time, and a second error is not written to the attempts either.
+        attempts['t3']['ilaas:m'] = {'verdict': 'error', 'seconds': 1}
+        ResultEvaluation.objects.all().delete()
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, 'attempt_task', return_value={'verdict': 'error', 'seconds': 1}) as again, \
+                mock.patch.object(cb, '_save_attempt') as save:
+            cb.bench_code_fix(entry, sample, record=True)
+        self.assertEqual(['t3'], [c.args[0]['id'] for c in again.call_args_list])
+        save.assert_not_called()
+        self.assertFalse(ResultEvaluation.objects.exists())
+
+    def test_a_guard_that_did_not_run_is_an_error_of_the_harness_not_of_the_model(self):
+        from wama.model_manager.services import code_bench as cb
+        task = {'id': 't1', 'parent': 'p', 'code': ['wama/a/x.py'], 'test': 'wama/a/tests/tests_x.py',
+                'sha': 's'}
+        tree = mock.MagicMock()
+        tree.__enter__.return_value = tree
+        for told, guard, verdict in (
+                ('the base was not created', (False, 'django.db.utils.OperationalError: no base'), 'error'),
+                ('an edit broke the import : it ran', (False, 'Ran 1 test in 0.1s\nFAILED (errors=1)'), 'failed'),
+                ('stopped at its delay', (False, f'{cb.TIMEOUT_MARK} 1200 s dépassé'), 'failed'),
+                ('green', (True, 'Ran 1 test\nOK'), 'passed')):
+            tree.run_guard.return_value = guard
+            with self.subTest(told), mock.patch.object(cb, 'DisposableTree', return_value=tree), \
+                    mock.patch.object(cb, 'shown_scope', return_value=['wama/a/x.py']), \
+                    mock.patch.object(cb.subprocess, 'run', return_value=mock.Mock(
+                        returncode=0, stdout='[task] → wama-dev-ai/outputs/task_x.json\n'
+                                             '[task] verdict : clean\n', stderr='')), \
+                    mock.patch.object(cb, 'repo_root', return_value=Path('/r')):
+                self.assertEqual(verdict, cb.attempt_task(task, 'ilaas:m')['verdict'])
+
+
+    def test_a_local_model_is_refused_under_the_gpu_safe_mode(self):
+        from wama.model_manager.services import code_bench as cb
+        entry = mock.Mock(model_key='ollama:m', pk=8, execution='local', benchmark_meta={})
+        with mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=True):
+            with self.assertRaisesRegex(RuntimeError, 'WAMA_GPU_SAFE_MODE'):
+                cb.bench_code_fix(entry, self._reference())
+
+    def test_the_code_bench_is_wired_like_the_other_benches(self):
+        from wama.model_manager.models import EXECUTION_CLOUD, ModelTask
+        from wama.model_manager.services import bench
+        from wama.model_manager.services import code_bench as cb
+        for table in (bench.ACCOUNT_BOUND, bench.RECORDING, bench.SAMPLING, bench.GROUND_TRUTH):
+            self.assertIn(cb.CODE_FIX_TASK, table)
+        self.assertEqual(cb.CODE_FIX_TASK, bench.REPLAY[cb.CODE_FIX_OBJECT])
+        # Ranked by the per-task measures, but entered by no automatic gesture (nightly catch-up, entry
+        # at install) : its queue and its budget are a decision to take (revérification 2026-12-21).
+        with mock.patch.object(bench, 'benchmark_reference', return_value=self._reference()):
+            limit, _threshold, reason = bench.replay_options(cb.CODE_FIX_TASK, 'code_set', [{}])
+        self.assertEqual((0, bench.MANUAL_REPLAY[cb.CODE_FIX_TASK]), (limit, reason))
+        self.assertEqual(ModelTask.TEXT_GENERATION.value, bench.MODEL_TASK_OF[cb.CODE_FIX_TASK])
+        local = mock.Mock(execution='local')
+        remote = mock.Mock(execution=EXECUTION_CLOUD)
+        with mock.patch.object(bench, 'runnable_for_task', return_value=[local, remote]) as runnable:
+            self.assertEqual([local], cb.code_fix_candidates('ref.json'),
+                             'a remote model enters by being NAMED, never by default')
+        self.assertEqual(ModelTask.TEXT_GENERATION.value, runnable.call_args.args[0])
+
+    def test_a_local_window_is_sized_to_the_context_and_a_too_small_one_fails_the_model(self):
+        """2026-12-21 : 19 attempts of two local models out of 20 broke on the window of the roles
+        (16 384 tokens — Ollama refused the prompt or answered empty). The window of the CALL follows the
+        context shown, bounded by the model's ; a context the model cannot read fails the MODEL."""
+        from wama.model_manager.services import code_bench as cb
+        windows = {'ollama:big': 262144 * 4 * 0.6, 'ollama:small': 8192 * 4 * 0.6, 'ilaas:m': None}
+        with mock.patch('wama.common.services.assistant_engine._window_chars', side_effect=windows.get):
+            ctx, refusal = cb.window_for('ollama:big', 100000)
+            self.assertEqual('', refusal)
+            self.assertGreaterEqual(ctx, 100000 / cb.CHARS_PER_TOKEN + cb.ANSWER_TOKENS)
+            self.assertEqual((16384, ''), cb.window_for('ollama:big', 1000), 'never below the roles')
+            self.assertIn('fenêtre du modèle', cb.window_for('ollama:small', 100000)[1])
+            self.assertEqual((0, ''), cb.window_for('ilaas:m', 100000), 'a remote model keeps its own')
+        per_item = {}
+        task = {'id': 't1', 'parent': 'p', 'code': ['wama/a/x.py'], 'test': 'wama/a/tests/tests_x.py', 'sha': 's'}
+        tree = mock.MagicMock()
+        tree.__enter__.return_value = tree
+        with mock.patch.object(cb, 'DisposableTree', return_value=tree), \
+                mock.patch.object(cb, 'shown_scope', return_value=['wama/a/x.py']), \
+                mock.patch.object(cb, 'role_context', return_value=(100000, '')), \
+                mock.patch.object(cb, 'window_for', return_value=(0, 'trop long')), \
+                mock.patch.object(cb.subprocess, 'run') as run, \
+                mock.patch.object(cb, 'repo_root', return_value=Path('/r')):
+            per_item = cb.attempt_task(task, 'ollama:small')
+        run.assert_not_called()
+        self.assertEqual('window', per_item['verdict'])
+
+    def test_a_reference_whose_tasks_change_is_not_rewritten_under_the_same_name(self):
+        """Rebuilt a month later, the sliding window gave other tasks under the same name : models ranked
+        on the old one no longer compare (revérification 2026-12-21). Every task validated stays."""
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.test import override_settings
+        from wama.model_manager.services import code_bench as cb
+        base = tempfile.mkdtemp(prefix='wama_test_code_fix_base_')
+        self.addCleanup(shutil.rmtree, base, True)
+        reference = self._reference()                         # t1, t2, t3
+        old = {'id': 't0', 'date': '2026-11-01T00:00:00+01:00', 'playable': True}
+        os.makedirs(os.path.join(base, 'logs', 'code_bench'))
+        with open(os.path.join(base, 'logs', 'code_bench', 'validation.json'), 'w', encoding='utf-8') as f:
+            json.dump({'t0': old}, f)                          # validated a month ago, out of today's window
+        new = {'id': 't4', 'date': '2026-12-04T00:00:00+01:00', 'playable': True, 'seconds': 1,
+               'test': 'wama/a/tests/tests_x.py'}
+        with override_settings(BASE_DIR=base), \
+                mock.patch.object(cb, 'candidate_tasks', return_value=[new]), \
+                mock.patch.object(cb, 'validate_task', return_value=new), \
+                mock.patch('wama.model_manager.services.bench.benchmark_reference', return_value=reference):
+            out = StringIO()
+            call_command('build_code_bench', stdout=out)
+            self.assertIn('non réécrite', out.getvalue())
+            with open(reference, encoding='utf-8') as f:
+                self.assertEqual(['t1', 't2', 't3'], [t['id'] for t in json.load(f)['tasks']])
+            call_command('build_code_bench', rewrite=True, stdout=StringIO())
+        with open(reference, encoding='utf-8') as f:
+            self.assertEqual(['t4', 't0'], [t['id'] for t in json.load(f)['tasks']], 'the old one is kept')
+
+    def test_the_command_says_the_tasks_passed(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        from wama.model_manager.management.commands import bench as command
+        from wama.model_manager.services import code_bench as cb
+        measure = {'model': 'ilaas:m', 'error': None, 'outputs': 3, 'mean_confidence': None,
+                   'inference_s': 35.0, 'vram_gb': None, 'saturated': False, 'failed_rate': 0.6667,
+                   'verdicts': {'t1': 'passed', 't2': 'no_edit', 't3': 'failed'}}
+        out = StringIO()
+        with mock.patch.dict(command.CANDIDATES, {cb.CODE_FIX_TASK: lambda media: ['ilaas:m']}), \
+                mock.patch.object(command, 'run_bench', return_value=[measure]):
+            call_command('bench', task=cb.CODE_FIX_TASK, media=self._reference(), stdout=out)
+        text = out.getvalue()
+        self.assertIn('taches reussies 1/3  [failed 1  no_edit 1  passed 1]', text)
+        self.assertNotIn('rappel', text)
 
 
 class ContainmentCountsTest(SimpleTestCase):

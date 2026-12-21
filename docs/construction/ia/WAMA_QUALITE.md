@@ -3546,7 +3546,37 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   conditions, ancrage figé entier, égalités (k = 1, le jumeau coûteux s'efface), langue de la card
   au tirage (`select_model(language=)`, affinage `language`) ; fiche de qualité déclarée une fois
   (`quality_facts`) et lue par la liste, l'assistant et la constellation — même domicile.
-- ⏳ **M7** (mesure interne des LLM, GPU) — cadré le 2026-12-20, non lancé. **Mesuré** sur
+- 🔄 **M7** (mesure interne des LLM, GPU) — **lancé le 2026-12-21** (Fabien : « ok pour M7 en copie
+  jetable, lance la mesure du code »). ✅ le banc `code-fix` (`model_manager/services/code_bench.py`,
+  câblé à `bench` comme les autres : `PROTOCOLS`, `RECORDING`, `SAMPLING`, `ACCOUNT_BOUND`, `REPLAY`)
+  — une tâche = un correctif de l'historique rejoué dans un arbre JETABLE (`git worktree` détaché, base
+  de test à part bâtie des modèles du commit sans migrations, `.env` sans les clés des fournisseurs,
+  tâches et cache EN MÉMOIRE quel que soit l'âge du commit) ; le rôle `task` propose et APPLIQUE dans
+  cet arbre seul (`run_task.py --root`, refusé hors d'un worktree enregistré ; une proposition faite
+  pour un arbre ne s'applique qu'à lui et la supervision ne l'offre pas) ; le verdict est la garde du
+  correctif (`passed` / `failed` / `no_edit` / `window` ; `error` quand le harnais ou le fournisseur a échoué —
+  jamais gardé, jamais rangé). Rangé (`--record`) : la part de tâches ÉCHOUÉES, par tâche, famille
+  `coding`, dates des tâches et date de sortie du modèle (lue au banc d'AA, qui la publie) pour lire à
+  part les tâches d'avant (contamination, recommandation acceptée par Fabien le même jour). Aucune
+  vitesse apprise (la durée d'une tâche est celle du harnais). ✅ `manage.py build_code_bench` : relève
+  et valide à blanc (garde rouge au parent, verte avec le vrai correctif ; périmètre accepté par le
+  rôle, lu par son `--dry-run`) ; reprend où il s'est arrêté ; ne RÉÉCRIT pas une référence dont les
+  tâches changent (`--rewrite`). État du soir : 18 tâches validées, 12 jouables, référence partielle
+  `code_wama_fixes_v1`. Premier passage NON rangé arrêté : 19 tentatives sur 20 des deux modèles
+  locaux en `error` — la fenêtre des rôles (16 384 jetons) tronquait le contexte montré (refus
+  d'Ollama, ou réponse vide : le défaut que `role_utils` décrit le 2026-11-10), un défaut du HARNAIS,
+  pas des modèles, et aucune erreur n'a été rangée. Corrigé : la fenêtre d'appel d'un modèle local
+  suit le contexte (`code_bench.window_for`), bornée par celle du catalogue ; un contexte que la
+  fenêtre du modèle ne lit pas est un échec du modèle (verdict `window`).
+  ⏳ **Décisions de Fabien attendues avant de ranger** : (B1) une ligne dont TOUTES les mesures sont
+  d'une famille (ici `coding`) compte-t-elle aussi pour la ligne entière ? Aujourd'hui oui
+  (`internal_quality.internal_scores` crée toujours la part « ligne entière ») : un modèle mesuré sur
+  le seul code serait classé pour tout tirage de LLM (assistant, résumé) et la traduction pourrait
+  s'abstenir ; recommandation : une ligne mono-famille ne compte que pour sa famille. (C8) la file et
+  le budget : le banc du code n'est rejoué par AUCUN geste automatique (`bench.MANUAL_REPLAY`, raison
+  affichée par la mesure par tâche) tant qu'ils ne sont pas décidés. ⏳ le manifeste `dataset` des
+  tâches (①, la lecture `datasets.seen_in_training`) : la référence porte ses dates, pas encore de
+  manifeste. Cadrage d'origine (2026-12-20) : **Mesuré** sur
   l'historique (120 jours, 4 097 commits) : **381** correctifs touchent UN fichier de tests et un ou
   deux fichiers de code, sans autre fichier que `.py`/`.md` — par lignes de code changées : 67 de
   1 à 10, 158 de 11 à 40, 117 de 41 à 120, 39 au-delà — la matière du jeu existe. **Tracé, par l'existant** : chaque tâche = l'état du
