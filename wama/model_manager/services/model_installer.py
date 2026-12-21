@@ -3105,14 +3105,12 @@ def record_provenance(spec: dict, res: dict, owner=None) -> dict:
         logger.warning("provenance non enregistrée après installation : %s", e, exc_info=True)
         res['provenance'] = {'erreur': f"{type(e).__name__}: {e}"}
     queue_benchmarks(res, getattr(sync, 'added_keys', None) or [])
-    # La mesure INTERNE (2026-12-19, `WAMA_QUALITE §10.13`) : le modèle installé ENTRERA dans les lots
+    # La mesure INTERNE (2026-12-19, `WAMA_QUALITE §10.13`) : le modèle installé ENTRE dans les lots
     # et bancs déjà passés de sa tâche — seul son passage se paie, il y gagne sa note et sa vitesse.
-    # Il est MARQUÉ, pas lancé (2026-12-21, décision de Fabien : les évaluations se mènent la nuit,
-    # sans remplir le calendrier) : le rattrapage de la nuit suivante le fait entrer en premier.
-    from .model_evaluation import request_measure
+    from .model_evaluation import queue_enrollment
     from .succession import installed_keys
     reached = installed_keys(res) or getattr(sync, 'added_keys', None) or []
-    res['measures_requested'] = request_measure(reached)
+    res['measures_queued'] = queue_enrollment(reached)
     steps = integration_steps(reached)
     if steps:
         res['integration'] = steps

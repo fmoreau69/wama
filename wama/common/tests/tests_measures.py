@@ -218,37 +218,23 @@ class BenchEntryTest(TestCase):
         self.assertEqual(delay.call_count, 1)
         self.assertEqual((result['entered'], result['later']), (1, 1))
 
-    def test_an_installed_model_is_marked_then_entered_first_by_the_night(self):
-        """Fabien, 2026-12-21: only the models ENTERING WAMA are evaluated systematically. The install
-        launches nothing any more — it marks the model, and the night's catch-up enters it before the
-        others (`test:up-aaa` sorts first); the mark goes once nothing is left to measure."""
+    def test_an_installed_model_enters_the_measures_at_once(self):
+        """Decision of Fabien, 2026-12-19 (n° 4), restated on 2026-12-21: the install is one of the
+        three triggers — the installed model ENTERS the measures of its task at once, not at night;
+        only what is still missing afterwards is left to the night's catch-up."""
         from types import SimpleNamespace
 
         from wama.model_manager.services import model_installer as installer
-        _model('test:up-aaa', 'upscale', scale=4)
         with mock.patch.object(installer, 'register_after_install',
                                return_value=SimpleNamespace(added_keys=['test:up-new'])), \
                 mock.patch('wama.model_manager.services.provenance.record_after_install',
                            return_value={}), \
                 mock.patch.object(installer, 'queue_benchmarks'), \
                 mock.patch.object(installer, 'integration_steps', return_value=[]), \
-                mock.patch('wama.model_manager.tasks.enroll_models_task.delay') as at_once, \
-                mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as replay:
+                mock.patch('wama.model_manager.tasks.enroll_models_task.delay') as at_once:
             res = installer.record_provenance({'kind': 'hf', 'ref': 'Org/Up'}, {})
-            at_once.assert_not_called()
-            replay.assert_not_called()
-            first = evaluation.catch_up(budget=1)
-        self.assertEqual(res['measures_requested'], ['test:up-new'])
-        self.assertEqual((first['models'], first['requested']), (['test:up-new'], ['test:up-new']))
-        new = AIModel.objects.get(model_key='test:up-new')
-        ResultEvaluation.objects.create(
-            app='model_manager', object_type='UpscaleBench', object_id=new.pk, metric='lpips',
-            model_key='test:up-new', value=0.3, direction='lower', protocol='bicubic_x4_v1',
-            reference_name='upscale_test_v1', detail={'errors': 3.0, 'reference_length': 40})
-        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
-            self.assertEqual([], evaluation.catch_up()['requested'])
-        new.refresh_from_db()
-        self.assertNotIn(evaluation.REQUESTED_KEY, new.extra_info or {})
+        self.assertEqual(res['measures_queued'], ['test:up-new'])
+        at_once.assert_called_once_with(['test:up-new'])
 
     def test_the_measure_button_previews_then_queues_the_entry(self):
         from django.urls import reverse

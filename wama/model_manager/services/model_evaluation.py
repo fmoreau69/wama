@@ -14,11 +14,12 @@ pourrait simplement faire entrer le nouveau modèle dans le(s) lot(s) d'évaluat
     select de modèle changé, puis lancée — par les outils de l'assistant, comme un utilisateur ;
   • dans un banc : un passage du protocole pour ce seul modèle, file GPU au palier bas
     (`model_manager.replay_bench`).
-ÉVALUER DANS LA DURÉE (2026-12-21) : seuls les modèles qui ENTRENT dans WAMA sont évalués
-systématiquement — l'installation les marque (`request_measure`), la nuit les fait entrer en premier
-(`entry_order`), autant que le temps mesuré de chaque entrée tient avant l'échéance de la campagne
-(`EntryBudget`, `catch_up`). Un modèle évalué ne se réévalue jamais : plus aucune case ne lui manque.
-Le bouton « Mesurer… » et l'outil de l'assistant restent immédiats (`queue_enrollment`).
+TROIS DÉCLENCHEURS, UNE BRIQUE (décision de Fabien du 2026-12-19, n° 4) : l'installation fait
+entrer le modèle AUSSITÔT (`queue_enrollment`), comme le bouton « Mesurer… » et l'outil de
+l'assistant ; dans un lot, son select est posé à la main (un tirage manuel, jamais « auto »). La
+nuit rattrape ce qui manque encore (`catch_up`) — une entrée en échec, un modèle installé avant —
+autant que le temps mesuré de chaque entrée tient avant l'échéance de sa campagne (`EntryBudget`,
+2026-12-21). Un modèle évalué ne se réévalue jamais : plus aucune case ne lui manque.
 
 Best-effort : une entrée manquée se dit, ne lève pas.
 """
@@ -244,72 +245,19 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
 #: nuit en aurait posé environ 150 (mesuré le 2026-12-19).
 NIGHTLY_ENTRIES = 20
 
-#: La marque « à mesurer » d'un modèle INSTALLÉ (`extra_info`, date ISO) : l'installation ne lance
-#: plus rien, elle le met EN TÊTE du rattrapage de la nuit suivante (2026-12-21).
-REQUESTED_KEY = 'measure_requested'
-
-
-def request_measure(keys) -> list:
-    """Marque les modèles `keys` « à mesurer » : la nuit les fait entrer AVANT le reste du
-    rattrapage (`catch_up`). Décision de Fabien du 2026-12-21 : les évaluations ne remplissent pas
-    le calendrier — elles se mènent la nuit, et on ne les systématise que pour les modèles qui
-    ENTRENT dans WAMA. Rend les clés marquées."""
-    from django.db import transaction
-    from django.utils import timezone
-    from wama.model_manager.models import AIModel
-    marked = []
-    for key in [k for k in (keys or []) if k]:
-        try:
-            with transaction.atomic():
-                model = AIModel.objects.select_for_update().filter(model_key=key).first()
-                if model is None:
-                    continue
-                info = dict(model.extra_info or {})
-                info.setdefault(REQUESTED_KEY, timezone.now().isoformat())
-                AIModel.objects.filter(pk=model.pk).update(extra_info=info)
-                marked.append(key)
-        except Exception as e:
-            logger.warning('[measures] %s non marqué à mesurer : %s', key, e, exc_info=True)
-    return marked
-
-
-def _clear_request(model_key: str) -> None:
-    from django.db import transaction
-    from wama.model_manager.models import AIModel
-    with transaction.atomic():
-        model = AIModel.objects.select_for_update().filter(model_key=model_key).first()
-        if model is None or REQUESTED_KEY not in (model.extra_info or {}):
-            return
-        info = {k: v for k, v in model.extra_info.items() if k != REQUESTED_KEY}
-        AIModel.objects.filter(pk=model.pk).update(extra_info=info)
-
-
-def entry_order(keys, sets: List[EvaluationSet]) -> list:
-    """L'ordre du rattrapage : d'abord les modèles qui ENTRENT dans WAMA (marqués à l'installation,
-    les plus anciens d'abord), puis ceux qui n'ont encore AUCUNE note (une première note dit plus
-    qu'une cinquième), puis les autres ; la clé départage."""
-    from wama.model_manager.models import AIModel
-    requested = {m.model_key: str((m.extra_info or {}).get(REQUESTED_KEY) or '')
-                 for m in AIModel.objects.filter(model_key__in=list(keys)).only('model_key',
-                                                                              'extra_info')}
-    measured = {k for s in sets for k in s.models}
-    return sorted(keys, key=lambda k: (not requested.get(k), requested.get(k) or '',
-                                       k in measured, k))
-
 
 def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, now=None) -> dict:
     """Le RATTRAPAGE d'une nuit : fait entrer les modèles locaux installés dans les ensembles
-    rejouables où ils manquent, dans l'ordre `entry_order` (les modèles qui entrent dans WAMA
-    d'abord), au plus `budget` entrées et, avec une échéance, au plus le TEMPS qu'elle laisse
-    (`EntryBudget`). Les nuits suivantes reprennent où celle-ci s'arrête : une card posée compte
-    déjà pour son lot. `deadline` : l'échéance de la campagne (`nightly_tests.run_all`) — elle borne
-    les passages, et ouvre ceux qui ne se jouent que la nuit (`EvaluationSet.night_only`).
-    Un modèle marqué à mesurer dont plus aucune case n'attend perd sa marque.
-    Rend `{entered, models, errors, not_replayable, left, later, requested}`."""
+    rejouables où ils manquent, dans un ordre stable (clé de modèle), au plus `budget` entrées et,
+    avec une échéance, au plus le TEMPS qu'elle laisse (`EntryBudget`). Les nuits suivantes
+    reprennent où celle-ci s'arrête : une card posée compte déjà pour son lot. `deadline` :
+    l'échéance de la campagne (`nightly_tests.run_all`) — elle borne les passages, et ouvre ceux
+    qui ne se jouent que la nuit (`EvaluationSet.night_only`).
+    Rend `{entered, models, errors, not_replayable, failed, left, later}`."""
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
     open_cells = [c for c in cells if c['replayable'] and not c['pending']]
-    keys = entry_order({c['model'] for c in open_cells}, sets)
+    keys = sorted({c['model'] for c in open_cells})
     time_budget = EntryBudget(deadline, now) if deadline is not None else None
     entered, later, errors, touched = 0, 0, [], []
     # Les ensembles joués la nuit seulement (`night_only`, le banc du code) en DERNIER : un passage y
@@ -327,15 +275,6 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, now=None) -> dict:
             later += sum(1 for s in result.get('skipped') or [] if s.get('later'))
             errors += [f"{key} → {s['label']} : {s['error']}"
                        for s in result.get('skipped') or [] if s.get('error')]
-    from wama.model_manager.models import AIModel
-    # Une entrée en file ou en échec garde la marque : reposée, elle repasse en tête.
-    waiting = {c['model'] for c in cells if c['replayable']}
-    requested = []
-    for model in AIModel.objects.filter(extra_info__has_key=REQUESTED_KEY).only('model_key'):
-        if model.model_key in waiting:
-            requested.append(model.model_key)
-        else:
-            _clear_request(model.model_key)
     touched = list(dict.fromkeys(touched))
     return {'entered': entered, 'models': touched, 'errors': errors,
             'not_replayable': sorted({c['label'] for c in cells if not c['replayable']}),
@@ -344,15 +283,12 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, now=None) -> dict:
                              for c in cells if c['failed']),
             'left': max(len(open_cells) - entered, 0),
             # Laissées à la nuit suivante faute de temps avant l'échéance.
-            'later': later,
-            # Les modèles entrés dans WAMA qui attendent encore des mesures.
-            'requested': sorted(requested)}
+            'later': later}
 
 
 def queue_enrollment(keys) -> list:
-    """Met en file l'entrée IMMÉDIATE des modèles `keys` — le geste explicite d'un administrateur
-    (bouton « Mesurer… », outil de l'assistant). L'installation ne l'appelle plus : elle marque le
-    modèle à mesurer (`request_measure`), la nuit le place (2026-12-21). Best-effort."""
+    """Met en file l'entrée IMMÉDIATE des modèles `keys` — l'installation, le bouton « Mesurer… »,
+    l'outil de l'assistant. Best-effort, comme le banc tiers."""
     keys = [k for k in (keys or []) if k]
     if not keys:
         return []

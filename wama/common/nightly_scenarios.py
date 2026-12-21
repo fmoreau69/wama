@@ -499,9 +499,9 @@ def _run_wama_data(ctx):
 
 def _run_measures_catch_up(ctx):
     """Les mesures INTERNES rattrapées (`WAMA_QUALITE §10.13`, M3) : chaque modèle local installé
-    ENTRE dans les lots et bancs de sa tâche où il manque — les modèles qui ENTRENT dans WAMA
-    d'abord (marqués à l'installation, qui ne lance plus rien), puis ceux sans aucune note. Rouge :
-    une entrée a échoué (son motif est dit).
+    ENTRE dans les lots et bancs de sa tâche où il manque encore (l'installation l'y fait entrer
+    aussitôt : la nuit rattrape les échecs et les modèles installés avant). Rouge : une entrée a
+    échoué (son motif est dit).
     L'échéance de la campagne (`ctx['deadline']`) borne ce qui est mis en file : une entrée n'est
     posée que si sa durée MESURÉE tient encore avant elle (`model_evaluation.EntryBudget`, 2026-12-21), au
     plus `NIGHTLY_ENTRIES` ; les bancs joués la nuit seulement (`bench.NIGHT_REPLAY`, le code)
@@ -512,8 +512,6 @@ def _run_measures_catch_up(ctx):
               f"{r['left']} case(s) encore à mesurer")
     if r.get('later'):
         detail += f", dont {r['later']} laissée(s) à la nuit suivante faute de temps"
-    if r.get('requested'):
-        detail += f" ; nouveaux modèles en attente de mesure : {', '.join(r['requested'][:5])}"
     if r['not_replayable']:
         detail += f" ; non rejouable : {' | '.join(r['not_replayable'][:3])}"
     if r['errors']:
@@ -592,7 +590,7 @@ def register_scenarios():
     # le finirait jamais. Le scénario lui-même coûte quelques secondes (il ne fait que poser).
     register(id='common.measures.catch_up', app='common', stage='wired',
              description="Mesures internes : les modèles installés entrent dans les lots et bancs "
-                         "de leur tâche où ils manquent — les nouveaux d'abord —, autant que le "
+                         "de leur tâche où ils manquent encore, autant que le "
                          "temps mesuré de chaque entrée tient avant l'échéance de la campagne",
              run=_run_measures_catch_up, timeout_s=300, criticality='high',
              # Ce qu'il pose tient le worker GPU jusqu'à l'échéance (le banc du code) : il ferme la
