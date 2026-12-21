@@ -19,6 +19,29 @@ L'ÉTAT vit en table (`LightenedInput`, une ligne par copie effacée, tant qu'el
 d'effacer et retrouvé par le chemin : une card copiée ou dérivée, qui désigne le même, se lit donc de même.
 Le nom reste pris (`name_taken`) : un import du même nom ne reçoit pas l'adresse d'une entrée allégée —
 le stockage des fichiers le demande aussi (`media_storage.MediaStorage`).
+
+L'ENTRÉE POINTÉE (2026-12-21, décision de Fabien : « dans le cas des dossiers connectés hors partage,
+pointage par défaut ; copie locale temporaire sur demande explicite, ou un plafond réglable qui fait le
+choix » — `MEDIA_STORAGE_TIERING §8.8.1`). Le fichier d'un dossier connecté n'est plus copié à l'import :
+à l'adresse de la card, WAMA pose un LIEN SYMBOLIQUE vers lui (`point`), et la même ligne
+`LightenedInput` le décrit. Tout lecteur — un traitement qui lit `item.<champ>.path`, l'aperçu, `/media/`
+— suit le lien et lit le fichier de l'utilisateur EN PLACE, sans un octet copié ; retirer la card
+n'efface que le lien. Ce que le lien demande, et qui est tenu ici ou à côté :
+  * la frontière de `media/` : un lien qui en sort n'est accepté que s'il est ENREGISTRÉ (une ligne) et
+    qu'il mène dans le dossier de sa ligne (`registered_pointer`, lu par
+    `media_paths.resolve_under_media_root`) — aucun autre lien sortant n'ouvre quoi que ce soit ;
+  * la sauvegarde des médias ne suit pas un lien qui sort de `media/` (`mirror_sync`) ;
+  * un lien rompu (dossier déconnecté, fichier déplacé) se lit comme une entrée allégée : la même phrase,
+    et une relance le RELIE au fichier retrouvé (`restore`) ; un transfert le MATÉRIALISE (le nouveau
+    propriétaire n'a pas ce dossier) ;
+  * le fichier de l'utilisateur suit sa vie : aucune empreinte n'est gardée pour juger d'un changement ;
+  * retirer, purger ou remplacer la card n'ôte que le LIEN (`drop_pointer`), jamais le fichier ; un geste
+    qui DÉPLACE un fichier désigné (la médiathèque) le refuse.
+Le plafond (`accounts.limits.MOUNT_COPY_MB`, page « Seuils et limites ») : un fichier qui ne le dépasse
+pas est COPIÉ comme avant (puis allégé après dépôt) ; 0, la valeur par défaut, pointe tout.
+⚠ Ce qui reste à la charge des traitements : lire leur entrée, jamais l'ÉCRIRE en place — un lien se suit
+aussi en écriture. Mesuré le 2026-12-21 : aucune écriture sur le chemin d'un champ fichier dans `wama/`,
+`wama_lab/`, `wama_data/` (motifs `open(…path, 'w…')`, `imwrite`, `.save(…path)`).
 """
 from __future__ import annotations
 
@@ -57,6 +80,99 @@ def _entry(rel: str):
         from wama.common.models import LightenedInput
         return LightenedInput.objects.select_related('user').filter(path=rel).first()
     return _tolerated(read) if rel else None
+
+
+def point(source, dest: Path, *, user, ref: str, folder: str) -> None:
+    """Pose à `dest` (sous MEDIA_ROOT, nom libre choisi par l'appelant) le LIEN vers `source`, fichier du
+    dossier connecté `folder` de `user` désigné par `ref` (`mounts/<id>/…`), et l'enregistre — l'état
+    d'abord, le lien ensuite : un lien sans sa ligne n'ouvrirait rien (`registered_pointer`)."""
+    from wama.common.models import LightenedInput
+    source = Path(source).resolve()
+    stat = os.stat(source)
+    rel = _relative(dest)
+    LightenedInput.objects.update_or_create(path=rel, defaults={
+        'user': user, 'ref': _normal(ref), 'folder': str(folder), 'size': stat.st_size, 'sha256': '',
+        'written_at': int(stat.st_mtime), 'pointed': True})
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(source, dest)
+    except OSError:
+        forget(rel)
+        raise
+
+
+def _relative(path: Path) -> str:
+    from django.conf import settings
+    return Path(os.path.normpath(path)).relative_to(Path(os.path.normpath(settings.MEDIA_ROOT))).as_posix()
+
+
+def _pointed(rel: str):
+    """La ligne d'une entrée POINTÉE, ou None."""
+    row = _entry(rel)
+    return row if row is not None and row.pointed else None
+
+
+def registered_pointer(rel: str):
+    """Le fichier où mène le lien de `rel`, s'il est un lien que WAMA a posé et qui mène TOUJOURS dans le
+    dossier connecté de sa ligne, ce dossier encore connecté par son propriétaire ; sinon None — un lien
+    qui sort de `media/` sans tout cela n'ouvre rien (`media_paths.resolve_under_media_root`)."""
+    from wama.filemanager.models import MountedFolder
+    link = _local(_normal(rel))
+    if not link.is_symlink():
+        return None
+    row = _pointed(rel)
+    if row is None or not MountedFolder.objects.filter(user=row.user, local_path=row.folder).exists():
+        return None
+    target = Path(os.readlink(link))
+    if not target.is_absolute():
+        return None
+    resolved, folder = target.resolve(), Path(row.folder).resolve()
+    return resolved if folder in resolved.parents else None
+
+
+def is_pointer(rel: str) -> bool:
+    """`rel` est-il une entrée POINTÉE (un lien enregistré) — vivant ou rompu ?"""
+    return _pointed(rel) is not None
+
+
+def drop_pointer(rel: str) -> bool:
+    """Plus aucune card ne désigne cette entrée pointée : le LIEN part (jamais le fichier où il mène) avec
+    sa ligne. Rend True si c'en était une. Ne lève jamais."""
+    try:
+        if not is_linked(rel):
+            return False                     # un lien qui manque : la ligne s'oublie avec l'absent
+        _local(_normal(rel)).unlink()
+        forget(rel)
+        return True
+    except Exception as exc:  # pragma: no cover
+        logger.warning('[entrée pointée] %s non retirée : %s', rel, exc)
+        return False
+
+
+def materialize(card) -> list:
+    """COPIE dans WAMA, à leur adresse, les entrées POINTÉES de `card` — un transfert (le nouveau
+    propriétaire n'a pas ce dossier), la copie demandée par l'utilisateur. Lève `InputUnreachable` quand un
+    fichier ne se lit pas. Rend les chemins copiés."""
+    done = []
+    for rel in _files(card):
+        if not is_pointer(rel):
+            continue
+        source, reason = _source(rel)
+        if source is None:
+            raise InputUnreachable(reason or f"« {os.path.basename(rel)} » ne se lit pas.")
+        link = _local(rel)
+        partial = link.with_name(f'.{uuid.uuid4().hex}.wama')
+        try:
+            shutil.copy2(source, partial)
+            os.replace(partial, link)                # le lien est remplacé par le fichier, d'un geste
+            forget(rel)
+        except OSError as exc:
+            raise InputUnreachable(f"« {link.name} » n'a pas pu être copié depuis le dossier connecté : "
+                                   f"{exc.strerror or exc}") from exc
+        finally:
+            partial.unlink(missing_ok=True)
+        done.append(rel)
+    return done
 
 
 def name_taken(rel: str) -> bool:
@@ -99,8 +215,8 @@ def forget(rel: str) -> None:
 
 
 def only_in_folder(card) -> bool:
-    """La card a-t-elle une entrée que WAMA ne garde plus ?"""
-    return any(not _local(rel).exists() and name_taken(rel) for rel in _files(card))
+    """La card a-t-elle une entrée que WAMA ne garde pas — allégée, ou pointée ?"""
+    return any((not _local(rel).exists() or is_linked(rel)) and name_taken(rel) for rel in _files(card))
 
 
 def _unchanged(path, row) -> bool:
@@ -154,7 +270,7 @@ def _source(rel: str) -> tuple:
     if path is None:
         return None, (f"« {name} » n'est plus joignable dans le dossier connecté « {mount.name} » : dossier "
                       f"déconnecté, ou fichier déplacé.")
-    if not _unchanged(path, row):
+    if not row.pointed and not _unchanged(path, row):       # une entrée pointée suit la vie du fichier
         return None, (f"« {name} » a changé dans le dossier connecté « {mount.name} » depuis que cette card "
                       f"l'a traité. Redonnez-le pour le traiter à nouveau.")
     return path, ''
@@ -165,15 +281,27 @@ def read_path(rel: str) -> str:
     dossier connecté d'une entrée allégée ; à défaut l'adresse de WAMA, absente, que l'appelant constate
     comme avant. Jamais pour ÉCRIRE : ce peut être le fichier de l'utilisateur."""
     path = _local(str(rel or ''))
-    if not rel or path.exists():
+    if not rel or (path.exists() and not _off_folder(rel)):
         return str(path)
     return str(_source(rel)[0] or path)
 
 
+def _off_folder(rel: str) -> bool:
+    """Une entrée pointée dont le lien mène encore quelque part, mais plus dans un dossier connecté de son
+    propriétaire (il l'a déconnecté) : elle se lit comme si le lien manquait."""
+    return _local(_normal(rel)).is_symlink() and is_pointer(rel) and registered_pointer(rel) is None
+
+
+def is_linked(rel: str) -> bool:
+    """`rel` est-il un lien enregistré par WAMA ? Le disque d'abord (`lstat`, sans requête) : la plupart
+    des fichiers lus n'en sont pas."""
+    return _local(_normal(rel)).is_symlink() and is_pointer(rel)
+
+
 def unreadable(rel: str) -> str:
-    """Pourquoi l'entrée allégée `rel` ne se lit pas, en une phrase ; '' quand elle se lit, ou quand ce
-    chemin n'a rien d'une entrée allégée."""
-    return '' if not rel or _local(rel).exists() else _source(rel)[1]
+    """Pourquoi l'entrée allégée (ou pointée) `rel` ne se lit pas, en une phrase ; '' quand elle se lit,
+    ou quand ce chemin n'a rien d'une telle entrée."""
+    return '' if not rel or (_local(rel).exists() and not _off_folder(rel)) else _source(rel)[1]
 
 
 def require_readable(card) -> None:
@@ -187,7 +315,7 @@ def require_readable(card) -> None:
 def designation(rel: str, user) -> str:
     """L'adresse `mounts/…` d'une entrée allégée pour SON propriétaire : ce qu'il désigne en la renvoyant
     à une autre app. '' pour tout autre chemin ou tout autre compte."""
-    if not rel or _local(rel).exists():
+    if not rel or (_local(rel).exists() and not is_linked(rel)):
         return ''
     row = _entry(rel)
     return _current_ref(row) if row is not None and row.user_id == getattr(user, 'pk', None) else ''
@@ -343,10 +471,12 @@ def _files(card) -> list:
 
 
 def _bring_back(rel: str) -> bool:
-    """Recopie l'entrée allégée `rel` à sa place ; False quand elle y est, ou n'a pas été allégée."""
+    """Recopie l'entrée allégée `rel` à sa place — RELIE l'entrée pointée dont le lien manque ou ne mène
+    plus au fichier (sauvegarde tirée, dossier reconnecté ailleurs) ; False quand elle y est, ou n'a pas
+    été allégée."""
     from wama.common.utils.provenance import fresh_sha256
     target, row = _local(rel), _entry(rel)
-    if row is None or target.exists():
+    if row is None or (target.exists() and not (row.pointed and _off_folder(rel))):
         return False
     source, reason = _source(rel)
     if source is None:
@@ -354,6 +484,11 @@ def _bring_back(rel: str) -> bool:
             raise InputUnreachable(reason)
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
+    if row.pointed:
+        fresh = target.with_name(f'.{uuid.uuid4().hex}.wama')
+        os.symlink(Path(source).resolve(), fresh)
+        os.replace(fresh, target)
+        return True
     partial = target.with_name(f'.{uuid.uuid4().hex}.wama')       # deux cards de la famille à la fois
     try:
         shutil.copy2(source, partial)                # la date suit : ses fichiers dérivés restent à jour

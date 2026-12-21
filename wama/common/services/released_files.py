@@ -57,6 +57,9 @@ def release_path(path, user, origin: str = ''):
     from wama.common.models import ReleasedFile
     path = _norm(path)
     try:
+        from wama.common.services.light_inputs import drop_pointer
+        if path and drop_pointer(path):      # un lien vers le dossier connecté : rien de WAMA à libérer
+            return None
         if not path or not os.path.isfile(os.path.join(settings.MEDIA_ROOT, path)):
             from wama.common.services.light_inputs import forget
             forget(path)                     # une entrée que seul le dossier connecté garde : rien à libérer
@@ -163,6 +166,7 @@ def freed_by(instances) -> list:
     lot est libéré quand le lot part, alors que la question posée card par card dirait « partagé ».
     """
     from django.conf import settings
+    from wama.common.services.light_inputs import is_linked
     from wama.common.utils.file_references import card_files, referenced_outside
     from wama.common.utils.queue_duplication import owns_file
     inside, candidates = set(), set()
@@ -178,7 +182,9 @@ def freed_by(instances) -> list:
             inside.add((row._meta.label, row.pk))
             names.append(row.file.name)
         for name in map(_norm, names):
-            if (name and owns_file(obj, name)
+            # Une entrée POINTÉE (`light_inputs.point`) n'est que le fichier du dossier connecté : son
+            # lien part avec la card, il n'y a rien à proposer de supprimer.
+            if (name and owns_file(obj, name) and not is_linked(name)
                     and os.path.isfile(os.path.join(settings.MEDIA_ROOT, name))):
                 candidates.add(name)
     return sorted(candidates - referenced_outside(candidates, inside))

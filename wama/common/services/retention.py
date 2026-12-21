@@ -83,6 +83,9 @@ def _delete_path(rel):
     from django.conf import settings
     from wama.common.models import ReleasedFile
     try:
+        from wama.common.services.light_inputs import drop_pointer
+        if drop_pointer(rel):                # une entrée pointée : son lien, jamais le fichier où il mène
+            return
         path = os.path.join(settings.MEDIA_ROOT, rel)
         if os.path.isfile(path):
             os.remove(path)

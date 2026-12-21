@@ -54,6 +54,7 @@ MEDIA_DAYS, TEMP_DAYS, KEPT_VERSIONS = 'media_retention_days', 'temp_retention_d
 COUNCIL_REPLY_TOKENS = 'council_reply_tokens'
 BATCH_GAIN_SHARE, BATCH_GAIN_MINUTES = 'batch_gain_share', 'batch_gain_minutes'
 ASSISTANT_RANK_FLOOR, DEVELOPMENT_RANK_FLOOR = 'assistant_rank_floor', 'development_rank_floor'
+MOUNT_COPY_MB = 'mount_copy_mb'
 TESTS_START_HOUR = 'tests_window_start_hour'
 TESTS_END_HOUR_WEEKDAY, TESTS_END_HOUR_WEEKEND = 'tests_window_end_hour', 'tests_window_end_hour_weekend'
 #: L'intervalle maximal d'un test, par criticité (`nightly_plan.CRITICALITIES`) : la clé de chacun.
@@ -125,6 +126,14 @@ LIMITS = {limit.key: limit for limit in (
           "par les bancs publics est tiré (une note « coding » récente, quand elle existe, décide à sa "
           "place). 0 = sans seuil.",
           setting='WAMA_DEVELOPMENT_RANK_FLOOR', erases=False, threshold=True, maximum=100),
+    # 2026-12-21, décision de Fabien (`MEDIA_STORAGE_TIERING §8.8.1`) : un fichier de dossier connecté
+    # se POINTE par défaut (`light_inputs.point`) ; un plafond réglable fait copier les petits — un
+    # seuil : au même niveau le plus bas l'emporte, et 0 pointe tout.
+    Limit(MOUNT_COPY_MB, "Dossiers connectés : copier les fichiers jusqu'à", 'Mo',
+          "Un fichier de dossier connecté jusqu'à cette taille est COPIÉ dans WAMA quand une card le "
+          "reçoit ; au-delà, la card le lit dans le dossier, sans copie (le dossier doit rester "
+          "connecté). 0 = ne rien copier.",
+          setting='WAMA_MOUNT_COPY_MB', erases=False, threshold=True),
     # 2026-12-15, décision de Fabien (`WAMA_VERIFICATION §12.9`) : la plage MAXIMALE des tests
     # automatiques, « 2h-8h par nuit », « le week-end plus large, 2 à 10h » — une borne, pas une
     # réservation : le planificateur n'en prend que ce que les tests dus demandent.

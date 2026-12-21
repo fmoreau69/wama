@@ -255,12 +255,14 @@ def _check_transferable(user, objects):
 
 def _bring_inputs_back(elements) -> None:
     """L'entrée d'une card déposée n'est plus que dans le dossier connecté de celui qui la cède
-    (`light_inputs`) : elle revient avant de partir — le nouveau propriétaire n'a pas ce dossier. Un
-    fichier injoignable refuse le transfert en disant pourquoi."""
-    from wama.common.services.light_inputs import InputUnreachable, restore
+    (`light_inputs`) : elle revient avant de partir — le nouveau propriétaire n'a pas ce dossier. De même
+    l'entrée POINTÉE (2026-12-21) : son lien devient une copie. Un fichier injoignable refuse le transfert
+    en disant pourquoi."""
+    from wama.common.services.light_inputs import InputUnreachable, materialize, restore
     for element in elements:
         try:
             restore(element)
+            materialize(element)
         except InputUnreachable as exc:
             raise RefusDePartage(str(exc)) from exc
 

@@ -420,10 +420,11 @@ Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnair
 
 - **Domicile** : `wama/common/services/user_files.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Retrouver un fichier de l'utilisateur PAR SON NOM, partout où le gestionnaire de fichiers le montre — dossier temporaire, entrées et sorties de chaque app, dossiers CONNECTÉS (locaux, réseau, nuage).
-- **API publique** (7) :
+- **API publique** (8) :
   - `is_mount_path(path) -> bool` — Ce chemin désigne-t-il un dossier CONNECTÉ (`mounts/<id>/…`) ?
   - `live_mount_path(path, user)` — `(chemin disque, montage)` d'un chemin `mounts/<id>/…` de CET utilisateur — `(None, None)`
   - `mounted_file(path, user)` — Le chemin DISQUE d'un fichier `mounts/<id>/…` de CET utilisateur, ou None.
+  - `mount_address(path, user_id)` — `(adresse mounts/<id>/…, dossier connecté)` du fichier disque `path` quand il vit dans un dossier
   - `search_roots(user, *, remount: bool=False) -> list` — Les racines de recherche de cet utilisateur, dans l'ordre de l'arbre du gestionnaire :
   - `locations(user) -> list` — Les dossiers de l'arbre de cet utilisateur, tels qu'on les DÉSIGNE :
   - `list_folder(user, folder: str, *, limit: int=200) -> dict` — Les fichiers d'UN dossier de l'arbre (sous-dossiers compris), les plus récents d'abord :
@@ -1594,20 +1595,26 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
 
 ### L'entrée d'une card déposée, relue dans le dossier connecté
 
-Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée (2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement (squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers (`common/utils/media_storage.py`) ; rien n'est déclaré par app
+Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée (2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement (squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers (`common/utils/media_storage.py`) ; rien n'est déclaré par app. Depuis le 2026-12-21 (décision de Fabien), un fichier de dossier connecté n'est même plus copié : POINTÉ par un lien enregistré à l'adresse de la card (`point`, appelé par `media_paths.reference_or_copy`), que seule la frontière de `media/` accepte (`registered_pointer`), que la sauvegarde ne suit pas, qu'un retrait ôte seul (`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; un plafond réglable fait copier les petits (`accounts.limits`, `mount_copy_mb`)
 
 - **Domicile** : `wama/common/services/light_inputs.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Une card déposée ne garde pas de seconde copie de son ENTRÉE (2026-12-04, décision de Fabien).
-- **API publique** (13) :
+- **API publique** (19) :
   - `class InputUnreachable(RuntimeError)` — L'entrée d'une card allégée ne peut pas être relue ; le message est pour l'utilisateur.
+  - `point(source, dest: Path, *, user, ref: str, folder: str) -> None` — Pose à `dest` (sous MEDIA_ROOT, nom libre choisi par l'appelant) le LIEN vers `source`, fichier du
+  - `registered_pointer(rel: str)` — Le fichier où mène le lien de `rel`, s'il est un lien que WAMA a posé et qui mène TOUJOURS dans le
+  - `is_pointer(rel: str) -> bool` — `rel` est-il une entrée POINTÉE (un lien enregistré) — vivant ou rompu ?
+  - `drop_pointer(rel: str) -> bool` — Plus aucune card ne désigne cette entrée pointée : le LIEN part (jamais le fichier où il mène) avec
+  - `materialize(card) -> list` — COPIE dans WAMA, à leur adresse, les entrées POINTÉES de `card` — un transfert (le nouveau
   - `name_taken(rel: str) -> bool` — Ce chemin (relatif à MEDIA_ROOT) est-il celui d'une entrée allégée ? Il n'est pas libre, même si
   - `in_folder_only(rel: str) -> bool` — Une card désigne-t-elle encore cette entrée allégée ? Ses fichiers dérivés (copie de lecture, onde)
   - `lightened_paths(folder: str='') -> set` — Les entrées qui ne sont que dans un dossier connecté (sous `folder` s'il est dit) — pour l'audit des
   - `follow(old: str, new: str, *, folder: bool=False) -> None` — Le dossier (ou le nom) a changé dans WAMA : l'adresse suit, avec celle des cards
   - `forget(rel: str) -> None` — Plus aucune card ne désigne cette entrée : son adresse redevient libre.
-  - `only_in_folder(card) -> bool` — La card a-t-elle une entrée que WAMA ne garde plus ?
+  - `only_in_folder(card) -> bool` — La card a-t-elle une entrée que WAMA ne garde pas — allégée, ou pointée ?
   - `read_path(rel: str) -> str` — Le fichier disque à LIRE pour un chemin relatif à MEDIA_ROOT : celui de WAMA, sinon celui du
-  - `unreadable(rel: str) -> str` — Pourquoi l'entrée allégée `rel` ne se lit pas, en une phrase ; '' quand elle se lit, ou quand ce
+  - `is_linked(rel: str) -> bool` — `rel` est-il un lien enregistré par WAMA ? Le disque d'abord (`lstat`, sans requête) : la plupart
+  - `unreadable(rel: str) -> str` — Pourquoi l'entrée allégée (ou pointée) `rel` ne se lit pas, en une phrase ; '' quand elle se lit,
   - `require_readable(card) -> None` — Lève `InputUnreachable` si une entrée allégée de `card` ne se lit pas.
   - `designation(rel: str, user) -> str` — L'adresse `mounts/…` d'une entrée allégée pour SON propriétaire : ce qu'il désigne en la renvoyant
   - `lighten(card) -> list` — Efface la copie de travail des entrées de `card`, dont les résultats viennent d'être déposés, et de
@@ -3461,7 +3468,7 @@ duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'
 
 - **Domicile** : `wama/common/utils/queue_duplication.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : WAMA — Common utilities for queue item duplication and safe file deletion.
-- **API publique** (11) :
+- **API publique** (12) :
   - `owns_file(instance, file_name: str) -> bool` — Le fichier vit-il dans le DOMICILE de l'app de cette card (`users/<uid>/<app>/…`) ?
   - `safe_delete_file(instance, field_name: str) -> bool` — ⚠ Depuis le 2026-09-30, RÉSERVÉ au REMPLACEMENT d'un fichier par SA card (l'ancien rendu
   - `release_card_file(instance, field_name: str) -> bool` — Une card que l'utilisateur RETIRE (supprimer, tout effacer, lot) LIBÈRE son fichier : il
@@ -3469,6 +3476,7 @@ duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'
   - `forget_traces(instance) -> None` — Ce qu'une card emporte avec elle et qui n'est PAS un fichier — par son retrait
   - `release_held_file(instance, file_name: str, *, holder, holder_field: str, origin: str) -> bool` — LIBÈRE un fichier que la card `instance` porte AILLEURS que dans un de ses `FileField` — une
   - `is_shared_elsewhere(instance, field_name: str, file_name: str) -> bool` — Une AUTRE ligne désigne-t-elle ce fichier — DANS N'IMPORTE QUEL MODÈLE ?
+  - `set_aside_shared(instance, field_names) -> dict` — Avant qu'un passage RÉÉCRIVE les sorties `field_names` de sa card : chaque fichier de sortie que la
   - `delete_file_unless_shared(instance, field_name: str) -> bool` — Suppression VOULUE du fichier d'un objet — mais jamais s'il en reste un porteur.
   - `is_received(instance, user) -> bool` — La card appartient-elle à QUELQU'UN D'AUTRE que `user` (une card qu'on lui a partagée) ?
   - `duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None)` — Create a new DB row that shares the same input file(s) as the original.

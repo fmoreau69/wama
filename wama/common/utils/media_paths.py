@@ -66,10 +66,34 @@ def resolve_under_media_root(candidate, *, must_exist: bool = True):
     try:
         rel = abs_path.relative_to(root)
     except ValueError:
-        raise OutsideMediaRoot(f"Chemin hors de MEDIA_ROOT : {candidate}")
+        # UNE exception, et une seule (2026-12-21) : l'entrée POINTÉE d'une card, lien que WAMA a posé et
+        # ENREGISTRÉ vers le fichier d'un dossier connecté (`light_inputs.registered_pointer`). Le lien
+        # se juge sur son adresse dans `media/` — `rel` reste celle-là, que l'appelant juge (`readable_by`).
+        abs_path, rel = _registered_pointer(cand, root, candidate)
     if must_exist and not abs_path.exists():
         raise FileNotFoundError(f"Fichier introuvable : {candidate}")
     return abs_path, rel.as_posix()
+
+
+def _registered_pointer(cand: Path, root: Path, candidate):
+    """`(fichier où mène le lien, adresse du lien sous MEDIA_ROOT)` quand `cand` désigne une entrée
+    pointée enregistrée ; lève `OutsideMediaRoot` sinon. L'adresse se juge SANS suivre les liens (`..`
+    résolus à la lettre), contre la racine telle qu'elle est écrite et telle qu'elle se résout."""
+    for base in (root, Path(os.path.normpath(settings.MEDIA_ROOT))):
+        lexical = Path(os.path.normpath(cand if cand.is_absolute() else base / cand))
+        try:
+            rel = lexical.relative_to(base).as_posix()
+        except ValueError:
+            continue
+        from wama.common.services.light_inputs import is_pointer, registered_pointer
+        target = registered_pointer(rel)
+        if target is not None:
+            return target, Path(rel)
+        if not lexical.exists() and is_pointer(rel):
+            # le lien manque ou ne mène plus à rien : une entrée absente, que `resolve_media_file` relit
+            # depuis le dossier connecté — jamais un chemin « hors de MEDIA_ROOT »
+            return lexical, Path(rel)
+    raise OutsideMediaRoot(f"Chemin hors de MEDIA_ROOT : {candidate}")
 
 
 def resolve_media_file(candidate):
@@ -91,7 +115,7 @@ def resolve_media_file(candidate):
 def name_in_use(path: Path) -> bool:
     """Ce nom est-il pris : par un fichier, ou par l'entrée d'une card qui n'est plus que dans un dossier
     connecté (`light_inputs`) ? Un import du même nom lui donnerait un autre contenu."""
-    if path.exists():
+    if path.exists() or path.is_symlink():               # un lien rompu occupe aussi son nom
         return True
     from wama.common.services.light_inputs import name_taken
     from wama.common.utils.file_references import relative_to_media
@@ -225,6 +249,17 @@ def get_relative_media_path(app_name: str, user_id: Union[int, str], subfolder: 
     return f"{app_media_dir(app_name, user_id, subfolder)}/{filename}"
 
 
+def _free_path(dest_dir: Path, name: str) -> Path:
+    """`dest_dir/name`, ou `name_N` au premier nom libre (`name_in_use` : un fichier, un lien, une entrée
+    gardée dans un dossier connecté)."""
+    dest_path = dest_dir / name
+    stem, suffix, counter = dest_path.stem, dest_path.suffix, 1
+    while name_in_use(dest_path):
+        dest_path = dest_dir / f"{stem}_{counter}{suffix}"
+        counter += 1
+    return dest_path
+
+
 def copy_into_app_input(source_path, app_name: str, user_id, subfolder: str = 'input',
                         allowed_exts=None, *, for_instance=None, field=None,
                         provenance_kind='temp', provenance_ref=None):
@@ -262,13 +297,7 @@ def copy_into_app_input(source_path, app_name: str, user_id, subfolder: str = 'i
 
     dest_dir = get_app_media_path(app_name, user_id, subfolder)
     dest_dir.mkdir(parents=True, exist_ok=True)
-
-    dest_path = dest_dir / src.name
-    if name_in_use(dest_path):
-        stem, suffix, counter = dest_path.stem, dest_path.suffix, 1
-        while name_in_use(dest_path):
-            dest_path = dest_dir / f"{stem}_{counter}{suffix}"
-            counter += 1
+    dest_path = _free_path(dest_dir, src.name)
 
     shutil.copy2(src, dest_path)
     relative_path = get_relative_media_path(app_name, user_id, subfolder, dest_path.name)
@@ -334,8 +363,9 @@ def reference_or_copy(source_path, app_name: str, user_id, subfolder: str = 'inp
 
     Ce qui se copie encore, et pourquoi :
       * un dépôt depuis le poste (il n'a pas de source dans WAMA) ;
-      * un dossier CONNECTÉ (hors `MEDIA_ROOT` ; et un traitement ne doit pas lire un disque
-        réseau — verdict de performance de `MEDIA_STORAGE_TIERING`) ;
+      * un dossier CONNECTÉ, SOUS le plafond réglable seulement (`_point_connected`) : depuis le
+        2026-12-21 (décision de Fabien, `MEDIA_STORAGE_TIERING §8.8.1`), un tel fichier se POINTE
+        par un lien enregistré — un jeu de données du monde Data ne se recopie pas en entier ;
       * une URL (matérialisée par `ensure_local_input`) ;
       * l'arbre d'un AUTRE utilisateur (`in_user_home` refuse) ;
       * une app qui lit ses entrées PAR DOSSIER (cam_analyzer, RTMaps) — elle garde son appel à
@@ -368,6 +398,10 @@ def reference_or_copy(source_path, app_name: str, user_id, subfolder: str = 'inp
         rel = None
 
     if rel is None:
+        pointed = _point_connected(src, app_name, user_id, subfolder, for_instance=for_instance,
+                                   field=field)
+        if pointed is not None:
+            return pointed
         return copy_into_app_input(
             src, app_name, user_id, subfolder, allowed_exts,
             for_instance=for_instance, field=field,
@@ -385,6 +419,34 @@ def reference_or_copy(source_path, app_name: str, user_id, subfolder: str = 'inp
                           ref=provenance_ref if provenance_ref is not None else ref,
                           original_name=name or src.name, source_path=src)
     return src, rel
+
+
+def _point_connected(src: Path, app_name: str, user_id, subfolder: str, *, for_instance=None,
+                     field=None):
+    """Le fichier d'un DOSSIER CONNECTÉ de ce compte se POINTE (décision de Fabien du 2026-12-21,
+    `MEDIA_STORAGE_TIERING §8.8.1`) : à l'adresse que la copie aurait eue, un lien enregistré vers lui
+    (`light_inputs.point`) — sauf sous le plafond réglable (`accounts.limits.MOUNT_COPY_MB`, 0 = tout
+    pointer), où il se copie comme avant. Rend `(lien, chemin relatif)`, ou None pour copier."""
+    from django.contrib.auth import get_user_model
+
+    from wama.accounts.limits import MOUNT_COPY_MB, effective
+    from wama.common.services.light_inputs import point
+    from wama.common.services.user_files import mount_address
+    ref, mount = mount_address(src, user_id)
+    if ref is None:
+        return None
+    user = get_user_model().objects.filter(pk=user_id).first()
+    ceiling = effective(user, MOUNT_COPY_MB) if user is not None else 0
+    if ceiling and src.stat().st_size <= ceiling * 1024 * 1024:
+        return None
+    dest_path = _free_path(get_app_media_path(app_name, user_id, subfolder), src.name)
+    point(src, dest_path, user=user, ref=ref, folder=mount.local_path)
+    relative_path = get_relative_media_path(app_name, user_id, subfolder, dest_path.name)
+    if for_instance is not None and field:
+        from wama.common.utils.provenance import record_provenance
+        record_provenance(for_instance, field, kind='mount', ref=ref, original_name=src.name,
+                          source_path=src)
+    return dest_path, relative_path
 
 
 def is_system_asset_file(rel_path) -> bool:
@@ -597,8 +659,9 @@ def designate(path, user, app_name: str, subfolder: str = 'input') -> ReceivedIn
 
     Un DOSSIER CONNECTÉ (`mounts/<id>/…`, depuis le 2026-10-11) est résolu par la règle du
     gestionnaire (`user_files.mounted_file` → `resolve_mount_path` : SON montage, `..` refusé),
-    puis COPIÉ par `reference_or_copy` — la règle de toujours (un traitement ne lit pas un disque
-    réseau ; une card ne désigne jamais `mounts/…`, cf. `tests_playback_copy`). La désignation
+    puis POINTÉ par `reference_or_copy` (2026-12-21 ; copié sous le plafond réglable) — une card ne
+    désigne jamais `mounts/…` (cf. `tests_playback_copy`), mais un lien enregistré à son adresse. La
+    désignation
     garde l'adresse du montage : `record()` en tire la provenance `mount`. Avant, seul « Envoyer
     vers » savait le faire ; un glisser depuis l'arbre et l'assistant étaient refusés.
     """

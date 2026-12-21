@@ -1004,7 +1004,8 @@ class ReleasedFile(models.Model):
 
 
 class LightenedInput(models.Model):
-    """Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04).
+    """Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04) —
+    ou qui n'y a jamais été copiée : POINTÉE, un lien enregistré à son adresse (`pointed`, 2026-12-21).
 
     La ligne existe TANT QUE c'est vrai : écrite juste avant d'effacer la copie, retirée quand une relance
     ou un transfert la ramène (`common/services/light_inputs.py`, qui porte le pourquoi et les conditions).
@@ -1017,6 +1018,10 @@ class LightenedInput(models.Model):
     sha256 = models.CharField(max_length=64)
     written_at = models.BigIntegerField()                          # la date du fichier source, en secondes
     lightened_at = models.DateTimeField(auto_now_add=True)
+    # 2026-12-21 : l'entrée n'a JAMAIS été copiée — à son adresse, un lien que WAMA a posé vers le fichier
+    # du dossier connecté (`light_inputs.point`). Il suit la vie du fichier : ni empreinte ni date gardées
+    # pour juger d'un changement. Défaut en BASE : le code en service, qui ne connaît pas la colonne, écrit.
+    pointed = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ['-lightened_at']

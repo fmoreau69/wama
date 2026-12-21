@@ -222,7 +222,7 @@ def new_summary(remote_path) -> dict:
 def mirror_tree(source_root, dest_root, *, overwrite: bool = False, exclude=None,
                 dry_run: bool = False, progress_cb=None, on_file=None,
                 progress_every: int = PROGRESS_EVERY, keep_existing: bool = False,
-                keep=None) -> dict:
+                keep=None, follow_outside_links: bool = True) -> dict:
     """
     Réplique `source_root` vers `dest_root` en conservant l'arborescence relative.
 
@@ -251,6 +251,10 @@ def mirror_tree(source_root, dest_root, *, overwrite: bool = False, exclude=None
         dry_run:     compte ce qui SERAIT copié sans rien écrire. Indispensable au tirage,
                      où l'on veut mesurer l'écart avant de toucher à une installation.
         progress_cb: callable(dict) — avancement agrégé, tous les `progress_every` fichiers.
+        follow_outside_links: False — un lien qui SORT de `source_root` n'est ni suivi ni copié
+                     (2026-12-21 : l'entrée POINTÉE d'une card mène au dossier connecté de son
+                     propriétaire, `light_inputs.point` ; ce fichier-là n'est pas à WAMA, et la
+                     sauvegarde des médias en recopierait des Go). True, la règle d'avant : copié.
         on_file:     callable(source, dest, action, size_mb, error) par fichier, avec
                      action ∈ {'copied', 'skipped', 'failed', 'linked'}. Permet à un appelant
                      de produire un compte rendu détaillé sans réécrire le parcours.
@@ -297,6 +301,8 @@ def mirror_tree(source_root, dest_root, *, overwrite: bool = False, exclude=None
         value = internal_link(path, source_root)
         if value is not None:
             links[relative.as_posix()] = value
+            continue
+        if not follow_outside_links and path.is_symlink():
             continue
         if not path.is_file():
             continue

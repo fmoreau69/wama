@@ -90,7 +90,9 @@ def backup_all_media(overwrite: bool = False, progress_cb=None) -> dict:
 
     logger.info("[media_backup] miroir %s → %s (overwrite=%s)", root, remote, overwrite)
     # Les copies de LECTURE (2026-10-06) ne se sauvegardent pas : elles dérivent de leur original,
-    # qui, lui, part au NAS, et se refont en quelques secondes.
+    # qui, lui, part au NAS, et se refont en quelques secondes. Les entrées POINTÉES non plus
+    # (2026-12-21, `light_inputs.point`) : leur lien mène au dossier connecté de l'utilisateur, dont le
+    # fichier n'est pas à WAMA ; leur ligne, en base, les fait relier au tirage (`light_inputs.restore`).
     from wama.common.utils.video_compat import PLAYBACK_DIR
     return mirror_tree(root, remote, overwrite=overwrite, progress_cb=progress_cb,
-                       exclude=(PLAYBACK_DIR,))
+                       exclude=(PLAYBACK_DIR,), follow_outside_links=False)

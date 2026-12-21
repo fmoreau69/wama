@@ -104,6 +104,9 @@ def safe_delete_file(instance, field_name: str) -> bool:
     if not owns_file(instance, file_name) or is_shared_elsewhere(instance, field_name, file_name):
         return False
     try:
+        from wama.common.services.light_inputs import drop_pointer
+        if drop_pointer(file_name):          # une entrée pointée : seul son lien part, avec sa ligne
+            return True
         field.delete(save=False)
         _drop_playback_copy(file_name)
         return True

@@ -266,7 +266,10 @@ class TheTreeWalkersLeaveTheCopiesAloneTest(SimpleTestCase):
             os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
             open(os.path.join(root, rel), 'wb').close()
         from pathlib import Path
-        with mock.patch.object(integrity, '_references_vives', return_value={}):
+        # The base is not read here: neither the references nor the inputs kept in a connected folder
+        # (`light_inputs.lightened_paths`, read by `measure` since 2026-12-04 — red until 2026-12-21).
+        with mock.patch.object(integrity, '_references_vives', return_value={}), \
+                mock.patch('wama.common.services.light_inputs.lightened_paths', return_value=set()):
             measured = integrity.measure(Path(root))
         self.assertEqual(([], []), (measured['orphans'], measured['stray']))
 

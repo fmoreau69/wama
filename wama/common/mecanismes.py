@@ -1508,7 +1508,13 @@ MECHANISMS = (
               "(squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le "
               "fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que "
               "la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers "
-              "(`common/utils/media_storage.py`) ; rien n'est déclaré par app",
+              "(`common/utils/media_storage.py`) ; rien n'est déclaré par app. Depuis le 2026-12-21 "
+              "(décision de Fabien), un fichier de dossier connecté n'est même plus copié : POINTÉ par "
+              "un lien enregistré à l'adresse de la card (`point`, appelé par "
+              "`media_paths.reference_or_copy`), que seule la frontière de `media/` accepte "
+              "(`registered_pointer`), que la sauvegarde ne suit pas, qu'un retrait ôte seul "
+              "(`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; un plafond réglable "
+              "fait copier les petits (`accounts.limits`, `mount_copy_mb`)",
               'wama/common/services/light_inputs.py',
               'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/utils/media_storage.py',),

@@ -90,6 +90,26 @@ def mounted_file(path, user):
         return None
 
 
+def mount_address(path, user_id):
+    """`(adresse mounts/<id>/…, dossier connecté)` du fichier disque `path` quand il vit dans un dossier
+    connecté de CE compte, hors de `MEDIA_ROOT` ; `(None, None)` sinon. L'inverse de `mounted_file` : un
+    importeur du gestionnaire ne reçoit que le chemin disque (2026-12-21, entrée POINTÉE)."""
+    from django.conf import settings
+
+    from wama.filemanager.models import MountedFolder
+    try:
+        resolved = Path(path).resolve()
+        if Path(settings.MEDIA_ROOT).resolve() in resolved.parents:
+            return None, None
+        for mount in MountedFolder.objects.filter(user_id=user_id).order_by('-pk'):
+            root = Path(mount.local_path).resolve()
+            if root in resolved.parents:
+                return f'{MOUNT_PREFIX}{mount.pk}/{resolved.relative_to(root).as_posix()}', mount
+    except (OSError, ValueError):
+        pass
+    return None, None
+
+
 def _collect_app_leaves(nodes, parents, roots):
     """Les dossiers-FEUILLES de la déclaration de l'arbre (ceux qui portent un `path`), avec le
     chemin de libellés qui y mène — « Anonymizer › Entrées » —, dans l'ordre de l'arbre."""

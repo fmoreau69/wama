@@ -247,6 +247,12 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
     if asset_type not in dict(ASSET_TYPES):
         raise LibraryAddRefused(f"Type d'asset invalide : « {asset_type} ». "
                                 f"Valides : {', '.join(dict(ASSET_TYPES))}")
+    from django.conf import settings
+    if source is not None and Path(settings.MEDIA_ROOT).resolve() not in Path(str(source)).resolve().parents:
+        # Ce geste DÉPLACE : un fichier hors des médias de WAMA — celui d'un dossier connecté, que l'entrée
+        # POINTÉE d'une card désigne par un lien (2026-12-21) — quitterait le dossier de l'utilisateur.
+        raise LibraryAddRefused("Un fichier de dossier connecté ne se range pas directement en médiathèque : "
+                                "ce geste DÉPLACE le fichier, il quitterait le dossier connecté.")
     filename = uploaded.name if uploaded is not None else Path(str(source)).name
     ext = Path(filename).suffix.lstrip('.').lower()
     allowed = ALLOWED_EXTENSIONS.get(asset_type, [])

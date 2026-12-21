@@ -178,12 +178,14 @@ class FindUserFilesTest(TestCase):
             result = tool_api.find_user_files(self.user, 'rapport')
         self.assertIn('Mon NAS', [r['location'] for r in result['incomplete']])
 
-    def test_a_connected_file_is_copied_into_the_app_never_moved(self):
+    def test_a_connected_file_is_pointed_from_the_app_never_moved(self):
+        """Pointed since 2026-12-21 (`light_inputs.point`): a registered link at the card's address."""
         from wama.common.utils.media_paths import designate
         source = self.share / 'rapports' / 'Rapport été.pdf'
         received = designate(f'mounts/{self.mount.id}/rapports/Rapport été.pdf', self.user, 'reader')
         self.assertTrue(received.value.startswith(f'users/{self.user.id}/'), received.value)
-        self.assertTrue((Path(settings.MEDIA_ROOT) / received.value).is_file())
+        held = Path(settings.MEDIA_ROOT) / received.value
+        self.assertEqual((True, source.read_bytes()), (held.is_symlink(), held.read_bytes()))
         self.assertTrue(source.is_file(), 'the connected folder keeps its file')
         self.assertEqual(f'mounts/{self.mount.id}/rapports/Rapport été.pdf', received.designation)
 

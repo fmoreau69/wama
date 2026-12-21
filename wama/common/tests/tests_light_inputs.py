@@ -337,6 +337,139 @@ class TheInputComesBackTest(LightInputCase):
         self.assertEqual(before, self.model.objects.count(), 'no copy that names the file of another')
 
 
+class AConnectedFileIsPointedTest(LightInputCase):
+    """A file of a connected folder is POINTED, never copied (2026-12-21, decision of Fabien —
+    `MEDIA_STORAGE_TIERING §8.8.1`): a link registered by WAMA at the card's address, read in place."""
+
+    def _pointed(self):
+        from wama.common.utils.media_paths import designate
+        received = designate(self.ref, self.user, 'composer')
+        card = self.model.objects.create(user=self.user, prompt='p', status='SUCCESS',
+                                          melody_reference=received.value)
+        received.record(card, 'melody_reference')
+        return card, received.value, self.media / received.value
+
+    def test_the_card_reads_the_file_of_the_user_in_place(self):
+        from wama.common.models import LightenedInput
+        from wama.common.utils.media_paths import resolve_media_file
+        card, rel, link = self._pointed()
+        self.assertTrue(rel.startswith(f'users/{self.user.pk}/composer/'), rel)
+        self.assertEqual((True, str(self.source.resolve())), (link.is_symlink(), os.readlink(link)))
+        self.assertEqual(self.SOUND, (self.media / card.melody_reference.name).read_bytes())
+        self.assertTrue(LightenedInput.objects.get(path=rel).pointed)
+        self.assertEqual((self.source.resolve(), rel), resolve_media_file(rel))
+        self.client.force_login(self.user, backend=BACKEND)
+        served = self.client.get(f'/media/{rel}')
+        self.assertEqual((200, self.SOUND), (served.status_code, b''.join(served.streaming_content)))
+        self.assertEqual(self.ref, light_inputs.designation(rel, self.user), 'sent on: the folder again')
+        from wama.common.services.output_placement import placed_by
+        self.assertIsNone(placed_by(card))
+
+    def test_a_link_out_of_the_medias_opens_nothing_unless_registered(self):
+        from wama.common.models import LightenedInput
+        from wama.common.utils.media_paths import OutsideMediaRoot, resolve_under_media_root
+        _card, rel, link = self._pointed()
+        stray = link.with_name('stray.wav')
+        stray.symlink_to(self.source)
+        with self.assertRaises(OutsideMediaRoot):
+            resolve_under_media_root(stray.relative_to(self.media).as_posix())
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        (elsewhere / 'secret.txt').write_text('not in the folder')
+        link.unlink()
+        link.symlink_to(elsewhere / 'secret.txt')
+        with self.assertRaises(OutsideMediaRoot, msg='a registered row does not open another folder'):
+            resolve_under_media_root(rel)
+        link.unlink()
+        link.symlink_to(self.source)
+        self.assertEqual(self.source.resolve(), resolve_under_media_root(rel)[0])
+        LightenedInput.objects.filter(path=rel).update(pointed=False)
+        with self.assertRaises(OutsideMediaRoot, msg='a lightened row is no link'):
+            resolve_under_media_root(rel)
+
+    def test_under_the_ceiling_the_file_is_copied(self):
+        from wama.accounts import limits
+        from wama.accounts.models import UsageLimit
+        UsageLimit.objects.create(subject_type=limits.EVERYONE, subject_id=0, key=limits.MOUNT_COPY_MB,
+                                  value=1)
+        _card, rel, local = self._pointed()
+        self.assertEqual((False, self.SOUND), (local.is_symlink(), local.read_bytes()))
+        self.assertFalse(light_inputs.name_taken(rel))
+        big = self.home / 'album' / 'big.wav'
+        big.write_bytes(b'x' * (1024 * 1024 + 1))
+        from wama.common.utils.media_paths import designate
+        received = designate(f'mounts/{self.mount.pk}/album/big.wav', self.user, 'composer')
+        self.assertTrue((self.media / received.value).is_symlink(), 'above the ceiling: pointed')
+
+    def test_removing_or_purging_the_card_takes_only_the_link(self):
+        from wama.common.models import ReleasedFile
+        from wama.common.services.released_files import freed_by
+        from wama.common.services.retention import purge_element
+        from wama.common.utils.queue_duplication import release_card_files
+        for remove in (release_card_files, purge_element):
+            with self.subTest(remove=remove.__name__):
+                card, rel, link = self._pointed()
+                self.assertEqual([], freed_by([card]), 'nothing of WAMA to offer for deletion')
+                remove(card)
+                self.model.objects.filter(pk=card.pk).delete()      # the next one names the same file
+                self.assertFalse(link.is_symlink())
+                self.assertFalse(light_inputs.name_taken(rel))
+                self.assertEqual((True, self.SOUND), (self.source.exists(), self.source.read_bytes()))
+                self.assertFalse(ReleasedFile.objects.exists())
+
+    def test_a_missing_link_is_linked_again_and_a_lost_file_is_told(self):
+        card, rel, link = self._pointed()
+        link.unlink()                                    # a media backup pulled back: no link
+        self.assertEqual(str(self.source), light_inputs.read_path(rel))
+        self.assertEqual([rel], light_inputs.restore(card))
+        self.assertTrue(link.is_symlink())
+        away = self.source.rename(self.source.with_name('away.wav'))
+        self.assertIn('joignable', light_inputs.unreadable(rel))
+        with self.assertRaises(light_inputs.InputUnreachable):
+            light_inputs.restore(card)
+        away.rename(self.source)
+        self.source.write_bytes(self.SOUND + b' edited')
+        self.assertEqual('', light_inputs.unreadable(rel), 'a pointed file lives its life')
+        self.mount.delete()
+        self.assertIn('Reconnectez', light_inputs.unreadable(rel))
+        with self.assertRaisesRegex(light_inputs.InputUnreachable, 'Reconnectez'):
+            light_inputs.restore(card)
+
+    def test_a_transfer_hands_over_a_copy(self):
+        from wama.common.services.card_transfer import transfer_card
+        recipient = User.objects.create_user('pointed_recipient', password='x')
+        card, rel, _link = self._pointed()
+        transfer_card(self.user, card, recipient)
+        card.refresh_from_db()
+        held = self.media / card.melody_reference.name
+        self.assertEqual((recipient.pk, False, self.SOUND), (card.user_id, held.is_symlink(), held.read_bytes()))
+        self.assertFalse(light_inputs.name_taken(rel))
+        self.assertTrue(self.source.exists())
+
+    def test_the_media_library_never_moves_it(self):
+        from wama.media_library.services import LibraryAddRefused, add_file_to_library
+        _card, rel, _link = self._pointed()
+        from wama.common.utils.media_paths import resolve_under_media_root
+        with self.assertRaisesRegex(LibraryAddRefused, 'dossier connecté'):
+            add_file_to_library(self.user, 'audio_music', source=resolve_under_media_root(rel)[0])
+        self.assertEqual(self.SOUND, self.source.read_bytes())
+
+    def test_the_media_backup_does_not_follow_it(self):
+        from wama.common.services import media_backup
+        from wama.common.services.mirror_sync import mirror_tree
+        _card, rel, _link = self._pointed()
+        for follow, kept in ((False, False), (True, True)):
+            with self.subTest(follow=follow):
+                remote = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, remote, True)
+                mirror_tree(self.media, remote, follow_outside_links=follow)
+                self.assertEqual(kept, (remote / rel).exists())
+        with mock.patch.object(media_backup, 'mirror_tree') as mirrored, \
+                mock.patch.object(media_backup, 'media_root', return_value=self.media):
+            media_backup.backup_all_media()
+        self.assertIs(False, mirrored.call_args.kwargs['follow_outside_links'])
+
+
 class EveryAppOfTheSkeletonReadsItsInputTest(LightInputCase):
     """The apps declare nothing: whatever column holds the input, the launch finds the file there."""
 
