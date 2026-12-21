@@ -24,7 +24,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         from wama.model_manager.services import unified_index as ui
         missing = []
-        obs = ui.observations(cache='read', missing=missing)
+        obs = ui.index_observations(cache='read', missing=missing)
         if missing:
             self.stdout.write('sources ou catégories absentes du relevé : ' + ', '.join(missing))
         for family, rows in sorted(ui.families(obs).items(), key=lambda kv: -len(kv[1])):

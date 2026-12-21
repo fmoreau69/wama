@@ -145,15 +145,18 @@ class UnifiedIndexTest(SimpleTestCase):
 
     def test_capacity_and_preference_are_two_families_and_an_ambiguous_key_is_dropped(self):
         """Décision 1 : a capacity and a preference are never related — the nature the SOURCE
-        declares (`benchmark_sync.source_nature`) splits them ; two entries of one bench under one
-        key (two settings of a model) say nothing of it."""
+        declares (`benchmark_sync.source_nature`) splits them. Two SETTINGS of a model in one bench
+        are two keys, each with its setting (2026-12-21 : dropped as ambiguous, they left 18 of the 80
+        LLM notes of AA — « Qwen4 35B A3B (Xhigh) » among the lost) ; two entries still alike are
+        dropped."""
         from wama.model_manager.services import benchmark_sync
         capacity = {'key': 'cap', 'value': lambda e: e['v'], 'scale': lambda e, cat: 'cap_scale',
                     'nature': benchmark_sync.NATURE_CAPACITY, 'unit': benchmark_sync.UNIT_PERCENT}
         preference = {'key': 'pref', 'value': lambda e: e['v'], 'scale': lambda e, cat: 'elo',
                       'nature': benchmark_sync.NATURE_PREFERENCE, 'unit': benchmark_sync.UNIT_ELO}
         loaded = {'cap': {'cat': [{'name': 'Model A', 'v': 60}, {'name': 'Model B (Low)', 'v': 40},
-                                  {'name': 'Model B (High)', 'v': 70}]},
+                                  {'name': 'Model B (High)', 'v': 70}, {'name': 'Model C', 'v': 30},
+                                  {'name': 'Model C', 'v': 35}]},
                   'pref': {'cat': [{'name': 'Model A', 'v': 1200}]}}
         with mock.patch.object(benchmark_sync, 'SOURCES_BY_PRIORITY', (capacity, preference)), \
                 mock.patch.object(benchmark_sync, '_load_source',
@@ -162,7 +165,8 @@ class UnifiedIndexTest(SimpleTestCase):
             obs = ui.observations()
         self.assertEqual({('task', 'capacity', ''), ('task', 'preference', '')},
                          {o['family'] for o in obs})
-        self.assertEqual(['name:model-a'], sorted(o['key'] for o in obs if o['scale'] == 'cap_scale'))
+        self.assertEqual(['name:model-a', 'name:model-b-high', 'name:model-b-low'],
+                         sorted(o['key'] for o in obs if o['scale'] == 'cap_scale'))
 
     def test_only_independent_notes_with_a_declared_unit_enter(self):
         """M8 marche 2 : linking scales compares worlds — an author's own note (`self_declared`) never
@@ -256,6 +260,92 @@ class ServedIndexTest(SimpleTestCase):
         self.assertEqual((self.label, ui.INDEX_VERSION), (found['family'], found['version']))
         self.assertEqual(0.1, found['drift'], 'the family drift travels with the capacity (ties)')
         self.assertAlmostEqual(served[self.label]['theta']['name:m3'], found['capacity'], places=3)
+
+
+class RememberedNotesTest(SimpleTestCase):
+    """A RETIRED version of a ranking is one more column of its family (2026-12-21, Fabien : « le
+    remède est la note unifiée que l'on construit […] indispensable pour gérer les modèles non mesurés
+    dans wama ») : the catalogue kept the note (`benchmark_sync.HISTORY_KEY`), the models rated by
+    both versions link the columns, and a model the current version no longer rates gets a capacity."""
+
+    LIVE, OLD = 'idx_v5.1', 'idx_v5'
+
+    @staticmethod
+    def _percent(t):
+        return round(100 / (1 + math.exp(-t)), 3)
+
+    def _world(self):
+        from wama.model_manager.services.benchmark_sync import HISTORY_KEY, UNIT_PERCENT
+        rng = random.Random(3)
+        theta = {f'm{i}': rng.gauss(0, 1) for i in range(30)}
+        live = [{'family': FAMILY, 'scale': self.LIVE, 'key': f'name:m{i}', 'name': f'm{i}',
+                 'value': self._percent(theta[f'm{i}']), 'direction': 'higher',
+                 'y': ui.to_logit(self._percent(theta[f'm{i}']), 'higher', UNIT_PERCENT),
+                 'unit': UNIT_PERCENT} for i in range(0, 20)]
+        # m8..m29 rated by the retired version ; m8..m19 are rows the current source still matches.
+        catalogue = [(f'row-m{i}', {'benchmarks': [{'category': 'llm',
+                                                    **({'aa_name': f'm{i}'} if i < 20 else {})}],
+                                    HISTORY_KEY: {self.OLD: {'value': self._percent(0.9 * theta[f'm{i}'] - 0.2),
+                                                             'direction': 'higher'}}})
+                     for i in range(8, 30)]
+        return theta, live, catalogue
+
+    def test_a_retired_version_is_a_column_keyed_like_the_current_entry(self):
+        _theta, live, catalogue = self._world()
+        old = ui.remembered_observations(live, catalogue)
+        self.assertEqual({self.OLD}, {o['scale'] for o in old})
+        self.assertEqual({FAMILY}, {o['family'] for o in old})
+        keys = {o['key'] for o in old}
+        self.assertIn('name:m8', keys, 'a row the current source matches takes its entry key')
+        self.assertIn('model:row-m25', keys, 'a row it no longer rates is keyed by itself')
+
+    def test_a_model_the_current_version_no_longer_rates_gets_its_capacity(self):
+        theta, live, catalogue = self._world()
+        rows = live + ui.remembered_observations(live, catalogue)
+        result = ui.family_index(rows, min_pairs=5)
+        self.assertEqual({self.LIVE, self.OLD}, set(result['linked']))
+        fitted = result['fit']['theta']
+        unrated = [i for i in range(20, 30)]
+        self.assertTrue(all(f'model:row-m{i}' in fitted for i in unrated))
+        # The order of the models rated by the retired version only is the true one.
+        order = sorted(unrated, key=lambda i: fitted[f'model:row-m{i}'])
+        self.assertEqual(sorted(unrated, key=lambda i: theta[f'm{i}']), order)
+
+    def test_variants_of_one_row_count_once_and_a_live_or_unknown_scale_is_never_remembered(self):
+        from wama.model_manager.services.benchmark_sync import HISTORY_KEY
+        _theta, live, _catalogue = self._world()
+        note = lambda scale, v: {HISTORY_KEY: {scale: {'value': v, 'direction': 'higher'}}}
+        catalogue = [('p:x', note(self.OLD, 40)), ('p:x:free', note(self.OLD, 40)),
+                     ('p:y', note(self.OLD, 40)), ('p:y:batch', note(self.OLD, 55)),
+                     ('p:z', note(self.LIVE, 40)), ('p:w', note('other_v2', 40)),
+                     ('p:v', note('dual_v1', 40))]
+        # A ranking whose current version is in two families : where its old note goes is unknown.
+        dual = [{**live[0], 'scale': 'dual_v2'}, {**live[0], 'scale': 'dual_v2', 'family': ('t', 'capacity', 'fr')}]
+        old = ui.remembered_observations(live + dual, catalogue)
+        self.assertEqual([('model:p:x', ['p:x', 'p:x:free'])],
+                         [(o['key'], o['model_keys']) for o in old],
+                         'one note for the variants ; two notes that differ say nothing')
+
+    def test_a_remembered_capacity_is_read_beside_the_benches_and_on_a_stale_row(self):
+        label = ui.family_label(FAMILY)
+        served = {label: {'theta': {'model:p:x': 0.4}, 'se': {'model:p:x': 0.1},
+                          'range': [-2.0, 2.0], 'drift': 0.1}}
+        obs = [{'family': FAMILY, 'scale': self.OLD, 'key': 'model:p:x', 'remembered': True,
+                'model_keys': ['p:x', 'p:x:free']}]
+        found = ui.remembered_capacities(served, obs)
+        self.assertEqual({'p:x', 'p:x:free'}, set(found))
+        cap = found['p:x'][0]
+        self.assertEqual((label, 0.4, True, self.OLD),
+                         (cap['family'], cap['capacity'], cap['remembered'], cap['from_scale']))
+        row = lambda meta: type('Model', (), {'benchmark_meta': meta})()
+        self.assertEqual([cap], ui.current_capacities(
+            row({'stale_since': '2026-12-01', ui.REMEMBERED_KEY: [cap]})), 'read although stale')
+        matched = {**cap, 'capacity': 0.7, 'remembered': False}
+        self.assertEqual([matched], ui.current_capacities(
+            row({'benchmarks': [{'unified': [matched]}], ui.REMEMBERED_KEY: [cap]})),
+            'the capacity of a matched entry comes first for its family')
+        self.assertEqual([], ui.current_capacities(
+            row({ui.REMEMBERED_KEY: [{**cap, 'version': ui.INDEX_VERSION - 1}]})), 'another version')
 
 
 class LotCapacitiesTest(SimpleTestCase):

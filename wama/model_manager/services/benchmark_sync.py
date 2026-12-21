@@ -743,7 +743,10 @@ def load_aa():
             sub_scores.pop('intelligence', None)      # déjà porté par `benchmark_index`
             out.append({'name': m.get('name', ''), 'slug': m.get('slug', ''),
                         'value': float(v), 'scale': aa_scale(spec, version), 'identity': ident,
-                        'family_scores': sub_scores})
+                        'family_scores': sub_scores,
+                        # La date de SORTIE publiée (2026-12-21) : une tâche du banc du code d'avant
+                        # elle a pu être vue à l'entraînement (`code_bench.released_on`).
+                        **({'release_date': str(m['release_date'])[:10]} if m.get('release_date') else {})})
         if out:
             by_category[cat] = out
         else:
@@ -1658,6 +1661,8 @@ def _meta_aa(chosen, candidates):
          'aa_variants': [(e['name'], e['value']) for e in candidates]}
     if chosen.get('family_scores'):
         d['family_scores'] = chosen['family_scores']
+    if chosen.get('release_date'):
+        d['release_date'] = chosen['release_date']
     return d
 
 
@@ -2146,8 +2151,12 @@ def _linear_bridge(pairs):
 def scale_lineage(scale: str) -> str:
     """Le CLASSEMENT d'une échelle, sans sa version : `aa_intelligence_index_v5` et
     `aa_intelligence_index` (la v4, d'avant la version au nom — `aa_scale`) sont du même. Un pont ne
-    relie que deux versions d'un même classement, jamais deux classements."""
-    return re.sub(r'_v\d+$', '', scale or '')
+    relie que deux versions d'un même classement, jamais deux classements.
+
+    ⚠ Une version à POINT (`_v5.1`, AA le 2026-12) : jusqu'au 2026-12-21 la règle ne retirait que
+    `_v<entier>` — `aa_intelligence_index_v5.1` ne se rattachait à rien, et aucune note v5 n'était
+    pontée vers la v5.1 (18 paires mesurées ce jour-là, corrélation 0,99)."""
+    return re.sub(r'_v\d+(?:\.\d+)*$', '', scale or '')
 
 
 def bridge_for(scale: str, value: float, direction: str, histories, populations=None,
@@ -2360,12 +2369,16 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
     # pas la synchro de ses notes : il est dit, et aucune capacité n'est écrite.
     from . import unified_index
     skipped = []                # une source absente cette nuit, une catégorie sans unité : nommées
+    remembered = {}             # {clé de ligne: [capacités]} — notes d'une version retirée (2026-12-21)
+    index_ok = True
     try:
-        served, refused = unified_index.served_index(
-            unified_index.observations(missing=skipped, loaded=sources))
+        index_obs = unified_index.index_observations(missing=skipped, loaded=sources)
+        served, refused = unified_index.served_index(index_obs)
+        remembered = unified_index.remembered_capacities(served, index_obs)
     except Exception as e:  # noqa: BLE001 — le calcul de l'indice ne fait pas échouer la synchro
         logger.exception('[benchmark_sync] indice unifié non calculé')
         served, refused = {}, {'*': f'{type(e).__name__}: {e}'}
+        index_ok = False
 
     # Les quatre issues sont EXHAUSTIVES et disjointes : leur somme vaut le nombre de lignes
     # examinées. Ce n'était pas le cas avant le 2026-09-01 — `without_identity` n'existait pas et
@@ -2442,6 +2455,14 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
                 # La note gardée entre dans l'historique (2026-12-05) : c'est la dernière que sa
                 # source ait donnée, à la date de la synchro qui l'avait écrite.
                 new[HISTORY_KEY] = remembered_notes(old, m.benchmark_index, {})
+                # La ligne qu'aucune source ne note plus est celle que la note retenue sert d'abord
+                # (`unified_index.REMEMBERED_KEY`, revérification du 2026-12-21) — gardée telle quelle
+                # quand l'indice n'a pas été calculé cette nuit.
+                if index_ok:
+                    if remembered.get(m.model_key):
+                        new[unified_index.REMEMBERED_KEY] = remembered[m.model_key]
+                    else:
+                        new.pop(unified_index.REMEMBERED_KEY, None)
                 if not dry_run and new != old:
                     m.benchmark_meta = new
                     m.save(update_fields=['benchmark_meta'])
@@ -2467,6 +2488,10 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
         # AJOUT : un banc par métier, chacun avec SON échelle nommée. Toujours présent, même
         # à un seul élément — un consommateur lit `bancs` sans avoir à tester sa présence.
         meta['benchmarks'] = benchmarks
+        # Les capacités d'une note RETENUE (version retirée d'un classement, 2026-12-21,
+        # `unified_index.REMEMBERED_KEY`) : à côté des bancs, lues pour une famille qu'ils ne donnent pas.
+        if remembered.get(m.model_key):
+            meta[unified_index.REMEMBERED_KEY] = remembered[m.model_key]
         # L'HISTORIQUE suit la ligne (2026-12-05) : la méta se réécrit à chaque synchro, l'historique
         # se PROLONGE — une échelle que plus rien ne donne y garde sa dernière note et sa date.
         meta[HISTORY_KEY] = remembered_notes(m.benchmark_meta, m.benchmark_index,

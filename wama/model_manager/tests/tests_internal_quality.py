@@ -126,7 +126,7 @@ class EachScaleLeadsToItsReportTest(TestCase):
         from wama import tool_api
         from wama.model_manager.models import AIModel
         from wama.model_manager.services.model_scene import model_scene
-        from wama.model_manager.services.unified_index import INDEX_VERSION
+        from wama.model_manager.services.unified_index import INDEX_VERSION, REMEMBERED_KEY
         AIModel.objects.filter(model_key='transcriber:whisper').update(
             benchmark_index=5.0, benchmark_meta={
                 'scale': 'open_asr_wer_multilingual_fr', 'direction': 'lower',
@@ -134,7 +134,11 @@ class EachScaleLeadsToItsReportTest(TestCase):
                                 'scale': 'open_asr_wer_multilingual_fr',
                                 'unified': [{'family': 'transcription/capacity/fr', 'capacity': 0.68,
                                              'se': 0.05, 'range': [-3.0, 1.8],
-                                             'version': INDEX_VERSION}]}]})
+                                             'version': INDEX_VERSION}]}],
+                # A capacity drawn from a note the ranking retired (2026-12-21) says so.
+                REMEMBERED_KEY: [{'family': 'transcription/capacity/en', 'capacity': -0.4, 'se': 0.1,
+                                  'version': INDEX_VERSION, 'remembered': True,
+                                  'from_scale': 'open_asr_wer_v1'}]})
         self.client.force_login(self.user)
         with mock.patch('wama.common.reports.report_evaluations', side_effect=self._evaluated):
             rows = self.client.get('/model-manager/api/models/db/?source=transcriber').json()['models']
@@ -150,7 +154,11 @@ class EachScaleLeadsToItsReportTest(TestCase):
         self.assertEqual([label for label, _text in lines(listed)], [row[0] for row in drawn])
         by_label = dict(lines(listed))
         self.assertEqual('mesure WAMA', by_label['Classé par'])
-        self.assertIn('transcription · capacité · fr : +0.68 ± 0.05', by_label['Indice unifié'])
+        unified = [text for label, text in lines(listed) if label == 'Indice unifié']
+        self.assertEqual(2, len(unified), unified)
+        self.assertIn('transcription · capacité · fr : +0.68 ± 0.05', unified[0])
+        self.assertNotIn('retirée du classement', unified[0])
+        self.assertIn('note open_asr_wer_v1 retirée du classement', unified[1])
         report = next(f for f in listed if f['links'])
         self.assertEqual(['/reports/transcription/'], [link['url'] for link in report['links']])
         self.assertEqual('internal', node['cats']['signal'])

@@ -48,7 +48,11 @@ ANCHOR_SIZE = 5
 
 #: La VERSION de l'indice (décision 5) : la méthode et les ancrages figés ci-dessous. Écrite avec
 #: chaque capacité ; le tirage ne lit que la version courante.
-INDEX_VERSION = 1
+#: Version 2 (2026-12-21) : un modèle publié sous plusieurs RÉGLAGES garde une clé par réglage
+#: (`observations`, au lieu d'être écarté) ; les notes RETENUES d'une version retirée d'un classement
+#: sont des colonnes (`remembered_observations`) ; la famille `text-generation/capacity` est ancrée.
+#: Les capacités de la version 1 ne se lisent plus : la synchro suivante écrit la 2.
+INDEX_VERSION = 2
 
 #: Le seuil de STABILITÉ (décision 7, « le seuil se mesure ») : dérive MÉDIANE des capacités, en
 #: unités d'ancrage, quand on retire au hasard 30 % des notes communes (`stability`, 12 tirages).
@@ -156,6 +160,29 @@ ANCHORS = {
         'name:skyreels-v4',
         'name:wan-3-0',
     ),
+    # Version 2 (2026-12-21) : relevé par `derived_anchor` — les modèles notés par les DEUX versions de
+    # l'indice d'AA (v5 retenue au catalogue, v5.1 publiée), 19 en commun, corrélation 0,992.
+    'text-generation/capacity': (
+        'name:claude-fable-5-2-low-default-fallback',
+        'name:claude-haiku-5-5-low',
+        'name:claude-opus-5-5-high-default-fallback',
+        'name:claude-opus-5-5-low-default-fallback',
+        'name:claude-sonnet-5-5-high-default-fallback',
+        'name:claude-sonnet-5-5-low-default-fallback',
+        'name:deepseek-v4-1-flash-1017',
+        'name:deepseek-v4-1-flash-1214-max',
+        'name:ernie-5-5-flash-preview',
+        'name:glm-5-3-flash',
+        'name:glm-5-4-low',
+        'name:inkling-2-mini',
+        'name:inkling-2-small',
+        'name:ling-3-2-flash',
+        'name:mimo-v2-6-pro',
+        'name:qwen4-35b-a3b-xhigh',
+        'name:qwen4-max',
+        'name:step-5',
+        'name:tencent-hy4-flash',
+    ),
     'transcription/capacity/en': (
         'repo:abr-ai/niagara-19m-batch.en',
         'repo:abr-ai/niagara-38m-batch.en',
@@ -222,16 +249,22 @@ def to_logit(value: float, direction: str, unit: str) -> Optional[float]:
     return math.log(p / (1 - p))
 
 
-def _entry_key(entry: dict) -> str:
+def _entry_key(entry: dict, with_setting: bool = False) -> str:
     """Ce qui désigne un modèle d'une source à l'autre : son dépôt quand la source le publie, sinon
     son NOM normalisé, sans les parenthèses de réglage (« (Medium, Default Fallback) ») — '' sans
     l'un ni l'autre. Mesuré le 2026-12-20 : l'identité de la synchro (`benchmark_sync._identity`,
     famille-version-taille) est faite pour apparier NOS modèles ; d'une source à l'autre elle est
     trop grossière (80 entrées LLM d'AA → 27 identités, 16 ambiguës ; 3 modèles communs entre AA et
-    l'Arena en texte→image, 26 par le nom)."""
+    l'Arena en texte→image, 26 par le nom).
+
+    `with_setting` (2026-12-21) : le nom AVEC son réglage — la clé d'une entrée dont le nom sans
+    réglage est porté par plusieurs entrées du même banc (« Qwen4 35B A3B (Xhigh) » et « (Non-
+    reasoning) ») : deux réglages, deux mesures, deux clés (`observations`)."""
     if entry.get('repo'):
         return f"repo:{str(entry['repo']).lower()}"
-    name = re.sub(r'\(.*?\)', ' ', str(entry.get('name') or '')).lower()
+    name = str(entry.get('name') or '').lower()
+    if not with_setting:
+        name = re.sub(r'\(.*?\)', ' ', name)
     name = re.sub(r'[^a-z0-9]+', '-', name).strip('-')
     return f'name:{name}' if name else ''
 
@@ -313,8 +346,95 @@ def observations(cache: str = 'read', missing: Optional[list] = None,
                         continue
                     rows.setdefault((family, column, key), []).append(
                         {'family': family, 'scale': column, 'key': key,
-                         'name': e.get('name') or key, 'value': v, 'direction': direction, 'y': y})
-    return [found[0] for found in rows.values() if len(found) == 1]
+                         'name': e.get('name') or key, 'value': v, 'direction': direction, 'y': y,
+                         'unit': unit, 'setting_key': _entry_key(e, with_setting=True)})
+    out = []
+    for found in rows.values():
+        if len(found) == 1:
+            out.append(found[0])
+            continue
+        # Plusieurs entrées du banc sous un même nom : des RÉGLAGES d'un modèle (effort de
+        # raisonnement…). Chacune garde sa clé AVEC son réglage (2026-12-21 : écartées, elles
+        # laissaient 18 notes LLM d'AA sur 80) ; deux entrées encore confondues restent écartées.
+        settings = {}
+        for o in found:
+            settings.setdefault(o['setting_key'], []).append(o)
+        out += [{**same[0], 'key': k} for k, same in settings.items() if len(same) == 1]
+    return out
+
+
+def remembered_observations(live: List[dict], catalogue: Optional[Iterable] = None) -> List[dict]:
+    """Les notes RETENUES d'une version RETIRÉE d'un classement, en colonnes de la famille de sa version
+    courante (2026-12-21, demande de Fabien : « le remède est la note unifiée que l'on construit » —
+    un modèle qu'aucune source ne note plus, mais dont le catalogue a gardé la note d'une version
+    précédente, prend place sur l'échelle unifiée par les modèles notés dans les deux versions).
+
+    Une version d'un classement est une ÉCHELLE (`benchmark_sync.aa_scale`) : la retirée devient une
+    colonne de plus, que l'ajustement relie à la courante comme un banc neuf (décision 7 de l'« Indice
+    unifié ») — la généralisation du pont de versions (`benchmark_sync.bridge_for`). Les notes viennent
+    de l'historique du catalogue (`benchmark_sync.HISTORY_KEY`), la seule trace d'une version retirée.
+    La clé d'une ligne : celle de l'entrée que la source courante lui apparie (son nom dans un banc
+    de la ligne, `*_name`), sinon la ligne elle-même (`model:<clé>`) — `remembered_key`.
+    `catalogue` : les `(model_key, benchmark_meta)` à lire, le catalogue entier par défaut."""
+    from .benchmark_sync import HISTORY_KEY, scale_lineage
+    if catalogue is None:
+        from wama.model_manager.models import AIModel
+        catalogue = AIModel.objects.exclude(benchmark_meta=None).values_list('model_key', 'benchmark_meta')
+    # La colonne COURANTE de chaque classement, par famille : une lignée présente dans deux familles ne
+    # dit pas où ranger sa note retenue — écartée.
+    lineages: Dict[str, Dict[tuple, dict]] = {}
+    for o in live:
+        lineages.setdefault(scale_lineage(o['scale']), {}).setdefault(o['family'], o)
+    current = {k: next(iter(v.values())) for k, v in lineages.items() if len(v) == 1}
+    live_scales = {o['scale'] for o in live}
+    keys_by_scale: Dict[str, set] = {}
+    for o in live:
+        keys_by_scale.setdefault(o['scale'], set()).add(o['key'])
+    rows: Dict[tuple, list] = {}
+    for model_key, meta in catalogue:
+        for scale, note in ((meta or {}).get(HISTORY_KEY) or {}).items():
+            twin = current.get(scale_lineage(scale))
+            if scale in live_scales or twin is None or note.get('value') is None:
+                continue
+            if (note.get('direction') or 'higher') != twin['direction']:
+                continue
+            y = to_logit(note['value'], twin['direction'], twin.get('unit'))
+            if y is None:
+                continue
+            key = remembered_key(model_key, meta, keys_by_scale.get(twin['scale']) or set())
+            rows.setdefault((twin['family'], scale, key), []).append(
+                {'family': twin['family'], 'scale': scale, 'key': key, 'name': model_key,
+                 'value': note['value'], 'direction': twin['direction'], 'y': y,
+                 'unit': twin.get('unit'), 'remembered': True, 'model_keys': [model_key]})
+    out = []
+    for found in rows.values():
+        # La même entrée appariée à plusieurs lignes (la ligne locale et sa jumelle proposée, les
+        # variantes `:free`/`:batch` d'un fournisseur) : une note, si elles la disent toutes.
+        if len({o['value'] for o in found}) == 1:
+            out.append({**found[0], 'model_keys': sorted({k for o in found for k in o['model_keys']})})
+    return out
+
+
+def remembered_key(model_key: str, meta: dict, live_keys: set) -> str:
+    """La clé d'une ligne du catalogue dans une famille : celle de l'entrée que la source lui apparie
+    aujourd'hui (un nom `*_name` d'un de ses bancs, avec ou sans réglage, présent dans la colonne
+    courante), sinon la ligne elle-même — ses variantes de fournisseur (`:free`, `:batch`, `:tee`) en
+    une."""
+    for bench in (meta or {}).get('benchmarks') or []:
+        for field, value in (bench.items() if isinstance(bench, dict) else ()):
+            if field.endswith('_name') and isinstance(value, str):
+                for key in (_entry_key({'name': value}), _entry_key({'name': value}, True)):
+                    if key in live_keys:
+                        return key
+    return 'model:' + re.sub(r':(free|batch|tee)$', '', model_key)
+
+
+def index_observations(cache: str = 'read', missing: Optional[list] = None,
+                       loaded: Optional[dict] = None) -> List[dict]:
+    """Ce que l'indice ajuste : les notes des sources (`observations`) et les notes retenues de leurs
+    versions retirées (`remembered_observations`). Une lecture pour la synchro et le relevé."""
+    live = observations(cache=cache, missing=missing, loaded=loaded)
+    return live + remembered_observations(live)
 
 
 def families(obs: Iterable[dict]) -> Dict[tuple, List[dict]]:
@@ -637,25 +757,62 @@ def entry_capacity(served: dict, source: dict, cat: str, entry: dict) -> Optiona
     note pas (banc signalé ou à part, clé ambiguë, note auto-déclarée)."""
     family = entry_family(source, cat)
     found = served.get(family_label(family)) if family else None
-    key = _entry_key(entry or {})
-    if not found or key not in found['theta']:
+    if not found:
         return None
-    return {'family': family_label(family), 'capacity': round(found['theta'][key], 4),
+    # Le nom sans réglage d'abord ; un réglage noté à part (`observations`), avec le sien.
+    key = next((k for k in (_entry_key(entry or {}), _entry_key(entry or {}, with_setting=True))
+                if k in found['theta']), None)
+    return _capacity(family_label(family), found, key) if key else None
+
+
+def _capacity(label: str, found: dict, key: str) -> dict:
+    return {'family': label, 'capacity': round(found['theta'][key], 4),
             'se': round(found['se'][key], 4), 'range': [round(v, 4) for v in found['range']],
             'drift': round(found.get('drift') or 0.0, 4), 'version': INDEX_VERSION}
+
+
+#: La clé de LIGNE (`benchmark_meta`) des capacités qu'une note RETENUE donne (`remembered_capacities`),
+#: à part des bancs appariés — comme le pont d'une note retirée (`benchmark_sync.BRIDGED_KEY`) : une
+#: ligne qu'aucune source ne note plus n'a plus de banc où la ranger, et c'est elle que la note retenue
+#: sert d'abord (revérification du 2026-12-21).
+REMEMBERED_KEY = 'unified_remembered'
+
+
+def remembered_capacities(served: dict, obs: List[dict]) -> Dict[str, List[dict]]:
+    """`{clé de ligne: [capacités]}` des lignes qu'une note RETENUE place dans une famille servie
+    (`remembered_observations`) — écrites par la synchro sous `REMEMBERED_KEY`, marquées `remembered`
+    avec l'échelle retirée d'où elles viennent (`from_scale`)."""
+    out: Dict[str, List[dict]] = {}
+    for o in obs:
+        if not o.get('remembered'):
+            continue
+        label = family_label(o['family'])
+        found = served.get(label)
+        if not found or o['key'] not in found['theta']:
+            continue
+        for model_key in o.get('model_keys') or []:
+            caps = out.setdefault(model_key, [])
+            if all(c['family'] != label for c in caps):
+                caps.append({**_capacity(label, found, o['key']), 'remembered': True,
+                             'from_scale': o['scale']})
+    return out
 
 
 def current_capacities(model) -> List[dict]:
     """Les capacités que la synchro a écrites dans les bancs d'un modèle (`benchmark_meta
     ['benchmarks'][…]['unified']`, aussi la vue d'une tâche secondaire, `benchmark_sync.TaskNote`), de
-    la version courante seulement, une par famille ; [] pour une note PÉRIMÉE (la règle des étages
-    inter-échelles, `benchmark_sync.is_retired`). La lecture du tirage (`lot_capacities`) et de la fiche
-    de qualité (`quality_facts`)."""
+    la version courante seulement, une par famille ; aucune d'un banc pour une note PÉRIMÉE (la règle
+    des étages inter-échelles, `benchmark_sync.is_retired`). La lecture du tirage (`lot_capacities`) et de la fiche
+    de qualité (`quality_facts`).
+
+    Puis celles d'une note RETENUE (`REMEMBERED_KEY`, 2026-12-21), pour une famille qu'aucun banc
+    apparié ne donne — lues aussi quand la note de la ligne est périmée : elles sont calculées sur la
+    version COURANTE de l'indice, reliée à la retirée par les modèles notés des deux (le cas même de la
+    ligne qu'aucune source ne note plus)."""
     from .benchmark_sync import is_retired
-    if is_retired(model):
-        return []
+    meta = getattr(model, 'benchmark_meta', None) or {}
     out, seen = [], set()
-    for bench in (getattr(model, 'benchmark_meta', None) or {}).get('benchmarks') or []:
+    for bench in ([] if is_retired(model) else meta.get('benchmarks') or []):
         found = bench.get('unified') if isinstance(bench, dict) else None
         # Une capacité par famille (la synchro les écrit TOUTES depuis la revérification du
         # 2026-12-20) ; une seule, sous la forme de la première écriture, se lit pareil.
@@ -663,6 +820,10 @@ def current_capacities(model) -> List[dict]:
             if u.get('version') == INDEX_VERSION and u.get('family') not in seen:
                 seen.add(u.get('family'))
                 out.append(u)
+    for u in meta.get(REMEMBERED_KEY) or []:
+        if u.get('version') == INDEX_VERSION and u.get('family') not in seen:
+            seen.add(u.get('family'))
+            out.append(u)
     return out
 
 

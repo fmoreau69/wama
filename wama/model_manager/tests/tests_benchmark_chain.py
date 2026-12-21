@@ -318,6 +318,32 @@ class StaleBenchmarkTest(_SourcesFactices, TestCase):
         self.assertIn(bs.STALE_KEY, row.benchmark_meta)
         self.assertEqual(['imager:old'], r['kept_stale'])
 
+    def test_a_row_no_source_rates_any_more_gets_its_remembered_capacity(self):
+        """2026-12-21 (Fabien : la note unifiée est « indispensable pour gérer les modèles non mesurés
+        dans wama ») : the row the retired note serves FIRST is the one no source rates any more —
+        written beside its stale note, read by the draw although the note is stale. The revérification
+        of the same day found it computed and never written (the branch left before)."""
+        from wama.model_manager.services import unified_index as ui
+        self._rated('artificial-analysis')
+        cap = {'family': 'text-generation/capacity', 'capacity': -0.9, 'se': 0.04, 'range': [-6.0, 3.0],
+               'drift': 0.1, 'version': ui.INDEX_VERSION, 'remembered': True,
+               'from_scale': 'aa_intelligence_index'}
+        with self._sources({'text-to-image': []}), \
+                patch.object(ui, 'remembered_capacities', return_value={'imager:old': [cap]}):
+            bs.synchronize(dry_run=False)
+        row = AIModel.objects.get(model_key='imager:old')
+        self.assertIn(bs.STALE_KEY, row.benchmark_meta)
+        self.assertEqual([cap], ui.current_capacities(row))
+        # The index not computed this night : kept as it was ; computed and nothing for it : gone.
+        with self._sources({'text-to-image': []}), \
+                patch.object(ui, 'index_observations', side_effect=RuntimeError('down')):
+            bs.synchronize(dry_run=False)
+        self.assertEqual([cap], ui.current_capacities(AIModel.objects.get(model_key='imager:old')))
+        with self._sources({'text-to-image': []}), \
+                patch.object(ui, 'remembered_capacities', return_value={}):
+            bs.synchronize(dry_run=False)
+        self.assertEqual([], ui.current_capacities(AIModel.objects.get(model_key='imager:old')))
+
     def test_counter_proof_a_missing_source_does_not_make_its_value_stale(self):
         self._rated('arena')                       # the fake Arena is unavailable
         with self._sources({'text-to-image': []}):
@@ -388,6 +414,17 @@ class BridgeBetweenVersionsTest(TestCase):
         """Un pont relie deux VERSIONS d'un classement, jamais deux classements (AA → Arena)."""
         histories = [{self.OLD: h[self.OLD], 'arena_elo_text': h[self.NEW]} for h in self._histories(8)]
         self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', histories))
+
+    def test_a_dotted_version_is_a_version_of_the_same_ranking(self):
+        """AA publie `v5.1` (2026-12) : jusqu'au 2026-12-21 la lignée ne retirait que `_v<entier>`,
+        aucune note v5 n'était pontée vers la v5.1."""
+        self.assertEqual('aa_intelligence_index', bs.scale_lineage('aa_intelligence_index_v5.1'))
+        self.assertEqual(bs.scale_lineage(self.NEW), bs.scale_lineage('aa_intelligence_index_v5.1'))
+        histories = [{self.NEW: h[self.OLD], 'aa_intelligence_index_v5.1': h[self.NEW]}
+                     for h in self._histories(8)]
+        bridged = bs.bridge_for(self.NEW, 13.0, 'higher', histories,
+                                current={'aa_intelligence_index_v5.1'})
+        self.assertEqual('aa_intelligence_index_v5.1', bridged['scale'])
 
     def test_a_version_no_source_gives_any_more_is_not_a_target(self):
         self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', self._histories(8),

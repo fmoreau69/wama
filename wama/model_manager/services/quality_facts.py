@@ -118,7 +118,10 @@ def _internal(m, ctx):
 def _unified(m, ctx):
     return [(f"{_family_text(u['family'])} : {_signed(u['capacity'])} ± {float(u['se']):.2f}"
              + (f" (la famille va de {_signed(u['range'][0])} à {_signed(u['range'][1])}, "
-                f"en écarts-types de son ancrage ; indice v{u['version']})" if u.get('range') else ''),
+                f"en écarts-types de son ancrage ; indice v{u['version']})" if u.get('range') else '')
+             + (f" — estimée de sa note {u.get('from_scale') or ''} retirée du classement, reliée à "
+                f"la version courante par les modèles notés des deux"
+                if u.get('remembered') else ''),
              []) for u in current_capacities(m)]
 
 

@@ -7779,3 +7779,44 @@ vitesse apprise ni la dominance. Forme proposée : UNE lecture serveur des faits
 (ordonnés, en clair), servie par l'API de la liste, rendue par la section `kv` de `WamaDetails`, par
 une section de la fiche de la constellation et par `get_ai_model` — plus une coloration « mesuré
 par » (étage qui le classe) dans la constellation, rien d'autre.
+
+✅ **Indice v2 — la famille des LLM servie (2026-12-21)**. Question de Fabien : *« Pourquoi est-on au
+niveau centile alors que ces modèles doivent avoir des notes de benchmark. C'est la note unifiée
+calculée dans wama qui corrige ça »* (qwen3.8 tiré au rang centile, Qwen4 jamais tiré). **Le
+diagnostic, mesuré** : la famille `text-generation/capacity` n'était pas servie parce qu'elle n'avait
+que 18 notes vivantes — (a) `observations()` JETAIT toute entrée dont la clé de base était portée par
+plusieurs réglages (« Claude Opus 5.5 (high) » / « (low) ») : 62 notes d'AA perdues ; (b) les notes de
+la v5 d'AA, retirées à la v5.1, n'entraient nulle part, alors que la moitié des modèles du catalogue
+(dont Qwen4-35B, qwen-3.8-27b d'ILaaS, gemma-4-31b) n'a de note qu'en v5. **Les trois changements**
+(`INDEX_VERSION = 2`) :
+- **les réglages gardés** : une entrée à réglage multiple prend la clé `nom (réglage)`
+  (`_entry_key(with_setting=True)`) au lieu d'être jetée ; un vrai doublon l'est toujours ;
+- **les notes RETENUES** (`remembered_observations`) : la dernière note d'une version retirée
+  (`HISTORY_KEY`, l'historique de la ligne) devient une COLONNE de la famille de la version courante —
+  même lignée (`scale_lineage`, qui lit désormais une version pointée `_v5.1`), clé de l'entrée
+  courante quand le nom concorde, une seule note pour les variantes d'une ligne (et seulement si leurs
+  valeurs concordent), rien pour une lignée présente dans deux familles. L'indice relie la colonne
+  retirée à la courante par les modèles notés des deux (19 en commun, corrélation 0,992) ;
+- **l'ancrage figé des LLM** (`ANCHORS['text-generation/capacity']`, 19 clés).
+Mesuré : 80 notes vivantes + 44 retenues ; servie (107 modèles, dérive 0,10). Capacités :
+Qwen4-35B-xhigh −0,94 ; ILaaS qwen-3.8-27b −1,54 ; ollama qwen3.8 −2,17 ; gemma-4-31b −5,68 (sa note
+v5 = 4,0, suspecte — à relire à la source). **Photo des tirages** (`index_v2_before_1221`, version
+forcée à 1, puis synchro réelle) : 5 484 tirages, **384 changés, 0 disparu**, tous des passages
+VOULUS à l'étage `unified` — qwen3.8 (rang centile) → Qwen4 (indice unifié) sur 180 tirages, gemma-4-31b
+(échelle commune / centile / banc) → qwen-3.8-27b d'ILaaS ou Qwen4 ; 60 tirages neufs sans rapport
+(réglage `describer.translation_model` apparu entre-temps).
+**Où s'écrit la capacité d'une note retenue** (revérification du 2026-12-21, relecteur à contexte
+neuf) : la première écriture la posait DANS les bancs appariés — donc rien pour la ligne qu'aucune
+source ne note plus, celle-là même que la note retenue sert d'abord (sa note est périmée, la branche
+de la synchro sortait avant). Elle vit désormais à côté des bancs, `benchmark_meta[REMEMBERED_KEY]`
+(`unified_remembered`, le patron de `BRIDGED_KEY`), écrite dans les deux branches (gardée telle quelle
+quand l'indice n'a pas été calculé cette nuit), lue par `current_capacities` même pour une note
+périmée, après les capacités des bancs ; la fiche de qualité dit « estimée de sa note <échelle>
+retirée du classement ». Gardes : `tests_unified_index.RememberedNotesTest`,
+`tests_benchmark_chain.StaleBenchmarkTest.test_a_row_no_source_rates_any_more_gets_its_remembered_capacity`.
+La date de SORTIE publiée par AA est gardée au banc (`release_date`), lue par le banc du code (M7).
+⏳ Restes : la provenance d'une note retenue n'est pas relue (celle de la version courante vaut pour
+la lignée) ; une clé `nom (réglage)` pourrait rencontrer un nom de base identique d'un autre modèle
+(non observé) ; la gemma-4-31b à relire.
+⚠ **Relancer gunicorn et les workers** : l'indice v2 est écrit en base, le code en service lit la v1
+— l'étage `unified` y est vide jusqu'à la relance.
