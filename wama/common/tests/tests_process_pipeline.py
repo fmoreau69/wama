@@ -777,6 +777,25 @@ class AProcessSplitFromItsDownstreamTest(WhatALaunchReplaysTest):
         self.assertEqual({'render', 'summary'}, pipeline.refresh(item))
         self.assertEqual(['prep', 'render', 'summary'], _keys(pipeline.steps_to_run(item, 'any')))
 
+    def test_a_setting_added_with_the_split_does_not_undo_the_old_line(self):
+        """2026-12-21 (the « Consigne » taken out of the Imager's generation, with a NEW translator
+        select) : the old render's photo has no translator — it did not exist. A split setting that
+        the origin never watched does not void the line; one it watched still does."""
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('prep', watched=('level', 'translator'), split_from='render'),
+            ProcessSpec('render', depends_on=('prep',), watched=('prompt',)),
+            ProcessSpec('summary', depends_on=('render',), watched=('kind',)),
+        ), label='Demo')
+        item = self._old_card(pipeline)
+        item.translator = 'auto'
+        self.assertEqual(set(), pipeline.refresh(item))
+        item.kind = 'long'
+        self.assertEqual(['summary'], _keys(pipeline.steps_to_run(item, 'any')))
+        rows = {row['key']: row for row in pipeline.card_rows(item, 'any')}
+        self.assertEqual(JOB_SUCCESS, rows['prep']['status'])
+        item.level = False
+        self.assertIn('render', pipeline.refresh(item), 'a setting the origin watched still voids it')
+
     def test_a_line_rendered_after_the_split_holds_nothing(self):
         pipeline, item = self._split(), _Element(level=True, kind='short')
         self._played(pipeline, item, 'render', self._output(f'out{item.pk}.txt', 'A'))

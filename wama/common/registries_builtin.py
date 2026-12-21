@@ -699,10 +699,10 @@ register(Registry(
     description="Les langues que WAMA sert : pour chacune, les tâches dont des modèles la déclarent, "
                 "les réglages des apps qui l'offrent, et les paires de traduction déjà notées. Une "
                 "langue qu'une app offre sans paire notée est à mesurer : c'est ce tableau qui dit "
-                "où l'évaluation de la traduction doit aller. Les modèles qui lisent du texte sans "
-                "déclarer de langue n'y paraissent pas : leur nombre, par tâche, se lit à part "
-                "(`catalog.languages.undeclared`) — un modèle qui ne lit pas de texte (détection, "
-                "agrandissement…) n'a pas de langue à déclarer.",
+                "où l'évaluation de la traduction doit aller. Les modèles qui lisent ou écrivent du "
+                "texte sans déclarer de langue n'y paraissent pas : leur nombre, par tâche, se lit à "
+                "part (`catalog.languages.undeclared`) — un modèle qui ne touche pas au texte "
+                "(détection, agrandissement…) n'a pas de langue à déclarer.",
 ))
 
 

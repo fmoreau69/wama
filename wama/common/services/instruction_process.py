@@ -78,23 +78,32 @@ def _when_targets(app, item):
 
 
 def _generation_model(item, ctx, tgt):
-    """La clé du modèle de génération de CE lancement : celle que le squelette a retenue
-    (`ctx.model_key`), sinon la valeur du select que la cible nomme."""
-    key = getattr(ctx, 'model_key', None) if ctx is not None else None
-    if key:
-        return key
+    """La clé du modèle que la cible vise pour CE lancement : la valeur que le lancement retient
+    pour le select qu'elle nomme (`TaskContext.setting_model` — la clé du squelette pour le select
+    de la card, le tirage retenu pour un autre), sinon la valeur du select."""
     field = tgt.get('model_field')
+    if field and ctx is not None and callable(getattr(ctx, 'setting_model', None)):
+        key = ctx.setting_model(field)
+        if key:
+            return key
     return (getattr(item, field, None) if field else None) or None
 
 
-def _translator(item, ctx, used: list):
+def _translator(item, ctx, used: list, raised: list):
     """Le traducteur, tiré à la demande (`translation_process.translator_for`) : seulement quand
-    la pipeline décide qu'une traduction est due. Installé par la route, nommé à la ligne."""
+    la pipeline décide qu'une traduction est due. Installé par la route, nommé à la ligne.
+    La pipeline de prompts avale ses erreurs (elle sert aussi hors du squelette) : ce que le tirage
+    lève est gardé dans `raised`, que `process_instruction` relève après elle — l'attente d'une
+    installation (`ServiceNotReady`) remonte au squelette, le reste se DIT sur la face."""
     def draw():
         from wama.common.services.translation_process import translator_for
-        field = TRANSLATOR_FIELD if hasattr(item, TRANSLATOR_FIELD) else ''
-        key, designated = translator_for(item, ctx, field)
-        ctx.ensure_model(key, room=False)       # servi hors du worker : Ollama hôte ou distant
+        try:
+            field = TRANSLATOR_FIELD if hasattr(item, TRANSLATOR_FIELD) else ''
+            key, designated = translator_for(item, ctx, field)
+            ctx.ensure_model(key, room=False)   # servi hors du worker : Ollama hôte ou distant
+        except Exception as exc:
+            raised.append(exc)
+            raise
         if key not in used:
             used.append(key)
         return key, designated
@@ -105,10 +114,11 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
     """`({champ: entrée « sent »}, [traducteurs employés])` : chaque consigne déclarée de l'élément,
     traitée pour le modèle de ce lancement. Rien n'est écrit ici (`instruction_step` le garde)."""
     from wama.common.utils.app_metadata import effective_prompt, process_prompt_for
+    from wama.common.utils.task_skeleton import ServiceNotReady
     app = app or ctx.app_id
     user = getattr(item, 'user', None)
-    used = []
-    draw = _translator(item, ctx, used)
+    used, raised = [], []
+    draw = _translator(item, ctx, used, raised)
     out = {}
     for tgt in _when_targets(app, item):
         field = tgt['field']
@@ -120,14 +130,23 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
             model_id=model, enrich=False if already else None,
             glossary=list(getattr(item, 'prompt_keywords', None) or []) or None,
             full=True, translator=draw)
+        waiting = next((exc for exc in raised if isinstance(exc, ServiceNotReady)), None)
+        if waiting is not None:
+            raise waiting                       # le traducteur s'installe : la tâche attend
         routing = res.get('routing') or {}
+        reason = res.get('reason') or ''
+        # Ce qui a empêché la pipeline d'aller au bout se dit — jamais « envoyée telle quelle ».
+        error = (res.get('translation_error')
+                 or (f'traducteur indisponible : {raised[-1]}' if raised else '')
+                 or (reason if reason.startswith('pipeline ignorée') else ''))
+        raised.clear()
         out[field] = {'text': res.get('prompt') if res.get('prompt') is not None else value,
                       'translated': bool(res.get('translated')),
                       'enriched': bool(res.get('enriched')),
                       'from': res.get('input_lang') or '',
                       'to': routing.get('input_pivot') or '',
-                      'reason': res.get('reason') or '',
-                      'error': res.get('translation_error') or '',
+                      'reason': reason,
+                      'error': error,
                       'model': model or '',
                       'translator': res.get('translator') or ''}
     return out, used

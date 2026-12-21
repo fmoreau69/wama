@@ -13,14 +13,16 @@ module les LIT et rend, par langue :
   • `to_measure` — vrai quand une app l'offre et qu'aucune paire mesurée ne la touche : ce que
     l'évaluation de la traduction doit couvrir (« une évaluation sur toutes les langues gérées »).
 
-Et `undeclared()` : par tâche, les modèles disponibles qui LISENT du texte et ne déclarent AUCUNE
-langue — le trou que le tableau ne montre pas de lui-même (mesuré le jour de l'écriture : 431
-modèles de génération de texte). Un modèle qui ne lit pas de texte (détection, segmentation,
-agrandissement…) n'a pas de langue à déclarer pour sa consigne — il n'y est pas compté (2026-12-21,
-Fabien : « tous les modèles ne fonctionnent pas forcément avec du texte et n'ont donc pas besoin de
-traduction »). Ce qu'il LIT se prend de sa déclaration d'entrées (`modalities`, `inputs_required`,
-`inputs_optional`), que celle de sa tâche comble (`model_manager.models.default_inputs_for`) — la
-lecture de l'appariement entrée ↔ modèle, jamais une liste de tâches. Lecture seule ; aucune table.
+Et `undeclared()` : par tâche, les modèles disponibles dont la langue COMPTE — ils lisent ou
+écrivent du texte — et qui ne déclarent AUCUNE langue : le trou que le tableau ne montre pas de
+lui-même (mesuré le jour de l'écriture : 431 modèles de génération de texte). Un modèle qui ne
+touche pas au texte (détection, segmentation, agrandissement…) n'a pas de langue à déclarer — il
+n'y est pas compté (2026-12-21, Fabien : « tous les modèles ne fonctionnent pas forcément avec du
+texte et n'ont donc pas besoin de traduction »). Ce qu'il LIT se prend de sa déclaration d'entrées
+(`modalities`, `inputs_required`, `inputs_optional`), que celle de sa tâche comble
+(`model_manager.models.default_inputs_for`) — la lecture de l'appariement entrée ↔ modèle ; ce
+qu'il ÉCRIT, du tag de pipeline de sa tâche (`writes_text`). Jamais une liste de tâches. Lecture
+seule ; aucune table.
 """
 from __future__ import annotations
 
@@ -51,9 +53,30 @@ def reads_text(caps: dict, task: str) -> bool:
             or bool(TEXT_INPUTS & set(read['inputs_required']) | TEXT_INPUTS & set(read['inputs_optional'])))
 
 
+#: Les tags de PIPELINE Hugging Face dont le RÉSULTAT est un texte (en plus de `<x>-to-text`).
+TEXT_RESULT_TAGS = frozenset({'automatic-speech-recognition', 'translation', 'text-generation'})
+
+
+def writes_text(task: str) -> bool:
+    """Le RÉSULTAT de la tâche est-il un texte (transcription, OCR, légende, traduction) ? Lu au
+    tag de pipeline Hugging Face de la tâche (`model_manager.models.TASK_TO_PLATFORM_TAGS`), la
+    déclaration de ce que la tâche fait (revérification du 2026-12-21 : ne compter que la lecture
+    sortait la transcription et l'OCR, dont la langue est le cœur)."""
+    from wama.model_manager.models import TASK_TO_PLATFORM_TAGS, canonical_task
+    value = canonical_task(task)
+    tag = next((tags[0] for known, tags in TASK_TO_PLATFORM_TAGS.items()
+                if known.value == value), None) or ''
+    return tag.endswith('-to-text') or tag in TEXT_RESULT_TAGS
+
+
+def handles_language(caps: dict, task: str) -> bool:
+    """La langue compte-t-elle pour ce modèle ? Il lit du texte, ou il en écrit."""
+    return reads_text(caps, task) or writes_text(task)
+
+
 def _catalog() -> tuple:
-    """(`{langue: Counter(tâche)}`, `Counter(tâche)` des modèles qui lisent du texte sans langue
-    déclarée) — les modèles DISPONIBLES du catalogue."""
+    """(`{langue: Counter(tâche)}`, `Counter(tâche)` des modèles dont la langue compte — ils lisent
+    ou écrivent du texte — sans langue déclarée) — les modèles DISPONIBLES du catalogue."""
     from wama.model_manager.models import AIModel
     declared, missing = defaultdict(Counter), Counter()
     for caps, model_type in AIModel.objects.filter(is_available=True).values_list(
@@ -61,7 +84,7 @@ def _catalog() -> tuple:
         caps = caps or {}
         task = str(caps.get('task') or model_type or '?')
         codes = _codes(caps.get('languages') or caps.get('language'))
-        if not codes and reads_text(caps, task):
+        if not codes and handles_language(caps, task):
             missing[task] += 1
         for code in set(codes):
             declared[code][task] += 1

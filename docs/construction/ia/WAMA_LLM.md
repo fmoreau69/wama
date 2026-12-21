@@ -1723,7 +1723,22 @@ antérieur). ⚠ Ses modèles GÉNÉRÉS n'ont pas les fonctions de module de la
 (`get_model_resolution_config`, `get_recommended_resolutions`, `get_video_resolution`) : aucun
 module servi de la jumelle ne les lit (le juge `_lost_model_members_read` l'a vérifié), mais ses
 tests COPIÉS (l'oracle de convergence, hors de la suite complète) les cherchent — 85 rouges le
-soir même, dont la plupart viennent de ses `tasks`/`views` générés d'avant (noms privés de la glu). ⏳ L'assistant : la même pipeline, aujourd'hui appelée pour un modèle LOCAL seul
+soir même, dont la plupart viennent de ses `tasks`/`views` générés d'avant (noms privés de la glu).
+**Revérification du même soir (relecteur neuf)** — corrigé : (1) un traducteur en cours
+d'installation était AVALÉ par la pipeline de prompts (son `try` englobe le tirage) : la Consigne
+passait « envoyée telle quelle » sans attendre ; elle relève désormais ce que le tirage lève —
+`ServiceNotReady` remonte au squelette (la tâche attend l'installation), toute autre erreur et une
+pipeline ignorée se DISENT sur la face ; (2) le modèle visé par une cible est celui que le lancement
+retient pour SON select (`TaskContext.setting_model(model_field)`), plus la clé de la card pour
+toute cible ; (3) gardes au COMMUN : `tests_translator.InstructionBrickTest` (attente, erreur dite,
+select de la cible, texte gardé réservé à son modèle, trace préservée) et
+`AProcessSplitFromItsDownstreamTest` (un réglage ajouté avec le détachement ne défait pas l'ancienne
+ligne) — cinq contre-épreuves rouges. ⏳ Restent : un refus de traduction envoie la consigne telle
+quelle et la Consigne reste réussie (la Traduction, elle, échoue) — garder l'image plutôt que de
+bloquer la génération est à TRANCHER (Fabien) ; sur une card rendue AVANT la Consigne, changer le
+traducteur ne change rien tant que la génération ne se rejoue pas (sa photo ne le porte pas) ; au
+portage de l'anonymizer, `keep_processed_prompt` (concepts) et `keep_sent` écrivent la même entrée
+de `prompt_trace` — le premier la remplace entière : les réunir alors. ⏳ L'assistant : la même pipeline, aujourd'hui appelée pour un modèle LOCAL seul
 (`assistant_engine._prepare_local_model`).
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV

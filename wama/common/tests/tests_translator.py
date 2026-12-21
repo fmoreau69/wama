@@ -140,6 +140,93 @@ class PromptLanguageIsDetectedTest(SimpleTestCase):
         self.assertIn('refusé', out['translation_error'])
 
 
+class InstructionBrickTest(SimpleTestCase):
+    """The common « Consigne » brick (`instruction_process`, 2026-12-21), on any app that declares a
+    prompt target — its contract held here, not in the first adopter's tests (reverification of
+    the same day : a translator still installing was swallowed by the prompt pipeline, and the face
+    said « envoyée telle quelle »)."""
+
+    class _Item:
+        pk = 7
+        prompt = 'un chat noir'
+        prompt_trace = None
+        translation_model = 'auto'
+        objects = mock.MagicMock()
+
+    class _Ctx:
+        app_id = 'demo_app'
+        model_key = 'demo:engine'
+        console = None
+
+        def __init__(self, ensure=None, selects=None):
+            self._ensure, self._selects = ensure, selects or {}
+
+        def setting_model(self, field):
+            return self._selects.get(field, self.model_key)
+
+        def ensure_model(self, key, room=True):
+            if self._ensure:
+                raise self._ensure
+
+    _TARGET = [{'field': 'prompt', 'kind': 'generative', 'model_field': 'model'}]
+
+    @staticmethod
+    def _pipeline(app, field, value, *, translator=None, **kw):
+        """The prompt pipeline as it behaves : the translator drawn only when a translation is due,
+        and any error swallowed into `reason` (`prompt_pipeline.process_prompt`)."""
+        try:
+            key, _designated = translator()
+            return {'prompt': f'[{key}] {value}', 'translated': True, 'input_lang': 'fr',
+                    'routing': {'input_pivot': 'en'}, 'translator': key}
+        except Exception as e:
+            return {'prompt': value, 'reason': f'pipeline ignorée ({e})', 'input_lang': 'fr'}
+
+    def _process(self, ctx, item=None):
+        from wama.common.services import instruction_process
+        with mock.patch('wama.common.utils.app_metadata.prompt_targets', return_value=self._TARGET), \
+                mock.patch('wama.common.utils.app_metadata.process_prompt_for',
+                           side_effect=self._pipeline), \
+                mock.patch('wama.common.services.translation_process.translator_for',
+                           return_value=('demo:translator', False)):
+            return instruction_process.process_instruction(item or self._Item(), ctx)
+
+    def test_a_translator_still_installing_makes_the_step_wait(self):
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        with self.assertRaises(ServiceNotReady):
+            self._process(self._Ctx(ensure=ServiceNotReady('installing')))
+
+    def test_a_translator_that_cannot_serve_is_said_not_sent_silently(self):
+        sent, used = self._process(self._Ctx(ensure=RuntimeError('refused by the route')))
+        self.assertIn('refused by the route', sent['prompt']['error'])
+        self.assertEqual(('un chat noir', False, []),
+                         (sent['prompt']['text'], sent['prompt']['translated'], used))
+
+    def test_the_target_model_is_the_one_the_launch_retains_for_its_select(self):
+        sent, used = self._process(self._Ctx(selects={'model': 'demo:retained'}))
+        self.assertEqual(('demo:retained', ['demo:translator']), (sent['prompt']['model'], used))
+
+    def test_the_kept_prompt_serves_only_the_model_it_was_made_for(self):
+        from wama.common.services import instruction_process
+        item = self._Item()
+        item.prompt_trace = {'prompt': {'enriched': True,
+                                        'sent': {'text': 'a black cat', 'model': 'demo:engine'}}}
+        with mock.patch('wama.common.utils.app_metadata.process_prompt_for',
+                        return_value='inline') as pipeline:
+            self.assertEqual('a black cat', instruction_process.prompt_for_model(
+                'demo_app', item, 'prompt', 'demo:engine'))
+            pipeline.assert_not_called()
+            self.assertEqual('inline', instruction_process.prompt_for_model(
+                'demo_app', item, 'prompt', 'demo:other'))
+
+    def test_keeping_what_was_sent_leaves_the_rest_of_the_trace(self):
+        from wama.common.services import instruction_process
+        item = self._Item()
+        item.prompt_trace = {'prompt': {'enriched': True, 'keywords': ['chat']}}
+        instruction_process.keep_sent(item, {'prompt': {'text': 'a black cat'}})
+        self.assertEqual({'enriched': True, 'keywords': ['chat'], 'sent': {'text': 'a black cat'}},
+                         item.prompt_trace['prompt'])
+
+
 class _User:
     is_authenticated = True
 

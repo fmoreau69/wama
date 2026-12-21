@@ -4051,16 +4051,20 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      Garde : `tests_measures.LanguagesRegistryTest`. ⏳ Les constantes de backends et le socle de
      confidentialité ne sont pas lus (pas de déclaration commune) ; le pivot des paires à ajouter au
      banc (fr↔L ? en↔L ?) est une décision.
-     ✅ **Le soir même, `undeclared()` ne compte plus que les modèles qui LISENT du texte** (Fabien :
+     ✅ **Le soir même, `undeclared()` ne compte plus que les modèles dont la langue compte** (Fabien :
      « tous les modèles ne fonctionnent pas forcément avec du texte […] comme les modèles de
      l'anonymizer ») : ce qu'un modèle lit se prend de sa déclaration d'entrées, comblée par celle de
      sa tâche (`languages.reads_text`, `default_inputs_for` — consigne `prompt`, contenu `work_text`,
      modalité `text`). Mesuré sur la base : **538 → 443** ; sortis, 95 modèles qui ne lisent pas de
      texte (détection 27, segmentation 8, agrandissement 7, OCR 6…). Garde :
-     `LanguagesRegistryTest.test_a_model_that_reads_no_text_needs_no_language`. ⚠ La langue de la
-     SORTIE (transcription, OCR, légende) n'y est pas : la table des tâches ne déclare que les
-     entrées. Et 4 lignes sans tâche (`diffusion`, `speech`, `vision` : le type tient lieu de tâche)
-     ne sont jugées ni dans un sens ni dans l'autre.
+     `LanguagesRegistryTest.test_a_model_that_neither_reads_nor_writes_text_needs_no_language`.
+     → **Corrigé à la revérification du même soir** : ne compter que la LECTURE sortait l'OCR, la
+     transcription et la légende, dont la langue est le cœur (relecteur neuf). Ce qu'un modèle ÉCRIT
+     se lit au tag de pipeline Hugging Face de sa tâche (`languages.writes_text`,
+     `TASK_TO_PLATFORM_TAGS` : `*-to-text`, `automatic-speech-recognition`, `translation`,
+     `text-generation`) ; `handles_language` = lit OU écrit du texte. Remesuré : **452** (dont
+     génération de texte 432, OCR 6, plongements 4, texte → image 3 ; aucune transcription sans
+     langue). ⚠ L'identification de langue n'a pas de tag de pipeline : elle n'est pas comptée.
      🔎 **D'où viendraient les langues des modèles distants** (question de Fabien, même jour) — mesuré
      sur les 431 modèles de conversation sans langue : aucun fournisseur ne les publie par son API
      (OpenRouter, Anthropic, Albert, ILaaS : identité, contexte, prix ; jamais les langues). La seule

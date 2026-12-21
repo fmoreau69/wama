@@ -432,17 +432,29 @@ class LanguagesRegistryTest(TestCase):
         self.assertIn('fr', found, 'codes are read in lower case')
         self.assertGreaterEqual(languages.undeclared().get('text-generation', 0), 1)
 
-    def test_a_model_that_reads_no_text_needs_no_language(self):
+    def test_a_model_that_neither_reads_nor_writes_text_needs_no_language(self):
         """2026-12-21 (Fabien : « les modèles de l'anonymizer n'ont pas besoin de traduction ») : a
         detector reads an image — its silence on languages is no gap. What a model reads comes from
         its declared inputs, completed by its task's (`default_inputs_for`) : a detector that a
-        prompt drives (SAM3-like, `inputs_optional`) reads text."""
+        prompt drives (SAM3-like, `inputs_optional`) reads text. And what it WRITES counts too
+        (reverification of the same day) : a transcriber or an OCR reads no text, yet its language
+        is its core — read from its task's pipeline tag. Counted against the catalog of the moment,
+        so another seeded model cannot blur it."""
         from wama.common.catalog import languages
-        self.assertNotIn('detect', languages.undeclared())
-        self.assertFalse(languages.reads_text({}, 'detect'))
+        before = languages.undeclared()
+        _model('test:mute-detector-2', 'detect')
+        _model('test:mute-ocr', 'ocr')
+        _model('test:mute-asr', 'transcription')
+        after = languages.undeclared()
+        self.assertEqual(before.get('detect', 0), after.get('detect', 0))
+        self.assertEqual(before.get('ocr', 0) + 1, after.get('ocr', 0))
+        self.assertEqual(before.get('transcription', 0) + 1, after.get('transcription', 0))
+        self.assertFalse(languages.handles_language({}, 'detect'))
         self.assertTrue(languages.reads_text({'inputs_optional': ['prompt']}, 'detect'))
         self.assertTrue(languages.reads_text({}, 'text-to-image'))
         self.assertTrue(languages.reads_text({}, 'text-to-speech'))
+        self.assertTrue(languages.writes_text('captioning'))
+        self.assertFalse(languages.writes_text('upscale'))
 
     def test_it_is_a_derived_registry_that_counts_its_languages(self):
         from wama.common import registries
