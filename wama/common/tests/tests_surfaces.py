@@ -290,7 +290,8 @@ class RegistryTest(SimpleTestCase):
         self.assertIn('bottom = Math.max(bottom, child.offsetTop + child.offsetHeight + marginBelow(child));',
                       layout)
         self.assertIn('for (var e = el; e; e = e.lastElementChild) {', layout)
-        self.assertIn('if (n.id && frames[n.id]) refit(frames[n.id]);', layout)
+        # (a tab group's panel follows its SHOWN brick, 2026-12-21)
+        self.assertIn('if (n.id && frames[n.id]) refit(frames[shownOfPanel(n.id)]);', layout)
         from wama.common.surfaces import SURFACES
         self.assertFalse([s for found in SURFACES.values() for s in found.slots
                           if 'fit' in s.to_dict()], 'la règle ne se déclare pas par emplacement')
@@ -711,14 +712,14 @@ class SurfaceLayoutTest(TestCase):
 
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'stacks': {},
-                          'removed': [],
+                          'tabs': {}, 'removed': [],
                           'added': [], 'stored': False}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
         res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
-                          'stacks': {}, 'removed': [],
+                          'stacks': {}, 'tabs': {}, 'removed': [],
                           'added': [], 'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
@@ -727,7 +728,7 @@ class SurfaceLayoutTest(TestCase):
         from wama.common.surface_views import _layout_of
         from wama.common.surfaces import surface
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'stacks': {},
-                          'removed': [],
+                          'tabs': {}, 'removed': [],
                           'added': [], 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
     def test_a_place_that_does_not_say_its_unit_is_read_in_twelfths(self):
@@ -774,7 +775,7 @@ class SurfaceLayoutTest(TestCase):
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
-                          'stacks': {}, 'removed': [],
+                          'stacks': {}, 'tabs': {}, 'removed': [],
                           'added': [], 'stored': True}, self._config(self.user)['layout'])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
@@ -932,42 +933,59 @@ class SurfaceLayoutTest(TestCase):
         writing = _js('common/js/surfaces/brick-playback-writing.js')
         self.assertIn("rowWidth: '17rem'", writing, 'a menu does not need the whole row')
 
-    def test_dragging_a_panel_to_an_edge_goes_through_the_common_gestures(self):
+    def test_dragging_a_panel_goes_through_the_common_gestures(self):
         """2026-10-27, Fabien: « par simple drag&drop aux extrémités de la zone centrale, on
         visualise directement si l'élément va se fixer ». The pointer is followed by the common
-        brick (`WamaGestures.track`: the page panel's drag is gridstack's, the pinned one's is
-        ours), never by listeners of the kernel's own; every cue is drawn INSIDE the frame; a drop
-        goes through the very gestures of the menus."""
+        brick (`WamaGestures.track`: the page panel's drag is gridstack's, the pinned one's and a
+        tab's are ours), never by listeners of the kernel's own; every cue is drawn INSIDE the
+        frame; a drop goes through the very gestures of the menus.
+        2026-12-21 (Fabien, ONE drop grammar, aligned on Adobe Premiere, `WAMA_VOLETS §3-ter`) : a
+        title SUPERPOSES, a joined seam inserts, the side of a pinned panel puts beside — and a page
+        EDGE no longer pins (pinning is the title's pin, an explicit gesture)."""
         engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
-        # the page panel's pointer, in the engine; the row grip (2026-10-28) and the pinned panel's
-        # drag, common to every engine since 2026-12-15 (`WamaLayout.edges`)
-        self.assertEqual(1, engine.count('global.WamaGestures.track('))
+        # the page panel's pointer and a tab's drag out of its group (2026-12-21), in the engine;
+        # the row grip (2026-10-28) and the pinned panel's drag, common to every engine since
+        # 2026-12-15 (`WamaLayout.edges`)
+        self.assertEqual(2, engine.count('global.WamaGestures.track('))
         self.assertEqual(2, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
                     "addEventListener('touchmove'", "addEventListener('touchstart'"):
             self.assertNotIn(raw, engine)
             self.assertNotIn(raw, common)
-        for cue in ('frame.appendChild(zone)', 'frame.appendChild(dropHint)', 'frame.appendChild(dropChip)'):
+        for cue in ('frame.appendChild(dropHint)', 'frame.appendChild(dropChip)'):
             self.assertIn(cue, common, 'a cue never goes under the header, the footer or a panel')
         # `settleDrop` (2026-12-05): what a drop does, for a panel of the page and for a brick of the
         # palette alike.
         self.assertIn('settleDrop(d);', common.split('function endDrop()', 1)[1].split('\n        }\n', 1)[0])
         self.assertIn('settleDrop(d);', common.split('function dragIn(', 1)[1].split('\n        }\n', 1)[0])
         drop = common.split('function settleDrop(d)', 1)[1].split('\n        }\n', 1)[0]
-        for gesture in ('host.nest(t.other, d.key, t.place)', 'host.moveTo(d.key, t)',
-                        'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)',
-                        'Docks.put(layout.docked, d.key, t.edge)', 'Docks.without(layout.docked, d.key)'):
+        for gesture in ('host.superpose(t.other, d.key, t.index, t.place)', 'host.moveTo(d.key, t)',
+                        'host.insert(d.key, t.plan)',
+                        'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)', 'Docks.without(layout.docked, d.key)'):
             self.assertIn(gesture, drop)
+        # Counter-proof : a drop no longer pins to an edge, nor piles (`nest` is the menu's).
+        for gone in ('Docks.put(layout.docked, d.key, t.edge))', 'host.nest('):
+            self.assertNotIn(gone, drop)
+        target = common.split('function dropTarget(x, y, key)', 1)[1].split('\n        }\n', 1)[0]
+        for gone in ("kind: 'edge'", "kind: 'stack'", 'EDGE_ZONE', 'Empiler'):
+            self.assertNotIn(gone, target)
+        self.assertNotIn('wama-dock-zone', common)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
         self.assertIn("onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });", engine)
-        self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, nest: stacking.join, moveTo: moveTo,',
-                      engine)
+        self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose, '
+                      'moveTo: moveTo,', engine)
         # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel or a pile in a zone
         self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,', engine)
-        self.assertIn('Layout.fillNest(content, list, function (id) { return frames[id].section; });', engine)
+        self.assertIn('Layout.fillNest(content, list, sectionOf);', engine)
+        # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
+        # interface keeps ; the engine puts a group in a zone.
+        self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, tabs: buildTabs, quietly: quietly,',
+                      engine)
+        for gone in ('function superpose(', 'function insertTabs(', 'function cleanTabs('):
+            self.assertNotIn(gone, engine, 'one home for a tab group')
         for gone in ('function join(', 'function detach(', 'function moveInStack(', 'function entriesOf('):
             self.assertNotIn(gone, engine, 'one home for a pile')
         self.assertIn('dragIn: pins.dragIn,', engine)
@@ -977,11 +995,13 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('.wama-dock-row.is-shared > .grid-stack-item.is-fit { flex: 0 0 var(--wama-fit-width); }',
                       css, 'alone on its row, it fills it')
         self.assertIn("row.classList.toggle('is-shared', count > 1)", common)
-        # 2026-10-28, Fabien: stack IN THE PAGE by dragging a title onto a title, then pin the pile
-        # in one gesture. The target is the TITLE (the grid pushes the hovered panel aside), found
-        # where it is or where it WAS when the gesture began, and the pile lands at that place.
-        self.assertIn('var title = pageTitleUnder(x, y, key);', common)
+        # 2026-10-28, Fabien: a title dropped onto a title, IN THE PAGE (it stacked ; it SUPERPOSES
+        # since 2026-12-21). The target is the TITLE (the grid pushes the hovered panel aside), found
+        # where it is or where it WAS when the gesture began, and the group lands at that place —
+        # as the pile of the menu does.
+        self.assertIn('var title = titleUnder(x, y, key);', common)
         self.assertIn('var then = (dropping && dropping.titles) || [];', common)
+        self.assertIn('var where = at && at.grid === tt.grid ? at : tt.at;', common)
         self.assertIn('var where = at && at.grid === ta.grid ? at : ta.at;', common)
 
     def test_a_pinned_row_takes_its_first_panel_size_and_resizes_in_place(self):
@@ -1028,6 +1048,45 @@ class SurfaceLayoutTest(TestCase):
                     {'objects': 'actions'}, ['objects']):
             self.assertEqual(400, self._post({'stacks': bad}).status_code, bad)
 
+    def test_superposed_panels_are_kept_with_their_open_tab(self):
+        """2026-12-21, marche 3 (Fabien : superposer en onglets, à la place que montre le trait, la
+        brique lâchée au premier plan) : the tabs of one panel in their order, its head first — the
+        head carries the place and the pin, like a pile's — and the open tab, a READING preference
+        kept with the layout. ⚠ Superposing is not nesting (Fabien, 2026-12-15) : a brick is in one
+        pile OR one group, never both."""
+        self.client.force_login(self.user)
+        res = self._post({'slots': None, 'tabs': {'objects': {'ids': ['objects', 'actions', 'gone'],
+                                                              'active': 'actions'}},
+                          'docked': {'bottom': [['objects']], 'top': [['actions']]}})
+        self.assertEqual(200, res.status_code, res.content)
+        layout = res.json()['layout']
+        self.assertEqual({'objects': {'ids': ['objects', 'actions'], 'active': 'actions'}}, layout['tabs'],
+                         'an undeclared brick is forgotten, the open tab kept')
+        self.assertEqual({'bottom': [['objects']]}, layout['docked'], 'the group is pinned, not a tab')
+        self.assertEqual({}, layout['stacks'])
+        self.assertEqual(layout['tabs'], self._config(self.user)['layout']['tabs'])
+        # An open tab the group does not hold goes back to the first ; one brick is not a group.
+        self.assertEqual({'objects': {'ids': ['objects', 'actions'], 'active': 'objects'}}, self._post(
+            {'tabs': {'objects': {'ids': ['objects', 'actions'], 'active': 'gone'}}}).json()['layout']['tabs'])
+        self.assertEqual({}, self._post({'tabs': {'objects': {'ids': ['objects']}}}).json()['layout']['tabs'])
+        # The page that keeps a group is arranged, and says it superposed them.
+        from wama.common.utils.volet import is_arranged, layout_changes
+        from wama.common.surfaces import declared_layout, surface
+        grouped = dict(declared_layout(), tabs={'objects': {'ids': ['objects', 'actions'], 'active': 'objects'}})
+        self.assertTrue(is_arranged(grouped))
+        said = {c['key']: c['names'] for c in layout_changes(surface('anonymizer', 'review'), grouped)}
+        self.assertEqual(1, len(said['superposed']))
+        self.assertNotIn('stacked', said)
+        # Refused : a brick in two groups, in a pile AND a group, an inconsistent head, illegible.
+        pile = [{'id': 'objects', 'h': 3}, {'id': 'actions', 'h': 2}]
+        for bad in ({'tabs': {'objects': {'ids': ['objects', 'actions']}, 'image': {'ids': ['image', 'actions']}}},
+                    {'stacks': {'objects': pile}, 'tabs': {'image': {'ids': ['image', 'actions']}}},
+                    {'tabs': {'image': {'ids': ['objects', 'actions']}}},
+                    {'tabs': {'objects': ['objects', 'actions']}},
+                    {'tabs': {'objects': {'ids': ['objects', 'actions'], 'active': 3}}},
+                    {'tabs': ['objects']}):
+            self.assertEqual(400, self._post(bad).status_code, bad)
+
     def test_the_weights_of_a_stack_follow_the_height_of_its_panel(self):
         """`WamaLayout.scaleWeights` in V8, on the SERVED file: the share of each brick is kept when
         the panel was resized, one row at least. Common to every engine since 2026-12-15
@@ -1048,8 +1107,10 @@ class SurfaceLayoutTest(TestCase):
                           [{'id': 'a', 'h': 2}, {'id': 'b', 'h': 1}], 'a', None,
                           # a brick in one pile only, a pile of two at least, an unknown brick out
                           {'a': [{'id': 'a'}, {'id': 'b'}]}], scaled)
-        # the engines read the pile a brick is in from the interface, never their own loop
-        self.assertIn('function groupOf(id) { return Layout.groupOf(layout.stacks, id); }', _js(LAYOUT_JS))
+        # the engines read the pile — or the tab group, 2026-12-21 — a brick is in from the
+        # interface, never their own loop
+        self.assertIn('function groupOf(id) { return Layout.groupOf(layout.stacks, id) || '
+                      'Layout.tabGroupOf(layout.tabs, id); }', _js(LAYOUT_JS))
         self.assertIn('function stackOf(id) { return Layout.groupOf(state.stacks, id); }',
                       _js('common/js/wama-dock-layout.js'))
 
@@ -1257,6 +1318,78 @@ class LayoutInterfaceTest(SimpleTestCase):
         # Which tab is shown is a reading state, not a layout.
         self.assertTrue(self._call(engine, f'{L}.same({{tabs:["t","u"],active:"t"}}, {L}.fromDock({tabs}))'))
 
+    def test_a_tab_group_is_made_by_the_interface_and_put_down_by_the_engine(self):
+        """Marche 3 (2026-12-21, Fabien's drop grammar aligned on Adobe Premiere) : dropped on a
+        title, a brick SUPERPOSES at the place the line shows and comes to the front ; a tab leaves
+        its group, changes place in it, is shown — even frozen, it is a reading. The interface keeps
+        the order, the open tab and the head the pinning follows (`WamaLayout.superposing`) ; the
+        engine only puts a brick alone or a group down. Played on a fake engine : no library."""
+        engine = self._v8()
+        engine.eval('''
+            var places = {t: {x: 0, y: 0, w: 12, h: 3, grid: "g"}, u: {x: 0, y: 3, w: 12, h: 2, grid: "g"},
+                          v: {x: 12, y: 0, w: 6, h: 4, grid: "g"}};
+            var said = [], kept = 0;
+            var layout = {stacks: {p: [{id: "p", h: 1}, {id: "q", h: 1}]}, tabs: {}, docked: {bottom: [["t"]]},
+                          frozen: false};
+            function put(id, at, grid) { places[id] = {x: at.x, y: at.y, w: at.w, h: at.h, grid: grid}; }
+            var tabs = window.WamaLayout.superposing({
+                layout: layout,
+                placeOf: function (key) { return places[key] || null; },
+                take: function (key) {
+                    var p = places[key]; delete places[key];
+                    return {at: {x: p.x, y: p.y, w: p.w, h: p.h}, grid: p.grid};
+                },
+                solo: function (id, at, grid) { said.push("solo " + id + " " + at.y + "+" + at.h); put(id, at, grid); },
+                tabs: function (group, at, grid) {
+                    said.push("tabs " + group.ids.join(",") + " " + group.active + " " + at.y + "+" + at.h);
+                    put(group.ids[0], at, grid);
+                },
+                shown: function (key) { said.push("shown " + layout.tabs[key].active); },
+                quietly: function (fn) { fn(); },
+                retabbed: function () { kept += 1; },
+            });
+            function state() {
+                return JSON.parse(JSON.stringify({tabs: layout.tabs, docked: layout.docked, said: said, kept: kept}));
+            }
+            var steps = [];
+            steps.push(tabs.superpose("t", "u", 0));            // u before t : u is the head now
+            steps[0] = state();
+            tabs.superpose("u", "v", 1); steps.push(state());   // v between u and t
+            steps.push(tabs.can("u", "p"));                     // a pile is not a tab
+            tabs.show("t"); steps.push(state());
+            tabs.reorder("t", 0); steps.push(state());          // t back to the front
+            tabs.leave("u"); steps.push(state());
+            layout.frozen = true;
+            tabs.leave("v"); tabs.show("v"); steps.push(state());
+        ''')
+        joined, inserted, pile, shown, reordered, left, frozen = self._call(engine, 'steps')
+        self.assertEqual({'u': {'ids': ['u', 't'], 'active': 'u'}}, joined['tabs'], 'dropped first, in front')
+        self.assertEqual({'bottom': [['u']]}, joined['docked'], 'the pinning follows the head')
+        self.assertEqual(['tabs u,t u 0+3'], joined['said'], 'the group takes the target place')
+        self.assertEqual({'u': {'ids': ['u', 'v', 't'], 'active': 'v'}}, inserted['tabs'])
+        self.assertFalse(pile)
+        self.assertEqual({'u': {'ids': ['u', 'v', 't'], 'active': 't'}}, shown['tabs'])
+        self.assertEqual('shown t', shown['said'][-1])
+        self.assertEqual(2, shown['kept'], 'showing a tab does not regroup')
+        self.assertEqual({'t': {'ids': ['t', 'u', 'v'], 'active': 't'}}, reordered['tabs'])
+        self.assertEqual({'bottom': [['t']]}, reordered['docked'])
+        # u leaves : it takes a place of its own just under the group, at the group's height.
+        self.assertEqual({'t': {'ids': ['t', 'v'], 'active': 't'}}, left['tabs'])
+        self.assertEqual('solo u 3+3', left['said'][-1])
+        self.assertEqual(4, left['kept'])
+        # Frozen : nothing regroups, but the open tab is still chosen (a reading).
+        self.assertEqual(left['tabs']['t']['ids'], frozen['tabs']['t']['ids'])
+        self.assertEqual('v', frozen['tabs']['t']['active'])
+        self.assertEqual(4, frozen['kept'])
+        # The pure rules : the line's place is read in the group BEFORE, a brick already there
+        # moves ; the kept groups are cleaned like the server's (`surfaces._clean_tabs`).
+        L = 'window.WamaLayout'
+        self.assertEqual(['a', 'c', 'b'], self._call(engine, f'{L}.insertTabs(["a","b","c"], ["c"], 1)'))
+        self.assertEqual(['b', 'a', 'c'], self._call(engine, f'{L}.insertTabs(["a","b","c"], ["a"], 2)'))
+        self.assertEqual({'a': {'ids': ['a', 'b'], 'active': 'a'}}, self._call(
+            engine, f'{L}.cleanTabs({{a: {{ids: ["a","b","gone"], active: "gone"}}, c: {{ids: ["c","b"]}},'
+                    f' d: {{ids: ["d","p"]}}}}, {{a:1, b:1, c:1, d:1, p:1}}, {{p: "p"}})'))
+
     def test_a_zone_is_drawn_out_of_a_tree_and_the_shape_is_unique(self):
         engine = self._v8()
         L = 'window.WamaLayout'
@@ -1357,11 +1490,20 @@ class LayoutInterfaceTest(SimpleTestCase):
         # headed by the first one still there (the grid's own rule, `buildAll`) — none is lost.
         self.assertEqual(['centre=rows(columns(a,b),nest(t,u))', 'panel=rows(p1,p2)'],
                          read('{slots:null,stacks:{gone:[{id:"gone",h:2},{id:"t",h:2},{id:"u",h:2}]}}'))
-        # Counter-proofs : what the single column of the panel cannot hold side by side, or a
-        # superposition the format cannot keep yet, is SAID.
+        # A SUPERPOSITION is kept since the marche 3 (2026-12-21, `tabs`, the open tab included) :
+        # out and back, the same tabs, pinned with their head ; nothing flattened.
+        grouped = ('{slots:null,tabs:{t:{ids:["t","u"],active:"u"}},docked:{top:[["t"]]}}')
+        self.assertEqual(['centre=columns(a,b)', 'panel=rows(p1,p2)', 'top=tabs(t,u)'], read(grouped))
+        back = self._call(engine, f'(function () {{ var d = {L}.fromStored({grouped}, {S}); '
+                                  f'return {L}.toStored(d, {S}, function (id) {{ return {{w: 12, h: 3}}; }}, {grouped}); }})()')
+        self.assertEqual({'t': {'ids': ['t', 'u'], 'active': 'u'}}, back['layout']['tabs'])
+        self.assertEqual({}, back['layout']['stacks'], 'a superposition is never kept as a pile')
+        self.assertEqual([], back['flattened'])
+        # Counter-proof : what the single column of the panel cannot hold side by side is SAID.
         lossy = self._call(engine, f'{L}.toStored({{zones:{{panel:{{columns:[{{brick:"p1"}},{{brick:"p2"}}]}},'
                                    f'centre:{{tabs:["t","u"],active:"u"}}}},edges:{{}}}}, {S}, function () {{ return {{w:1,h:2}}; }})')
-        self.assertEqual(['t', 'p1'], lossy['flattened'])
+        self.assertEqual(['p1'], lossy['flattened'])
+        self.assertEqual({'t': {'ids': ['t', 'u'], 'active': 'u'}}, lossy['layout']['tabs'])
 
     def test_both_engines_describe_themselves_and_give_themselves_to_the_interface(self):
         """Each engine READS itself (`describe`) and is the page's layout for the interface
@@ -1418,12 +1560,14 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertTrue(out['page'])
         self.assertEqual([True, True, False, True, True], out['allows'])
         # The grid engine reads the same rule for what it SHOWS : the cross, the pin, the drag and
-        # the handles, the titles another panel nests into — and its list says each brick's flags.
+        # the handles, the titles another panel superposes onto (2026-12-21 : a title drop
+        # superposes) — and its list says each brick's flags.
         grid = _js(LAYOUT_JS)
         for shown in ("Layout.allows(frames[id] && frames[id].slot, gesture)",
                       "if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark'",
                       "!lets(id, 'pin')", "if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }",
-                      "if (!lets(other, 'nest')) return;",
+                      "|| !lets(other, 'superpose')) return;",
+                      "if (tabbed && lets(id, 'unnest'))",
                       # the « Empiler » menu offers only panels that let themselves be nested, and
                       # a brick that cannot move has no tool to climb, sink or leave its pile
                       "k !== key && shownOf(k) && lets(k, 'nest')",
@@ -1562,7 +1706,9 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([], out['roomy'])
         layout = _js(LAYOUT_JS)
         for shown in ("(list ? Layout.bandsOf(list, height, follows)",
-                      ": Layout.reduces(height, follows(key)) ? [key] : [])",
+                      # a tab group : only the shown brick has a height, the panel's (2026-12-21)
+                      "var one = layout.tabs[key] ? shownTab(key) : key;",
+                      ": Layout.reduces(height, follows(one)) ? [one] : [])",
                       "frames[id].section.classList.toggle('is-reduced', !!reduced[id]);",
                       "frames[slot.id] = rec;\n            watchBand(el);",
                       "shells[list[0].id] = el;\n            watchBand(el);",
@@ -1588,7 +1734,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([True, True, False, False, False], out)
         layout = _js(LAYOUT_JS)
         for shown in ("if (Layout.narrows(content ? content.clientWidth : 0)) {",
-                      "(list ? list.map(function (e) { return e.id; }) : [key])",
+                      # a pile or a tab group narrows whole (`membersOf`, 2026-12-21)
+                      "membersOf(key).forEach(function (id) { narrow[id] = true; });",
                       "frames[id].section.classList.toggle('is-narrow', !!narrow[id]);",
                       ".forEach(function (id) { if (!narrow[id]) reduced[id] = true; });",
                       "reopened.forEach(refit);",
@@ -1789,7 +1936,8 @@ class LayoutInterfaceTest(SimpleTestCase):
 
     #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
-    DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow']
+    DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow',
+                 'superpose', 'showTab']
 
     def test_every_engine_offers_the_whole_contract_or_says_what_it_lacks(self):
         """The interface declares the CONTRACT of an engine (`WamaLayout.CONTRACT`) : read, keep,
@@ -1807,8 +1955,10 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
         for gesture, inner in (('moveGesture', 'moveTo(key'), ('nestGesture', 'join(own, key)'),
-                               ('unnestGesture', 'detach(id)'), ('pinGesture', 'pins.pin('),
-                               ('removeGesture', 'removeBrick(id)')):
+                               ('unnestGesture', 'detach(id)'), ('unnestGesture', 'tabbing.leave(id)'),
+                               ('pinGesture', 'pins.pin('), ('removeGesture', 'removeBrick(id)'),
+                               ('superposeGesture', 'tabbing.superpose(own, key, index)'),
+                               ('showTabGesture', 'tabbing.show(id)')):
             body = grid[grid.index('function %s(' % gesture):]
             self.assertIn(inner, body[:body.index('\n        }\n')], gesture)
 

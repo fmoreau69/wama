@@ -375,7 +375,7 @@ def is_arranged(layout: dict) -> bool:
     """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
     retirée compte : seule la grille sait la garer."""
     return not (layout.get('frozen') and not layout.get('slots') and not layout.get('stacks')
-                and not layout.get('docked') and not layout.get('removed')
+                and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
                 and not layout.get('added'))
 
 
@@ -752,8 +752,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     Fabien : voir le détail des modifications) : `base`, la déclarée à défaut — le défaut de la page
     (`default_layout`) pour dire si elle est disposée, l'origine pour une tuile (`origin_changes`). `[{key, label, names, facet}]`, dans
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
-    au centre, épinglées, désépinglées, empilées, et le cadenas laissé ouvert. Vide : rien ne
-    change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
+    au centre, épinglées, désépinglées, empilées, superposées en onglets, et le cadenas laissé
+    ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
     from wama.common.surfaces import ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout
     base = base or declared_layout()
@@ -788,7 +788,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     # l'était) — celles hors de la plus longue suite d'ordre commune. Une brique épinglée à un
     # bord, ou rangée sous la tête d'une pile, n'a plus de place à elle.
     pinned = {i for rows in (layout.get('docked') or {}).values() for row in rows for i in row}
-    stacked_under = {m['id'] for group in (layout.get('stacks') or {}).values() for m in group[1:]}
+    stacked_under = ({m['id'] for group in (layout.get('stacks') or {}).values() for m in group[1:]}
+                     | {i for group in (layout.get('tabs') or {}).values() for i in group['ids'][1:]})
     moved = []
     for zone in ('grid', 'panel'):
         both = [i for i in now if now[i].get('zone', 'grid') == zone
@@ -806,6 +807,11 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
         return {tuple(m['id'] for m in group) for group in (kept.get('stacks') or {}).values()
                 if len(group) > 1}
 
+    def superposed(kept):
+        """Les groupes d'onglets : leurs briques, dans l'ordre (l'onglet ouvert n'en est pas)."""
+        return {tuple(group['ids']) for group in (kept.get('tabs') or {}).values()
+                if len(group['ids']) > 1}
+
     def said_pins(found):
         return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
 
@@ -821,6 +827,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('undocked', 'Désépinglées', said_pins(pins(base) - pins(layout))),
              ('stacked', 'Empilées', [' + '.join(title(i) for i in group)
                                       for group in sorted(piles(layout) - piles(base))]),
+             ('superposed', 'Superposées', [' | '.join(title(i) for i in group)
+                                            for group in sorted(superposed(layout) - superposed(base))]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
               if layout.get('frozen') is False else []))
     # `facet` : la facette de la tuile (`data-f-<facet>`), dont l'inspecteur de registre redit le
@@ -929,7 +937,7 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
     # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
     payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'stacks',
-                                           'removed', 'added')}
+                                           'tabs', 'removed', 'added')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:

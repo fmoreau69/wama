@@ -2357,8 +2357,8 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | A23 | Largeur propre déclarée par une brique épinglée (`rowWidth`, par exemple 17rem pour `playback_writing`) | BL:855-861 ; SURF:739-743 ; `brick-playback-writing.js:212` | déclarée | aucune relevée | non | non |
 | A24 | Une brique peut refuser l'épingle (`dockable:false`) ou ne proposer que certains bords (`dockEdges`) | BL:519-527, BL:572-581 ; `brick-media-transport.js:249` | déclarée | aucune relevée | non | non |
 | A25 | Bords latéraux grisés quand l'écran est étroit | BL:589-621 | — | `common.surface_stack` (téléphone) | partiel | non |
-| A26 | Glisser un panneau vers un bord : zones de dépôt (`EDGE_ZONE` 56, `EDGE_FIRST` 16), repère, puce de bord | BL:1008-1023, BL:1113-1179, BL:1262-1274 ; CSS:118-133 | compte | TS `test_dragging_a_panel_to_an_edge_goes_through_the_common_gestures` (820) ; `_DROP_SHOWN_JS` ; `common.surface_stack` (vers le bord du haut) | oui (`dragstart` / `dragstop`, classe `ui-draggable-dragging` en BL:1088, pointeur suivi par `WamaGestures.track`) | partiel : repères natifs de dockview, mais pas les bords de la PAGE |
-| A27 | Cible de dépôt calculée : bord, rester, empiler, à côté, et empiler sur un titre de la page (`STACK_HOLD` 24) | BL:1033-1112 | compte | `common.surface_stack` (empiler par le titre, empiler au centre) | oui | partiel : glisser au centre d'un groupe = superposer en onglets |
+| A26 | Glisser un panneau vers un bord : zones de dépôt (`EDGE_ZONE` 56, `EDGE_FIRST` 16), repère, puce de bord — **RETIRÉ le 2026-12-21** (grammaire unique de Fabien : un bord de la page n'épingle plus, l'épingle du titre seule ; zones et bandes retirées de `WamaLayout.edges` et de `wama-surface.css`) | BL:1008-1023, BL:1113-1179, BL:1262-1274 ; CSS:118-133 | compte | TS `test_dragging_a_panel_goes_through_the_common_gestures` (ex-`…_to_an_edge_…`) ; `_DROP_SHOWN_JS` ; `common.surface_stack` (vers le bord du haut) | oui (`dragstart` / `dragstop`, classe `ui-draggable-dragging` en BL:1088, pointeur suivi par `WamaGestures.track`) | partiel : repères natifs de dockview, mais pas les bords de la PAGE |
+| A27 | Cible de dépôt calculée : bord, rester, empiler, à côté, et empiler sur un titre de la page (`STACK_HOLD` 24) — **changé le 2026-12-21** : superposer sur un titre ou un onglet (trait d'insertion), frontière jointe, à côté ; le centre ne fait rien, un bord de la page n'épingle plus (`WamaLayout.edges`, `dropTarget`) | BL:1033-1112 | compte | `common.surface_stack` (superposer par le titre, ouvrir un onglet, sortir, bord de la page, centre) | oui | partiel : glisser au centre d'un groupe = superposer en onglets |
 | A28 | Glisser un panneau épinglé par son titre pour le ramener dans la page | BL:1276-1295 | compte | `common.surface_stack` (« vers la page ») | partiel | non |
 | A29 | « Dans la page » : désépingler un panneau, ou tous (`undock`, `undockAll`) | BL:929-942 | compte | `common.surface_stack` (« Dans la page ») | oui (`makeWidget`) | non |
 | A30 | Empiler : plusieurs briques dans UN panneau, l'une SOUS l'autre, qui se partagent sa hauteur (par le menu) | BL:346-448, BL:623-630 ; S:1394-1432 | compte (`stacks {tête: [{id, h}]}`) | TS `test_stacked_panels_are_kept_as_one_panel` (878) ; `_STACK_STATE_JS` ; `common.surface_stack` (empiler par le menu) | partiel (le panneau est un élément de gridstack ; `getRow()` lu par UIS) | partiel : la pile devient des ONGLETS (DL:180-222), ce qui change le comportement |
@@ -2421,7 +2421,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | B9 | Niveau unité ou projet pour un agencement, et ses valideurs (Q1 à Q3) | DOC:1692-1698 |
 | B10 | Interface de toute une APP, qui regroupe les agencements de ses pages, et qui renvoie à un profil de réglages (une référence, jamais une copie) | DOC:1638-1639 |
 | B11 | Profil de surcouches : les couches dessinées par-dessus l'image, déclarées et gardées par compte | DOC:1787-1823 |
-| B12 | Vocabulaire des gestes : placer à côté (sur un bord ou une frontière), superposer (au centre, en onglets, qui remplace « empiler »), réduire (en bande de titre), figer | DOC:1874-1887 |
+| B12 | Vocabulaire des gestes : placer à côté (sur un bord ou une frontière), superposer (au centre, en onglets, qui remplace « empiler »), réduire (en bande de titre), figer — **révisé le 2026-12-21** (grammaire unique de Fabien, alignée sur Adobe Premiere, bloc « Marche 3 » de §3-ter) : on superpose en visant le TITRE (l'onglet), plus le centre ; le centre d'une brique simple ne fait rien, celui d'une brique composée rejoue les mêmes gestes un niveau plus bas (marche 4) ; un bord de la page n'épingle plus — ✅ superposer livré le 2026-12-21 | DOC:1874-1887 |
 | B13 | Modèle sans espace vide : réduire une brique élargit sa voisine, lâcher sur une frontière insère entre deux, c'est-à-dire un ARBRE DE PARTAGES (avis unanime du concile) | DOC:1888-1893, DOC:2011-2017 |
 | B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
 | B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
@@ -2888,7 +2888,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
 - **Ordre du chantier** (validé) :
   1. la hauteur par nature (ci-dessous) ;
   2. les frontières jointes et la réduction en bande ;
-  3. superposer en onglets ;
+  3. superposer en onglets (✅ 2026-12-21, bloc « Marche 3 » en fin de section) ;
   4. les volets en briques composées, épinglables à tout bord par le cadre existant (sous le
      centre, leurs sections côte à côte, comme Ableton) ; la bande remplace le repli ;
   5. le cadre d'une app publiée (en-tête et pied masqués, déclaré par la page — la page entière
@@ -3413,6 +3413,94 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     le rend toujours rouge (contre-épreuve).
   - ⏳ Le moteur dockview (en attente) ne lit pas la disposition gardée ; ses hauteurs déclarées
     suivent la rangée du jour.
+
+- ✅ **MARCHE 3 — UNE SEULE GRAMMAIRE DE GLISSER-DÉPOSER, ET SUPERPOSER EN ONGLETS — livré le
+  2026-12-21.** Demande de Fabien, avant d'écrire la marche : *« je vois une divergence et je propose
+  d'unifier le fonctionnement drag&drop […] Le geste doit être universel et logique partout […] C'est
+  le fonctionnement d'agencement d'Adobe Premiere […] On ne réinvente rien, on aligne sur un geste
+  logique et universel d'agencement »* ; la grammaire ci-dessous lui a été présentée, puis il a lancé
+  l'implémentation (prise comme validée, et dit comme tel).
+  - **La divergence de départ** (mesurée dans `WamaLayout.edges`) : le même lâcher sur un titre
+    EMPILAIT (une brique sous l'autre), le centre d'un panneau épinglé empilait aussi, et un bord de
+    la page ÉPINGLAIT (bandes de 56 px). Trois gestes implicites, dont deux sans rapport avec les
+    onglets que B12 annonçait.
+  - **La comparaison avec Adobe** (Premiere Pro, After Effects, Bridge, Encore, Premiere Elements :
+    la même mécanique de panneaux ; pages d'aide d'Adobe refusées aux lectures automatiques — points
+    tirés de leurs extraits de recherche, recoupés entre produits) :
+    - déposer sur l'onglet ou la barre d'onglets d'un groupe l'y ajoute (« zone de dépôt » au
+      centre ou sur la barre selon la version) ; un trait montre où l'onglet s'insère ;
+    - déposer sur un bord INTÉRIEUR d'un panneau en crée un nouveau à côté (le groupe se partage) ;
+    - la barre de séparation entre deux groupes les redimensionne (chez nous : la frontière jointe,
+      marche 2) ;
+    - tirer un onglet par son nom le sort du groupe ; tirer l'espace vide de la barre (la
+      « poignée » du groupe) déplace le groupe entier ;
+    - un panneau ne se FIXE pas d'un glisser : flotter / ancrer est un choix explicite du menu du
+      panneau ;
+    - un groupe peut s'afficher en onglets ou empilé en accordéon (« Panel Group Settings › Stacked
+      Panel Group », After Effects et Premiere) — une OPTION d'affichage, pas un autre geste.
+    dockview (la maquette en attente) suit la même grammaire (onglet, barre, quatre bords et centre
+    d'un groupe).
+  - **La grammaire de WAMA** (révise B12) :
+    1. **onglet sur onglet = superposer** : à la place que montre le TRAIT d'insertion (moitié gauche
+       d'un onglet : avant lui ; droite : après), et la brique lâchée passe au premier plan ;
+    2. **bord intérieur d'une brique = imbriquer** dans une nouvelle brique parente, du côté visé —
+       c'est la brique composée, **marche 4** (pas livré) ;
+    3. **frontière jointe = interposer** (✅ marche 2, `seam`) ;
+    4. **près d'un bord libre = magnétisme** (✅ marche 2) ;
+    5. **figer = un geste explicite** : l'épingle du titre (menu, permise figée) ou le défaut que la
+       page déclare. **Un bord de la page ne fige plus** (`REMOVAL_LEDGER R312`) ;
+    6. **le centre d'une brique simple ne fait rien** — la pastille dit « Visez son titre pour
+       superposer, un bord pour poser à côté » ; le centre d'une brique COMPOSÉE rejouera les mêmes
+       gestes un niveau plus bas (récursion, marche 4).
+    Et de Premiere : l'espace vide de la barre d'onglets déplace le groupe entier ; un groupe
+    s'affiche en onglets en haut (défaut), plus tard en onglets à gauche (le menu d'une app, B16) ou
+    en accordéon — options d'affichage, ⏳.
+  - **Superposer en onglets, ce qui est livré** :
+    - forme gardée **`tabs`** `{tête: {ids: [id, …], active: id}}`, à côté de `stacks` et jamais
+      mêlée (Fabien, 2026-12-15 : une pile ne devient jamais un groupe d'onglets) ; le serveur la
+      nettoie (`surfaces._clean_tabs` : brique non déclarée oubliée, groupe d'une brique défait,
+      onglet ouvert inconnu → le premier ; refus 400 d'une brique dans deux groupes, ou dans une pile
+      ET un groupe, d'une tête incohérente) ; `declared_layout`, `is_arranged`, `layout_changes`
+      (« Superposées ») et `_keep_bricks` la portent ;
+    - la règle vit dans l'INTERFACE, commune à tout moteur (`WamaLayout.superposing` :
+      `superpose`, `show`, `reorder`, `leave`, `dissolveAll` ; fonctions pures `insertTabs`,
+      `cleanTabs`, `tabGroupOf`) ; l'épinglage suit la TÊTE du groupe (`Docks.renamed`) ; l'onglet
+      ouvert est une préférence de LECTURE, choisie figée aussi ; le vocabulaire (`{tabs, active}`,
+      `fromStored` / `toStored`) garde désormais une superposition au lieu de l'aplatir ;
+    - le moteur gridstack pose le groupe (`buildTabs` : une barre d'onglets qui est la poignée du
+      groupe, une seule section montrée) ; la hauteur du panneau suit la nature de la brique MONTRÉE
+      (`shownTab`, `refit`, bandes) ; un onglet se tire hors du groupe (`dragTabs`, le chemin du
+      glisser de la palette) ou s'y replace ; l'outil « Sortir cet onglet du groupe » ; « Par
+      défaut » défait les groupes ; gestes nommés `superpose` et `showTab` (`CONTRACT`, porte
+      `movable`) ;
+    - l'aide du cadenas (`surfaces.LAYOUT_HELP`) dit la grammaire.
+  - **Prouvé** : V8 `LayoutInterfaceTest.test_a_tab_group_is_made_by_the_interface_and_put_down_by_the_engine`,
+    le format gardé (aller-retour avec l'onglet ouvert), serveur
+    `SurfaceLayoutTest.test_superposed_panels_are_kept_with_their_open_tab`, la grammaire
+    `test_dragging_a_panel_goes_through_the_common_gestures` (aucune cible `edge` ni `stack`), le
+    contrat des moteurs (`DOCK_GAPS` += `superpose`, `showTab`). **Contre-épreuves ROUGES** (mutation
+    en processus, rien d'écrit) : une brique admise dans une pile ET un groupe ; le serveur qui oublie
+    les groupes ; la brique lâchée qui ne passe pas au premier plan ; l'onglet ouvert perdu au format
+    gardé ; la place d'insertion lue sans retirer la brique déjà dans le groupe. Scénarios, sur un
+    worktree de HEAD + ces seuls fichiers (l'arbre portait la migration non jouée d'une autre session,
+    `anonymizer` 0055, qui fait échouer tout témoin) : **les sept verts** — `surface_stack` **26/26**
+    (superposer par le titre, cliquer un onglet, « Sortir », un bord de la page qui n'épingle pas, le
+    centre d'un panneau épinglé qui ne fait rien), `centre_layout` 52/52, `surface_layout` 10/10,
+    `surface_palette` 12/12, `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 8/8.
+  - **Restes** :
+    - ⏳ non joués au navigateur : tirer un onglet hors du groupe ou à une autre place PAR LE
+      GLISSER (l'outil « Sortir » l'est), tirer le groupe par l'espace vide de sa barre ;
+    - ⏳ une pile n'entre pas dans un groupe ni l'inverse (les piles disparaissent avec la brique
+      composée, marche 4) ; superposer dans un panneau épinglé à une pile est refusé ;
+    - ⏳ les options d'affichage d'un groupe (onglets à gauche, accordéon) ;
+    - ⏳ le moteur dockview (en attente) n'offre ni `superpose` ni `showTab` (`DOCK_GAPS`), et ne lit
+      pas `tabs` ;
+    - ⏳ l'assistant DIT la grammaire (`tool_api.get_page_bricks` lit `LAYOUT_HELP`) et garde les
+      groupes quand il ajoute ou retire une brique (`volet._keep_bricks` porte `tabs`), mais n'a aucun
+      outil pour les gestes eux-mêmes — déplacer, épingler, imbriquer, superposer, ouvrir un onglet ;
+      ses outils d'agencement sont la lecture, les touches, ajouter / retirer une brique, remettre à
+      zéro, proposer / partager / adopter (`tool_api.py:953-1248`) : à verser au chantier API
+      (`WAMA_HARNESS §9`).
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

@@ -136,23 +136,17 @@
 .wama-dock-row > .grid-stack-item > .grid-stack-item-content {
   position: absolute; inset: 0; border-radius: 0; box-shadow: 0 0 .75rem rgba(var(--wama-overlay-rgb), .25);
 }
-/* GLISSER-DÉPOSER vers les bords (2026-10-27) : pendant qu'on glisse un panneau, les bandes des
-   bords s'éclairent (celle qui épinglerait, plus fort), un repère montre le panneau où l'on
-   empilerait ou la moitié où l'on poserait à côté, et une pastille DIT ce que fera le lâcher.
+/* GLISSER-DÉPOSER (2026-10-27 ; grammaire unique le 2026-12-21, `WAMA_VOLETS §3-ter`) : pendant
+   qu'on glisse un panneau, un repère montre la moitié où l'on poserait à côté, la place qu'il
+   prendrait entre deux frontières, ou le TRAIT où l'onglet s'insérerait, et une pastille DIT ce que
+   fera le lâcher. Les bords de la page ne s'éclairent plus : ils n'épinglent plus d'un glisser.
    Tous dans le cadre : rien ne se dessine sous l'en-tête, le pied ou un volet. */
-.wama-dock-zone, .wama-dock-hint, .wama-dock-chip { position: absolute; pointer-events: none; display: none; }
-.wama-dock-frame.is-dropping .wama-dock-zone:not(.is-off),
+.wama-dock-hint, .wama-dock-chip { position: absolute; pointer-events: none; display: none; }
 .wama-dock-frame.is-dropping .wama-dock-hint.is-shown,
 .wama-dock-frame.is-dropping .wama-dock-chip { display: block; }
-.wama-dock-zone { z-index: 2; background: rgba(var(--wama-accent-rgb), .07);
-  border: 1px dashed rgba(var(--wama-accent-rgb), .45); border-radius: .4rem; }
-.wama-dock-zone.is-active { background: rgba(var(--wama-accent-rgb), .25); border-style: solid; }
-.wama-dock-zone[data-edge="top"] { top: 0; left: 0; right: 0; height: 56px; }
-.wama-dock-zone[data-edge="bottom"] { bottom: 0; left: 0; right: 0; height: 56px; }
-.wama-dock-zone[data-edge="left"] { top: 0; bottom: 0; left: 0; width: 56px; }
-.wama-dock-zone[data-edge="right"] { top: 0; bottom: 0; right: 0; width: 56px; }
 .wama-dock-hint { z-index: 3; background: rgba(var(--wama-accent-rgb), .2);
   border: 2px solid var(--wama-accent); border-radius: .4rem; }
+.wama-dock-hint.is-line { background: var(--wama-accent); border: none; border-radius: 2px; }
 .wama-dock-chip { z-index: 4; padding: .15rem .55rem; font-size: .75rem;
   white-space: nowrap; border-radius: 1rem; background: var(--wama-accent); color: var(--wama-text-on-bright); }
 .wama-dock-row > .grid-stack-item.is-dragging { opacity: .55; }
@@ -171,6 +165,21 @@
 .wama-brick-section { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .wama-brick-stack-shell .wama-brick-section { flex-basis: 0; }
 .wama-brick-stack-shell .wama-brick-section + .wama-brick-section { border-top: 1px solid var(--wama-edit-border); }
+/* Briques SUPERPOSÉES en onglets (2026-12-21, marche 3) : une barre d'onglets — son espace vide est
+   la poignée du groupe entier —, une seule section montrée, dont le titre garde ses outils sans son
+   nom (l'onglet le dit). Figée aussi, la barre reste : on y choisit ce qu'on lit. */
+.wama-brick-tabbar { display: flex; align-items: flex-end; gap: .15rem; padding: .2rem .4rem 0; flex: 0 0 auto;
+  overflow-x: auto; scrollbar-width: none; }
+.wama-surface-page.is-frozen .wama-brick-tabbar, .wama-centre-grid.is-frozen .wama-brick-tabbar,
+.wama-surface-panel.is-frozen .wama-brick-tabbar { display: flex; padding: .2rem .4rem 0; }
+.wama-brick-tab { border: 1px solid transparent; border-bottom: none; border-radius: .35rem .35rem 0 0;
+  background: transparent; color: var(--wama-edit-muted); font-size: .76rem; font-weight: 600;
+  padding: .15rem .6rem; white-space: nowrap; cursor: pointer; }
+.wama-brick-tab:hover { color: var(--wama-edit-brick-text); }
+.wama-brick-tab.is-active { color: var(--wama-edit-brick-text); border-color: var(--wama-edit-border);
+  background: rgba(var(--wama-accent-rgb), .08); }
+.wama-brick-tabs .wama-brick-section.is-tab-hidden { display: none; }
+.wama-brick-tabs .wama-brick-section > .wama-brick-head > .wama-brick-title { visibility: hidden; }
 .wama-brick-stack-tools { display: inline-flex; align-items: center; gap: .15rem; }
 .wama-brick-stack-tools:empty { display: none; }
 .wama-surface-page.is-frozen .wama-brick-stack-tools, .wama-centre-grid.is-frozen .wama-brick-stack-tools,

@@ -846,14 +846,27 @@ _SAFE_AREA_JS = """() => {
 _FRAME_BOX_JS = """() => { const r = document.querySelector('.wama-dock-frame').getBoundingClientRect();
     return {x: r.left, y: r.top, w: r.width, h: r.height}; }"""
 
-#: Ce que montre un glisser en cours : la bande de bord active, le repère, la pastille.
+#: Ce que montre un glisser en cours : le repère (un TRAIT d'insertion pour superposer en onglets,
+#: depuis le 2026-12-21), la pastille. Les bandes de bord ne s'éclairent plus : un bord n'épingle
+#: plus d'un glisser.
 _DROP_SHOWN_JS = """() => {
     const f = document.querySelector('.wama-dock-frame');
-    const active = f.querySelector('.wama-dock-zone.is-active');
     const hint = f.querySelector('.wama-dock-hint'), chip = f.querySelector('.wama-dock-chip');
-    return {dropping: f.classList.contains('is-dropping'), zone: active ? active.dataset.edge : '',
+    return {dropping: f.classList.contains('is-dropping'),
             hint: !!hint && getComputedStyle(hint).display !== 'none',
+            line: !!hint && hint.classList.contains('is-line'),
             chip: chip && getComputedStyle(chip).display !== 'none' ? chip.textContent : ''}; }"""
+
+#: Un groupe d'onglets à l'écran (marche 3, 2026-12-21) : ses onglets, l'ouvert, les sections
+#: montrées — une seule.
+_TABS_SHOWN_JS = """(key) => {
+    const el = document.querySelector('.grid-stack-item.wama-brick-tabs[data-panel="' + key + '"]');
+    if (!el) return null;
+    const active = el.querySelector('.wama-brick-tab.is-active');
+    return {tabs: [...el.querySelectorAll('.wama-brick-tab')].filter(t => !t.hidden).map(t => t.dataset.tab),
+            active: active ? active.dataset.tab : '',
+            shown: [...el.querySelectorAll('.wama-brick-section')].filter(s => s.offsetHeight > 0)
+                .map(s => s.dataset.slot)}; }"""
 
 #: Marque une section (titre + corps d'une brique) pour vérifier ensuite que c'est la MÊME.
 _MARK_SECTION_JS = """(id) => {
@@ -946,24 +959,40 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         page.evaluate(_MARK_SECTION_JS, first)
         title = page.evaluate(_MARK_SECTION_JS, second)
 
-        # EMPILER DANS LA PAGE par le TITRE (2026-10-28, Fabien : « créer un empilement de briques
-        # […] au lieu de figer puis empiler ») : glisser le titre d'un panneau sur celui d'un autre
-        # les empile là, à la place qu'avait la cible quand on l'a visée — la pile s'épingle
-        # ensuite d'un seul geste. Puis « Détacher » rend l'état d'avant au reste du scénario.
+        # SUPERPOSER EN ONGLETS par le TITRE (marche 3, 2026-12-21 — la grammaire unique de Fabien,
+        # alignée sur Adobe Premiere ; jusque-là le même lâcher EMPILAIT, 2026-10-28) : glisser le
+        # titre d'un panneau sur celui d'un autre, dans sa moitié droite, l'y range en onglet APRÈS
+        # lui, à la place qu'avait la cible quand on l'a visée, au premier plan. Un clic sur un
+        # onglet l'ouvre ; « Sortir » rend l'état d'avant au reste du scénario.
         head = page.locator(f'.wama-brick-section[data-slot="{first}"] > .wama-brick-head').first.bounding_box()
-        shown = drag(second, (head['x'] + head['width'] * 0.4, head['y'] + head['height'] / 2))
-        kept, now = settle('empiler par le titre'), state()
+        shown = drag(second, (head['x'] + head['width'] * 0.75, head['y'] + head['height'] / 2))
+        kept, now = settle('superposer par le titre'), state()
         origin = ((before.get('slots') or {}).get(first)
                   or next({'x': s.x, 'y': s.y} for s in surface.slots if s.id == first))
         place = (kept.get('slots') or {}).get(first) or {}
-        verdict(shown.get('hint') and 'Empiler' in shown.get('chip', '')
+        tabs = page.evaluate(_TABS_SHOWN_JS, first)
+        verdict(shown.get('line') and 'Superposer' in shown.get('chip', '')
                 and (now['panels'].get(first) or {}).get('sections') == [first, second]
-                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second]
+                and (kept.get('tabs') or {}).get(first) == {'ids': [first, second], 'active': second}
+                and not kept.get('stacks')
+                and tabs == {'tabs': [first, second], 'active': second, 'shown': [second]}
                 and (place.get('x'), place.get('y')) == (origin['x'], origin['y']),
-                f"glisser un titre sur un titre de la page : empilés à la place de la cible "
-                f"({shown}, {kept.get('stacks')}, place {place} / {origin})")
+                f"glisser un titre sur un titre de la page : superposés en onglets, à la place de la "
+                f"cible, le lâché au premier plan ({shown}, {kept.get('tabs')}, {tabs}, place {place} / "
+                f"{origin})")
+        page.locator(f'.wama-brick-tab[data-tab="{first}"]').first.click()
+        kept = settle('ouvrir un onglet')
+        tabs = page.evaluate(_TABS_SHOWN_JS, first)
+        verdict(tabs and tabs['active'] == first and tabs['shown'] == [first]
+                and (kept.get('tabs') or {}).get(first, {}).get('active') == first,
+                f"cliquer un onglet l'ouvre, gardé avec la disposition ({tabs}, {kept.get('tabs')})")
+        page.locator(f'.wama-brick-tab[data-tab="{second}"]').first.click()
+        settle('ouvrir l’autre onglet')
         press(second, 'fa-object-ungroup')
-        settle('détacher')
+        kept, now = settle('sortir du groupe'), state()
+        verdict(not kept.get('tabs') and (now['panels'].get(first) or {}).get('sections') == [first]
+                and (now['panels'].get(second) or {}).get('sections') == [second],
+                f"« Sortir » : chaque brique reprend un panneau à elle ({kept.get('tabs')})")
         press(first, 'fa-layer-group')
         pick(title)
         kept, now = settle(), state()
@@ -1159,18 +1188,19 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"la ligne défaite, la pile reprend sa hauteur : la bande se rouvre "
                 f"({back.get('sections')}, réduites {back.get('reduced')}, {back.get('heights')})")
 
-        # Le GLISSER-DÉPOSER (2026-10-27, Fabien : « par simple drag&drop aux extrémités de la
-        # zone centrale, on visualise directement si l'élément va se fixer ») : les mêmes gestes
-        # que les menus, à la souris — au bord, à côté, rendu à la page, empilé.
+        # Le GLISSER-DÉPOSER (2026-10-27) : les mêmes gestes que les menus, à la souris — à côté,
+        # rendu à la page. ⚠ Depuis le 2026-12-21 (grammaire unique, Fabien) un BORD DE LA PAGE
+        # n'épingle plus : il pose le panneau dans la page, comme ailleurs ; épingler est le geste
+        # explicite de l'épingle du titre.
         frame = lambda: page.evaluate(_FRAME_BOX_JS)
         f = frame()
-        shown = drag(third, (f['x'] + f['w'] / 2, f['y'] + 8))
-        kept, now = settle('glisser au bord du haut'), state()
-        verdict(shown.get('dropping') and shown.get('zone') == 'top' and 'haut' in shown.get('chip', '')
-                and (now['panels'].get(third) or {}).get('docked') == 'top'
-                and kept.get('docked') == {'top': [[third]], 'bottom': [[first]]},
-                f"glisser au bord : la bande du haut s'éclaire, la pastille le dit, lâché il s'y "
-                f"épingle ({shown}, {kept.get('docked')})")
+        shown = drag(third, (f['x'] + 8, f['y'] + f['h'] * 0.5))
+        kept, now = settle('glisser au bord de la page'), state()
+        verdict(shown.get('dropping') and 'pingl' not in shown.get('chip', '')
+                and not (now['panels'].get(third) or {}).get('fixed') and not kept.get('tabs')
+                and kept.get('docked') == {'bottom': [[first]]},
+                f"glisser au bord de la page : rien ne s'épingle, le panneau reste dans la page "
+                f"({shown}, {kept.get('docked')})")
         box = now['panels'][first]['rect']
         shown = drag(third, (box[2] - (box[2] - box[0]) * 0.1, (box[1] + box[3]) / 2))
         kept, now = settle('glisser à côté'), state()
@@ -1187,11 +1217,14 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         box = now['panels'][first]['rect']
         shown = drag(third, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
         kept, now = settle('glisser au centre'), state()
-        verdict(shown.get('hint') and 'Empiler' in shown.get('chip', '')
-                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second, third]
+        # Le CENTRE d'une brique ne fait rien (2026-12-21 ; il empilait jusque-là) : la pastille dit
+        # où viser, rien ne bouge.
+        verdict('Visez son titre' in shown.get('chip', '') and not shown.get('hint')
+                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second]
+                and kept.get('docked') == {'bottom': [[first]]} and not kept.get('tabs')
                 and (now['panels'].get(first) or {}).get('fixed'),
-                f"glisser au centre d'un panneau épinglé : empilé dedans ({shown}, "
-                f"{kept.get('stacks')})")
+                f"glisser au centre d'un panneau épinglé : rien ne bouge, la pastille dit où viser "
+                f"({shown}, {kept.get('stacks')}, {kept.get('docked')})")
 
         # Téléphone : une colonne fixe n'y a pas sa place — le panneau reste dans la page, et
         # rien n'est réécrit (le bord reste gardé pour la fenêtre large).

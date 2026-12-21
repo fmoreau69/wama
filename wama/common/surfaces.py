@@ -232,10 +232,13 @@ _FILE_MECHANISMS = FileCache()
 #: `volet.page_controls_config`), l'assistant les dit (`tool_api.get_page_bricks`). Ils vivaient
 #: dans le JS de la disposition (`wama-brick-layout.js`) jusqu'au 2026-10-29, hors de portée du
 #: serveur.
-LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — vers un bord de la fenêtre pour "
-               "l’y épingler, sur un autre panneau pour les réunir en un seul (calques) — et "
-               "retaillez-le par son coin. L’épingle de son titre garde aussi un panneau au bord "
-               "(haut, bas, gauche, droite) ou l’ouvre dans une autre fenêtre, même figée.")
+#: La grammaire de dépôt (2026-12-21, `WAMA_VOLETS §3-ter`) : le titre (l'onglet) d'un autre panneau
+#: SUPERPOSE, une frontière jointe INSÈRE entre les deux ; ÉPINGLER est un geste explicite, l'épingle.
+LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
+               "pour les superposer en onglets, à la place que montre le trait, sur la frontière de "
+               "deux panneaux pour l’insérer entre eux — et retaillez-le par son coin. L’épingle de "
+               "son titre le garde au bord de la fenêtre (haut, bas, gauche, droite) ou l’ouvre dans "
+               "une autre fenêtre, même figée.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
                    "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "
@@ -1381,8 +1384,9 @@ def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'stacks': {tête: [{id, h}]},
-    'removed': [id, …], 'added': [brique, …]}` (`docked` et `stacks` le 2026-10-26, `_clean_docked`,
-    `_clean_stacks` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05, `_clean_added`).
+    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …]}` (`docked` et `stacks` le
+    2026-10-26, `_clean_docked`, `_clean_stacks` ; `removed` le 2026-12-01, `_clean_removed` ; `added`
+    le 2026-12-05, `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs`).
     `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface si elle change. `columns`
     (2026-12-20) : l'unité des places de la grille, `GRID_COLUMNS` à la sortie ; absente à l'entrée,
     des douzièmes (`grid_factor`). Seuls les
@@ -1436,20 +1440,23 @@ def clean_layout(surface: Surface, payload) -> dict:
                 slots[slot_id]['sized'] = True
         slots = slots or None
     stacks = _clean_stacks(payload.get('stacks'), movable, row_factor(payload.get('row_height')))
-    members = {m['id'] for group in stacks.values() for m in group[1:]}
+    tabs = _clean_tabs(payload.get('tabs'), movable, {m['id'] for group in stacks.values() for m in group})
+    groups = {**{head: [m['id'] for m in group] for head, group in stacks.items()},
+              **{head: group['ids'] for head, group in tabs.items()}}
+    members = {i for ids in groups.values() for i in ids[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
     docked = _clean_docked(payload.get('docked'), movable, members)
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
-    # `wama-brick-layout.js` `removeBrick`) ; la tête d'une pile garde l'épinglage du panneau tant
-    # que la pile montre une autre brique.
-    lone = (set(removed) - set(stacks)) | {
-        head for head, group in stacks.items() if all(m['id'] in removed for m in group)}
+    # `wama-brick-layout.js` `removeBrick`) ; la tête d'une pile — ou d'un groupe d'onglets — garde
+    # l'épinglage du panneau tant que le groupe montre une autre brique.
+    lone = (set(removed) - set(groups)) | {
+        head for head, ids in groups.items() if all(i in removed for i in ids)}
     docked = {edge: kept for edge, kept in (
         (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
         for edge, rows in docked.items()) if kept}
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
-            'docked': docked, 'stacks': stacks, 'removed': removed, 'added': added}
+            'docked': docked, 'stacks': stacks, 'tabs': tabs, 'removed': removed, 'added': added}
 
 
 def declared_layout() -> dict:
@@ -1457,7 +1464,7 @@ def declared_layout() -> dict:
     2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
     return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
-            'docked': {}, 'stacks': {}, 'removed': [], 'added': [], 'stored': False}
+            'docked': {}, 'stacks': {}, 'tabs': {}, 'removed': [], 'added': [], 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1580,6 +1587,44 @@ def _clean_stacks(raw, declared: set, rows: int = 1) -> dict:
         if len(kept) > 1:
             stacks[kept[0]['id']] = kept
     return stacks
+
+
+def _clean_tabs(raw, declared: set, taken: set) -> dict:
+    """Les briques SUPERPOSÉES en onglets (2026-12-21, marche 3 de l'interface d'agencement,
+    `WAMA_VOLETS §3-ter` : la grammaire de dépôt décidée par Fabien — lâcher une brique sur
+    l'onglet d'une autre les superpose, une seule visible). `{tête: {'ids': [id, …], 'active': id}}` :
+    les onglets dans leur ordre, la tête en premier — elle donne au panneau sa place (`slots`) et son
+    épinglage (`docked`), comme la tête d'une pile —, et l'onglet ouvert, une préférence de LECTURE
+    gardée avec la disposition. ⚠ Superposer n'est pas imbriquer (Fabien, 2026-12-15) : une pile
+    (`stacks`) n'est jamais un groupe d'onglets ; une brique déjà dans une pile (`taken`) ou dans deux
+    groupes est refusée. Un emplacement retiré depuis est oublié ; un groupe d'une brique n'en est
+    pas un ; un onglet ouvert inconnu revient au premier."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError('superposition illisible')
+    tabs, seen = {}, set()
+    for head, group in raw.items():
+        ids = group.get('ids') if isinstance(group, dict) else None
+        active = group.get('active') if isinstance(group, dict) else None
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
+                or not (active is None or isinstance(active, str)):
+            raise ValueError(f'superposition illisible : {head}')
+        kept = []
+        for slot_id in ids:
+            if slot_id not in declared:
+                continue
+            if slot_id in seen or slot_id in taken:
+                raise ValueError(f'brique dans deux panneaux : {slot_id}')
+            seen.add(slot_id)
+            kept.append(slot_id)
+        if not kept:
+            continue
+        if kept[0] != head and head in declared:
+            raise ValueError(f'tête de panneau incohérente : {head}')
+        if len(kept) > 1:
+            tabs[kept[0]] = {'ids': kept, 'active': active if active in kept else kept[0]}
+    return tabs
 
 
 BRICKS: dict = {}

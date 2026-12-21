@@ -15,7 +15,11 @@
  * remettre. Cinquième : la brique IMBRIQUÉE (`nests(host)`) — la liste, l'ordre, les poids et la
  * tête d'une pile ; le moteur ne fait que poser un panneau seul ou une pile dans sa zone. Sixième :
  * les AUTRES FENÊTRES (`windows(host)`, `popup`) — le moteur ne fait que sortir le panneau et l'y
- * remettre.
+ * remettre. Septième (2026-12-21, marche 3 de `WAMA_VOLETS §3-ter`) : SUPERPOSER en onglets — la
+ * forme gardée (`tabs`), la place d'un onglet, et la GRAMMAIRE DE DÉPÔT décidée par Fabien, la même
+ * partout : l'onglet (le titre) d'une brique SUPERPOSE, à la place que montre le trait ; un bord
+ * intérieur pose À CÔTÉ ; une frontière jointe INSÈRE entre les deux ; le vide de la grille POSE
+ * (le magnétisme) ; un bord de page n'ÉPINGLE plus — figer est un geste explicite, l'épingle.
  *
  * Le vocabulaire (les mots décidés : placer à côté, superposer, imbriquer) — un NŒUD est :
  *   { brick: id }                  une brique ;
@@ -165,7 +169,7 @@
     // La disposition d'un compte se garde au serveur sous UNE forme, validée par `surfaces
     // .clean_layout` et lue par tout WAMA (agencements, « Par défaut », pages disposées) :
     //   { slots: {id: {x, y, w, h, zone, sized?}} | null, frozen, docked: {bord: [[id…]…]},
-    //     stacks: {tête: [{id, h}…]}, removed: [id…], added: [clé…] }
+    //     stacks: {tête: [{id, h}…]}, tabs: {tête: {ids: [id…], active}}, removed: [id…], added: [clé…] }
     // Des places sur une grille de 48 colonnes (la colonne du volet : une seule) : la forme de
     // WAMA, pas l'intérieur d'une librairie — gridstack la lit telle quelle. Les deux fonctions
     // ci-dessous la traduisent dans le vocabulaire et retour, pour tout moteur qui pense en arbre.
@@ -249,7 +253,16 @@
         Object.keys(piles).forEach(function (head) {
             groups[head] = piles[head].map(function (e) { headOf[e.id] = head; return e.id; });
         });
-        function leafOf(id) { return groups[id] ? { nest: groups[id].slice() } : { brick: id }; }
+        // Les groupes d'ONGLETS gardés (2026-12-21), par la même règle (`cleanTabs`) : une brique
+        // déjà dans une pile n'y entre pas.
+        var tabbed = cleanTabs(stored.tabs, known, headOf);
+        Object.keys(tabbed).forEach(function (head) {
+            tabbed[head].ids.forEach(function (id) { headOf[id] = head; });
+        });
+        function leafOf(id) {
+            if (groups[id]) return { nest: groups[id].slice() };
+            return tabbed[id] ? { tabs: tabbed[id].ids.slice(), active: tabbed[id].active } : { brick: id };
+        }
         var pinned = {};
         var edges = edgeNodes(stored.docked, function (id) {
             if (!known[id]) return null;
@@ -280,12 +293,22 @@
      *  les `columns` de la grille (`COLUMNS` à défaut) au prorata des largeurs, une colonne au moins
      *  chacune ; la colonne du
      *  volet n'en a qu'une : des briques côte à côte y passent l'une sous l'autre (`flattened`).
-     *  Une SUPERPOSITION (`tabs`) n'a pas encore de forme gardée : elle se garde imbriquée, et
-     *  `flattened` le dit. Rend `{layout, flattened: [id…]}`. */
+     *  Une SUPERPOSITION (`tabs`) se garde telle quelle depuis le 2026-12-21 (`tabs`, l'onglet
+     *  ouvert compris). Rend `{layout, flattened: [id…]}`. */
     function toStored(desc, slots, sizeOf, previous, columns) {
         previous = previous || {};
         columns = columns || COLUMNS;
-        var places = {}, stacks = {}, docked = {}, flattened = [];
+        var places = {}, stacks = {}, tabs = {}, docked = {}, flattened = [];
+        /** Le groupe de la feuille `node` (une pile, des onglets) gardé sous sa tête `ids[0]`. */
+        function group(node, ids, rows) {
+            if (node.tabs) {
+                tabs[ids[0]] = { ids: ids.slice(), active: ids.indexOf(node.active) >= 0 ? node.active : ids[0] };
+            } else if (ids.length > 1) {
+                stacks[ids[0]] = ids.map(function (id) {
+                    return { id: id, h: Math.max(1, Math.round((sizeOf(id) || {}).h || rows)) };
+                });
+            }
+        }
         function sizeOfLeaf(node) {
             var ids = node.brick !== undefined ? [node.brick] : (node.nest || node.tabs);
             var s = sizeOf(ids[0]) || {};
@@ -299,12 +322,7 @@
         }
         function leaf(node, zone, x, y, w) {
             var s = sizeOfLeaf(node);
-            if (node.tabs) flattened.push(node.tabs[0]);
-            if (s.ids.length > 1) {
-                stacks[s.ids[0]] = s.ids.map(function (id) {
-                    return { id: id, h: Math.max(1, Math.round((sizeOf(id) || {}).h || s.h)) };
-                });
-            }
+            group(node, s.ids, s.h);
             places[s.ids[0]] = { x: x, y: y, w: w, h: s.h, zone: zone };
             // Au volet, une hauteur réglée À LA MAIN (`sized`) le reste.
             var was = (previous.slots || {})[s.ids[0]];
@@ -352,12 +370,7 @@
                 var heads = (line[isBand(edge) ? 'columns' : 'rows'] || [line]).map(function (n) {
                     n = normalize(n);
                     var ids = n.brick !== undefined ? [n.brick] : (n.nest || n.tabs || bricksOf(n));
-                    if (n.nest || n.tabs) {
-                        if (n.tabs) flattened.push(ids[0]);
-                        stacks[ids[0]] = ids.map(function (id) {
-                            return { id: id, h: Math.max(1, Math.round((sizeOf(id) || {}).h || 1)) };
-                        });
-                    }
+                    if (n.nest || n.tabs) group(n, ids, 1);
                     return ids[0];
                 });
                 return heads;
@@ -379,7 +392,7 @@
         });
         return {
             layout: { slots: places, columns: columns, frozen: !!desc.frozen, docked: docked, stacks: stacks,
-                      removed: removed },
+                      tabs: tabs, removed: removed },
             flattened: flattened,
         };
     }
@@ -744,30 +757,25 @@
             menuAt(btn, entries, 'Garder ce panneau à l’écran');
         }
 
-        // ── GLISSER-DÉPOSER vers les bords (2026-10-27, Fabien : « par simple drag&drop aux
-        // extrémités de la zone centrale, on visualise directement si l'élément va se fixer […]
-        // et de même pour l'empilement, avec la possibilité d'empiler aussi latéralement »).
-        // Pendant qu'on glisse un panneau — de la page (le glisser du moteur) ou déjà épinglé (par
-        // son titre, `WamaGestures.track`) —, les bords de la zone centrale s'éclairent ; au-dessus
-        // d'un panneau épinglé, son centre EMPILE, ses côtés posent À CÔTÉ ; lâché ailleurs, un
-        // panneau épinglé revient dans la page. Les MÊMES gestes que les menus (`Docks.put`,
-        // imbriquer) : le glisser n'est qu'un autre chemin vers eux. Dans la page, rien ne change —
-        // le moteur garde la main. Tout se dessine DANS le cadre : un repère ne passe pas plus sous
-        // l'en-tête qu'un panneau. Ce que le moteur ajoute (`host`) : les titres des panneaux de la
-        // page (`titles(key)` → `[{key, head, rect}]`), la case visée d'une zone (`cellAt`), la
-        // place d'un panneau (`placeOf`), imbriquer (`nest(own, other, place)`), poser à une case
-        // (`moveTo`), le panneau d'une brique (`keyOf`) — et il appelle `startDrop` / `moveDrop` /
-        // `endDrop` depuis son propre glisser.
-        var EDGE_ZONE = 56;                 // px : la bande d'un bord qui épingle
-        var EDGE_FIRST = 16;                // px : au plus près du bord, le bord l'emporte sur un panneau
-        var dropZones = {};
-        Object.keys(regions).forEach(function (edge) {
-            var zone = document.createElement('div');
-            zone.className = 'wama-dock-zone';
-            zone.dataset.edge = edge;
-            frame.appendChild(zone);
-            dropZones[edge] = zone;
-        });
+        // ── GLISSER-DÉPOSER (2026-10-27 ; GRAMMAIRE UNIQUE le 2026-12-21, décision de Fabien, alignée
+        // sur Adobe Premiere — `WAMA_VOLETS §3-ter`, révision de B12). Pendant qu'on glisse un
+        // panneau — de la page (le glisser du moteur), déjà épinglé (par son titre, `WamaGestures
+        // .track`) ou venu de la palette —, une pastille DIT ce que fera le lâcher, la même partout :
+        //   • sur le TITRE (l'onglet) d'un autre panneau, SUPERPOSER en onglets, à la place que montre
+        //     le trait (moitié gauche : avant cet onglet, moitié droite : après) ;
+        //   • sur une FRONTIÈRE JOINTE de la page, INSÉRER entre les deux ;
+        //   • au bord d'un panneau épinglé, poser À CÔTÉ, de ce côté ; son centre, rien ;
+        //   • dans le vide de la page, POSER (le moteur, le magnétisme).
+        // Un bord de la PAGE n'épingle plus (il le faisait d'un glisser depuis le 2026-10-27) :
+        // ÉPINGLER est un geste explicite, l'épingle du titre (`menu`), ou le défaut que la page
+        // déclare. Lâché hors de toute cible, un panneau épinglé revient dans la page. Les MÊMES
+        // gestes que les menus : le glisser n'est qu'un autre chemin vers eux. Tout se dessine DANS
+        // le cadre. Ce que le moteur ajoute (`host`) : les titres des panneaux (`titles(key)` →
+        // `[{key, head, rect, index}]` : `index`, la place de cet onglet dans son panneau), la case
+        // visée d'une zone (`cellAt`), la place d'un panneau (`placeOf`), superposer
+        // (`superpose(target, moving, index, place)`), poser à une case (`moveTo`), le panneau d'une
+        // brique (`keyOf`) — et il appelle `startDrop` / `moveDrop` / `endDrop` depuis son propre
+        // glisser.
         var dropHint = document.createElement('div');
         dropHint.className = 'wama-dock-hint';
         var dropChip = document.createElement('div');
@@ -777,32 +785,27 @@
         var dropping = null;                // {key, fromDock, target}
 
         function pointIn(r, x, y) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
-        /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'stack' | 'beside', …, rect, said}`,
-         *  ou null (dans la page). Les rectangles sont relatifs au cadre. */
+        /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'tabs' | 'seam' | 'beside' | 'stay' | 'none',
+         *  …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre. */
         function dropTarget(x, y, key) {
             var f = frame.getBoundingClientRect();
             if (x < f.left || x > f.right || y < f.top || y > f.bottom) return null;
-            var dist = { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x };
-            var near = '';
-            Object.keys(dist).forEach(function (edge) {
-                if (allowed(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
-            });
-            function edgeTarget() {
-                return { kind: 'edge', edge: near, said: EDGE_SAID[near].replace('Épinglé', 'Épingler') };
-            }
-            if (near && dist[near] <= EDGE_FIRST) return edgeTarget();
+            // Le TITRE (l'onglet) sous le pointeur, épinglé ou dans la page : c'est lui qui superpose.
+            var title = titleUnder(x, y, key);
             var items = frame.querySelectorAll('.wama-dock-row > [data-panel]');
             for (var i = 0; i < items.length; i++) {
                 var el = items[i], other = el.dataset.panel, r = el.getBoundingClientRect();
                 if (!pointIn(r, x, y)) continue;
                 // Relâché sur lui-même : il reste où il est (un titre à peine bougé ne désépingle pas).
                 if (other === key) return { kind: 'stay', said: host.labelOf(key) };
+                if (title && title.key === other) return tabsTarget(title, x, f);
                 var column = isSide(el.dataset.docked);
                 var t = column ? (y - r.top) / r.height : (x - r.left) / r.width;
                 var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
+                // Le CENTRE d'une brique simple ne fait rien (Fabien, 2026-12-21) : on vise son titre
+                // pour superposer, un de ses bords pour poser à côté.
                 if (t > 0.3 && t < 0.7) {
-                    return { kind: 'stack', other: other, rect: box,
-                             said: 'Empiler dans « ' + host.labelOf(other) + ' »' };
+                    return { kind: 'none', said: 'Visez son titre pour superposer, un bord pour poser à côté' };
                 }
                 var before = t <= 0.3;
                 if (column) {
@@ -825,16 +828,21 @@
                          rect: { left: sr.left - f.left, top: sr.top - f.top, width: sr.width, height: sr.height },
                          said: 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »' };
             }
-            var title = pageTitleUnder(x, y, key);
-            if (title) {
-                var tr = title.rect;
-                var tl = Math.max(0, tr.left - f.left), tt = Math.max(0, tr.top - f.top);
-                return { kind: 'stack', other: title.key, page: true,
-                         rect: { left: tl, top: tt, width: Math.min(tr.right - f.left, f.width) - tl,
-                                 height: Math.min(tr.bottom - f.top, f.height) - tt },
-                         said: 'Empiler dans « ' + host.labelOf(title.key) + ' »' };
-            }
-            return near ? edgeTarget() : null;
+            return title ? tabsTarget(title, x, f) : null;
+        }
+        // px : l'épaisseur du TRAIT qui montre où l'onglet s'insère.
+        var TAB_LINE = 4;
+        /** SUPERPOSER sur le titre `title` (`{key, rect, index}`) : la moitié gauche de l'onglet visé
+         *  insère avant lui, la droite après ; le trait se dessine à cette frontière. */
+        function tabsTarget(title, x, f) {
+            var tr = title.rect, after = x > tr.left + tr.width / 2;
+            var lineX = (after ? tr.right : tr.left) - f.left - TAB_LINE / 2;
+            var top = Math.max(0, tr.top - f.top);
+            return { kind: 'tabs', other: title.key, tab: title.tab || title.key,
+                     index: (title.index || 0) + (after ? 1 : 0), page: true,
+                     rect: { left: Math.max(0, Math.min(lineX, f.width - TAB_LINE)), top: top, width: TAB_LINE,
+                             height: Math.min(tr.bottom - f.top, f.height) - top },
+                     said: 'Superposer à « ' + host.labelOf(title.key) + ' » (onglets)' };
         }
         // px : de part et d'autre d'une frontière jointe, la bande qui y insère.
         var SEAM_ZONE = 12;
@@ -848,10 +856,10 @@
             }
             return null;
         }
-        /** Le TITRE d'un panneau de la PAGE sous le pointeur (2026-10-28, Fabien : empiler dans la
-         *  page d'un glisser, puis épingler la pile d'un seul geste). Le titre et non le corps : le
-         *  moteur écarte le panneau qu'on survole, son corps se déroberait sous le pointeur. */
-        function pageTitleUnder(x, y, key) {
+        /** Le TITRE (l'onglet) d'un panneau sous le pointeur — de la page ou épinglé (2026-10-28 pour
+         *  la page ; tout panneau depuis le 2026-12-21). Le titre et non le corps : le moteur écarte
+         *  le panneau qu'on survole, son corps se déroberait sous le pointeur. */
+        function titleUnder(x, y, key) {
             var live = host.titles(key);
             for (var i = 0; i < live.length; i++) if (pointIn(live[i].rect, x, y)) return live[i];
             // …ou là où le titre ÉTAIT au début du geste (`dropping.titles`) : c'est là que
@@ -859,8 +867,9 @@
             // dessine sur le titre RÉEL.
             var then = (dropping && dropping.titles) || [];
             for (var j = 0; j < then.length; j++) {
-                if (then[j].key !== key && pointIn(then[j].rect, x, y)) {
-                    return { key: then[j].key, rect: then[j].head.getBoundingClientRect() };
+                if ((then[j].tab || then[j].key) !== key && pointIn(then[j].rect, x, y)) {
+                    return { key: then[j].key, tab: then[j].tab, index: then[j].index,
+                             rect: then[j].head.getBoundingClientRect() };
                 }
             }
             return null;
@@ -870,11 +879,8 @@
         var STACK_HOLD = 24;
         function showDrop(x, y) {
             var t = dropping.target;
-            Object.keys(dropZones).forEach(function (edge) {
-                dropZones[edge].classList.toggle('is-off', !allowed(edge));
-                dropZones[edge].classList.toggle('is-active', !!t && t.kind === 'edge' && t.edge === edge);
-            });
             dropHint.classList.toggle('is-shown', !!(t && t.rect));
+            dropHint.classList.toggle('is-line', !!(t && t.kind === 'tabs'));
             if (t && t.rect) {
                 dropHint.style.left = t.rect.left + 'px';
                 dropHint.style.top = t.rect.top + 'px';
@@ -910,7 +916,7 @@
             if (!dropping) return;
             var t = dropTarget(x, y, dropping.key), lock = dropping.lock;
             if (t && t.page) {
-                // La place de la cible au moment où on la SAISIT : la pile s'y posera, pas là où le
+                // La place de la cible au moment où on la SAISIT : le groupe s'y posera, pas là où le
                 // moteur l'aura poussée pendant le survol.
                 t.place = dropping.places[t.other] || host.placeOf(t.other);
                 dropping.lock = { x: x, y: y, target: t };
@@ -932,17 +938,17 @@
         function settleDrop(d) {
             var t = d.target;
             if (!t) { if (d.fromDock) pin(Docks.without(layout.docked, d.key)); return; }
-            if (t.kind === 'stay') return;
+            if (t.kind === 'stay' || t.kind === 'none') return;
             if (t.kind === 'cell') host.moveTo(d.key, t);
-            else if (t.kind === 'stack') host.nest(t.other, d.key, t.place);
+            else if (t.kind === 'tabs') host.superpose(t.other, d.key, t.index, t.place);
             else if (t.kind === 'seam') host.insert(d.key, t.plan);
             else if (t.kind === 'beside') pin(Docks.put(layout.docked, d.key, t.edge, t.other, t.before));
-            else pin(Docks.put(layout.docked, d.key, t.edge));
         }
         // ── Un glisser venu de la PALETTE (2026-12-05) : la brique n'est pas encore sur la page, le
         // moteur ne peut pas mener le geste — mais les repères et les cibles sont les mêmes (un
-        // bord, une pile, à côté d'un panneau épinglé), plus une : la CASE visée d'une zone
-        // (`host.cellAt`).
+        // titre, une frontière, à côté d'un panneau épinglé), plus une : la CASE visée d'une zone
+        // (`host.cellAt`). Le même chemin sert à l'ONGLET qu'on sort de son groupe (2026-12-21) :
+        // `bring` l'en sort, puis il va où on l'a lâché.
         /** Le glisser d'une brique de la palette : `id`, l'emplacement qu'elle aura ; `label`, son nom ;
          *  `size`, la place qu'elle prendra. `end(bring)` : lâchée sur une cible, `bring()` la pose
          *  (`putBack`, `add`), puis elle va où on l'a lâchée ; ailleurs, rien ne se pose. */
@@ -960,8 +966,12 @@
                 end: function (bring) {
                     var d = dropping;
                     cancelDrop();
-                    if (!d || !d.target || !bring()) return false;
+                    if (!d || !d.target || d.target.kind === 'none' || d.target.kind === 'stay'
+                        || !bring(d.target)) return false;
                     d.key = host.keyOf(id);
+                    // `bring` a pu renommer le panneau visé (un onglet sorti de la tête du groupe) :
+                    // on le relit par l'onglet visé.
+                    if (d.target.other) d.target.other = host.keyOf(d.target.tab || d.target.other);
                     if (d.target.other !== d.key && host.shownOf(d.key)) settleDrop(d);
                     return true;
                 },
@@ -1045,6 +1055,39 @@
         });
         return groups;
     }
+    /** Les groupes d'ONGLETS gardés (`{tête: {ids, active}}`) ramenés aux briques de la page
+     *  (`known[id]`), hors de celles déjà dans une pile (`taken[id]`) — la règle de `surfaces
+     *  ._clean_tabs` : une brique dans un seul groupe, deux au moins, la tête est la première, un
+     *  onglet ouvert inconnu revient au premier. Pure. */
+    function cleanTabs(tabs, known, taken) {
+        var inGroup = {}, groups = {};
+        taken = taken || {};
+        Object.keys(tabs || {}).forEach(function (key) {
+            var group = tabs[key] || {};
+            var ids = (group.ids || []).filter(function (id) { return known[id] && !inGroup[id] && !taken[id]; });
+            if (ids.length < 2) return;
+            ids.forEach(function (id) { inGroup[id] = true; });
+            groups[ids[0]] = { ids: ids, active: ids.indexOf(group.active) >= 0 ? group.active : ids[0] };
+        });
+        return groups;
+    }
+    /** La tête du groupe d'onglets où est la brique `id`, ou null. Pure. */
+    function tabGroupOf(tabs, id) {
+        for (var key in (tabs || {})) {
+            if ((tabs[key].ids || []).indexOf(id) >= 0) return key;
+        }
+        return null;
+    }
+    /** Le groupe `ids` où `moving` (une ou plusieurs briques) entre à la place `index` — les briques
+     *  déjà du groupe en sortent d'abord, l'index se lit dans le groupe d'AVANT (le trait que
+     *  l'utilisateur a vu). Rend la liste d'après. Pure. */
+    function insertTabs(ids, moving, index) {
+        var at = Math.max(0, Math.min(index == null ? ids.length : index, ids.length));
+        var before = ids.slice(0, at).filter(function (id) { return moving.indexOf(id) < 0; }).length;
+        var rest = ids.filter(function (id) { return moving.indexOf(id) < 0; });
+        return rest.slice(0, before).concat(moving, rest.slice(before));
+    }
+
     /** Les sections d'une pile posées dans le corps de son panneau, chacune à son poids dans la
      *  hauteur (`sectionOf(id)` : la section — titre et corps — d'une brique). */
     function fillNest(content, list, sectionOf) {
@@ -1144,6 +1187,116 @@
         }
         return { groupOf: headOf, entriesOf: entriesOf, join: join, move: move, detach: detach,
                  dissolveAll: dissolveAll };
+    }
+
+    // ── Septième marche : SUPERPOSER en onglets (2026-12-21, marche 3 de `WAMA_VOLETS §3-ter`) ──
+    // La grammaire de dépôt décidée par Fabien le même jour, alignée sur Adobe Premiere : lâcher une
+    // brique sur l'ONGLET (le titre) d'une autre les SUPERPOSE — une seule visible —, à la place que
+    // montre le trait, et la brique lâchée passe au premier plan. ⚠ Superposer n'est pas imbriquer
+    // (Fabien, 2026-12-15) : une pile (`stacks`) n'est jamais un groupe d'onglets, et une pile
+    // n'entre pas dans un groupe (une brique composée dans un onglet est la marche 4).
+    /** Les briques SUPERPOSÉES d'une page, pour tout moteur. `host` — ce que le moteur fournit :
+     *    layout                  la disposition (`tabs`, `stacks`, `docked`, `frozen`) ;
+     *    placeOf(key)            la place d'un panneau (`{x, y, w, h, grid}`), où qu'il soit ;
+     *    take(key)               le panneau retiré de sa zone : `{at: {x, y, w, h}, grid}` ;
+     *    solo(id, at, grid)      une brique posée seule à `at` ;
+     *    tabs(group, at, grid)   un groupe d'onglets (`{ids, active}`) posé en un panneau à `at` ;
+     *    shown(key)              l'onglet ouvert a changé dans le panneau `key` (rien d'autre) ;
+     *    quietly(fn)             `fn` sans que le moteur le garde comme un geste ;
+     *    retabbed()              les groupes ont changé : garder, outils, bords.
+     *  Rend `{groupOf, idsOf, can, superpose, show, reorder, leave, dissolveAll}`. */
+    function superposing(host) {
+        var layout = host.layout;
+        layout.tabs = layout.tabs || {};
+        function headOf(id) { return tabGroupOf(layout.tabs, id); }
+        /** Les briques du panneau `key`, dans l'ordre de ses onglets (une seule s'il n'en a pas). */
+        function idsOf(key) { return layout.tabs[key] ? layout.tabs[key].ids.slice() : [key]; }
+        /** Le panneau `moving` peut-il se superposer à `target` ? Ni l'un ni l'autre n'est une pile. */
+        function can(target, moving) {
+            return !!target && !!moving && target !== moving && !(layout.stacks || {})[target]
+                && !(layout.stacks || {})[moving];
+        }
+        function regroup(fn) {
+            if (layout.frozen) return;
+            host.quietly(fn);
+            host.retabbed();
+        }
+        /** Le panneau `moving` (une brique ou un groupe) rejoint les onglets de `target`, à la place
+         *  `index` (à la fin sans elle) ; sa première brique passe au premier plan. `at` : la place
+         *  qu'avait `target` quand le glisser l'a visé (le moteur a pu l'écarter depuis). */
+        function superpose(target, moving, index, at) {
+            if (!can(target, moving)) return false;
+            regroup(function () {
+                var incoming = idsOf(moving), ids = insertTabs(idsOf(target), incoming, index);
+                var tt = host.take(target);
+                host.take(moving);
+                delete layout.tabs[target]; delete layout.tabs[moving];
+                layout.docked = Docks.renamed(Docks.without(layout.docked, moving), target, ids[0]);
+                var group = { ids: ids, active: incoming[0] };
+                layout.tabs[ids[0]] = group;
+                var where = at && at.grid === tt.grid ? at : tt.at;
+                host.tabs(group, { x: where.x, y: where.y, w: tt.at.w, h: tt.at.h }, tt.grid);
+            });
+            return true;
+        }
+        /** L'onglet `id` passe au premier plan — une préférence de LECTURE, gardée avec la
+         *  disposition, figée aussi (comme on lit une page figée). */
+        function show(id) {
+            var key = headOf(id);
+            if (!key || layout.tabs[key].active === id) return false;
+            layout.tabs[key].active = id;
+            host.shown(key);
+            return true;
+        }
+        /** L'onglet `id` change de place DANS son groupe (`index`, lu dans le groupe d'avant) et passe
+         *  au premier plan — le glisser d'un onglet lâché sur son propre groupe. */
+        function reorder(id, index) {
+            var key = headOf(id);
+            if (!key) return false;
+            regroup(function () {
+                var ids = insertTabs(layout.tabs[key].ids, [id], index), t = host.take(key);
+                delete layout.tabs[key];
+                layout.docked = Docks.renamed(layout.docked, key, ids[0]);
+                var group = { ids: ids, active: id };
+                layout.tabs[ids[0]] = group;
+                host.tabs(group, t.at, t.grid);
+            });
+            return true;
+        }
+        /** L'onglet `id` SORT de son groupe : il reprend une place à lui, juste sous le panneau, à la
+         *  même hauteur ; le groupe garde la sienne (une brique seule, s'il n'en reste qu'une). */
+        function leave(id) {
+            var key = headOf(id);
+            if (!key) return false;
+            regroup(function () {
+                var group = layout.tabs[key], rest = group.ids.filter(function (o) { return o !== id; });
+                var t = host.take(key);
+                delete layout.tabs[key];
+                layout.docked = Docks.renamed(layout.docked, key, rest[0]);
+                if (rest.length > 1) {
+                    var kept = { ids: rest, active: group.active === id ? rest[0] : group.active };
+                    layout.tabs[rest[0]] = kept;
+                    host.tabs(kept, t.at, t.grid);
+                } else {
+                    host.solo(rest[0], t.at, t.grid);
+                }
+                host.solo(id, { x: t.at.x, y: t.at.y + t.at.h, w: t.at.w, h: t.at.h }, t.grid);
+            });
+            return true;
+        }
+        /** Défait tous les groupes, chaque brique sous la précédente (« Disposition par défaut »). */
+        function dissolveAll() {
+            Object.keys(layout.tabs).forEach(function (key) {
+                var ids = layout.tabs[key].ids, t = host.take(key), y = t.at.y;
+                ids.forEach(function (id) {
+                    host.solo(id, { x: t.at.x, y: y, w: t.at.w, h: t.at.h }, t.grid);
+                    y += t.at.h;
+                });
+            });
+            layout.tabs = {};
+        }
+        return { groupOf: headOf, idsOf: idsOf, can: can, superpose: superpose, show: show, reorder: reorder,
+                 leave: leave, dissolveAll: dissolveAll };
     }
 
     // ── Sixième marche : les AUTRES FENÊTRES (2026-12-15) ─────────────────────────────────────────
@@ -1335,14 +1488,16 @@
      *  `places` : les places montrées, au même vocabulaire),
      *  figer, revenir au défaut, la palette, et les GESTES par leur nom :
      *    move(id, {zone, x, y, w?, h?})   placer une brique (son panneau) — le glisser, la poignée ;
-     *    nest(id, into) / unnest(id)       imbriquer, désimbriquer ;
+     *    nest(id, into) / unnest(id)       imbriquer, sortir de son panneau (pile ou onglets) ;
+     *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) ;
+     *    showTab(id)                       l'onglet `id` au premier plan ;
      *    pin(id, bord, à côté de?)         épingler à un bord ('' : revenir dans la page) ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
      *    openWindow(id) / closeWindow(id)  une autre fenêtre.
      *  Ce qu'il manque à un moteur se lit par `missing(moteur)` (une garde le liste). */
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
-                    'remove', 'openWindow', 'closeWindow'];
+                    'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -1353,7 +1508,7 @@
      *  demande `removable` ; placer, retailler, imbriquer — la brique comme le panneau qui la
      *  reçoit —, désimbriquer, épingler, ouvrir dans une autre fenêtre demandent `movable`. */
     var GATES = { remove: 'removable', move: 'movable', nest: 'movable', unnest: 'movable',
-                  pin: 'movable', openWindow: 'movable' };
+                  pin: 'movable', openWindow: 'movable', superpose: 'movable' };
     /** La brique d'emplacement `slot` permet-elle `gesture` ? Un moteur le lit pour montrer ou
      *  non la croix, la poignée, l'épingle ; `adopt` le fait respecter aux gestes nommés. */
     function allows(slot, gesture) {
@@ -1591,7 +1746,7 @@
             if (typeof gesture !== 'function') return;
             layout[name] = function (id, other) {
                 var rows = typeof layout.bricks === 'function' ? layout.bricks() || [] : [];
-                var ids = name === 'nest' ? [id, other] : [id];
+                var ids = name === 'nest' || name === 'superpose' ? [id, other] : [id];
                 var refused = ids.some(function (one) {
                     return rows.some(function (row) { return row.id === one && !allows(row, name); });
                 });
@@ -1618,6 +1773,7 @@
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,
+        superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,
         adopt: function (layout) { current = guard(layout); return current; },
         page: function () { return current; },

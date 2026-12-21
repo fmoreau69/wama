@@ -1479,7 +1479,8 @@ class CentreBricksTest(TestCase):
         self.assertIn('root: grid, panelRoot: column, page: grid || column', module)
         # Une brique `fit` suit son contenu — mesuré sur TOUS les enfants de son corps (2026-10-31 ;
         # gridstack, `resizeToContent`, n'en lisait que le premier).
-        self.assertIn('try { node.grid.update(rec.el, { h: rows }); } finally { resetting = was; }',
+        # (`node.el` : la section MONTRÉE d'un groupe d'onglets mesure, son panneau se règle — 2026-12-21)
+        self.assertIn('try { node.grid.update(node.el, { h: rows }); } finally { resetting = was; }',
                       engine)
         self.assertIn('Array.prototype.forEach.call(body.children', engine)
         self.assertIn("card.closest('[data-wama-queue]') || card.closest('.tab-pane')", viewer)

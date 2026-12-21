@@ -165,7 +165,7 @@ def _layout_of(found, user) -> dict:
                     'columns': stored.get('columns') or LEGACY_GRID_COLUMNS,
                     'row_height': stored.get('row_height') or LEGACY_ROW_HEIGHT,
                     'frozen': stored.get('frozen') is True, 'stacks': stored.get('stacks') or {},
-                    'stored': True}
+                    'tabs': stored.get('tabs') or {}, 'stored': True}
         # Une disposition qui ne change rien laisse passer un agencement validé.
         from wama.common.utils.volet import kept_or_default
         return kept_or_default(f'{found.app}.{found.key}', found, kept)
