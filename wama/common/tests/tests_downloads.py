@@ -937,6 +937,45 @@ class TheLotMenuOffersItsContentsTest(TestCase):
             stems.append(Path(rel).name)
         return account, lot, sorted(stems)
 
+    def test_the_input_of_a_card_under_a_cut_is_served_cut_from_its_source(self):
+        """Fabien, 2026-12-21 : *a card that extracts segments POINTS the same source file with temporal
+        marks ; downloading its input file runs a cutting pass over the whole source to deliver only the
+        useful part* — by the Converter (`inline_convert.cut_to`). The source stays whole ; nothing is
+        kept on disk ; a card without a cut gets its file as it is."""
+        import io
+        import wave
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from wama.common.utils.batch_views import ResultArchive
+        from wama.common.utils.detail_registry import DetailRegistry
+        model = next(iter(self._carriers()))
+        account, _lot, _stems = self._family(model)
+        form = DetailRegistry.get(DetailRegistry.surface_of(model))['spec']['source_file']
+        field = form[0] if isinstance(form, (list, tuple)) else form
+        card = model.objects.get(user=account, derived_role='drums')
+        rel = getattr(card, field).name
+        with wave.open(str(Path(self.tmp) / rel), 'wb') as out:            # 3 s of silence, 8 kHz mono
+            out.setnchannels(1), out.setsampwidth(2), out.setframerate(8000)
+            out.writeframes(b'\0\0' * 8000 * 3)
+        source = (Path(self.tmp) / rel).read_bytes()
+        request = SimpleNamespace(GET={}, user=account)
+
+        def served(kept):
+            archive = ResultArchive()
+            with mock.patch('wama.common.utils.media_cut.card_kept',
+                            return_value={'kept': kept} if kept else {}):
+                archive.add_contents(model, [card], request, 'inputs')
+            (name, data), = [(n, d) for n, d in archive.entries if n.endswith('.wav')]
+            return data
+        whole = served([])
+        self.assertEqual(Path(self.tmp) / rel, whole, 'without a cut, the file itself')
+        cut = served([[0.5, 1.5]])
+        self.assertIsInstance(cut, bytes, 'under a cut, a part made for the download')
+        with wave.open(io.BytesIO(cut)) as heard:
+            self.assertAlmostEqual(1.0, heard.getnframes() / heard.getframerate(), delta=0.1)
+        self.assertEqual(source, (Path(self.tmp) / rel).read_bytes(), 'the source stays whole')
+
     def test_the_menu_and_the_archives_of_a_lot_of_derived_cards(self):
         import io
         import zipfile

@@ -92,6 +92,56 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 sent.assert_called_once_with(model._meta.app_label, model.__name__, item.pk)
                 self.assertEqual('SUCCESS', item.status)
 
+    def test_a_pass_never_writes_over_a_file_something_else_points(self):
+        """Fabien, 2026-12-21 : *a file is never copied ; an output is a NEW file ; it is pointed only when
+        the card is shared, sent to another app or kept as a version.* A pointer holds only if the file
+        does not change : before each step the skeleton sets aside the outputs another row points
+        (`set_aside_shared`) — whatever way the glue writes them, here at the SAME path."""
+        import os
+        import tempfile
+
+        from django.conf import settings
+        from django.contrib.auth import get_user_model
+        from django.db import models
+        from django.test import override_settings
+
+        from wama.common.services.revisions import _result_names
+        from wama.common.utils.media_paths import app_media_dir
+        from wama.common.utils.task_skeleton import run_item_task
+        root = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, root, True)
+        checked = []
+        with override_settings(MEDIA_ROOT=root):
+            for app, model in _adopters():
+                user = get_user_model().objects.create_user(f'aside_{app}', password='x')
+                item, other = _instance(model, user), _instance(model, user)
+                files = {f.name for f in model._meta.concrete_fields if isinstance(f, models.FileField)}
+                field = next((n for n in _result_names(app, item) if n in files), None)
+                if field is None:
+                    continue
+                rel = f"{app_media_dir(model._meta.app_label, user.id, 'output')}/aside_{item.pk}.txt"
+                os.makedirs(os.path.dirname(os.path.join(settings.MEDIA_ROOT, rel)), exist_ok=True)
+                with open(os.path.join(settings.MEDIA_ROOT, rel), 'w') as out:
+                    out.write('first')
+                model.objects.filter(pk=item.pk).update(**{field: rel}, **(
+                    {'status': 'RUNNING'} if hasattr(item, 'status') else {}))
+                model.objects.filter(pk=other.pk).update(**{field: rel})      # « Envoyer vers », a share
+
+                def glue(card, ctx, field=field, rel=rel):
+                    with open(os.path.join(settings.MEDIA_ROOT, rel), 'w') as out:
+                        out.write('second')
+                    return {'fields': {field: rel}}
+                with self.subTest(app=app), \
+                        mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+                    run_item_task(_task(), app_id=app, model=model, item_id=item.pk, process=glue)
+                    checked.append(app)
+                    pointed = getattr(model.objects.get(pk=other.pk), field).name
+                    with open(os.path.join(settings.MEDIA_ROOT, pointed)) as source:
+                        self.assertEqual('first', source.read(), 'the other card keeps what it received')
+                    self.assertNotEqual(rel, pointed)
+                    self.assertEqual(rel, getattr(model.objects.get(pk=item.pk), field).name)
+        self.assertTrue(checked, 'no app on the skeleton declares a file result : nothing measured')
+
     def test_a_success_after_a_wait_keeps_no_trace_of_the_wait(self):
         """Vécu le 2026-11-11 : la card réussie disait encore « Installation … en cours » — le
         message d'une attente (`ServiceNotReady`) restait dans le champ d'erreur."""

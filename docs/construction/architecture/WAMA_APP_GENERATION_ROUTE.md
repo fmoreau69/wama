@@ -10950,6 +10950,17 @@ permet) sur l'axe de la source — ② (« une source, des pointages ») et ⑤ 
   le média réagencé. *(Réalisé autrement le 2026-11-29 : rien ne se matérialise — le commun dit
   les plages gardées, le moteur les taille dans sa propre commande ; §10.7.14 ⑱ ci-dessous.)* Dans le monde Data c'est déjà la règle (« calculer sur la restriction »).
 - Le fichier source n'est jamais modifié ; retirer la coupe rend le média entier.
+- ✅ **2026-12-21 — TÉLÉCHARGER l'entrée d'une card coupée rend la seule partie utile** (Fabien : *« une
+  card d'extraction de segment(s) pointe le même fichier source avec des marquages temporels […] au
+  téléchargement du fichier d'entrée, une passe de découpage du fichier source complet doit être faite
+  pour ne fournir que la partie utile. On réutilise l'existant (le converter et les mécanismes de
+  segments) »*). L'archive des entrées d'une card ou d'un lot (`batch_views.ResultArchive.add_contents`,
+  `?content=inputs|all`) lit la coupe de l'entrée (`media_cut.card_kept`) et la fait découper par le
+  Converter (`converter/utils/inline_convert.cut_to` : ses moteurs par `route_for_nature`, `cut_graph`,
+  un seul encodage, qualité « max ») dans un dossier jetable ; rien n'est rangé, la source reste le seul
+  fichier. Une coupe qui ne se découpe pas rend le fichier entier, et le journal le dit. Le futur
+  Éditeur en hérite. Tenu par `tests_downloads.TheLotMenuOffersItsContentsTest.
+  test_the_input_of_a_card_under_a_cut_is_served_cut_from_its_source`.
 ✅ Décidé le 2026-11-25 : l'emploi d'un fichier par une card s'écrit dans la table commune des
 ENTRÉES (`INPUT_MODEL_MATCHING §6.13` : une entrée = un fichier + sa coupe), même convention
 d'adresse que le lien de composition (10.7.11). La coupe y est la LISTE DES GESTES d'une piste

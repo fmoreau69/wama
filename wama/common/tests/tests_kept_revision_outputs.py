@@ -7,12 +7,17 @@ version précédente était impossible (constat de Fabien sur le Writer). Décis
 qui le DÉCLARE garde la copie des fichiers de ses 20 dernières révisions + des publiées. Depuis le
 2026-12-02 (Fabien : « on conserve tout ») : de TOUTES ses révisions, sauf limite du compte.
 
+Depuis le 2026-12-21 (règle de Fabien : *aucun fichier n'est copié ; un fichier de sortie est un nouveau
+fichier, pointé quand on le garde*), une version POINTE le fichier de son passage, et le passage suivant
+écrit un nouveau fichier : le squelette met de côté ce qui est pointé (`set_aside_shared`), que les tests
+jouent ici comme lui (`_rewrite`), avant d'écrire au même chemin.
+
 Le contrat, pour CHAQUE modèle installé qui porte la liste (`KeptOutputsMixin`), sans en nommer un :
-  - une révision copie ses fichiers de sortie, et la copie ne bouge plus quand le vivant change ;
-  - un contenu INCHANGÉ ne se recopie pas : la version pointe la copie que la card garde déjà ;
-  - au-delà de la limite du COMPTE (`accounts.limits`, 0 = toutes), la copie part et la révision le
-    dit (`purged`) — une révision PUBLIÉE garde la sienne, une copie encore pointée reste ;
-  - une app qui ne le déclare pas ne copie rien ;
+  - une révision pointe ses fichiers de sortie, sans copie, et le passage suivant ne les touche pas ;
+  - un contenu INCHANGÉ est pointé là où il est déjà gardé ;
+  - au-delà de la limite du COMPTE (`accounts.limits`, 0 = toutes), le fichier part et la révision le
+    dit (`purged`) — une révision PUBLIÉE garde le sien, un fichier encore pointé reste ;
+  - une app qui ne le déclare pas ne garde rien ;
   - la liste est vue par le retrait d'une card (elle est déclarée à la rétention), et une copie
     de la card (⧉) repart sans elle.
 Aucun modèle porteur installé (clone sans jumelle Writer) : sauté, en le disant.
@@ -81,19 +86,47 @@ class KeptRevisionOutputsTest(TestCase):
         with open(os.path.join(self.root, rel), encoding='utf-8') as source:
             return source.read()
 
-    def test_a_revision_keeps_a_copy_the_next_write_does_not_touch(self):
+    def _rewrite(self, item, field, rel, text):
+        """A pass that rewrites `field` at the SAME path, as the skeleton plays it : what is pointed is set
+        aside first (`set_aside_shared`), then the glue writes and returns the field (`fields`)."""
+        from wama.common.utils.queue_duplication import set_aside_shared
+        set_aside_shared(item, [field])
+        self._write(rel, text)
+        type(item).objects.filter(pk=item.pk).update(**{field: rel})
+        item.refresh_from_db()
+
+    def _files(self, item):
+        """The files on disk that hold a content of `item`'s output (`_card`), set aside or not."""
+        import re
+
+        from wama.common.utils.media_paths import app_media_dir
+        home = app_media_dir(item._meta.app_label, self.user.id, '')
+        found = (os.path.relpath(os.path.join(d, n), self.root).replace('\\', '/')
+                 for d, _s, names in os.walk(self.root) for n in names)
+        return sorted(p for p in found if p.startswith(home)
+                      and re.match(rf'kept_{item.pk}[._]', os.path.basename(p)))
+
+    def test_a_revision_points_its_file_and_the_next_pass_writes_a_new_one(self):
+        from wama.common.models import ItemRevision
         from wama.common.services.revisions import keep_outputs, kept_file, record_revision
         for model in self.models:
             app = model._meta.app_label
             keep_outputs(app)
             item, field, rel = self._card(model)
             first = record_revision(app, item, output_fields=[field])
-            self._write(rel, 'version 2')
+            item.refresh_from_db()
+            self.assertEqual(rel, kept_file(app, item, first.number, field), 'pointed, not copied')
+            self._rewrite(item, field, rel, 'version 2')
             second = record_revision(app, item, output_fields=[field])
             item.refresh_from_db()
-            self.assertEqual('version 1', self._read(kept_file(app, item, first.number, field)))
+            kept = kept_file(app, item, first.number, field)
+            self.assertEqual('version 1', self._read(kept))
             self.assertEqual('version 2', self._read(kept_file(app, item, second.number, field)))
-            self.assertEqual(rel, first.outputs[0]['path'], 'the revision still names the live file')
+            self.assertEqual(rel, kept_file(app, item, second.number, field))
+            self.assertEqual(kept, ItemRevision.objects.get(pk=first.pk).outputs[0]['path'],
+                             'the revision names the file it was, where it went')
+            mine = self._files(item)
+            self.assertEqual(sorted([rel, kept]), mine, 'two contents, two files : nothing copied')
 
     def _limit(self, versions):
         """The account's own limit (`accounts.limits`), read again by the next record."""
@@ -110,7 +143,7 @@ class KeptRevisionOutputsTest(TestCase):
             item, field, rel = self._card(model)
             numbers = []
             for n in range(25):
-                self._write(rel, f'version {n}')
+                self._rewrite(item, field, rel, f'version {n}')
                 numbers.append(record_revision(app, item, output_fields=[field]).number)
             item.refresh_from_db()
             self.assertEqual([f'version {n}' for n in range(25)],
@@ -118,24 +151,21 @@ class KeptRevisionOutputsTest(TestCase):
 
     def test_an_unchanged_file_is_pointed_at_never_copied_again(self):
         """Fabien, 2026-12-02: « an unchanged file is not copied again […] we simply point to the
-        unchanged file ». A version that comes back to a former content points to that copy too."""
+        unchanged file ». A version that comes back to a former content points to that file too."""
         from wama.common.services.revisions import keep_outputs, kept_file, record_revision
         from wama.common.utils.file_references import listed_paths
         for model in self.models:
             app = model._meta.app_label
             keep_outputs(app)
             item, field, rel = self._card(model)
-            paths = []
-            for text in ('version 1', 'version 1', 'version 2', 'version 1'):
-                self._write(rel, text)
-                number = record_revision(app, item, output_fields=[field]).number
+            texts, numbers = ('version 1', 'version 1', 'version 2', 'version 1'), []
+            for text in texts:
+                self._rewrite(item, field, rel, text)
+                numbers.append(record_revision(app, item, output_fields=[field]).number)
                 item.refresh_from_db()
-                paths.append(kept_file(app, item, number, field))
-                self.assertEqual(text, self._read(paths[-1]))
+            paths = [kept_file(app, item, number, field) for number in numbers]
+            self.assertEqual(list(texts), [self._read(path) for path in paths])
             self.assertEqual([paths[0], paths[0], paths[0]], [paths[0], paths[1], paths[3]])
-            folder = os.path.join(self.root, os.path.dirname(paths[0]))
-            self.assertEqual(2, len([n for n in os.listdir(folder) if n.startswith(f'kept_{item.pk}.')]),
-                             'two contents, two files')
             kept = [path for name, path in listed_paths(item) if name == 'kept_outputs']
             self.assertEqual(sorted({paths[0], paths[2]}), sorted(kept), 'each file counted once')
 
@@ -149,7 +179,7 @@ class KeptRevisionOutputsTest(TestCase):
             item, field, rel = self._card(model)
             made = []
             for n in range(1, 5):
-                self._write(rel, f'version {n}')
+                self._rewrite(item, field, rel, f'version {n}')
                 made.append(record_revision(app, item, output_fields=[field]))
                 if n == 1:
                     publish(app, item, made[0].number, user=self.user)
@@ -160,8 +190,8 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertTrue(kept_file(app, item, r3.number, field) and kept_file(app, item, r4.number, field))
             gone = ItemRevision.objects.get(pk=r2.pk)
             self.assertTrue(gone.outputs[0].get('purged'), 'the revision stays and says its file is gone')
-            self.assertFalse(os.path.exists(os.path.join(
-                self.root, rel.rsplit('/', 1)[0], 'revisions', f'kept_{item.pk}.r{r2.number}.md')))
+            self.assertFalse(os.path.exists(os.path.join(self.root, gone.outputs[0]['path'])))
+            self.assertNotIn('version 2', [self._read(p) for p in self._files(item)])
 
     def test_a_version_that_did_not_rewrite_a_file_is_made_of_the_one_before(self):
         """The composer: a score corrected by hand, then renders only. Under a limit of 1, the copy of
@@ -173,7 +203,7 @@ class KeptRevisionOutputsTest(TestCase):
             keep_outputs(app)
             item, field, rel = self._card(model)
             first = record_revision(app, item, output_fields=[field])
-            self._write(rel, 'version 2')
+            self._rewrite(item, field, rel, 'version 2')
             corrected = record_revision(app, item, output_fields=[field], origin='manual')
             for _ in range(4):
                 record_revision(app, item, output_fields=[])
@@ -205,20 +235,20 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertEqual([], list(item.kept_outputs or []))
 
     def test_a_pass_only_leaves_a_working_copy_the_next_one_replaces(self):
-        """2026-12-03: an app that declares it keeps the copy of its LAST produced state (the Writer adjusts
-        its layout from it); passes do not pile up copies, and that copy is not a version."""
+        """2026-12-03: an app that declares it keeps its LAST produced state (the Writer adjusts its layout
+        from it); passes do not pile up files, and that state is not a version. Pointed since 2026-12-21 :
+        the state set aside by the next pass goes once nothing points it any more."""
         from wama.common.services.revisions import keep_outputs, record_revision, versions_of
         for model in self.models:
             app = model._meta.app_label
             keep_outputs(app)
             item, field, rel = self._card(model)
             for n in range(4):
-                self._write(rel, f'pass {n}')
+                self._rewrite(item, field, rel, f'pass {n}')
                 record_revision(app, item, output_fields=[field], working=True)
             item.refresh_from_db()
             self.assertEqual(['pass 3'], [self._read(e['path']) for e in item.kept_outputs])
-            folder = os.path.join(self.root, os.path.dirname(item.kept_outputs[0]['path']))
-            self.assertEqual(1, len([n for n in os.listdir(folder) if n.startswith(f'kept_{item.pk}.')]))
+            self.assertEqual([rel], self._files(item), 'one file')
             self.assertEqual([], versions_of(app, item))
 
     def test_a_version_kept_on_demand_keeps_the_file_without_any_declaration(self):
@@ -229,7 +259,7 @@ class KeptRevisionOutputsTest(TestCase):
             item, field, rel = self._card(model)
             revisions.record_revision(app, item, output_fields=[field], working=True)
             kept = revisions.keep_version(app, item, user=self.user)
-            self._write(rel, 'version 2')
+            self._rewrite(item, field, rel, 'version 2')
             revisions.record_revision(app, item, output_fields=[field], working=True)
             item.refresh_from_db()
             path = getattr(revisions.item_at(app, item, kept.number), field).name
@@ -299,10 +329,14 @@ class WholeVersionTest(TestCase):
         return results, listed, list(instruction_fields(type(item)).values()), switches
 
     def _pass(self, app, item, tag, on, ext='txt'):
-        """One pass: every result rewritten at the SAME paths, as a relaunch does."""
+        """One pass: every result rewritten at the SAME paths, as a relaunch does — what a version points is
+        set aside first, as the skeleton does before each step (`set_aside_shared`, 2026-12-21)."""
         from wama.common.services import revisions
         from wama.common.utils.media_paths import app_media_dir
+        from wama.common.utils.queue_duplication import set_aside_shared
         results, listed, instructions, switches = self._shape(app, item)
+        if set_aside_shared(item, results):
+            item = type(item).objects.get(pk=item.pk)
         folder = app_media_dir(item._meta.app_label, self.user.id, 'output')
         for name in results:
             field = item._meta.get_field(name)
@@ -462,8 +496,8 @@ class WholeVersionTest(TestCase):
                 repeated = {'id': 'x', 'number': 2, 'total': 3, 'user': self.user.pk, 'keep': False}
                 self.assertEqual((None, kept), relaunch(card, passes=repeated), 'a repeated pass: its own box')
                 self.assertEqual((NOT_FOUND, kept), relaunch(card, user=stranger))
-                # A version that cannot be kept (here, a full disk — the copy failure itself is played
-                # by `test_a_card_being_processed_or_whose_copy_fails…`) stops the relaunch.
+                # A version that cannot be kept (here, a full disk — a file that cannot be read itself is
+                # played by `test_a_card_being_processed_or_whose_files_cannot_be_read…`) stops the relaunch.
                 with mock.patch('wama.common.services.revisions.keep_version',
                                 side_effect=ValueError('No space left')):
                     err, after = relaunch(card)
@@ -539,15 +573,18 @@ class WholeVersionTest(TestCase):
         self.assertEqual([], self._history(card, number), 'the limit dropped the version taken back')
         self.assertEqual(kept_history, self._history(card), 'its history came back all the same')
 
-    def test_a_card_being_processed_or_whose_copy_fails_keeps_nothing_and_says_so(self):
+    def test_a_card_being_processed_or_whose_files_cannot_be_read_keeps_nothing_and_says_so(self):
+        """Since 2026-12-21 a version copies nothing : what can still fail is READING its files (their
+        fingerprint). Nothing is kept, nothing is written, and the reason is said."""
         from unittest import mock
 
         from wama.common.services import revisions
         app, card = next(self._cards())
         card = self._pass(app, card, 'first', True)
         before = sorted(os.path.join(d, n) for d, _s, names in os.walk(self.root) for n in names)
-        with mock.patch('shutil.copyfile', side_effect=OSError(28, 'No space left')), \
-                self.assertRaisesRegex(ValueError, 'No space left'):
+        with mock.patch('wama.common.services.revisions._point_outputs',
+                        side_effect=OSError(5, 'Input/output error')), \
+                self.assertRaisesRegex(ValueError, 'Input/output error'):
             revisions.keep_version(app, card, user=self.user)
         type(card).objects.filter(pk=card.pk).update(status='RUNNING')       # the instance still says SUCCESS
         with self.assertRaises(ValueError):

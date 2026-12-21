@@ -88,3 +88,28 @@ def apply_inline_conversion(src_path: str, output_format: str,
 
     logger.info(f"[inline_convert] {p.name} → {Path(dest).name} (preset={quality_preset})")
     return dest
+
+
+def cut_to(src_path: str, kept, dest_path: str, quality_preset: str = 'max') -> str:
+    """Écrit dans `dest_path` les seules plages `kept` (`[[début, fin], …]`, secondes de la source) de
+    `src_path`, bout à bout, au format de la source — la passe de DÉCOUPAGE d'un fichier qu'une card ne
+    fait que POINTER avec ses marquages (une card extraite, Fabien 2026-12-21 : *« au téléchargement du
+    fichier d'entrée, une passe de découpage du fichier source complet doit être faite pour ne fournir
+    que la partie utile »*). Les moteurs du Converter, par leur route de nature (`route_for_nature`) et
+    leur coupe (`media_cut.cut_graph`, un seul encodage) ; la qualité au plus haut (`max`) : c'est une
+    entrée qu'on rend, pas une sortie qu'on allège. Rend `dest_path` ; lève `ValueError` pour une source
+    sans durée (image, document) ou une nature sans moteur."""
+    from .format_router import detect_media_type, get_output_formats
+    from .quality_presets import resolve_options
+    from wama.common.backends.manager import route_for_nature
+    p = Path(src_path)
+    media_type = detect_media_type(p.name)
+    fmt = p.suffix.lower().lstrip('.')
+    if media_type not in ('audio', 'video') or fmt not in get_output_formats(media_type):
+        raise ValueError(f"« {p.name} » ne se découpe pas dans le temps.")
+    convert = route_for_nature(__package__.rpartition('.')[0], media_type)
+    convert(src_path, dest_path, fmt, options=resolve_options(media_type, quality_preset, {}),
+            kept=[list(span) for span in kept])
+    if not os.path.isfile(dest_path):
+        raise ValueError(f"Le découpage de « {p.name} » n'a rien écrit.")
+    return dest_path

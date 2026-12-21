@@ -224,8 +224,10 @@ class KeptOutputsMixin(models.Model):
     champ reste vide tant que personne ne le demande.
 
     Entrées `{path, field, revision, sha256}` (chemin relatif à MEDIA_ROOT), plus `source` et
-    `working` (`revisions._copy_outputs`), écrites par `revisions.keep_version` et `keep_files` ; un fichier
-    que la card DÉSIGNE sans le posséder (une piste séparée) y est pointé, pas copié (`link_files`). Même
+    `working` (`revisions._point_outputs`), écrites par `revisions.keep_version` et `keep_files`. Une entrée
+    POINTE le fichier, rien n'est copié (2026-12-21) ; le passage suivant le met de côté avant d'écrire
+    (`queue_duplication.set_aside_shared`). Un fichier que la card DÉSIGNE sans le posséder (une piste
+    séparée) y est pointé aussi (`link_files`). Même
     forme que `NativeOutputsMixin` ; hériter ce mixin le déclare (`file_references.path_list_fields`),
     et c'est par là que le retrait d'une card, la purge, l'index des références et le déplacement
     d'un fichier le voient — sans qu'aucun d'eux n'apprenne les versions. Nullable, pour la même

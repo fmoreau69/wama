@@ -11,16 +11,18 @@ UNE RÉVISION ET UNE VERSION ne sont pas la même chose (règle ferme de Fabien,
 UNE CORRECTION DE LA PAGE D'ÉDITION garde le seul champ qu'elle a écrit (2026-11-16) : c'est l'historique
 de cette page (« Reprendre »), pas une version de la card. La marque le dit depuis le 2026-12-04 ; déduite
 du contenu gardé, elle montrait des versions à demi vides sur des cards où personne n'en avait demandé.
-CE QU'UNE VERSION GARDE : tout ce que la card portait — ses résultats en valeur (`keep_values`) ou en copie
-(`KeptOutputsMixin`), sorties intermédiaires comprises ; ses faits, sa consigne, les fichiers de ses
-entrées (désignés, jamais copiés) et les lignes de ses process. Un contenu INCHANGÉ ne se recopie pas
-(Fabien, 2026-12-02 : « on pointe simplement vers le fichier inchangé »).
+CE QU'UNE VERSION GARDE : tout ce que la card portait — ses résultats en valeur (`keep_values`) ou en fichier
+POINTÉ (`KeptOutputsMixin`), sorties intermédiaires comprises ; ses faits, sa consigne, les fichiers de ses
+entrées (désignés, jamais copiés) et les lignes de ses process. AUCUN FICHIER N'EST COPIÉ (règle de Fabien
+du 2026-12-21, qui généralise celle des pistes séparées du 2026-12-04 et celle du contenu inchangé du
+2026-12-02) : une version pointe le fichier de son passage, et le passage suivant écrit un NOUVEAU fichier —
+le squelette met de côté ce qu'une version pointe avant d'écrire (`queue_duplication.set_aside_shared`).
 VOIR une version, c'est voir la card telle qu'elle était : `item_at` rend l'élément portant cet état, que
 l'aperçu et le détail communs lisent sans rien savoir d'elle. La REPRENDRE (`restore_version`) remet cet
 état dans la card, comme un passage de plus ; la version reste.
-LA COPIE DE TRAVAIL : une app qui le DÉCLARE (`keep_outputs` : le Writer ajuste sa mise en forme à partir
-de la précédente) garde la copie du DERNIER état produit, marquée `working`. Le passage suivant la
-remplace ; ce n'est pas une version.
+L'ÉTAT DE TRAVAIL : une app qui le DÉCLARE (`keep_outputs` : le Writer ajuste sa mise en forme à partir
+de la précédente) pointe le DERNIER état produit, marqué `working` (la « copie de travail » jusqu'au
+2026-12-21). Le passage suivant le remplace ; ce n'est pas une version.
 COMBIEN EN GARDER — toutes, sauf si le compte a une limite (`accounts.limits`, `kept_versions`, 0
 par défaut) : au-delà le contenu part, la révision reste et le dit (`purged`). Une version se supprime
 aussi à la main (`delete_version`). Une card supprimée emporte ses versions (`forget`).
@@ -428,10 +430,9 @@ def keep_version(app_id: str, item, *, user=None):
 
     Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface. La
     card est relue SOUS LE VERROU qu'un lancement prend aussi (`begin_processing`) : elle ne peut pas se
-    mettre à réécrire ses fichiers pendant qu'on les copie."""
+    mettre à réécrire ses fichiers pendant qu'on les pointe. Rien n'est copié (`_point_outputs`)."""
     from wama.common.services import card_history, process_runs, setting_tracks
     from wama.common.utils.port_fields import input_rows
-    copied = []
     try:
         with _alone(item):
             present = type(item)._base_manager.get(pk=item.pk)
@@ -457,8 +458,7 @@ def keep_version(app_id: str, item, *, user=None):
                 if revision is None:
                     raise ValueError("La version n'a pas pu être enregistrée.")
             before = {name for number, name in _kept_contents(app_id, present) if number == revision.number}
-            _copy_outputs(present, revision, [ref for ref in references if ref['field'] in files],
-                          copied=copied)
+            _point_outputs(present, revision, [ref for ref in references if ref['field'] in files])
             linked = _point_linked(app_id, present, revision, files)
             noted = share_values(app_id, present, keep_values(references, result_values(present, fields),
                                                               limit=None), before=revision.number)
@@ -490,12 +490,9 @@ def keep_version(app_id: str, item, *, user=None):
             # Une version porte l'historique de ses modifications (`card.version.historique`).
             # Les gestes des seules pistes qu'elle garde : une piste coupée ne revient pas avec elle.
             card_history.keep(present, revision.number, settings=set(tracks))
-    except BaseException as failed:
-        _unlink(copied)
-        if isinstance(failed, OSError):
-            raise ValueError("Les fichiers de cette version n'ont pas pu être copiés "
-                             f"({failed.strerror or failed}).") from failed
-        raise
+    except OSError as failed:
+        raise ValueError("Les fichiers de cette version n'ont pas pu être gardés "
+                         f"({failed.strerror or failed}).") from failed
     if hasattr(item, KEPT_FIELD):
         setattr(item, KEPT_FIELD, _kept_entries(item))
     apply_limit(app_id, item)
@@ -516,15 +513,6 @@ def keep_versions(app_id: str, items, *, user=None) -> dict:
         except ValueError as refused:
             left[item.pk] = str(refused)
     return {'kept': kept, 'left': left}
-
-
-def _unlink(paths) -> None:
-    import os
-    for path in paths:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
 
 
 # ── Valeurs gardées : la version d'un champ de DONNÉE (2026-11-16) ──────────────────────
@@ -824,8 +812,10 @@ def _point_linked(app_id: str, item, revision, fields) -> set:
 
 
 def kept_path(path: str, number: int) -> str:
-    """Où vit la copie de `path` pour la révision `number` : à côté de lui, dans `revisions/`,
-    numérotée — `…/drafts/7_draft.md` → `…/drafts/revisions/7_draft.r3.md`."""
+    """Où vivait la copie de `path` pour la révision `number`, jusqu'au 2026-12-21 (une version POINTE
+    désormais son fichier, `_point_outputs`) : à côté de lui, dans `revisions/`, numérotée —
+    `…/drafts/7_draft.md` → `…/drafts/revisions/7_draft.r3.md`. Gardé pour nommer ces copies-là, que
+    `original_path` relit (relevé du 2026-12-21 sur la base réelle : 49 copies, 0,4 Mo)."""
     import posixpath
     folder, name = posixpath.split(str(path).replace('\\', '/'))
     stem, ext = posixpath.splitext(name)
@@ -876,14 +866,18 @@ def original_path(kept: str) -> str:
     return posixpath.join(posixpath.dirname(folder), re.sub(r'\.r\d+$', '', stem) + ext)
 
 
-def _copy_outputs(item, revision, references: list, *, working=False, copied=None) -> list:
-    """Garde dans la liste de `item` les fichiers que nomment `references`, pour `revision`. Un contenu que
-    la card garde DÉJÀ (même champ, même empreinte) n'est pas recopié : l'entrée pointe cette copie. Une
-    entrée : `{path, field, revision, sha256}`, plus `source` (le chemin d'origine, pour un fichier d'une
-    liste) et `working` (copie de travail, pas une version). `copied` reçoit les fichiers écrits, pour
-    l'appelant qui doit les défaire. Rend les entrées ajoutées."""
+def _point_outputs(item, revision, references: list, *, working=False) -> list:
+    """Garde dans la liste de `item` les fichiers que nomment `references`, pour `revision` : l'entrée POINTE
+    le fichier lui-même, rien n'est copié (règle de Fabien du 2026-12-21 : *un fichier n'est jamais copié ;
+    un fichier de sortie est un nouveau fichier, pointé quand on le garde*). Le passage suivant ne l'écrase
+    pas : le squelette le met de côté avant d'écrire (`queue_duplication.set_aside_shared`), l'éditeur écrit
+    à côté d'un fichier pointé (`surface_views._write_text`), et ses liens le suivent (`repoint`).
+    Un contenu que la card garde DÉJÀ (même champ, même empreinte) est pointé là où il est. Une entrée :
+    `{path, field, revision, sha256, source}` — `source`, le chemin du résultat au moment où on l'a gardé
+    (une liste de la version le nomme ainsi ; la reprise y rend ses lignes de process) — plus `working`
+    (l'état produit par le dernier passage, pas une version). Les copies d'avant le 2026-12-21
+    (`kept_path`) restent lues telles quelles. Rend les entrées ajoutées."""
     import os
-    import shutil
 
     from django.conf import settings
     entries = _kept_entries(item)
@@ -891,25 +885,14 @@ def _copy_outputs(item, revision, references: list, *, working=False, copied=Non
     for ref in references:
         field, path = ref.get('field') or '', ref.get('path') or ''
         for rel_source in [path] if path else _listed(item, field):
-            source = os.path.join(settings.MEDIA_ROOT, rel_source)
-            if not os.path.isfile(source):
+            if not os.path.isfile(os.path.join(settings.MEDIA_ROOT, rel_source)):
                 continue
             sha = ref.get('sha256') or '' if path else _whole_sha(rel_source)
             rel = next((e['path'] for e in reversed(entries + added)
                         if sha and e.get('field') == field and e.get('sha256') == sha and e.get('path')
-                        and os.path.isfile(os.path.join(settings.MEDIA_ROOT, e['path']))), '')
-            if not rel:
-                rel = kept_path(rel_source, revision.number)
-                target = os.path.join(settings.MEDIA_ROOT, rel)
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                partial = target + '.part'
-                if copied is not None:
-                    copied += [partial, target]
-                shutil.copyfile(source, partial)
-                os.replace(partial, target)
-            entry = {'path': rel, 'field': field, 'revision': revision.number, 'sha256': sha}
-            if not path:
-                entry['source'] = rel_source
+                        and os.path.isfile(os.path.join(settings.MEDIA_ROOT, e['path']))), '') or rel_source
+            entry = {'path': rel, 'field': field, 'revision': revision.number, 'sha256': sha,
+                     'source': rel_source}
             if working:
                 entry['working'] = True
             added.append(entry)
@@ -935,7 +918,7 @@ def keep_files(app_id: str, item, revision, *, working=False) -> list:
     if not keeps_outputs(app_id) or not hasattr(item, KEPT_FIELD):
         return []
     try:
-        added = _copy_outputs(item, revision, [ref for ref in revision.outputs or [] if ref.get('path')
+        added = _point_outputs(item, revision, [ref for ref in revision.outputs or [] if ref.get('path')
                                                and keeps_field(app_id, ref.get('field') or '')],
                               working=working)
         if working and added:
@@ -1389,14 +1372,12 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
     comme si ce passage venait d'avoir lieu — une révision de plus le trace, la version reste. Le résultat
     présent est remplacé, comme par une relance ; `keep_present` en fait d'abord une version.
 
-    Aucun fichier d'une autre card n'est réécrit, et rien ne change dans celle-ci tant que les copies ne
-    sont pas prêtes. Lève `LookupError` (pas une version) ou `ValueError` (la raison)."""
+    La card POINTE de nouveau les fichiers de la version, là où ils sont : rien n'est recopié (règle du
+    2026-12-21). Le passage suivant ne les réécrit pas — le squelette met de côté un fichier pointé avant
+    d'écrire (`queue_duplication.set_aside_shared`), l'éditeur écrit à côté. Aucun fichier d'une autre card
+    n'est touché. Lève `LookupError` (pas une version) ou `ValueError` (la raison)."""
     import copy
-    import os
-    import shutil
 
-    from django.conf import settings as conf
-    from django.core.files.storage import default_storage
     from django.db.models import FileField
 
     from wama.common.models import ItemRevision, ProcessRun
@@ -1406,24 +1387,14 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
     from wama.common.utils.file_references import relocated_list
     from wama.common.utils.output_formats import NATIVE_FIELD
     model, columns = type(item), _columns(type(item))
-    ready, moved = [], {}          # [(copie prête, destination)] ; {copie gardée: chemin rendu à la card}
+    moved = {}                     # {fichier de la version: chemin rendu à la card} — le même : un pointeur
 
     def put_back(rel: str, held: dict) -> str:
-        """Prépare le retour du fichier gardé `rel` à sa place d'origine ; rend son chemin."""
+        """La card pointe de nouveau le fichier gardé `rel` ; rend son chemin."""
         if not _on_disk(rel):
             raise ValueError("Un fichier de cette version n'est plus sur le disque.")
-        target = original_path(rel)
-        if target in held and _whole_sha(target) == _whole_sha(rel):
-            moved[rel] = target                                     # inchangé : rien à recopier
-            return target
-        if target not in held and _on_disk(target):
-            target = default_storage.get_available_name(target)     # le fichier d'une autre card
-        absolute = os.path.join(conf.MEDIA_ROOT, target)
-        os.makedirs(os.path.dirname(absolute), exist_ok=True)
-        ready.append((absolute + '.part', absolute))
-        shutil.copyfile(os.path.join(conf.MEDIA_ROOT, rel), absolute + '.part')
-        moved[rel] = target
-        return target
+        moved[rel] = rel
+        return rel
 
     try:
         with _alone(item):
@@ -1471,11 +1442,13 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
             # La révision « version reprise » sort déjà la card du compte durable de sa répétition
             # (`batch_plan._counted_passes` lit la dernière) : sa note seule part, sa tâche reste.
             end_passes(present, durable=False)
-            for partial, target in ready:
-                os.replace(partial, target)
 
-            # Ses process redeviennent ceux de ce passage : leurs modèles, leurs mesures, leur état.
-            back = {original_path(rel): target for rel, target in moved.items()}
+            # Ses process redeviennent ceux de ce passage : leurs modèles, leurs mesures, leur état. Une
+            # ligne nomme le résultat là où il était quand on l'a gardé (`source`, ou le nom d'une copie
+            # d'avant le 2026-12-21) : elle désigne le fichier rendu à la card.
+            back = {entry.get('source') or original_path(entry['path']): entry['path']
+                    for entry in _kept_entries(present)
+                    if entry.get('revision') == number and entry.get('path') in moved}
             runs = [_row_from(ProcessRun, row, process_runs.address(present))
                     for row in version.kept.get('runs') or ()]
             for run in runs:
@@ -1506,12 +1479,9 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
             revision.outputs = [dict(ref, sha256=shas.get(ref.get('field')) or ref.get('sha256') or '')
                                 for ref in revision.outputs or []]
             revision.save(update_fields=['outputs'])
-    except BaseException as failed:
-        _unlink(partial for partial, _target in ready)
-        if isinstance(failed, OSError):
-            raise ValueError("Les fichiers de cette version n'ont pas pu être repris "
-                             f"({failed.strerror or failed}).") from failed
-        raise
+    except OSError as failed:
+        raise ValueError("Les fichiers de cette version n'ont pas pu être repris "
+                         f"({failed.strerror or failed}).") from failed
     # Les fichiers APRÈS la base, comme une relance : ce que la card ne désigne plus et qui n'était qu'à elle.
     for rel, name in held.items():
         if rel not in moved.values():

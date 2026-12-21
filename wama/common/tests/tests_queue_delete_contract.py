@@ -1034,18 +1034,24 @@ class ListedFilesFollowTheCardTest(TestCase):
         self.assertTrue(designated.exists(), 'l’original désigné reste à l’ancien propriétaire')
 
     def test_the_versions_of_a_card_follow_its_transfer(self):
-        """2026-12-04: the copies a version keeps move with the card, and the version still reads them."""
+        """2026-12-04: the files a version keeps move with the card, and the version still reads them.
+        Since 2026-12-21 a version POINTS its files : the next pass, through the skeleton, first sets
+        aside what the version points (`set_aside_shared`), then writes a NEW file at the same name."""
         from wama.common.services import revisions
         from wama.common.services.card_transfer import transfer_card
         from wama.common.utils.file_references import listed_paths
+        from wama.common.utils.queue_duplication import set_aside_shared
         owner = User.objects.create_user('listed_version_owner', password='x')
         recipient = User.objects.create_user('listed_version_recipient', password='x')
         gen, owned, _designated = self._generation(owner)
         type(gen).objects.filter(pk=gen.pk).update(status='SUCCESS', generated_images=[str(owned)])
         gen.refresh_from_db()
         number = revisions.keep_version('imager', gen, user=owner).number
+        self.assertTrue(set_aside_shared(gen, ['generated_images']), 'the version points the image')
         owned.write_bytes(b'the next pass')
-        transfer_card(owner, gen, recipient)
+        type(gen).objects.filter(pk=gen.pk).update(generated_images=[str(owned)])
+        gen.refresh_from_db()           # the links followed IN BASE ; the skeleton reloads them too
+        self.assertEqual(2, transfer_card(owner, gen, recipient)['moved'], 'the image and its version')
         gen.refresh_from_db()
         (seen,) = [rel for field, rel in listed_paths(revisions.item_at('imager', gen, number))
                    if field == 'generated_images']

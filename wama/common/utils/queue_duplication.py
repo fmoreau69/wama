@@ -256,6 +256,64 @@ def is_shared_elsewhere(instance, field_name: str, file_name: str) -> bool:
                                    pk=instance.pk, field=field_name)
 
 
+#: Le dossier, à côté d'un résultat, où se range un fichier mis de côté (`set_aside_shared`) — celui des
+#: copies de versions d'avant le 2026-12-21 (`revisions.KEPT_FOLDER`), qui les lit toujours.
+SET_ASIDE_FOLDER = 'revisions'
+
+
+def set_aside_shared(instance, field_names) -> dict:
+    """Avant qu'un passage RÉÉCRIVE les sorties `field_names` de sa card : chaque fichier de sortie que la
+    card possède et qu'une AUTRE ligne désigne encore — une version gardée (`kept_outputs`), une card qui l'a
+    reçu en entrée (« Envoyer vers »), une ligne de process — est DÉPLACÉ à côté de lui (`revisions/`), et
+    tous ses liens le suivent (`file_references.repoint`, la card comprise). Rien n'est copié : le passage
+    écrit un NOUVEAU fichier sous le nom d'origine, et ce qui pointait l'ancien contenu le pointe toujours.
+
+    La règle de Fabien du 2026-12-21 : *un fichier n'est jamais copié ; un fichier de sortie est un
+    nouveau fichier ; il n'est pointé que lorsque la card est partagée, envoyée dans une autre app, ou
+    gardée en version.* Un pointeur n'a de sens que si le fichier pointé ne change plus — c'est ce que
+    garantit ce geste, en UN lieu (le squelette, avant chaque étape), quelle que soit la façon dont la
+    glu écrit sa sortie. Sans lui, une glu qui écrit à un nom fixe (la mise en page du Writer) réécrivait
+    sous la version, et sous la card qui avait reçu ce fichier.
+
+    Un fichier que la card ne possède pas (une entrée, un fichier d'autrui) n'est jamais déplacé.
+    Rend `{ancien chemin: nouveau chemin}` (relatifs à MEDIA_ROOT). Best-effort : un fichier qui ne se
+    déplace pas reste où il est, et le dit au journal."""
+    import os
+    import posixpath
+
+    from django.conf import settings
+    from django.core.files.storage import default_storage
+    from django.db.models import FileField
+
+    from wama.common.utils.file_references import listed_paths, repoint
+    names = set(field_names or ())
+    fresh = type(instance)._base_manager.filter(pk=instance.pk).first() if names else None
+    if fresh is None:
+        return {}
+    files = [(f.name, getattr(getattr(fresh, f.name, None), 'name', '') or '')
+             for f in fresh._meta.concrete_fields if f.name in names and isinstance(f, FileField)]
+    files += [(name, rel) for name, rel in listed_paths(fresh) if name in names]
+    moved = {}
+    for field, rel in files:
+        rel = rel.replace('\\', '/')
+        if not rel or rel in moved or not owns_file(fresh, rel):
+            continue
+        source = os.path.join(settings.MEDIA_ROOT, rel)
+        if not os.path.isfile(source) or not is_shared_elsewhere(fresh, field, rel):
+            continue
+        folder, name = posixpath.split(rel)
+        target = default_storage.get_available_name(posixpath.join(folder, SET_ASIDE_FOLDER, name))
+        try:
+            os.makedirs(os.path.dirname(os.path.join(settings.MEDIA_ROOT, target)), exist_ok=True)
+            os.replace(source, os.path.join(settings.MEDIA_ROOT, target))
+        except OSError as exc:
+            logger.warning("[set_aside] %s non mis de côté (%s) : le passage peut le réécrire", rel, exc)
+            continue
+        repoint(rel, target)
+        moved[rel] = target
+    return moved
+
+
 def delete_file_unless_shared(instance, field_name: str) -> bool:
     """Suppression VOULUE du fichier d'un objet — mais jamais s'il en reste un porteur.
 

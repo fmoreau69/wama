@@ -628,6 +628,32 @@ class ResultArchive:
                                   else received_name(item, name, path)))
             return found
 
+        def add_input(item, path, told):
+            """Une entrée de la card telle qu'elle l'ENTEND : sous une coupe (une card extraite pointe le
+            fichier source entier et y pose ses marquages, `media_cut.card_kept`), la seule partie utile,
+            découpée à la demande par le Converter (`inline_convert.cut_to`, Fabien 2026-12-21) — jamais
+            rangée : le fichier source reste le seul fichier. Une coupe qui ne se découpe pas rend le
+            fichier entier, et le journal le dit."""
+            import logging
+            import tempfile
+
+            from wama.common.utils.media_cut import card_kept
+            from wama.common.utils.port_fields import canonical_port
+            from wama.converter.utils.inline_convert import cut_to
+            try:
+                port = next((port for port, value in card_inputs(item) if not isinstance(value, str)
+                             and Path(read_path(value.name)).resolve() == path.resolve()), '')
+                kept = (card_kept(item, canonical_port(item, port)) or {}).get('kept') if port else None
+                if kept:
+                    with tempfile.TemporaryDirectory(prefix='wama_cut_') as folder:
+                        with open(cut_to(str(path), kept, os.path.join(folder, path.name)), 'rb') as cut:
+                            self.add_bytes(told, cut.read())
+                    return
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "[archive] %s : coupe non découpée, fichier entier rendu", path.name, exc_info=True)
+            self.add_file(path, told)
+
         def instructions(item):
             """Les CONSIGNES de la card, rendues en texte : `[(nom, texte)]` — le libellé du port. Et, à la
             place d'une entrée restée dans un dossier connecté qui ne la rend plus, la phrase qui le dit."""
@@ -640,7 +666,7 @@ class ResultArchive:
             several = len(items) > 1
             for item in items:
                 for path, told in input_paths(item):
-                    self.add_file(path, told)
+                    add_input(item, path, told)
                 for name, text in instructions(item):
                     owner = (folder_of(item) if folder_of else '') or element_label(item)
                     self.add_bytes(f'{user_file_name(owner)} - {name}' if several and owner
@@ -670,7 +696,7 @@ class ResultArchive:
             folder = named.replace('/', '-').strip() or f'{rank:02d}'
             start, taken = len(self.entries), set()
             for path, told in input_paths(item):
-                self.add_file(path, told)
+                add_input(item, path, told)
                 taken.add(path.resolve())
             for name, text in instructions(item):
                 self.add_bytes(name, text)

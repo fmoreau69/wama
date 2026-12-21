@@ -527,6 +527,27 @@ def _revision(model, item_id: int, app_id: str, outcome, res: dict, measures=Non
         pass
 
 
+def _set_aside_outputs(app_id: str, item, spec) -> None:
+    """Les sorties que l'étape `spec` déclare (`ProcessSpec.outputs`) — toutes celles de la card pour une
+    app sans pipeline — mises de côté quand autre chose les pointe (`set_aside_shared`). Best-effort :
+    ne fait jamais échouer l'étape ; l'instance chargée suit les chemins déplacés."""
+    try:
+        from wama.common.services.revisions import KEPT_FIELD, _result_names
+        from wama.common.utils.queue_duplication import set_aside_shared
+        # Tout champ où la card peut porter un résultat (déclaré, produit par un process, noté par une
+        # version) : une glu peut en réécrire un que l'app ne NOMME pas résultat (`result_fields` ne
+        # garde que ceux-là, et remplis). Seul ce qu'une autre ligne désigne bouge.
+        fields = (tuple(spec.outputs) if spec is not None else _result_names(app_id, item))
+        if set_aside_shared(item, fields):
+            # Les liens ont suivi EN BASE (`repoint`) : le champ de la card, et ses versions gardées
+            # (`kept_outputs`), qu'une instance restée périmée écraserait au prochain `save()`.
+            columns = {f.name for f in item._meta.concrete_fields}
+            item.refresh_from_db(fields=[n for n in (*fields, KEPT_FIELD) if n in columns])
+    except Exception:
+        logger.warning("[%s] item #%s : sorties pointées non mises de côté", app_id,
+                       getattr(item, 'pk', '?'), exc_info=True)
+
+
 def _place_outputs(model, item_id: int) -> None:
     """Demande le dépôt des sorties auprès du fichier d'entrée, quand la card vient d'un dossier
     connecté qui le demande (`output_placement`, 2026-12-02) — toutes les apps du squelette.
@@ -1624,6 +1645,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     model_key=(resolved_key if spec is None or pipeline.employs_card_model(spec)
                                else '') or '',
                     task_id=task_ref)
+                # Ce que l'étape va réécrire et qu'autre chose POINTE (une version, une card qui l'a
+                # reçu) est mis de côté, ses liens le suivent : le passage écrit un nouveau fichier,
+                # jamais par-dessus un fichier pointé (`queue_duplication.set_aside_shared`, 2026-12-21).
+                _set_aside_outputs(app_id, item, spec)
                 t_step = time.time()
                 try:
                     # Le modèle de la card s'exécute dans un AUTRE environnement (dérivé de ce qu'il
