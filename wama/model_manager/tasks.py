@@ -227,6 +227,8 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
 
+    import time
+
     from .services.bench import replay
     from wama.common.catalog.measures import forget_entry, note_entry
     until = parse_datetime(deadline) if deadline else None
@@ -234,6 +236,7 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
         if entry:
             forget_entry(model_key, entry)
         return [{'model': model_key, 'error': None, 'deferred': True}]
+    started = time.monotonic()
     try:
         measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold,
                           deadline=until)
@@ -244,6 +247,10 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
         note_entry(model_key, entry, failed or "le banc n'a rien rendu")
     elif entry and any(m.get('unfinished') for m in measures):
         forget_entry(model_key, entry)
+    elif entry:
+        # Fini : sa durée est la mesure d'une entrée dans ce banc, que lit le budget de la nuit
+        # (`measures.EntryBudget`, 2026-12-21).
+        note_entry(model_key, entry, seconds=time.monotonic() - started)
     return [{'model': m.get('model'), 'error': m.get('error'),
              'unfinished': m.get('unfinished') or 0} for m in measures]
 

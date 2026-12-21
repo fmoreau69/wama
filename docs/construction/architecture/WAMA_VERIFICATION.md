@@ -2505,6 +2505,12 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
   des mesures, `common.measures.catch_up` — le borne : un passage de banc ne part pas après elle, le
   banc du code s'arrête avant elle et reprend la nuit suivante. Garde : `PlacementTest` (l'échéance
   atteint le contexte), `tests_measures.BenchEntryTest`.
+- **Les évaluations de modèles prennent le TEMPS qui reste** (2026-12-21, décision de Fabien —
+  `WAMA_QUALITE §10.13`, « Évaluer dans la durée ») : un seul planificateur place le travail de la
+  nuit. Le rattrapage des mesures ferme la campagne (`Scenario.last`) ; il ne pose une entrée que si
+  sa durée MESURÉE tient encore avant l'échéance (`measures.EntryBudget` — la règle d'un test du
+  §12.6), les modèles qui entrent dans WAMA d'abord. L'installation ne lance plus d'évaluation en
+  journée. ⏳ la campagne et ce qui reste à mesurer dans la supervision (T4).
 - **Reste de T2** : le facteur « risque du jour » (code changé depuis le dernier passage) ; le
   découpage de la suite du commun par criticité ; le coût du registre au départ de la campagne
   (181 s de chargement). Les traitements GPU sont répartis sur les nuits de semaine par le plan —

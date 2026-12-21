@@ -1557,7 +1557,7 @@ Chaque palier est **attestable sans GPU** jusqu'au P4 ; chacun livre une brique 
 | **P1** | ③ persistance des sorties du banc ; ④ **M2** (appariement IoU, F1 symétrique, support), **M6** (isolement), M1 non horodaté, **M9** ; tests sur sorties synthétiques | M1 M2 M6 M9 | oui | 🔄 M6 ✅ (transcription), M2 support 🔄 ; ③, F1 symétrique, M1 non horodaté, M9 ⏳ |
 | **P2** | ⑤ vérités **par construction** : upscale (sous-échantillonnage → PSNR/SSIM), denoise (bruitage → SNR), OCR (rendu → image) ; ⑥ métriques ; ⑧ schéma d'indice interne + affichage sur les cards (lecture seule) | M3 | oui (les métriques ; les modèles se jouent ailleurs) | 🔄 upscale par construction ✅ (LPIPS, 2026-10-14, au lieu de PSNR/SSIM) ; ⑧ en lecture ✅ (2026-09-23) ; denoise, OCR ⏳ |
 | **P3** | ⑤ **porte d'entrée du corpus externe** (Q6) ; WER transcriber ; **calibration** de M1 et du juge de cohérence contre la correction humaine (`§8.5` : précision / rappel de chaque signal) ; branchement de la divergence dans la heatmap (boucle B) | M3 M5 | oui pour l'import et la WER ; la calibration du juge rejoue le LLM | 🔄 porte ✅ et WER ✅ (2026-09-23) ; calibration et heatmap ⏳ |
-| **P4** | ② **nocturne comparative** sur machine stable : scénario `bench` par tâche, tous les modèles capables, jeu déclaré → ③ → ④ → ⑧ ; M10 pour TTS et génératifs | toutes | **non** | ⏳ (à la demande seulement, décision du 28/09 ci-dessous) |
+| **P4** | ② **nocturne comparative** sur machine stable : scénario `bench` par tâche, tous les modèles capables, jeu déclaré → ③ → ④ → ⑧ ; M10 pour TTS et génératifs | toutes | **non** | 🔄 la nuit fait entrer les modèles dans les ensembles déjà mesurés de leur tâche (§10.13 M3, 2026-12-19), les NOUVEAUX d'abord et dans le temps que la nuit laisse (2026-12-21) ; cases PÉRIMÉES (nouvelle version, corpus qui grandit) ⏳ |
 | **P5** | ⑩ ⑪ boucle d'amélioration : A/B objectif d'un levier (skill, contrat, paramètre) sur le même jeu ; adoption gouvernée (Q5) ; journal | selon tâche | partiellement | ⏳ |
 | **P6** | ⑨ l'indice entre dans le tri (Q3) ; ⑫ agrégats M7 lus par le model_manager ; A2/A3/A4 déclarés, déclencheur de finetuning ASR / détection (§4.3) | — | oui | 🔄 ⑨ ✅ (2026-10-14, `model_selector._internal_values`) ; ⑫ lecture des agrégats et A2/A3/A4 ⏳ |
 
@@ -1570,7 +1570,11 @@ modèle (nouveau, nouvelle version) ou son corpus change — l'état `STALE` du 
 elle ne recalcule que les cases périmées : un modèle intégré ajoute sa colonne, un corpus sa ligne,
 le reste ne se rejoue pas. *On ne s'occupe que de tenir les modèles et les corpus à jour.* C'est ce
 qui tranche la question de la « répétition » (`ROUTE §13.9`) : pas d'interface de récurrence pour ça.
-⏳ Le lancement reste soumis à la décision du 28/09 (*à la demande seulement*, §9bis), à lever.
+~~⏳ Le lancement reste soumis à la décision du 28/09 (*à la demande seulement*, §9bis), à lever.~~
+✅ *Levée (constat corrigé le 2026-12-21)* : les décisions de Fabien du 2026-12-19 (§10.13) posent
+trois déclencheurs — installation, nuit, bouton et outil de l'assistant ; celle du 2026-12-21
+précise que seuls les modèles qui ENTRENT dans WAMA sont évalués systématiquement, la nuit, sans
+remplir le calendrier (§10.13, « Évaluer dans la durée »). ⏳ restent les cases PÉRIMÉES.
 
 **Le premier geste rentable, si un seul** : **Q6, la porte d'entrée du corpus de Fabien** *(✅ fait le
 2026-09-23 — noté le 2026-10-31)*. C'est le
@@ -3540,7 +3544,9 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   commun (`tool_api.duplicate_item`), son select de modèle changé (`update_item_settings`), lancée
   (`start_<surface>`) ; dans un banc, un passage pour ce seul modèle (`model_manager.replay_bench`,
   file gpu, palier bas `_measure_replay`). `qwen3-asr-0.6b` entrerait dans les 19 lots (essai à blanc).
-- ✅ **M3** — ✅ l'installation (`model_installer`, à côté de `queue_benchmarks`) ; ✅ la nuit
+- ✅ **M3** — ✅ l'installation (`model_installer`, à côté de `queue_benchmarks`) — depuis le
+  2026-12-21 elle MARQUE le modèle (`measures.request_measure`) au lieu de le faire entrer, la nuit
+  le place en tête (« Évaluer dans la durée », plus bas) ; ✅ la nuit
   (`b8e7a0d7f`, scénario `common.measures.catch_up`, au plus `NIGHTLY_ENTRIES` = 20 entrées) ;
   ✅ l'outil `measure_model` de l'assistant et la commande `measure_models` ; ✅ le bouton
   « Mesurer… » de la card du model manager (`a3e77a26c`, route `api_model_measure` : aperçu à
@@ -3762,6 +3768,53 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     RE-LIVRÉE (`reference_tache_longue_redelivree`) — un second passage du même modèle jouerait alors
     en parallèle, et `_save_attempt` n'a pas de verrou ; la borne de la nuit (≤ 6 h) l'évite
     aujourd'hui, un passage manuel sans échéance non.
+  ✅ **Évaluer dans la DURÉE — décision de Fabien du 2026-12-21 (soir), construite le jour même** (*« on
+  ne va pas pouvoir rendre les évaluations des modèles systématiques et redondantes, sinon on va
+  remplir tout le calendrier des tâches de WAMA […] mener les évaluations petit à petit dans la durée
+  et ne systématiser les évaluations que pour les nouveaux modèles qui rentrent dans WAMA […] Un
+  modèle déjà évalué qui a correctement terminé son évaluation n'a pas à la refaire de façon
+  récurrente […] les modèles devenus moins bons ou obsolètes seront proposés au retrait
+  automatiquement. On a déjà construit quelque chose pour cela. C'est à unifier »* ; accord sur le
+  découpage par `/implementation`) :
+  - **Le partage des domiciles.** Tout ce qui tient à l'ÉVALUATION des modèles — la politique : qui
+    entre, dans quel ordre, ce qui est périmé, qui est dominé, qui est proposé au retrait
+    (`unused_models`) — relève du model manager ; le CONTRAT des mesures reste dans `common/catalog/`
+    (décision du 2026-11-29, §10.11 : le Lab et Data en déclarent aussi). Le PLANIFICATEUR des tests
+    relève de la supervision (`WAMA_VERIFICATION §12.8`). **Un seul planificateur place tout le travail
+    de la nuit** : l'évaluation dit ce qui est dû et ce que ça coûte, la campagne décide quand.
+  - **Ce que l'existant faisait déjà** (relu, ne pas refaire) : un modèle évalué ne se réévalue jamais
+    — il est dans l'ensemble, plus aucune case ne manque (`missing_cells`) ; une entrée en file ou en
+    échec n'est pas reposée avant 7 jours (`ENTRY_RETRY_DAYS`) ; la dominance propose au retrait
+    (`unused_models.DOMINATED`, supervision) ; le banc du code est borné par l'échéance (C8).
+  - **Ce qui ne tenait pas, mesuré avant** : l'installation faisait entrer le modèle AUSSITÔT, en
+    journée, dans tous les ensembles de sa tâche (`queue_enrollment`, file de l'app) ; la nuit
+    comptait des ENTRÉES (20) et non du temps, et ses cards de lot n'avaient aucune échéance ; l'ordre
+    était alphabétique. Cases dues le 21/12 : **93 rejouables** (8 modèles, 19 lots de transcription
+    et un banc OCR), durées de lot mesurées **40 s à 327 s** par entrée (médiane des cards du lot).
+  - ✅ **L'installation ne lance plus rien** : elle MARQUE le modèle « à mesurer »
+    (`measures.request_measure`, `extra_info['measure_requested']`). Le bouton « Mesurer… » et l'outil
+    `measure_model` restent IMMÉDIATS (le geste explicite d'un administrateur).
+  - ✅ **L'ordre de la nuit** (`measures.entry_order`) : les modèles marqués (les plus anciens d'abord),
+    puis ceux qui n'ont encore AUCUNE note, puis les autres. La marque tombe quand plus aucune case du
+    modèle n'attend ; une entrée en échec la garde.
+  - ✅ **Le TEMPS de la nuit** (`measures.EntryBudget`) : le rattrapage ferme la campagne, et une entrée
+    n'est posée que si sa durée MESURÉE tient encore avant l'échéance de la campagne — la règle d'un
+    test (§12.6 de `WAMA_VERIFICATION`). La durée d'une entrée : pour un lot, la médiane des cards
+    RÉUSSIES du lot (même entrée, autres modèles ; une copie qui échoue garde la durée de sa card
+    d'origine — mesuré : lots 498 et 499) ; pour un banc, la durée des passages finis, tracée par
+    `replay_bench_task` (`entry_durations`). Une durée que rien ne mesure : une entrée par nuit
+    (`UNMEASURED_PER_NIGHT`). `NIGHTLY_ENTRIES` (20) reste un plafond de sûreté. Le scénario dit ce
+    qu'il laisse à la nuit suivante et les nouveaux modèles en attente. Simulation sur la base réelle
+    (lecture seule) : 20 entrées posées, **28 min** estimées, 73 cases pour les nuits suivantes.
+    Gardes : `tests_measures` (durée mesurée qui tient, une entrée de durée inconnue par nuit,
+    installation marquée puis entrée en tête, durée d'un lot sur ses cards réussies) — cinq
+    contre-épreuves rouges.
+  - ⏳ **Le reste du chantier unifié, dans l'ordre** : ① déplacer la POLITIQUE (`enroll`, `catch_up`,
+    `entry_order`, `EntryBudget`) dans `model_manager/services`, le contrat restant au catalogue ;
+    ② les cases PÉRIMÉES (nouvelle version d'un modèle, corpus qui grandit : P4 précisé, §9) ;
+    ③ T3 de `WAMA_VERIFICATION §12` (palier du demandeur, céder la place) — une card de mesure du lot
+    part encore au palier de son app ; ④ T4 (la campagne et ses évaluations dans la supervision :
+    reports, retards, ce qui reste à mesurer).
   ⏳ le manifeste `dataset` des
   tâches (①, la lecture `datasets.seen_in_training`) : la référence porte ses dates, pas encore de
   manifeste. Cadrage d'origine (2026-12-20) : **Mesuré** sur

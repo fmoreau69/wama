@@ -132,6 +132,9 @@ class BenchEntryTest(TestCase):
         too late, night after night. And the entry is traced BEFORE the send: a replay that ends at
         once forgets it (`forget_entry`), a trace written after would have covered that."""
         from dataclasses import replace
+        from datetime import timedelta
+
+        from django.utils import timezone
         day = self._set()
         night = replace(day, key='night_set', night_only='joué la nuit')
         cells = [{'model': 'test:up-new', 'replayable': True, 'pending': False, 'failed': '',
@@ -141,7 +144,7 @@ class BenchEntryTest(TestCase):
                 mock.patch.object(measures, 'missing_cells', return_value=cells), \
                 mock.patch.object(measures, 'enroll', side_effect=lambda k, **kw: seen.append(
                     [s.key for s in kw['sets']]) or {'entered': [{}]}):
-            measures.catch_up(budget=5, deadline=mock.sentinel.deadline)
+            measures.catch_up(budget=5, deadline=timezone.now() + timedelta(hours=2))
         self.assertEqual([[day.key], ['night_set']], seen)
         key = day.key
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay',
@@ -173,6 +176,78 @@ class BenchEntryTest(TestCase):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             self.assertEqual(1, measures.catch_up()['entered'])
         delay.assert_called_once()
+
+    def test_an_entry_is_posted_only_while_its_measured_duration_fits_before_the_deadline(self):
+        """Fabien, 2026-12-21: evaluations are led little by little, night after night, without
+        filling WAMA's calendar. A finished replay traces its duration, the set reads it, and the
+        night posts an entry only while that duration still fits before the campaign's deadline."""
+        import time
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama.model_manager.tasks import replay_bench_task
+        key = self._set().key
+        self.assertIsNone(self._set().entry_seconds)
+        with mock.patch('wama.model_manager.services.bench.replay',
+                        side_effect=lambda *a, **kw: time.sleep(0.15) or [
+                            {'model': 'test:up-new', 'error': None}]):
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key)
+        self.assertGreater(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'),
+                                                 key)['seconds'], 0)
+        measures.note_entry('test:up-new', key, seconds=600)
+        self.assertEqual(600.0, self._set().entry_seconds)
+        _model('test:up-new2', 'upscale', scale=4)
+        _model('test:up-new3', 'upscale', scale=4)
+        now = timezone.now()
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            result = measures.catch_up(deadline=now + timedelta(minutes=15), now=now)
+        self.assertEqual(delay.call_count, 1)
+        self.assertEqual((result['entered'], result['later']), (1, 1))
+
+    def test_an_entry_of_unmeasured_duration_is_posted_once_a_night(self):
+        """Nothing measures the set's entry yet: one entry a night, the time it takes to measure."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+        _model('test:up-new2', 'upscale', scale=4)
+        now = timezone.now()
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            result = measures.catch_up(deadline=now + timedelta(hours=6), now=now)
+        self.assertEqual(delay.call_count, 1)
+        self.assertEqual((result['entered'], result['later']), (1, 1))
+
+    def test_an_installed_model_is_marked_then_entered_first_by_the_night(self):
+        """Fabien, 2026-12-21: only the models ENTERING WAMA are evaluated systematically. The install
+        launches nothing any more — it marks the model, and the night's catch-up enters it before the
+        others (`test:up-aaa` sorts first); the mark goes once nothing is left to measure."""
+        from types import SimpleNamespace
+
+        from wama.model_manager.services import model_installer as installer
+        _model('test:up-aaa', 'upscale', scale=4)
+        with mock.patch.object(installer, 'register_after_install',
+                               return_value=SimpleNamespace(added_keys=['test:up-new'])), \
+                mock.patch('wama.model_manager.services.provenance.record_after_install',
+                           return_value={}), \
+                mock.patch.object(installer, 'queue_benchmarks'), \
+                mock.patch.object(installer, 'integration_steps', return_value=[]), \
+                mock.patch('wama.model_manager.tasks.enroll_models_task.delay') as at_once, \
+                mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as replay:
+            res = installer.record_provenance({'kind': 'hf', 'ref': 'Org/Up'}, {})
+            at_once.assert_not_called()
+            replay.assert_not_called()
+            first = measures.catch_up(budget=1)
+        self.assertEqual(res['measures_requested'], ['test:up-new'])
+        self.assertEqual((first['models'], first['requested']), (['test:up-new'], ['test:up-new']))
+        new = AIModel.objects.get(model_key='test:up-new')
+        ResultEvaluation.objects.create(
+            app='model_manager', object_type='UpscaleBench', object_id=new.pk, metric='lpips',
+            model_key='test:up-new', value=0.3, direction='lower', protocol='bicubic_x4_v1',
+            reference_name='upscale_test_v1', detail={'errors': 3.0, 'reference_length': 40})
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
+            self.assertEqual([], measures.catch_up()['requested'])
+        new.refresh_from_db()
+        self.assertNotIn(measures.REQUESTED_KEY, new.extra_info or {})
 
     def test_the_measure_button_previews_then_queues_the_entry(self):
         from django.urls import reverse
@@ -264,6 +339,15 @@ class LotEntryTest(TestCase):
                 self.assertEqual([s.batch_id for s in found], [case['lot'].pk])
                 self.assertEqual(found[0].tasks, frozenset({case['task']}))
                 self.assertIn(found[0].reference_card, {c.pk for c in case['cards']})
+                # The measured duration of an entry: the median of its cards' real durations.
+                self.assertIsNone(found[0].entry_seconds)
+                for card, seconds in zip(case['cards'], (30, 50)):
+                    case['model'].objects.filter(pk=card.pk).update(processing_seconds=seconds)
+                self.assertEqual(40.0, self._set_of(case)[0].entry_seconds)
+                # A failed copy keeps its source's duration: only succeeded cards count.
+                if any(f.name == 'status' for f in case['model']._meta.fields):
+                    case['model'].objects.filter(pk=case['cards'][1].pk).update(status='FAILURE')
+                    self.assertEqual(30.0, self._set_of(case)[0].entry_seconds)
 
     def test_a_lot_of_a_single_model_is_not_a_target(self):
         for case in self.cases:
