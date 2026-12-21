@@ -356,7 +356,70 @@ def agent_draw(user) -> tuple:
                                                           saturation_cloud_keys)
     cloud = set(allowed_cloud_keys(user))
     saturation = set(saturation_cloud_keys(user)) if user is not None else set()
-    return agent_candidates(user, cloud_keys=cloud | saturation), cloud, saturation
+    lot = agent_candidates(user, cloud_keys=cloud | saturation)
+    return responsive_lot(lot, cloud, saturation), cloud, saturation
+
+
+def responsive_lot(lot, cloud, saturation=()) -> list:
+    """Le lot de l'assistant borné à ce qui RÉPOND sans attendre — décision de Fabien du 2026-10-14
+    (`ROADMAP §8d` étape 4 : « l'ASSISTANT n'est pas une tâche : il doit être toujours disponible —
+    un distant admis passe avant tout chargement local, le local ne sert que si aucun distant n'est
+    admis »), précisée le 2026-12-21 : « on doit lui préférer un modèle distant rapide ou un modèle
+    local pré-chargé ».
+
+    Mesuré ce jour-là : au curseur 100, le budget de VRAM ne bornait plus le tirage
+    (`model_selector.QUALITY_OFFLOAD_THRESHOLD`, voulu pour une TÂCHE qui peut attendre) ; l'indice
+    unifié classait `ollama:qwen4:latest` (36 Go, sur une carte de 24) devant les distants, et deux
+    tours sont morts sur 180 s de silence, le premier mot n'étant jamais venu.
+
+    Dans l'ordre :
+    1. un modèle LOCAL noté en panne (`source_quota`, posé quand Ollama ne répond pas — la même note
+       que pour un distant) sort du lot le temps de la note ;
+    2. IMMÉDIAT = les distants admis (`cloud`) et les locaux déjà RÉSIDENTS
+       (`resource_governor.resident_models`, Ollama compris par la synchro de `/api/ps`, ou
+       `is_loaded`) ; s'il y en a, le lot s'y borne — les distants « si saturé » y restent, la bascule
+       (`auto_model.relieved_by_cloud`) ne les retient que sous saturation ;
+    3. sinon (profil « 100 % local », rien de chargé) : les locaux qui TIENNENT sur la carte
+       (`vram_gb` ≤ `resource_governor.total_vram_gb`) — un modèle qui déborde ne rend pas son
+       premier mot à temps ;
+    4. rien de tout cela : le lot tel quel — un lot vide ferait un tirage non borné.
+
+    Le niveau DÉVELOPPEMENT (rôles de wama-dev-ai, en tâche de fond) n'est pas concerné : il peut
+    attendre un gros modèle local (`development_model`)."""
+    lot = list(lot or ())
+    if not lot:
+        return lot
+    cloud, saturation = set(cloud or ()), set(saturation or ())
+    try:
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.model_selector import is_cloud
+        rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=lot)}
+        local = {k for k, m in rows.items() if not is_cloud(m)}
+        if local:
+            from wama.common.services.source_quota import ALL_KEYS, unavailable_keys
+            down = unavailable_keys(sorted(local), lambda _source: ALL_KEYS)
+            if down:
+                logger.info('[development_models] écartés du tirage de l\'assistant : %s',
+                            ', '.join(f'{k} ({r})' for k, r in sorted(down.items())))
+                lot = [k for k in lot if k not in down]
+                local -= set(down)
+        try:
+            from wama.common.services.resource_governor import resident_models
+            residents = set(resident_models())
+        except Exception:
+            residents = set()
+        immediate = [k for k in lot if k in cloud
+                     or (k in local and (k in residents or rows[k].is_loaded))]
+        if immediate:
+            return immediate + [k for k in lot if k in saturation and k not in immediate]
+        from wama.common.services.resource_governor import total_vram_gb
+        card = total_vram_gb()
+        fitting = [k for k in lot if k not in local or not card
+                   or (rows[k].vram_gb or 0) <= card]
+        return fitting or lot
+    except Exception:
+        logger.debug('[development_models] lot de l\'assistant non borné', exc_info=True)
+        return lot
 
 
 def escalation_model(user, current_key: str = None) -> str | None:

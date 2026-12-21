@@ -311,6 +311,73 @@ class AgentFloorTest(TestCase):
         self.assertIsNone(dm.escalation_model(self.user, 'ollama:big:8b'))
 
 
+class AssistantRespondsWithoutWaitingTest(TestCase):
+    """`responsive_lot` (decisions of Fabien, 2026-10-14 and 2026-12-21): the assistant is not a task
+    — an admitted remote or an already RESIDENT local before any local to load, and never a local
+    that overflows the card. Measured on 2026-12-21: at cursor 100 the budget stopped bounding the
+    draw and `ollama:qwen4:latest` (36 GB on a 24 GB card) won; two turns died on 180 s of silence."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = get_user_model().objects.create_user('responsive_lot', password='x')
+        self.huge = _model('ollama:huge:56b', coding=80.0, vram=36.0)
+        self.mid = _model('ollama:mid:12b', coding=31.0, vram=7.6)
+        self.remote = _model('albert:chat', coding=50.0, execution='cloud', source='albert',
+                             downloaded=False, vram=0)
+        for target, value in (('wama.common.services.resource_governor.total_vram_gb', 24.0),
+                              ('wama.common.services.resource_governor.resident_models', {}),
+                              ('wama.model_manager.services.model_selector.get_free_vram_gb', 24.0)):
+            patcher = mock.patch(target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        from wama.common.utils.user_settings import save_user_app_settings
+        save_user_app_settings(self.user, 'assistant', {'model': 'auto', 'quality_intent': 100})
+
+    def _lot(self, cloud=(), saturation=()):
+        lot = [self.huge.model_key, self.mid.model_key, self.remote.model_key]
+        return dm.responsive_lot(lot, set(cloud), set(saturation))
+
+    def test_an_admitted_remote_comes_before_any_local_to_load(self):
+        self.assertEqual([self.remote.model_key], self._lot(cloud={self.remote.model_key}))
+
+    def test_a_resident_local_stays_beside_the_remotes(self):
+        with mock.patch('wama.common.services.resource_governor.resident_models',
+                        return_value={self.mid.model_key: 7.6}):
+            self.assertEqual([self.mid.model_key, self.remote.model_key],
+                             self._lot(cloud={self.remote.model_key}))
+
+    def test_without_remote_nor_resident_a_local_larger_than_the_card_is_set_aside(self):
+        self.assertEqual([self.mid.model_key], dm.responsive_lot(
+            [self.huge.model_key, self.mid.model_key], set(), set()))
+
+    def test_remotes_opened_on_saturation_stay_for_the_relief(self):
+        with mock.patch('wama.common.services.resource_governor.resident_models',
+                        return_value={self.mid.model_key: 7.6}):
+            self.assertEqual([self.mid.model_key, self.remote.model_key],
+                             self._lot(saturation={self.remote.model_key}))
+
+    def test_nothing_that_fits_keeps_the_lot_rather_than_an_unbounded_draw(self):
+        self.assertEqual([self.huge.model_key],
+                         dm.responsive_lot([self.huge.model_key], set(), set()))
+
+    def test_a_local_noted_down_leaves_the_lot(self):
+        assistant_engine._note_local_outage('mid:12b')
+        self.assertEqual([self.huge.model_key], dm.responsive_lot(
+            [self.huge.model_key, self.mid.model_key], set(), set()))
+
+    def test_the_turn_at_cursor_100_no_longer_draws_the_model_that_overflows_the_card(self):
+        """End to end, through `resolve_turn_model`: the measured case of 2026-12-21, profile
+        « 100 % local » here (no remote admitted) so that only the card bounds the lot."""
+        self.assertEqual(('ollama', 'mid:12b'), assistant_engine.resolve_turn_model(self.user))
+
+    def test_the_turn_takes_the_admitted_remote_over_the_stronger_local(self):
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value={self.remote.model_key}):
+            self.assertEqual(('albert', 'chat'), assistant_engine.resolve_turn_model(self.user))
+
+
 class ModelLevelThresholdTest(TestCase):
     """2026-12-14 (Fabien : « régler un seuil de qualité pour avoir un meilleur modèle ») : les
     planchers de RANG sont des seuils du registre des limites (`assistant_rank_floor`,

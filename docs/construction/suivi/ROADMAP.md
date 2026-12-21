@@ -2269,6 +2269,32 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      journal ; elle l'est à la console du compte de la card. Gardes : `CloudWhenSaturatedTest`
      (file, console), `tests_delegation.test_a_saturated_local_lane_may_give_way_to_a_remote_one`
      (tour, relais, reprise) — contre-épreuves en processus, rouges.
+     ✅ **L'assistant répond sans attendre (2026-12-21, accord de Fabien : « on doit lui préférer un
+     modèle distant rapide ou un modèle local pré-chargé »)**. Mesuré : l'assistant de Fabien ne
+     répondait plus — au curseur 100 le budget de VRAM ne borne plus le tirage
+     (`QUALITY_OFFLOAD_THRESHOLD`), l'indice unifié retenait `ollama:qwen4:latest` (36 Go sur une
+     carte de 24), et deux tours sont morts sur 180 s de silence d'Ollama sans relais : le relais
+     sur panne (`_failover_target`) ne partait jamais d'un tour LOCAL. Deux correctifs, au point
+     unique : (a) un silence d'Ollama note le MODÈLE en panne, une connexion refusée note Ollama
+     entier (`assistant_engine._note_local_outage` → `source_quota.note_saturation`, la même note que
+     pour un distant), et le relais part d'un tour local comme d'un distant ; (b) `agent_draw` borne
+     son lot par `development_models.responsive_lot`, pour ses quatre appelants (tour, couloirs,
+     relais de fenêtre, reprise) — c'est la décision du 14/10 ci-dessus, enfin tenue au tirage :
+     un local noté en panne sort ; s'il existe un distant admis ou un local RÉSIDENT
+     (`resource_governor.resident_models`, Ollama compris), le lot se réduit à eux (plus les
+     distants « si saturé ») ; sinon les locaux qui TIENNENT sur la carte (`total_vram_gb`), et le
+     lot entier si aucun ne tient (un lot vide ferait un tirage non borné). Photo des tirages
+     (`draw_snapshot`, 132 tirages, avant `assistant_responsive_before_1221`) : 24 changent, tous
+     `qwen4` → `ilaas/qwen-3.8-27b` (comptes à distant admis) ou `ollama/qwen3.8:latest` (fmoreau,
+     100 % local), aux curseurs 85/100. `qwen4` reste le modèle du niveau DÉVELOPPEMENT (rôles en
+     tâche de fond), où l'attente se tolère. Gardes : `tests_development_models.
+     AssistantRespondsWithoutWaitingTest`, `tests_cloud_failover` (relais local, notes du silence et
+     du refus), `tests_tool_result_budget.RemoteWindowRelayTest` mis à jour (un local à charger
+     n'entre plus au relais quand un distant est admis) — contre-épreuves en processus, rouges.
+     ⏳ **Restes** : le classement des distants admis par leur TEMPS DE RÉPONSE appris
+     (`expected_wait`, `TURN_ETA_PREFIX`) n'est pas appliqué — entre distants, la qualité départage
+     encore ; le relais de CONTEXTE local (`_route_model_by_context`) choisit encore le modèle
+     Ollama le plus capable sans borne de carte.
      ⏳ ne le suivent pas : le tirage SANS select de `drawn_llm` (aucun modèle local
      nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
      qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans

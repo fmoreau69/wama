@@ -680,6 +680,7 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
         # Le RÉGLAGE (sans la réécriture WSL2) — c'est lui que l'utilisateur peut corriger.
         from wama.common.external_sources import base_url
         host_cfg = base_url('ollama')
+        _note_local_outage(ollama_model, whole=True)
         return None, {
             'error': (
                 f'Ollama inaccessible à {ollama_url}. '
@@ -691,12 +692,27 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
     except httpx.TimeoutException:
         # En flux, ce délai mesure un SILENCE de 180 s (aucun fragment, réflexion comprise) — pas
         # une génération longue : chargement du modèle, ou GPU tenu par une autre tâche.
+        _note_local_outage(ollama_model)
         return None, {'error': "Ollama : aucune réponse depuis 3 min. Le modèle est peut-être "
                                "en cours de chargement, ou le GPU occupé par une autre tâche.",
                       'status': 504}
     except Exception as e:
         logger.error(f"Ollama error: {e}")
         return None, {'error': f'Ollama error: {e}', 'status': 500}
+
+
+def _note_local_outage(ollama_model: str | None, whole: bool = False) -> None:
+    """Un tour LOCAL sans réponse note le modèle en panne — la note commune des services
+    (`source_quota.note_saturation`, `OUTAGE_NOTE_S`), celle que pose `llm_utils` pour un distant —,
+    ou Ollama tout entier quand il ne répond pas du tout (`whole`, connexion refusée : la règle de
+    `llm_utils._UNREACHABLE_TYPES`). Le relais (`_failover_target`) la lit et le lot de l'assistant
+    (`development_models.responsive_lot`) écarte le modèle le temps de la note (décision de Fabien du
+    2026-12-21 : un tour local mort sur 180 s de silence finissait en erreur, sans relais)."""
+    from wama.common.services.source_quota import ALL_KEYS, OUTAGE_NOTE_S, note_saturation
+    from wama.common.utils.llm_utils import UNAVAILABLE
+    if whole or ollama_model:
+        note_saturation('ollama', scope=ALL_KEYS, seconds=OUTAGE_NOTE_S, reason=UNAVAILABLE,
+                        model='' if whole else str(ollama_model))
 
 
 #: Les erreurs de l'analyseur d'appels d'outil d'OLLAMA (son format natif gemma4 : `call:<nom>{…}`),
@@ -1035,8 +1051,12 @@ def _failover_target(user, provider, domain, tried, model=None) -> tuple | None:
     finir le tour en erreur pendant que quatre autres tournaient. Désormais (décision de Fabien :
     « il faut essayer jusqu'à retrouver un modèle qui tourne »), un fournisseur qui RÉPOND par une
     panne n'a que ce modèle noté (`llm_utils.provider_saturation`), le tirage rejoué peut rendre un
-    autre de ses modèles, et seul un modèle déjà essayé arrête le relais."""
-    if user is None or provider in _LOCAL_PROVIDERS or provider in _SUBSCRIPTION_PROVIDERS:
+    autre de ses modèles, et seul un modèle déjà essayé arrête le relais.
+
+    Le LOCAL bascule aussi depuis le 2026-12-21 (décision de Fabien) : Ollama silencieux 180 s, ou
+    injoignable, pose la même note (`_note_local_outage`) — deux tours sur `qwen4:latest` finissaient
+    en erreur pendant qu'Albert et ILaaS répondaient."""
+    if user is None or provider in _SUBSCRIPTION_PROVIDERS:
         return None
     from wama.common.services.source_quota import saturation_reason
     reason = saturation_reason(user, _provider_source(provider), model or '')

@@ -178,7 +178,12 @@ class RemoteWindowRelayTest(TestCase):
 
     def test_the_wider_draw_keeps_only_models_whose_window_holds_the_conversation(self):
         """`_wider_model` rejoue le tirage du tour sur le lot outillé, borné aux fenêtres connues qui
-        tiennent : ni le modèle du tour, ni une fenêtre inconnue ou trop petite."""
+        tiennent : ni le modèle du tour, ni une fenêtre inconnue ou trop petite.
+
+        Mis à jour le 2026-12-21 : le lot du tour est celui qui RÉPOND sans attendre
+        (`development_models.responsive_lot`, décisions de Fabien du 2026-10-14 et du 2026-12-21) —
+        un distant admis passe avant tout local à charger, donc `ollama:local-big`, ni chargé ni
+        résident, n'entre plus au relais quand `albert:big` est admis."""
         user = User.objects.create(username='wider_draw')
         windows = {'albert:small': 10, 'albert:big': 10 ** 6, 'ilaas:unknown': None,
                    'ollama:local-big': 10 ** 6}
@@ -192,4 +197,4 @@ class RemoteWindowRelayTest(TestCase):
                                   side_effect=lambda key, **k: windows.get(key)):
             relay = assistant_engine._wider_model(user, 'albert:small', 5_000)
         self.assertEqual(('albert', 'big'), relay)
-        self.assertEqual(['albert:big', 'ollama:local-big'], draw.call_args.kwargs['candidates'])
+        self.assertEqual(['albert:big'], draw.call_args.kwargs['candidates'])

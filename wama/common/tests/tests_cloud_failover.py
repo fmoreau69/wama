@@ -146,6 +146,48 @@ class CloudFailoverTest(TestCase):
         self.assertNotIn('rate_limit_wait', calls[-1][2])
         self.assertIn('get_status', result['response'])
 
+    def test_a_silent_local_model_relays_like_a_remote(self):
+        """2026-12-21 (Fabien's decision): two turns drawn on `ollama:qwen4:latest` died on 180 s of
+        silence while Albert and ILaaS answered — `_failover_target` never relayed a LOCAL turn. The
+        local outage now posts the common note (`_note_local_outage`) and the drawn turn relays."""
+        calls = []
+
+        def fake_llm(messages, llm_model, provider, user=None, **call_kwargs):
+            calls.append((provider, llm_model))
+            if provider in assistant_engine._LOCAL_PROVIDERS:
+                assistant_engine._note_local_outage(llm_model)
+                return None, {'error': 'Ollama : aucune réponse depuis 3 min.', 'status': 504}
+            return 'Réponse du relais.', dict(USAGE)
+
+        with mock.patch.object(assistant_engine, '_llm_call', side_effect=fake_llm), \
+                mock.patch.object(assistant_engine, '_route_model_by_context',
+                                  side_effect=lambda model, messages: model), \
+                mock.patch.object(assistant_engine, 'resolve_turn_model',
+                                  side_effect=[('ollama', 'big:36b'), ('albert', 'chat')]):
+            result = assistant_engine.run_assistant_turn(self.user, 'bonjour', history=[])
+        self.assertEqual([('ollama', 'big:36b'), ('albert', 'chat')], calls)
+        self.assertEqual('Réponse du relais.', result['response'])
+        self.assertIn('relais (ollama : indisponible)', result['model'])
+
+    def test_ollama_silence_notes_the_model_and_a_refused_connection_notes_ollama(self):
+        """The note is posted where the local call fails: a silence notes THAT model (another local
+        model may answer), a refused connection notes Ollama entirely — the rule of
+        `llm_utils._UNREACHABLE_TYPES` for a remote."""
+        import httpx
+        load = mock.patch('wama.common.utils.ollama_host.measured_load',
+                          side_effect=lambda name, call, **kwargs: call())
+        with load, mock.patch.object(assistant_engine, '_ollama_stream',
+                                     side_effect=httpx.ReadTimeout('silence')):
+            text, error = assistant_engine._ollama_call([], 'big:36b')
+        self.assertIsNone(text)
+        self.assertEqual(504, error['status'])
+        self.assertTrue(source_quota.saturation_reason(self.user, 'ollama', 'big:36b'))
+        self.assertFalse(source_quota.saturation_reason(self.user, 'ollama', 'other:8b'))
+        with load, mock.patch.object(assistant_engine, '_ollama_stream',
+                                     side_effect=httpx.ConnectError('refused')):
+            assistant_engine._ollama_call([], 'big:36b')
+        self.assertTrue(source_quota.saturation_reason(self.user, 'ollama', 'other:8b'))
+
     def test_a_failure_that_is_not_a_saturation_changes_nothing(self):
         """Counter-test: a refused key or an unknown model notes nothing — no relay, the error
         is returned as before."""
