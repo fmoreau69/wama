@@ -3276,6 +3276,30 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     (`panel_layout` 23/26). Corrigée (`if (!grid || !onFullGrid())`), 25/25. L'insertion n'avait
     été rejouée que sur `centre_layout` : *un geste neuf de l'interface commune se rejoue sur les
     sept scénarios, pas sur celui qu'il vise.*
+  - ⚠ **Relu le 2026-12-21 avec Fabien** (« je n'ai jamais rien vu de caché sur les transports […]
+    je ne vois aucune différence avec avant […] un espace vide dans la brique du transport qui est
+    inutile ») — mesuré, lecture seule :
+    - la disposition GARDÉE de son compte donne au transport de `composer.score` **4 rangées**
+      (184 px) : il n'a jamais vu la coupure, mesurée sur la disposition DÉCLARÉE (3 rangées) des
+      pages témoins. Le plancher ne change rien pour un compte qui a retaillé la brique ; il change
+      la disposition par défaut (3 → 4 rangées, la hauteur que Fabien avait choisie) ;
+    - **l'espace vide est la RANGÉE de la grille**, pas le plancher : le transport du composer veut
+      155 px (titre 34, onde 75, barre 26, marges), la grille ne donne que des rangées entières de
+      46 px → 184, 29 px vides ; celui de `anonymizer.review_video`, 103 px → 138, 35 px vides
+      (sonde `probe_transport`, figée). Toute brique qui suit son contenu le paie, au centre comme au
+      volet : jusqu'à 45 px vides. Même nature que la colonne de 12 (une frontière ne tombe que sur
+      une ligne de la grille) ; même remède possible, une rangée plus fine, au même prix (hauteurs
+      déclarées et gardées à convertir, comme `grid_factor`). ⏳ décision de Fabien ;
+    - **le transport n'est pas porté** (Fabien : « le Transport ne doit comporter que ce qui lui
+      appartient. La forme d'onde est à la preview ») : `media_transport` porte encore, en plus des
+      commandes, l'onde de la source lue (une VUE, `options.wave`) et le choix de la version
+      écoutée (générique, `Surface.sources_of`, `surfaces.py:1111` — l'original, les sorties du même
+      type, l'entrée de la card), et la ligne de temps porte un titre fixe (« Ligne de temps »,
+      `brick-media-timeline.js:54`) qui ne dit pas ce qu'elle montre. Le découpage du 2026-10-21
+      (axe / transport / vues / outils) l'avait prévu ; il reste à le faire au portage, présenté
+      d'un bloc (une brique composée, un seul titre). ⏳ la forme, à trancher par Fabien. *Corriger
+      une brique ni portée ni alignée ne sert à rien : la mesure d'un livrable commun se fait sur une
+      brique portée, ou le dit.*
 - 🗳 **Avis du concile du 2026-12-20 — le cadre, fixe / verrouillé, les réglages en colonnes**
   (six chapeaux, compte de Fabien ; 1ᵉʳ tour arbitre `qwen3.8` local en échec — corrigé le jour
   même, `WAMA_HARNESS` « la place de l'arbitre se RÉSERVE » — ; 2ᵉ tour : avis ILaaS `gemma-4-31b`,
@@ -3307,7 +3331,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     déclaré par le seul transport dans son module JS (`brick-media-transport.js`), veut dire
     « épinglable même figée » ; `dockable: false` refuse l'épingle, aucune brique ne le déclare. À
     porter au registre (`UIBrick`) sous un nom qui dit ce qu'il fait.
-  - ⏳ **décision de Fabien attendue** sur les trois questions et le plancher du transport.
+  - ⏳ **décision de Fabien attendue** sur les trois questions (le plancher du transport : ✅ décidé et
+    livré le 2026-12-20, ci-dessus).
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 
