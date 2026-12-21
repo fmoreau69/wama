@@ -1701,6 +1701,18 @@ class AppPipeline:
             return False
         return key not in {spec.key for spec in self.steps_to_run(item, model_key)}
 
+    def played_by_variations(self, item) -> set:
+        """Les process que les VARIATIONS de `item` jouent à sa place (`batch_plan.variation_steps`) —
+        vide pour une card dont chaque réglage n'a qu'une valeur. Ne lève jamais."""
+        try:
+            from wama.common.services.batch_plan import variation_steps
+            return variation_steps(self, item)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("étapes des variations de #%s",
+                                                  getattr(item, 'pk', None))
+            return set()
+
     def steps_to_run(self, item, model_key=None, only: str | None = None, again: bool = False,
                      resuming: bool = False) -> list:
         """Les process qu'un lancement joue, dans l'ordre : ceux qui ne sont pas à jour, et tout
@@ -1722,8 +1734,17 @@ class AppPipeline:
         déjà retiré l'ancienne sortie de la card quand la tâche pose cette question (`reset` de
         `begin_processing`) — la lire d'abord ferait d'une relance complète une reprise du
         dernier process. Une sortie disparue ne compte que pour ce qu'on s'apprête à REPRENDRE.
+
+        Une card qui tient des réglages en PLUSIEURS valeurs (la source d'un plan d'essais,
+        `WAMA_QUALITE §10.12.1` point 5) ne joue pas les process qui varient : ses VARIATIONS les
+        jouent (`batch_plan.variation_steps`) — c'est une règle du pipeline, que tout lanceur hérite.
         """
         steps = self.applicable(item, model_key)
+        aside = self.played_by_variations(item)
+        if aside:
+            if only is not None and only in aside:
+                raise ValueError(f"process « {only} » : joué par les variations de la card")
+            steps = [spec for spec in steps if spec.key not in aside]
         fresh = self.up_to_date(item)
         # Un process DÉTACHÉ dont la ligne d'origine vaut encore (`_held_within`, et elle est à
         # jour : ses réglages n'ont pas changé) est REPRIS comme un process à jour — sans ligne.
@@ -1767,6 +1788,36 @@ class AppPipeline:
                 setattr(item, field, None)
                 cleared.append(field)
         return cleared
+
+    def lend_outputs(self, source, target, keys) -> list:
+        """La card `target` REPREND ce que `source` a rendu pour les process `keys` — une variation
+        reçoit les amonts communs que sa source a joués (`WAMA_QUALITE §10.12.1` point 5) : leurs
+        lignes, recopiées à son adresse (photo, sortie, empreinte, notées reçues de la source,
+        `output_summary['lent_by']`), et leurs champs de sortie, qui POINTENT les fichiers de la
+        source — aucun fichier recopié, un fichier partagé survit jusqu'à sa dernière card
+        (`safe_delete_file`). Sa photo étant la même, le process est à jour pour elle et ne se rejoue
+        pas. Rend les process prêtés ; l'appelant n'a rien à sauver."""
+        from wama.common.models import ProcessRun
+        rows, lent, fields = self.rows(source), [], {}
+        target_address = process_runs.address(target)
+        for key in keys:
+            row = rows.get(key)
+            if row is None or row.status != JOB_SUCCESS:
+                continue
+            data = {f.name: getattr(row, f.name) for f in ProcessRun._meta.concrete_fields
+                    if not f.primary_key and f.name not in target_address
+                    and f.name not in ('node_id', 'instance_key', 'updated_at')}
+            data['output_summary'] = {**(row.output_summary or {}), 'lent_by': source.pk}
+            ProcessRun.objects.update_or_create(**target_address, node_id=row.node_id,
+                                                instance_key=row.instance_key, defaults=data)
+            for name in self.spec(key).outputs:
+                fields[name] = getattr(source, name, None)
+            lent.append(key)
+        if fields:
+            type(target).objects.filter(pk=target.pk).update(**fields)
+            for name, value in fields.items():
+                setattr(target, name, value)
+        return lent
 
     def release_absent(self, item, model_key=None) -> list:
         """Relance COMPLÈTE de la card (son ▶, pas celui d'un process) : un process qui ne compte

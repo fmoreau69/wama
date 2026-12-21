@@ -3130,6 +3130,38 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >   tous à droite). ⚠ Les paliers de `priority` (Whisper d'abord) donnent leur ordre aux tirages successifs,
 >   pas leur exclusivité : la clause qui gagne le 1ᵉʳ tirage s'épuise, la suivante prend le relais.
 >   ⏳ le select à choix multiple de `wama-params.js`.
+> - **Palier 2 — les variations naissent des valeurs (`b27eabee1`)**, points 3-4 et D-c : une par COMBINAISON
+>   des valeurs multiples (`derived_cards.variation_parts`, « auto » tiré en plusieurs modèles ; le premier
+>   réglage de catalogue nomme le modèle du rôle), copies de la source qui en partagent l'entrée, rangées
+>   dans le lot de sa famille par `derive_cards` — qui reçoit désormais des parts `(rôle, fichier, valeurs)`,
+>   pose les valeurs à la naissance et les repose sur une card réutilisée. Les réglages qui distinguent une
+>   variation (`varied_settings`) ne sont pas écrits par la ⚙ du lot (`batch_views._apply_to_elements`, le
+>   même filtre que `inapplicable_settings`, qui ne fige plus que les parties et les extraits). ⧉ d'une
+>   variation = une variation de plus de la famille, rôle marqué ` #n` (`copy_role`, câblé dans
+>   `item_views.duplicate` — l'outil `duplicate_item` de l'assistant passe par la même vue). ⚠ Restent hors
+>   de cette règle, non traités : ⧉ d'une PARTIE ou d'un EXTRAIT garde le rôle de l'original
+>   (`duplicate_instance` ne le remet pas à zéro) — deux cards de même rôle sous une source, constat ouvert.
+> - **Palier 3 — la source joue le commun, ses variations le reste**, points 5-6 : une règle du PIPELINE
+>   (`AppPipeline.steps_to_run`, donc tout lanceur) — les étapes qui varient (`batch_plan.variation_steps`,
+>   LA règle du lot `varies_because`, extraite de `compute` sans en changer le calcul) sont jouées par les
+>   variations ; mesuré sur le Transcriber au modèle multiple : la source joue `level` et `denoise`, ses
+>   variations `transcribe`, `diarize`, `summarize`, `coherence`. Le sélecteur de modèle multiple ne tire
+>   aucun modèle pour la source (`task_skeleton._models_varied`). Son amont rendu, le squelette appelle
+>   `batch_plan.await_variations` : dérive, PRÊTE l'amont commun (`AppPipeline.lend_outputs` : lignes
+>   recopiées, notées `lent_by`, champs de sortie qui pointent les fichiers de la source — aucun fichier
+>   recopié), lance les variations ACTIVES par le ▶ commun (`start_one_item`, au nom du propriétaire, geste
+>   AUTO : l'ordonnanceur groupe celles d'un même modèle), les retient dans la mémoire du lancement
+>   (`VARIATIONS`) et la source CÈDE comme une card de lot (« En attente dans le lot de ses variations : k
+>   sur n terminée(s) », `yield_card` — sans worker tenu, `wait_lost` la reconnaît). L'issue de la dernière
+>   variation retenue et active (réussie ou en échec) la réveille, une fois (`card_issue` → `_wake_source`,
+>   `_send_wake` extrait de `_wake_ready`) : elle reprend SON plan, rien n'est rejoué. Source arrêtée →
+>   variations en cours arrêtées (`stop_variations`, appelé par `process_control.stop_instance`).
+>   ⚠ Écarts assumés de ce palier, ⏳ : la reprise passe par la re-livraison de la même tâche (le motif de
+>   l'ordonnanceur) et non par un `start_one_item` neuf comme l'écrivait le point 6 — même effet, une
+>   seule mécanique ; rien encore ne joue APRÈS les variations sur la source (la fusion, palier 4) : elle
+>   finit en succès sur son seul amont ; la bande des process de la source montre encore les étapes de
+>   ses variations sans ligne ; une coupe ou une piste posée sur la source et que la copie ne porterait
+>   pas changerait la photo — l'amont se rejouerait alors sur la variation (correct, mais pas prêté).
 
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.

@@ -1245,6 +1245,20 @@ def _line_kind(spec) -> str:
     return 'pipeline' if getattr(spec, 'pipeline', '') else 'function'
 
 
+def _models_varied(pipeline, item) -> bool:
+    """Le sélecteur de modèle de la card (`DetailRegistry.engine_field`) tient-il PLUSIEURS valeurs —
+    la source d'un plan d'essais dont les variations jouent chacune un modèle ?"""
+    if pipeline is None:
+        return False
+    try:
+        from wama.common.utils.derived_cards import several_settings
+        from wama.common.utils.detail_registry import DetailRegistry
+        return DetailRegistry.engine_field(pipeline.app) in several_settings(item)
+    except Exception:
+        logger.exception("modèle de la source #%s", getattr(item, 'pk', None))
+        return False
+
+
 def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, only=None,
                     again=False, resuming=False) -> list:
     """Les process que CE lancement joue : `[(nœud, clé de process, glu, spec|None)]`.
@@ -1260,7 +1274,8 @@ def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, on
         return [(process_runs.MAIN_NODE, app_id, process, None)]
     specs = pipeline.steps_to_run(item, resolved_key, only=only, again=again, resuming=resuming)
     if not specs:
-        if resuming:
+        # La source d'un plan d'essais dont tout varie : ses variations jouent tout, elle les attend.
+        if resuming or pipeline.played_by_variations(item):
             return []
         raise RuntimeError("aucun process à jouer pour cet élément")
     missing = [spec.key for spec in specs if spec.key not in (processes or {})]
@@ -1394,10 +1409,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     # Dès la PREMIÈRE livraison aussi (2026-12-13, marche 3b) : l'ordonnanceur d'un lot optimisé
     # a pu tirer le modèle de cette card pour grouper ses étapes (`launch_fact`) — c'est celui-là
     # qu'elle joue. La mémoire d'un AUTRE lancement a été fermée ci-dessus.
+    # La SOURCE d'un plan d'essais dont le sélecteur de modèle tient PLUSIEURS valeurs ne joue aucun
+    # modèle : ses variations, chacune le sien (`WAMA_QUALITE §10.12.1` point 5) — rien n'est tiré.
     resolved_key = (launch_fact(app_id, item, 'model_key',
                                 lambda: launch_model_key(model_key, item, app_id),
                                 launch=ctx.launch)
-                    if model_key is not None else None) or None
+                    if model_key is not None and not _models_varied(pipeline, item)
+                    else None) or None
     ctx.model_key = resolved_key
     #: Une glu qui tire un modèle SECONDAIRE (celui d'un process) appelle la même brique avec ce
     #: drapeau : une installation échouée se dit au retour d'une attente au lieu d'être relancée.
@@ -1482,6 +1500,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                      and not planned_here)
             steps = _selected_steps(app_id, item, process, pipeline, processes, resolved_key,
                                     only=only, again=again, resuming=resuming)
+            # La SOURCE d'un plan d'essais (`WAMA_QUALITE §10.12.1` point 5) : ses variations jouent
+            # les étapes qui varient ; elle, son amont commun, puis elle les attend (après la boucle).
+            awaiting = (pipeline is not None and only is None
+                        and bool(pipeline.played_by_variations(item)))
             # Une reprise sans plus rien à jouer s'achève comme un lancement terminé (ci-dessous) :
             # ni étape, ni ligne à refermer.
             res, spec, t_step = {}, None, time.time()
@@ -1622,7 +1644,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     fingerprints[process_key or ''] = str(res['output_fingerprint'])
                 if res.get('label'):
                     carried_label = res['label']
-                if index == len(steps) - 1:
+                if index == len(steps) - 1 and not awaiting:
                     break             # le DERNIER process rend la card : flux de succès ci-dessous
                 # Ce que rend un lancement remplacé n'est plus celui de la card : rien ne s'écrit.
                 ctx.check_current(force=True)
@@ -1647,6 +1669,18 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
+            if awaiting:
+                # L'amont commun est rendu (sa dernière ligne refermée ci-dessus) : la source lance ses
+                # variations et CÈDE comme une card de lot, sans worker tenu ; l'issue de la dernière
+                # la réveille (`batch_plan._wake_source`) et elle reprend son plan ici.
+                node = None
+                ctx.check_current(force=True)
+                waiting = batch_plan.await_variations(item, app_id, pipeline, ctx.launch)
+                if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
+                                                     message=waiting, queue=_delivered_on(task)):
+                    continues = issued = True
+                    batch_plan.card_issue(item, app_id, 'yielded', model_key)
+                    return
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_line_models = _line_models(res, ctx, spec, pipeline, resolved_key)
         last_summary = _line_summary(res, spec, item, pipeline, last_line_models)

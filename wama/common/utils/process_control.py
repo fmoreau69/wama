@@ -342,8 +342,16 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
     _close_process_lines(instance, to_status, error_message)
     # Une card arrêtée quitte son lot : celles qui lui avaient cédé le tour repartent (`ROUTE §10.6`
     # 4.5, marche 4 — l'arrêt n'est pas une issue que sa tâche annonce elle-même).
-    from wama.common.services.batch_plan import card_left
+    from wama.common.services.batch_plan import card_left, stop_variations
     card_left(instance)
+    # La SOURCE d'un plan d'essais arrêtée arrête ses variations en cours (`WAMA_QUALITE §10.12.1`).
+    try:
+        stop_variations(instance, status_field=status_field, task_field=task_field,
+                        to_status=to_status, error_field=error_field, error_message=error_message)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("arrêt des variations de #%s",
+                                              getattr(instance, 'pk', None))
     return to_status
 
 

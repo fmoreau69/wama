@@ -82,6 +82,31 @@ def varying(values: list) -> set:
             if len({str(v[name]) if name in v else _ABSENT for v in values}) > 1}
 
 
+def varies_because(pipeline, changed, model_varies: bool) -> dict:
+    """`{étape: (ce qui la fait varier, …)}` — LA règle de ce qui varie (`WAMA_QUALITE §10.12.1`) :
+    une étape varie quand elle surveille un réglage de `changed` (`watched_of`) ou en est
+    l'interrupteur, quand elle emploie le modèle de la card et que celui-ci varie (`MODEL`), ou quand
+    une étape dont elle dépend varie. () : commune. Lue par le plan d'un lot (`compute`) et par la
+    source d'un plan d'essais (`variation_steps`)."""
+    because = {}
+    for spec in pipeline.ordered():
+        inherited = [name for up in spec.depends_on for name in because.get(up, ())]
+        because[spec.key] = tuple(dict.fromkeys(_varies_by(pipeline, spec, changed, model_varies)
+                                                + inherited))
+    return because
+
+
+def _varies_by(pipeline, spec, changed, model_varies: bool) -> list:
+    """Ce qui fait varier l'étape `spec` PAR ELLE-MÊME (sans son amont) — `varies_because`."""
+    own = [name for name in pipeline.watched_of(spec) if name in changed]
+    if spec.toggle and spec.toggle in changed:
+        # Coché sur certaines cards seulement : « avec ou sans », c'est ce que le lot teste.
+        own.append(spec.toggle)
+    if model_varies and pipeline.employs_card_model(spec):
+        own.append(MODEL)
+    return own
+
+
 def compute(pipeline, elements, values: list, models: list) -> list:
     """Les étapes du lot, en `LotStep` dans l'ordre du pipeline. `elements` : les cards ACTIVES du
     lot ; `values[i]` et `models[i]` : les réglages et le modèle demandé de `elements[i]`. Une étape
@@ -93,14 +118,9 @@ def compute(pipeline, elements, values: list, models: list) -> list:
     because, steps, loaded = {}, [], None
     for spec in pipeline.ordered():
         employs = pipeline.employs_card_model(spec)
-        own = [name for name in pipeline.watched_of(spec) if name in changed]
-        if spec.toggle and spec.toggle in changed:
-            # Coché sur certaines cards seulement : « avec ou sans », c'est ce que le lot teste.
-            own.append(spec.toggle)
-        if model_varies and employs:
-            own.append(MODEL)
         inherited = [name for up in spec.depends_on for name in because.get(up, ())]
-        because[spec.key] = tuple(dict.fromkeys(own + inherited))
+        because[spec.key] = tuple(dict.fromkeys(_varies_by(pipeline, spec, changed, model_varies)
+                                                + inherited))
         by_model = {}
         for element, model, keys in zip(elements, models, takes_place):
             if spec.key in keys:
@@ -557,6 +577,12 @@ def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
         _wake_ready(item, app_id, card_model)
     except Exception:
         logger.exception("réveil du lot de %s #%s", app_id, item.pk)
+    if outcome in ('success', 'ended'):
+        # La variation d'un plan d'essais a fini : sa source repart quand plus aucune n'est en cours.
+        try:
+            _wake_source(item, app_id)
+        except Exception:
+            logger.exception("réveil de la source de %s #%s", app_id, item.pk)
     return said
 
 
@@ -576,10 +602,8 @@ def _wake_ready(item, app_id: str, card_model=None) -> int:
     fait retiré de leur mémoire APRÈS l'envoi — un broker injoignable laisse la cession à la
     prochaine issue. Prolonge au passage la mémoire de lancement de chaque card du lot — un lot plus
     long que `LAUNCH_TTL_S` ne la perd pas. Rend le nombre de cards réveillées."""
-    from celery import current_app
-    from django.core.cache import cache
     from wama.common.models import JOB_AWAITING_RESOURCES
-    from wama.common.utils.task_skeleton import change_launch, open_launch, prolong_launch
+    from wama.common.utils.task_skeleton import open_launch, prolong_launch
     cards = lot_cards(item)
     waiting = set(type(item).objects.filter(pk__in=[card.pk for card in cards],
                                             status=JOB_AWAITING_RESOURCES)
@@ -601,21 +625,35 @@ def _wake_ready(item, app_id: str, card_model=None) -> int:
             continue
         prolong_launch(app_id, card.pk)
         wake = facts.get(YIELDED)
-        if not wake or card.pk not in waiting or not _ready(card, app_id, facts, first_round):
+        if (not wake or card.pk not in waiting or VARIATIONS in facts
+                or not _ready(card, app_id, facts, first_round)):
+            # Une source qui attend SES variations (`VARIATIONS`) ne repart que par leur issue
+            # (`_wake_source`), jamais par celle d'une card de son lot.
             continue
-        claim = f"wama:batch_wake:{app_id}:{card.pk}:{launch}:{wake.get('retries')}"
-        if not cache.add(claim, 1, _WAKE_CLAIM_S):
-            continue
-        try:
-            current_app.send_task(wake['name'], args=wake['args'], kwargs=wake['kwargs'],
-                                  task_id=launch, queue=wake.get('queue') or None,
-                                  priority=wake.get('priority'), retries=wake['retries'])
-        except Exception:
-            cache.delete(claim)
-            raise
-        change_launch(app_id, card.pk, launch, lambda kept: kept.pop(YIELDED, None))
-        woken += 1
+        woken += _send_wake(app_id, card, launch, wake)
     return woken
+
+
+def _send_wake(app_id: str, card, launch: str, wake: dict) -> int:
+    """Envoie le message de re-livraison `wake` gardé par `yield_card` pour la card qui a cédé — une
+    fois (réclamé) ; le fait retiré de sa mémoire APRÈS l'envoi : un broker injoignable laisse la
+    cession à la prochaine issue. Rend 1 si le message est parti, 0 s'il l'était déjà."""
+    from celery import current_app
+    from django.core.cache import cache
+
+    from wama.common.utils.task_skeleton import change_launch
+    claim = f"wama:batch_wake:{app_id}:{card.pk}:{launch}:{wake.get('retries')}"
+    if not cache.add(claim, 1, _WAKE_CLAIM_S):
+        return 0
+    try:
+        current_app.send_task(wake['name'], args=wake['args'], kwargs=wake['kwargs'],
+                              task_id=launch, queue=wake.get('queue') or None,
+                              priority=wake.get('priority'), retries=wake['retries'])
+    except Exception:
+        cache.delete(claim)
+        raise
+    change_launch(app_id, card.pk, launch, lambda kept: kept.pop(YIELDED, None))
+    return 1
 
 
 # ── LES MODES : le geste, AUTO et ses seuils, la bascule (marche 4, 2026-12-14) ───────────────
@@ -813,6 +851,132 @@ def wait_lost(item, error_field: str = 'error_message') -> bool:
         return False
     launch, _facts = open_launch(DetailRegistry.surface_or_label(type(item)), item.pk)
     return launch != task
+
+
+# ── LE PLAN D'ESSAIS : une source et ses variations (marche 7, 2026-12-21) ─────────────────────
+# `WAMA_QUALITE §10.12.1` points 5-6. Une card qui tient des réglages en PLUSIEURS valeurs (`Param.
+# several`) ne joue pas les étapes qui varient : elle joue l'amont commun, dérive ses variations (une
+# card par combinaison, `derived_cards.derive_variations`), leur PRÊTE ses sorties d'amont
+# (`AppPipeline.lend_outputs`), les lance d'un geste du lot (AUTO : les cards d'un même modèle à la
+# suite), puis CÈDE comme une card de lot (`yield_card`) — sans worker tenu. L'issue de la dernière
+# variation la réveille (`card_issue` → `_wake_source`), le même message de re-livraison : elle
+# reprend SON plan. Aucun état gardé hors de la mémoire de son lancement (`VARIATIONS`).
+
+#: Ce que la mémoire du lancement d'une source garde de ses variations lancées : `{pk: tâche}`.
+VARIATIONS = 'batch_variations'
+
+
+def variation_steps(pipeline, item) -> set:
+    """Les étapes que les VARIATIONS de `item` jouent à sa place : celles que la règle du lot fait
+    varier (`varies_because`) quand les réglages que `item` tient en plusieurs valeurs diffèrent —
+    le modèle de la card compris, quand c'est son sélecteur. Vide pour une card dont chaque réglage n'a
+    qu'une valeur."""
+    from wama.common.utils.derived_cards import several_settings
+    from wama.common.utils.detail_registry import DetailRegistry
+    held = set(several_settings(item))
+    if not held:
+        return set()
+    because = varies_because(pipeline, held, DetailRegistry.engine_field(pipeline.app) in held)
+    return {key for key, why in because.items() if why}
+
+
+def await_variations(item, app_id: str, pipeline, launch: str) -> str:
+    """La source `item` a joué son amont commun : ses VARIATIONS jouent le reste. À son premier appel
+    dans ce lancement, les dérive, leur prête les sorties d'amont à jour, lance les ACTIVES au nom du
+    propriétaire (`start_one_item`, geste AUTO : l'ordonnanceur groupe les cards d'un même modèle) et
+    les retient dans la mémoire du lancement (`VARIATIONS`). Rend le message de l'attente tant qu'une
+    variation retenue, toujours active, est en cours ; '' quand il n'y a rien (ou plus rien) à attendre.
+    Une variation qui n'a pas pu partir est dite sur la source et n'est pas attendue."""
+    from wama.common.services.card_activity import active_only
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.task_skeleton import change_launch, launch_facts
+    aside = variation_steps(pipeline, item)
+    if not aside or not launch:
+        return ''
+    sent = dict(launch_facts(app_id, item.pk, launch).get(VARIATIONS) or {})
+    if not sent:
+        sent = _launch_variations(item, app_id, pipeline, aside)
+        if not sent:
+            return ''
+        change_launch(app_id, item.pk, launch, lambda kept: kept.setdefault(VARIATIONS, sent))
+    cards = active_only(list(type(item).objects.filter(pk__in=[int(pk) for pk in sent])))
+    left = [card for card in cards if card.status in OPEN_STATES]
+    if not left:
+        return ''
+    return (f"{WAITING_PREFIX} de ses variations : {len(cards) - len(left)} sur {len(cards)} "
+            f"terminée(s)")
+
+
+def _launch_variations(item, app_id: str, pipeline, aside) -> dict:
+    """Dérive, prête et lance les variations actives de la source `item` — `{pk: tâche}` de celles
+    qui sont parties (ou déjà en cours). Une variation déjà réussie et à jour ne se relance pas : son
+    lancement ne rejoue que ce qui ne l'est plus, comme tout ▶."""
+    from wama.common.services.card_activity import active_only
+    from wama.common.utils.derived_cards import derive_variations
+    from wama.common.utils.item_views import declaration_for, start_one_item
+    user = getattr(item, 'user', None)
+    declared = declaration_for(type(item))
+    cards = active_only(derive_variations(item, user=user))
+    if not cards or user is None or declared is None:
+        return {}
+    common = [key for key in pipeline.up_to_date(item) if key not in aside]
+    chosen = gesture(AUTO, user)
+    sent = {}
+    try:
+        for card in cards:
+            pipeline.lend_outputs(item, card, common)
+            _card, task, denied = start_one_item(declared, card.pk, user=user, batch_mode=chosen)
+            if denied is None:
+                sent[str(card.pk)] = getattr(task, 'id', '') or ''
+            elif denied[0] == 409:              # déjà en cours : lancée par ailleurs, attendue
+                sent[str(card.pk)] = getattr(card, 'task_id', '') or ''
+            else:
+                _tell_requester(user, app_id, card, f"Variation non lancée ({denied[1]}).")
+    finally:
+        gesture_sent(chosen)
+    return sent
+
+
+def _wake_source(item, app_id: str) -> int:
+    """L'issue de la variation `item` : sa SOURCE, qui a cédé en attendant ses variations, repart
+    quand plus aucune variation retenue et active n'est en cours (`await_variations`) — le message de
+    re-livraison gardé par `yield_card`, envoyé une fois (`_send_wake`). Rend 1 si elle repart."""
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    from wama.common.utils.task_skeleton import open_launch, prolong_launch
+    if role_kind(getattr(item, 'derived_role', '')) != VARIATION:
+        return 0
+    source = type(item).objects.filter(pk=getattr(item, 'derived_from_id', None)).first()
+    if source is None:
+        return 0
+    launch, facts = open_launch(app_id, source.pk)
+    if not launch or VARIATIONS not in facts:
+        return 0
+    prolong_launch(app_id, source.pk)
+    wake = facts.get(YIELDED)
+    pipeline = pipeline_of(source)
+    if (not wake or source.status != JOB_AWAITING_RESOURCES or pipeline is None
+            or await_variations(source, app_id, pipeline, launch)):
+        return 0
+    return _send_wake(app_id, source, launch, wake)
+
+
+def stop_variations(source, **stop) -> int:
+    """La source arrêtée arrête ses VARIATIONS en cours (`WAMA_QUALITE §10.12.1` point 6) — par le même
+    geste (`process_control.stop_instance`, ses arguments `stop`). Rend le nombre de variations
+    arrêtées ; une source supprimée laisse les siennes, orphelines et lisibles (`SET_NULL`)."""
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    from wama.common.utils.process_control import stop_instance
+    if not hasattr(type(source), 'derived_from'):
+        return 0
+    stopped = 0
+    for card in type(source).objects.filter(derived_from=source, status__in=OPEN_STATES):
+        if role_kind(card.derived_role) == VARIATION:
+            stop_instance(card, **stop)
+            stopped += 1
+    return stopped
 
 
 # ── LE LOT RÉPÉTÉ : le passage, unité du lot (marche 5, 2026-12-14) ───────────────────────────────

@@ -2381,6 +2381,45 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_SUCCESS}, self._states(card))
         notify.assert_called_once()
 
+    def test_a_source_plays_its_common_upstream_hands_over_to_its_variations_and_resumes(self):
+        """Marche 7, palier 3 (2026-12-21, `WAMA_QUALITE §10.12.1` points 5-6): a card that holds a
+        setting in SEVERAL values plays only its common upstream — the steps that vary are its
+        variations' (`played_by_variations`) —, draws no model of its own when its model selector
+        is one of them, then hands over (`await_variations`) and YIELDS like a card of a lot. Woken,
+        it resumes its plan: nothing is replayed, and it ends once its variations have."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import run_item_task
+        task = _task()
+        task.name = 'wama.demo.process_item'
+        task.request.args, task.request.kwargs = [43], {'only': None}
+        item = self._element('source_of_variations')
+        processes = {key: (lambda key: lambda element, ctx: self.calls.append(key) or {})(key)
+                     for key in ('plan', 'render')}
+        waiting = 'En attente dans le lot de ses variations : 0 sur 2 terminée(s)'
+        drawn = mock.Mock(return_value='family:drawn')
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(AppPipeline, 'played_by_variations', return_value={'render'}), \
+                mock.patch('wama.common.utils.task_skeleton._models_varied', return_value=True), \
+                mock.patch.object(batch_plan, 'await_variations',
+                                  side_effect=[waiting, '']) as handed, \
+                mock.patch('celery.current_app.send_task'), \
+                mock.patch('wama.common.utils.task_skeleton._notify') as notify:
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes, model_key=drawn)
+            card = self.model.objects.get(pk=item.pk)
+            self.assertEqual(['plan'], self.calls, 'the varying step is left to the variations')
+            self.assertEqual('AWAITING_RESOURCES', card.status)
+            self.assertEqual({'plan': JOB_SUCCESS}, self._states(card))
+            drawn.assert_not_called()
+            notify.assert_not_called()
+            task.request.retries = 1
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes, model_key=drawn)
+        self.assertEqual(['plan'], self.calls, 'woken, nothing replayed')
+        self.assertEqual(2, handed.call_count)
+        self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
+        notify.assert_called_once()
+
     def test_a_wake_the_broker_rejects_is_sent_again_at_the_next_issue(self):
         """Revérification de la marche 3b (2026-12-13) : la cession n'est retirée de la mémoire du
         lancement qu'APRÈS l'envoi du réveil — un broker injoignable la laisse, et l'issue suivante
@@ -3331,6 +3370,72 @@ class VariationsOfACardTest(TestCase):
                 copy = model.objects.get(pk=r.json()['duplicated'])
                 self.assertEqual((source.pk, f'{cards[0].derived_role}{d.COPY_MARK}2'),
                                  (copy.derived_from_id, copy.derived_role))
+
+    def test_a_source_hands_over_to_its_variations_which_wake_it_once(self):
+        """Palier 3 (2026-12-21, `WAMA_QUALITE §10.12.1` points 5-6): the source does not play the
+        steps that vary (`played_by_variations` — the model of the card varies, so every step that
+        employs it); `await_variations` derives its variations, LENDS them its common upstream (their
+        lines, noted lent, pointing the same files), launches the active ones by the common ▶ and says
+        the wait. The issue of the LAST variation wakes the source, once; stopping the source stops
+        the variations still running."""
+        from wama.common.models import JOB_AWAITING_RESOURCES, JOB_RUNNING, ProcessRun
+        from wama.common.services import batch_plan, process_runs
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.services.process_pipeline import pipeline_of
+        from wama.common.utils import derived_cards as d
+        from wama.common.utils.process_control import stop_instance
+        from wama.common.utils.task_skeleton import change_launch, launch_facts
+        user = get_test_user()
+        for app, model, source, name in self._surfaces(user):
+            with self.subTest(app=app):
+                model.objects.filter(pk=source.pk).update(
+                    **{name: [f'{app}:contract-a', f'{app}:contract-b']},
+                    status=JOB_AWAITING_RESOURCES, task_id=f'source-{source.pk}')
+                source.refresh_from_db()
+                pipeline = pipeline_of(source)
+                aside = pipeline.played_by_variations(source)
+                self.assertTrue(aside & {s.key for s in pipeline.specs
+                                         if pipeline.employs_card_model(s)})
+                self.assertFalse(aside & {s.key for s in pipeline.steps_to_run(source)})
+                common = next((s for s in pipeline.ordered() if s.key not in aside), None)
+                if common is not None:
+                    process_runs.start(source, common.key, process_key=pipeline.function_key(common),
+                                       settings_snapshot=pipeline.snapshot(common, source))
+                    process_runs.succeed(source, common.key,
+                                         settings_snapshot=pipeline.snapshot(common, source))
+                launch = source.task_id
+                wake = {'name': 'wama.demo.source', 'args': [source.pk], 'kwargs': {},
+                        'retries': 1, 'queue': '', 'priority': None}
+                change_launch(app, source.pk, launch, lambda kept: kept.update({batch_plan.YIELDED: wake}))
+                # The ▶ of each variation sends its task to the test broker (in memory).
+                said = batch_plan.await_variations(source, app, pipeline, launch)
+                cards = list(model.objects.filter(derived_from=source).order_by('pk'))
+                self.assertTrue(said.startswith(batch_plan.WAITING_PREFIX), said)
+                self.assertEqual(sorted(str(c.pk) for c in cards),
+                                 sorted(launch_facts(app, source.pk, launch)[batch_plan.VARIATIONS]))
+                self.assertEqual({JOB_RUNNING}, {c.status for c in cards}, 'launched by the ▶')
+                self.assertEqual(set(), pipeline.played_by_variations(cards[0]))
+                if common is not None:
+                    lent = ProcessRun.objects.get(**process_runs.address(cards[0]), node_id=common.key)
+                    self.assertEqual(source.pk, lent.output_summary.get('lent_by'))
+                    self.assertNotIn(common.key, {s.key for s in pipeline.steps_to_run(cards[0])})
+                with mock.patch('celery.current_app.send_task') as send:
+                    # The first variation ends: the source keeps waiting.
+                    model.objects.filter(pk=cards[0].pk).update(status='SUCCESS')
+                    batch_plan.card_issue(model.objects.get(pk=cards[0].pk), app, 'success')
+                    send.assert_not_called()
+                    # The last one ends (twice told): ONE wake, the source's.
+                    model.objects.filter(pk=cards[1].pk).update(status='FAILURE')
+                    batch_plan.card_issue(model.objects.get(pk=cards[1].pk), app, 'ended')
+                    batch_plan.card_issue(model.objects.get(pk=cards[1].pk), app, 'ended')
+                    (call,) = send.call_args_list
+                    self.assertEqual(('wama.demo.source', launch), (call.args[0], call.kwargs['task_id']))
+                    self.assertEqual('', batch_plan.await_variations(source, app, pipeline, launch))
+                # Stopping a source stops the variations still running.
+                model.objects.filter(pk=cards[1].pk).update(status=JOB_RUNNING)
+                with mock.patch('celery.current_app.control.revoke'):
+                    stop_instance(model.objects.get(pk=source.pk))
+                self.assertEqual('FAILURE', model.objects.get(pk=cards[1].pk).status)
 
 
 class ACardTurnedOffTest(TestCase):
