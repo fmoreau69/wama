@@ -1,0 +1,95 @@
+{
+  "body": {
+    "capabilities": {
+      "abilities": [
+        "completion",
+        "tools",
+        "vision"
+      ],
+      "audio": false,
+      "completion": true,
+      "context_length": 1048576,
+      "embedding": false,
+      "inputs_optional": [
+        "work_image"
+      ],
+      "inputs_required": [
+        "prompt"
+      ],
+      "modalities": [
+        "text",
+        "image"
+      ],
+      "params": [
+        "temperature",
+        "seed",
+        "top_p"
+      ],
+      "params_active_b": 27.9,
+      "params_total_b": 27.9,
+      "recommended_temperature": null,
+      "recommended_top_p": null,
+      "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "translation",
+        "captioning",
+        "ocr"
+      ],
+      "thinking": false,
+      "tools": true,
+      "vision": true
+    },
+    "composition": {
+      "runtime": {
+        "engine": "ollama"
+      }
+    },
+    "extra_info": {
+      "quantization": "Q5_K_M",
+      "vram_provenance": "heuristic"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": "gguf"
+    },
+    "identity": {
+      "author": null,
+      "base_model": "meta-models/Muse-Glimmer-1.5-30B",
+      "base_model_relation": "quantized",
+      "description_short": "Ollama LLM (23 GB)",
+      "license": null,
+      "model_type": "llm",
+      "platform_ref": "huggingface:unsloth/Muse-Glimmer-1.5-30B-GGUF",
+      "source": "ollama"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": "ollama",
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 23.0,
+      "ram_gb": 23.0,
+      "vram_gb": 23.0
+    }
+  },
+  "description": "Ollama LLM (23 GB)",
+  "key": "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
+  "manifest_kind": "model",
+  "name": "hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

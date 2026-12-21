@@ -471,7 +471,7 @@ class ListenBrickTest(SimpleTestCase):
         ctx = self._ctx()
         self.assertEqual([], self._room(ctx, [[0, 8000, 10 ** (-50 / 20)]]))
 
-    def _clip_seconds(self, ctx, pattern):
+    def _clip_seconds(self, ctx, pattern, mode='normal'):
         """Durée (s) de chaque phrase découpée pour [(amplitude, durée ms)] à 48 kHz, dès l'ouverture
         du micro — sans silence préalable."""
         return json.loads(ctx.eval("""
@@ -488,12 +488,12 @@ class ListenBrickTest(SimpleTestCase):
                     f[j] = 0.001 * Math.sin(j * 7.3 + k)
                          + p[0] * Math.sin(2 * Math.PI * 220 * (j + k * len) / rate);
                   }
-                  seg.feed(f, 'normal');
+                  seg.feed(f, %r);
                 }
               });
               return clips;
             })())
-        """ % json.dumps(pattern)))
+        """ % (json.dumps(pattern), mode)))
 
     def test_words_said_as_the_mic_opens_are_kept(self):
         """2026-12-21 : une conversation reprise au chargement a transcrit « Allez, Muse Glimmer… »
@@ -513,6 +513,15 @@ class ListenBrickTest(SimpleTestCase):
         clips = self._clip_seconds(ctx, [[0, 5000], [0.05, 1500], [0, 1500]])
         self.assertEqual(1, len(clips))
         self.assertLess(clips[0], 3.0)
+
+    def test_while_the_assistant_speaks_the_advance_stays_short(self):
+        """Relecture du 2026-12-21 : pendant que l'assistant parle (`interrupt`), ce qui précède la
+        phrase est SA voix — une longue avance la mettrait en tête de la phrase qui l'interrompt."""
+        ctx = self._ctx()
+        clips = self._clip_seconds(ctx, [[0.05, 1500], [0, 200], [0.05, 1500], [0, 1500]],
+                                   mode='interrupt')
+        self.assertEqual(1, len(clips))
+        self.assertLess(clips[0], 3.5)
 
     def test_the_clip_is_a_standard_16_khz_mono_wav(self):
         ctx = self._ctx()

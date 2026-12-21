@@ -1762,7 +1762,9 @@ MECHANISMS = (
               "refus. Portée = la CLÉ (personnelle, ou d'instance partagée par tous). Le "
               "RALENTISSEUR (2026-12-01, `wait_for_room`) : pour une source qui impose un rythme "
               "(arXiv, une requête toutes les trois secondes), chaque appel réserve son créneau "
-              "dans le cache partagé, d'un processus à l'autre",
+              "dans le cache partagé, d'un processus à l'autre. La note vaut aussi pour l'Ollama "
+              "LOCAL depuis le 2026-12-21 (`llm_utils.note_provider_failure`) : un modèle qui se "
+              "tait sort du lot de l'assistant",
               'wama/common/services/source_quota.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/tests/tests_source_quota.py',)),
@@ -1838,7 +1840,9 @@ MECHANISMS = (
               "après un tour réel où qwen3.5:4b inventait des jumelles. SECOND PLANCHER au même "
               "domicile (29/09) : `AGENT_CODING_FLOOR` (30) borne le tirage AUTOMATIQUE de tout tour "
               "d'assistant OUTILLÉ, et `escalation_model` choisit le modèle qui REPREND un tour "
-              "inventé (`assistant_engine._invented_turn`)",
+              "inventé (`assistant_engine._invented_turn`). Le lot de l'assistant RÉPOND sans "
+              "attendre (`responsive_lot`, 2026-12-21) : distants admis et locaux déjà chargés "
+              "d'abord, sinon les locaux qui tiennent seuls sur la carte (`fits_alone`)",
               'wama/common/services/development_models.py',
               'docs/construction/ia/WAMA_LLM.md',
               annexes=('wama/common/tests/tests_development_models.py',)),

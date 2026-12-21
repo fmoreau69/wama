@@ -2282,8 +2282,21 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      relais de fenêtre, reprise) — c'est la décision du 14/10 ci-dessus, enfin tenue au tirage :
      un local noté en panne sort ; s'il existe un distant admis ou un local RÉSIDENT
      (`resource_governor.resident_models`, Ollama compris), le lot se réduit à eux (plus les
-     distants « si saturé ») ; sinon les locaux qui TIENNENT sur la carte (`total_vram_gb`), et le
-     lot entier si aucun ne tient (un lot vide ferait un tirage non borné). Photo des tirages
+     distants « si saturé ») ; sinon les locaux qui TIENNENT SEULS sur la carte vidée de WAMA
+     (`resource_governor.fits_alone` du besoin `task_skeleton.model_vram_need` — 20,3 Go au mieux
+     sur 24 mesurés le 2026-11-05 ; un besoin inconnu ne tient pas), et le lot reçu si aucun ne
+     tient ou si tous ses locaux sont en panne (un lot vide ferait un tirage non borné). Relecture
+     à contexte neuf du même jour : la première version comparait au TOTAL de la carte (Muse
+     Glimmer 1.5, 23 Go, « tenait »), recopiait la règle « déjà chargé » du sélecteur (une seule
+     désormais, `model_selector.is_loaded`) et la note de panne de `llm_utils` (une seule,
+     `llm_utils.note_provider_failure`, que `ollama_chat` appelle aussi), et rendait un lot VIDE
+     quand tous ses locaux étaient en panne. La photo rejouée après ces correctifs a montré 18
+     tirages de plus (gemma4:12b sorti du lot de fmoreau) : le `None` de `model_vram_need` dit aussi
+     « rien à attendre » (son serveur le tient déjà), lu comme un besoin inconnu ; les deux se
+     distinguent par la cascade commune (`auto_model.vram_needed_gb`), et la photo revient aux 24
+     changements voulus. Ce qui en découle aussi : un couloir de sous-agent et
+     la reprise d'un tour inventé ne tirent plus un local à charger quand un distant est admis.
+     Photo des tirages
      (`draw_snapshot`, 132 tirages, avant `assistant_responsive_before_1221`) : 24 changent, tous
      `qwen4` → `ilaas/qwen-3.8-27b` (comptes à distant admis) ou `ollama/qwen3.8:latest` (fmoreau,
      100 % local), aux curseurs 85/100. `qwen4` reste le modèle du niveau DÉVELOPPEMENT (rôles en

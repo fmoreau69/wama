@@ -520,6 +520,7 @@ def ollama_chat(
         return text.strip(), None
     except Exception as e:
         logger.error(f"[llm_utils] Ollama error: {e}")
+        note_provider_failure('ollama', e, 0.0, None, model)
         return None, str(e)
 
 
@@ -546,6 +547,7 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
                     learn_load(payload.get('model'), data)
     except Exception as exc:
         error = str(exc) or type(exc).__name__
+        note_provider_failure('ollama', exc, 0.0, None, payload.get('model') or '')
     text = ''.join(pieces).strip()
     if error:
         logger.error(f"[llm_utils] Ollama error after {len(text)} characters: {error}")
@@ -617,12 +619,15 @@ UNAVAILABLE = 'indisponible'
 #: Une PANNE du fournisseur, pas une faute de la requête : statut HTTP, ou type d'erreur LiteLLM.
 _OUTAGE_STATUSES = (408, 500, 502, 503, 504)
 _OUTAGE_TYPES = ('APIConnectionError', 'Timeout', 'ServiceUnavailableError',
-                 'InternalServerError', 'BadGatewayError')
+                 'InternalServerError', 'BadGatewayError',
+                 # Les mêmes pannes vues par httpx, le client d'Ollama local (2026-12-21) : un tour
+                 # mort sur 180 s de silence d'Ollama ne notait rien, et ne relayait pas.
+                 'ConnectError', 'ConnectTimeout', 'ReadTimeout', 'WriteTimeout', 'PoolTimeout')
 #: Le fournisseur n'a PAS répondu (connexion refusée, hôte injoignable) : la panne vaut pour tous
 #: ses modèles. Toute autre panne — il a répondu par une erreur de serveur, ou ce modèle n'a pas
 #: répondu à temps — ne vise que le modèle appelé (2026-12-19, décision de Fabien : « essayer
 #: jusqu'à retrouver un modèle qui tourne »).
-_UNREACHABLE_TYPES = ('APIConnectionError',)
+_UNREACHABLE_TYPES = ('APIConnectionError', 'ConnectError', 'ConnectTimeout')
 
 
 def _rate_limited(exc) -> bool:
@@ -704,11 +709,16 @@ def _scope_of(scope) -> str:
     return scope() if callable(scope) else (scope or 'instance')
 
 
-def _note_provider_failure(provider: str, exc, wait_s: float, scope, model: str = '') -> None:
+def note_provider_failure(provider: str, exc, wait_s: float, scope, model: str = '') -> None:
     """Note le fournisseur saturé quand l'échec le dit (`provider_saturation`) — le tirage
     automatique l'écarte alors le temps de la note (bascule, `ROADMAP §8d` étape 2). Un refus de
     DÉBIT apprend aussi le plafond de cette clé pour ce modèle (étape 3) : la fois suivante, le
-    compte l'écarte avant le refus. `scope` : la portée de la clé, ou la fonction qui la calcule."""
+    compte l'écarte avant le refus. `scope` : la portée de la clé, ou la fonction qui la calcule.
+
+    Appelée aussi pour l'Ollama LOCAL depuis le 2026-12-21 (`ollama_chat`, le tour de l'assistant) :
+    sa panne se note comme celle d'un distant, le relais de l'assistant la lit
+    (`assistant_engine._failover_target`) et son lot écarte le modèle le temps de la note
+    (`development_models.responsive_lot`)."""
     if _unknown_model(exc):
         # La liste du fournisseur a peut-être changé depuis la dernière relecture de ses clés : la
         # relire maintenant, pour que le tirage cesse de proposer ce modèle (2026-12-02).
@@ -1007,7 +1017,7 @@ def llm_chat(
         # Le statut et le type au JOURNAL : « APIError » vide ne disait pas ce qu'ILaaS avait rendu.
         logger.error(f"[llm_utils] LiteLLM error ({provider}/{model}) "
                      f"{type(e).__name__} status={getattr(e, 'status_code', None)}: {e}")
-        _note_provider_failure(provider, e, wait_s, saturation_scope, model)
+        note_provider_failure(provider, e, wait_s, saturation_scope, model)
         return None, provider_error_text(declared.label or provider, model, e)
 
 

@@ -789,12 +789,17 @@ chez Google, il fallait envoyer soi-même, et elle n'existait que sur l'accueil.
   fond, la phrase ne s'ouvrait qu'au premier creux, et l'avance de 400 ms perdait ce qui
   précédait. Tant que la fenêtre du fond (`FLOOR_WINDOW_MS`, 4 s) n'a pas été entendue une fois,
   l'avance garde désormais tout depuis l'ouverture (`Segmenter.heardMs`) ; ensuite elle
-  redevient de 400 ms. Et une écoute que le navigateur tient SUSPENDUE jusqu'au premier geste
-  (contexte audio repris sans clic) le dit dans le fil, plus seulement par la couleur du bouton.
-  Gardes `ListenBrickTest.test_words_said_as_the_mic_opens_are_kept` (rouge sur HEAD : 2,69 s
-  gardées au lieu de 4,1) et sa contre-épreuve `…_the_advance_is_short_again`. ⏳ À éprouver au
-  vrai micro. ⚠ `forgetPreroll` (l'avance oubliée quand l'assistant se tait) reste tel quel : une
-  phrase dite PENDANT qu'il parle encore peut y perdre son début — non mesuré.
+  redevient de 400 ms — en écoute NORMALE seulement (relecture du même jour : pendant que
+  l'assistant parle, une longue avance porterait sa voix en tête de la phrase qui l'interrompt).
+  Et une écoute que le navigateur tient SUSPENDUE jusqu'au premier geste (contexte audio repris
+  sans clic) le dit par une notification (`WamaApp.toast`), plus seulement par la couleur du
+  bouton. Gardes `ListenBrickTest.test_words_said_as_the_mic_opens_are_kept` (rouge sur HEAD :
+  2,69 s gardées au lieu de 4,1), sa contre-épreuve `…_the_advance_is_short_again`, et
+  `…_while_the_assistant_speaks_the_advance_stays_short`. ⏳ À éprouver au vrai micro.
+  ⚠ Non mesurés : une phrase dite d'un trait PLUS de 4 s dès l'ouverture, sans aucun creux, perd
+  encore son début (l'avance redevient courte avant que la phrase s'ouvre) ; et `forgetPreroll`
+  (l'avance oubliée quand l'assistant se tait) peut couper le début d'une phrase dite pendant
+  qu'il parle encore.
   ⚠ **Seulement si le navigateur confirme l'annulation d'écho** (`getSettings().echoCancellation`) :
   sans elle l'assistant s'entendrait et s'interromprait — l'écoute est alors SOURDE pendant qu'il
   répond (chacun son tour), et le bouton le dit. Le serveur, lui, finit le tour interrompu et

@@ -7842,9 +7842,17 @@ pris le correctif sans relancer le worker.
 
 **Résultat** : `ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M`, 23 Go de VRAM déclarés
 (projecteur BF16 de 3,85 Go compris), route entière « rien à faire » (proposé par composer, describer,
-imager, reader, transcriber). ⚠ 23 Go sur une carte de 24 : il entre dans le tirage de l'assistant
-seulement chargé ou faute de distant admis (`development_models.responsive_lot`, même jour,
-`ROADMAP §8d`). Le projecteur Q4_K_M du premier essai (1,66 Go) reste dans les blobs d'Ollama sans
+imager, reader, transcriber). ⚠ 23 Go déclarés (`vram_provenance: heuristic`, le poids disque)
+quand la carte vidée de WAMA en offre au mieux 20,3 (`resource_governor.card_ceiling_gb`) : il ne
+tient pas seul. L'assistant ne le tire que DÉJÀ chargé (`development_models.responsive_lot`, même
+jour, `ROADMAP §8d`) ; une tâche de développement l'attend, comme qwen4 (décision de Fabien du même
+jour : « ça me va comme pour Qwen4 en tâche de développement »). Mesuré à la revérification : sans
+accord explicite de libérer la carte (`role_utils.local_llm_guard(release_reason=…)`, posé par
+`run_audit --free-vram` seulement), rien n'est déchargé d'office (règle B1 du gouverneur) — Ollama
+range ses propres modèles et déborde sur le processeur. Et il n'est encore tiré par AUCUN tirage
+(photo de 132 tirages, assistant et développement) : il n'a aucune note (`benchmark_meta` vide),
+quand qwen4 et qwen3.8 en ont ; la synchro nocturne des bancs la lui apportera si une source le
+classe, sa mesure interne sinon. Le projecteur Q4_K_M du premier essai (1,66 Go) reste dans les blobs d'Ollama sans
 manifeste qui le désigne : Ollama retire ces blobs à son prochain démarrage.
 ⏳ L'estimation de VRAM d'`install_options` ne sait pas quel projecteur le Hub joindra au tag : elle
 annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.

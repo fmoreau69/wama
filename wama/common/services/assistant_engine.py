@@ -676,11 +676,11 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
         # mesure à la carte et rend son empreinte au catalogue (2026-10-20).
         return measured_load(ollama_model, lambda: _ollama_stream(
             ollama_url, payload, on_delta or (lambda _fragment: None)))
-    except httpx.ConnectError:
+    except httpx.ConnectError as e:
         # Le RÉGLAGE (sans la réécriture WSL2) — c'est lui que l'utilisateur peut corriger.
         from wama.common.external_sources import base_url
         host_cfg = base_url('ollama')
-        _note_local_outage(ollama_model, whole=True)
+        _note_local_outage(e, ollama_model)
         return None, {
             'error': (
                 f'Ollama inaccessible à {ollama_url}. '
@@ -689,10 +689,10 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
             ),
             'status': 503,
         }
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as e:
         # En flux, ce délai mesure un SILENCE de 180 s (aucun fragment, réflexion comprise) — pas
         # une génération longue : chargement du modèle, ou GPU tenu par une autre tâche.
-        _note_local_outage(ollama_model)
+        _note_local_outage(e, ollama_model)
         return None, {'error': "Ollama : aucune réponse depuis 3 min. Le modèle est peut-être "
                                "en cours de chargement, ou le GPU occupé par une autre tâche.",
                       'status': 504}
@@ -701,18 +701,15 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
         return None, {'error': f'Ollama error: {e}', 'status': 500}
 
 
-def _note_local_outage(ollama_model: str | None, whole: bool = False) -> None:
-    """Un tour LOCAL sans réponse note le modèle en panne — la note commune des services
-    (`source_quota.note_saturation`, `OUTAGE_NOTE_S`), celle que pose `llm_utils` pour un distant —,
-    ou Ollama tout entier quand il ne répond pas du tout (`whole`, connexion refusée : la règle de
-    `llm_utils._UNREACHABLE_TYPES`). Le relais (`_failover_target`) la lit et le lot de l'assistant
+def _note_local_outage(exc, ollama_model: str | None) -> None:
+    """Un tour LOCAL sans réponse se note comme la panne d'un distant, par la note commune
+    (`llm_utils.note_provider_failure`, qui classe l'échec : connexion refusée → Ollama entier,
+    silence → le modèle seul). Le relais (`_failover_target`) la lit et le lot de l'assistant
     (`development_models.responsive_lot`) écarte le modèle le temps de la note (décision de Fabien du
-    2026-12-21 : un tour local mort sur 180 s de silence finissait en erreur, sans relais)."""
-    from wama.common.services.source_quota import ALL_KEYS, OUTAGE_NOTE_S, note_saturation
-    from wama.common.utils.llm_utils import UNAVAILABLE
-    if whole or ollama_model:
-        note_saturation('ollama', scope=ALL_KEYS, seconds=OUTAGE_NOTE_S, reason=UNAVAILABLE,
-                        model='' if whole else str(ollama_model))
+    2026-12-21 : un tour local mort sur 180 s de silence finissait en erreur, sans relais). Le flux
+    de ce tour (`_ollama_stream`) est le seul appel à Ollama qui ne passe pas par `ollama_chat`."""
+    from wama.common.utils.llm_utils import note_provider_failure
+    note_provider_failure('ollama', exc, 0.0, None, str(ollama_model or ''))
 
 
 #: Les erreurs de l'analyseur d'appels d'outil d'OLLAMA (son format natif gemma4 : `call:<nom>{…}`),
@@ -2026,7 +2023,9 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
     le local ne le complète que s'ils ne suffisent pas (décision de Fabien du 29/10). Mesuré le jour
     même : le couloir local faisait toute la durée du council — 444 s contre 31-48 s, puis 739 s et
     une relecture de 304 s, tour de 1 176 s. Des tâches indépendantes, elles, gardent leur couloir
-    local : il n'y retarde aucune décision commune.
+    local : il n'y retarde aucune décision commune. Depuis le 2026-12-21, le lot (`agent_draw`, borné
+    par `development_models.responsive_lot`) ne porte plus de local À CHARGER quand un distant est
+    admis : un couloir local de plus ne se tire alors que parmi les locaux déjà chargés.
 
     Local ou distant se lit au CATALOGUE (`cloud_models.is_cloud_key`, `AIModel.execution`), jamais
     au nom d'un serveur ; le tour, lui, l'est selon son fournisseur (`_LOCAL_PROVIDERS`).

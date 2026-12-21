@@ -149,17 +149,22 @@ class CloudFailoverTest(TestCase):
     def test_a_silent_local_model_relays_like_a_remote(self):
         """2026-12-21 (Fabien's decision): two turns drawn on `ollama:qwen4:latest` died on 180 s of
         silence while Albert and ILaaS answered — `_failover_target` never relayed a LOCAL turn. The
-        local outage now posts the common note (`_note_local_outage`) and the drawn turn relays."""
+        local outage now posts the common note (`llm_utils.note_provider_failure`) and the drawn turn
+        relays. The local call is the REAL `_ollama_call`, only its stream is silent."""
+        import httpx
         calls = []
 
         def fake_llm(messages, llm_model, provider, user=None, **call_kwargs):
             calls.append((provider, llm_model))
             if provider in assistant_engine._LOCAL_PROVIDERS:
-                assistant_engine._note_local_outage(llm_model)
-                return None, {'error': 'Ollama : aucune réponse depuis 3 min.', 'status': 504}
+                return assistant_engine._ollama_call(messages, llm_model)
             return 'Réponse du relais.', dict(USAGE)
 
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=fake_llm), \
+                mock.patch('wama.common.utils.ollama_host.measured_load',
+                           side_effect=lambda name, call, **kwargs: call()), \
+                mock.patch.object(assistant_engine, '_ollama_stream',
+                                  side_effect=httpx.ReadTimeout('silence')), \
                 mock.patch.object(assistant_engine, '_route_model_by_context',
                                   side_effect=lambda model, messages: model), \
                 mock.patch.object(assistant_engine, 'resolve_turn_model',
@@ -187,6 +192,24 @@ class CloudFailoverTest(TestCase):
                                      side_effect=httpx.ConnectError('refused')):
             assistant_engine._ollama_call([], 'big:36b')
         self.assertTrue(source_quota.saturation_reason(self.user, 'ollama', 'other:8b'))
+
+    def test_the_shared_ollama_call_notes_its_silence_too(self):
+        """The rule lives in `llm_utils.provider_saturation`, read by both Ollama paths — the
+        assistant's stream and `ollama_chat`, the roles' and the apps' call (relecture du
+        2026-12-21 : the note was first written in the assistant's call only)."""
+        import httpx
+        from wama.common.utils import llm_utils
+        with mock.patch('wama.common.utils.ollama_host.measured_load',
+                        side_effect=httpx.ReadTimeout('silence')):
+            text, error = llm_utils.ollama_chat([{'role': 'user', 'content': 'x'}], model='mid:12b')
+        self.assertIsNone(text)
+        self.assertTrue(source_quota.saturation_reason(self.user, 'ollama', 'mid:12b'))
+        self.assertFalse(source_quota.saturation_reason(self.user, 'ollama', 'other:8b'))
+        # Counter-test: a reply that is not an outage (the daemon answered with an error) notes nothing.
+        with mock.patch('wama.common.utils.ollama_host.measured_load',
+                        side_effect=ValueError('bad json')):
+            llm_utils.ollama_chat([{'role': 'user', 'content': 'x'}], model='other:8b')
+        self.assertFalse(source_quota.saturation_reason(self.user, 'ollama', 'other:8b'))
 
     def test_a_failure_that_is_not_a_saturation_changes_nothing(self):
         """Counter-test: a refused key or an unknown model notes nothing — no relay, the error

@@ -266,10 +266,14 @@ class AgentFloorTest(TestCase):
         self.user = get_user_model().objects.create_user('agent_floor', password='x')
         self.small = _model('ollama:small:4b', coding=22.6, vram=3.4)
         self.mid = _model('ollama:mid:12b', coding=31.0, vram=7.6)
-        vram = mock.patch('wama.model_manager.services.model_selector.get_free_vram_gb',
-                          return_value=24.0)
-        vram.start()
-        self.addCleanup(vram.stop)
+        # La carte de la machine ne décide pas du test : le tirage la lit (VRAM libre) et, depuis le
+        # 2026-12-21, le lot de l'assistant aussi (`responsive_lot` → `fits_alone`).
+        for target, value in (('wama.model_manager.services.model_selector.get_free_vram_gb', 24.0),
+                              ('wama.common.services.resource_governor.total_vram_gb', 24.0),
+                              ('wama.common.services.resource_governor.card_ceiling_gb', 20.3)):
+            patcher = mock.patch(target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         from wama.common.utils.user_settings import save_user_app_settings
         # Curseur tout à gauche : la légèreté domine, le petit modèle gagnerait sans plancher.
         save_user_app_settings(self.user, 'assistant', {'model': 'auto', 'quality_intent': 0})
@@ -326,7 +330,10 @@ class AssistantRespondsWithoutWaitingTest(TestCase):
         self.mid = _model('ollama:mid:12b', coding=31.0, vram=7.6)
         self.remote = _model('albert:chat', coding=50.0, execution='cloud', source='albert',
                              downloaded=False, vram=0)
+        # The card as measured on 2026-11-05 (`card_ceiling_gb`): 23.99 GB, 20.3 at best once WAMA
+        # has unloaded — what the desktop and the CUDA contexts hold is never released.
         for target, value in (('wama.common.services.resource_governor.total_vram_gb', 24.0),
+                              ('wama.common.services.resource_governor.card_ceiling_gb', 20.3),
                               ('wama.common.services.resource_governor.resident_models', {}),
                               ('wama.model_manager.services.model_selector.get_free_vram_gb', 24.0)):
             patcher = mock.patch(target, return_value=value)
@@ -352,6 +359,40 @@ class AssistantRespondsWithoutWaitingTest(TestCase):
         self.assertEqual([self.mid.model_key], dm.responsive_lot(
             [self.huge.model_key, self.mid.model_key], set(), set()))
 
+    def test_a_local_that_fits_the_card_total_but_not_its_ceiling_is_set_aside(self):
+        """Relecture du 2026-12-21: the first version compared to the card's TOTAL. Muse Glimmer 1.5
+        (23 GB) passed 23 ≤ 24 — it does not fit the 20.3 GB the card can free (`fits_alone`)."""
+        almost = _model('ollama:almost:30b', coding=60.0, vram=23.0)
+        self.assertEqual([self.mid.model_key], dm.responsive_lot(
+            [almost.model_key, self.mid.model_key], set(), set()))
+
+    def test_a_local_whose_need_is_unknown_does_not_count_as_fitting(self):
+        unknown = _model('ollama:unknown:30b', coding=60.0, vram=0)
+        with mock.patch('wama.common.utils.task_skeleton.model_vram_need',
+                        side_effect=lambda key: None if key == unknown.model_key else 7.6), \
+                mock.patch('wama.common.utils.auto_model.vram_needed_gb',
+                           side_effect=lambda key: None if key == unknown.model_key else 7.6):
+            self.assertEqual([self.mid.model_key], dm.responsive_lot(
+                [unknown.model_key, self.mid.model_key], set(), set()))
+
+    def test_a_local_its_server_already_holds_has_nothing_to_wait_for(self):
+        """Second look of 2026-12-21 (draw photo): `model_vram_need` also says None when the process
+        that serves the model already holds it — « rien à attendre ». gemma4:12b, held by Ollama,
+        left the lot of a « 100 % local » account until the two Nones were told apart."""
+        with mock.patch('wama.common.utils.task_skeleton.model_vram_need',
+                        side_effect=lambda key: None if key == self.mid.model_key else 36.0):
+            self.assertEqual([self.mid.model_key], dm.responsive_lot(
+                [self.huge.model_key, self.mid.model_key], set(), set()))
+
+    def test_when_every_local_is_down_the_lot_received_is_kept(self):
+        """Relecture du 2026-12-21: a lot whose locals were all noted down came back EMPTY, and an
+        empty lot makes an unbounded draw (`resolve_turn_model`)."""
+        import httpx
+        for name in ('huge:56b', 'mid:12b'):
+            assistant_engine._note_local_outage(httpx.ReadTimeout('silence'), name)
+        lot = [self.huge.model_key, self.mid.model_key]
+        self.assertEqual(lot, dm.responsive_lot(lot, set(), set()))
+
     def test_remotes_opened_on_saturation_stay_for_the_relief(self):
         with mock.patch('wama.common.services.resource_governor.resident_models',
                         return_value={self.mid.model_key: 7.6}):
@@ -363,7 +404,8 @@ class AssistantRespondsWithoutWaitingTest(TestCase):
                          dm.responsive_lot([self.huge.model_key], set(), set()))
 
     def test_a_local_noted_down_leaves_the_lot(self):
-        assistant_engine._note_local_outage('mid:12b')
+        import httpx
+        assistant_engine._note_local_outage(httpx.ReadTimeout('silence'), 'mid:12b')
         self.assertEqual([self.huge.model_key], dm.responsive_lot(
             [self.huge.model_key, self.mid.model_key], set(), set()))
 

@@ -375,24 +375,30 @@ def responsive_lot(lot, cloud, saturation=()) -> list:
     Dans l'ordre :
     1. un modèle LOCAL noté en panne (`source_quota`, posé quand Ollama ne répond pas — la même note
        que pour un distant) sort du lot le temps de la note ;
-    2. IMMÉDIAT = les distants admis (`cloud`) et les locaux déjà RÉSIDENTS
-       (`resource_governor.resident_models`, Ollama compris par la synchro de `/api/ps`, ou
-       `is_loaded`) ; s'il y en a, le lot s'y borne — les distants « si saturé » y restent, la bascule
+    2. IMMÉDIAT = les distants admis (`cloud`) et les locaux déjà CHARGÉS (`model_selector.is_loaded`,
+       la règle de `prefer_loaded` : registre VRAM partagé, Ollama compris, ou `is_loaded`) ; s'il y
+       en a, le lot s'y borne — les distants « si saturé » y restent, la bascule
        (`auto_model.relieved_by_cloud`) ne les retient que sous saturation ;
-    3. sinon (profil « 100 % local », rien de chargé) : les locaux qui TIENNENT sur la carte
-       (`vram_gb` ≤ `resource_governor.total_vram_gb`) — un modèle qui déborde ne rend pas son
-       premier mot à temps ;
-    4. rien de tout cela : le lot tel quel — un lot vide ferait un tirage non borné.
+    3. sinon (profil « 100 % local », rien de chargé) : les locaux qui TIENNENT SEULS sur la carte
+       vidée de WAMA (`resource_governor.fits_alone` du besoin `task_skeleton.model_vram_need`, la
+       lecture du squelette) — un modèle qui déborde ne rend pas son premier mot à temps ; un besoin
+       INCONNU ne tient pas (la règle du sélecteur : l'inconnu n'est pas gratuit) ;
+    4. rien de tout cela : le lot reçu, modèles en panne compris — un lot vide ferait un tirage non
+       borné (relecture du 2026-12-21 : un lot dont tous les locaux étaient notés en panne revenait
+       vide).
 
+    Ce qui en découle pour les autres lecteurs d'`agent_draw` : un COULOIR de sous-agent et la
+    REPRISE d'un tour inventé ne tirent plus un local à charger quand un distant est admis.
     Le niveau DÉVELOPPEMENT (rôles de wama-dev-ai, en tâche de fond) n'est pas concerné : il peut
     attendre un gros modèle local (`development_model`)."""
-    lot = list(lot or ())
-    if not lot:
-        return lot
+    received = list(lot or ())
+    if not received:
+        return received
+    lot = list(received)
     cloud, saturation = set(cloud or ()), set(saturation or ())
     try:
         from wama.model_manager.models import AIModel
-        from wama.model_manager.services.model_selector import is_cloud
+        from wama.model_manager.services.model_selector import is_cloud, is_loaded, resident_keys
         rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=lot)}
         local = {k for k, m in rows.items() if not is_cloud(m)}
         if local:
@@ -403,23 +409,27 @@ def responsive_lot(lot, cloud, saturation=()) -> list:
                             ', '.join(f'{k} ({r})' for k, r in sorted(down.items())))
                 lot = [k for k in lot if k not in down]
                 local -= set(down)
-        try:
-            from wama.common.services.resource_governor import resident_models
-            residents = set(resident_models())
-        except Exception:
-            residents = set()
-        immediate = [k for k in lot if k in cloud
-                     or (k in local and (k in residents or rows[k].is_loaded))]
+        residents = resident_keys()
+        immediate = [k for k in lot if k in cloud or (k in local and is_loaded(rows[k], residents))]
         if immediate:
             return immediate + [k for k in lot if k in saturation and k not in immediate]
-        from wama.common.services.resource_governor import total_vram_gb
-        card = total_vram_gb()
-        fitting = [k for k in lot if k not in local or not card
-                   or (rows[k].vram_gb or 0) <= card]
-        return fitting or lot
+        from wama.common.services.resource_governor import fits_alone
+        from wama.common.utils.auto_model import vram_needed_gb
+        from wama.common.utils.task_skeleton import model_vram_need
+
+        def fits(key):
+            need = model_vram_need(key)
+            if need is None:
+                # « Rien à attendre » : le process qui le sert le tient déjà — sauf si le catalogue
+                # n'en connaît aucun besoin (la cascade commune), et l'inconnu ne tient pas.
+                return vram_needed_gb(key) is not None
+            return fits_alone(need) is not False
+
+        fitting = [k for k in lot if k not in local or fits(k)]
+        return fitting or lot or received
     except Exception:
         logger.debug('[development_models] lot de l\'assistant non borné', exc_info=True)
-        return lot
+        return received
 
 
 def escalation_model(user, current_key: str = None) -> str | None:
@@ -427,7 +437,9 @@ def escalation_model(user, current_key: str = None) -> str | None:
     `current_key` quand celui-ci est classé — par son rang d'admission, sinon par sa note coding
     (2026-12-14 : depuis AA v5, presque aucun modèle n'a plus de note coding, la reprise ne
     comparait plus rien) —, tiré au curseur « Qualité ». None s'il n'y en a pas — l'appelant dit
-    alors qu'il n'a rien exécuté, il ne rejoue pas avec un modèle équivalent."""
+    alors qu'il n'a rien exécuté, il ne rejoue pas avec un modèle équivalent. Le lot est celui du
+    tour (`agent_draw`, borné par `responsive_lot` depuis le 2026-12-21) : un local plus fort mais à
+    charger n'est plus une cible de reprise quand un distant est admis."""
     from wama.model_manager.models import AIModel
     from wama.model_manager.services.benchmark_sync import admission_percentile_values
 

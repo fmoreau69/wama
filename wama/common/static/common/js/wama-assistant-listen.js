@@ -239,8 +239,10 @@
     if (!this.frames) {
       this.preroll.push(frame);
       this.prerollMs += ms;
-      // Fond pas encore appris : l'avance garde tout depuis l'ouverture (cf. FLOOR_WINDOW_MS).
-      var keepMs = this.heardMs < FLOOR_WINDOW_MS ? FLOOR_WINDOW_MS : PREROLL_MS;
+      // Fond pas encore appris : l'avance garde tout depuis l'ouverture (cf. FLOOR_WINDOW_MS). En
+      // écoute NORMALE seulement : pendant que l'assistant parle, une longue avance porterait sa
+      // voix en tête de la phrase qui l'interrompt (relecture du 2026-12-21).
+      var keepMs = mode === 'normal' && this.heardMs < FLOOR_WINDOW_MS ? FLOOR_WINDOW_MS : PREROLL_MS;
       while (this.prerollMs > keepMs && this.preroll.length > 1) {
         this.prerollMs -= this.preroll.shift().length / this.rate * 1000;
       }

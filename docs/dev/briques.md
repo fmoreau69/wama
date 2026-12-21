@@ -1250,9 +1250,11 @@ Choisit UN modèle : capacités, entrées, priorités, budget VRAM, qualité —
 
 - **Domicile** : `wama/model_manager/services/model_selector.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Sélection intelligente de modèles — centralisée pour toutes les apps WAMA.
-- **API publique** (14) :
+- **API publique** (16) :
   - `get_free_vram_gb() -> Optional[float]` — VRAM libre (Go) du GPU le plus libre, MOINS ce que d'autres process ont réservé.
   - `is_cloud(model) -> bool` — Ce modèle s'exécute-t-il CHEZ UN TIERS ? Lit le champ DÉCLARÉ (`AIModel.execution`),
+  - `resident_keys() -> set` — Les clés de catalogue RÉSIDENTES sur la carte, lues une fois au registre VRAM partagé
+  - `is_loaded(model, residents: set) -> bool` — Ce modèle est-il DÉJÀ chargé ? Résident au registre (`resident_keys`) ou `AIModel.is_loaded`.
   - `class QualityLadder(NamedTuple)` — Ce que l'échelle des signaux rend pour UN lot (2026-11-12, Q10 — `WAMA_QUALITE §0`).
   - `abilities_of(model) -> list` — Libellés des aptitudes déclarées par `model`, lus dans `ModelAbility` (+ sa spécialité).
   - `domain_q(domain: dict)` — Le filtre (`Q`) d'un DOMAINE déclaré au schéma d'une app (`options_query` : `task`, une ou
@@ -1657,11 +1659,11 @@ Une balise `WAMA:SECTION(audience=…; type=…; nature=…; etat=…)` sous un 
 
 ### Modèles de NIVEAU DÉVELOPPEMENT (bridage « qualité max »)
 
-UN domicile pour « quel modèle a le droit de travailler sur le code » : plancher sur le score coding du banc tiers (≥ 40) + déclaration explicite pour le seul distant non mesuré (albert:gpt-oss-120b), curseur imposé à 100 (réflexion), distants SOUVERAINS admis dès « cloud si saturé », et REFUS lisible plutôt qu'un petit modèle en repli. Lu par la surface de développement et par les rôles wama-dev-ai (`role_utils.resolve_model`) ; l'assistant ne BASCULE plus de modèle (bridage levé le 2026-10-12), mais un outil dev_* appelé sans la compétence dev la charge (2026-10-30, `assistant_engine._load_dev_competence`, par `is_development_step`), et le fil s'en souvient — décision Fabien 22/09 après un tour réel où qwen3.5:4b inventait des jumelles. SECOND PLANCHER au même domicile (29/09) : `AGENT_CODING_FLOOR` (30) borne le tirage AUTOMATIQUE de tout tour d'assistant OUTILLÉ, et `escalation_model` choisit le modèle qui REPREND un tour inventé (`assistant_engine._invented_turn`)
+UN domicile pour « quel modèle a le droit de travailler sur le code » : plancher sur le score coding du banc tiers (≥ 40) + déclaration explicite pour le seul distant non mesuré (albert:gpt-oss-120b), curseur imposé à 100 (réflexion), distants SOUVERAINS admis dès « cloud si saturé », et REFUS lisible plutôt qu'un petit modèle en repli. Lu par la surface de développement et par les rôles wama-dev-ai (`role_utils.resolve_model`) ; l'assistant ne BASCULE plus de modèle (bridage levé le 2026-10-12), mais un outil dev_* appelé sans la compétence dev la charge (2026-10-30, `assistant_engine._load_dev_competence`, par `is_development_step`), et le fil s'en souvient — décision Fabien 22/09 après un tour réel où qwen3.5:4b inventait des jumelles. SECOND PLANCHER au même domicile (29/09) : `AGENT_CODING_FLOOR` (30) borne le tirage AUTOMATIQUE de tout tour d'assistant OUTILLÉ, et `escalation_model` choisit le modèle qui REPREND un tour inventé (`assistant_engine._invented_turn`). Le lot de l'assistant RÉPOND sans attendre (`responsive_lot`, 2026-12-21) : distants admis et locaux déjà chargés d'abord, sinon les locaux qui tiennent seuls sur la carte (`fits_alone`)
 
 - **Domicile** : `wama/common/services/development_models.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Modèles de NIVEAU DÉVELOPPEMENT — le bridage « qualité max » du travail sur le code (2026-09-22).
-- **API publique** (13) :
+- **API publique** (14) :
   - `role_user()` — Le compte pour lequel ce process de rôle travaille (`ROLE_USER_ENV`), ou None.
   - `coding_score(model, fresh: bool=False) -> float | None` — Sous-indice coding du banc tiers, ou None s'il n'est pas mesuré. `fresh` : None aussi
   - `rank_floor(user, key: str) -> float` — Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
@@ -1673,6 +1675,7 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
   - `is_agent_grade(model, rank: float | None=None, floor: float=0.0) -> bool` — Ce modèle peut-il servir un tour outillé ? Une note coding SOUS `AGENT_CODING_FLOOR`
   - `agent_candidates(user, cloud_keys=None) -> list` — `model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer, à SON
   - `agent_draw(user) -> tuple` — (lot, distants admis, distants « si saturé ») d'un tirage de l'assistant outillé — UNE
+  - `responsive_lot(lot, cloud, saturation=()) -> list` — Le lot de l'assistant borné à ce qui RÉPOND sans attendre — décision de Fabien du 2026-10-14
   - `escalation_model(user, current_key: str=None) -> str | None` — Le modèle vers lequel REPRENDRE un tour inventé : au plancher, plus fort au banc que
   - `is_development_step(step: dict) -> bool` — Une étape d'outil qui fait ENTRER la conversation dans le travail sur le code : la
 
@@ -1932,7 +1935,7 @@ L'index des cards qui DÉSIGNENT un chemin, et les deux gestes qui le tiennent �
 
 ### Quotas des services externes
 
-UNE brique pour tout service externe qui limite son débit : la NOTE de saturation (un refus récent ou une panne écarte la source du tirage automatique), le COMPTE de chaque appel servi par (source, portée de la clé, modèle) sur une fenêtre glissante, et les PLAFONDS — déclarés au registre des sources (`ExternalSource.quotas`, par source ou par groupe de modèles) ou APPRIS au premier refus réel. Un modèle dont le quota est atteint sort du tirage AVANT le refus. Portée = la CLÉ (personnelle, ou d'instance partagée par tous). Le RALENTISSEUR (2026-12-01, `wait_for_room`) : pour une source qui impose un rythme (arXiv, une requête toutes les trois secondes), chaque appel réserve son créneau dans le cache partagé, d'un processus à l'autre
+UNE brique pour tout service externe qui limite son débit : la NOTE de saturation (un refus récent ou une panne écarte la source du tirage automatique), le COMPTE de chaque appel servi par (source, portée de la clé, modèle) sur une fenêtre glissante, et les PLAFONDS — déclarés au registre des sources (`ExternalSource.quotas`, par source ou par groupe de modèles) ou APPRIS au premier refus réel. Un modèle dont le quota est atteint sort du tirage AVANT le refus. Portée = la CLÉ (personnelle, ou d'instance partagée par tous). Le RALENTISSEUR (2026-12-01, `wait_for_room`) : pour une source qui impose un rythme (arXiv, une requête toutes les trois secondes), chaque appel réserve son créneau dans le cache partagé, d'un processus à l'autre. La note vaut aussi pour l'Ollama LOCAL depuis le 2026-12-21 (`llm_utils.note_provider_failure`) : un modèle qui se tait sort du lot de l'assistant
 
 - **Domicile** : `wama/common/services/source_quota.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Quotas des SERVICES EXTERNES — une seule brique pour tous (`ROADMAP §8d` étape 3, 2026-10-14).
@@ -2164,7 +2167,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
 
 - **Domicile** : `wama/common/utils/llm_utils.py`
 - **Module** : WAMA Common — LLM utilities Shared Ollama client for use in Celery workers (transcriber, describer, ...).
-- **API publique** (34) :
+- **API publique** (35) :
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
@@ -2183,6 +2186,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `default_cloud_model(provider: str) -> str` — Modèle par défaut d'un fournisseur cloud : réglage déclaré, sinon celui de sa source
   - `provider_saturation(exc, wait_s: float=RATE_LIMIT_WAIT_S)` — (portée, durée, motif) quand l'échec dit que le FOURNISSEUR est saturé ou en panne — None
   - `provider_error_text(label: str, model: str, exc) -> str` — L'échec d'un fournisseur distant DIT à l'utilisateur : qui, quoi, que faire (2026-10-30,
+  - `note_provider_failure(provider: str, exc, wait_s: float, scope, model: str='') -> None` — Note le fournisseur saturé quand l'échec le dit (`provider_saturation`) — le tirage
   - `llm_chat(messages: list, model: str=None, provider: str=None, num_predict: int=2048, num_ctx: Optional[int]=None, think: bool=True, timeout: float=180.0, api_k…` — Unified LLM chat function — provider-agnostic entry point.
   - `with_image_parts(messages: list) -> list` — Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
   - `tool_call_text(name: str, arguments) -> str` — Un appel d'outil NATIF (nom + arguments JSON du fournisseur) rendu dans la forme texte de

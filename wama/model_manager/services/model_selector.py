@@ -175,6 +175,27 @@ def is_cloud(model) -> bool:
     return getattr(model, 'execution', None) == EXECUTION_CLOUD
 
 
+def resident_keys() -> set:
+    """Les clés de catalogue RÉSIDENTES sur la carte, lues une fois au registre VRAM partagé
+    (`resource_governor.resident_models`, Ollama compris par la synchro de `/api/ps`). Vide si le
+    registre ne se lit pas."""
+    try:
+        from wama.common.services.resource_governor import resident_models
+        return set(resident_models())
+    except Exception as e:
+        logger.debug(f"[model_selector] résidence indisponible : {e}")
+        return set()
+
+
+def is_loaded(model, residents: set) -> bool:
+    """Ce modèle est-il DÉJÀ chargé ? Résident au registre (`resident_keys`) ou `AIModel.is_loaded`.
+    `is_loaded` seul ne suffit pas : rien n'écrit `True` pour un modèle chargé dans un AUTRE process
+    (worker, service de voix) — le registre partagé, lui, traverse les process ; `is_loaded` reste la
+    vérité pour les sources qui la tiennent (Ollama via `/api/ps`). Une règle, lue par `prefer_loaded`
+    et par le lot de l'assistant (`development_models.responsive_lot`, 2026-12-21)."""
+    return bool(getattr(model, 'is_loaded', False)) or getattr(model, 'model_key', None) in residents
+
+
 def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
     """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction)` : la valeur (plus
     haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
@@ -1127,20 +1148,14 @@ def select_model(
     # qui l'a chargé (worker Celery, service TTS) — invisible du process qui arbitre.
     # Le registre VRAM partagé, lui, traverse les process. On garde `is_loaded` en plus :
     # il reste la vérité pour les sources qui la tiennent vraiment (Ollama via /api/ps).
-    residents = set()
-    if prefer_loaded:
-        try:
-            from wama.common.services.resource_governor import resident_models
-            residents = set(resident_models())
-        except Exception as e:
-            logger.debug(f"[model_selector] résidence indisponible : {e}")
+    residents = resident_keys() if prefer_loaded else set()
 
     def _pick(pool):
         # keep_loaded prioritaire, puis meilleur compromis — SAUF au-delà du seuil de
         # qualité : la résidence est un raccourci de COÛT, et la qualité paie ce coût.
         _w = _quality_weight(quality_intent)
         if prefer_loaded and (_w * 100.0) < QUALITY_OFFLOAD_THRESHOLD:
-            loaded = [m for m in pool if m.is_loaded or m.model_key in residents]
+            loaded = [m for m in pool if is_loaded(m, residents)]
             if loaded:
                 return _best_by_vram(loaded, budget, benchmark_family, quality_intent, report,
                                      requires, usage, language or '')

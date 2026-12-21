@@ -9,7 +9,9 @@ Trois choses vivent ici, et seulement ici :
 
 1. La NOTE de saturation (étape 2, déménagée de `cloud_models` le 14/10) : une source qui vient
    de refuser — limite de débit de la clé, ou panne — est écartée du tirage automatique le temps
-   de la note.
+   de la note. Depuis le 2026-12-21 elle vaut aussi pour l'Ollama LOCAL (`llm_utils.
+   note_provider_failure`, appelée par ses deux chemins d'appel) : un modèle qui se tait, ou Ollama
+   qui ne répond plus, sort du lot de l'assistant (`development_models.responsive_lot`).
 2. Le COMPTE : chaque appel servi est compté par (source, portée de la clé, modèle), par fenêtre
    fixe d'une minute et d'un jour, en requêtes et en jetons quand on les connaît.
 3. Les PLAFONDS, de trois origines :
