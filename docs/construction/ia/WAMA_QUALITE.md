@@ -3815,7 +3815,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     garde le contrat — ensembles, tâche, éligibilité, cases manquantes, durée d'une entrée — et lit
     les traces par import paresseux. L'identifiant du scénario (`common.measures.catch_up`) ne change
     pas : ses durées mesurées y sont rangées.
-  - ⏳ **Le reste du chantier unifié, dans l'ordre** : ② les cases PÉRIMÉES (nouvelle version d'un modèle, corpus qui grandit : P4 précisé, §9) ;
+  - ⏳ **Le reste du chantier unifié, dans l'ordre** : ② les cases PÉRIMÉES (nouvelle version d'un modèle, corpus qui grandit : P4 précisé, §9) —
+    mesuré le 2026-12-21 : un corpus qui grandit est déjà une ligne de plus (un lot ou une référence
+    neuve = un ensemble neuf, où tout modèle manque), et un modèle d'une autre version a déjà sa clé
+    de catalogue (une colonne de plus) ; reste la MÊME clé à des poids nouveaux, que rien ne voit :
+    27 modèles installés gardent `extra_info['hf_snapshot']`, mais aucune note rangée ne garde la
+    révision sous laquelle elle a été mesurée. Et une référence qui change sous le même nom :
+    **0** des 177 séries rangées ne portent deux empreintes (`reference_sha256`). Piste : la
+    révision du modèle dans le `detail` de chaque note, une case périmée quand elle diffère ;
     ③ T3 de `WAMA_VERIFICATION §12` (palier du demandeur, céder la place) — une card de mesure du lot
     part encore au palier de son app ; ④ T4 (la campagne et ses évaluations dans la supervision :
     reports, retards, ce qui reste à mesurer).
