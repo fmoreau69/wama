@@ -453,11 +453,13 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
         settings a process plays IN TIME (`over_time`, 2026-12-06) : a twin without them would
         offer no keyframes, or play the card value under a track. And for the process that FUSES
         the variations of the card (`fuses_variations`, 2026-12-21) : a twin without it would let
-        each variation play the steps after the fusion, and its source never fuse."""
+        each variation play the steps after the fusion, and its source never fuse. And for the
+        process DETACHED from a downstream one (`split_from`, 2026-12-21, the imager's « Consigne ») :
+        a twin without it would replay every card rendered before the process existed."""
         from wama.common.manifests.codegen.function_specs_gen import render_function_specs
         from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
         for field in ('domains', 'required_by_steps', 'cut_inputs', 'composes_derived', 'over_time',
-                      'fuses_variations'):
+                      'fuses_variations', 'split_from'):
             measured = 0
             for app, manifest in self.manifests.items():
                 pipeline, _ = declared_pipeline(app)

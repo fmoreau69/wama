@@ -51,6 +51,14 @@ class _FakeImageBackend:
                                images=[_FakeImage() for _ in range(params.num_images)])
 
 
+def _same_prompt(app, field, text, **kw):
+    """The prompt pipeline stand-in: the prompt goes as typed (the « Consigne » asks the full form)."""
+    if kw.get('full'):
+        return {'prompt': text, 'original': text, 'translated': False, 'enriched': False,
+                'routing': None, 'reason': 'direct', 'input_lang': 'en'}
+    return text
+
+
 class _OnSkeleton(TestCase):
 
     def setUp(self):
@@ -66,7 +74,7 @@ class _OnSkeleton(TestCase):
     def _patches(self):
         return (mock.patch('wama.common.utils.task_skeleton.close_old_connections'),
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
-                           side_effect=lambda app, field, text, **kw: text),
+                           side_effect=_same_prompt),
                 mock.patch('wama.common.utils.model_readiness.warn_if_weights_missing'),
                 mock.patch('wama.model_manager.services.eta_estimator.record_run'))
 
@@ -115,12 +123,105 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         self.assertIsNotNone(generation.completed_at)
         self.assertIsNotNone(generation.processing_seconds)
         self.assertEqual('stable-diffusion-xl', _FakeImageBackend.loaded)
-        self.assertEqual({'generate': 'SUCCESS', 'output': 'SUCCESS'}, self._states(generation))
+        self.assertEqual({'instruction': 'SUCCESS', 'generate': 'SUCCESS', 'output': 'SUCCESS'},
+                         self._states(generation))
         self.assertEqual(MODEL, process_runs.line(generation, 'generate').model_key)
         rendered = process_runs.line(generation, 'output').output_ref
         self.assertTrue(generation.generated_images[0].replace(os.sep, '/').endswith(rendered))
         self.assertEqual([], generation.native_outputs, 'nothing transformed : a single file per image')
         self.assertIsNone(process_runs.line(generation), 'a pipeline card has no « main » line')
+
+    def _run_with_real_prompts(self, generation, engine, chunk, process=None):
+        """A run where the prompt pipeline is the REAL one (only the translator's model call and the
+        route are stand-ins, the enrichment is off)."""
+        from wama.common.utils import translator
+        patches = [p for p in self._patches() if getattr(p, 'attribute', '') != 'process_prompt_for']
+        patches += [mock.patch.object(tasks, '_image_backend_for', return_value=(engine, None)),
+                    mock.patch(INLINE_CONVERSION, side_effect=self._convert),
+                    mock.patch('wama.common.utils.prompt_enrichment.enrichment_enabled',
+                               return_value=False),
+                    mock.patch('wama.common.utils.prompt_pipeline._user_lang', return_value='fr'),
+                    mock.patch('wama.common.utils.model_readiness.ensure_installed'),
+                    mock.patch.object(translator.TranslatorService, '_translate_chunk',
+                                      autospec=True, side_effect=chunk)]
+        for p in patches:
+            p.start()
+        try:
+            tasks.generate_image_task.run(generation.pk, process=process)
+        finally:
+            for p in patches:
+                p.stop()
+        generation.refresh_from_db()
+
+    def test_the_instruction_translates_for_the_launch_model_and_the_generation_sends_it(self):
+        """2026-12-21 (Fabien : un process « Consigne », l'Imager d'abord). The prompt's language is
+        detected ; the diffusion model reads English only, so the card's translator renders it, is
+        named on the Consigne's line, and the generation sends what the Consigne kept — shown on its
+        face. Relaunching the generation alone translates nothing ; another translator makes the
+        Consigne stale."""
+        from wama.common.services.instruction_process import instruction_result
+        key, other = 'ollama:translategemma:12b', 'ilaas:gemma-4-31b'
+        sent, calls = [], []
+
+        class Engine(_FakeImageBackend):
+            def generate(self, params, progress):
+                sent.append(params.prompt)
+                return super().generate(params, progress)
+
+        def chunk(service, text, *args):
+            calls.append(service.model)
+            return {'ok': True, 'text': 'a red fox lying in the snow at sunrise'}
+
+        french = 'un renard roux couché dans la neige au lever du soleil'
+        generation = self._generation(prompt=french, num_images=1, translation_model=key)
+        self._run_with_real_prompts(generation, Engine(), chunk)
+        self.assertEqual('SUCCESS', generation.status, generation.error_message)
+        self.assertEqual(['a red fox lying in the snow at sunrise'], sent)
+        self.assertEqual([key], calls)
+        self.assertEqual(key, process_runs.line(generation, 'instruction').model_key)
+        kept = generation.prompt_trace['prompt']['sent']
+        self.assertEqual((True, 'fr', 'en', key), (kept['translated'], kept['from'], kept['to'],
+                                                    kept['translator']))
+        self.assertEqual(french, generation.prompt, 'what the user typed is never touched')
+        self.assertIn('traduite fr → en', instruction_result(generation))
+        # The ▶ of the generation replays the generation alone : the kept prompt, no translation.
+        # (the prompt pipeline is watched itself : a translation answered by the cache is no call)
+        from wama.common.utils import app_metadata
+        ImageGeneration.objects.filter(pk=generation.pk).update(status='RUNNING')
+        with mock.patch.object(app_metadata, 'process_prompt_for',
+                               wraps=app_metadata.process_prompt_for) as pipeline:
+            self._run_with_real_prompts(generation, Engine(), chunk, process='generate')
+        self.assertEqual('SUCCESS', generation.status, generation.error_message)
+        pipeline.assert_not_called()
+        self.assertEqual(([key], 2), (calls, len(sent)), 'relaunching the generation translates nothing')
+        self.assertEqual(sent[0], sent[1])
+        # Another translator : the Consigne is stale, and replays with it.
+        self._relaunch_with(generation, Engine(), chunk, translation_model=other)
+        self.assertEqual('SUCCESS', generation.status, generation.error_message)
+        self.assertEqual([key, other], calls)
+        self.assertEqual(other, process_runs.line(generation, 'instruction').model_key)
+
+    def _relaunch_with(self, generation, engine, chunk, **settings):
+        ImageGeneration.objects.filter(pk=generation.pk).update(status='RUNNING', **settings)
+        generation.refresh_from_db()
+        self._run_with_real_prompts(generation, engine, chunk)
+
+    def test_a_prompt_the_model_understands_goes_as_typed_with_no_translator(self):
+        sent, calls = [], []
+
+        class Engine(_FakeImageBackend):
+            def generate(self, params, progress):
+                sent.append(params.prompt)
+                return super().generate(params, progress)
+
+        english = 'a red fox lying in the snow at sunrise'
+        generation = self._generation(prompt=english, num_images=1)
+        self._run_with_real_prompts(generation, Engine(), lambda *a, **k: calls.append(a) or {})
+        self.assertEqual('SUCCESS', generation.status, generation.error_message)
+        self.assertEqual(([english], []), (sent, calls))
+        kept = generation.prompt_trace['prompt']['sent']
+        self.assertEqual((False, '', 'en'), (kept['translated'], kept['translator'], kept['from']),
+                         'no translator drawn, none named')
 
     def test_a_kept_version_says_the_values_used_where_the_card_leaves_them_to_the_model(self):
         """2026-12-04 : the card keeps « empty » (the choice) ; the step keeps what it passed to the
@@ -255,7 +356,8 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
             self._run(generation)
         self.assertEqual('FAILURE', generation.status)
         self.assertIn('no upscaler', generation.error_message)
-        self.assertEqual({'generate': 'SUCCESS', 'output': 'FAILURE'}, self._states(generation))
+        self.assertEqual({'instruction': 'SUCCESS', 'generate': 'SUCCESS', 'output': 'FAILURE'},
+                         self._states(generation))
         self._relaunch(generation, output_upscale='none')     # « Aucun » (2026-11-25)
         self.assertEqual('SUCCESS', generation.status, generation.error_message)
         self.assertEqual(1, _FakeImageBackend.generated, 'only the output was played again')
@@ -268,7 +370,8 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         self.assertIn('out of memory', generation.error_message)
         self.assertIsNotNone(generation.completed_at)
         # La sortie, PRÉVUE par le lancement, n'a pas joué : son tour n'est pas venu (`plan`).
-        self.assertEqual({'generate': 'FAILURE', 'output': 'PENDING'}, self._states(generation))
+        self.assertEqual({'instruction': 'SUCCESS', 'generate': 'FAILURE', 'output': 'PENDING'},
+                         self._states(generation))
 
     def test_a_pending_generation_sent_without_a_launcher_goes_running(self):
         generation = self._generation(status='PENDING')
@@ -496,7 +599,10 @@ class TheCardShowsItsProcessesTest(TestCase):
                       'the page follows the ELEMENT : a finished card is not polled in a loop')
         states = dict(__import__('re').findall(
             r'data-process="(\w+)"[^>]*>\s*<span class="wama-status-dot" data-s="(\w+)"', html))
-        self.assertEqual({'generate': 'SUCCESS', 'output': 'STALE'}, states)
+        # A card rendered BEFORE the « Consigne » existed (lines for `generate` and `output` only):
+        # its generation held the prompt in itself, so it vouches for the Consigne (`split_from`) —
+        # adopting the process re-renders nothing.
+        self.assertEqual({'instruction': 'SUCCESS', 'generate': 'SUCCESS', 'output': 'STALE'}, states)
 
     def test_the_button_of_a_process_sends_a_bounded_task(self):
         from django.urls import reverse
@@ -514,5 +620,5 @@ class TheCardShowsItsProcessesTest(TestCase):
     def test_the_progress_view_carries_the_processes(self):
         from django.urls import reverse
         payload = self.client.get(reverse('imager:progress', args=[self.generation.pk])).json()
-        self.assertEqual(['generate', 'output'], [p['key'] for p in payload['processes']])
+        self.assertEqual(['instruction', 'generate', 'output'], [p['key'] for p in payload['processes']])
         self.assertEqual('SUCCESS', payload['shown_state'])

@@ -4,7 +4,10 @@
 process en code, chaque process un `FunctionSpec binding: app`, le registre exporté en manifeste
 `pipeline`. `load_all()` importe ce module ; `tasks.py` en lit `PIPELINE`.
 
-DEUX process, pour une image comme pour une vidéo :
+TROIS process, pour une image comme pour une vidéo :
+  • `instruction` — la « Consigne » commune (2026-12-21, `instruction_process`) : le prompt et le
+    prompt négatif rendus pour le modèle de CE lancement (langue détectée, traduits s'il ne la
+    comprend pas, enrichis selon la déclaration) ; ce qui part au modèle est gardé et montré.
   • `generate` — la consigne (et l'image de référence) → ce que le MODÈLE écrit : les images
     PNG, ou la vidéo MP4. C'est le process coûteux (GPU, de quelques secondes à plus d'une heure).
   • `output`   — les réglages de SORTIE appliqués à ce que le modèle a écrit : agrandissement
@@ -22,11 +25,27 @@ pour la remettre à jour.
 """
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   PortSpec, register)
+from wama.common.services.instruction_process import INSTRUCTION_KEY, instruction_spec
 from wama.common.services.output_process import output_spec
 from wama.common.services.process_pipeline import ProcessSpec, register_app_pipeline
 
 _APP = 'imager'
 _IMPL = 'imager.tasks:generate_image_task'
+
+# La CONSIGNE (2026-12-21, décision de Fabien : un process « Consigne » commun, l'Imager d'abord) :
+# le prompt et le prompt négatif rendus pour le modèle de ce lancement — langue détectée, traduits
+# quand le modèle ne la comprend pas, enrichis selon la déclaration (`instruction_process`).
+register(FunctionSpec(
+    key='imager.instruction', name='Imager — consigne',
+    description="Prépare la consigne pour le modèle de génération du lancement : sa langue est "
+                "détectée ; si le modèle ne la comprend pas, le traducteur de la card la rend dans "
+                "une langue qu'il comprend ; l'enrichissement suit la déclaration. Ce qui part au "
+                "modèle est gardé sur la card et montré.",
+    category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
+    tags=['text', 'llm', 'translation'],
+    inputs=[PortSpec('prompt', 'prompt', description="La consigne tapée.")],
+    outputs=[PortSpec('sent_prompt', 'prompt',
+                      description="La consigne telle que le modèle la reçoit.")]))
 
 register(FunctionSpec(
     key='imager.generate', name='Imager — générer',
@@ -64,8 +83,9 @@ register(FunctionSpec(
 GENERATE_WATCHED = ('prompt', 'prompt_keywords', 'generation_mode', 'reference_image')
 
 PIPELINE = register_app_pipeline(_APP, (
-    ProcessSpec('generate', label='Génération', watched=GENERATE_WATCHED, gpu=True, share=9,
-                eta='imager.tasks:generate_eta'),
+    instruction_spec(_APP, split_from='generate'),
+    ProcessSpec('generate', label='Génération', depends_on=(INSTRUCTION_KEY,),
+                watched=GENERATE_WATCHED, gpu=True, share=9, eta='imager.tasks:generate_eta'),
     output_spec(depends_on=('generate',)),
 ), label='Imager — génération puis réglages de sortie',
    source_ref='imager.function_specs:PIPELINE',

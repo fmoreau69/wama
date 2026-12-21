@@ -210,10 +210,10 @@ PIPELINE = register_app_pipeline(_APP, (
                 eta='describer.workers:describe_eta',
                 result=f'{_SELF}:draft_text', cut_inputs=('work_file',)),
     # Le process COMMUN « Traduction » (2026-12-21) : la langue de sortie, le traducteur et le
-    # curseur le périment (`params.py`, `stales`) — jamais la rédaction. Il n'occupe pas la carte
-    # (`gpu` faux) : son modèle est servi hors du worker, Ollama hôte ou distant (`ensure_model(
-    # room=False)`).
-    ProcessSpec(TRANSLATION_KEY, label=TRANSLATION_LABEL, depends_on=('describe',), share=1,
+    # curseur le périment (`params.py`, `stales`) — jamais la rédaction. Il compte comme GPU, comme
+    # tout appel LLM dont le modèle n'est connu qu'à l'appel (`ProcessSpec.gpu`) : un traducteur
+    # servi par l'Ollama hôte charge la carte (corrigé le 2026-12-21 — il était déclaré hors carte).
+    ProcessSpec(TRANSLATION_KEY, label=TRANSLATION_LABEL, depends_on=('describe',), gpu=True, share=1,
                 eta='common.services.translation_process:translation_eta',
                 result=f'{_SELF}:description_text'),
     ProcessSpec('summarize', label='Résumé', depends_on=(TRANSLATION_KEY,), degree=OPTIONAL,

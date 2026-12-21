@@ -1,0 +1,55 @@
+{
+  "body": {
+    "app": "imager",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "imager.tasks:generate_image_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "prompt",
+        "description": "La consigne tapée.",
+        "group": "travail",
+        "key": "prompt",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "imager.instruction",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "prompt",
+        "description": "La consigne telle que le modèle la reçoit.",
+        "key": "sent_prompt",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "text",
+      "llm",
+      "translation"
+    ]
+  },
+  "description": "Prépare la consigne pour le modèle de génération du lancement : sa langue est détectée ; si le modèle ne la comprend pas, le traducteur de la card la rend dans une langue qu'il comprend ; l'enrichissement suit la déclaration. Ce qui part au modèle est gardé sur la card et montré.",
+  "key": "imager.instruction",
+  "manifest_kind": "function",
+  "name": "Imager — consigne",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:imager.instruction",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "media"
+}

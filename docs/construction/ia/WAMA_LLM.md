@@ -1677,6 +1677,41 @@ traduction refusée fait échouer SA ligne en le disant, le texte rédigé reste
 console sous une card « terminée »). Gardes : `describer/tests_pipeline` (`VideoCardRunTest`, deux
 tests, tâche entière). ⏳ Le process AMONT (la consigne des apps de `PROMPT_TARGETS`) ; les autres
 apps à sortie texte (transcriber, reader…) ; la jumelle `describer_01` régénérée.
+**2026-12-21 (soir) — l'ENTRÉE est un process de card : « Consigne »** (Fabien : « on aligne avec un
+process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien
+réinventer » ; « ce qui a déjà été fait tient et il faut le garder »). `wama/common/services/
+instruction_process.py`, sur le patron de la Traduction (`COMMON_PROCESSES`) : la glu
+`instruction_step()` passe CHAQUE champ de `prompt_targets(app)` par la pipeline existante
+(`process_prompt_for(..., full=True)` : routage → traduction → enrichissement → références → RAG),
+pour le modèle de génération du LANCEMENT (`ctx.model_key`), et garde ce qui part au modèle dans
+`prompt_trace[<champ>]['sent']` (texte, traduit ?, langues, traducteur, modèle, refus). La
+génération envoie ce texte (`prompt_for_model`) quand il a été préparé pour SON modèle ; sinon elle
+repasse par la pipeline comme avant — rien ne se perd. Le résultat se lit sur la face de la ligne
+« Consigne » (accordéon de la bande des process, `result_format='markdown'`) : « traduite fr → en
+par … », « envoyée telle quelle (le modèle comprend sa langue) », « traduction impossible (…) —
+envoyée telle quelle ». Ce qui change pour l'utilisateur : (1) la langue d'une consigne est
+DÉTECTÉE (`detect_text_language`), le profil ne sert qu'à défaut — **mesuré sur la base, 52 des 146
+consignes réelles** étaient tapées en anglais par un profil français et partaient au traducteur
+pour rien (imager 9, composer 18, anonymizer 25) ; un faux positif relevé (« piano ambiant, passe
+smoke handoff » → italien) ; (2) le traducteur est un modèle d'étape : select `translation_model`
+de la card (`translation_process.translator_param`, « auto » par défaut, curseur rapide/qualité
+offert tant que le modèle OU le traducteur est en auto), surveillé par la Consigne seule ; (3) un
+refus de traduction se DIT (ligne de console, face) au lieu de partir en silence. Une card rendue
+avant la Consigne ne se rejoue pas : sa ligne `generate` vaut pour elle (`ProcessSpec.split_from`,
+porté désormais par le manifeste de pipeline et le générateur — la jumelle du transcriber le
+perdait aussi). **Imager, premier adopteur** (migration `imager 0033`) ; jumelle `imager_01`
+régénérée (function_specs, params, models — après avoir fait suivre son `admin.py` copié,
+`app_sandbox.COPIED_GLUE`). Gardes : `imager/tests_task` (deux tests, tâche entière, pipeline
+réelle), `tests_translator.PromptLanguageIsDetectedTest`, `tests_codegen_agreement` (`split_from`) ;
+six contre-épreuves rouges. ⏳ Les adopteurs suivants : l'anonymizer (`sam3_prompt`, avec ses
+modes de concept et `keep_processed_prompt`), le composer (sa consigne dépend des paroles écrites
+par `write_lyrics`) ; la glu `tasks` de `imager_01` reste un squelette à trous (marche B, constat
+antérieur). ⚠ Ses modèles GÉNÉRÉS n'ont pas les fonctions de module de la source
+(`get_model_resolution_config`, `get_recommended_resolutions`, `get_video_resolution`) : aucun
+module servi de la jumelle ne les lit (le juge `_lost_model_members_read` l'a vérifié), mais ses
+tests COPIÉS (l'oracle de convergence, hors de la suite complète) les cherchent — 85 rouges le
+soir même, dont la plupart viennent de ses `tasks`/`views` générés d'avant (noms privés de la glu). ⏳ L'assistant : la même pipeline, aujourd'hui appelée pour un modèle LOCAL seul
+(`assistant_engine._prepare_local_model`).
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 

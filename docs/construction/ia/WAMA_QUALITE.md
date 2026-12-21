@@ -3987,6 +3987,10 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      `translate_to_french` sont retirés (`REMOVAL_LEDGER R311`). ⏳ le pipeline de prompts (imager, composer,
      anonymizer, assistant, `music_generation_base`) : le traducteur y est tiré par le service sans
      select ni `ctx` (`prompt_pipeline.process_prompt`, `WAMA_LLM §2bis`).
+     → 🔄 **Le soir même, l'imager** : process commun « Consigne » (`instruction_process`), select
+     `translation_model` de la card, langue de la consigne DÉTECTÉE (52 consignes sur 146 partaient
+     au traducteur pour rien) — `WAMA_LLM §2bis`, bloc « l'ENTRÉE est un process de card ». ⏳
+     anonymizer, composer, assistant.
   3. **Condition mesurée ≠ condition servie** : le banc traduit avec la langue SOURCE déclarée
      (`fr`/`en`), le Describer et la recherche de la médiathèque appellent avec `auto`, sous une
      autre consigne (`translator.py`, branche de détection) — la note FLORES+ ne la mesure pas.

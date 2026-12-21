@@ -96,6 +96,10 @@ COPIED_GLUE = {
     # importait `extract_text_from_file`, retiré de la source le 2026-12-01 (un seul lecteur de
     # document) — tout envoi à la jumelle échouait (`tests_send_to_settings`).
     'services': ('services.py', 'ses services'),
+    # Son ADMIN (2026-12-21) : `imager_01` gardait l'admin de sa naissance, qui cite
+    # `duration_display`, alias retiré de la source — ses modèles GÉNÉRÉS (sans cet alias)
+    # échouaient au `check` et ne pouvaient suivre aucun champ neuf (`translation_model`).
+    'admin': ('admin.py', 'son admin'),
 }
 
 

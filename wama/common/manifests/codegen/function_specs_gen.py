@@ -243,6 +243,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # Le process fusionne les variations de la card (2026-12-21).
         if s.get('fuses_variations'):
             args.append('fuses_variations=True')
+        # Le process détaché d'un aval (2026-12-21, `ProcessSpec.split_from`).
+        if s.get('split_from'):
+            args.append(f"split_from={s['split_from']!r}")
         lines.append(f"    ProcessSpec({', '.join(args)}),")
     model_kw = ', model_of=_requested_model' if model_field else ''
     lines += [f"), label={(pipeline.get('name') or app_key)!r},",

@@ -3143,6 +3143,23 @@ Ce qu'une card AJOUTE au pipeline déclaré de son app — nœuds, réglages, li
   - `copy(source_item, target_item) -> bool` — La copie d'une card (`duplicate_instance`) porte le même pipeline que sa source. Rend True
   - `forget(item) -> int` — La card disparaît : son ajout aussi. Rend le nombre de lignes retirées.
 
+### Process « Consigne » d'une card
+
+Le process COMMUN AMONT d'une app dont un champ est une consigne déclarée (`PROMPT_TARGETS`, 2026-12-21, décision de Fabien ; l'Imager d'abord) : `instruction_step` (la glu, sans argument) passe chaque consigne de la card par la pipeline commune (`process_prompt_for`) pour le modèle de génération du LANCEMENT (`ctx.model_key`, tiré une fois par le squelette) — langue DÉTECTÉE, traduite par le traducteur du select de la card (`translator_param`, tiré seulement si une traduction est due, nommé à la route et à la ligne), enrichie selon la déclaration. Ce qui part au modèle est gardé (`prompt_trace[<champ>]['sent']`) et montré sur la face du process (`instruction_result`) ; la génération le lit (`prompt_for_model`), et ne retraite que s'il n'est pas gardé pour son modèle — WAMA_LLM §2bis
+
+- **Domicile** : `wama/common/services/instruction_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
+- **Module** : Le process « Consigne » d'une card — commun aux apps dont un champ est une CONSIGNE déclarée (`app_metadata.PROMPT_TARGETS`) : ce que l'utilisateur a tapé devient ce que le modèle de génération reçoit (2026-12-21, décision de Fabien : « un process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien réinventer » ; l'Imager d'abord).
+- **API publique** (9) :
+  - `instruction_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément.
+  - `instruction_watched(app: str) -> tuple` — Ce que la Consigne surveille HORS schéma : les champs-consigne déclarés de l'app, leur enrichi
+  - `instruction_spec(app: str, *, depends_on=(), share: int=1, **spec)` — Le `ProcessSpec` de la Consigne de `app` (le patron d'`output_spec`) : il surveille les
+  - `process_instruction(item, ctx, app: str=None, console=None) -> dict` — `({champ: entrée « sent »}, [traducteurs employés])` : chaque consigne déclarée de l'élément,
+  - `keep_sent(item, sent: dict) -> None` — Garde ce qui est parti au modèle dans `prompt_trace[<champ>]['sent']` — par une mise à jour
+  - `sent_entry(item, field: str)` — L'entrée « sent » gardée pour `field`, ou None.
+  - `prompt_for_model(app: str, item, field: str, model_key: str, *, console=None, **kwargs)` — Ce que la GÉNÉRATION envoie au modèle `model_key` pour `field` : la consigne que le process
+  - `instruction_step()` — La GLU du process « Consigne », au contrat du squelette (`glu(item, ctx) -> dict`).
+  - `instruction_result(item)` — Le résultat LISIBLE de la Consigne (`ProcessSpec.result`, en markdown) : pour chaque consigne
+
 ### Process « fonction » ajouté à une card (glu commune)
 
 La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patron d'`output_process` : la fonction PURE du catalogue jouée par la porte de l'exécuteur du Studio (`run_pure_function`, remontée ici), un méta-process par ses membres ; ses entrées TYPÉES lues dans ce que ses amonts ont rangé, sa sortie rangée dans le FICHIER DE TRAVAIL de la card (un par card, dossier temporaire du propriétaire) — la donnée TRANSITE, jamais dans la base de WAMA ; la ligne garde l'adresse et l'empreinte du contenu. Le FORMAT est celui du monde inscrit (`register_work_store` : le `.wdat` transitoire du monde Data, `wama_data/work_file.py`)
@@ -3213,7 +3230,8 @@ Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12
 
 - **Domicile** : `wama/common/services/translation_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
 - **Module** : Le process « Traduction » d'une card — commun aux apps qui rendent un TEXTE dans une langue de sortie (2026-12-21, décision de Fabien : « on aligne » ; le traducteur du Describer en est le premier adopteur).
-- **API publique** (3) :
+- **API publique** (4) :
+  - `translator_param(**overrides) -> dict` — Surcouche STANDARD du select du TRADUCTEUR d'une card (`derive_from_model`, le patron
   - `translation_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
   - `translator_for(item, ctx, model_field: str) -> tuple` — `(clé, désigné)` du traducteur de CE lancement : la clé que la card désigne, ou sous « auto »
   - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model')` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).

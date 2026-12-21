@@ -112,6 +112,7 @@
             "denoise"
           ],
           "share": 2,
+          "split_from": "transcribe",
           "toggle": "level_speech",
           "watched": []
         }
@@ -131,6 +132,7 @@
             "denoised_audio"
           ],
           "share": 2,
+          "split_from": "transcribe",
           "toggle": "preprocess_audio",
           "watched": [
             "quality_intent",

@@ -2649,6 +2649,21 @@ MECHANISMS = (
               'docs/construction/ia/WAMA_LLM.md §2bis',
               annexes=('wama/describer/tests_pipeline.py',),
               depends_on=('card_pipelines',)),
+    Mechanism('instruction_process', "Process « Consigne » d'une card",
+              "Le process COMMUN AMONT d'une app dont un champ est une consigne déclarée "
+              "(`PROMPT_TARGETS`, 2026-12-21, décision de Fabien ; l'Imager d'abord) : "
+              "`instruction_step` (la glu, sans argument) passe chaque consigne de la card par la "
+              "pipeline commune (`process_prompt_for`) pour le modèle de génération du LANCEMENT "
+              "(`ctx.model_key`, tiré une fois par le squelette) — langue DÉTECTÉE, traduite par le "
+              "traducteur du select de la card (`translator_param`, tiré seulement si une traduction "
+              "est due, nommé à la route et à la ligne), enrichie selon la déclaration. Ce qui part "
+              "au modèle est gardé (`prompt_trace[<champ>]['sent']`) et montré sur la face du process "
+              "(`instruction_result`) ; la génération le lit (`prompt_for_model`), et ne retraite que "
+              "s'il n'est pas gardé pour son modèle — WAMA_LLM §2bis",
+              'wama/common/services/instruction_process.py',
+              'docs/construction/ia/WAMA_LLM.md §2bis',
+              annexes=('wama/common/tests/tests_translator.py',),
+              depends_on=('card_pipelines', 'translation_process')),
     Mechanism('fusion_process', "Process « Meilleure version » d'une card",
               "L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; "
               "décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un "

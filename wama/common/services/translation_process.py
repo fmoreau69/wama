@@ -34,6 +34,23 @@ TRANSLATION_KEY = 'translate'
 TRANSLATION_LABEL = 'Traduction'
 
 
+def translator_param(**overrides) -> dict:
+    """Surcouche STANDARD du select du TRADUCTEUR d'une card (`derive_from_model`, le patron
+    d'`auto_model.intent_param`) : les modèles de la tâche `translation` au catalogue, « auto » en
+    tête (le tirage du lancement pour le compte, curseur compris), les distants que le profil ouvre.
+    Deux process le lisent — la « Traduction » de sortie et la « Consigne » amont ; l'app passe ses
+    `dom_id`, `stales` (le process qui l'emploie) et `help_source`."""
+    base = dict(
+        type="select", label="Modèle de traduction", icon="fa-language", chip=True,
+        options_source="catalog", options_query={"task": "translation"},
+        options_auto=True, options_cloud=True,
+        help_fallback={"auto": "Choisi au lancement selon les notes de traduction : un "
+                               "modèle local, ou distant si votre profil autorise le cloud."},
+    )
+    base.update(overrides)
+    return base
+
+
 def translation_eta(item):
     """L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
     d'une traduction tient au modèle, appris sous lui (premier modèle de la ligne)."""

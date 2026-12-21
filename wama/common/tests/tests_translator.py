@@ -92,6 +92,54 @@ class TranslatorServiceTest(SimpleTestCase):
                             key('Bonjour', 'fr', 'en', [], 'ilaas:qwen-3.8-27b'))
 
 
+class PromptLanguageIsDetectedTest(SimpleTestCase):
+    """2026-12-21 (Fabien : « détection des langues bien sûr ») : the language of a prompt is
+    DETECTED, the profile's only when detection is unsure. Measured before writing: 52 of the 146 real
+    prompts were typed in English by a French profile and sent to the translator for nothing. And the
+    caller's translator (the card's select, the « Consigne ») is the one used — drawn only when a
+    translation is due."""
+
+    def _process(self, text, translator_=None):
+        from wama.common.utils.prompt_pipeline import process_prompt
+        with mock.patch('wama.common.utils.prompt_pipeline._user_lang', return_value='fr'), \
+                mock.patch.object(translator.TranslatorService, '_translate_chunk',
+                                  return_value={'ok': True, 'text': 'a red fox in the snow'}) as run:
+            out = process_prompt(text, kind='generative', model_type='diffusion',
+                                 translator=translator_)
+        return out, run
+
+    def test_an_english_prompt_from_a_french_profile_goes_as_typed(self):
+        drawn = mock.Mock(return_value=('ollama:translategemma:12b', True))
+        out, run = self._process('a red fox sitting in the snow at sunrise', drawn)
+        self.assertEqual(('en', False), (out['input_lang'], out['translated']))
+        run.assert_not_called()
+        drawn.assert_not_called()                 # the translator is drawn only when it is due
+
+    def test_a_french_prompt_goes_through_the_translator_the_caller_holds(self):
+        drawn = mock.Mock(return_value=('ilaas:gemma-4-31b', True))
+        out, run = self._process('un chat noir assis sur le rebord de la fenêtre ouverte', drawn)
+        self.assertEqual(('fr', True), (out['input_lang'], out['translated']))
+        self.assertEqual('a red fox in the snow', out['prompt'])
+        self.assertEqual('ilaas:gemma-4-31b', out['translator'])
+        drawn.assert_called_once()
+
+    def test_a_short_prompt_takes_the_profile_language(self):
+        out, _run = self._process('renard')                # too short to judge (`MIN_CHARS`)
+        self.assertEqual('fr', out['input_lang'])
+
+    def test_a_refused_translation_is_said_and_the_prompt_goes_as_typed(self):
+        from wama.common.utils.prompt_pipeline import process_prompt
+        # A text of its own: a translation kept by the cache would answer for the refused one.
+        text = 'une renarde grise endormie sous les sapins couverts de neige'
+        with mock.patch('wama.common.utils.prompt_pipeline._user_lang', return_value='fr'), \
+                mock.patch.object(translator.TranslatorService, '_translate_chunk',
+                                  return_value={'ok': False, 'error': 'refusé'}):
+            out = process_prompt(text, kind='generative', model_type='diffusion',
+                                 translator=('ilaas:gemma-4-31b', True))
+        self.assertEqual((text, False), (out['prompt'], out['translated']))
+        self.assertIn('refusé', out['translation_error'])
+
+
 class _User:
     is_authenticated = True
 

@@ -100,7 +100,8 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                    user=None, input_lang=None, glossary=None, enrich=False,
                    reference_files=None, console=None, timeout=120,
                    app=None, domain=None, rag=False, rag_k=3, rag_semantic=False,
-                   prompt_contract=None, reference_reading='content', context_files=None):
+                   prompt_contract=None, reference_reading='content', context_files=None,
+                   translator=None):
     """
     Traite un prompt selon les métadonnées (KIND + capacités du modèle cible).
 
@@ -133,9 +134,18 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
     `_rappel_rag` pour le pourquoi (coût GPU sur le chemin interactif + vecteurs pas encore
     calculés).
 
+    `input_lang` : la langue de la consigne quand l'appelant la connaît ; sinon elle est DÉTECTÉE
+    (`text_language.detect_text_language`, 2026-12-21), et celle du profil quand la détection n'est
+    pas sûre (texte court, verdict faible). Mesuré avant d'écrire, sur les 146 consignes réelles des
+    trois apps : 52 étaient tapées en anglais par un profil français, donc « traduites » vers
+    l'anglais pour rien ; un seul verdict douteux (« piano ambiant, passe smoke handoff » → `it`).
+    `translator` : le traducteur, quand l'appelant en tient un — `(clé, désigné)` ou une fonction
+    qui les rend, appelée seulement si une traduction est due (le process « Consigne » le tire
+    alors, et le nomme à sa ligne) ; None = le tirage du service pour le compte, comme avant.
+
     Retourne {'prompt': traité, 'original': prompt, 'translated': bool, 'enriched': bool,
               'reference_context': bool, 'rag': bool, 'rag_sources': list,
-              'routing': dict|None, 'reason': str}.
+              'routing': dict|None, 'reason': str, 'input_lang': str, 'translator': str}.
     `console` : callback(msg) optionnel (transparence).
     """
     result = {'prompt': prompt, 'original': prompt, 'translated': False, 'enriched': False,
@@ -152,7 +162,9 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
         from .lang_routing import routing_for_model, resolve_language_routing
         from .translator import TranslatorService
 
-        lang = input_lang or _user_lang(user)
+        from .text_language import detect_text_language
+        lang = input_lang or detect_text_language(prompt) or _user_lang(user)
+        result['input_lang'] = lang
         # 'concept' : le modèle attend des concepts en ANGLAIS (SAM3) → forcer EN-only.
         if kind == 'concept':
             routing = resolve_language_routing(['en'], input_lang=lang,
@@ -176,20 +188,37 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                 parts = concepts
 
         if routing.get('input_translate') and parts:
-            # Le compte : le traducteur se tire pour lui (distants que son profil ouvre, sa garde).
-            service = TranslatorService(user=user)
+            # Le compte : le traducteur se tire pour lui (distants que son profil ouvre, sa garde) —
+            # sauf quand l'appelant tient le sien (le select de la card, process « Consigne »).
+            chosen = translator() if callable(translator) else translator
+            if chosen:
+                key, designated = chosen
+                service = TranslatorService(model=key, user=user, designated=designated)
+            else:
+                service = TranslatorService(user=user)
             done = [one if len(parts) > 1 and already_english(one) else
                     service.translate_input(routing, one, lang, glossary=glossary, timeout=timeout) for one in parts]
             said = [one if isinstance(one, str) else (one.get('text') if one.get('ok') else '') for one in done]
             if all(said):
                 result['prompt'] = ', '.join(said)
                 result['translated'] = True
+                result['translator'] = service.model
                 if console:
                     pivot = routing['input_pivot']
                     why = ("ce modèle attend des concepts en anglais" if kind == 'concept'
                            else f"ce modèle ne gère pas « {lang} »")
                     console(f"🌐 Prompt traduit {lang}→{pivot} ({why}) — "
                             f"la génération utilise la version traduite.")
+            else:
+                # Le traducteur a refusé ou n'a rien rendu : la consigne part telle quelle (comme
+                # avant), mais on le DIT — la face de la Consigne ne doit pas laisser croire qu'il
+                # n'y avait rien à traduire.
+                failed = next((one.get('error') for one in done
+                               if isinstance(one, dict) and not one.get('ok')), '') or 'réponse vide'
+                result['translation_error'] = f"{service.model} : {failed}"
+                if console:
+                    console(f"⚠ Traduction {lang}→{routing['input_pivot']} impossible "
+                            f"({result['translation_error']}) — la consigne part telle quelle.")
 
         # ── Hook A : enrichissement génératif (§16.6), piloté par KIND + flag metadata ──
         # Actif par défaut, coupé par la préférence de l'utilisateur ou le kill switch plateforme

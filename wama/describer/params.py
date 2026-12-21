@@ -15,6 +15,7 @@ le modèle de transcription ne réécrit que ce qui en dépend. Et le MODÈLE de
 langage — trois selects tirés du CATALOGUE par capacité (route F4b, patron de l'avatarizer et de
 ses deux selects), « auto » en tête.
 """
+from wama.common.services.translation_process import translator_param
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import (derive_from_model, schema_to_dicts, seed_param,
                                             temperature_param, top_p_param)
@@ -194,15 +195,10 @@ PARAMS = derive_from_model(
         # ligne. Son process est le process COMMUN « Traduction » (`translation_process`, même jour,
         # décision de Fabien : un process à part de la « Sortie ») : la description rédigée se
         # traduit dans la langue de sortie, quelle qu'elle soit, quand sa langue détectée diffère.
-        "translation_model": dict(
-            type="select", label="Modèle de traduction", icon="fa-language", chip=True,
-            options_source="catalog",
-            options_query={"task": "translation"},
-            options_auto=True,
-            options_cloud=True,
+        # La surcouche commune (`translation_process.translator_param`, même jour) : la Consigne amont
+        # de l'Imager déclare le même select.
+        "translation_model": translator_param(
             help_source="describer",
-            help_fallback={"auto": "Choisi au lancement selon les notes de traduction : un "
-                                   "modèle local, ou distant si votre profil autorise le cloud."},
             dom_id={"panel": "translation_model", "item": "settingsTranslationModel",
                     "batch": "batchSettingsTranslationModel"},
             contexts=PANEL_ITEM_BATCH,

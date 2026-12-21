@@ -109,6 +109,33 @@
             },
             {
               "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Clé de catalogue du modèle qui traduit la consigne, ou « auto ».'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "translation_model"
+            },
+            {
+              "args": [],
               "class": "django.db.models.ImageField",
               "kwargs": {
                 "blank": {
@@ -957,7 +984,13 @@
         "imager:qwen-image-2",
         "imager:qwen-image-edit",
         "imager:stable-diffusion-v1-5",
-        "imager:stable-diffusion-xl"
+        "imager:stable-diffusion-xl",
+        "ollama:gemma4:12b",
+        "ollama:gemma4:e4b",
+        "ollama:qwen3.5:4b",
+        "ollama:qwen3.8:latest",
+        "ollama:qwen4:latest",
+        "ollama:translategemma:12b"
       ],
       "source_attr": "IMAGER_MODELS"
     },
@@ -1069,6 +1102,7 @@
             "several": false,
             "show_if": null,
             "stales": [
+              "instruction",
               "generate"
             ],
             "step": null,
@@ -1142,10 +1176,19 @@
             "section": "settings",
             "several": false,
             "show_if": {
-              "equals": "auto",
-              "field": "model"
+              "any": [
+                {
+                  "equals": "auto",
+                  "field": "model"
+                },
+                {
+                  "equals": "auto",
+                  "field": "translation_model"
+                }
+              ]
             },
             "stales": [
+              "instruction",
               "generate"
             ],
             "step": 1,
@@ -1224,6 +1267,7 @@
             "several": false,
             "show_if": null,
             "stales": [
+              "instruction",
               "generate"
             ],
             "step": null,
@@ -1806,6 +1850,84 @@
             "advanced": false,
             "applies_if": null,
             "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "item": "settings_translation_model",
+              "panel": "translation_model"
+            },
+            "effect_source": null,
+            "empty_label": "",
+            "group": "modele",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement selon les notes de traduction : un modèle local, ou distant si votre profil autorise le cloud."
+            },
+            "help_html": "",
+            "help_source": "imager",
+            "icon": "fa-language",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de traduction",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "translation_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": true,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "translation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": null,
+            "stales": [
+              "instruction"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
             "chip": false,
             "chip_label": "",
             "choices": [
@@ -2158,6 +2280,7 @@
             "several": false,
             "show_if": null,
             "stales": [
+              "instruction",
               "generate"
             ],
             "step": null,
@@ -2231,10 +2354,19 @@
             "section": "settings",
             "several": false,
             "show_if": {
-              "equals": "auto",
-              "field": "model"
+              "any": [
+                {
+                  "equals": "auto",
+                  "field": "model"
+                },
+                {
+                  "equals": "auto",
+                  "field": "translation_model"
+                }
+              ]
             },
             "stales": [
+              "instruction",
               "generate"
             ],
             "step": 1,
@@ -2313,6 +2445,7 @@
             "several": false,
             "show_if": null,
             "stales": [
+              "instruction",
               "generate"
             ],
             "step": null,
@@ -2818,6 +2951,84 @@
             "advanced": false,
             "applies_if": null,
             "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "item": "video_settings_translation_model",
+              "panel": "panel_video_translation_model"
+            },
+            "effect_source": null,
+            "empty_label": "",
+            "group": "modele",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement selon les notes de traduction : un modèle local, ou distant si votre profil autorise le cloud."
+            },
+            "help_html": "",
+            "help_source": "imager",
+            "icon": "fa-language",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de traduction",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "translation_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": true,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "translation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": null,
+            "stales": [
+              "instruction"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
             "chip": false,
             "chip_label": "",
             "choices": [
@@ -3251,6 +3462,7 @@
             "guidance_scale",
             "seed",
             "image_strength",
+            "translation_model",
             "output_upscale",
             "output_format",
             "output_quality"
@@ -3329,9 +3541,10 @@
             "output_quality": "select — Appliquée à la conversion vers le format choisi. (choix : web | balanced | max) (n'agit que si output_format = \"jpg\" | \"png\" | \"webp\" | \"tiff\" | \"bmp\" | \"gif\" | \"avif\" | \"pdf\") (défaut : 'balanced')",
             "output_upscale": "select — Agrandissement par un modèle d'upscaling IA, appliqué après la génération. (choix : none | x2 | x4) (défaut : 'none')",
             "prompt": "str",
-            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si model = \"auto\") (défaut : 50)",
+            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si model = \"auto\" ou translation_model = \"auto\") (défaut : 50)",
             "seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
             "steps": "model_range — Nombre d'étapes de diffusion. [1–100] — vide : valeur du modèle",
+            "translation_model": "select — Modèle de traduction (défaut : 'auto')",
             "width": "number — Largeur de l'image en pixels, bornée par le modèle choisi. [64–2048px] (défaut : 512)",
             "work_image": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },
@@ -3448,6 +3661,30 @@
     },
     {
       "key": "imager:stable-diffusion-xl",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:gemma4:12b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:gemma4:e4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen3.5:4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen3.8:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen4:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:translategemma:12b",
       "kind": "model"
     },
     {

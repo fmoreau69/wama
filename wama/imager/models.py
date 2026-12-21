@@ -123,6 +123,14 @@ class ImageGeneration(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin,
     # Les champs `prompt_processed` / `prompt_trace` / `prompt_keywords` viennent du mixin
     # COMMUN `PromptScoped` (ils étaient retapés ici le 30/07 — remplacé, pas juxtaposé).
 
+    # Le TRADUCTEUR de la consigne (2026-12-21, décision de Fabien : un process « Consigne » avec son
+    # select de traducteur, « auto » par défaut) : lu par le process commun
+    # (`common.services.instruction_process`), seulement quand le modèle de génération ne comprend
+    # pas la langue de la consigne. Même nom que le select du Describer (`translator_param`).
+    translation_model = models.CharField(
+        max_length=200, blank=True, default='auto', db_default='auto',
+        help_text="Clé de catalogue du modèle qui traduit la consigne, ou « auto ».")
+
     # (`prompt_file`, l'ancien champ du fichier de LOT, est retiré le 2026-12-16 — décision de
     # Fabien, REMOVAL_LEDGER R305 : le lot vit sur le BATCH depuis le 2026-09-10, le champ n'était
     # plus rempli. Sa colonne quitte la base à la migration suivant la relance, `0033`.)

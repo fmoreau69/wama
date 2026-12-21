@@ -122,7 +122,7 @@
         "process": {
           "degree": "required",
           "eta": "common.services.translation_process:translation_eta",
-          "gpu": false,
+          "gpu": true,
           "label": "Traduction",
           "result": "describer.function_specs:description_text",
           "watched": [

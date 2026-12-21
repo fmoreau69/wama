@@ -23,6 +23,8 @@ Sélecteurs de MODÈLE (route F4b, 2026-09-29) : options tirées du CATALOGUE pa
 (`options_source="catalog"`), valeurs = CLÉS entières, aide et `cap_from` lus sur le même domaine
 (`WamaParams._catalogDomain`) — plus aucune liste ni remplissage propre à l'imager.
 """
+from wama.common.services.instruction_process import INSTRUCTION_KEY
+from wama.common.services.translation_process import translator_param
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.output_formats import output_format_params_for_app
 from wama.common.utils.param_schema import (
@@ -86,7 +88,10 @@ IMAGE_PARAMS = derive_from_model(
         # tricolore = renderer commun ; les surfaces lisent le schéma (rien à câbler par app).
         "quality_intent": intent_param(
             dom_id={"item": "settings_quality_intent", "panel": "quality_intent"},
-            group="modele", show_if={"field": "model", "equals": "auto"},
+            group="modele",
+            # Le curseur guide aussi le tirage du TRADUCTEUR de la Consigne (2026-12-21).
+            show_if={"any": [{"field": "model", "equals": "auto"},
+                             {"field": "translation_model", "equals": "auto"}]},
         ),
         # Un RÉGLAGE, pas une entrée (INPUT_MODEL_MATCHING §6.1) : il vit au volet et dans la
         # modale ⚙, plus dans la card d'entrée (CARD_DESIGN §11.11 Étape 3 (c), 2026-09-28).
@@ -198,7 +203,10 @@ VIDEO_PARAMS = derive_from_model(
         ),
         "quality_intent": intent_param(
             dom_id={"item": "video_settings_quality_intent", "panel": "panel_video_quality_intent"},
-            group="modele", show_if={"field": "model", "equals": "auto"},
+            group="modele",
+            # Le curseur guide aussi le tirage du TRADUCTEUR de la Consigne (2026-12-21).
+            show_if={"any": [{"field": "model", "equals": "auto"},
+                             {"field": "translation_model", "equals": "auto"}]},
         ),
         "negative_prompt": dict(
             type="textarea", label="Prompt négatif", icon="fa-ban",
@@ -280,6 +288,34 @@ VIDEO_PARAMS = derive_from_model(
 for _param in IMAGE_PARAMS + VIDEO_PARAMS:
     _param.stales = ("generate",)
 del _param
+
+
+# ── Le TRADUCTEUR de la Consigne (2026-12-21) ───────────────────────────────────
+# Le process commun « Consigne » (`instruction_process`) traite le prompt et le prompt négatif pour
+# le modèle de CE lancement : le modèle (et sous « auto », son curseur) et le prompt négatif le
+# périment aussi — les langues que le modèle comprend décident de la traduction. Son traducteur est
+# le select commun (`translator_param`), qui ne périme qu'elle.
+for _param in IMAGE_PARAMS + VIDEO_PARAMS:
+    if _param.name in ("model", "quality_intent", "negative_prompt"):
+        _param.stales = (INSTRUCTION_KEY, "generate")
+del _param
+
+_TRANSLATOR = derive_from_model(ImageGeneration, include=["translation_model"], overrides={
+    "translation_model": translator_param(
+        help_source="imager", group="modele",
+        dom_id={"item": "settings_translation_model", "panel": "translation_model"},
+        stales=(INSTRUCTION_KEY,)),
+})
+_VIDEO_TRANSLATOR = derive_from_model(ImageGeneration, include=["translation_model"], overrides={
+    "translation_model": translator_param(
+        help_source="imager", group="modele",
+        # Id de volet DISTINCT du domaine image : il est aussi la clé du réglage stocké.
+        dom_id={"item": "video_settings_translation_model",
+                "panel": "panel_video_translation_model"},
+        stales=(INSTRUCTION_KEY,)),
+})
+IMAGE_PARAMS = IMAGE_PARAMS + _TRANSLATOR
+VIDEO_PARAMS = VIDEO_PARAMS + _VIDEO_TRANSLATOR
 
 
 # ── Format de sortie (brique commune) ──────────────────────────────────────────

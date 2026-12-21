@@ -168,6 +168,19 @@ def _play_launch_model(generation, ctx) -> None:
              f"curseur qualité {quality_intent_of(generation, 'imager')}/100)")
 
 
+def _sent_prompts(generation, ctx, console) -> tuple:
+    """(prompt, prompt négatif) que la génération envoie : ce que le process « Consigne » a gardé pour
+    le modèle de CE lancement (`ctx.model_key`), sinon la pipeline commune, comme avant (une card
+    rendue avant l'adoption, un lancement borné à la génération)."""
+    from wama.common.services.instruction_process import prompt_for_model
+    key = getattr(ctx, 'model_key', None) or generation.model
+    prompt = prompt_for_model(
+        ctx.app_id, generation, 'prompt', key, console=console,
+        glossary=list(getattr(generation, 'prompt_keywords', None) or []) or None)
+    negative = prompt_for_model(ctx.app_id, generation, 'negative_prompt', key, console=console)
+    return prompt, negative
+
+
 def _rendered_field(generation) -> str:
     """Le champ qui porte le RENDU de la card : la vidéo, ou la liste des images."""
     return 'output_video' if generation.is_video_generation else 'generated_images'
@@ -184,10 +197,12 @@ def _run_generation(task, generation_id, glue, process=None):
     plus à jour (`steps_to_run`) ; un message re-livré d'un lancement remplacé est abandonné
     par `refuse_crash_redelivery`.
 
-    La card porte un PIPELINE de deux process (`function_specs.PIPELINE`) : `generate` (la glu
-    `glue`, image ou vidéo) puis `output` (`_render_output`, commune aux deux). Un lancement ne
+    La card porte un PIPELINE de trois process (`function_specs.PIPELINE`) : la Consigne commune
+    (`instruction_step`, 2026-12-21), `generate` (la glu `glue`, image ou vidéo) puis `output`
+    (`_render_output`, commune aux deux). Un lancement ne
     rejoue que ce qui n'est plus à jour : changer le format ne regénère pas. `process` borne le
     lancement à UN process."""
+    from wama.common.services.instruction_process import INSTRUCTION_KEY, instruction_step
     from wama.common.utils.task_skeleton import run_item_task
     from .function_specs import PIPELINE
     from .models import ImageGeneration
@@ -212,7 +227,8 @@ def _run_generation(task, generation_id, glue, process=None):
     forget_lost_generation(generation, _rendered_field, 'generate')
 
     run_item_task(task, app_id='imager', model=ImageGeneration, item_id=generation_id,
-                  pipeline=PIPELINE, processes={'generate': glue, 'output': _render_output},
+                  pipeline=PIPELINE, processes={INSTRUCTION_KEY: instruction_step(),
+                                                'generate': glue, 'output': _render_output},
                   notify_label='Imager', model_key=_launch_model_key, only=process)
     return {'generation_id': generation_id}
 
@@ -373,16 +389,11 @@ def _generate_image(generation, ctx):
         # déclaration) car si l'enrichissement d'ingestion n'a pas eu lieu (lancement immédiat,
         # broker indisponible, préférence changée), c'est ICI qu'il se rattrape — la traduction,
         # elle, se fait toujours ici : elle dépend du modèle cible, encore modifiable après dépôt.
-        from wama.common.utils.app_metadata import effective_prompt, process_prompt_for
+        # Depuis le 2026-12-21, c'est le process « Consigne » (`instruction_process`) qui la traite,
+        # AVANT la génération et pour le modèle de CE lancement : la génération lit ce qu'il a gardé
+        # (`prompt_for_model`), et ne retraite la consigne que s'il n'a rien gardé pour ce modèle.
         _cons = lambda m: _console(user_id, f"[Imager] {m}")
-        _already = bool((getattr(generation, 'prompt_processed', '') or '').strip())
-        _prompt = process_prompt_for('imager', 'prompt',
-                                     effective_prompt(generation, 'prompt'),
-                                     instance=generation, user=generation.user, console=_cons,
-                                     enrich=False if _already else None,
-                                     glossary=list(getattr(generation, 'prompt_keywords', None) or []) or None)
-        _negative = process_prompt_for('imager', 'negative_prompt', generation.negative_prompt,
-                                       instance=generation, user=generation.user)
+        _prompt, _negative = _sent_prompts(generation, ctx, _cons)
 
         width, height = _output_size(generation, model_key, reference_image_path, user_id)
         tuning = _model_tuning(generation, model_key)
@@ -666,16 +677,9 @@ def _generate_video(generation, ctx):
         # skills). Variables LOCALES pour la TRADUCTION (dépend du modèle cible, donc calculée
         # ici) ; l'ENRICHISSEMENT, lui, est persisté à l'ingestion dans `prompt_processed` et
         # `effective_prompt` le reprend — cf. le commentaire de la tâche image.
-        from wama.common.utils.app_metadata import effective_prompt, process_prompt_for
+        # Le process « Consigne » l'a traitée pour le modèle de ce lancement (2026-12-21).
         _cons = lambda m: _console(user_id, f"[Imager Video] {m}")
-        _already = bool((getattr(generation, 'prompt_processed', '') or '').strip())
-        _prompt = process_prompt_for('imager', 'prompt',
-                                     effective_prompt(generation, 'prompt'),
-                                     instance=generation, user=generation.user, console=_cons,
-                                     enrich=False if _already else None,
-                                     glossary=list(getattr(generation, 'prompt_keywords', None) or []) or None)
-        _negative = process_prompt_for('imager', 'negative_prompt', generation.negative_prompt,
-                                       instance=generation, user=generation.user, console=_cons)
+        _prompt, _negative = _sent_prompts(generation, ctx, _cons)
 
         # Clé de CATALOGUE (résolution) et IDENTIFIANT (ce que le backend connaît) — route F4b,
         # 2026-09-29 : la valeur

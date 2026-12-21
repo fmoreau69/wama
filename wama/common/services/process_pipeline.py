@@ -974,7 +974,10 @@ class AppPipeline:
                              # 2026-12-06 : écrit seulement quand il est posé (ajout pur).
                              **({'over_time': dict(spec.over_time)} if spec.over_time else {}),
                              # 2026-12-21 : écrit seulement quand il est posé (ajout pur).
-                             **({'fuses_variations': True} if spec.fuses_variations else {})}}
+                             **({'fuses_variations': True} if spec.fuses_variations else {}),
+                             # 2026-12-21 : le process détaché d'un aval (« Consigne » de l'imager,
+                             # réglages du transcriber) — écrit seulement quand il est posé.
+                             **({'split_from': spec.split_from} if spec.split_from else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]
@@ -1737,8 +1740,18 @@ class AppPipeline:
         if not spec.split_from or spec.key in rows:
             return None
         row = rows.get(spec.split_from)
-        settings = self._split_settings(spec)
         photo = (row.settings_snapshot or {}) if row is not None else {}
+        # Un réglage que le process détaché surveille, que l'aval d'origine ne surveille pas et que sa
+        # photo ne porte pas, est une surveillance AJOUTÉE avec le détachement (le traducteur et
+        # l'enrichi de la Consigne de l'imager, 2026-12-21) : il n'a pas changé, il ne retire rien à
+        # la ligne — la règle de la péremption (`process_runs._watched_changed`). Un réglage DÉPLACÉ
+        # de l'aval vers le process détaché est dans la photo d'avant le détachement ; son
+        # interrupteur, lui, est toujours exigé : c'est lui qui rend la ligne inerte une fois l'aval
+        # rendu de nouveau.
+        origin = set(self.watched_of(self._by_key[spec.split_from])) \
+            if spec.split_from in self._by_key else set()
+        settings = tuple(name for name in self._split_settings(spec)
+                         if name in photo or name in origin or name == spec.toggle)
         if not settings or any(name not in photo for name in settings):
             return None
         return row

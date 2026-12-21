@@ -249,7 +249,7 @@ def _resolve_model(app: str, instance, tgt, model_id=None):
 
 
 def process_prompt_for(app: str, field: str, value, instance=None, user=None, console=None,
-                       model_id=None, enrich=None, glossary=None, full=False):
+                       model_id=None, enrich=None, glossary=None, full=False, translator=None):
     """
     Traite UN prompt d'une app selon sa déclaration `PROMPT_TARGETS` (KIND + modèle cible).
     L'app passe la VALEUR résolue (gère ses propres fallbacks) ; le KIND vient de la déclaration.
@@ -262,6 +262,9 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
     `full`     : retourner le dict complet de la pipeline (`prompt`, `original`, `enriched`,
                  `translated`, `routing`, `reason`) au lieu du seul prompt traité — nécessaire
                  pour PERSISTER la trace et pouvoir montrer/annuler côté UI.
+    `translator` : le traducteur de l'appelant (`prompt_pipeline.process_prompt`) — le select de
+                 la card, tiré par le process « Consigne » (`instruction_process`) ; None = le
+                 tirage du service pour le compte.
 
     Fail-safe : retourne `value` inchangé si pas de target / valeur vide / erreur (et, si
     `full`, un dict de même forme marquant l'absence de traitement).
@@ -299,7 +302,8 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
                          context_files=_resolve_reference_files(instance, tgt, context=True),
                          reference_reading=tgt.get('reference_reading', 'content'),
                          user=user, console=console, glossary=glossary,
-                         app=app, domain=domain, prompt_contract=contract)
+                         app=app, domain=domain, prompt_contract=contract,
+                         translator=translator)
     if lyrics:
         res = _rejoin_lyrics(res, original, lyrics, user, console)
     if known:

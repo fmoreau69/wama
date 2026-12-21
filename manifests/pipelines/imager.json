@@ -3,12 +3,42 @@
     "layout": {},
     "links": [
       {
+        "from": "instruction",
+        "to": "generate",
+        "to_port": null
+      },
+      {
         "from": "generate",
         "to": "output",
         "to_port": null
       }
     ],
     "nodes": [
+      {
+        "app": null,
+        "function": "imager.instruction",
+        "id": "instruction",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "degree": "required",
+          "eta": "common.services.instruction_process:instruction_eta",
+          "gpu": true,
+          "label": "Consigne",
+          "result": "common.services.instruction_process:instruction_result",
+          "result_format": "markdown",
+          "split_from": "generate",
+          "watched": [
+            "model",
+            "quality_intent",
+            "negative_prompt",
+            "translation_model",
+            "prompt",
+            "prompt_processed",
+            "prompt_keywords"
+          ]
+        }
+      },
       {
         "app": null,
         "function": "imager.generate",
@@ -64,7 +94,7 @@
   "description": "Pipeline déclaré en code : chaque process est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "imager",
   "manifest_kind": "pipeline",
-  "name": "Imager — génération puis réglages de sortie (2 process)",
+  "name": "Imager — génération puis réglages de sortie (3 process)",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",

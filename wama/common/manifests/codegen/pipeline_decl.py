@@ -33,6 +33,7 @@ from wama.common.services.output_process import OUTPUT_KEY as OUTPUT_PROCESS_KEY
 from wama.common.services.output_process import OUTPUT_LABEL
 from wama.common.services.ocr_process import OCR_KEY, OCR_LABEL
 from wama.common.services.translation_process import TRANSLATION_KEY, TRANSLATION_LABEL
+from wama.common.services.instruction_process import INSTRUCTION_KEY, INSTRUCTION_LABEL
 from wama.common.services.fusion_process import FUSION_KEY, FUSION_LABEL
 
 #: Les process COMMUNS — un process dont la GLU est une BRIQUE (2026-10-29, à leur 2ᵉ occurrence,
@@ -80,6 +81,19 @@ COMMON_PROCESSES = {
         'does': "le texte rédigé par l'amont, rendu dans la langue de sortie de la card quand sa "
                 "langue détectée en diffère, par le traducteur de son select (« auto » : le tirage "
                 "de la tâche `translation` pour le compte)",
+    },
+    # La « Consigne » (2026-12-21, décision de Fabien : le process AMONT, l'Imager d'abord) : les
+    # champs-consigne que l'app déclare (`PROMPT_TARGETS`) rendus pour le modèle du lancement. La glu
+    # n'a aucun argument — tout se lit à la déclaration de l'app (`ctx.app_id`) : elle est RENDUE.
+    INSTRUCTION_KEY: {
+        'label': INSTRUCTION_LABEL,
+        'spec': '',
+        'glue': "instruction_process.instruction_step()(item, ctx)",
+        'does': "les consignes déclarées de la card rendues pour le modèle de génération du "
+                "lancement : langue détectée, traduites par le traducteur de son select quand le "
+                "modèle ne la comprend pas, enrichies selon la déclaration ; ce qui part au modèle "
+                "est gardé (`prompt_trace`) et montré sur la face du process",
+        'renders': ('wama.common.services.instruction_process', 'instruction_step', ()),
     },
     # La « Meilleure version » (2026-12-21, marche 7 palier 4) : l'étape commune de fusion des
     # VARIATIONS d'une card, qui tire la sous-fonction du type de son résultat (`register_fusion`).
@@ -185,6 +199,9 @@ def process_specs(pipeline: dict) -> list:
                           if isinstance(declared.get('over_time'), dict) else {}),
             # Le process fusionne les variations de la card (2026-12-21).
             'fuses_variations': bool(declared.get('fuses_variations')),
+            # Le process DÉTACHÉ d'un aval (2026-12-21) : une ligne de l'aval rendue avant le
+            # détachement vaut pour lui — sans elle, la jumelle rejouerait ses cards déjà rendues.
+            'split_from': declared.get('split_from', ''),
         })
     return out
 
