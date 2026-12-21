@@ -331,6 +331,47 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual((1, 2), (scales['text']['rank'], scales['text']['population']))
         self.assertEqual(0.055, scales['']['value'], 'the whole row stays as it was')
 
+    def _single_family_row(self, object_id, model_key, errors_per_item):
+        """A row whose items ALL belong to one family (« text ») — like a model measured on code
+        alone (banc `code-fix`, family `coding`)."""
+        from wama.model_manager.services.internal_quality import FAMILIES_KEY
+        row = self._items_row(object_id, model_key, errors_per_item)
+        row.detail[FAMILIES_KEY] = {'text': [f'img{k}' for k in range(len(errors_per_item))],
+                                    'empty': []}
+        row.save()
+        return row
+
+    def test_a_single_family_row_counts_for_its_family_only(self):
+        """Décision B1 of Fabien (2026-12-21) : a model measured on one family only (code) does not
+        rank for every draw of its task (assistant, summary) — only for that family. Its scale is
+        still read, said as its family's, with or without a family asked."""
+        from wama.model_manager.services.model_selector import select_model
+        self._single_family_row(1, 'enhancer:big', [9] * 20)
+        self._single_family_row(2, 'enhancer:small', [1] * 20)
+
+        def drawn(family):
+            return select_model(model_type='upscaling', quality_intent=100,
+                                benchmark_family=family).model_key
+        self.assertEqual('enhancer:big', drawn(None),
+                         'no family : the measure does not rank, the size decides as without it')
+        self.assertEqual('enhancer:small', drawn('text'), 'its family : the measure ranks')
+        for family in ('', 'text'):
+            scales = internal_scores(['enhancer:big', 'enhancer:small'], family=family)
+            self.assertEqual({'text'}, {s['family'] for s in scales['enhancer:small']},
+                             f'asked {family!r} : the family part alone, never the whole row')
+
+    def test_a_single_family_row_judges_no_model_dominated(self):
+        """A model worse on code alone is not worse at everything its line does : the dominance
+        (proposal to remove) reads whole rows only."""
+        from wama.model_manager.services.internal_quality import dominance, item_measures
+        self._single_family_row(1, 'enhancer:big', [9] * 20)
+        self._single_family_row(2, 'enhancer:small', [1] * 20)
+        self.assertEqual({}, item_measures(['enhancer:big', 'enhancer:small'], 'lpips',
+                                           'bicubic_x4_v1', 'lower'))
+        self.assertEqual(2, len(item_measures(['enhancer:big', 'enhancer:small'], 'lpips',
+                                              'bicubic_x4_v1', 'lower', 'text')))
+        self.assertEqual({}, dominance(['enhancer:big', 'enhancer:small'], lambda x, y: True))
+
     #: Two datasets of two usages (`USAGE_PROFILES`) : a meeting set, a lecture set.
     USAGE_CORPUS = {'meet': {'body': {'usage': {'speakers': 'many', 'overlap': 'some'}}},
                     'talk': {'body': {'usage': {'speakers': 'one', 'sound': 'room'}}}}

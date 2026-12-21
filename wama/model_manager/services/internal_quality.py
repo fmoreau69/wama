@@ -57,6 +57,21 @@ def _family_items(detail: dict, family: str):
     return {str(name): per_item[name] for name in names if name in per_item}
 
 
+def sole_family(detail: dict) -> str:
+    """La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
+
+    Décision B1 de Fabien (2026-12-21, `WAMA_QUALITE §10.13` M7) : une ligne mono-famille ne compte
+    que pour SA famille, jamais pour la ligne entière — un modèle mesuré sur le seul code (`coding`,
+    banc `code-fix`) ne se classe pas pour tout tirage de modèle de langue (assistant, résumé,
+    traduction), et ne s'y juge pas dominé."""
+    per_item = detail.get(PER_ITEM_KEY)
+    families = [(f, names) for f, names in (detail.get(FAMILIES_KEY) or {}).items() if names]
+    if len(families) != 1 or not isinstance(per_item, dict) or not per_item:
+        return ''
+    family, names = families[0]
+    return str(family) if set(per_item) <= {str(n) for n in names} else ''
+
+
 #: La part d'une échelle restreinte à l'USAGE d'une card (2026-12-19, `WAMA_QUALITE §10.13` M5
 #: marche 2) se marque comme une famille, préfixée : `usage:<usage>` (`USAGE_PROFILES`). Une famille
 #: range des items DANS une ligne ; un usage retient des lignes ENTIÈRES, celles dont la référence
@@ -118,7 +133,9 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     `family` (2026-12-06) : ajoute, pour chaque ligne qui range ses items par familles
     (`FAMILIES_KEY`), l'échelle restreinte aux items de CETTE famille — même nom d'échelle, marquée
     `family` ; sans elle, rien ne change pour les autres lecteurs. La sélection lit celle de la
-    famille demandée (`model_selector._internal_values`).
+    famille demandée (`model_selector._internal_values`). Une ligne dont tous les items sont d'UNE
+    famille (`sole_family`, décision B1 du 2026-12-21) ne rend que cette part, demandée ou non :
+    jamais la ligne entière.
     `usage` (2026-12-19, M5 marche 2) : de même, l'échelle restreinte aux lignes dont la référence
     vient d'un jeu qui sert cet usage, marquée `usage:<usage>` (`USAGE_TAG`).
 
@@ -147,18 +164,22 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
                        'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
                        'measured_at'):
         detail = r.detail or {}
-        # La ligne entière, et — `family` demandée — la part de ses items qui en sont.
-        parts = [('', r.reference_sha256, float(detail.get('errors') or 0),
-                  float(detail.get('reference_length') or 0))]
-        items = _family_items(detail, family)
-        if items:
-            counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]
-            parts.append((family, f'{r.reference_sha256}:{family}',
-                          sum(e for e, _n in counts), sum(n for _e, n in counts)))
+        # La ligne entière, et — `family` demandée — la part de ses items qui en sont. Une ligne
+        # MONO-famille (`sole_family`, décision B1) ne rend que sa famille, demandée ou non.
+        only = sole_family(detail)
+        whole = ('', r.reference_sha256, float(detail.get('errors') or 0),
+                 float(detail.get('reference_length') or 0))
+        parts = [] if only else [whole]
+        for wanted in dict.fromkeys(f for f in (family, only) if f):
+            items = _family_items(detail, wanted)
+            if items:
+                counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]
+                parts.append((wanted, f'{r.reference_sha256}:{wanted}',
+                              sum(e for e, _n in counts), sum(n for _e, n in counts)))
         # — et, `usage` demandé, la ligne entière quand sa référence sert cet usage.
-        if serving and serving.serves(r.reference_name):
+        if not only and serving and serving.serves(r.reference_name):
             tag = usage_tag(usage)
-            parts.append((tag, f'{r.reference_sha256}:{tag}', parts[0][2], parts[0][3]))
+            parts.append((tag, f'{r.reference_sha256}:{tag}', whole[2], whole[3]))
         for part_family, reference, errors, length in parts:
             key = (r.model_key, r.metric, r.protocol, r.direction, part_family)
             g = groups.setdefault(key, {'errors': 0, 'reference_words': 0, 'items': set(),
@@ -246,6 +267,8 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
                 continue
             per_item = detail.get(PER_ITEM_KEY)
         else:
+            if not family and sole_family(detail):
+                continue                # une ligne mono-famille ne compte pas entière (B1)
             per_item = _family_items(detail, family) if family else detail.get(PER_ITEM_KEY)
             if family and not per_item:
                 continue

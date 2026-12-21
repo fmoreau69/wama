@@ -831,6 +831,35 @@ class CodeFixBenchTest(TestCase):
         save.assert_not_called()
         self.assertFalse(ResultEvaluation.objects.exists())
 
+    def test_a_night_pass_starts_no_attempt_that_would_end_after_the_deadline(self):
+        """Décision C8 (2026-12-21) : the code bench runs in the night window. An attempt starts only
+        if its expected time (the median of those played) ends before the deadline ; the others stay
+        to play (`unfinished`), nothing is recorded, and the next night resumes from the cache."""
+        from datetime import datetime, timedelta, timezone
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import code_bench as cb
+        sample = self._reference()
+        entry = mock.Mock(model_key='ilaas:m', pk=7, execution='cloud', benchmark_meta={})
+        attempts = {'t1': {'ilaas:m': {'verdict': 'passed', 'seconds': 600}}}
+        soon = datetime.now(timezone.utc) + timedelta(minutes=5)
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, 'attempt_task') as attempt:
+            measure = cb.bench_code_fix(entry, sample, record=True, deadline=soon)
+        attempt.assert_not_called()
+        self.assertEqual((2, ['t1']), (measure['unfinished'], sorted(measure['per_item'])))
+        self.assertFalse(ResultEvaluation.objects.exists(), 'an unfinished pass is never recorded')
+        later = datetime.now(timezone.utc) + timedelta(hours=1)
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, '_save_attempt'), \
+                mock.patch.object(cb, 'attempt_task',
+                                  return_value={'verdict': 'failed', 'seconds': 600}) as attempt:
+            measure = cb.bench_code_fix(entry, sample, record=True, deadline=later)
+        self.assertEqual((['t2', 't3'], 0), ([c.args[0]['id'] for c in attempt.call_args_list],
+                                             measure['unfinished']))
+        self.assertTrue(ResultEvaluation.objects.filter(model_key='ilaas:m').exists())
+        self.assertEqual(600.0, cb.expected_seconds(attempts, 'other:model'), 'the others, else')
+        self.assertEqual(float(cb.ROLE_TIMEOUT_S), cb.expected_seconds({}, 'ilaas:m'))
+
     def test_a_guard_that_did_not_run_is_an_error_of_the_harness_not_of_the_model(self):
         from wama.model_manager.services import code_bench as cb
         task = {'id': 't1', 'parent': 'p', 'code': ['wama/a/x.py'], 'test': 'wama/a/tests/tests_x.py',
@@ -866,11 +895,19 @@ class CodeFixBenchTest(TestCase):
         for table in (bench.ACCOUNT_BOUND, bench.RECORDING, bench.SAMPLING, bench.GROUND_TRUTH):
             self.assertIn(cb.CODE_FIX_TASK, table)
         self.assertEqual(cb.CODE_FIX_TASK, bench.REPLAY[cb.CODE_FIX_OBJECT])
-        # Ranked by the per-task measures, but entered by no automatic gesture (nightly catch-up, entry
-        # at install) : its queue and its budget are a decision to take (revérification 2026-12-21).
+        # Replayed by the per-task measures, at NIGHT only (décision C8 of Fabien, 2026-12-21 : « file
+        # de nuit ») : the replay is open, and the deadline of the night reaches the code bench alone.
         with mock.patch.object(bench, 'benchmark_reference', return_value=self._reference()):
-            limit, _threshold, reason = bench.replay_options(cb.CODE_FIX_TASK, 'code_set', [{}])
-        self.assertEqual((0, bench.MANUAL_REPLAY[cb.CODE_FIX_TASK]), (limit, reason))
+            _limit, _threshold, reason = bench.replay_options(cb.CODE_FIX_TASK, 'code_set', [{}])
+        self.assertEqual('', reason)
+        self.assertIn(cb.CODE_FIX_TASK, bench.NIGHT_REPLAY)
+        until = mock.sentinel.deadline
+        with mock.patch.object(bench, 'run_bench') as run, \
+                mock.patch.object(bench, 'benchmark_reference', return_value='ref'):
+            bench.replay(cb.CODE_FIX_TASK, 'code_set', 'ollama:m', deadline=until)
+            self.assertIs(until, run.call_args.kwargs['deadline'])
+            bench.replay(bench.ModelTask.UPSCALE.value, 'div2k', 'enhancer:m', deadline=until)
+            self.assertNotIn('deadline', run.call_args.kwargs, 'a short bench gets no deadline')
         self.assertEqual(ModelTask.TEXT_GENERATION.value, bench.MODEL_TASK_OF[cb.CODE_FIX_TASK])
         local = mock.Mock(execution='local')
         remote = mock.Mock(execution=EXECUTION_CLOUD)

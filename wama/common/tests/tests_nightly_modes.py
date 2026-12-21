@@ -448,10 +448,12 @@ class PlacementTest(SimpleTestCase):
         from django.utils import timezone
         fits, too_long, critical = (_scenario('t.fits'), _scenario('t.too_long'),
                                     _scenario('t.check', stage='consistency'))
-        ran = []
+        ran, seen = [], set()
+        deadline = timezone.now() + timedelta(minutes=30)
 
         def run_one(sc, ctx):
             ran.append(sc.id)
+            seen.add(ctx.get('deadline'))
             return nightly_tests.ScenarioResult(scenario_id=sc.id, app=sc.app, ok=True,
                                                 stage_target=sc.stage, stage_reached=sc.stage,
                                                 duration_s=1.0)
@@ -460,11 +462,13 @@ class PlacementTest(SimpleTestCase):
                 mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
                 mock.patch.object(nightly_tests, 'run_one', side_effect=run_one):
             report = nightly_tests.run_all(
-                [fits, too_long, critical], write=False,
-                deadline=timezone.now() + timedelta(minutes=30),
+                [fits, too_long, critical], write=False, deadline=deadline,
                 costs={fits.id: 20.0, too_long.id: 40.0, critical.id: 60.0},
                 always={critical.id}, planned={'night': '2026-12-16'})
         self.assertEqual(['t.fits', 't.check'], ran)
+        # A scenario that QUEUES work (the measures' catch-up) bounds it by the same deadline (C8,
+        # 2026-12-21) : it reaches the scenarios through their context.
+        self.assertEqual({deadline}, seen)
         self.assertEqual({'night': '2026-12-16', 'deferred_at_run': ['t.too_long']},
                          report['planned'])
 

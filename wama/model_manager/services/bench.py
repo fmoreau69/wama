@@ -1651,12 +1651,14 @@ SWEEPING = ('detect-recall', 'detect-boxes')
 #: Protocoles qui peuvent mesurer un modèle DISTANT : la clé et le profil de confidentialité d'un
 #: compte le servent (`--user`).
 ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value, CODE_FIX_TASK)
-#: Protocoles rangés qu'aucun geste AUTOMATIQUE ne rejoue (rattrapage de nuit, entrée à l'installation,
-#: `measures.enroll`) — avec la raison que la mesure par tâche affiche (`replay_options`). Le banc du
-#: code : un passage vaut N tâches de plusieurs minutes chacune (arbre, deux lancements de Django, le
-#: rôle) ; sa file et son budget sont une décision à prendre (revérification du 2026-12-21).
-MANUAL_REPLAY = {CODE_FIX_TASK: "banc du code : passage long, lancé à la main (`manage.py bench "
-                                "--task code-fix`) tant que sa file et son budget ne sont pas décidés"}
+#: Protocoles rangés que seule la NUIT rejoue (décision C8 de Fabien, 2026-12-21 : « file de nuit ») —
+#: avec la raison que la mesure par tâche affiche quand un autre geste les laisse (entrée à
+#: l'installation, bouton « Mesurer… » : `measures.enroll` sans échéance). Le banc du code : un
+#: passage vaut N tâches de plusieurs minutes chacune (arbre, deux lancements de Django, le rôle). Le
+#: rattrapage de la campagne (`measures.catch_up`) les fait entrer avec son ÉCHÉANCE : le passage
+#: s'arrête avant elle (`deadline`, reçu par la fonction du banc) et la nuit suivante le reprend.
+NIGHT_REPLAY = {CODE_FIX_TASK: "banc du code : joué la nuit, dans la plage des tests, par le "
+                               "rattrapage des mesures (un passage s'étale sur plusieurs nuits)"}
 
 #: Ce que le banc a RANGÉ (`ResultEvaluation.object_type`) → le protocole qui le REJOUE (2026-12-19,
 #: `WAMA_QUALITE §10.13` M2) : les mesures par tâche (`common/catalog/measures.py`) y font ENTRER un
@@ -1700,8 +1702,6 @@ def replay_options(protocol: str, reference: str, details: list) -> tuple:
         return 0, None, f"racine des jeux de données illisible : {e}"
     if not os.path.isfile(path):
         return 0, None, f"« {reference} » n'est pas un banc nommé disponible ({path})"
-    if protocol in MANUAL_REPLAY:
-        return 0, None, MANUAL_REPLAY[protocol]
     counts = Counter(c for c in (_items_read(d) for d in details) if c)
     thresholds = Counter(d['threshold'] for d in details if d.get('threshold') is not None)
     limit = counts.most_common(1)[0][0] if counts and protocol in SAMPLING else 0
@@ -1710,10 +1710,14 @@ def replay_options(protocol: str, reference: str, details: list) -> tuple:
 
 
 def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
-           threshold: Optional[float] = None) -> list:
+           threshold: Optional[float] = None, deadline=None) -> list:
     """Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
-    seuil, le même échantillon) et `--record` — l'entrée d'un modèle dans un banc déjà passé."""
+    seuil, le même échantillon) et `--record` — l'entrée d'un modèle dans un banc déjà passé.
+    `deadline` : l'échéance de la nuit, passée aux bancs joués la nuit (`NIGHT_REPLAY`) qui
+    s'arrêtent avant elle."""
     options = {}
+    if deadline is not None and protocol in NIGHT_REPLAY:
+        options['deadline'] = deadline
     # Sans seuil rangé, celui de la fonction du banc (son défaut, le même que la commande `bench`).
     if threshold is not None and protocol not in (ModelTask.TEXT_GENERATION.value,
                                                   ModelTask.CAPTIONING.value):

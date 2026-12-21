@@ -214,23 +214,38 @@ def enroll_models_task(keys):
 
 @shared_task(name='model_manager.replay_bench')
 def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int = 0,
-                      threshold=None, entry: str = ''):
+                      threshold=None, entry: str = '', deadline: str = ''):
     """
     Rejoue UN protocole du banc pour UN modèle, rangé (`bench.replay`) : l'entrée d'un modèle dans un
     banc déjà passé. Calcul GPU : file `gpu`, palier bas, derrière tout traitement d'utilisateur.
     Chaque passage apprend aussi la vitesse du modèle (`eta_estimator.record_run`). `entry` : la clé
     de l'ensemble où il entre — un échec y est TRACÉ (`measures.note_entry`), dit par la nuit.
+    `deadline` (ISO) : l'échéance de la campagne qui l'a posé (C8, 2026-12-21) — passée, le passage
+    ne part pas ; un banc joué la nuit s'arrête avant elle. Dans les deux cas son entrée est oubliée
+    (`measures.forget_entry`) : la nuit suivante le reprend.
     """
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
     from .services.bench import replay
+    from wama.common.catalog.measures import forget_entry, note_entry
+    until = parse_datetime(deadline) if deadline else None
+    if until is not None and timezone.now() >= until:
+        if entry:
+            forget_entry(model_key, entry)
+        return [{'model': model_key, 'error': None, 'deferred': True}]
     try:
-        measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold)
+        measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold,
+                          deadline=until)
     except Exception as e:
         measures = [{'model': model_key, 'error': f'{type(e).__name__}: {e}'}]
     failed = '; '.join(str(m['error']) for m in measures if m.get('error'))
     if entry and (failed or not measures):
-        from wama.common.catalog.measures import note_entry
         note_entry(model_key, entry, failed or "le banc n'a rien rendu")
-    return [{'model': m.get('model'), 'error': m.get('error')} for m in measures]
+    elif entry and any(m.get('unfinished') for m in measures):
+        forget_entry(model_key, entry)
+    return [{'model': m.get('model'), 'error': m.get('error'),
+             'unfinished': m.get('unfinished') or 0} for m in measures]
 
 
 @shared_task(name='model_manager.flag_unused_libraries')

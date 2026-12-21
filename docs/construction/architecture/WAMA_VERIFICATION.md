@@ -2500,6 +2500,11 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
   réécrite (une plage par nuit, deux du week-end ; une maintenance déplacée dans la plage la repousse —
   contre-épreuve), `BrokerTransportOptionsTest.test_a_planned_campaign_never_outlasts_the_timeout`.
   Les deux rouges du §12.1 sont verts par construction.
+- **L'échéance passe aux scénarios** (2026-12-21, décision C8 de `WAMA_QUALITE §10.13` M7) : le
+  contexte d'un scénario porte `deadline` (`run_all`). Celui qui MET EN FILE un travail — le rattrapage
+  des mesures, `common.measures.catch_up` — le borne : un passage de banc ne part pas après elle, le
+  banc du code s'arrête avant elle et reprend la nuit suivante. Garde : `PlacementTest` (l'échéance
+  atteint le contexte), `tests_measures.BenchEntryTest`.
 - **Reste de T2** : le facteur « risque du jour » (code changé depuis le dernier passage) ; le
   découpage de la suite du commun par criticité ; le coût du registre au départ de la campagne
   (181 s de chargement). Les traitements GPU sont répartis sur les nuits de semaine par le plan —

@@ -3575,13 +3575,40 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   pas des modèles, et aucune erreur n'a été rangée. Corrigé : la fenêtre d'appel d'un modèle local
   suit le contexte (`code_bench.window_for`), bornée par celle du catalogue ; un contexte que la
   fenêtre du modèle ne lit pas est un échec du modèle (verdict `window`).
-  ⏳ **Décisions de Fabien attendues avant de ranger** : (B1) une ligne dont TOUTES les mesures sont
-  d'une famille (ici `coding`) compte-t-elle aussi pour la ligne entière ? Aujourd'hui oui
-  (`internal_quality.internal_scores` crée toujours la part « ligne entière ») : un modèle mesuré sur
-  le seul code serait classé pour tout tirage de LLM (assistant, résumé) et la traduction pourrait
-  s'abstenir ; recommandation : une ligne mono-famille ne compte que pour sa famille. (C8) la file et
-  le budget : le banc du code n'est rejoué par AUCUN geste automatique (`bench.MANUAL_REPLAY`, raison
-  affichée par la mesure par tâche) tant qu'ils ne sont pas décidés. ⏳ le manifeste `dataset` des
+  ✅ **Décisions de Fabien du 2026-12-21, construites le jour même** (*« ok pour B1, ta
+  recommandation ; C8 : file de nuit. Mais attention, on a déjà des évaluations intégrées aux tests.
+  Il faut aligner et compléter la route de l'évaluation des modèles »*) :
+  - **(B1) une ligne mono-famille ne compte que pour sa famille** — `internal_quality.sole_family` :
+    la famille qui range TOUS les items d'une ligne quand elle est seule ; `internal_scores` ne rend
+    alors que sa part de famille, demandée ou non (la fiche de qualité la dit « famille coding »),
+    jamais la ligne entière ; `item_measures` sans famille l'écarte, donc la dominance ne juge pas un
+    modèle sur son seul code. Mesuré avant : aucune ligne rangée n'est mono-famille (seul le banc OCR
+    range des familles, six par ligne) — aucun tirage ne change aujourd'hui.
+  - **(C8) la file de nuit, par la route d'évaluation existante** — aucune file à côté : le banc du
+    code entre par le RATTRAPAGE des mesures (`measures.catch_up`, scénario `common.measures.catch_up`
+    de la campagne planifiée, `WAMA_VERIFICATION §12`). L'échéance de la campagne
+    (`nightly_plan.campaign_deadline`) passe aux scénarios (`ctx['deadline']`, `nightly_tests.run_all`),
+    puis à chaque passage de banc mis en file (`replay_bench_task(deadline=)`) : un passage parti
+    après elle ne joue pas ; un banc joué la nuit seulement (`bench.NIGHT_REPLAY`, qui remplace
+    `MANUAL_REPLAY` ; `EvaluationSet.night_only`) n'entame une tentative que si sa durée prévue
+    (`code_bench.expected_seconds`, médiane des tentatives jouées — la règle de la campagne) finit
+    avant elle. Ce qui reste (`unfinished`) n'est pas rangé, l'entrée est oubliée
+    (`measures.forget_entry`) et la nuit suivante reprend au cache des tentatives. L'installation et le
+    bouton « Mesurer… » laissent ce banc à la nuit et le disent (`at_night`). Le scénario passe de
+    « basse » (un rattrapage tous les 30 jours sous le planificateur) à « haute » (tous les deux
+    jours) : un passage du code s'étale sur plusieurs nuits. ⚠ Le banc du code n'a d'ensemble
+    qu'après son premier passage RANGÉ (règle M1 : un ensemble dérive de ce qui est rangé) — le
+    premier `--record` reste un geste à la main.
+  - **Ce que l'alignement laisse, consigné** : les ENTRÉES DE LOT (cards du transcriber) mises en file
+    par la nuit partent dans la file de leur app, sans échéance — rien ne les arrête au matin ; le
+    palier du demandeur et « céder la place » (`WAMA_VERIFICATION §12.7`, T3) ne sont pas construits,
+    donc une tentative du code en cours (jusqu'à 40 min de rôle et 20 de garde) n'est pas préemptée
+    par une tâche d'utilisateur arrivée après ; et des ÉVALUATIONS de modèle déjà jouées par les tests
+    ne rangent aucune mesure — `common.prompt_understanding` (le vrai modèle de langue comprend-il les
+    exemples déclarés ? réussi/échoué), le chargement de `transcriber.asr_load`, l'essai de parole
+    d'un backend proposé (`backend_proposals._smoke_speech`, un WER contre référence, garde-fou) :
+    ce sont des contrôles, pas des mesures comparables ; en faire des ensembles reste à décider.
+  ⏳ le manifeste `dataset` des
   tâches (①, la lecture `datasets.seen_in_training`) : la référence porte ses dates, pas encore de
   manifeste. Cadrage d'origine (2026-12-20) : **Mesuré** sur
   l'historique (120 jours, 4 097 commits) : **381** correctifs touchent UN fichier de tests et un ou

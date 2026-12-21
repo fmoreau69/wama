@@ -8,7 +8,9 @@ Contrat gardé, sur des mesures synthétiques (aucun modèle chargé, aucun trai
   • un modèle installé de la même tâche, absent de l'ensemble, est une case MANQUANTE ; un modèle
     d'une autre tâche, ou qu'un banc nomme sous un autre protocole (facteur d'agrandissement), non ;
   • l'ENTRÉE rejoue le banc pour ce seul modèle, avec l'échantillon et le seuil d'origine, et pose
-    dans un lot la configuration de référence, le select de modèle changé, puis la lance.
+    dans un lot la configuration de référence, le select de modèle changé, puis la lance ;
+  • la NUIT borne ce qu'elle met en file par l'échéance de sa campagne, et seule elle fait entrer
+    un banc joué la nuit (le code, décision C8) ; un passage qui manque sa nuit reprend la suivante.
 """
 import os
 import shutil
@@ -104,6 +106,50 @@ class BenchEntryTest(TestCase):
             result = measures.catch_up(budget=1)
         self.assertEqual(delay.call_count, 1)
         self.assertEqual((result['entered'], result['left'], result['errors']), (1, 1, []))
+
+    def test_a_night_bench_waits_for_the_night_and_gets_its_deadline(self):
+        """Décision C8 of Fabien (2026-12-21 : « file de nuit ») : a bench the night alone replays
+        (`bench.NIGHT_REPLAY`, the code) is left by the install and the button, which say so ; the
+        campaign's catch-up enters it with its DEADLINE, passed from the run to the scenario."""
+        from datetime import datetime, timedelta, timezone
+
+        from wama.common.nightly_scenarios import _run_measures_catch_up
+        from wama.model_manager.services import bench
+        until = datetime.now(timezone.utc) + timedelta(hours=2)
+        with mock.patch.dict(bench.NIGHT_REPLAY, {'upscale': 'joué la nuit'}), \
+                mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            by_day = measures.enroll('test:up-new')
+            delay.assert_not_called()
+            ok, _detail = _run_measures_catch_up({'user': None, 'deadline': until})
+        self.assertEqual([(True, 'joué la nuit')],
+                         [(s['at_night'], s['reason']) for s in by_day['skipped']])
+        self.assertTrue(ok)
+        self.assertEqual(until.isoformat(), delay.call_args.kwargs['deadline'])
+
+    def test_a_replay_that_misses_its_night_is_resumed_the_next_one(self):
+        """Gone after the deadline, or stopped before it with tasks left (`unfinished`) : the entry is
+        forgotten, so the next night's catch-up enters it again — not seven days later."""
+        from datetime import datetime, timedelta, timezone
+
+        from wama.model_manager.tasks import replay_bench_task
+        key = self._set().key
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
+            measures.enroll('test:up-new')
+        with mock.patch('wama.model_manager.services.bench.replay') as replay:
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=past)
+        replay.assert_not_called()
+        self.assertIsNone(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
+            measures.enroll('test:up-new')
+        future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        with mock.patch('wama.model_manager.services.bench.replay',
+                        return_value=[{'model': 'test:up-new', 'error': None, 'unfinished': 3}]):
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=future)
+        self.assertIsNone(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            self.assertEqual(1, measures.catch_up()['entered'])
+        delay.assert_called_once()
 
     def test_the_measure_button_previews_then_queues_the_entry(self):
         from django.urls import reverse

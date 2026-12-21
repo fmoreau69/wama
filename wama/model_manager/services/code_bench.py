@@ -526,11 +526,25 @@ def released_on(entry) -> Optional[str]:
     return None
 
 
+def expected_seconds(done: dict, model_key: str) -> float:
+    """La durée PRÉVUE d'une tentative : la médiane de celles de ce modèle déjà jouées, sinon de
+    toutes, sinon le délai du rôle — la même règle que la campagne (« un scénario ne part que si sa
+    durée mesurée tient avant l'échéance », `nightly_tests.run_all`)."""
+    from statistics import median
+    own = [float(r['seconds']) for r in (t.get(model_key) for t in done.values())
+           if r and r.get('seconds')]
+    every = [float(r['seconds']) for t in done.values() for r in t.values() if r.get('seconds')]
+    return median(own or every) if (own or every) else float(ROLE_TIMEOUT_S)
+
+
 def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, user=None,
-                   **_) -> dict:
+                   deadline=None, **_) -> dict:
     """Les tâches de la référence passées par UN modèle (cf. `CODE_FIX_PROTOCOL`). Un passage déjà joué
     (`attempts.json`) ne se rejoue pas. Rangé : la part de tâches ÉCHOUÉES, par tâche, famille `coding`,
-    et la date de chaque tâche (`task_dates`) avec la sortie du modèle quand elle est connue."""
+    et la date de chaque tâche (`task_dates`) avec la sortie du modèle quand elle est connue.
+    `deadline` (l'échéance de la nuit, décision C8) : une tentative ne PART que si sa durée prévue
+    (`expected_seconds`) finit avant elle ; les autres restent à jouer (`unfinished`), rien n'est
+    rangé, et la nuit suivante reprend où celle-ci s'arrête."""
     import hashlib
     from wama.common.services.resource_governor import gpu_safe_mode
     from wama.model_manager.models import EXECUTION_CLOUD
@@ -540,12 +554,16 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
     ref = read_reference(sample)
     tasks = sampled_tasks(ref['tasks'], limit)
     done = _load_attempts()
-    per_item, verdicts, elapsed = {}, {}, 0.0
+    per_item, verdicts, elapsed, unfinished = {}, {}, 0.0, 0
     for task in tasks:
         result = (done.get(task['id']) or {}).get(entry.model_key)
         # Une ERREUR (le harnais, le fournisseur) n'est pas un résultat : jamais gardée, rejouée au
         # passage suivant (revérification du 2026-12-21 — gardée, elle empêchait à jamais de ranger).
         if result is None or result.get('verdict') == 'error':
+            if deadline is not None and (datetime.now(timezone.utc) + timedelta(
+                    seconds=expected_seconds(_load_attempts(), entry.model_key)) > deadline):
+                unfinished += 1
+                continue
             result = attempt_task(task, entry.model_key, user_id=getattr(user, 'pk', None))
             if result['verdict'] != 'error':
                 _save_attempt(task['id'], entry.model_key, result)
@@ -556,7 +574,7 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
         per_item[task['id']] = [0 if result['verdict'] == 'passed' else 1, 1]
     failed = sum(e for e, _n in per_item.values())
     rate = round(failed / len(per_item), 4) if per_item else None
-    if record and rate is not None and 'error' not in verdicts.values():
+    if record and rate is not None and not unfinished and 'error' not in verdicts.values():
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
         from .bench import RECALL_APP
@@ -577,7 +595,7 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
                                  'task_dates': {t['id']: t['date'][:10] for t in tasks}}})
     return {'outputs': len(tasks), 'mean_confidence': None, 'load_s': None,
             'inference_s': round(elapsed, 1), 'saturated': False, 'verdicts': verdicts,
-            'failed_rate': rate, 'per_item': per_item}
+            'failed_rate': rate, 'per_item': per_item, 'unfinished': unfinished}
 
 
 def code_fix_candidates(sample: str) -> list:

@@ -545,7 +545,9 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
 
     scenarios = scenarios if scenarios is not None else [s for s in REGISTRY if s.enabled]
     user = get_test_user()
-    ctx = {"user": user}
+    # L'échéance de la campagne passe aux scénarios : celui qui MET EN FILE un travail (les passages
+    # de banc du rattrapage des mesures) le borne à la plage de la nuit (`WAMA_QUALITE §10.13` C8).
+    ctx = {"user": user, "deadline": deadline}
     results: List[ScenarioResult] = []
     costs = costs or {}
     deferred_at_run = []

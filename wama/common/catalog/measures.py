@@ -77,6 +77,10 @@ class EvaluationSet:
     recorded: str = ''
     #: Rejouable ? Sinon, pourquoi (une référence qui n'est pas un banc nommé…).
     reason: str = ''
+    #: Banc joué la NUIT seulement (`bench.NIGHT_REPLAY`, décision C8 du 2026-12-21) : le
+    #: rattrapage de la campagne y fait entrer un modèle, borné par son échéance ; l'installation et
+    #: le bouton « Mesurer… » le laissent à la nuit, et le disent.
+    night_only: str = ''
 
     @property
     def replayable(self) -> bool:
@@ -176,7 +180,7 @@ def _bench_sets() -> List[EvaluationSet]:
     """Ce que le banc a rangé, groupé par (rangement, protocole, métrique, référence)."""
     from wama.common.models import ResultEvaluation
     from wama.model_manager.services.bench import (
-        CANDIDATES, RECALL_APP, REPLAY, benchmark_reference, replay_options,
+        CANDIDATES, NIGHT_REPLAY, RECALL_APP, REPLAY, benchmark_reference, replay_options,
     )
 
     rows = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type__in=list(REPLAY))
@@ -204,7 +208,8 @@ def _bench_sets() -> List[EvaluationSet]:
             label=f'banc {REPLAY[object_type]} — {reference} ({metric}, {protocol})',
             protocol=REPLAY[object_type], benchmark=reference, limit=limit,
             threshold=threshold, reason=reason, candidates=candidates,
-            object_type=object_type, recorded=protocol))
+            object_type=object_type, recorded=protocol,
+            night_only=NIGHT_REPLAY.get(protocol_key, '')))
     return sets
 
 
@@ -450,6 +455,23 @@ def note_entry(model_key: str, set_key: str, error: str = '') -> None:
         AIModel.objects.filter(pk=model.pk).update(extra_info=info)
 
 
+def forget_entry(model_key: str, set_key: str) -> None:
+    """Retire la trace d'entrée de `model_key` dans `set_key` : le passage n'a pas fini (l'échéance de
+    la nuit l'a arrêté, ou il est parti trop tard) — le rattrapage de la nuit suivante le reprend là
+    où il s'est arrêté, sans attendre `ENTRY_RETRY_DAYS`."""
+    from django.db import transaction
+    from wama.model_manager.models import AIModel
+    with transaction.atomic():
+        model = AIModel.objects.select_for_update().filter(model_key=model_key).first()
+        if model is None:
+            return
+        info = dict(model.extra_info or {})
+        if set_key not in (info.get(ENTRIES_KEY) or {}):
+            return
+        info[ENTRIES_KEY] = {k: v for k, v in info[ENTRIES_KEY].items() if k != set_key}
+        AIModel.objects.filter(pk=model.pk).update(extra_info=info)
+
+
 def recent_entry(model, set_key: str) -> Optional[dict]:
     """L'entrée de moins de `ENTRY_RETRY_DAYS` jours de `model` dans `set_key`, ou None."""
     from datetime import timedelta
@@ -462,19 +484,27 @@ def recent_entry(model, set_key: str) -> Optional[dict]:
     return entry
 
 
-def _enter_bench(model, eval_set: EvaluationSet) -> dict:
+def _enter_bench(model, eval_set: EvaluationSet, deadline=None) -> dict:
+    """Un passage de banc en file ; `deadline` (l'échéance de la campagne de nuit) le BORNE : il ne
+    part pas après elle, et un banc joué la nuit s'arrête avant elle (`replay_bench_task`)."""
     from wama.model_manager.tasks import replay_bench_task
+    # L'échéance n'est passée que si elle existe : un worker qui sert encore le code d'avant reçoit
+    # alors l'appel qu'il connaît (installation, bouton).
+    bounded = {'deadline': deadline.isoformat()} if deadline else {}
     result = replay_bench_task.delay(eval_set.protocol, eval_set.benchmark, model.model_key,
-                                     eval_set.limit, eval_set.threshold, entry=eval_set.key)
+                                     eval_set.limit, eval_set.threshold, entry=eval_set.key,
+                                     **bounded)
     note_entry(model.model_key, eval_set.key)
     return {'queued': True, 'task_id': getattr(result, 'id', '')}
 
 
 def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
-           sets: Optional[List[EvaluationSet]] = None) -> dict:
+           sets: Optional[List[EvaluationSet]] = None, deadline=None) -> dict:
     """Fait ENTRER `model_key` dans chaque ensemble de sa tâche qui ne l'a pas encore mesuré.
     Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste ;
-    `limit` : au plus autant d'entrées (le budget d'une nuit), 0 = toutes."""
+    `limit` : au plus autant d'entrées (le budget d'une nuit), 0 = toutes ; `deadline` : l'échéance
+    de la campagne de nuit — sans elle, un banc joué la nuit seulement (`night_only`) est laissé à
+    la nuit, et dit (`at_night`)."""
     from wama.model_manager.models import AIModel
     model = AIModel.objects.filter(model_key=model_key).first()
     if model is None:
@@ -488,6 +518,10 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
         if not s.replayable:
             skipped.append({'set': s.key, 'label': s.label, 'reason': s.reason})
             continue
+        if s.night_only and deadline is None:
+            skipped.append({'set': s.key, 'label': s.label, 'at_night': True,
+                            'reason': s.night_only})
+            continue
         entry = recent_entry(model, s.key)
         if entry is not None:
             skipped.append({'set': s.key, 'label': s.label, 'pending': True,
@@ -499,7 +533,8 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
             entered.append({'set': s.key, 'label': s.label, 'dry_run': True})
             continue
         try:
-            outcome = _enter_lot(model, s) if s.runner == LOTS else _enter_bench(model, s)
+            outcome = (_enter_lot(model, s) if s.runner == LOTS
+                       else _enter_bench(model, s, deadline))
         except Exception as e:
             logger.warning('[measures] entrée de %s dans %s : %s', model_key, s.key, e,
                            exc_info=True)
@@ -515,10 +550,12 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
 NIGHTLY_ENTRIES = 20
 
 
-def catch_up(budget: int = NIGHTLY_ENTRIES) -> dict:
+def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None) -> dict:
     """Le RATTRAPAGE d'une nuit : fait entrer les modèles locaux installés dans les ensembles
     rejouables où ils manquent, dans un ordre stable (clé de modèle), au plus `budget` entrées.
     Les nuits suivantes reprennent où celle-ci s'arrête : une card posée compte déjà pour son lot.
+    `deadline` : l'échéance de la campagne (`nightly_tests.run_all`) — elle borne les passages de
+    banc, et ouvre ceux qui ne se jouent que la nuit (`EvaluationSet.night_only`).
     Rend `{entered, models, errors, not_replayable, left}`."""
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
@@ -527,7 +564,7 @@ def catch_up(budget: int = NIGHTLY_ENTRIES) -> dict:
     for key in keys:
         if entered >= budget:
             break
-        result = enroll(key, limit=budget - entered, sets=sets)
+        result = enroll(key, limit=budget - entered, sets=sets, deadline=deadline)
         if result.get('entered'):
             touched.append(key)
         entered += len(result.get('entered') or [])

@@ -501,9 +501,12 @@ def _run_measures_catch_up(ctx):
     """Les mesures INTERNES rattrapées (`WAMA_QUALITE §10.13`, M3) : chaque modèle local installé
     ENTRE dans les lots et bancs de sa tâche où il manque, au plus `NIGHTLY_ENTRIES` entrées par
     nuit. L'installation le fait déjà ; la nuit reprend ce qu'elle a manqué (un échec, un ensemble
-    né après). Rouge : une entrée a échoué (son motif est dit)."""
+    né après). Rouge : une entrée a échoué (son motif est dit).
+    L'échéance de la campagne (`ctx['deadline']`) borne les passages mis en file : aucun ne part
+    après elle, et les bancs joués la nuit seulement (`bench.NIGHT_REPLAY`, le code) s'arrêtent
+    avant elle puis reprennent la nuit suivante (décision C8 de Fabien, 2026-12-21)."""
     from wama.common.catalog.measures import catch_up
-    r = catch_up()
+    r = catch_up(deadline=(ctx or {}).get('deadline'))
     detail = (f"{r['entered']} entrée(s) posée(s) ({', '.join(r['models']) or 'aucun modèle'}), "
               f"{r['left']} case(s) encore à mesurer")
     if r['not_replayable']:
@@ -577,12 +580,16 @@ def register_scenarios():
                          "de consigne sont comprises comme annoncé, par le vrai modèle de langage",
              run=_run_prompt_understanding, timeout_s=600, vram_gb=10.0)
     # Le scénario ne calcule rien : il POSE des cards (file de leur app) et des passages de banc
-    # (file gpu, palier bas) — d'où l'étape `wired`. Criticité basse, déclarée : l'installation
-    # fait déjà entrer le modèle, la nuit n'est qu'un rattrapage.
+    # (file gpu, palier bas) — d'où l'étape `wired`. Criticité HAUTE, déclarée (2026-12-21) : elle
+    # valait « basse » quand l'installation faisait entrer tout modèle et que la nuit ne rattrapait
+    # que ses manques ; le banc du code n'est plus joué QUE la nuit (décision C8), et son passage
+    # s'étale sur plusieurs nuits — un rattrapage tous les 30 jours (`interval_nights('low')`) ne
+    # le finirait jamais. Le scénario lui-même coûte quelques secondes (il ne fait que poser).
     register(id='common.measures.catch_up', app='common', stage='wired',
              description="Mesures internes : les modèles installés entrent dans les lots et bancs "
-                         "de leur tâche où ils manquent (au plus 20 entrées par nuit)",
-             run=_run_measures_catch_up, timeout_s=300, criticality='low')
+                         "de leur tâche où ils manquent (au plus 20 entrées par nuit), bornées par "
+                         "l'échéance de la campagne",
+             run=_run_measures_catch_up, timeout_s=300, criticality='high')
     register(id='common.tool_api.garde_fous', app='common', stage='wired',
              description='Chemins négatifs de la porte : gating, bornes de choix, garde MEDIA_ROOT (rollback)',
              run=_run_tool_api_garde_fous, timeout_s=120)
