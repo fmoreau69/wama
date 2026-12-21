@@ -3500,6 +3500,19 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    « Activer seulement la sélection (N) » (`set_many`, `keep_only`), route et outil `set_card_active`
    compris. Une card hors de tout lot ne se désactive pas (refus nommé). Domicile :
    `WAMA_MECANISMES`, entrée `card_activity`.
+   ⏳ **Restes, intentions de Fabien du 2026-12-21** (propositions, rien de construit) :
+   (a) **le ▶ d'une card désactivée** reste permis (geste explicite) ; dans un lot d'évaluation il
+   produit une sortie de plus à comparer : la règle à construire avec l'ordonnanceur (étapes de lot,
+   marches 6-9, `ROUTE §10.6` 4.5) — une étape de lot ne lit que les membres ACTIFS, et sa photo compte
+   les membres et leurs sorties (`WAMA_QUALITE §10.12.1`, décision 3, `output_fingerprint`) : la card
+   relancée désactivée ne périme rien, la RÉACTIVER (ou relancer une active) périme les étapes du lot ;
+   (b) **sélection ≠ activation, jusqu'au Composer** : « refusionner » une sélection de pistes écrit
+   aujourd'hui « Pistes à retirer », donc DÉSACTIVE les autres pistes (`composer/tasks.py` l.649-668) —
+   à changer : la refusion s'applique à la sélection pour CE rendu et le dit (sa photo garde les pistes
+   prises), l'activation reste un geste à part ; (c) **le mixeur** : MUTE (un niveau à 0, écrit,
+   `brick-stem-mixer.js` l.170-182) et SOLO (une écoute, jamais écrite) restent au mixeur sans lien avec
+   l'activation ; une piste DÉSACTIVÉE n'y est plus proposée — aujourd'hui elle y reste, grisée et
+   « (désactivée) » (l.130-136).
 5. **Assembler des bases = un geste explicite de FUSION** des cards sélectionnées ou actives (pas
    une concaténation implicite du lot). Mesuré : aucun geste de fusion de cards (le `merge` du
    glisser-déposer forme un lot, `queue_manipulation.py:330-361`).
@@ -3596,6 +3609,13 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    l'étape propre de l'expérimentation ; et les réglages d'un sous-lot HÉRITÉS et VERROUILLÉS par
    défaut, un écart étant une déviation de protocole dite et enregistrée. **Décision de Fabien
    attendue** : B, et le verrou des réglages des sous-lots.
+   ⚠ **Repris le 2026-12-21** (Fabien : les deux passes « ne tenaient pas compte du nouveau mécanisme de
+   rangement », qui n'est pas que pour les projets — le CLASSEUR, dont le projet n'est qu'un type) :
+   troisième passe du concile, six chapeaux, sur le classeur ET les lots → **A à quatre voix sur cinq**
+   (le classeur range et ne traite rien ; le lot traite, reste plat, la famille seule imbrique) ; je
+   RETIRE mon B (l'étape inter-participants est une étape du lot de l'expérimentation qui lit les axes,
+   lancer un ensemble est le « Tout lancer » d'un classeur). Domicile de l'avis, de la recherche sur les
+   autres outils et de la décision attendue : `WAMA_COLLABORATION §4.9`, bloc « Le CLASSEUR ».
 7. **Le report vers la source** (⑩.2 point 4) : une colonne déjà présente et IDENTIQUE n'est pas un
    conflit — l'utilisateur en est informé et on lui propose de ne pas la réécrire.
 8. **Le calcul est surtout CPU** : il faut paralléliser (plusieurs cœurs) dans WAMA. Mesuré : le
