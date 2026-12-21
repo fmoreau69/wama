@@ -1112,7 +1112,7 @@ def select_model(
     # Une tâche exercée en SECONDAIRE n'entre au tirage automatique qu'avec une NOTE pour elle
     # (2026-12-18, décision de Fabien) ; le choix manuel, lui, reste toujours permis (le select).
     if task:
-        models = _secondary_task_readings(models, task)
+        models = _secondary_task_readings(models, task, family=benchmark_family or '')
 
     if not models:
         logger.info(f"[model_selector] aucun modèle pour source={source} "
@@ -1168,7 +1168,7 @@ def _as_model(choice):
     return choice.model if isinstance(choice, TaskNote) else choice
 
 
-def _secondary_task_readings(models, task) -> list:
+def _secondary_task_readings(models, task, family: str = '') -> list:
     """Le lot d'un tirage de `task`, chaque modèle qui ne l'exerce qu'en SECONDAIRE vu par sa note
     pour elle (2026-12-18, décision de Fabien : « relier la mesure à chaque tâche »).
 
@@ -1182,7 +1182,9 @@ def _secondary_task_readings(models, task) -> list:
       • une MESURE WAMA sur les mêmes références qu'un modèle dont c'est la tâche principale
         (`internal_quality`, la population d'une échelle) : l'étage de la mesure interne le classe.
     Sans l'une ni l'autre, il sort du lot — le select le propose toujours, au choix de l'utilisateur.
-    Un modèle dont la tâche tirée est la PRINCIPALE, ou qui ne l'exerce pas, n'est pas touché."""
+    Un modèle dont la tâche tirée est la PRINCIPALE, ou qui ne l'exerce pas, n'est pas touché.
+    `family` : la famille d'épreuves du tirage (`benchmark_family`) — une mesure d'une SEULE famille
+    ne vaut que pour elle (décision B1 du 2026-12-21, `_measured_alongside`)."""
     from ..models import canonical_task, is_secondary_task
     from .benchmark_sync import TaskNote, task_note
 
@@ -1202,7 +1204,7 @@ def _secondary_task_readings(models, task) -> list:
         return models
     measured = _measured_alongside(
         [m.model_key for m in models if id(m) in secondary],
-        [m.model_key for m in models if own(m) in wanted])
+        [m.model_key for m in models if own(m) in wanted], family=family)
     out, unrated = [], []
     for m in models:
         tasks = secondary.get(id(m))
@@ -1222,20 +1224,24 @@ def _secondary_task_readings(models, task) -> list:
     return out
 
 
-def _measured_alongside(keys, principal_keys) -> set:
+def _measured_alongside(keys, principal_keys, family: str = '') -> set:
     """Parmi `keys`, ceux qu'une mesure WAMA range sur les MÊMES références (échelle et jeu,
-    `internal_quality.internal_scores`) qu'au moins un modèle de `principal_keys`."""
+    `internal_quality.internal_scores`) qu'au moins un modèle de `principal_keys`. Seules comptent
+    la ligne entière et la part de la famille du tirage : une ligne d'une SEULE famille (le banc du
+    code) ne fait pas entrer un modèle dans les tirages des autres (décision B1, revérification du
+    2026-12-21)."""
     if not keys or not principal_keys:
         return set()
     try:
         from .internal_quality import internal_scores
-        scores = internal_scores(list(keys) + list(principal_keys))
+        scores = internal_scores(list(keys) + list(principal_keys), family=family)
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return set()
 
     def groups(key):
-        return {(e['scale'], e['reference_set']) for e in scores.get(key) or ()}
+        return {(e['scale'], e['reference_set']) for e in scores.get(key) or ()
+                if e.get('family', '') in ('', family)}
 
     shared = set().union(*(groups(k) for k in principal_keys))
     return {k for k in keys if groups(k) & shared}

@@ -327,6 +327,26 @@ class PlacementTest(SimpleTestCase):
         self.assertEqual(['t.new'], [p.scenario.id for p in plan.placed])
         self.assertEqual(['t.old'], [p.scenario.id for p in plan.deferred])
 
+    def test_a_scenario_declared_last_closes_the_night(self):
+        """Revérification of 2026-12-21: the measures catch-up queues a bench that holds the GPU worker
+        up to the deadline — played in the middle, it would make every later gesture wait."""
+        from datetime import date
+        from unittest import mock
+        from wama.common.nightly_scenarios import register_scenarios
+        closing = nightly_tests.Scenario(id='t.closing', app='t', description='', stage='wired',
+                                         run=lambda ctx: (True, ''), last=True)
+        load = _scenario('t.load', stage='model_loaded', vram=4.0)
+        gesture = _scenario('t.gesture')
+        scenarios = [closing, load, gesture]
+        plan = self._plan(scenarios, {s.id: 1.0 for s in scenarios},
+                          {s.id: date(2026, 12, 1) for s in scenarios}, budget=60)[0]
+        self.assertEqual(['t.load', 't.gesture', 't.closing'], [p.scenario.id for p in plan.ordered()])
+        # The catch-up declares it, at its registration.
+        with mock.patch('wama.common.nightly_scenarios.register') as register:
+            register_scenarios()
+        declared = {c.kwargs['id']: c.kwargs for c in register.call_args_list if 'id' in c.kwargs}
+        self.assertTrue(declared['common.measures.catch_up'].get('last'))
+
     def test_what_does_not_fit_is_deferred_and_said_never_dropped(self):
         """At equal urgency the shortest goes first (more verdicts per minute) ; the other waits."""
         from datetime import date

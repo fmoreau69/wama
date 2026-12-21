@@ -241,8 +241,9 @@ class NightPlan:
     def ordered(self) -> list:
         """L'ordre de jeu : les chargements de modèles en tête (comme `select_scenarios`), puis ce
         qui occupe la carte, groupé — elle ne se vide qu'une fois —, puis le reste, dans l'ordre du
-        placement."""
-        return sorted(self.placed, key=lambda p: (p.scenario.stage != 'model_loaded',
+        placement ; ce qui se déclare joué en dernier (`Scenario.last`) ferme la nuit."""
+        return sorted(self.placed, key=lambda p: (getattr(p.scenario, 'last', False),
+                                                  p.scenario.stage != 'model_loaded',
                                                   not (p.scenario.vram_gb or 0) > 0))
 
 

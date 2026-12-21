@@ -56,6 +56,13 @@ class Command(BaseCommand):
             verdict = 'JOUABLE' if result['playable'] else f"écartée — {result['reason']}"
             self.stdout.write(f"[{n}/{len(todo)}] {task['id']} {task['test']} : {verdict} "
                               f"({result['seconds']} s)")
+        for task in [v for v in validated.values()
+                     if v.get('playable') and not v.get(code_bench.SCOPE_CHECKED)]:
+            validated[task['id']] = code_bench.recheck_scope(task)
+            code_bench._write_json(log, validated)
+            if not validated[task['id']]['playable']:
+                self.stdout.write(f"{task['id']} {task['test']} : écartée à la relecture — "
+                                  f"{validated[task['id']]['reason']}")
         from wama.model_manager.services.bench import benchmark_reference
         path = Path(benchmark_reference(code_bench.CODE_FIX_BENCHMARK))
         # TOUTES les tâches validées, pas seulement celles de la fenêtre du jour (revérification du

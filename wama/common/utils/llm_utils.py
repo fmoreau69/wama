@@ -14,6 +14,11 @@ logger = logging.getLogger(__name__)
 #: d'une panne : l'assistant le traite comme une réponse vide (un nouvel essai), pas comme une
 #: erreur — gpt-oss sur Albert range parfois son appel d'outil NATIF dans le raisonnement et
 #: rend un `content` vide (mesuré le 2026-10-10).
+#: Le même fait chez OLLAMA depuis le 2026-12-21 (revérification) : il rendait son propre texte,
+#: que ni l'assistant (`assistant_engine._llm_call`) ni `llm_gateway_check` ne reconnaissaient — une
+#: réponse vide d'un modèle LOCAL y finissait en erreur 502 au lieu d'un nouvel essai sans
+#: raisonnement. Mesuré le jour même : gemma4:12b raisonne jusqu'au bout de sa fenêtre
+#: (`done_reason: length`) et n'écrit rien. Le banc du code le lit aussi (`code_bench.spent_budget`).
 EMPTY_RESPONSE_ERROR = "LLM returned empty response"
 
 #: La température des tâches SANS réglage — mise en forme, résumé, cohérence, traduction de
@@ -511,7 +516,7 @@ def ollama_chat(
         text = reply.get("message", {}).get("content", "") or ""
         if not text.strip():
             logger.warning(f"[llm_utils] Ollama returned empty content for model={model}")
-            return None, "Ollama returned empty response"
+            return None, EMPTY_RESPONSE_ERROR
         return text.strip(), None
     except Exception as e:
         logger.error(f"[llm_utils] Ollama error: {e}")
@@ -546,7 +551,7 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
         logger.error(f"[llm_utils] Ollama error after {len(text)} characters: {error}")
         outcome['partial'] = text
         return None, error
-    return (text, None) if text else (None, "Ollama returned empty response")
+    return (text, None) if text else (None, EMPTY_RESPONSE_ERROR)
 
 
 def declared_llm_source(provider: str):

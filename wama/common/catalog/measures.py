@@ -491,10 +491,17 @@ def _enter_bench(model, eval_set: EvaluationSet, deadline=None) -> dict:
     # L'échéance n'est passée que si elle existe : un worker qui sert encore le code d'avant reçoit
     # alors l'appel qu'il connaît (installation, bouton).
     bounded = {'deadline': deadline.isoformat()} if deadline else {}
-    result = replay_bench_task.delay(eval_set.protocol, eval_set.benchmark, model.model_key,
-                                     eval_set.limit, eval_set.threshold, entry=eval_set.key,
-                                     **bounded)
+    # La trace AVANT l'envoi : un passage qui finit aussitôt (échéance proche) l'oublie
+    # (`forget_entry`) ; écrite après, elle le recouvrait et l'entrée attendait sept jours
+    # (revérification du 2026-12-21). Un envoi refusé se trace en échec.
     note_entry(model.model_key, eval_set.key)
+    try:
+        result = replay_bench_task.delay(eval_set.protocol, eval_set.benchmark, model.model_key,
+                                         eval_set.limit, eval_set.threshold, entry=eval_set.key,
+                                         **bounded)
+    except Exception as e:
+        note_entry(model.model_key, eval_set.key, f'{type(e).__name__}: {e}')
+        raise
     return {'queued': True, 'task_id': getattr(result, 'id', '')}
 
 
@@ -561,15 +568,20 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None) -> dict:
     cells = missing_cells(sets=sets)
     keys = sorted({c['model'] for c in cells if c['replayable'] and not c['pending']})
     entered, errors, touched = 0, [], []
-    for key in keys:
-        if entered >= budget:
-            break
-        result = enroll(key, limit=budget - entered, sets=sets, deadline=deadline)
-        if result.get('entered'):
-            touched.append(key)
-        entered += len(result.get('entered') or [])
-        errors += [f"{key} → {s['label']} : {s['error']}"
-                   for s in result.get('skipped') or [] if s.get('error')]
+    # Les ensembles joués la nuit seulement (`night_only`, le banc du code) en DERNIER : un passage y
+    # tient le worker GPU jusqu'à l'échéance, et les passages courts mis en file après lui partiraient
+    # trop tard, reportés nuit après nuit (revérification du 2026-12-21).
+    for group in ([s for s in sets if not s.night_only], [s for s in sets if s.night_only]):
+        for key in keys:
+            if entered >= budget or not group:
+                break
+            result = enroll(key, limit=budget - entered, sets=group, deadline=deadline)
+            if result.get('entered'):
+                touched.append(key)
+            entered += len(result.get('entered') or [])
+            errors += [f"{key} → {s['label']} : {s['error']}"
+                       for s in result.get('skipped') or [] if s.get('error')]
+    touched = list(dict.fromkeys(touched))
     replayable = sum(1 for c in cells if c['replayable'] and not c['pending'])
     return {'entered': entered, 'models': touched, 'errors': errors,
             'not_replayable': sorted({c['label'] for c in cells if not c['replayable']}),

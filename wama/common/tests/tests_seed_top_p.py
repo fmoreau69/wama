@@ -287,6 +287,19 @@ class TheCallSendsThemOnlyWhenSetTest(SimpleTestCase):
                          self._streamed(*said, {'done': True, 'done_reason': 'length'}))
         self.assertIn('500', self._streamed(status=500)[0][1])
 
+    def test_an_empty_ollama_answer_is_the_common_empty_answer(self):
+        """Revérification 2026-12-21: Ollama said its own text, that neither the assistant's retry
+        (`_llm_call`) nor `llm_gateway_check` read — a local model answering nothing ended in a 502."""
+        empty = ({'message': {'content': ''}}, {'done': True, 'done_reason': 'length'})
+        self.assertEqual((None, llm_utils.EMPTY_RESPONSE_ERROR), self._streamed(*empty)[0])
+        reply = mock.Mock(status_code=200, json=lambda: {'message': {'content': '  '}})
+        client = mock.MagicMock()
+        client.__enter__.return_value.post.return_value = reply
+        with mock.patch('httpx.Client', return_value=client), \
+                mock.patch(MEASURE, side_effect=lambda name, call, keep_alive=None: call()):
+            self.assertEqual((None, llm_utils.EMPTY_RESPONSE_ERROR),
+                             llm_utils.ollama_chat([{'role': 'user', 'content': 'x'}], model='m'))
+
     def _cloud_kwargs(self, provider, compatible):
         reply = mock.Mock()
         reply.choices = [mock.Mock(message=mock.Mock(content='ok', tool_calls=None))]

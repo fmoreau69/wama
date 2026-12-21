@@ -589,7 +589,10 @@ def register_scenarios():
              description="Mesures internes : les modèles installés entrent dans les lots et bancs "
                          "de leur tâche où ils manquent (au plus 20 entrées par nuit), bornées par "
                          "l'échéance de la campagne",
-             run=_run_measures_catch_up, timeout_s=300, criticality='high')
+             run=_run_measures_catch_up, timeout_s=300, criticality='high',
+             # Ce qu'il pose tient le worker GPU jusqu'à l'échéance (le banc du code) : il ferme la
+             # nuit, pour ne faire attendre aucun geste joué après lui (revérification du 2026-12-21).
+             last=True)
     register(id='common.tool_api.garde_fous', app='common', stage='wired',
              description='Chemins négatifs de la porte : gating, bornes de choix, garde MEDIA_ROOT (rollback)',
              run=_run_tool_api_garde_fous, timeout_s=120)

@@ -126,6 +126,29 @@ class BenchEntryTest(TestCase):
         self.assertTrue(ok)
         self.assertEqual(until.isoformat(), delay.call_args.kwargs['deadline'])
 
+    def test_the_night_benches_enter_last_and_an_entry_is_traced_before_it_is_sent(self):
+        """Revérification of 2026-12-21: a night bench holds the GPU worker up to the deadline — the
+        catch-up enters it AFTER every other set, or the short replays queued behind it would leave
+        too late, night after night. And the entry is traced BEFORE the send: a replay that ends at
+        once forgets it (`forget_entry`), a trace written after would have covered that."""
+        from dataclasses import replace
+        day = self._set()
+        night = replace(day, key='night_set', night_only='joué la nuit')
+        cells = [{'model': 'test:up-new', 'replayable': True, 'pending': False, 'failed': '',
+                  'label': s.label, 'set': s.key} for s in (night, day)]
+        seen = []
+        with mock.patch.object(measures, 'evaluation_sets', return_value=[night, day]), \
+                mock.patch.object(measures, 'missing_cells', return_value=cells), \
+                mock.patch.object(measures, 'enroll', side_effect=lambda k, **kw: seen.append(
+                    [s.key for s in kw['sets']]) or {'entered': [{}]}):
+            measures.catch_up(budget=5, deadline=mock.sentinel.deadline)
+        self.assertEqual([[day.key], ['night_set']], seen)
+        key = day.key
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay',
+                        side_effect=lambda *a, **kw: measures.forget_entry('test:up-new', key)):
+            measures.enroll('test:up-new')
+        self.assertIsNone(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+
     def test_a_replay_that_misses_its_night_is_resumed_the_next_one(self):
         """Gone after the deadline, or stopped before it with tasks left (`unfinished`) : the entry is
         forgotten, so the next night's catch-up enters it again — not seven days later."""

@@ -307,7 +307,24 @@ def validate_task(task: dict) -> dict:
     if not fixed:
         return {**task, 'playable': False, 'reason': 'garde rouge avec le vrai correctif',
                 'failure': fixed_output[-2000:], 'seconds': seconds}
-    return {**task, 'playable': True, 'failure': failure, 'seconds': seconds}
+    return {**task, 'playable': True, SCOPE_CHECKED: True, 'failure': failure, 'seconds': seconds}
+
+
+#: Marque d'une tâche jouable dont le périmètre a été lu par le rôle (`scope_refusal`).
+SCOPE_CHECKED = 'scope_checked'
+
+
+def recheck_scope(task: dict) -> dict:
+    """Le périmètre d'une tâche jouable validée AVANT que la validation ne le lise, relu par le rôle :
+    rend la tâche marquée, ou écartée s'il la refuse. Vécu le 2026-12-21 : `e417d16565dc`, validée la
+    veille, refusée à chaque tentative (un fichier au-delà du plafond du rôle) — en `error` pour TOUT
+    modèle, elle empêchait d'en ranger un seul."""
+    with DisposableTree(task['parent'], task['id']) as tree:
+        tree.put(task['sha'], task['test'])
+        refusal = scope_refusal(tree, task)
+    if refusal:
+        return {**task, 'playable': False, 'reason': f'périmètre refusé par le rôle task : {refusal}'}
+    return {**task, SCOPE_CHECKED: True}
 
 
 def build_reference(tasks: List[dict], path: Path) -> dict:
@@ -429,9 +446,46 @@ def _provider_and_model(model_key: str) -> tuple:
     return provider or '', name
 
 
+#: Le texte de l'exception de délai d'un appel, tel que `llm_utils.ollama_chat` le rend (`str(e)`).
+CALL_TIMEOUT = 'timed out'
+#: Les verdicts qui ne se gardent pas comme résultat : rejoués au passage suivant. `timeout` est
+#: gardé pour être REJOUÉ une fois (`bench_code_fix`) ; `error` ne l'est jamais.
+REPLAYED = ('error', 'timeout')
+
+
+def spent_budget(provider: str, log: str) -> str:
+    """Ce que le journal du rôle dit d'un appel qui n'a rien rendu, pour son fournisseur `provider` :
+    • `no_answer` — le modèle a répondu SANS texte (`EMPTY_RESPONSE_ERROR`) : un ÉCHEC DU MODÈLE,
+      comme une fenêtre qui ne lit pas la tâche (`window`) ; la règle de l'assistant et de
+      `llm_gateway_check.probe_outcome` (« répondu sans texte n'est pas une panne »). Sonde du
+      2026-12-21 : gemma4:12b, 37 tâches sur 37, `done_reason: length` — 12 342 jetons de
+      raisonnement, 0 de réponse ;
+    • `timeout` — le délai d'un appel à un modèle LOCAL (900 s, `run_task`) : il couvre aussi le
+      chargement et la file d'Ollama, donc une seule occurrence ne juge pas le modèle ; rejoué une
+      fois, le second délai le juge (`bench_code_fix`) ;
+    • '' — tout le reste, délai d'un DISTANT compris (une coupure du fournisseur) : une erreur.
+    Le préfixe `<fournisseur> : ` est celui de `role_utils.call_llm` : un relais (« X (relais de Y) »)
+    n'y répond jamais."""
+    from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
+    if f'{provider} : {EMPTY_RESPONSE_ERROR}' in log:
+        return 'no_answer'
+    if provider == 'ollama' and f'ollama : {CALL_TIMEOUT}' in log:
+        return 'timeout'
+    return ''
+
+
+def relayed(output: str) -> list:
+    """Les relais de la sortie du rôle (`role_utils.write_output`, clé `relayed`) : un AUTRE modèle a
+    répondu à la place du fournisseur saturé — la réponse n'est pas celle du modèle mesuré."""
+    try:
+        return json.loads((repo_root() / output).read_text(encoding='utf-8')).get('relayed') or []
+    except (OSError, ValueError):
+        return []
+
+
 def attempt_task(task: dict, model_key: str, user_id=None) -> dict:
-    """UN modèle sur UNE tâche, dans un arbre jetable — `{verdict: passed|failed|no_edit|window|error,
-    seconds, output, detail}`."""
+    """UN modèle sur UNE tâche, dans un arbre jetable — `{verdict: passed|failed|no_edit|window|
+    no_answer|timeout|error, seconds, output, detail}` (`spent_budget` pour les deux du milieu)."""
     start = time.perf_counter()
     root = repo_root()
     provider, model = _provider_and_model(model_key)
@@ -463,9 +517,13 @@ def attempt_task(task: dict, model_key: str, user_id=None) -> dict:
         log = (proposed.stdout or '') + (proposed.stderr or '')
         found = re.search(r'\[task\] → (\S+\.json)', log)
         if proposed.returncode or not found:
-            return {'verdict': 'error', 'detail': log[-1500:],
-                    'seconds': round(time.perf_counter() - start)}
+            return {'verdict': spent_budget(provider, log) or 'error',
+                    'detail': log[-1500:], 'seconds': round(time.perf_counter() - start)}
         output = found[1]
+        if relayed(output):
+            return {'verdict': 'error', 'output': output,
+                    'detail': f'relais : un autre modèle a répondu ({relayed(output)[-1]})',
+                    'seconds': round(time.perf_counter() - start)}
         if '[task] verdict : clean' not in log:
             return {'verdict': 'no_edit', 'output': output, 'detail': log[-1500:],
                     'seconds': round(time.perf_counter() - start)}
@@ -529,11 +587,16 @@ def released_on(entry) -> Optional[str]:
 def expected_seconds(done: dict, model_key: str) -> float:
     """La durée PRÉVUE d'une tentative : la médiane de celles de ce modèle déjà jouées, sinon de
     toutes, sinon le délai du rôle — la même règle que la campagne (« un scénario ne part que si sa
-    durée mesurée tient avant l'échéance », `nightly_tests.run_all`)."""
+    durée mesurée tient avant l'échéance », `nightly_tests.run_all`). Une tentative arrêtée avant
+    l'appel du modèle (`window` : la tâche ne tient pas dans sa fenêtre) ne prévoit rien — comptée,
+    elle tirait la médiane vers quelques secondes (revérification du 2026-12-21)."""
     from statistics import median
-    own = [float(r['seconds']) for r in (t.get(model_key) for t in done.values())
-           if r and r.get('seconds')]
-    every = [float(r['seconds']) for t in done.values() for r in t.values() if r.get('seconds')]
+
+    def timed(r):
+        return bool(r and r.get('seconds') and r.get('verdict') != 'window')
+
+    own = [float(r['seconds']) for r in (t.get(model_key) for t in done.values()) if timed(r)]
+    every = [float(r['seconds']) for t in done.values() for r in t.values() if timed(r)]
     return median(own or every) if (own or every) else float(ROLE_TIMEOUT_S)
 
 
@@ -559,12 +622,16 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
         result = (done.get(task['id']) or {}).get(entry.model_key)
         # Une ERREUR (le harnais, le fournisseur) n'est pas un résultat : jamais gardée, rejouée au
         # passage suivant (revérification du 2026-12-21 — gardée, elle empêchait à jamais de ranger).
-        if result is None or result.get('verdict') == 'error':
+        # Un DÉLAI local (`timeout`) est gardé pour être rejoué UNE fois : le second juge le modèle.
+        if result is None or result.get('verdict') in REPLAYED:
             if deadline is not None and (datetime.now(timezone.utc) + timedelta(
                     seconds=expected_seconds(_load_attempts(), entry.model_key)) > deadline):
                 unfinished += 1
                 continue
+            previous = result
             result = attempt_task(task, entry.model_key, user_id=getattr(user, 'pk', None))
+            if result['verdict'] == 'timeout' and (previous or {}).get('verdict') == 'timeout':
+                result = {**result, 'verdict': 'no_answer'}
             if result['verdict'] != 'error':
                 _save_attempt(task['id'], entry.model_key, result)
             logger.info('[code-fix] %s %s -> %s (%s s)', entry.model_key, task['id'],
@@ -572,9 +639,13 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
         verdicts[task['id']] = result['verdict']
         elapsed += float(result.get('seconds') or 0)
         per_item[task['id']] = [0 if result['verdict'] == 'passed' else 1, 1]
+    # Une tentative en ERREUR est une tâche encore à jouer : comptée avec les autres, l'entrée de la
+    # nuit est oubliée et reprise la suivante (revérification du 2026-12-21 : sinon, passage fini mais
+    # non rangé, l'entrée attendait `ENTRY_RETRY_DAYS` sans rien dire).
+    unfinished += sum(1 for v in verdicts.values() if v in REPLAYED)
     failed = sum(e for e, _n in per_item.values())
     rate = round(failed / len(per_item), 4) if per_item else None
-    if record and rate is not None and not unfinished and 'error' not in verdicts.values():
+    if record and rate is not None and not unfinished:
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
         from .bench import RECALL_APP

@@ -3659,6 +3659,54 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     exemples déclarés ? réussi/échoué), le chargement de `transcriber.asr_load`, l'essai de parole
     d'un backend proposé (`backend_proposals._smoke_speech`, un WER contre référence, garde-fou) :
     ce sont des contrôles, pas des mesures comparables ; en faire des ensembles reste à décider.
+  - **Le premier passage RANGÉ, le même jour** (Fabien : « lance le premier passage rangé du code ») —
+    référence validée : **37 tâches jouables sur 48** (`build_code_bench --limit 30`), puis **36 sur
+    49** après la relecture du périmètre (⑦ ci-dessous ; `58fb8763704e` écartée au même motif :
+    `batch_views.py` > 60 000 caractères). Le passage non
+    rangé de l'après-midi a montré pourquoi rien n'aurait jamais été rangé : gemma4:12b en `error` sur
+    37 tâches sur 37, qwen3.8 sur 7. Sonde d'un appel réel (gemma4:12b, tâche `5060491b2d3f`) :
+    `done_reason: length`, 15 306 jetons lus + 12 342 de RAISONNEMENT = la fenêtre d'appel (27 648),
+    0 caractère de réponse ; qwen3.8 atteignait le délai d'un appel du rôle (`run_task`, 900 s). Une
+    erreur n'étant jamais gardée, ces tâches se rejouaient à chaque passage. ✅ **Répondu SANS texte
+    est un échec du modèle, quel que soit le fournisseur** (`code_bench.spent_budget`, verdict
+    `no_answer`, gardé et rangé comme `window`) — la règle de l'assistant (`assistant_engine._llm_call`)
+    et de `llm_gateway_check.probe_outcome`. ✅ **Un DÉLAI local se rejoue une fois** (verdict
+    `timeout`, gardé, rejoué au passage suivant ; le second délai donne `no_answer`) : les 900 s d'un
+    appel couvrent aussi le chargement et la file d'Ollama, une seule occurrence ne juge pas le modèle.
+    Un délai DISTANT reste une `error` (une coupure du fournisseur), comme le délai d'un relais.
+    ✅ **Une réponse écrite par un RELAIS n'est pas celle du modèle mesuré** (`code_bench.relayed`, la
+    clé `relayed` de `role_utils.write_output`) : le rôle relaie un fournisseur saturé vers un autre
+    modèle (`role_utils._relay`) — le banc l'aurait crédité au modèle demandé ; c'est une `error`.
+    ⚠ Ces deux lectures reposent sur le TEXTE du journal du rôle (`<fournisseur> : <erreur>`,
+    `role_utils.call_llm`) : un changement de ce format les rend muettes — la garde le dirait.
+    Le budget lui-même (`ANSWER_TOKENS` = 8 192 jetons pour le raisonnement ET la réponse, délai de
+    900 s) est une CONDITION DE MESURE : le changer change ce que la note mesure, les tentatives
+    gardées ont été jouées sous lui. Le passage manuel est borné par le DÉBUT de la plage des tests
+    (`night_window`) : la nuit reprend ensuite par le rattrapage.
+    **Revérification du même jour (relecteur neuf), corrigé** : ① le rattrapage tenait le worker GPU
+    jusqu'à l'échéance AU MILIEU de la nuit — il la ferme désormais (`Scenario.last`, lu par
+    `NightPlan.ordered`), et les ensembles joués la nuit seulement y entrent APRÈS les autres
+    (`measures.catch_up`) ; ② un passage fini avec des erreurs n'était pas « inachevé » : l'entrée
+    attendait 7 jours — une erreur, comme un délai en attente, compte désormais à jouer ; ③ la trace
+    d'entrée s'écrivait APRÈS l'envoi et recouvrait l'oubli d'un passage aussitôt fini
+    (`_enter_bench`) ; ④ un seul message pour « répondu sans texte » : Ollama rend désormais
+    `EMPTY_RESPONSE_ERROR` (il rendait son propre texte, que l'assistant ne reconnaissait pas — une
+    réponse vide d'un modèle LOCAL y finissait en 502 au lieu d'un nouvel essai sans raisonnement, et
+    `llm_gateway_check` la comptait en panne) ; ⑤ B1 manquait au tirage d'une tâche SECONDAIRE
+    (`model_selector._measured_alongside` comparait toutes les parts de famille : un modèle mesuré sur
+    le seul code entrait dans tout tirage de génération de texte) — avant/après sur le catalogue réel :
+    168 tirages, 0 différence (aucune ligne mono-famille rangée à ce jour) ; ⑥ une tentative `window`
+    ne compte plus dans la durée prévue (`expected_seconds`) ; ⑦ la tâche `e417d16565dc` avait été
+    validée avant le contrôle du périmètre du rôle : refusée pour TOUT modèle
+    (`assistant_engine.py` > 60 000 caractères numérotés), elle aurait bloqué tout rangement —
+    `code_bench.recheck_scope`, rejoué par `build_code_bench` sur toute tâche jouable non relue.
+    Gardes : `CodeFixBenchTest` (budget, relais, délai rejoué, périmètre relu), `tests_measures`
+    (nuit en dernier, trace avant l'envoi), `tests_nightly_modes` (`last`), `tests_task_declared` (B1
+    au secondaire), `tests_seed_top_p` (réponse vide d'Ollama) — contre-épreuves rouges.
+    ⚠ **Consigné, non corrigé** : une tâche Celery au-delà du délai de visibilité (6 h) peut être
+    RE-LIVRÉE (`reference_tache_longue_redelivree`) — un second passage du même modèle jouerait alors
+    en parallèle, et `_save_attempt` n'a pas de verrou ; la borne de la nuit (≤ 6 h) l'évite
+    aujourd'hui, un passage manuel sans échéance non.
   ⏳ le manifeste `dataset` des
   tâches (①, la lecture `datasets.seen_in_training`) : la référence porte ses dates, pas encore de
   manifeste. Cadrage d'origine (2026-12-20) : **Mesuré** sur

@@ -859,6 +859,65 @@ class CodeFixBenchTest(TestCase):
         self.assertTrue(ResultEvaluation.objects.filter(model_key='ilaas:m').exists())
         self.assertEqual(600.0, cb.expected_seconds(attempts, 'other:model'), 'the others, else')
         self.assertEqual(float(cb.ROLE_TIMEOUT_S), cb.expected_seconds({}, 'ilaas:m'))
+        # A task stopped before the call (`window`) foresees nothing (revérification 2026-12-21).
+        attempts['t2'] = {'ilaas:m': {'verdict': 'window', 'seconds': 2}}
+        self.assertEqual(600.0, cb.expected_seconds(attempts, 'ilaas:m'))
+
+    def test_a_task_validated_before_the_scope_check_is_checked_again(self):
+        """Revérification 2026-12-21: e417d16565dc was validated before the role's scope was checked —
+        the role refused it for every model (`assistant_engine.py` > 60 000 numbered characters), an
+        error that blocked any recording. Re-read, a refused task leaves the playable ones."""
+        from wama.model_manager.services import code_bench as cb
+        task = {'id': 't1', 'parent': 'p', 'sha': 's', 'test': 'wama/a/tests/tests_x.py', 'playable': True}
+        tree = mock.MagicMock()
+        tree.__enter__.return_value = tree
+        with mock.patch.object(cb, 'DisposableTree', return_value=tree), \
+                mock.patch.object(cb, 'scope_refusal', return_value='x.py fait 124104 caractères'):
+            refused = cb.recheck_scope(task)
+        with mock.patch.object(cb, 'DisposableTree', return_value=tree), \
+                mock.patch.object(cb, 'scope_refusal', return_value=''):
+            kept = cb.recheck_scope(task)
+        self.assertFalse(refused['playable'])
+        self.assertIn('124104', refused['reason'])
+        self.assertEqual((True, True), (kept['playable'], kept[cb.SCOPE_CHECKED]))
+
+    def test_a_local_timeout_is_replayed_once_and_an_error_leaves_the_pass_unfinished(self):
+        """Revérification 2026-12-21: a local timeout also covers the load and Ollama's queue — kept as
+        `timeout`, replayed at the next pass, and only a SECOND one fails the model. Until then, like
+        an error, the task is still to play: the pass is unfinished, so the night entry is forgotten
+        and resumed (an unfinished-but-ended pass waited `ENTRY_RETRY_DAYS`)."""
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import code_bench as cb
+        sample = self._reference()
+        entry = mock.Mock(model_key='ollama:m', pk=7, execution='local', benchmark_meta={})
+        attempts = {'t1': {'ollama:m': {'verdict': 'passed', 'seconds': 10}},
+                    't2': {'ollama:m': {'verdict': 'failed', 'seconds': 10}}}
+        saved = {}
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, '_save_attempt', side_effect=lambda t, m, r: saved.update({t: r})), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch.object(cb, 'attempt_task', return_value={'verdict': 'timeout', 'seconds': 900}):
+            first = cb.bench_code_fix(entry, sample, record=True)
+        self.assertEqual(('timeout', 1), (saved['t3']['verdict'], first['unfinished']))
+        self.assertFalse(ResultEvaluation.objects.exists(), 'a pending timeout is never recorded')
+        attempts['t3'] = {'ollama:m': saved['t3']}
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, '_save_attempt', side_effect=lambda t, m, r: saved.update({t: r})), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch.object(cb, 'attempt_task', return_value={'verdict': 'timeout', 'seconds': 900}):
+            second = cb.bench_code_fix(entry, sample, record=True)
+        self.assertEqual(('no_answer', 0), (saved['t3']['verdict'], second['unfinished']))
+        self.assertTrue(ResultEvaluation.objects.filter(model_key='ollama:m').exists())
+        # An error is still to play: counted unfinished, never recorded.
+        ResultEvaluation.objects.all().delete()
+        attempts['t3'] = {}
+        with mock.patch.object(cb, '_load_attempts', return_value=attempts), \
+                mock.patch.object(cb, '_save_attempt'), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch.object(cb, 'attempt_task', return_value={'verdict': 'error', 'seconds': 1}):
+            third = cb.bench_code_fix(entry, sample, record=True)
+        self.assertEqual(1, third['unfinished'])
+        self.assertFalse(ResultEvaluation.objects.exists())
 
     def test_a_guard_that_did_not_run_is_an_error_of_the_harness_not_of_the_model(self):
         from wama.model_manager.services import code_bench as cb
@@ -943,6 +1002,51 @@ class CodeFixBenchTest(TestCase):
         run.assert_not_called()
         self.assertEqual('window', per_item['verdict'])
 
+    def test_a_spent_budget_fails_a_local_model_and_a_relayed_answer_is_no_ones(self):
+        """2026-12-21 probe : gemma4:12b thought to the end of its window and answered nothing, on 37
+        tasks out of 37 ; qwen3.8 reached the role's delay on 5. As errors they were replayed at every
+        pass and the model could never be ranked : a local model that spends its budget FAILS. A remote
+        timeout stays an error (a provider cut), and an answer written by a RELAY (`role_utils._relay`)
+        is not the measured model's — an error, never credited to it."""
+        import subprocess
+
+        from wama.model_manager.services import code_bench as cb
+        root = Path(tempfile.mkdtemp(prefix='wama_test_code_fix_relay_'))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / 'out.json').write_text(json.dumps({'relayed': [{'model': 'other'}]}), encoding='utf-8')
+        task = {'id': 't1', 'parent': 'p', 'code': ['wama/a/x.py'], 'test': 'wama/a/tests/tests_x.py', 'sha': 's'}
+        tree = mock.MagicMock()
+        tree.__enter__.return_value = tree
+
+        def attempt(model_key, returncode, log):
+            done = subprocess.CompletedProcess([], returncode, stdout=log, stderr='')
+            with mock.patch.object(cb, 'DisposableTree', return_value=tree), \
+                    mock.patch.object(cb, 'shown_scope', return_value=['wama/a/x.py']), \
+                    mock.patch.object(cb, 'role_context', return_value=(1000, '')), \
+                    mock.patch.object(cb, 'window_for', return_value=(0, '')), \
+                    mock.patch.object(cb.subprocess, 'run', return_value=done), \
+                    mock.patch.object(cb, 'repo_root', return_value=root):
+                return cb.attempt_task(task, model_key)['verdict']
+
+        from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
+        # Answered WITHOUT text is the model's, whatever the provider — the rule of the assistant and
+        # of `llm_gateway_check.probe_outcome` (revérification 2026-12-21: one constant, not two).
+        self.assertEqual('no_answer', attempt('ollama:m', 1, f'RuntimeError: ollama : {EMPTY_RESPONSE_ERROR}'))
+        self.assertEqual('no_answer', attempt('ilaas:m', 1, f'RuntimeError: ilaas : {EMPTY_RESPONSE_ERROR}'))
+        # A local timeout also covers the load and Ollama's queue: kept to be replayed once.
+        self.assertEqual('timeout', attempt('ollama:m', 1, 'RuntimeError: ollama : timed out'))
+        self.assertEqual('error', attempt('ilaas:m', 1, 'RuntimeError: ilaas : timed out'),
+                         'a remote timeout may be a provider cut')
+        relay_cut = '[role_utils] ilaas sature — relais UNE fois : ollama:x\nRuntimeError: ollama : timed out'
+        self.assertEqual('error', attempt('ilaas:m', 1, relay_cut),
+                         "the local relay of a remote model spent ITS budget, not the remote model's")
+        relay_empty = f'RuntimeError: ollama (relais de ilaas) : {EMPTY_RESPONSE_ERROR}'
+        self.assertEqual('error', attempt('ilaas:m', 1, relay_empty), 'a relay answered, not the model')
+        self.assertEqual('error', attempt('ollama:m', 1, 'Traceback : database is locked'),
+                         'anything else stays the harness')
+        self.assertEqual('error', attempt('ilaas:m', 0, '[task] → out.json\n[task] verdict : clean'),
+                         'a relayed answer is not the measured model')
+
     def test_a_reference_whose_tasks_change_is_not_rewritten_under_the_same_name(self):
         """Rebuilt a month later, the sliding window gave other tasks under the same name : models ranked
         on the old one no longer compare (revérification 2026-12-21). Every task validated stays."""
@@ -963,10 +1067,14 @@ class CodeFixBenchTest(TestCase):
         with override_settings(BASE_DIR=base), \
                 mock.patch.object(cb, 'candidate_tasks', return_value=[new]), \
                 mock.patch.object(cb, 'validate_task', return_value=new), \
+                mock.patch.object(cb, 'recheck_scope',
+                                  side_effect=lambda t: {**t, cb.SCOPE_CHECKED: True}) as recheck, \
                 mock.patch('wama.model_manager.services.bench.benchmark_reference', return_value=reference):
             out = StringIO()
             call_command('build_code_bench', stdout=out)
             self.assertIn('non réécrite', out.getvalue())
+            # A task validated before the scope check is read again, once (revérification 2026-12-21).
+            self.assertEqual(['t0', 't4'], sorted(c.args[0]['id'] for c in recheck.call_args_list))
             with open(reference, encoding='utf-8') as f:
                 self.assertEqual(['t1', 't2', 't3'], [t['id'] for t in json.load(f)['tasks']])
             call_command('build_code_bench', rewrite=True, stdout=StringIO())

@@ -89,6 +89,10 @@ class Scenario:
     #: `nightly_plan.scenario_criticality` (2026-12-15, `WAMA_VERIFICATION §12.4`) — même règle :
     #: ne la déclarer que pour s'écarter, avec la raison.
     criticality: Optional[str] = None
+    #: Joué APRÈS tous les autres (`NightPlan.ordered`) : il met en file un travail qui tient le worker
+    #: GPU jusqu'à l'échéance de la campagne (le rattrapage des mesures et son banc du code, C8 —
+    #: revérification du 2026-12-21) ; joué au milieu, il ferait attendre les gestes suivants.
+    last: bool = False
 
 
 @dataclass

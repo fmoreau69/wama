@@ -189,3 +189,14 @@ class SecondaryTaskSelectAndDrawTest(TestCase):
                         return_value=scores):
             kept = model_selector._secondary_task_readings(self._rows(), 'ocr')
         self.assertNotIn('ollama:seer', {m.model_key for m in kept})
+        # B1 (2026-12-21): a measure of ONE family (the code bench) admits the model to the draws of
+        # that family only — never to every draw of the task.
+        scores = {'reader:ocr-a': [{'scale': 'internal_ocr', 'reference_set': 'r1', 'family': 'printed'}],
+                  'ollama:seer': [{'scale': 'internal_ocr', 'reference_set': 'r1', 'family': 'printed'}]}
+        with mock.patch('wama.model_manager.services.internal_quality.internal_scores',
+                        return_value=scores) as read:
+            whole = model_selector._secondary_task_readings(self._rows(), 'ocr')
+            printed = model_selector._secondary_task_readings(self._rows(), 'ocr', family='printed')
+        self.assertNotIn('ollama:seer', {m.model_key for m in whole})
+        self.assertIn('ollama:seer', {m.model_key for m in printed})
+        self.assertEqual('printed', read.call_args.kwargs['family'], 'the family parts are asked for')
