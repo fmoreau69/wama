@@ -9,6 +9,9 @@ floutage ») :
   • `detect` — « Détection » : le média → ses DÉTECTIONS (document `detections`, type de donnée
     commun) — choix du ou des modèles (couverture des classes), YOLO ou SAM3, boîtes et contours.
     C'est le process coûteux (GPU, la durée d'une vidéo).
+  • `best_version` — « Meilleure version » (2026-12-21, le plan d'essais) : sur une card qui tient
+    PLUSIEURS détecteurs, ses variations détectent et elle réunit leurs détections — l'étape COMMUNE
+    de fusion (`common/services/fusion_process`), qui tire l'union du type « détections ».
   • `blur`   — « Floutage » : le média réécrit depuis ses détections — intensité, contour
     progressif, agrandissement de la zone, interpolation des trous d'une piste. Aucun modèle.
   • `output` — le format et la qualité de sortie (process COMMUN, `output_process`) : le
@@ -68,6 +71,20 @@ register(FunctionSpec(
             PortSpec('detections', 'detections', description="Ce qu'il faut flouter.")],
     outputs=[PortSpec('native', 'video', description="Le média flouté, tel que le floutage "
                                                      "l'écrit.")]))
+
+register(FunctionSpec(
+    key='anonymizer.best_version', name='Anonymizer — meilleure version',
+    description="Réunit les détections des variations de la card (plan d'essais : plusieurs "
+                "détecteurs sur le même média) : anonymiser, c'est ne rien rater — tout ce qu'un "
+                "détecteur a vu reste, suivi en commun sur l'union. Brique commune : "
+                "`common/services/fusion_process.fusion_step`, la même union que l'ensemble de "
+                "détecteurs d'une card (`detection_ensemble.union_of_versions`).",
+    category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
+    tags=['image', 'video', 'detection', 'fusion'],
+    inputs=[PortSpec('detections', 'detections', cardinality='many',
+                     description="Les détections des variations actives.")],
+    outputs=[PortSpec('detections', 'detections',
+                      description="Leur union, frame par frame (boîte, contour, piste).")]))
 
 register(FunctionSpec(
     key='anonymizer.output', name='Anonymizer — réglages de sortie',
@@ -140,6 +157,8 @@ DETECT_WATCHED = ('file',)
 BLUR_WATCHED = ('detection_corrections',)
 
 from wama.common.services.ocr_process import OCR_KEY, OCR_LABEL  # noqa: E402
+from wama.common.services.fusion_process import FUSION_KEY, FUSION_LABEL  # noqa: E402
+from wama.common.utils.auto_model import single_value  # noqa: E402
 
 #: La COUPE de la vidéo (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : la détection n'analyse que
 #: les plages gardées (ses détections restent datées sur la source, l'axe de l'aperçu), le floutage
@@ -148,15 +167,24 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('detect', label='Détection', watched=DETECT_WATCHED, gpu=True, share=7,
                 outputs=('detections_file',), eta='anonymizer.tasks:anonymizer_eta_key_size',
                 domains=MEDIA_DOMAINS, cut_inputs=('work_file',)),
+    # La MEILLEURE VERSION (2026-12-21, `WAMA_QUALITE §10.12.1`, plan d'essais porté comme au
+    # Transcriber) : sur une card qui tient plusieurs détecteurs, ses variations DÉTECTENT, elle réunit
+    # leurs détections (`fuses_variations` : n'a lieu que sur elle ; elle et son aval — qualification,
+    # floutage, sortie — ne sont jamais joués par une variation). L'union est rangée là où la détection
+    # range les siennes (`detections_file`) : l'aval la lit comme le plus proche amont qui en rend.
+    ProcessSpec(FUSION_KEY, label=FUSION_LABEL, depends_on=('detect',), fuses_variations=True,
+                share=1, outputs=('detections_file',), domains=MEDIA_DOMAINS),
     # La QUALIFICATION (2026-11-24, `ROADMAP §17quater` B) : optionnelle, à interrupteur. Le
     # floutage lit le PLUS PROCHE amont qui rend des détections (`upstream_output`) : les objets
-    # qualifiés quand elle a lieu, ceux de la détection sinon.
-    ProcessSpec('qualify', label='Qualification', depends_on=('detect',), degree='optional',
+    # qualifiés quand elle a lieu, ceux de la meilleure version sur la source d'un plan d'essais,
+    # ceux de la détection sinon.
+    ProcessSpec('qualify', label='Qualification', depends_on=('detect', FUSION_KEY), degree='optional',
                 toggle='qualify_objects', gpu=True, share=2, outputs=('qualified_file',),
                 eta='anonymizer.tasks:qualify_eta', domains=MEDIA_DOMAINS),
     # L'INTENSITÉ du flou peut varier dans le temps (2026-12-06, `ROUTE §10.7.15` ①) : le floutage
     # la lit à chaque image (`ctx.setting_at`).
-    ProcessSpec('blur', label='Floutage', depends_on=('detect', 'qualify'), watched=BLUR_WATCHED,
+    ProcessSpec('blur', label='Floutage', depends_on=('detect', FUSION_KEY, 'qualify'),
+                watched=BLUR_WATCHED,
                 share=3,
                 outputs=('output_file',), eta='anonymizer.tasks:blur_eta',
                 domains=MEDIA_DOMAINS, cut_inputs=('work_file',),
@@ -173,7 +201,9 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('occult_text', label='Occultation', depends_on=('detect_text',),
                 watched=BLUR_WATCHED, share=1, outputs=('output_file',), domains=DOCUMENT_DOMAINS,
                 eta='anonymizer.tasks:occult_text_eta'),
-), label='Anonymizer — détection, floutage, réglages de sortie ; document : OCR, détection et '
-         'occultation des données personnelles',
+), label='Anonymizer — détection, meilleure version, floutage, réglages de sortie ; document : OCR, '
+         'détection et occultation des données personnelles',
    source_ref='anonymizer.function_specs:PIPELINE',
-   model_of=lambda media: media.model_to_use or 'auto')
+   # Plusieurs détecteurs (une liste, 2026-12-21) ne sont pas UN modèle : chacun se lit sur la
+   # variation qui le porte (`single_value`, la règle du Transcriber).
+   model_of=lambda media: single_value(media.model_to_use) or 'auto')

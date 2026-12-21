@@ -4,11 +4,26 @@
     "links": [
       {
         "from": "detect",
+        "to": "best_version",
+        "to_port": null
+      },
+      {
+        "from": "detect",
+        "to": "qualify",
+        "to_port": null
+      },
+      {
+        "from": "best_version",
         "to": "qualify",
         "to_port": null
       },
       {
         "from": "detect",
+        "to": "blur",
+        "to_port": null
+      },
+      {
+        "from": "best_version",
         "to": "blur",
         "to_port": null
       },
@@ -66,6 +81,26 @@
             "use_segmentation",
             "file"
           ]
+        }
+      },
+      {
+        "app": null,
+        "function": "anonymizer.best_version",
+        "id": "best_version",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "degree": "required",
+          "domains": [
+            "image_video"
+          ],
+          "fuses_variations": true,
+          "gpu": false,
+          "label": "Meilleure version",
+          "outputs": [
+            "detections_file"
+          ],
+          "watched": []
         }
       },
       {
@@ -235,7 +270,7 @@
   "description": "Pipeline déclaré en code : chaque process est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "anonymizer",
   "manifest_kind": "pipeline",
-  "name": "Anonymizer — détection, floutage, réglages de sortie ; document : OCR, détection et occultation des données personnelles (7 process)",
+  "name": "Anonymizer — détection, meilleure version, floutage, réglages de sortie ; document : OCR, détection et occultation des données personnelles (8 process)",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",

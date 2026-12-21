@@ -4,7 +4,8 @@ D'où ça vient : le plan d'essais (`WAMA_QUALITE §10.12.1` points 6-7, marche 
 lot, `ROUTE §10.6` 4.5) et deux décisions de Fabien :
   • 2026-12-09 — « combinaison et fusion ne font qu'UN : une étape commune de fusion à partir des
     résultats de plusieurs modèles, que chaque app décline par option (vote horodaté pour un texte,
-    union de détections pour l'Anonymizer) » ;
+    union de détections pour l'Anonymizer) » — l'union est inscrite le 2026-12-21, et l'Anonymizer
+    porté au plan d'essais le même jour (« Ok pour les étapes (a) et (b) ») ;
   • 2026-12-21 — « un mécanisme unifié qui tire les fonctions adaptées selon l'usage déclaré », pas
     des fonctions dispersées ; une seule étape qui appelle la sous-fonction adaptée.
 
@@ -25,11 +26,14 @@ de son pipeline (`ProcessSpec(FUSION_KEY, fuses_variations=True, …)`) :
 
 CE QUE LA BRIQUE TIENT, pour toute app :
   • les MEMBRES — les variations actives réussies, la moins isolée d'abord, la trop isolée écartée
-    (`batch_plan.fusion_members`) ; leur résultat lu par la déclaration d'évaluation de l'app
-    (`EvaluationSpec`, sa surface ; pour un texte horodaté, `result_segments`) — aucune seconde
+    (`batch_plan.fusion_members`) ; leur résultat lu par ce que l'app déclare déjà (`_reader`) — sa
+    déclaration d'évaluation pour un texte horodaté (`EvaluationSpec.result_segments`), le port de
+    sortie de l'amont de la fusion pour un document typé (des détections) : aucune seconde
     déclaration de lecture ;
-  • la SOUS-FONCTION du type de donnée, et la forme commune de son analyse (passages, statuts,
-    accord mot à mot, alternatives — `wama_data/functions/fusion/versions`) ;
+  • la SOUS-FONCTION du type de donnée, et la forme commune de son analyse — pour un texte, passages,
+    statuts, accord mot à mot, alternatives (`wama_data/functions/fusion/versions`) ; pour des
+    détections, l'UNION (`detection_ensemble.union_of_versions`, inscrite par le substrat, la même
+    que l'ensemble de détecteurs d'une card) ;
   • les ALTERNATIVES devenues propositions (`text_proposals`, source `variation`), l'analyse
     entière rangée en fichier (`output_ref` de sa ligne), le libellé, l'empreinte.
 CE QUE L'APP DIT : comment GARDER la meilleure version sur sa card (`keep(item, fused, members,
@@ -76,15 +80,34 @@ def fusion_method(kind: str, method: str = ''):
     return next(iter(found.values()))
 
 
+#: Les clés de l'analyse qui sont le RÉSULTAT fusionné lui-même — gardé sur la card par l'app
+#: (`keep`), jamais recopié dans le fichier d'analyse : le texte horodaté d'un vote, le document d'une
+#: union de détections.
+_RESULT_KEYS = ('segments', 'text', 'document')
+
+
 def _reader(surface: str, kind: str):
-    """Comment lire le résultat d'une card de `surface` en `kind` : la déclaration d'évaluation de
-    l'app, qui le dit déjà pour mesurer et comparer ses cards (`EvaluationSpec`)."""
+    """Comment lire le résultat d'une card de `surface` en `kind` — ce que l'app DÉCLARE déjà, jamais une
+    seconde déclaration de lecture :
+      • un texte horodaté : sa déclaration d'évaluation, qui le lit pour mesurer et comparer ses cards
+        (`EvaluationSpec.result_segments`) ;
+      • un document typé (des détections) : la sortie de ce type que l'étape de fusion LIT de son amont
+        dans le pipeline déclaré (`AppPipeline.upstream_output`, le port de sortie du `FunctionSpec`),
+        par le lecteur commun du type (`process_runs.typed_output`)."""
     from wama.common.services.result_evaluation import evaluation_spec
     spec = evaluation_spec(surface)
     if kind == DataType.SEGMENTS and spec is not None and spec.result_segments is not None:
         return spec.result_segments
+    from wama.common.services.process_pipeline import app_pipeline
+    from wama.common.services.process_runs import TYPED_OUTPUTS, typed_output
+    pipeline = app_pipeline(surface)
+    if (kind in TYPED_OUTPUTS and pipeline is not None
+            and FUSION_KEY in {declared.key for declared in pipeline.specs}
+            and any(pipeline.output_type(pipeline.spec(up)) == kind
+                    for up in pipeline.spec(FUSION_KEY).depends_on)):
+        return lambda card: typed_output(kind, pipeline.upstream_output(card, FUSION_KEY, kind))
     raise LookupError(f"fusion : « {surface} » ne déclare pas comment lire un résultat de type "
-                      f"« {kind} » (`EvaluationSpec`)")
+                      f"« {kind} » (`EvaluationSpec`, ou un amont de « {FUSION_KEY} » qui le rend)")
 
 
 def fusion_analysis(item) -> dict:
@@ -169,7 +192,13 @@ def proposals_of(passages: list, names: dict) -> list:
 
 
 def fused_label(fused: dict, members: int, set_aside: int) -> str:
-    """Le libellé de la ligne : les versions fusionnées et, par niveau d'accord, les passages."""
+    """Le libellé de la ligne : les versions fusionnées et, pour un texte, ses passages par niveau
+    d'accord — pour un autre type, ce que sa sous-fonction en dit (`summary`)."""
+    if fused.get('passages') is None:
+        parts = [f"{members} versions"] + ([fused['summary']] if fused.get('summary') else [])
+        if set_aside:
+            parts.append(f"{set_aside} écartée(s)")
+        return ', '.join(parts)
     levels = fused.get('levels') or {}
     counts = fused.get('counts') or {}
     from wama_data.functions.fusion.versions import AGREEMENT, ATTENTION, DIVERGENCE, UNTRANSCRIBED
@@ -217,7 +246,7 @@ def fusion_step(keep, *, kind: str = DataType.SEGMENTS, method: str = ''):
                        'members': names, 'set_aside': set_aside,
                        'missing': {str(c.pk): role_label(c.derived_role) for c in members['missing']},
                        'isolation': {str(pk): value for pk, value in members['isolation'].items()},
-                       **{key: value for key, value in fused.items() if key not in ('segments', 'text')}},
+                       **{key: value for key, value in fused.items() if key not in _RESULT_KEYS}},
                       handle, ensure_ascii=False, indent=1)
         label = fused_label(fused, len(voting), len(set_aside))
         ctx.console(f"Meilleure version — {label} ✓")
@@ -225,8 +254,9 @@ def fusion_step(keep, *, kind: str = DataType.SEGMENTS, method: str = ''):
         # L'empreinte de ce que la card porte désormais — celle que l'app rend (elle sait relire sa
         # card), sinon celle du résultat fusionné : c'est elle qui périme l'aval quand la meilleure
         # version change.
+        result = next((fused[key] for key in _RESULT_KEYS if key in fused and key != 'text'), fused)
         return {'label': label, 'output_ref': rel, **kept, 'output_fingerprint': kept.get(
             'output_fingerprint') or hashlib.sha256(json.dumps(
-                fused.get('segments', fused), sort_keys=True, default=str).encode('utf-8')).hexdigest()[:16]}
+                result, sort_keys=True, default=str).encode('utf-8')).hexdigest()[:16]}
 
     return step

@@ -988,13 +988,18 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                 url = reverse(f'{app}:batch_download', args=[lot.pk])
                 menu = lot_menu(app, url, list(batch_elements(lot, model)), False)
                 values = [e['value'] for e in menu]
-                self.assertEqual(['content:all', 'content:inputs'], values[:2], values)
+                # The contents come after the archive formats the app DECLARES (`lot_menu` : « les
+                # formats de l'archive ZIP, puis… ») — the Transcriber declares some, and carries
+                # derived cards since 2026-12-21 (plan d'essais) : this test met it then.
+                contents = [e for e in menu if str(e['value']).startswith('content:')]
+                self.assertEqual(['content:all', 'content:inputs'],
+                                 [e['value'] for e in contents][:2], values)
                 self.assertNotIn('zip', values, 'no card has a result : no empty archive offered')
                 # The assistant is given the same choices (`get_batch_result`, read by the API too).
                 from wama import tool_api
                 from wama.common.utils.detail_registry import DetailRegistry
                 told = tool_api.get_batch_result(account, DetailRegistry.surface_of(model), lot.pk)
-                self.assertEqual([e['url'] for e in menu[:2]],
+                self.assertEqual([e['url'] for e in contents[:2]],
                                  [c['download_url'] for c in told.get('contents', [])][:2], told)
                 self.client.force_login(account)
 

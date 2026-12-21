@@ -127,6 +127,102 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
                          process_runs.line(self.media, 'detect').output_ref)
         self.assertEqual([], self.media.native_outputs, 'nothing transformed : a single file')
 
+    def _variations(self, keys, boxes):
+        """The plan d'essais of the card : it holds `keys`, each a variation that DETECTED `box`."""
+        from wama.common.utils.derived_cards import variation_role
+        Media.objects.filter(pk=self.media.pk).update(model_to_use=keys)
+        self.media.refresh_from_db()
+        folder = app_media_dir('anonymizer', self.user.id, 'output')
+        os.makedirs(os.path.join(self.root, folder), exist_ok=True)
+        cards = []
+        for key, box in zip(keys, boxes):
+            card = Media.objects.create(
+                user=self.user, file_ext='.png', status='SUCCESS', classes2blur=['face'],
+                target_mode='classes', model_to_use=key, derived_from=self.media,
+                derived_role=variation_role(key, []), file=self.media.file.name)
+            rel = f'{folder}/variation_{card.pk}_detections.json'
+            detections.write(os.path.join(self.root, rel), _document(box=box))
+            Media.objects.filter(pk=card.pk).update(detections_file=rel)
+            card.refresh_from_db()
+            cards.append(card)
+        return cards
+
+    def test_the_best_version_joins_what_the_variations_detected(self):
+        """2026-12-21 (Fabien : « Ok pour les étapes (a) et (b) pour aligner le fonctionnement de
+        l'Anonymizer ») — the plan d'essais of the Transcriber, carried here : the card that holds
+        SEVERAL detectors carries the UNION of what its variations detected (the common fusion step
+        draws the union registered for the « detections » type), kept where the detection keeps its
+        own ; the analysis is the file of its line. Only the detection varies ; the fusion and its
+        downstream (qualification, blur, output) take place on that card, never on a variation."""
+        import json
+        from types import SimpleNamespace
+        from wama.anonymizer.function_specs import PIPELINE
+        from wama.common.services.batch_plan import variation_steps
+        from wama.common.services.fusion_process import FUSION_KEY
+        from wama.common.utils.derived_cards import variation_parts
+        keys = ['anonymizer:yolo:a.pt', 'anonymizer:yolo:b.pt']
+        cards = self._variations(keys, ([8, 8, 40, 40], [44, 44, 60, 60]))
+        self.assertEqual(keys, self.media.model_to_use, 'several detectors, kept at the same place')
+        self.assertEqual([c.derived_role for c in cards], [role for role, _ in variation_parts(self.media)],
+                         'the variations the launch derives are these ones')
+        self.assertEqual({'detect'}, variation_steps(PIPELINE, self.media), 'only the detection varies')
+        folder = app_media_dir('anonymizer', self.user.id, 'output')
+
+        def place(ext, nature=None, source_name=None, model=None, **_kw):
+            rel = f'{folder}/street_{nature}_{model or "line"}{ext}'
+            return rel, os.path.join(self.root, rel)
+        ctx = SimpleNamespace(output_place=place, progress=lambda *a, **k: None,
+                              console=lambda *a, **k: None, app_id='anonymizer')
+        out = tasks.PROCESSES[FUSION_KEY](self.media, ctx)
+        union = out['fields']['detections_file']
+        self.assertEqual(f'{folder}/street_detections_union.json', union)
+        doc = detections.read(os.path.join(self.root, union))
+        self.assertEqual(2, detections.count(doc), 'what each detector saw stays')
+        with open(os.path.join(self.root, out['output_ref']), encoding='utf-8') as handle:
+            analysis = json.load(handle)
+        self.assertEqual(('detections', 'union'), (analysis['kind'], analysis['method']))
+        self.assertEqual(sorted(str(c.pk) for c in cards), sorted(analysis['members']))
+        self.assertEqual({str(c.pk): 1 for c in cards}, analysis['by_version'])
+        self.assertNotIn('document', analysis, 'the union is kept on the card, not copied')
+        self.assertEqual('2 versions, 2 détection(s) réunie(s)', out['label'])
+        # Downstream reads the union, as the nearest upstream that renders detections.
+        Media.objects.filter(pk=self.media.pk).update(detections_file=union)
+        self.media.refresh_from_db()
+        self.assertEqual(union, PIPELINE.upstream_output(self.media, 'blur', 'detections'))
+        # The blur READS the fusion itself : a new union makes it stale, even when the
+        # qualification (its other upstream) does not take place, as on this card by classes.
+        from wama.common.models import JOB_SUCCESS, ProcessRun
+        from wama.common.services.process_pipeline import UPSTREAM_KEY
+        ProcessRun.objects.create(**process_runs.address(self.media), node_id=FUSION_KEY,
+                                  process_key=FUSION_KEY, status=JOB_SUCCESS,
+                                  output_ref=out['output_ref'])
+        self.assertNotIn('qualify', [s.key for s in PIPELINE.applicable(self.media)])
+        self.assertIn(FUSION_KEY, PIPELINE.snapshot(PIPELINE.spec('blur'), self.media).get(UPSTREAM_KEY, {}))
+        keys_here = [s.key for s in PIPELINE.applicable(self.media)]
+        self.assertLess(keys_here.index(FUSION_KEY), keys_here.index('blur'))
+        on_variation = [s.key for s in PIPELINE.applicable(cards[0])]
+        self.assertNotIn(FUSION_KEY, on_variation)
+        self.assertNotIn('blur', on_variation, 'a variation detects, it never blurs')
+
+    def test_several_detectors_are_written_read_and_named_as_a_list(self):
+        """The writers and readers of `model_to_use` (2026-12-21, a JSON column) : a list posted is
+        kept as a list, each value normalised ; it designates no single model — the pipeline asks
+        « auto », the forecast stays silent, the modal gets the list back whole."""
+        from wama.anonymizer import views
+        from wama.anonymizer.function_specs import PIPELINE
+        from wama.anonymizer.utils.yolo_utils import catalogue_key_for
+        keys = ['anonymizer:yolo:a.pt', 'anonymizer:yolo:b.pt']
+        self.assertEqual(['model_to_use'], views._apply_media_settings(
+            self.media, {'model_to_use': '["anonymizer:yolo:a.pt", "yolo:b.pt"]'}))
+        self.media.save()
+        self.media.refresh_from_db()
+        self.assertEqual(keys, self.media.model_to_use, 'each value in the catalogue key space')
+        self.assertEqual('', catalogue_key_for(self.media.model_to_use))
+        self.assertEqual('auto', PIPELINE.requested_model(self.media))
+        self.assertEqual([], tasks.classes_forecast(self.media))
+        views._apply_media_settings(self.media, {'model_to_use': 'auto'})
+        self.assertEqual('auto', self.media.model_to_use, 'a single value stays a text')
+
     def test_an_auto_card_nothing_covers_stops_and_names_the_classes(self):
         """R117 (2026-10-12) : the old single-model selector fell back on a model written in the
         task (`yolov8m_faces&plates_720p.pt`) ; nothing installed covers the classes → the card

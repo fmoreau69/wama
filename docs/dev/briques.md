@@ -749,13 +749,14 @@ Le contrat de la tâche `pii-detection` (2026-10-28) — `detect_entities(text, 
 
 ### Détection par un ensemble de modèles
 
-L'UNION des documents `detections` de plusieurs détecteurs, quelle que soit leur famille (2026-10-10) : les modèles ultralytics ensemble par `Anonymize`, chacun des autres par SON backend (porte `backend_instance_for_key`). Un détecteur image par image n'écrit que `detect_frames` : la boucle sur le média est commune (`FrameDetectionBackend` — SAM3, EgoBlur, RT-DETR). Consommé par l'anonymizer et par le banc de rappel (`bench --task detect-recall`), qui mesure par le MÊME chemin
+L'UNION des documents `detections` de plusieurs détecteurs, quelle que soit leur famille (2026-10-10) : les modèles ultralytics ensemble par `Anonymize`, chacun des autres par SON backend (porte `backend_instance_for_key`). Un détecteur image par image n'écrit que `detect_frames` : la boucle sur le média est commune (`FrameDetectionBackend` — SAM3, EgoBlur, RT-DETR). Consommé par l'anonymizer et par le banc de rappel (`bench --task detect-recall`), qui mesure par le MÊME chemin. L'union (`union_of_versions`, suivi commun compris) est la sous-fonction de FUSION du type « détections » (2026-12-21, inscrite par `common/apps.py`) : l'ensemble la tire du registre, comme l'étape « Meilleure version » pour les variations d'un média
 
 - **Domicile** : `wama/common/services/detection_ensemble.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Détection par un ENSEMBLE de modèles — l'union de leurs documents `detections` (2026-10-10).
-- **API publique** (4) :
+- **API publique** (5) :
   - `engine_of(model_key: str) -> str` — Le moteur DÉCLARÉ au catalogue — la lecture commune (`backends.manager.engine_of`).
   - `class DetectorSet` — Les détecteurs d'un ensemble, CHARGÉS UNE FOIS puis appliqués média par média
+  - `union_of_versions(versions: dict, order) -> dict` — La sous-fonction de FUSION du type « détections » (`fusion_process.register_fusion`, inscrite par
   - `route_concepts(concepts, *, cover, open_model_key: str='') -> dict` — Le ROUTEUR de concepts (2026-11-24, `ROADMAP §17quater` A.2, décision de Fabien : « ce sont
   - `detect_with_models(models, *, user=None, source_dir=None, destination_dir=None, **kwargs) -> dict` — Le document `detections` de l'ENSEMBLE `models` sur UN média — `DetectorSet` à usage
 
@@ -3163,7 +3164,7 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
 
 ### Process « Meilleure version » d'une card
 
-L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par la déclaration d'évaluation de l'app (`EvaluationSpec.result_segments`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). L'analyse nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de sévérité). ⏳ l'union de détections (Anonymizer), la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
+L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par ce que l'app déclare déjà (son évaluation pour un texte horodaté, le port de sortie de l'amont de la fusion pour un document typé — `process_runs.typed_output`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact` ; des détections : l'UNION de `detection_ensemble`, inscrite par le substrat), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). Adoptée par le Transcriber et l'Anonymizer. L'analyse d'un texte nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de sévérité). ⏳ la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
 
 - **Domicile** : `wama/common/services/fusion_process.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §10.12.1](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Le process « MEILLEURE VERSION » d'une card — l'étape COMMUNE de fusion de ses variations.
@@ -3175,7 +3176,7 @@ L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palie
   - `agreement_passages(item) -> list` — Les PASSAGES de l'analyse, chacun avec ses mots — la source de la piste « Accord des versions ».
   - `agreement_tracks(key: str='agreement') -> tuple` — Les deux PISTES « Accord des versions » d'une card qui fusionne ses variations (décision de
   - `proposals_of(passages: list, names: dict) -> list` — Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
-  - `fused_label(fused: dict, members: int, set_aside: int) -> str` — Le libellé de la ligne : les versions fusionnées et, par niveau d'accord, les passages.
+  - `fused_label(fused: dict, members: int, set_aside: int) -> str` — Le libellé de la ligne : les versions fusionnées et, pour un texte, ses passages par niveau
   - `fusion_step(keep, *, kind: str=DataType.SEGMENTS, method: str='')` — La GLU du process de fusion, au contrat du squelette (`glu(item, ctx) -> dict`).
 
 ### Process « OCR des scans et des images » d'une card

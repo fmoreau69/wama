@@ -925,7 +925,11 @@ def _launch_variations(item, app_id: str, pipeline, aside) -> dict:
     cards = active_only(derive_variations(item, user=user))
     if not cards or user is None or declared is None:
         return {}
-    common = [key for key in pipeline.up_to_date(item) if key not in aside]
+    # L'amont COMMUN seul : ni ce que les variations jouent, ni la fusion et son aval — une ligne de
+    # la meilleure version encore à jour (un lancement d'avant) prêtée à une variation y écrirait ses
+    # champs de sortie (l'Anonymizer : son `detections_file` pointé sur l'union, 2026-12-21).
+    beyond = aside | pipeline.from_fusion()
+    common = [key for key in pipeline.up_to_date(item) if key not in beyond]
     chosen = gesture(AUTO, user)
     sent = {}
     try:

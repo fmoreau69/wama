@@ -4,8 +4,8 @@ from django.contrib.auth.models import User
 from django.template.defaulttags import register
 
 from wama.settings import BASE_DIR, AI_MODELS_DIR
-from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, NativeOutputsMixin, ProcessingTimeMixin,
-                                ScopedManager, ScopedVisibility)
+from wama.common.models import (JOB_STATUS_CHOICES, DerivedCardMixin, KeptOutputsMixin, NativeOutputsMixin,
+                                ProcessingTimeMixin, ScopedManager, ScopedVisibility)
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
 from wama.common.utils.detections import DETECTION_FLOOR, render_mode_choices
 import os
@@ -33,9 +33,12 @@ from wama.common.utils.app_metadata import default_prompt  # noqa: E402
 DEFAULT_DESCRIPTION = default_prompt('anonymizer', 'sam3_prompt')
 
 
-class Media(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
+class Media(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     # Partage F7 (PROFILES_PERMISSIONS §7.4bis) : lectures via visible_to()/visible_or_404,
     # mutations inchangées (filtrées par user) → lecture seule par construction.
+    # Les VARIATIONS d'un média (le même fichier, un autre détecteur) naissent au lancement sous leur
+    # card source (2026-12-21, `WAMA_QUALITE §10.12.1`, plan d'essais porté comme au Transcriber :
+    # « Ok pour les étapes (a) et (b) ») — d'où `DerivedCardMixin` (migration 0055, additive).
     objects = ScopedManager()
 
     # Ingest commun (source_ingest.ensure_local_input, dès la création) : télécharge
@@ -238,15 +241,20 @@ class Media(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVis
     sam3_prompt_processed = models.TextField(blank=True, default='', db_default='')
     prompt_trace = models.JSONField(blank=True, default=dict, db_default={})
 
-    model_to_use = models.CharField(
-        max_length=255,
+    # CLÉ de catalogue (`anonymizer:yolo:<fichier>`, `anonymizer:sam3`) ou « auto » — depuis la route
+    # F4b ⑤ (2026-10-07, migration 0036) ; avant, l'identifiant sans source (27/09), et avant encore un
+    # chemin (`detect/…pt`) : tous restent lisibles (`catalogue_key_for`).
+    # PLUSIEURS VALEURS (2026-12-21, `WAMA_QUALITE §10.12.1`, la règle du Transcriber — décision de
+    # Fabien du 2026-12-09 nuit, Q2 : « au même endroit que la valeur unique, encapsulées ») : une LISTE
+    # de clés à la place de la clé, dont chaque valeur devient au lancement une VARIATION de la card,
+    # leurs détections réunies par l'étape « Meilleure version ». D'où le JSON ; une valeur unique y
+    # reste un texte, lue comme avant. Migration 0056 (`to_jsonb`).
+    model_to_use = models.JSONField(
         blank=True,
         null=True,
         verbose_name='YOLO model to use',
-        # CLÉ de catalogue (`anonymizer:yolo:<fichier>`, `anonymizer:sam3`) ou « auto » — depuis
-        # la route F4b ⑤ (2026-10-07, migration 0036) ; avant, l'identifiant sans source (27/09),
-        # et avant encore un chemin (`detect/…pt`) : tous restent lisibles (`catalogue_key_for`).
-        help_text='Catalogue key of the model for this media (empty or "auto" = automatic choice)'
+        help_text='Catalogue key of the model for this media (empty or "auto" = automatic choice) '
+                  '— or a list : several detectors compared, their detections joined'
     )
 
     source_url = models.CharField(
@@ -273,9 +281,13 @@ class Media(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVis
         # un identifiant sans source (`yolo:x.pt`, `sam3`) est lu dans l'espace de l'anonymizer.
         # Brique PURE (aucune requête) ; un chemin d'avant le 27/09 reste lisible à la lecture
         # (`catalogue_key_for`).
+        # PLUSIEURS valeurs (2026-12-21, `WAMA_QUALITE §10.12.1`) : chacune normalisée.
         if self.model_to_use:
+            from wama.common.utils.auto_model import several_values
             from wama.common.utils.model_keys import catalog_key
-            self.model_to_use = catalog_key(self.model_to_use, 'anonymizer')
+            many = several_values(self.model_to_use)
+            self.model_to_use = ([catalog_key(v, 'anonymizer') for v in many] if many is not None
+                                 else catalog_key(self.model_to_use, 'anonymizer'))
         super().save(*args, **kwargs)
 
     def get_filename(self):

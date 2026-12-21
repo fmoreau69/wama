@@ -26,10 +26,13 @@ def catalogue_key_for(value) -> str:
     introuvable. C'est l'espace du select depuis la route F4b ⑤ (2026-10-07 : domaine par TÂCHE,
     clés entières — `anonymizer:yolo:x.pt`). Lit aussi tout ce qu'une surface d'avant a écrit :
     l'identifiant sans source (`yolo:x.pt`, `sam3`, brique commune `catalog_key`), et les chemins
-    d'avant le 2026-09-27 (`detect/faces/x.pt`, `x.pt`) — le fichier est unique au catalogue."""
-    from wama.common.utils.auto_model import is_auto
+    d'avant le 2026-09-27 (`detect/faces/x.pt`, `x.pt`) — le fichier est unique au catalogue.
+    PLUSIEURS valeurs (une liste, 2026-12-21 — le plan d'essais) ne désignent aucun modèle à elles
+    seules : '' — chaque variation porte le sien (`single_value`)."""
+    from wama.common.utils.auto_model import is_auto, single_value
     from wama.common.utils.model_keys import catalog_key
     from wama.model_manager.models import AIModel
+    value = single_value(value)
     if not value or is_auto(value):
         return ''
     value = _LEGACY_IDS.get(str(value).strip(), str(value).strip())

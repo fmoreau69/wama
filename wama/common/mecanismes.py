@@ -611,7 +611,10 @@ MECHANISMS = (
               "autres par SON backend (porte `backend_instance_for_key`). Un détecteur image par "
               "image n'écrit que `detect_frames` : la boucle sur le média est commune "
               "(`FrameDetectionBackend` — SAM3, EgoBlur, RT-DETR). Consommé par l'anonymizer et "
-              "par le banc de rappel (`bench --task detect-recall`), qui mesure par le MÊME chemin",
+              "par le banc de rappel (`bench --task detect-recall`), qui mesure par le MÊME chemin. "
+              "L'union (`union_of_versions`, suivi commun compris) est la sous-fonction de FUSION du "
+              "type « détections » (2026-12-21, inscrite par `common/apps.py`) : l'ensemble la tire du "
+              "registre, comme l'étape « Meilleure version » pour les variations d'un média",
               'wama/common/services/detection_ensemble.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/common/backends/detection_base.py',
                        'wama/common/tests/tests_detection_ensemble.py'),
@@ -2651,19 +2654,21 @@ MECHANISMS = (
               "décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un "
               "mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : "
               "`fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur "
-              "résultat par la déclaration d'évaluation de l'app (`EvaluationSpec.result_segments`), "
+              "résultat par ce que l'app déclare déjà (son évaluation pour un texte horodaté, le port de "
+              "sortie de l'amont de la fusion pour un document typé — `process_runs.typed_output`), "
               "tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner "
               "remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/"
-              "versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des "
+              "versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact` ; des "
+              "détections : l'UNION de `detection_ensemble`, inscrite par le substrat), fait des "
               "alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que "
-              "ce qu'elle GARDE (`keep`). L'analyse nourrit les pistes COMMUNES « Accord des versions » "
-              "(`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de "
-              "sévérité). ⏳ l'union de détections (Anonymizer), la refusion des parties "
+              "ce qu'elle GARDE (`keep`). Adoptée par le Transcriber et l'Anonymizer. L'analyse d'un texte "
+              "nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, "
+              "colorés par leur niveau sur l'échelle de sévérité). ⏳ la refusion des parties "
               "(`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1",
               'wama/common/services/fusion_process.py',
               'docs/construction/ia/WAMA_QUALITE.md §10.12.1',
               annexes=('wama_data/functions/fusion/versions.py',),
-              depends_on=('card_pipelines', 'text_proposals', 'marks')),
+              depends_on=('card_pipelines', 'text_proposals', 'marks', 'detection_ensemble')),
     Mechanism('pdf_pages', "Les pages d'un PDF en images",
               "Une image par page, rendue à la résolution demandée dans un dossier FOURNI par "
               "l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, "

@@ -12,6 +12,11 @@ from wama.common.utils.media_paths import get_app_media_path
 from .utils.media_utils import sane_classes
 from .utils.sam3_manager import check_sam3_installed, validate_sam3_prompt
 from wama.common.utils.console_utils import push_console_line
+from wama.common.catalog.data_types import DataType
+from wama.common.services.fusion_process import FUSION_KEY, fusion_step
+
+#: Le type de donnée que la meilleure version d'un média réunit (l'étape commune en tire l'union).
+DETECTIONS = DataType.DETECTIONS
 
 # Couverture multi-modèles : seule `needs_parallel_detection` survit au retrait du second
 # pipeline (2026-08-13) — elle ne fait que consulter la couverture, elle n'orchestre plus rien.
@@ -200,11 +205,7 @@ def process_single_media(self, media_id, force_individual=False, process=None):
                            media_id, exc_info=True)
     run_item_task(self, app_id='anonymizer', model=Media, item_id=media_id,
                   pipeline=PIPELINE,
-                  processes={'detect': _detect, 'qualify': _qualify, 'blur': _blur,
-                             'output': _output,
-                             'ocr': _ocr, 'detect_text': _detect_personal_data,
-                             'occult_text': _occult_text},
-                  notify_label='Anonymizer', only=process,
+                  processes=PROCESSES, notify_label='Anonymizer', only=process,
                   progress_fn=lambda item, pct, msg: set_media_progress(item.pk, pct))
     return {"processed": media_id}
 
@@ -366,11 +367,14 @@ def classes_forecast(media) -> list:
     lancement consulte sous « auto » (`needs_parallel_detection`, le même appel que
     `_detection_kwargs`, aux mêmes réglages), lue sans rien charger. Elle se TAIT (`[]`) hors du mode
     Classes et sous un modèle désigné : le lancement peut alors compléter ce modèle par la couverture
-    (un objet spécial qu'il ne voit pas), et la prévision ne le devine pas."""
+    (un objet spécial qu'il ne voit pas), et la prévision ne le devine pas. De même sous PLUSIEURS
+    modèles (2026-12-21, le plan d'essais) : chaque variation porte le sien."""
     from wama.common.services.model_coverage import class_label, normaliser_classe
     from wama.common.utils import card_chips
+    from wama.common.utils.auto_model import several_values
     from .utils.yolo_utils import catalogue_key_for
-    if media.target_mode != 'classes' or catalogue_key_for(media.model_to_use):
+    if (media.target_mode != 'classes' or several_values(media.model_to_use) is not None
+            or catalogue_key_for(media.model_to_use)):
         return []
     classes = sane_classes(media.classes2blur)
     if not classes:
@@ -886,6 +890,26 @@ def _detect(media, ctx):
         'console_success': f"Détection : {found} objet(s) ✔",
         'models': used_models or None,
     }
+
+
+def _keep_union(media, fused, members, ctx):
+    """Ce que la MEILLEURE VERSION garde sur la card source d'un plan d'essais (2026-12-21, l'étape
+    commune `fusion_process.fusion_step`, qui a réuni les détections de ses variations) : l'union,
+    rangée là où la détection range les siennes (`detections_file`) — la qualification et le
+    floutage la lisent comme le plus proche amont qui rend des détections (`upstream_output`)."""
+    from wama.common.services.output_process import drop_previous_outputs
+    from wama.common.utils import detections
+    doc = fused['document']
+    rel, target = ctx.output_place('.json', nature='detections', source_name=media.file.path,
+                                   model='union')
+    detections.write(target, doc)
+    drop_previous_outputs(media, 'detections_file', keep=[target], natives=False)
+    media.detections_file.name = rel
+    found = detections.count(doc)
+    _console(media.user_id, f"Meilleure version : {found} détection(s) de {len(members['kept'])} "
+                            "détecteur(s) réunies" + ("" if found else " — rien ne sera flouté"),
+             'info' if found else 'warning')
+    return {'fields': {'detections_file': rel}}
 
 
 def _upstream_detections(media, process_key):
@@ -1406,6 +1430,15 @@ def _occult_text(media, ctx):
                   else f"{detections.count(doc)} passage(s) occulté(s)"),
         'console_success': "Occultation ✔",
     }
+
+
+#: Les GLUS du pipeline (`function_specs.PIPELINE`), par process — la forme des autres apps
+#: (2026-12-21, sorti de l'appel du squelette pour que la glu de chaque process se lise). La meilleure
+#: version d'un plan d'essais est l'étape COMMUNE de fusion, qui tire l'union des détections
+#: (`fusion_process.fusion_step`) ; l'app ne dit que ce qu'elle garde sur sa card (`_keep_union`).
+PROCESSES = {'detect': _detect, FUSION_KEY: fusion_step(_keep_union, kind=DETECTIONS),
+             'qualify': _qualify, 'blur': _blur, 'output': _output,
+             'ocr': _ocr, 'detect_text': _detect_personal_data, 'occult_text': _occult_text}
 
 
 # ----------------------------------------------------------------------

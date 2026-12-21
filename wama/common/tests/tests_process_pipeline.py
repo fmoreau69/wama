@@ -2498,15 +2498,27 @@ class SkeletonRunsThePipelineTest(TestCase):
                 fusion_process.fusion_method('other_kind')
         self.assertIn('vote', fusion_process.fusion_methods(DataType.SEGMENTS),
                       'the Data world registers the vote of a timed text')
+        self.assertIn('union', fusion_process.fusion_methods(DataType.DETECTIONS),
+                      'the substrate registers the union of detections (2026-12-21)')
         app_pipeline('')                                    # loads the declarations
         fusing = {app for app, pipeline in APP_PIPELINES.items()
                   if any(spec.fuses_variations for spec in pipeline.ordered())}
         self.assertTrue(fusing, 'at least one app fuses its variations')
         for app in fusing:
             with self.subTest(app=app):
+                # The types it can read, from what the app ALREADY declares : its evaluation (a timed
+                # text), or the output port of an upstream of its fusion step (a typed document).
+                pipeline = APP_PIPELINES[app]
                 spec = evaluation_spec(app)
-                self.assertIsNotNone(spec and spec.result_segments, 'its reading is declared')
-                self.assertTrue(callable(fusion_process._reader(app, DataType.SEGMENTS)))
+                kinds = ({DataType.SEGMENTS} if spec is not None and spec.result_segments else set()) | {
+                    pipeline.output_type(pipeline.spec(up))
+                    for up in pipeline.spec(fusion_process.FUSION_KEY).depends_on}
+                readable = [kind for kind in kinds if fusion_process.fusion_methods(kind)]
+                self.assertTrue(readable, f'{app} : a type of its result has a fusion function')
+                for kind in readable:
+                    self.assertTrue(callable(fusion_process._reader(app, kind)))
+        with self.assertRaisesRegex(LookupError, 'ne déclare pas comment lire'):
+            fusion_process._reader('transcriber', DataType.DETECTIONS)
 
     def test_a_wake_the_broker_rejects_is_sent_again_at_the_next_issue(self):
         """Revérification de la marche 3b (2026-12-13) : la cession n'est retirée de la mémoire du
@@ -3488,7 +3500,11 @@ class VariationsOfACardTest(TestCase):
                 # Palier 4 : the fusion and what follows it are the source's, never a variation's.
                 fused = pipeline.from_fusion()
                 self.assertFalse(aside & fused)
-                common = next((s for s in pipeline.ordered() if s.key not in aside), None)
+                # The common upstream: a step that takes place on the source, outside what the
+                # variations play and outside the fusion (none for the Anonymizer: its first step,
+                # the detection, varies — 2026-12-21).
+                common = next((s for s in pipeline.applicable(source)
+                               if s.key not in aside | fused), None)
                 if common is not None:
                     process_runs.start(source, common.key, process_key=pipeline.function_key(common),
                                        settings_snapshot=pipeline.snapshot(common, source))
@@ -3498,8 +3514,19 @@ class VariationsOfACardTest(TestCase):
                 wake = {'name': 'wama.demo.source', 'args': [source.pk], 'kwargs': {},
                         'retries': 1, 'queue': '', 'priority': None}
                 change_launch(app, source.pk, launch, lambda kept: kept.update({batch_plan.YIELDED: wake}))
-                # The ▶ of each variation sends its task to the test broker (in memory).
-                said = batch_plan.await_variations(source, app, pipeline, launch)
+                # The ▶ of each variation sends its task to the test broker (in memory). A fusion
+                # line still up to date (a launch before, the variations unchanged) is never lent to
+                # a variation : it would write its outputs there (2026-12-21, the Anonymizer's union).
+                fused_steps = [s.key for s in pipeline.specs if s.fuses_variations]
+                current = pipeline.up_to_date
+                with mock.patch.object(pipeline, 'up_to_date', side_effect=lambda item: {
+                        **current(item), **dict.fromkeys(fused_steps)}), \
+                        mock.patch.object(pipeline, 'lend_outputs',
+                                          wraps=pipeline.lend_outputs) as lend:
+                    said = batch_plan.await_variations(source, app, pipeline, launch)
+                self.assertTrue(lend.called)
+                self.assertFalse({key for call in lend.call_args_list for key in call.args[2]} & fused,
+                                 'the fusion and what follows it are never lent')
                 cards = list(model.objects.filter(derived_from=source).order_by('pk'))
                 self.assertTrue(said.startswith(batch_plan.WAITING_PREFIX), said)
                 self.assertEqual(sorted(str(c.pk) for c in cards),

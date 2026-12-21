@@ -1,0 +1,56 @@
+{
+  "body": {
+    "app": "anonymizer",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "anonymizer.tasks:process_single_media",
+    "inputs": [
+      {
+        "cardinality": "many",
+        "data_type": "detections",
+        "description": "Les détections des variations actives.",
+        "group": "travail",
+        "key": "detections",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "anonymizer.best_version",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "detections",
+        "description": "Leur union, frame par frame (boîte, contour, piste).",
+        "key": "detections",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "image",
+      "video",
+      "detection",
+      "fusion"
+    ]
+  },
+  "description": "Réunit les détections des variations de la card (plan d'essais : plusieurs détecteurs sur le même média) : anonymiser, c'est ne rien rater — tout ce qu'un détecteur a vu reste, suivi en commun sur l'union. Brique commune : `common/services/fusion_process.fusion_step`, la même union que l'ensemble de détecteurs d'une card (`detection_ensemble.union_of_versions`).",
+  "key": "anonymizer.best_version",
+  "manifest_kind": "function",
+  "name": "Anonymizer — meilleure version",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:anonymizer.best_version",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "media"
+}

@@ -26,6 +26,7 @@
       "models": [
         {
           "bases": [
+            "wama.common.models.DerivedCardMixin",
             "wama.common.models.KeptOutputsMixin",
             "wama.common.models.ProcessingTimeMixin",
             "wama.common.models.NativeOutputsMixin",
@@ -944,18 +945,14 @@
             },
             {
               "args": [],
-              "class": "django.db.models.CharField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
                 "blank": {
                   "expr": "True",
                   "imports": []
                 },
                 "help_text": {
-                  "expr": "'Catalogue key of the model for this media (empty or \"auto\" = automatic choice)'",
-                  "imports": []
-                },
-                "max_length": {
-                  "expr": "255",
+                  "expr": "'Catalogue key of the model for this media (empty or \"auto\" = automatic choice) — or a list : several detectors compared, their detections joined'",
                   "imports": []
                 },
                 "null": {
@@ -1759,7 +1756,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
-            "several": false,
+            "several": true,
             "show_if": null,
             "stales": [
               "detect"

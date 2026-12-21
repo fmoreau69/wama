@@ -193,6 +193,16 @@ class CommonConfig(AppConfig):
         from .services.license_scene import register_scene
         register_scene()
 
+        # La FUSION des détections (2026-12-21, `WAMA_QUALITE §10.12.1` palier 4 bis) : l'UNION est la
+        # sous-fonction du type « détections » — le substrat porte ce type (`common/utils/detections`),
+        # il inscrit donc lui-même sa fusion, comme le monde Data celle d'un texte horodaté. L'ensemble
+        # de détecteurs (`DetectorSet`) et l'étape « Meilleure version » la tirent du même registre.
+        # Pas de `try` : sans elle, aucune détection à plusieurs modèles ne se ferait — ça doit se voir.
+        from wama.common.catalog.data_types import DataType
+        from wama.common.services.detection_ensemble import UNION, union_of_versions
+        from wama.common.services.fusion_process import register_fusion
+        register_fusion(DataType.DETECTIONS, UNION, union_of_versions)
+
         # ⚠ Le substrat n'enregistre PLUS les fonctions du monde Data (déport du 2026-08-22) :
         # chaque monde se déclare dans son propre `ready()` — `wama_data/apps.py`,
         # `wama_lab/cam_analyzer/apps.py`. Le substrat ne doit connaître aucun monde par son nom.

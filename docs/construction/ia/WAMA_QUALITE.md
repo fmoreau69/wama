@@ -3276,9 +3276,53 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     puce « Accord des versions » paraît, vide — comme les « Tours de parole » d'une card sans
 >     locuteurs. ⚠ Le manifeste `app` du Transcriber ne la porte pas encore : il était déjà périmé
 >     (3 pertes, dont deux de la décision `translategemma`), sa régénération reste au reste ci-dessus.
->   - ⏳ L'union de détections de l'Anonymizer
->     comme option de la même étape (vérifier d'abord où sa combinaison se fait aujourd'hui) ; la
->     refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans rien casser.
+>   - ✅ **L'union de détections, sous la même étape — et l'Anonymizer porté au plan d'essais** (même
+>     jour ; Fabien : *« Ok pour les étapes (a) et (b) pour aligner le fonctionnement de l'Anonymizer.
+>     Dans tous les cas, il faudra le faire pour aligner sur le fonctionnement par lots »*). Mesuré
+>     d'abord : la combinaison ne se faisait PAS entre cards mais DANS le process « Détection » d'une
+>     card — `DetectorSet.detect` réunissait les documents de ses détecteurs
+>     (`with_object_conf(track_document(merge(docs)))`), écrite là et nulle part ailleurs.
+>     **(a)** Cette union est LA sous-fonction du type « détections » : `detection_ensemble.
+>     union_of_versions`, inscrite par le substrat (`common/apps.py` — il porte ce type ; la méthode
+>     `union`), et `DetectorSet` la TIRE du registre (`fusion_method(DETECTIONS, UNION)`) : une seule
+>     union, celle d'un ensemble de détecteurs et celle des variations d'une card. L'étape commune
+>     lit désormais un résultat TYPÉ autrement qu'un texte : la sortie de ce type que la fusion lit de
+>     son amont dans le pipeline déclaré (`AppPipeline.upstream_output`, le port du `FunctionSpec`), par
+>     le lecteur commun du type (`process_runs.typed_output`, `TYPED_OUTPUTS`) — encore aucune
+>     seconde déclaration ; libellé (`summary`), fichier d'analyse (sans le résultat, `_RESULT_KEYS`)
+>     et empreinte valent pour tout type.
+>     **(b)** L'Anonymizer suit la route du Transcriber, rien d'inventé : `Media` adopte
+>     `DerivedCardMixin` (migration 0055, additive) ; `model_to_use` passe en colonne JSON (0056,
+>     `to_jsonb` — ⚠ le code d'avant y écrit un texte : appliquer avec la relance), d'où `Param.several`
+>     déduit ; l'étape `best_version` est DÉCLARÉE après la détection (`fuses_variations`, sortie
+>     `detections_file`), la qualification et le floutage la lisent comme le plus proche amont qui
+>     rend des détections. Seule la détection varie (`stales=("detect",)`) ; la fusion et son aval
+>     restent sur la source. La glu est l'étape commune (`tasks.PROCESSES`, sorti de l'appel du
+>     squelette comme dans les autres apps) ; l'app ne dit que ce qu'elle garde (`_keep_union`). Les
+>     lecteurs de `model_to_use` lisent une liste : écrivain de la ⚙ (`posted_several`), modale (la
+>     liste revient entière), pipeline (`single_value` → « auto »), prévision de « auto » (se tait),
+>     rapport des détecteurs (la source n'est pas un détecteur). Relevé en portant, et corrigé pour
+>     tous : le lancement des variations leur prêtait TOUTE ligne de la source encore à jour hors de ce
+>     qui varie — une fusion d'un lancement précédent comprise, qui aurait écrit ses sorties sur une
+>     variation (l'Anonymizer : son `detections_file` pointé sur l'union). Le prêt s'arrête à l'amont
+>     commun : ni ce qui varie, ni la fusion et son aval (`batch_plan._launch_variations`, garde
+>     `VariationsOfACardTest`, Transcriber compris).
+>     ⚠ **Rien n'est écarté** d'une union : l'isolement se mesure sur un TEXTE (`batch_agreement`) —
+>     l'Anonymizer n'en déclare pas, et une union qui écarterait le détecteur qui voit ce que les autres
+>     ratent irait contre « anonymiser, c'est ne rien rater ». ⏳ Restent : le vote de détections comme
+>     seconde méthode (option d'app) s'il est demandé ; l'auto à plusieurs modèles (`["auto"]`) pour
+>     l'Anonymizer, dont le tirage passe par la couverture des classes et non par `resolve_model_choice`
+>     — à mesurer avant de l'offrir ; la jumelle `anonymizer_01` à régénérer avec `transcriber_01`
+>     (livrable 6) ; le sélecteur à plusieurs valeurs de la ⚙ (`wama-params.js`, livrable 5).
+>     ⚠ **Constat du 2026-12-21 au soir (session Consigne)** : les `function_specs` de `transcriber_01`
+>     ont été régénérées pour un autre motif (`split_from`), et portent donc désormais l'étape de
+>     fusion. `tests_process_pipeline.…test_the_fusion_is_one_common_step…` rougit pour
+>     `transcriber_01` : une jumelle n'a pas d'`EvaluationSpec` (`evaluation_spec('transcriber_01')`
+>     → None), donc pas de lecteur de texte horodaté pour sa fusion. Le remède n'est PAS de lui prêter
+>     celle de sa source tel quel : son champ `surface` rangerait ses évaluations sous `transcriber`
+>     avec des identifiants d'éléments de la jumelle. À trancher dans le livrable 6.
+>   - ⏳ La refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans
+>     rien casser.
 
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.

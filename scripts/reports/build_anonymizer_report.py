@@ -226,6 +226,7 @@ def versions_experiment():
     from wama.common.services import process_runs
     from wama.common.services.send_to import item_for_output_path
     from wama.common.utils import detections as dets
+    from wama.common.utils.auto_model import several_values
     from wama.common.utils.batch_common import batch_elements
 
     try:
@@ -258,6 +259,11 @@ def versions_experiment():
         for media in batch_elements(batch, Media):
             if media.status != 'SUCCESS' or not media.detections_file or media.file.name not in versions:
                 print('⚠ card non exploitable :', media.pk, media.status)
+                continue
+            if several_values(media.model_to_use) is not None:
+                # La SOURCE d'un plan d'essais (2026-12-21) : ses détections sont l'union de ses
+                # variations, pas celles d'un détecteur — chaque variation est comptée pour le sien.
+                print('· source d\'un plan d\'essais (union de ses variations) :', media.pk)
                 continue
             if media.target_mode == 'description':
                 detector, sam3_prompt = 'SAM3', media.sam3_prompt or ''

@@ -88,13 +88,42 @@ class DetectorSet:
             docs.append(detector.detect(**{**kwargs, 'classes2blur': wanted, **own},
                                         progress=_scaled(progress, rank, self.passes)))
             rank += 1
-        # Le SUIVI COMMUN (2026-11-26, `ROADMAP §17quater` 2c) : un seul traceur sur l'union, après
-        # la détection — aucune boîte retirée, une piste à celles qu'il associe ; puis la confiance
-        # de chaque OBJET, par la règle commune « même objet » (`with_object_conf`).
-        from wama.common.utils.detection_tracking import track_document
-        doc = dets.with_object_conf(track_document(dets.merge(docs)))
+        # L'UNION des documents est LA fonction de fusion du type « détections » (2026-12-21) : la même
+        # que l'étape commune « Meilleure version » tire pour les variations d'une card
+        # (`fusion_process`), tirée ici du même registre — une seule union, deux usages.
+        from wama.common.catalog.data_types import DataType
+        from wama.common.services.fusion_process import fusion_method
+        names = [str(rank) for rank in range(len(docs))]
+        doc = fusion_method(DataType.DETECTIONS, UNION)(dict(zip(names, docs)), names)['document']
         logger.debug("[ensemble] %d détecteur(s), %d détection(s)", self.passes, dets.count(doc))
         return doc
+
+
+#: La méthode de fusion d'un document de détections : l'UNION (`union_of_versions`).
+UNION = 'union'
+
+
+def union_of_versions(versions: dict, order) -> dict:
+    """La sous-fonction de FUSION du type « détections » (`fusion_process.register_fusion`, inscrite par
+    `common/apps.py`) : l'union des documents `versions` (`{nom: document}`), dans l'ordre `order` — un
+    document par détecteur d'un ensemble (`DetectorSet`), ou par variation d'une card (l'étape « Meilleure
+    version »). Anonymiser, c'est ne rien rater : rien n'est voté ni écarté, tout ce qu'un détecteur a vu
+    reste (`detections.merge`).
+
+    Le SUIVI COMMUN (2026-11-26, `ROADMAP §17quater` 2c) : un seul traceur sur l'union, après la
+    détection — aucune boîte retirée, une piste à celles qu'il associe ; puis la confiance de chaque
+    OBJET, par la règle commune « même objet » (`with_object_conf`).
+
+    Rend l'analyse : `document` (l'union), `found` (son nombre de détections), `by_version` (celui de
+    chaque document) et `summary` (ce que la ligne du process en dit)."""
+    from wama.common.utils import detections as dets
+    from wama.common.utils.detection_tracking import track_document
+    names = [name for name in order if versions.get(name)]
+    doc = dets.with_object_conf(track_document(dets.merge([versions[name] for name in names])))
+    found = dets.count(doc)
+    return {'document': doc, 'found': found,
+            'by_version': {name: dets.count(versions[name]) for name in names},
+            'summary': f"{found} détection(s) réunie(s)"}
 
 
 #: Pourquoi une exception ne jouera PAS (`void` d'un pas) — ce que l'interface et la console en disent, dans les

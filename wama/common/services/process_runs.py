@@ -315,6 +315,18 @@ def found_by_label(output_type: str, output_ref: str):
     return None if summary is None else summary[FOUND_KEY]
 
 
+#: Les types de sortie dont le DOCUMENT se lit au commun (`typed_output`) — aujourd'hui les
+#: détections ; un type neuf se déclare ici avec son lecteur, jamais dans une app.
+TYPED_OUTPUTS = ('detections',)
+
+
+def typed_output(output_type: str, output_ref: str):
+    """Le DOCUMENT d'une sortie d'un type déclaré (`TYPED_OUTPUTS`), relative à `MEDIA_ROOT` — None
+    pour un autre type, ou un fichier absent ou illisible. Lu par l'étape commune de fusion
+    (`fusion_process`, 2026-12-21) pour le résultat de chaque variation."""
+    return _read_detections(output_type, output_ref)
+
+
 def _read_detections(output_type: str, output_ref: str):
     """Le document de détections d'une sortie de ce TYPE, ou None (autre type, fichier absent ou
     illisible)."""

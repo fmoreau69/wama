@@ -459,9 +459,17 @@ def _apply_media_settings(media, data):
     if 'model_to_use' in data:
         # Clé de catalogue, ou « auto » / vide = choix automatique au lancement ; un identifiant
         # d'avant est normalisé par `Media.save` (route F4b ⑤).
+        # PLUSIEURS modèles (2026-12-21, `Param.several`, la colonne JSON) : chacun posé de même —
+        # une liste, ou le JSON d'une liste, que l'écrivain commun lit (`posted_several`).
         from wama.common.utils.auto_model import AUTO, is_auto
+        from wama.common.utils.param_schema import posted_several
+        several = posted_several(data, 'model_to_use')
         model = data.pop('model_to_use')
-        media.model_to_use = AUTO if is_auto(model) else str(model).strip()
+        if isinstance(several, list):
+            media.model_to_use = [AUTO if is_auto(value) else str(value).strip() for value in several]
+        else:
+            model = several if several is not None else model
+            media.model_to_use = AUTO if is_auto(model) else str(model).strip()
         touched.append('model_to_use')
     names = tuple(p['name'] for p in _media_schema(media) if p.get('name'))
     touched += apply_item_settings(media, data, params_fields=names)
@@ -916,8 +924,13 @@ def get_media_settings(request, media_id):
                 values[field['name']] = v
         if 'model_to_use' in names:
             # La modale resélectionne la valeur STOCKÉE parmi ses options : même espace de clés.
+            # PLUSIEURS modèles (2026-12-21, le plan d'essais) : la liste revient entière, chaque
+            # valeur dans le même espace — jamais réduite à « auto ».
+            from wama.common.utils.auto_model import several_values
             from .utils.yolo_utils import catalogue_key_for
-            values['model_to_use'] = catalogue_key_for(media.model_to_use) or 'auto'
+            many = several_values(media.model_to_use)
+            values['model_to_use'] = ([catalogue_key_for(v) or 'auto' for v in many] if many is not None
+                                      else catalogue_key_for(media.model_to_use) or 'auto')
             values['sam3_prompt'] = media.sam3_prompt or ''
             # Ce que le système a COMPRIS de la description (le champ à deux états la montre), et
             # qui cherchera chaque concept (2026-11-24, `tasks.description_plan`).

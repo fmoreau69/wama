@@ -247,11 +247,19 @@ class CommonTrackingTest(SimpleTestCase):
         import inspect
 
         from wama.common.backends.anonymize import Anonymize
-        from wama.common.services.detection_ensemble import DetectorSet
+        from wama.common.catalog.data_types import DataType
+        from wama.common.services import detection_ensemble
+        from wama.common.services.fusion_process import fusion_method
         self.assertNotIn(".track(", inspect.getsource(Anonymize.detect),
                          'a tracker while detecting drops every box it does not follow')
-        self.assertIn('dets.with_object_conf(track_document(dets.merge(docs)))',
-                      inspect.getsource(DetectorSet.detect))
+        # 2026-12-21 : the union is THE fusion function of the « detections » type, registered by the
+        # substrate ; the set of detectors draws it from the registry, like the « Meilleure version » step.
+        self.assertIs(detection_ensemble.union_of_versions,
+                      fusion_method(DataType.DETECTIONS, detection_ensemble.UNION))
+        self.assertIn('fusion_method(DataType.DETECTIONS, UNION)',
+                      inspect.getsource(detection_ensemble.DetectorSet.detect))
+        self.assertIn('dets.with_object_conf(track_document(dets.merge(',
+                      inspect.getsource(detection_ensemble.union_of_versions))
 
     def test_an_image_is_returned_as_is(self):
         from wama.common.utils.detection_tracking import track_document
@@ -289,6 +297,21 @@ class CombinedDetectorsRoutingTest(SimpleTestCase):
         door.assert_called_once_with('anonymizer:egoblur-lp-gen1', None)
         self.assertEqual(['plate'], other.detect.call_args.kwargs['classes2blur'])
         self.assertEqual([0, 1], [f['i'] for f in doc['frames']])
+        self.assertEqual('multi-model', doc['tag'], 'the documents are joined, nothing voted away')
+
+    def test_the_union_of_versions_keeps_everything_and_says_each_count(self):
+        """The fusion function of the « detections » type (2026-12-21) : what each version saw stays,
+        and the analysis says the count of the union and of each version — an empty version adds none."""
+        from wama.common.services.detection_ensemble import union_of_versions
+        first = _doc('yolo', ['faces.pt'], {0: [dets.detection(box=[1, 1, 9, 9], label='face')]})
+        second = _doc('egoblur', ['lp'], {0: [dets.detection(box=[20, 20, 30, 30], label='plate')],
+                                          3: [dets.detection(box=[2, 2, 9, 9], label='plate')]})
+        fused = union_of_versions({'a': first, 'b': second, 'c': {}}, ['a', 'b', 'c'])
+        self.assertEqual(3, fused['found'])
+        self.assertEqual({'a': 1, 'b': 2}, fused['by_version'])
+        self.assertEqual({'face', 'plate'}, {d['label'] for f in fused['document']['frames']
+                                             for d in f['d']})
+        self.assertEqual('3 détection(s) réunie(s)', fused['summary'])
 
 
 class RouteConceptsTest(SimpleTestCase):
