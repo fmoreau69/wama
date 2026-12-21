@@ -1179,9 +1179,12 @@ près / trop loin, par tranche 0-15 / 15-25 / 25-40 / 40-80 m :
 
 Lecture : la #9 VOIT le défaut de la courbe périmée (arrière, part dans la chaussée +14 à +16 points jusqu'à 40 m
 sous la bascule) — elle mesure ce qu'elle doit. Pour la droite, elle ne confirme PAS le « trop loin » du
-relevé (B) au bord le plus proche : sur son rayon, la droite place plutôt trop PRÈS (écart médian des
-positions dehors +0,6 à +3,8 m jusqu'à 40 m), mais au loin l'échantillon est maigre (140 positions jugées
-à 25-40 m, 32 au-delà) — pas de conclusion sur sa portée lointaine. ⚠ Limite : un rayon qui file LE LONG
+relevé (B) au bord le plus proche : jusqu'à 40 m, ses positions hors chaussée se partagent presque à
+égalité entre trop près et trop loin (31/29, 27/23, 34/31 %) — PAS DE SENS NET, de la dispersion plutôt
+qu'un biais (*corrigé le 2026-12-21 : la première lecture disait « plutôt trop près » sur la seule médiane
+des écarts, +0,6 à +3,8 m, que les parts ne soutiennent pas*) ; et seule la moitié de ses mobiles tombe
+sur la chaussée de son rayon (40-50 %). Au loin l'échantillon est maigre (140 positions jugées à 25-40 m,
+32 au-delà) — pas de conclusion sur sa portée lointaine. ⚠ Limite : un rayon qui file LE LONG
 de sa rue (l'avant, l'arrière dans l'axe) ne la quitte qu'au bout, et l'écart à ce bout ne dit rien de la
 portée — d'où le « trop loin » de −5 m de l'avant dès 0-15 m. ⏳ Ne juger que les rayons qui COUPENT une
 rue (angle entre le rayon et l'axe de la rue traversée), à décider après lecture des cas.
