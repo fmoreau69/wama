@@ -3789,6 +3789,25 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     900 s) est une CONDITION DE MESURE : le changer change ce que la note mesure, les tentatives
     gardées ont été jouées sous lui. Le passage manuel est borné par le DÉBUT de la plage des tests
     (`night_window`) : la nuit reprend ensuite par le rattrapage.
+    **Résultat du passage (fini le 2026-12-21 à 23:33, avant l'échéance de 02:00)**, part de tâches
+    échouées sur 36, mesuré dans le journal du passage et en base :
+    | modèle | échouées | réussies | échecs du modèle (`failed` / `no_edit` / `no_answer`) | à rejouer | rangé |
+    |---|---|---|---|---|---|
+    | `ilaas:gemma-4-31b` | **0,778** | 8 | 22 / 6 / 0 | 0 | ✅ la seule note |
+    | `ollama:qwen3.8:latest` | 0,444 | 20 | 10 / 3 / 2 | 1 délai | ⏳ |
+    | `ollama:qwen4:latest` | 0,500 | 18 | 4 / 3 / 7 | 4 délais | ⏳ |
+    | `ilaas:qwen-3.8-27b` | 0,528 | 17 | 10 / 4 / 0 | 5 erreurs | ⏳ |
+    | `ollama:gemma4:12b` | 1,000 | 0 | 0 / 0 / 35 | 1 erreur | ⏳ |
+
+    Une part à rejouer empêche de ranger (`bench_code_fix`, `not unfinished`) : les taux ⏳ ne sont
+    pas des notes, et ils changeront (un délai rejoué peut réussir). L'ensemble du code est NÉ de la
+    note de gemma-4-31b : la nuit fait entrer les six modèles LOCAUX qui y manquent (qwen3.8, qwen4,
+    gemma4:12b, et gemma4:e4b, qwen3.5:4b, Muse-Glimmer 30B, jamais passés), dans la plage des tests ;
+    les tentatives déjà jouées ne se rejouent pas. ⚠ `ilaas:qwen-3.8-27b` n'y entre pas : le
+    rattrapage ne fait entrer que les modèles locaux (`model_evaluation.catch_up`) — ses 5 erreurs
+    se rejouent par « Mesurer… » ou `measure_model`. gemma4:12b : 35 réponses vides sur 36, le budget
+    de 8 192 jetons épuisé en raisonnement (sonde ci-dessus) — sous cette condition de mesure, il ne
+    répond pas à la tâche.
     **Revérification du même jour (relecteur neuf), corrigé** : ① le rattrapage tenait le worker GPU
     jusqu'à l'échéance AU MILIEU de la nuit — il la ferme désormais (`Scenario.last`, lu par
     `NightPlan.ordered`), et les ensembles joués la nuit seulement y entrent APRÈS les autres
