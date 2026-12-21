@@ -965,7 +965,10 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
                               language='fr', derived_from=self.item,
                               derived_role=variation_role(key, []),
                               segments_json=[{'start_time': float(i), 'end_time': i + 1.0, 'text': text,
-                                              'speaker_id': f'SPEAKER_0{i}', 'words': [i]}
+                                              'speaker_id': f'SPEAKER_0{i}',
+                                              'words': [{'word': word, 'start': i + k / 5,
+                                                         'end': i + (k + 1) / 5}
+                                                        for k, word in enumerate(text.split())]}
                                              for i, text in enumerate(texts)])
             card.audio.name = self.item.audio.name           # a variation shares the source's input
             card.save()
@@ -1011,6 +1014,21 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         self.assertEqual('best_version_test/analysis.json', out['output_ref'])
         self.assertIn('1 à vérifier', out['label'])
         self.assertEqual(workers._transcript_fingerprint(item), out['output_fingerprint'])
+        # The DEDICATED « Accord des versions » tracks read that analysis once its line is kept: the
+        # passages and their words, coloured by their agreement on the severity scale.
+        from wama.common.catalog.marks import read_track
+        from wama.common.models import JOB_SUCCESS, ProcessRun
+        from wama.common.services.process_runs import address
+        self.assertEqual([], read_track(item, 'agreement'), 'no fusion line, no mark')
+        ProcessRun.objects.create(**address(item), node_id='best_version', process_key='best_version',
+                                  status=JOB_SUCCESS, output_ref=out['output_ref'])
+        self.assertEqual([('accord', True), ('attention', False)],
+                         [(m['level'], m['exact']) for m in read_track(item, 'agreement')])
+        self.assertEqual([('bonjour', 'accord', 0), ('à', 'accord', 0), ('tous', 'accord', 0),
+                          ('il', 'accord', 1), ('est', 'accord', 1), ('sorti', 'attention', 1),
+                          ('hier', 'attention', 1)],
+                         [(m['text'], m['level'], m['parent'])
+                          for m in read_track(item, 'agreement_words')])
         # The process takes place on the source only ; summary and coherence follow it there.
         keys = [s.key for s in PIPELINE.applicable(item)]
         self.assertLess(keys.index('best_version'), keys.index('summarize'))

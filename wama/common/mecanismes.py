@@ -2654,12 +2654,14 @@ MECHANISMS = (
               "remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/"
               "versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des "
               "alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que "
-              "ce qu'elle GARDE (`keep`). ⏳ l'union de détections (Anonymizer), la refusion des parties "
+              "ce qu'elle GARDE (`keep`). L'analyse nourrit les pistes COMMUNES « Accord des versions » "
+              "(`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de "
+              "sévérité). ⏳ l'union de détections (Anonymizer), la refusion des parties "
               "(`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1",
               'wama/common/services/fusion_process.py',
               'docs/construction/ia/WAMA_QUALITE.md §10.12.1',
               annexes=('wama_data/functions/fusion/versions.py',),
-              depends_on=('card_pipelines', 'text_proposals')),
+              depends_on=('card_pipelines', 'text_proposals', 'marks')),
     Mechanism('pdf_pages', "Les pages d'un PDF en images",
               "Une image par page, rendue à la résolution demandée dans un dossier FOURNI par "
               "l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, "

@@ -21,7 +21,10 @@ class TracksOfATranscriptionTest(SimpleTestCase):
 
     def test_turns_sentences_and_words_are_read_under_the_common_names(self):
         read = marks.read_tracks(Transcript(segments_json=ENGINE))
-        self.assertEqual(['turns', 'sentences', 'words'], list(read))
+        # Then the COMMON « Accord des versions » tracks (2026-12-21, `fusion_process.agreement_tracks`):
+        # empty on a card that fuses nothing — and an unsaved card asks the database nothing.
+        self.assertEqual(['turns', 'sentences', 'words', 'agreement', 'agreement_words'], list(read))
+        self.assertEqual(([], []), (read['agreement'], read['agreement_words']))
         self.assertEqual([(0.0, 3.0, 'SPEAKER_00'), (3.0, 4.5, 'SPEAKER_01')],
                          [(m['start'], m['end'], m['speaker']) for m in read['turns']],
                          'a turn : the consecutive sentences of one speaker')
@@ -51,4 +54,5 @@ class TracksOfATranscriptionTest(SimpleTestCase):
     def test_a_text_without_times_has_no_marks(self):
         untimed = [{'speaker_id': '', 'start_time': None, 'end_time': None, 'text': 'importé'}]
         read = marks.read_tracks(Transcript(segments_json=untimed))
-        self.assertEqual({'turns': [], 'sentences': [], 'words': []}, read)
+        self.assertEqual({'turns': [], 'sentences': [], 'words': [], 'agreement': [],
+                          'agreement_words': []}, read)

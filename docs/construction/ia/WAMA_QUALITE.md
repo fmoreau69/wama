@@ -3260,8 +3260,19 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     d'onde (session « Rendu infini du composer », fichiers d'affichage non touchés d'ici là).
 >   - Les champs du texte d'un segment (`words`, `confidence`) viennent de la version qui l'a dit
 >     (`_from_version`), au lieu d'être perdus : les mots de l'accord gardent leur temps.
->   - ⏳ La piste DÉCLARÉE « Accord des versions » (passages + mots en piste fille, `register_tracks`), sa
->     source étant cette analyse ; le guidage de la page d'édition ; l'union de détections de l'Anonymizer
+>   - ✅ **La piste DÉCLARÉE « Accord des versions »**, même jour (décision de Fabien : une piste DÉDIÉE —
+>     une piste n'a qu'un `color_by`, ses phrases ont déjà leur sévérité, elle n'existe que sur une card
+>     fusionnée) : `fusion_process.agreement_tracks()` rend les deux pistes COMMUNES — les passages
+>     (`agreement`) et leurs mots en piste fille (`agreement_words`, `within='words'`), colorées par
+>     `level` sur l'échelle `severity` aux repères de `divergence.SEUILS` ; un mot sans temps n'est pas
+>     une marque. Leur source est l'analyse de la dernière fusion réussie (`fusion_analysis`, le fichier
+>     de la ligne). Le Transcriber les ajoute à ses pistes (`apps.py`). Le GUIDAGE de la page d'édition
+>     est celui des propositions (source `variation`, « Autre version ») : tout passage qui n'est pas vert
+>     a des alternatives. ⚠ Une piste déclarée s'annonce sans être lue : sur une card sans fusion, la
+>     puce « Accord des versions » paraît, vide — comme les « Tours de parole » d'une card sans
+>     locuteurs. ⚠ Le manifeste `app` du Transcriber ne la porte pas encore : il était déjà périmé
+>     (3 pertes, dont deux de la décision `translategemma`), sa régénération reste au reste ci-dessus.
+>   - ⏳ L'union de détections de l'Anonymizer
 >     comme option de la même étape (vérifier d'abord où sa combinaison se fait aujourd'hui) ; la
 >     refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans rien casser.
 

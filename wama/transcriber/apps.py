@@ -217,6 +217,10 @@ class TranscriberConfig(AppConfig):
         # la déclarer ici demande que la source la rende — à faire avec la zone temporelle.
         from wama.common.catalog.marks import (CATEGORY, INCLUSION, IN_PLACE, Track,
                                                register_tracks)
+        # Et l'ACCORD DES VERSIONS (2026-12-21, marche 7 palier 4 bis) : sur une card qui fusionne
+        # ses variations, ses passages et leurs mots colorés par leur accord — les pistes COMMUNES de
+        # l'étape de fusion (`fusion_process.agreement_tracks`), vides sur une card sans fusion.
+        from wama.common.services.fusion_process import agreement_tracks
         register_tracks(Transcript, (
             Track('turns', 'Tours de parole', runs_of='sentences', by='speaker',
                   origin='speaker_runs', color_by='speaker', scale=CATEGORY),
@@ -228,4 +232,5 @@ class TranscriberConfig(AppConfig):
             Track('words', 'Mots', within='words', parent='sentences', constraint=INCLUSION,
                   attributes=(('text', 'word'), 'probability'),
                   origin='transcription', origin_field='timing'),
+            *agreement_tracks(),
         ))

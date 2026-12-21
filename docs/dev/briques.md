@@ -3163,14 +3163,17 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
 
 ### Process « Meilleure version » d'une card
 
-L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par la déclaration d'évaluation de l'app (`EvaluationSpec.result_segments`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). ⏳ l'union de détections (Anonymizer), la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
+L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par la déclaration d'évaluation de l'app (`EvaluationSpec.result_segments`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). L'analyse nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de sévérité). ⏳ l'union de détections (Anonymizer), la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
 
 - **Domicile** : `wama/common/services/fusion_process.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §10.12.1](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Le process « MEILLEURE VERSION » d'une card — l'étape COMMUNE de fusion de ses variations.
-- **API publique** (6) :
+- **API publique** (9) :
   - `register_fusion(kind: str, method: str, fn) -> None` — Le monde qui sait fusionner des résultats de type `kind` inscrit sa sous-fonction (idempotent :
   - `fusion_methods(kind: str) -> dict` — `{méthode: fonction}` inscrites pour `kind`, dans l'ordre d'inscription.
   - `fusion_method(kind: str, method: str='')` — La sous-fonction de `kind` : `method` si elle est nommée, sinon la première inscrite. Lève, en le
+  - `fusion_analysis(item) -> dict` — L'ANALYSE de la dernière fusion réussie de la card — le fichier JSON de la ligne de son process
+  - `agreement_passages(item) -> list` — Les PASSAGES de l'analyse, chacun avec ses mots — la source de la piste « Accord des versions ».
+  - `agreement_tracks(key: str='agreement') -> tuple` — Les deux PISTES « Accord des versions » d'une card qui fusionne ses variations (décision de
   - `proposals_of(passages: list, names: dict) -> list` — Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
   - `fused_label(fused: dict, members: int, set_aside: int) -> str` — Le libellé de la ligne : les versions fusionnées et, par niveau d'accord, les passages.
   - `fusion_step(keep, *, kind: str=DataType.SEGMENTS, method: str='')` — La GLU du process de fusion, au contrat du squelette (`glu(item, ctx) -> dict`).

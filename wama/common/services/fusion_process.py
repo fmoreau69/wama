@@ -87,6 +87,59 @@ def _reader(surface: str, kind: str):
                       f"« {kind} » (`EvaluationSpec`)")
 
 
+def fusion_analysis(item) -> dict:
+    """L'ANALYSE de la dernière fusion réussie de la card — le fichier JSON de la ligne de son process
+    (`output_ref`) ; {} sans fusion, ou si le fichier manque. Lue par la piste d'accord et par qui doit
+    dire où les versions s'accordent."""
+    import os
+    from django.conf import settings
+    from wama.common.models import JOB_SUCCESS
+    from wama.common.services.process_runs import lines
+    if getattr(item, 'pk', None) is None:
+        return {}                   # une card qui n'est pas rangée n'a pas de ligne : aucune requête
+    row = lines(item).filter(node_id=FUSION_KEY, status=JOB_SUCCESS).exclude(output_ref='').first()
+    if row is None:
+        return {}
+    try:
+        with open(os.path.join(settings.MEDIA_ROOT, row.output_ref), encoding='utf-8') as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def agreement_passages(item) -> list:
+    """Les PASSAGES de l'analyse, chacun avec ses mots — la source de la piste « Accord des versions »."""
+    return [p for p in fusion_analysis(item).get('passages') or () if isinstance(p, dict)]
+
+
+def _levels() -> tuple:
+    """Les niveaux d'accord, du plus bénin au plus grave : les noms de `divergence.SEUILS` (ceux que la
+    fusion d'un texte écrit dans chaque passage et chaque mot)."""
+    from wama.common.services.divergence import SEUILS
+    return tuple(name for _bound, name in SEUILS)
+
+
+def agreement_tracks(key: str = 'agreement') -> tuple:
+    """Les deux PISTES « Accord des versions » d'une card qui fusionne ses variations (décision de
+    Fabien du 2026-12-21 : une piste DÉDIÉE, pas une couleur sur une piste existante — une piste n'a
+    qu'un `color_by`, et ses phrases ont déjà leur sévérité) : les passages, et leurs mots en piste
+    fille ; colorées par leur niveau d'accord sur l'échelle de sévérité, du vert au rouge — ce qui
+    n'est pas transcrit n'a pas de niveau, hors de l'échelle. L'app les ajoute à ses pistes
+    (`marks.register_tracks`) ; la source est l'analyse rangée par l'étape (`agreement_passages`)."""
+    from wama.common.catalog.marks import SEVERITY, Track
+    levels = _levels()
+    return (
+        Track(key, 'Accord des versions', source=f'{__name__}:agreement_passages',
+              fields=(('start', 'start_time'), ('end', 'end_time')),
+              attributes=('text', 'status', 'level', 'exact', 'divergence'), origin='fusion',
+              color_by='level', scale=SEVERITY, steps=levels),
+        Track(f'{key}_words', 'Accord mot à mot', within='words', parent=key,
+              attributes=(('text', 'word'), 'support', 'level'), origin='fusion',
+              color_by='level', scale=SEVERITY, steps=levels),
+    )
+
+
 def proposals_of(passages: list, names: dict) -> list:
     """Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
     garde un texte, ce que d'autres versions y ont entendu ; là où elle ne garde rien, ce qui a été
