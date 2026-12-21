@@ -30,7 +30,8 @@ class Command(BaseCommand):
                             help="Avec --enroll : dit ce qui serait posé, sans rien poser.")
 
     def handle(self, *args, **o):
-        from wama.common.catalog.measures import coverage, enroll, evaluation_sets, missing_cells
+        from wama.common.catalog.measures import coverage, evaluation_sets, missing_cells
+        from wama.model_manager.services.model_evaluation import enroll
 
         if o['enroll'] or o['enroll_missing']:
             keys = list(o['enroll'])

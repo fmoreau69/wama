@@ -1,6 +1,6 @@
 """
-Les mesures par TÂCHE et l'ENTRÉE d'un modèle dans celles déjà en place (`common/catalog/measures.py`,
-`WAMA_QUALITE §10.13`).
+Les mesures par TÂCHE (`common/catalog/measures.py`, le contrat) et l'ENTRÉE d'un modèle dans celles
+déjà en place (`model_manager/services/model_evaluation.py`, la politique), `WAMA_QUALITE §10.13`.
 
 Contrat gardé, sur des mesures synthétiques (aucun modèle chargé, aucun traitement lancé) :
   • un ensemble se DÉRIVE de ce qui est rangé — sa tâche est celle des modèles qu'il a mesurés ;
@@ -23,6 +23,7 @@ from django.test import SimpleTestCase, TestCase
 from wama.common.catalog import measures
 from wama.common.models import ResultEvaluation
 from wama.model_manager.models import AIModel
+from wama.model_manager.services import model_evaluation as evaluation
 
 
 def _model(key, task, **capabilities):
@@ -71,7 +72,7 @@ class BenchEntryTest(TestCase):
 
     def test_entering_replays_the_bench_for_that_model_alone(self):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = measures.enroll('test:up-new')
+            result = evaluation.enroll('test:up-new')
         delay.assert_called_once_with('upscale', 'upscale_test_v1', 'test:up-new', 40, None,
                                       entry=self._set().key)
         self.assertEqual([e['set'] for e in result['entered']], [self._set().key])
@@ -80,9 +81,9 @@ class BenchEntryTest(TestCase):
         """Revérification du 2026-12-19 : un passage de banc ne compte qu'une fois sa note rangée.
         Sans trace, la nuit, l'installation et le bouton le remettaient en file chacun."""
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            measures.enroll('test:up-new')
-            again = measures.enroll('test:up-new')
-            night = measures.catch_up()
+            evaluation.enroll('test:up-new')
+            again = evaluation.enroll('test:up-new')
+            night = evaluation.catch_up()
         self.assertEqual(delay.call_count, 1)
         self.assertEqual(again['entered'], [])
         self.assertTrue(again['skipped'][0]['pending'])
@@ -103,7 +104,7 @@ class BenchEntryTest(TestCase):
     def test_the_nightly_catch_up_stops_at_its_budget_and_says_what_is_left(self):
         _model('test:up-new2', 'upscale', scale=4)
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = measures.catch_up(budget=1)
+            result = evaluation.catch_up(budget=1)
         self.assertEqual(delay.call_count, 1)
         self.assertEqual((result['entered'], result['left'], result['errors']), (1, 1, []))
 
@@ -118,7 +119,7 @@ class BenchEntryTest(TestCase):
         until = datetime.now(timezone.utc) + timedelta(hours=2)
         with mock.patch.dict(bench.NIGHT_REPLAY, {'upscale': 'joué la nuit'}), \
                 mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            by_day = measures.enroll('test:up-new')
+            by_day = evaluation.enroll('test:up-new')
             delay.assert_not_called()
             ok, _detail = _run_measures_catch_up({'user': None, 'deadline': until})
         self.assertEqual([(True, 'joué la nuit')],
@@ -140,17 +141,17 @@ class BenchEntryTest(TestCase):
         cells = [{'model': 'test:up-new', 'replayable': True, 'pending': False, 'failed': '',
                   'label': s.label, 'set': s.key} for s in (night, day)]
         seen = []
-        with mock.patch.object(measures, 'evaluation_sets', return_value=[night, day]), \
-                mock.patch.object(measures, 'missing_cells', return_value=cells), \
-                mock.patch.object(measures, 'enroll', side_effect=lambda k, **kw: seen.append(
+        with mock.patch.object(evaluation, 'evaluation_sets', return_value=[night, day]), \
+                mock.patch.object(evaluation, 'missing_cells', return_value=cells), \
+                mock.patch.object(evaluation, 'enroll', side_effect=lambda k, **kw: seen.append(
                     [s.key for s in kw['sets']]) or {'entered': [{}]}):
-            measures.catch_up(budget=5, deadline=timezone.now() + timedelta(hours=2))
+            evaluation.catch_up(budget=5, deadline=timezone.now() + timedelta(hours=2))
         self.assertEqual([[day.key], ['night_set']], seen)
         key = day.key
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay',
-                        side_effect=lambda *a, **kw: measures.forget_entry('test:up-new', key)):
-            measures.enroll('test:up-new')
-        self.assertIsNone(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+                        side_effect=lambda *a, **kw: evaluation.forget_entry('test:up-new', key)):
+            evaluation.enroll('test:up-new')
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
 
     def test_a_replay_that_misses_its_night_is_resumed_the_next_one(self):
         """Gone after the deadline, or stopped before it with tasks left (`unfinished`) : the entry is
@@ -161,20 +162,20 @@ class BenchEntryTest(TestCase):
         key = self._set().key
         past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
-            measures.enroll('test:up-new')
+            evaluation.enroll('test:up-new')
         with mock.patch('wama.model_manager.services.bench.replay') as replay:
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=past)
         replay.assert_not_called()
-        self.assertIsNone(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
-            measures.enroll('test:up-new')
+            evaluation.enroll('test:up-new')
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
         with mock.patch('wama.model_manager.services.bench.replay',
                         return_value=[{'model': 'test:up-new', 'error': None, 'unfinished': 3}]):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=future)
-        self.assertIsNone(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            self.assertEqual(1, measures.catch_up()['entered'])
+            self.assertEqual(1, evaluation.catch_up()['entered'])
         delay.assert_called_once()
 
     def test_an_entry_is_posted_only_while_its_measured_duration_fits_before_the_deadline(self):
@@ -193,15 +194,15 @@ class BenchEntryTest(TestCase):
                         side_effect=lambda *a, **kw: time.sleep(0.15) or [
                             {'model': 'test:up-new', 'error': None}]):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key)
-        self.assertGreater(measures.recent_entry(AIModel.objects.get(model_key='test:up-new'),
+        self.assertGreater(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'),
                                                  key)['seconds'], 0)
-        measures.note_entry('test:up-new', key, seconds=600)
+        evaluation.note_entry('test:up-new', key, seconds=600)
         self.assertEqual(600.0, self._set().entry_seconds)
         _model('test:up-new2', 'upscale', scale=4)
         _model('test:up-new3', 'upscale', scale=4)
         now = timezone.now()
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = measures.catch_up(deadline=now + timedelta(minutes=15), now=now)
+            result = evaluation.catch_up(deadline=now + timedelta(minutes=15), now=now)
         self.assertEqual(delay.call_count, 1)
         self.assertEqual((result['entered'], result['later']), (1, 1))
 
@@ -213,7 +214,7 @@ class BenchEntryTest(TestCase):
         _model('test:up-new2', 'upscale', scale=4)
         now = timezone.now()
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = measures.catch_up(deadline=now + timedelta(hours=6), now=now)
+            result = evaluation.catch_up(deadline=now + timedelta(hours=6), now=now)
         self.assertEqual(delay.call_count, 1)
         self.assertEqual((result['entered'], result['later']), (1, 1))
 
@@ -236,7 +237,7 @@ class BenchEntryTest(TestCase):
             res = installer.record_provenance({'kind': 'hf', 'ref': 'Org/Up'}, {})
             at_once.assert_not_called()
             replay.assert_not_called()
-            first = measures.catch_up(budget=1)
+            first = evaluation.catch_up(budget=1)
         self.assertEqual(res['measures_requested'], ['test:up-new'])
         self.assertEqual((first['models'], first['requested']), (['test:up-new'], ['test:up-new']))
         new = AIModel.objects.get(model_key='test:up-new')
@@ -245,9 +246,9 @@ class BenchEntryTest(TestCase):
             model_key='test:up-new', value=0.3, direction='lower', protocol='bicubic_x4_v1',
             reference_name='upscale_test_v1', detail={'errors': 3.0, 'reference_length': 40})
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
-            self.assertEqual([], measures.catch_up()['requested'])
+            self.assertEqual([], evaluation.catch_up()['requested'])
         new.refresh_from_db()
-        self.assertNotIn(measures.REQUESTED_KEY, new.extra_info or {})
+        self.assertNotIn(evaluation.REQUESTED_KEY, new.extra_info or {})
 
     def test_the_measure_button_previews_then_queues_the_entry(self):
         from django.urls import reverse
@@ -266,7 +267,7 @@ class BenchEntryTest(TestCase):
 
     def test_a_model_already_measured_does_not_enter_again(self):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = measures.enroll('test:up-a')
+            result = evaluation.enroll('test:up-a')
         delay.assert_not_called()
         self.assertEqual(result['entered'], [])
 
@@ -275,7 +276,7 @@ class BenchEntryTest(TestCase):
                         return_value=self.reference + '.absent'):
             found = self._set()
             with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-                result = measures.enroll('test:up-new')
+                result = evaluation.enroll('test:up-new')
         self.assertFalse(found.replayable)
         delay.assert_not_called()
         self.assertEqual(len(result['skipped']), 1)
@@ -367,7 +368,7 @@ class LotEntryTest(TestCase):
                                           return_value={'updated': [case['field']]}) as settings, \
                         mock.patch.object(tool_api, f'start_{surface}', create=True,
                                           return_value={'started': True}) as start:
-                    result = measures.enroll(case['newcomer'],
+                    result = evaluation.enroll(case['newcomer'],
                                              sets=self._set_of(case))
                 copy.assert_called_once_with(self.user, surface, reference)
                 settings.assert_called_once_with(self.user, surface, reference,

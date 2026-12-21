@@ -2190,7 +2190,7 @@ def api_model_measure(request):
     (`common/catalog/measures.py`, `WAMA_QUALITE §10.13`). `dry_run` : ce qu'il ferait, lu tout
     de suite ; sinon l'entrée part en tâche de fond par la file de l'installation
     (`queue_enrollment`) — elle pose des cards et des passages de banc, le calcul vient après."""
-    from wama.common.catalog.measures import enroll, queue_enrollment
+    from .services.model_evaluation import enroll, queue_enrollment
     from .models import AIModel
     try:
         data = json.loads(request.body or '{}')

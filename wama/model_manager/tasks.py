@@ -205,10 +205,10 @@ def enroll_models_task(keys):
     """
     Fait ENTRER des modèles dans les mesures déjà en place de leur tâche (`WAMA_QUALITE §10.13`,
     M2) : une card de plus dans chaque lot d'évaluation, un passage de plus de chaque banc rangé
-    (`common/catalog/measures.enroll`). Ne calcule rien lui-même : les cards partent dans la file de
+    (`services/model_evaluation.enroll`). Ne calcule rien lui-même : les cards partent dans la file de
     leur app, les bancs sur la file GPU (`replay_bench_task`) — d'où la file `default`.
     """
-    from wama.common.catalog.measures import enroll
+    from .services.model_evaluation import enroll
     return [enroll(key) for key in (keys or [])]
 
 
@@ -219,10 +219,10 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     Rejoue UN protocole du banc pour UN modèle, rangé (`bench.replay`) : l'entrée d'un modèle dans un
     banc déjà passé. Calcul GPU : file `gpu`, palier bas, derrière tout traitement d'utilisateur.
     Chaque passage apprend aussi la vitesse du modèle (`eta_estimator.record_run`). `entry` : la clé
-    de l'ensemble où il entre — un échec y est TRACÉ (`measures.note_entry`), dit par la nuit.
+    de l'ensemble où il entre — un échec y est TRACÉ (`model_evaluation.note_entry`), dit par la nuit.
     `deadline` (ISO) : l'échéance de la campagne qui l'a posé (C8, 2026-12-21) — passée, le passage
     ne part pas ; un banc joué la nuit s'arrête avant elle. Dans les deux cas son entrée est oubliée
-    (`measures.forget_entry`) : la nuit suivante le reprend.
+    (`model_evaluation.forget_entry`) : la nuit suivante le reprend.
     """
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
@@ -230,7 +230,7 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     import time
 
     from .services.bench import replay
-    from wama.common.catalog.measures import forget_entry, note_entry
+    from .services.model_evaluation import forget_entry, note_entry
     until = parse_datetime(deadline) if deadline else None
     if until is not None and timezone.now() >= until:
         if entry:
@@ -249,7 +249,7 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
         forget_entry(model_key, entry)
     elif entry:
         # Fini : sa durée est la mesure d'une entrée dans ce banc, que lit le budget de la nuit
-        # (`measures.EntryBudget`, 2026-12-21).
+        # (`model_evaluation.EntryBudget`, 2026-12-21).
         note_entry(model_key, entry, seconds=time.monotonic() - started)
     return [{'model': m.get('model'), 'error': m.get('error'),
              'unfinished': m.get('unfinished') or 0} for m in measures]

@@ -3545,7 +3545,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   (`start_<surface>`) ; dans un banc, un passage pour ce seul modèle (`model_manager.replay_bench`,
   file gpu, palier bas `_measure_replay`). `qwen3-asr-0.6b` entrerait dans les 19 lots (essai à blanc).
 - ✅ **M3** — ✅ l'installation (`model_installer`, à côté de `queue_benchmarks`) — depuis le
-  2026-12-21 elle MARQUE le modèle (`measures.request_measure`) au lieu de le faire entrer, la nuit
+  2026-12-21 elle MARQUE le modèle (`model_evaluation.request_measure`) au lieu de le faire entrer, la nuit
   le place en tête (« Évaluer dans la durée », plus bas) ; ✅ la nuit
   (`b8e7a0d7f`, scénario `common.measures.catch_up`, au plus `NIGHTLY_ENTRIES` = 20 entrées) ;
   ✅ l'outil `measure_model` de l'assistant et la commande `measure_models` ; ✅ le bouton
@@ -3792,12 +3792,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     était alphabétique. Cases dues le 21/12 : **93 rejouables** (8 modèles, 19 lots de transcription
     et un banc OCR), durées de lot mesurées **40 s à 327 s** par entrée (médiane des cards du lot).
   - ✅ **L'installation ne lance plus rien** : elle MARQUE le modèle « à mesurer »
-    (`measures.request_measure`, `extra_info['measure_requested']`). Le bouton « Mesurer… » et l'outil
+    (`model_evaluation.request_measure`, `extra_info['measure_requested']`). Le bouton « Mesurer… » et l'outil
     `measure_model` restent IMMÉDIATS (le geste explicite d'un administrateur).
-  - ✅ **L'ordre de la nuit** (`measures.entry_order`) : les modèles marqués (les plus anciens d'abord),
+  - ✅ **L'ordre de la nuit** (`model_evaluation.entry_order`) : les modèles marqués (les plus anciens d'abord),
     puis ceux qui n'ont encore AUCUNE note, puis les autres. La marque tombe quand plus aucune case du
     modèle n'attend ; une entrée en échec la garde.
-  - ✅ **Le TEMPS de la nuit** (`measures.EntryBudget`) : le rattrapage ferme la campagne, et une entrée
+  - ✅ **Le TEMPS de la nuit** (`model_evaluation.EntryBudget`) : le rattrapage ferme la campagne, et une entrée
     n'est posée que si sa durée MESURÉE tient encore avant l'échéance de la campagne — la règle d'un
     test (§12.6 de `WAMA_VERIFICATION`). La durée d'une entrée : pour un lot, la médiane des cards
     RÉUSSIES du lot (même entrée, autres modèles ; une copie qui échoue garde la durée de sa card
@@ -3809,9 +3809,13 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     Gardes : `tests_measures` (durée mesurée qui tient, une entrée de durée inconnue par nuit,
     installation marquée puis entrée en tête, durée d'un lot sur ses cards réussies) — cinq
     contre-épreuves rouges.
-  - ⏳ **Le reste du chantier unifié, dans l'ordre** : ① déplacer la POLITIQUE (`enroll`, `catch_up`,
-    `entry_order`, `EntryBudget`) dans `model_manager/services`, le contrat restant au catalogue ;
-    ② les cases PÉRIMÉES (nouvelle version d'un modèle, corpus qui grandit : P4 précisé, §9) ;
+  - ✅ **① La POLITIQUE au model manager** (le même jour) : `enroll`, `catch_up`, `entry_order`,
+    `EntryBudget`, `request_measure`, les traces d'entrée et `queue_enrollment` déplacés MOT POUR MOT
+    dans `model_manager/services/model_evaluation.py` ; le catalogue (`common/catalog/measures.py`)
+    garde le contrat — ensembles, tâche, éligibilité, cases manquantes, durée d'une entrée — et lit
+    les traces par import paresseux. L'identifiant du scénario (`common.measures.catch_up`) ne change
+    pas : ses durées mesurées y sont rangées.
+  - ⏳ **Le reste du chantier unifié, dans l'ordre** : ② les cases PÉRIMÉES (nouvelle version d'un modèle, corpus qui grandit : P4 précisé, §9) ;
     ③ T3 de `WAMA_VERIFICATION §12` (palier du demandeur, céder la place) — une card de mesure du lot
     part encore au palier de son app ; ④ T4 (la campagne et ses évaluations dans la supervision :
     reports, retards, ce qui reste à mesurer).

@@ -744,7 +744,7 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
                       else STAGE_LABELS.get(ladder.stage, '') + _restriction_label(ladder)),
             # Le lot n'est pas CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le coût a été lu
             # à la VRAM ; les modèles locaux sans vitesse apprise ici en sont la cause — leur
-            # entrée dans les mesures (`measures.enroll`) l'apprend.
+            # entrée dans les mesures (`model_evaluation.enroll`) l'apprend.
             'unclocked': [] if speeds else _unclocked(pool),
         })
     return choice

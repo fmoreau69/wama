@@ -2508,7 +2508,7 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
 - **Les évaluations de modèles prennent le TEMPS qui reste** (2026-12-21, décision de Fabien —
   `WAMA_QUALITE §10.13`, « Évaluer dans la durée ») : un seul planificateur place le travail de la
   nuit. Le rattrapage des mesures ferme la campagne (`Scenario.last`) ; il ne pose une entrée que si
-  sa durée MESURÉE tient encore avant l'échéance (`measures.EntryBudget` — la règle d'un test du
+  sa durée MESURÉE tient encore avant l'échéance (`model_evaluation.EntryBudget` — la règle d'un test du
   §12.6), les modèles qui entrent dans WAMA d'abord. L'installation ne lance plus d'évaluation en
   journée. ⏳ la campagne et ce qui reste à mesurer dans la supervision (T4).
 - **Reste de T2** : le facteur « risque du jour » (code changé depuis le dernier passage) ; le

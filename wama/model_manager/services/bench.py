@@ -1653,9 +1653,9 @@ SWEEPING = ('detect-recall', 'detect-boxes')
 ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value, CODE_FIX_TASK)
 #: Protocoles rangés que seule la NUIT rejoue (décision C8 de Fabien, 2026-12-21 : « file de nuit ») —
 #: avec la raison que la mesure par tâche affiche quand un autre geste les laisse (entrée à
-#: l'installation, bouton « Mesurer… » : `measures.enroll` sans échéance). Le banc du code : un
+#: l'installation, bouton « Mesurer… » : `model_evaluation.enroll` sans échéance). Le banc du code : un
 #: passage vaut N tâches de plusieurs minutes chacune (arbre, deux lancements de Django, le rôle). Le
-#: rattrapage de la campagne (`measures.catch_up`) les fait entrer avec son ÉCHÉANCE : le passage
+#: rattrapage de la campagne (`model_evaluation.catch_up`) les fait entrer avec son ÉCHÉANCE : le passage
 #: s'arrête avant elle (`deadline`, reçu par la fonction du banc) et la nuit suivante le reprend.
 NIGHT_REPLAY = {CODE_FIX_TASK: "banc du code : joué la nuit, dans la plage des tests, par le "
                                "rattrapage des mesures (un passage s'étale sur plusieurs nuits)"}

@@ -3109,7 +3109,7 @@ def record_provenance(spec: dict, res: dict, owner=None) -> dict:
     # et bancs déjà passés de sa tâche — seul son passage se paie, il y gagne sa note et sa vitesse.
     # Il est MARQUÉ, pas lancé (2026-12-21, décision de Fabien : les évaluations se mènent la nuit,
     # sans remplir le calendrier) : le rattrapage de la nuit suivante le fait entrer en premier.
-    from wama.common.catalog.measures import request_measure
+    from .model_evaluation import request_measure
     from .succession import installed_keys
     reached = installed_keys(res) or getattr(sync, 'added_keys', None) or []
     res['measures_requested'] = request_measure(reached)

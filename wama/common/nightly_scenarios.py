@@ -503,10 +503,10 @@ def _run_measures_catch_up(ctx):
     d'abord (marqués à l'installation, qui ne lance plus rien), puis ceux sans aucune note. Rouge :
     une entrée a échoué (son motif est dit).
     L'échéance de la campagne (`ctx['deadline']`) borne ce qui est mis en file : une entrée n'est
-    posée que si sa durée MESURÉE tient encore avant elle (`measures.EntryBudget`, 2026-12-21), au
+    posée que si sa durée MESURÉE tient encore avant elle (`model_evaluation.EntryBudget`, 2026-12-21), au
     plus `NIGHTLY_ENTRIES` ; les bancs joués la nuit seulement (`bench.NIGHT_REPLAY`, le code)
     s'arrêtent avant elle puis reprennent la nuit suivante (décision C8 de Fabien, 2026-12-21)."""
-    from wama.common.catalog.measures import catch_up
+    from wama.model_manager.services.model_evaluation import catch_up
     r = catch_up(deadline=(ctx or {}).get('deadline'))
     detail = (f"{r['entered']} entrée(s) posée(s) ({', '.join(r['models']) or 'aucun modèle'}), "
               f"{r['left']} case(s) encore à mesurer")
@@ -518,7 +518,7 @@ def _run_measures_catch_up(ctx):
         detail += f" ; non rejouable : {' | '.join(r['not_replayable'][:3])}"
     if r['errors']:
         detail += f" ; échecs : {' | '.join(r['errors'][:5])}"
-    # Un passage de banc en ÉCHEC, tracé par la tâche (`measures.note_entry`) : dit chaque nuit,
+    # Un passage de banc en ÉCHEC, tracé par la tâche (`model_evaluation.note_entry`) : dit chaque nuit,
     # reposé après `ENTRY_RETRY_DAYS` — rouge, comme une entrée qui échoue à la pose.
     if r.get('failed'):
         detail += f" ; passages en échec : {' | '.join(r['failed'][:5])}"
