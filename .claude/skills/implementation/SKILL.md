@@ -74,6 +74,13 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   (`AGENTS.md` § UN TEST NE TOURNE QUE PAR LE LANCEUR WAMA).
 - **Patch de venv** → `patches/apply_patches.py` ; **migration** → additive, le code en service la
   lit sans casser.
+- **Un geste ou un rendu NEUF de l'interface a son geste NAVIGATEUR, dans le même livrable** —
+  écrit dans le scénario nocturne qui exerce sa brique (`wama/common/services/ui_smoke*.py`), avec
+  sa contre-épreuve (le moteur de HEAD, ou la règle neutralisée dans la page : `/contre-epreuve`
+  §4, `page.route`). Les tests V8 et `assertIn` tiennent la règle et l'écriture, jamais le geste
+  (gridstack ne tourne pas sous V8). *Ajouté le 2026-12-21 (Fabien : « il faut bien sûr ajouter
+  tous les tests nécessaires, y compris les tests navigateur — c'est bien demandé dans le skill ?
+  J'ai un doute ») : le skill ne demandait que de REJOUER les scénarios existants, pas d'en écrire.*
 - **Une brique COMMUNE se rejoue sur TOUS les scénarios qui l'exercent**, pas sur celui que vise
   le livrable (vécu le 2026-12-20, `f50f0de59` : l'insertion sur frontière, vérifiée sur
   `centre_layout` seul, cassait la palette du volet du journal — `panel_layout` — vue au livrable
@@ -92,7 +99,7 @@ Pas une passe à part : une table dans le message de fin, chaque case une DONNÉ
 | aligné | les quatre questions de `/reverif §1`, une ligne chacune |
 | rien cassé | rouges AVANT/APRÈS, par NOM (périmètre + gardes transverses de `/reverif §2`) ; photo avant/après si décision partagée |
 | rien perdu | ce qui est remplacé : le neuf fait-il tout ce que faisait l'ancien ? (comparer, `/reverif §1` vécu du 2026-11-06) |
-| prouvé | gardes → tests ; contre-épreuves rouges |
+| prouvé | gardes → tests ; chaque geste ou rendu neuf → son geste navigateur (scénario nommé, N/N) ; contre-épreuves rouges |
 | consigné | passe courte `/doc-sync §1` (doc-domicile, statut ROADMAP, marque de vision) ; un écart non corrigé écrit à son DOMICILE |
 | commité | par chemins explicites (`/commit-partiel` si fichier co-édité), sans ligne d'attribution |
 
