@@ -29,7 +29,10 @@
 (function (global) {
     'use strict';
 
-    var CELL_HEIGHT = 46;
+    /** La hauteur d'une ligne de titre, en px : le plus bas qu'un panneau descend (deux pour un panneau
+     *  qu'on règle). C'était la rangée de la grille jusqu'au 2026-12-21 ; la rangée est passée à
+     *  11,5 px (`ROW`), la taille de lecture est restée. */
+    var LINE = 46;
     /** L'écart entre deux groupes, en px : celui des panneaux de la grille. */
     var GAP = 6;
 
@@ -52,6 +55,8 @@
         var dv = global.dockview;
         // Les colonnes de la grille où sont écrites les places déclarées (`surfaces.GRID_COLUMNS`).
         var COLUMNS = opts.columns || Layout.COLUMNS;
+        // La rangée où sont écrites les hauteurs déclarées (`surfaces.ROW_HEIGHT`, 2026-12-21).
+        var ROW = opts.rowHeight || Layout.ROW_HEIGHT;
         var root = opts.root;
         var page = opts.page || root;
         var emit = opts.emit || function () {};
@@ -174,7 +179,7 @@
             var panel = g && g.activePanel, rec = panel && frames[panel.id];
             var header = g && g.element.querySelector('.dv-tabs-and-actions-container');
             var top = header ? header.offsetHeight : 32;
-            if (!rec) return top + CELL_HEIGHT;
+            if (!rec) return top + LINE;
             if (hand[panel.id]) return hand[panel.id];
             // Comme dans la grille : suit son contenu ce que l'emplacement déclare (`fit`), et toute
             // brique de la colonne du volet (`followsContent`, `wama-brick-layout.js`).
@@ -183,14 +188,14 @@
                 if (chrome === null) chrome = top + (rec.head.offsetHeight || 0) + 2;
                 // + 1 px : le corps a une hauteur fractionnaire (positions de dockview), son
                 // `clientHeight` arrondi ne doit pas passer sous le contenu.
-                var natural = Math.ceil(chrome + Math.max(CELL_HEIGHT, contentHeight(rec.body)) + 1 + (slack[panel.id] || 0));
+                var natural = Math.ceil(chrome + Math.max(LINE, contentHeight(rec.body)) + 1 + (slack[panel.id] || 0));
                 // Au volet, la borne de sa NATURE (`WamaLayout.fitLimit`, 2026-12-19) : aucune pour
                 // une brique `content`, sa taille utile pour une `fill` ou une `scroll`.
                 var limit = Layout.fitLimit(rec.slot, rec.slot.zone, global.innerHeight);
                 return limit === Infinity ? natural
-                    : Math.min(natural, Math.max(2 * CELL_HEIGHT, Math.round(limit)));
+                    : Math.min(natural, Math.max(2 * LINE, Math.round(limit)));
             }
-            return Math.max(2, rec.slot.h || 4) * CELL_HEIGHT;
+            return Math.max(2 * LINE, rec.slot.h ? rec.slot.h * ROW : 4 * LINE);
         }
         function across(orient) { return orient === 'HORIZONTAL' ? 'VERTICAL' : 'HORIZONTAL'; }
         function sum(list) { return list.reduce(function (a, b) { return a + b; }, 0); }
@@ -297,7 +302,7 @@
                 if (!g || !g.activePanel) return;
                 var delta = g.element.getBoundingClientRect().height - a.before;
                 if (Math.abs(delta) <= TOLERANCE) return;
-                hand[g.activePanel.id] = Math.max(2 * CELL_HEIGHT, Math.round((posed[a.id] || a.before) + delta));
+                hand[g.activePanel.id] = Math.max(2 * LINE, Math.round((posed[a.id] || a.before) + delta));
             });
             save();
             fitPage(true);
@@ -380,7 +385,7 @@
                 if (!panel) return;
                 // Le volet : un quart de la largeur (3 des 12 colonnes d'avant le 2026-12-20).
                 panel.group.api.setSize({ width: Math.round(width * (s.zone === 'panel' ? COLUMNS / 4 : s.w) / COLUMNS),
-                                          height: s.h * CELL_HEIGHT });
+                                          height: s.h * ROW });
             });
         }
 

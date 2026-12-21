@@ -572,7 +572,9 @@ MECHANISMS = (
               "sous la taille minimale (`reduces` / `bandsOf` en hauteur, `narrows` en largeur, titre "
               "à la verticale, la croix gardée), et la "
               "grille du centre en 48 colonnes : une place qui ne dit pas son unité est en douzièmes "
-              "(`grid_factor`, `LEGACY_GRID_COLUMNS`, `inColumns`) ; un manifeste ne porte que ce que "
+              "(`grid_factor`, `LEGACY_GRID_COLUMNS`, `inColumns`), en rangées de 11,5 px : une place "
+              "qui ne dit pas sa rangée est en rangées de 46 px (`row_factor`, `ROW_HEIGHT`, `inRows`), "
+              "le minimum de la bande en px (`MIN_SIZE`) ; un manifeste ne porte que ce que "
               "l'emplacement déclare (`SLOT_FIELDS`)",
               'wama/common/surfaces.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',

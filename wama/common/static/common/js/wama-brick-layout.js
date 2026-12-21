@@ -66,7 +66,9 @@
 (function (global) {
     'use strict';
 
-    var CELL_HEIGHT = 46;
+    /** La plus petite hauteur d'un panneau qu'on règle, en px : deux rangées de 46 px, celles d'avant
+     *  le 2026-12-21 — une taille de LECTURE (un titre et une ligne de corps), pas une unité. */
+    var LEAST = 92;
     /** px de fenêtre sous lesquels les panneaux s'empilent sur une colonne (rien ne se garde). */
     var NARROW = 768;
 
@@ -92,6 +94,11 @@
         // ── Grille ────────────────────────────────────────────────────────────────────────
         // `surfaces.GRID_COLUMNS` (48 depuis le 2026-12-20), passé par la page.
         var COLUMNS = opts.columns || Layout.COLUMNS;
+        // La hauteur d'une rangée : `surfaces.ROW_HEIGHT` (11,5 px depuis le 2026-12-21, 46 avant),
+        // passée par la page — gridstack la prend telle quelle (`cellHeight`).
+        var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;
+        /** Les rangées qu'il faut pour `px` (au moins une). */
+        function rowsFor(px) { return Math.max(1, Math.ceil(px / CELL_HEIGHT)); }
         // Le plafond de lignes et les bords d'épinglage sont ceux que le serveur applique
         // (`surfaces.MAX_LAYOUT_ROWS`, `DOCK_EDGES`), passés par la page — jamais recopiés ici.
         var MAX_ROWS = opts.maxRows || Infinity;
@@ -101,6 +108,11 @@
         if (layout.slots && layout.columns && layout.columns !== COLUMNS) {
             layout.slots = Layout.inColumns(layout.slots, layout.columns, COLUMNS);
             layout.columns = COLUMNS;
+        }
+        // … et dans ses rangées (2026-12-21 : 46 px si elle ne les dit pas).
+        if (layout.slots && layout.row_height && layout.row_height !== CELL_HEIGHT) {
+            layout.slots = Layout.inRows(layout.slots, layout.row_height, CELL_HEIGHT);
+            layout.row_height = CELL_HEIGHT;
         }
         // La COLONNE du volet (2026-10-21, décision de Fabien) : une seconde zone, d'une colonne —
         // on y réordonne, on y règle la hauteur, une brique passe d'une zone à l'autre en la
@@ -119,7 +131,7 @@
                           columnMax: COLUMNS },
         }, root) : null;
         var panel = panelRoot ? global.GridStack.init({
-            column: 1, cellHeight: CELL_HEIGHT, margin: 6, float: false, minRow: 2,
+            column: 1, cellHeight: CELL_HEIGHT, margin: 6, float: false, minRow: rowsFor(LEAST),
             handle: '.wama-brick-head', resizable: { handles: 's' },
             staticGrid: !!layout.frozen, acceptWidgets: true,
         }, panelRoot) : null;
@@ -142,9 +154,11 @@
         }
         // Une disposition gardée par ce navigateur AVANT la garde par compte est reprise une fois.
         // Elle dit son unité depuis le 2026-12-20 (`{columns, slots}`, `keepHere`) ; avant, elle
-        // n'était que ses places, en douzièmes (`WamaLayout.inColumns`).
+        // n'était que ses places, en douzièmes (`WamaLayout.inColumns`). Ses rangées depuis le
+        // 2026-12-21 (`row_height`) ; avant, des rangées de 46 px (`WamaLayout.inRows`).
         var here = !layout.stored && readLayout(opts.key);
-        var migrated = here ? Layout.inColumns(here.columns ? here.slots : here, here.columns, COLUMNS) : null;
+        var migrated = here ? Layout.inRows(Layout.inColumns(here.columns ? here.slots : here, here.columns, COLUMNS),
+                                            here.row_height, CELL_HEIGHT) : null;
         if (migrated) layout.slots = migrated;
         var saved = layout.slots || {};
         /** Les briques du volet dont la hauteur a été réglée À LA MAIN : elles ne suivent plus leur
@@ -265,10 +279,26 @@
             var bottom = 0;
             Array.prototype.forEach.call(body.children, function (child) {
                 if (!child.offsetParent && global.getComputedStyle(child).position !== 'fixed') return;
-                var margin = parseFloat(global.getComputedStyle(child).marginBottom) || 0;
-                bottom = Math.max(bottom, child.offsetTop + child.offsetHeight + margin);
+                bottom = Math.max(bottom, child.offsetTop + child.offsetHeight + marginBelow(child));
             });
             return bottom + (parseFloat(global.getComputedStyle(body).paddingBottom) || 0);
+        }
+        /** La marge sous `el`, celles qui la TRAVERSENT comprises : la marge basse de son dernier
+         *  enfant passe sous lui tant que rien ne l'arrête (ni bordure, ni marge intérieure, ni
+         *  défilement, un bloc) — la règle des marges qui fusionnent. Le corps la compte dans ce
+         *  qu'il fait défiler, `marginBottom` ne la dit pas : mesuré le 2026-12-21 (rangées de
+         *  11,5 px), les réglages de l'anonymizer cachaient ainsi 16 px — la rangée de 46 px les
+         *  couvrait jusque-là. */
+        function marginBelow(el) {
+            var margin = 0;
+            for (var e = el; e; e = e.lastElementChild) {
+                var css = global.getComputedStyle(e);
+                margin = Math.max(margin, parseFloat(css.marginBottom) || 0);
+                if (e !== el && css.position !== 'static' && css.position !== 'relative') break;
+                if ((parseFloat(css.paddingBottom) || 0) || (parseFloat(css.borderBottomWidth) || 0)
+                    || css.display !== 'block' || css.overflow !== 'visible') break;
+            }
+            return margin;
         }
         /** Recalée sur son contenu — après un changement de contenu, de zone, ou de son titre
          *  (figé, il se masque). Le calcul de gridstack : rangées = (contenu + habillage) / rangée. */
@@ -292,10 +322,10 @@
             try { node.grid.update(rec.el, { h: rows }); } finally { resetting = was; }
         }
         /** Le plus de rangées que la brique `rec` prend dans le volet en suivant son contenu (au
-         *  moins 2) : la borne de sa nature, celle de l'interface (`WamaLayout.fitLimit`). */
+         *  moins `LEAST` px) : la borne de sa nature, celle de l'interface (`WamaLayout.fitLimit`). */
         function panelFitRows(rec, cell) {
             var limit = Layout.fitLimit(rec.slot, 'panel', global.innerHeight);
-            return limit === Infinity ? Infinity : Math.max(2, Math.floor(limit / cell));
+            return limit === Infinity ? Infinity : Math.max(Math.ceil(LEAST / cell), Math.floor(limit / cell));
         }
         function refitAll() { Object.keys(frames).forEach(function (id) { refit(frames[id]); }); }
         /** Le contenu change de taille (une card dépliée, une liste qui s'allonge) ou d'enfants :
@@ -344,7 +374,7 @@
             containers().forEach(function (key) {
                 var content = containerEl(key).querySelector('.grid-stack-item-content');
                 var list = layout.stacks[key];
-                if (Layout.narrows(content ? content.clientWidth : 0, CELL_HEIGHT)) {
+                if (Layout.narrows(content ? content.clientWidth : 0)) {
                     (list ? list.map(function (e) { return e.id; }) : [key])
                         .forEach(function (id) { narrow[id] = true; });
                 }
@@ -360,8 +390,8 @@
                 var content = containerEl(key).querySelector('.grid-stack-item-content');
                 var height = content ? content.clientHeight : 0;
                 var list = layout.stacks[key];
-                (list ? Layout.bandsOf(list, height, CELL_HEIGHT, follows)
-                      : Layout.reduces(height, CELL_HEIGHT, follows(key)) ? [key] : [])
+                (list ? Layout.bandsOf(list, height, follows)
+                      : Layout.reduces(height, follows(key)) ? [key] : [])
                     .forEach(function (id) { if (!narrow[id]) reduced[id] = true; });
             });
             Object.keys(frames).forEach(function (id) {
@@ -461,7 +491,7 @@
             var el = containerEl(key), node = el.gridstackNode, place = placeOf(key);
             var g = (place && place.grid) || zones[0];
             var at = place ? { x: place.x, y: place.y, w: place.w, h: place.h }
-                           : { x: 0, y: 0, w: Math.round(COLUMNS / 3), h: 4 };     // un tiers de la grille
+                           : { x: 0, y: 0, w: Math.round(COLUMNS / 3), h: rowsFor(184) };   // un tiers de la grille, 184 px
             if (node && node.grid) node.grid.removeWidget(el, false, false);
             if (el.parentNode) el.parentNode.removeChild(el);
             pins.forget(key, el);
@@ -939,8 +969,10 @@
             if (!opts.url) { keepHere(layout.slots); return Promise.resolve(); }
             return App.csrfFetch(opts.url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                // L'unité des places (2026-12-20) : sans elle, le serveur les lit en douzièmes.
-                body: JSON.stringify({ slots: layout.slots, columns: COLUMNS, frozen: !!layout.frozen,
+                // L'unité des places (2026-12-20, 2026-12-21) : sans elle, le serveur les lit en
+                // douzièmes et en rangées de 46 px.
+                body: JSON.stringify({ slots: layout.slots, columns: COLUMNS, row_height: CELL_HEIGHT,
+                                       frozen: !!layout.frozen,
                                        docked: layout.docked || {},
                                        stacks: layout.stacks || {},
                                        removed: layout.removed || [],
@@ -952,7 +984,7 @@
         }
         /** Garder la disposition dans CE navigateur, en secours : ses places et leur unité. */
         function keepHere(places) {
-            writeLayout(opts.key, places ? { columns: COLUMNS, slots: places } : null);
+            writeLayout(opts.key, places ? { columns: COLUMNS, row_height: CELL_HEIGHT, slots: places } : null);
         }
         function persistLayout() {
             clearTimeout(persistTimer);
@@ -1311,6 +1343,7 @@
         return Layout.adopt(api);
     }
 
-    global.WamaBrickLayout = { create: create,
-                               cellHeight: CELL_HEIGHT, narrow: NARROW };
+    global.WamaBrickLayout = { create: create, narrow: NARROW,
+                               /** La rangée de la grille (`WamaLayout.ROW_HEIGHT`, celle du serveur). */
+                               get cellHeight() { return global.WamaLayout.ROW_HEIGHT; } };
 })(window);

@@ -178,6 +178,12 @@
     var COLUMNS = 48;
     /** L'unité d'une place écrite avant le 2026-12-20 (`surfaces.LEGACY_GRID_COLUMNS`). */
     var LEGACY_COLUMNS = 12;
+    /** La hauteur d'une RANGÉE de la grille, en px : `surfaces.ROW_HEIGHT` (11,5 depuis le
+     *  2026-12-21, décision de Fabien : « affiner comme on a fait pour la largeur »), que la page
+     *  passe aux moteurs (`rowHeight`) — ce défaut ne sert qu'à qui ne la passe pas. */
+    var ROW_HEIGHT = 11.5;
+    /** La rangée d'une place écrite avant le 2026-12-21 (`surfaces.LEGACY_ROW_HEIGHT`). */
+    var LEGACY_ROW_HEIGHT = 46;
 
     /** Les places `slots` (`{id: {x, y, w, h, zone}}`) écrites sur `from` colonnes — des douzièmes
      *  s'il n'est pas dit —, dans l'unité de `to` : la règle de `surfaces.grid_factor`, pour une
@@ -193,6 +199,27 @@
             var p = slots[id] || {}, q = {};
             Object.keys(p).forEach(function (f) { q[f] = p[f]; });
             if ((p.zone || 'grid') === 'grid') { q.x = p.x * k; q.w = p.w * k; }
+            out[id] = q;
+        });
+        return out;
+    }
+
+    /** Les places `slots` dont les rangs et hauteurs (`y`, `h`) sont écrits en rangées de `from` px
+     *  — 46 s'il n'est pas dit —, dans les rangées de `to` px : la règle de `surfaces.row_factor`,
+     *  pour une disposition que ce NAVIGATEUR a gardée ou qu'il reçoit telle quelle. Les deux zones
+     *  (la colonne du volet compte en rangées comme la grille). Une rangée qui n'est pas un multiple
+     *  entier de celle du jour rend null (une hauteur ne se devine pas). */
+    function inRows(slots, from, to) {
+        from = from || LEGACY_ROW_HEIGHT;
+        to = to || ROW_HEIGHT;
+        if (!slots || from === to) return slots || null;
+        var k = from / to;
+        if (k < 1 || k !== Math.round(k)) return null;
+        var out = {};
+        Object.keys(slots).forEach(function (id) {
+            var p = slots[id] || {}, q = {};
+            Object.keys(p).forEach(function (f) { q[f] = p[f]; });
+            q.y = p.y * k; q.h = p.h * k;
             out[id] = q;
         });
         return out;
@@ -655,10 +682,11 @@
                     var row = grip.parentNode, edge = Docks.edgeOf(layout.docked, row.dataset.head);
                     var side = isSide(edge);
                     // Le sens du geste : une bande du BAS grandit vers le haut, une colonne de
-                    // DROITE vers la gauche. Une ligne garde au moins la hauteur d'une rangée.
+                    // DROITE vers la gauche. Une ligne garde au moins la hauteur d'un titre : une
+                    // rangée de 46 px, celle d'avant le 2026-12-21 (une rangée de 11,5 px l'écraserait).
                     var sign = (edge === 'bottom' || edge === 'right') ? -1 : 1;
                     return { row: row, side: side, sign: sign, px: null,
-                             least: host.span(places[row.dataset.head], false).unit,
+                             least: Math.max(host.span(places[row.dataset.head], false).unit, LEGACY_ROW_HEIGHT),
                              from: side ? row.offsetWidth : row.offsetHeight };
                 },
                 move: function (ev, c, d) {
@@ -1402,40 +1430,36 @@
     // l'agrandit, elle se rouvre. La HAUTEUR d'abord (`WAMA_VOLETS §3-ter`, « la hauteur
     // d'abord ») : la bande est horizontale. Rien ne se garde de plus — la réduction se LIT de la
     // taille, que la disposition garde déjà.
-    /** Le minimum, en rangées de la grille : une place d'UNE rangée n'a la place que de son titre,
-     *  une place de DEUX a celle du titre et d'une rangée de corps (le transport, mesuré : 46 px
-     *  de corps). La frontière passe entre les deux, pour une part de pile ou une rangée épinglée,
-     *  dont la hauteur ne compte pas en rangées. */
-    var BAND_BELOW = 1.5;
-    /** La hauteur d'une rangée de la grille, quand un appelant ne dit pas la sienne (les moteurs
-     *  passent toujours leur `CELL_HEIGHT`). Une seule écriture ici (revérification du 2026-12-20). */
-    var ROW_HEIGHT = 46;
-    /** La brique, haute de `height` px dans une grille de rangées de `cell` px, se RÉDUIT-ELLE en
-     *  bande ? Jamais celle qui suit son contenu (`follows`) : sa hauteur EST son contenu (la barre
-     *  d'une file tient sur une rangée). Pure. */
-    function reduces(height, cell, follows) {
-        return !follows && height > 0 && height < BAND_BELOW * (cell || ROW_HEIGHT);
+    /** Le minimum, en px : 46 px n'ont la place que du titre, 92 px celle du titre et d'une ligne de
+     *  corps (le transport, mesuré : 46 px de corps) ; la frontière passe entre les deux. Écrit en
+     *  rangées (1,5 rangée de 46 px) jusqu'au 2026-12-21 : les rangées de 11,5 px l'auraient divisé
+     *  par quatre — c'est une taille de LECTURE, pas une unité de la grille. */
+    var MIN_SIZE = 69;
+    /** La brique, haute de `height` px, se RÉDUIT-ELLE en bande ? Jamais celle qui suit son contenu
+     *  (`follows`) : sa hauteur EST son contenu (la barre d'une file tient sur une ligne). Pure. */
+    function reduces(height, follows) {
+        return !follows && height > 0 && height < MIN_SIZE;
     }
     /** Les briques RÉDUITES d'une pile haute de `height` px qui partage sa hauteur par poids
      *  (`list` : `[{id, h}]`, `h` le poids) — d'après la part que chacune RECEVRAIT, pas sa taille
      *  du moment, que la réduction change (la bande rend sa place aux autres). `follows(id)` : la
      *  brique suit-elle son contenu ? Rend la liste des ids réduits, dans l'ordre de la pile. Pure. */
-    function bandsOf(list, height, cell, follows) {
+    function bandsOf(list, height, follows) {
         var total = (list || []).reduce(function (s, e) { return s + (e.h > 0 ? e.h : 1); }, 0) || 1;
         return (list || []).filter(function (e) {
-            return reduces(height * (e.h > 0 ? e.h : 1) / total, cell, follows ? follows(e.id) : false);
+            return reduces(height * (e.h > 0 ? e.h : 1) / total, follows ? follows(e.id) : false);
         }).map(function (e) { return e.id; });
     }
-    /** La brique, large de `width` px dans une grille de rangées de `cell` px, se réduit-elle en
-     *  bande dans la LARGEUR (B17, marche 2, 2026-12-20 — permise par la grille de 48 colonnes) ?
-     *  Le MÊME minimum que la hauteur (`BAND_BELOW` rangées, 69 px) : une brique a une taille
+    /** La brique, large de `width` px, se réduit-elle en bande dans la LARGEUR (B17, marche 2,
+     *  2026-12-20 — permise par la grille de 48 colonnes) ?
+     *  Le MÊME minimum que la hauteur (`MIN_SIZE`, 69 px) : une brique a une taille
      *  minimale, quel que soit le sens. Réduite, elle ne montre que son titre, écrit à la VERTICALE
      *  (la bande d'Ableton) ; une pile partage la largeur de son panneau, elle s'y réduit entière.
      *  Une brique qui suit son contenu le suit en HAUTEUR : sa largeur, elle, se choisit — elle
      *  s'y réduit comme une autre, et ne suit plus son contenu le temps de l'être (son corps est
      *  masqué : le suivre l'écraserait à la hauteur de sa barre). Pure. */
-    function narrows(width, cell) {
-        return width > 0 && width < BAND_BELOW * (cell || ROW_HEIGHT);
+    function narrows(width) {
+        return width > 0 && width < MIN_SIZE;
     }
 
     // ── Les FRONTIÈRES JOINTES — le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS
@@ -1589,7 +1613,7 @@
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, BAND_BELOW: BAND_BELOW, ROW_HEIGHT: ROW_HEIGHT, reduces: reduces, bandsOf: bandsOf,
+        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,

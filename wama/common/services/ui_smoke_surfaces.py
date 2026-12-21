@@ -1105,17 +1105,19 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         # panneau garde la hauteur (celle qu'il retrouvera rendu à la page).
         def row_height(box):
             return box['rect'][3] - box['rect'][1]
+        # La rangée de la grille (11,5 px depuis le 2026-12-21), lue au moteur : la ligne s'y aligne.
+        cell = page.evaluate('() => window.WamaBrickLayout.cellHeight')
         grip = page.locator('.wama-dock-region[data-edge="bottom"] .wama-dock-resize').first.bounding_box()
         gx, gy = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
         page.mouse.move(gx, gy)
         page.mouse.down()
         page.mouse.move(gx, gy + 2 * 46, steps=8)
         page.mouse.up()
-        want = round((row_height(a) - 2 * 46) / 46)
+        want = round((row_height(a) - 2 * 46) / cell)
         kept, now = settle('retailler la ligne'), state()
         a, b = now['panels'].get(first) or {}, now['panels'].get(third) or {}
         verdict(((kept.get('slots') or {}).get(first) or {}).get('h') == want
-                and abs(row_height(a) - want * 46) <= 2 and abs(row_height(b) - row_height(a)) <= 1,
+                and abs(row_height(a) - want * cell) <= 2 and abs(row_height(b) - row_height(a)) <= 1,
                 f"retailler une ligne épinglée par sa poignée : alignée sur la grille, gardée "
                 f"({((kept.get('slots') or {}).get(first) or {}).get('h')} rangées, voulu {want} ; "
                 f"{row_height(a)} / {row_height(b)} px)")
@@ -1132,7 +1134,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         pick(f'À côté de « {third_title}')
         kept, now = settle('à côté d’un panneau plus bas'), state()
         a, b = now['panels'].get(first) or {}, now['panels'].get(third) or {}
-        low = ((kept.get('slots') or {}).get(third) or {}).get('h', 0) * 46
+        low = ((kept.get('slots') or {}).get(third) or {}).get('h', 0) * cell
         verdict(kept.get('docked') == {'bottom': [[third, first]]} and low
                 and abs(row_height(b) - low) <= 2 and abs(row_height(a) - row_height(b)) <= 1,
                 f"la ligne prend la taille de son premier panneau, pas du plus grand "
@@ -2323,7 +2325,7 @@ def _insert_gesture(page, app, queue, entry, verdict):
         verdict(False, f"{app} : pas de barre à insérer")
         return
     # La file à quatre rangées : la barre, juste dessous, reste dans la fenêtre (la souris la saisit).
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 24, 'h': 4}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 24, 'h': 16}])
     page.wait_for_timeout(500)
     page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 24, 'y': 0, 'w': 24}])
     page.wait_for_timeout(900)
@@ -2374,7 +2376,7 @@ def _band_gesture(page, app, queue, lock, verdict):
     (2026-12-20) : ramenée à deux colonnes, son titre à la verticale ; élargie, elle se rouvre. Par
     le geste nommé (`move`), celui de la poignée et de l'assistant."""
     band = lambda: page.evaluate(_BAND_STATE_JS, queue)  # noqa: E731
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 1}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 4}])
     page.wait_for_timeout(900)
     low = band() or {}
     verdict(low.get('reduced') and low.get('listed') and low.get('head', 0) > 0 and low.get('body') == 0,
@@ -2384,14 +2386,14 @@ def _band_gesture(page, app, queue, lock, verdict):
     verdict(frozen.get('reduced') and frozen.get('head', 0) > 0 and frozen.get('body') == 0,
             f"{app} : figée, la bande garde son titre ({frozen})")
     lock()
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 4}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 16}])
     page.wait_for_timeout(900)
     high = band() or {}
     verdict(not high.get('reduced') and not high.get('listed') and high.get('body', 0) > 0,
             f"{app} : rendue à quatre rangées, la file se rouvre ({high})")
     # Dans la LARGEUR (2026-12-20, grille de 48 colonnes) : ramenée à deux colonnes, la file ne
     # montre que son titre à la verticale, sur toute sa hauteur ; élargie, elle se rouvre.
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 2, 'h': 6}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 2, 'h': 24}])
     page.wait_for_timeout(900)
     thin = band() or {}
     verdict(thin.get('narrow') and thin.get('listedNarrow') and not thin.get('reduced')
@@ -2407,7 +2409,7 @@ def _band_gesture(page, app, queue, lock, verdict):
             and not thin_frozen.get('cross'),
             f"{app} : figée, la bande verticale garde son titre, sans croix ({thin_frozen})")
     lock()
-    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 4}])
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 48, 'h': 16}])
     page.wait_for_timeout(900)
     wide = band() or {}
     verdict(not wide.get('narrow') and not wide.get('listedNarrow') and wide.get('body', 0) > 0
@@ -2434,6 +2436,14 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
         page.wait_for_timeout(900)
 
+    def saved():
+        # Ce que le serveur a REÇU, pas ce qu'un délai fixe laisse supposer (2026-12-21) : l'envoi
+        # attend 300 ms sans autre changement et le fil de la page est chargé ; relu à 900 ms,
+        # l'état gardé précédait parfois le geste (mesuré sur HEAD aussi : envoi à 1,1 s du clic).
+        # `saved()` est le geste du produit pour qui lit la disposition gardée (« Proposer »).
+        page.evaluate('() => { const p = window.WamaLayout && window.WamaLayout.page();'
+                      ' return p && p.saved ? p.saved().then(() => true) : false; }')
+
     try:
         s = state()
         order, headed = s['marks'], s['headed']
@@ -2457,14 +2467,16 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         queue = next(p for p in s['panels'] if p.startswith('queue'))
         page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0}])
         page.wait_for_timeout(900)
+        saved()
         kept = stored() or {}
         verdict(state()['panels'][:1] == [queue] and (kept.get('slots') or {}).get(queue, {}).get('y') == 0,
                 f"{app} : la file passée en tête, gardée au serveur ({kept.get('slots')})")
         section = page.evaluate("() => { const el = document.querySelector('.wama-panel-column > .grid-stack-item');"
                                 " return el ? el.dataset.panel : null; }")
         if section:
-            page.evaluate(_CENTRE_MOVE_JS, [section, {'x': 32, 'y': 0, 'w': 16, 'h': 4}])
+            page.evaluate(_CENTRE_MOVE_JS, [section, {'x': 32, 'y': 0, 'w': 16, 'h': 16}])
             page.wait_for_timeout(900)
+            saved()
             kept = stored() or {}
             verdict((kept.get('slots') or {}).get(section, {}).get('zone') == 'grid',
                     f"{app} : la section « {section} » du volet passe dans la grille du centre ({kept.get('slots')})")
@@ -2490,6 +2502,7 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
             verdict(back == centre, f"{app} : de retour, chaque brique à son rang ({back})")
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         page.wait_for_timeout(900)
+        saved()
         s = state()
         kept = stored() or {}
         verdict([p.split('-')[0] for p in s['panels']] == order and kept.get('slots') is None,
@@ -3180,7 +3193,7 @@ def check_panel_fit(page_hook=None):
     from playwright.sync_api import sync_playwright
 
     from wama.common.services.nightly_tests import SkipScenario
-    from wama.common.surfaces import clean_layout
+    from wama.common.surfaces import ROW_HEIGHT, clean_layout
     from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
                                                  save_user_app_settings)
 
@@ -3205,7 +3218,8 @@ def check_panel_fit(page_hook=None):
             places[slot.id] = {'x': 0, 'y': row, 'w': 1, 'h': slot.h, 'zone': 'panel'}
             row += slot.h
         save_user_app_settings(account(uid), surface.app,
-                               {name: clean_layout(surface, {'slots': places, 'frozen': True})})
+                               {name: clean_layout(surface, {'slots': places, 'frozen': True,
+                                                             'row_height': ROW_HEIGHT})})
         return name, before
 
     def put_back(surface, uid, name, before):

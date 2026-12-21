@@ -633,7 +633,7 @@ class PanelBricksTest(TestCase):
 
         from wama.common.utils.volet import layout_of
         response = self._post('common', {'slots': {'settings': {'x': 0, 'y': 0, 'w': 1, 'h': 6,
-                                                                'zone': 'panel'}},
+                                                                'zone': 'panel'}}, 'row_height': 11.5,
                                          'frozen': False, 'docked': {'bottom': [['actions']]}})
         self.assertEqual(200, response.status_code, response.content)
         page = self._open_page()

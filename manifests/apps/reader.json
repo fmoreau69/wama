@@ -2490,6 +2490,7 @@
       {
         "available": "wama.reader.surfaces._score_available",
         "columns": 48,
+        "row_height": 11.5,
         "edits": "score_file",
         "key": "score",
         "label": "Éditer la partition",
@@ -2497,7 +2498,7 @@
         "slots": [
           {
             "brick": "score_view",
-            "h": 14,
+            "h": 56,
             "id": "score",
             "options": {
               "title": "Partition lue"
@@ -2509,19 +2510,19 @@
           },
           {
             "brick": "text_sections",
-            "h": 6,
+            "h": 24,
             "id": "source",
             "options": {
               "title": "Source ABC"
             },
             "w": 48,
             "x": 0,
-            "y": 14,
+            "y": 56,
             "zone": "grid"
           },
           {
             "brick": "card_history",
-            "h": 5,
+            "h": 20,
             "id": "actions",
             "options": {},
             "w": 1,
@@ -2531,12 +2532,12 @@
           },
           {
             "brick": "card_versions",
-            "h": 6,
+            "h": 24,
             "id": "versions",
             "options": {},
             "w": 1,
             "x": 0,
-            "y": 5,
+            "y": 20,
             "zone": "panel"
           }
         ],
@@ -2549,6 +2550,7 @@
       {
         "available": "wama.reader.surfaces._text_available",
         "columns": 48,
+        "row_height": 11.5,
         "edits": "result_text",
         "key": "text",
         "label": "Corriger le texte",
@@ -2559,7 +2561,7 @@
         "slots": [
           {
             "brick": "source_view",
-            "h": 20,
+            "h": 80,
             "id": "source",
             "options": {
               "title": "Page lue"
@@ -2571,7 +2573,7 @@
           },
           {
             "brick": "text_sections",
-            "h": 20,
+            "h": 80,
             "id": "text",
             "options": {
               "title": "Texte lu"
@@ -2583,7 +2585,7 @@
           },
           {
             "brick": "card_history",
-            "h": 5,
+            "h": 20,
             "id": "actions",
             "options": {},
             "w": 1,
@@ -2593,22 +2595,22 @@
           },
           {
             "brick": "text_proposals",
-            "h": 12,
+            "h": 48,
             "id": "proposals",
             "options": {},
             "w": 1,
             "x": 0,
-            "y": 5,
+            "y": 20,
             "zone": "panel"
           },
           {
             "brick": "card_versions",
-            "h": 4,
+            "h": 16,
             "id": "versions",
             "options": {},
             "w": 1,
             "x": 0,
-            "y": 17,
+            "y": 68,
             "zone": "panel"
           }
         ],

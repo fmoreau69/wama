@@ -119,20 +119,20 @@ register_surface(Surface(
     # que la page édite, la seconde sur celle du morceau produit — chacune passe à toute autre
     # origine pour comparer. Remplace « Partition de référence » / « Partition jouée » (2026-11-08),
     # dont chacune ne montrait que son côté.
-    slots=(BrickSlot('score', 'score_view', 0, 0, 48, 14, {
+    slots=(BrickSlot('score', 'score_view', 0, 0, 48, 56, {
                'media': 'audio', 'title': 'Partition', 'versions': SCORE_VERSIONS,
                'kinds': WORK_KINDS}),
-           BrickSlot('transport', 'media_transport', 0, 14, 48, 3, {'role': 'audio'}),
-           BrickSlot('rendered', 'score_view', 0, 17, 48, 12, {
+           BrickSlot('transport', 'media_transport', 0, 56, 48, 12, {'role': 'audio'}),
+           BrickSlot('rendered', 'score_view', 0, 68, 48, 48, {
                'media': 'audio', 'title': 'Partition comparée', 'versions': SCORE_VERSIONS,
                'kinds': WORK_KINDS, 'origin': 'Audio généré'}),
-           BrickSlot('source', 'text_sections', 0, 29, 48, 6, {'title': 'Source ABC'}),
-           BrickSlot('actions', 'card_history', 0, 0, 1, 5, zone='panel'),
-           BrickSlot('versions', 'card_versions', 0, 5, 1, 6, zone='panel'),
+           BrickSlot('source', 'text_sections', 0, 116, 48, 24, {'title': 'Source ABC'}),
+           BrickSlot('actions', 'card_history', 0, 0, 1, 20, zone='panel'),
+           BrickSlot('versions', 'card_versions', 0, 20, 1, 24, zone='panel'),
            # Le MIXAGE en temps réel des pistes séparées (2026-11-17, décision de Fabien : « le
            # mixage temps réel va dans la page d'édition, la card porte les process ») — une
            # version de plus de l'audio lu ; ses niveaux sont les réglages de la refusion.
-           BrickSlot('mixer', 'stem_mixer', 0, 11, 1, 9, {
+           BrickSlot('mixer', 'stem_mixer', 0, 44, 1, 36, {
                'role': 'audio', 'tracks': 'stems', 'levels': 'remix_levels', 'process': 'remix',
                'empty': "Pas de pistes séparées : cocher « Séparation des pistes » dans les "
                         "réglages de la card, puis la lancer."}, zone='panel',

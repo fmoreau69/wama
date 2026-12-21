@@ -102,6 +102,32 @@ def grid_factor(columns) -> int:
     if columns < 1 or GRID_COLUMNS % columns:
         raise ValueError(f'unité de grille inconnue : {columns} colonnes')
     return GRID_COLUMNS // columns
+#: Hauteur d'une RANGÉE de la grille, en px (gridstack, `cellHeight`) : 11,5 depuis le 2026-12-21
+#: (décision de Fabien, « il faut affiner comme on a fait pour la largeur ») — une brique qui suit son
+#: contenu s'arrondit à la rangée au-dessus, et les rangées de 46 px laissaient jusqu'à 45 px vides
+#: (le transport du composer : 155 px voulus, 184 donnés). Quatre rangées fines par rangée d'avant :
+#: toute hauteur d'avant se lit à l'identique. La même pour la grille du centre et la colonne du volet,
+#: que la page passe aux moteurs (`row_height`).
+ROW_HEIGHT = 11.5
+#: L'unité de toute hauteur et de tout rang écrits AVANT le 2026-12-21 (`y`, `h`, le poids d'une
+#: brique imbriquée) : une disposition qui ne dit pas sa rangée est en rangées de 46 px
+#: (`row_factor`) — rien n'est réécrit en base, rien n'est perdu.
+LEGACY_ROW_HEIGHT = 46
+
+
+def row_factor(row_height) -> int:
+    """Le facteur qui porte un rang ou une hauteur écrits en rangées de `row_height` px dans l'unité
+    du jour (`ROW_HEIGHT`) : 4 pour une disposition d'avant le 2026-12-21 (`row_height` absent, 46 px),
+    1 pour une disposition à jour. Une rangée qui n'est pas un multiple entier de celle du jour lève
+    `ValueError` — une hauteur ne se lit jamais au jugé. UNE règle pour les dispositions
+    (`clean_layout`) et les manifestes (`surfaces_gen`), comme `grid_factor` pour les colonnes."""
+    try:
+        factor = float(row_height or LEGACY_ROW_HEIGHT) / ROW_HEIGHT
+    except (TypeError, ValueError):
+        raise ValueError(f'rangée illisible : {row_height!r}')
+    if factor < 1 or factor != int(factor):
+        raise ValueError(f'rangée inconnue : {row_height} px')
+    return int(factor)
 #: Les deux ZONES d'une surface (2026-10-21, décision de Fabien) : la grille du centre et la
 #: COLONNE du volet droit — une colonne, pas une seconde grille libre : on y réordonne et on y
 #: règle la hauteur ; une brique passe de l'une à l'autre. Le volet a sa largeur à lui.
@@ -123,7 +149,8 @@ def _file_name(item, field: str) -> str:
     """Le nom du fichier que porte `item.<field>`, '' s'il est vide."""
     return getattr(getattr(item, field, None), 'name', '') or ''
 #: Lignes au-delà desquelles une place gardée est refusée : une disposition postée reste une page.
-MAX_LAYOUT_ROWS = 400
+#: En rangées du jour (`ROW_HEIGHT`) : 1 600, les 400 rangées de 46 px d'avant le 2026-12-21.
+MAX_LAYOUT_ROWS = 1600
 #: Plafond d'un texte édité sur une surface : un document qu'on relit et corrige, pas un flux.
 MAX_TEXT_CHARS = 2_000_000
 #: Dossier des VIGNETTES des briques sous `STATIC_ROOT` (2026-10-18, décision de Fabien) : une
@@ -632,8 +659,8 @@ class UIBrick:
     #:                 la brique n'a besoin que de lui (le métronome, 2026-12-06).
     fits_axis: bool = False
     #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille — des 48 colonnes
-    #: depuis le 2026-12-20, `GRID_COLUMNS`).
-    size: tuple = (24, 6)
+    #: depuis le 2026-12-20, `GRID_COLUMNS` ; des rangées de 11,5 px depuis le 2026-12-21, `ROW_HEIGHT`).
+    size: tuple = (24, 24)
     #: Ce que l'utilisateur peut en faire sur une page (2026-12-16, proposé par Fabien le 15/12,
     #: `WAMA_VOLETS §3-ter`) : la RETIRER de la page (`removable`), la RÉAGENCER — la placer, la
     #: retailler, l'imbriquer, l'épingler, l'ouvrir dans une autre fenêtre (`movable`). Oui par
@@ -777,7 +804,7 @@ class BrickSlot:
     """Une brique placée sur une surface : position et taille PAR DÉFAUT (l'utilisateur les
     change sur la page), options propres à cet emplacement. `zone` : la grille du centre
     (`grid`) ou la colonne du volet (`panel`, où `x` vaut 0 et `w` 1 — `y` est l'ordre et `h` la
-    hauteur, en rangs de la même grille).
+    hauteur, en rangs de la même grille : 11,5 px depuis le 2026-12-21, `ROW_HEIGHT`).
 
     `face` (2026-11-19, décision de Fabien : « pas d'objection pour ouvrir la preview en écriture là
     où c'est justifié ») : l'ÉTAPE du pipeline dont l'onglet de l'aperçu monte AUSSI cette brique,
@@ -1219,7 +1246,7 @@ class Surface:
                 return None, "Cette page ne garde pas les versions de ce qu'elle modifie."
         else:
             return None, "Ne s'ajoute pas seule : il lui faut des réglages que cette page ne donne pas."
-        placed = [*self.slots, *beside, BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, 0, 1, 1, options)]
+        placed = [*self.slots, *beside, BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, 0, 1, 4, options)]
         clash = next((c for c in key_conflicts(placed, keys) if key in c[1:]), None)
         if clash:
             return None, f"Prend une touche déjà prise sur cette page ({key_label(clash[0])})."
@@ -1334,7 +1361,7 @@ class Surface:
                 'slots': [s.to_dict() for s in self.slots], 'edits': self.edits,
                 'read_only': self.read_only,
                 'also_edits': list(self.also_edits),
-                'reruns': self.reruns, 'columns': GRID_COLUMNS,
+                'reruns': self.reruns, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
                 # Les bornes que `clean_layout` applique, lues par le noyau plutôt que recopiées.
                 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES),
                 'finish': self.finish,
@@ -1383,6 +1410,9 @@ def clean_layout(surface: Surface, payload) -> dict:
         # disposition dit, des douzièmes sinon — une disposition gardée avant, ou envoyée par une page
         # ouverte avant, se lit à la même place (`grid_factor`).
         factor = grid_factor(payload.get('columns'))
+        # Et l'unité de ses RANGÉES (2026-12-21, 46 → 11,5 px) : celle que la disposition dit, des
+        # rangées de 46 px sinon (`row_factor`) — dans les deux zones.
+        rows = row_factor(payload.get('row_height'))
         for slot_id, place in raw.items():
             if slot_id not in movable:
                 continue
@@ -1395,6 +1425,7 @@ def clean_layout(surface: Surface, payload) -> dict:
                 raise ValueError(f'zone inconnue : {slot_id}')
             if zone == 'grid':                     # en douzièmes si la disposition ne dit pas son unité
                 x, w = x * factor, w * factor
+            y, h = y * rows, h * rows
             columns = PANEL_COLUMNS if zone == 'panel' else GRID_COLUMNS
             if x < 0 or w < 1 or x + w > columns or y < 0 or h < 1 or y + h > MAX_LAYOUT_ROWS:
                 raise ValueError(f'place hors de sa zone : {slot_id}')
@@ -1404,7 +1435,7 @@ def clean_layout(surface: Surface, payload) -> dict:
             if place.get('sized') is True:
                 slots[slot_id]['sized'] = True
         slots = slots or None
-    stacks = _clean_stacks(payload.get('stacks'), movable)
+    stacks = _clean_stacks(payload.get('stacks'), movable, row_factor(payload.get('row_height')))
     members = {m['id'] for group in stacks.values() for m in group[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
     docked = _clean_docked(payload.get('docked'), movable, members)
@@ -1416,7 +1447,8 @@ def clean_layout(surface: Surface, payload) -> dict:
     docked = {edge: kept for edge, kept in (
         (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
         for edge, rows in docked.items()) if kept}
-    return {'slots': slots, 'columns': GRID_COLUMNS, 'frozen': payload.get('frozen') is True,
+    return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
+            'frozen': payload.get('frozen') is True,
             'docked': docked, 'stacks': stacks, 'removed': removed, 'added': added}
 
 
@@ -1424,8 +1456,8 @@ def declared_layout() -> dict:
     """La disposition d'un compte qui n'a rien disposé : la DÉCLARÉE, FIGÉE (décision de Fabien du
     2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
-    return {'slots': None, 'columns': GRID_COLUMNS, 'frozen': True, 'docked': {}, 'stacks': {},
-            'removed': [], 'added': [], 'stored': False}
+    return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
+            'docked': {}, 'stacks': {}, 'removed': [], 'added': [], 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1508,7 +1540,7 @@ def _clean_docked(raw, declared: set, members: set) -> dict:
     return docked
 
 
-def _clean_stacks(raw, declared: set) -> dict:
+def _clean_stacks(raw, declared: set, rows: int = 1) -> dict:
     """Les briques EMPILÉES en un seul panneau (2026-10-26, Fabien : « empiler/imbriquer des
     briques pour les compacter en une seule, uniquement en affichage » — le transport, la ligne de
     temps et l'écriture à la lecture, fixés ensemble). `{tête: [{id, h}, …]}` : la liste
@@ -1517,7 +1549,8 @@ def _clean_stacks(raw, declared: set) -> dict:
     panneau, et la hauteur qu'elle retrouve détachée. Rien n'est remonté : chaque brique garde son
     code et son état, seul son cadre change. Un emplacement retiré depuis est oublié (comme
     `slots`) ; une brique dans deux panneaux, ou une liste dont la tête n'est pas la clé, est
-    refusée."""
+    refusée. `rows` (2026-12-21) : le facteur de l'unité des rangées de la disposition (`row_factor`),
+    qui porte les poids dans l'unité du jour."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -1529,7 +1562,7 @@ def _clean_stacks(raw, declared: set) -> dict:
         kept = []
         for entry in group:
             try:
-                slot_id, h = entry['id'], int(entry['h'])
+                slot_id, h = entry['id'], int(entry['h']) * rows
             except (KeyError, TypeError, ValueError):
                 raise ValueError(f'empilement illisible : {head}')
             if not isinstance(slot_id, str) or h < 1 or h > MAX_LAYOUT_ROWS:
@@ -1725,7 +1758,7 @@ register_brick(UIBrick(
                 "un PDF s'ouvre dans la visionneuse du navigateur. Pour corriger un texte lu, ou "
                 "trancher entre deux lectures, en regardant la page.",
     script='common/js/surfaces/brick-source-view.js',
-    consumes=('image', 'document'), fits_reads=('image',), size=(24, 10)))
+    consumes=('image', 'document'), fits_reads=('image',), size=(24, 40)))
 
 #: Les deux briques de la card ÉDITÉE et de la card cliquée au volet (décision 6 du 2026-12-08) —
 #: renommées le 2026-12-21 (Fabien : `surface_actions` disait des boutons d'action, `revision_history`
@@ -1741,7 +1774,7 @@ register_brick(UIBrick(
                 "(§7.1). Montée seulement quand les versions de la card sont activées "
                 "(`Surface.for_versions`, 2026-12-13).",
     script='common/js/surfaces/brick-card-versions.js',
-    consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(16, 6)))
+    consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(16, 24)))
 
 register_brick(UIBrick(
     key=PROPOSALS_BRICK, name='Propositions',
@@ -1852,7 +1885,7 @@ register_brick(UIBrick(
                 "`wama-clipboard.js`).",
     script='common/js/surfaces/brick-media-timeline.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
-    consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(48, 4),
+    consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(48, 16),
     shortcuts=(Shortcut(('KeyC',), "prendre / quitter l'outil Bornes", 'page', option='boundaries',
                         targets=('[data-timeline="boundaries"]',), names=('boundaries',)),
                Shortcut(('Escape',), "quitter l'outil Bornes", 'page', option='boundaries',
@@ -1909,7 +1942,7 @@ register_brick(UIBrick(
                 "Maj+M reste la touche du transport.",
     script='common/js/surfaces/brick-metronome.js',
     requires=('common/css/wama-transport.css', AXIS_SCRIPT, 'common/js/wama-metronome.js'),
-    fits_axis=True, size=(16, 4)))
+    fits_axis=True, size=(16, 16)))
 
 register_brick(UIBrick(
     key='object_tracking', name="Suivi d'objet",
@@ -2097,7 +2130,7 @@ register_brick(UIBrick(
                 "gestes, chacun avec son lieu et sa cible, qui, quand ; ↶ ↷ sur le dernier geste, "
                 "« ⋯ » pour plusieurs (par 5, tout) ; un clic sur une ligne ramène la card à l'état "
                 "juste après ce geste.",
-    script='common/js/surfaces/brick-card-history.js', fits_edits=True, size=(12, 6),
+    script='common/js/surfaces/brick-card-history.js', fits_edits=True, size=(12, 24),
     # Ses icônes et la règle de son « ⋯ » sont celles de la ligne de temps (`historySteps`).
     requires=('common/js/wama-timeline.js',),
     # Dites par leur CARACTÈRE : en azerty, Z n'est pas à la place de `KeyZ` (`wama-history.js`).

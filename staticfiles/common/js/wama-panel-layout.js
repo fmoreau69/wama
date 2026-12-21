@@ -163,7 +163,7 @@
             }
             layout = global.WamaBrickLayout.create({
                 root: grid, panelRoot: column, page: grid || column, frameHost: document.body,
-                slots: slots, columns: config.columns, maxRows: config.max_rows,
+                slots: slots, columns: config.columns, rowHeight: config.row_height, maxRows: config.max_rows,
                 dockEdges: config.dock_edges,
                 layout: config.layout, url: config.url, key: config.key,
                 titleOf: function (slot) {

@@ -79,7 +79,7 @@ def volet(*, tete: bool = False, medias: bool = True,
 class PanelSlot:
     """Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
     (`zone='panel'`, une colonne), son ordre (`y`) et sa hauteur de départ (`h`, en rangées de la
-    grille, 46 px) — dans la colonne du volet, une brique est à la hauteur de son contenu
+    grille, 11,5 px depuis le 2026-12-21 — `surfaces.ROW_HEIGHT`) — dans la colonne du volet, une brique est à la hauteur de son contenu
     (2026-10-30 ; la règle vit dans la disposition commune, `wama-brick-layout.js`
     `followsContent`, selon la zone où la brique EST) : la colonne défile d'un seul tenant,
     jamais chaque brique. `element` : l'identifiant que `base.html` donne à la section, jamais
@@ -127,17 +127,17 @@ def _stacked(*sections) -> tuple:
 #: Les sections du volet, dans l'ordre de `base.html`. Une section absente de la page (non
 #: déclarée, ou l'assistant désactivé) n'a pas de panneau.
 PANEL_SLOTS = _stacked(
-    ('assistant', 'assistant-avatar-section', 9, 'assistant_panel'),
-    ('top', 'right-panel-top', 4),              # propre à chaque page : pas une brique
-    ('preview', 'media-section', 7, 'item_preview'),
-    ('info', 'info-section', 6, 'item_details'),
+    ('assistant', 'assistant-avatar-section', 36, 'assistant_panel'),
+    ('top', 'right-panel-top', 16),             # propre à chaque page : pas une brique
+    ('preview', 'media-section', 28, 'item_preview'),
+    ('info', 'info-section', 24, 'item_details'),
     # Les VERSIONS et l'HISTORIQUE de la card cliquée (décision 6 du 2026-12-08,
     # `WAMA_COLLABORATION §7.0bis`) : les briques des pages d'édition, montées pour la card du volet
     # (`card_bricks`), et seulement quand elle en a — gardée pour l'une, un geste fait pour l'autre.
-    ('versions', 'versions-section', 5, 'card_versions'),
-    ('history', 'history-section', 5, 'card_history'),
-    ('settings', 'settings-section', 10, 'settings_panel'),
-    ('actions', 'actions-section', 4, 'inspector_panel'),
+    ('versions', 'versions-section', 20, 'card_versions'),
+    ('history', 'history-section', 20, 'card_history'),
+    ('settings', 'settings-section', 40, 'settings_panel'),
+    ('actions', 'actions-section', 16, 'inspector_panel'),
 )
 
 
@@ -159,10 +159,10 @@ def card_bricks() -> dict:
 #: leur contenu ; la file défile (elle a une hauteur qu'on règle, elle s'allonge sans fin). La pièce
 #: commune qui monte chacune pose la marque `data-wama-brick="<clé>"`.
 CENTRE_BRICKS = (
-    ('entry_card', 3),
-    ('global_progress', 1),
-    ('toolbar', 1),
-    ('queue', 12),
+    ('entry_card', 12),
+    ('global_progress', 4),
+    ('toolbar', 4),
+    ('queue', 48),
 )
 
 
@@ -383,7 +383,7 @@ def layout_config(request) -> dict | None:
     """Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée."""
     from django.urls import reverse
 
-    from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS
+    from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS, ROW_HEIGHT
     user = getattr(request, 'user', None)
     key = page_key(request)
     if user is None or not user.is_authenticated or not key:
@@ -395,7 +395,7 @@ def layout_config(request) -> dict | None:
             'reset_to': reset_to(key, declared, layout),
             'key': f'wama.panel.{key}', 'layout': layout, 'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
-            'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
+            'row_height': ROW_HEIGHT, 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
 
 
 #: La bulle du premier passage des contrôles de page : montrée UNE fois par compte, gardée au
@@ -926,9 +926,10 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     """Garde pour `user` la disposition `current` dont seules les briques changent (`removed`,
     `added`), par l'écriture commune (`keep_layout`) ; rend la disposition gardée, ou `{'error'}`
     sans rien écrire. Pour retirer et pour poser."""
-    # `columns` (2026-12-20) : l'unité des places — sans elle, `clean_layout` les relirait en douzièmes.
-    payload = {k: current.get(k) for k in ('slots', 'columns', 'frozen', 'docked', 'stacks', 'removed',
-                                           'added')}
+    # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
+    # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
+    payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'stacks',
+                                           'removed', 'added')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:

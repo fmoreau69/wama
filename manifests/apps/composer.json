@@ -3967,6 +3967,7 @@
         ],
         "available": "wama.composer.surfaces._score_available",
         "columns": 48,
+        "row_height": 11.5,
         "context": {
           "stems": "stem_tracks"
         },
@@ -3999,7 +4000,7 @@
         "slots": [
           {
             "brick": "score_view",
-            "h": 14,
+            "h": 56,
             "id": "score",
             "options": {
               "kinds": {
@@ -4058,19 +4059,19 @@
           },
           {
             "brick": "media_transport",
-            "h": 3,
+            "h": 12,
             "id": "transport",
             "options": {
               "role": "audio"
             },
             "w": 48,
             "x": 0,
-            "y": 14,
+            "y": 56,
             "zone": "grid"
           },
           {
             "brick": "score_view",
-            "h": 12,
+            "h": 48,
             "id": "rendered",
             "options": {
               "kinds": {
@@ -4125,24 +4126,24 @@
             },
             "w": 48,
             "x": 0,
-            "y": 17,
+            "y": 68,
             "zone": "grid"
           },
           {
             "brick": "text_sections",
-            "h": 6,
+            "h": 24,
             "id": "source",
             "options": {
               "title": "Source ABC"
             },
             "w": 48,
             "x": 0,
-            "y": 29,
+            "y": 116,
             "zone": "grid"
           },
           {
             "brick": "card_history",
-            "h": 5,
+            "h": 20,
             "id": "actions",
             "options": {},
             "w": 1,
@@ -4152,18 +4153,18 @@
           },
           {
             "brick": "card_versions",
-            "h": 6,
+            "h": 24,
             "id": "versions",
             "options": {},
             "w": 1,
             "x": 0,
-            "y": 5,
+            "y": 20,
             "zone": "panel"
           },
           {
             "brick": "stem_mixer",
             "face": "separate",
-            "h": 9,
+            "h": 36,
             "id": "mixer",
             "options": {
               "empty": "Pas de pistes séparées : cocher « Séparation des pistes » dans les réglages de la card, puis la lancer.",
@@ -4174,7 +4175,7 @@
             },
             "w": 1,
             "x": 0,
-            "y": 11,
+            "y": 44,
             "zone": "panel"
           }
         ],

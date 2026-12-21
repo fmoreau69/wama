@@ -284,6 +284,12 @@ class RegistryTest(SimpleTestCase):
                       layout)
         self.assertIn('Array.prototype.forEach.call(body.children', layout)
         self.assertNotIn('resizeToContent(rec.el)', layout, "gridstack ne mesure que le 1er enfant")
+        # 2026-12-21 (rangées de 11,5 px) : la marge basse qui TRAVERSE le dernier enfant compte —
+        # le corps la fait défiler, `marginBottom` ne la dit pas (16 px cachés dans les réglages de
+        # l'anonymizer, que la rangée de 46 px couvrait).
+        self.assertIn('bottom = Math.max(bottom, child.offsetTop + child.offsetHeight + marginBelow(child));',
+                      layout)
+        self.assertIn('for (var e = el; e; e = e.lastElementChild) {', layout)
         self.assertIn('if (n.id && frames[n.id]) refit(frames[n.id]);', layout)
         from wama.common.surfaces import SURFACES
         self.assertFalse([s for found in SURFACES.values() for s in found.slots
@@ -704,13 +710,15 @@ class SurfaceLayoutTest(TestCase):
         return self.client.post(self.url, json.dumps(payload), content_type='application/json')
 
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
-        self.assertEqual({'slots': None, 'columns': 48, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'stacks': {},
+                          'removed': [],
                           'added': [], 'stored': False}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
-        res = self._post({'slots': place, 'columns': 48, 'frozen': True})
+        res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
-        self.assertEqual({'slots': kept, 'columns': 48, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+        self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
+                          'stacks': {}, 'removed': [],
                           'added': [], 'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
@@ -718,51 +726,67 @@ class SurfaceLayoutTest(TestCase):
         # Another account (who cannot open this element) still has the declared layout.
         from wama.common.surface_views import _layout_of
         from wama.common.surfaces import surface
-        self.assertEqual({'slots': None, 'columns': 48, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'stacks': {},
+                          'removed': [],
                           'added': [], 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
     def test_a_place_that_does_not_say_its_unit_is_read_in_twelfths(self):
         """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
         finesse ») : a layout an account kept before, an arranged page validated before, or one sent
         by a page opened before, says no unit — it is read in TWELFTHS and lands at the SAME place
-        (`surfaces.grid_factor`). Nothing is rewritten in the base. The panel column has no unit."""
+        (`surfaces.grid_factor`). Nothing is rewritten in the base. The panel column has no unit.
+        The ROWS went from 46 to 11.5 px on 2026-12-21 (Fabien : « il faut affiner comme on a fait
+        pour la largeur ») : the same, in both zones and for the weights of a stack
+        (`surfaces.row_factor`) — a height said in rows of 46 px lands at the SAME height ; a row
+        that is not a whole multiple of the day's is refused, never guessed."""
         from wama.common.models import UserAppSetting
         from wama.common.surface_views import _layout_of
-        from wama.common.surfaces import grid_factor, surface
+        from wama.common.surfaces import grid_factor, row_factor, surface
         self.assertEqual((4, 4, 1), (grid_factor(None), grid_factor(12), grid_factor(48)))
+        self.assertEqual((4, 4, 1), (row_factor(None), row_factor(46), row_factor(11.5)))
+        for bad in (20, 5, 'x'):
+            with self.assertRaises(ValueError):
+                row_factor(bad)
         old = {'image': {'x': 3, 'y': 0, 'w': 9, 'h': 12}, 'actions': {'x': 0, 'y': 2, 'w': 1, 'h': 5, 'zone': 'panel'}}
         # Kept in the base before the change : read at the same place, in the unit of the day.
         UserAppSetting.objects.create(user=self.user, app='anonymizer', name='surface_layout.review',
                                       value={'slots': old, 'frozen': True})
         read = _layout_of(surface('anonymizer', 'review'), self.user)
-        self.assertEqual({'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12, 'zone': 'grid'},
-                          'actions': {'x': 0, 'y': 2, 'w': 1, 'h': 5, 'zone': 'panel'}}, read['slots'])
-        self.assertEqual(48, read['columns'])
+        self.assertEqual({'image': {'x': 12, 'y': 0, 'w': 36, 'h': 48, 'zone': 'grid'},
+                          'actions': {'x': 0, 'y': 8, 'w': 1, 'h': 20, 'zone': 'panel'}}, read['slots'])
+        self.assertEqual((48, 11.5), (read['columns'], read['row_height']))
         # Sent by a page opened before : the same.
         self.client.force_login(self.user)
         res = self._post({'slots': old, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         self.assertEqual(read['slots'], res.json()['layout']['slots'])
         # Counter-proof : said in the unit of the day, nothing is multiplied.
-        now = self._post({'slots': read['slots'], 'columns': 48, 'frozen': True}).json()['layout']
+        now = self._post({'slots': read['slots'], 'columns': 48, 'row_height': 11.5,
+                          'frozen': True}).json()['layout']
         self.assertEqual(read['slots'], now['slots'])
+        # The weights of a stack too ; and a row the day's does not divide is refused.
+        piled = self._post({'slots': None, 'stacks': {'image': [{'id': 'image', 'h': 3}, {'id': 'actions', 'h': 1}]}})
+        self.assertEqual([12, 4], [e['h'] for e in piled.json()['layout']['stacks']['image']])
+        self.assertEqual(400, self._post({'slots': old, 'columns': 12, 'row_height': 20}).status_code)
 
     def test_back_to_the_declared_layout_keeps_following_the_surface(self):
         self.client.force_login(self.user)
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
-        self.assertEqual({'slots': None, 'columns': 48, 'frozen': False, 'docked': {}, 'stacks': {}, 'removed': [],
+        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
+                          'stacks': {}, 'removed': [],
                           'added': [], 'stored': True}, self._config(self.user)['layout'])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
         self.client.force_login(self.user)
         res = self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 48, 'h': 4},
-                                    'gone': {'x': 0, 'y': 4, 'w': 8, 'h': 2}}, 'columns': 48})
+                                    'gone': {'x': 0, 'y': 4, 'w': 8, 'h': 2}}, 'columns': 48, 'row_height': 11.5})
         self.assertEqual({'image': {'x': 0, 'y': 0, 'w': 48, 'h': 4, 'zone': 'grid'}},
                          res.json()['layout']['slots'])
         for bad in ({'x': 32, 'y': 0, 'w': 24, 'h': 4}, {'x': 0, 'y': -1, 'w': 8, 'h': 2},
                     {'x': 0, 'y': 0, 'w': 0, 'h': 2}, {'x': 'a', 'y': 0, 'w': 8, 'h': 2}, 'x'):
-            self.assertEqual(400, self._post({'slots': {'image': bad}, 'columns': 48}).status_code, bad)
+            self.assertEqual(400, self._post({'slots': {'image': bad}, 'columns': 48,
+                                              'row_height': 11.5}).status_code, bad)
         # An UNIT the grid does not divide into is refused, never guessed (2026-12-20).
         self.assertEqual(400, self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 5, 'h': 4}},
                                           'columns': 5}).status_code)
@@ -778,17 +802,18 @@ class SurfaceLayoutTest(TestCase):
     def test_a_place_in_the_panel_column_is_kept_with_its_zone(self):
         self.client.force_login(self.user)
         place = {'x': 0, 'y': 3, 'w': 1, 'h': 5, 'zone': 'panel'}
-        res = self._post({'slots': {'actions': place}})
+        today = {'row_height': 11.5}
+        res = self._post({'slots': {'actions': place}, **today})
         self.assertEqual({'actions': place}, res.json()['layout']['slots'])
         # A height set BY HAND is kept (2026-11-18 in the panel, 2026-12-19 in the centre too), and
         # only `True`.
         sized = {**place, 'sized': True}
-        self.assertEqual({'actions': sized}, self._post({'slots': {'actions': sized}}).json()['layout']['slots'])
-        self.assertNotIn('sized', self._post({'slots': {'actions': {**place, 'sized': 'yes'}}})
+        self.assertEqual({'actions': sized}, self._post({'slots': {'actions': sized}, **today}).json()['layout']['slots'])
+        self.assertNotIn('sized', self._post({'slots': {'actions': {**place, 'sized': 'yes'}}, **today})
                          .json()['layout']['slots']['actions'])
         in_grid = {'x': 0, 'y': 3, 'w': 16, 'h': 5, 'zone': 'grid', 'sized': True}
         self.assertEqual({'actions': in_grid},
-                         self._post({'slots': {'actions': in_grid}, 'columns': 48}).json()['layout']['slots'])
+                         self._post({'slots': {'actions': in_grid}, 'columns': 48, **today}).json()['layout']['slots'])
         for bad in ({'x': 0, 'y': 0, 'w': 2, 'h': 2, 'zone': 'panel'},
                     {'x': 1, 'y': 0, 'w': 1, 'h': 2, 'zone': 'panel'},
                     {'x': 0, 'y': 0, 'w': 2, 'h': 2, 'zone': 'sidebar'}):
@@ -989,7 +1014,7 @@ class SurfaceLayoutTest(TestCase):
         self.client.force_login(self.user)
         group = [{'id': 'objects', 'h': 9}, {'id': 'actions', 'h': 5}]
         res = self._post({'slots': None, 'stacks': {'objects': group + [{'id': 'gone', 'h': 2}]},
-                          'docked': {'bottom': [['objects']], 'top': [['actions']]}})
+                          'docked': {'bottom': [['objects']], 'top': [['actions']]}, 'row_height': 11.5})
         self.assertEqual(200, res.status_code, res.content)
         layout = res.json()['layout']
         self.assertEqual({'objects': group}, layout['stacks'], 'an undeclared brick is forgotten')
@@ -1043,9 +1068,20 @@ class SurfaceLayoutTest(TestCase):
         still register (12 <= 48) and show at a quarter of its width. A surface written in 48ths
         reaches past the twelfth column ; one left in twelfths never does. (Revérification du
         2026-12-20 : the first writing demanded the right edge itself, a convention every surface
-        follows that day but not a rule — a page may legitimately stop short of it.)"""
-        from wama.common.surfaces import GRID_COLUMNS, LEGACY_GRID_COLUMNS, SURFACES, load_all
+        follows that day but not a rule — a page may legitimately stop short of it.) The rows went
+        from 46 to 11.5 px on 2026-12-21 and every declared height with them, x4 : one left in rows
+        of 46 px would show a quarter as high. A declared height in rows of the day is never under 4
+        (46 px, a title's height — under it a brick shows nothing) ; one left in rows of 46 px is, for
+        the smallest of them (the progress bar, the toolbar : 1). The surfaces, the side panel, the
+        centre bricks of an app page and the size a brick takes when added."""
+        from wama.common.surfaces import BRICKS, GRID_COLUMNS, LEGACY_GRID_COLUMNS, SURFACES, load_all
+        from wama.common.utils.volet import CENTRE_BRICKS, PANEL_SLOTS
         load_all()
+        heights = {f'{page}:{s.id}': s.h for page, found in SURFACES.items() for s in found.slots}
+        heights.update({f'panel:{s.id}': s.h for s in PANEL_SLOTS})
+        heights.update({f'centre:{kind}': h for kind, h in CENTRE_BRICKS})
+        heights.update({f'brick:{key}': brick.size[1] for key, brick in BRICKS.items()})
+        self.assertEqual({}, {where: h for where, h in heights.items() if h < 4})
         right = {page: max(s.x + s.w for s in found.slots if s.zone == 'grid')
                  for page, found in SURFACES.items() if any(s.zone == 'grid' for s in found.slots)}
         self.assertTrue(right)
@@ -1295,6 +1331,28 @@ class LayoutInterfaceTest(SimpleTestCase):
         # gridstack takes `columnMax` above its last breakpoint, 12 when it is not said : the grid
         # engine says it is its own count (measured on 2026-12-20 : every brick cut to 12, stacked).
         self.assertIn("layout: 'list',\n                          columnMax: COLUMNS }", _js(LAYOUT_JS))
+        # The ROWS (2026-12-21, 46 -> 11.5 px) : the interface's row is the server's
+        # (`surfaces.ROW_HEIGHT`) ; a place said in rows of 46 px — or saying none — lands at the
+        # same height, in both zones ; a row the day's does not divide is not guessed (`inRows`).
+        from wama.common.surfaces import LEGACY_ROW_HEIGHT, ROW_HEIGHT
+        self.assertEqual([ROW_HEIGHT, LEGACY_ROW_HEIGHT],
+                         self._call(engine, f'[{L}.ROW_HEIGHT, {L}.LEGACY_ROW_HEIGHT]'))
+        self.assertEqual({'a': {'x': 3, 'y': 4, 'w': 9, 'h': 8}, 'p': {'x': 0, 'y': 8, 'w': 1, 'h': 12, 'zone': 'panel'}},
+                         self._call(engine, f'{L}.inRows({{a:{{x:3,y:1,w:9,h:2}},p:{{x:0,y:2,w:1,h:3,zone:"panel"}}}})'))
+        self.assertEqual({'a': {'x': 3, 'y': 1, 'w': 9, 'h': 2}},
+                         self._call(engine, f'{L}.inRows({{a:{{x:3,y:1,w:9,h:2}}}}, 11.5, 11.5)'))
+        self.assertIsNone(self._call(engine, f'{L}.inRows({{a:{{x:3,y:1,w:9,h:2}}}}, 20)'))
+        # The grid engine takes the page's row, says it when it keeps (at the server, in this
+        # browser), converts what it receives or finds kept here in another row.
+        grid_engine = _js(LAYOUT_JS)
+        for said in ("var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;",
+                     "body: JSON.stringify({ slots: layout.slots, columns: COLUMNS, row_height: CELL_HEIGHT,",
+                     "{ columns: COLUMNS, row_height: CELL_HEIGHT, slots: places }",
+                     "layout.slots = Layout.inRows(layout.slots, layout.row_height, CELL_HEIGHT);",
+                     "here.row_height, CELL_HEIGHT) : null;"):
+            self.assertIn(said, grid_engine)
+        for page_js in ('common/js/surfaces/wama-surface.js', 'common/js/wama-panel-layout.js'):
+            self.assertIn('rowHeight: ', _js(page_js), page_js)
         # A kept stack whose first brick the page no longer declares : its other bricks stay nested,
         # headed by the first one still there (the grid's own rule, `buildAll`) — none is lost.
         self.assertEqual(['centre=rows(columns(a,b),nest(t,u))', 'panel=rows(p1,p2)'],
@@ -1479,30 +1537,32 @@ class LayoutInterfaceTest(SimpleTestCase):
         pile each brick is judged on the share its weight WOULD get, never on its current size, which
         the reduction changes : a pile beside a low pinned panel kept 16 px of unreadable body (48 px
         measured, `check_surface_stack`). The engine asks the interface, watches every panel's size,
-        and hides the body by CSS — the title stays shown on a frozen page."""
+        and hides the body by CSS — the title stays shown on a frozen page. The minimum is a size in
+        PX (69, one and a half rows of 46 px) since the rows went to 11.5 px (2026-12-21) : a size to
+        READ a brick, not a unit of the grid — written in rows, it would have been divided by four."""
         engine = self._v8()
         out = self._call(engine, '''(function () {
-            var L = window.WamaLayout, row = 46;
+            var L = window.WamaLayout;
             return {
-                below: L.BAND_BELOW,
-                one: L.reduces(34, row, false), two: L.reduces(78, row, false),
-                squeezed: L.reduces(48, row, false), follows: L.reduces(34, row, true),
-                hidden: L.reduces(0, row, false),
-                pile: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184, row),
-                pileFollows: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184, row,
+                below: L.MIN_SIZE,
+                one: L.reduces(34, false), two: L.reduces(78, false),
+                squeezed: L.reduces(48, false), follows: L.reduces(34, true),
+                hidden: L.reduces(0, false),
+                pile: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184),
+                pileFollows: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184,
                                        function (id) { return id === 'objects'; }),
-                roomy: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 368, row),
+                roomy: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 368),
             };
         })()''')
-        self.assertEqual(1.5, out['below'])
+        self.assertEqual(69, out['below'])
         self.assertEqual([True, False, True, False, False],
                          [out['one'], out['two'], out['squeezed'], out['follows'], out['hidden']])
         self.assertEqual(['objects'], out['pile'])
         self.assertEqual([], out['pileFollows'])
         self.assertEqual([], out['roomy'])
         layout = _js(LAYOUT_JS)
-        for shown in ("(list ? Layout.bandsOf(list, height, CELL_HEIGHT, follows)",
-                      ": Layout.reduces(height, CELL_HEIGHT, follows(key)) ? [key] : [])",
+        for shown in ("(list ? Layout.bandsOf(list, height, follows)",
+                      ": Layout.reduces(height, follows(key)) ? [key] : [])",
                       "frames[id].section.classList.toggle('is-reduced', !!reduced[id]);",
                       "frames[slot.id] = rec;\n            watchBand(el);",
                       "shells[list[0].id] = el;\n            watchBand(el);",
@@ -1515,20 +1575,19 @@ class LayoutInterfaceTest(SimpleTestCase):
     def test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content(self):
         """REDUCE TO A BAND IN WIDTH (B17, step 2, 2026-12-20 — made possible by the 48-column grid ;
         Fabien : « a UI brick too narrow closes and only its tab remains », like Ableton's plugin
-        pane). The SAME minimum as the height (`BAND_BELOW` rows, 69 px) : a brick has a minimal size
+        pane). The SAME minimum as the height (`MIN_SIZE`, 69 px) : a brick has a minimal size
         whatever the direction. A pile shares its panel's width, it narrows whole. A narrowed brick
         stops following its content (its body is hidden : following it would crush it to its bar's
         height) and follows it again once widened. Narrow wins over the height band. Measured
         before : the narrowest declared brick is 139 px wide (`legacy`, 1 500 px) — none switches."""
         engine = self._v8()
         out = self._call(engine, '''(function () {
-            var L = window.WamaLayout, row = 46;
-            return [L.narrows(40, row), L.narrows(68, row), L.narrows(69, row), L.narrows(139, row),
-                    L.narrows(0, row)];
+            var L = window.WamaLayout;
+            return [L.narrows(40), L.narrows(68), L.narrows(69), L.narrows(139), L.narrows(0)];
         })()''')
         self.assertEqual([True, True, False, False, False], out)
         layout = _js(LAYOUT_JS)
-        for shown in ("if (Layout.narrows(content ? content.clientWidth : 0, CELL_HEIGHT)) {",
+        for shown in ("if (Layout.narrows(content ? content.clientWidth : 0)) {",
                       "(list ? list.map(function (e) { return e.id; }) : [key])",
                       "frames[id].section.classList.toggle('is-narrow', !!narrow[id]);",
                       ".forEach(function (id) { if (!narrow[id]) reduced[id] = true; });",

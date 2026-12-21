@@ -561,6 +561,36 @@ class TheSurfacesOfAnExistingAppAreExtractedTest(_Rendered):
             self.assertIn(f'available={hole}', source)
         self.assertNotIn('holds_score', source, 'the glue of the source is never copied')
 
+    def test_a_surface_renders_its_heights_in_the_rows_of_the_day_whatever_row_its_manifest_says(self):
+        """The rows went from 46 to 11.5 px on 2026-12-21 (`surfaces.row_factor`) : the manifest
+        exported that day says its row (`row_height`) ; a manifest written before says none, its
+        heights are in rows of 46 px and render at the SAME height ; a row the day's does not divide
+        is refused, never guessed. Rendered from the reader's manifest, the slots are the real app's."""
+        import copy
+        import re
+
+        from wama.common.manifests.codegen.surfaces_gen import render_surfaces
+        from wama.common.surfaces import surfaces_of
+        real = sorted((s.id, s.x, s.y, s.w, s.h) for found in surfaces_of('reader') for s in found.slots)
+
+        def rendered(manifest):
+            source, reason = render_surfaces(manifest)
+            self.assertIsNone(reason)
+            return sorted((i, int(x), int(y), int(w), int(h)) for i, x, y, w, h in re.findall(
+                r"BrickSlot\('(\w+)', '\w+', (\d+), (\d+), (\d+), (\d+)", source))
+
+        today = self.manifests['reader']
+        self.assertTrue(all(s.get('row_height') == 11.5 for s in today['body']['surfaces']))
+        self.assertEqual(real, rendered(today))
+        before = copy.deepcopy(today)
+        for surface in before['body']['surfaces']:
+            surface.pop('row_height')
+            for slot in surface['slots']:
+                slot['y'], slot['h'] = slot['y'] // 4, slot['h'] // 4
+        self.assertEqual(real, rendered(before))
+        before['body']['surfaces'][0]['row_height'] = 20
+        self.assertIn('rangée inconnue', render_surfaces(before)[1])
+
     def test_an_anonymous_hook_is_named_never_guessed(self):
         from wama.common.manifests.codegen.surfaces_gen import render_surfaces
         review = _surface(self.manifests['anonymizer'], 'review')

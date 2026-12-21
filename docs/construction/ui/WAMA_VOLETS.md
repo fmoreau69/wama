@@ -3372,6 +3372,48 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - Question ouverte de Fabien, à reprendre avec la marche 4 : deux TYPES d'agencement pour toute
     brique composée — avec espaces possibles (gridstack) ou jointe / en onglets (dockview) —, chaque
     disposition intérieure tirant sa librairie.
+
+- ✅ **DES RANGÉES PLUS FINES — 46 → 11,5 px, livré le 2026-12-21** (décision 2 ci-dessus ; dernier
+  livrable de la marche 2). Pourquoi 46 au départ : rien ne le fonde dans le code ni la doc — la
+  valeur d'origine de la grille, jamais revue ; gridstack prend toute hauteur (`cellHeight`), un
+  nombre à virgule compris.
+  - **La règle, une seule, sur le modèle des colonnes** (`surfaces.row_factor`, `ROW_HEIGHT`,
+    `LEGACY_ROW_HEIGHT` ; `WamaLayout.inRows`) : un rang ou une hauteur qui ne dit pas sa rangée est
+    en rangées de 46 px et se lit à la même hauteur (×4), dans les deux zones et pour les poids d'une
+    brique imbriquée. Une rangée qui n'est pas un multiple entier de celle du jour est refusée. Rien
+    n'est réécrit en base ; la disposition dit son unité (`row_height`, rendue par `clean_layout` et
+    `declared_layout`, envoyée par le moteur, gardée par le navigateur, passée aux moteurs par la page).
+  - **Converti à la source (×4)** : toutes les surfaces déclarées (AST, jumelles locales comprises),
+    les sections du volet (`PANEL_SLOTS`), les briques du centre d'une page d'app (`CENTRE_BRICKS`),
+    la taille d'ajout (`UIBrick.size`), `MAX_LAYOUT_ROWS` (400 → 1 600), la section `surfaces` des
+    cinq manifestes d'app (avec `row_height` ; composer, reader et transcriber convertis à part :
+    l'export y PERDRAIT un modèle du catalogue, sans rapport — vérifié identique à ce que l'export
+    écrirait), le générateur (`surfaces_gen`, `row_factor` du manifeste), les gestes des scénarios.
+  - **Ce qui est une taille de LECTURE, pas une unité, reste en px** : le minimum de la bande
+    (`MIN_SIZE` = 69 px, ex-`BAND_BELOW` 1,5 rangée — `reduces`/`bandsOf`/`narrows` ne prennent plus
+    de rangée), la plus petite hauteur d'un panneau qu'on règle (`LEAST` = 92 px, ex-`minRow: 2`), la
+    ligne épinglée qu'on retaille (au moins 46 px), les minimums du moteur dockview (`LINE`).
+  - **Un défaut que la rangée de 46 px cachait** : la mesure du contenu ignorait la marge basse qui
+    TRAVERSE le dernier enfant (marges qui fusionnent) — les réglages de l'anonymizer en cachaient
+    16 px une fois les rangées affinées. Compté désormais (`marginBelow`, `wama-brick-layout.js`).
+  - **Mesuré** (photo AVANT sur le code de HEAD — fichiers échangés puis rendus —, APRÈS ; 8 surfaces
+    témoins et 2 pages d'apps, 1 500 × 1 000, déclarée figée et ouverte, disposition gardée d'avant) :
+    aucune brique ne cache plus rien (une cachait 6 px AVANT, ouverte) ; aucune ne change de place
+    ni de largeur ; ce qui suit son contenu raccourcit au plus près (le transport du composer
+    184 → 173 px, celui de l'anonymizer 138 → 115 px) ; une brique bornée s'approche de sa taille
+    utile (les propositions du reader 460 → 495 px). Non mesurables ce jour-là : `transcriber`
+    (page d'app) — et, AVANT, `describer.text` et `transcriber.correct`, faute des migrations d'une
+    autre session alors non jouées.
+  - **Un aléa du scénario `check_centre_layout`, rendu plus fréquent** : il relisait l'état gardé
+    900 ms après un geste, alors que l'envoi attend 300 ms sans autre changement sur une page dont le
+    fil est chargé (tâches longues continues, mesurées des deux côtés) — envoi de « Par défaut » à
+    1,1 s du clic mesuré sur HEAD aussi ; rouge 3 fois sur 6 après l'affinage, jamais sur HEAD (6
+    passages). Le scénario attend désormais ce que le serveur a REÇU (`WamaLayout.page().saved()`,
+    le geste du produit pour « Proposer ») : 4 sur 4, et une remise à zéro qui garderait les places
+    le rend toujours rouge (contre-épreuve).
+  - ⏳ Le moteur dockview (en attente) ne lit pas la disposition gardée ; ses hauteurs déclarées
+    suivent la rangée du jour.
+
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 
 > Les trois énoncés d'origine sont conservés **barrés** quand la confrontation au code les a

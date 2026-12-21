@@ -3541,6 +3541,7 @@
         ],
         "available": "wama.transcriber.surfaces._available",
         "columns": 48,
+        "row_height": 11.5,
         "documents": [
           "latest"
         ],
@@ -3567,7 +3568,7 @@
         "slots": [
           {
             "brick": "segment_list",
-            "h": 10,
+            "h": 40,
             "id": "segments",
             "options": {
               "latest": "latest",
@@ -3580,7 +3581,7 @@
           },
           {
             "brick": "media_timeline",
-            "h": 4,
+            "h": 16,
             "id": "timeline",
             "options": {
               "boundaries": "retime",
@@ -3592,12 +3593,12 @@
             },
             "w": 48,
             "x": 0,
-            "y": 10,
+            "y": 40,
             "zone": "grid"
           },
           {
             "brick": "media_transport",
-            "h": 2,
+            "h": 8,
             "id": "transport",
             "options": {
               "goto": true,
@@ -3622,22 +3623,22 @@
             },
             "w": 48,
             "x": 0,
-            "y": 14,
+            "y": 56,
             "zone": "grid"
           },
           {
             "brick": "playback_writing",
-            "h": 3,
+            "h": 12,
             "id": "writing",
             "options": {},
             "w": 48,
             "x": 0,
-            "y": 16,
+            "y": 64,
             "zone": "grid"
           },
           {
             "brick": "card_history",
-            "h": 6,
+            "h": 24,
             "id": "actions",
             "options": {},
             "w": 1,
@@ -3647,7 +3648,7 @@
           },
           {
             "brick": "item_settings",
-            "h": 5,
+            "h": 20,
             "id": "document",
             "options": {
               "facts": "facts",
@@ -3659,12 +3660,12 @@
             },
             "w": 1,
             "x": 0,
-            "y": 6,
+            "y": 24,
             "zone": "panel"
           },
           {
             "brick": "speaker_names",
-            "h": 6,
+            "h": 24,
             "id": "speakers",
             "options": {
               "setting": "speaker_map",
@@ -3672,17 +3673,17 @@
             },
             "w": 1,
             "x": 0,
-            "y": 11,
+            "y": 44,
             "zone": "panel"
           },
           {
             "brick": "text_proposals",
-            "h": 10,
+            "h": 40,
             "id": "proposals",
             "options": {},
             "w": 1,
             "x": 0,
-            "y": 17,
+            "y": 68,
             "zone": "panel"
           }
         ],

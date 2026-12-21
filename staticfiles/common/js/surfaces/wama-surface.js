@@ -798,7 +798,7 @@
         var layout = engine.create({
             root: root, page: root.closest('.wama-surface-page') || root,
             panelRoot: document.querySelector('.wama-surface-panel'),
-            slots: surface.slots, columns: surface.columns,
+            slots: surface.slots, columns: surface.columns, rowHeight: surface.row_height,
             maxRows: surface.max_rows, dockEdges: surface.dock_edges,
             layout: config.layout, url: config.layout_url, key: config.layout_key,
             defOf: function (slot) { return BRICKS[slot.brick] || {}; },

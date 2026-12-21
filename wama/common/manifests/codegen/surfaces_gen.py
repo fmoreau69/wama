@@ -99,7 +99,7 @@ def _hook_ref(path: str, app_key: str) -> tuple:
 
 def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> str:
     """'' si la surface se génère, sinon la raison du refus."""
-    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, SLOT_FIELDS, ZONES, grid_factor
+    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, SLOT_FIELDS, ZONES, grid_factor, row_factor
     key = surface.get('key') or ''
     if not _KEY_RE.match(key):
         return f"clé de surface invalide : {key!r} (underscore_case)"
@@ -108,7 +108,7 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     if surface.get('_unsupported'):
         return (f"surface {key} : crochet(s) sans chemin, une fonction anonyme ne se déclare pas "
                 f"({', '.join(surface['_unsupported'])})")
-    known = {'key', 'label', 'columns', 'slots', *_FIRST, *_data_fields(), *SURFACE_HOOKS, '_unsupported'}
+    known = {'key', 'label', 'columns', 'row_height', 'slots', *_FIRST, *_data_fields(), *SURFACE_HOOKS, '_unsupported'}
     unknown = sorted(set(surface) - known)
     if unknown:
         return (f"surface {key} : {', '.join(unknown)} non généré(s) par ce gabarit (crochets "
@@ -124,6 +124,7 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     # L'unité des places de la grille (2026-12-20) : celle que la surface dit, des douzièmes sinon.
     try:
         factor = grid_factor(surface.get('columns'))
+        row_factor(surface.get('row_height'))       # et ses rangées (2026-12-21), 46 px sinon
     except ValueError as e:
         return f"surface {key} : {e}"
     for slot in slots:
@@ -175,12 +176,13 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
     return ''
 
 
-def _slot(slot: dict, factor: int = 1) -> str:
+def _slot(slot: dict, factor: int = 1, rows: int = 1) -> str:
     """L'emplacement écrit en Python, ses places de la grille portées dans l'unité du jour par
-    `factor` (`surfaces.grid_factor` de la surface, 2026-12-20)."""
+    `factor` (`surfaces.grid_factor` de la surface, 2026-12-20), ses rangs et hauteurs par `rows`
+    (`surfaces.row_factor`, 2026-12-21 — dans les deux zones)."""
     scale = factor if (slot.get('zone') or 'grid') == 'grid' else 1
     args = [repr(slot['id']), repr(slot['brick'])] + [
-        str(int(slot.get(k, 0)) * (scale if k in 'xw' else 1)) for k in 'xywh']
+        str(int(slot.get(k, 0)) * (scale if k in 'xw' else rows)) for k in 'xywh']
     if slot.get('options'):
         args.append(repr(dict(slot['options'])))
     if (slot.get('zone') or 'grid') != 'grid':
@@ -194,7 +196,7 @@ def _slot(slot: dict, factor: int = 1) -> str:
 def render_surfaces(manifest: dict) -> tuple:
     """(source, raison) — `surfaces.py` complet, ou (None, raison) sans surface déclarée ou si une
     surface est refusée."""
-    from wama.common.surfaces import grid_factor
+    from wama.common.surfaces import grid_factor, row_factor
 
     from ..builtin.app import _GEN_MARK
     surfaces = declared_surfaces(manifest)
@@ -236,7 +238,8 @@ def render_surfaces(manifest: dict) -> tuple:
     lines += declared_glue_holes(manifest, [], mark, set(), modules={'surfaces'})
     for surface in surfaces:
         factor = grid_factor(surface.get('columns'))     # vérifiée par `_check`
-        slots = ',\n           '.join(_slot(s, factor) for s in surface['slots'])
+        rows = row_factor(surface.get('row_height'))
+        slots = ',\n           '.join(_slot(s, factor, rows) for s in surface['slots'])
         edits = surface.get('edits')
         args = [
             f"app=_APP, key={surface['key']!r}, label={surface['label']!r}",
