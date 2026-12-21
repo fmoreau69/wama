@@ -1,0 +1,80 @@
+{
+  "body": {
+    "capabilities": {
+      "completion": true,
+      "context_length": 1048576,
+      "inputs_optional": [],
+      "inputs_required": [
+        "prompt"
+      ],
+      "modalities": [
+        "text"
+      ],
+      "params": [
+        "temperature",
+        "seed",
+        "top_p"
+      ],
+      "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "translation"
+      ],
+      "thinking": true,
+      "tools": true,
+      "vision": false
+    },
+    "composition": {
+      "runtime": {
+        "engine": "openrouter"
+      }
+    },
+    "extra_info": {
+      "aliases": [
+        "Amazon-FMR/Ergo"
+      ],
+      "hosting": "third_party",
+      "remote_type": "text-generation"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "Amazon Ergo is an open-weight agentic reasoning model built for enterprise agent and software development work",
+      "license": null,
+      "model_type": "llm",
+      "platform_ref": "huggingface:Amazon-FMR/Ergo",
+      "source": "openrouter"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": "openrouter",
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 0.0,
+      "ram_gb": 0.0,
+      "vram_gb": 0.0
+    }
+  },
+  "description": "Amazon Ergo is an open-weight agentic reasoning model built for enterprise agent and software development work. It is a mixture-of-experts transformer with 1.1T total and 55B active parameters. The weights...",
+  "key": "openrouter:amazon/ergo-1.0:batch",
+  "manifest_kind": "model",
+  "name": "Amazon Ergo (batch)",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:openrouter:amazon/ergo-1.0:batch",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

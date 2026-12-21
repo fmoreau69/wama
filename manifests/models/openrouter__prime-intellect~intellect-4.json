@@ -2,7 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "context_length": 131072,
+      "context_length": 1048576,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -17,7 +17,8 @@
       ],
       "task": "text-generation",
       "tasks": [
-        "text-generation"
+        "text-generation",
+        "translation"
       ],
       "thinking": true,
       "tools": true,
@@ -30,11 +31,10 @@
     },
     "extra_info": {
       "aliases": [
-        "zai-org/GLM-4.5"
+        "PrimeIntellect/INTELLECT-4"
       ],
       "hosting": "third_party",
-      "remote_type": "text-generation",
-      "retires_at": "2026-12-31"
+      "remote_type": "text-generation"
     },
     "formats": {
       "can_convert_to": [],
@@ -42,10 +42,10 @@
     },
     "identity": {
       "author": null,
-      "description_short": "GLM-4.5 is our latest flagship foundation model, purpose-built for agent-based applications",
+      "description_short": "INTELLECT-4 is a 284B-parameter Mixture-of-Experts model (13B active) from Prime Intellect, post-trained from DeepSeek-V4-Flash-Base for long-running agentic work",
       "license": null,
       "model_type": "llm",
-      "platform_ref": "huggingface:zai-org/GLM-4.5",
+      "platform_ref": "huggingface:PrimeIntellect/INTELLECT-4",
       "source": "openrouter"
     },
     "prompts": {
@@ -64,15 +64,15 @@
       "vram_gb": 0.0
     }
   },
-  "description": "GLM-4.5 is our latest flagship foundation model, purpose-built for agent-based applications. It leverages a Mixture-of-Experts (MoE) architecture and supports a context length of up to 128k tokens. GLM-4.5 delivers significantly...",
-  "key": "openrouter:z-ai/glm-4.5",
+  "description": "INTELLECT-4 is a 284B-parameter Mixture-of-Experts model (13B active) from Prime Intellect, post-trained from DeepSeek-V4-Flash-Base for long-running agentic work. It is trained as a recursive language model: it acts by writing...",
+  "key": "openrouter:prime-intellect/intellect-4",
   "manifest_kind": "model",
-  "name": "Z.ai: GLM 4.5",
+  "name": "Prime Intellect: INTELLECT-4",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "AIModel:openrouter:z-ai/glm-4.5",
+    "ref": "AIModel:openrouter:prime-intellect/intellect-4",
     "type": "extract"
   },
   "visibility": "public",

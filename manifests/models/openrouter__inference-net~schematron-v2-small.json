@@ -17,7 +17,8 @@
       ],
       "task": "text-generation",
       "tasks": [
-        "text-generation"
+        "text-generation",
+        "translation"
       ],
       "thinking": false,
       "tools": false,

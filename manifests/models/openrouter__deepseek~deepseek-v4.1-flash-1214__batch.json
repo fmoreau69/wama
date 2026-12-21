@@ -21,11 +21,12 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
+        "translation",
         "captioning",
         "ocr"
       ],
       "thinking": true,
-      "tools": false,
+      "tools": true,
       "vision": true
     },
     "composition": {

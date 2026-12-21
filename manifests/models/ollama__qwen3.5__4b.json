@@ -33,6 +33,7 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
+        "translation",
         "captioning",
         "ocr"
       ],
@@ -58,10 +59,17 @@
       },
       "quantization": "Q4_K_M",
       "vram_measured": {
-        "at": "2026-12-05T03:49:01+00:00",
-        "last_gb": 6.37,
-        "max_gb": 9.64,
-        "n": 253
+        "at": "2026-12-20T03:32:42+00:00",
+        "last_gb": 6.08,
+        "max_gb": 6.35,
+        "n": 266,
+        "recent": [
+          6.35,
+          4.15,
+          6.35,
+          4.15,
+          6.08
+        ]
       },
       "vram_provenance": "heuristic"
     },

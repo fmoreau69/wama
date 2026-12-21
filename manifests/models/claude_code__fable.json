@@ -16,6 +16,7 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
+        "translation",
         "captioning",
         "ocr"
       ],

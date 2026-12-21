@@ -2,7 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "context_length": 65536,
+      "context_length": 1048576,
       "inputs_optional": [
         "work_image"
       ],
@@ -21,6 +21,7 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
+        "translation",
         "captioning",
         "ocr"
       ],
@@ -35,11 +36,10 @@
     },
     "extra_info": {
       "aliases": [
-        "zai-org/GLM-4.5V"
+        "moonshotai/Kimi-K3"
       ],
       "hosting": "third_party",
-      "remote_type": "image-text-to-text",
-      "retires_at": "2026-12-31"
+      "remote_type": "image-text-to-text"
     },
     "formats": {
       "can_convert_to": [],
@@ -47,10 +47,10 @@
     },
     "identity": {
       "author": null,
-      "description_short": "GLM-4.5V is a vision-language foundation model for multimodal agent applications",
+      "description_short": "Kimi K3 is a 2.8T parameter open-weight multimodal reasoning model from Moonshot AI",
       "license": null,
       "model_type": "llm",
-      "platform_ref": "huggingface:zai-org/GLM-4.5V",
+      "platform_ref": "huggingface:moonshotai/Kimi-K3",
       "source": "openrouter"
     },
     "prompts": {
@@ -69,15 +69,15 @@
       "vram_gb": 0.0
     }
   },
-  "description": "GLM-4.5V is a vision-language foundation model for multimodal agent applications. Built on a Mixture-of-Experts (MoE) architecture with 106B parameters and 12B activated parameters, it achieves state-of-the-art results in video understanding,...",
-  "key": "openrouter:z-ai/glm-4.5v",
+  "description": "Kimi K3 is a 2.8T parameter open-weight multimodal reasoning model from Moonshot AI. It is suited for complex coding, knowledge work, and long-horizon agentic workflows, and is particularly strong at...",
+  "key": "openrouter:moonshotai/kimi-k3:tee",
   "manifest_kind": "model",
-  "name": "Z.ai: GLM 4.5V",
+  "name": "MoonshotAI: Kimi K3 (TEE)",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "AIModel:openrouter:z-ai/glm-4.5v",
+    "ref": "AIModel:openrouter:moonshotai/kimi-k3:tee",
     "type": "extract"
   },
   "visibility": "public",

@@ -2,13 +2,16 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "context_length": 202752,
-      "inputs_optional": [],
+      "context_length": 1048576,
+      "inputs_optional": [
+        "work_image"
+      ],
       "inputs_required": [
         "prompt"
       ],
       "modalities": [
-        "text"
+        "text",
+        "image"
       ],
       "params": [
         "temperature",
@@ -17,11 +20,14 @@
       ],
       "task": "text-generation",
       "tasks": [
-        "text-generation"
+        "text-generation",
+        "translation",
+        "captioning",
+        "ocr"
       ],
       "thinking": true,
       "tools": true,
-      "vision": false
+      "vision": true
     },
     "composition": {
       "runtime": {
@@ -29,9 +35,11 @@
       }
     },
     "extra_info": {
-      "aliases": [],
+      "aliases": [
+        "meta-models/Muse-Glimmer-1.5-30B"
+      ],
       "hosting": "third_party",
-      "remote_type": "text-generation"
+      "remote_type": "image-text-to-text"
     },
     "formats": {
       "can_convert_to": [],
@@ -39,10 +47,10 @@
     },
     "identity": {
       "author": null,
-      "description_short": "GLM-5 Turbo is a new model from Z.ai designed for fast inference and strong performance in agent-driven environments such as OpenClaw scenarios",
+      "description_short": "Muse Glimmer 1.5 is a 30B dense, open-weight multimodal model from Meta Superintelligence Labs, built for agentic and coding workflows that run locally on a single consumer GPU",
       "license": null,
       "model_type": "llm",
-      "platform_ref": null,
+      "platform_ref": "huggingface:meta-models/Muse-Glimmer-1.5-30B",
       "source": "openrouter"
     },
     "prompts": {
@@ -61,15 +69,15 @@
       "vram_gb": 0.0
     }
   },
-  "description": "GLM-5 Turbo is a new model from Z.ai designed for fast inference and strong performance in agent-driven environments such as OpenClaw scenarios. It is deeply optimized for real-world agent workflows...",
-  "key": "openrouter:z-ai/glm-5-turbo",
+  "description": "Muse Glimmer 1.5 is a 30B dense, open-weight multimodal model from Meta Superintelligence Labs, built for agentic and coding workflows that run locally on a single consumer GPU. Compared with...",
+  "key": "openrouter:meta/muse-glimmer-1.5",
   "manifest_kind": "model",
-  "name": "Z.ai: GLM 5 Turbo",
+  "name": "Meta: Muse Glimmer 1.5",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "AIModel:openrouter:z-ai/glm-5-turbo",
+    "ref": "AIModel:openrouter:meta/muse-glimmer-1.5",
     "type": "extract"
   },
   "visibility": "public",

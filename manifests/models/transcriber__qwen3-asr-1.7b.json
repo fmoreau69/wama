@@ -23,10 +23,15 @@
     },
     "extra_info": {
       "vram_measured": {
-        "at": "2026-12-04T21:22:48+00:00",
+        "at": "2026-12-20T16:10:21+00:00",
         "last_gb": 3.8,
         "max_gb": 3.81,
-        "n": 24
+        "n": 25,
+        "recent": [
+          3.81,
+          3.8,
+          3.8
+        ]
       },
       "vram_provenance": "declared"
     },

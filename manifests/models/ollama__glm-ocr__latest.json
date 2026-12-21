@@ -25,6 +25,7 @@
       "params_total_b": 1.1,
       "recommended_temperature": 0.0,
       "recommended_top_p": null,
+      "specialisation": "",
       "task": "ocr",
       "tasks": [
         "ocr"

@@ -2,7 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "context_length": 131072,
+      "context_length": 262144,
       "inputs_optional": [
         "work_image"
       ],
@@ -21,6 +21,7 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
+        "translation",
         "captioning",
         "ocr"
       ],

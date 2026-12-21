@@ -21,6 +21,7 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
+        "translation",
         "captioning",
         "ocr"
       ],
@@ -38,7 +39,8 @@
         "moonshotai/Kimi-K2.5"
       ],
       "hosting": "third_party",
-      "remote_type": "image-text-to-text"
+      "remote_type": "image-text-to-text",
+      "retires_at": "2027-01-26"
     },
     "formats": {
       "can_convert_to": [],

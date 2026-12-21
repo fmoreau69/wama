@@ -9,10 +9,10 @@
       "repository": "https://deno.com",
       "role": "external",
       "summary": "Python redistribution of Deno binaries",
-      "version": "2.9.7"
+      "version": "2.9.9"
     },
     "install": {
-      "pip": "deno==2.9.7",
+      "pip": "deno==2.9.9",
       "requires_python": ">=3.10"
     }
   },
@@ -23,7 +23,7 @@
   "projects": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "importlib.metadata:deno==2.9.7",
+    "ref": "importlib.metadata:deno==2.9.9",
     "type": "extract"
   },
   "visibility": "public",

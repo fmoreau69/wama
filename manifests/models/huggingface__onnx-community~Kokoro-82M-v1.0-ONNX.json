@@ -134,16 +134,16 @@
       },
       "family": "Kokoro-82M-v1.0-ONNX",
       "vram_measured": {
-        "at": "2026-12-18T09:41:20+00:00",
-        "last_gb": 0.53,
+        "at": "2026-12-20T19:50:43+00:00",
+        "last_gb": 0.52,
         "max_gb": 0.53,
-        "n": 92,
+        "n": 95,
         "recent": [
           0.53,
           0.53,
           0.52,
           0.53,
-          0.53
+          0.52
         ]
       },
       "vram_provenance": "estimated"

@@ -2,7 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "context_length": 1048576,
+      "context_length": 262144,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -17,7 +17,8 @@
       ],
       "task": "text-generation",
       "tasks": [
-        "text-generation"
+        "text-generation",
+        "translation"
       ],
       "thinking": true,
       "tools": true,

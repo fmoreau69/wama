@@ -95,6 +95,10 @@
       "kind": "library"
     },
     {
+      "key": "sacrebleu",
+      "kind": "library"
+    },
+    {
       "key": "soundfile",
       "kind": "library"
     },
