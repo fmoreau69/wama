@@ -603,6 +603,11 @@
           if (turn !== mounted || !global.WamaSurface) return;
           host.innerHTML = '';
           if (section) section.style.display = '';
+          // Un CORPS NEUF à chaque montage (relecture du 2026-12-21) : une brique pose ses écouteurs
+          // sur le corps qu'on lui donne ; remontée dans l'hôte lui-même, chaque card regardée en
+          // ajoutait, et un ↶ partait aussi vers les cards regardées avant. Vidé, l'hôte les emporte.
+          var body = document.createElement('div');
+          host.appendChild(body);
           global.WamaSurface.view({
             config: { pk: card.dataset.id, card: shows, hooks: {
               show: function (number) { showVersion(card, number); },
@@ -611,7 +616,7 @@
               },
               restored: function () { rereadCard(card); },
             } },
-            slots: [{ brick: brick, body: host }],
+            slots: [{ brick: brick, body: body }],
           });
         });
       });

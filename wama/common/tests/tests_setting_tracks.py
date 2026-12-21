@@ -1409,6 +1409,27 @@ class CardHistoryTest(TestCase):
         self.assertEqual(('to', 1), (out.get('action'), out.get('undone')), out)
         self.assertEqual((1, 0), (self._count(self.first), self._count(self.second)))
         self.assertEqual(400, self._history({'action': 'to', 'seq': 99999}).status_code)
+        # Both ways, the second step refused once the first is done (review of 2026-12-21) : the two
+        # steps are no single transaction (undoing may rewrite a text file), so the answer SAYS where
+        # the card stands instead of a refusal that would hide it.
+        from unittest import mock
+
+        from wama.common.services import card_history
+        from wama.common.utils.media_marks import EditRefused
+        self._history({'action': 'redo', 'target': self.first})          # a done, b undone, c done
+        real = card_history.step
+
+        def refused_redo(*args, **kwargs):
+            if kwargs.get('redo'):
+                raise EditRefused('refused for the test')
+            return real(*args, **kwargs)
+
+        with mock.patch.object(card_history, 'step', side_effect=refused_redo):
+            half = self._history({'action': 'to', 'seq': b})
+        self.assertEqual(200, half.status_code, half.content)
+        self.assertEqual((1, 0), (half.json()['undone'], half.json()['redone']))
+        self.assertIn('refused for the test', half.json()['warning'])
+        self.assertEqual((1, 0), (self._count(self.first), self._count(self.second)))
 
     def test_a_track_is_undone_alone_and_a_new_gesture_drops_only_its_own_undone(self):
         self._add(self.first, 1)

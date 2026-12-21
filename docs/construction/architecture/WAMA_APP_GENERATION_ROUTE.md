@@ -1275,7 +1275,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       `speaker_names` (le réglage `mapping` rendu par le moteur commun, ses
       clés = les locuteurs des segments, « Identifier automatiquement » par la route de geste).
     - **au noyau des surfaces** (toutes optionnelles, sans effet sur les trois autres surfaces) :
-      `value` (la valeur d'ouverture), `autosave`, `finish` + `saved` (le code de `save_correction`
+      `value` (la valeur d'ouverture), ~~`autosave`~~ (retiré le 2026-12-21 : toute page enregistre
+      d'elle-même, `REMOVAL_LEDGER R309`), `finish` + `saved` (le code de `save_correction`
       DÉPLACÉ dans `views.correction_saved`), `settings`, `routes` (routes de geste résolues pour
       l'élément), `edit_state` (le ✎ de la card dit brouillon / corrigé), pics fins par
       `data/?only=peaks` ; `ctx.edit(fn, {inPlace, untracked})` (une frappe dans une longue

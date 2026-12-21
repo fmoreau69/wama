@@ -33,12 +33,8 @@
     var STATES = { done: '', undone: 'défait', frozen: 'figé' };
     var HISTORY_EVENT = 'wama:card-history';
 
-    function icons() {
-        return (global.WamaTimeline && global.WamaTimeline.HISTORY_ICONS) ||
-            { undo: 'fa-reply', redo: 'fa-reply fa-flip-horizontal', undoAll: 'fa-reply-all',
-              redoAll: 'fa-reply-all fa-flip-horizontal' };
-    }
-    function stepMany() { return (global.WamaTimeline && global.WamaTimeline.STEP_MANY) || 5; }
+    // Les icônes et la règle du « ⋯ » sont celles de la ligne de temps (`requires` de la brique).
+    var Timeline = global.WamaTimeline;
 
     function when(iso) {
         var d = new Date(iso);
@@ -47,7 +43,7 @@
 
     /** L'icône et ce que fait un geste rangé, d'après les outils de la ligne de temps qui le font. */
     function gestureOf(name) {
-        var tools = (global.WamaTimeline && global.WamaTimeline.EDIT_TOOLS) || [];
+        var tools = Timeline.EDIT_TOOLS || [];
         for (var i = 0; i < tools.length; i++) if (tools[i][0] === name) return { icon: tools[i][1], said: tools[i][2] };
         return { icon: 'fa-pen', said: name || 'geste' };
     }
@@ -71,22 +67,23 @@
             '<small>' + esc(meta.join(' · ')) + '</small></span></li>';
     }
 
+    /** Ce qu'un pas abouti dit encore (`warning` : un clic sur une ligne fait à moitié, `card_history.go_to`). */
+    function warnOf(answer) {
+        var App = global.WamaApp;
+        if (answer && answer.warning && App && App.toast) App.toast(answer.warning, 'warning');
+    }
+
     function announce(url, from) {
         document.dispatchEvent(new CustomEvent(HISTORY_EVENT, { detail: { url: url, from: from } }));
     }
 
-    /** Les entrées du menu « ⋯ » d'après les comptes de la card (`{undo, redo}`) : par 5, tout —
-     *  comme le « ⋯ » d'une piste de la ligne de temps. Pure (V8). */
+    /** Les entrées du menu « ⋯ » d'après les comptes de la card (`{undo, redo}`) : la règle du « ⋯ »
+     *  d'une piste (`WamaTimeline.historySteps`), chaque pas dit comme la route le prend. Pure (V8). */
     function moreEntries(said) {
-        var out = [], many = stepMany(), ic = icons();
-        [['undo', said.undo || 0, ic.undo, ic.undoAll, 'Défaire', 'Tout défaire'],
-         ['redo', said.redo || 0, ic.redo, ic.redoAll, 'Rétablir', 'Tout rétablir']].forEach(function (one) {
-            if (one[1] > many) out.push({ payload: { action: one[0], count: many }, icon: one[2],
-                                          label: one[4] + ' ' + many + ' gestes' });
-            if (one[1] > 1) out.push({ payload: { action: one[0], every: true }, icon: one[3],
-                                       label: one[5] + ' (' + one[1] + ')' });
+        return Timeline.historySteps(said).map(function (one) {
+            return { payload: one.every ? { action: one.action, every: true } : { action: one.action, count: one.count },
+                     icon: one.icon, label: one.label };
         });
-        return out;
     }
 
     /**
@@ -97,7 +94,7 @@
      *   step      `fn(payload)` → promesse de vrai : UN pas (`{action, count?, every?}`, `{action: to, seq}`).
      */
     function build(body, opts) {
-        var ic = icons(), said = { undo: 0, redo: 0 };
+        var ic = Timeline.HISTORY_ICONS, said = { undo: 0, redo: 0 };
         body.classList.add('wama-brick-history');
         body.innerHTML = opts.editable ?
             '<div class="wama-history-row">' +
@@ -138,6 +135,8 @@
         function stepped(payload) {
             return Promise.resolve(opts.step(payload)).then(function (done) {
                 if (!done) return false;
+                // Sur la page, le pas fait émettre `history`, qui relit et annonce déjà (`mount`).
+                if (opts.page) return true;
                 announce(opts.url, body);
                 return reload().then(function () { return true; });
             });
@@ -164,8 +163,10 @@
             if (row && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); row.click(); }
         });
         // Un geste fait AILLEURS sur la même card (la zone temporelle, la page d'édition) : la liste se relit.
-        document.addEventListener(HISTORY_EVENT, function (e) {
-            if (e.detail && e.detail.url === opts.url && e.detail.from !== body && body.isConnected) reload();
+        // Un corps retiré (le volet remonte la brique pour une autre card) se retire de l'écoute.
+        document.addEventListener(HISTORY_EVENT, function heard(e) {
+            if (!body.isConnected) { document.removeEventListener(HISTORY_EVENT, heard); return; }
+            if (e.detail && e.detail.url === opts.url && e.detail.from !== body) reload();
         });
         reload();
         return { reload: reload };
@@ -177,7 +178,7 @@
         var history = ctx.config.card, url = history.url;
         build(body, { url: url, editable: !!history.editable, page: false, step: function (payload) {
             var App = global.WamaApp;
-            return App && App.postSettings ? App.postSettings(url, JSON.stringify(payload)) : false;
+            return App && App.postSettings ? App.postSettings(url, JSON.stringify(payload), warnOf) : false;
         } });
         return {};
     }
@@ -186,7 +187,7 @@
         if (ctx.config.card) return mountForCard(body, ctx);
         var url = ctx.config.history_url || '';
         var brick = build(body, { url: url, editable: !!ctx.canEdit && !!url, page: true,
-                                  step: function (payload) { return ctx.historyStep(payload); } });
+                                  step: function (payload) { return ctx.historyStep(payload, warnOf); } });
         ctx.history.syncButtons();
         // Relue à chaque pas de la page (`history`) et à chaque écriture (`saved`, un geste de plus),
         // et annoncée aux autres vues de la card.

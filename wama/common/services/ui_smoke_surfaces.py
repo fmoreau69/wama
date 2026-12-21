@@ -3038,9 +3038,15 @@ def _axis_gestures(context, token, surface, pk, verdict, reverse, page_hook=None
                 # pause — on attend que la page ait fini d'enregistrer.
                 page.wait_for_timeout(1000)
                 page.wait_for_function(
-                    "() => !document.querySelector('.wama-surface-status[data-kind=\"dirty\"]')",
+                    "() => !document.querySelector('.wama-surface-status[data-kind=\"dirty\"],"
+                    " .wama-surface-status[data-kind=\"busy\"]')",
                     timeout=15000)
                 page.wait_for_timeout(500)
+                # Fini ne veut pas dire réussi (relecture du 2026-12-21) : un enregistrement refusé
+                # laisse « error », et le scénario lirait l'état d'avant comme celui d'après.
+                failed = page.locator('.wama-surface-status[data-kind="error"]')
+                if failed.count():
+                    raise AssertionError(f"enregistrement refusé : {failed.first.inner_text()}")
 
             before = rows()
             save()                                 # version 1 : un objet retiré sur l'image `early`

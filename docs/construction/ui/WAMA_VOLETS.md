@@ -2924,7 +2924,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         `media_timeline`, `video_view`, `timeseries_chart`, `item_preview`, `media_viewer`,
         `constellation` ;
       - `scroll` : suit son contenu jusqu'à sa taille utile, puis défile — `object_list`,
-        `text_sections`, `revision_history`, `segment_list`, `score_view`, `text_proposals`,
+        `text_sections`, `card_versions` et `card_history` (ex-`revision_history` et
+        ex-`surface_actions`, renommées le 2026-12-21), `segment_list`, `score_view`, `text_proposals`,
         `queue` ;
     - l'emplacement porte cette nature (`brick_height`, dans `BrickSlot` et `PanelSlot`) ;
     - la règle vit dans l'INTERFACE (`WamaLayout.fitLimit`, `heightOf`, `USEFUL_SHARE`) : dans le

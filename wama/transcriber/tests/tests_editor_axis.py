@@ -61,9 +61,8 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertEqual({'role': 'audio', 'wave': False, 'goto': True, 'speed': 'steps',
                           'remember': True}, transport,
                          'the transport carries the commands of the time, nothing else')
-        # Every page saves by itself since 2026-12-21 (`autosave` withdrawn) ; « Terminer » is in
-        # the page's bar, not in the history brick.
-        self.assertFalse(hasattr(found, 'autosave'))
+        # « Terminer » is in the page's bar, not in the history brick (2026-12-21) ; that every page
+        # saves by itself is kept by the generic guard (`tests_volet`, the history brick).
         self.assertEqual('Terminer la correction', found.finish)
         # + the version listened to, kept on the card (`sources_setting`, 2026-10-22), read and
         # written with them without being said twice (`page_settings`, 2026-10-27).

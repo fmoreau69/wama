@@ -3467,7 +3467,10 @@ class AxisTest(SimpleTestCase):
         self.assertNotIn("'fa-rotate-left'", timeline)
         # …nor the Actions brick of an edit page (2026-12-10) : it takes the declared icons.
         actions = _js('common/js/surfaces/brick-card-history.js')
-        self.assertIn('WamaTimeline.HISTORY_ICONS', actions)
+        self.assertIn('Timeline.HISTORY_ICONS', actions)
+        # …and the rule of its « ⋯ » is the one of a track's « ⋯ » (2026-12-21, one rule).
+        self.assertIn('Timeline.historySteps(said)', actions)
+        self.assertIn('historySteps(row.track.history)', timeline)
         self.assertEqual([], re.findall(r'fa-rotate-[a-z]+|fa-undo|fa-redo', actions))
         self.assertNotIn("'fa-rotate-right'", timeline)
         # …nor a page that writes its buttons by hand (the Studio, 2026-12-12) : the common history

@@ -529,6 +529,11 @@ class PanelBricksTest(TestCase):
         inspector = (root / 'common' / 'static' / 'common' / 'js' / 'wama-inspector.js').read_text(encoding='utf-8')
         self.assertNotIn('V.render(', inspector, 'les versions se rendent par leur brique, pas par le volet')
         self.assertIn('WamaSurface.view(', inspector)
+        # Relecture du 2026-12-21 : chaque montage reçoit un CORPS NEUF, jamais l'hôte lui-même — sinon
+        # les écouteurs d'une brique s'empilent sur l'hôte à chaque card regardée, et un ↶ part aussi
+        # vers les cards regardées avant.
+        self.assertIn('host.appendChild(body);', inspector)
+        self.assertNotIn('body: host }', inspector)
 
     def test_the_history_brick_holds_the_list_its_steps_and_a_click_on_a_line_nothing_else(self):
         """2026-12-21 (Fabien) : la brique « Historique » porte la liste des gestes, ↶ ↷, « ⋯ » (par 5,
@@ -555,9 +560,19 @@ class PanelBricksTest(TestCase):
         self.assertIn("ending.dataset.act = 'finish';", kernel)
         self.assertIn('if (d && ctx.canEdit && !conflicted) {', kernel)
         self.assertNotIn('surface.autosave', kernel)
+        # …et aucune surface ne déclare plus d'interrupteur (le champ est retiré du contrat).
+        from dataclasses import fields as declared
+
+        from wama.common.surfaces import Surface
+        self.assertNotIn('autosave', {f.name for f in declared(Surface)})
+        # Ses `requires` d'abord, comme la page les charge (`UIBrick.scripts`).
+        from wama.common.surfaces import BRICKS
+        static = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static'
+        required = ''.join((static / p).read_text(encoding='utf-8') for p in BRICKS['card_history'].requires)
+        self.assertIn('common/js/wama-timeline.js', BRICKS['card_history'].requires)
         engine = MiniRacer()
         engine.eval('var registered = {}; var window = {WamaSurface: {registerBrick: function (k, b) {'
-                    ' registered[k] = b; }}, WamaTimeline: {STEP_MANY: 5}};' + source)
+                    ' registered[k] = b; }}};' + required + source)
         said = json.loads(engine.eval('''JSON.stringify((function () {
             var H = window.WamaCardHistory, rows = [{seq: 9, state: 'undone'}, {seq: 7, state: 'done'},
                                                     {seq: 4, state: 'frozen'}];

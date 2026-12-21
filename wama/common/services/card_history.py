@@ -343,8 +343,9 @@ def go_to(card, seq: int, *, user=None, confirm: bool = False, version: int = 0)
     faits après lui se défont, les gestes défaits jusqu'à lui se rétablissent ; un geste figé reste ce
     qu'il est. Les gestes d'un autre compte se confirment d'abord, avant que rien ne change
     (`NeedsConfirm`). Rien à faire (la card y est déjà) : `EditRefused`. Rend `{'action': 'to', 'seq',
-    'undone', 'redone', 'targets', 'counts'}`."""
+    'undone', 'redone', 'targets', 'counts'}`, plus `warning` quand le second pas est refusé."""
     from wama.common.models import CardGesture
+    from wama.common.utils.media_marks import EditRefused
     if not ready():
         raise _refused("L'historique des cards attend la relance de WAMA (migration `common/0066`).")
     seq = int(seq)
@@ -361,14 +362,26 @@ def go_to(card, seq: int, *, user=None, confirm: bool = False, version: int = 0)
     if others and not confirm:
         raise NeedsConfirm(f"Revenir sur des gestes de {', '.join(others)} ?", others)
     undone = redone = None
+    warning = ''
     if later.exists():
         undone = step(card, every=True, user=user, confirm=True, version=version, beyond=seq)
     if earlier.exists():
-        redone = step(card, redo=True, every=True, user=user, confirm=True, version=version, beyond=seq)
+        try:
+            redone = step(card, redo=True, every=True, user=user, confirm=True, version=version, beyond=seq)
+        except EditRefused as refused:
+            # Les deux pas ne tiennent pas dans UNE transaction : défaire a pu réécrire le fichier d'un
+            # champ texte, qu'aucun retour arrière de la base ne rend (relecture du 2026-12-21). Le
+            # premier pas fait, le second refusé : la card est où le premier l'a menée, et on le DIT
+            # au lieu d'un refus qui cacherait l'état réel.
+            if undone is None:
+                raise
+            warning = (f"{undone.get('count', 0)} geste(s) défait(s), mais les gestes à rétablir ne l'ont "
+                       f"pas été : {refused}")
     touched = list(dict.fromkeys([*(undone or {}).get('targets', ()), *(redone or {}).get('targets', ())]))
     return {'action': 'to', 'seq': seq, 'undone': (undone or {}).get('count', 0),
             'redone': (redone or {}).get('count', 0), 'targets': touched, 'counts': counts(card, version),
-            'settled': [*(undone or {}).get('settled', ()), *(redone or {}).get('settled', ())]}
+            'settled': [*(undone or {}).get('settled', ()), *(redone or {}).get('settled', ())],
+            **({'warning': warning} if warning else {})}
 
 
 def _settle_rewritten(card, version: int = 0) -> list:

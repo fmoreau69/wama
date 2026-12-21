@@ -2098,6 +2098,8 @@ register_brick(UIBrick(
                 "« ⋯ » pour plusieurs (par 5, tout) ; un clic sur une ligne ramène la card à l'état "
                 "juste après ce geste.",
     script='common/js/surfaces/brick-card-history.js', fits_edits=True, size=(12, 6),
+    # Ses icônes et la règle de son « ⋯ » sont celles de la ligne de temps (`historySteps`).
+    requires=('common/js/wama-timeline.js',),
     # Dites par leur CARACTÈRE : en azerty, Z n'est pas à la place de `KeyZ` (`wama-history.js`).
     shortcuts=(Shortcut(('Ctrl+z',), 'annuler', 'page', handled_by='common/js/wama-history.js',
                         targets=('.wama-brick-history .wama-undo',), names=('undo',)),

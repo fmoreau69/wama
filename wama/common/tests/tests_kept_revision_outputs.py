@@ -482,9 +482,25 @@ class WholeVersionTest(TestCase):
         revisions.set_versions(app, card, True)
         process_pipeline._load_declarations()
         if process_pipeline.pipeline_of(card) is not None:
-            with mock.patch.object(type(process_pipeline.pipeline_of(card)), 'steps_to_run', return_value=[]):
+            pipeline_class = type(process_pipeline.pipeline_of(card))
+            with mock.patch.object(pipeline_class, 'steps_to_run', return_value=[]):
                 self.assertEqual((None, []), relaunch(card))
-            err, kept = relaunch(card)
+            # …nor one whose steps declare outputs that carry none of the card's results (review of
+            # 2026-12-21 : the destructive is read on the DECLARED outputs) ; a step that declares no
+            # output is presumed to rewrite.
+            from types import SimpleNamespace
+            aside = [SimpleNamespace(key='aside', outputs=('no_result_field_here',))]
+            with mock.patch.object(pipeline_class, 'steps_to_run', return_value=aside):
+                self.assertEqual((None, []), relaunch(card))
+            # Any failure of the keep (not only a refusal) stops the relaunch and SAYS why — it was a
+            # 500 that cut « Tout lancer » half-way.
+            with mock.patch('wama.common.services.revisions.keep_version', side_effect=OSError('disk gone')):
+                err, nothing = relaunch(card)
+            self.assertEqual([], nothing)
+            self.assertIn('disk gone', err or '')
+            silent = [SimpleNamespace(key='silent', outputs=())]
+            with mock.patch.object(pipeline_class, 'steps_to_run', return_value=silent):
+                err, kept = relaunch(card)
             self.assertEqual((None, 1), (err, len(kept)), 'the same card, once the launcher rewrites')
 
     def test_a_kept_version_leaves_behind_the_gestures_of_a_track_it_does_not_keep(self):

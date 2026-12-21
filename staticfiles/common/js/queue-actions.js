@@ -688,6 +688,16 @@
                     if (icon) { icon.className = initialIcon; }
                     return;
                 }
+                // Les cards que le ▶ n'a PAS lancées, avec leur motif (`errors` de « Tout lancer »,
+                // `left` du ▶ d'un lot, `[{id, error}]`) : une version qui n'a pas pu être gardée
+                // arrête la relance de SA card, les autres partent (relecture du 2026-12-21 : le motif
+                // n'arrivait qu'au JSON). Dit avant le rechargement, qui l'effacerait.
+                const refused = [].concat(data.errors || [], data.left || []);
+                if (refused.length) {
+                    alert(refused.map(function (r) {
+                        return (r && typeof r === 'object') ? '#' + r.id + ' : ' + r.error : String(r);
+                    }).join('\n'));
+                }
                 // Suite DÉCLARÉE (▶ seulement) : si l'app la fournit, elle remplace le
                 // rechargement — voir pourquoi juste au-dessus de `onBatchStarted`.
                 if (options.followUp) {

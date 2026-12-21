@@ -432,6 +432,24 @@
         undoAll: 'fa-reply-all', redoAll: 'fa-reply-all fa-flip-horizontal',
     };
 
+    /** Les pas qu'offre le « ⋯ » d'un historique d'après ses comptes (`{undo, redo}`) : par
+     *  `STEP_MANY` quand il y en a plus, puis tout quand il y en a plus d'un. LA règle, lue par le
+     *  « ⋯ » d'une piste (`moreMenu`) et par celui de la card entière (brique « Historique »,
+     *  2026-12-21). Pure : `[{action, count | every, icon, label}]`. */
+    function historySteps(said) {
+        var out = [];
+        said = said || {};
+        [['undo', said.undo || 0, HISTORY_ICONS.undo, HISTORY_ICONS.undoAll, 'Défaire', 'Tout défaire'],
+         ['redo', said.redo || 0, HISTORY_ICONS.redo, HISTORY_ICONS.redoAll, 'Rétablir', 'Tout rétablir']]
+            .forEach(function (one) {
+                if (one[1] > STEP_MANY) {
+                    out.push({ action: one[0], count: STEP_MANY, icon: one[2], label: one[4] + ' ' + STEP_MANY + ' gestes' });
+                }
+                if (one[1] > 1) out.push({ action: one[0], every: true, icon: one[3], label: one[5] + ' (' + one[1] + ')' });
+            });
+        return out;
+    }
+
     /** Deux marques d'une ligne plus proches que cela sont au même instant (`setting_tracks.SAME_TIME_S`
      *  côté serveur, arrondi au millième que la vue envoie). */
     var KEY_GAP = 0.001;
@@ -990,19 +1008,11 @@
         /** Le menu « ⋯ » d'une piste : défaire ou rétablir par pas (`STEP_MANY`), ou tout — lu au
          *  moment du clic dans ce que la piste dit d'elle (`history`). */
         function moreMenu(row, button) {
-            var said = row.track.history || {}, key = row.track.key, entries = [];
-            [['undo', said.undo || 0, HISTORY_ICONS.undo, HISTORY_ICONS.undoAll, 'Défaire', 'Tout défaire'],
-             ['redo', said.redo || 0, HISTORY_ICONS.redo, HISTORY_ICONS.redoAll, 'Rétablir', 'Tout rétablir']]
-                .forEach(function (one) {
-                    if (one[1] > STEP_MANY) {
-                        entries.push({ icone: 'fas ' + one[2], libelle: one[4] + ' ' + STEP_MANY + ' gestes',
-                                       agir: function () { stepHistory(key, one[0], STEP_MANY); } });
-                    }
-                    if (one[1] > 1) {
-                        entries.push({ icone: 'fas ' + one[3], libelle: one[5] + ' (' + one[1] + ')',
-                                       agir: function () { stepHistory(key, one[0], 0, true); } });
-                    }
-                });
+            var key = row.track.key;
+            var entries = historySteps(row.track.history).map(function (one) {
+                return { icone: 'fas ' + one.icon, libelle: one.label,
+                         agir: function () { stepHistory(key, one.action, one.every ? 0 : one.count, !!one.every); } };
+            });
             var r = button.getBoundingClientRect();
             if (global.WamaCardMenu && entries.length) global.WamaCardMenu.ouvrir(r.left, r.bottom + 4, entries, row.track.label);
         }
@@ -1957,7 +1967,7 @@
         mount: mount,
         // Les icônes de l'HISTORIQUE, déclarées ici une fois, et le pas de « plusieurs » : la brique
         // « Historique » (`card_history`) les reprend (2026-12-10, 2026-12-21).
-        HISTORY_ICONS: HISTORY_ICONS, STEP_MANY: STEP_MANY,
+        HISTORY_ICONS: HISTORY_ICONS, STEP_MANY: STEP_MANY, historySteps: historySteps,
         // Le calcul des pistes, sans page (`tests_surfaces`) :
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,

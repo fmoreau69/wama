@@ -467,14 +467,15 @@
         }
         /** UN pas de l'historique de la card, tel que la route le prend (`{action: undo|redo, count?,
          *  every?}` ou `{action: to, seq}`, le clic sur une ligne) — ce qui part encore en base l'est
-         *  d'abord —, puis relit la valeur si le pas l'a touchée. Promesse de vrai si le pas a eu lieu. */
-        function historyStep(payload) {
+         *  d'abord —, puis relit la valeur si le pas l'a touchée. Promesse de vrai si le pas a eu lieu.
+         *  `onDone(réponse)` (facultatif) lit ce que la route a rendu (`WamaApp.postSettings`). */
+        function historyStep(payload, onDone) {
             var App = global.WamaApp || {};
             if (!ctx.canEdit || conflicted || !App.postSettings || !config.history_url) return Promise.resolve(false);
             history.endBurst();
             clearTimeout(autosaveTimer);
             return (dirty() ? save() : Promise.resolve(true)).then(function (ok) {
-                return ok ? App.postSettings(config.history_url, JSON.stringify(payload)) : false;
+                return ok ? App.postSettings(config.history_url, JSON.stringify(payload), onDone) : false;
             }).then(function (done) {
                 if (!done) return false;
                 return recount().then(function (moved) {
@@ -506,7 +507,9 @@
         // « la FLUIDITÉ prime »). L'interrupteur `autosave`, propre au Transcriber, est retiré.
         function changed() {
             var d = dirty();
-            status(d ? 'Enregistrement…' : '', d ? 'dirty' : '');
+            // Ce qui ne partira pas ne s'annonce pas en partance (relecture du 2026-12-21) : en conflit,
+            // le « Non enregistré » reste ; sans droit d'écrire, rien ne s'affiche.
+            if (!conflicted) status(d && ctx.canEdit ? 'Enregistrement…' : '', d && ctx.canEdit ? 'dirty' : '');
             emit('change', state.value);
             if (d && ctx.canEdit && !conflicted) {
                 clearTimeout(autosaveTimer);
