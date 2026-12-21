@@ -4017,6 +4017,26 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      Garde : `tests_measures.LanguagesRegistryTest`. ⏳ Les constantes de backends et le socle de
      confidentialité ne sont pas lus (pas de déclaration commune) ; le pivot des paires à ajouter au
      banc (fr↔L ? en↔L ?) est une décision.
+     ✅ **Le soir même, `undeclared()` ne compte plus que les modèles qui LISENT du texte** (Fabien :
+     « tous les modèles ne fonctionnent pas forcément avec du texte […] comme les modèles de
+     l'anonymizer ») : ce qu'un modèle lit se prend de sa déclaration d'entrées, comblée par celle de
+     sa tâche (`languages.reads_text`, `default_inputs_for` — consigne `prompt`, contenu `work_text`,
+     modalité `text`). Mesuré sur la base : **538 → 443** ; sortis, 95 modèles qui ne lisent pas de
+     texte (détection 27, segmentation 8, agrandissement 7, OCR 6…). Garde :
+     `LanguagesRegistryTest.test_a_model_that_reads_no_text_needs_no_language`. ⚠ La langue de la
+     SORTIE (transcription, OCR, légende) n'y est pas : la table des tâches ne déclare que les
+     entrées. Et 4 lignes sans tâche (`diffusion`, `speech`, `vision` : le type tient lieu de tâche)
+     ne sont jugées ni dans un sens ni dans l'autre.
+     🔎 **D'où viendraient les langues des modèles distants** (question de Fabien, même jour) — mesuré
+     sur les 431 modèles de conversation sans langue : aucun fournisseur ne les publie par son API
+     (OpenRouter, Anthropic, Albert, ILaaS : identité, contexte, prix ; jamais les langues). La seule
+     source est la CARTE du dépôt du Hub que le fournisseur nomme — **197 le nomment** (OpenRouter
+     194 par `hugging_face_id`, Albert 3), mais `provenance.cloud_identity` pose l'identité SANS
+     requête (`provenance.py:170`) : la carte, que `huggingface_identity` lit pour une installation
+     (`declared` → `capabilities['languages']`, `provenance.py:79-97`), n'est jamais lue pour eux.
+     Les 234 autres (Anthropic et Claude Code 18, ILaaS 5, les 5 Ollama locaux, 206 d'OpenRouter) ne nomment aucun
+     dépôt : sans déclaration, `lang_routing` les tient pour multilingues (`'*'`). ⏳ Décision :
+     lire la carte des 197 à la synchro des fournisseurs (une requête par modèle, mise en cache).
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

@@ -194,7 +194,7 @@ Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à q
 - **Doc** : [docs/construction/ia/WAMA_QUALITE.md §10.13](../construction/ia/WAMA_QUALITE.md)
 - **Citable dans une doc** : `WAMA:FAIT(languages/<clé>/<champ>)`
 
-Les langues que WAMA sert : pour chacune, les tâches dont des modèles la déclarent, les réglages des apps qui l'offrent, et les paires de traduction déjà notées. Une langue qu'une app offre sans paire notée est à mesurer : c'est ce tableau qui dit où l'évaluation de la traduction doit aller. Les modèles qui ne déclarent aucune langue n'y paraissent pas : leur nombre, par tâche, se lit à part (`catalog.languages.undeclared`).
+Les langues que WAMA sert : pour chacune, les tâches dont des modèles la déclarent, les réglages des apps qui l'offrent, et les paires de traduction déjà notées. Une langue qu'une app offre sans paire notée est à mesurer : c'est ce tableau qui dit où l'évaluation de la traduction doit aller. Les modèles qui lisent du texte sans déclarer de langue n'y paraissent pas : leur nombre, par tâche, se lit à part (`catalog.languages.undeclared`) — un modèle qui ne lit pas de texte (détection, agrandissement…) n'a pas de langue à déclarer.
 
 ### Librairies externes
 

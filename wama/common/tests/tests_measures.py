@@ -423,6 +423,7 @@ class LanguagesRegistryTest(TestCase):
         _model('test:translator', 'translation', languages=['xq', 'FR'])
         _model('test:speaker', 'text-to-speech', languages='xq, yz')
         _model('test:mute-llm', 'text-generation')
+        _model('test:mute-detector', 'detect')
         ResultEvaluation.objects.create(
             app='model_manager', object_type='TranslationBench', object_id=1,
             metric='translation_chrf_gap', model_key='test:translator', value=0.4,
@@ -444,6 +445,18 @@ class LanguagesRegistryTest(TestCase):
         self.assertFalse(found['yz']['to_measure'], 'no app offers it')
         self.assertIn('fr', found, 'codes are read in lower case')
         self.assertGreaterEqual(languages.undeclared().get('text-generation', 0), 1)
+
+    def test_a_model_that_reads_no_text_needs_no_language(self):
+        """2026-12-21 (Fabien : « les modèles de l'anonymizer n'ont pas besoin de traduction ») : a
+        detector reads an image — its silence on languages is no gap. What a model reads comes from
+        its declared inputs, completed by its task's (`default_inputs_for`) : a detector that a
+        prompt drives (SAM3-like, `inputs_optional`) reads text."""
+        from wama.common.catalog import languages
+        self.assertNotIn('detect', languages.undeclared())
+        self.assertFalse(languages.reads_text({}, 'detect'))
+        self.assertTrue(languages.reads_text({'inputs_optional': ['prompt']}, 'detect'))
+        self.assertTrue(languages.reads_text({}, 'text-to-image'))
+        self.assertTrue(languages.reads_text({}, 'text-to-speech'))
 
     def test_it_is_a_derived_registry_that_counts_its_languages(self):
         from wama.common import registries

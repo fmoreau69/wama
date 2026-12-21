@@ -13,9 +13,14 @@ module les LIT et rend, par langue :
   • `to_measure` — vrai quand une app l'offre et qu'aucune paire mesurée ne la touche : ce que
     l'évaluation de la traduction doit couvrir (« une évaluation sur toutes les langues gérées »).
 
-Et `undeclared()` : par tâche, les modèles disponibles qui ne déclarent AUCUNE langue — le trou que
-le tableau ne montre pas de lui-même (mesuré le jour de l'écriture : 431 modèles de génération de
-texte). Lecture seule ; aucune table.
+Et `undeclared()` : par tâche, les modèles disponibles qui LISENT du texte et ne déclarent AUCUNE
+langue — le trou que le tableau ne montre pas de lui-même (mesuré le jour de l'écriture : 431
+modèles de génération de texte). Un modèle qui ne lit pas de texte (détection, segmentation,
+agrandissement…) n'a pas de langue à déclarer pour sa consigne — il n'y est pas compté (2026-12-21,
+Fabien : « tous les modèles ne fonctionnent pas forcément avec du texte et n'ont donc pas besoin de
+traduction »). Ce qu'il LIT se prend de sa déclaration d'entrées (`modalities`, `inputs_required`,
+`inputs_optional`), que celle de sa tâche comble (`model_manager.models.default_inputs_for`) — la
+lecture de l'appariement entrée ↔ modèle, jamais une liste de tâches. Lecture seule ; aucune table.
 """
 from __future__ import annotations
 
@@ -30,9 +35,25 @@ def _codes(value) -> list:
     return [str(code).strip().lower() for code in value or () if str(code).strip()]
 
 
+#: Les entrées qui portent du TEXTE : une consigne, un contenu à dire ou à traduire
+#: (`model_manager.models.TASK_DEFAULT_INPUTS`) ; la modalité `text` dit le reste.
+TEXT_INPUTS = frozenset({'prompt', 'work_text'})
+
+
+def reads_text(caps: dict, task: str) -> bool:
+    """Le modèle LIT-il du texte ? Sa déclaration d'entrées, comblée clé par clé par celle de sa
+    tâche (`default_inputs_for`, la règle de `TASK_DEFAULT_INPUTS`)."""
+    from wama.model_manager.models import default_inputs_for
+    implied = default_inputs_for(task)
+    read = {key: (caps or {}).get(key) or implied.get(key) or []
+            for key in ('modalities', 'inputs_required', 'inputs_optional')}
+    return ('text' in read['modalities']
+            or bool(TEXT_INPUTS & set(read['inputs_required']) | TEXT_INPUTS & set(read['inputs_optional'])))
+
+
 def _catalog() -> tuple:
-    """(`{langue: Counter(tâche)}`, `Counter(tâche)` des modèles sans langue déclarée) — les
-    modèles DISPONIBLES du catalogue."""
+    """(`{langue: Counter(tâche)}`, `Counter(tâche)` des modèles qui lisent du texte sans langue
+    déclarée) — les modèles DISPONIBLES du catalogue."""
     from wama.model_manager.models import AIModel
     declared, missing = defaultdict(Counter), Counter()
     for caps, model_type in AIModel.objects.filter(is_available=True).values_list(
@@ -40,7 +61,7 @@ def _catalog() -> tuple:
         caps = caps or {}
         task = str(caps.get('task') or model_type or '?')
         codes = _codes(caps.get('languages') or caps.get('language'))
-        if not codes:
+        if not codes and reads_text(caps, task):
             missing[task] += 1
         for code in set(codes):
             declared[code][task] += 1
@@ -93,7 +114,7 @@ def measured_pairs() -> dict:
 
 
 def undeclared() -> dict:
-    """`{tâche: nombre de modèles disponibles qui ne déclarent aucune langue}`."""
+    """`{tâche: nombre de modèles disponibles qui lisent du texte et ne déclarent aucune langue}`."""
     return dict(_catalog()[1].most_common())
 
 
