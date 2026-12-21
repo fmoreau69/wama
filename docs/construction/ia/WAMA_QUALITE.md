@@ -3105,6 +3105,29 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
    `card_activity`, refusion, `nest_derived_lots`, scénario `ui_smoke_family` rejoués) ;
    `DatabaseDoesNotDriftTest` ; `tests_tool_api_coverage` (`/api-outils`).
 
+> **🔄 Construit le 2026-12-21** (marche 7 de l'ordonnanceur, `ROUTE §10.6` 4.5 ; décisions de Fabien du
+> 2026-12-21 : « Ok pour le rôle variation: », « Pour A, ok pour a ») — le Transcriber premier adoptant,
+> à la place du Reader prévu ci-dessous :
+> - **Livrable 1 (`63ff644fd`)** — point 1 REMPLACÉ : pas de `derived_relation` ; la sorte d'une card dérivée
+>   se lit sur son RÔLE (`derived_cards.role_kind` : extrait `segment:`, variation `variation:`, partie),
+>   le rôle `variation:<modèle>&<réglage>=<valeur>` fait l'identité d'une variation (`variation_role` :
+>   ≤ 64 car., sans `,` `;` ni retour, coupé avec une empreinte) ; `Transcript` adopte `DerivedCardMixin`
+>   (`transcriber/0041`, additive). ⚠ Effet de bord : l'extraction de segments du Transcriber rend
+>   désormais des cards FILLES (`media_marks.extract_children`).
+> - **Palier 1 — plusieurs valeurs ENCAPSULÉES** (Q2 du 2026-12-09 nuit) : `Param.several`, DÉDUIT (un
+>   `select` gardé dans une colonne JSON, `derive_from_model`), jamais déclaré ; la porte (`schema_refusals`)
+>   juge chaque valeur et refuse une liste là où le réglage n'en garde qu'une ; coercition
+>   (`posted_several`), lecture du POST (`read_settings_payload`), écriture (`apply_item_settings._holds`),
+>   puce et volet (`card_chips.display_value` : « A + B »), succession d'un modèle élément par élément
+>   (`succession._followed`), mesures (`measures._lot_sets`). `Transcript.backend` passe en JSON
+>   (`transcriber/0042`, `to_jsonb` — ⚠ NON additive : le code d'avant écrit du texte, relancer avec).
+>   « auto » dans la liste = l'auto à PLUSIEURS modèles (Q1) : `auto_model.draw_several` rejoue le tirage
+>   commun en écartant ce qu'il a retenu, le même MOTEUR (`backends.manager.engine_of`) et ce que chaque
+>   tour écarte sous le plancher ou comme jumeau ; le nombre suit le curseur (`several_count` : 2 à gauche,
+>   tous à droite). ⚠ Les paliers de `priority` (Whisper d'abord) donnent leur ordre aux tirages successifs,
+>   pas leur exclusivité : la clause qui gagne le 1ᵉʳ tirage s'épuise, la suivante prend le relais.
+>   ⏳ le select à choix multiple de `wama-params.js`.
+
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.
 - `best_version` sur la source, `composes_derived` (sa liste des lectures laissées de côté) : la page

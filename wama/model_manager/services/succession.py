@@ -82,6 +82,20 @@ def _stored_form(new_key: str, source: str, value: str) -> str:
     return new_id if (bare_before and new_source == source) else new_key
 
 
+def _followed(value, old_key: str, new_key: str, source: str):
+    """La valeur stockée une fois que le choix de `old_key` suit `new_key` — None quand elle ne le
+    nomme pas. PLUSIEURS valeurs (une liste, 2026-12-21, `WAMA_QUALITE §10.12.1`) : chacune suit, les
+    autres restent ; sans ce geste, un modèle remplacé restait choisi dans la liste."""
+    from wama.common.utils.auto_model import several_values
+    many = several_values(value)
+    if many is None:
+        return _stored_form(new_key, source, value) if _names_the_model(value, old_key, source) else None
+    if not any(_names_the_model(v, old_key, source) for v in many):
+        return None
+    return list(dict.fromkeys(_stored_form(new_key, source, v) if _names_the_model(v, old_key, source)
+                              else v for v in many))
+
+
 def _setting_name_matches(stored_name: str, names) -> bool:
     """Un réglage mémorisé se range sous le nom du param, ou `<domaine>.<nom>` (`domain_key`)."""
     return any(stored_name == n or stored_name.endswith('.' + n) for n in names)
@@ -106,36 +120,35 @@ def _follow_choices(old_key: str, new_key: str, apply: bool) -> tuple:
 
     cards, settings_n, batches_n = {}, 0, 0
     for surface, model, field, source in model_reference_fields():
-        rows = [(pk, value) for pk, value in model.objects.values_list('pk', field)
-                if _names_the_model(value, old_key, source)]
+        rows = [(pk, new) for pk, value in model.objects.values_list('pk', field)
+                for new in [_followed(value, old_key, new_key, source)] if new is not None]
         if not rows:
             continue
         cards[f'{surface}.{field}'] = len(rows)
         if apply:
-            for pk, value in rows:
-                model.objects.filter(pk=pk).update(**{field: _stored_form(new_key, source, value)})
+            for pk, new in rows:
+                model.objects.filter(pk=pk).update(**{field: new})
 
     names_by_app = {}
     for setting in UserAppSetting.objects.all().only('pk', 'app', 'name', 'value'):
         names = names_by_app.setdefault(setting.app, catalog_settings(setting.app))
         value = setting.value
         if value == old_key:
-            source = setting.app
+            new = _stored_form(new_key, setting.app, value)
         else:
             matched = [n for n in names if _setting_name_matches(setting.name, [n])]
-            if not matched or not _names_the_model(value, old_key, names[matched[0]]):
+            new = _followed(value, old_key, new_key, names[matched[0]]) if matched else None
+            if new is None:
                 continue
-            source = names[matched[0]]
         settings_n += 1
         if apply:
-            UserAppSetting.objects.filter(pk=setting.pk).update(
-                value=_stored_form(new_key, source, value))
+            UserAppSetting.objects.filter(pk=setting.pk).update(value=new)
 
     for lot in BatchSettings.objects.all().only('pk', 'app', 'settings'):
         names = names_by_app.setdefault(lot.app, catalog_settings(lot.app))
         values = dict(lot.settings or {})
-        changed = {n: _stored_form(new_key, names[n], values[n]) for n in names
-                   if n in values and _names_the_model(values[n], old_key, names[n])}
+        changed = {n: new for n in names if n in values
+                   for new in [_followed(values[n], old_key, new_key, names[n])] if new is not None}
         if changed:
             batches_n += 1
             if apply:

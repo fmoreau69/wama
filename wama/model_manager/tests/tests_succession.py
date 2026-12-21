@@ -78,6 +78,21 @@ class SupersedeTest(TestCase):
         self.assertTrue(AIModel.objects.filter(withdrawn_q(), model_key=OLD).exists())
         self.assertTrue(old.is_downloaded, 'its weights stay: going back stays possible')
 
+    def test_several_values_follow_one_by_one(self):
+        """Several values of one setting (2026-12-21, `WAMA_QUALITE §10.12.1`): the superseded model
+        is replaced inside the list, the others stay — a remembered setting and a batch alike."""
+        UserAppSetting.objects.create(user=self.user, app='reader', name='backend',
+                                      value=[OLD, 'reader:doctr'])
+        BatchSettings.objects.create(app='reader', batch_type='ReadingBatch', batch_id='2',
+                                     settings={'backend': ['auto', 'olmocr']})
+        UserAppSetting.objects.create(user=self.user, app='reader', name='backendSelect',
+                                      value=['reader:doctr', 'auto'])     # counter-check: untouched
+        res = s.supersede(OLD, NEW)
+        self.assertEqual((1, 1), (res['user_settings'], res['batch_settings']))
+        self.assertEqual([NEW, 'reader:doctr'], UserAppSetting.objects.get(name='backend').value)
+        self.assertEqual(['auto', NEW], BatchSettings.objects.get(batch_id='2').settings['backend'])
+        self.assertEqual(['reader:doctr', 'auto'], UserAppSetting.objects.get(name='backendSelect').value)
+
     def test_a_setting_kept_under_its_panel_field_id_follows_too(self):
         # `read_panel_settings` keeps a setting under its `panel_dom_id` by default.
         UserAppSetting.objects.create(user=self.user, app='reader', name='backendSelect',

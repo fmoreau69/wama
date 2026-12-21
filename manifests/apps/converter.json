@@ -1367,6 +1367,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "convert"
@@ -1474,6 +1475,7 @@
             "remember": null,
             "scale": "",
             "section": "output",
+            "several": false,
             "show_if": null,
             "stales": [
               "convert"
@@ -1548,6 +1550,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -1625,6 +1628,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "image",
               "field": "media_type"
@@ -1698,6 +1702,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "image",
               "field": "media_type"
@@ -1771,6 +1776,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -1871,6 +1877,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -1954,6 +1961,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -2037,6 +2045,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -2120,6 +2129,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -2196,6 +2206,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -2289,6 +2300,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -2365,6 +2377,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -2441,6 +2454,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -2517,6 +2531,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "video",
               "field": "media_type"
@@ -2627,6 +2642,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "video",
               "field": "media_type"
@@ -2721,6 +2737,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "video",
               "field": "media_type"
@@ -2815,6 +2832,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -2934,6 +2952,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -3054,6 +3073,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -3154,6 +3174,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -3240,6 +3261,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "video",
               "field": "media_type"
@@ -3313,6 +3335,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "video",
               "field": "media_type"
@@ -3386,6 +3409,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "video",
               "field": "media_type"
@@ -3488,6 +3512,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -3597,6 +3622,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -3694,6 +3720,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -3794,6 +3821,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -3870,6 +3898,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -3959,6 +3988,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "image",
               "field": "media_type"
@@ -4032,6 +4062,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "image",
               "field": "media_type"
@@ -4110,6 +4141,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 "denoise",
@@ -4188,6 +4220,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "media_type",
               "in": [
@@ -4272,6 +4305,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 "audio_enhance",

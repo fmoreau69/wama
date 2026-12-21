@@ -685,6 +685,85 @@ def relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id
     return alt
 
 
+# ── PLUSIEURS VALEURS d'un réglage à valeur unique (2026-12-21, `WAMA_QUALITE §10.12.1`) ─────────
+# Décision de Fabien du 2026-12-09 (nuit), Q2 : « la sélection de PLUSIEURS valeurs, modèles comme
+# réglages, au commun pour toutes les apps » — gardées AU MÊME ENDROIT que la valeur unique,
+# ENCAPSULÉES (une liste à la place de la valeur) ; la card mère garde cette connaissance. Au
+# lancement, chaque valeur devient une VARIATION de la card (`services/variations`). « auto » dans la
+# liste est l'auto à PLUSIEURS modèles (Q1) : le tirage en retient un nombre qui SUIT le curseur.
+
+
+def several_values(value):
+    """Les valeurs d'un réglage qui en tient PLUSIEURS (une liste à la place de la valeur unique),
+    dans l'ordre, sans doublon ni vide — None pour une valeur unique (texte, nombre, None)."""
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = list(dict.fromkeys(str(v).strip() for v in value if str(v if v is not None else '').strip()))
+    return out or None
+
+
+def single_value(value):
+    """La valeur UNIQUE d'un réglage — None quand il en tient plusieurs (`several_values`) : un
+    lecteur qui attend une valeur ne prend jamais une liste pour un nom de modèle."""
+    return None if several_values(value) is not None else value
+
+
+def several_count(found: int, quality_intent) -> int:
+    """Combien de modèles l'auto à plusieurs modèles retient parmi `found` éligibles (Q1, décision de
+    Fabien du 2026-12-09 nuit : « aucun nombre fixé ») : DEUX tout à gauche du curseur, TOUS tout à
+    droite, et entre les deux de plus en plus, continûment."""
+    if found <= 2:
+        return found
+    weight = read_quality_intent(quality_intent if quality_intent is not None else INTENT_DEFAULT) / 100.0
+    return max(2, min(found, 2 + round((found - 2) * weight)))
+
+
+def draw_several(values, *, app_id=None, field=None, item=None, user=None, **overrides) -> list:
+    """Les clés de modèle des VARIATIONS que `values` demande (`several_values`), dans l'ordre : les
+    clés désignées telles quelles, et pour « auto » le tirage commun REJOUÉ (`resolve_model_choice`,
+    son domaine, ses affinages, ses distants, le curseur et le compte de l'élément) en écartant à
+    chaque tour ce qu'il a déjà retenu, les autres modèles du même MOTEUR (des erreurs corrélées :
+    leur accord ne dirait rien — avis du concile du 2026-12-09, `backends.manager.engine_of`) et ce
+    que chaque tour a écarté sous le seuil de qualité ou comme jumeau plus coûteux
+    (`select_model(report=…)`). Le nombre retenu suit le curseur (`several_count`). Ne lève jamais."""
+    from wama.common.backends.manager import engine_of
+    from wama.common.utils.model_keys import catalog_key
+    asked = several_values(values) or []
+    keys = [v for v in asked if not is_auto(v)]
+    if not any(is_auto(v) for v in asked):
+        return keys
+    intent = overrides.pop('quality_intent', None)
+    if intent is None:
+        intent = quality_intent_of(item, app_id, user) if (item is not None or user is not None) else None
+    # Un domaine qui nomme sa SOURCE rend des identifiants nus (`select_model_id`) ; l'écart se fait
+    # sur les clés entières du catalogue.
+    source = ((named_catalog_field(app_id, field) or {}).get('options_query') or {}).get('source')
+
+    def full(key):
+        return catalog_key(key, source) if source else key
+    drawn, excluded = [], {full(k) for k in keys}
+    engines = {engine_of(k) for k in excluded} - {''}
+    for _turn in range(64):
+        report = {}
+        try:
+            key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user,
+                                       exclude=sorted(excluded), report=report,
+                                       quality_intent=intent, **overrides)
+        except Exception:
+            logger.exception('[auto_model] tirage de plusieurs modèles (%s)', app_id)
+            break
+        if not key or is_auto(key) or full(key) in excluded:
+            break
+        excluded.update([full(key), *(report.get('below_floor') or ()), *(report.get('set_aside') or ())])
+        engine = engine_of(full(key))
+        if engine and engine in engines:
+            continue
+        engines.add(engine)
+        drawn.append(key)
+    drawn = drawn[:several_count(len(drawn), intent)]
+    return keys + [k for k in drawn if k not in keys]
+
+
 #: Moteurs essayés au plus pour un élément en « auto » : le premier tiré et deux suivants.
 MAX_DRAWN_MODELS = 3
 

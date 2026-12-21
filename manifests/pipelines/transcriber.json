@@ -142,6 +142,7 @@
           "watched": [
             "backend",
             "quality_intent",
+            "usage",
             "hotwords",
             "clean_mode",
             "vad_mode",

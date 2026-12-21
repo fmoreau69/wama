@@ -45,9 +45,12 @@ DEFAULT_MODEL_KEY = 'transcriber:whisper'
 
 def catalogue_value(value) -> str:
     """La valeur du select dans l'ESPACE DES CLÉS : `auto` et le vide inchangés, un ancien nom de
-    moteur → son modèle par défaut, un identifiant nu → clé du transcriber, une clé → telle quelle."""
+    moteur → son modèle par défaut, un identifiant nu → clé du transcriber, une clé → telle quelle.
+    PLUSIEURS valeurs (une liste, 2026-12-21) ne sont pas UN modèle : '' — chacune se lit sur la
+    variation qui la porte (`auto_model.single_value`)."""
+    from wama.common.utils.auto_model import single_value
     from wama.common.utils.model_keys import catalog_key
-    v = (value or '').strip()
+    v = str(single_value(value) or '').strip()
     if v in LEGACY_ENGINE_MODELS:
         return LEGACY_ENGINE_MODELS[v]
     return catalog_key(v, 'transcriber')
@@ -406,7 +409,9 @@ def engine_name_for(value) -> str:
     Lu à chaque rafraîchissement de la progression d'une card : un ancien nom et un distant se
     lisent sans résolution, le reste est mémorisé une minute (une résolution relit l'inventaire)."""
     import time
-    v = (value or '').strip()
+
+    from wama.common.utils.auto_model import single_value
+    v = str(single_value(value) or '').strip()
     if not v or is_auto_value(v):
         return ''
     if v in LEGACY_ENGINE_MODELS:

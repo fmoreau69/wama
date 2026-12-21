@@ -3,6 +3,7 @@ from functools import cached_property
 from django.db import models
 from django.contrib.auth.models import User
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
+from wama.common.utils.model_keys import auto_default
 from wama.common.models import (JOB_STATUS_CHOICES, DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin,
                                 ScopedManager, ScopedVisibility)
 from wama.common.backends.pyannote_diarizer import (
@@ -72,8 +73,14 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
     # que sert le select. `auto` = tirage au lancement. Le nom du champ reste (frontière des
     # DONNÉES : tool_api, fichiers de lot, réglages de volet le lisent). 128 : une clé de dépôt HF
     # dépasse 32 (`huggingface:linagora/linto_stt_fr_fastconformer_pc` = 51).
-    backend = models.CharField(max_length=128, default='auto', blank=True,
-                               help_text="Clé de catalogue du modèle, ou « auto » (tirage au lancement)")
+    # PLUSIEURS VALEURS (2026-12-21, `WAMA_QUALITE §10.12.1`, décision de Fabien du 2026-12-09 nuit,
+    # Q2 : « au même endroit que la valeur unique, encapsulées ») : une LISTE de clés à la place de
+    # la clé — `["auto"]` = l'auto à plusieurs modèles — dont chaque valeur devient au lancement une
+    # VARIATION de la card. D'où le JSON (choix « a » de Fabien, 2026-12-21) ; une valeur unique y
+    # reste un texte (`"auto"`, une clé), lue comme avant. Migration 0042 (`to_jsonb`).
+    backend = models.JSONField(default=auto_default, blank=True,
+                               help_text="Clé de catalogue du modèle, ou « auto » (tirage au lancement) "
+                                         "— ou une liste : plusieurs modèles comparés")
     # Curseur rapide/qualité de la CARD (2026-12-10, demande de Fabien : réglé au volet d'une card ou
     # d'un lot, il était perdu au rechargement — le volet l'envoyait à la card, qui n'avait pas de
     # colonne pour le garder). Vide = le réglage d'app de l'utilisateur, puis équilibré
@@ -227,8 +234,12 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
         # passage de TOUS les écrivains (volet, modale, assistant `add_to_transcriber`, fichiers de
         # lot, duplication) : un ancien nom de moteur ou un identifiant nu posté par une surface
         # d'avant devient sa clé (`catalogue_value`). `auto` et le vide restent.
+        # PLUSIEURS valeurs (2026-12-21, `WAMA_QUALITE §10.12.1`) : chacune normalisée.
+        from wama.common.utils.auto_model import several_values
         from .backends.manager import catalogue_value
-        self.backend = catalogue_value(self.backend)
+        many = several_values(self.backend)
+        self.backend = ([catalogue_value(v) for v in many] if many is not None
+                        else catalogue_value(self.backend))
         super().save(*args, **kwargs)
 
     @property

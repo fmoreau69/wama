@@ -238,6 +238,10 @@ def display_value(field, value, instance=None):
     l'utilisateur) ; un nombre dans son FORMAT déclaré (`display_format` : « 3:30 ») ou avec son
     unité ; la valeur telle quelle sinon (jamais préfixée : c'est à l'appelant de nommer).
     `field` : un réglage du schéma SÉRIALISÉ (`Param.to_dict`)."""
+    if field.get('several') and isinstance(value, (list, tuple)):
+        # PLUSIEURS valeurs d'un choix unique (2026-12-21, `WAMA_QUALITE §10.12.1`) : chacune par
+        # son libellé, comme si elle était seule — « Whisper large v3 + Automatique ».
+        return ' + '.join(str(display_value(field, v, instance)) for v in value if v not in (None, ''))
     # choices Django = [(value, label), …] (schema_to_dicts) ; options = [{value,label}]
     # (fallback) ; option_groups = [(groupe, [(v, l), …]), …] — l'enhancer ne déclare
     # QUE par groupes : les ignorer rendait son format « non résolu » (audit 31/08).

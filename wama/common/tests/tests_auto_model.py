@@ -1458,6 +1458,50 @@ class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
                 self._play('ab', {'a': signal})
 
 
+class SeveralModelsTest(SimpleTestCase):
+    """Several values of a single-choice setting (2026-12-21, `WAMA_QUALITE §10.12.1`, Fabien's
+    decision of 2026-12-09 night, Q1-Q2): kept as a list in place of the value; « auto » in the list
+    draws SEVERAL models, as many as the slider asks, never two of the same engine."""
+
+    def test_a_list_holds_several_values_and_a_value_holds_one(self):
+        from wama.common.utils.auto_model import several_values, single_value
+        self.assertEqual(['a', 'auto'], several_values([' a', 'auto', 'a', '', None]))
+        self.assertIsNone(several_values('a'))
+        self.assertIsNone(several_values(None))
+        self.assertIsNone(several_values([]))
+        self.assertIsNone(single_value(['a', 'b']))
+        self.assertEqual('a', single_value('a'))
+
+    def test_the_number_of_models_follows_the_slider(self):
+        from wama.common.utils.auto_model import several_count
+        self.assertEqual(2, several_count(6, 0))
+        self.assertEqual(6, several_count(6, 100))
+        self.assertEqual(4, several_count(6, 50))
+        self.assertEqual(1, several_count(1, 100))
+        counts = [several_count(9, intent) for intent in range(0, 101, 10)]
+        self.assertEqual(sorted(counts), counts, 'the count never drops when the slider moves right')
+
+    def _draw(self, values, ranking, engines, intent=100):
+        from wama.common.utils import auto_model
+
+        def resolve(requested, *, exclude=(), report=None, **kwargs):
+            return next((k for k in ranking if k not in exclude), None)
+        with mock.patch.object(auto_model, 'resolve_model_choice', side_effect=resolve), \
+                mock.patch('wama.common.backends.manager.engine_of', side_effect=lambda k: engines.get(k, '')), \
+                mock.patch.object(auto_model, 'named_catalog_field', return_value={}):
+            return auto_model.draw_several(values, app_id='app', field='model', quality_intent=intent)
+
+    def test_auto_draws_several_models_of_distinct_engines(self):
+        engines = {'s:a1': 'A', 's:a2': 'A', 's:b': 'B', 's:c': 'C'}
+        self.assertEqual(['s:a1', 's:b', 's:c'], self._draw(['auto'], ['s:a1', 's:a2', 's:b', 's:c'], engines))
+        self.assertEqual(['s:a1', 's:b'], self._draw(['auto'], ['s:a1', 's:a2', 's:b', 's:c'], engines, intent=0))
+
+    def test_a_named_model_is_kept_and_its_engine_is_not_drawn_again(self):
+        engines = {'s:a1': 'A', 's:a2': 'A', 's:b': 'B'}
+        self.assertEqual(['s:a2', 's:b'], self._draw(['s:a2', 'auto'], ['s:a1', 's:b'], engines))
+        self.assertEqual(['s:a2', 's:b'], self._draw(['s:a2', 's:b'], [], engines))
+
+
 class OneDrawPerLaunchTest(TestCase):
     """2026-12-13, marche 3b de `ROUTE §10.6` 4.5 — le modèle d'un select se tire UNE fois par
     lancement (`launch_key`), avant la file et le groupement du lot, et le process joue CE tirage

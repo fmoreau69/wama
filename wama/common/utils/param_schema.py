@@ -393,6 +393,12 @@ class Param:
                                                 # `show_*` de l'anonymizer). `None` = non déclaré : la garde
                                                 # `tests_process_watched` le refuse, sauf interrupteur d'un
                                                 # process (`toggle`) ou réglage de sortie (`output_spec`).
+    several: bool = False                       # Choix à valeur unique qui peut en tenir PLUSIEURS
+                                                # (2026-12-21, `WAMA_QUALITE §10.12.1`) : DÉDUIT, jamais
+                                                # déclaré — un `select` gardé dans une colonne JSON
+                                                # (`derive_from_model`). Plusieurs valeurs y sont
+                                                # encapsulées en liste ; au lancement, chacune devient une
+                                                # VARIATION de la card. Ailleurs, une liste est refusée.
     effect_source: Optional[str] = None         # Curseur (`intent`) qui ÉCRIT des réglages de l'élément
                                                 # (2026-11-25, décision de Fabien : « l'utilisateur est
                                                 # toujours informé des réglages posés automatiquement ») :
@@ -514,6 +520,12 @@ def derive_from_model(model_class, include: List[str], overrides: dict = None) -
         # dont un neuf (le redressement des pages du reader). Une aide DÉCLARÉE reste.
         if p.options_source == 'catalog' and 'help' not in ov:
             p.help = ''
+        # PLUSIEURS valeurs (2026-12-21) : un choix unique dont la colonne garde une liste.
+        try:
+            from django.db.models import JSONField
+            p.several = p.type == 'select' and isinstance(meta.get_field(name), JSONField)
+        except Exception:
+            p.several = False
         params.append(p)
     return params
 
@@ -1538,31 +1550,33 @@ def off_domain_models(schema, data) -> dict:
     un domaine que rien au catalogue ne remplit fait lister toute la catégorie, et ne refuse rien
     ici. Une clé INCONNUE du catalogue (un ancien choix, un modèle retiré) n'est pas jugée — le
     lancement la dit ; un catalogue illisible ne refuse rien."""
-    from wama.common.utils.auto_model import is_auto
+    from wama.common.utils.auto_model import is_auto, several_values
     from wama.common.utils.model_keys import catalog_key
     out = {}
     for p in schema:
         name = _pget(p, 'name')
         if name not in data or _pget(p, 'options_source') != 'catalog':
             continue
-        value = data[name]
-        if not isinstance(value, str) or is_auto(value) or value in set(offered_values(p)):
-            continue
         query = dict(_pget(p, 'options_query') or {})
         source = query.get('source') or ''
-        key = catalog_key(value, source) if source else value.strip()
-        try:
-            from wama.model_manager.models import AIModel
-            from wama.model_manager.services.model_selector import domain_q
-            domain = domain_q(query)
-            rows = AIModel.objects.filter(model_key=key)
-            if (domain is None or not rows.exists() or rows.filter(domain).exists()
-                    or not AIModel.objects.filter(domain).exists()):
+        # PLUSIEURS valeurs (2026-12-21) : chacune se juge comme une valeur unique.
+        for value in several_values(data[name]) or [data[name]]:
+            if not isinstance(value, str) or is_auto(value) or value in set(offered_values(p)):
                 continue
-        except Exception:
-            continue
-        said = query.get('task') or query.get('model_type') or query.get('source')
-        out[name] = f"{value!r} n'est pas un modèle de ce réglage (domaine : {said})"
+            key = catalog_key(value, source) if source else value.strip()
+            try:
+                from wama.model_manager.models import AIModel
+                from wama.model_manager.services.model_selector import domain_q
+                domain = domain_q(query)
+                rows = AIModel.objects.filter(model_key=key)
+                if (domain is None or not rows.exists() or rows.filter(domain).exists()
+                        or not AIModel.objects.filter(domain).exists()):
+                    continue
+            except Exception:
+                continue
+            said = query.get('task') or query.get('model_type') or query.get('source')
+            out[name] = f"{value!r} n'est pas un modèle de ce réglage (domaine : {said})"
+            break
     return out
 
 
@@ -1737,6 +1751,22 @@ def _coerce_list(raw):
     return out
 
 
+def posted_several(data, name):
+    """Les valeurs d'un choix à valeur UNIQUE posté avec PLUSIEURS valeurs (2026-12-21,
+    `WAMA_QUALITE §10.12.1`) — une liste (appel d'outil, JSON), un champ répété (`QueryDict`) ou le
+    JSON d'une liste ; None pour une valeur unique postée comme telle. Une liste d'UNE valeur est
+    cette valeur — sauf « auto », qui y dit l'auto à PLUSIEURS modèles (`auto_model.draw_several`)."""
+    from wama.common.utils.auto_model import is_auto
+    many = data.getlist(name) if hasattr(data, 'getlist') else None
+    raw = many if many is not None and len(many) > 1 else (data.get(name) if hasattr(data, 'get') else None)
+    if not (isinstance(raw, (list, tuple)) or (isinstance(raw, str) and raw.lstrip().startswith('['))):
+        return None
+    values = _coerce_list(raw)
+    if len(values) == 1 and not is_auto(values[0]):
+        return values[0]
+    return values or None
+
+
 def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, variants=None,
                      unit: str = '', on_image: bool = False) -> dict:
     """Une PLAGE assainie (réglage `interval`, 2026-11-28) — un objet `{"low", "high"}`, ou son
@@ -1826,6 +1856,13 @@ def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
             # Un formulaire (`QueryDict`) répète le champ : `get` n'en rend que la DERNIÈRE valeur.
             out[name] = _coerce_list(data.getlist(name) if hasattr(data, 'getlist') else raw)
             continue
+        if ptype == 'select' and raw is not None and _pget(p, 'several'):
+            several = posted_several(data, name)
+            if several is not None:
+                # PLUSIEURS valeurs d'un choix à valeur unique (2026-12-21, `WAMA_QUALITE §10.12.1`) :
+                # encapsulées en liste au même endroit ; la colonne qui la garde en juge à l'écriture.
+                out[name] = several
+                continue
         if ptype == 'interval' and raw is not None:
             out[name] = _coerce_interval(raw, (_pget(p, 'min'), _pget(p, 'max')),
                                          bool(_pget(p, 'invertible')),
@@ -2024,7 +2061,7 @@ def schema_refusals(schema, data, held=None) -> dict:
     refuserait (mesuré le 2026-12-03 : la durée exacte d'un morceau repris, un ancien choix) — leur
     ⚙ ne se serait plus enregistrée."""
     held = held or {}
-    given = {}
+    given, given_several_refused = {}, {}
     for p in schema:
         name = _pget(p, 'name')
         if name not in data:
@@ -2034,12 +2071,20 @@ def schema_refusals(schema, data, held=None) -> dict:
             value = _coerce_list(data.getlist(name) if hasattr(data, 'getlist') else data[name])
             known = {str(v) for v in _coerce_list(held.get(name))} if held.get(name) else set()
             value = [v for v in value if v not in known]
+        elif _pget(p, 'type') == 'select' and posted_several(data, name) is not None:
+            value = posted_several(data, name)      # plusieurs valeurs : chacune jugée
+            if not _pget(p, 'several') and isinstance(value, list):
+                given_several_refused[name] = value
+                continue
         else:
             value = data[name]
         if value is None or value == '' or (name in held and _same_value(p, value, held[name])):
             continue
         given[name] = value
-    out = {}
+    # Plusieurs valeurs pour un réglage qui n'en garde qu'une (2026-12-21) : refusées en le disant,
+    # jamais réduites en silence à l'une d'elles.
+    out = {name: f"{', '.join(map(repr, values))} : ce réglage ne prend qu'une valeur"
+           for name, values in given_several_refused.items()}
     for name, (refused, valid) in invalid_choice_values(schema, given).items():
         out[name] = (f"{', '.join(map(repr, refused))} n'est pas un choix proposé "
                      f"(choix : {', '.join(valid)})")

@@ -79,7 +79,7 @@ from wama.transcriber.params import PARAMS_JSON as _SCHEMA
 # wama:redondance-ok — sous-ensemble DÉCIDÉ du schéma : sans les réglages d'un seul élément, plus deux réglages hors schéma gardés pour un client ancien
 # Le curseur `quality_intent` y est depuis le 2026-12-10 (une colonne de la card : réglé au volet
 # d'une card ou d'un lot, il était jeté sans un mot et perdu au rechargement).
-SETTINGS_FIELDS = ('backend', 'quality_intent', 'hotwords', 'clean_mode', 'preprocess_audio',
+SETTINGS_FIELDS = ('backend', 'quality_intent', 'usage', 'hotwords', 'clean_mode', 'preprocess_audio',
                    'denoise_model', 'level_speech', 'use_prepared_audio',
                    'vad_mode',
                    'language_mode', 'language_model',
@@ -848,9 +848,16 @@ def _decorate_card(t, preloaded=False):
     from wama.transcriber.params import PARAMS_JSON
 
     # `values=` (brique, 31/08) : le modèle EFFECTIF prime sur le réglage.
-    t.chips = chips_by_section(t, PARAMS_JSON, values={'backend': t.model_key or t.backend})
+    from wama.common.utils.auto_model import is_auto, several_values
+    several = several_values(t.backend) is not None
+    t.chips = chips_by_section(t, PARAMS_JSON, values={
+        'backend': t.backend if several else (t.model_key or t.backend)})
 
-    from wama.common.utils.auto_model import is_auto
+    if several:
+        # PLUSIEURS modèles (2026-12-21) : chacun tourne sur sa variation, la card mère n'a pas de
+        # repli à signaler — la puce les nomme tous.
+        _pipeline_view(t, preloaded=preloaded)
+        return t
     # Le prédicat COMMUN (vide, « auto », « Auto », « auto:<tâche> »), comme partout.
     asked = not is_auto(t.backend)
     fallback = bool(t.model_key and asked and t.model_key != t.backend)

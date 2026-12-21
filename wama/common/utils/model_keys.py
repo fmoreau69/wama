@@ -25,6 +25,12 @@ AUTO = 'auto'
 AUTO_TASK_PREFIX = 'auto:'
 
 
+def auto_default() -> str:
+    """« auto » comme DÉFAUT d'une colonne JSON de modèle — celle qui garde plusieurs valeurs
+    (2026-12-21, `WAMA_QUALITE §10.12.1`) : Django veut un appelable, jamais une valeur partagée."""
+    return AUTO
+
+
 def auto_task(value) -> str:
     """La tâche d'un « auto » borné (`auto:text-to-music` → `text-to-music`), sinon ''."""
     value = (value or '').strip()

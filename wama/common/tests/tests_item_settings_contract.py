@@ -79,6 +79,10 @@ def _writable_fields(model, schema):
             low = float(p.get('min') or 0)
             out.append((f.name, [{'wama contract a': round(low + 0.2, 3)},
                                  {'wama contract b': round(low + 0.1, 3), 'wama contract c': 1.0}]))
+        elif p.get('type') == 'select' and p.get('several') and isinstance(f, models.JSONField):
+            # SEVERAL values of a single choice (2026-12-21) : a list in place of the value.
+            source = model._meta.app_label
+            out.append((f.name, [['auto'], [f'{source}:contract-a', f'{source}:contract-b']]))
         elif p.get('type') == 'intent' and isinstance(f, models.IntegerField):
             # The speed/quality SLIDER (2026-12-11) : posted by the panel with a card or a batch
             # selected — a route that keeps it out of its fields threw it away without a word.
@@ -270,6 +274,33 @@ class ItemSettingsRouteContractTest(TestCase):
                         self.assertEqual({}, schema_refusals([p], {name: f'{source}:unknown'}))
                     judged.add(app)
         self.assertGreaterEqual(len(judged), 5, sorted(judged))
+
+    def test_several_values_pass_only_where_a_list_is_kept(self):
+        """Several values of a single choice (2026-12-21, `WAMA_QUALITE §10.12.1`) pass the door
+        where the setting keeps a list (`Param.several`, deduced from a JSON column) — elsewhere they
+        are turned down by name, never cut down to one of them in silence."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import (_pget, declared_param_schemas, offered_values,
+                                                    schema_refusals)
+        kept, refused = set(), 0
+        for app in APP_CATALOG:
+            for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+                for p in schema:
+                    if _pget(p, 'type') != 'select':
+                        continue
+                    name = _pget(p, 'name')
+                    offered = [v for v in offered_values(p) if v not in ('', None)]
+                    values = offered[:2] if len(offered) >= 2 else ['auto', f'{app}:contract-b']
+                    with self.subTest(app=app, setting=name):
+                        refusals = schema_refusals([p], {name: values})
+                        if _pget(p, 'several'):
+                            self.assertEqual({}, refusals)
+                            kept.add(app)
+                        else:
+                            self.assertIn("qu'une valeur", refusals.get(name, ''))
+                            refused += 1
+        self.assertTrue(kept, 'no setting keeps several values: the contract would guard nothing')
+        self.assertGreater(refused, 20)
 
 
 class EveryPanelSettingHasAPlaceOnTheElementTest(SimpleTestCase):

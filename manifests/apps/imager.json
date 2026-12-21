@@ -1066,6 +1066,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1139,6 +1140,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "auto",
               "field": "model"
@@ -1219,6 +1221,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1311,6 +1314,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1392,6 +1396,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1467,6 +1472,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1546,6 +1552,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1627,6 +1634,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1708,6 +1716,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1780,6 +1789,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -1865,6 +1875,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -1972,6 +1983,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2055,6 +2067,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "output_format",
               "in": [
@@ -2142,6 +2155,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2215,6 +2229,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "equals": "auto",
               "field": "model"
@@ -2295,6 +2310,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2382,6 +2398,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2460,6 +2477,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2539,6 +2557,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2620,6 +2639,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2699,6 +2719,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2780,6 +2801,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "generate"
@@ -2881,6 +2903,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2964,6 +2987,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "output_format",
               "in": [

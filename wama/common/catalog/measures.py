@@ -213,11 +213,21 @@ def _evaluation_user():
     return get_user_model().objects.filter(username=EVALUATION_USERNAME).first()
 
 
+def _hashable(value):
+    """Une valeur de réglage comparable dans une clé : une liste devient un tuple, un objet ses couples."""
+    if isinstance(value, (list, tuple)):
+        return tuple(_hashable(v) for v in value)
+    if isinstance(value, dict):
+        return tuple(sorted((k, _hashable(v)) for k, v in value.items()))
+    return value
+
+
 def _lot_sets() -> List[EvaluationSet]:
     """Les lots du compte d'évaluation de chaque surface évaluable, avec leur configuration de
     référence : celle que le plus de modèles distincts ont passée."""
     from wama.common.models import ResultEvaluation
     from wama.common.services.result_evaluation import evaluable_surfaces, evaluation_spec
+    from wama.common.utils.auto_model import is_auto, several_values
     from wama.common.utils.batch_common import batch_elements, batch_of
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.model_manager.models import AIModel
@@ -250,7 +260,8 @@ def _lot_sets() -> List[EvaluationSet]:
             first_card: Dict[tuple, int] = {}
             models, lot_measured = set(), set()
             for card in cards:
-                config = tuple(getattr(card, p, None) for p in spec.config_params)
+                # Une valeur MULTIPLE (une liste, 2026-12-21) se compare comme un tuple.
+                config = tuple(_hashable(getattr(card, p, None)) for p in spec.config_params)
                 keys = measured.get(card.pk) or set()
                 models |= keys
                 lot_measured |= keys
@@ -260,8 +271,10 @@ def _lot_sets() -> List[EvaluationSet]:
                 # Une card posée et pas encore mesurée compte : on ne la repose pas.
                 for name in model_fields:
                     value = getattr(card, name, '')
-                    if value and value != 'auto':
-                        models.add(str(value))
+                    # PLUSIEURS modèles demandés (2026-12-21) : chacun compte.
+                    for one in several_values(value) or [value]:
+                        if one and not is_auto(one):
+                            models.add(str(one))
             # Un lot ne COMPARE une tâche qu'à partir de deux modèles mesurés (la règle du rang,
             # `internal_quality.internal_scores`) : un lot d'un seul modèle est un essai de
             # configurations (dégradations, modes de langue), pas une comparaison où entrer.

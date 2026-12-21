@@ -80,7 +80,8 @@ def read_settings_payload(request, schema=None, schema_names=(), list_names=(), 
     Une valeur ILLISIBLE lève `SettingsRefused` (une `ValueError`, 400) — sauf celle que l'élément
     tient déjà (`held`, `held_settings`) : cf. `settings_from_values`.
     """
-    if (request.content_type or '').startswith('application/json'):
+    json_body = (request.content_type or '').startswith('application/json')
+    if json_body:
         try:
             data = json.loads(request.body or '{}') or {}
         except (ValueError, TypeError):
@@ -93,7 +94,11 @@ def read_settings_payload(request, schema=None, schema_names=(), list_names=(), 
     from wama.common.utils.param_schema import _pget
     lists = set(list_names or ()) | {_pget(p, 'name') for p in schema or ()
                                      if _pget(p, 'type') == 'multiselect'}
-    data = {k: (v if k in lists else (v[0] if v else '')) if isinstance(v, list) else v
+    # Un choix qui garde PLUSIEURS valeurs (`Param.several`, 2026-12-21) : la liste de l'inspecteur ou
+    # le champ répété restent entiers ; le JSON d'une liste posté en un champ se lit à la coercition.
+    several = {_pget(p, 'name') for p in schema or () if _pget(p, 'several')}
+    data = {k: (v if k in lists or (k in several and (len(v) > 1 or json_body))
+                else (v[0] if v else '')) if isinstance(v, list) else v
             for k, v in data.items()}
     return settings_from_values(data, schema, schema_names, held)
 
@@ -176,6 +181,22 @@ def _within_choices(item, name, value) -> bool:
     return str(value) in {str(c[0]) for c in choices}
 
 
+def _holds(item, name, value) -> bool:
+    """La colonne `name` garde-t-elle `value` ? PLUSIEURS valeurs d'un réglage à valeur unique
+    (`auto_model.several_values`, 2026-12-21) ne vont que dans une colonne qui garde une liste
+    (JSON) ; ailleurs elles sont IGNORÉES, comme une valeur hors des choix — jamais écrites en texte."""
+    from django.db.models import JSONField
+
+    from wama.common.utils.auto_model import several_values
+    if several_values(value) is None:
+        return True
+    try:
+        field = item._meta.get_field(name)
+    except Exception:
+        return False
+    return isinstance(field, JSONField)
+
+
 def _within_length(item, name, value):
     """Un texte coupé à la longueur de la colonne du champ `name` (s'il en a une)."""
     try:
@@ -199,7 +220,7 @@ def apply_item_settings(item, data, *, params_fields=(), options_field=None, ext
     touched = []
     for name in params_fields:
         if name in data:
-            if not _within_choices(item, name, data[name]):
+            if not _within_choices(item, name, data[name]) or not _holds(item, name, data[name]):
                 continue
             setattr(item, name, _within_length(item, name, data[name]))
             touched.append(name)

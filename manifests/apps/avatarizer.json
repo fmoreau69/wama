@@ -927,6 +927,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1008,6 +1009,7 @@
             "remember": true,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1082,6 +1084,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "any": [
                 {
@@ -1234,6 +1237,7 @@
             "remember": true,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1314,6 +1318,7 @@
             "remember": true,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1403,6 +1408,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1483,6 +1489,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1563,6 +1570,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "text_content",
             "stales": [
               "speak"
@@ -1641,6 +1649,7 @@
             "remember": false,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "animate"
@@ -1716,6 +1725,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "enhance"
@@ -1794,6 +1804,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "use_enhancer",
             "stales": [
               "enhance"
@@ -1869,6 +1880,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "animate"
@@ -1972,6 +1984,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "enhance"
@@ -2059,6 +2072,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "output_format",
               "in": [
