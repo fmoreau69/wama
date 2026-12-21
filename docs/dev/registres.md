@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**28 registres**, par ordre alphabétique de libellé.
+**29 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -185,6 +185,16 @@ Ce que WAMA sait RECONNAÎTRE, en entrée comme en sortie — la distinction n'a
 - **Citable dans une doc** : `WAMA:FAIT(datasets/<clé>/<champ>)`
 
 Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Les manifestes du dépôt sont le système ; un compte dépose les siens, privés à leur naissance, les partage, et un administrateur les rend système. WAMA n'en stocke aucune donnée.
+
+### Langues
+
+- **Clé** : `languages` — Dérivé à chaque affichage — toujours à jour
+- **Source** : Le catalogue des modèles (`capabilities['languages']`, par tâche), les selects de langue des schémas d'app, et les paires notées par le banc de traduction (`ResultEvaluation`)
+- **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Doc** : [docs/construction/ia/WAMA_QUALITE.md §10.13](../construction/ia/WAMA_QUALITE.md)
+- **Citable dans une doc** : `WAMA:FAIT(languages/<clé>/<champ>)`
+
+Les langues que WAMA sert : pour chacune, les tâches dont des modèles la déclarent, les réglages des apps qui l'offrent, et les paires de traduction déjà notées. Une langue qu'une app offre sans paire notée est à mesurer : c'est ce tableau qui dit où l'évaluation de la traduction doit aller. Les modèles qui ne déclarent aucune langue n'y paraissent pas : leur nombre, par tâche, se lit à part (`catalog.languages.undeclared`).
 
 ### Librairies externes
 

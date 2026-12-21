@@ -3837,6 +3837,19 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      d'app (Describer, Synthesizer, Avatarizer, `tts/constants.py`), des constantes de backends
      (`NEMO_LANGUAGES`, PII bardsai/gliner2, audio8), le socle de confidentialité
      (`privacy/engine.BASE_LANGUAGES`).
+     ✅ **Le registre des langues, le même jour** (Fabien : « oui pour […] le registre des langues ») :
+     `registries.get('languages')`, DÉRIVÉ (`common/catalog/languages.py`, `registries_builtin.py`) —
+     par langue, les tâches dont des modèles disponibles la déclarent, les selects de langue des apps
+     qui l'offrent (un réglage dont le nom finit par `language` : le `language_mode` du transcriber
+     offrait « multi » / « single »), les paires notées par le banc de traduction, et `to_measure`
+     (offerte par une app, aucune paire notée) ; à part, `undeclared()` par tâche. Mesuré à
+     l'écriture : **105 langues** ; paires notées `fr-en` et `en-fr` (2 modèles chacune) ; **13
+     langues à mesurer** (ar, cs, de, es, it, ja, ko, nl, pl, pt, ru, tr, zh-cn) ; sans langue
+     déclarée : 431 modèles de génération de texte, 27 détecteurs… ⚠ `zh-cn` (un select) et `zh`
+     (le catalogue) restent deux codes : l'écart de déclaration se montre, il ne s'interprète pas.
+     Garde : `tests_measures.LanguagesRegistryTest`. ⏳ Les constantes de backends et le socle de
+     confidentialité ne sont pas lus (pas de déclaration commune) ; le pivot des paires à ajouter au
+     banc (fr↔L ? en↔L ?) est une décision.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

@@ -325,3 +325,55 @@ class UsageProfilesTest(SimpleTestCase):
         self.assertEqual(set(), measures.usage_datasets('lecture', corpus),
                          'a constraint the set does not declare is not served')
         self.assertEqual(set(), measures.usage_datasets('nothing-declared', corpus))
+
+
+class LanguagesRegistryTest(TestCase):
+    """2026-12-21 (Fabien : « faut-il ajouter un registre des langues, sinon où suivre ça ? ») — the
+    `languages` registry (`common/catalog/languages.py`) is MEASURED, never typed: per language, the
+    tasks whose available models declare it, the app settings that offer it, the translation pairs
+    the bench has scored ; a language an app offers with no scored pair is TO MEASURE. Models that
+    declare no language are counted apart, by task."""
+
+    def setUp(self):
+        _model('test:translator', 'translation', languages=['xq', 'FR'])
+        _model('test:speaker', 'text-to-speech', languages='xq, yz')
+        _model('test:mute-llm', 'text-generation')
+        ResultEvaluation.objects.create(
+            app='model_manager', object_type='TranslationBench', object_id=1,
+            metric='translation_chrf_gap', model_key='test:translator', value=0.4,
+            direction='lower', protocol='p', reference_name='r',
+            detail={'scores': {'xq-yz': {'chrf': 60}}})
+        self.settings = mock.patch('wama.common.catalog.languages._settings',
+                                   return_value={'xq': ['app.output_language'],
+                                                 'wv': ['app.output_language']})
+        self.settings.start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_each_language_says_its_tasks_its_settings_and_its_scored_pairs(self):
+        from wama.common.catalog import languages
+        found = languages.entries()
+        self.assertEqual({'translation': 1, 'text-to-speech': 1}, found['xq']['tasks'])
+        self.assertEqual(['xq-yz'], found['xq']['translation_measured'])
+        self.assertFalse(found['xq']['to_measure'], 'a scored pair touches it')
+        self.assertTrue(found['wv']['to_measure'], 'offered by an app, never scored')
+        self.assertFalse(found['yz']['to_measure'], 'no app offers it')
+        self.assertIn('fr', found, 'codes are read in lower case')
+        self.assertGreaterEqual(languages.undeclared().get('text-generation', 0), 1)
+
+    def test_it_is_a_derived_registry_that_counts_its_languages(self):
+        from wama.common import registries
+        import wama.common.registries_builtin  # noqa: F401 — the declarations
+        registry = registries.get('languages')
+        self.assertEqual(registries.DERIVED, registry.nature)
+        self.assertEqual(len(registry.entries()), registry.count())
+
+    def test_a_language_select_is_a_setting_that_ends_with_language(self):
+        """Measured on the day: a `language_mode` select offers « multi » and « single » — choices that
+        are not languages."""
+        from wama.common.catalog import languages
+        self.settings.stop()
+        params = [{'name': 'output_language', 'choices': [('fr', 'Français'), ('auto', 'Auto')]},
+                  {'name': 'language_mode', 'choices': [('multi', 'Multi')]}]
+        with mock.patch('wama.common.app_registry.APP_CATALOG', {'app': {}}), \
+                mock.patch('wama.common.utils.param_schema.schema_for_app', return_value=params):
+            self.assertEqual({'fr': ['app.output_language']}, languages._settings())

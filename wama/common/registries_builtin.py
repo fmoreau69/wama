@@ -678,6 +678,34 @@ register(Registry(
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────
+# LANGUES (2026-12-21, décision de Fabien : « faut-il ajouter un registre des langues, sinon où
+# suivre ça ? ») — la réunion, MESURÉE, des langues que déclarent les modèles (par tâche), qu'offrent
+# les selects de langue des apps, et que le banc de traduction a notées par paire. Dérivé : aucune
+# table, `common/catalog/languages.py` lit les trois sources à chaque affichage.
+# ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _entries_languages() -> dict:
+    from .catalog.languages import entries
+    return entries()
+
+
+register(Registry(
+    key='languages', label='Langues', nature=DERIVED,
+    source="Le catalogue des modèles (`capabilities['languages']`, par tâche), les selects de langue "
+           "des schémas d'app, et les paires notées par le banc de traduction (`ResultEvaluation`)",
+    count=lambda: len(_entries_languages()), entries=_entries_languages,
+    permission='auth', provenance=SYSTEM,
+    doc='docs/construction/ia/WAMA_QUALITE.md §10.13',
+    description="Les langues que WAMA sert : pour chacune, les tâches dont des modèles la déclarent, "
+                "les réglages des apps qui l'offrent, et les paires de traduction déjà notées. Une "
+                "langue qu'une app offre sans paire notée est à mesurer : c'est ce tableau qui dit "
+                "où l'évaluation de la traduction doit aller. Les modèles qui ne déclarent aucune "
+                "langue n'y paraissent pas : leur nombre, par tâche, se lit à part "
+                "(`catalog.languages.undeclared`).",
+))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────
 # BRIQUES UI (2026-10-10, ouverture du chantier SURFACES) — décision de Fabien : un CATALOGUE des
 # briques (« consulter ce qui existe »), pas une ressource de la médiathèque. Universelles :
 # Médias, Data, Lab, Studio. Le Studio lira la même liste pour sa palette de diagramme.
