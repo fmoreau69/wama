@@ -51,7 +51,7 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     (409). Un élément introuvable ou non modifiable par `user` LÈVE `Http404`
     (`editable_or_404`), comme la vue l'a toujours fait ; l'outil le traduit."""
     from wama.common.services.process_pipeline import pipeline_of
-    from wama.common.utils.process_control import begin_processing
+    from wama.common.utils.process_control import begin_processing, launch_refusal
     from wama.common.utils.scoping import editable_or_404
 
     item = editable_or_404(work_model, user, pk=pk)
@@ -73,11 +73,9 @@ def start_one_process(work_model, pk, process, *, user, task_for,
 
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
-    item, err = begin_processing(work_model, pk, user=user, reset=reset)
-    if err == 'not_found':
-        return None, None, (404, 'Élément introuvable')
+    item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process)
     if err:
-        return None, None, (409, 'Traitement déjà en cours')
+        return None, None, launch_refusal(err)
     task = task_for(item).apply_async(args=(item.pk,), kwargs={'process': process})
     item.task_id = task.id
     item.save(update_fields=['task_id'])

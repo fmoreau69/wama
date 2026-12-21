@@ -921,9 +921,10 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         # répétition : le passage suivant les attendra toutes.
         chosen = batch_plan.gesture(mode, user)
         repeated = batch_plan.repetition(passes, user, mode, keep)
-        started = []
+        started, left = [], []
         # Une card DÉSACTIVÉE dans le lot (`card_activity`, 2026-12-20) garde sa place et ne part pas.
         from wama.common.services.card_activity import active_only
+        from wama.common.utils.process_control import ALREADY_RUNNING, NOT_FOUND
         for item in active_only(_members(request, b)):
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
             if start_only_pending and passes == 1 and getattr(item, 'status', '') != 'PENDING':
@@ -933,6 +934,9 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             locked, err = begin_processing(work_model, item.pk, user=user, reset=reset,
                                            passes=repeated, batch_mode=chosen)
             if err:
+                # Versions activées, une card dont le résultat n'a pas pu être gardé ne part pas : dit.
+                if err not in (NOT_FOUND, ALREADY_RUNNING):
+                    left.append({'id': item.pk, 'error': err})
                 continue
             if keep and not revisions.versions_on(surface, locked):
                 # Garder chaque passage ACTIVE les versions de la card (une contrainte du lot répété).
@@ -943,7 +947,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             started.append(locked.id)
         batch_plan.gesture_sent(chosen)
         return JsonResponse({'success': True, 'started': started, 'count': len(started),
-                             'batch_mode': mode,
+                             'batch_mode': mode, **({'left': left} if left else {}),
                              **({'passes': passes, 'keep_versions': keep} if passes > 1 else {})})
 
     def _posted_settings(request, item):

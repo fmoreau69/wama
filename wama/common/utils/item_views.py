@@ -217,7 +217,7 @@ def start_one_item(declaration, pk, *, user, reset=None, passes=None, batch_mode
     `passes` : le passage d'une répétition, `batch_mode` : le geste du lot qui le lance — le passage
     suivant que l'ordonnanceur de lot lance pour toutes les cards d'une répétition
     (`batch_plan._next_pass`)."""
-    from wama.common.utils.process_control import begin_processing
+    from wama.common.utils.process_control import begin_processing, launch_refusal
     model = declaration.work_model
     if declaration.startable is not None:
         from wama.common.utils.scoping import editable_or_404
@@ -233,10 +233,8 @@ def start_one_item(declaration, pk, *, user, reset=None, passes=None, batch_mode
                                  reset=declaration.reset_on_start if reset is None else reset,
                                  **({'passes': passes} if passes else {}),
                                  **({'batch_mode': batch_mode} if batch_mode else {}))
-    if err == 'not_found':
-        return None, None, (404, 'Élément introuvable')
     if err:
-        return None, None, (409, 'Traitement déjà en cours')
+        return None, None, launch_refusal(err)
     _purge_traces(declaration, item.pk)
     try:
         task = _launch(declaration, item)
@@ -258,7 +256,7 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
     DÉSACTIVÉES dans ce qui les contient (`card_activity`, 2026-12-20 : une card désactivée garde sa
     place et ne part pas)."""
     from wama.common.services.card_activity import active_only
-    from wama.common.utils.process_control import begin_processing
+    from wama.common.utils.process_control import ALREADY_RUNNING, NOT_FOUND, begin_processing
     listed = list(declaration.to_start(user, scope))
     candidates = active_only(listed)
     kept = {item.pk for item in candidates}
@@ -273,8 +271,11 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
     started, errors = [], []
     for candidate in candidates:
         item, err = begin_processing(declaration.work_model, candidate.pk, user=user, reset=reset)
-        if err:
+        if err in (NOT_FOUND, ALREADY_RUNNING):
             continue                                  # déjà en cours, ou parti entre-temps
+        if err:                                       # sa version n'a pas pu être gardée : dit
+            errors.append({'id': candidate.pk, 'error': err})
+            continue
         _purge_traces(declaration, item.pk)
         try:
             _launch(declaration, item)

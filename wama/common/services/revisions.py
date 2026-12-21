@@ -1123,11 +1123,58 @@ def set_versions(app_id: str, item, on: bool, *, by: str = 'user') -> dict:
     kept = len(version_numbers(app_id, item))
     if on:
         message = ("Versions activées" + (" par le lot répété" if by == 'constraint' else '')
-                   + " : « Garder cette version » les garde, le volet les montre.")
+                   + " : chaque relance qui réécrit le résultat le garde d'abord comme version ; "
+                     "le volet les montre.")
     else:
         message = ("Versions désactivées : plus aucune ne se garde ni ne se montre"
                    + (f" — les {kept} versions gardées restent, réactiver les rend." if kept else '.'))
     return {'on': bool(on), 'changed': was != bool(on), 'kept': kept, 'message': message}
+
+
+def relaunch_rewrites(item, process: str = '') -> bool:
+    """La relance de `item` RÉÉCRIT-elle un résultat (le DESTRUCTIF de la décision 8, déduit des
+    sorties déclarées, `WAMA_COLLABORATION §7.0bis` (2) du 2026-12-09) ? Les process qu'elle joue
+    sont ceux que le lanceur jouera (`AppPipeline.steps_to_run`, la décision que lit aussi
+    `card_history.regenerated`) : la card entière rejoue ce qui n'est plus à jour et son aval, le ▶
+    d'un process (`process`) rejoue lui et ses amonts périmés. Sans pipeline déclaré, toujours (une
+    relance refait le résultat).
+    ⚠ Une étape qui ne déclare AUCUNE sortie est présumée réécrire : « non déclaré » n'est pas « n'écrit
+    rien ». Mesuré le 2026-12-21 : describer, enhancer, imager et synthesizer ne déclarent aucune sortie,
+    ni les étapes de texte du Transcriber — l'image que `generate` réécrit compris. Une version de trop
+    ne perd rien (le même état ne se garde pas deux fois) ; une version manquante perd le résultat. Ne
+    garde rien que la relance qui ne joue AUCUNE étape."""
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(item)
+    if pipeline is None:
+        return True
+    try:
+        run = pipeline.steps_to_run(item, pipeline.requested_model(item), only=process or None)
+    except (KeyError, ValueError):
+        return True                     # dans le doute, on garde : une version de trop ne perd rien
+    return bool(run)
+
+
+def keep_before_relaunch(app_id: str, item, *, user=None, process: str = '') -> str:
+    """Décision 3 du 2026-12-08 (`WAMA_COLLABORATION §7.0bis`) : versions ACTIVÉES, la relance d'un
+    process destructif garde d'abord le résultat présent comme VERSION — rien n'est écrasé. Appelée
+    par `process_control.begin_processing`, par où passe tout lancement (▶ d'une card, « Tout
+    lancer », ▶ d'une étape, ▶ d'un lot, l'assistant), AVANT que la card passe en cours.
+    Rien à faire (versions désactivées ou absentes, card en cours, aucun résultat, relance qui ne
+    réécrit rien) : ''. Un état déjà gardé ne se garde pas deux fois (`keep_version` reprend sa
+    révision). Rend le motif quand la version n'a pas pu être gardée : la relance ne part pas et le
+    dit (§7.0, « une version non gardée arrête la relance »)."""
+    from wama.common.services.process_runs import OPEN_STATES
+    if not hasattr(item, VERSIONS_FIELD) or getattr(item, 'status', None) in OPEN_STATES:
+        return ''
+    if not versions_on(app_id, item) or not result_fields(app_id, item, _result_names(app_id, item)):
+        return ''
+    if not relaunch_rewrites(item, process):
+        return ''
+    try:
+        keep_version(app_id, item, user=user)
+    except ValueError as refused:
+        return f"Le résultat présent n'a pas pu être gardé comme version, rien n'est relancé : {refused}"
+    return ''
 
 
 def versions_of(app_id: str, item) -> list:

@@ -166,10 +166,25 @@ def settle_pass(item) -> None:
         cache.set(_passes_key(type(item), item.pk), {**note, 'settled': True}, _BETWEEN_PASSES_TTL_S)
 
 
+#: Les deux refus ordinaires de `begin_processing` ; tout autre refus est un MOTIF à dire tel quel.
+NOT_FOUND, ALREADY_RUNNING = 'not_found', 'already_running'
+
+
+def launch_refusal(err) -> tuple:
+    """Le refus de `begin_processing` en `(statut HTTP, message)` — la même traduction pour tous les
+    lanceurs : introuvable (404), déjà en cours (409), sinon le motif tel quel (409 : la version
+    présente n'a pas pu être gardée, `revisions.keep_before_relaunch`)."""
+    if err == NOT_FOUND:
+        return 404, 'Élément introuvable'
+    if err == ALREADY_RUNNING:
+        return 409, 'Traitement déjà en cours'
+    return 409, str(err)
+
+
 def begin_processing(model, pk, *, user=None, reset=None,
                      status_field: str = "status", task_field: str = "task_id",
                      running_value: str = "RUNNING", passes: dict | None = None,
-                     batch_mode: dict | None = None):
+                     batch_mode: dict | None = None, process: str = ''):
     """
     Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
     ``start()``, seule implémentation conforme à l'audit 2026-07-06) : transaction +
@@ -196,9 +211,16 @@ def begin_processing(model, pk, *, user=None, reset=None,
                  répétition en cours s'arrête là.
         batch_mode : le GESTE d'un lot qui lance (`batch_plan.gesture` : son mode, AUTO ou
                  optimisé) ; sans lui, la card joue séquentiel — tout autre lancement efface la note.
+        process : l'étape que relance un ▶ de process ; vide, la card entière.
+
+    Versions ACTIVÉES (décision 3 du 2026-12-08, `WAMA_COLLABORATION §7.0bis`) : une relance qui
+    réécrit le résultat le garde d'abord comme version (`revisions.keep_before_relaunch`), avant que
+    la card passe en cours et que la remise à zéro vide ses sorties. Un passage de répétition n'y
+    passe pas : le lot répété a sa propre case, « garder chaque passage » (`batch_plan._keep_pass`).
 
     Returns:
-        (instance, None) si OK ; (None, 'not_found') ; (None, 'already_running').
+        (instance, None) si OK ; (None, NOT_FOUND) ; (None, ALREADY_RUNNING) ; (None, motif) quand
+        la version présente n'a pas pu être gardée — `launch_refusal` les traduit.
     """
     from django.db import transaction
     by_collaborator = False
@@ -207,15 +229,15 @@ def begin_processing(model, pk, *, user=None, reset=None,
             qs = model.objects.select_for_update()
             instance = qs.get(pk=pk)
         except model.DoesNotExist:
-            return None, 'not_found'
+            return None, NOT_FOUND
         if user is not None and getattr(instance, 'user_id', None) != getattr(user, 'pk', None):
             from wama.common.utils.scoping import can_edit
             if not can_edit(user, instance):
-                return None, 'not_found'
+                return None, NOT_FOUND
             by_collaborator = True
         if getattr(instance, status_field, None) == running_value:
             if not _take_replace_grant(model, pk, user):
-                return None, 'already_running'
+                return None, ALREADY_RUNNING
             # REMPLACEMENT confirmé (2026-10-22) : le lancement en cours s'arrête de lui-même —
             # sa tâche voit que l'élément ne porte plus la sienne et se retire sans rien écrire
             # (`task_skeleton.LaunchSuperseded`) ; un worker `--pool=solo` ne peut pas être tué en
@@ -229,6 +251,13 @@ def begin_processing(model, pk, *, user=None, reset=None,
         pipeline = pipeline_of(instance)
         if pipeline is not None:
             pipeline.backfill_prior_runs(instance)
+        # Versions activées : le résultat présent se garde AVANT d'être réécrit, sous le même verrou
+        # (aucun autre lancement ne passe entre la version gardée et « en cours ») ; une version qui
+        # n'a pas pu être gardée arrête la relance (décision 3, `WAMA_COLLABORATION §7.0bis`).
+        if passes is None:
+            refused = _keep_before(model, instance, user, process)
+            if refused:
+                return None, refused
         old_task = getattr(instance, task_field, "") or ""
         if old_task:
             try:
@@ -259,6 +288,18 @@ def begin_processing(model, pk, *, user=None, reset=None,
     # ici la compterait deux fois dans la saillance.
     del by_collaborator
     return instance, None
+
+
+def _keep_before(model, item, user, process: str) -> str:
+    """La version que garde une relance, versions activées (`revisions.keep_before_relaunch`), sur
+    la card déjà verrouillée et dont le droit de la modifier est déjà vérifié par `begin_processing`.
+    Rend '' ou le motif du refus. Une card sans interrupteur de versions n'en garde aucune."""
+    from wama.common.services import revisions
+    if not hasattr(item, revisions.VERSIONS_FIELD):
+        return ''
+    from wama.common.utils.detail_registry import DetailRegistry
+    return revisions.keep_before_relaunch(DetailRegistry.surface_or_label(model), item,
+                                          user=user, process=process)
 
 
 def stop_instance(instance, *, status_field: str = "status", task_field: str = "task_id",

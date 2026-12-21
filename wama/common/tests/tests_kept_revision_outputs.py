@@ -424,6 +424,69 @@ class WholeVersionTest(TestCase):
         if any(setting_tracks.trackable(app) for app in process_pipeline.APP_PIPELINES):
             self.assertGreater(self.tracked, 0, 'no card that keeps versions had a keyframe to keep')
 
+    def test_a_relaunch_keeps_the_present_result_first_once_the_versions_are_on(self):
+        """Decision 3 of 2026-12-08 (`WAMA_COLLABORATION §7.0bis`) : versions ON, a relaunch that rewrites
+        the result keeps the present one first as a VERSION — at the one place every launch goes through
+        (`begin_processing`). Off, nothing is kept (§7.0 : never by default). The same state is never kept
+        twice ; a pass of a repeated lot follows its own box ; another account keeps nothing ; a version
+        that cannot be kept stops the relaunch and says why ; a relaunch that rewrites nothing keeps
+        nothing. (#3199 : versions on, three passes, no version — 2026-12-20.)"""
+        from unittest import mock
+
+        from wama.common.services import process_pipeline, revisions
+        from wama.common.utils.process_control import (ALREADY_RUNNING, NOT_FOUND, begin_processing,
+                                                       launch_refusal)
+        stranger = get_user_model().objects.create_user('whole_version_stranger', password='x')
+
+        def relaunch(card, **options):
+            done, err = begin_processing(type(card), card.pk, user=options.pop('user', self.user), **options)
+            type(card).objects.filter(pk=card.pk).update(status='SUCCESS')
+            return err, [v.number for v in revisions.versions_of(app, type(card).objects.get(pk=card.pk))]
+
+        checked = 0
+        for app, card in self._cards():
+            with self.subTest(app=app):
+                checked += 1
+                card = self._pass(app, card, 'first', True)
+                first = self._seen(app, card)
+                self.assertEqual((None, []), relaunch(card), 'off : a relaunch keeps nothing')
+                revisions.set_versions(app, card, True)
+                err, kept = relaunch(card)
+                self.assertEqual((None, 1), (err, len(kept)), 'on : the present result is kept first')
+                card = type(card).objects.get(pk=card.pk)        # the copies are written in the base
+                self.assertEqual(first, self._seen(app, revisions.item_at(app, card, kept[0])))
+                self.assertEqual((None, kept), relaunch(card), 'the same state is not kept twice')
+                # A NEW result (its steps still on : with every switch off, the composer plays no step,
+                # so its relaunch rewrites nothing and rightly keeps nothing).
+                card = self._pass(app, type(card).objects.get(pk=card.pk), 'second', True)
+                repeated = {'id': 'x', 'number': 2, 'total': 3, 'user': self.user.pk, 'keep': False}
+                self.assertEqual((None, kept), relaunch(card, passes=repeated), 'a repeated pass: its own box')
+                self.assertEqual((NOT_FOUND, kept), relaunch(card, user=stranger))
+                # A version that cannot be kept (here, a full disk — the copy failure itself is played
+                # by `test_a_card_being_processed_or_whose_copy_fails…`) stops the relaunch.
+                with mock.patch('wama.common.services.revisions.keep_version',
+                                side_effect=ValueError('No space left')):
+                    err, after = relaunch(card)
+                self.assertEqual(kept, after)
+                self.assertNotIn(err, (None, NOT_FOUND, ALREADY_RUNNING))
+                self.assertIn('No space left', err)
+                self.assertEqual((409, err), launch_refusal(err))
+                self.assertEqual('SUCCESS', type(card).objects.get(pk=card.pk).status)
+                # …while an ordinary relaunch of that same result keeps it : each refusal above was one.
+                err, now = relaunch(card)
+                self.assertEqual((None, len(kept) + 1), (err, len(now)))
+        self.assertGreater(checked, 0, 'no element can keep a version')
+        # A relaunch that rewrites nothing (the launcher plays no step) keeps nothing.
+        app, card = next(self._cards())
+        card = self._pass(app, card, 'first', True)
+        revisions.set_versions(app, card, True)
+        process_pipeline._load_declarations()
+        if process_pipeline.pipeline_of(card) is not None:
+            with mock.patch.object(type(process_pipeline.pipeline_of(card)), 'steps_to_run', return_value=[]):
+                self.assertEqual((None, []), relaunch(card))
+            err, kept = relaunch(card)
+            self.assertEqual((None, 1), (err, len(kept)), 'the same card, once the launcher rewrites')
+
     def test_a_kept_version_leaves_behind_the_gestures_of_a_track_it_does_not_keep(self):
         """A version keeps the FOLLOWED tracks (`tracks_of`) : the gestures of another one — set Off, emptied
         — do not go with it ; taken back, they would rebuild a curve it never had."""

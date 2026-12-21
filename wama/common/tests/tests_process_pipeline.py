@@ -841,7 +841,8 @@ class AResultOlderThanThePipelineTest(TestCase):
         item = _Element(status=JOB_SUCCESS, task_id='', save=lambda: None)
 
         class _Model:
-            _meta = mock.Mock(label_lower='demo.element')
+            # `concrete_fields` : le lanceur les lit (motif d'échec effacé, 2026-12-16).
+            _meta = mock.Mock(label_lower='demo.element', concrete_fields=[])
 
             class objects:
                 @staticmethod
