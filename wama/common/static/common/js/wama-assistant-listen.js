@@ -95,6 +95,13 @@
   //: apprise. Mesuré sur la brique servie : la « phrase » s'ouvrait à 85 ms et ne se fermait
   //: plus, jusqu'au plafond de 30 s — le bouton pulsait, aucun texte ne venait.
   var FLOOR_WINDOW_MS = 4000;
+  //: À L'OUVERTURE du micro (2026-12-21, demande de Fabien : « parfois les premiers mots ne sont pas
+  //: pris en compte »), le fond n'est pas encore appris : qui parle aussitôt fait apprendre sa propre
+  //: voix comme fond, et la phrase ne s'ouvre qu'au premier creux — mesuré ce jour-là, une
+  //: conversation reprise au chargement de la page a transcrit « Allez, Muse Glimmer… » pour « Peux-tu
+  //: installer Muse Glimmer… », l'écoute partant au milieu de « insta-ller ». Tant que la fenêtre du
+  //: fond n'a pas été entendue une fois, l'avance garde donc TOUT ce qui a été entendu depuis
+  //: l'ouverture (au plus cette fenêtre), et la phrase qui s'ouvre l'emporte.
   var DIGITAL_SILENCE_DB = -100;          // trames nulles d'un périphérique qui s'ouvre : pas un fond
   //: FIN DE TOUR (2026-10-28) : après une pause courte, la conversation demande au serveur si
   //: la phrase est FINIE (Smart Turn, `common/tts/end_of_turn.py`). « Finie » → elle part sans
@@ -188,6 +195,7 @@
     this.floor = null;                    // bruit de fond : le plus bas de `levels`, borné
     this.levels = [];                     // [dB, ms] des dernières trames (FLOOR_WINDOW_MS)
     this.levelsMs = 0;
+    this.heardMs = 0;                     // entendu depuis l'ouverture (ne décroît jamais)
     this.reset();
   }
 
@@ -197,6 +205,7 @@
     if (db <= DIGITAL_SILENCE_DB) return;
     this.levels.push([db, ms]);
     this.levelsMs += ms;
+    this.heardMs += ms;
     while (this.levelsMs > FLOOR_WINDOW_MS && this.levels.length > 1) {
       this.levelsMs -= this.levels.shift()[1];
     }
@@ -230,7 +239,9 @@
     if (!this.frames) {
       this.preroll.push(frame);
       this.prerollMs += ms;
-      while (this.prerollMs > PREROLL_MS && this.preroll.length > 1) {
+      // Fond pas encore appris : l'avance garde tout depuis l'ouverture (cf. FLOOR_WINDOW_MS).
+      var keepMs = this.heardMs < FLOOR_WINDOW_MS ? FLOOR_WINDOW_MS : PREROLL_MS;
+      while (this.prerollMs > keepMs && this.preroll.length > 1) {
         this.prerollMs -= this.preroll.shift().length / this.rate * 1000;
       }
       if (db > Math.max(this.floor + p.startDb, p.floorDb)) this.loudMs += ms;
@@ -513,6 +524,10 @@
         };
         document.addEventListener('pointerdown', resume, true);
         document.addEventListener('keydown', resume, true);
+        // Jusque-là RIEN n'est entendu : ce qui se dit avant le clic est perdu. Le bouton seul
+        // (vert clair, info-bulle) ne le disait qu'à qui le survolait (2026-12-21).
+        say('Écoute en pause : cliquez dans la page ou appuyez sur une touche pour que je vous entende.',
+            'info');
       }
       self.render();
     }).catch(function (e) {

@@ -471,6 +471,49 @@ class ListenBrickTest(SimpleTestCase):
         ctx = self._ctx()
         self.assertEqual([], self._room(ctx, [[0, 8000, 10 ** (-50 / 20)]]))
 
+    def _clip_seconds(self, ctx, pattern):
+        """Durée (s) de chaque phrase découpée pour [(amplitude, durée ms)] à 48 kHz, dès l'ouverture
+        du micro — sans silence préalable."""
+        return json.loads(ctx.eval("""
+            JSON.stringify((function () {
+              var clips = [], rate = 48000, len = 2048, k = 0;
+              var seg = new WamaAssistantListen._Segmenter(rate, 900, function (evt, samples) {
+                if (evt === 'end') clips.push(samples.length / rate);
+              });
+              %s.forEach(function (p) {
+                var n = Math.round(p[1] / (len / rate * 1000));
+                for (var i = 0; i < n; i++, k++) {
+                  var f = new Float32Array(len);
+                  for (var j = 0; j < len; j++) {
+                    f[j] = 0.001 * Math.sin(j * 7.3 + k)
+                         + p[0] * Math.sin(2 * Math.PI * 220 * (j + k * len) / rate);
+                  }
+                  seg.feed(f, 'normal');
+                }
+              });
+              return clips;
+            })())
+        """ % json.dumps(pattern)))
+
+    def test_words_said_as_the_mic_opens_are_kept(self):
+        """2026-12-21 : une conversation reprise au chargement a transcrit « Allez, Muse Glimmer… »
+        pour « Peux-tu installer Muse Glimmer… ». Qui parle dès l'ouverture fait apprendre sa voix
+        comme fond ; la phrase ne s'ouvre qu'au premier creux, et l'avance de 400 ms perdait ce qui
+        précédait. Ici : 1,5 s de voix dès l'ouverture, un creux, 1,5 s de voix, le silence — la
+        phrase doit porter les DEUX moitiés (≈ 4,1 s), pas la seconde seule (≈ 2,8 s)."""
+        ctx = self._ctx()
+        clips = self._clip_seconds(ctx, [[0.05, 1500], [0, 200], [0.05, 1500], [0, 1500]])
+        self.assertEqual(1, len(clips))
+        self.assertGreater(clips[0], 3.9)
+
+    def test_once_the_background_is_learnt_the_advance_is_short_again(self):
+        """Contre-épreuve : passé la fenêtre du fond, l'avance redevient courte — une phrase dite
+        après 5 s de calme ne traîne pas ce calme avec elle."""
+        ctx = self._ctx()
+        clips = self._clip_seconds(ctx, [[0, 5000], [0.05, 1500], [0, 1500]])
+        self.assertEqual(1, len(clips))
+        self.assertLess(clips[0], 3.0)
+
     def test_the_clip_is_a_standard_16_khz_mono_wav(self):
         ctx = self._ctx()
         data = json.loads(ctx.eval("""

@@ -782,6 +782,19 @@ chez Google, il fallait envoyer soi-même, et elle n'existait que sur l'accueil.
   comprise) ; l'écoute oublie l'avance quand il se tait ; une phrase commencée pendant qu'il
   s'entendait et faite de ses mots dans l'ordre (≥ 80 %) est écartée (`isOwnSpeech`). Reprendre
   ses mots APRÈS qu'il s'est tu reste une réplique. ⏳ Jamais éprouvé au vrai micro.
+- **Les premiers mots perdus à l'ouverture (2026-12-21, demande de Fabien)** : une conversation
+  reprise au chargement de la page a transcrit « Allez, Muse Glimmer… » pour « Peux-tu installer
+  Muse Glimmer… » (`speech_input`, réplique de 6,5 s, micro ouvert à 17:17:47, phrase vers
+  17:17:50). Le fond n'était pas encore appris : la voix entendue dès l'ouverture devenait le
+  fond, la phrase ne s'ouvrait qu'au premier creux, et l'avance de 400 ms perdait ce qui
+  précédait. Tant que la fenêtre du fond (`FLOOR_WINDOW_MS`, 4 s) n'a pas été entendue une fois,
+  l'avance garde désormais tout depuis l'ouverture (`Segmenter.heardMs`) ; ensuite elle
+  redevient de 400 ms. Et une écoute que le navigateur tient SUSPENDUE jusqu'au premier geste
+  (contexte audio repris sans clic) le dit dans le fil, plus seulement par la couleur du bouton.
+  Gardes `ListenBrickTest.test_words_said_as_the_mic_opens_are_kept` (rouge sur HEAD : 2,69 s
+  gardées au lieu de 4,1) et sa contre-épreuve `…_the_advance_is_short_again`. ⏳ À éprouver au
+  vrai micro. ⚠ `forgetPreroll` (l'avance oubliée quand l'assistant se tait) reste tel quel : une
+  phrase dite PENDANT qu'il parle encore peut y perdre son début — non mesuré.
   ⚠ **Seulement si le navigateur confirme l'annulation d'écho** (`getSettings().echoCancellation`) :
   sans elle l'assistant s'entendrait et s'interromprait — l'écoute est alors SOURDE pendant qu'il
   répond (chacun son tour), et le bouton le dit. Le serveur, lui, finit le tour interrompu et
