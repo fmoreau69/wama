@@ -327,6 +327,28 @@ class VideoCardRunTest(_Cards):
         self.assertEqual(JOB_SUCCESS, self._states(card)['describe'])
         self.assertIn('a red car', card.result_text)
 
+    def test_the_translator_is_a_model_of_the_describe_step_chosen_by_its_select(self):
+        """2026-12-21 (Fabien : « il faut aligner, c'est un reste de portage ») : the translator is
+        declared like every model of a step — its select (`translation_model`, task `translation`)
+        is watched by `describe`, so its ⚙ shows it; the key the launch holds goes to the route
+        (`ctx.ensure_model`) and to the service. Nothing is translated, nothing installed, when the
+        output language is not French."""
+        from wama.common.utils import translator
+        key = 'ollama:translategemma:12b'
+        self.assertIn('translation_model', PIPELINE.model_settings(PIPELINE.spec('describe')))
+        answer = {'ok': True, 'text': 'Une voiture rouge.', 'model': key}
+        for language, expected in (('fr', [key]), ('en', [])):
+            with self.subTest(language=language), \
+                    mock.patch.object(translator.TranslatorService, '__init__',
+                                      return_value=None) as built, \
+                    mock.patch.object(translator.TranslatorService, 'translate', return_value=answer), \
+                    mock.patch('wama.common.utils.model_readiness.ensure_installed') as route:
+                card = self._run(self._video(output_language=language, translation_model=key))
+                self.assertEqual(expected, [c.kwargs.get('model') for c in built.call_args_list])
+                self.assertEqual(expected, [c.args[0] for c in route.call_args_list
+                                            if c.args[0] == key])
+                self.assertEqual(JOB_SUCCESS, self._states(card)['describe'])
+
 
 class CardContextReadByTheProcessesTest(_Cards):
     """The documents joined to a card guide its DESCRIPTION, its summary and its coherence check

@@ -1647,6 +1647,11 @@ lui-même. Coût : un tirage par service construit (~50 ms sans distant, ~0,7 s 
 `tests_translator.DefaultTranslatorTest`, `tests_llm_adoption` (tirage d'une tâche), contre-épreuves
 rouges. ⏳ Le multilingue au-delà de fr↔en (Fabien, même jour : « plus tard ») : des paires de plus
 dans la référence, aucun code.
+**2026-12-21 — le traducteur d'une GLU est un modèle d'étape** (Fabien : « il faut aligner, c'est un
+reste de portage ») : le Describer déclare un select `translation_model` (tâche `translation`),
+surveillé par `describe` — menu dans le ⚙ de l'étape, tirage du lancement pour le compte, route
+(`ctx.ensure_model`), service (`translate_to_french(model=…)`). Détail : `WAMA_QUALITE §10.13`,
+« Revérification du 2026-12-20 », point 2. ⏳ Le pipeline de prompts reste sans select ni `ctx`.
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 

@@ -29,7 +29,6 @@ URL = '/model-manager/api/models/options/'
 #: de l'app réelle tel qu'il était à leur génération ; la régénération (manifeste exporté, puis
 #: `app_sandbox substitute`) les solde, jamais une retouche à la main.
 DATA_NOTE_GAPS = {
-    'describer_01.asr_model', 'describer_01.vision_model', 'describer_01.llm_model',
     'imager_01.model', 'reader_01.score_model', 'reader_01.llm_model', 'synthesizer_01.tts_model',
 }
 

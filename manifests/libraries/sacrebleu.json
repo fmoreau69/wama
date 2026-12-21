@@ -1,0 +1,42 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "colorama",
+      "lxml",
+      "numpy",
+      "portalocker",
+      "regex",
+      "tabulate"
+    ],
+    "entry_points": {
+      "console_scripts": [
+        "sacrebleu"
+      ]
+    },
+    "identity": {
+      "author": "Matt Post <post@cs.jhu.edu>",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/mjpost/sacrebleu",
+      "role": "tooling",
+      "summary": "Hassle-free computation of shareable, comparable, and reproducible BLEU, chrF, and TER scores",
+      "version": "2.6.0"
+    },
+    "install": {
+      "pip": "sacrebleu==2.6.0",
+      "requires_python": ">=3.9"
+    }
+  },
+  "description": "Hassle-free computation of shareable, comparable, and reproducible BLEU, chrF, and TER scores",
+  "key": "sacrebleu",
+  "manifest_kind": "library",
+  "name": "sacrebleu",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:sacrebleu==2.6.0",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

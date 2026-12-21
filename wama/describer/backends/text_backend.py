@@ -146,10 +146,11 @@ def format_text_result(text: str, output_style: str) -> str:
         return text
 
 
-def translate_to_french(text: str, console=None, user=None) -> str:
+def translate_to_french(text: str, console=None, user=None, model: str = '') -> str:
     """La description traduite en français par le TRADUCTEUR COMMUN (`translator.TranslatorService` :
-    son modèle, la garde cloud du compte `user`, son repli local, son cache). Domicile UNIQUE (cf. tête
-    de module).
+    la garde cloud du compte `user`, son repli local, son cache). Domicile UNIQUE (cf. tête de module).
+    `model` (2026-12-21) : le traducteur que le select de la card vaut pour le lancement
+    (`workers.translation_key`) ; vide, le service le tire lui-même pour le compte.
 
     2026-12-19, décision de Fabien (« on ne va pas laisser 2 chemins parallèles pour la traduction ») :
     elle passait par Google Translate (`deep-translator`), un service tiers joint hors de toute route,
@@ -157,7 +158,7 @@ def translate_to_french(text: str, console=None, user=None) -> str:
     texte, en le disant — comme avant."""
     console = console or _noop
     from wama.common.utils.translator import TranslatorService
-    result = TranslatorService(user=user).translate(text or '', 'auto', 'fr')
+    result = TranslatorService(model=model or '', user=user).translate(text or '', 'auto', 'fr')
     if result.get('ok'):
         console(f"Traduction en français : {result.get('model') or 'déjà en français'}")
         return result['text']

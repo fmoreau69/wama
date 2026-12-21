@@ -119,6 +119,11 @@ class Description(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
                                     help_text="Clé de catalogue du modèle de vision, ou « auto ».")
     llm_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
                                  help_text="Clé de catalogue du modèle de langage, ou « auto ».")
+    # Le TRADUCTEUR de la description (2026-12-21, décision de Fabien : « il faut aligner, c'est un
+    # reste de portage ») : un rôle du process `describe` comme les autres, choisi par son select.
+    translation_model = models.CharField(
+        max_length=200, blank=True, default='auto', db_default='auto',
+        help_text="Clé de catalogue du modèle qui traduit la description, ou « auto ».")
     # La TEMPÉRATURE de chacun des deux modèles qui tirent (2026-10-21, `temperature_param`) —
     # null = celle du modèle (rien n'est envoyé, il applique celle de son éditeur).
     vision_temperature = models.FloatField(null=True, blank=True,

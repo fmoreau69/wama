@@ -1420,9 +1420,8 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
 TRANSLATION_PROTOCOL = 'sentence_chrf_v1'
 TRANSLATION_OBJECT = 'TranslationBench'
 TRANSLATION_METRIC = 'translation_chrf_gap'
-#: La librairie qui calcule chrF. ⚠ Revérification du 2026-12-20 : elle n'est au venv que comme
-#: DÉPENDANCE (`perception_models`, NeMo), sans manifeste `library` propre ni ligne de
-#: `requirements` — ⏳ la déclarer par la route (`WAMA_QUALITE §10.13`, « La TRADUCTION, tâche mesurée »).
+#: La librairie qui calcule chrF — déclarée par la route le 2026-12-21 (`manifests/libraries/
+#: sacrebleu.json`, rôle `tooling` ; `WAMA_QUALITE §10.13`, « La TRADUCTION, tâche mesurée »).
 TRANSLATION_SCORER = 'sacrebleu'
 #: L'unité du temps appris : le caractère du texte source, comme une synthèse vocale.
 TRANSLATION_UNIT = 'char'

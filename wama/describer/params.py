@@ -31,7 +31,7 @@ PARAMS = derive_from_model(
     include=["output_style", "output_language", "max_length",
              "asr_model", "quality_intent", "vision_model", "vision_temperature",
              "vision_seed", "vision_top_p",
-             "llm_model", "llm_temperature", "llm_seed", "llm_top_p",
+             "llm_model", "llm_temperature", "llm_seed", "llm_top_p", "translation_model",
              "generate_summary", "summary_type", "verify_coherence"],
     overrides={
         # dom_id "batch" (17/08) : modale batch DÉDIÉE générée (contrat reader) — remplace le
@@ -90,7 +90,8 @@ PARAMS = derive_from_model(
             contexts=PANEL_ITEM_BATCH,
             show_if={"any": [{"field": "asr_model", "equals": "auto"},
                              {"field": "llm_model", "equals": "auto"},
-                             {"field": "vision_model", "equals": "auto"}]},
+                             {"field": "vision_model", "equals": "auto"},
+                             {"field": "translation_model", "equals": "auto"}]},
             stales=("transcribe", "frames", "describe", "summarize", "coherence"),
         ),
         # Vision : les modèles qui lisent une image — BLIP (légendage) et les modèles de
@@ -185,6 +186,27 @@ PARAMS = derive_from_model(
                     "batch": "batchSettingsLlmTopP"},
             contexts=PANEL_ITEM_BATCH,
             stales=("describe", "summarize", "coherence"),
+        ),
+        # Le TRADUCTEUR (2026-12-21, décision de Fabien : « il faut aligner, c'est un reste de
+        # portage ») : la description d'une image ou d'une vidéo, rédigée en anglais, se traduit en
+        # français par le traducteur commun. Il était tiré par le service, sans select : ni nommé à la
+        # ligne du process, ni passé à la route. Déclaré ici, il a la route de tout modèle d'étape — le
+        # menu dans le ⚙ de « Description », le tirage du lancement pour le compte (la tâche
+        # `translation`, les distants que le profil ouvre), l'installation et la ligne du process.
+        "translation_model": dict(
+            type="select", label="Modèle de traduction", icon="fa-language", chip=True,
+            options_source="catalog",
+            options_query={"task": "translation"},
+            options_auto=True,
+            options_cloud=True,
+            help_source="describer",
+            help_fallback={"auto": "Choisi au lancement selon les notes de traduction : un "
+                                   "modèle local, ou distant si votre profil autorise le cloud."},
+            dom_id={"panel": "translation_model", "item": "settingsTranslationModel",
+                    "batch": "batchSettingsTranslationModel"},
+            contexts=PANEL_ITEM_BATCH,
+            show_if={"field": "output_language", "equals": "fr"},
+            stales=("describe",),
         ),
         # Les INTERRUPTEURS des process optionnels : ils sont le `toggle` de leur process, ils ne
         # périment rien.

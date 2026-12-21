@@ -286,6 +286,33 @@
             },
             {
               "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Clé de catalogue du modèle qui traduit la description, ou « auto ».'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "translation_model"
+            },
+            {
+              "args": [],
               "class": "django.db.models.FloatField",
               "kwargs": {
                 "blank": {
@@ -1099,6 +1126,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe"
@@ -1186,6 +1214,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe",
@@ -1262,6 +1291,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe"
@@ -1349,6 +1379,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -1423,6 +1454,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "any": [
                 {
@@ -1436,6 +1468,10 @@
                 {
                   "equals": "auto",
                   "field": "vision_model"
+                },
+                {
+                  "equals": "auto",
+                  "field": "translation_model"
                 }
               ]
             },
@@ -1521,6 +1557,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "frames",
@@ -1613,6 +1650,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "frames",
@@ -1696,6 +1734,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "frames",
@@ -1779,6 +1818,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "frames",
@@ -1862,6 +1902,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe",
@@ -1955,6 +1996,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe",
@@ -2039,6 +2081,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe",
@@ -2123,6 +2166,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "describe",
@@ -2132,6 +2176,88 @@
             "step": 0.05,
             "stores_unchecked": false,
             "type": "top_p",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "panel",
+              "item",
+              "batch"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "batch": "batchSettingsTranslationModel",
+              "item": "settingsTranslationModel",
+              "panel": "translation_model"
+            },
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement selon les notes de traduction : un modèle local, ou distant si votre profil autorise le cloud."
+            },
+            "help_html": "",
+            "help_source": "describer",
+            "icon": "fa-language",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de traduction",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "translation_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": true,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "translation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "equals": "fr",
+              "field": "output_language"
+            },
+            "stales": [
+              "describe"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
             "unit": "",
             "variants": null,
             "variants_from": null,
@@ -2199,6 +2325,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2276,6 +2403,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "generate_summary",
             "stales": [
               "summarize"
@@ -2350,6 +2478,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2551,6 +2680,7 @@
             "llm_temperature",
             "llm_seed",
             "llm_top_p",
+            "translation_model",
             "generate_summary",
             "summary_type",
             "verify_coherence"
@@ -2656,8 +2786,9 @@
             "max_length": "range — Longueur maximale (caractères) de la description. [100–2000] (défaut : 500)",
             "output_language": "select — Langue de sortie (choix : fr | en | auto) (défaut : 'fr')",
             "output_style": "select — Niveau de détail de la description générée. (choix : summary | detailed | scientific | bullet_points) (défaut : 'detailed')",
-            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si asr_model = \"auto\" ou llm_model = \"auto\" ou vision_model = \"auto\") (défaut : 50)",
+            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si asr_model = \"auto\" ou llm_model = \"auto\" ou vision_model = \"auto\" ou translation_model = \"auto\") (défaut : 50)",
             "summary_type": "radio (choix : structured | meeting) (n'agit que si generate_summary est posé) (défaut : 'structured')",
+            "translation_model": "select — Modèle de traduction (n'agit que si output_language = \"fr\") (défaut : 'auto')",
             "verify_coherence": "toggle — Vérifier la cohérence (défaut : False)",
             "vision_model": "select — Modèle de vision (défaut : 'auto')",
             "vision_seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
@@ -2811,6 +2942,10 @@
     },
     {
       "key": "qwen-asr",
+      "kind": "library"
+    },
+    {
+      "key": "sacrebleu",
       "kind": "library"
     },
     {

@@ -220,7 +220,8 @@ def describe_image(input_path: str, options: dict = None,
 
         # Translate if needed
         if output_language == 'fr':
-            result = translate_to_french(result, console, user=options.get('user'))
+            result = translate_to_french(result, console, user=options.get('user'),
+                                         model=options.get('translation_model') or '')
             progress(90)
 
         return result

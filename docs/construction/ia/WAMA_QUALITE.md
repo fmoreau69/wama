@@ -3606,12 +3606,25 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   lève sous le repli du traducteur ressemblait, à la photo, à un translategemma voulu (→ `error`
   porté par le rapport du tirage et noté par `draw_snapshot`).
   ⏳ restent, nommés :
-  1. **`sacrebleu` n'est pas déclaré par la route** — au venv comme dépendance seulement
-     (`perception_models`, NeMo), sans manifeste `library` ni ligne de `requirements` ; le banc
-     l'importe directement (`bench._bench_translation`). Précédent : `rapidfuzz` a le sien.
+  1. ~~**`sacrebleu` n'est pas déclaré par la route**~~ — ✅ **Soldé le 2026-12-21** (Fabien :
+     « déclare sacrebleu par la route ») : la garde `EveryImportedLibraryIsSeededTest` le relevait
+     (`library_index.unseeded()`), rouge depuis `5e38d3b70` sans que la revérification la lance.
+     Semé (`manifest_export --kind library sacrebleu`, rôle `tooling` comme les autres librairies
+     de banc), projeté par `write_back` sur sa clé, autorisé et relevé par `install_library
+     sacrebleu --allow --apply` (simulation : rien à installer, 2.6.0 déjà dans les trois venvs).
   2. **Le modèle du traducteur n'est ni nommé à la ligne du process ni passé à la route**
-     (`ctx.ensure_model`) par ses glus — le Describer (`workers._describe_step` ne nomme que le modèle
-     de vision ou de langage), comme le pipeline de prompts de toutes les apps (`WAMA_LLM §2bis`).
+     (`ctx.ensure_model`) par ses glus — 🔄 **le Describer aligné le 2026-12-21** (Fabien : « il faut
+     aligner, c'est un reste de portage ») : un select `translation_model` (tâche `translation`,
+     distants ouverts, montré quand la sortie est en français) surveillé par `describe` — donc le
+     menu dans son ⚙ (`ROUTE §F4b`, `sole_means`), le tirage du lancement pour le compte
+     (`workers.translation_key` → `launch_model_choice`), la route (`ctx.ensure_model`, sans attendre
+     la carte) et le service (`translate_to_french(model=…)`) ; attribué au résultat (`models`)
+     DERRIÈRE le rédacteur, jamais devant : le premier modèle d'une ligne est celui sous lequel sa
+     durée s'apprend (`task_skeleton._record_eta`). Une ligne de process ne nomme qu'UN modèle
+     (`ProcessRun.model_key`) : le traducteur n'y est pas affiché. Jumelle `describer_01`
+     régénérée (params, models, backends). ⏳ le pipeline de prompts (imager, composer,
+     anonymizer, assistant, `music_generation_base`) : le traducteur y est tiré par le service sans
+     select ni `ctx` (`prompt_pipeline.process_prompt`, `WAMA_LLM §2bis`).
   3. **Condition mesurée ≠ condition servie** : le banc traduit avec la langue SOURCE déclarée
      (`fr`/`en`), le Describer et la recherche de la médiathèque appellent avec `auto`, sous une
      autre consigne (`translator.py`, branche de détection) — la note FLORES+ ne la mesure pas.
