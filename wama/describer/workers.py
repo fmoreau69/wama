@@ -87,23 +87,6 @@ def _fingerprint(value) -> str:
                             else json.dumps(value, ensure_ascii=False, sort_keys=True))
 
 
-def translation_key(item, ctx) -> str:
-    """Le traducteur de la description pour CE lancement — '' quand rien n'est à traduire (langue de
-    sortie autre que le français) ou que le tirage ne tranche pas (le traducteur commun se tire
-    alors lui-même). Celui du select (`params.translation_model`) : la clé désignée, ou sous « auto »
-    celle que le lancement a tirée pour le compte (`ctx.setting_model`). Nommé à la route et à la
-    ligne du process (`ctx.ensure_model`) ; servi hors du worker (Ollama, un distant), il n'attend
-    pas la carte (2026-12-21, décision de Fabien : « il faut aligner »)."""
-    from wama.common.utils.auto_model import is_auto, launch_model_choice
-    if (_options(item).get('output_language') or 'fr') != 'fr':
-        return ''
-    key = launch_model_choice(item.translation_model or 'auto', app_id='describer',
-                              field='translation_model', item=item, ctx=ctx, fallback='')
-    if not key or is_auto(key):
-        return ''
-    return ctx.ensure_model(key, room=False)
-
-
 def asr_key(item, ctx=None) -> str:
     """Le modèle de transcription de CE lancement : celui de la card, ou le tirage « auto » de la
     brique commune — domaine, politique « Whisper d'abord » et curseur lus au schéma
@@ -267,10 +250,9 @@ def _describe_step(item, ctx):
             ctx.ensure_model(catalog_key_of(name))
     elif not is_auto(designated):
         ctx.ensure_model(designated)            # absent : la route l'installe, la tâche attend
-    # Le traducteur, quand la description d'une image ou d'une vidéo se traduit (les deux backends
-    # qui rédigent en anglais) : le modèle de son select, nommé comme les autres.
-    translator = translation_key(item, ctx) if nature in ('image', 'video') else ''
-    opts['translation_model'] = translator
+    # La description se RÉDIGE ici, dans la langue que son modèle sait écrire (un légendeur d'image
+    # écrit en anglais) ; la langue de sortie, c'est le process commun « Traduction » qui la rend
+    # (2026-12-21, `translation_process`) — le traducteur n'est plus un modèle de cette ligne.
 
     result = backend(
         item.input_file.path,
@@ -281,13 +263,11 @@ def _describe_step(item, ctx):
     )
     # Le modèle DÉSIGNÉ est celui qui a rédigé (jamais remplacé en silence) ; sous « auto », le
     # backend le tire lui-même et ne le rend pas — la ligne ne nomme alors aucun modèle plutôt
-    # que d'en deviner un. Le traducteur s'y ajoute EN SECOND : le premier modèle d'une ligne est
-    # celui sous lequel la durée de l'étape s'apprend (`task_skeleton._record_eta`) — derrière un
-    # rédacteur inconnu, il en hériterait ; il reste alors passé à la route, pas nommé.
+    # que d'en deviner un.
     eta = describe_eta(item)
     drafter = [] if is_auto(designated) else [designated]
-    return {'fields': {'result_text': result},
-            'models': drafter + ([translator] if translator and drafter else []),
+    return {'fields': {'draft_text': result},
+            'models': drafter,
             'output_fingerprint': _fingerprint(result or ''),
             'eta': eta[:3],
             'label': item.filename or f"description #{item.id}"}
@@ -381,6 +361,10 @@ def _coherence_step(item, ctx):
             'eta': coherence_eta(item)[:3]}
 
 
-#: La glu de chaque process du pipeline (`function_specs.PIPELINE`).
+from wama.common.services.translation_process import TRANSLATION_KEY, translate_step  # noqa: E402
+
+#: La glu de chaque process du pipeline (`function_specs.PIPELINE`) — la traduction est la brique
+#: commune (`translation_process`), du texte rédigé vers le texte rendu.
 PROCESSES = {'transcribe': _transcribe_step, 'frames': _frames_step, 'describe': _describe_step,
+             TRANSLATION_KEY: translate_step('draft_text', 'result_text'),
              'summarize': _summarize_step, 'coherence': _coherence_step}

@@ -62,8 +62,8 @@
       {
         "cardinality": "one",
         "data_type": "document",
-        "description": "La description.",
-        "key": "description",
+        "description": "La description rédigée.",
+        "key": "draft",
         "optional": false,
         "produced_fields": [],
         "required_fields": []

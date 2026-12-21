@@ -14,11 +14,16 @@
       },
       {
         "from": "describe",
+        "to": "translate",
+        "to_port": null
+      },
+      {
+        "from": "translate",
         "to": "summarize",
         "to_port": null
       },
       {
-        "from": "describe",
+        "from": "translate",
         "to": "coherence",
         "to_port": null
       }
@@ -88,7 +93,7 @@
           "eta": "describer.workers:describe_eta",
           "gpu": true,
           "label": "Description",
-          "result": "describer.function_specs:description_text",
+          "result": "describer.function_specs:draft_text",
           "share": 3,
           "watched": [
             "output_style",
@@ -105,6 +110,25 @@
             "llm_top_p",
             "input_file",
             "context_document"
+          ]
+        }
+      },
+      {
+        "app": null,
+        "function": "describer.translate",
+        "id": "translate",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "degree": "required",
+          "eta": "common.services.translation_process:translation_eta",
+          "gpu": false,
+          "label": "Traduction",
+          "result": "describer.function_specs:description_text",
+          "watched": [
+            "output_language",
+            "quality_intent",
+            "translation_model"
           ]
         }
       },
@@ -166,7 +190,7 @@
   "description": "Pipeline déclaré en code : chaque process est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "describer",
   "manifest_kind": "pipeline",
-  "name": "Describer — transcription, images-clés, description, résumé, cohérence (5 process)",
+  "name": "Describer — transcription, images-clés, description, traduction, résumé, cohérence (6 process)",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",

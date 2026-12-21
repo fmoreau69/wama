@@ -171,13 +171,8 @@ def describe_video(input_path: str, options: dict = None,
 
         progress(90)
         console("Video description generated successfully")
-
-        # Translate if needed
-        if output_language == 'fr':
-            from .text_backend import translate_to_french
-            result = translate_to_french(result, console, user=options.get('user'),
-                                         model=options.get('translation_model') or '')
-
+        # La langue de sortie est rendue par le process commun « Traduction » (2026-12-21,
+        # `translation_process`) : les légendes des images-clés restent dans la langue du légendeur.
         return result
 
     except Exception as e:

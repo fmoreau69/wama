@@ -7,8 +7,8 @@ Contrat commun « texte » (voir `image_backend`) :
              console=fn) -> str
 
 Traduit de `utils/text_describer.py` (2026-09-03, marche B1) — mêmes moteurs, signature
-ORM-free. Domicile UNIQUE de `translate_to_french` (l'ancienne copie d'image_describer
-doublonnait celle-ci — résorbée par le portage), qui passe par le traducteur commun.
+ORM-free. `translate_to_french`, qui vivait ici, est RETIRÉE le 2026-12-21 (`REMOVAL_LEDGER R311`) :
+la langue de sortie est rendue par le process commun « Traduction » (`translation_process`).
 """
 
 import logging
@@ -145,23 +145,3 @@ def format_text_result(text: str, output_style: str) -> str:
     else:  # detailed
         return text
 
-
-def translate_to_french(text: str, console=None, user=None, model: str = '') -> str:
-    """La description traduite en français par le TRADUCTEUR COMMUN (`translator.TranslatorService` :
-    la garde cloud du compte `user`, son repli local, son cache). Domicile UNIQUE (cf. tête de module).
-    `model` (2026-12-21) : le traducteur que le select de la card vaut pour le lancement
-    (`workers.translation_key`) ; vide, le service le tire lui-même pour le compte.
-
-    2026-12-19, décision de Fabien (« on ne va pas laisser 2 chemins parallèles pour la traduction ») :
-    elle passait par Google Translate (`deep-translator`), un service tiers joint hors de toute route,
-    que ni la garde « 100 % local » du compte ni sa confidentialité ne voyaient. Un échec garde le
-    texte, en le disant — comme avant."""
-    console = console or _noop
-    from wama.common.utils.translator import TranslatorService
-    result = TranslatorService(model=model or '', user=user).translate(text or '', 'auto', 'fr')
-    if result.get('ok'):
-        console(f"Traduction en français : {result.get('model') or 'déjà en français'}")
-        return result['text']
-    console(f"Avertissement : traduction impossible ({result.get('error')}) — texte gardé tel quel")
-    logger.warning("Translation failed: %s", result.get('error'))
-    return text

@@ -50,6 +50,9 @@ class _Cards(TestCase):
         self.contexts = []          # what each language-model call received as the card's context
         self.summary_error = None
         self.accounts = []          # the account each language-model call was made for
+        # The language the drafted description is detected in (the common « Traduction » process):
+        # None = the card's output language — the stand-in models write in it, nothing to translate.
+        self.detected = None
 
     def _card(self, nature, name, content, **fields):
         fields.setdefault('output_language', 'en')       # no translation service in a test
@@ -119,6 +122,8 @@ class _Cards(TestCase):
                            side_effect=self._check), \
                 mock.patch('wama.common.utils.llm_utils.generate_meeting_summary',
                            side_effect=self._meeting), \
+                mock.patch('wama.common.utils.text_language.detect_text_language',
+                           side_effect=lambda text: self.detected or card.output_language), \
                 mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
             workers.describe_content.run(card.pk, process)
         card.refresh_from_db()
@@ -134,23 +139,24 @@ class ProcessesFollowTheNatureTest(_Cards):
         return [spec.key for spec in PIPELINE.applicable(card, PIPELINE.requested_model(card))]
 
     def test_an_image_or_a_document_is_described_in_one_process(self):
-        self.assertEqual(['describe'], self._keys(self._card('image', 'a.png', _png())))
-        self.assertEqual(['describe'], self._keys(self._card('document', 'a.txt', b'some text')))
+        self.assertEqual(['describe', 'translate'], self._keys(self._card('image', 'a.png', _png())))
+        self.assertEqual(['describe', 'translate'], self._keys(self._card('document', 'a.txt', b'some text')))
 
     def test_an_audio_is_transcribed_first_and_a_video_also_captions_its_key_frames(self):
-        self.assertEqual(['transcribe', 'describe'], self._keys(self._audio()))
-        self.assertEqual(['transcribe', 'frames', 'describe'], self._keys(self._video()))
+        self.assertEqual(['transcribe', 'describe', 'translate'], self._keys(self._audio()))
+        self.assertEqual(['transcribe', 'frames', 'describe', 'translate'], self._keys(self._video()))
 
     def test_the_options_take_place_when_switched_on(self):
         card = self._audio(generate_summary=True, verify_coherence=True)
-        self.assertEqual(['transcribe', 'describe', 'summarize', 'coherence'], self._keys(card))
+        self.assertEqual(['transcribe', 'describe', 'translate', 'summarize', 'coherence'],
+                         self._keys(card))
 
     def test_a_meeting_report_is_a_summary_type_the_video_is_still_described(self):
         card = self._video(summary_type='meeting', generate_summary=True)
-        self.assertEqual(['transcribe', 'frames', 'describe', 'summarize'], self._keys(card))
+        self.assertEqual(['transcribe', 'frames', 'describe', 'translate', 'summarize'], self._keys(card))
 
     def test_a_historical_nature_is_read_through_its_alias(self):
-        self.assertEqual(['describe'], self._keys(self._card('pdf', 'a.pdf', b'%PDF-1.4')))
+        self.assertEqual(['describe', 'translate'], self._keys(self._card('pdf', 'a.pdf', b'%PDF-1.4')))
 
 
 class AudioCardRunTest(_Cards):
@@ -158,7 +164,7 @@ class AudioCardRunTest(_Cards):
     def test_each_process_has_its_line_and_the_description_reuses_the_transcription(self):
         card = self._run(self._audio(generate_summary=True, verify_coherence=True))
         self.assertEqual('SUCCESS', card.status)
-        self.assertEqual({'transcribe': JOB_SUCCESS, 'describe': JOB_SUCCESS,
+        self.assertEqual({'transcribe': JOB_SUCCESS, 'describe': JOB_SUCCESS, 'translate': JOB_SUCCESS,
                           'summarize': JOB_SUCCESS, 'coherence': JOB_SUCCESS}, self._states(card))
         self.assertEqual(1, len(self.heard), 'the audio was listened to once')
         self.assertEqual('transcriber:whisper', self.heard[0]['model_key'])
@@ -192,7 +198,7 @@ class AudioCardRunTest(_Cards):
         card = self._run(self._audio(generate_summary=True))
         Description.objects.filter(pk=card.pk).update(llm_model='ollama:qwen3.8:latest')
         card.refresh_from_db()
-        self.assertEqual({'describe', 'summarize'}, PIPELINE.refresh(card))
+        self.assertEqual({'describe', 'translate', 'summarize'}, PIPELINE.refresh(card))
         card = self._run(card)
         self.assertEqual(1, len(self.heard), 'the transcription was kept')
         self.assertEqual(('qwen3.8:latest', 'ollama'), self.summaries[-1][1:],
@@ -203,9 +209,9 @@ class AudioCardRunTest(_Cards):
         card = self._run(self._audio())
         Description.objects.filter(pk=card.pk).update(asr_model='transcriber:qwen3-asr-0.6b')
         card.refresh_from_db()
-        self.assertEqual({'transcribe', 'describe'}, PIPELINE.refresh(card),
+        self.assertEqual({'transcribe', 'describe', 'translate'}, PIPELINE.refresh(card),
                          'the description reads a transcription that is no longer valid')
-        self.assertEqual(['transcribe', 'describe'],
+        self.assertEqual(['transcribe', 'describe', 'translate'],
                          [s.key for s in PIPELINE.steps_to_run(card, PIPELINE.requested_model(card))])
 
     def test_a_failed_summary_shows_on_its_line_and_leaves_the_card_a_success(self):
@@ -274,7 +280,7 @@ class VideoCardRunTest(_Cards):
     def test_the_description_is_written_from_the_frames_and_the_track_the_upstreams_rendered(self):
         card = self._run(self._video())
         self.assertEqual({'transcribe': JOB_SUCCESS, 'frames': JOB_SUCCESS,
-                          'describe': JOB_SUCCESS}, self._states(card))
+                          'describe': JOB_SUCCESS, 'translate': JOB_SUCCESS}, self._states(card))
         self.assertEqual((1, 1), (len(self.heard), len(self.framed)), 'nothing was redone')
         self.assertIn('a red car', card.result_text)
         self.assertIn('hello from the track', card.result_text)
@@ -284,7 +290,7 @@ class VideoCardRunTest(_Cards):
         card = self._run(self._video())
         Description.objects.filter(pk=card.pk).update(vision_model='describer:blip')
         card.refresh_from_db()
-        self.assertEqual({'frames', 'describe'}, PIPELINE.refresh(card))
+        self.assertEqual({'frames', 'describe', 'translate'}, PIPELINE.refresh(card))
         self._run(card)
         self.assertEqual((1, 2), (len(self.heard), len(self.framed)))
         self.assertEqual('describer:blip', self.framed[-1])
@@ -304,50 +310,73 @@ class VideoCardRunTest(_Cards):
                           [(c.kwargs.get('app_id'), c.kwargs.get('field'))
                            for c in draw.call_args_list])
 
-    def test_a_french_description_is_translated_by_the_common_translator_for_the_card_account(self):
-        """2026-12-19 (Fabien : « on ne va pas laisser 2 chemins parallèles pour la traduction ») :
-        the description is translated by the common translator, FOR the card's account — its cloud
-        guard, its draw. Played through the whole run, worker included (revérification du
-        2026-12-20 : the guard called `translate_to_french` alone, so dropping the account in the
-        worker stayed green). A refused translation keeps the text, and says so."""
+    def test_the_draft_is_translated_by_the_common_process_for_the_card_account(self):
+        """2026-12-21 (Fabien : « un seul service de traduction partout », puis « deux process
+        séparés ») : the description is DRAFTED by `describe` in the language its model writes,
+        then the common « Traduction » process (`translation_process`) renders it in the output
+        language — through the common translator, FOR the card's account, on its own line, which
+        names the translator. A refused translation fails ITS line and says why: the draft stays,
+        nothing upstream is redone (before, the image and video backends translated themselves, in
+        French only, and a refusal was a console line under a « done » card)."""
         from wama.common.utils import translator
-        answer = {'ok': True, 'text': 'Une voiture rouge.', 'model': 'm'}
-        with mock.patch.object(translator.TranslatorService, '__init__', return_value=None) as built, \
+        key = 'ollama:translategemma:12b'
+        self.detected = 'en'
+        answer = {'ok': True, 'text': 'Une voiture rouge.', 'model': key}
+        with mock.patch.object(translator, 'drawn_translator', return_value=key), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed') as route, \
+                mock.patch.object(translator.TranslatorService, '__init__', return_value=None) as built, \
                 mock.patch.object(translator.TranslatorService, 'translate',
                                   return_value=answer) as run:
             card = self._run(self._video(output_language='fr'))
-        self.assertTrue(built.call_args_list, 'the description was not translated')
-        self.assertEqual({self.user}, {c.kwargs.get('user') for c in built.call_args_list})
-        self.assertEqual(('auto', 'fr'), run.call_args.args[1:])
+        self.assertEqual(JOB_SUCCESS, self._states(card)['translate'])
+        self.assertEqual([{'model': key, 'user': self.user, 'designated': False}],
+                         [c.kwargs for c in built.call_args_list])
+        self.assertIn(key, [c.args[0] for c in route.call_args_list])
+        self.assertEqual(('en', 'fr'), run.call_args.args[1:])
+        self.assertIn('a red car', card.draft_text)
         self.assertEqual('Une voiture rouge.', card.result_text)
-        with mock.patch.object(translator.TranslatorService, '__init__', return_value=None), \
+        self.assertEqual(key, process_runs.lines(card).get(node_id='translate').model_key)
+        with mock.patch.object(translator, 'drawn_translator', return_value=key), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'), \
+                mock.patch.object(translator.TranslatorService, '__init__', return_value=None), \
                 mock.patch.object(translator.TranslatorService, 'translate',
                                   return_value={'ok': False, 'error': 'refusé'}):
             card = self._run(self._video(output_language='fr'))
-        self.assertEqual(JOB_SUCCESS, self._states(card)['describe'])
-        self.assertIn('a red car', card.result_text)
+        states = self._states(card)
+        self.assertEqual(JOB_SUCCESS, states['describe'])
+        self.assertNotEqual(JOB_SUCCESS, states['translate'])
+        self.assertIn('refusé', card.error_message)
+        self.assertIn('a red car', card.draft_text, 'the draft is kept')
 
-    def test_the_translator_is_a_model_of_the_describe_step_chosen_by_its_select(self):
-        """2026-12-21 (Fabien : « il faut aligner, c'est un reste de portage ») : the translator is
-        declared like every model of a step — its select (`translation_model`, task `translation`)
-        is watched by `describe`, so its ⚙ shows it; the key the launch holds goes to the route
-        (`ctx.ensure_model`) and to the service. Nothing is translated, nothing installed, when the
-        output language is not French."""
+    def test_the_translator_is_the_model_of_the_translation_step_chosen_by_its_select(self):
+        """2026-12-21 (Fabien : « il faut aligner ») : the translator is declared like every model
+        of a step — its select (`translation_model`, task `translation`) is watched by the
+        « Traduction » step, never by `describe`: changing it replays the translation alone. A
+        designated key goes to the route (`ctx.ensure_model`) and to the service, never replaced in
+        silence. A draft already in the output language is kept as is: nothing translated, nothing
+        installed."""
         from wama.common.utils import translator
         key = 'ollama:translategemma:12b'
-        self.assertIn('translation_model', PIPELINE.model_settings(PIPELINE.spec('describe')))
+        self.assertIn('translation_model', PIPELINE.model_settings(PIPELINE.spec('translate')))
+        self.assertNotIn('translation_model', PIPELINE.model_settings(PIPELINE.spec('describe')))
         answer = {'ok': True, 'text': 'Une voiture rouge.', 'model': key}
-        for language, expected in (('fr', [key]), ('en', [])):
-            with self.subTest(language=language), \
+        for detected, expected in (('en', [key]), ('fr', [])):
+            self.detected = detected
+            with self.subTest(detected=detected), \
                     mock.patch.object(translator.TranslatorService, '__init__',
                                       return_value=None) as built, \
                     mock.patch.object(translator.TranslatorService, 'translate', return_value=answer), \
                     mock.patch('wama.common.utils.model_readiness.ensure_installed') as route:
-                card = self._run(self._video(output_language=language, translation_model=key))
+                card = self._run(self._video(output_language='fr', translation_model=key))
                 self.assertEqual(expected, [c.kwargs.get('model') for c in built.call_args_list])
+                self.assertEqual([True] * len(expected),
+                                 [c.kwargs.get('designated') for c in built.call_args_list])
                 self.assertEqual(expected, [c.args[0] for c in route.call_args_list
                                             if c.args[0] == key])
-                self.assertEqual(JOB_SUCCESS, self._states(card)['describe'])
+                self.assertEqual(JOB_SUCCESS, self._states(card)['translate'])
+        Description.objects.filter(pk=card.pk).update(translation_model='auto')
+        card.refresh_from_db()
+        self.assertEqual({'translate'}, PIPELINE.refresh(card))
 
 
 class CardContextReadByTheProcessesTest(_Cards):
@@ -425,7 +454,7 @@ class CardContextReadByTheProcessesTest(_Cards):
         self.assertEqual(set(), PIPELINE.refresh(card))
         from wama.common.utils.port_fields import input_rows
         list(input_rows(card, 'context_document'))[1].delete()     # the second file alone goes
-        self.assertEqual({'describe', 'summarize', 'coherence'}, PIPELINE.refresh(card))
+        self.assertEqual({'describe', 'translate', 'summarize', 'coherence'}, PIPELINE.refresh(card))
 
     def test_a_card_rendered_before_the_context_was_watched_stays_valid(self):
         card = self._audio()
@@ -738,10 +767,11 @@ class CardAndViewsTest(_Cards):
         # An option switched off stays on the strip, as its checkbox ; since 2026-11-07 every step
         # is carried — the frames of an AUDIO card are « sans objet », folded at the end since
         # 2026-11-08 (« une étape inutile n'a pas lieu d'apparaître »).
-        self.assertEqual([('transcribe', 'active'), ('describe', 'active'), ('summarize', 'off'),
-                          ('coherence', 'off'), ('frames', 'na')],
+        self.assertEqual([('transcribe', 'active'), ('describe', 'active'), ('translate', 'active'),
+                          ('summarize', 'off'), ('coherence', 'off'), ('frames', 'na')],
                          [(p['key'], p['state']) for p in payload['processes']])
-        self.assertEqual([True, True, False, False, True], [p['enabled'] for p in payload['processes']])
+        self.assertEqual([True, True, True, False, False, True],
+                         [p['enabled'] for p in payload['processes']])
         self.assertEqual(['frames'], [p['key'] for p in payload['processes'] if p['hidden']])
 
     def test_the_settings_route_writes_the_model_of_each_role(self):

@@ -32,6 +32,7 @@ from wama.common.manifests.builtin.pipeline import function_key, node_kind
 from wama.common.services.output_process import OUTPUT_KEY as OUTPUT_PROCESS_KEY  # noqa: F401
 from wama.common.services.output_process import OUTPUT_LABEL
 from wama.common.services.ocr_process import OCR_KEY, OCR_LABEL
+from wama.common.services.translation_process import TRANSLATION_KEY, TRANSLATION_LABEL
 
 #: Les process COMMUNS — un process dont la GLU est une BRIQUE (2026-10-29, à leur 2ᵉ occurrence,
 #: `ROUTE §S` ③ : la « Sortie » des apps de rendu, puis l'« OCR » du Translator — scans et images).
@@ -65,6 +66,19 @@ COMMON_PROCESSES = {
         # champ d'entrée de l'élément et la sortie déclarée du process. Trois propositions du
         # rôle sur ce trou (2026-10-30) recopiaient ou inventaient la brique au lieu de l'appeler.
         'renders': ('wama.common.services.ocr_process', 'ocr_step', ('input_field', 'output')),
+    },
+    # La « Traduction » (2026-12-21, décision de Fabien : un process à part de la « Sortie ») : le
+    # Describer d'abord. Ses deux champs sont des TEXTES de l'élément, qu'aucun nom du manifeste ne
+    # désigne encore (les `outputs` d'un process sont des fichiers) : la glu n'est pas rendue, le
+    # trou nomme la brique.
+    TRANSLATION_KEY: {
+        'label': TRANSLATION_LABEL,
+        'spec': '',
+        'glue': ("translation_process.translate_step(<champ du texte rédigé>, <champ du texte "
+                 "rendu>)(item, ctx)"),
+        'does': "le texte rédigé par l'amont, rendu dans la langue de sortie de la card quand sa "
+                "langue détectée en diffère, par le traducteur de son select (« auto » : le tirage "
+                "de la tâche `translation` pour le compte)",
     },
 }
 

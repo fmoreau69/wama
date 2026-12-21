@@ -217,13 +217,8 @@ def describe_image(input_path: str, options: dict = None,
 
         progress(85)
         console("Description generated successfully")
-
-        # Translate if needed
-        if output_language == 'fr':
-            result = translate_to_french(result, console, user=options.get('user'),
-                                         model=options.get('translation_model') or '')
-            progress(90)
-
+        # La langue de sortie est rendue par le process commun « Traduction » (2026-12-21,
+        # `translation_process`) : ce backend rend la description dans la langue de son modèle.
         return result
 
     except Exception as e:
@@ -260,8 +255,3 @@ def format_image_result(caption: str, output_style: str, language: str) -> str:
     else:  # detailed
         return caption
 
-
-# Traduction : DOMICILE UNIQUE dans text_backend (l'ancienne copie locale de
-# `image_describer.translate_to_french` doublonnait celle de text_describer — résorbée
-# par le portage, zéro duplication).
-from .text_backend import translate_to_french  # noqa: E402

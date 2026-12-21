@@ -486,6 +486,29 @@
             },
             {
               "args": [],
+              "class": "django.db.models.TextField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "''",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "''",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Description rédigée, avant sa traduction.'",
+                  "imports": []
+                }
+              },
+              "name": "draft_text"
+            },
+            {
+              "args": [],
               "class": "django.db.models.BooleanField",
               "kwargs": {
                 "default": {
@@ -1218,6 +1241,7 @@
             "show_if": null,
             "stales": [
               "describe",
+              "translate",
               "summarize",
               "coherence"
             ],
@@ -1479,6 +1503,7 @@
               "transcribe",
               "frames",
               "describe",
+              "translate",
               "summarize",
               "coherence"
             ],
@@ -2248,12 +2273,9 @@
             "scale": "",
             "section": "settings",
             "several": false,
-            "show_if": {
-              "equals": "fr",
-              "field": "output_language"
-            },
+            "show_if": null,
             "stales": [
-              "describe"
+              "translate"
             ],
             "step": null,
             "stores_unchecked": false,
@@ -2789,7 +2811,7 @@
             "output_style": "select — Niveau de détail de la description générée. (choix : summary | detailed | scientific | bullet_points) (défaut : 'detailed')",
             "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si asr_model = \"auto\" ou llm_model = \"auto\" ou vision_model = \"auto\" ou translation_model = \"auto\") (défaut : 50)",
             "summary_type": "radio (choix : structured | meeting) (n'agit que si generate_summary est posé) (défaut : 'structured')",
-            "translation_model": "select — Modèle de traduction (n'agit que si output_language = \"fr\") (défaut : 'auto')",
+            "translation_model": "select — Modèle de traduction (défaut : 'auto')",
             "verify_coherence": "toggle — Vérifier la cohérence (défaut : False)",
             "vision_model": "select — Modèle de vision (défaut : 'auto')",
             "vision_seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",

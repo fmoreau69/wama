@@ -1,0 +1,55 @@
+{
+  "body": {
+    "app": "describer",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "describer.workers:describe_content",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "La description rédigée.",
+        "group": "travail",
+        "key": "draft",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "describer.translate",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "La description, dans la langue de sortie.",
+        "key": "description",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "text",
+      "llm",
+      "translation"
+    ]
+  },
+  "description": "Rend la description rédigée dans la langue de sortie de la card : sa langue est détectée, un texte déjà dans la langue de sortie passe tel quel ; sinon le modèle de traduction de la card (ou le tirage automatique) la traduit.",
+  "key": "describer.translate",
+  "manifest_kind": "function",
+  "name": "Describer — traduire la description",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:describer.translate",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "media"
+}

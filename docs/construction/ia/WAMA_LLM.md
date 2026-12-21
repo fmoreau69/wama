@@ -1517,7 +1517,7 @@ n'importe pas `PROMPT_SKILLS_DIR` — le pont est déclaré, jamais lu (note du 
 depuis le 2026-09-09, `PROMPT_SKILLS_DIR` est retiré et le pont réel est `role_utils.skill_wama()`
 (→ `resolve_skill`) — cf. la note de « Skills de prompt » ci-dessus (corrigé le 2026-10-31).
 
-### 2bis. Traduction automatique ENTRÉE / SORTIE (vision §12) — l'entrée vit, la sortie n'est pas branchée
+### 2bis. Traduction automatique ENTRÉE / SORTIE (vision §12) — l'entrée vit, la sortie est un process commun depuis le 2026-12-21 (Describer)
 
 ```
 entrée : utilisateur (fr) ──routage──▶ [modèle gère fr ? DIRECT · sinon traduire fr→pivot] ──▶ modèle
@@ -1533,7 +1533,10 @@ sortie : modèle (pivot)   ──routage──▶ [output_translate ? traduire p
   (`TranslatorService.translate_output`), mais **aucun appelant ne déclenche** — la pipeline
   force `has_text_output=False` (un prompt n'est pas une sortie), et rien dans le dépôt ne lit
   `output_translate` ni n'appelle `translate_output`. Même motif que le Hook B avant son
-  branchement : brique complète, zéro consommateur.
+  branchement : brique complète, zéro consommateur. → **Branchée autrement le 2026-12-21** : le
+  process commun « Traduction » (`translation_process`, bloc daté en fin de section) décide par la
+  langue MESURÉE du texte rédigé (`detect_text_language`), pas par les capacités déclarées du
+  modèle ; `translate_output` reste sans appelant (⏳ à retirer ou à rallier : décision).
 - ⚠ **La sortie ne se traduit pas partout — deux natures de texte** : les textes **FIDÈLES**
   (transcription, OCR) ne se traduisent JAMAIS d'office — c'est la règle de fidélité verbatim du
   transcriber, une traduction est alors un NOUVEAU produit demandé explicitement. Les vrais
@@ -1613,7 +1616,7 @@ librairies de traduction tierces, dans `wama/`, `wama_lab/`, `wama_data/`, `wama
 | recherche de la médiathèque (`media_index.py:248`) | la requête, vers la langue de l'index | `TranslatorService` ✅ |
 | outil de l'assistant `translate_text` (`tool_api.py:1710`) | un texte | `TranslatorService` ✅ |
 | app Translator et OCR préalable (`translate_text` / `translate_document`, `ocr_process.py`) | texte et documents | `TranslatorService` ✅ |
-| **Describer** — description d'image et de vidéo en français (`text_backend.translate_to_french`) | la description | ~~Google Translate (`deep-translator`)~~ → `TranslatorService(user=…)` ✅ **porté ce jour** |
+| **Describer** — description d'image et de vidéo en français (~~`text_backend.translate_to_french`~~ → process commun « Traduction », `translation_process`, 2026-12-21, toute langue de sortie) | la description | ~~Google Translate (`deep-translator`)~~ → `TranslatorService(user=…)` ✅ **porté ce jour** |
 | `cam_analyzer` — prompts de marquage SAM3 (`tasks.py:3521`) | « traduit + met en forme concept » | `enrich_on_demand` : un ENRICHISSEMENT par LLM qui traduit au passage, hors du traducteur — ⏳ à porter sur `kind='concept'` du pipeline (le chemin des concepts de détection), fichier tenu par la session cam_analyzer |
 Hors traduction, et laissés tels quels : un texte RÉDIGÉ directement dans une langue (résumés
 `generate_structured_summary(language=…)`, descriptions de modèles en anglais, invite de vision dans
@@ -1654,6 +1657,26 @@ reste de portage ») : le Describer déclare un select `translation_model` (tâc
 surveillé par `describe` — menu dans le ⚙ de l'étape, tirage du lancement pour le compte, route
 (`ctx.ensure_model`), service (`translate_to_french(model=…)`). Détail : `WAMA_QUALITE §10.13`,
 « Revérification du 2026-12-20 », point 2. ⏳ Le pipeline de prompts reste sans select ni `ctx`.
+**2026-12-21 — la traduction de SORTIE est un PROCESS COMMUN** (Fabien : « un seul service de
+traduction partout […] il faudra s'occuper de la langue de sortie », puis, sur la question « dans
+la Sortie ou à part ? » : oui aux deux process séparés). `wama/common/services/translation_process.py`,
+sur le patron de l'OCR (`COMMON_PROCESSES`, `pipeline_decl.py`) : la glu `translate_step(texte
+rédigé, texte rendu)` détecte la langue du texte rédigé, le garde tel quel s'il est déjà dans la
+langue de sortie, sinon le traduit par `TranslatorService` avec le modèle du select de la card
+(« auto » : le tirage du lancement, curseur compris ; à défaut celui de la tâche pour le compte —
+un modèle tiré garde le repli local, `TranslatorService(designated=False)`). Le modèle est nommé
+à la route et à SA ligne, où sa durée s'apprend (`translation_eta`) : la limite du « second modèle
+de la ligne `describe` » disparaît. À part de la « Sortie » : elle convertit des fichiers sans
+modèle, la traduction appelle un modèle sur un texte — deux ressources, deux relances (le précédent
+nivellement / débruitage du transcriber). **Describer, premier adopteur** : `describe` RÉDIGE dans
+`draft_text` (migration 0024), `translate` rend `result_text` ; le select `translation_model` est
+surveillé par `translate` seul (changer de traducteur ne réécrit plus la description), et vaut pour
+TOUTE langue de sortie (il était réservé au français). Les backends image et vidéo ne traduisent
+plus eux-mêmes ; `text_backend.translate_to_french` est RETIRÉE (`REMOVAL_LEDGER R311`). Une
+traduction refusée fait échouer SA ligne en le disant, le texte rédigé reste (avant : une ligne de
+console sous une card « terminée »). Gardes : `describer/tests_pipeline` (`VideoCardRunTest`, deux
+tests, tâche entière). ⏳ Le process AMONT (la consigne des apps de `PROMPT_TARGETS`) ; les autres
+apps à sortie texte (transcriber, reader…) ; la jumelle `describer_01` régénérée.
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 

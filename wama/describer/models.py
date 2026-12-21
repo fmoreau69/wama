@@ -150,6 +150,11 @@ class Description(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     transcript = models.TextField(blank=True, default='', db_default='')
     frame_captions = models.JSONField(blank=True, default=list,
                                       db_default=models.Value([], output_field=models.JSONField()))
+    # La description RÉDIGÉE, dans la langue que son modèle sait écrire (2026-12-21) : le process
+    # commun « Traduction » (`translation_process`) la rend dans la langue de sortie, sous
+    # `result_text` — changer de traducteur ou de langue ne fait pas réécrire la description.
+    draft_text = models.TextField(blank=True, default='', db_default='',
+                                  help_text="Description rédigée, avant sa traduction.")
 
     # Optional LLM summary (generated after description if requested)
     generate_summary = models.BooleanField(default=False)

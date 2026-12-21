@@ -2629,6 +2629,21 @@ MECHANISMS = (
               'docs/construction/suivi/ROADMAP.md §10.B',
               annexes=('wama/common/tests/tests_input_proposals.py',),
               depends_on=('document_text',)),
+    Mechanism('translation_process', "Process « Traduction » d'une card",
+              "Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12-21, "
+              "décision de Fabien : un process à part de la « Sortie », qui convertit des fichiers "
+              "sans modèle ; le Describer d'abord), sur le patron d'`ocr_process` : `translate_step` "
+              "(la glu) lit le texte RÉDIGÉ par l'amont, en DÉTECTE la langue "
+              "(`text_language.detect_text_language`), le garde tel quel s'il est déjà dans la "
+              "langue de sortie, sinon le traduit par le traducteur commun (`TranslatorService`) "
+              "avec le modèle du select de la card — « auto » : celui que le lancement a tiré "
+              "(curseur compris), à défaut le tirage de la tâche `translation` pour le compte. Le "
+              "modèle est nommé à la route (`ctx.ensure_model`, sans attendre la carte) et à la "
+              "ligne, où sa durée s'apprend (`translation_eta`) — WAMA_LLM §2bis",
+              'wama/common/services/translation_process.py',
+              'docs/construction/ia/WAMA_LLM.md §2bis',
+              annexes=('wama/describer/tests_pipeline.py',),
+              depends_on=('card_pipelines',)),
     Mechanism('pdf_pages', "Les pages d'un PDF en images",
               "Une image par page, rendue à la résolution demandée dans un dossier FOURNI par "
               "l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, "

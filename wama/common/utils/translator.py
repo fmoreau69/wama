@@ -92,12 +92,14 @@ def local_chat(prompt: str, *, temperature, timeout) -> tuple:
 
 class TranslatorService:
     def __init__(self, model: str = '', glossary=None, use_cache: bool = True,
-                 user=None, temperature=_STEADY):
+                 user=None, temperature=_STEADY, designated=None):
         from wama.common.utils.model_keys import catalog_key
         chosen = (model or '').strip()
         #: Un modèle DÉSIGNÉ (la card d'une app) se garde, même refusé : l'écran l'annonce. Le
-        #: modèle tiré seul se replie sur le local.
-        self.chosen = bool(chosen)
+        #: modèle tiré seul se replie sur le local. `designated=False` (2026-12-21, le process
+        #: commun « Traduction ») : une clé TIRÉE au lancement, passée pour être nommée à la ligne,
+        #: garde le repli ; None = désigné dès qu'une clé est passée, comme avant.
+        self.chosen = bool(chosen) if designated is None else bool(designated and chosen)
         if not chosen:
             chosen = drawn_translator(user)
         # Un nom Ollama nu (`translategemma:12b`, la forme d'avant) reste accepté.

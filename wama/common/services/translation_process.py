@@ -1,0 +1,102 @@
+"""Le process « Traduction » d'une card — commun aux apps qui rendent un TEXTE dans une langue
+de sortie (2026-12-21, décision de Fabien : « on aligne » ; le traducteur du Describer en est le
+premier adopteur).
+
+Le patron est celui des process communs « Sortie » (`output_process`) et « OCR » (`ocr_process`) :
+une brique, une GLU au contrat du squelette, que l'app déclare comme un process de son pipeline.
+Un process À PART, pas un réglage de la « Sortie » : la Sortie convertit des FICHIERS (image,
+vidéo, son) sans modèle, la traduction appelle un modèle de langage sur un texte — deux
+ressources, deux relances indépendantes (le précédent du transcriber : nivellement et débruitage
+sont deux process parce qu'ils ne tiennent pas les mêmes ressources).
+
+    ProcessSpec(TRANSLATION_KEY, label=TRANSLATION_LABEL, depends_on=('describe',),
+                eta='common.services.translation_process:translation_eta', …)
+    PROCESSES = {…, TRANSLATION_KEY: translate_step('draft_text', 'result_text')}
+
+Ce que la brique tient pour l'app :
+  • le process amont RÉDIGE dans `source_field` (la langue que son modèle sait écrire) ; ce
+    process écrit `output_field` dans la langue de sortie de la card (`language_field`) ;
+  • la langue du texte rédigé est DÉTECTÉE (`text_language.detect_text_language`) : déjà dans la
+    langue de sortie, il passe tel quel, sans appel ;
+  • le traducteur est celui du select de la card (`model_field`) — sous « auto », celui que le
+    lancement a tiré pour ce select (curseur rapide/qualité compris), sinon le tirage commun de la
+    tâche `translation` pour le compte (`translator.drawn_translator`). Nommé à la ROUTE et à la
+    LIGNE du process (`ctx.ensure_model`, `models`) : sa durée s'apprend sous lui ;
+  • un échec fait échouer la ligne EN LE DISANT ; le texte rédigé reste, la traduction se rejoue
+    seule.
+"""
+import logging
+
+logger = logging.getLogger(__name__)
+
+#: Clé du process dans le pipeline d'une app, et libellé de sa ligne sur la card.
+TRANSLATION_KEY = 'translate'
+TRANSLATION_LABEL = 'Traduction'
+
+
+def translation_eta(item):
+    """L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
+    d'une traduction tient au modèle, appris sous lui (premier modèle de la ligne)."""
+    return f'{item._meta.app_label}:{TRANSLATION_KEY}', 1.0, 'item', None, 0.0
+
+
+def translator_for(item, ctx, model_field: str) -> tuple:
+    """`(clé, désigné)` du traducteur de CE lancement : la clé que la card désigne, ou sous « auto »
+    celle que le lancement a tirée pour le select (`launch_model_choice`), à défaut le tirage commun
+    de la tâche pour le compte. `désigné` : un modèle choisi par l'utilisateur ne se remplace jamais
+    en silence ; un modèle tiré garde le repli local du service."""
+    from wama.common.utils.auto_model import is_auto, launch_model_choice
+    from wama.common.utils.translator import drawn_translator
+    requested = (getattr(item, model_field, '') or 'auto') if model_field else 'auto'
+    designated = not is_auto(requested)
+    key = (launch_model_choice(requested, app_id=ctx.app_id, field=model_field, item=item,
+                               ctx=ctx, fallback='') if model_field else '')
+    if not key or is_auto(key):
+        key = drawn_translator(getattr(item, 'user', None))
+    return key, designated
+
+
+def translate_step(source_field: str, output_field: str, *, language_field: str = 'output_language',
+                   model_field: str = 'translation_model'):
+    """La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
+
+    `source_field` : le champ texte que l'amont a RÉDIGÉ ; `output_field` : le champ texte rendu
+    dans la langue de sortie ; `language_field` : le réglage de la langue de sortie ;
+    `model_field` : le select du traducteur (« auto » par défaut). Un élément rédigé avant
+    l'adoption du process n'a pas de texte rédigé : son texte rendu en tient lieu."""
+
+    def step(item, ctx):
+        from wama.common.services.revisions import text_fingerprint
+        from wama.common.utils.text_language import detect_text_language
+        source = (getattr(item, source_field, '') or '').strip() or (
+            getattr(item, output_field, '') or '').strip()
+        if not source:
+            return {'fields': {output_field: ''}, 'label': 'Rien à traduire',
+                    'output_fingerprint': text_fingerprint('')}
+        target = (getattr(item, language_field, '') or '').strip()
+        found = detect_text_language(source)
+        if not target or target == 'auto' or found == target:
+            ctx.console(f"Traduction : texte déjà en « {found or target or '?'} » — rien à traduire")
+            return {'fields': {output_field: source},
+                    'label': f"déjà en {found or target}" if (found or target) else 'langue gardée',
+                    'output_fingerprint': text_fingerprint(source)}
+        key, designated = translator_for(item, ctx, model_field)
+        ctx.ensure_model(key, room=False)   # servi hors du worker : Ollama hôte ou distant
+        ctx.console(f"Traduction {found or 'langue détectée par le modèle'} → {target} : {key}")
+        ctx.progress(10)
+        from wama.common.utils.preview_utils import publish_partial_text
+        from wama.common.utils.translator import TranslatorService
+        result = TranslatorService(model=key, user=getattr(item, 'user', None),
+                                   designated=designated).translate(
+            source, found or 'auto', target,
+            on_chunk=lambda text: publish_partial_text(ctx.app_id, item.pk, text))
+        if not result.get('ok'):
+            raise RuntimeError(f"Traduction impossible : {result.get('error') or 'réponse vide'}")
+        used = result.get('model') or key
+        ctx.progress(100, 'Terminé')
+        return {'fields': {output_field: result['text']}, 'models': [used],
+                'label': f"{found or '?'} → {target}",
+                'output_fingerprint': text_fingerprint(result['text']),
+                'eta': translation_eta(item)[:3]}
+
+    return step

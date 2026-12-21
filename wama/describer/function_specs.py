@@ -8,7 +8,8 @@ Jusqu'au 2026-10-13 le describer passait pour une app « à un seul process » :
 pourtant la transcription, les légendes des images-clés, la rédaction, puis le résumé et la
 vérification de cohérence — dans une fonction, sans ligne d'exécution, les deux derniers en échec
 AVALÉS (un avertissement en console sous une card « terminée »). Décision de Fabien : « toutes les
-applications doivent fonctionner en pipeline ». CINQ process, selon la nature de l'entrée :
+applications doivent fonctionner en pipeline ». SIX process depuis le 2026-12-21 (la traduction),
+selon la nature de l'entrée :
   • `transcribe` — l'audio, ou la piste son d'une vidéo → le texte parlé. Audio et vidéo seulement.
     Modèle : `asr_model` (le domaine de transcription du transcriber ; « auto » = Whisper d'abord).
   • `frames`     — la vidéo → les légendes de ses images-clés. Vidéo seulement. Modèle :
@@ -16,6 +17,11 @@ applications doivent fonctionner en pipeline ». CINQ process, selon la nature d
   • `describe`   — l'entrée et ce que les amonts ont rendu → la description, au style demandé.
     Toute card. Modèle : `vision_model` pour une image (« auto » = la cascade Ollama vision puis
     BLIP), `llm_model` pour le reste (« auto » = le tier du style, `get_describer_model`).
+  • `translate`  — le process COMMUN « Traduction » (2026-12-21, `translation_process`) : la
+    description rédigée (`draft_text`), rendue dans la langue de sortie (`result_text`) quand sa
+    langue détectée en diffère. Modèle : `translation_model` (« auto » = le tirage de la tâche
+    `translation` pour le compte). Jusque-là, les backends image et vidéo traduisaient eux-mêmes,
+    en français seulement, sans ligne ni nom de modèle.
   • `summarize`  — un résumé (LLM), du TYPE de la card (`summary_type`) : structuré, depuis la
     description ; ou compte-rendu de réunion, depuis la parole entière ou le texte du document.
     OPTIONNEL, interrupteur `generate_summary`. (Jusqu'au 2026-10-13 le compte-rendu était un
@@ -33,6 +39,7 @@ from wama.common.catalog.function_catalog import (Binding, FunctionCategory as F
                                                   PortSpec, register)
 from wama.common.services.process_pipeline import ProcessSpec, register_app_pipeline
 from wama.common.services.process_runs import OPTIONAL
+from wama.common.services.translation_process import TRANSLATION_KEY, TRANSLATION_LABEL
 
 _APP = 'describer'
 _IMPL = 'describer.workers:describe_content'
@@ -75,6 +82,11 @@ def frames_text(d):
     lines = [f"[{c.get('time', 0)} s] {c.get('description', '')}".strip()
              for c in (getattr(d, 'frame_captions', None) or []) if isinstance(c, dict)]
     return '\n'.join(lines) or None
+
+
+def draft_text(d):
+    """La description RÉDIGÉE (process `describe`) — avant le process commun « Traduction »."""
+    return (getattr(d, 'draft_text', '') or '').strip() or None
 
 
 def description_text(d):
@@ -137,7 +149,18 @@ register(FunctionSpec(
             PortSpec('work_document', 'document', optional=True, group='travail',
                      description="Le document à décrire."),
             _CONTEXT],
-    outputs=[PortSpec('description', 'document', description="La description.")]))
+    outputs=[PortSpec('draft', 'document', description="La description rédigée.")]))
+
+register(FunctionSpec(
+    key='describer.translate', name='Describer — traduire la description',
+    description="Rend la description rédigée dans la langue de sortie de la card : sa langue est "
+                "détectée, un texte déjà dans la langue de sortie passe tel quel ; sinon le "
+                "modèle de traduction de la card (ou le tirage automatique) la traduit.",
+    category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
+    tags=['text', 'llm', 'translation'],
+    inputs=[PortSpec('draft', 'document', description="La description rédigée.")],
+    outputs=[PortSpec('description', 'document',
+                      description="La description, dans la langue de sortie.")]))
 
 register(FunctionSpec(
     key='describer.summarize', name='Describer — résumer',
@@ -185,14 +208,21 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('describe', label='Description', depends_on=('transcribe', 'frames'),
                 watched=('input_file', 'context_document'), gpu=True, share=3,
                 eta='describer.workers:describe_eta',
-                result=f'{_SELF}:description_text', cut_inputs=('work_file',)),
-    ProcessSpec('summarize', label='Résumé', depends_on=('describe',), degree=OPTIONAL,
+                result=f'{_SELF}:draft_text', cut_inputs=('work_file',)),
+    # Le process COMMUN « Traduction » (2026-12-21) : la langue de sortie, le traducteur et le
+    # curseur le périment (`params.py`, `stales`) — jamais la rédaction. Il n'occupe pas la carte
+    # (`gpu` faux) : son modèle est servi hors du worker, Ollama hôte ou distant (`ensure_model(
+    # room=False)`).
+    ProcessSpec(TRANSLATION_KEY, label=TRANSLATION_LABEL, depends_on=('describe',), share=1,
+                eta='common.services.translation_process:translation_eta',
+                result=f'{_SELF}:description_text'),
+    ProcessSpec('summarize', label='Résumé', depends_on=(TRANSLATION_KEY,), degree=OPTIONAL,
                 toggle='generate_summary', watched=('context_document', 'result_text'), gpu=True, share=1,
                 eta='describer.workers:summarize_eta', result=f'{_SELF}:summary_text',
                 result_format='markdown'),
-    ProcessSpec('coherence', label='Cohérence', depends_on=('describe',), degree=OPTIONAL,
+    ProcessSpec('coherence', label='Cohérence', depends_on=(TRANSLATION_KEY,), degree=OPTIONAL,
                 toggle='verify_coherence', watched=('context_document', 'result_text'), gpu=True, share=1,
                 eta='describer.workers:coherence_eta', result=f'{_SELF}:coherence_report', result_format='coherence'),
-), label='Describer — transcription, images-clés, description, résumé, cohérence',
+), label='Describer — transcription, images-clés, description, traduction, résumé, cohérence',
    source_ref='describer.function_specs:PIPELINE',
    model_of=describe_model)

@@ -3769,7 +3769,11 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      DERRIÈRE le rédacteur, jamais devant : le premier modèle d'une ligne est celui sous lequel sa
      durée s'apprend (`task_skeleton._record_eta`). Une ligne de process ne nomme qu'UN modèle
      (`ProcessRun.model_key`) : le traducteur n'y est pas affiché. Jumelle `describer_01`
-     régénérée (params, models, backends). ⏳ le pipeline de prompts (imager, composer,
+     régénérée (params, models, backends). → **Le même jour, le traducteur a SA ligne** (Fabien :
+     deux process séparés) : le process commun « Traduction » (`translation_process`, `WAMA_LLM
+     §2bis` bloc du 2026-12-21) ; `translation_model` est surveillé par `translate`, plus par
+     `describe`, la ligne nomme le traducteur et sa durée s'apprend sous lui ; `translation_key` et
+     `translate_to_french` sont retirés (`REMOVAL_LEDGER R311`). ⏳ le pipeline de prompts (imager, composer,
      anonymizer, assistant, `music_generation_base`) : le traducteur y est tiré par le service sans
      select ni `ctx` (`prompt_pipeline.process_prompt`, `WAMA_LLM §2bis`).
   3. **Condition mesurée ≠ condition servie** : le banc traduit avec la langue SOURCE déclarée

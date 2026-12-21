@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**281 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**282 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -3188,6 +3188,17 @@ Le second temps de toute app qui rend un fichier, en process À PART : `output_s
   - `generated(paths, **result) -> dict` — Le retour d'une glu de MOTEUR, complété de ce que la brique attend d'elle : plus aucun
   - `forget_lost_generation(item, field, node: str) -> bool` — La sortie repart des fichiers que le moteur a laissés. S'ils ne sont plus là (retirés,
   - `output_step(field, *, domain, app_id: str, console=None, extra_fields=None, format_of=None, transform=None, apply=None, what: str='Réglages de sortie', input_s…` — La GLU du process de sortie, au contrat du squelette (`glu(item, ctx) -> dict`).
+
+### Process « Traduction » d'une card
+
+Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12-21, décision de Fabien : un process à part de la « Sortie », qui convertit des fichiers sans modèle ; le Describer d'abord), sur le patron d'`ocr_process` : `translate_step` (la glu) lit le texte RÉDIGÉ par l'amont, en DÉTECTE la langue (`text_language.detect_text_language`), le garde tel quel s'il est déjà dans la langue de sortie, sinon le traduit par le traducteur commun (`TranslatorService`) avec le modèle du select de la card — « auto » : celui que le lancement a tiré (curseur compris), à défaut le tirage de la tâche `translation` pour le compte. Le modèle est nommé à la route (`ctx.ensure_model`, sans attendre la carte) et à la ligne, où sa durée s'apprend (`translation_eta`) — WAMA_LLM §2bis
+
+- **Domicile** : `wama/common/services/translation_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
+- **Module** : Le process « Traduction » d'une card — commun aux apps qui rendent un TEXTE dans une langue de sortie (2026-12-21, décision de Fabien : « on aligne » ; le traducteur du Describer en est le premier adopteur).
+- **API publique** (3) :
+  - `translation_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
+  - `translator_for(item, ctx, model_field: str) -> tuple` — `(clé, désigné)` du traducteur de CE lancement : la clé que la card désigne, ou sous « auto »
+  - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model')` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
 
 ### Propositions de manifestes (geste « Valider »)
 

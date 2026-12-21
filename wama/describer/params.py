@@ -50,7 +50,7 @@ PARAMS = derive_from_model(
             dom_id={"panel": "output_language", "item": "settingsOutputLanguage",
                     "batch": "batchSettingsOutputLanguage"},
             chip=True,
-            stales=("describe", "summarize", "coherence"),
+            stales=("describe", "translate", "summarize", "coherence"),
         ),
         "max_length": dict(
             type="range", label="Longueur max", icon="fa-text-width",
@@ -92,7 +92,7 @@ PARAMS = derive_from_model(
                              {"field": "llm_model", "equals": "auto"},
                              {"field": "vision_model", "equals": "auto"},
                              {"field": "translation_model", "equals": "auto"}]},
-            stales=("transcribe", "frames", "describe", "summarize", "coherence"),
+            stales=("transcribe", "frames", "describe", "translate", "summarize", "coherence"),
         ),
         # Vision : les modèles qui lisent une image — BLIP (légendage) et les modèles de
         # conversation qui acceptent une image (`llm` + `vision`, convention d'Ollama).
@@ -188,11 +188,12 @@ PARAMS = derive_from_model(
             stales=("describe", "summarize", "coherence"),
         ),
         # Le TRADUCTEUR (2026-12-21, décision de Fabien : « il faut aligner, c'est un reste de
-        # portage ») : la description d'une image ou d'une vidéo, rédigée en anglais, se traduit en
-        # français par le traducteur commun. Il était tiré par le service, sans select : ni nommé à la
-        # ligne du process, ni passé à la route. Déclaré ici, il a la route de tout modèle d'étape — le
-        # menu dans le ⚙ de « Description », le tirage du lancement pour le compte (la tâche
-        # `translation`, les distants que le profil ouvre), l'installation et la ligne du process.
+        # portage ») : il était tiré par le service, sans select ni ligne. Déclaré ici, il a la route
+        # de tout modèle d'étape — le menu dans le ⚙ de son process, le tirage du lancement pour le
+        # compte (la tâche `translation`, les distants que le profil ouvre), l'installation et la
+        # ligne. Son process est le process COMMUN « Traduction » (`translation_process`, même jour,
+        # décision de Fabien : un process à part de la « Sortie ») : la description rédigée se
+        # traduit dans la langue de sortie, quelle qu'elle soit, quand sa langue détectée diffère.
         "translation_model": dict(
             type="select", label="Modèle de traduction", icon="fa-language", chip=True,
             options_source="catalog",
@@ -205,8 +206,7 @@ PARAMS = derive_from_model(
             dom_id={"panel": "translation_model", "item": "settingsTranslationModel",
                     "batch": "batchSettingsTranslationModel"},
             contexts=PANEL_ITEM_BATCH,
-            show_if={"field": "output_language", "equals": "fr"},
-            stales=("describe",),
+            stales=("translate",),
         ),
         # Les INTERRUPTEURS des process optionnels : ils sont le `toggle` de leur process, ils ne
         # périment rien.

@@ -140,6 +140,17 @@ class DefaultTranslatorTest(SimpleTestCase):
         self.assertFalse(out['ok'])
         local.assert_not_called()
 
+    def test_a_model_drawn_by_the_launch_keeps_the_local_fallback(self):
+        """2026-12-21 — the « Traduction » process passes the key its launch DREW under auto
+        (`translation_process.translator_for`): a drawn key, not a designated one, so `designated=False`
+        keeps the local fallback exactly as when the service draws it itself."""
+        with mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'refusé')), \
+                mock.patch.object(llm_utils, 'llm_chat', return_value=('Hello', None)) as local:
+            out = self._service(model='ilaas:gemma-4-31b', user=_User(),
+                                designated=False).translate('Bonjour', 'fr', 'en')
+        self.assertEqual(('Hello', translator.LOCAL_MODEL), (out['text'], out['model']))
+        local.assert_called_once()
+
     def test_the_narrow_api_leaves_the_choice_to_the_service(self):
         with mock.patch.object(translator.TranslatorService, 'translate',
                                return_value={'ok': True, 'text': 'Hello'}) as translate, \
