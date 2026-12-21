@@ -1259,6 +1259,21 @@ def _models_varied(pipeline, item) -> bool:
         return False
 
 
+def _await_variations(task, ctx, item, app_id, pipeline, error_field, model_key) -> bool:
+    """La source d'un plan d'essais lance ses variations (au premier appel du lancement) et CÈDE
+    comme une card de lot tant que l'une d'elles est en cours, sans worker tenu ; l'issue de la
+    dernière la réveille (`batch_plan._wake_source`) et elle reprend son plan. Rend vrai quand elle
+    a cédé — l'appelant rend la main."""
+    from wama.common.services import batch_plan
+    ctx.check_current(force=True)
+    waiting = batch_plan.await_variations(item, app_id, pipeline, ctx.launch)
+    if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
+                                         message=waiting, queue=_delivered_on(task)):
+        batch_plan.card_issue(item, app_id, 'yielded', model_key)
+        return True
+    return False
+
+
 def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, only=None,
                     again=False, resuming=False) -> list:
     """Les process que CE lancement joue : `[(nœud, clé de process, glu, spec|None)]`.
@@ -1550,6 +1565,14 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                         continues = issued = True
                         batch_plan.card_issue(item, app_id, 'yielded', model_key)
                         return
+                # La source d'un plan d'essais arrive à la FUSION (`ProcessSpec.fuses_variations`) :
+                # ses variations doivent avoir rendu avant qu'elle fusionne, puis joue l'aval sur la
+                # meilleure version (`ROUTE §10.6` 4.5). Même attente qu'après un plan sans fusion.
+                if awaiting and spec is not None and spec.key in pipeline.from_fusion():
+                    awaiting = False
+                    if _await_variations(task, ctx, item, app_id, pipeline, error_field, model_key):
+                        continues = issued = True
+                        return
                 share = spec.share if spec is not None else 1
                 # ── Le process sur SA file, avec SA VRAM, déclaré s'il tient la carte ────────
                 # Une glu sans déclaration (`spec` None) garde la règle d'avant : elle est
@@ -1670,16 +1693,11 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
             if awaiting:
-                # L'amont commun est rendu (sa dernière ligne refermée ci-dessus) : la source lance ses
-                # variations et CÈDE comme une card de lot, sans worker tenu ; l'issue de la dernière
-                # la réveille (`batch_plan._wake_source`) et elle reprend son plan ici.
+                # L'amont commun est rendu (sa dernière ligne refermée ci-dessus) et le pipeline ne
+                # fusionne rien : la source attend ses variations ici, à la fin de son plan.
                 node = None
-                ctx.check_current(force=True)
-                waiting = batch_plan.await_variations(item, app_id, pipeline, ctx.launch)
-                if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
-                                                     message=waiting, queue=_delivered_on(task)):
+                if _await_variations(task, ctx, item, app_id, pipeline, error_field, model_key):
                     continues = issued = True
-                    batch_plan.card_issue(item, app_id, 'yielded', model_key)
                     return
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_line_models = _line_models(res, ctx, spec, pipeline, resolved_key)

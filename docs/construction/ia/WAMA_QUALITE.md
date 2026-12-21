@@ -3169,6 +3169,57 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >   finit en succès sur son seul amont ; la bande des process de la source montre encore les étapes de
 >   ses variations sans ligne ; une coupe ou une piste posée sur la source et que la copie ne porterait
 >   pas changerait la photo — l'amont se rejouerait alors sur la variation (correct, mais pas prêté).
+> - **Palier 4 — la fusion, puis l'aval sur la meilleure version**, points 6-7 (« on enchaîne le palier 4,
+>   la fusion », Fabien, 2026-12-21) :
+>   - **Une règle du PIPELINE** : `ProcessSpec.fuses_variations` (un booléen, porté par le manifeste et
+>     le générateur — `pipeline_decl.process_specs`, `function_specs_gen`) déclare le process qui FUSIONNE
+>     les variations. Il FERME ce qui varie (`ROUTE §10.6` 4.5, l. 7058) : lui et son aval
+>     (`AppPipeline.from_fusion`) sont joués par la source, jamais par une variation, même quand ils
+>     dépendent d'un process qui varie (`batch_plan.variation_steps` les retire, `fuses_here` les écarte
+>     de `takes_place`, `still_counts` et `step_state` — une variation n'a plus de résumé ni de
+>     cohérence, sa bande les replie) ; il n'a lieu que sur une card dont des variations jouent une part
+>     du plan. La source attend ses variations à la FRONTIÈRE de la fusion (squelette :
+>     `_await_variations`, la même cession qu'au palier 3), et non plus après tout son plan ; réveillée,
+>     elle fusionne puis joue l'aval. Sans process de fusion, rien ne change (le palier 3 tient).
+>   - **Ses membres** : les variations ACTIVES de son lot (`batch_plan.variations_of`, l'activation du lot,
+>     `card_activity` — décision Q1 du 21/12) et RÉUSSIES ; la moins isolée d'abord
+>     (`result_evaluation.batch_agreement`, M6) ; celle qui diverge trop est ÉCARTÉE, pas désactivée
+>     (`batch_plan.fusion_members` → `wama_data/functions/fusion/versions.set_aside`, à **2 écarts-types**
+>     — MESURÉ sur les 34 lots réels du Transcriber dont au moins trois cards lisent la même entrée, contre
+>     le WER de leur référence : 2,0 est le plus petit seuil qui n'écarte aucune version de la meilleure
+>     moitié — 22 écartées dans 19 lots, toutes de la moins bonne moitié, 14 la pire de leur lot ; 1,5 en
+>     écartait une, 1,0 quatre ; écart-type de population, donc rien ne s'écarte sous six versions). Ses
+>     membres et ce qu'ils ont rendu entrent dans sa photo (`process_pipeline.MEMBERS_KEY`, comparé comme
+>     toute clé en `@`, `process_runs._watched_changed`) : une variation relancée ou désactivée PÉRIME la
+>     fusion, sans la réécrire.
+>   - **Le vote, commun et pur** (`wama_data/functions/fusion/versions.vote_timed_text`, à côté de
+>     `estimates`) : le découpage de la moins isolée fait les passages, ce qu'elle n'a pas entendu et que
+>     d'autres ont entendu en fait d'autres ; en face de chaque passage, le texte de chaque version
+>     (`divergence._facing_index`), groupé par accord (`divergence_texte` sous 0,15, le seuil « accord » de
+>     la bande). Statuts du point 7 : `agree`, `resolved` (majorité stricte), `conflict` (pas de majorité :
+>     la moins isolée est gardée), `untranscribed` (la majorité n'a rien transcrit là ; rien n'est gardé).
+>     Les champs propres au texte d'un segment (`words`, `confidence`) ne suivent pas un texte venu
+>     d'ailleurs. ⚠ Au grain du SEGMENT, pas du mot : l'alignement mot à mot (ROVER proprement dit) reste ⏳.
+>   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
+>     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` : la card porte la
+>     meilleure version (texte, segments, fichiers de sortie), `model_key` vide (la version d'aucun modèle) ;
+>     les alternatives deviennent des propositions (`text_proposals`, source `variation`, « Autre version » ;
+>     un passage non transcrit s'accroche au précédent) ; l'analyse entière (statut par passage, membres,
+>     écartées, isolements) est le fichier JSON de sa ligne (`output_ref`). Fonction déclarée
+>     `transcriber.best_version`, manifestes `pipeline` et `function` exportés. Aucune migration.
+>   - **Écart à la doc du 2026-12-08, assumé** : la marche du Reader y plaçait `composes_derived` sur
+>     `best_version` (« sa liste des lectures laissées de côté »). Non retenu : `card_activity.
+>     composing_setting` donnerait ce réglage à TOUTE card dérivée de la source — les extraits de segments
+>     du Transcriber compris —, et `composes_derived` dit des PARTIES qui jouent ensemble (la refusion des
+>     pistes), quand une fusion choisit entre des ALTERNATIVES (« juxtaposer ou empiler », plus bas).
+>     L'activation des variations reste celle du lot, sans réglage ni migration.
+>   - ⏳ Restes : la piste déclarée des statuts (`register_tracks`) et son dessin dans l'éditeur ; la
+>     meilleure version mesurée comme telle contre une référence (son `model_key` est vide) ; l'union de
+>     détections de l'Anonymizer (son option de la même étape) ; le select à choix multiple de
+>     `wama-params.js` ; la régénération de la jumelle `transcriber_01` et le manifeste `app` du Transcriber
+>     (bloqué par la décision sur `translategemma`) ; la bande de la source montre encore les étapes de ses
+>     variations ; une empreinte de membre disparue (`missing:`) périme la fusion, alors qu'elle ne périme
+>     pas un amont ordinaire.
 
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.

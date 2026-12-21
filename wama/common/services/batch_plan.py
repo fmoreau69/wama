@@ -870,14 +870,20 @@ def variation_steps(pipeline, item) -> set:
     """Les étapes que les VARIATIONS de `item` jouent à sa place : celles que la règle du lot fait
     varier (`varies_because`) quand les réglages que `item` tient en plusieurs valeurs diffèrent —
     le modèle de la card compris, quand c'est son sélecteur. Vide pour une card dont chaque réglage n'a
-    qu'une valeur."""
+    qu'une valeur.
+
+    La FUSION ferme ce qui varie (`ROUTE §10.6` 4.5, palier 4 du 2026-12-21) : un process qui fusionne
+    les variations (`ProcessSpec.fuses_variations`) et son aval (`AppPipeline.from_fusion`) sont joués
+    par la source, sur sa meilleure version — jamais par ses variations, même quand ils dépendent d'un
+    process qui varie."""
     from wama.common.utils.derived_cards import several_settings
     from wama.common.utils.detail_registry import DetailRegistry
     held = set(several_settings(item))
     if not held:
         return set()
     because = varies_because(pipeline, held, DetailRegistry.engine_field(pipeline.app) in held)
-    return {key for key, why in because.items() if why}
+    closed = pipeline.from_fusion()
+    return {key for key, why in because.items() if why and key not in closed}
 
 
 def await_variations(item, app_id: str, pipeline, launch: str) -> str:
@@ -960,6 +966,41 @@ def _wake_source(item, app_id: str) -> int:
             or await_variations(source, app_id, pipeline, launch)):
         return 0
     return _send_wake(app_id, source, launch, wake)
+
+
+def variations_of(source) -> list:
+    """Les VARIATIONS ACTIVES de `source` (rôle `variation:`, `derived_cards.role_kind`), dans
+    l'ordre de leur naissance — l'activation est celle du lot de la famille (`card_activity`) : une
+    variation désactivée n'est plus membre de la fusion. [] pour une card sans variation."""
+    from wama.common.services.card_activity import active_only
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    if not hasattr(type(source), 'derived_from') or getattr(source, 'pk', None) is None:
+        return []
+    cards = [card for card in type(source).objects.filter(derived_from=source).order_by('pk')
+             if role_kind(card.derived_role) == VARIATION]
+    return active_only(cards)
+
+
+def fusion_members(source, surface: str) -> dict:
+    """Ce que la FUSION de `source` lit (`WAMA_QUALITE §10.12.1` points 6-7, palier 4) : ses variations
+    actives RÉUSSIES, la moins isolée d'abord (`result_evaluation.batch_agreement`, M6 — la médiane de
+    ses désaccords deux à deux), moins celles qui divergent trop (`wama_data.functions.fusion.versions.
+    set_aside` : au-delà de 2 écarts-types, mesuré). Écarter n'est pas désactiver : l'écartée reste
+    active et lisible, son texte reste une alternative. Rend `{'kept': [cards], 'set_aside': [cards],
+    'isolation': {pk: isolement}, 'missing': [cards actives sans résultat]}`."""
+    from wama.common.services.result_evaluation import batch_agreement
+    from wama_data.functions.fusion.versions import set_aside
+    active = variations_of(source)
+    done = [card for card in active if card.status == 'SUCCESS']
+    agreement = batch_agreement(surface, done) or {}
+    isolation = {engine['pk']: engine['isolation'] for group in agreement.get('groups') or ()
+                 for engine in group['engines']}
+    aside = set_aside(isolation)
+    kept = sorted((card for card in done if card.pk not in aside),
+                  key=lambda card: (isolation.get(card.pk) is None, isolation.get(card.pk) or 0,
+                                    card.pk))
+    return {'kept': kept, 'set_aside': [card for card in done if card.pk in aside],
+            'isolation': isolation, 'missing': [card for card in active if card not in done]}
 
 
 def stop_variations(source, **stop) -> int:

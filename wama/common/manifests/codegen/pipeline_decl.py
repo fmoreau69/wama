@@ -156,6 +156,8 @@ def process_specs(pipeline: dict) -> list:
             # Les réglages qui varient dans le temps et comment le process les honore (2026-12-06).
             'over_time': (dict(declared.get('over_time'))
                           if isinstance(declared.get('over_time'), dict) else {}),
+            # Le process fusionne les variations de la card (2026-12-21).
+            'fuses_variations': bool(declared.get('fuses_variations')),
         })
     return out
 

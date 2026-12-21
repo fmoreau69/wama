@@ -151,6 +151,19 @@ register(FunctionSpec(
     outputs=[PortSpec('transcript', 'document', description="La transcription, par locuteur.")]))
 
 register(FunctionSpec(
+    key='transcriber.best_version', name='Transcriber — meilleure version',
+    description="Fusionne les transcriptions des variations de la card (plan d'essais : plusieurs "
+                "modèles, avec ou sans prétraitement) en une meilleure version : vote passage par "
+                "passage, la moins isolée faisant le découpage ; la variation qui diverge trop est "
+                "écartée. Chaque passage dit son accord (accord, tranché, conflit, non transcrit), et "
+                "ce que les autres versions y ont entendu devient une proposition.",
+    category=FC.ENRICHER, binding=Binding.APP, app=_APP, impl=_IMPL,
+    tags=['text', 'speech', 'fusion'],
+    inputs=[PortSpec('transcript', 'document', cardinality='many',
+                     description="Les transcriptions des variations actives.")],
+    outputs=[PortSpec('transcript', 'document', description="La meilleure version.")]))
+
+register(FunctionSpec(
     key='transcriber.summarize', name='Transcriber — résumer',
     description="Résume la transcription : résumé structuré (points clés, actions) ou "
                 "compte-rendu de réunion, selon le réglage de la card.",
@@ -237,19 +250,27 @@ PIPELINE = register_app_pipeline(_APP, (
                 applies=_diarize_applies, gpu=True, share=1, eta='transcriber.workers:diarize_eta',
                 result=f'{_DOCUMENTS}:diarization_segments', result_format='segments',
                 cut_inputs=('work_audio',)),
+    # La MEILLEURE VERSION (2026-12-21, marche 7 palier 4, `WAMA_QUALITE §10.12.1` points 6-7) : sur
+    # une card qui tient un réglage en plusieurs valeurs, ses variations transcrivent, elle fusionne
+    # leurs transcriptions (`fuses_variations` : n'a lieu que sur elle ; elle et son aval ne sont
+    # jamais joués par une variation). Après les locuteurs : chaque version arrive attribuée.
+    ProcessSpec('best_version', label='Meilleure version', depends_on=('transcribe', 'diarize'),
+                fuses_variations=True, share=1, result=f'{_DOCUMENTS}:transcription_text'),
     # Résumé et cohérence lisent le texte ET ses locuteurs (le compte-rendu de réunion les cite,
     # la cohérence par segment s'écrit sur les segments que la diarisation réécrit). `gpu` : un
     # modèle de langage (Ollama hôte, sur la carte), que la file GPU sérialise (`ProcessSpec.gpu`).
-    ProcessSpec('summarize', label='Résumé', depends_on=('transcribe', 'import', 'diarize'),
+    # Sur la source d'un plan d'essais, ils lisent la meilleure version (`best_version`).
+    ProcessSpec('summarize', label='Résumé',
+                depends_on=('transcribe', 'import', 'diarize', 'best_version'),
                 degree=OPTIONAL, toggle='generate_summary', gpu=True, share=1,
                 eta='transcriber.workers:summarize_eta', result=f'{_DOCUMENTS}:summary_text',
                 result_format='markdown'),
     ProcessSpec('coherence', label='Cohérence',
-                depends_on=('transcribe', 'import', 'align', 'diarize'),
+                depends_on=('transcribe', 'import', 'align', 'diarize', 'best_version'),
                 degree=OPTIONAL, toggle='verify_coherence', gpu=True, share=1,
                 eta='transcriber.workers:coherence_eta', result=f'{_DOCUMENTS}:coherence_report',
                 result_format='coherence'),
 ), label='Transcriber — nivellement, débruitage, transcription ou import, alignement, '
-         'locuteurs, résumé, cohérence',
+         'locuteurs, meilleure version, résumé, cohérence',
    source_ref='transcriber.function_specs:PIPELINE',
    model_of=lambda t: _requested_model(t))

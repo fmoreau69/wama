@@ -1,0 +1,55 @@
+{
+  "body": {
+    "app": "transcriber",
+    "binding": "app",
+    "category": "enricher",
+    "cost": {},
+    "impl": "transcriber.workers:transcribe",
+    "inputs": [
+      {
+        "cardinality": "many",
+        "data_type": "document",
+        "description": "Les transcriptions des variations actives.",
+        "group": "travail",
+        "key": "transcript",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "transcriber.best_version",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "La meilleure version.",
+        "key": "transcript",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "text",
+      "speech",
+      "fusion"
+    ]
+  },
+  "description": "Fusionne les transcriptions des variations de la card (plan d'essais : plusieurs modèles, avec ou sans prétraitement) en une meilleure version : vote passage par passage, la moins isolée faisant le découpage ; la variation qui diverge trop est écartée. Chaque passage dit son accord (accord, tranché, conflit, non transcrit), et ce que les autres versions y ont entendu devient une proposition.",
+  "key": "transcriber.best_version",
+  "manifest_kind": "function",
+  "name": "Transcriber — meilleure version",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:transcriber.best_version",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "media"
+}

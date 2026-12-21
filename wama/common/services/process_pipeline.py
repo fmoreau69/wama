@@ -63,6 +63,10 @@ CUT_KEY = '@cut'
 #: honore (`ProcessSpec.over_time`, `ROUTE §10.7.15` ①) : `{réglage: images clés}` — elles vivent
 #: dans la table commune des pistes (`services/setting_tracks`), pas dans un champ de l'élément.
 TRACKS_KEY = '@tracks'
+#: Clé de la photo d'un process qui FUSIONNE les variations de la card (`ProcessSpec.fuses_variations`,
+#: `WAMA_QUALITE §10.12.1` point 7) : `{variation: {amont: empreinte}}` — ses MEMBRES (les variations
+#: actives) et ce qu'ils ont rendu. Une variation relancée, corrigée ou désactivée PÉRIME la fusion.
+MEMBERS_KEY = '@members'
 
 #: Les formes du résultat lisible d'un process (`ProcessSpec.result_format`) : '' = texte brut.
 RESULT_FORMATS = ('', 'markdown', 'coherence', 'segments', 'timed_words')
@@ -393,6 +397,20 @@ class ProcessSpec:
                   réglable d'avance comme tout réglage (Studio, assistant, lot), écrit par la
                   désactivation d'une card, lu par la glu ; il périme le process comme tout
                   réglage qu'il surveille. '' : le process ne compose rien.
+      fuses_variations  le process FUSIONNE les résultats des VARIATIONS de la card — la source
+                  d'un plan d'essais (`WAMA_QUALITE §10.12.1` points 6-7, 2026-12-21) : sa meilleure
+                  version. Il FERME ce qui varie : lui et son aval sont joués par la source, sur la
+                  meilleure version, jamais par une variation (`batch_plan.variation_steps`,
+                  `ROUTE §10.6` 4.5 : « la fusion se place après le dernier process qui varie ; ce
+                  qui la suit tourne une fois, sur la source »). Il n'a lieu que sur une card dont
+                  des variations jouent une part du plan ; ses membres sont les variations ACTIVES
+                  de son lot (`card_activity` : l'activation portée par le lot), et leurs sorties
+                  entrent dans sa photo (`MEMBERS_KEY`) — une variation relancée ou désactivée le
+                  périme. Ce qu'il fusionne, et comment (vote horodaté d'un texte, union de
+                  détections), est la glu de l'app, sur les fonctions communes de
+                  `wama_data/functions/fusion`. Distinct de `composes_derived`, qui mêle des PARTIES
+                  (les pistes d'un morceau, tout joue ensemble) : ici des ALTERNATIVES, une seule
+                  retenue par passage (`WAMA_QUALITE §10.12.1`, « juxtaposer ou empiler »).
       over_time   les réglages QUI VARIENT DANS LE TEMPS que le process honore, et comment —
                   `{nom du réglage: 'frame' | 'slices'}` (`setting_tracks.HONOURS`, 2026-12-06,
                   `ROUTE §10.7.15` ①) : image par image, ou par TRANCHES jouées chacune avec sa
@@ -433,6 +451,7 @@ class ProcessSpec:
     cut_inputs: tuple = ()
     composes_derived: str = ''
     over_time: object = None
+    fuses_variations: bool = False
 
 
 def output_fingerprint(ref: str) -> str:
@@ -569,7 +588,7 @@ def item_zone(app: str, item) -> dict:
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
                 'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs',
-                'composes_derived', 'over_time')
+                'composes_derived', 'over_time', 'fuses_variations')
 
 
 class AppPipeline:
@@ -953,7 +972,9 @@ class AppPipeline:
                              **({'composes_derived': spec.composes_derived}
                                 if spec.composes_derived else {}),
                              # 2026-12-06 : écrit seulement quand il est posé (ajout pur).
-                             **({'over_time': dict(spec.over_time)} if spec.over_time else {})}}
+                             **({'over_time': dict(spec.over_time)} if spec.over_time else {}),
+                             # 2026-12-21 : écrit seulement quand il est posé (ajout pur).
+                             **({'fuses_variations': True} if spec.fuses_variations else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]
@@ -1210,7 +1231,27 @@ class AppPipeline:
         tracks = self.tracks_of(spec, item)
         if tracks:
             taken[TRACKS_KEY] = tracks
+        # Les MEMBRES d'une fusion (2026-12-21) : ses variations actives et ce qu'elles ont rendu.
+        members = self.members_of(spec, item)
+        if members:
+            taken[MEMBERS_KEY] = members
         return taken
+
+    def members_of(self, spec: ProcessSpec, item) -> dict:
+        """`{variation: {amont: empreinte}}` des variations ACTIVES de la card (`batch_plan.
+        variations_of`) pour un process qui les fusionne (`fuses_variations`) — l'empreinte de ce que
+        chacune a rendu pour les amonts que le process lit (`read_upstreams`). {} pour un autre
+        process, ou une card sans variations (rien n'est lu)."""
+        if not spec.fuses_variations or not self.played_by_variations(item):
+            return {}
+        from wama.common.services.batch_plan import variations_of
+        out = {}
+        for card in variations_of(item):
+            rows = self.rows(card)
+            out[str(card.pk)] = {key: _fingerprint_of(rows[key])
+                                 for key in self.read_upstreams(spec, card)
+                                 if key in rows and rows[key].status == JOB_SUCCESS}
+        return out
 
     def tracks_of(self, spec: ProcessSpec, item) -> dict:
         """`{réglage: images clés}` des réglages que le process honore dans le temps
@@ -1400,7 +1441,34 @@ class AppPipeline:
         `extract_score`) pose la question de son rival ICI, pour qu'elle n'ait qu'une réponse."""
         return (self.switched_on(spec, item, model_key) and self.can_run(spec)
                 and self.applies(spec, item, model_key)
-                and not self.starved(spec, item, model_key))
+                and not self.starved(spec, item, model_key)
+                and self.fuses_here(spec, item))
+
+    def from_fusion(self) -> set:
+        """Les process qu'une source de plan d'essais joue sur sa MEILLEURE VERSION : chaque process
+        qui fusionne ses variations (`ProcessSpec.fuses_variations`) et tout son aval, de proche en
+        proche (`depends_on`). Vide pour un pipeline qui ne fusionne rien."""
+        reach = {spec.key for spec in self.specs if spec.fuses_variations}
+        grown = bool(reach)
+        while grown:
+            grown = False
+            for spec in self.specs:
+                if spec.key not in reach and reach.intersection(spec.depends_on):
+                    reach.add(spec.key)
+                    grown = True
+        return reach
+
+    def fuses_here(self, spec: ProcessSpec, item) -> bool:
+        """La règle de la FUSION sur le lieu d'un process (`ROUTE §10.6` 4.5 : « ce qui la suit tourne
+        une fois, sur la source, sur la meilleure version ») : une VARIATION ne joue ni la fusion ni son
+        aval (`from_fusion`) ; une étape qui fusionne (`fuses_variations`) n'a lieu que sur une card dont
+        des variations jouent une part du plan (`played_by_variations`). Toute autre étape, oui."""
+        if spec.fuses_variations and not self.played_by_variations(item):
+            return False
+        if spec.key in self.from_fusion():
+            from wama.common.utils.derived_cards import VARIATION, role_kind
+            return role_kind(getattr(item, 'derived_role', '')) != VARIATION
+        return True
 
     @staticmethod
     def model_serves(spec: ProcessSpec, model_key) -> bool:
@@ -1462,7 +1530,8 @@ class AppPipeline:
         redevenait périmé à chaque relecture (mesuré : `refresh` → {'render'} après la relance,
         card à jamais « périmée »). Le composer y était exposé (cover retiré après extraction),
         la préparation audio du transcriber l'aurait été à chaque nivellement décoché."""
-        if not self.switched_on(spec, item, model_key) or self.starved(spec, item, model_key):
+        if (not self.switched_on(spec, item, model_key) or self.starved(spec, item, model_key)
+                or not self.fuses_here(spec, item)):
             return False
         return model_key is None or self.applies(spec, item, model_key)
 
@@ -2024,7 +2093,9 @@ class AppPipeline:
         composée) — rien n'est replié à tort avant le tirage."""
         if spec.needs and model_key and not self.model_serves(spec, model_key):
             return 'na', self.REASONS['model']
-        if not self.applies(spec, item, model_key):
+        if not self.applies(spec, item, model_key) or not self.fuses_here(spec, item):
+            # `fuses_here` (2026-12-21) : la fusion hors d'une source de plan d'essais, et ce qui la
+            # suit sur une variation, sont sans objet pour la card.
             return 'na', self.REASONS['element']
         if spec.toggle and not self.switched_on(spec, item, model_key):
             return 'off', ''

@@ -942,3 +942,78 @@ class TheEstimateLineIsBootstrappedFromTheRunsTest(_Pipeline):
         stat = ModelRuntimeStat.objects.get(model_key=key)
         self.assertIsNotNone(stat.size_seconds_ema)
         self.assertNotIn(key, relearn_lines_from_runs(apply=False), 'a run counted twice')
+
+
+class TheBestVersionFusesTheVariationsTest(_Pipeline):
+    """Marche 7, palier 4 (2026-12-21, `WAMA_QUALITE §10.12.1` points 6-7) : the card that holds its
+    model in several values carries the BEST VERSION of what its variations transcribed — voted
+    passage by passage, the least isolated giving the cut ; what the others heard where it keeps
+    something else becomes a proposal (source `variation`) ; the analysis is the file of its line. The
+    process takes place on that card only, never on a variation, and summary and coherence follow it."""
+
+    VERSIONS = (('whisper:a', ['bonjour à tous', 'il est sorti hier']),
+                ('whisper:b', ['bonjour à tous', 'il est sorti hier']),
+                ('whisper:c', ['bonjour à tous', 'il est parti']))
+
+    def _variations(self):
+        from wama.common.utils.derived_cards import variation_role
+        Transcript.objects.filter(pk=self.item.pk).update(backend=[k for k, _ in self.VERSIONS])
+        self.item.refresh_from_db()
+        cards = []
+        for key, texts in self.VERSIONS:
+            card = Transcript(user=self.user, status='SUCCESS', backend=key, text=' '.join(texts),
+                              language='fr', derived_from=self.item,
+                              derived_role=variation_role(key, []),
+                              segments_json=[{'start_time': float(i), 'end_time': i + 1.0, 'text': text,
+                                              'speaker_id': f'SPEAKER_0{i}', 'words': [i]}
+                                             for i, text in enumerate(texts)])
+            card.audio.name = self.item.audio.name           # a variation shares the source's input
+            card.save()
+            cards.append(card)
+        return cards
+
+    def test_the_source_carries_the_voted_version_its_proposals_and_its_analysis(self):
+        import json
+        from types import SimpleNamespace
+        from django.conf import settings
+        from wama.common.services import text_proposals
+        cards = self._variations()
+        folder = os.path.join(settings.MEDIA_ROOT, 'best_version_test')
+        os.makedirs(folder, exist_ok=True)
+        place = os.path.join(folder, 'analysis.json')
+        ctx = SimpleNamespace(output_place=lambda *a, **k: ('best_version_test/analysis.json', place))
+        with mock.patch.object(workers, '_save_output_files'):
+            out = workers._best_version_step(self.item, ctx)
+        item = Transcript.objects.get(pk=self.item.pk)
+        self.assertEqual('bonjour à tous il est sorti hier', item.text)
+        self.assertEqual([('SPEAKER_00', 'bonjour à tous'), ('SPEAKER_01', 'il est sorti hier')],
+                         [(s['speaker_id'], s['text']) for s in item.segments_json])
+        self.assertEqual(('', ''), (item.model_key, item.used_backend), 'the version of no model')
+        rows = text_proposals.rows(item)
+        self.assertEqual([('variation', 'il est sorti hier', 'il est parti')],
+                         [(r['source'], r['passage'], r['replacement']) for r in rows])
+        with open(place, encoding='utf-8') as handle:
+            analysis = json.load(handle)
+        self.assertEqual({'agree': 1, 'resolved': 1, 'conflict': 0, 'untranscribed': 0},
+                         analysis['counts'])
+        self.assertEqual(sorted(str(c.pk) for c in cards), sorted(analysis['members']))
+        self.assertEqual('best_version_test/analysis.json', out['output_ref'])
+        self.assertIn('1 tranché(s)', out['label'])
+        # The process takes place on the source only ; summary and coherence follow it there.
+        keys = [s.key for s in PIPELINE.applicable(item)]
+        self.assertLess(keys.index('best_version'), keys.index('summarize'))
+        self.assertNotIn('best_version', [s.key for s in PIPELINE.applicable(cards[0])])
+        self.assertNotIn('summarize', [s.key for s in PIPELINE.applicable(cards[0])])
+
+    def test_a_turned_off_variation_is_no_member_and_makes_the_fusion_stale(self):
+        from wama.common.services.batch_plan import variations_of
+        cards = self._variations()
+        spec = PIPELINE.spec('best_version')
+        before = PIPELINE.snapshot(spec, self.item)
+        self.assertEqual(sorted(str(c.pk) for c in cards), sorted(before['@members']))
+        with mock.patch('wama.common.services.card_activity.inactive_ids',
+                        return_value={str(cards[2].pk)}):
+            self.assertEqual([c.pk for c in cards[:2]], [c.pk for c in variations_of(self.item)])
+            after = PIPELINE.snapshot(spec, self.item)
+        self.assertNotEqual(before['@members'], after['@members'])
+        self.assertTrue(process_runs._watched_changed(before, after), 'the fusion is stale')

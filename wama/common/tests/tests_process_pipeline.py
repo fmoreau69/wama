@@ -2420,6 +2420,61 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
         notify.assert_called_once()
 
+    def test_a_source_waits_for_its_variations_at_the_fusion_then_plays_what_follows_it(self):
+        """Marche 7, palier 4 (2026-12-21, `ROUTE §10.6` 4.5 : « la fusion se place après le dernier
+        process qui varie ; ce qui la suit tourne une fois, sur la source ») : a process that FUSES
+        the variations (`fuses_variations`) closes what varies — it and its downstream are the
+        source's, never a variation's, even when they depend on a varying step. The source plays
+        its common upstream, waits at the FRONTIER of the fusion (not after its whole plan), and,
+        woken, fuses then plays the rest."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import run_item_task
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('plan'), ProcessSpec('render', depends_on=('plan',)),
+            ProcessSpec('fuse', depends_on=('render',), fuses_variations=True),
+            ProcessSpec('report', depends_on=('render', 'fuse')),
+        ), label='Demo')
+        self.assertEqual({'fuse', 'report'}, self.pipeline.from_fusion())
+        task = _task()
+        task.name = 'wama.demo.process_item'
+        task.request.args, task.request.kwargs = [44], {'only': None}
+        item = self._element('source_fuses')
+        keys = ('plan', 'render', 'fuse', 'report')
+        processes = {key: (lambda key: lambda element, ctx: self.calls.append(key) or {})(key)
+                     for key in keys}
+        waiting = 'En attente dans le lot de ses variations : 0 sur 2 terminée(s)'
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(AppPipeline, 'played_by_variations', return_value={'render'}), \
+                mock.patch.object(batch_plan, 'await_variations',
+                                  side_effect=[waiting, '']) as handed, \
+                mock.patch('celery.current_app.send_task'), \
+                mock.patch('wama.common.utils.task_skeleton._notify') as notify:
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+            card = self.model.objects.get(pk=item.pk)
+            self.assertEqual(['plan'], self.calls, 'it waits BEFORE fusing')
+            self.assertEqual('AWAITING_RESOURCES', card.status)
+            self.assertEqual({'plan': JOB_SUCCESS, 'fuse': 'PENDING', 'report': 'PENDING'},
+                             self._states(card))
+            notify.assert_not_called()
+            task.request.retries = 1
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+        self.assertEqual(['plan', 'fuse', 'report'], self.calls, 'woken, it fuses then goes on')
+        self.assertEqual(2, handed.call_count)
+        card = self.model.objects.get(pk=item.pk)
+        self.assertEqual('SUCCESS', card.status)
+        notify.assert_called_once()
+        # Neither the fusion nor what follows it takes place on a VARIATION; the fusion takes place
+        # only on a card whose variations play a part of the plan.
+        from wama.common.utils.derived_cards import VARIATION_ROLE
+        card.derived_role = f'{VARIATION_ROLE}demo'
+        with mock.patch.object(AppPipeline, 'played_by_variations', return_value=set()):
+            self.assertEqual(['plan', 'render'], [s.key for s in self.pipeline.applicable(card)])
+            card.derived_role = ''
+            self.assertEqual(['plan', 'render', 'report'],
+                             [s.key for s in self.pipeline.applicable(card)])
+
     def test_a_wake_the_broker_rejects_is_sent_again_at_the_next_issue(self):
         """Revérification de la marche 3b (2026-12-13) : la cession n'est retirée de la mémoire du
         lancement qu'APRÈS l'envoi du réveil — un broker injoignable la laisse, et l'issue suivante
@@ -3397,6 +3452,9 @@ class VariationsOfACardTest(TestCase):
                 self.assertTrue(aside & {s.key for s in pipeline.specs
                                          if pipeline.employs_card_model(s)})
                 self.assertFalse(aside & {s.key for s in pipeline.steps_to_run(source)})
+                # Palier 4 : the fusion and what follows it are the source's, never a variation's.
+                fused = pipeline.from_fusion()
+                self.assertFalse(aside & fused)
                 common = next((s for s in pipeline.ordered() if s.key not in aside), None)
                 if common is not None:
                     process_runs.start(source, common.key, process_key=pipeline.function_key(common),
@@ -3415,6 +3473,7 @@ class VariationsOfACardTest(TestCase):
                                  sorted(launch_facts(app, source.pk, launch)[batch_plan.VARIATIONS]))
                 self.assertEqual({JOB_RUNNING}, {c.status for c in cards}, 'launched by the ▶')
                 self.assertEqual(set(), pipeline.played_by_variations(cards[0]))
+                self.assertFalse(fused & {s.key for s in pipeline.applicable(cards[0])})
                 if common is not None:
                     lent = ProcessRun.objects.get(**process_runs.address(cards[0]), node_id=common.key)
                     self.assertEqual(source.pk, lent.output_summary.get('lent_by'))

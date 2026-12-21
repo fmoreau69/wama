@@ -1606,12 +1606,14 @@ MECHANISMS = (
                          "juge l'attend. Mesuré le 2026-09-19 : 0 consommateur, bench compris"),
     Mechanism('text_proposals', "Propositions sur un texte, passage par passage",
               "Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple signalement) et "
-              "pourquoi (2026-12-04). Quatre producteurs : le contrôle de cohérence (tout le texte, par "
+              "pourquoi (2026-12-04). Cinq producteurs : le contrôle de cohérence (tout le texte, par "
               "tronçons), une seconde lecture indépendante (`changes`, ses désaccords triés par le modèle "
               "de langage de la card — `judged` sur `llm_utils.judge_readings`, juge indépendant du "
               "second lecteur, 2026-12-05), une consigne donnée dans la page (« raccourcis cette "
-              "section »), et la PROPAGATION d'une correction enregistrée là où le mot revient, dans le "
-              "texte et dans les cards du lot que son auteur peut corriger (`propagate`, 2026-12-05). "
+              "section »), la PROPAGATION d'une correction enregistrée là où le mot revient, dans le "
+              "texte et dans les cards du lot que son auteur peut corriger (`propagate`, 2026-12-05), "
+              "et ce que d'autres VARIATIONS d'un plan d'essais ont entendu là où la meilleure version "
+              "garde autre chose (source `variation`, 2026-12-21). "
               "La brique `text_proposals` d'une page d'édition les montre "
               "à côté du texte : accepter est un geste d'édition — annulable, enregistré dans la version "
               "corrigée, jamais dans le texte d'origine. Retrouvée par son passage quand le texte bouge "
@@ -3091,10 +3093,16 @@ MECHANISMS = (
               "en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` "
               "auquel la révision se rattache (`pass_detail`, `_counted_passes` : il lit aussi les "
               "révisions) ; une répétition restée sans issue reprend au chargement de la file "
-              "(`resume_repetitions`). ✅ marches 2, 3a, 3b "
+              "(`resume_repetitions`). Le PLAN D'ESSAIS (marche 7, 2026-12-21) : une card qui tient "
+              "un réglage en plusieurs valeurs joue l'amont commun, dérive ses VARIATIONS, leur prête "
+              "cet amont et les lance (`await_variations`), puis cède jusqu'à l'issue de la dernière "
+              "(`_wake_source`) ; le process qui les FUSIONNE (`ProcessSpec.fuses_variations`) ferme "
+              "ce qui varie — lui et son aval sont joués par la source (`variation_steps`), sur ses "
+              "membres actifs et réussis, la variation trop isolée écartée à 2 écarts-types "
+              "(`fusion_members`, `wama_data/functions/fusion/versions`). ✅ marches 2, 3a, 3b "
               "(2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot "
-              "répété) ; ⏳ le geste à l'écran (marche 6), le commun joué une fois sur la source "
-              "quand elle porte le lot",
+              "répété) ; 🔄 marche 7 (plan d'essais, paliers 1-4, 2026-12-21) ; ⏳ le geste à "
+              "l'écran (marche 6)",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
               depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',

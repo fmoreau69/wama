@@ -451,10 +451,13 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
         that tells the states of the derived cards a process composes (`composes_derived`,
         2026-12-02) : a twin without it would not offer « Désactiver » on its parts. And for the
         settings a process plays IN TIME (`over_time`, 2026-12-06) : a twin without them would
-        offer no keyframes, or play the card value under a track."""
+        offer no keyframes, or play the card value under a track. And for the process that FUSES
+        the variations of the card (`fuses_variations`, 2026-12-21) : a twin without it would let
+        each variation play the steps after the fusion, and its source never fuse."""
         from wama.common.manifests.codegen.function_specs_gen import render_function_specs
         from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
-        for field in ('domains', 'required_by_steps', 'cut_inputs', 'composes_derived', 'over_time'):
+        for field in ('domains', 'required_by_steps', 'cut_inputs', 'composes_derived', 'over_time',
+                      'fuses_variations'):
             measured = 0
             for app, manifest in self.manifests.items():
                 pipeline, _ = declared_pipeline(app)
@@ -470,7 +473,7 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
                     with self.subTest(field=field, app=app, process=spec['key']):
                         measured += bool(spec[field])
                         if spec[field]:
-                            written = (spec[field] if isinstance(spec[field], (str, dict))
+                            written = (spec[field] if isinstance(spec[field], (str, dict, bool))
                                        else tuple(spec[field]))
                             self.assertIn(f"{field}={written!r}", line)
                         else:

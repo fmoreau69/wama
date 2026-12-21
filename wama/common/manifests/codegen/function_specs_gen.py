@@ -240,6 +240,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # Les réglages qui VARIENT dans le temps et comment il les honore (2026-12-06).
         if s.get('over_time'):
             args.append(f"over_time={dict(s['over_time'])!r}")
+        # Le process fusionne les variations de la card (2026-12-21).
+        if s.get('fuses_variations'):
+            args.append('fuses_variations=True')
         lines.append(f"    ProcessSpec({', '.join(args)}),")
     model_kw = ', model_of=_requested_model' if model_field else ''
     lines += [f"), label={(pipeline.get('name') or app_key)!r},",

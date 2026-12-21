@@ -14,7 +14,9 @@ D'OÙ ELLES VIENNENT (`source`) :
   • `request`        une consigne donnée dans la page d'édition (« raccourcis cette section ») ;
   • `propagation`    une correction que l'utilisateur vient d'enregistrer, proposée là où le même
                      mot revient — ailleurs dans le texte et dans les autres cards du lot
-                     (`propagate`, 2026-12-05).
+                     (`propagate`, 2026-12-05) ;
+  • `variation`      ce que d'autres VARIATIONS d'un plan d'essais ont rendu d'un passage, là où la
+                     meilleure version en a retenu un autre (`WAMA_QUALITE §10.12.1` point 7, 2026-12-21).
 Un producteur REMPLACE ses propres propositions encore ouvertes, jamais celles d'un autre, ni celles
 que l'utilisateur a écartées.
 
@@ -38,7 +40,8 @@ import re
 
 #: Les producteurs, et leur nom affiché.
 SOURCES = {'coherence': 'Contrôle de cohérence', 'second_reading': 'Seconde lecture',
-           'request': 'Votre demande', 'propagation': 'Corrigé ailleurs'}
+           'request': 'Votre demande', 'propagation': 'Corrigé ailleurs',
+           'variation': 'Autre version'}
 SEVERITIES = ('warn', 'error')
 #: Une proposition plus longue que ceci n'est plus une correction : le producteur a dérivé.
 MAX_PASSAGE = 8000

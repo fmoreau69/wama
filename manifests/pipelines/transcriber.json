@@ -39,6 +39,16 @@
       },
       {
         "from": "transcribe",
+        "to": "best_version",
+        "to_port": null
+      },
+      {
+        "from": "diarize",
+        "to": "best_version",
+        "to_port": null
+      },
+      {
+        "from": "transcribe",
         "to": "summarize",
         "to_port": null
       },
@@ -49,6 +59,11 @@
       },
       {
         "from": "diarize",
+        "to": "summarize",
+        "to_port": null
+      },
+      {
+        "from": "best_version",
         "to": "summarize",
         "to_port": null
       },
@@ -69,6 +84,11 @@
       },
       {
         "from": "diarize",
+        "to": "coherence",
+        "to_port": null
+      },
+      {
+        "from": "best_version",
         "to": "coherence",
         "to_port": null
       }
@@ -207,6 +227,21 @@
       },
       {
         "app": null,
+        "function": "transcriber.best_version",
+        "id": "best_version",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "degree": "required",
+          "fuses_variations": true,
+          "gpu": false,
+          "label": "Meilleure version",
+          "result": "transcriber.utils.transcript_documents:transcription_text",
+          "watched": []
+        }
+      },
+      {
+        "app": null,
         "function": "transcriber.summarize",
         "id": "summarize",
         "kind": "function",
@@ -252,7 +287,7 @@
   "description": "Pipeline déclaré en code : chaque process est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "transcriber",
   "manifest_kind": "pipeline",
-  "name": "Transcriber — nivellement, débruitage, transcription ou import, alignement, locuteurs, résumé, cohérence (8 process)",
+  "name": "Transcriber — nivellement, débruitage, transcription ou import, alignement, locuteurs, meilleure version, résumé, cohérence (9 process)",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",
