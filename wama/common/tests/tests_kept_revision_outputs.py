@@ -914,7 +914,7 @@ class KeptVersionsInASurfaceTest(TestCase):
             page = SURFACES[f'{app}.versions_probe']
             from wama.common.surfaces import BrickSlot
             from dataclasses import replace
-            page = replace(page, slots=page.slots + (BrickSlot('versions', 'revision_history', 0, 10, 4, 4),))
+            page = replace(page, slots=page.slots + (BrickSlot('versions', 'card_versions', 0, 10, 4, 4),))
             self.assertEqual(['text'], [s.id for s in page.for_versions(False).slots],
                              'off : the page mounts no brick that serves the versions')
             self.assertEqual(['text', 'versions'], [s.id for s in page.for_versions(True).slots])

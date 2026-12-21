@@ -10,7 +10,7 @@ partition du composer (`composer/surfaces.py`), sans l'audio : une page lue n'a 
 
 `text` — le TEXTE lu (process `read`, mis en forme par `format`) : corrigé section par section
 (`text_sections`), à côté des modifications PROPOSÉES (`text_proposals`, 2026-12-04) ; la première
-lecture reste dans les versions (`revision_history`). La PAGE lue est à côté (`source_view`,
+lecture reste dans les versions (`card_versions`). La PAGE lue est à côté (`source_view`,
 2026-12-04) : deux lectures qui diffèrent se tranchent en regardant l'image. L'analyse qui le lit
 passe périmée (`analyze` surveille `result_text`) ; « Appliquer » la rejoue.
 """
@@ -42,8 +42,8 @@ register_surface(Surface(
     model='reader.ReadingItem',
     slots=(BrickSlot('score', 'score_view', 0, 0, 48, 14, {'title': 'Partition lue'}),
            BrickSlot('source', 'text_sections', 0, 14, 48, 6, {'title': 'Source ABC'}),
-           BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
-           BrickSlot('versions', 'revision_history', 0, 5, 1, 6, zone='panel')),
+           BrickSlot('actions', 'card_history', 0, 0, 1, 5, zone='panel'),
+           BrickSlot('versions', 'card_versions', 0, 5, 1, 6, zone='panel')),
     reads={},
     edits='score_file',
     available=_score_available,
@@ -55,9 +55,9 @@ register_surface(Surface(
     model='reader.ReadingItem',
     slots=(BrickSlot('source', 'source_view', 0, 0, 24, 20, {'title': 'Page lue'}),
            BrickSlot('text', 'text_sections', 24, 0, 24, 20, {'title': 'Texte lu'}),
-           BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
+           BrickSlot('actions', 'card_history', 0, 0, 1, 5, zone='panel'),
            BrickSlot('proposals', 'text_proposals', 0, 5, 1, 12, zone='panel'),
-           BrickSlot('versions', 'revision_history', 0, 17, 1, 4, zone='panel')),
+           BrickSlot('versions', 'card_versions', 0, 17, 1, 4, zone='panel')),
     reads={'source': 'input_file'},
     edits='result_text', validate=validate_text,
     reruns='analyze',

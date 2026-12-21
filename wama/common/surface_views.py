@@ -228,6 +228,8 @@ def surface_page(request, app: str, key: str, pk: int):
                       or found.opening_field(item)),
             'save_url': base + 'save/',
             'run_url': _url(f'{app}:start_process', pk, found.reruns) if found.reruns else '',
+            # Le libellé du process que le ▶ de la barre de la page rejoue (2026-12-21, ex-« Appliquer »).
+            'reruns_label': _process_label(item, found.reruns),
             **gesture_config(found, item, request.user),
             # L'HISTORIQUE de la card (étape 3, 2026-12-10) : Ctrl+Z de la page, une fois ses gestes
             # enregistrés, défait le dernier geste de la card — d'ici ou d'ailleurs.
@@ -259,6 +261,18 @@ def surface_page(request, app: str, key: str, pk: int):
         'scripts': [s for s in composed.scripts() if s not in page_scripts()],
         'styles': composed.styles(),
     })
+
+
+def _process_label(item, key: str) -> str:
+    """Le libellé court d'un process de la card (`ProcessSpec.label`), sa clé à défaut ; '' sans process."""
+    if not key:
+        return ''
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(item)
+    try:
+        return (pipeline.spec(key).label or key) if pipeline is not None else key
+    except KeyError:
+        return key
 
 
 def _history_url(found, item, user) -> str:

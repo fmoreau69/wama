@@ -3539,7 +3539,6 @@
           "context.facts",
           "edit_state"
         ],
-        "autosave": true,
         "available": "wama.transcriber.surfaces._available",
         "columns": 48,
         "documents": [
@@ -3637,7 +3636,7 @@
             "zone": "grid"
           },
           {
-            "brick": "surface_actions",
+            "brick": "card_history",
             "h": 6,
             "id": "actions",
             "options": {},

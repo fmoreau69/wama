@@ -248,10 +248,12 @@ def counts(card, version: int = 0) -> dict:
 
 
 def step(card, *, redo: bool = False, target: str = None, count: int = 1, every: bool = False,
-         user=None, confirm: bool = False, version: int = 0) -> dict:
+         user=None, confirm: bool = False, version: int = 0, beyond: int = None) -> dict:
     """DÉFAIRE (ou, `redo`, RÉTABLIR) — sur toute la card, ou sur la seule cible `target` : `count`
     gestes, ou tous (`every`). Défaire prend le geste fait le plus récemment (fait ou rétabli),
     rétablir le geste défait le plus récemment. Chaque cible touchée est reconstruite une fois.
+    `beyond` (le rang `seq` d'un geste, `go_to`) : défaire ne prend que les gestes faits APRÈS lui,
+    rétablir que les gestes défaits jusqu'à lui compris.
     Lève `EditRefused` (rien à faire, table absente) ou `NeedsConfirm` (un geste d'un autre
     compte, sans `confirm`), sans rien avoir changé. Rend `{'action', 'count', 'targets', 'counts'}`."""
     from django.db import transaction
@@ -277,6 +279,8 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
         rows = _rows(card, version).filter(state=wanted)
         if target:
             rows = rows.filter(target=target)
+        if beyond is not None:
+            rows = rows.filter(seq__lte=beyond) if redo else rows.filter(seq__gt=beyond)
         rows = rows.select_related('user').order_by('-acted')
         picked = list(rows if every else rows[:max(1, int(count or 1))])
         if not picked:
@@ -331,6 +335,40 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
             surface_views.write_edited(found, card, field, value, user, record=False)
     return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
             'counts': counts(card, version), 'settled': rewritten_fields}
+
+
+def go_to(card, seq: int, *, user=None, confirm: bool = False, version: int = 0) -> dict:
+    """Le CLIC SUR UNE LIGNE de la liste — le fonctionnement habituel des historiques des logiciels
+    audiovisuels (Fabien, 2026-12-21) : la card revient à l'état juste APRÈS le geste `seq`. Les gestes
+    faits après lui se défont, les gestes défaits jusqu'à lui se rétablissent ; un geste figé reste ce
+    qu'il est. Les gestes d'un autre compte se confirment d'abord, avant que rien ne change
+    (`NeedsConfirm`). Rien à faire (la card y est déjà) : `EditRefused`. Rend `{'action': 'to', 'seq',
+    'undone', 'redone', 'targets', 'counts'}`."""
+    from wama.common.models import CardGesture
+    if not ready():
+        raise _refused("L'historique des cards attend la relance de WAMA (migration `common/0066`).")
+    seq = int(seq)
+    rows = _rows(card, version)
+    if not rows.filter(seq=seq).exists():
+        raise _refused(f"Aucun geste n° {seq} sur cette card.")
+    later = rows.filter(state=CardGesture.DONE, seq__gt=seq)
+    earlier = rows.filter(state=CardGesture.UNDONE, seq__lte=seq)
+    if not later.exists() and not earlier.exists():
+        raise _refused("La card est déjà à cet état.")
+    me = getattr(_user(user), 'pk', None)
+    others = sorted({row.user.username for row in (later | earlier).select_related('user')
+                     if row.user_id and row.user_id != me})
+    if others and not confirm:
+        raise NeedsConfirm(f"Revenir sur des gestes de {', '.join(others)} ?", others)
+    undone = redone = None
+    if later.exists():
+        undone = step(card, every=True, user=user, confirm=True, version=version, beyond=seq)
+    if earlier.exists():
+        redone = step(card, redo=True, every=True, user=user, confirm=True, version=version, beyond=seq)
+    touched = list(dict.fromkeys([*(undone or {}).get('targets', ()), *(redone or {}).get('targets', ())]))
+    return {'action': 'to', 'seq': seq, 'undone': (undone or {}).get('count', 0),
+            'redone': (redone or {}).get('count', 0), 'targets': touched, 'counts': counts(card, version),
+            'settled': [*(undone or {}).get('settled', ()), *(redone or {}).get('settled', ())]}
 
 
 def _settle_rewritten(card, version: int = 0) -> list:

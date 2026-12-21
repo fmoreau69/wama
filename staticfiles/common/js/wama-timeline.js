@@ -1955,9 +1955,9 @@
 
     global.WamaTimeline = {
         mount: mount,
-        // Les icônes de l'HISTORIQUE, déclarées ici une fois : la brique « Actions » d'une page
-        // d'édition les reprend (2026-12-10).
-        HISTORY_ICONS: HISTORY_ICONS,
+        // Les icônes de l'HISTORIQUE, déclarées ici une fois, et le pas de « plusieurs » : la brique
+        // « Historique » (`card_history`) les reprend (2026-12-10, 2026-12-21).
+        HISTORY_ICONS: HISTORY_ICONS, STEP_MANY: STEP_MANY,
         // Le calcul des pistes, sans page (`tests_surfaces`) :
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,

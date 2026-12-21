@@ -576,11 +576,11 @@ class TheSurfacesOfAnExistingAppAreExtractedTest(_Rendered):
         import copy
         from wama.common.manifests.codegen.surfaces_gen import render_surfaces
         manifest = copy.deepcopy(self.manifests['reader'])
-        _surface(manifest, 'score').update(texts=['rendered'], autosave=True,
+        _surface(manifest, 'score').update(texts=['rendered'], finish='Terminer',
                                            routes={'retime': 'retime_segments'})
         source, reason = render_surfaces(manifest)
         self.assertIsNone(reason)
-        for expected in ("texts=('rendered',)", 'autosave=True', "routes={'retime': 'retime_segments'}"):
+        for expected in ("texts=('rendered',)", "finish='Terminer'", "routes={'retime': 'retime_segments'}"):
             self.assertIn(expected, source)
 
     def test_what_the_template_does_not_render_is_refused_with_its_reason(self):

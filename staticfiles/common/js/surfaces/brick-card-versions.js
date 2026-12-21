@@ -1,6 +1,8 @@
 /**
- * Brique `revision_history` — les VERSIONS gardées du fichier édité (chantier SURFACES,
- * 2026-10-13 ; marche 8a, `WAMA_COLLABORATION §7.2` restes 2-3, 1ʳᵉ surface : le fond du Writer).
+ * Brique `card_versions` — les VERSIONS gardées de la card (chantier SURFACES, 2026-10-13 ; marche
+ * 8a, `WAMA_COLLABORATION §7.2` restes 2-3, 1ʳᵉ surface : le fond du Writer). Nommée
+ * `revision_history` jusqu'au 2026-12-21 (Fabien : le nom faisait penser à l'historique, pas aux
+ * versions).
  *
  * Universelle : elle liste les VERSIONS gardées de l'élément (`…/revisions/`), la plus récente
  * d'abord — quand, par qui —, et « Reprendre » charge le texte gardé dans la page. Un champ de
@@ -11,8 +13,8 @@
  *
  * Reprendre n'est PAS un retour en arrière destructif (§7.1 : « restaurer ne détruit rien ») :
  * c'est un geste d'édition comme une frappe — `ctx.edit()`, donc un cran de l'historique commun
- * (Ctrl+Z l'annule) —, et c'est l'enregistrement qui en fait une révision NOUVELLE. Les versions
- * plus récentes restent dans la liste.
+ * (Ctrl+Z l'annule), qui part en base comme tout geste. Les versions plus récentes restent dans la
+ * liste.
  *
  * Elle suit le champ ÉDITÉ (2026-10-22, `ctx.target()` — la partition complète du composer a ses
  * propres copies) : la liste se relit quand la page en change (`target`).
@@ -113,7 +115,7 @@
             fetch(url + n + '/' + query(), { credentials: 'same-origin' }).then(App.jsonOrExplain).then(function (res) {
                 if (res.error) throw new Error(res.error);
                 ctx.edit(function () { return res.value; });
-                ctx.status('Version ' + n + ' reprise — « Enregistrer » en fait une révision nouvelle', 'dirty');
+                ctx.status('Version ' + n + ' reprise — Ctrl+Z l’annule', 'dirty');
             }).catch(function (e2) {
                 ctx.status('Version ' + n + ' illisible : ' + e2.message, 'error');
             }).then(function () { btn.disabled = false; });
@@ -131,10 +133,10 @@
         });
         load();
         return {
-            help: 'Versions : « Reprendre » charge une version dans la page (Ctrl+Z l’annule) ; ' +
-                  '« Enregistrer » en fait une révision nouvelle, sans rien effacer.',
+            help: 'Versions : « Reprendre » charge une version dans la page, comme un geste — ' +
+                  'Ctrl+Z l’annule, rien n’est effacé.',
         };
     }
 
-    global.WamaSurface.registerBrick('revision_history', { title: 'Versions', mount: mount });
+    global.WamaSurface.registerBrick('card_versions', { title: 'Versions', mount: mount });
 })(window);

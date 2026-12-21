@@ -1254,7 +1254,7 @@ def add_page_brick(user, page: str, brick: str) -> dict:
 
     Args:
         page:  the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
-        brick: the brick key ('entry_card', 'media_timeline', 'revision_history'…) or the id of a
+        brick: the brick key ('entry_card', 'media_timeline', 'card_versions'…) or the id of a
                removed panel (get_page_bricks, "removed").
 
     Returns:
@@ -5434,12 +5434,15 @@ def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) 
 
 @tool_effect(WRITE)
 def undo_item_gestures(user, app: str, pk: int, redo: bool = False, track: str = '',
-                       count: int = 1, every: bool = False, confirm: bool = False) -> dict:
+                       count: int = 1, every: bool = False, confirm: bool = False,
+                       to_gesture: int = 0) -> dict:
     """
     UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
     the last gesture in time on the whole item (what Ctrl+Z / Ctrl+Y do); with `track`, the last
     gesture of that track only (the other tracks keep theirs). Nothing is lost: an undone gesture
     can be redone, until a NEW gesture is made on the same track. Read `get_item_history` first.
+    With `to_gesture`, go back to the state right AFTER that gesture, as a click on a line of the
+    history list does: the gestures made after it are undone, the undone ones up to it redone.
 
     Args:
         app:     app id the item belongs to.
@@ -5450,10 +5453,12 @@ def undo_item_gestures(user, app: str, pk: int, redo: bool = False, track: str =
         every:   all of them (on the track, or on the whole item).
         confirm: required true when a gesture to undo or redo was made by ANOTHER account (an item
                  shared in collaboration).
+        to_gesture: the `seq` of a gesture, as `get_item_history` gives it (optional) — the other
+                 arguments are then ignored.
 
     Returns:
         {"app","id","action","count","targets": tracks rebuilt,"counts":{track: {"undo","redo"}}}
-        or {"error"}
+        — with `to_gesture`, {"action": "to","seq","undone","redone","targets","counts"} — or {"error"}
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -5463,9 +5468,12 @@ def undo_item_gestures(user, app: str, pk: int, redo: bool = False, track: str =
     from wama.common.services import card_history
     from wama.common.utils.media_marks import EditRefused
     try:
-        done = card_history.step(item, redo=bool(redo), target=str(track or ''),
-                                 count=max(1, int(count or 1)), every=bool(every), user=user,
-                                 confirm=bool(confirm))
+        if to_gesture:
+            done = card_history.go_to(item, int(to_gesture), user=user, confirm=bool(confirm))
+        else:
+            done = card_history.step(item, redo=bool(redo), target=str(track or ''),
+                                     count=max(1, int(count or 1)), every=bool(every), user=user,
+                                     confirm=bool(confirm))
     except card_history.NeedsConfirm as asking:
         return _unconfirmed(str(asking), app=app, id=pk, track=track)
     except (EditRefused, ValueError) as refused:

@@ -423,7 +423,7 @@ def _on_layout_witness(gestures, page_hook=None, pick=None, missing=''):
 
     surfaces, _refused = _witness_surfaces()
     candidates = [s for s in surfaces if (pick(s) if pick else
-                                          any(slot.brick == 'surface_actions' for slot in s.slots))]
+                                          any(slot.brick == 'card_history' for slot in s.slots))]
     if not candidates:
         raise SkipScenario(missing or "aucune surface témoin ne porte le panneau Actions")
     surface = sorted(candidates, key=lambda s: s.id)[0]
@@ -709,7 +709,7 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict((kept.get('slots') or {}).get(moved_id) == dict(target, sized=True) and not kept.get('frozen'),
                 f"panneau agrandi → gardé au serveur, sa hauteur réglée à la main ({kept})")
 
-        to_panel = next(s.id for s in surface.slots if s.brick == 'surface_actions')
+        to_panel = next(s.id for s in surface.slots if s.brick == 'card_history')
         moved = page.evaluate(_TO_PANEL_JS, [to_panel, declared[to_panel]['h']])
         kept = settle() or {}
         in_panel = (kept.get('slots') or {}).get(to_panel) or {}
@@ -3034,8 +3034,13 @@ def _axis_gestures(context, token, surface, pk, verdict, reverse, page_hook=None
             rows = lambda: page.locator('.wama-revision-row').count()
 
             def save():
-                page.locator('.wama-brick-actions [data-act="save"]').first.click()
-                page.wait_for_timeout(1500)
+                # Plus de bouton « Enregistrer » (2026-12-21) : chaque geste part en base après une
+                # pause — on attend que la page ait fini d'enregistrer.
+                page.wait_for_timeout(1000)
+                page.wait_for_function(
+                    "() => !document.querySelector('.wama-surface-status[data-kind=\"dirty\"]')",
+                    timeout=15000)
+                page.wait_for_timeout(500)
 
             before = rows()
             save()                                 # version 1 : un objet retiré sur l'image `early`

@@ -118,9 +118,9 @@ register_surface(Surface(
     model='anonymizer.Media',
     slots=(BrickSlot('image', 'image_boxes', 0, 0, 36, 14),
            BrickSlot('objects', 'object_list', 36, 0, 12, 5),
-           BrickSlot('actions', 'surface_actions', 36, 9, 12, 5),
+           BrickSlot('actions', 'card_history', 36, 9, 12, 5),
            # Les VERSIONS des corrections (2026-11-16) : chaque enregistrement en garde une.
-           BrickSlot('versions', 'revision_history', 36, 14, 12, 5),
+           BrickSlot('versions', 'card_versions', 36, 14, 12, 5),
            # Un objet NON détecté, désigné d'un clic : segmenté, proposé, accepté ou refusé — AU-DESSUS des
            # versions (2026-12-04 : en bas de page, hors de vue, Fabien ne trouvait pas le geste).
            BrickSlot('tracking', 'object_tracking', 36, 5, 12, 4, _tracking_options()),
@@ -154,8 +154,8 @@ register_surface(Surface(
                      {'media': False, 'jump': 5, 'step': True, 'position': True, 'volume': True,
                       'remember': True}),
            BrickSlot('objects', 'object_list', 36, 0, 12, 5),
-           BrickSlot('actions', 'surface_actions', 36, 9, 12, 5),
-           BrickSlot('versions', 'revision_history', 36, 14, 12, 5),
+           BrickSlot('actions', 'card_history', 36, 9, 12, 5),
+           BrickSlot('versions', 'card_versions', 36, 14, 12, 5),
            # Un objet NON détecté, désigné d'un clic : suivi sur toute la séquence, proposé.
            BrickSlot('tracking', 'object_tracking', 36, 5, 12, 4, _tracking_options(', sur toute la séquence')),
            SETTINGS_SLOT),

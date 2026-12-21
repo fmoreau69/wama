@@ -1378,6 +1378,38 @@ class CardHistoryTest(TestCase):
         self.assertEqual(2, self._history({'action': 'redo', 'every': True}).json()['count'])
         self.assertEqual((2, 1), (self._count(self.first), self._count(self.second)))
 
+    def test_a_click_on_a_line_brings_the_card_right_after_that_gesture(self):
+        """2026-12-21, Fabien : « le fonctionnement habituel des historiques de logiciels
+        audiovisuels, rien de plus » — the card goes back to the state right AFTER the gesture clicked
+        (`card_history.go_to`) : the later gestures are undone, the undone ones up to it redone."""
+        from wama import tool_api as T
+        self._add(self.first, 1)
+        self._add(self.second, 2)
+        self._add(self.first, 3)
+        a, b, c = reversed([e['seq'] for e in self._history().json()['entries']])
+        went = self._history({'action': 'to', 'seq': a}).json()
+        self.assertEqual(('to', 2, 0), (went['action'], went['undone'], went['redone']), went)
+        self.assertEqual((1, 0), (self._count(self.first), self._count(self.second)))
+        went = self._history({'action': 'to', 'seq': c}).json()
+        self.assertEqual((0, 2), (went['undone'], went['redone']), went)
+        self.assertEqual((2, 1), (self._count(self.first), self._count(self.second)))
+        said = self._history({'action': 'to', 'seq': c})
+        self.assertEqual(400, said.status_code)
+        self.assertIn('déjà', said.json()['error'])
+        # Both ways at once : the middle one undone alone (on its track), then clicked — it comes
+        # back, the later one goes.
+        self._history({'action': 'undo', 'target': self.second})
+        went = self._history({'action': 'to', 'seq': b}).json()
+        self.assertEqual((1, 1), (went['undone'], went['redone']), went)
+        self.assertEqual((1, 1), (self._count(self.first), self._count(self.second)))
+        self.assertEqual(['undone', 'done', 'done'], [e['state'] for e in self._history().json()['entries']])
+        # The assistant walks the same list (`undo_item_gestures(to_gesture=)`).
+        out = T.execute_tool('undo_item_gestures', {'app': 'anonymizer', 'pk': self.media.pk,
+                                                    'to_gesture': a}, self.me)
+        self.assertEqual(('to', 1), (out.get('action'), out.get('undone')), out)
+        self.assertEqual((1, 0), (self._count(self.first), self._count(self.second)))
+        self.assertEqual(400, self._history({'action': 'to', 'seq': 99999}).status_code)
+
     def test_a_track_is_undone_alone_and_a_new_gesture_drops_only_its_own_undone(self):
         self._add(self.first, 1)
         self._add(self.second, 2)
@@ -1413,6 +1445,15 @@ class CardHistoryTest(TestCase):
         self.assertEqual(0, self._count(self.first))
         # Son propre geste se défait sans question ; un inconnu ne touche à rien.
         self.assertEqual(200, self._history({'action': 'redo'}, user=self.other).status_code)
+        # A click on a line that would undo MY gesture asks the other account first (2026-12-21).
+        self._add(self.second, 2)
+        theirs = self._history().json()['entries'][-1]['seq']
+        asked = self._history({'action': 'to', 'seq': theirs}, user=self.other)
+        self.assertEqual((409, ['history_me']), (asked.status_code, asked.json()['authors']))
+        self.assertEqual(1, self._count(self.second), 'nothing undone before the confirmation')
+        self.assertEqual(200, self._history({'action': 'to', 'seq': theirs, 'confirm': True},
+                                            user=self.other).status_code)
+        self.assertEqual(0, self._count(self.second))
         stranger = get_user_model().objects.create_user('history_stranger', password='x')
         self.assertEqual(404, self._history({'action': 'undo'}, user=stranger).status_code)
         self.assertEqual(400, self._history({'action': 'erase'}).status_code)

@@ -4281,7 +4281,7 @@
             "zone": "grid"
           },
           {
-            "brick": "surface_actions",
+            "brick": "card_history",
             "h": 5,
             "id": "actions",
             "options": {},
@@ -4291,7 +4291,7 @@
             "zone": "grid"
           },
           {
-            "brick": "revision_history",
+            "brick": "card_versions",
             "h": 5,
             "id": "versions",
             "options": {},
@@ -4428,7 +4428,7 @@
             "zone": "grid"
           },
           {
-            "brick": "surface_actions",
+            "brick": "card_history",
             "h": 5,
             "id": "actions",
             "options": {},
@@ -4438,7 +4438,7 @@
             "zone": "grid"
           },
           {
-            "brick": "revision_history",
+            "brick": "card_versions",
             "h": 5,
             "id": "versions",
             "options": {},

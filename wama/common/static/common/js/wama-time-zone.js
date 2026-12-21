@@ -685,7 +685,7 @@
                     var before = marks.history_card;
                     marks.history_card = { undo: (d && d.undo) || 0, redo: (d && d.redo) || 0, total: (d && d.total) || 0 };
                     // L'historique de la card a bougé ICI (un geste, un pas) : les autres vues de la
-                    // même card le relisent — la liste des gestes du volet (`brick-surface-actions.js`).
+                    // même card le relisent — la liste des gestes du volet (`brick-card-history.js`).
                     if (before && JSON.stringify(before) !== JSON.stringify(marks.history_card)) {
                         document.dispatchEvent(new CustomEvent('wama:card-history',
                             { detail: { url: marks.history_url, from: root } }));

@@ -93,7 +93,7 @@ register_surface(Surface(
                                'jump_back_far': ['Shift+ArrowLeft'],
                                'jump_forward_far': ['Shift+ArrowRight']}}),
            BrickSlot('writing', 'playback_writing', 0, 16, 48, 3),
-           BrickSlot('actions', 'surface_actions', 0, 0, 1, 6, zone='panel'),
+           BrickSlot('actions', 'card_history', 0, 0, 1, 6, zone='panel'),
            BrickSlot('document', 'item_settings', 0, 6, 1, 5,
                      {'title': 'Document', 'fields': ['title', 'meeting_date'], 'facts': 'facts'},
                      zone='panel'),
@@ -104,7 +104,7 @@ register_surface(Surface(
     reads={'audio': 'audio', 'latest': 'segments_json'},
     documents=('latest',),
     edits='corrected_segments_json', validate=validate_segments,
-    value=_segments, autosave=True,
+    value=_segments,
     finish='Terminer la correction', saved=_saved,
     # wama:redondance-ok — les réglages que la page de correction montre : une sélection, pas une copie
     settings=('title', 'meeting_date', 'speaker_map'),

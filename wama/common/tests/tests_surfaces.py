@@ -110,7 +110,7 @@ class RegistryTest(SimpleTestCase):
         from wama.common.surfaces import surface
         review = surface('anonymizer', 'review')
         self.assertIsNotNone(review)
-        self.assertEqual(['image_boxes', 'object_list', 'surface_actions', 'revision_history',
+        self.assertEqual(['image_boxes', 'object_list', 'card_history', 'card_versions',
                           'object_tracking', 'item_settings'],
                          [s.brick for s in review.slots])
         self.assertEqual(('detection_corrections', 'blur'), (review.edits, review.reruns))
@@ -1030,9 +1030,9 @@ class SurfaceLayoutTest(TestCase):
 
     def test_a_slot_declared_outside_its_zone_is_refused(self):
         from wama.common.surfaces import BrickSlot, Surface, register_surface
-        for slot in (BrickSlot('a', 'surface_actions', 0, 0, 2, 3, zone='panel'),
-                     BrickSlot('a', 'surface_actions', 0, 0, 2, 3, zone='sidebar'),
-                     BrickSlot('a', 'surface_actions', 32, 0, 24, 3)):
+        for slot in (BrickSlot('a', 'card_history', 0, 0, 2, 3, zone='panel'),
+                     BrickSlot('a', 'card_history', 0, 0, 2, 3, zone='sidebar'),
+                     BrickSlot('a', 'card_history', 32, 0, 24, 3)):
             with self.assertRaises(ValueError, msg=slot):
                 register_surface(Surface(app='nothing', key='wrong', label='x', model='anonymizer.Media',
                                          slots=(slot,), reads={}, edits='x'))
@@ -1114,7 +1114,7 @@ class SurfaceLayoutTest(TestCase):
             self.assertEqual([], [n for n, c in names.items() if c > 1], path)
         # 2026-10-29 : la disposition se fige et se rétablit par l'EN-TÊTE (`wama-page-controls.js`),
         # où la surface la déclare ; la brique Actions n'en porte plus les boutons.
-        actions = _js('common/js/surfaces/brick-surface-actions.js')
+        actions = _js('common/js/surfaces/brick-card-history.js')
         self.assertNotIn('data-act="freeze"', actions)
         self.assertNotIn('ctx.setFrozen', actions)
         self.assertIn('controls.offerLayout({', _js('common/js/surfaces/wama-surface.js'))
@@ -3466,7 +3466,7 @@ class AxisTest(SimpleTestCase):
         # …and nothing else in the timeline writes an undo/redo glyph by hand.
         self.assertNotIn("'fa-rotate-left'", timeline)
         # …nor the Actions brick of an edit page (2026-12-10) : it takes the declared icons.
-        actions = _js('common/js/surfaces/brick-surface-actions.js')
+        actions = _js('common/js/surfaces/brick-card-history.js')
         self.assertIn('WamaTimeline.HISTORY_ICONS', actions)
         self.assertEqual([], re.findall(r'fa-rotate-[a-z]+|fa-undo|fa-redo', actions))
         self.assertNotIn("'fa-rotate-right'", timeline)
@@ -5082,7 +5082,7 @@ class BrickShortcutsTest(SimpleTestCase):
         self.assertIn('shortcuts: function', kernel)
         # 2026-10-29 : l'aide de la PAGE les liste (en-tête, touche « ? »), plus la brique Actions.
         self.assertIn('controls.addShortcuts(ctx.shortcuts);', kernel)
-        self.assertNotIn('ctx.shortcuts()', _js('common/js/surfaces/brick-surface-actions.js'))
+        self.assertNotIn('ctx.shortcuts()', _js('common/js/surfaces/brick-card-history.js'))
         self.assertNotIn("var help = 'Transport", _js('common/js/wama-transport.js'),
                          'the transport no longer writes its keys beside the registry')
 
@@ -5129,7 +5129,7 @@ class ComposerScoreSurfaceTest(TestCase):
         from wama.common.surfaces import surface
         score = surface('composer', 'score')
         self.assertEqual(['score_view', 'media_transport', 'score_view', 'text_sections',
-                          'surface_actions', 'revision_history', 'stem_mixer'],
+                          'card_history', 'card_versions', 'stem_mixer'],
                          [s.brick for s in score.slots])
         view = score.slots[0]
         from wama.common.surfaces import GRID_COLUMNS
@@ -6976,7 +6976,7 @@ class EveryKeyOwnerIsDeclaredTest(SimpleTestCase):
     #: is a new gap.
     NOT_YET_DECLARED = ()
     #: Owners declared otherwise : the page help (`PAGE_HELP_SHORTCUT`), its first-visit hint (an
-    #: observer), the history (`surface_actions`, `handled_by` wama-history.js).
+    #: observer), the history (`card_history`, `handled_by` wama-history.js).
     DECLARED_ELSEWHERE = {'page_controls': 'PAGE_HELP_SHORTCUT', 'page_hint': 'observer',
                           'history': 'common/js/wama-history.js'}
 

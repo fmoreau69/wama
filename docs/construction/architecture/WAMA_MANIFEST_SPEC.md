@@ -231,7 +231,8 @@ body:                                   # (sous l'enveloppe commune)
   # Le gabarit importe un crochet du commun et pose un TROU DE GLU pour celui de l'app, dans le
   # module qu'il désigne (`tasks_gen._DECLARED_GLUE`) ; tant que la glu manque, la page se dit
   # indisponible (`Surface.can_open` ne lève pas). Les autres données de `Surface` (also_edits,
-  # documents, texts, context, settings, routes, sources_setting, autosave, finish, et depuis le
+  # documents, texts, context, settings, routes, sources_setting, finish — `autosave` RETIRÉ le
+  # 2026-12-21, toute page enregistre d'elle-même —, et depuis le
   # 2026-11-15 `only` — la surface RÉSERVÉE aux éléments dont un champ a telle valeur :
   # `{"media_type": "video"}`, une page d'édition par nature) passent telles
   # quelles. ⏳ Refusés en le disant : une fonction anonyme (`_unsupported` de l'extraction : le

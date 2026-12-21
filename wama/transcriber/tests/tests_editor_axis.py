@@ -47,7 +47,7 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertIsNotNone(found)
         bricks = {s.brick: s.options for s in found.slots}
         self.assertEqual({'segment_list', 'media_timeline', 'media_transport', 'playback_writing',
-                          'surface_actions', 'item_settings', 'speaker_names', 'text_proposals'}, set(bricks))
+                          'card_history', 'item_settings', 'speaker_names', 'text_proposals'}, set(bricks))
         timeline = bricks['media_timeline']
         for option in ('segments', 'quality', 'minimap', 'zoom'):
             self.assertTrue(timeline.get(option), option)
@@ -61,7 +61,9 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertEqual({'role': 'audio', 'wave': False, 'goto': True, 'speed': 'steps',
                           'remember': True}, transport,
                          'the transport carries the commands of the time, nothing else')
-        self.assertTrue(found.autosave)
+        # Every page saves by itself since 2026-12-21 (`autosave` withdrawn) ; « Terminer » is in
+        # the page's bar, not in the history brick.
+        self.assertFalse(hasattr(found, 'autosave'))
         self.assertEqual('Terminer la correction', found.finish)
         # + the version listened to, kept on the card (`sources_setting`, 2026-10-22), read and
         # written with them without being said twice (`page_settings`, 2026-10-27).
@@ -164,7 +166,7 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
                   for name in ('wama-surface.js', 'brick-media-transport.js', 'brick-media-timeline.js',
                                'brick-playback-writing.js', 'brick-segment-list.js',
                                'brick-item-settings.js', 'brick-speaker-names.js',
-                               'brick-surface-actions.js')]
+                               'brick-card-history.js')]
         for sheet in ('wama-surface.css', 'wama-transport.css'):
             pairs.append((BASE / 'wama' / 'common' / 'static' / 'common' / 'css' / sheet,
                           SERVED / 'common' / 'css' / sheet))

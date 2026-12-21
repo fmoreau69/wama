@@ -345,7 +345,8 @@ d'un panneau dans la colonne, retour par « Disposition par défaut »).
 
 **2026-12-21 — les VERSIONS et l'HISTORIQUE de la card au volet des pages d'application.** Deux
 sections de plus (`volet.PANEL_SLOTS`, `versions` et `history`), qui portent les briques des pages
-d'édition (`revision_history`, `surface_actions`) montées pour la card regardée (`volet.card_bricks`,
+d'édition (`card_versions`, `card_history` — `revision_history` et `surface_actions` avant leur
+renommage du même jour, `WAMA_COLLABORATION §7.0bis`) montées pour la card regardée (`volet.card_bricks`,
 `WamaSurface.view`) ; contextuelles, retirables, remises par la palette. Domicile de la décision :
 `WAMA_COLLABORATION §7.0bis`, « Décision 6 terminée ». Ce qui décide qu'une brique s'AJOUTE à une page
 (question de Fabien du 2026-12-20) : sur une page d'application, rien ne s'ajoute — ses briques sont
@@ -1414,7 +1415,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     plus sur les briques portées, qui lisaient avant ce que la touche produit. `WamaKeys.action`
     lit les deux.
     ✅ **Annuler / rétablir, 2026-11-14** (`HISTORY_KEYS`, dans `wama-history.js`, pour la
-    brique « Actions de la surface ») — Ctrl+Z, Ctrl+Maj+Z, Ctrl+Y, dites par leur CARACTÈRE
+    brique « Actions de la surface », `card_history` « Historique » depuis le 2026-12-21) — Ctrl+Z, Ctrl+Maj+Z, Ctrl+Y, dites par leur CARACTÈRE
     (`Ctrl+z`, `Ctrl+Shift+z`, `Ctrl+y` : en azerty, Z est à la place de `KeyW`) ; le registre,
     qui les déclarait par leur place (`Ctrl+KeyZ`), dit maintenant ce que le code lit. Une lettre
     dite par son caractère peut donc nommer Maj : `WamaKeys.action` cherche d'abord `Shift+` et

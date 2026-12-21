@@ -134,8 +134,8 @@ PANEL_SLOTS = _stacked(
     # Les VERSIONS et l'HISTORIQUE de la card cliquée (décision 6 du 2026-12-08,
     # `WAMA_COLLABORATION §7.0bis`) : les briques des pages d'édition, montées pour la card du volet
     # (`card_bricks`), et seulement quand elle en a — gardée pour l'une, un geste fait pour l'autre.
-    ('versions', 'versions-section', 5, 'revision_history'),
-    ('history', 'history-section', 5, 'surface_actions'),
+    ('versions', 'versions-section', 5, 'card_versions'),
+    ('history', 'history-section', 5, 'card_history'),
     ('settings', 'settings-section', 10, 'settings_panel'),
     ('actions', 'actions-section', 4, 'inspector_panel'),
 )

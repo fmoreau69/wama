@@ -317,6 +317,11 @@ body.wama-panel-arranged > .container {
 .wama-gesture-what small { font-size: .72rem; color: var(--wama-edit-meta, var(--bs-secondary-color)); }
 .wama-gesture-row[data-state="undone"] .wama-gesture-what b { text-decoration: line-through; opacity: .7; }
 .wama-gesture-row[data-state="frozen"] { opacity: .65; }
+/* Le clic sur une ligne (2026-12-21) : la card revient à l'état juste après ce geste. */
+.wama-gesture-row[data-seq][role="button"] { cursor: pointer; }
+.wama-gesture-row[data-seq][role="button"]:hover,
+.wama-gesture-row[data-seq][role="button"]:focus-visible { background: var(--wama-edit-hover, var(--bs-tertiary-bg)); outline: none; }
+.wama-gesture-row[data-current] { box-shadow: inset 3px 0 0 var(--bs-primary); }
 .wama-gesture-empty { padding: .6rem .4rem; font-size: .8rem; color: var(--wama-edit-meta, var(--bs-secondary-color)); }
 
 /* Propositions sur le texte édité (2026-12-04, brique `text_proposals`) */
@@ -444,13 +449,11 @@ body.wama-panel-arranged > .container {
 .wama-score-fit { display: flex; align-items: center; gap: .25rem; font-size: .72rem; color: var(--wama-edit-brick-text);
   margin: 0; cursor: pointer; }
 
-/* Actions */
-.wama-brick-actions { display: flex; flex-direction: column; gap: .45rem; padding: .55rem; }
-.wama-actions-row { display: flex; gap: .35rem; }
-.wama-actions-row .btn-outline-primary { margin-left: auto; }
-.wama-actions-layout { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .25rem; }
-/* Les raccourcis et la disposition vivent dans l'en-tête depuis le 2026-10-29
-   (`wama-page-controls.css`) : la brique n'y garde qu'un lien. */
+/* Historique (`card_history`, ex-« Actions de la surface », 2026-12-21) : ↶ ↷ ⋯ puis la liste. */
+.wama-brick-history { display: flex; flex-direction: column; gap: .45rem; padding: .55rem; }
+.wama-history-row { display: flex; gap: .35rem; }
+/* La BARRE de la page : le ▶ du process que l'écriture périme et « Terminer » (2026-12-21). */
+.wama-surface-actions { display: flex; gap: .35rem; }
 
 /* Courbes dans le temps (`timeseries_chart`) et vidéo sur l'axe (`video_view`), 2026-10-29 — les
    premières briques d'interface du monde Data. Couleurs : les jetons du thème. */

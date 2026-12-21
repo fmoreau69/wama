@@ -56,8 +56,10 @@
  * la réponse rend. Le verrou doux (`WamaCardMenu.holdEditLock`) dit qui d'autre édite.
  *
  * Depuis la correction du TRANSCRIBER devenue surface (2026-10-21, ROUTE §F3b), ce que la surface
- * DÉCLARE (`common/surfaces.py`) : enregistrement automatique après une pause (`autosave`), geste
- * « Terminer » (`ctx.finish()`, un enregistrement marqué fini), RÉGLAGES de l'élément lus et écrits
+ * DÉCLARE (`common/surfaces.py`) : geste « Terminer » (`ctx.finish()`, un enregistrement marqué
+ * fini) et ▶ du process que l'écriture périme (`reruns`), tous deux dans la BARRE de la page depuis
+ * le 2026-12-21 (`pageActions`) — l'enregistrement après une pause vaut pour toute page (« chaque
+ * geste part en base ») —, RÉGLAGES de l'élément lus et écrits
  * par la route commune des réglages (`ctx.settings()`, `ctx.saveSettings()`, événement `settings`),
  * routes de geste de l'app (`ctx.config.routes`), pics fins d'un média lu (`ctx.peaks(rôle)`).
  * `ctx.edit(fn, {inPlace: true})` MODIFIE la valeur sans la copier (une frappe dans une longue
@@ -457,24 +459,29 @@
                 .then(readAnswer).then(function (d) { return recounted(d.targets); })
                 .catch(function () { return []; });
         }
-        /** Défait (`undo`) ou rétablit (`redo`) le dernier geste de la card — ce qui n'est pas encore
-         *  enregistré l'est d'abord —, puis relit la valeur si le pas l'a touchée. */
+        /** Défait (`undo`) ou rétablit (`redo`) le dernier geste de la card. */
         function stepCard(kind) {
+            if (!ctx.canEdit || conflicted) return false;
+            historyStep({ action: kind });
+            return true;
+        }
+        /** UN pas de l'historique de la card, tel que la route le prend (`{action: undo|redo, count?,
+         *  every?}` ou `{action: to, seq}`, le clic sur une ligne) — ce qui part encore en base l'est
+         *  d'abord —, puis relit la valeur si le pas l'a touchée. Promesse de vrai si le pas a eu lieu. */
+        function historyStep(payload) {
             var App = global.WamaApp || {};
-            if (!ctx.canEdit || conflicted || !App.postSettings) return false;
+            if (!ctx.canEdit || conflicted || !App.postSettings || !config.history_url) return Promise.resolve(false);
             history.endBurst();
             clearTimeout(autosaveTimer);
-            (dirty() ? save() : Promise.resolve(true)).then(function (ok) {
-                return ok ? App.postSettings(config.history_url, JSON.stringify({ action: kind })) : false;
+            return (dirty() ? save() : Promise.resolve(true)).then(function (ok) {
+                return ok ? App.postSettings(config.history_url, JSON.stringify(payload)) : false;
             }).then(function (done) {
-                if (!done) return null;
+                if (!done) return false;
                 return recount().then(function (moved) {
                     emit('history', { targets: moved });
-                    if (moved.indexOf('edit:' + state.field) >= 0) return reread();
-                    return null;
+                    return moved.indexOf('edit:' + state.field) >= 0 ? reread().then(function () { return true; }) : true;
                 });
             });
-            return true;
         }
 
         /** Un bandeau au-dessus de la grille (conflit, verrou doux) — un seul par nature. */
@@ -493,11 +500,15 @@
         }
 
         function dirty() { return JSON.stringify(state.value) !== state.saved; }
+        // Chaque geste part en base (Fabien, 2026-12-21 : « On fait les gestes et modifications, tout
+        // s'ajoute dans l'historique, il n'y a rien à enregistrer ») : après une pause, la valeur part
+        // d'elle-même, sur TOUTE page d'édition — une frappe va par paquets (décision 11 du 2026-12-08,
+        // « la FLUIDITÉ prime »). L'interrupteur `autosave`, propre au Transcriber, est retiré.
         function changed() {
             var d = dirty();
-            status(d ? 'Modifications non enregistrées' : '', d ? 'dirty' : '');
+            status(d ? 'Enregistrement…' : '', d ? 'dirty' : '');
             emit('change', state.value);
-            if (d && surface.autosave && ctx.canEdit && !conflicted) {
+            if (d && ctx.canEdit && !conflicted) {
                 clearTimeout(autosaveTimer);
                 autosaveTimer = setTimeout(function () { save(); }, AUTOSAVE_MS);
             }
@@ -586,6 +597,9 @@
                 emit('select', { id: id, focus: !!(opts && opts.focus) });
             },
             history: history, dirty: dirty,
+            /** UN pas de l'historique de la CARD (`{action: undo|redo, count?, every?}`, `{action: to,
+             *  seq}`) : la brique « Historique » le fait par ici, la valeur relue s'il l'a touchée. */
+            historyStep: historyStep,
             save: save, apply: apply, run: run, resetLayout: resetLayout,
             /** Le champ édité : '' = le principal, sinon l'un des `also_edits` de la surface. */
             target: function () { return target; },
@@ -720,6 +734,54 @@
                 return ok ? launch(config.run_url, surface.reruns) : false;
             });
         }
+
+        /** La BARRE de la page (2026-12-21, Fabien : ni « Appliquer » ni « Terminer la correction »
+         *  n'ont à faire dans la brique de l'historique) : ce que la surface DÉCLARE et qui vaut pour la
+         *  page entière — le ▶ du process que l'écriture périme (`reruns`, l'ex-« Appliquer ») et le geste
+         *  final d'une correction (`finish`). À qui peut modifier ; le ▶ se tait quand un autre champ
+         *  que le principal est édité (le process rejoué ne lit pas celui-là). */
+        function pageActions() {
+            var page = root.closest('.wama-surface-page');
+            var head = page && page.querySelector('.wama-surface-head');
+            if (!head || !ctx.canEdit || head.querySelector('.wama-surface-actions')) return null;
+            var bar = document.createElement('span');
+            bar.className = 'wama-surface-actions';
+            if (config.run_url && surface.reruns) {
+                var rerun = document.createElement('button');
+                rerun.type = 'button';
+                rerun.className = 'btn btn-sm btn-success';
+                rerun.dataset.act = 'rerun';
+                rerun.title = 'Relancer « ' + (config.reruns_label || surface.reruns) + ' » avec ce qui est édité ici';
+                rerun.innerHTML = '<i class="fas fa-play"></i> ';
+                rerun.appendChild(document.createTextNode(config.reruns_label || surface.reruns));
+                bar.appendChild(rerun);
+            }
+            if (surface.finish) {
+                var ending = document.createElement('button');
+                ending.type = 'button';
+                ending.className = 'btn btn-sm btn-outline-success';
+                ending.dataset.act = 'finish';
+                ending.title = 'Marquer la correction comme terminée';
+                ending.innerHTML = '<i class="fas fa-check-double"></i> ';
+                ending.appendChild(document.createTextNode(surface.finish));
+                bar.appendChild(ending);
+            }
+            if (!bar.children.length) return null;
+            head.insertBefore(bar, head.querySelector('.wama-surface-status'));
+            bar.addEventListener('click', function (ev) {
+                var b = ev.target.closest('[data-act]');
+                if (!b || b.disabled) return;
+                if (b.dataset.act === 'rerun') apply();
+                else if (b.dataset.act === 'finish') ctx.finish();
+            });
+            function sync() {
+                bar.querySelectorAll('[data-act="rerun"]').forEach(function (b) { b.disabled = !!target; });
+            }
+            on('target', sync);
+            sync();
+            return bar;
+        }
+        pageActions();
 
         // ── Disposition : la brique commune `wama-brick-layout.js` (2026-10-28) ────────────────
         // La grille et la colonne du volet, figer, empiler, épingler, glisser vers les bords, la

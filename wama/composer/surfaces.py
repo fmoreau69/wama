@@ -127,8 +127,8 @@ register_surface(Surface(
                'media': 'audio', 'title': 'Partition comparée', 'versions': SCORE_VERSIONS,
                'kinds': WORK_KINDS, 'origin': 'Audio généré'}),
            BrickSlot('source', 'text_sections', 0, 29, 48, 6, {'title': 'Source ABC'}),
-           BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
-           BrickSlot('versions', 'revision_history', 0, 5, 1, 6, zone='panel'),
+           BrickSlot('actions', 'card_history', 0, 0, 1, 5, zone='panel'),
+           BrickSlot('versions', 'card_versions', 0, 5, 1, 6, zone='panel'),
            # Le MIXAGE en temps réel des pistes séparées (2026-11-17, décision de Fabien : « le
            # mixage temps réel va dans la page d'édition, la card porte les process ») — une
            # version de plus de l'audio lu ; ses niveaux sont les réglages de la refusion.

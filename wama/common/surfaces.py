@@ -844,7 +844,8 @@ class Surface:
     #: `field`. Même nature que `edits` (texte d'un fichier) ; un champ vide ne s'édite pas.
     also_edits: tuple = ()
     validate: Optional[Callable] = None
-    #: Process que l'écriture périme et que « Appliquer » rejoue (`<app>:start_process`).
+    #: Process que l'écriture périme et que le ▶ de la BARRE de la page rejoue (`<app>:start_process`
+    #: ; « Appliquer » de la brique d'historique jusqu'au 2026-12-21).
     reruns: str = ''
     #: L'élément peut-il s'ouvrir dans cette surface ? `(bool, raison)` — la raison s'affiche.
     #: Jugé AVANT la règle commune (un champ fichier vide nomme le process qui le produit).
@@ -873,10 +874,11 @@ class Surface:
     #: La valeur ÉDITÉE telle que la page la reçoit, quand ce n'est pas le champ tel quel — une
     #: fonction de l'élément (la dernière correction, sinon la sortie ASR). Défaut : le champ.
     value: Optional[Callable] = None
-    #: Enregistrer de soi-même après une pause dans les gestes ; sinon au geste « Enregistrer ».
-    autosave: bool = False
+    # (`autosave` RETIRÉ le 2026-12-21 : toute page enregistre d'elle-même après une pause — Fabien,
+    # « tout s'ajoute dans l'historique, il n'y a rien à enregistrer » ; le Transcriber était seul à
+    # le déclarer, et le bouton « Enregistrer » est parti.)
     #: Le geste « Terminer » — son libellé : un enregistrement marqué FINI, dont `saved` tire les
-    #: conséquences. Vide : pas de geste.
+    #: conséquences ; dans la BARRE de la page (2026-12-21). Vide : pas de geste.
     finish: str = ''
     #: Appelée APRÈS l'écriture du champ : `saved(item, value, user, finished)` — les conséquences
     #: propres à l'app (texte de travail, lignes de segments, mesure de la correction).
@@ -1335,7 +1337,7 @@ class Surface:
                 'reruns': self.reruns, 'columns': GRID_COLUMNS,
                 # Les bornes que `clean_layout` applique, lues par le noyau plutôt que recopiées.
                 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES),
-                'autosave': self.autosave, 'finish': self.finish,
+                'finish': self.finish,
                 'settings': list(self.page_settings()),
                 'sources_setting': self.sources_setting,
                 # Le préréglage de touches de la page, et les raccourcis qu'il RÉSOUT : l'aide et
@@ -1725,15 +1727,20 @@ register_brick(UIBrick(
     script='common/js/surfaces/brick-source-view.js',
     consumes=('image', 'document'), fits_reads=('image',), size=(24, 10)))
 
+#: Les deux briques de la card ÉDITÉE et de la card cliquée au volet (décision 6 du 2026-12-08) —
+#: renommées le 2026-12-21 (Fabien : `surface_actions` disait des boutons d'action, `revision_history`
+#: faisait penser à l'historique plutôt qu'aux versions).
+HISTORY_BRICK, VERSIONS_BRICK = 'card_history', 'card_versions'
+
 register_brick(UIBrick(
-    key='revision_history', name='Versions',
+    key=VERSIONS_BRICK, name='Versions',
     height='scroll',
     description="Les VERSIONS gardées de l'élément (`WAMA_COLLABORATION §7.0bis`), la plus "
                 "récente d'abord : qui, quand. « Reprendre » charge le texte d'une version dans la "
                 "page — un geste d'édition comme un autre, annulable : restaurer ne détruit rien "
                 "(§7.1). Montée seulement quand les versions de la card sont activées "
                 "(`Surface.for_versions`, 2026-12-13).",
-    script='common/js/surfaces/brick-revision-history.js',
+    script='common/js/surfaces/brick-card-versions.js',
     consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(16, 6)))
 
 register_brick(UIBrick(
@@ -2084,16 +2091,19 @@ register_brick(UIBrick(
     consumes=('video',)))
 
 register_brick(UIBrick(
-    key='surface_actions', name='Actions de la surface',
-    description="Annuler / rétablir (historique commun), enregistrer, appliquer — rejouer le "
-                "process que la modification a périmé.",
-    script='common/js/surfaces/brick-surface-actions.js', fits_edits=True, size=(12, 3),
+    key=HISTORY_BRICK, name='Historique',
+    height='scroll',
+    description="L'HISTORIQUE de la card (`WAMA_COLLABORATION §7.0bis`) : la liste unique de ses "
+                "gestes, chacun avec son lieu et sa cible, qui, quand ; ↶ ↷ sur le dernier geste, "
+                "« ⋯ » pour plusieurs (par 5, tout) ; un clic sur une ligne ramène la card à l'état "
+                "juste après ce geste.",
+    script='common/js/surfaces/brick-card-history.js', fits_edits=True, size=(12, 6),
     # Dites par leur CARACTÈRE : en azerty, Z n'est pas à la place de `KeyZ` (`wama-history.js`).
     shortcuts=(Shortcut(('Ctrl+z',), 'annuler', 'page', handled_by='common/js/wama-history.js',
-                        targets=('.wama-brick-actions .wama-undo',), names=('undo',)),
+                        targets=('.wama-brick-history .wama-undo',), names=('undo',)),
                Shortcut(('Ctrl+Shift+z', 'Ctrl+y'), 'rétablir', 'page',
                         handled_by='common/js/wama-history.js',
-                        targets=('.wama-brick-actions .wama-redo', ''), names=('redo', 'redo')))))
+                        targets=('.wama-brick-history .wama-redo', ''), names=('redo', 'redo')))))
 
 
 # ── Briques de PAGE (2026-10-19, `ROUTE §F3b`, étape 3) ──────────────────────────────────────

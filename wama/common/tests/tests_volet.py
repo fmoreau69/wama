@@ -521,7 +521,7 @@ class PanelBricksTest(TestCase):
         root = Path(settings.BASE_DIR) / 'wama'
         base = (root / 'templates' / 'base.html').read_text(encoding='utf-8')
         found = card_bricks()
-        self.assertEqual({'versions': 'revision_history', 'history': 'surface_actions'}, found)
+        self.assertEqual({'versions': 'card_versions', 'history': 'card_history'}, found)
         for slot_id, brick in found.items():
             self.assertFalse(BRICKS[brick].is_page, f'{brick} : une brique de surface')
             self.assertIn(f'data-card-brick="{slot_id}"', base, f'{slot_id} : aucun hôte dans sa section')
@@ -529,6 +529,55 @@ class PanelBricksTest(TestCase):
         inspector = (root / 'common' / 'static' / 'common' / 'js' / 'wama-inspector.js').read_text(encoding='utf-8')
         self.assertNotIn('V.render(', inspector, 'les versions se rendent par leur brique, pas par le volet')
         self.assertIn('WamaSurface.view(', inspector)
+
+    def test_the_history_brick_holds_the_list_its_steps_and_a_click_on_a_line_nothing_else(self):
+        """2026-12-21 (Fabien) : la brique « Historique » porte la liste des gestes, ↶ ↷, « ⋯ » (par 5,
+        tout) et le clic sur une ligne — « le fonctionnement habituel des historiques de logiciels
+        audiovisuels, rien de plus ». Enregistrer (tout geste part en base), Appliquer (le ▶ de la
+        barre de la page), Terminer (la barre) et l'aide (l'en-tête) n'y sont plus."""
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+
+        rel = Path('common') / 'js' / 'surfaces' / 'brick-card-history.js'
+        from wama.common.services.mecanismes_scan import code_only
+        source = (Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / rel).read_text(encoding='utf-8')
+        code = code_only(str(rel), source)  # l'en-tête dit ce qui en est sorti : le code seul
+        for gone in ('data-act="save"', 'data-act="apply"', 'data-act="finish"', 'data-act="help"',
+                     'Enregistrer', 'Appliquer', 'openHelp'):
+            self.assertNotIn(gone, code, gone)
+        kernel = (Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js' / 'surfaces'
+                  / 'wama-surface.js').read_text(encoding='utf-8')
+        # …ils sont dans la BARRE de la page, et l'enregistrement après une pause vaut partout.
+        self.assertIn("rerun.dataset.act = 'rerun';", kernel)
+        self.assertIn("ending.dataset.act = 'finish';", kernel)
+        self.assertIn('if (d && ctx.canEdit && !conflicted) {', kernel)
+        self.assertNotIn('surface.autosave', kernel)
+        engine = MiniRacer()
+        engine.eval('var registered = {}; var window = {WamaSurface: {registerBrick: function (k, b) {'
+                    ' registered[k] = b; }}, WamaTimeline: {STEP_MANY: 5}};' + source)
+        said = json.loads(engine.eval('''JSON.stringify((function () {
+            var H = window.WamaCardHistory, rows = [{seq: 9, state: 'undone'}, {seq: 7, state: 'done'},
+                                                    {seq: 4, state: 'frozen'}];
+            return {
+                registered: Object.keys(registered), title: registered.card_history.title,
+                current: H.currentSeq(rows), none: H.currentSeq([{seq: 2, state: 'undone'}]),
+                row: H.entryHtml({seq: 7, state: 'done', target: 't', target_label: 'T', gesture: 'add'}, true, true),
+                readOnly: H.entryHtml({seq: 7, state: 'done', target: 't', gesture: 'add'}, false, false),
+                few: H.moreEntries({undo: 1, redo: 0}).map(function (e) { return e.payload; }),
+                many: H.moreEntries({undo: 8, redo: 2}).map(function (e) { return e.payload; })
+            };
+        })())'''))
+        self.assertEqual((['card_history'], 'Historique'), (said['registered'], said['title']))
+        self.assertEqual((7, None), (said['current'], said['none']))
+        for mark in ('data-seq="7"', 'role="button"', 'tabindex="0"', 'data-current="1"'):
+            self.assertIn(mark, said['row'])
+        self.assertNotIn('role="button"', said['readOnly'], 'en lecture, une ligne ne se clique pas')
+        self.assertEqual([], said['few'], 'un seul geste : ↶ suffit, « ⋯ » n’a rien à offrir')
+        self.assertEqual([{'action': 'undo', 'count': 5}, {'action': 'undo', 'every': True},
+                          {'action': 'redo', 'every': True}], said['many'])
 
     def test_every_section_of_the_panel_follows_its_content_height(self):
         """2026-10-30 (Fabien : « sinon on se retrouve avec du scroll dans toutes les briques ») :
@@ -1473,12 +1522,15 @@ class PageControlsTest(TestCase):
     def test_the_panel_and_the_surface_offer_their_layout_to_the_page(self):
         panel = self._js('common/js/wama-panel-layout.js')
         kernel = self._js('common/js/surfaces/wama-surface.js')
-        actions = self._js('common/js/surfaces/brick-surface-actions.js')
+        actions = self._js('common/js/surfaces/brick-card-history.js')
         controls = self._js('common/js/wama-page-controls.js')
         self.assertIn('global.WamaPageControls.offerLayout({', panel)
         self.assertNotIn('wama-panel-tools', panel, 'plus de cadenas dans le titre du volet')
         self.assertIn('controls.offerLayout({', kernel)
-        self.assertIn("WamaPageControls.openHelp('keys')", actions)
+        # 2026-12-21 (Fabien : « Les raccourcis et l'aide n'ont rien à y faire ») : the history brick
+        # no longer links to the help — the header carries it.
+        self.assertNotIn('openHelp', actions)
+        self.assertNotIn('data-act="help"', actions)
         self.assertIn("global.WamaKeys.register({ owner: 'page_controls', scope: 'page'", controls)
         self.assertIn('if (e.key !== helpKeyName', controls)
         # La touche de l'aide est DÉCLARÉE au registre, jamais écrite dans le module.
@@ -1541,7 +1593,7 @@ class PageControlsTest(TestCase):
         from wama.common.services.mecanismes_scan import code_only
         hand_written = re.compile(r"['\"`][^'\"`\n]*(\(Échap\)|\(Espace\)|\(Ctrl\+|Alt\+L|\(←\)|\(→\)"
                                   r"|\(N\)|\(F\)|\(C\)|\(Début\))")
-        for rel in ('common/js/surfaces/brick-image-boxes.js', 'common/js/surfaces/brick-surface-actions.js',
+        for rel in ('common/js/surfaces/brick-image-boxes.js', 'common/js/surfaces/brick-card-history.js',
                     'common/js/surfaces/brick-segment-list.js', 'common/js/wama-transport.js',
                     'common/js/wama-timeline.js', 'common/js/media-preview.js'):
             found = hand_written.search(code_only(rel, self._js(rel)))
@@ -1634,8 +1686,8 @@ class PageControlsTest(TestCase):
         from wama.common.utils.volet import PANEL_SLOTS, always_there, card_bricks, page_bricks
         bricks = {slot.id: slot.brick for slot in PANEL_SLOTS}
         self.assertEqual({'assistant': 'assistant_panel', 'top': '', 'preview': 'item_preview',
-                          'info': 'item_details', 'versions': 'revision_history',
-                          'history': 'surface_actions', 'settings': 'settings_panel',
+                          'info': 'item_details', 'versions': 'card_versions',
+                          'history': 'card_history', 'settings': 'settings_panel',
                           'actions': 'inspector_panel'}, bricks)
         # Une brique de PAGE, sauf celles que le volet monte pour la card regardée (décision 6 du
         # 2026-12-08) : les briques de surface des versions et de l'historique (`card_bricks`).
@@ -1657,7 +1709,7 @@ class PageControlsTest(TestCase):
         from django.conf import settings
         root = Path(settings.BASE_DIR)
         for rel in ('js/wama-page-controls.js', 'css/wama-page-controls.css', 'js/wama-panel-layout.js',
-                    'js/surfaces/brick-surface-actions.js', 'js/surfaces/wama-surface.js',
+                    'js/surfaces/brick-card-history.js', 'js/surfaces/wama-surface.js',
                     'js/wama-brick-layout.js'):
             served = root / 'staticfiles' / 'common' / rel
             if not served.exists():

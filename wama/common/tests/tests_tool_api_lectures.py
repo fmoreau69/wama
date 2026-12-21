@@ -852,9 +852,9 @@ class CardFileTracksTest(TestCase):
         self.assertEqual({}, history_panel('imager', _item(self.moi), self.moi), 'no gesture, no brick')
         self.client.force_login(self.moi)
         detail = self.client.get(reverse('common:unified_detail', args=['imager', self.item.pk])).json()
-        self.assertEqual((2, {'versions': 'revision_history', 'history': 'surface_actions'}),
+        self.assertEqual((2, {'versions': 'card_versions', 'history': 'card_history'}),
                          (detail['history']['total'], detail['bricks']['slots']), detail)
-        self.assertTrue(any(s.endswith('brick-surface-actions.js') or 'brick-surface-actions.js?' in s
+        self.assertTrue(any(s.endswith('brick-card-history.js') or 'brick-card-history.js?' in s
                             for s in detail['bricks']['scripts']), detail['bricks'])
         self.assertEqual(1, edit('undo').get('edits'))
         self.assertEqual(1, len(port_edits(self.item, port, 0)[self.KEY]), 'the adopted mask stays')

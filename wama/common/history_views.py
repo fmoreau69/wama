@@ -47,7 +47,9 @@ def card_history(request, app_name: str, pk):
     défaire et en rétablir, piste par piste. `?relaunch=1&process=<clé>` : ce que la relance (de ce
     process, ou de la card entière) régénère parmi les cibles de l'historique (`card_history.regenerated`).
     POST, corps JSON `{action: undo|redo, target?, count?, every?, confirm?}` : défaire (rétablir) le
-    dernier geste de la card — ou de la piste `target` —, `count` gestes, ou tous (`every`) ; `{action:
+    dernier geste de la card — ou de la piste `target` —, `count` gestes, ou tous (`every`) ; `{action: to,
+    seq, confirm?}` : le clic sur une ligne de la liste, la card revenue à l'état juste après ce geste
+    (`card_history.go_to`) ; `{action:
     settle, targets, confirm?}` : la remise à zéro ciblée d'avant une relance (`card_history.settle`). Il faut
     pouvoir MODIFIER la card (`editable_or_404`). 409 et `confirm` quand le geste est celui d'un autre
     compte ; 400 et la raison quand il n'y a rien à faire."""
@@ -80,13 +82,17 @@ def card_history(request, app_name: str, pk):
                                  'authors': asking.authors}, status=409)
         return JsonResponse({'app': app_name, 'id': item.pk, 'settled': settled,
                              'counts': history.counts(item)})
-    if not isinstance(asked, dict) or asked.get('action') not in ('undo', 'redo'):
-        return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?} "
-                                      "ou {action: settle, targets}."}, status=400)
+    if not isinstance(asked, dict) or asked.get('action') not in ('undo', 'redo', 'to'):
+        return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?}, "
+                                      "{action: to, seq} ou {action: settle, targets}."}, status=400)
     try:
-        done = history.step(item, redo=asked['action'] == 'redo', target=str(asked.get('target') or ''),
-                            count=_int(asked.get('count'), 1) or 1, every=bool(asked.get('every')),
-                            user=request.user, confirm=bool(asked.get('confirm')))
+        if asked['action'] == 'to':
+            done = history.go_to(item, _int(asked.get('seq'), 0), user=request.user,
+                                 confirm=bool(asked.get('confirm')))
+        else:
+            done = history.step(item, redo=asked['action'] == 'redo', target=str(asked.get('target') or ''),
+                                count=_int(asked.get('count'), 1) or 1, every=bool(asked.get('every')),
+                                user=request.user, confirm=bool(asked.get('confirm')))
     except history.NeedsConfirm as asking:
         return JsonResponse({'app': app_name, 'id': item.pk, 'confirm': str(asking),
                              'authors': asking.authors}, status=409)

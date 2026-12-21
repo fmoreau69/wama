@@ -2604,7 +2604,7 @@
             "zone": "grid"
           },
           {
-            "brick": "surface_actions",
+            "brick": "card_history",
             "h": 5,
             "id": "actions",
             "options": {},
@@ -2624,7 +2624,7 @@
             "zone": "panel"
           },
           {
-            "brick": "revision_history",
+            "brick": "card_versions",
             "h": 4,
             "id": "versions",
             "options": {},

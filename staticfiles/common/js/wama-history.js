@@ -280,7 +280,7 @@
         // `undo`, `redo`, ou rien — un préréglage ou un réglage d'utilisateur redonne leurs touches
         // à ces deux noms (`WamaKeys.remap`).
         function historyKey(ev) {
-            return global.WamaKeys.action(ev, 'surface_actions', HISTORY_KEYS) || '';
+            return global.WamaKeys.action(ev, 'card_history', HISTORY_KEYS) || '';
         }
 
         // Le clavier commun (`WamaKeys`, 2026-10-29) : une brique PRIORITAIRE de la page. Elle passe
