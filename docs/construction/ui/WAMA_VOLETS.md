@@ -3336,6 +3336,42 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - ⏳ **décision de Fabien attendue** sur les trois questions (le plancher du transport : ✅ décidé et
     livré le 2026-12-20, ci-dessus).
 
+- ✅ **Décisions de Fabien du 2026-12-21** (sur six questions posées le jour même, après le transport relu) :
+  - **Une seule brique imbriquée, la brique COMPOSÉE** (« une brique UI qui contient d'autres briques UI
+    repositionnables à volonté par l'utilisateur à l'intérieur d'elle-même […] La preview qui contient le
+    transport est exactement une brique imbriquée/composée. Pourquoi en avoir 2 qui font la même chose ? »).
+    Constat du code : il en existe encore DEUX — la composée par DÉCLARATION (`UIBrick.contains`,
+    `item_preview`, `media_viewer` : ses sous-briques sont placées par son propre code, l'utilisateur ne les
+    déplace pas) et l'imbriquée par GESTE (`WamaLayout.nests`, `stacks`) qui n'est que l'ancienne pile
+    renommée (l'une sous l'autre, poids, un niveau). La cible est UNE brique composée : une disposition
+    INTÉRIEURE où ses sous-briques se placent librement, faite par déclaration ou par geste, sans limite
+    de profondeur — le cœur de la marche 4. « La hauteur d'une pile » n'est donc plus un reste de la
+    marche 2 : la règle proposée (la composée prend la nature de ses briques — toutes `content` : la
+    somme ; une `fill` : elle remplit ; sinon `scroll` ; un seul seuil, celui du premier contenant borné)
+    est ACCEPTÉE pour la brique composée, à la marche 4. On ne retouche pas l'ancienne pile.
+  - **2. Des rangées plus fines**, comme la largeur (« il faut affiner comme on a fait pour la largeur »)
+    — la rangée de 46 px laisse jusqu'à 45 px vides sous une brique qui suit son contenu (bloc
+    « Relu le 2026-12-21 » ci-dessus). Dernier livrable de la marche 2.
+  - **3. A** : le transport porté = trois briques dans le code (les commandes ; la vue et son onde,
+    titrée par ce qu'elle montre ; le choix de la version dans le titre de la vue), présentées d'un
+    bloc par la brique composée. Au portage, après la marche 4.
+  - **4. A + C** : la flexibilité d'abord (les volets deviennent des briques composées, marche 4), le
+    cadre déclaré par la page (marche 5) ; imposer des zones deviendra un verrou SYSTÈME posé sur elles
+    (décision 5), sans rien reconstruire. Fabien : « suit le principe de LEGO de WAMA » — WAMA comme
+    un LEGO de capacités (pipelines, modèles, librairies, apps, briques UI, plugins, effets, fonctions,
+    contrôleurs).
+  - **5. B** : un seul verrou à options — sa SOURCE (système, page, utilisateur ; le plus fort
+    l'emporte) et ses AXES (déplacer, retailler, retirer, être poussé, épingler). Il vit DANS la
+    disposition : il suit donc l'échelle de validation des agencements (mon choix → projet / unité →
+    système → code, `WAMA_COLLABORATION §4.8`) sans mécanisme de plus. `dockable` (seul le transport
+    le déclare, dans son JS : son épingle reste offerte page figée) en devient une option, déclarée au
+    registre.
+  - **6. B** : les réglages en colonnes automatiques sur la largeur de la BRIQUE, sans plafond de deux ;
+    l'app dit seulement si un groupe peut passer en colonnes. Le bouton (D) plus tard, si le besoin se
+    fait sentir.
+  - Question ouverte de Fabien, à reprendre avec la marche 4 : deux TYPES d'agencement pour toute
+    brique composée — avec espaces possibles (gridstack) ou jointe / en onglets (dockview) —, chaque
+    disposition intérieure tirant sa librairie.
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 
 > Les trois énoncés d'origine sont conservés **barrés** quand la confrontation au code les a
