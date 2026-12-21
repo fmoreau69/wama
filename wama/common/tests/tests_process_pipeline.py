@@ -2475,6 +2475,39 @@ class SkeletonRunsThePipelineTest(TestCase):
             self.assertEqual(['plan', 'render', 'report'],
                              [s.key for s in self.pipeline.applicable(card)])
 
+    def test_the_fusion_is_one_common_step_that_draws_the_function_of_the_data_type(self):
+        """2026-12-21 (Fabien : « un mécanisme unifié qui tire les fonctions adaptées selon l'usage
+        déclaré », decision of 2026-12-09 : « une étape commune de fusion […] que chaque app décline par
+        option ») : the step draws the sub-function REGISTERED for the data type of the result — the
+        first one by default, the app's option when it names one ; nothing registered, it says so. And on
+        EVERY declared pipeline, a process that fuses the variations has its reading DECLARED (the
+        app's `EvaluationSpec.result_segments`) and a function to draw."""
+        from wama.common.catalog.data_types import DataType
+        from wama.common.services import fusion_process
+        from wama.common.services.process_pipeline import APP_PIPELINES, app_pipeline
+        from wama.common.services.result_evaluation import evaluation_spec
+        with mock.patch.dict(fusion_process._METHODS, {}, clear=True):
+            first, second = (lambda versions, order: 'first'), (lambda versions, order: 'second')
+            fusion_process.register_fusion('demo_kind', 'vote', first)
+            fusion_process.register_fusion('demo_kind', 'union', second)
+            self.assertIs(first, fusion_process.fusion_method('demo_kind'))
+            self.assertIs(second, fusion_process.fusion_method('demo_kind', 'union'))
+            with self.assertRaisesRegex(LookupError, 'inscrites : vote, union'):
+                fusion_process.fusion_method('demo_kind', 'rover')
+            with self.assertRaisesRegex(LookupError, 'aucune méthode inscrite'):
+                fusion_process.fusion_method('other_kind')
+        self.assertIn('vote', fusion_process.fusion_methods(DataType.SEGMENTS),
+                      'the Data world registers the vote of a timed text')
+        app_pipeline('')                                    # loads the declarations
+        fusing = {app for app, pipeline in APP_PIPELINES.items()
+                  if any(spec.fuses_variations for spec in pipeline.ordered())}
+        self.assertTrue(fusing, 'at least one app fuses its variations')
+        for app in fusing:
+            with self.subTest(app=app):
+                spec = evaluation_spec(app)
+                self.assertIsNotNone(spec and spec.result_segments, 'its reading is declared')
+                self.assertTrue(callable(fusion_process._reader(app, DataType.SEGMENTS)))
+
     def test_a_wake_the_broker_rejects_is_sent_again_at_the_next_issue(self):
         """Revérification de la marche 3b (2026-12-13) : la cession n'est retirée de la mémoire du
         lancement qu'APRÈS l'envoi du réveil — un broker injoignable la laisse, et l'issue suivante

@@ -1,0 +1,179 @@
+"""Le process « MEILLEURE VERSION » d'une card — l'étape COMMUNE de fusion de ses variations.
+
+D'où ça vient : le plan d'essais (`WAMA_QUALITE §10.12.1` points 6-7, marche 7 de l'ordonnanceur de
+lot, `ROUTE §10.6` 4.5) et deux décisions de Fabien :
+  • 2026-12-09 — « combinaison et fusion ne font qu'UN : une étape commune de fusion à partir des
+    résultats de plusieurs modèles, que chaque app décline par option (vote horodaté pour un texte,
+    union de détections pour l'Anonymizer) » ;
+  • 2026-12-21 — « un mécanisme unifié qui tire les fonctions adaptées selon l'usage déclaré », pas
+    des fonctions dispersées ; une seule étape qui appelle la sous-fonction adaptée.
+
+LA RÈGLE (la cartographie des familles, `WAMA_QUALITE` « Les familles de cards ») : une famille déclare
+sa RELATION, la relation dit comment ses filles se RECOMPOSENT — variation → une meilleure version
+(ICI), parallèle → un mixage, série → un montage, calque → appliqué à ce qui est dessous. Pour une
+variation, c'est le TYPE DE DONNÉE du résultat (`catalog/data_types.DataType`) qui tire la
+sous-fonction, dans un REGISTRE où le monde qui sait fusionner l'inscrit (`register_fusion`, depuis
+son `apps.py` — le substrat ne cite aucun monde) ; une option de l'app choisit quand plusieurs
+conviennent. ⏳ La recomposition des PARTIES (`ProcessSpec.composes_derived`, le remix du Composer)
+garde sa glu d'app : la ramener sous cette étape est une marche à part, sans rien casser.
+
+Le patron est celui des process COMMUNS (`output_process`, `ocr_process`, `pipeline_decl.
+COMMON_PROCESSES`) : une brique, une GLU au contrat du squelette, que l'app déclare comme un process
+de son pipeline (`ProcessSpec(FUSION_KEY, fuses_variations=True, …)`) :
+
+    PROCESSES = {…, FUSION_KEY: fusion_step(keep_best_version), …}
+
+CE QUE LA BRIQUE TIENT, pour toute app :
+  • les MEMBRES — les variations actives réussies, la moins isolée d'abord, la trop isolée écartée
+    (`batch_plan.fusion_members`) ; leur résultat lu par la déclaration d'évaluation de l'app
+    (`EvaluationSpec`, sa surface ; pour un texte horodaté, `result_segments`) — aucune seconde
+    déclaration de lecture ;
+  • la SOUS-FONCTION du type de donnée, et la forme commune de son analyse (passages, statuts,
+    accord mot à mot, alternatives — `wama_data/functions/fusion/versions`) ;
+  • les ALTERNATIVES devenues propositions (`text_proposals`, source `variation`), l'analyse
+    entière rangée en fichier (`output_ref` de sa ligne), le libellé, l'empreinte.
+CE QUE L'APP DIT : comment GARDER la meilleure version sur sa card (`keep(item, fused, members,
+ctx)`) — ses champs et ses lignes, ce qu'elle seule connaît — et, quand plusieurs sous-fonctions
+conviennent à son type, laquelle (`method`).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from wama.common.catalog.data_types import DataType
+
+#: Clé du process dans le pipeline d'une app, et libellé de sa ligne sur la card.
+FUSION_KEY = 'best_version'
+FUSION_LABEL = 'Meilleure version'
+
+#: `{type de donnée: {méthode: fonction}}` — la première inscrite pour un type est son défaut.
+_METHODS: dict = {}
+
+
+def register_fusion(kind: str, method: str, fn) -> None:
+    """Le monde qui sait fusionner des résultats de type `kind` inscrit sa sous-fonction (idempotent :
+    réinscrire une méthode la remplace). `fn(versions: {nom: résultat}, order: [noms]) -> analyse`."""
+    _METHODS.setdefault(kind, {})[method] = fn
+
+
+def fusion_methods(kind: str) -> dict:
+    """`{méthode: fonction}` inscrites pour `kind`, dans l'ordre d'inscription."""
+    return dict(_METHODS.get(kind) or {})
+
+
+def fusion_method(kind: str, method: str = ''):
+    """La sous-fonction de `kind` : `method` si elle est nommée, sinon la première inscrite. Lève, en le
+    disant, quand rien n'est inscrit — une étape de fusion sans fonction n'invente rien."""
+    found = _METHODS.get(kind) or {}
+    if method:
+        if method not in found:
+            raise LookupError(f"fusion : aucune méthode « {method} » pour le type « {kind} » "
+                              f"(inscrites : {', '.join(found) or 'aucune'})")
+        return found[method]
+    if not found:
+        raise LookupError(f"fusion : aucune méthode inscrite pour le type « {kind} »")
+    return next(iter(found.values()))
+
+
+def _reader(surface: str, kind: str):
+    """Comment lire le résultat d'une card de `surface` en `kind` : la déclaration d'évaluation de
+    l'app, qui le dit déjà pour mesurer et comparer ses cards (`EvaluationSpec`)."""
+    from wama.common.services.result_evaluation import evaluation_spec
+    spec = evaluation_spec(surface)
+    if kind == DataType.SEGMENTS and spec is not None and spec.result_segments is not None:
+        return spec.result_segments
+    raise LookupError(f"fusion : « {surface} » ne déclare pas comment lire un résultat de type "
+                      f"« {kind} » (`EvaluationSpec`)")
+
+
+def proposals_of(passages: list, names: dict) -> list:
+    """Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
+    garde un texte, ce que d'autres versions y ont entendu ; là où elle ne garde rien, ce qui a été
+    entendu s'accroche au passage précédent. Un conflit est une erreur à revoir, le reste un signal."""
+    from wama.common.services.text_proposals import proposal
+    from wama_data.functions.fusion.versions import CONFLICT
+
+    def voices(roles):
+        return ', '.join(names.get(role, role) for role in roles)
+
+    found, previous = [], None
+    for passage in passages:
+        severity = 'error' if passage['status'] == CONFLICT else 'warn'
+        for other in passage['alternatives']:
+            if passage['text']:
+                reason = (f"{voices(other['roles'])} : « {other['text']} »" if other['text']
+                          else f"{voices(other['roles'])} : rien entendu ici")
+                found.append(proposal(passage['start_time'], passage['text'], other['text'], reason,
+                                      severity))
+            elif other['text'] and previous:
+                found.append(proposal(
+                    previous['start_time'], previous['text'], f"{previous['text']} {other['text']}",
+                    f"{voices(other['roles'])} a entendu ensuite : « {other['text']} »", severity))
+        if passage['text']:
+            previous = passage
+    return found
+
+
+def fused_label(fused: dict, members: int, set_aside: int) -> str:
+    """Le libellé de la ligne : les versions fusionnées et, par niveau d'accord, les passages."""
+    levels = fused.get('levels') or {}
+    counts = fused.get('counts') or {}
+    from wama_data.functions.fusion.versions import AGREEMENT, ATTENTION, DIVERGENCE, UNTRANSCRIBED
+    parts = [f"{members} versions", f"{levels.get(AGREEMENT, 0)} passage(s) identique(s)",
+             f"{levels.get(ATTENTION, 0)} à vérifier", f"{levels.get(DIVERGENCE, 0)} divergent(s)"]
+    if counts.get(UNTRANSCRIBED):
+        parts.append(f"{counts[UNTRANSCRIBED]} non transcrit(s)")
+    if set_aside:
+        parts.append(f"{set_aside} écartée(s)")
+    return ', '.join(parts)
+
+
+def fusion_step(keep, *, kind: str = DataType.SEGMENTS, method: str = ''):
+    """La GLU du process de fusion, au contrat du squelette (`glu(item, ctx) -> dict`).
+
+    `keep(item, fused, members, ctx)` : la meilleure version gardée sur la card (ce que l'app seule
+    sait ranger) — `fused` l'analyse de la sous-fonction, `members` ceux de `batch_plan.fusion_members` ;
+    rend la part du retour du squelette qu'elle seule connaît (`fields`, `output_fingerprint`…), ou
+    None. `kind` : le type de donnée du
+    résultat, qui tire la sous-fonction ; `method` : l'option de l'app, quand plusieurs conviennent."""
+
+    def step(item, ctx):
+        from wama.common.services import batch_plan, text_proposals
+        from wama.common.services.result_evaluation import evaluable_surface_of
+        from wama.common.utils.derived_cards import role_label
+        surface = evaluable_surface_of(type(item)) or ctx.app_id
+        read = _reader(surface, kind)
+        fuse = fusion_method(kind, method)
+        members = batch_plan.fusion_members(item, surface)
+        results = {str(card.pk): read(card) for card in members['kept']}
+        voting = [card for card in members['kept'] if results[str(card.pk)]]
+        if not voting:
+            raise RuntimeError("Aucune variation n'a rendu de résultat : rien à fusionner.")
+        names = {str(card.pk): role_label(card.derived_role) for card in voting}
+        ctx.progress(20, f"Fusion de {len(voting)} version(s)…")
+        fused = fuse({pk: results[pk] for pk in names}, list(names))
+        kept = dict(keep(item, fused, members, ctx) or {})
+        if fused.get('passages') is not None:
+            text_proposals.replace(item, 'variation', proposals_of(fused['passages'], names))
+        from wama.common.services.batch_identity import entry_file
+        rel, path = ctx.output_place('.json', nature=FUSION_KEY, source_name=entry_file(item))
+        set_aside = {str(c.pk): role_label(c.derived_role) for c in members['set_aside']}
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump({'kind': kind, 'method': method or next(iter(fusion_methods(kind))),
+                       'members': names, 'set_aside': set_aside,
+                       'missing': {str(c.pk): role_label(c.derived_role) for c in members['missing']},
+                       'isolation': {str(pk): value for pk, value in members['isolation'].items()},
+                       **{key: value for key, value in fused.items() if key not in ('segments', 'text')}},
+                      handle, ensure_ascii=False, indent=1)
+        label = fused_label(fused, len(voting), len(set_aside))
+        ctx.console(f"Meilleure version — {label} ✓")
+        ctx.progress(100, 'Terminé')
+        # L'empreinte de ce que la card porte désormais — celle que l'app rend (elle sait relire sa
+        # card), sinon celle du résultat fusionné : c'est elle qui périme l'aval quand la meilleure
+        # version change.
+        return {'label': label, 'output_ref': rel, **kept, 'output_fingerprint': kept.get(
+            'output_fingerprint') or hashlib.sha256(json.dumps(
+                fused.get('segments', fused), sort_keys=True, default=str).encode('utf-8')).hexdigest()[:16]}
+
+    return step

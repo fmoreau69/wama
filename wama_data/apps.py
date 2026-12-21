@@ -49,6 +49,16 @@ class WamaDataConfig(AppConfig):
             register_work_store(STORE)
         except Exception:
             log.warning('wama_data fichier de travail non déclaré', exc_info=True)
+        try:
+            # Les SOUS-FONCTIONS de l'étape commune de fusion (« Meilleure version », 2026-12-21) :
+            # le substrat choisit par type de donnée, le monde Data sait fusionner — un texte
+            # horodaté par vote, passage par passage.
+            from wama.common.catalog.data_types import DataType
+            from wama.common.services.fusion_process import register_fusion
+            from .functions.fusion.versions import vote_timed_text
+            register_fusion(DataType.SEGMENTS, 'vote', vote_timed_text)
+        except Exception:
+            log.warning('wama_data fusion de versions non déclarée', exc_info=True)
 
     # ──────────────────────────────────────────────────────────────────────────────────────────
     @staticmethod

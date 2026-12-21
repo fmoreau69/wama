@@ -24,8 +24,20 @@ texte, union de détections pour l'Anonymizer) ». Ce module porte la part COMMU
      • `conflict` (rouge) — aucune majorité : le pivot est gardé, les autres restent proposés ;
      • `untranscribed` (noir) — une version a entendu ce que la majorité n'a pas transcrit : pas faux,
        non transcrit ; la meilleure version n'en garde rien, ce qui a été entendu reste proposé.
-   Chaque passage porte ses ALTERNATIVES (texte + versions qui le soutiennent) : la glu de l'app en
-   fait des propositions (`text_proposals`, source `variation`).
+   Chaque passage porte ses ALTERNATIVES (texte + versions qui le soutiennent) : l'étape commune de
+   fusion en fait des propositions (`fusion_process`, `text_proposals`, source `variation`).
+3. **L'ACCORD, établi mot à mot** (`agreement`, décision de Fabien du 2026-12-21) — distinct du statut :
+   le statut dit comment le vote a TRANCHÉ, le niveau dit à quel point les versions DIFFÈRENT. Chaque
+   mot du texte retenu compte les versions qui l'ont aussi (alignement des mots, `difflib`, sur le
+   découpage commun `text_metrics.comparable_words`) ; le passage en tire son niveau, les noms de
+   `divergence.SEUILS` (l'échelle de sévérité d'une piste, trois repères) :
+     • `accord` (vert) — toutes disent les MÊMES MOTS, casse et ponctuation ignorées (la règle du WER) ;
+       `exact` le dit à l'identique, casse et ponctuation comprises : la NUANCE du vert, qui ne sert
+       qu'au verbatim exact (un micro-écart n'est pas un désaccord d'écoute) ;
+     • `attention` (orange) — des mots diffèrent, le désaccord moyen reste sous le 2ᵉ seuil ;
+     • `divergence` (rouge) — au-delà ;
+     • aucun niveau — rien de retenu là (non transcrit) : hors de l'échelle.
+   Un mot : `accord` si toutes l'ont, `attention` si une majorité, `divergence` sinon.
 
 Ce module ne dit JAMAIS qu'une version est juste : il dit où elles s'accordent (même précaution que
 `divergence.py`). Il ne lit aucune base ; il reçoit des listes de segments `{start_time, end_time,
@@ -33,9 +45,11 @@ text, …}` et rend des dictionnaires.
 """
 from __future__ import annotations
 
+import difflib
 import statistics
 
 from wama.common.services.divergence import SEUILS, _facing_index, divergence_texte
+from wama.common.services.text_metrics import comparable_words
 
 #: Au-delà de tant d'écarts-types au-dessus de l'isolement moyen, une version ne vote pas. MESURÉ le
 #: 2026-12-21 sur les 34 lots réels du Transcriber où au moins trois cards lisent la même entrée, contre
@@ -51,6 +65,11 @@ AGREE_BELOW = SEUILS[0][0]
 
 AGREE, RESOLVED, CONFLICT, UNTRANSCRIBED = 'agree', 'resolved', 'conflict', 'untranscribed'
 STATUSES = (AGREE, RESOLVED, CONFLICT, UNTRANSCRIBED)
+
+#: Les NIVEAUX d'accord, du plus bénin au plus grave — les noms de `divergence.SEUILS`, un seul
+#: vocabulaire pour la bande d'accord d'un lot et la piste d'accord d'une meilleure version.
+LEVELS = tuple(name for _bound, name in SEUILS)
+AGREEMENT, ATTENTION, DIVERGENCE = LEVELS
 
 
 def set_aside(isolations: dict, k: float = SET_ASIDE_SIGMAS) -> set:
@@ -142,9 +161,88 @@ def vote(texts: dict, order: list) -> dict:
                              for group in groups if group is not chosen]}
 
 
+def _matched(chosen: list, other: list) -> set:
+    """Les rangs des mots de `chosen` que `other` a aussi, À LEUR PLACE (blocs communs de l'alignement)."""
+    found = set()
+    for block in difflib.SequenceMatcher(None, chosen, other, autojunk=False).get_matching_blocks():
+        found.update(range(block.a, block.a + block.size))
+    return found
+
+
+def word_level(support: int, voters: int):
+    """Le niveau d'un mot que `support` versions sur `voters` ont : toutes, une majorité, moins."""
+    if voters and support >= voters:
+        return AGREEMENT
+    return ATTENTION if 2 * support > voters else DIVERGENCE
+
+
+def _word_marks(tokens: list, support: list, voters: int, timed) -> list:
+    """Les mots du texte retenu et leur accord. Avec ses mots HORODATÉS (`{word, start, end, …}`) quand
+    ils redonnent exactement ses mots comparables — un mot qui en couvre plusieurs (« aujourd'hui ») prend
+    l'accord le plus bas des siens ; sinon les mots comparables, sans temps."""
+    marks, at = [], 0
+    for word in timed or ():
+        if not isinstance(word, dict):
+            marks = []
+            break
+        own = comparable_words(str(word.get('word') or ''))
+        if not own:
+            continue
+        if tokens[at:at + len(own)] != own:
+            marks = []
+            break
+        least = min(support[at:at + len(own)])
+        marks.append({'word': word.get('word'), 'start': word.get('start'), 'end': word.get('end'),
+                      'support': least, 'level': word_level(least, voters)})
+        at += len(own)
+    if marks and at == len(tokens):
+        return marks
+    return [{'word': token, 'support': count, 'level': word_level(count, voters)}
+            for token, count in zip(tokens, support)]
+
+
+def agreement(texts: dict, chosen: str, timed=None) -> dict:
+    """L'ACCORD des versions sur le texte retenu d'un passage, établi MOT À MOT (en-tête, point 3).
+
+    `texts` : `{nom: texte}` des versions qui votent (vide = rien entendu là) ; `chosen` : le texte
+    retenu ; `timed` : ses mots horodatés, s'il en a. Rend `{'level', 'exact', 'divergence', 'words'}` —
+    `divergence` : le désaccord moyen du texte retenu avec chaque version (`divergence_texte`, 0..1) ;
+    `words` : `[{word, support, level[, start, end]}]`."""
+    tokens, voters = comparable_words(chosen or ''), len(texts)
+    if not tokens or not voters:
+        return {'level': None, 'exact': False, 'divergence': None, 'words': []}
+    support = [0] * len(tokens)
+    for text in texts.values():
+        for rank in _matched(tokens, comparable_words(text or '')):
+            support[rank] += 1
+    if len({tuple(comparable_words(text or '')) for text in texts.values()}) == 1:
+        level, spread = AGREEMENT, 0.0
+    else:
+        spread = round(statistics.mean(divergence_texte(chosen, text or '') for text in texts.values()), 4)
+        # Des mots diffèrent : le passage n'est jamais « en accord », même sous le premier seuil.
+        level = next(name for bound, name in SEUILS if spread < bound)
+        level = ATTENTION if level == AGREEMENT else level
+    exact = level == AGREEMENT and len({' '.join((text or '').split()) for text in texts.values()}) == 1
+    return {'level': level, 'exact': exact, 'divergence': spread,
+            'words': _word_marks(tokens, support, voters, timed)}
+
+
 #: Les champs d'un segment qui décrivent SON texte (minutage des mots, confiance du moteur) : ils ne
-#: suivent pas un texte venu d'une autre version.
+#: suivent pas un texte venu d'une autre version — ils viennent alors de la version qui l'a dit.
 TEXT_FIELDS = ('words', 'confidence')
+
+
+def _from_version(segment: dict, said: list) -> dict:
+    """Le segment de la meilleure version quand son texte vient d'une AUTRE version que son gabarit :
+    les champs de ce texte sont ceux de la version qui l'a dit (`said`, ses segments du passage) — ses
+    mots horodatés mis bout à bout s'ils en ont tous, sa confiance si elle l'a dit d'un seul segment."""
+    for name in TEXT_FIELDS:
+        segment.pop(name, None)
+    if said and all(isinstance(s.get('words'), list) and s['words'] for s in said):
+        segment['words'] = [word for s in said for word in s['words']]
+    if len(said) == 1 and said[0].get('confidence') is not None:
+        segment['confidence'] = said[0]['confidence']
+    return segment
 
 
 def vote_timed_text(versions: dict, order: list = None) -> dict:
@@ -153,29 +251,35 @@ def vote_timed_text(versions: dict, order: list = None) -> dict:
     passages) — par défaut l'ordre de `versions`.
 
     Rend `{'pivot', 'versions', 'passages': [{start_time, end_time, status, text, roles,
-    alternatives}], 'segments': [segments de la meilleure version], 'text', 'counts': {statut: n},
-    'seconds': {statut: durée}}`. Un passage retenu vide ne fait pas de segment ; un segment garde les
-    champs de son gabarit (orateur…), sauf ceux de son texte (`TEXT_FIELDS`) quand le texte retenu
-    vient d'une autre version."""
+    alternatives, level, exact, divergence, words}], 'segments': [segments de la meilleure version],
+    'text', 'counts': {statut: n}, 'seconds': {statut: durée}, 'levels': {niveau: n}}` — la FORME
+    COMMUNE d'une analyse de fusion d'un texte horodaté (`WAMA_QUALITE §10.12.1` point 7). Un passage
+    retenu vide ne fait pas de segment ; un segment garde les champs de son gabarit (orateur…), et ceux
+    de son texte (`TEXT_FIELDS`) viennent de la version qui l'a dit (`_from_version`)."""
     order = [name for name in (order or list(versions)) if name in versions]
     if not order:
         return {'pivot': '', 'versions': [], 'passages': [], 'segments': [], 'text': '',
-                'counts': {s: 0 for s in STATUSES}, 'seconds': {s: 0.0 for s in STATUSES}}
+                'counts': {s: 0 for s in STATUSES}, 'seconds': {s: 0.0 for s in STATUSES},
+                'levels': {level: 0 for level in LEVELS}}
     passages, segments = [], []
     counts, seconds = {s: 0 for s in STATUSES}, {s: 0.0 for s in STATUSES}
+    levels = {level: 0 for level in LEVELS}
     for template, members in _passages(versions, order):
         texts = {name: _text(members.get(name) or []) for name in order}
         result = vote(texts, order)
         start, end = _span(template)
-        passages.append({'start_time': start, 'end_time': end, **result})
         counts[result['status']] += 1
         seconds[result['status']] += max(0.0, end - start)
+        segment = None
         if result['text']:
             segment = dict(template, start_time=start, end_time=end, text=result['text'])
             if result['text'] != (template.get('text') or '').strip():
-                for name in TEXT_FIELDS:
-                    segment.pop(name, None)
+                segment = _from_version(segment, members.get(result['roles'][0]) or [])
             segments.append(segment)
+        found = agreement(texts, result['text'], (segment or {}).get('words'))
+        if found['level']:
+            levels[found['level']] += 1
+        passages.append({'start_time': start, 'end_time': end, **result, **found})
     return {'pivot': order[0], 'versions': order, 'passages': passages, 'segments': segments,
             'text': ' '.join(s['text'] for s in segments).strip(), 'counts': counts,
-            'seconds': {s: round(v, 3) for s, v in seconds.items()}}
+            'seconds': {s: round(v, 3) for s, v in seconds.items()}, 'levels': levels}

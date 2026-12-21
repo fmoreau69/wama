@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**282 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**283 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -3160,6 +3160,20 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
   - `frames_by_port(function, frames, taken=()) -> dict` — `{port: cadre(s)}` — chaque cadre va au premier port d'entrée dont le type l'ACCEPTE
   - `function_step(pipeline, key: str)` — La GLU commune du process ajouté `key` de `pipeline`, au contrat du squelette.
   - `release_work_file(item) -> bool` — La card est RETIRÉE : son fichier de travail est libéré et annoncé (`released_files`), jamais
+
+### Process « Meilleure version » d'une card
+
+L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par la déclaration d'évaluation de l'app (`EvaluationSpec.result_segments`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). ⏳ l'union de détections (Anonymizer), la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
+
+- **Domicile** : `wama/common/services/fusion_process.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §10.12.1](../construction/ia/WAMA_QUALITE.md)
+- **Module** : Le process « MEILLEURE VERSION » d'une card — l'étape COMMUNE de fusion de ses variations.
+- **API publique** (6) :
+  - `register_fusion(kind: str, method: str, fn) -> None` — Le monde qui sait fusionner des résultats de type `kind` inscrit sa sous-fonction (idempotent :
+  - `fusion_methods(kind: str) -> dict` — `{méthode: fonction}` inscrites pour `kind`, dans l'ordre d'inscription.
+  - `fusion_method(kind: str, method: str='')` — La sous-fonction de `kind` : `method` si elle est nommée, sinon la première inscrite. Lève, en le
+  - `proposals_of(passages: list, names: dict) -> list` — Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
+  - `fused_label(fused: dict, members: int, set_aside: int) -> str` — Le libellé de la ligne : les versions fusionnées et, par niveau d'accord, les passages.
+  - `fusion_step(keep, *, kind: str=DataType.SEGMENTS, method: str='')` — La GLU du process de fusion, au contrat du squelette (`glu(item, ctx) -> dict`).
 
 ### Process « OCR des scans et des images » d'une card
 

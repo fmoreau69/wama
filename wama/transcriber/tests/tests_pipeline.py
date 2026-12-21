@@ -981,9 +981,13 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         folder = os.path.join(settings.MEDIA_ROOT, 'best_version_test')
         os.makedirs(folder, exist_ok=True)
         place = os.path.join(folder, 'analysis.json')
-        ctx = SimpleNamespace(output_place=lambda *a, **k: ('best_version_test/analysis.json', place))
+        ctx = SimpleNamespace(output_place=lambda *a, **k: ('best_version_test/analysis.json', place),
+                              progress=lambda *a, **k: None, console=lambda *a, **k: None,
+                              app_id='transcriber')
+        # The glue of the pipeline IS the common fusion step (`fusion_process.fusion_step`), declined
+        # by what the Transcriber keeps on its card (2026-12-21, one step, no per-app fusion).
         with mock.patch.object(workers, '_save_output_files'):
-            out = workers._best_version_step(self.item, ctx)
+            out = workers.PROCESSES['best_version'](self.item, ctx)
         item = Transcript.objects.get(pk=self.item.pk)
         self.assertEqual('bonjour à tous il est sorti hier', item.text)
         self.assertEqual([('SPEAKER_00', 'bonjour à tous'), ('SPEAKER_01', 'il est sorti hier')],
@@ -997,8 +1001,16 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         self.assertEqual({'agree': 1, 'resolved': 1, 'conflict': 0, 'untranscribed': 0},
                          analysis['counts'])
         self.assertEqual(sorted(str(c.pk) for c in cards), sorted(analysis['members']))
+        # The agreement, word by word: the second passage is « to check », its odd word too.
+        self.assertEqual({'accord': 1, 'attention': 1, 'divergence': 0}, analysis['levels'])
+        second = analysis['passages'][1]
+        self.assertEqual(['accord', 'accord', 'attention', 'attention'],
+                         [w['level'] for w in second['words']])
+        self.assertEqual((True, False), (analysis['passages'][0]['exact'], second['exact']))
+        self.assertEqual(('segments', 'vote'), (analysis['kind'], analysis['method']))
         self.assertEqual('best_version_test/analysis.json', out['output_ref'])
-        self.assertIn('1 tranché(s)', out['label'])
+        self.assertIn('1 à vérifier', out['label'])
+        self.assertEqual(workers._transcript_fingerprint(item), out['output_fingerprint'])
         # The process takes place on the source only ; summary and coherence follow it there.
         keys = [s.key for s in PIPELINE.applicable(item)]
         self.assertLess(keys.index('best_version'), keys.index('summarize'))

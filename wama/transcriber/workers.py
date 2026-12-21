@@ -1161,85 +1161,37 @@ def _align_step(t, ctx):
             'eta': step_eta_key_size(t, 'align')}
 
 
-def _best_version_step(t, ctx):
-    """Process `best_version` (2026-12-21, marche 7 palier 4, `WAMA_QUALITE §10.12.1` points 6-7) :
-    la card tient un réglage en plusieurs valeurs, ses VARIATIONS ont transcrit ; elle les fusionne.
-    Membres : ses variations actives réussies, la moins isolée d'abord, celle qui diverge trop écartée
-    (`batch_plan.fusion_members`) ; vote passage par passage (`wama_data.functions.fusion.versions`).
-    La card porte la meilleure version (texte, segments, fichiers de sortie) ; ce que les autres
-    versions ont entendu là où elle en garde autre chose devient une proposition (`text_proposals`,
-    source `variation`) ; l'analyse entière — statut de chaque passage, membres, écartées — est le
-    fichier de sa ligne (`output_ref`). Aucun modèle : `model_key` vide, la version n'est celle d'aucun."""
-    import json
+def _keep_best_version(t, fused, members, ctx):
+    """Ce que le Transcriber seul sait faire de la MEILLEURE VERSION de ses variations (2026-12-21,
+    marche 7 palier 4, `WAMA_QUALITE §10.12.1` points 6-7) : la poser sur la card — texte, segments,
+    fichiers de sortie, langue du pivot. Le reste (membres, vote, propositions, analyse, libellé) est
+    l'étape commune de fusion (`fusion_process.fusion_step`). Aucun modèle : `model_key` vide, la
+    version n'est celle d'aucun."""
     from django.utils import timezone
-    from wama.common.services import batch_plan, text_proposals
     from wama.common.backends.speech_to_text_base import TranscriptionSegment
-    from wama.common.utils.derived_cards import role_label
-    from wama_data.functions.fusion.versions import CONFLICT, vote_timed_text
-    members = batch_plan.fusion_members(t, 'transcriber')
-    kept = [card for card in members['kept'] if card.segments_json]
-    if not kept:
-        raise RuntimeError("Aucune variation n'a rendu de transcription horodatée : rien à fusionner.")
-    names = {str(card.pk): role_label(card.derived_role) for card in kept}
-    result = vote_timed_text(
-        {str(card.pk): [s for s in card.segments_json if isinstance(s, dict)] for card in kept},
-        [str(card.pk) for card in kept])
-    pivot = next(card for card in kept if str(card.pk) == result['pivot'])
+    pivot = next((card for card in members['kept'] if str(card.pk) == fused['pivot']), None)
     segments = [TranscriptionSegment(
         speaker_id=s.get('speaker_id') or '', start_time=s.get('start_time') or 0.0,
         end_time=s.get('end_time') or 0.0, text=s.get('text') or '', confidence=s.get('confidence'),
-        words=s.get('words'), language=s.get('language')) for s in result['segments']]
+        words=s.get('words'), language=s.get('language')) for s in fused['segments']]
     TranscriptSegment.objects.filter(transcript=t).delete()
-    t.text, t.language = result['text'], pivot.language or t.language
+    t.text, t.language = fused['text'], (pivot.language if pivot else '') or t.language
     t.used_backend, t.model_key = '', ''
     t.save(update_fields=['text', 'language', 'used_backend', 'model_key'])
     _run_state(t)['segments'] = segments
     _save_segments(t, segments)
-    # Les propositions : là où la meilleure version garde un texte, ce que d'autres y ont entendu.
-    def voices(roles):
-        return ', '.join(names.get(role, role) for role in roles)
-
-    proposals, previous = [], None
-    for passage in result['passages']:
-        severity = 'error' if passage['status'] == CONFLICT else 'warn'
-        for other in passage['alternatives']:
-            if passage['text']:
-                reason = (f"{voices(other['roles'])} : « {other['text']} »" if other['text']
-                          else f"{voices(other['roles'])} : rien entendu ici")
-                proposals.append(text_proposals.proposal(
-                    passage['start_time'], passage['text'], other['text'], reason, severity))
-            elif other['text'] and previous:
-                # Rien de retenu ici : ce qui a été entendu s'accroche au passage précédent.
-                proposals.append(text_proposals.proposal(
-                    previous['start_time'], previous['text'], f"{previous['text']} {other['text']}",
-                    f"{voices(other['roles'])} a entendu ensuite : « {other['text']} »", severity))
-        if passage['text']:
-            previous = passage
-    text_proposals.replace(t, 'variation', proposals)
-    rel, path = ctx.output_place('.json', nature='best_version', source_name=t.audio.name)
-    with open(path, 'w', encoding='utf-8') as handle:
-        json.dump({'passages': result['passages'], 'counts': result['counts'],
-                   'seconds': result['seconds'], 'pivot': result['pivot'],
-                   'members': {pk: names[pk] for pk in result['versions']},
-                   'set_aside': {str(c.pk): role_label(c.derived_role) for c in members['set_aside']},
-                   'missing': {str(c.pk): role_label(c.derived_role) for c in members['missing']},
-                   'isolation': {str(pk): value for pk, value in members['isolation'].items()}},
-                  handle, ensure_ascii=False, indent=1)
     _set_partial_text(t.id, t.text)
     _save_output_files(t, 'best_version')
-    counts = result['counts']
-    label = (f"{len(kept)} versions : {counts['agree']} en accord, {counts['resolved']} tranché(s), "
-             f"{counts['conflict']} conflit(s), {counts['untranscribed']} non transcrit(s)"
-             + (f", {len(members['set_aside'])} écartée(s)" if members['set_aside'] else ''))
-    _console(t.user_id, f"Meilleure version — {label} ✓")
-    return {'fields': {'finished_at': timezone.now()}, 'label': label, 'output_ref': rel,
-            'output_fingerprint': _transcript_fingerprint(t)}
+    return {'fields': {'finished_at': timezone.now()}, 'output_fingerprint': _transcript_fingerprint(t)}
 
+
+# La meilleure version : l'étape COMMUNE de fusion, déclinée par ce que le Transcriber garde.
+from wama.common.services.fusion_process import FUSION_KEY, fusion_step  # noqa: E402
 
 #: La glu de chaque process du pipeline (`function_specs.PIPELINE`).
 PROCESSES = {'level': _level_step, 'denoise': _denoise_step, 'transcribe': _transcribe_step,
              'import': _import_step, 'align': _align_step, 'diarize': _diarize_step,
-             'best_version': _best_version_step,
+             FUSION_KEY: fusion_step(_keep_best_version),
              'summarize': _summarize_step, 'coherence': _coherence_step}
 
 

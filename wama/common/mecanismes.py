@@ -2644,6 +2644,22 @@ MECHANISMS = (
               'docs/construction/ia/WAMA_LLM.md §2bis',
               annexes=('wama/describer/tests_pipeline.py',),
               depends_on=('card_pipelines',)),
+    Mechanism('fusion_process', "Process « Meilleure version » d'une card",
+              "L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; "
+              "décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un "
+              "mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : "
+              "`fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur "
+              "résultat par la déclaration d'évaluation de l'app (`EvaluationSpec.result_segments`), "
+              "tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner "
+              "remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/"
+              "versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact`), fait des "
+              "alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que "
+              "ce qu'elle GARDE (`keep`). ⏳ l'union de détections (Anonymizer), la refusion des parties "
+              "(`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1",
+              'wama/common/services/fusion_process.py',
+              'docs/construction/ia/WAMA_QUALITE.md §10.12.1',
+              annexes=('wama_data/functions/fusion/versions.py',),
+              depends_on=('card_pipelines', 'text_proposals')),
     Mechanism('pdf_pages', "Les pages d'un PDF en images",
               "Une image par page, rendue à la résolution demandée dans un dossier FOURNI par "
               "l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, "

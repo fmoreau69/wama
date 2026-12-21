@@ -3200,8 +3200,11 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     la moins isolée est gardée), `untranscribed` (la majorité n'a rien transcrit là ; rien n'est gardé).
 >     Les champs propres au texte d'un segment (`words`, `confidence`) ne suivent pas un texte venu
 >     d'ailleurs. ⚠ Au grain du SEGMENT, pas du mot : l'alignement mot à mot (ROVER proprement dit) reste ⏳.
+>     *(Le jour même, plus bas : l'ACCORD est établi mot à mot ; le VOTE reste au grain du segment, et
+>     les champs du texte viennent désormais de la version qui l'a dit.)*
 >   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
->     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` : la card porte la
+>     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` *(remplacée le jour
+>     même par l'étape commune, plus bas — l'app n'y garde que `_keep_best_version`)* : la card porte la
 >     meilleure version (texte, segments, fichiers de sortie), `model_key` vide (la version d'aucun modèle) ;
 >     les alternatives deviennent des propositions (`text_proposals`, source `variation`, « Autre version » ;
 >     un passage non transcrit s'accroche au précédent) ; l'analyse entière (statut par passage, membres,
@@ -3220,6 +3223,47 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     (bloqué par la décision sur `translategemma`) ; la bande de la source montre encore les étapes de ses
 >     variations ; une empreinte de membre disparue (`missing:`) périme la fusion, alors qu'elle ne périme
 >     pas un amont ordinaire.
+> - **Palier 4 bis — UNE étape commune de fusion, qui tire la sous-fonction adaptée** (2026-12-21, même
+>   jour). Fabien : *« un sous-process (fonction) unique qui appelle ces sous-fonctions de comparaison,
+>   d'union, etc en fonction du type de lot et du cas de figure déclaré… Je ne veux pas des fonctions
+>   dispatchées à droite, à gauche »* — puis *« Ok pour les deux choix… On suit la route, on aligne, on
+>   complète, on ne réinvente rien »*. Ce qui est décidé et livré :
+>   - **La règle de dispatch, lue dans ce qui est déjà déclaré** : la RELATION de la famille dit
+>     l'opération (variation → fusionner — ICI ; parallèle → mixer ; série → monter ; calque → appliquer,
+>     « Les familles de cards » plus bas) ; pour une fusion, le TYPE DE DONNÉE du résultat
+>     (`catalog/data_types.DataType`) tire la sous-fonction ; une option d'app choisit quand plusieurs
+>     conviennent (l'Anonymizer : union ou vote). Ni une fonction monolithe, ni une fonction par app.
+>   - **La brique** `wama/common/services/fusion_process.py`, sur le patron des process COMMUNS
+>     (`output_process`, `ocr_process`, entrée `best_version` de `pipeline_decl.COMMON_PROCESSES` — le trou
+>     d'une jumelle nomme la brique) : `fusion_step(keep, kind=…, method=…)` est la glu ; elle prend les
+>     membres, lit leur résultat par la déclaration d'ÉVALUATION de l'app (`EvaluationSpec.result_segments`
+>     — aucune seconde déclaration de lecture), tire la sous-fonction du registre `register_fusion` (que le
+>     monde qui sait fusionner remplit depuis son `apps.py` : `wama_data` y inscrit le vote d'un texte
+>     horodaté — le substrat ne cite aucun monde), fait des alternatives des propositions, range l'analyse
+>     (`output_ref`), dit le libellé et l'empreinte. L'app ne dit que ce qu'elle GARDE sur sa card
+>     (`keep` ; le Transcriber : `workers._keep_best_version`). Garde générique dans
+>     `tests_process_pipeline` (`test_the_fusion_is_one_common_step_that_draws_the_function_of_the_data_type`) :
+>     tout pipeline déclaré qui fusionne a sa lecture déclarée et une fonction à tirer.
+>   - **L'ACCORD, mot à mot ET par passage, le passage dérivé des mots** (`versions.agreement`) : chaque mot
+>     du texte retenu compte les versions qui l'ont aussi (alignement `difflib` sur `comparable_words`) —
+>     vert si toutes, orange si une majorité, rouge sinon ; le passage est VERT seulement si toutes disent les
+>     mêmes mots, sinon orange ou rouge par le désaccord moyen et les seuils de `divergence.SEUILS`, dont il
+>     reprend les noms (`accord`, `attention`, `divergence` — l'échelle de sévérité à trois repères des
+>     pistes). Ce qui n'est pas transcrit est HORS de l'échelle (aucun niveau, jamais une couleur seule).
+>     Le STATUT du vote (majorité, conflit) reste à part : il va à l'infobulle et aux propositions, pas à la
+>     couleur. ⚠ Ce choix précise le point 3 de §10.12 (« vert accord, orange désaccord tranché, rouge
+>     incohérence ») : la couleur dit à quel point les versions DIFFÈRENT, plus comment le vote a tranché.
+>   - **Deux verts** (proposition de Fabien) : « identique » = mêmes mots, casse et ponctuation ignorées
+>     (la règle du WER) ; la nuance `exact` dit l'identité stricte, casse et ponctuation comprises — utile au
+>     seul verbatim exact, un micro-écart n'étant pas un désaccord d'écoute. Calculée dès maintenant (une
+>     donnée, coût nul) ; son RENDU dans le vocabulaire de couleur commun attend le concile des formes
+>     d'onde (session « Rendu infini du composer », fichiers d'affichage non touchés d'ici là).
+>   - Les champs du texte d'un segment (`words`, `confidence`) viennent de la version qui l'a dit
+>     (`_from_version`), au lieu d'être perdus : les mots de l'accord gardent leur temps.
+>   - ⏳ La piste DÉCLARÉE « Accord des versions » (passages + mots en piste fille, `register_tracks`), sa
+>     source étant cette analyse ; le guidage de la page d'édition ; l'union de détections de l'Anonymizer
+>     comme option de la même étape (vérifier d'abord où sa combinaison se fait aujourd'hui) ; la
+>     refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans rien casser.
 
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.

@@ -2,8 +2,8 @@
 header: what is set aside, and the four statuses of a passage of timed text."""
 from django.test import SimpleTestCase
 
-from .versions import (AGREE, CONFLICT, RESOLVED, SET_ASIDE_SIGMAS, UNTRANSCRIBED, set_aside, vote,
-                       vote_timed_text)
+from .versions import (AGREE, AGREEMENT, ATTENTION, CONFLICT, DIVERGENCE, LEVELS, RESOLVED,
+                       SET_ASIDE_SIGMAS, UNTRANSCRIBED, agreement, set_aside, vote, vote_timed_text)
 
 
 def _seg(start, end, text, **extra):
@@ -83,3 +83,54 @@ class VoteTimedTextTest(SimpleTestCase):
     def test_nothing_to_fuse_gives_an_empty_version(self):
         out = vote_timed_text({})
         self.assertEqual(('', [], ''), (out['pivot'], out['segments'], out['text']))
+
+    def test_a_text_taken_from_another_version_brings_its_own_word_timings(self):
+        """The kept text came from `b`: its timed words and confidence are b's, not the pivot's."""
+        words = [{'word': 'il', 'start': 2.0, 'end': 2.2}, {'word': 'est', 'start': 2.2, 'end': 2.4},
+                 {'word': 'sorti', 'start': 2.4, 'end': 2.8}]
+        out = vote_timed_text({'a': [_seg(2, 3, 'il part', words=[{'word': 'il'}], confidence=0.4)],
+                               'b': [_seg(2, 3, 'il est sorti', words=words, confidence=0.9)],
+                               'c': [_seg(2, 3, 'il est sorti')]}, ['a', 'b', 'c'])
+        self.assertEqual((words, 0.9), (out['segments'][0]['words'], out['segments'][0]['confidence']))
+        # The words of the agreement carry their time when the kept text has timed words.
+        self.assertEqual([(2.0, AGREEMENT), (2.2, ATTENTION), (2.4, ATTENTION)],
+                         [(w['start'], w['level']) for w in out['passages'][0]['words']])
+
+
+class AgreementTest(SimpleTestCase):
+    """The AGREEMENT of the versions on the kept text, word by word (header, point 3) — the names of
+    `divergence.SEUILS`, green only when all say the same WORDS; `exact` is the strict verbatim nuance."""
+
+    def test_the_levels_are_the_names_of_the_divergence_thresholds(self):
+        from wama.common.services.divergence import SEUILS
+        self.assertEqual(tuple(name for _bound, name in SEUILS), LEVELS)
+
+    def test_same_words_is_green_and_exact_only_when_casing_and_punctuation_agree_too(self):
+        micro = agreement({'a': 'Bonjour à tous.', 'b': 'bonjour à tous'}, 'Bonjour à tous.')
+        self.assertEqual((AGREEMENT, False, 0.0), (micro['level'], micro['exact'], micro['divergence']))
+        exact = agreement({'a': 'Bonjour  à tous.', 'b': 'Bonjour à tous.'}, 'Bonjour à tous.')
+        self.assertEqual((AGREEMENT, True), (exact['level'], exact['exact']))
+
+    def test_one_word_differing_is_never_green_even_under_the_first_threshold(self):
+        long = 'un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze'
+        found = agreement({'a': long, 'b': long, 'c': long.replace('sept', 'cet')}, long)
+        from wama.common.services.divergence import SEUILS
+        self.assertLess(found['divergence'], SEUILS[0][0], 'under the first threshold')
+        self.assertEqual(ATTENTION, found['level'])
+        self.assertEqual(ATTENTION, found['words'][6]['level'], 'two out of three: a majority')
+        self.assertEqual({AGREEMENT}, {w['level'] for i, w in enumerate(found['words']) if i != 6})
+
+    def test_a_complete_divergence_is_red_word_by_word_too(self):
+        found = agreement({'a': 'un deux', 'b': 'trois quatre', 'c': 'cinq six'}, 'un deux')
+        self.assertEqual(DIVERGENCE, found['level'])
+        self.assertEqual([DIVERGENCE, DIVERGENCE], [w['level'] for w in found['words']])
+
+    def test_nothing_kept_is_out_of_the_scale(self):
+        self.assertEqual((None, []), tuple(agreement({'a': '', 'b': 'hum'}, '')[k] for k in ('level', 'words')))
+
+    def test_a_timed_word_that_covers_several_comparable_words_takes_the_lowest(self):
+        timed = [{'word': "aujourd'hui", 'start': 0.0, 'end': 0.5}, {'word': 'oui', 'start': 0.5, 'end': 0.7}]
+        found = agreement({'a': "aujourd'hui oui", 'b': 'aujourd oui', 'c': "aujourd'hui oui"},
+                          "aujourd'hui oui", timed)
+        self.assertEqual([("aujourd'hui", ATTENTION), ('oui', AGREEMENT)],
+                         [(w['word'], w['level']) for w in found['words']])
