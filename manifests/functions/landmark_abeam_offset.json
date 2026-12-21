@@ -35,7 +35,7 @@
           "segmentation",
           "orthophoto"
         ],
-        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière), intervalle à 95 % et σ par rééchantillonnage des images. Pentes par caméra dans `meta['slopes']`.",
+        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière), intervalle à 95 % et σ de la médiane par rééchantillonnage des images (borne basse). Pentes par caméra dans `meta['slopes']`.",
         "estimate_field": "offset_m",
         "estimates": "offset",
         "key": "passes",
@@ -78,7 +78,7 @@
       "uncertainty"
     ]
   },
-  "description": "Mesure, contre des repères au sol connus sur une carte (passages piétons segmentés sur une orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance des caméras s'annule, avec son intervalle de confiance. La pente avec la distance du repère sépare l'erreur propre d'une caméra d'une erreur de pose qui varie pendant le passage.",
+  "description": "Mesure, contre des repères au sol connus sur une carte (passages piétons segmentés sur une orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance des caméras s'annule, avec son intervalle de confiance (borne basse : images consécutives rééchantillonnées comme indépendantes). La pente avec la distance du repère, par caméra, mêle l'erreur d'échelle propre à une caméra et une pose qui varie pendant le passage, qui donne la même pente à toutes les caméras.",
   "key": "landmark_abeam_offset",
   "manifest_kind": "function",
   "name": "Position le long de la route, au niveau d'un repère",

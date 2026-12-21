@@ -23,8 +23,14 @@ Deux étages, chacun pur (numpy) :
    glissements des images prises au niveau du repère, avec un intervalle de confiance à 95 % par
    rééchantillonnage des images (`abeam_offsets`). La PENTE du glissement avec `m`, par caméra et sur
    tous les passages (`along_slopes`), dit le reste : erreur d'échelle propre à la caméra, OU erreur de
-   pose qui varie pendant le passage (la caméra avant voit le repère avant la navette, l'arrière après :
-   une même pente sur les deux trahit la pose, des pentes propres trahissent les caméras).
+   pose qui varie pendant le passage. Le SIGNE ne les départage pas : des caméras qui placent trop loin
+   donnent une pente négative à l'avant comme à l'arrière, tout comme une pose qui dérive. Une dérive
+   donne la même pente à TOUTES les caméras ; des pentes qui diffèrent d'une caméra à l'autre sont
+   propres aux caméras ; un contrôle indépendant de la pose (longueur au sol d'un repère connu) départage.
+
+   ⚠ L'intervalle d'un passage est une BORNE BASSE de son incertitude : les images rééchantillonnées sont
+   des images consécutives d'un même passage, traitées comme indépendantes ; et la part restante de la
+   caméra au niveau du repère (pente × `abs_m_p50`) n'y entre pas — elle se lit à côté.
 
 Ce que la mesure NE sépare pas, et qui entre dans son budget d'incertitude : un décalage du montage de
 la caméra le long de la plateforme, un décalage d'horloge entre vidéo et GPS (il vaut vitesse × délai :
@@ -114,10 +120,21 @@ def along_alignment(observed, reference, *, search_m=SEARCH_M, step_m=0.1, cell_
             'at_search_edge': bool(lo == 0 or hi == len(offs) - 1)}
 
 
+def alignment_rejection(alignment, *, max_plateau_m=MAX_PLATEAU_M):
+    """Pourquoi une image ne compte pas — `'ambiguous'`, `'at_search_edge'` ou `'wide_plateau'` (dans cet
+    ordre de priorité) — ou None quand elle compte. Un glissement absent (None) n'est pas jugé ici."""
+    if alignment['ambiguous']:
+        return 'ambiguous'
+    if alignment['at_search_edge']:
+        return 'at_search_edge'
+    if alignment['plateau_m'] > max_plateau_m:
+        return 'wide_plateau'
+    return None
+
+
 def usable_alignment(alignment, *, max_plateau_m=MAX_PLATEAU_M):
     """Une image compte-t-elle ? Ni ambiguë, ni au bord de la recherche, plateau étroit."""
-    return (alignment is not None and not alignment['ambiguous'] and not alignment['at_search_edge']
-            and alignment['plateau_m'] <= max_plateau_m)
+    return alignment is not None and alignment_rejection(alignment, max_plateau_m=max_plateau_m) is None
 
 
 def _pass_order(key):
@@ -142,8 +159,9 @@ def abeam_offsets(observations, *, abeam_m=ABEAM_M, min_frames=1, n_boot=400, se
     'abs_m_p50', 'cameras'}] trié par passage : `offset_m` > 0 = la plateforme est dessinée en
     ARRIÈRE de sa vraie position ; `ci95_m` = intervalle à 95 % par rééchantillonnage des images (None
     sous trois images : une ou deux images ne disent pas leur dispersion) ; `sigma_m` = sa demi-largeur
-    / 1,96 (None de même) ; `abs_m_p50` = distance médiane du repère à la caméra, le long de la route
-    (ce qui reste de la part de la caméra est au plus pente × cette distance, cf. `along_slopes`)."""
+    / 1,96 (None de même) — l'écart-type de la MÉDIANE, borne basse (images consécutives traitées comme
+    indépendantes, cf. en-tête) ; `abs_m_p50` = distance médiane du repère à la caméra, le long de la
+    route (ce qui reste de la part de la caméra est au plus pente × cette distance, cf. `along_slopes`)."""
     by_pass = {}
     for key, camera, shift, m in observations:
         if shift is None or m is None or abs(m) > abeam_m:
@@ -175,9 +193,8 @@ def along_slopes(observations, abeam, *, min_passes=3, n_boot=400, seed=0):
     passages qui ont cette erreur. Rend {caméra: {'passes', 'frames', 'slope', 'ci95', 'm_range'}} —
     `ci95` par rééchantillonnage des PASSAGES (None sous `min_passes`). Lecture : une pente propre à
     une caméra = son erreur d'échelle le long de la route (−0,2 : elle place 20 % trop loin devant elle,
-    ou trop loin derrière elle si elle regarde en arrière) ; une même pente sur des caméras qui voient le
-    repère à des instants différents (avant puis arrière) = une erreur de pose qui VARIE pendant le
-    passage, pas les caméras."""
+    ou trop loin derrière elle si elle regarde en arrière) ; une pose qui VARIE pendant le passage donne
+    la même pente à toutes les caméras. Le signe seul ne départage pas (cf. en-tête du module)."""
     ref = {line['pass']: line['offset_m'] for line in abeam}
     by_cam = {}
     for key, camera, shift, m in observations:
@@ -228,8 +245,10 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
                 "orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, "
                 "le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, "
                 "la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance "
-                "des caméras s'annule, avec son intervalle de confiance. La pente avec la distance du repère "
-                "sépare l'erreur propre d'une caméra d'une erreur de pose qui varie pendant le passage.",
+                "des caméras s'annule, avec son intervalle de confiance (borne basse : images consécutives "
+                "rééchantillonnées comme indépendantes). La pente avec la distance du repère, par caméra, "
+                "mêle l'erreur d'échelle propre à une caméra et une pose qui varie pendant le passage, qui "
+                "donne la même pente à toutes les caméras.",
     category=FunctionCategory.INDICATOR,
     tags=['geometry', 'placement-quality', 'ground-truth', 'markings', 'pose', 'uncertainty'],
     inputs=[
@@ -242,8 +261,9 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
         PortSpec('passes', DataType.TABLE,
                  produced_fields=['pass', 'frames', 'offset_m', 'ci95_m', 'sigma_m', 'abs_m_p50', 'cameras'],
                  description="Une ligne par passage : erreur de pose le long de la route (m, > 0 : la "
-                             "plateforme est dessinée en arrière), intervalle à 95 % et σ par "
-                             "rééchantillonnage des images. Pentes par caméra dans `meta['slopes']`.",
+                             "plateforme est dessinée en arrière), intervalle à 95 % et σ de la médiane par "
+                             "rééchantillonnage des images (borne basse). Pentes par caméra dans "
+                             "`meta['slopes']`.",
                  estimates='offset', estimate_field='offset_m',
                  uncertainty={'field': 'sigma_m'},
                  derived_from=['gps', 'image', 'segmentation', 'orthophoto']),

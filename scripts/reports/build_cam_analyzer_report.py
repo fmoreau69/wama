@@ -11,20 +11,22 @@
 # La capture du Studio (`wama/static/presentation/rapports/cam_analyzer_studio.png`) se refait à la main
 # (pipeline déclaré `cam_analyzer` ouvert dans le Studio) quand le pipeline change.
 import datetime as dt
+import statistics
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from wama.common.catalog import function_catalog as fc
-from wama_lab.cam_analyzer.models import (AnalysisSession, ConflictEvent, DetectionFrame, LaneEvent,
-                                          TemporalSegment)
+from wama_lab.cam_analyzer.models import (AnalysisSession, CameraView, ConflictEvent, DetectionFrame,
+                                          LaneEvent, TemporalSegment)
+from wama_lab.cam_analyzer.utils.ortho_markings import SHUTTLE_TRACK_LABELS
 from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES, FEATURES, effective
 from wama_lab.cam_analyzer.utils.pass_tracking import PASSES
 
 HERE = Path('scripts/reports')
 sys.path.insert(0, str(HERE))
-from shell_page import date_fr, esc, fill_shell  # noqa: E402
-from schema_drawing import figure, num  # noqa: E402
+from shell_page import date_fr, esc, fill_shell, num  # noqa: E402
+from schema_drawing import figure  # noqa: E402
 from cam_analyzer_schemas import SCHEMAS, result_port, unresolved  # noqa: E402
 
 OUT = Path('wama/templates/includes/wama_rapport_cam_analyzer.html')
@@ -55,7 +57,7 @@ def nb(n):
 
 # ── Les données ─────────────────────────────────────────────────────────────────────────────
 cams = list(s.cameras.all().order_by('position'))
-LABEL = {'front': 'avant', 'rear': 'arrière', 'left': 'gauche', 'right': 'droite'}
+LABEL = {k: v.lower() for k, v in CameraView.Position.choices}   # les libellés que déclare le modèle
 duration_s = max((c.duration or 0) for c in cams) if cams else 0
 cam_rows = ''.join(
     f'<tr><td>{LABEL.get(c.position, c.position)}</td><td>{c.width} × {c.height}</td><td>{c.fps:g}</td>'
@@ -249,11 +251,11 @@ def explains(schema):
     return 'Explique : ' + ' · '.join(parts) if parts else ''
 
 
-schemas_html = ''.join(figure(f'schema-{s.key}', f'{i}. {s.title}', s.caption, s.draw(), s.legend, explains(s))
+schemas_html = ''.join(figure(f'schema-{s.key}', f'{i}. {s.title}', s.caption, s.draw(), s.legend_entries(),
+                              explains(s))
                        for i, s in enumerate(SCHEMAS, 1))
 
 # La position de la navette le long de la route, au niveau d'un repère (« Contrôle des caméras »).
-TRACK_LABEL = {'gps': 'GPS sans recalage', 'lane': 'recalée par la voie'}
 pose_along = (rs.get('marking_control') or {}).get('pose_along') or {}
 
 
@@ -262,19 +264,21 @@ def pose_along_rows():
     for track, along in pose_along.items():
         passes = along.get('passes') or []
         offs = sorted(p['offset_m'] for p in passes)
-        sig = sorted(p['sigma_m'] for p in passes if p.get('sigma_m') is not None)
+        sig = [p['sigma_m'] for p in passes if p.get('sigma_m') is not None]
         slopes = ', '.join(f"{LABEL.get(c, c)} {num(v['slope'], 2)}" for c, v in (along.get('slopes') or {}).items())
-        out.append(f'<tr><td>{esc(TRACK_LABEL.get(track, track))}</td><td>{len(passes)}</td>'
-                   f'<td>{num(offs[len(offs) // 2], 2) + " m" if offs else "—"}</td>'
+        out.append(f'<tr><td>{esc(SHUTTLE_TRACK_LABELS.get(track, track))}</td><td>{len(passes)}</td>'
+                   f'<td>{num(statistics.median(offs), 2) + " m" if offs else "—"}</td>'
                    f'<td>{f"{num(offs[0], 2)} à {num(offs[-1], 2)} m" if offs else "—"}</td>'
-                   f'<td>{num(sig[len(sig) // 2], 2) + " m" if sig else "—"}</td><td>{esc(slopes or "—")}</td></tr>')
+                   f'<td>{num(statistics.median(sig), 2) + " m" if sig else "—"}</td>'
+                   f'<td>{esc(slopes or "—")}</td></tr>')
     return ''.join(out)
 
 
 if pose_along:
     pose_along_html = ('<div class="tbl"><table><thead><tr><th>Position de la navette</th><th>Passages lus au '
                        'niveau d\'un repère</th><th>Erreur médiane (&gt; 0 : dessinée en arrière)</th>'
-                       '<th>D\'un passage à l\'autre</th><th>Incertitude d\'un passage (σ médian)</th>'
+                       '<th>D\'un passage à l\'autre</th><th>σ d\'un passage, médiane des passages (borne basse : '
+                       'images consécutives comptées indépendantes)</th>'
                        '<th>Pente par caméra</th></tr></thead><tbody>' + pose_along_rows() + '</tbody></table></div>')
 else:
     pose_along_html = ('<p>Pas encore calculée sur cette session : la passe « '

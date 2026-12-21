@@ -12,7 +12,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 
 from wama.common.models import (JOB_FAILURE, JOB_PENDING, JOB_RUNNING, JOB_STALE, JOB_SUCCESS,
                                 ProcessRun)
@@ -257,7 +257,12 @@ class PassLinesTest(TestCase):
                 pass
 
         sam3 = mock.MagicMock(arbitrated={})
-        sam3.analyze_frame.return_value = [{'type': 'sam3_marking', 'label': 'crossing'}]
+
+        def analyze(frame):
+            # l'analyseur CUMULE ses arbitrages sur toutes les caméras (`SAM3RoadAnalyzer.arbitrated`)
+            sam3.arbitrated[('crossing', 'stop_line')] = sam3.arbitrated.get(('crossing', 'stop_line'), 0) + 1
+            return [{'type': 'sam3_marking', 'label': 'crossing'}]
+        sam3.analyze_frame.side_effect = analyze
 
         def play():
             with mock.patch('wama_lab.cam_analyzer.utils.sam3_road_analyzer.SAM3RoadAnalyzer',
@@ -281,6 +286,9 @@ class PassLinesTest(TestCase):
         self.assertEqual(self.line('sam3_markings', right).status, JOB_SUCCESS)
         out, calibrated = play()                       # tout est fait : la relance refait les deux
         self.assertEqual(calibrated, ['front'])
+        # chaque caméra garde SES arbitrages, pas le cumul des caméras jouées avant elle (A/B par caméra)
+        self.assertEqual({'crossing > stop_line': 4}, self.line('sam3_markings', self.front).output_summary['arbitrated'])
+        self.assertEqual({'crossing > stop_line': 4}, self.line('sam3_markings', right).output_summary['arbitrated'])
         # L'agrégation des marquages en monde (recalage ortho, ⚑ world_markings) ne lit que la
         # caméra qui calibre, même quand la droite porte des marquages.
         from wama_lab.cam_analyzer.utils import marking_world
@@ -357,7 +365,6 @@ class PassLinesTest(TestCase):
         """La passe « Contrôle des caméras » jouée sur la session de `setUp` (+ une caméra droite créée par
         l'appelant) : navette immobile vers le nord en (45°, 5°), caméras sans montage, projecteur `gp`."""
         from wama_lab.cam_analyzer import tasks
-        from wama_lab.cam_analyzer.utils import marking_world
         track = [{'lat': 45.0, 'lon': 5.0, 'ts': float(t), 'heading': 0.0} for t in range(11)]
         geometry = {'front': {'yaw': 0.0, 'mount': (0.0, 0.0)}, 'right': {'yaw': 90.0, 'mount': (0.0, 0.0)}}
         with mock.patch('wama_lab.cam_analyzer.utils.ego_pose.effective_gps_track', return_value=track), \
@@ -365,7 +372,8 @@ class PassLinesTest(TestCase):
                            return_value=geometry), \
                 mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.antenna_offset',
                            return_value=(0.0, 0.0)), \
-                mock.patch.object(marking_world, '_projector_for', return_value=(gp, True)), \
+                mock.patch('wama_lab.cam_analyzer.utils.multicam_tracker.session_ground_projectors',
+                           side_effect=lambda session, geo, measured_pitch: {p: (gp, None) for p in geo}), \
                 mock.patch.object(tasks, 'close_old_connections'), \
                 mock.patch.object(tasks, '_console'):
             tasks.compute_marking_control_task.run(str(self.session.id))
@@ -402,10 +410,26 @@ class PassLinesTest(TestCase):
             along = control['pose_along'][track_name]
             self.assertEqual(along['passes'], [{'pass': '0', 'frames': 3, 'offset_m': 1.0, 'ci95_m': [1.0, 1.0],
                                                 'sigma_m': 0.0, 'abs_m_p50': 0.0, 'cameras': ['right']}])
-            self.assertEqual(along['rejected']['ambiguous'], 3, "l'avant : une bande trop courte")
+            self.assertEqual(along['rejected'], {'no_match': 0, 'ambiguous': 0, 'at_search_edge': 0,
+                                                 'wide_plateau': 3},
+                             "l'avant : une bande trop courte pour dire où — comptée sous SA cause")
             self.assertEqual([row[:2] + row[3:] for row in along['observations']],
                              [['0', 'right', 1.0, 0.0, 0.4]] * 3)
         lines = self.line('marking_control').output_summary['lines']
         self.assertIn("navette le long de la route, GPS sans recalage : 1 passages au niveau d'un passage "
-                      "piéton, écart médian 1.0 m (de 1.0 à 1.0 ; > 0 = dessinée en arrière), σ médian 0.0 m",
-                      lines)
+                      "piéton, écart médian 1.0 m (de 1.0 à 1.0 ; > 0 = dessinée en arrière), σ d'un passage "
+                      "(médiane) 0.0 m", lines)
+
+
+class LandmarkSchemaTest(SimpleTestCase):
+    """Le schéma « Un repère sûr dit où est vraiment la navette » du rapport (2026-12-21) montre ce que la
+    brique de la mesure calcule sur la scène qu'il dessine — jamais un nombre écrit à la main."""
+
+    def test_the_landmark_schema_shows_what_the_measure_brick_computes_on_it(self):
+        from wama.common.tests.tests_app_about import _report_module
+        cam = _report_module('cam_analyzer_schemas')
+        result = cam.landmark_alignment_of_the_scene()
+        self.assertEqual(cam.POSE_ERROR, result['shift_m'], 'the slide drawn is the error drawn')
+        drawing = cam.schema_landmark()[0]
+        self.assertIn(f"glissement mesuré : {cam.num(result['shift_m'])} m", drawing)
+        self.assertIn(f"plateau {cam.num(result['plateau_m'])} m", drawing)

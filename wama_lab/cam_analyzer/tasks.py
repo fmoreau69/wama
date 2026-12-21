@@ -3690,6 +3690,9 @@ def analyze_sam3_only_task(self, session_id: str):
             updated = 0
             created = 0
             scanned = 0
+            # l'analyseur cumule ses arbitrages sur toutes les caméras : la part de CELLE-CI est la différence
+            # (revérification du 2026-12-21 — chaque caméra recopiait le cumul des précédentes)
+            arbitrated_before = dict(sam3.arbitrated)
             last_progress_frame = 0
             sam3_stride = max(1, int(round(fps / _sam3_fps)))
             _console(user_id, f"SAM3 [{cam.position}] ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) "
@@ -3777,7 +3780,9 @@ def analyze_sam3_only_task(self, session_id: str):
                 'prompts': [p.get('label', '') for p in (profile.sam3_markings_prompts or [])],
                 'fallback': bool(getattr(profile, 'sam3_as_road_fallback', False)),
                 # ⚑ sam3_label_arbitration : ce que l'arbitrage a tranché se COMPTE (A/B)
-                'arbitrated': {f'{k} > {d}': n for (k, d), n in sam3.arbitrated.items()},
+                'arbitrated': {f'{k} > {d}': n - arbitrated_before.get((k, d), 0)
+                               for (k, d), n in sam3.arbitrated.items()
+                               if n > arbitrated_before.get((k, d), 0)},
             })
             for k, v in (('scanned', scanned), ('updated', updated), ('created', created)):
                 totals[k] += v

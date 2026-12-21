@@ -25,7 +25,7 @@ from wama_lab.cam_analyzer.utils.prediction_adapter import CLASS_DIMS, gps_time_
 
 HERE = Path('scripts/reports')
 sys.path.insert(0, str(HERE))
-from shell_page import date_fr, esc, fill_shell, nb  # noqa: E402
+from shell_page import date_fr, esc, fill_shell, nb, num  # noqa: E402
 
 OUT = Path('wama/templates/includes/wama_rapport_cam_analyzer_exports.html')
 SESSION_NAME = 'ENA_CASA_P97_20220404_124000_seg'
@@ -39,10 +39,6 @@ scale, _off = gps_time_mapping(s)
 lane_w = tables.get('lane_width_m') or vi.LANE_WIDTH_M
 ins, ovt = tables.get('insertions') or [], tables.get('overtakes') or []
 windows = s.intersection_windows or []
-
-
-def num(v, k=1):
-    return f'{v:.{k}f}'.replace('.', ',')
 
 
 def m(v):

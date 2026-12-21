@@ -348,7 +348,8 @@ class ReportSchemasTest(SimpleTestCase):
     """Explanatory schemas in the reports (Fabien, 2026-12-21 : « des schémas, dessins, graphiques simples
     à comprendre, homogènes dans leur forme et style »). ONE grammar (`schema_drawing.py`), its colours read
     from the envelope's tokens ; each app DECLARES its schemas (`<app>_schemas.SCHEMAS`) with what they
-    explain, and its numbers are computed by the brick of the measure they explain."""
+    explain. That a schema's numbers come from the brick of its measure is the app's own test (cam_analyzer :
+    `tests_pass_lines.LandmarkSchemaTest`)."""
 
     def schema_modules(self):
         return [_report_module(p.stem) for p in sorted((ROOT / 'scripts' / 'reports').glob('*_schemas.py'))]
@@ -378,14 +379,6 @@ class ReportSchemasTest(SimpleTestCase):
         for theme, css in (('light', light), ('dark', dark)):
             with self.subTest(theme=theme):
                 self.assertEqual(set(), {t for t in used if f'{t}:' not in css})
-
-    def test_the_landmark_schema_shows_what_the_measure_brick_computes_on_it(self):
-        cam = _report_module('cam_analyzer_schemas')
-        result = cam.landmark_alignment_of_the_scene()
-        self.assertEqual(cam.POSE_ERROR, result['shift_m'], 'the slide drawn is the error drawn')
-        drawing = cam.schema_landmark()[0]
-        self.assertIn(f"glissement mesuré : {cam.num(result['shift_m'])} m", drawing)
-        self.assertIn(f"plateau {cam.num(result['plateau_m'])} m", drawing)
 
 
 class ModelsAndPublicationsLinkTheirReportTest(TestCase):

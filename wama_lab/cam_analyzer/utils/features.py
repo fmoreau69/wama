@@ -320,9 +320,10 @@ FEATURES = [
             "latérales écartaient les garés de +1,3 à +1,5 m de plus que l'avant — les trajectoires droites "
             "s'incurvaient autour de la navette. Universel : rien à régler pour une nouvelle vue caméra. "
             "Tracking à rejouer (deux fois la 1ʳᵉ fois). La passe « Dimensions des objets » apprend contre "
-            "la même projection sol (2026-12-19).",
+            "la même projection sol (2026-12-19), et « Contrôle des caméras » juge les caméras sous elle "
+            "(2026-12-21).",
             default=False, scope='compute',
-            processes=TRACKING + ('object_dimensions',)),
+            processes=TRACKING + ('object_dimensions', 'marking_control')),
     Feature('ghost_hermite', 'Trous comblés en COURBE',
             "Un trou de suivi (≤ 6 s) était comblé par une ligne droite entre ses deux bords : le cap "
             "cassait à l'entrée et à la sortie, et la ligne pouvait couper une file de garés. La courbe "

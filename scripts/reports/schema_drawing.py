@@ -2,8 +2,9 @@
 # dessins, graphiques simples à comprendre, homogènes dans leur forme et style ») — partagée par les scripts
 # de construction comme `shell_page.py`, chargée par chemin (`scripts/` n'est pas un paquet).
 #
-# Une seule façon de dessiner : vue de côté ou vue en perspective (axonométrie), mêmes symboles (navette,
-# voiture, caméra, ligne de visée, chaussée, juste/faux), mêmes cotes, même légende, couleurs lues dans les
+# Une seule façon de dessiner : vue de côté ou vue en perspective (axonométrie), mêmes primitives (texte,
+# cote, flèche, boîte en perspective) et symboles communs (caméra, ligne de visée, juste/faux, cote) — une
+# app ajoute les siens à côté de ses schémas —, même légende, couleurs lues dans les
 # jetons `--sch-*` de l'enveloppe (`report_shell.html`, clair et sombre). Un schéma n'écrit AUCUNE couleur :
 # il nomme un jeton. Les nombres d'un schéma se CALCULENT (géométrie, brique de la mesure qu'il explique),
 # jamais à la main. Les schémas d'une app se déclarent dans `<app>_schemas.py`, à côté de son générateur
@@ -13,11 +14,6 @@ from html import escape as esc
 
 FONT = 'font-family:var(--sans)'
 HALO = 'paint-order:stroke;stroke:var(--sch-halo);stroke-width:4px;stroke-linejoin:round'
-
-
-def num(x, d=1):
-    """Un nombre à la française (virgule décimale)."""
-    return f'{x:.{d}f}'.replace('.', ',')
 
 
 def text(x, y, s, *, size=13, color='var(--sch-dim)', anchor='middle', weight=400, rotate=None, halo=True):
@@ -131,21 +127,6 @@ class Axo:
                                      'var(--sch-glass)', 'none'))
         return ''.join(out)
 
-    def shuttle(self, x0, y0, *, ghost=None):
-        """La navette : 4,8 × 2,1 × 2,65 m, vitrée."""
-        return self.box(x0, y0, 4.8, 2.1, 2.65, 'var(--sch-shuttle-top)', 'var(--sch-shuttle-side)',
-                        'var(--sch-shuttle)', glass=(1.25, 2.3), ghost=ghost)
-
-    def car(self, x0, y0, *, along_y=False):
-        """Une voiture au gabarit 4,4 × 1,8 m."""
-        length, width = (1.8, 4.4) if along_y else (4.4, 1.8)
-        body = self.box(x0, y0, length, width, 0.8, 'var(--sch-car-top)', 'var(--sch-car-side)', 'var(--sch-car)')
-        cab = (self.box(x0 + 0.15, y0 + 1.1, 1.5, 2.2, 0.6, 'var(--sch-car-top)', 'var(--sch-glass)',
-                        'var(--sch-glass)', z0=0.8) if along_y else
-               self.box(x0 + 1.1, y0 + 0.15, 2.2, 1.5, 0.6, 'var(--sch-car-top)', 'var(--sch-glass)',
-                        'var(--sch-glass)', z0=0.8))
-        return body + cab
-
     def camera(self, x, y, z, label=None, dx=0, dy=-12, size=12):
         px, py = self.p(x, y, z)
         out = (f'<rect x="{px - 5:.1f}" y="{py - 4:.1f}" width="10" height="8" rx="2" '
@@ -171,18 +152,11 @@ def svg(width, height, body, label):
             f'style="width:100%;height:auto;{FONT}">{body}</svg>')
 
 
-#: Les symboles de la légende, les MÊMES dans tous les schémas : (dessin, libellé).
+#: Les symboles COMMUNS de la légende, les mêmes dans tous les schémas : (dessin, libellé). Une app y
+#: ajoute les siens (navette, véhicules, cartes…) dans son `<app>_schemas.py`.
 LEGEND = {
-    'navette': ('<rect x="0" y="-6" width="22" height="12" rx="2" style="fill:var(--sch-shuttle)"/>', 'navette'),
-    'pose': ('<rect x="0" y="-6" width="22" height="12" rx="2" style="fill:none;stroke:var(--sch-err);'
-             'stroke-width:1.6;stroke-dasharray:5 4"/>', 'navette où la place sa position calculée'),
-    'voiture': ('<rect x="0" y="-5" width="22" height="10" rx="2" style="fill:var(--sch-car)"/>', 'autre véhicule'),
     'camera': ('<rect x="6" y="-4" width="10" height="8" rx="2" style="fill:var(--sch-dim)"/>', 'caméra'),
     'visee': (seg((0, 0), (22, 0), 'var(--sch-ray)', 2.2, '7 5'), 'ligne de visée (direction fiable)'),
-    'route': ('<rect x="0" y="-6" width="22" height="12" style="fill:var(--sch-road)"/>', 'chaussée (IGN)'),
-    'ortho': ('<rect x="0" y="-6" width="22" height="12" style="fill:none;stroke:var(--sch-ok);stroke-width:2"/>',
-              'passage piéton sur l\'orthophoto (IGN)'),
-    'vu': ('<rect x="0" y="-3" width="22" height="6" style="fill:var(--sch-ray)"/>', 'bande vue par la caméra'),
     'ok': ('<circle cx="11" cy="0" r="6" style="fill:var(--sch-ok)"/>', 'juste / repère sûr'),
     'err': ('<circle cx="11" cy="0" r="6" style="fill:var(--sch-err)"/>', 'faux / écart'),
     'cote': (seg((0, 0), (22, 0), 'var(--sch-dim)', 1.1) + arrowhead((0, 0), (22, 0), 'var(--sch-dim)', 6)
@@ -190,22 +164,21 @@ LEGEND = {
 }
 
 
-def legend(items):
-    """La légende d'un schéma : les symboles `items` (clés de `LEGEND`), dans cet ordre."""
+def legend(entries):
+    """La légende d'un schéma : `entries` = [(dessin, libellé)], dans cet ordre."""
     parts, x = [], 0
-    for key in items:
-        drawing, label = LEGEND[key]
+    for drawing, label in entries:
         parts.append(f'<g transform="translate({x},14)">{drawing}'
                      f'{text(30, 4.5, label, size=12, anchor="start", halo=False, color="var(--ink-soft)")}</g>')
         x += 40 + len(label) * 6.4
     return svg(x, 28, ''.join(parts), 'Légende')
 
 
-def figure(anchor, title, caption, drawings, legend_items, explains=''):
+def figure(anchor, title, caption, drawings, legend_entries, explains=''):
     """Un schéma dans le cadre commun des rapports (`.chart`) : titre, phrase, dessins, légende, et ce qu'il
     explique (`explains`, HTML déjà rendu par le générateur : passes, bascules, résultats)."""
     foot = f'<p class="sch-explains">{explains}</p>' if explains else ''
     return (f'<figure class="chart" id="{esc(anchor)}"><figcaption><strong>{esc(title)}</strong>'
             f'<span>{esc(caption)}</span></figcaption>'
             + ''.join(f'<div class="sch-draw">{d}</div>' for d in drawings)
-            + f'<div class="sch-legend">{legend(legend_items)}</div>{foot}</figure>')
+            + f'<div class="sch-legend">{legend(legend_entries)}</div>{foot}</figure>')

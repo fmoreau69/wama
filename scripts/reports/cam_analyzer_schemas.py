@@ -11,7 +11,26 @@
 import math
 from dataclasses import dataclass
 
-from schema_drawing import (Axo, arrow, arrowhead, dimension, fit_axo, marker, num, seg, svg, text)
+from schema_drawing import (LEGEND, Axo, arrow, arrowhead, dimension, fit_axo, marker, seg, svg, text)
+from shell_page import num
+
+#: Les symboles PROPRES au cam_analyzer, à côté des symboles communs de la grammaire (`LEGEND`).
+SYMBOLS = {
+    'navette': ('<rect x="0" y="-6" width="22" height="12" rx="2" style="fill:var(--sch-shuttle)"/>', 'navette'),
+    'pose': ('<rect x="0" y="-6" width="22" height="12" rx="2" style="fill:none;stroke:var(--sch-err);'
+             'stroke-width:1.6;stroke-dasharray:5 4"/>', 'navette où la place sa position calculée'),
+    'voiture': ('<rect x="0" y="-5" width="22" height="10" rx="2" style="fill:var(--sch-car)"/>', 'autre véhicule'),
+    'route': ('<rect x="0" y="-6" width="22" height="12" style="fill:var(--sch-road)"/>', 'chaussée (IGN)'),
+    'ortho': ('<rect x="0" y="-6" width="22" height="12" style="fill:none;stroke:var(--sch-ok);stroke-width:2"/>',
+              'passage piéton sur l\'orthophoto (IGN)'),
+    'vu': ('<rect x="0" y="-3" width="22" height="6" style="fill:var(--sch-ray)"/>', 'bande vue par la caméra'),
+}
+
+
+def shuttle(ax, x0, y0, *, ghost=None):
+    """La navette en perspective : 4,8 × 2,1 × 2,65 m, vitrée ; `ghost` = contour seul (position fausse)."""
+    return ax.box(x0, y0, 4.8, 2.1, 2.65, 'var(--sch-shuttle-top)', 'var(--sch-shuttle-side)',
+                  'var(--sch-shuttle)', glass=(1.25, 2.3), ghost=ghost)
 
 
 # ══ 1 — vue de côté : la distance vient de la hauteur et de l'inclinaison ══════════════════════════════
@@ -90,21 +109,14 @@ def schema_pitch():
 
 
 # ══ 2 — vue en perspective : la ligne de visée coupe la chaussée (métrique #9) ══════════════════════════
-def _ray_intervals(o, d, rects, t_max=60.0, step=0.01):
-    """Plages de portée [t0, t1] où le rayon o + t·d est dans l'un des rectangles (x0, x1, y0, y1)."""
-    out, inside, t0 = [], False, 0.0
-    for i in range(int(t_max / step) + 1):
-        t = i * step
-        x, y = o[0] + t * d[0], o[1] + t * d[1]
-        now = any(r[0] <= x <= r[1] and r[2] <= y <= r[3] for r in rects)
-        if now and not inside:
-            t0 = t
-        if inside and not now:
-            out.append((t0, t))
-        inside = now
-    if inside:
-        out.append((t0, t_max))
-    return out
+def _ray_intervals(o, d, rects, t_max=60.0):
+    """Plages de portée [t0, t1] où le rayon o + t·d traverse la chaussée dessinée (rectangles (x0, x1, y0,
+    y1)) — par la brique de la métrique #9 elle-même, `placement_metrics.ray_road_intervals`."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    from wama_data.functions.geometry.placement_metrics import ray_road_intervals
+    road = unary_union([box(r[0], r[2], r[1], r[3]) for r in rects])
+    return ray_road_intervals(o, (o[0] + d[0], o[1] + d[1]), road, max_m=t_max)
 
 
 def _ray_crossing():
@@ -144,7 +156,7 @@ def _ray_crossing():
         elif t > road1:
             out.append(dimension(b, ax.p(*pt(t)), f'{num(t - road1)} m', color='var(--sch-err)', off=offn,
                                  above=False, size=12.5 * K))
-    out.append(ax.shuttle(0.0, 0.7))
+    out.append(shuttle(ax, 0.0, 0.7))
     out.append(ax.camera(cam[0], cam[1], 2.4, 'caméra droite', dx=-6, dy=-16, size=12 * K))
     for letter, t in placed:
         out.append(marker(ax.p(*pt(t)), letter, 'var(--sch-ok)' if road0 <= t <= road1 else 'var(--sch-err)', K))
@@ -169,7 +181,7 @@ def _ray_along():
            ax.rect(-50, 10, -3.5, 3.5, 'var(--sch-road)', 'var(--sch-road-edge)', 1),
            ax.line((-50, 0, 0), (10, 0, 0), 'var(--sch-marking)', 1.4, '9 9'),
            ax.line((0.0, 1.75, 0), (-48, 1.75, 0), 'var(--sch-ray)', 2.4, '9 6'),
-           ax.shuttle(0.0, 0.7), ax.camera(0.0, 1.75, 2.4, 'caméra avant', dx=24, dy=-14)]
+           shuttle(ax, 0.0, 0.7), ax.camera(0.0, 1.75, 2.4, 'caméra avant', dx=24, dy=-14)]
     for t in (10, 25, 40):
         out.append(marker(ax.p(-t, 1.75), '?', 'var(--ink-faint)'))
         out.append(text(*ax.p(-t, 1.75 - 3.4), f'{t} m', size=12, weight=600))
@@ -240,8 +252,8 @@ def _landmark_abeam():
                          f"glissement mesuré : {num(a['shift_m'])} m (plateau {num(a['plateau_m'])} m)",
                          color='var(--sch-err)', off=below(4.0), above=False))
     # la vraie navette, puis celle de la position calculée (tirets, par-dessus)
-    out.append(ax.shuttle(CAMERA[0] - 2.4, 0.7))
-    out.append(ax.shuttle(CAMERA[0] - 2.4 + e, 0.7, ghost='var(--sch-err)'))
+    out.append(shuttle(ax, CAMERA[0] - 2.4, 0.7))
+    out.append(shuttle(ax, CAMERA[0] - 2.4 + e, 0.7, ghost='var(--sch-err)'))
     out.append(ax.camera(*CAMERA, 2.3, 'caméra gauche', dx=-14, dy=-14))
     gx, gy = ax.p(CAMERA[0] + 2.4 + e, 0.7, 2.9)
     out.append(text(gx + 8, gy - 2, f'position calculée : {num(e)} m en arrière', size=12,
@@ -304,10 +316,14 @@ class Schema:
     title: str
     caption: str
     draw: object                   # () -> [svg, …]
-    legend: tuple
+    legend: tuple                  # clés de `LEGEND` (communs) ou de `SYMBOLS` (propres)
     passes: tuple = ()             # clés de `PASSES`
     families: tuple = ()           # clés de `FEATURE_FAMILIES`
     results: tuple = ()            # « <traitement>.<champ> » des ports de sortie de `cam_analyzer.<traitement>`
+
+    def legend_entries(self):
+        """La légende, [(dessin, libellé)] dans l'ordre déclaré."""
+        return [{**LEGEND, **SYMBOLS}[k] for k in self.legend]
 
 
 SCHEMAS = (
@@ -360,4 +376,5 @@ def unresolved():
         out += [f'{s.key}: passe {k}' for k in s.passes if k not in passes]
         out += [f'{s.key}: famille {k}' for k in s.families if k not in families]
         out += [f'{s.key}: résultat {k}' for k in s.results if result_port(k)[0] is None]
+        out += [f'{s.key}: symbole {k}' for k in s.legend if k not in LEGEND and k not in SYMBOLS]
     return out

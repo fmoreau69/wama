@@ -27,6 +27,12 @@ def nb(n):
     return f'{n:,}'.replace(',', ' ')
 
 
+def num(x, d=1):
+    """Un nombre à la française, `d` décimales : 3,5 (2026-12-21 : le rapport des exports et les schémas en
+    portaient chacun la même copie)."""
+    return f'{x:.{d}f}'.replace('.', ',')
+
+
 def fill_shell(*, title, kicker, sub, comment, foot, body, evaluations=None):
     """La page complète : `title`, `kicker`, `sub`, `foot` sont du TEXTE (échappé) ; `comment` est le bloc
     de commentaire de gabarit (lignes indentées de deux espaces, terminées par un saut de ligne) ; `body` est

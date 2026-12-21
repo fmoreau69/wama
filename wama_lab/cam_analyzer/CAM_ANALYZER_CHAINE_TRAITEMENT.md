@@ -1225,6 +1225,17 @@ grandeur. Celle-ci isole la pose de la navette le long de la route.
   5,25 m en arrière (fenêtres 2, 9, 25, 10, 18) — du même ordre que ce que `measure_passes` relevait à
   la caméra avant (« 5 à 7 m trop en arrière à 2983 s ») ; la correspondance fenêtre par fenêtre n'est
   pas faite.
+  ⚠ *Rejouée à la revérification du même jour — les chiffres ci-dessus sont PÉRIMÉS.* Deux défauts de la
+  première version : (1) le contrôle projetait les bandes SANS l'inclinaison mesurée, alors que le tracking
+  360° l'applique (⚑ `offset_pitch_calib`, ALLUMÉE sur `4da52df3` et `cf6bea64`) — il lit désormais la
+  projection du tracking (`multicam_tracker.session_ground_projectors`), et la bascule périme aussi cette
+  passe ; (2) « 166 ambiguës » mêlait trois causes. Rejeu (écritures neutralisées, 0 tentative, 27 s), pose
+  recalée par la voie : **13 fenêtres, de −1,8 à +6,05 m (médiane +1,55 m), σ d'un passage médian
+  0,38 m** ; 252 images retenues, écartées : 189 sans passage correspondant, 8 ambiguës (second plateau),
+  66 au bord de la recherche de ±8 m (un passage voisin répond mieux), 94 au plateau trop large (bande trop
+  courte pour dire où). Pose GPS seule : 8 fenêtres, de −6,65 à +7,45 m (108 retenues ; 285 / 1 / 148 /
+  67). Pentes (pose recalée) : avant **−0,19** [−0,29 ; −0,09], arrière **−0,27** [−0,39 ; −0,19], droite
+  −0,11 [−0,22 ; 0,00], gauche **+0,37** [+0,13 ; +0,53] — la lecture qui suit vaut toujours.
 · *La PENTE avec la distance du repère* (`along_slopes`, par caméra, intervalle par rééchantillonnage des
   fenêtres) : avant **−0,18** [−0,27 ; −0,08], arrière **−0,16** [−0,28 ; −0,07], droite −0,30, gauche
   **+0,40** [+0,17 ; +0,55]. Deux lectures possibles, qui ne se corrigent pas de la même façon : (1)
@@ -1246,6 +1257,12 @@ grandeur. Celle-ci isole la pose de la navette le long de la route.
   séparent) ; le LACET d'une latérale (distance latérale du repère × tangente de l'erreur : 0,1-0,3 m à
   3-8 m pour 2°) ; le géoréférencement de l'orthophoto ; et la part restante de la caméra au niveau du
   repère, au plus pente × distance (0,2 × 1 m ≈ 0,2 m).
+  ⚠ *Et l'intervalle lui-même est une BORNE BASSE* (relecteur neuf de la revérification, 2026-12-21) : il
+  rééchantillonne les IMAGES d'un passage comme si elles étaient indépendantes, alors que des images
+  consécutives voient les mêmes bandes sous presque le même angle ; et la part restante de la caméra (pente
+  × `abs_m_p50`) n'y entre pas. L'en-tête de colonne du rapport et la docstring de la brique le disent
+  (« borne basse »). ⏳ À trancher par Fabien avant publication : rééchantillonner par BLOCS (une bande, ou une
+  seconde, à la fois) ; y ajouter la part de la caméra ; ou n'annoncer que l'écart entre passages.
 ⏳ À trancher par Fabien : (a) départager les lectures (1) et (2) — vitesse GPS contre défilement des
 garés, ou pose ajustée PAR IMAGE au lieu d'une par fenêtre ; (b) la mesure « un repère devant, un repère
 derrière » (second dessin du schéma du repère), qui en découle ; (c) seulement ensuite, corriger la pose
@@ -1265,8 +1282,22 @@ sur la scène dessinée. Trois schémas : la distance par l'inclinaison (1° d'e
 +0,8 m soit 8 % à 10 m, +8,4 m soit 28 % à 30 m), la ligne de visée contre la chaussée (métrique #9, et le
 cas où elle ne juge rien), le repère sûr (glissement et plateau ; décalage e contre pente c). Le rapport
 porte aussi le tableau de `pose_along` dès que la passe « Contrôle des caméras » a tourné avec le code du
-2026-12-21. Gardé par `wama/common/tests/tests_app_about.ReportSchemasTest`. ⏳ Schémas du rapport des
-exports (colonnes) et des autres étapes, au fil des mesures.
+2026-12-21. Gardé par `wama/common/tests/tests_app_about.ReportSchemasTest` (grammaire, jetons, attaches)
+et `wama_lab/cam_analyzer/tests/tests_pass_lines.LandmarkSchemaTest` (les nombres du schéma du repère sont
+ceux de la brique). Revérifié le même jour : la grammaire ne porte plus que des symboles COMMUNS (caméra,
+visée, juste/faux, cote) — navette, voiture, chaussée IGN et passages sont déclarés dans
+`cam_analyzer_schemas.SYMBOLS` ; les jetons `--sch-shuttle*`/`--sch-car*` restent dans l'enveloppe, seule
+feuille de style des rapports. La ligne de visée du schéma 2 se coupe par la brique de la métrique #9
+(`placement_metrics.ray_road_intervals`), plus par un pas de 10 cm. ⚠ Le schéma 1 est ILLUSTRATIF : hauteur
+2,4 m et inclinaison 17,5° posées à la main (ordres de grandeur des caméras de la navette), pas lues d'une
+session. ⏳ Schémas du rapport des exports (colonnes) et des autres étapes, au fil des mesures.
+
+**Remarques de la revérification du 2026-12-21, non corrigées** — (a) le choix des caméras où jouer SAM3
+(`AnalysisProfile.sam3_positions`) n'est réglable que dans le formulaire de profil écrit à la main, pas par
+un schéma ; (b) les invites de `sam3_test_frame_task` n'ont ni route ni outil de l'assistant (`tool_api`) :
+l'essai d'une image ne se lance que depuis la page. Les deux attendent le portage du Lab sur le schéma.
+Corrigé dans la même passe : le compte des arbitrages SAM3 (`output_summary['arbitrated']`) était CUMULÉ
+d'une caméra à l'autre — il est désormais celui de chaque caméra.
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la

@@ -539,6 +539,12 @@ class OffsetPitchCalibTest(SimpleTestCase):
         from wama_lab.cam_analyzer.utils import object_dimensions as od
         self.assertIn('session_ground_projectors(', inspect.getsource(od.collect_views),
                       'la passe « Dimensions des objets » apprend contre la projection du tracking (2026-12-19)')
+        from wama_lab.cam_analyzer.utils import ortho_markings as om
+        control = inspect.getsource(om.camera_marking_control)
+        self.assertIn('session_ground_projectors(', control,
+                      'le contrôle des caméras juge la projection du tracking (2026-12-21)')
+        self.assertNotIn('_projector_for(', control)
+        self.assertIn('marking_control', f.processes, 'la bascule périme le contrôle qu\'elle change')
         from wama_lab.cam_analyzer import tasks
         self.assertIn("_cfg['offset_pitch']", inspect.getsource(tasks._run_global_tracking))
 

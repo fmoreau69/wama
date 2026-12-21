@@ -18,6 +18,7 @@ l'offset au positionnement se fera derrière une bascule après validation visue
 """
 import logging
 import math
+import statistics
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +184,8 @@ def ortho_polygons(ortho, window_index, to_local):
     return [p for p in polys if len(p) >= 3]
 
 
+#: Les poses de la navette que joue le contrôle des caméras, et leur libellé (console, rapport).
+SHUTTLE_TRACK_LABELS = {'gps': 'GPS sans recalage', 'lane': 'recalée par la voie'}
 #: Portée maximale du contrôle des caméras (m) : au-delà, aucun marquage ne se voit au sol.
 CONTROL_MAX_RANGE_M = 40.0
 #: Portée maximale d'une bande de passage posée sur la carte pour lire la position de la navette le long
@@ -190,21 +193,21 @@ CONTROL_MAX_RANGE_M = 40.0
 ALIGN_MAX_RANGE_M = 15.0
 
 
-def _vehicle_polygons(dets, gp, yaw, mnt, max_range_m=ALIGN_MAX_RANGE_M):
+def _vehicle_polygons(dets, gp, yaw_deg, mnt, max_range_m=ALIGN_MAX_RANGE_M):
     """Bandes de passage piéton d'une image, en repère VÉHICULE (latéral, avant) : TOUS les sommets
     projetés — une bande peinte est au sol, contrairement à un véhicule dont seul le bas touche le sol.
     Une bande dont un sommet ne se projette pas, ou passe au-delà de `max_range_m` de la caméra, est
     écartée entière (sa surface serait fausse)."""
+    from .prediction_adapter import cam_to_vehicle
     out = []
     for d in dets:
         poly = d.get('polygon') or []
         if len(poly) < 3:
             continue
-        pts = [gp.project(p[0], p[1]) for p in poly[:60]]
+        pts = [gp.project(p[0], p[1]) for p in poly]
         if any(not q for q in pts):
             continue
-        veh = [(float(Y * math.sin(yaw) + X * math.cos(yaw) + mnt[0]),
-                float(Y * math.cos(yaw) - X * math.sin(yaw) + mnt[1])) for X, Y in pts]
+        veh = [tuple(float(v) for v in cam_to_vehicle(X, Y, yaw_deg, mnt)) for X, Y in pts]
         if max(math.hypot(a - mnt[0], b - mnt[1]) for a, b in veh) <= max_range_m:
             out.append(veh)
     return out
@@ -235,13 +238,16 @@ def camera_marking_control(session, positions=None):
     'tracks'} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses de la navette jouées :
     `gps`, et `lane` quand le recalage par la voie est calculé). `observations` = [fenêtre, caméra,
     temps GPS (s), glissement (m), m (m), plateau (m)] — gardées pour rejouer l'analyse sans la vidéo."""
-    from wama_data.functions.geometry.landmark_alignment import (abeam_offsets, along_alignment,
-                                                                 along_slopes, usable_alignment)
+    from wama_data.functions.geometry.landmark_alignment import (abeam_offsets, alignment_rejection,
+                                                                 along_alignment, along_slopes,
+                                                                 usable_alignment)
     from wama_data.functions.geometry.placement_metrics import (reference_gap,
                                                                  reference_gap_by_range)
     from ..models import DetectionFrame
     from .ego_pose import apply_lane_map_correction, effective_gps_track
-    from .marking_world import _LABEL_KIND, _projector_for, contact_points
+    from .features import effective
+    from .marking_world import _LABEL_KIND, contact_points
+    from .multicam_tracker import session_ground_projectors, world_to_vehicle
     from .pass_tracking import CAMERA_POSITIONS, SAM3_CALIBRATION_POSITION
     from .prediction_adapter import (make_local_frame, shuttle_trajectory, antenna_offset,
                                      camera_geometry, ego_to_world, _shuttle_pose_at,
@@ -266,14 +272,20 @@ def camera_marking_control(session, positions=None):
         if polys and w.get('t_enter') is not None and w.get('t_exit') is not None:
             polys_by_window[wi] = polys
     geo = camera_geometry(session)
+    # la projection sol du tracking 360° (tangage de ⚑ offset_pitch_calib compris) : le contrôle juge la
+    # caméra telle que la chaîne l'emploie (revérification du 2026-12-21 ; bascule éteinte, identique à
+    # l'ancien `_projector_for` sur les 8 caméras des deux sessions mesurées)
+    projectors = session_ground_projectors(session, geo, effective(session).get('offset_pitch_calib', False))
     wanted = [p for p in CAMERA_POSITIONS if positions is None or p in positions]
     cameras = {}
     aligned = {k: [] for k in tracks}
-    rejected = {k: {'no_match': 0, 'ambiguous': 0} for k in tracks}
+    # une image écartée l'est pour UNE cause, comptée à part (revérification du 2026-12-21 : trois causes
+    # étaient rangées sous « ambiguës ») ; `no_match` = rien ne tombe dans la carte (couverture < moitié)
+    rejected = {k: {'no_match': 0, 'ambiguous': 0, 'at_search_edge': 0, 'wide_plateau': 0} for k in tracks}
     for cam in sorted(session.cameras.filter(position__in=wanted),
                       key=lambda c: CAMERA_POSITIONS.index(c.position)):
         g = geo.get(cam.position)
-        gp = _projector_for(cam, g)[0] if g else None
+        gp = projectors.get(cam.position, (None,))[0] if g else None
         if gp is None:
             cameras[cam.position] = {'reason': 'aucune calibration sol'}
             continue
@@ -292,20 +304,18 @@ def camera_marking_control(session, positions=None):
                     continue
                 frames += 1
                 tg = video_to_gps_time(session, df.timestamp)
-                bands = _vehicle_polygons(dets, gp, yaw, mnt)
+                bands = _vehicle_polygons(dets, gp, g['yaw'], mnt)
                 if bands:
                     along = [b for v in bands for _, b in v]
                     m = (min(along) + max(along)) / 2 - mnt[1]
                     for k, traj in trajs.items():
                         se, sn, sh = _shuttle_pose_at(traj, tg)
-                        ue, un = math.sin(math.radians(sh)), math.cos(math.radians(sh))
-                        ref = [[((e - se) * un - (n - sn) * ue, (e - se) * ue + (n - sn) * un) for e, n in P]
-                               for P in polys]
+                        ref = [[world_to_vehicle(e, n, se, sn, sh) for e, n in P] for P in polys]
                         a = along_alignment(bands, ref)
                         if a is None:
                             rejected[k]['no_match'] += 1
                         elif not usable_alignment(a):
-                            rejected[k]['ambiguous'] += 1
+                            rejected[k][alignment_rejection(a)] += 1
                         else:
                             aligned[k].append([str(wi), cam.position, round(float(tg), 2), a['shift_m'],
                                                round(float(m), 2), a['plateau_m']])
@@ -341,7 +351,7 @@ def camera_marking_control(session, positions=None):
 def control_lines(control) -> list:
     """Le contrôle en lignes lisibles (console, info-bulle de la passe) : par caméra et par pose,
     l'écart médian de chaque tranche de portée."""
-    names = {'gps': 'GPS sans recalage', 'lane': 'recalée par la voie'}
+    names = SHUTTLE_TRACK_LABELS
     lines = []
     for pos, cam in (control.get('cameras') or {}).items():
         if cam.get('reason'):
@@ -359,10 +369,11 @@ def control_lines(control) -> list:
             lines.append(f"navette le long de la route, {name} : aucun passage vu au niveau d'un passage piéton")
             continue
         offs = sorted(p['offset_m'] for p in passes)
-        sig = sorted(p['sigma_m'] for p in passes if p.get('sigma_m') is not None)
+        sig = [p['sigma_m'] for p in passes if p.get('sigma_m') is not None]
         lines.append(f"navette le long de la route, {name} : {len(passes)} passages au niveau d'un passage "
-                     f"piéton, écart médian {offs[len(offs) // 2]} m (de {offs[0]} à {offs[-1]} ; > 0 = "
-                     f"dessinée en arrière)" + (f", σ médian {sig[len(sig) // 2]} m" if sig else ''))
+                     f"piéton, écart médian {round(statistics.median(offs), 2)} m (de {offs[0]} à {offs[-1]} ; "
+                     f"> 0 = dessinée en arrière)"
+                     + (f", σ d'un passage (médiane) {round(statistics.median(sig), 2)} m" if sig else ''))
         slopes = ' · '.join(f"{c} {v['slope']}" + (f" [{v['ci95'][0]} ; {v['ci95'][1]}]" if v.get('ci95') else '')
                             for c, v in (along.get('slopes') or {}).items())
         if slopes:

@@ -7,8 +7,8 @@ from django.test import SimpleTestCase
 
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama_data.functions.geometry.landmark_alignment import (abeam_offset_frame, abeam_offsets,
-                                                             along_alignment, along_slopes,
-                                                             usable_alignment)
+                                                             alignment_rejection, along_alignment,
+                                                             along_slopes, usable_alignment)
 
 
 def rect(x0, x1, y0, y1):
@@ -25,6 +25,7 @@ class AlongAlignmentTest(SimpleTestCase):
         self.assertAlmostEqual(a['plateau_m'], 0.4, places=2)
         self.assertEqual(a['cover'], 1.0)
         self.assertFalse(a['ambiguous'])
+        self.assertIsNone(alignment_rejection(a))
         self.assertTrue(usable_alignment(a))
 
     def test_a_repeated_marking_within_the_search_is_ambiguous(self):
@@ -32,11 +33,22 @@ class AlongAlignmentTest(SimpleTestCase):
         a = along_alignment([rect(2.0, 2.5, 0.0, 4.0)],
                             [rect(-1.0, 6.0, 1.0, 5.0), rect(-1.0, 6.0, -6.0, -2.0)])
         self.assertTrue(a['ambiguous'])
+        self.assertEqual(alignment_rejection(a), 'ambiguous')
         self.assertFalse(usable_alignment(a))
 
     def test_an_optimum_at_the_edge_of_the_search_is_not_trusted(self):
         a = along_alignment([rect(2.0, 2.5, 0.0, 4.0)], [rect(-1.0, 6.0, 7.9, 11.9)], search_m=8.0)
         self.assertTrue(a['at_search_edge'])
+        self.assertEqual(alignment_rejection(a), 'at_search_edge')
+        self.assertFalse(usable_alignment(a))
+
+    def test_a_band_too_short_to_say_where_is_set_aside_under_its_own_cause(self):
+        """Une bande vue sur 0,5 m dans un passage de 4 m tombe dedans sur 3,5 m de glissements : elle ne
+        dit pas où est la navette, et l'image est écartée pour CETTE raison — pas comme ambiguë."""
+        a = along_alignment([rect(2.0, 2.5, 0.0, 0.5)], [rect(-1.0, 6.0, 1.0, 5.0)])
+        self.assertFalse(a['ambiguous'])
+        self.assertGreater(a['plateau_m'], 3.0)
+        self.assertEqual(alignment_rejection(a), 'wide_plateau')
         self.assertFalse(usable_alignment(a))
 
     def test_a_marking_the_map_does_not_have_measures_nothing(self):
