@@ -2121,8 +2121,13 @@ def inapplicable_settings(item, rows=None, pipeline=None) -> tuple:
     CONTENU de la card — une entrée pas encore téléchargée, un type de média — qui peut changer :
     retirer ces réglages, et ne plus les écrire par le lot, aurait été faux (mesuré le jour même :
     le contrat « le lot écrit ce qu'écrit la route d'un élément » rougissait chez le converter, le
-    describer et le transcriber)."""
-    if not getattr(item, 'derived_role', ''):
+    describer et le transcriber).
+
+    ⚠ Pas sur une VARIATION (2026-12-21, `WAMA_QUALITE §10.12.1` point 4) : elle traite la MÊME entrée
+    que sa source, sa nature n'est pas fixée — ce qui la distingue de ses sœurs est protégé autrement
+    (`derived_cards.varied_settings`)."""
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    if not getattr(item, 'derived_role', '') or role_kind(item.derived_role) == VARIATION:
         return ()
     if rows is None:
         rows = getattr(item, 'processes', None)

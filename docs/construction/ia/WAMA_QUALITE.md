@@ -2946,6 +2946,9 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 >     Transcriber doit la suivre. ⏳ Elle passe aujourd'hui par `DerivedCardMixin.derived_from`, que
 >     seul le Composer porte (migration ; et la garde « la base n'empire pas » attend le lien de
 >     composition commun avant tout nouveau lien d'une card vers elle-même).
+>     *Constat corrigé le 2026-12-21, mesuré : la garde compte le mixin UNE fois
+>     (`tests_marks.DatabaseDoesNotDriftTest`), elle n'empêche donc pas une app de l'adopter — le
+>     Transcriber le porte depuis `63ff644fd` (`transcriber/0041`), sans rougir la garde.*
 >   - *Principe* (Fabien) : *« Dans wama, on aligne tout, pas de cas particulier, pas de pansement. Les
 >     cas particuliers doivent aller au commun en spécificité d'un fonctionnement commun, un peu comme
 >     une option »* — comme les briques d'interface, communes, dont on tire des parties par option.

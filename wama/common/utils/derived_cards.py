@@ -69,6 +69,11 @@ ROLE_MAX = 64
 #: Ce qu'un rôle ne porte jamais : les séparateurs d'une liste TAPÉE de parties (`part_names`).
 _ROLE_FORBIDDEN = (',', ';', '\n', '\r')
 
+#: La marque d'une COPIE ⧉ d'une variation (décision D-c du 2026-12-09 : « ⧉ d'une variation donne
+#: une nouvelle variation de la même famille ») : `<rôle> #2` — le rôle reste unique sous la source,
+#: et la copie reste au plan tant que la variation copiée y est (`variation_base`).
+COPY_MARK = ' #'
+
 
 def role_kind(role) -> str:
     """La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
@@ -139,16 +144,48 @@ def role_label(role: str) -> str:
             return role
         return f"Extrait, {count} segments {format_clock(start)} – {format_clock(end)}"
     if role.startswith(VARIATION_ROLE):
-        # Le modèle par son nom court (celui des pastilles et du plan du lot), puis ses réglages.
-        model_key, _amp, rest = role[len(VARIATION_ROLE):].partition('&')
+        # Le modèle par son nom court (celui des pastilles et du plan du lot), puis ses réglages ;
+        # une copie ⧉ le dit à la fin (`COPY_MARK`).
+        base = variation_base(role)
+        copy = role[len(base) + len(COPY_MARK):] if base != role else ''
+        model_key, _amp, rest = base[len(VARIATION_ROLE):].partition('&')
         try:
             from wama.common.app_about import short_name
             model = short_name(model_key) if model_key else ''
         except Exception:
             model = model_key
         shown = ' · '.join(part for part in (model, rest.replace('&', ' · ')) if part)
+        if copy:
+            shown = f'{shown} (copie {copy})'
         return shown or role
     return role
+
+
+def variation_base(role) -> str:
+    """Le rôle d'une variation sans sa marque de copie ⧉ (`COPY_MARK`) — le rôle tel quel sinon."""
+    role = str(role or '')
+    head, mark, tail = role.rpartition(COPY_MARK)
+    return head if mark and head.startswith(VARIATION_ROLE) and tail.isdigit() else role
+
+
+def copy_role(card) -> str:
+    """Le rôle d'une COPIE ⧉ de `card` (décision D-c du 2026-12-09) : une variation copiée devient une
+    nouvelle variation de la même famille, son rôle marqué `#n`, unique sous la source ; les autres
+    cards dérivées gardent le rôle copié."""
+    role = getattr(card, 'derived_role', '') or ''
+    source_id = getattr(card, 'derived_from_id', None)
+    if role_kind(role) != VARIATION or not source_id:
+        return role
+    base = variation_base(role)
+    taken = set(type(card).objects.filter(derived_from_id=source_id)
+                .values_list('derived_role', flat=True))
+    number = 2
+    while True:
+        tail = f'{COPY_MARK}{number}'
+        candidate = base[:ROLE_MAX - len(tail)] + tail
+        if candidate not in taken:
+            return candidate
+        number += 1
 
 
 def part_names(text) -> list:
@@ -277,6 +314,93 @@ def split_family(lot, model) -> int:
     return len(derived)
 
 
+def element_schema(item) -> list:
+    """Le schéma de réglages de l'ÉLÉMENT `item`, tel que sa fabrique de lot le déclare
+    (`batch_views.element_declaration`) — [] sans déclaration."""
+    from wama.common.utils.batch_views import element_declaration
+    schema = (element_declaration(type(item)) or {}).get('schema')
+    return list((schema(item) if callable(schema) else schema) or [])
+
+
+def several_settings(item, schema=None) -> dict:
+    """{nom: [valeurs]} des réglages que `item` tient en PLUSIEURS valeurs — ceux qui le peuvent
+    (`Param.several`, déduit) et dont la valeur est une liste (`auto_model.several_values`), dans
+    l'ordre du schéma. {} pour une card dont chaque réglage n'a qu'une valeur."""
+    from wama.common.utils.auto_model import several_values
+    from wama.common.utils.param_schema import _pget
+    out = {}
+    for p in (element_schema(item) if schema is None else schema):
+        name = _pget(p, 'name')
+        if name and _pget(p, 'several'):
+            many = several_values(getattr(item, name, None))
+            if many is not None:
+                out[name] = many
+    return out
+
+
+def varied_settings(card) -> tuple:
+    """Les réglages qui DISTINGUENT une variation de ses sœurs : ceux que sa source tient en plusieurs
+    valeurs (`several_settings`). Ils sont à elle — la ⚙ du lot, « promouvoir » et « réaligner » ne les
+    écrivent pas (`WAMA_QUALITE §10.12.1` point 4). () pour toute autre card."""
+    if role_kind(getattr(card, 'derived_role', '')) != VARIATION:
+        return ()
+    source = getattr(card, 'derived_from', None)
+    return tuple(several_settings(source)) if source is not None else ()
+
+
+def variation_parts(source, schema=None, *, user=None) -> list:
+    """`[(rôle, {réglage: valeur})]` — une VARIATION par combinaison des valeurs que `source` tient en
+    plusieurs (`several_settings`), dans l'ordre du schéma (le produit des listes). Le réglage de
+    modèle (un select du CATALOGUE) qui tient « auto » le TIRE en plusieurs modèles
+    (`auto_model.draw_several`, pour le compte et au curseur de la card) ; le premier réglage de
+    catalogue nomme le modèle du rôle (`variation_role`), les autres s'y disent par leur valeur. Les
+    mêmes valeurs rendent les mêmes rôles. [] pour une source sans plusieurs valeurs."""
+    from itertools import product
+
+    from wama.common.utils.auto_model import draw_several, is_auto
+    from wama.common.utils.param_schema import _pget
+    schema = element_schema(source) if schema is None else schema
+    held = several_settings(source, schema)
+    if not held:
+        return []
+    app_id = source._meta.app_label
+    axes = []
+    for p in schema:
+        name = _pget(p, 'name')
+        if name not in held:
+            continue
+        catalog = _pget(p, 'options_source') == 'catalog'
+        values = held[name]
+        if catalog and any(is_auto(v) for v in values):
+            values = draw_several(values, app_id=app_id, field=name, item=source,
+                                  user=user or getattr(source, 'user', None))
+        if values:
+            axes.append([(name, catalog, value) for value in values])
+    if not axes:
+        return []
+    parts, seen = [], set()
+    for combination in product(*axes):
+        model = next((value for _name, catalog, value in combination if catalog), '')
+        model_name = next((name for name, catalog, _value in combination if catalog), None)
+        settings = [(name, value) for name, _catalog, value in combination if name != model_name]
+        role = variation_role(model, settings)
+        if role not in seen:
+            seen.add(role)
+            parts.append((role, {name: value for name, _catalog, value in combination}))
+    return parts
+
+
+def derive_variations(source, *, user=None) -> list:
+    """Les VARIATIONS de `source` (`WAMA_QUALITE §10.12.1`, marche 7 de l'ordonnanceur de lot) : une
+    card par combinaison de ses valeurs (`variation_parts`), COPIE de la source qui en partage
+    l'entrée, rangée dans le lot de sa famille (`derive_cards`) avec SES valeurs à la place des listes.
+    Les mêmes valeurs réutilisent les mêmes cards. Rend les cards, dans l'ordre des combinaisons."""
+    parts = variation_parts(source, user=user)
+    if not parts:
+        return []
+    return derive_cards(source, [(role, None, values) for role, values in parts], field=None)
+
+
 def derive_cards(source, parts, *, field, reset_fields=None):
     """Range une card par `(rôle, fichier)` de `parts` dans le lot des cards dérivées de `source`
     (`family_lot`) — `fichier` relatif à MEDIA_ROOT, posé dans le champ d'entrée `field` de la
@@ -286,7 +410,11 @@ def derive_cards(source, parts, *, field, reset_fields=None):
 
     `reset_fields` : ce qu'une card DÉRIVÉE pose en plus de la remise à zéro d'une copie (un
     interrupteur qui n'a pas de sens sur elle, l'adresse d'où venait l'entrée de la source). Le
-    modèle porte `DerivedCardMixin` et sa fabrique de lot (`make_batch_views`) est déclarée."""
+    modèle porte `DerivedCardMixin` et sa fabrique de lot (`make_batch_views`) est déclarée.
+
+    Une part peut porter ses PROPRES valeurs, `(rôle, fichier, {réglage: valeur})` (2026-12-21, les
+    variations, `derive_variations`) : posées à la naissance de la card, et reposées sur une card
+    réutilisée — ses valeurs font son identité, comme le rôle."""
     from django.conf import settings
     from django.db import transaction
 
@@ -313,13 +441,21 @@ def derive_cards(source, parts, *, field, reset_fields=None):
                     model.objects.filter(derived_from=source).exclude(derived_role='')}
         lot = family_lot(source, existing.values())
         row = 'row_index' if link.get('item_model') is not None else link.get('row_field')
-        for role, rel in parts:
+        for part in parts:
+            role, rel = part[0], part[1]
+            own = dict(part[2]) if len(part) > 2 and part[2] else {}
             card = existing.get(role)
+            if card is not None and own:
+                changed = [name for name, value in own.items() if getattr(card, name, None) != value]
+                for name in changed:
+                    setattr(card, name, own[name])
+                if changed:
+                    card.save(update_fields=changed)
             if rel is None:
                 # L'entrée de la source, partagée par la copie : ni fichier à poser, ni provenance.
                 if card is None:
                     card = duplicate_instance(source, clear_fields=list(declared['output_fields']),
-                                              reset_fields={**reset, 'derived_from': source,
+                                              reset_fields={**reset, **own, 'derived_from': source,
                                                             'derived_role': role})
                     lot = _attach_derived(card, source, lot, declared, link, row, own_line)
                 cards.append(card)
@@ -330,7 +466,7 @@ def derive_cards(source, parts, *, field, reset_fields=None):
                     setattr(card, field, rel)
                     card.save(update_fields=[field])
             else:
-                values = {**reset, 'derived_from': source, 'derived_role': role, field: rel}
+                values = {**reset, **own, 'derived_from': source, 'derived_role': role, field: rel}
                 card = duplicate_instance(source, reset_fields=values,
                                           clear_fields=list(declared['output_fields']))
                 lot = _attach_derived(card, source, lot, declared, link, row, own_line)

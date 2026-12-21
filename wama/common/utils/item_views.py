@@ -579,6 +579,12 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                                       clear_fields=list(found['output_fields']))
         except InputUnreachable as exc:             # reçue, et son entrée n'est plus que chez son propriétaire
             return JsonResponse({'error': str(exc)}, status=409)
+        # ⧉ d'une VARIATION : une nouvelle variation de la même famille, à son rôle (D-c, 2026-12-09).
+        from wama.common.utils.derived_cards import copy_role
+        role = copy_role(copy)
+        if role != (getattr(copy, 'derived_role', '') or ''):
+            copy.derived_role = role
+            copy.save(update_fields=['derived_role'])
         place_copy(copy, item, batch_model=found['batch_model'], item_extra=found['item_extra'],
                    batch_extra=found['batch_extra'], **found['link'])
         # `duplicated` : la copie que `queue-actions.js` met en avant.

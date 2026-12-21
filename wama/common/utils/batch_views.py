@@ -1065,6 +1065,11 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             from wama.common.services import process_pipeline
             idle_of = getattr(process_pipeline, 'inapplicable_settings', None)
             idle = set(idle_of(item)) if idle_of else set()
+            # Ni ce qui DISTINGUE une variation de ses sœurs (2026-12-21, `WAMA_QUALITE §10.12.1`
+            # point 4) : réaligner les variations sur leur mère les rendrait identiques.
+            from wama.common.utils import derived_cards
+            varied_of = getattr(derived_cards, 'varied_settings', None)
+            idle |= set(varied_of(item)) if varied_of else set()
             data = {k: v for k, v in data.items() if k not in idle}
             before = columns_snapshot(item)
             try:

@@ -3243,6 +3243,95 @@ class WhatADerivedCardIsTest(SimpleTestCase):
         self.assertEqual('drums', d.role_label('drums'))
         self.assertEqual('Extrait 0:03 – 0:07', d.role_label(d.segment_role(3, 7)))
 
+    def test_one_variation_per_combination_of_the_values_auto_drawn_into_several_models(self):
+        """Palier 2 (2026-12-21): every setting held in SEVERAL values multiplies the variations; the
+        catalogue setting that holds « auto » is drawn into several models (`draw_several`)."""
+        from wama.common.utils import derived_cards as d
+        source = SimpleNamespace(_meta=SimpleNamespace(app_label='app'), user=None,
+                                 model=['s:one', 'auto'], mode=['fast', 'slow'], other='kept')
+        schema = [{'name': 'model', 'several': True, 'options_source': 'catalog'},
+                  {'name': 'mode', 'several': True}, {'name': 'other', 'several': True}]
+        with mock.patch('wama.common.utils.auto_model.draw_several',
+                        return_value=['s:one', 's:two']) as draw:
+            parts = d.variation_parts(source, schema)
+        self.assertEqual(['model'], [call.kwargs['field'] for call in draw.call_args_list])
+        self.assertEqual([d.variation_role('s:one', [('mode', 'fast')]),
+                          d.variation_role('s:one', [('mode', 'slow')]),
+                          d.variation_role('s:two', [('mode', 'fast')]),
+                          d.variation_role('s:two', [('mode', 'slow')])], [role for role, _ in parts])
+        self.assertEqual({'model': 's:two', 'mode': 'slow'}, parts[-1][1])
+        source.model, source.mode = 's:one', 'fast'
+        self.assertEqual([], d.variation_parts(source, schema), 'one value each: no variation')
+
+    def test_a_copied_variation_is_marked_and_still_says_its_values(self):
+        from wama.common.utils import derived_cards as d
+        role = d.variation_role('s:one', [('mode', 'fast')])
+        self.assertEqual(role, d.variation_base(f'{role}{d.COPY_MARK}2'))
+        self.assertEqual('drums #2', d.variation_base('drums #2'), 'only a variation carries the mark')
+        with mock.patch('wama.common.app_about.short_name', return_value='One'):
+            self.assertEqual('One · mode=fast (copie 2)', d.role_label(f'{role}{d.COPY_MARK}2'))
+
+
+class VariationsOfACardTest(TestCase):
+    """Palier 2 of marche 7 (2026-12-21, `WAMA_QUALITE §10.12.1` points 3-4, D-c): for EVERY app whose
+    element carries `DerivedCardMixin` and a setting that keeps several values — no app named — the
+    variations are born from the values, reused on a second derivation, keep what distinguishes them
+    from the batch gestures, and ⧉ of a variation gives a new variation of the family."""
+
+    def _surfaces(self, user):
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.models import DerivedCardMixin
+        from wama.common.utils.derived_cards import element_schema
+        from wama.common.utils.param_schema import _pget
+        from wama.common.utils.preview_registry import PreviewRegistry
+        out = []
+        for app in APP_CATALOG:
+            model = PreviewRegistry.get_model(app)
+            if model is None or not issubclass(model, DerivedCardMixin):
+                continue
+            item = _instance(model, user)
+            names = [_pget(p, 'name') for p in element_schema(item)
+                     if _pget(p, 'several') and _pget(p, 'options_source') == 'catalog']
+            if names:
+                out.append((app, model, item, names[0]))
+        return out
+
+    def test_variations_are_born_reused_protected_and_copied_as_variations(self):
+        from django.urls import reverse
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.services.process_pipeline import inapplicable_settings
+        from wama.common.utils import derived_cards as d
+        from wama.common.utils.batch_common import batch_of
+        user = get_test_user()
+        self.client.force_login(user)
+        surfaces = self._surfaces(user)
+        self.assertTrue(surfaces, 'no app keeps several values of a model: nothing is guarded')
+        for app, model, source, name in surfaces:
+            with self.subTest(app=app):
+                keys = [f'{app}:contract-a', f'{app}:contract-b']
+                model.objects.filter(pk=source.pk).update(**{name: keys})
+                source.refresh_from_db()
+                cards = d.derive_variations(source)
+                self.assertEqual(keys, [getattr(card, name) for card in cards])
+                self.assertEqual({d.VARIATION}, {d.role_kind(card.derived_role) for card in cards})
+                self.assertEqual([source.pk] * 2, [card.derived_from_id for card in cards])
+                again = d.derive_variations(source)
+                self.assertEqual([c.pk for c in cards], [c.pk for c in again], 'the same cards')
+                self.assertEqual((name,), d.varied_settings(cards[0]))
+                self.assertEqual((), inapplicable_settings(cards[0]), 'a variation is not a part')
+                # The batch ⚙ of the family does not make the variations alike.
+                lot = batch_of(cards[0])
+                r = self.client.post(reverse(f'{app}:batch_update', args=[lot.pk]),
+                                     {name: f'{app}:contract-c'})
+                self.assertEqual(200, r.status_code, r.content[:300])
+                self.assertEqual(keys, [model.objects.get(pk=c.pk).__dict__[name] for c in cards])
+                # ⧉ of a variation: a new variation of the same family.
+                r = self.client.post(reverse(f'{app}:duplicate', args=[cards[0].pk]))
+                self.assertEqual(200, r.status_code, r.content[:300])
+                copy = model.objects.get(pk=r.json()['duplicated'])
+                self.assertEqual((source.pk, f'{cards[0].derived_role}{d.COPY_MARK}2'),
+                                 (copy.derived_from_id, copy.derived_role))
+
 
 class ACardTurnedOffTest(TestCase):
     """2026-12-01 (Fabien : « on a qu'à la désactiver »), revu le 2026-12-02 (« un alignement
