@@ -3521,6 +3521,71 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       zéro, proposer / partager / adopter (`tool_api.py:953-1248`) : à verser au chantier API
       (`WAMA_HARNESS §9`).
 
+- ✅ **MARCHE 4 — 4.1 et 4.2 livrées le 2026-12-21** (mandat de Fabien, le soir même : *« Déposer à
+  l'intérieur d'une brique UI hors des bords, place la brique à l'intérieur de celle sur laquelle on
+  dépose. […] La pile n'existe plus, elle est remplacée par l'imbrication. »* ; les zones de bord se
+  GARDENT et s'affichent comme avant ; les briques mères sont les volets et la zone centrale, aux
+  mêmes dimensions par défaut, déplaçables et redimensionnables).
+  - **4.1** (`15411aa53`) : les zones de bord rétablies et affichées, le centre d'un panneau épinglé
+    imbrique (bloc « Corrigé le soir même » ci-dessus).
+  - **4.2 — la brique COMPOSÉE remplace la pile** : une seule forme, gardée **`nests`**
+    `{tête: composition}` — un ARBRE `{rows|columns: [part, …]}` dont chaque part est une brique
+    `{brick, size}` ou une composition avec son `size`, sans limite de niveaux ; `size` est un poids
+    RELATIF à ses sœurs (sa part de la hauteur dans `rows`, de la largeur dans `columns`) ; la tête
+    est la première brique (place et épinglage). Une forme UNIQUE : une part dans le sens de sa mère
+    s'y fond, une composition d'une part EST cette part. Le serveur la nettoie et la refuse
+    (`surfaces._clean_nests` : brique non déclarée oubliée ; refus 400 d'une brique dans deux
+    panneaux, d'une tête incohérente, d'un poids hors de `0 < size ≤ 10 000`, d'une profondeur au-delà
+    de 64) ; l'interface porte la même règle (`WamaLayout.nestTidy`, `cleanNests`) et les gestes
+    communs à tout moteur (`WamaLayout.nests` : `nest(own, other, target, side, at)`, `join`, `move`,
+    `detach`, `dissolveAll` ; fonctions pures `nestPut`, `nestMove`, `nestShare`, `nestPlace`) ; le
+    moteur gridstack la dessine (`fillNest` : des conteneurs flex `.wama-brick-nest.is-rows|is-columns`,
+    une bordure entre les parts) ; bandes et rétrécissement jugent chaque brique sur SA part
+    (`bandsOf`, `narrowsOf`).
+  - **L'ancienne pile se LIT, ne s'écrit plus** : `stacks` `{tête: [{id, h}]}` relue en `rows` (ses
+    poids dans l'unité du jour, `row_factor`), par le serveur (`_legacy_nests`) comme par l'interface
+    (`cleanNests(…, legacy)`) ; le serveur n'écrit que `nests`. Mesuré en lecture seule le 2026-12-21 :
+    **deux** piles gardées en base (un réglage de compte, une page disposée), les deux « timeline »
+    sur « transport » (poids 3 et 2) — relues à l'identique (`test_the_piles_kept_in_the_base_are_read_as_composed_bricks`).
+  - **La grammaire, points 2 et 6** : lâchée DANS une brique de la page, une brique s'y imbrique —
+    sur son bord intérieur (le quart de chaque côté, `NEST_BORDER`), de ce côté (droite / gauche :
+    côte à côte ; haut / bas : l'une sous l'autre), ailleurs (le centre) dessous ; la pastille le dit
+    (« Imbriquer à droite de « … » », « Imbriquer dans « … » »), le repère montre la moitié visée
+    (`WamaLayout.edges` → `sectionTarget`, après les titres et la zone d'un bord ; le moteur donne les
+    sections, `pageSections`). La même règle vaut pour une brique tirée de la PALETTE. Le menu du titre
+    « Imbriquer dans ce panneau » (ex-« Empiler ») ; les flèches d'un panneau composé déplacent une
+    brique parmi ses sœurs, dans le sens de sa mère ; « Imbriquées » dans la page « Agencements »
+    (`volet.layout_changes`). Retrait : `REMOVAL_LEDGER R313`.
+  - **Prouvé** : serveur `SurfaceLayoutTest.test_composed_panels_are_kept_as_one_panel` (forme, fonte,
+    refus), `test_the_piles_kept_in_the_base_are_read_as_composed_bricks` ; V8
+    `test_a_composed_brick_is_one_tree_whatever_the_gesture` (fonctions pures),
+    `LayoutInterfaceTest.test_a_nest_is_made_by_the_interface_and_put_down_by_the_engine` (moteur fictif,
+    côte à côte compris), l'aller-retour du format gardé ; `tests_surfaces` + `tests_volet` : 324 tests,
+    trois rouges, tous d'AVANT cette marche (`PageControlsTest…registry_not_from_its_brick`,
+    `PagesDeclarantesTest…rend_sa_largeur`, `TrackLanesTest…chosen_segments`). **Dix contre-épreuves
+    ROUGES** en processus (`mutate_in_process`, rien d'écrit) : fonte retirée, part unique gardée, garde
+    de profondeur, ancienne pile ignorée, brique en double admise, tête non vérifiée (serveur) ; fonte,
+    partage des poids, part de la hauteur, côté du bord ignoré (interface). Au navigateur, sur un
+    worktree de HEAD + ces fichiers et la copie de la base : **les sept scénarios verts** —
+    `surface_stack` **29/29** (deux gestes neufs : lâchée sur le bord droit d'une brique de la page, les
+    deux côte à côte ; en son centre, dessous), `centre_layout` 52/52, `surface_layout` 10/10,
+    `surface_palette` 12/12 (la brique de la palette lâchée sur une brique s'y imbrique : elle compte
+    comme montée), `brick_keys` 7/7, `panel_layout` 25/25, `panel_fit` 8/8 ; **trois contre-épreuves
+    AU NAVIGATEUR** (`page.route`, posées), ROUGES : le lâcher dans une brique inerte, le côté ignoré,
+    une composition côte à côte dessinée l'une sous l'autre.
+  - **Restes de la marche 4** :
+    - ⏳ **4.2b** la NATURE d'une brique composée (règle acceptée, bloc « Une seule brique imbriquée »
+      ci-dessus : toutes `content` → la somme ; une `fill` → elle remplit ; sinon `scroll`) — pas
+      écrite : une brique dans une composition ne suit pas son contenu (`followsContent` rend faux) ;
+    - ⏳ la composée par DÉCLARATION (`UIBrick.contains` : `item_preview`, `media_viewer`) reste à part
+      — une seule brique composée est la cible, la forme gardée est prête à la recevoir ;
+    - ⏳ **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES ;
+      **4.6** le principe LEGO dans la vision ;
+    - ⏳ le moteur dockview (maquette en attente) lit `nests` mais n'en dessine pas l'arbre : une
+      brique composée y devient un groupe à onglets (`wama-dock-layout.js:352-354`, comme la pile
+      avant elle) ;
+    - ⏳ l'assistant n'a toujours aucun outil pour les gestes (même reste que la marche 3).
+
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 
 > Les trois énoncés d'origine sont conservés **barrés** quand la confrontation au code les a

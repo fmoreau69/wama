@@ -39,7 +39,7 @@ ce seul bloc doit rester rendu (cas de `home.html` et de son avatar).
 
 LES SECTIONS EN BRIQUES (2026-10-28, `WAMA_VOLETS §3-ter` étape ②) : chaque section du volet est
 un panneau de la disposition commune (`WamaBrickLayout`, monté par `wama-panel-layout.js`) — on
-la réordonne, on la retaille, on l'empile, on l'épingle à un bord de la zone centrale, et la
+la réordonne, on la retaille, on l'imbrique, on l'épingle à un bord de la zone centrale, et la
 disposition se garde PAR COMPTE et par page (`layout_of`, route `common:panel_layout`). Le rendu
 par défaut ne change pas : tant que le compte n'a rien disposé, le volet reste celui d'avant, et
 la grille ne se monte qu'au geste « Modifier la disposition ». Une page dont le volet a sa
@@ -374,7 +374,7 @@ def _declared() -> dict:
 def is_arranged(layout: dict) -> bool:
     """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
     retirée compte : seule la grille sait la garer."""
-    return not (layout.get('frozen') and not layout.get('slots') and not layout.get('stacks')
+    return not (layout.get('frozen') and not layout.get('slots') and not layout.get('nests')
                 and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
                 and not layout.get('added'))
 
@@ -752,10 +752,10 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     Fabien : voir le détail des modifications) : `base`, la déclarée à défaut — le défaut de la page
     (`default_layout`) pour dire si elle est disposée, l'origine pour une tuile (`origin_changes`). `[{key, label, names, facet}]`, dans
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
-    au centre, épinglées, désépinglées, empilées, superposées en onglets, et le cadenas laissé
+    au centre, épinglées, désépinglées, imbriquées, superposées en onglets, et le cadenas laissé
     ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
-    from wama.common.surfaces import ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout
+    from wama.common.surfaces import ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout, nest_ids
     base = base or declared_layout()
     slots = {s.id: s for s in declared.slots}
 
@@ -786,9 +786,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     # DÉPLACÉE : une brique dont l'ORDRE a changé dans sa zone, pas une brique remontée parce
     # qu'une autre est partie (mesuré le 2026-12-06 : six « déplacées » sur une page où une seule
     # l'était) — celles hors de la plus longue suite d'ordre commune. Une brique épinglée à un
-    # bord, ou rangée sous la tête d'une pile, n'a plus de place à elle.
+    # bord, ou rangée dans une brique composée sous sa tête, n'a plus de place à elle.
     pinned = {i for rows in (layout.get('docked') or {}).values() for row in rows for i in row}
-    stacked_under = ({m['id'] for group in (layout.get('stacks') or {}).values() for m in group[1:]}
+    stacked_under = ({i for node in (layout.get('nests') or {}).values() for i in nest_ids(node)[1:]}
                      | {i for group in (layout.get('tabs') or {}).values() for i in group['ids'][1:]})
     moved = []
     for zone in ('grid', 'panel'):
@@ -803,9 +803,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
         return {(edge, i) for edge, rows in (kept.get('docked') or {}).items()
                 for row in rows for i in row}
 
-    def piles(kept):
-        return {tuple(m['id'] for m in group) for group in (kept.get('stacks') or {}).values()
-                if len(group) > 1}
+    def composed(kept):
+        """Les briques composées : leurs briques, dans l'ordre de lecture."""
+        return {tuple(nest_ids(node)) for node in (kept.get('nests') or {}).values()}
 
     def superposed(kept):
         """Les groupes d'onglets : leurs briques, dans l'ordre (l'onglet ouvert n'en est pas)."""
@@ -825,8 +825,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('to_panel', 'Passées au volet', to_panel), ('to_grid', 'Passées au centre', to_grid),
              ('docked', 'Épinglées', said_pins(pins(layout) - pins(base))),
              ('undocked', 'Désépinglées', said_pins(pins(base) - pins(layout))),
-             ('stacked', 'Empilées', [' + '.join(title(i) for i in group)
-                                      for group in sorted(piles(layout) - piles(base))]),
+             ('nested', 'Imbriquées', [' + '.join(title(i) for i in group)
+                                       for group in sorted(composed(layout) - composed(base))]),
              ('superposed', 'Superposées', [' | '.join(title(i) for i in group)
                                             for group in sorted(superposed(layout) - superposed(base))]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
@@ -936,7 +936,7 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     sans rien écrire. Pour retirer et pour poser."""
     # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
     # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
-    payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'stacks',
+    payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'nests',
                                            'tabs', 'removed', 'added')}
     try:
         return keep_layout(user, home, {**payload, **changes})

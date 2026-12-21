@@ -687,10 +687,11 @@ class PanelBricksTest(TestCase):
                                         'stacks': {'settings': [{'id': 'settings', 'h': 3},
                                                                 {'id': 'info', 'h': 3}]}})
         self.assertEqual({'top': [['settings']]}, stacked.json()['layout']['docked'])
-        # Toute la pile retirée : plus rien à épingler, comme le noyau le fait (revérification).
+        # Toute la brique composée retirée (la forme du 2026-12-21 ; l'ancienne pile ci-dessus est
+        # relue de même) : plus rien à épingler, comme le noyau le fait (revérification).
         emptied = self._post('common', {'removed': ['settings', 'info'], 'docked': {'top': [['settings']]},
-                                        'stacks': {'settings': [{'id': 'settings', 'h': 3},
-                                                                {'id': 'info', 'h': 3}]}})
+                                        'nests': {'settings': {'rows': [{'brick': 'settings'},
+                                                                        {'brick': 'info'}]}}})
         self.assertEqual({}, emptied.json()['layout']['docked'])
         self.assertEqual(400, self._post('common', {'removed': 'settings'}).status_code)
         self.assertEqual(200, self._post('common', {'frozen': True, 'removed': ['info']}).status_code)
@@ -926,7 +927,8 @@ class PanelBricksTest(TestCase):
         self.assertIn(name(sized), changes['resized'])
         self.assertEqual([name(mover)], changes['moved'], 'only the one whose order changed')
         self.assertEqual([f'{name(pinned)} en bas'], changes['docked'])
-        self.assertEqual([f'{name(sized)} + {name(under)}'], changes['stacked'])
+        # kept as an OLD pile in the base : read as a composed brick, said « Imbriquées »
+        self.assertEqual([f'{name(sized)} + {name(under)}'], changes['nested'])
         self.assertIn('unlocked', changes)
         shown = self.client.get(reverse('common:page_layouts_catalog')).content.decode()
         self.assertIn('data-f-redimensionnées="', shown)

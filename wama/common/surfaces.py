@@ -1384,10 +1384,11 @@ class Surface:
 def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
-    | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'stacks': {tête: [{id, h}]},
-    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …]}` (`docked` et `stacks` le
-    2026-10-26, `_clean_docked`, `_clean_stacks` ; `removed` le 2026-12-01, `_clean_removed` ; `added`
-    le 2026-12-05, `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs`).
+    | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
+    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …]}` (`docked` le
+    2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
+    `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
+    place des piles `stacks` du 2026-10-26, relues dans la même forme).
     `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface si elle change. `columns`
     (2026-12-20) : l'unité des places de la grille, `GRID_COLUMNS` à la sortie ; absente à l'entrée,
     des douzièmes (`grid_factor`). Seuls les
@@ -1399,8 +1400,8 @@ def clean_layout(surface: Surface, payload) -> dict:
     added = _clean_added(payload.get('added'), payload.get('removed'), surface)
     declared = {s.id for s in surface.slots} | {f'{ADDED_PREFIX}{key}' for key in added}
     # Ce qu'une brique REFUSE (`brick_limits`, 2026-12-16) : non déplaçable, elle garde sa place
-    # déclarée, n'entre dans aucune pile et ne s'épingle pas ; non retirable, elle reste sur la page.
-    # Une disposition gardée d'avant la déclaration s'y plie à la lecture, sans être refusée.
+    # déclarée, n'entre dans aucune composition et ne s'épingle pas ; non retirable, elle reste sur
+    # la page. Une disposition gardée d'avant la déclaration s'y plie à la lecture, sans être refusée.
     brick_of = {s.id: getattr(s, 'brick', '') or getattr(s, 'kind', '') for s in surface.slots}
     brick_of.update({f'{ADDED_PREFIX}{key}': key for key in added})
     movable = {i for i in declared if 'movable' not in brick_limits(brick_of.get(i))}
@@ -1440,16 +1441,17 @@ def clean_layout(surface: Surface, payload) -> dict:
             if place.get('sized') is True:
                 slots[slot_id]['sized'] = True
         slots = slots or None
-    stacks = _clean_stacks(payload.get('stacks'), movable, row_factor(payload.get('row_height')))
-    tabs = _clean_tabs(payload.get('tabs'), movable, {m['id'] for group in stacks.values() for m in group})
-    groups = {**{head: [m['id'] for m in group] for head, group in stacks.items()},
+    nests = _clean_nests(payload.get('nests'), payload.get('stacks'), movable,
+                         row_factor(payload.get('row_height')))
+    tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)})
+    groups = {**{head: nest_ids(node) for head, node in nests.items()},
               **{head: group['ids'] for head, group in tabs.items()}}
     members = {i for ids in groups.values() for i in ids[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
     docked = _clean_docked(payload.get('docked'), movable, members)
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
-    # `wama-brick-layout.js` `removeBrick`) ; la tête d'une pile — ou d'un groupe d'onglets — garde
-    # l'épinglage du panneau tant que le groupe montre une autre brique.
+    # `wama-brick-layout.js` `removeBrick`) ; la tête d'une brique composée — ou d'un groupe
+    # d'onglets — garde l'épinglage du panneau tant que le groupe montre une autre brique.
     lone = (set(removed) - set(groups)) | {
         head for head, ids in groups.items() if all(i in removed for i in ids)}
     docked = {edge: kept for edge, kept in (
@@ -1457,7 +1459,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         for edge, rows in docked.items()) if kept}
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
-            'docked': docked, 'stacks': stacks, 'tabs': tabs, 'removed': removed, 'added': added}
+            'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added}
 
 
 def declared_layout() -> dict:
@@ -1465,7 +1467,7 @@ def declared_layout() -> dict:
     2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
     return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
-            'docked': {}, 'stacks': {}, 'tabs': {}, 'removed': [], 'added': [], 'stored': False}
+            'docked': {}, 'nests': {}, 'tabs': {}, 'removed': [], 'added': [], 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1513,7 +1515,7 @@ def _clean_docked(raw, declared: set, members: set) -> dict:
     et en bas, des panneaux côte à côte ; à gauche et à droite, des colonnes. Une liste, pas l'ordre
     des clés d'un objet : le stockage (jsonb) ne garde pas cet ordre-là.
     L'ancienne forme `{id: bord}` est relue (une ligne par panneau). Seuls les emplacements
-    déclarés ; une brique EMPILÉE suit son groupe — c'est sa tête qui s'épingle ; un bord inconnu
+    déclarés ; une brique COMPOSÉE suit son groupe — c'est sa tête qui s'épingle ; un bord inconnu
     ou un panneau épinglé deux fois est refusé."""
     if not raw:
         return {}
@@ -1548,26 +1550,42 @@ def _clean_docked(raw, declared: set, members: set) -> dict:
     return docked
 
 
-def _clean_stacks(raw, declared: set, rows: int = 1) -> dict:
-    """Les briques EMPILÉES en un seul panneau (2026-10-26, Fabien : « empiler/imbriquer des
-    briques pour les compacter en une seule, uniquement en affichage » — le transport, la ligne de
-    temps et l'écriture à la lecture, fixés ensemble). `{tête: [{id, h}, …]}` : la liste
-    ORDONNÉE des briques du panneau, la tête en premier — c'est elle qui donne au panneau sa place
-    (`slots`) et son épinglage (`docked`) ; `h` est le poids de chaque brique dans la hauteur du
-    panneau, et la hauteur qu'elle retrouve détachée. Rien n'est remonté : chaque brique garde son
-    code et son état, seul son cadre change. Un emplacement retiré depuis est oublié (comme
-    `slots`) ; une brique dans deux panneaux, ou une liste dont la tête n'est pas la clé, est
-    refusée. `rows` (2026-12-21) : le facteur de l'unité des rangées de la disposition (`row_factor`),
-    qui porte les poids dans l'unité du jour."""
+#: Les deux sens d'une brique COMPOSÉE : ses parts l'une SOUS l'autre, ou CÔTE À CÔTE — les mots du
+#: vocabulaire de l'interface d'agencement (`wama-layout.js`, `{rows}` / `{columns}`).
+NEST_DIRECTIONS = ('rows', 'columns')
+#: Le plus grand poids d'une part (une part RELATIVE de sa mère, pas une taille).
+NEST_SIZE_MAX = 10_000
+#: Garde contre un arbre envoyé sans fin (un texte JSON, pas une disposition) — pas une limite du
+#: produit : une composition qui a un sens n'a jamais plus de niveaux que la page n'a de briques.
+NEST_DEPTH_MAX = 64
+
+
+def nest_ids(node: dict) -> list:
+    """Les briques d'une composition, dans l'ordre de lecture."""
+    if 'brick' in node:
+        return [node['brick']]
+    return [i for child in node[_nest_dir(node)] for i in nest_ids(child)]
+
+
+def _nest_dir(node: dict) -> str:
+    return 'rows' if 'rows' in node else 'columns'
+
+
+def _legacy_nests(raw, rows: int = 1) -> dict:
+    """Une ancienne PILE (`stacks`, 2026-10-26 → 2026-12-21 : `{tête: [{id, h}, …]}`, des briques
+    l'une sous l'autre, `h` leur poids dans la hauteur du panneau) dans la forme de la brique
+    composée : `{tête: {'rows': [{'brick', 'size'}, …]}}` — le même rendu (Fabien, 2026-12-21 :
+    « la pile n'existe plus, elle est remplacée par l'imbrication »). `rows` : le facteur de l'unité
+    des rangées (`row_factor`), qui portait les poids dans l'unité du jour."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise ValueError('empilement illisible')
-    stacks, seen = {}, set()
+    out = {}
     for head, group in raw.items():
         if not isinstance(group, list):
             raise ValueError(f'empilement illisible : {head}')
-        kept = []
+        parts = []
         for entry in group:
             try:
                 slot_id, h = entry['id'], int(entry['h']) * rows
@@ -1575,19 +1593,79 @@ def _clean_stacks(raw, declared: set, rows: int = 1) -> dict:
                 raise ValueError(f'empilement illisible : {head}')
             if not isinstance(slot_id, str) or h < 1 or h > MAX_LAYOUT_ROWS:
                 raise ValueError(f'empilement illisible : {head}')
-            if slot_id not in declared:
-                continue
-            if slot_id in seen:
-                raise ValueError(f'brique dans deux panneaux : {slot_id}')
-            seen.add(slot_id)
-            kept.append({'id': slot_id, 'h': h})
-        if not kept:
+            parts.append({'brick': slot_id, 'size': h})
+        out[head] = {'rows': parts}
+    return out
+
+
+def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
+    """Une part d'une composition, validée et ramenée à sa forme UNIQUE (la règle de
+    `wama-layout.js`, `nestTidy`) : une brique `{'brick', 'size'}` ou une composition
+    `{'rows'|'columns': [part, …], 'size'}`. Une brique non déclarée s'oublie ; une composition qui
+    n'a plus qu'une part EST cette part (son poids gardé) ; une part dans le même sens que sa mère
+    s'y fond, ses poids répartis dans le sien. Rend la part, ou None si elle est vide."""
+    if depth > NEST_DEPTH_MAX or not isinstance(node, dict):
+        raise ValueError('composition illisible')
+    size = node.get('size', 1)
+    if isinstance(size, bool) or not isinstance(size, (int, float)) or not 0 < size <= NEST_SIZE_MAX:
+        raise ValueError('composition illisible')
+    size = round(float(size), 4)
+    if 'brick' in node:
+        slot_id = node['brick']
+        if not isinstance(slot_id, str):
+            raise ValueError('composition illisible')
+        if slot_id not in declared:
+            return None
+        if slot_id in seen:
+            raise ValueError(f'brique dans deux panneaux : {slot_id}')
+        seen.add(slot_id)
+        return {'brick': slot_id, 'size': size}
+    dirs = [d for d in NEST_DIRECTIONS if d in node]
+    if len(dirs) != 1 or not isinstance(node[dirs[0]], list):
+        raise ValueError('composition illisible')
+    direction, parts = dirs[0], []
+    for child in node[direction]:
+        kept = _clean_nest_node(child, declared, seen, depth + 1)
+        if kept is None:
             continue
-        if kept[0]['id'] != head and head in declared:
+        if direction in kept:                       # même sens : ses parts se fondent dans la mère
+            inner = sum(p['size'] for p in kept[direction])
+            parts += [dict(p, size=round(kept['size'] * p['size'] / inner, 4)) for p in kept[direction]]
+        else:
+            parts.append(kept)
+    if not parts:
+        return None
+    if len(parts) == 1:
+        return dict(parts[0], size=size)
+    return {direction: parts, 'size': size}
+
+
+def _clean_nests(raw, legacy, declared: set, rows: int = 1) -> dict:
+    """Les briques COMPOSÉES (marche 4 de l'interface d'agencement, `WAMA_VOLETS §3-ter`, décision
+    de Fabien du 2026-12-21 : « la pile n'existe plus, elle est remplacée par l'imbrication »).
+    `{tête: composition}` : une composition `{'rows'|'columns': [part, …]}` dont chaque part est une
+    brique `{'brick': id, 'size': poids}` ou une composition, avec son poids — sans limite de
+    niveaux. La tête est sa PREMIÈRE brique : elle donne au panneau sa place (`slots`) et son
+    épinglage (`docked`). Le poids d'une part est relatif à ses sœurs : sa part de la hauteur (des
+    `rows`) ou de la largeur (des `columns`). Rien n'est remonté : chaque brique garde son code et
+    son état, seul son cadre change. Une ancienne pile (`legacy`, la forme `stacks`) se lit dans la
+    même forme (`_legacy_nests`). Un emplacement retiré depuis est oublié ; une brique dans deux
+    panneaux, ou une tête qui n'est pas la première brique, est refusée ; une composition d'une
+    seule brique n'en est pas une."""
+    if raw is not None and not isinstance(raw, dict):
+        raise ValueError('composition illisible')
+    nests, seen = {}, set()
+    for head, node in [*_legacy_nests(legacy, rows).items(), *(raw or {}).items()]:
+        kept = _clean_nest_node(node, declared, seen)
+        if kept is None:
+            continue
+        kept.pop('size', None)
+        ids = nest_ids(kept)
+        if ids[0] != head and head in declared:
             raise ValueError(f'tête de panneau incohérente : {head}')
-        if len(kept) > 1:
-            stacks[kept[0]['id']] = kept
-    return stacks
+        if len(ids) > 1:
+            nests[ids[0]] = kept
+    return nests
 
 
 def _clean_tabs(raw, declared: set, taken: set) -> dict:
@@ -1595,11 +1673,12 @@ def _clean_tabs(raw, declared: set, taken: set) -> dict:
     `WAMA_VOLETS §3-ter` : la grammaire de dépôt décidée par Fabien — lâcher une brique sur
     l'onglet d'une autre les superpose, une seule visible). `{tête: {'ids': [id, …], 'active': id}}` :
     les onglets dans leur ordre, la tête en premier — elle donne au panneau sa place (`slots`) et son
-    épinglage (`docked`), comme la tête d'une pile —, et l'onglet ouvert, une préférence de LECTURE
-    gardée avec la disposition. ⚠ Superposer n'est pas imbriquer (Fabien, 2026-12-15) : une pile
-    (`stacks`) n'est jamais un groupe d'onglets ; une brique déjà dans une pile (`taken`) ou dans deux
-    groupes est refusée. Un emplacement retiré depuis est oublié ; un groupe d'une brique n'en est
-    pas un ; un onglet ouvert inconnu revient au premier."""
+    épinglage (`docked`), comme la tête d'une brique composée —, et l'onglet ouvert, une
+    préférence de LECTURE gardée avec la disposition. ⚠ Superposer n'est pas imbriquer (Fabien,
+    2026-12-15) : une brique composée (`nests`) n'est jamais un groupe d'onglets ; une brique déjà
+    dans une composition (`taken`) ou dans deux groupes est refusée. Un emplacement retiré depuis
+    est oublié ; un groupe d'une brique n'en est pas un ; un onglet ouvert inconnu revient au
+    premier."""
     if not raw:
         return {}
     if not isinstance(raw, dict):

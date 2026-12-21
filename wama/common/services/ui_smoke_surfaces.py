@@ -389,7 +389,10 @@ def check_surface_stack(page_hook=None):
     des bords) la GARDE PERMANENTE après chaque geste et chaque ouverture — rien d'épinglé hors de
     la zone sûre mesurée sur l'en-tête, le pied et les volets réels, aucune brique écrasée —, plus
     la pile épinglée retouchée (un 3ᵉ panneau empilé puis détaché, la page rechargée) qui garde sa
-    bande. Mêmes garanties de sortie que `check_surface_layout`."""
+    bande. Depuis la marche 4 (2026-12-21) la pile est une brique COMPOSÉE (`nests`, un arbre),
+    et deux gestes de plus : lâchée sur le bord droit d'une brique de la PAGE, une brique s'y
+    imbrique côte à côte ; lâchée en son centre, dessous. Mêmes garanties de sortie que
+    `check_surface_layout`."""
     return _on_layout_witness(_stack_gestures, page_hook)
 
 
@@ -494,10 +497,19 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
         return _in_plain_thread(stored) or {}
 
     def mounted(slot_id):
-        return page.evaluate("(id) => { const el = document.querySelector(`.grid-stack-item[data-panel='${id}']`);"
-                             " const body = el && el.querySelector('.wama-brick-body');"
+        # Sa SECTION montée dans un panneau de la page — le sien, ou une brique composée où un lâcher
+        # sur une autre brique l'a imbriquée (marche 4, 2026-12-21 : la grammaire vaut pour la palette).
+        return page.evaluate("(id) => { const s = document.querySelector(`.wama-brick-section[data-slot='${id}']`);"
+                             " const el = s && s.closest('.grid-stack-item');"
+                             " const body = s && s.querySelector('.wama-brick-body');"
                              " return !!(el && el.offsetParent && body && body.children.length"
                              " && !el.closest('.wama-brick-parking')); }", slot_id)
+
+    def where(at, slot_id):
+        """Où le layout gardé met la brique : sa case, ou la brique composée qui la porte."""
+        from wama.common.surfaces import nest_ids
+        heads = [h for h, tree in (at.get('nests') or {}).items() if slot_id in nest_ids(tree)]
+        return f"imbriquée dans « {heads[0]} »" if heads else (at.get('slots') or {}).get(slot_id)
 
     item = '.wama-palette .wama-palette-item[data-kind="add"]'
     open_page()
@@ -544,7 +556,7 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
     page.wait_for_timeout(1500)
     at = kept()
     verdict(mounted(slot_id) and at.get('added') == [key],
-            f"glissée sur la page, « {key} » revient ({at.get('added')}, {(at.get('slots') or {}).get(slot_id)})")
+            f"glissée sur la page, « {key} » revient ({at.get('added')}, {where(at, slot_id)})")
     page.click('.wama-layout-banner [data-page-layout="reset"]')
     at = kept()
     verdict(not mounted(slot_id) and not at.get('added'),
@@ -882,7 +894,23 @@ _TOOLS_SHOWN_JS = """(id) => {
     return head ? {stack: shown(head.querySelector('.wama-brick-stack-tools')),
                    pin: shown(head.querySelector('.wama-brick-dock'))} : null; }"""
 
-#: Les sections marquées sont-elles toutes dans un panneau d'empilement ?
+#: Une brique COMPOSÉE à l'écran (marche 4, 2026-12-21) : le sens de sa racine (`.wama-brick-nest`,
+#: l'une sous l'autre ou côte à côte) et la place de chacune de ses sections.
+_NEST_SHOWN_JS = """(key) => {
+    const el = document.querySelector('.grid-stack-item[data-panel="' + key + '"]');
+    const nest = el && el.querySelector('.wama-brick-nest');
+    if (!nest) return null;
+    return {dir: nest.classList.contains('is-columns') ? 'columns' : nest.classList.contains('is-rows') ? 'rows' : '',
+            rects: Object.fromEntries([...el.querySelectorAll('.wama-brick-section')].map(s => {
+                const r = s.getBoundingClientRect();
+                return [s.dataset.slot, [r.left, r.top, r.right, r.bottom].map(Math.round)]; }))}; }"""
+
+#: La boîte d'une section à l'écran (où viser un lâcher DANS une brique de la page).
+_SECTION_BOX_JS = """(id) => { const s = document.querySelector('.wama-brick-section[data-slot="' + id + '"]');
+    if (!s) return null; const r = s.getBoundingClientRect();
+    return {x: r.left, y: r.top, w: r.width, h: r.height}; }"""
+
+#: Les sections marquées sont-elles toutes dans un panneau composé ?
 _IN_SHELL_JS = """(ids) => ids.every(id => {
     const s = document.querySelector('[data-smoke-kept="' + id + '"]');
     return !!(s && s.closest('.wama-brick-stack-shell')); })"""
@@ -891,8 +919,14 @@ _IN_SHELL_JS = """(ids) => ids.every(id => {
 def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_stack`, dans l'ordre ; un geste impossible est un verdict
     rouge. Les panneaux se pilotent par leurs BOUTONS et le menu commun — ce que fait la main."""
+    from wama.common.surfaces import nest_ids
     first, second = [s.id for s in surface.slots if s.zone == 'grid'][:2]
     guarded = []
+
+    def composed(kept, head):
+        """Les briques de la brique COMPOSÉE `head` gardée au serveur (`nests`, marche 4), dans l'ordre."""
+        tree = (kept.get('nests') or {}).get(head)
+        return nest_ids(tree) if tree else []
 
     def state():
         return page.evaluate(_STACK_STATE_JS)
@@ -975,7 +1009,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict(shown.get('line') and 'Superposer' in shown.get('chip', '')
                 and (now['panels'].get(first) or {}).get('sections') == [first, second]
                 and (kept.get('tabs') or {}).get(first) == {'ids': [first, second], 'active': second}
-                and not kept.get('stacks')
+                and not kept.get('nests')
                 and tabs == {'tabs': [first, second], 'active': second, 'shown': [second]}
                 and (place.get('x'), place.get('y')) == (origin['x'], origin['y']),
                 f"glisser un titre sur un titre de la page : superposés en onglets, à la place de la "
@@ -994,15 +1028,18 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict(not kept.get('tabs') and (now['panels'].get(first) or {}).get('sections') == [first]
                 and (now['panels'].get(second) or {}).get('sections') == [second],
                 f"« Sortir » : chaque brique reprend un panneau à elle ({kept.get('tabs')})")
-        press(first, 'fa-layer-group')
+        # IMBRIQUER par le menu du titre (« Imbriquer dans ce panneau », la pile d'avant le
+        # 2026-12-21 devenue une brique composée) : l'une sous l'autre.
+        press(first, 'fa-object-group')
         pick(title)
         kept, now = settle(), state()
         same = page.evaluate(_IN_SHELL_JS, [first, second])
         verdict((now['panels'].get(first) or {}).get('sections') == [first, second]
                 and second not in now['panels'] and same
-                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second],
-                f"empiler : un seul panneau, les MÊMES briques, gardé au serveur "
-                f"({now['panels'].get(first)}, {kept.get('stacks')})")
+                and composed(kept, first) == [first, second]
+                and 'rows' in (kept.get('nests') or {}).get(first, {}),
+                f"imbriquer : un seul panneau, les MÊMES briques l'une sous l'autre, gardé au serveur "
+                f"({now['panels'].get(first)}, {kept.get('nests')})")
 
         rows_before = now['rows']
         press(first, 'fa-thumbtack')
@@ -1037,22 +1074,22 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         now = state()
         verdict((now['panels'].get(first) or {}).get('sections') == [first, second]
                 and now['panels'][first]['docked'] == 'left',
-                f"rechargement : la pile et son bord rendus tels quels ({now['panels'].get(first)})")
+                f"rechargement : la brique composée et son bord rendus tels quels ({now['panels'].get(first)})")
 
         press(first, 'fa-chevron-down')
         kept, now = settle(), state()
         verdict((now['panels'].get(second) or {}).get('sections') == [second, first]
                 and now['panels'][second]['docked'] == 'left'
-                and kept.get('docked') == {'left': [[second]]} and list(kept.get('stacks') or {}) == [second],
-                f"descendre la tête : la nouvelle tête porte la pile et l'épinglage "
+                and kept.get('docked') == {'left': [[second]]} and list(kept.get('nests') or {}) == [second],
+                f"descendre la tête : la nouvelle tête porte la brique composée et l'épinglage "
                 f"({now['panels'].get(second)}, {kept.get('docked')})")
 
         press(first, 'fa-object-ungroup')
         kept, now = settle(), state()
         verdict((now['panels'].get(first) or {}).get('sections') == [first]
                 and (now['panels'].get(second) or {}).get('sections') == [second]
-                and not kept.get('stacks') and now['panels'][second]['docked'] == 'left',
-                f"détacher : deux panneaux, l'épinglage reste au panneau ({kept.get('stacks')})")
+                and not kept.get('nests') and now['panels'][second]['docked'] == 'left',
+                f"détacher : deux panneaux, l'épinglage reste au panneau ({kept.get('nests')})")
 
         press(second, 'fa-thumbtack')
         pick('Dans la page')
@@ -1064,7 +1101,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         # FIGÉE : la pile épinglée reste à son bord, ses outils d'atelier disparaissent, et
         # l'épingle ne reste qu'au panneau épinglé — un panneau ordinaire n'en porte plus.
         third = next(s.id for s in surface.slots if s.id not in (first, second))
-        press(first, 'fa-layer-group')
+        press(first, 'fa-object-group')
         pick(title)
         press(first, 'fa-thumbtack')
         pick('En bas de la fenêtre')
@@ -1075,7 +1112,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict(now['panels'][first]['fixed'] and now['panels'][first]['sections'] == [first, second]
                 and head == {'stack': False, 'pin': True} and other and not other['pin']
                 and kept.get('frozen') is True and kept.get('docked') == {'bottom': [[first]]},
-                f"figée : la pile reste épinglée, outils de pile masqués, épingle au seul panneau "
+                f"figée : la brique composée reste épinglée, ses outils masqués, épingle au seul panneau "
                 f"épinglé ({head}, {third} : {other}, {kept.get('docked')})")
 
         # « Disposition par défaut » défait les PILES (un geste de disposition) ; l'épinglage, une
@@ -1086,22 +1123,22 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         kept, now = settle(), state()
         verdict((now['panels'].get(first) or {}).get('sections') == [first]
                 and (now['panels'].get(second) or {}).get('sections') == [second]
-                and not kept.get('stacks') and kept.get('slots') is None
+                and not kept.get('nests') and kept.get('slots') is None
                 and kept.get('docked') == {'bottom': [[first]]} and now['panels'][first]['fixed'],
-                f"« Disposition par défaut » : piles défaites, l'épinglage gardé "
-                f"({kept.get('stacks')}, {kept.get('docked')})")
+                f"« Disposition par défaut » : compositions défaites, l'épinglage gardé "
+                f"({kept.get('nests')}, {kept.get('docked')})")
 
         # Une pile ÉPINGLÉE qu'on retouche garde sa bande (2026-10-27, relevé par Fabien) :
         # empiler un troisième panneau, le détacher, recharger — la bande retombait à une cellule
         # (46 px), écrasée sur le pied, sa hauteur MESURÉE sur un panneau reconstruit à l'instant.
         third_title = page.evaluate(_MARK_SECTION_JS, third)
-        press(first, 'fa-layer-group')
+        press(first, 'fa-object-group')
         pick(title)
-        settle('empiler dans la pile épinglée')
-        press(first, 'fa-layer-group')
+        settle('imbriquer dans le panneau épinglé')
+        press(first, 'fa-object-group')
         pick(third_title)
         full = state()['panels'].get(first) or {}
-        settle('empiler un troisième panneau')
+        settle('imbriquer un troisième panneau')
         press(third, 'fa-object-ungroup')
         settle('détacher le troisième')
         after = state()['panels'].get(first) or {}
@@ -1216,17 +1253,68 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict('page' in shown.get('chip', '') and kept.get('docked') == {'bottom': [[first]]}
                 and not (now['panels'].get(third) or {}).get('fixed'),
                 f"un panneau épinglé glissé dans la page y revient ({shown}, {kept.get('docked')})")
+
+        # IMBRIQUER DANS UNE BRIQUE DE LA PAGE (marche 4, 2026-12-21 — Fabien : « déposer à
+        # l'intérieur d'une brique UI hors des bords place la brique à l'intérieur de celle sur
+        # laquelle on dépose », et son bord intérieur la place de ce côté) : lâchée sur le bord
+        # droit d'une brique de la page, les deux côte à côte en UNE brique ; détachée, puis lâchée
+        # en son centre, dessous. Une fenêtre haute pour que la brique tirée et sa cible se voient.
+        page.set_viewport_size({'width': 1500, 'height': 2600})
+        page.wait_for_timeout(500)
+        free = [k for k, v in state()['panels'].items()
+                if k not in (first, second, third) and not v['fixed'] and v.get('sections') == [k]]
+        if not free:
+            verdict(False, "imbriquer dans la page : aucun quatrième panneau libre sur la surface témoin")
+        else:
+            fourth = free[0]
+            # Marquées APRÈS le dernier rechargement : « les MÊMES sections », pas des copies.
+            page.evaluate(_MARK_SECTION_JS, third)
+            page.evaluate(_MARK_SECTION_JS, fourth)
+            box = page.evaluate(_SECTION_BOX_JS, third)
+            shown = drag(fourth, (box['x'] + box['w'] * 0.85, box['y'] + box['h'] * 0.55))
+            kept, now = settle('imbriquer sur le bord droit'), state()
+            nest = page.evaluate(_NEST_SHOWN_JS, third) or {}
+            rect = nest.get('rects') or {}
+            verdict(shown.get('hint') and 'Imbriquer à droite de' in shown.get('chip', '')
+                    and composed(kept, third) == [third, fourth]
+                    and 'columns' in (kept.get('nests') or {}).get(third, {})
+                    and nest.get('dir') == 'columns' and fourth not in now['panels']
+                    and page.evaluate(_IN_SHELL_JS, [third, fourth])
+                    and rect.get(fourth) and rect.get(third)
+                    and rect[fourth][0] >= rect[third][2] - 1 and abs(rect[fourth][1] - rect[third][1]) <= 2,
+                    f"lâchée sur le bord droit d'une brique de la page : les deux côte à côte en une "
+                    f"brique composée ({shown}, {kept.get('nests')}, {nest})")
+            press(fourth, 'fa-object-ungroup')
+            kept = settle('détacher de la brique composée')
+            box = page.evaluate(_SECTION_BOX_JS, third)
+            shown = drag(fourth, (box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.55))
+            kept, now = settle('imbriquer au centre'), state()
+            nest = page.evaluate(_NEST_SHOWN_JS, third) or {}
+            rect = nest.get('rects') or {}
+            verdict(shown.get('hint') and 'Imbriquer dans' in shown.get('chip', '')
+                    and composed(kept, third) == [third, fourth]
+                    and 'rows' in (kept.get('nests') or {}).get(third, {})
+                    and nest.get('dir') == 'rows' and fourth not in now['panels']
+                    and rect.get(fourth) and rect.get(third) and rect[fourth][1] >= rect[third][3] - 1,
+                    f"lâchée au centre d'une brique de la page : dedans, dessous ({shown}, "
+                    f"{kept.get('nests')}, {nest})")
+            press(fourth, 'fa-object-ungroup')
+            kept = settle('détacher de nouveau')
+            verdict(not composed(kept, third), f"détachée : la page retrouve deux panneaux ({kept.get('nests')})")
+        page.set_viewport_size({'width': 1500, 'height': 1000})
+        page.wait_for_timeout(500)
+        now = state()                                # les places à la fenêtre rendue
         box = now['panels'][first]['rect']
         shown = drag(third, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
         kept, now = settle('glisser au centre'), state()
         # Son CENTRE l'IMBRIQUE (Fabien, 2026-12-21 : « déposer à l'intérieur d'une brique UI hors
         # des bords place la brique à l'intérieur de celle sur laquelle on dépose »).
         verdict(shown.get('hint') and 'Imbriquer' in shown.get('chip', '')
-                and [e['id'] for e in (kept.get('stacks') or {}).get(first, [])] == [first, second, third]
+                and composed(kept, first) == [first, second, third]
                 and kept.get('docked') == {'bottom': [[first]]} and not kept.get('tabs')
                 and (now['panels'].get(first) or {}).get('fixed'),
                 f"glisser au centre d'un panneau épinglé : imbriqué dedans ({shown}, "
-                f"{kept.get('stacks')}, {kept.get('docked')})")
+                f"{kept.get('nests')}, {kept.get('docked')})")
 
         # Téléphone : une colonne fixe n'y a pas sa place — le panneau reste dans la page, et
         # rien n'est réécrit (le bord reste gardé pour la fenêtre large).
@@ -3556,16 +3644,17 @@ def register_surface_scenarios():
     )
     register(
         id='common.surface_stack', app='common', stage='ui',
-        description=("Surfaces : deux panneaux EMPILÉS en un (les mêmes briques, gardé par compte), "
+        description=("Surfaces : deux panneaux IMBRIQUÉS en une brique composée (les mêmes briques, gardé par compte), "
                      "épinglé en bas puis à gauche (entre l'en-tête et le pied, la page s'en "
                      "écarte), rendu tel quel au rechargement ; la tête descendue garde "
                      "l'épinglage ; détacher rend deux panneaux ; « Dans la page » désépingle ; "
-                     "figée, la pile reste épinglée sans outils d'atelier ; « Disposition par "
-                     "défaut » défait les piles et garde l'épinglage ; téléphone : la colonne "
+                     "figée, la brique composée reste épinglée sans outils d'atelier ; « Disposition par "
+                     "défaut » défait les compositions et garde l'épinglage ; téléphone : la colonne "
                      "reste dans la page ; après CHAQUE geste, rien d'épinglé sous l'en-tête, le "
-                     "pied ou un volet, aucune brique écrasée — une pile épinglée retouchée garde "
+                     "pied ou un volet, aucune brique écrasée — une brique composée épinglée retouchée garde "
                      "sa bande ; « à côté » sur une ligne ; GLISSER à la souris : au bord, à côté, "
-                     "rendu à la page, empilé, chacun annoncé avant le lâcher"),
+                     "rendu à la page, imbriqué — sur le bord droit d'une brique de la page (côte à "
+                     "côte) et en son centre (dessous) —, chacun annoncé avant le lâcher"),
         run=lambda ctx: check_surface_stack(),
         timeout_s=240, vram_gb=0.0,
     )

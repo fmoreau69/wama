@@ -711,7 +711,7 @@ class SurfaceLayoutTest(TestCase):
         return self.client.post(self.url, json.dumps(payload), content_type='application/json')
 
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
-        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'stacks': {},
+        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
                           'added': [], 'stored': False}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
@@ -719,7 +719,7 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
-                          'stacks': {}, 'tabs': {}, 'removed': [],
+                          'nests': {}, 'tabs': {}, 'removed': [],
                           'added': [], 'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
@@ -727,7 +727,7 @@ class SurfaceLayoutTest(TestCase):
         # Another account (who cannot open this element) still has the declared layout.
         from wama.common.surface_views import _layout_of
         from wama.common.surfaces import surface
-        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'stacks': {},
+        self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
                           'added': [], 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
@@ -765,9 +765,10 @@ class SurfaceLayoutTest(TestCase):
         now = self._post({'slots': read['slots'], 'columns': 48, 'row_height': 11.5,
                           'frozen': True}).json()['layout']
         self.assertEqual(read['slots'], now['slots'])
-        # The weights of a stack too ; and a row the day's does not divide is refused.
+        # The weights of an old stack too, read as a composed brick (2026-12-21) ; and a row the
+        # day's does not divide is refused.
         piled = self._post({'slots': None, 'stacks': {'image': [{'id': 'image', 'h': 3}, {'id': 'actions', 'h': 1}]}})
-        self.assertEqual([12, 4], [e['h'] for e in piled.json()['layout']['stacks']['image']])
+        self.assertEqual([12, 4], [e['size'] for e in piled.json()['layout']['nests']['image']['rows']])
         self.assertEqual(400, self._post({'slots': old, 'columns': 12, 'row_height': 20}).status_code)
 
     def test_back_to_the_declared_layout_keeps_following_the_surface(self):
@@ -775,7 +776,7 @@ class SurfaceLayoutTest(TestCase):
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
-                          'stacks': {}, 'tabs': {}, 'removed': [],
+                          'nests': {}, 'tabs': {}, 'removed': [],
                           'added': [], 'stored': True}, self._config(self.user)['layout'])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
@@ -964,13 +965,22 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('settleDrop(d);', common.split('function dragIn(', 1)[1].split('\n        }\n', 1)[0])
         drop = common.split('function settleDrop(d)', 1)[1].split('\n        }\n', 1)[0]
         for gesture in ('host.superpose(t.other, d.key, t.index, t.place)', 'host.moveTo(d.key, t)',
-                        'host.insert(d.key, t.plan)', 'host.nest(t.other, d.key, t.place)',
+                        'host.insert(d.key, t.plan)', 'host.nest(t.other, d.key, t.place, t.target, t.side)',
                         'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)',
                         'Docks.put(layout.docked, d.key, t.edge))', 'Docks.without(layout.docked, d.key)'):
             self.assertIn(gesture, drop)
         target = common.split('function dropTarget(x, y, key)', 1)[1].split('\n        }\n', 1)[0]
-        for kind in ("kind: 'edge'", "kind: 'nest'", 'EDGE_ZONE', 'EDGE_FIRST', 'Imbriquer dans'):
+        for kind in ("kind: 'edge'", "kind: 'nest'", 'EDGE_ZONE', 'EDGE_FIRST', 'Imbriquer dans',
+                     # marche 4 : inside a brick of the page, after the edge zone (which keeps its
+                     # place over the page, as before)
+                     'if (near) return edgeTarget();\n            return sectionTarget(x, y, f);'):
             self.assertIn(kind, target)
+        inside = common.split('function sectionTarget(x, y, f)', 1)[1].split('\n        }\n', 1)[0]
+        for rule in ('var list = (dropping && dropping.sections) || [];',
+                     "if (d[k] < NEST_BORDER && (!side || d[k] < d[side])) side = k;",
+                     "return { kind: 'nest', other: s.key, target: s.id, side: side || 'bottom', page: true,"):
+            self.assertIn(rule, inside)
+        self.assertIn('sections: host.sections ? host.sections(key) : [], places: {}, seams: [] };', common)
         # the old word for a nest is gone ; the centre is no longer a no-op
         for gone in ("kind: 'stack'", 'Empiler', "kind: 'none'"):
             self.assertNotIn(gone, target)
@@ -978,9 +988,11 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn("zone.className = 'wama-dock-zone';", common)
         self.assertIn("dropZones[edge].classList.toggle('is-active', !!t && t.kind === 'edge' && t.edge === edge);",
                       common)
-        # the engine nests through the common pile, never into a tab group
-        self.assertIn('if (layout.tabs[own] || layout.tabs[other]) return;\n                stacking.join(own, other, at);',
-                      engine)
+        # the engine nests through the common composed brick, never into a tab group, and says
+        # which sections a panel may nest into
+        self.assertIn('if (layout.tabs[own] || layout.tabs[other]) return;\n'
+                      '                stacking.nest(own, other, target == null ? null : target, side, at);', engine)
+        self.assertIn('            sections: pageSections,', engine)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
@@ -988,17 +1000,19 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose,',
                       engine)
         self.assertIn('            moveTo: moveTo,', engine)
-        # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel or a pile in a zone
+        # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel, alone or
+        # composed, in a zone
         self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,', engine)
-        self.assertIn('Layout.fillNest(content, list, sectionOf);', engine)
+        self.assertIn('Layout.fillNest(content, tree, sectionOf);', engine)
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
         # interface keeps ; the engine puts a group in a zone.
         self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, tabs: buildTabs, quietly: quietly,',
                       engine)
         for gone in ('function superpose(', 'function insertTabs(', 'function cleanTabs('):
             self.assertNotIn(gone, engine, 'one home for a tab group')
-        for gone in ('function join(', 'function detach(', 'function moveInStack(', 'function entriesOf('):
-            self.assertNotIn(gone, engine, 'one home for a pile')
+        for gone in ('function join(', 'function detach(', 'function moveInStack(', 'function entriesOf(',
+                     'function nestPut(', 'function nestTidy('):
+            self.assertNotIn(gone, engine, 'one home for a composed brick')
         self.assertIn('dragIn: pins.dragIn,', engine)
         self.assertIn('if (layout.frozen || !key) return;', common, 'a frozen layout does not move')
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
@@ -1038,26 +1052,71 @@ class SurfaceLayoutTest(TestCase):
                / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.is-frozen .wama-dock-resize { display: none; }', css)
 
-    def test_stacked_panels_are_kept_as_one_panel(self):
+    def test_composed_panels_are_kept_as_one_panel(self):
         """2026-10-26, Fabien: « empiler/imbriquer des briques pour les compacter en une seule,
-        uniquement en affichage » — the ordered bricks of one panel, its head first; the head
-        carries the place and the pin, a stacked brick is never pinned on its own."""
+        uniquement en affichage » — and on 2026-12-21 (marche 4) : « la pile n'existe plus, elle est
+        remplacée par l'imbrication ». A composed brick is a TREE — its parts one under the other
+        (`rows`) or side by side (`columns`), each a brick with its weight or a composition, with no
+        limit of levels ; its head (first brick) carries the place and the pin, a member is never
+        pinned on its own. One unique form (a single part is that part, a part in its mother's
+        direction melts into it). An old pile (`stacks`) is read as `rows`, its weights kept."""
         self.client.force_login(self.user)
-        group = [{'id': 'objects', 'h': 9}, {'id': 'actions', 'h': 5}]
-        res = self._post({'slots': None, 'stacks': {'objects': group + [{'id': 'gone', 'h': 2}]},
+        tree = {'rows': [{'columns': [{'brick': 'objects', 'size': 2}, {'brick': 'image', 'size': 1}], 'size': 3},
+                         {'brick': 'actions', 'size': 1}, {'brick': 'gone', 'size': 1}]}
+        res = self._post({'slots': None, 'nests': {'objects': tree},
                           'docked': {'bottom': [['objects']], 'top': [['actions']]}, 'row_height': 11.5})
         self.assertEqual(200, res.status_code, res.content)
         layout = res.json()['layout']
-        self.assertEqual({'objects': group}, layout['stacks'], 'an undeclared brick is forgotten')
+        kept = {'rows': [{'columns': [{'brick': 'objects', 'size': 2}, {'brick': 'image', 'size': 1}], 'size': 3},
+                         {'brick': 'actions', 'size': 1}]}
+        self.assertEqual({'objects': kept}, layout['nests'], 'an undeclared brick is forgotten')
         self.assertEqual({'bottom': [['objects']]}, layout['docked'], 'the group is pinned, not a member')
-        self.assertEqual({'objects': group}, self._config(self.user)['layout']['stacks'])
-        lonely = self._post({'stacks': {'objects': [{'id': 'objects', 'h': 3}]}})
-        self.assertEqual({}, lonely.json()['layout']['stacks'], 'one brick is not a stack')
-        for bad in ({'objects': group, 'image': [{'id': 'image', 'h': 2}, {'id': 'actions', 'h': 1}]},
-                    {'image': group},
-                    {'objects': [{'id': 'objects', 'h': 0}, {'id': 'actions', 'h': 1}]},
-                    {'objects': 'actions'}, ['objects']):
-            self.assertEqual(400, self._post({'stacks': bad}).status_code, bad)
+        self.assertEqual({'objects': kept}, self._config(self.user)['layout']['nests'])
+        # One unique form : a composition of one part IS that part ; the same direction melts.
+        lonely = self._post({'nests': {'objects': {'rows': [{'brick': 'objects'}]}}})
+        self.assertEqual({}, lonely.json()['layout']['nests'], 'one brick is not a composition')
+        melted = self._post({'nests': {'objects': {'rows': [
+            {'rows': [{'brick': 'objects', 'size': 1}, {'brick': 'image', 'size': 3}], 'size': 2},
+            {'columns': [{'brick': 'actions'}], 'size': 1}]}}}).json()['layout']['nests']
+        self.assertEqual({'objects': {'rows': [{'brick': 'objects', 'size': 0.5}, {'brick': 'image', 'size': 1.5},
+                                               {'brick': 'actions', 'size': 1}]}}, melted)
+        # An old pile is read as rows, its weights kept (in the unit of the day).
+        old = self._post({'stacks': {'objects': [{'id': 'objects', 'h': 3}, {'id': 'actions', 'h': 2}]},
+                          'row_height': 11.5}).json()['layout']
+        self.assertEqual({'objects': {'rows': [{'brick': 'objects', 'size': 3}, {'brick': 'actions', 'size': 2}]}},
+                         old['nests'])
+        self.assertNotIn('stacks', old, 'the server writes only the composed form')
+        deep = {'brick': 'objects'}          # undeclared bricks only : without the guard, it would pass
+        for i in range(80):
+            deep = {'rows': [deep, {'brick': f'gone{i}'}]}
+        for bad in ({'objects': {'rows': [{'brick': 'objects'}, {'brick': 'objects'}]}},
+                    {'objects': tree, 'image': {'rows': [{'brick': 'image'}, {'brick': 'actions'}]}},
+                    {'image': {'rows': [{'brick': 'objects'}, {'brick': 'actions'}]}},
+                    {'objects': {'rows': [{'brick': 'objects', 'size': 0}, {'brick': 'actions'}]}},
+                    {'objects': {'rows': [{'brick': 'objects', 'size': True}, {'brick': 'actions'}]}},
+                    {'objects': {'rows': [{'brick': 'objects'}], 'columns': [{'brick': 'actions'}]}},
+                    {'objects': {'stack': [{'brick': 'objects'}, {'brick': 'actions'}]}},
+                    {'objects': {'rows': 'actions'}}, {'objects': deep}, ['objects']):
+            self.assertEqual(400, self._post({'nests': bad}).status_code, bad)
+        self.assertEqual(400, self._post({'stacks': {'objects': [{'id': 'objects', 'h': 0},
+                                                                 {'id': 'actions', 'h': 1}]}}).status_code)
+
+    def test_the_piles_kept_in_the_base_are_read_as_composed_bricks(self):
+        """2026-12-21 : the base kept TWO piles (measured, read only : one account setting and one
+        arranged page, both « timeline over transport », weights 3 and 2). Read by the common
+        reading, each comes back as the SAME composed brick — its two bricks one under the other,
+        its weights kept in their ratio — and an unknown brick of an old pile is forgotten, as before."""
+        from wama.common.surfaces import _clean_nests, nest_ids
+        stored = {'timeline': [{'h': 3, 'id': 'timeline'}, {'h': 2, 'id': 'transport'}]}
+        read = _clean_nests(None, stored, {'timeline', 'transport'}, 4)
+        self.assertEqual({'timeline': {'rows': [{'brick': 'timeline', 'size': 12}, {'brick': 'transport', 'size': 8}]}},
+                         read)
+        self.assertEqual(['timeline', 'transport'], nest_ids(read['timeline']))
+        self.assertEqual({}, _clean_nests(None, stored, {'timeline'}, 1), 'one known brick is no composition')
+        # The two forms together : a brick in both is refused, as in two panels.
+        with self.assertRaises(ValueError):
+            _clean_nests({'timeline': {'rows': [{'brick': 'timeline'}, {'brick': 'transport'}]}}, stored,
+                         {'timeline', 'transport'}, 1)
 
     def test_superposed_panels_are_kept_with_their_open_tab(self):
         """2026-12-21, marche 3 (Fabien : superposer en onglets, à la place que montre le trait, la
@@ -1074,7 +1133,7 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual({'objects': {'ids': ['objects', 'actions'], 'active': 'actions'}}, layout['tabs'],
                          'an undeclared brick is forgotten, the open tab kept')
         self.assertEqual({'bottom': [['objects']]}, layout['docked'], 'the group is pinned, not a tab')
-        self.assertEqual({}, layout['stacks'])
+        self.assertEqual({}, layout['nests'])
         self.assertEqual(layout['tabs'], self._config(self.user)['layout']['tabs'])
         # An open tab the group does not hold goes back to the first ; one brick is not a group.
         self.assertEqual({'objects': {'ids': ['objects', 'actions'], 'active': 'objects'}}, self._post(
@@ -1087,42 +1146,86 @@ class SurfaceLayoutTest(TestCase):
         self.assertTrue(is_arranged(grouped))
         said = {c['key']: c['names'] for c in layout_changes(surface('anonymizer', 'review'), grouped)}
         self.assertEqual(1, len(said['superposed']))
-        self.assertNotIn('stacked', said)
-        # Refused : a brick in two groups, in a pile AND a group, an inconsistent head, illegible.
+        self.assertNotIn('nested', said)
+        # Refused : a brick in two groups, in a composed brick (or an old pile) AND a group, an
+        # inconsistent head, illegible.
         pile = [{'id': 'objects', 'h': 3}, {'id': 'actions', 'h': 2}]
+        composed = {'rows': [{'brick': 'objects'}, {'brick': 'actions'}]}
         for bad in ({'tabs': {'objects': {'ids': ['objects', 'actions']}, 'image': {'ids': ['image', 'actions']}}},
                     {'stacks': {'objects': pile}, 'tabs': {'image': {'ids': ['image', 'actions']}}},
+                    {'nests': {'objects': composed}, 'tabs': {'image': {'ids': ['image', 'actions']}}},
                     {'tabs': {'image': {'ids': ['objects', 'actions']}}},
                     {'tabs': {'objects': ['objects', 'actions']}},
                     {'tabs': {'objects': {'ids': ['objects', 'actions'], 'active': 3}}},
                     {'tabs': ['objects']}):
             self.assertEqual(400, self._post(bad).status_code, bad)
 
-    def test_the_weights_of_a_stack_follow_the_height_of_its_panel(self):
-        """`WamaLayout.scaleWeights` in V8, on the SERVED file: the share of each brick is kept when
-        the panel was resized, one row at least. Common to every engine since 2026-12-15
-        (`WamaLayout.nests`), with the pile a brick is in and the piles kept for the page."""
+    def test_a_composed_brick_is_one_tree_whatever_the_gesture(self):
+        """The composed brick in V8, on the SERVED file (marche 4, 2026-12-21) — the rule of the
+        server (`surfaces._clean_nests`) and the gestures every engine shares (`WamaLayout.nests`) :
+        nesting on a SIDE of a brick makes the two a composition placed on that side (beside it when
+        its mother already runs that way, the target's share split) ; nothing nests twice ; moving
+        a brick swaps it with a sister ; each brick gets its share of the height and the width ; an
+        old pile is read as rows ; a composed brick reduces to a band per share."""
         from py_mini_racer import MiniRacer
         from pathlib import Path
         engine = MiniRacer()
         engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS)
                     .read_text(encoding='utf-8'))
-        scaled = json.loads(engine.eval(
-            'var L = window.WamaLayout;'
-            'JSON.stringify([L.scaleWeights([{id: "a", h: 3}, {id: "b", h: 1}], 8),'
-            ' L.scaleWeights([{id: "a", h: 9}, {id: "b", h: 1}], 2),'
-            ' L.groupOf({a: [{id: "a"}, {id: "b"}]}, "b"), L.groupOf({a: [{id: "a"}, {id: "b"}]}, "c"),'
-            ' L.cleanStacks({a: [{id: "a"}, {id: "b"}, {id: "gone"}], c: [{id: "c"}, {id: "b"}],'
-            '                d: [{id: "d"}]}, {a: 1, b: 1, c: 1, d: 1})])'))
-        self.assertEqual([[{'id': 'a', 'h': 6}, {'id': 'b', 'h': 2}],
-                          [{'id': 'a', 'h': 2}, {'id': 'b', 'h': 1}], 'a', None,
-                          # a brick in one pile only, a pile of two at least, an unknown brick out
-                          {'a': [{'id': 'a'}, {'id': 'b'}]}], scaled)
-        # the engines read the pile — or the tab group, 2026-12-21 — a brick is in from the
+        got = json.loads(engine.eval("""
+            var L = window.WamaLayout, a = {rows: [{brick: "a", size: 1}, {brick: "b", size: 1}]};
+            JSON.stringify({
+                right: L.nestPut(a, "b", {brick: "c", size: 1}, "right"),
+                below: L.nestPut(a, "a", {brick: "c", size: 1}, "bottom"),
+                above: L.nestPut(a, "b", {brick: "c", size: 1}, "top", [3, 1]),
+                whole: L.nestPut({brick: "a"}, null, {rows: [{brick: "c"}, {brick: "d"}]}, "bottom", [4, 2]),
+                tidy: L.nestRoot({rows: [{rows: [{brick: "a", size: 1}, {brick: "b", size: 3}], size: 2},
+                                         {columns: [{brick: "c"}], size: 1}]}),
+                ids: L.nestIds({rows: [{columns: [{brick: "a"}, {brick: "b"}]}, {brick: "c"}]}),
+                moved: L.nestMove(a, "b", -1),
+                share: L.nestShare({rows: [{columns: [{brick: "a", size: 1}, {brick: "b", size: 3}], size: 1},
+                                           {brick: "c", size: 1}]}, "b"),
+                place: L.nestPlace({rows: [{columns: [{brick: "a"}, {brick: "b"}]}, {brick: "c"}]}, "b"),
+                clean: L.cleanNests({a: {rows: [{brick: "a"}, {brick: "b"}, {brick: "gone"}]},
+                                     c: {rows: [{brick: "c"}, {brick: "b"}]}, d: {rows: [{brick: "d"}]}},
+                                    {a: 1, b: 1, c: 1, d: 1, e: 1}, {e: [{id: "e", h: 3}, {id: "a", h: 1}]}),
+                legacy: L.cleanNests({}, {t: 1, u: 1}, {t: [{id: "t", h: 3}, {id: "u", h: 2}]}),
+                group: [L.groupOf({a: {rows: [{brick: "a"}, {brick: "b"}]}}, "b"), L.groupOf({}, "b")],
+                bands: L.bandsOf({rows: [{brick: "a", size: 3}, {brick: "b", size: 1}]}, 184),
+                narrow: L.narrowsOf({columns: [{brick: "a", size: 3}, {brick: "b", size: 1}]}, 200),
+                pile: L.bandsOf([{id: "a", h: 3}, {id: "b", h: 1}], 184),
+                node: [L.normalize({nest: {rows: [{brick: "a"}]}}), L.bricksOf({nest: a}),
+                       L.prune({nest: a}, function (id) { return id !== "b"; })],
+            });"""))
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 1},
+                                   {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1}]},
+                         got['right'], 'across its mother : a new composition, placed on that side')
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 0.5}, {'brick': 'c', 'size': 0.5},
+                                   {'brick': 'b', 'size': 1}]}, got['below'], 'along its mother : beside it')
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 1}, {'brick': 'c', 'size': 0.25},
+                                   {'brick': 'b', 'size': 0.75}]}, got['above'], 'the share follows the weights')
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 4}, {'brick': 'c', 'size': 1}, {'brick': 'd', 'size': 1}]},
+                         got['whole'], 'a composition dropped under a brick melts into its rows')
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 0.5}, {'brick': 'b', 'size': 1.5},
+                                   {'brick': 'c', 'size': 1}]}, got['tidy'], 'the rule of the server')
+        self.assertEqual(['a', 'b', 'c'], got['ids'])
+        self.assertEqual({'rows': [{'brick': 'b', 'size': 1}, {'brick': 'a', 'size': 1}]}, got['moved'])
+        self.assertEqual({'h': 0.5, 'w': 0.75}, got['share'])
+        self.assertEqual({'index': 1, 'count': 2, 'dir': 'columns'}, got['place'])
+        # a brick in one composition only (the old pile first), two at least, an unknown brick out
+        self.assertEqual({'e': {'rows': [{'brick': 'e', 'size': 3}, {'brick': 'a', 'size': 1}]},
+                          'c': {'rows': [{'brick': 'c', 'size': 1}, {'brick': 'b', 'size': 1}]}}, got['clean'])
+        self.assertEqual({'t': {'rows': [{'brick': 't', 'size': 3}, {'brick': 'u', 'size': 2}]}}, got['legacy'])
+        self.assertEqual(['a', None], got['group'])
+        self.assertEqual(['b'], got['bands'], 'its share of 184 px is under the minimum')
+        self.assertEqual(['b'], got['narrow'], 'its share of 200 px is under the minimum')
+        self.assertEqual(['b'], got['pile'], 'an old pile reduces as its rows')
+        self.assertEqual([{'brick': 'a'}, ['a', 'b'], {'brick': 'a'}], got['node'])
+        # the engines read the composition — or the tab group, 2026-12-21 — a brick is in from the
         # interface, never their own loop
-        self.assertIn('function groupOf(id) { return Layout.groupOf(layout.stacks, id) || '
+        self.assertIn('function groupOf(id) { return Layout.groupOf(layout.nests, id) || '
                       'Layout.tabGroupOf(layout.tabs, id); }', _js(LAYOUT_JS))
-        self.assertIn('function stackOf(id) { return Layout.groupOf(state.stacks, id); }',
+        self.assertIn('function stackOf(id) { return Layout.groupOf(state.nests, id); }',
                       _js('common/js/wama-dock-layout.js'))
 
     def test_a_slot_declared_outside_its_zone_is_refused(self):
@@ -1265,15 +1368,15 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertFalse(self._call(engine, f'{L}.same({L}.fromPlaces({moved}), {L}.fromDock({dock}))'))
 
     def test_a_nest_is_made_by_the_interface_and_put_down_by_the_engine(self):
-        """Fifth step (2026-12-15): the nested brick is common to every engine (`WamaLayout.nests`).
-        The interface keeps the list, its order, the weights and the head the pinning follows; the
-        engine only takes a panel out of its zone and puts back a brick alone or a pile. Played
-        here on a fake engine: no library at all."""
+        """Fifth step (2026-12-15) : the composed brick is common to every engine (`WamaLayout.nests`)
+        — a tree since 2026-12-21 (marche 4). The interface keeps the tree, its weights and the head
+        the pinning follows ; the engine only takes a panel out of its zone and puts back a brick
+        alone or a composition. Played here on a fake engine : no library at all."""
         engine = self._v8()
         engine.eval('''
             var places = {t: {x: 0, y: 0, w: 12, h: 3, grid: "g"}, u: {x: 0, y: 3, w: 12, h: 2, grid: "g"}};
             var said = [], kept = 0;
-            var layout = {stacks: {}, docked: {bottom: [["t"]]}, frozen: false};
+            var layout = {nests: {}, docked: {bottom: [["t"]]}, frozen: false};
             function put(id, at, grid) { places[id] = {x: at.x, y: at.y, w: at.w, h: at.h, grid: grid}; }
             var nests = window.WamaLayout.nests({
                 layout: layout, maxRows: 40,
@@ -1283,49 +1386,56 @@ class LayoutInterfaceTest(SimpleTestCase):
                     return {at: {x: p.x, y: p.y, w: p.w, h: p.h}, grid: p.grid};
                 },
                 solo: function (id, at, grid) { said.push("solo " + id + " " + at.y + "+" + at.h); put(id, at, grid); },
-                nest: function (list, at, grid) {
-                    said.push("nest " + list.map(function (e) { return e.id + ":" + e.h; }).join(",") + " " + at.h);
-                    put(list[0].id, at, grid);
+                nest: function (tree, at, grid) {
+                    said.push("nest " + JSON.stringify(tree) + " " + at.h);
+                    put(window.WamaLayout.nestIds(tree)[0], at, grid);
                 },
                 quietly: function (fn) { fn(); },
                 restacked: function () { kept += 1; },
             });
             function state() {
-                return JSON.parse(JSON.stringify({stacks: layout.stacks, docked: layout.docked, said: said, kept: kept}));
+                return JSON.parse(JSON.stringify({nests: layout.nests, docked: layout.docked, said: said, kept: kept}));
             }
             var steps = [];
             nests.join("t", "u"); steps.push(state());
             places.t.h = 10;                                  // the panel resized by hand
             nests.move("u", -1); steps.push(state());
             nests.detach("t"); steps.push(state());
-            layout.frozen = true; nests.join("u", "t"); steps.push(state());
+            nests.nest("u", "t", "u", "right"); steps.push(state());
+            layout.frozen = true; nests.detach("t"); nests.join("u", "x"); steps.push(state());
         ''')
         steps = self._call(engine, 'steps')
-        joined, moved, detached, frozen = steps
-        self.assertEqual({'t': [{'id': 't', 'h': 3}, {'id': 'u', 'h': 2}]}, joined['stacks'])
-        self.assertEqual(['nest t:3,u:2 5'], joined['said'], 'the pile takes both heights')
+        joined, moved, detached, beside, frozen = steps
+        self.assertEqual({'t': {'rows': [{'brick': 't', 'size': 3}, {'brick': 'u', 'size': 2}]}}, joined['nests'])
+        self.assertEqual(['nest {"rows":[{"brick":"t","size":3},{"brick":"u","size":2}]} 5'], joined['said'],
+                         'one under the other, the panel takes both heights')
         self.assertEqual({'bottom': [['t']]}, joined['docked'])
-        # moved up, u becomes the head: the pinning follows it, the weights follow the new height
-        self.assertEqual({'u': [{'id': 'u', 'h': 4}, {'id': 't', 'h': 6}]}, moved['stacks'])
+        # moved up, u becomes the head : the pinning follows it ; the weights are relative, kept
+        self.assertEqual({'u': {'rows': [{'brick': 'u', 'size': 2}, {'brick': 't', 'size': 3}]}}, moved['nests'])
         self.assertEqual({'bottom': [['u']]}, moved['docked'])
         # detached, t takes its share back just under what is left
-        self.assertEqual({}, detached['stacks'])
+        self.assertEqual({}, detached['nests'])
         self.assertEqual(['solo u 0+4', 'solo t 4+6'], detached['said'][-2:])
-        self.assertEqual(3, detached['kept'])
+        # nested on the RIGHT of u : side by side, the panel as tall as the taller
+        self.assertEqual({'u': {'columns': [{'brick': 'u', 'size': 1}, {'brick': 't', 'size': 1}]}}, beside['nests'])
+        self.assertEqual('nest {"columns":[{"brick":"u","size":1},{"brick":"t","size":1}]} 6', beside['said'][-1])
+        self.assertEqual(4, beside['kept'])
         # a frozen layout does not move
-        self.assertEqual((detached['said'], 3), (frozen['said'], frozen['kept']))
+        self.assertEqual((beside['said'], beside['nests'], 4), (frozen['said'], frozen['nests'], frozen['kept']))
 
     def test_superposed_and_nested_bricks_are_two_different_things(self):
         """Fabien, 2026-12-15 : superposer = des onglets, une seule visible ; imbriquer = une brique
-        composée d'autres, toutes visibles. The old stack is a NESTED brick."""
+        composée d'autres, toutes visibles. The old stack is a COMPOSED brick (a tree since 2026-12-21)."""
         engine = self._v8()
         L = 'window.WamaLayout'
         nested = self._call(engine, f'{L}.fromPlaces([{{id:"t",x:0,y:0,w:12,h:3}},{{id:"s",x:0,y:3,w:12,h:4}}],'
-                                    ' function (id) { return id === "t" ? {nest: ["t","u"]} : {brick: id}; })')
-        self.assertEqual({'rows': [{'nest': ['t', 'u']}, {'brick': 's'}]}, nested)
+                                    ' function (id) { return id === "t" ? {nest: {rows: [{brick: "t"}, {brick: "u"}]}}'
+                                    ' : {brick: id}; })')
+        self.assertEqual({'rows': [{'nest': {'rows': [{'brick': 't', 'size': 1}, {'brick': 'u', 'size': 1}]}},
+                                   {'brick': 's'}]}, nested)
         tabs = '{orientation:"HORIZONTAL",root:{type:"leaf",data:{views:["t","u"],activeView:"u",id:"1"}}}'
         self.assertEqual({'tabs': ['t', 'u'], 'active': 'u'}, self._call(engine, f'{L}.fromDock({tabs})'))
-        self.assertFalse(self._call(engine, f'{L}.same({{nest:["t","u"]}}, {L}.fromDock({tabs}))'))
+        self.assertFalse(self._call(engine, f'{L}.same({{nest:{{rows:[{{brick:"t"}},{{brick:"u"}}]}}}}, {L}.fromDock({tabs}))'))
         # Which tab is shown is a reading state, not a layout.
         self.assertTrue(self._call(engine, f'{L}.same({{tabs:["t","u"],active:"t"}}, {L}.fromDock({tabs}))'))
 
@@ -1340,7 +1450,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             var places = {t: {x: 0, y: 0, w: 12, h: 3, grid: "g"}, u: {x: 0, y: 3, w: 12, h: 2, grid: "g"},
                           v: {x: 12, y: 0, w: 6, h: 4, grid: "g"}};
             var said = [], kept = 0;
-            var layout = {stacks: {p: [{id: "p", h: 1}, {id: "q", h: 1}]}, tabs: {}, docked: {bottom: [["t"]]},
+            var layout = {nests: {p: {rows: [{brick: "p"}, {brick: "q"}]}}, tabs: {}, docked: {bottom: [["t"]]},
                           frozen: false};
             function put(id, at, grid) { places[id] = {x: at.x, y: at.y, w: at.w, h: at.h, grid: grid}; }
             var tabs = window.WamaLayout.superposing({
@@ -1366,7 +1476,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             steps.push(tabs.superpose("t", "u", 0));            // u before t : u is the head now
             steps[0] = state();
             tabs.superpose("u", "v", 1); steps.push(state());   // v between u and t
-            steps.push(tabs.can("u", "p"));                     // a pile is not a tab
+            steps.push(tabs.can("u", "p"));                     // a composed brick is not a tab
             tabs.show("t"); steps.push(state());
             tabs.reorder("t", 0); steps.push(state());          // t back to the front
             tabs.leave("u"); steps.push(state());
@@ -1438,20 +1548,31 @@ class LayoutInterfaceTest(SimpleTestCase):
         # The DECLARED layout (nothing kept) : places as the page declares them.
         self.assertEqual(['centre=rows(columns(a,b),t,u)', 'panel=rows(p1,p2)'], read('{slots:null}'))
         # A kept layout : b under a, t and u NESTED and pinned to the bottom, p2 removed, the two
-        # panel places on the same row (the grid packs them : never side by side).
+        # panel places on the same row (the grid packs them : never side by side). Kept as an OLD
+        # pile (`stacks`) : read as a composed brick, its rows (2026-12-21).
         kept = ('{slots:{a:{x:0,y:0,w:12,h:6},b:{x:0,y:6,w:12,h:3},t:{x:0,y:9,w:12,h:2},'
                 'u:{x:0,y:11,w:12,h:2},p1:{x:0,y:0,w:1,h:4,zone:"panel"},p2:{x:0,y:0,w:1,h:4,zone:"panel"}},'
                 'stacks:{t:[{id:"t",h:2},{id:"u",h:2}]},docked:{bottom:[["t"]]},removed:["p2"],frozen:true}')
-        self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(t,u)'], read(kept))
+        self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(rows(t,u))'], read(kept))
         # Back into the kept format, then read again : the same layout, nothing lost.
         back = self._call(engine, f'(function () {{ var d = {L}.fromStored({kept}, {S}); '
                                   f'return {L}.toStored(d, {S}, function (id) {{ return {{w: 12, h: 3}}; }}, {kept}); }})()')
         self.assertEqual(['p2'], back['layout']['removed'])
         self.assertEqual({'bottom': [['t']]}, back['layout']['docked'])
-        self.assertEqual(['t', 'u'], [e['id'] for e in back['layout']['stacks']['t']])
+        self.assertEqual({'t': {'rows': [{'brick': 't', 'size': 2}, {'brick': 'u', 'size': 2}]}},
+                         back['layout']['nests'], 'kept in the composed form, its weights with it')
+        self.assertNotIn('stacks', back['layout'])
         self.assertTrue(back['layout']['frozen'])
         self.assertEqual([], back['flattened'])
-        self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(t,u)'], read(json.dumps(back['layout'])))
+        self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(rows(t,u))'], read(json.dumps(back['layout'])))
+        # A composition side by side, nested in rows, makes the same round trip.
+        tree = ('{slots:null,nests:{t:{rows:[{columns:[{brick:"t",size:1},{brick:"a",size:2}],size:3},'
+                '{brick:"u",size:1}]}}}')
+        self.assertEqual(['centre=rows(b,nest(rows(columns(t,a),u)))', 'panel=rows(p1,p2)'], read(tree))
+        again = self._call(engine, f'(function () {{ var d = {L}.fromStored({tree}, {S}); '
+                                   f'return {L}.toStored(d, {S}, function (id) {{ return {{w: 12, h: 3}}; }}, {tree}); }})()')
+        self.assertEqual({'t': {'rows': [{'columns': [{'brick': 't', 'size': 1}, {'brick': 'a', 'size': 2}], 'size': 3},
+                                         {'brick': 'u', 'size': 1}]}}, again['layout']['nests'])
         # Columns share the columns of the grid by their widths — the 48 of the grid since 2026-12-20,
         # whose count the kept layout says ; a grid of another count is passed.
         stored = self._call(engine, f'{L}.toStored({{zones:{{centre:{{columns:[{{brick:"a"}},{{brick:"b"}}]}}}},edges:{{}}}},'
@@ -1499,7 +1620,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             self.assertIn('rowHeight: ', _js(page_js), page_js)
         # A kept stack whose first brick the page no longer declares : its other bricks stay nested,
         # headed by the first one still there (the grid's own rule, `buildAll`) — none is lost.
-        self.assertEqual(['centre=rows(columns(a,b),nest(t,u))', 'panel=rows(p1,p2)'],
+        self.assertEqual(['centre=rows(columns(a,b),nest(rows(t,u)))', 'panel=rows(p1,p2)'],
                          read('{slots:null,stacks:{gone:[{id:"gone",h:2},{id:"t",h:2},{id:"u",h:2}]}}'))
         # A SUPERPOSITION is kept since the marche 3 (2026-12-21, `tabs`, the open tab included) :
         # out and back, the same tabs, pinned with their head ; nothing flattened.
@@ -1508,7 +1629,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         back = self._call(engine, f'(function () {{ var d = {L}.fromStored({grouped}, {S}); '
                                   f'return {L}.toStored(d, {S}, function (id) {{ return {{w: 12, h: 3}}; }}, {grouped}); }})()')
         self.assertEqual({'t': {'ids': ['t', 'u'], 'active': 'u'}}, back['layout']['tabs'])
-        self.assertEqual({}, back['layout']['stacks'], 'a superposition is never kept as a pile')
+        self.assertEqual({}, back['layout']['nests'], 'a superposition is never kept as a composition')
         self.assertEqual([], back['flattened'])
         # Counter-proof : what the single column of the panel cannot hold side by side is SAID.
         lossy = self._call(engine, f'{L}.toStored({{zones:{{panel:{{columns:[{{brick:"p1"}},{{brick:"p2"}}]}},'
@@ -1579,11 +1700,14 @@ class LayoutInterfaceTest(SimpleTestCase):
                       "!lets(id, 'pin')", "if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }",
                       "|| !lets(other, 'superpose')) return;",
                       "if (tabbed && lets(id, 'unnest'))",
-                      # the « Empiler » menu offers only panels that let themselves be nested, and
-                      # a brick that cannot move has no tool to climb, sink or leave its pile
+                      # the « Imbriquer » menu and the drop inside a section offer only panels that
+                      # let themselves be nested, and a brick that cannot move has no tool to move
+                      # among its sisters or leave its composition
                       "k !== key && shownOf(k) && lets(k, 'nest')",
-                      "if (list && movable && i > 0)", "if (list && movable && i < list.length - 1)",
-                      "if (list && lets(id, 'unnest'))"):
+                      "if (!key || layout.tabs[key] || !lets(key, 'nest')) return out;",
+                      "|| !lets(other, 'nest')) return;",
+                      "if (sib && movable && sib.index > 0)", "if (sib && movable && sib.index < sib.count - 1)",
+                      "if (tree && lets(id, 'unnest'))"):
             self.assertIn(shown, grid)
         # Every engine's list says the two settings by the interface's single writing.
         for name, engine_js in (('grid', grid), ('dock', _js('common/js/wama-dock-layout.js'))):
@@ -1683,14 +1807,15 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertIn("return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid' ? 'page' : '';",
                       layout)
 
-    def test_under_its_minimum_a_brick_shows_its_title_only_and_a_pile_judges_each_by_its_share(self):
+    def test_under_its_minimum_a_brick_shows_its_title_only_and_a_composition_judges_each_by_its_share(self):
         """REDUCE TO A BAND (B17, step 2 of the order of 2026-12-19 ; Fabien, 2026-12-13 : « a UI
         brick reduced too far becomes a kind of tab carrying just its title », height first). The
         minimum lies between a place of ONE row (room for its title alone) and one of TWO (its title
         and a row of body — the transport, measured : 46 px of body) ; a brick that follows its
         content is never reduced (its height IS its content : a queue's bar fits on one row). In a
-        pile each brick is judged on the share its weight WOULD get, never on its current size, which
-        the reduction changes : a pile beside a low pinned panel kept 16 px of unreadable body (48 px
+        composed brick (a pile before 2026-12-21) each brick is judged on the share of the height its
+        weight WOULD get, never on its current size, which the reduction changes : a pile beside a
+        low pinned panel kept 16 px of unreadable body (48 px
         measured, `check_surface_stack`). The engine asks the interface, watches every panel's size,
         and hides the body by CSS — the title stays shown on a frozen page. The minimum is a size in
         PX (69, one and a half rows of 46 px) since the rows went to 11.5 px (2026-12-21) : a size to
@@ -1703,10 +1828,12 @@ class LayoutInterfaceTest(SimpleTestCase):
                 one: L.reduces(34, false), two: L.reduces(78, false),
                 squeezed: L.reduces(48, false), follows: L.reduces(34, true),
                 hidden: L.reduces(0, false),
-                pile: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184),
-                pileFollows: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 184,
+                pile: L.bandsOf({rows: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 184),
+                pileFollows: L.bandsOf({rows: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 184,
                                        function (id) { return id === 'objects'; }),
-                roomy: L.bandsOf([{id: 'image', h: 3}, {id: 'objects', h: 1}], 368),
+                roomy: L.bandsOf({rows: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 368),
+                // side by side, each gets the whole height : none is reduced
+                across: L.bandsOf({columns: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 184),
             };
         })()''')
         self.assertEqual(69, out['below'])
@@ -1715,14 +1842,15 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(['objects'], out['pile'])
         self.assertEqual([], out['pileFollows'])
         self.assertEqual([], out['roomy'])
+        self.assertEqual([], out['across'])
         layout = _js(LAYOUT_JS)
-        for shown in ("(list ? Layout.bandsOf(list, height, follows)",
+        for shown in ("(tree ? Layout.bandsOf(tree, height, follows)",
                       # a tab group : only the shown brick has a height, the panel's (2026-12-21)
                       "var one = layout.tabs[key] ? shownTab(key) : key;",
                       ": Layout.reduces(height, follows(one)) ? [one] : [])",
                       "frames[id].section.classList.toggle('is-reduced', !!reduced[id]);",
                       "frames[slot.id] = rec;\n            watchBand(el);",
-                      "shells[list[0].id] = el;\n            watchBand(el);",
+                      "shells[key] = el;\n            watchBand(el);",
                       "reduced: frames[s.id].section.classList.contains('is-reduced'),"):
             self.assertIn(shown, layout)
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
@@ -1733,7 +1861,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         """REDUCE TO A BAND IN WIDTH (B17, step 2, 2026-12-20 — made possible by the 48-column grid ;
         Fabien : « a UI brick too narrow closes and only its tab remains », like Ableton's plugin
         pane). The SAME minimum as the height (`MIN_SIZE`, 69 px) : a brick has a minimal size
-        whatever the direction. A pile shares its panel's width, it narrows whole. A narrowed brick
+        whatever the direction. In a composed brick each brick is judged on its share of the width
+        (`narrowsOf`) — parts one under the other share the whole width. A narrowed brick
         stops following its content (its body is hidden : following it would crush it to its bar's
         height) and follows it again once widened. Narrow wins over the height band. Measured
         before : the narrowest declared brick is 139 px wide (`legacy`, 1 500 px) — none switches."""
@@ -1744,9 +1873,15 @@ class LayoutInterfaceTest(SimpleTestCase):
         })()''')
         self.assertEqual([True, True, False, False, False], out)
         layout = _js(LAYOUT_JS)
-        for shown in ("if (Layout.narrows(content ? content.clientWidth : 0)) {",
-                      # a pile or a tab group narrows whole (`membersOf`, 2026-12-21)
-                      "membersOf(key).forEach(function (id) { narrow[id] = true; });",
+        self.assertEqual([['b'], ['a', 'b'], []], self._call(engine, '''(function () {
+            var L = window.WamaLayout;
+            return [L.narrowsOf({columns: [{brick: 'a', size: 3}, {brick: 'b', size: 1}]}, 200),
+                    L.narrowsOf({rows: [{brick: 'a'}, {brick: 'b'}]}, 60),
+                    L.narrowsOf({rows: [{brick: 'a'}, {brick: 'b'}]}, 200)];
+        })()'''))
+        for shown in ("(tree ? Layout.narrowsOf(tree, width) : Layout.narrows(width) ? membersOf(key) : [])",
+                      # a tab group narrows whole (`membersOf`, 2026-12-21)
+                      ".forEach(function (id) { narrow[id] = true; });",
                       "frames[id].section.classList.toggle('is-narrow', !!narrow[id]);",
                       ".forEach(function (id) { if (!narrow[id]) reduced[id] = true; });",
                       "reopened.forEach(refit);",
@@ -1898,7 +2033,7 @@ class LayoutInterfaceTest(SimpleTestCase):
 
     def test_a_brick_that_does_not_allow_a_gesture_keeps_it_out_of_the_kept_layout(self):
         """The same two settings, held by the layout an account keeps (`clean_layout`) : a brick
-        that cannot be moved keeps the place the page gives it, enters no pile and is pinned to no
+        that cannot be moved keeps the place the page gives it, enters no composition and is pinned to no
         edge ; one that cannot be removed stays on the page. Every brick allows both by default."""
         from dataclasses import replace
         from unittest import mock
@@ -1911,13 +2046,13 @@ class LayoutInterfaceTest(SimpleTestCase):
                                 if a and b and a.brick != b.brick)
         place = lambda s: {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h, 'zone': s.zone}
         arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'columns': 48, 'removed': [held.id],
-                    'stacks': {free.id: [{'id': free.id, 'h': 2}, {'id': held.id, 'h': 2}]}}
+                    'nests': {free.id: {'rows': [{'brick': free.id}, {'brick': held.id}]}}}
         pinned = {'docked': {'bottom': [[held.id]]}}
         # Counter-proof : by default, everything is kept.
         self.assertEqual(['held', 'free'], ['held' if i == held.id else 'free'
                                             for i in clean_layout(page, arranged)['slots']])
         self.assertEqual([held.id], clean_layout(page, arranged)['removed'])
-        self.assertEqual(2, len(clean_layout(page, arranged)['stacks'][free.id]))
+        self.assertEqual(2, len(clean_layout(page, arranged)['nests'][free.id]['rows']))
         self.assertEqual({'bottom': [[held.id]]}, clean_layout(page, pinned)['docked'])
         self.assertNotIn('movable', held.to_dict())
         fixed = replace(BRICKS[held.brick], removable=False, movable=False)
@@ -1925,7 +2060,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             kept = clean_layout(page, arranged)
             self.assertEqual([free.id], list(kept['slots']))
             self.assertEqual([], kept['removed'])
-            self.assertEqual({}, kept['stacks'], 'a pile of one is no pile')
+            self.assertEqual({}, kept['nests'], 'a composition of one is no composition')
             self.assertEqual({}, clean_layout(page, pinned)['docked'])
             row = held.to_dict()
             self.assertEqual((False, False), (row['removable'], row['movable']))
@@ -1965,7 +2100,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([], [name for name in contract if name not in offered(grid_api)])
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
-        for gesture, inner in (('moveGesture', 'moveTo(key'), ('nestGesture', 'join(own, key)'),
+        for gesture, inner in (('moveGesture', 'moveTo(key'), ('nestGesture', "stacking.nest(own, key, into, side || 'bottom')"),
                                ('unnestGesture', 'detach(id)'), ('unnestGesture', 'tabbing.leave(id)'),
                                ('pinGesture', 'pins.pin('), ('removeGesture', 'removeBrick(id)'),
                                ('superposeGesture', 'tabbing.superpose(own, key, index)'),

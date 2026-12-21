@@ -1088,7 +1088,8 @@ def list_page_layouts(user) -> dict:
     List what the "Agencements" page of "Mon atelier" shows this user: the pages whose layout
     (agencement) the user has arranged, then the agencements shared with the user and the validated
     ones. For each, what it changes to the page as WAMA delivers it (bricks added, removed, moved,
-    resized, moved to the panel or the centre, pinned to an edge, stacked, padlock left open). A
+    resized, moved to the panel or the centre, pinned to an edge, nested, superposed in tabs,
+    padlock left open). A
     page not listed in "pages" keeps its default layout.
 
     Returns:

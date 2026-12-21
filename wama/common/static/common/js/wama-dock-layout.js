@@ -14,7 +14,7 @@
  *     groupes, jamais de trou) ; en HAUTEUR, la page défile d'UN bloc, comme aujourd'hui (Fabien,
  *     2026-12-15 : « Je veux conserver le comportement et l'UI/UX que l'on a aujourd'hui ») — la
  *     disposition prend la hauteur de ses briques, pas celle de la fenêtre (`fitPage`) ;
- *   • SUPERPOSER = des ONGLETS : une pile gardée (`stacks`) devient un groupe à onglets, et on en
+ *   • SUPERPOSER = des ONGLETS : une brique composée gardée (`nests`) devient un groupe à onglets, et on en
  *     forme d'autres en glissant un onglet au CENTRE d'un groupe ; à un BORD, on place à côté ;
  *   • FIGER : la disposition se verrouille (`locked`, `disableDnd`).
  *
@@ -65,7 +65,10 @@
         var state = {
             frozen: !!(opts.layout && opts.layout.frozen),
             removed: (stored.removed || []).slice(),
-            stacks: (opts.layout && opts.layout.stacks) || {},
+            // Les briques composées gardées (`nests`, 2026-12-21 ; une ancienne pile `stacks` relue).
+            nests: Layout.cleanNests((opts.layout && opts.layout.nests) || {},
+                                     (opts.slots || []).reduce(function (k, s) { k[s.id] = true; return k; }, {}),
+                                     opts.layout && opts.layout.stacks),
         };
         var frames = {};
         var building = false;
@@ -338,7 +341,7 @@
 
         // ── Poser la disposition DÉCLARÉE : lignes de la grille, colonne du volet, piles ────────
         function isRemoved(id) { return state.removed.indexOf(id) >= 0; }
-        function stackOf(id) { return Layout.groupOf(state.stacks, id); }
+        function stackOf(id) { return Layout.groupOf(state.nests, id); }
         function addPanel(slot, position) {
             frameOf(slot);
             return api.addPanel({ id: slot.id, component: 'brick', title: titleOf(slot.id),
@@ -346,7 +349,8 @@
         }
         function placeDeclared() {
             var visible = slots.filter(function (s) { return !isRemoved(s.id); });
-            // Une pile : sa tête prend la place, les autres deviennent ses onglets.
+            // Une brique composée : sa tête prend la place, les autres deviennent ses onglets (la
+            // maquette en attente ne rend pas encore l'arbre — marche 4 de `WAMA_VOLETS §3-ter`).
             var heads = visible.filter(function (s) { var k = stackOf(s.id); return !k || k === s.id; });
             var grid = heads.filter(function (s) { return (s.zone || 'grid') !== 'panel'; });
             var column = heads.filter(function (s) { return s.zone === 'panel'; });
@@ -369,11 +373,11 @@
                 addPanel(firstLeaf(tree), i ? { direction: 'right' } : undefined);
             });
             trees.forEach(realize);
-            Object.keys(state.stacks).forEach(function (key) {
+            Object.keys(state.nests).forEach(function (key) {
                 if (!api.getPanel(key)) return;
-                state.stacks[key].forEach(function (e) {
-                    if (e.id === key || isRemoved(e.id) || api.getPanel(e.id)) return;
-                    var slot = slots.filter(function (s) { return s.id === e.id; })[0];
+                Layout.nestIds(state.nests[key]).forEach(function (id) {
+                    if (id === key || isRemoved(id) || api.getPanel(id)) return;
+                    var slot = slots.filter(function (s) { return s.id === id; })[0];
                     if (slot) addPanel(slot, { referencePanel: key, direction: 'within' });
                 });
                 api.getPanel(key).api.setActive();
