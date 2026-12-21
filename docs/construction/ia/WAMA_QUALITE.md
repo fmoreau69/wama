@@ -3628,6 +3628,16 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   3. **Condition mesurée ≠ condition servie** : le banc traduit avec la langue SOURCE déclarée
      (`fr`/`en`), le Describer et la recherche de la médiathèque appellent avec `auto`, sous une
      autre consigne (`translator.py`, branche de détection) — la note FLORES+ ne la mesure pas.
+     **Décision de Fabien (2026-12-21)** : « il faudra faire une évaluation sur toutes les langues
+     gérées par WAMA ». ⏳ Cette union n'a jamais été établie, et aucun registre ne la porte
+     (`registries.py` : aucune entrée de langue). Mesuré le même jour, en lecture seule, sur les
+     modèles disponibles du catalogue (`capabilities.languages`) : 105 langues déclarées, presque
+     toutes par la transcription (103) ; la synthèse vocale 17, la détection de données personnelles
+     24, la génération de texte 11 — et **431 modèles de génération de texte n'en déclarent aucune**,
+     translategemma compris. Les autres déclarants, hors catalogue : les selects de langue des schémas
+     d'app (Describer, Synthesizer, Avatarizer, `tts/constants.py`), des constantes de backends
+     (`NEMO_LANGUAGES`, PII bardsai/gliner2, audio8), le socle de confidentialité
+     (`privacy/engine.BASE_LANGUAGES`).
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases
