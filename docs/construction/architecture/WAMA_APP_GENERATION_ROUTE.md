@@ -2498,6 +2498,9 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   spécialité déclarée lui montre la brique de ce métier à la place de l'appel LLM nu
   (`run_codegen.BRICKS_BY_TRIGGER`, `translation` → `translator.translate_text` /
   `translate_document`). Garde : `tests_translator.TranslationIsDeclaredNotWrittenTest`.
+  → *2026-12-20 : la TÂCHE `translation` la remplace (le select déclare `options_query.task`, le
+  déclencheur du rôle `codegen` devient `('task', 'translation')`) ; 2026-12-21 : la spécialité est
+  RETIRÉE, clé d'affinage comprise (`REMOVAL_LEDGER R310`, décision de Fabien).*
   ✅ **2026-12-20 — l'USAGE d'une card, clé `usage` lue dans un CHAMP** (`WAMA_QUALITE §10.13` M5
   marche 2) : même forme que `benchmark_family` ci-dessous (`SCALAR_` et `FIELD_RESOLUTION_KEYS`,
   `FIELD_REFINEMENTS` du JS) ; le Transcriber la déclare (`{"usage": "usage"}`), son champ offre les

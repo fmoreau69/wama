@@ -57,21 +57,6 @@ def get_free_vram_gb() -> Optional[float]:
     return max(0.0, libre - reserve)
 
 
-def _specialization_ok(model, requested) -> bool:
-    """
-    Un modèle SPÉCIALISÉ (`capabilities['specialisation']`) n'entre dans un lot que si
-    l'appelant demande sa spécialité — sinon il concourt à armes inégales dans un pool
-    généraliste (cas `translategemma:12b`, spécialiste traduction que rien ne distinguait :
-    Ollama lui rend `completion, vision` comme à un généraliste). Réciproquement, demander
-    une spécialité ne retient QUE les modèles qui la portent. Cf. `FAMILLES_OLLAMA`.
-    """
-    # ⚠ `'specialisation'` reste tel quel : c'est une CLÉ DE DONNÉES stockée en base
-    # (frontière de la règle de nommage — ce qui est stocké reste, ce qui est calculé
-    # se renomme). Seuls les identifiants passent à l'anglais.
-    spec = (model.capabilities or {}).get('specialisation')
-    return spec == requested if requested else not spec
-
-
 def _supports(model, requires, classes) -> bool:
     """Filtre capacités via `capabilities` (source canonique) — `requires` = clés truthy ;
     `classes` ⊆ capabilities['classes'].
@@ -545,7 +530,8 @@ def _minmax(values: dict) -> dict:
 
 
 def abilities_of(model) -> list:
-    """Libellés des aptitudes déclarées par `model`, lus dans `ModelAbility` (+ sa spécialité).
+    """Libellés des aptitudes déclarées par `model`, lus dans `ModelAbility` (la spécialité affichée à
+    côté est retirée le 2026-12-21 avec la spécialité elle-même, `REMOVAL_LEDGER`).
     (Nommée `aptitudes_of` du 17 au 19/09 : identifiant français, corrigé.)
 
     ⚠ `ModelAbility` (`models.py`) est LE vocabulaire des aptitudes, écrit le 2026-08-05 — et il
@@ -562,9 +548,6 @@ def abilities_of(model) -> list:
     caps = getattr(model, 'capabilities', None) or {}
     labels = [str(a.label) for a in ModelAbility
               if a is not ModelAbility.COMPLETION and caps.get(a.value)]
-    specialisation = caps.get('specialisation')
-    if specialisation:
-        labels.append(f"spécialité : {specialisation}")
     return labels
 
 
@@ -970,7 +953,6 @@ def select_model(
     benchmark_family: Optional[str] = None,
     usage: Optional[str] = None,
     language: Optional[str] = None,
-    specialization: Optional[str] = None,
     quality_intent=None,
     cloud_keys=None,
     user=None,
@@ -1019,8 +1001,6 @@ def select_model(
                          une capacité de l'indice unifié PAR langue, celle de la card la choisit
                          (`unified_index.lot_capacities`) ; sans elle, l'étage s'abstient quand deux
                          langues notent autant de modèles.
-        specialization:  spécialité EXIGÉE ('translation'…). Sans elle, les modèles
-                         spécialisés sont ÉCARTÉS du lot (cf. `_specialization_ok`).
         quality_intent:  curseur de qualité 0-100 (cf. `_best_by_vram` — poids dans le
                          score, jamais un branchement). ≥ QUALITY_OFFLOAD_THRESHOLD :
                          budget et préférence au RÉSIDENT s'effacent (un petit modèle
@@ -1091,8 +1071,7 @@ def select_model(
         nc = name_contains.lower()
         models = [m for m in models if nc in m.model_key.lower() or nc in (m.name or '').lower()]
 
-    models = [m for m in models if _supports(m, requires, classes)
-              and _specialization_ok(m, specialization)]
+    models = [m for m in models if _supports(m, requires, classes)]
 
     # Grisage AUTOMATIQUE (décision Fabien 02/09, solde le pending du 31/08) : un modèle
     # POSITIVEMENT sans backend (moteur déclaré qu'aucun inventaire ne sert) sort de la

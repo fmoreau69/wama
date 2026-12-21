@@ -25,16 +25,11 @@ from enum import Enum
 logger = logging.getLogger(__name__)
 
 
-#: SPÉCIALISATION déclarée d'un modèle Ollama : préfixe de famille → domaine de spécialité.
-#: Troisième axe, distinct des deux autres (2026-08-19) : `ModelType` dit ce qu'un modèle EST,
-#: `capabilities`/`ModelTask` ce qu'il SAIT FAIRE, et ceci ce POUR QUOI il est fait. Ollama ne
-#: l'expose pas — `translategemma:12b` rend `completion, vision`, exactement comme un
-#: généraliste : un spécialiste entrait donc dans le pool généraliste de `select_model()`
-#: (et son absence des benchmarks tiers y rendait l'étage de mesure inerte).
-#: Déclaration HUMAINE, jamais devinée ; un modèle spécialisé n'est retenu que si l'appelant
-#: demande sa spécialité (`select_model(specialisation='translation')`).
-#: (2026-12-20 : translategemma porte désormais la TÂCHE `translation` — plus aucune famille ne
-#: déclare de spécialité.)
+#: TÂCHE déclarée d'une famille Ollama : préfixe de famille → ce que WAMA ne peut pas lire d'Ollama.
+#: Ollama rend `completion, vision` à `translategemma:12b` comme à un généraliste : la famille
+#: DÉCLARE sa tâche (`translation`), déclaration HUMAINE, jamais devinée. La SPÉCIALITÉ, troisième
+#: axe posé le 2026-08-19 pour le même cas, est RETIRÉE le 2026-12-21 (`REMOVAL_LEDGER`) : la tâche
+#: la remplace depuis le 2026-12-20.
 #: ⚠ REMPLACE `SPECIALISATIONS_OLLAMA` le 2026-09-16 : la spécialité ne suffisait pas, c'est la
 #: TÂCHE qui manquait. La découverte écrivait `task='text-generation'` pour TOUT ce qui n'est pas
 #: un embedding, et en déduisait `model_type='llm'` — mesuré : `glm-ocr` (OCR) déclarait donc
@@ -43,7 +38,7 @@ logger = logging.getLogger(__name__)
 #: WAMA (`reader:glm-ocr`, tâche `ocr`) : c'est la règle de découverte qui était imprécise, pas la
 #: taxonomie.
 #: `task` : vocabulaire `ModelTask`. La CATÉGORIE s'en DÉRIVE (`model_type_for_task`) — jamais
-#: posée à la main. `specialisation` : écarte du pool généraliste tant qu'on ne la demande pas.
+#: posée à la main.
 FAMILLES_OLLAMA = {
     # La TÂCHE `translation` (2026-12-20, décision de Fabien) : sa catégorie (`nlp`) le tient hors des
     # tirages de conversation, que la spécialité `translation` assurait jusque-là ; et l'app Translator
@@ -3477,11 +3472,8 @@ class ModelRegistry:
         if brutes:
             for drapeau in ('completion', 'vision', 'audio', 'tools', 'thinking', 'embedding'):
                 caps[drapeau] = drapeau in brutes
-        # Écrite pour toute famille DÉCLARÉE, vide comprise (2026-12-20) : la synchronisation fusionne
-        # clé par clé, et la spécialité que translategemma portait jusqu'à sa tâche `translation`
-        # survivait en base — elle l'aurait écarté du tirage par tâche (`_specialization_ok`).
-        if declaration:
-            caps['specialisation'] = declaration.get('specialisation') or ''
+        # (La SPÉCIALITÉ n'est plus écrite : retirée le 2026-12-21, la tâche la remplace ; la clé
+        # restée en base sur six lignes part par la migration `model_manager` 0037.)
         # Réglages que le MOTEUR lit (`params`, capacité canonique — l'UI grise les autres).
         if declaration.get('params') is not None:
             caps['params'] = list(declaration['params'])

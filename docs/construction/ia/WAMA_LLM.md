@@ -1596,9 +1596,11 @@ dans la liste des services du model manager ; `INFRA_WSL_VS_WINDOWS §Carte des 
 `specialization: translation` (translategemma seul) : y ouvrir les généralistes distants relève de la
 marche 2 (choix par la note).~~ ✅ Soldé le 2026-12-20 : le Translator tire par la TÂCHE
 `translation`, un généraliste y entre par sa note FLORES+ (bloc « la traduction est une TÂCHE »
-ci-dessous). ⏳ La spécialité elle-même n'a plus de déclarant (aucun manifeste ne la porte, la
+ci-dessous). ~~⏳ La spécialité elle-même n'a plus de déclarant (aucun manifeste ne la porte, la
 découverte l'écrit vide) mais son chemin vit encore (`auto_model.RESOLUTION_KEYS`,
-`model_selector._specialization_ok`) : la retirer est une décision (revérification du 2026-12-20).
+`model_selector._specialization_ok`) : la retirer est une décision (revérification du 2026-12-20).~~
+✅ Retirée le 2026-12-21 sur décision de Fabien (`REMOVAL_LEDGER R310`) : capacité, filtre du
+sélecteur, affinage de tirage, libellé, et la clé restée sur six lignes du catalogue (migration).
 
 **⭐ 2026-12-19 — cartographie de TOUTE la traduction de WAMA** (demande de Fabien : « cartographier
 partout où il y a de la traduction dans WAMA et tout porter sur le service de traduction — on ne va

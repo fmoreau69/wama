@@ -103,10 +103,6 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     "thinking":            "bool — mode raisonnement explicite (chaîne de pensée)",
     "embedding":           "bool — produit des vecteurs, PAS du texte",
     "abilities":           "list[str] — capacités BRUTES telles que déclarées par Ollama",
-    #: Ce POUR QUOI le modèle est fait, quand ce n'est pas « tout » — 3e axe, DÉCLARÉ par un
-    #: humain (`model_registry.FAMILLES_OLLAMA`), jamais découvert. Un modèle qui le
-    #: porte sort du pool généraliste sauf demande explicite.
-    "specialisation":      "str — domaine de spécialité (ex. 'translation') ; exclut du pool généraliste",
     #: CATÉGORIE de présentation d'un modèle dans sa liste — un OPTGROUP du select, jamais un
     #: onglet ni un filtre (le modèle reste dans le domaine de sa tâche). Écrite par la découverte
     #: depuis la déclaration d'app (`model_registry`, « sert au groupement du <select> ») ; DÉCLARÉE

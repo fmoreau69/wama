@@ -295,9 +295,8 @@ def launch_key(item, app_id: str, field: str) -> str:
 #: `voice` (2026-10-28) : le CHAMP de voix de l'élément — la voix choisie borne le tirage aux
 #: modèles qui savent la dire (`voice_refs.voice_draw_constraint`), au lancement comme pour la
 #: prévision (le navigateur transmet `voice=<valeur>`).
-#: `specialization` (2026-10-28, le Translator) : la SPÉCIALITÉ exigée au tirage
-#: (`select_model(specialization=…)`) — un spécialiste n'entre jamais seul dans un lot
-#: généraliste ; la déclarer au schéma remplace l'argument qu'une glu passait à la main.
+#: (`specialization`, la spécialité exigée au tirage — 2026-10-28, le Translator — est RETIRÉE le
+#: 2026-12-21 : la TÂCHE `translation` la remplace depuis le 2026-12-20, plus rien ne la déclarait.)
 #: `requires` (2026-12-01, l'anonymizer : une profondeur en mètres) : les CAPACITÉS que le modèle
 #: tiré doit porter (clés vraies de `capabilities`, la règle de `select_model(requires=…)`) — une
 #: constante du schéma, comme `priority`.
@@ -312,10 +311,10 @@ def launch_key(item, app_id: str, field: str) -> str:
 #: n'a qu'à tirer les infos ») : le CHAMP de l'élément qui porte sa langue ; le tirage classe sur la
 #: capacité de l'indice unifié de CETTE langue (`select_model(language=…)`) ; « auto » ou vide :
 #: aucune langue.
-RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specialization', 'requires',
+RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'requires',
                    'benchmark_family', 'usage', 'language')
 #: Les affinages à valeur UNIQUE (les autres sont des listes).
-SCALAR_RESOLUTION_KEYS = ('voice', 'specialization', 'benchmark_family', 'usage', 'language')
+SCALAR_RESOLUTION_KEYS = ('voice', 'benchmark_family', 'usage', 'language')
 #: Les affinages qui nomment un CHAMP de l'élément : leur valeur se lit sur lui, jamais au schéma.
 FIELD_RESOLUTION_KEYS = ('needs', 'voice', 'benchmark_family', 'usage', 'language')
 #: Parmi eux, ceux qui ne font que CLASSER (revérification du 2026-12-20) : aucun modèle n'en sort
@@ -438,7 +437,7 @@ def read_needs(text: str) -> dict:
 
 def read_refinement(key: str, text: str):
     """Un affinage du tirage tel que le navigateur le transmet à la prévision : `needs` en paires,
-    `voice` et `specialization` en valeur, les autres en liste (`a,b`)."""
+    les affinages à valeur unique (`SCALAR_RESOLUTION_KEYS`) en valeur, les autres en liste (`a,b`)."""
     if key == 'needs':
         return read_needs(text)
     if key in RANKING_RESOLUTION_KEYS:

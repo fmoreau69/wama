@@ -266,6 +266,29 @@ def hub_datasets() -> str:
 
 #: Zone de dépôt du partage : un jeu y arrive, puis se range.
 INCOMING = 'incoming'
+#: La table de correspondance du partage (`WAMA_APPRENTISSAGE §8ter` : « manifeste + MOVES.csv ») :
+#: une ligne par déplacement, à sa racine, jamais réécrite — seulement prolongée.
+MOVES_FILE = 'MOVES.csv'
+MOVES_HEADER = ('date', 'ancien', 'nouveau', 'fichiers', 'octets', 'verification')
+
+
+def record_move(root, old: str, new: str, files: int, size: int, verification: str, *, day=None):
+    """Ajoute la ligne d'un déplacement à `MOVES.csv` (en-tête posé si le fichier n'existe pas) —
+    le format des rangements du 2026-10-10 au 2026-12-05, que ce geste reprend (Fabien, 2026-12-21 :
+    « ok pour MOVES.csv »)."""
+    import csv
+    import io
+
+    from django.utils import timezone
+    path = Path(root) / MOVES_FILE
+    row = io.StringIO()
+    writer = csv.writer(row, lineterminator='\n')
+    if not path.exists():
+        writer.writerow(MOVES_HEADER)
+    writer.writerow([(day or timezone.localdate()).isoformat(), old, new, files, size, verification])
+    with path.open('a', encoding='utf-8', newline='') as handle:
+        handle.write(row.getvalue())
+    return path
 #: Ce que la librairie du Hub pose dans un dossier de téléchargement : son état, pas le jeu.
 HUB_STATE_DIR = '.cache'
 
@@ -412,8 +435,17 @@ def acquire(key: str, *, user=None, apply: bool = False, corpus: dict = None, ro
         staging.parent.rmdir()
     (target / CARD_FILE).write_text(provenance_card(manifest, repo, revision, len(received)),
                                     encoding='utf-8')
+    fingerprint = listing_fingerprint(target)
+    record_move(root, staging.relative_to(root).as_posix(), ref, fingerprint['files'],
+                fingerprint['bytes'], acquired_verification(repo, revision, len(received)))
     return {'ok': True, **plan, 'verified': {'against': 'published', 'count': len(received)},
-            'fingerprint': listing_fingerprint(target)}
+            'fingerprint': fingerprint}
+
+
+def acquired_verification(repo: str, revision: str, count: int) -> str:
+    """La colonne « verification » de `MOVES.csv` pour un jeu acquis : ce qui a été confronté, à quoi."""
+    return (f"{count} fichiers confrontés à l'empreinte publiée par le Hub "
+            f"(huggingface:{repo}@{revision}) avant rangement")
 
 
 # ── Les fiches : ce que montrent la page et l'assistant ───────────────────────────────────

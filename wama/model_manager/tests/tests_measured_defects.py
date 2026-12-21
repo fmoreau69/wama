@@ -278,7 +278,9 @@ class EveryAppsModelFieldsAreKnownTest(SimpleTestCase):
 
     def test_an_app_with_several_model_selectors_names_them_all(self):
         from wama.common.utils.auto_model import catalog_field, catalog_fields
-        self.assertEqual(['asr_model', 'vision_model', 'llm_model'],
+        # `translation_model` (2026-12-21) : le traducteur de l'étape « Description », un select de
+        # plus que la description d'une image ou d'une vidéo en français tire au lancement.
+        self.assertEqual(['asr_model', 'vision_model', 'llm_model', 'translation_model'],
                          [f['name'] for f in catalog_fields('describer')])
         for app in ('avatarizer', 'composer', 'reader', 'transcriber'):
             with self.subTest(app=app):

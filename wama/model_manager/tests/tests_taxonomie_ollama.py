@@ -67,19 +67,19 @@ class TacheDeclareeTest(TestCase):
     def test_a_translator_is_of_the_translation_task_and_a_chat_model_translates_as_secondary(self):
         """2026-12-20 (Fabien, the `translation` task): translategemma was a `text-generation` model
         marked by a SPECIALITY that kept it out of the generalist pool. It now carries the task, its
-        category (`nlp`) keeps it out of the chat draws, and the speciality is written EMPTY — the
-        sync merges key by key, the old value would have survived and kept it out of the task's
-        draw. Every chat model lists translation among its tasks, after its principal one."""
+        category (`nlp`) keeps it out of the chat draws; the speciality is no longer written at all
+        (removed 2026-12-21 — the rows that kept it lose it by migration `model_manager` 0037).
+        Every chat model lists translation among its tasks, after its principal one."""
         caps = self._caps('translategemma:12b', {'completion', 'vision'})
-        self.assertEqual(('translation', ['translation'], ''),
-                         (caps['task'], caps['tasks'], caps['specialisation']))
+        self.assertEqual(('translation', ['translation']), (caps['task'], caps['tasks']))
+        self.assertNotIn('specialisation', caps)
         self.assertEqual(ModelType.NLP, _type_ollama(caps['task']))
         chat = self._caps('qwen3:8b', {'completion'})
         self.assertEqual(['text-generation', 'translation'], chat['tasks'])
         seeing = self._caps('qwen3.8:latest', {'completion', 'vision'})
         self.assertEqual(['text-generation', 'translation', 'captioning', 'ocr'], seeing['tasks'])
-        # Counter-checks: an OCR or an embedding model translates nothing; an undeclared family
-        # gets no speciality key at all.
+        # Counter-checks: an OCR or an embedding model translates nothing; no family gets the
+        # speciality key.
         for name, raw in (('glm-ocr:latest', {'completion', 'vision'}), ('bge-m3:latest', {'embedding'})):
             self.assertNotIn('translation', self._caps(name, raw).get('tasks') or [], name)
         self.assertNotIn('specialisation', chat)
@@ -151,13 +151,6 @@ class AptitudesAffichees(TestCase):
             UserApiKey.objects.create(user=self.user, source='albert', api_key='sk',
                                       open_models=['albert:distant'])
         self.assertEqual('distant', self._libelles('&cloud=1')['albert:distant'])
-
-    def test_une_specialite_declaree_s_affiche_aussi(self):
-        from wama.model_manager.services.model_selector import abilities_of
-        modele = AIModel.objects.create(
-            model_key='ollama:traducteur:12b', name='traducteur', model_type='llm',
-            source='ollama', capabilities={'completion': True, 'specialisation': 'translation'})
-        self.assertEqual(['spécialité : translation'], abilities_of(modele))
 
 
 class TirageDeConversationTest(TestCase):

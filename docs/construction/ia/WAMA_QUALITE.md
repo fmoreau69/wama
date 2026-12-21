@@ -3704,6 +3704,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases
      compteraient chrF 0. Une décision avant le premier de ces modèles.
+     ⚠ **Constat FAUX, corrigé le 2026-12-21 à la mesure** : un tel modèle n'entre PAS. Le tag ne
+     sert qu'à la projection de la tâche ; l'admission passe par les règles du balayage
+     (`prospector.HF_TASKS`), et aucune ne couvre la catégorie de la tâche (`nlp`) :
+     `_rule_for_task('translation')` rend `None`, le dépôt est écarté « tâche hors de ce que WAMA
+     installe (translation) » (`prospector.py:2953-2955`) — mesuré pour `translation` et
+     `text2text-generation`, recherché ou nommé. Fabien, le même jour : n'en ajouter que s'ils sont
+     MEILLEURS — ce qui demande un moteur seq2seq par la route des modèles, puis le banc FLORES+.
+     ⏳ À ouvrir seulement si le registre des langues montre une langue que nos traducteurs servent mal.
   5. **Le tirage du service se fait AVANT le passthrough et le cache** (`TranslatorService.__init__`) :
      ~50 ms sans distant, ~0,7 s avec — payés aussi par une recherche de médiathèque déjà en cache.
      La clé de cache porte le modèle tiré, d'où l'ordre.

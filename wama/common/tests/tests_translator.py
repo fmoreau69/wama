@@ -326,16 +326,21 @@ class TranslationIsDeclaredNotWrittenTest(SimpleTestCase):
     """The translation is declared on the schema, read by the draw and by the `codegen` role — never
     passed by hand in a glue. Since 2026-12-20 the Translator's select declares the TASK
     (`options_query.task`, `ModelTask.TRANSLATION`) instead of the speciality: a generalist with a
-    note for the task may enter the draw; the speciality refinement stays a generic key."""
+    note for the task may enter the draw. The speciality itself is gone since 2026-12-21."""
 
-    def test_the_declared_speciality_reaches_the_draw_as_a_single_value(self):
+    def test_the_speciality_is_no_longer_a_refinement_of_the_draw(self):
+        """2026-12-21 (Fabien: « si ce n'est plus utilisé et remplacé par l'alignement, oui on
+        supprime ») : no schema declared it any more, the task replaced it. A schema that still
+        declared it would see it dropped, like any unknown key — never passed to the selector."""
+        import inspect
+
         from wama.common.utils import auto_model
-        self.assertIn('specialization', auto_model.RESOLUTION_KEYS)
-        self.assertEqual('translation', auto_model.read_refinement('specialization', 'translation'))
+        from wama.model_manager.services import model_selector
+        self.assertNotIn('specialization', auto_model.RESOLUTION_KEYS)
+        self.assertNotIn('specialization', inspect.signature(model_selector.select_model).parameters)
         with mock.patch.object(auto_model, 'catalog_field', return_value={
-                'options_resolution': {'specialization': 'translation', 'unknown': 'x'}}):
-            self.assertEqual({'specialization': 'translation'},
-                             auto_model.declared_resolution('translator_01'))
+                'options_resolution': {'specialization': 'translation', 'voice': 'voice'}}):
+            self.assertEqual({'voice': 'voice'}, auto_model.declared_resolution('translator_01'))
 
     def test_codegen_shows_the_translation_brick_instead_of_the_bare_llm_call(self):
         from wama.common.tests.tests_dev_ai_bridge import _charger

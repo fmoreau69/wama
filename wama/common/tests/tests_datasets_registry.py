@@ -312,6 +312,25 @@ class AcquireTest(_FakeShare):
         # The fingerprint to copy into the card is the one `check_datasets --fingerprint` recounts.
         self.assertEqual(datasets.listing_fingerprint(target), result['fingerprint'])
         self.assertEqual([], list((self.root / datasets.INCOMING).iterdir()))
+        # 2026-12-21 (Fabien : « ok pour MOVES.csv ») : the move from the drop zone is written to the
+        # share's correspondence table, in the format of the earlier moves.
+        import csv
+        rows = list(csv.reader((self.root / datasets.MOVES_FILE).open(encoding='utf-8')))
+        self.assertEqual(list(datasets.MOVES_HEADER), rows[0])
+        self.assertEqual(['incoming/pub/aaaaaaaa', 'sources/pub/aaaaaaaa',
+                          str(result['fingerprint']['files']), str(result['fingerprint']['bytes'])],
+                         rows[1][1:5])
+        self.assertIn(f'org/pub@{self.REVISION}', rows[1][5])
+
+    def test_a_move_is_appended_never_rewritten(self):
+        from datetime import date
+        table = self.root / datasets.MOVES_FILE
+        table.write_text('date,ancien,nouveau,fichiers,octets,verification\n'
+                         '2026-12-01,A,B,1,2,"identique ; md5"\n', encoding='utf-8')
+        datasets.record_move(self.root, 'C', 'D', 3, 4, 'x, y', day=date(2026, 12, 21))
+        self.assertEqual('date,ancien,nouveau,fichiers,octets,verification\n'
+                         '2026-12-01,A,B,1,2,"identique ; md5"\n'
+                         '2026-12-21,C,D,3,4,"x, y"\n', table.read_text(encoding='utf-8'))
 
     def test_a_revision_that_publishes_nothing_puts_nothing_in_place(self):
         """Revérification du 2026-12-20 : an empty list passed every check (nothing wrong, nothing
@@ -335,6 +354,8 @@ class AcquireTest(_FakeShare):
         self.assertFalse(result['ok'])
         self.assertIn('README.md', result['error'])
         self.assertFalse((self.root / 'sources/pub').exists())
+        # Nothing moved, nothing recorded.
+        self.assertFalse((self.root / datasets.MOVES_FILE).exists())
 
     def test_a_file_that_did_not_arrive_puts_nothing_in_place(self):
         result, _ = self.acquire(served={'README.md': self.FILES['README.md']})
