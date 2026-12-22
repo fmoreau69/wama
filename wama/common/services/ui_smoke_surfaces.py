@@ -575,7 +575,8 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
     palette, le comportement est le même : on peut placer une brique sur un bord, à côté, au centre,
     etc. Toujours les mêmes gestes universels et uniformes dans tout wama ») : tirée de la palette et
     lâchée sur le bord intérieur droit d'une brique de la page, les deux côte à côte en une brique
-    composée ; au centre, dedans, dessous ; dans la zone du bord haut du cadre, épinglée en haut —
+    composée — et sur leur bord bas commun, la bande partagée (`_shared_band_gestures`) ; au centre,
+    dedans, dessous ; dans la zone du bord haut du cadre, épinglée en haut —
     chaque fois annoncée avant le lâcher. « Disposition par défaut » la retire entre deux gestes."""
     from wama.common.surfaces import nest_ids
 
@@ -624,6 +625,7 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
                 and at.get('added') == [key] and mounted(slot_id),
                 f"tirée de la palette sur le bord droit de « {target} » : côte à côte en une brique "
                 f"composée ({shown}, {at.get('nests')}, {at.get('added')})")
+        _shared_band_gestures(page, target, slot_id, surface, kept, verdict, drag_from_palette, reset)
         at = reset()
         box = page.evaluate(_SECTION_BOX_JS, target)
         shown = drag_from_palette((box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.5))
@@ -658,6 +660,49 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
     finally:
         page.set_viewport_size({'width': 1500, 'height': 1000})
         page.wait_for_timeout(600)
+
+
+def _shared_band_gestures(page, target, slot_id, surface, kept, verdict, drag_from_palette, reset):
+    """La BANDE PARTAGÉE d'un bord commun (décision de Fabien du 2026-12-22, sa proposition 1) : la
+    brique de la palette posée à droite de `target`, son bord bas est AUSSI celui de la brique
+    composée — un panneau de la page lâché tout au bord se pose sous les deux, lâché plus haut dans la
+    bande, sous elle seule. Chaque fois annoncé par la pastille, qui nomme la brique qui reçoit."""
+    from wama.common.surfaces import nest_ids
+    others = [s.id for s in surface.slots if s.zone == 'grid' and s.id != target
+              and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{s.id}"] .wama-brick-title')]
+    if not others:
+        verdict(False, "bande partagée : aucun autre panneau dans la page témoin")
+        return
+    other = others[0]
+    outer_title = ' + '.join(page.evaluate(_MARK_SECTION_JS, i) for i in (target, slot_id))
+    inner_title = page.evaluate(_MARK_SECTION_JS, slot_id)
+    for outer in (True, False):
+        if not outer:                               # la même composition, de nouveau
+            reset()
+            box = page.evaluate(_SECTION_BOX_JS, target)
+            drag_from_palette((box['x'] + box['w'] * 0.85, box['y'] + box['h'] * 0.5))
+            kept()
+        box = page.evaluate(_SECTION_BOX_JS, slot_id)
+        band = min(box['h'] / 2, max(0.25 * box['h'], 16 * 2))
+        title = page.locator(f'.wama-brick-section[data-slot="{other}"] > .wama-brick-head '
+                             '.wama-brick-title').first.bounding_box()
+        page.mouse.move(title['x'] + 4, title['y'] + title['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(box['x'] + box['w'] * 0.5, box['y'] + box['h'] - (4 if outer else band * 0.75), steps=14)
+        page.wait_for_timeout(250)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        at = kept()
+        tree = (at.get('nests') or {}).get(target) or {}
+        if outer:
+            ok = (f'en dessous de « {outer_title} »' in shown.get('chip', '')
+                  and [nest_ids(part) for part in tree.get('rows', [])] == [[target, slot_id], [other]])
+            text = f"au bord bas commun, tout au bord : « {other} » sous la brique composée"
+        else:
+            ok = (f'en dessous de « {inner_title} »' in shown.get('chip', '')
+                  and [nest_ids(part) for part in tree.get('columns', [])] == [[target], [slot_id, other]])
+            text = f"au même bord, plus haut dans la bande : « {other} » sous la brique fille seule"
+        verdict(ok, f"{text} ({shown}, {at.get('nests')})")
 
 
 #: Le glisser NATIF d'une fenêtre à l'autre, rejoué par ses événements — un navigateur piloté ne
@@ -1009,6 +1054,20 @@ _SECTION_BOX_JS = """(id) => { const s = document.querySelector('.wama-brick-sec
     if (!s) return null; const r = s.getBoundingClientRect();
     return {x: r.left, y: r.top, w: r.width, h: r.height}; }"""
 
+#: La place LIBRE à droite du panneau `own` sur sa hauteur (et celle du panneau `moved`, qu'on
+#: va y poser), sans compter `moved` — lue au moteur avant le glisser : la largeur que doit prendre
+#: la brique composée (décision de Fabien du 2026-12-22).
+_ROOM_JS = """([own, moved]) => {
+    const node = key => { const el = document.querySelector('.grid-stack-item[data-panel="' + key + '"]');
+                          return el && el.gridstackNode; };
+    const a = node(own), b = node(moved);
+    if (!a || !b || !a.grid) return null;
+    const h = Math.max(a.h, b.h), cols = a.grid.getColumn();
+    const others = a.grid.engine.nodes.filter(n => n !== a && n !== b && n.y < a.y + h && n.y + n.h > a.y);
+    let free = 0;
+    for (let c = a.x + a.w; c < cols && !others.some(n => n.x <= c && c < n.x + n.w); c++) free++;
+    return {w: a.w, moved: b.w, free: free}; }"""
+
 #: Les sections marquées sont-elles toutes dans un panneau composé ?
 _IN_SHELL_JS = """(ids) => ids.every(id => {
     const s = document.querySelector('[data-smoke-kept="' + id + '"]');
@@ -1343,7 +1402,10 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"glisser au bord : la zone du haut s'éclaire, la pastille le dit, lâché il s'y "
                 f"place ({shown}, {kept.get('docked')})")
         box = now['panels'][first]['rect']
-        shown = drag(third, (box[2] - (box[2] - box[0]) * 0.1, (box[1] + box[3]) / 2))
+        # Dans la bande EXTÉRIEURE de son bord droit : là où plusieurs niveaux se rejoignent (la ligne
+        # épinglée, la brique composée, sa brique), la bande se partage, la ligne au bord (décision de
+        # Fabien du 2026-12-22) — elle visait 10 % de la largeur, la part de la brique composée depuis.
+        shown = drag(third, (box[2] - (box[2] - box[0]) * 0.03, (box[1] + box[3]) / 2))
         kept, now = settle('glisser à côté'), state()
         verdict(shown.get('hint') and 'À côté' in shown.get('chip', '')
                 and kept.get('docked') == {'bottom': [[first, third]]},
@@ -1355,6 +1417,23 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict('page' in shown.get('chip', '') and kept.get('docked') == {'bottom': [[first]]}
                 and not (now['panels'].get(third) or {}).get('fixed'),
                 f"un panneau épinglé glissé dans la page y revient ({shown}, {kept.get('docked')})")
+        # Le bord INTÉRIEUR d'une brique d'un panneau épinglé (décision de Fabien du 2026-12-22 : la
+        # même grammaire partout) : la part intérieure de la bande de son bord droit l'imbrique de ce
+        # côté, DANS la composition épinglée — puis détachée, elle revient à la page.
+        box = page.evaluate(_SECTION_BOX_JS, second)
+        shown = drag(third, (box['x'] + box['w'] * 0.8, box['y'] + box['h'] * 0.5))
+        kept, now = settle('imbriquer dans un panneau épinglé'), state()
+        tree = (kept.get('nests') or {}).get(first) or {}
+        verdict(shown.get('hint') and 'Imbriquer à droite de' in shown.get('chip', '')
+                and composed(kept, first) == [first, second, third]
+                and any('columns' in part and nest_ids(part) == [second, third] for part in tree.get('rows', []))
+                and kept.get('docked') == {'bottom': [[first]]},
+                f"lâchée sur le bord intérieur droit d'une brique épinglée : à sa droite, dans la "
+                f"composition épinglée ({shown}, {kept.get('nests')}, {kept.get('docked')})")
+        press(third, 'fa-object-ungroup')
+        kept = settle('détacher de la composition épinglée')
+        verdict(composed(kept, first) == [first, second] and kept.get('docked') == {'bottom': [[first]]},
+                f"détachée, la composition épinglée redevient la sienne ({kept.get('nests')})")
 
         # IMBRIQUER DANS UNE BRIQUE DE LA PAGE (marche 4, 2026-12-21 — Fabien : « déposer à
         # l'intérieur d'une brique UI hors des bords place la brique à l'intérieur de celle sur
@@ -1373,6 +1452,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
             page.evaluate(_MARK_SECTION_JS, third)
             page.evaluate(_MARK_SECTION_JS, fourth)
             box = page.evaluate(_SECTION_BOX_JS, third)
+            room = page.evaluate(_ROOM_JS, [third, fourth])
             shown = drag(fourth, (box['x'] + box['w'] * 0.85, box['y'] + box['h'] * 0.55))
             kept, now = settle('imbriquer sur le bord droit'), state()
             nest = page.evaluate(_NEST_SHOWN_JS, third) or {}
@@ -1386,6 +1466,16 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                     and rect[fourth][0] >= rect[third][2] - 1 and abs(rect[fourth][1] - rect[third][1]) <= 2,
                     f"lâchée sur le bord droit d'une brique de la page : les deux côte à côte en une "
                     f"brique composée ({shown}, {kept.get('nests')}, {nest})")
+            # CÔTE À CÔTE, chacune garde sa largeur s'il y a la place à côté — comme l'une sous l'autre
+            # chacune garde sa hauteur (décision de Fabien du 2026-12-22) : la composée prend les
+            # colonnes libres à droite de la visée, autant que la largeur de la posée.
+            width = ((kept.get('slots') or {}).get(third) or {}).get('w')
+            weights = [part.get('size') for part in (kept.get('nests') or {}).get(third, {}).get('columns', [])]
+            want = room and room['w'] + min(room['moved'], room['free'])
+            verdict(room and room['free'] > 0 and width == want
+                    and weights == ([room['w'], room['moved']] if room['free'] >= room['moved'] else weights),
+                    f"côte à côte, chacune garde sa largeur quand la place libre le permet ({room} → "
+                    f"{width} colonnes, voulu {want}, poids {weights})")
             press(fourth, 'fa-object-ungroup')
             kept = settle('détacher de la brique composée')
             # Au centre d'une brique seule, chacune garde sa hauteur et le panneau prend leur somme
@@ -1413,8 +1503,10 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         page.set_viewport_size({'width': 1500, 'height': 1000})
         page.wait_for_timeout(500)
         now = state()                                # les places à la fenêtre rendue
-        box = now['panels'][first]['rect']
-        shown = drag(third, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
+        # Le centre de sa DERNIÈRE brique (2026-12-22 : les briques d'un panneau épinglé offrent la
+        # grammaire de la page — le centre du panneau entier tombait sur la frontière de ses deux).
+        box = page.evaluate(_SECTION_BOX_JS, second)
+        shown = drag(third, (box['x'] + box['w'] / 2, box['y'] + box['h'] / 2))
         kept, now = settle('glisser au centre'), state()
         # Son CENTRE l'IMBRIQUE (Fabien, 2026-12-21 : « déposer à l'intérieur d'une brique UI hors
         # des bords place la brique à l'intérieur de celle sur laquelle on dépose »).

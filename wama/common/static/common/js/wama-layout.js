@@ -777,6 +777,13 @@
         //     ses bords, au centre, l'imbriquer DANS elle, dessous (Fabien : « déposer à l'intérieur
         //     d'une brique UI hors des bords place la brique à l'intérieur de celle sur laquelle on
         //     dépose ») ;
+        //   • là où plusieurs zones se RECOUVRENT sur un même bord — le cadre, une brique mère, sa
+        //     fille — la bande de ce bord se PARTAGE en parts égales, la plus extérieure au bord
+        //     (`levelAt`, décision de Fabien du 2026-12-22 : « la zone de dépôt de la fille serait
+        //     déportée de la zone de dépôt de la mère, scindée en deux ») ; un panneau épinglé offre
+        //     la même grammaire, la bande extérieure de sa ligne posant À CÔTÉ ; côte à côte,
+        //     chacune garde sa largeur s'il y a la place à côté (`host.room`), sinon elles la
+        //     partagent, et sous la taille minimale d'une brique le côté n'est pas offert ;
         //   • dans le vide de la page, POSER (le moteur, le magnétisme).
         // Les zones de bord ont été retirées puis RÉTABLIES le 2026-12-21 (Fabien : « il faut garder
         // les zones et les afficher comme c'était déjà le cas ») — le cadre est la zone centrale,
@@ -788,7 +795,8 @@
         // la place de cet onglet dans son panneau), la case visée d'une zone (`cellAt`), la place
         // d'un panneau (`placeOf`), superposer (`superpose(target, moving, index, place)`), imbriquer
         // (`nest(target, moving, place, brick, side)`), les sections où imbriquer (`sections(key)` →
-        // `[{key, id, title, rect}]`), poser à une case (`moveTo`), le panneau d'une brique
+        // `[{key, id, title, rect, el, docked}]`), la place libre à côté d'un panneau
+        // (`room(place, side, skip)`), poser à une case (`moveTo`), le panneau d'une brique
         // (`keyOf`) — et il appelle `startDrop` / `moveDrop` / `endDrop` depuis son propre glisser.
         var EDGE_ZONE = 56;                 // px : la zone d'un bord, qui y place le panneau
         var EDGE_FIRST = 16;                // px : au plus près du bord, le bord l'emporte sur un panneau
@@ -811,8 +819,8 @@
         function pointIn(r, x, y) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
         /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'tabs' | 'nest' | 'seam' | 'beside'
          *  | 'stay', …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre.
-         *  Dans l'ordre : le bord tout proche, un panneau épinglé, une frontière jointe, un titre, la
-         *  zone d'un bord, une section de la page. */
+         *  Dans l'ordre : le bord tout proche, un panneau épinglé, une frontière jointe, un titre, une
+         *  brique de la page, la zone d'un bord. */
         function dropTarget(x, y, key) {
             var f = frame.getBoundingClientRect();
             if (x < f.left || x > f.right || y < f.top || y > f.bottom) return null;
@@ -821,10 +829,7 @@
             Object.keys(dist).forEach(function (edge) {
                 if (allowed(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
             });
-            function edgeTarget() {
-                return { kind: 'edge', edge: near, said: EDGE_SAID[near].replace('Épinglé', 'Épingler') };
-            }
-            if (near && dist[near] <= EDGE_FIRST) return edgeTarget();
+            if (near && dist[near] <= EDGE_FIRST) return edgeTarget(near);
             // Le TITRE (l'onglet) sous le pointeur, épinglé ou dans la page : c'est lui qui superpose.
             var title = titleUnder(x, y, key);
             var items = frame.querySelectorAll('.wama-dock-row > [data-panel]');
@@ -834,26 +839,21 @@
                 // Relâché sur lui-même : il reste où il est (un titre à peine bougé ne désépingle pas).
                 if (other === key) return { kind: 'stay', said: host.labelOf(key) };
                 if (title && title.key === other) return tabsTarget(title, x, f);
+                // Ses briques offrent la même grammaire que celles de la page (décision de Fabien du
+                // 2026-12-22) : la bande extérieure de sa ligne pose À CÔTÉ, ses bords intérieurs
+                // imbriquent de ce côté, le centre d'une brique l'imbrique dedans.
+                var inner = sectionTarget(x, y, f, dist, other);
+                if (inner) return inner;
                 var column = isSide(el.dataset.docked);
                 var t = column ? (y - r.top) / r.height : (x - r.left) / r.width;
                 var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
-                // Son CENTRE l'IMBRIQUE (Fabien, 2026-12-21 : « déposer à l'intérieur d'une brique
-                // UI hors des bords place la brique à l'intérieur de celle sur laquelle on dépose ») ;
-                // ses côtés posent à côté.
+                // Hors de ses briques (son cadre, sa poignée) : son CENTRE l'IMBRIQUE, ses côtés posent
+                // à côté.
                 if (t > 0.3 && t < 0.7) {
                     return { kind: 'nest', other: other, rect: box,
                              said: 'Imbriquer dans « ' + host.labelOf(other) + ' »' };
                 }
-                var before = t <= 0.3;
-                if (column) {
-                    box.height /= 2;
-                    if (!before) box.top += box.height;
-                } else {
-                    box.width /= 2;
-                    if (!before) box.left += box.width;
-                }
-                return { kind: 'beside', other: other, edge: el.dataset.docked, before: before, rect: box,
-                         said: 'À côté de « ' + host.labelOf(other) + ' »' };
+                return besideTarget(other, el.dataset.docked, t <= 0.3, r, f);
             }
             // Une FRONTIÈRE JOINTE de la page (2026-12-20) : lâchée dessus, la brique s'insère entre
             // les deux — prises au DÉBUT du geste (`host.seams`), le moteur bougeant les briques
@@ -866,36 +866,134 @@
                          said: 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »' };
             }
             if (title) return tabsTarget(title, x, f);
-            if (near) return edgeTarget();
-            return sectionTarget(x, y, f);
+            // Une brique de la page : la zone d'un bord du cadre qui la recouvre n'en est qu'un niveau
+            // (2026-12-22) ; dans le vide, cette zone garde toute sa largeur.
+            return sectionTarget(x, y, f, dist, null) || (near ? edgeTarget(near) : null);
         }
-        /** La part d'une section, de chaque côté, qui imbrique DE CE CÔTÉ ; au-delà, le centre. */
-        var NEST_BORDER = 0.25;
+        function edgeTarget(edge) {
+            return { kind: 'edge', edge: edge, said: EDGE_SAID[edge].replace('Épinglé', 'Épingler') };
+        }
+        /** À CÔTÉ du panneau épinglé `other` (de bord `edge`, rectangle `r`), avant ou après lui. */
+        function besideTarget(other, edge, before, r, f) {
+            var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
+            if (isSide(edge)) {
+                box.height /= 2;
+                if (!before) box.top += box.height;
+            } else {
+                box.width /= 2;
+                if (!before) box.left += box.width;
+            }
+            return { kind: 'beside', other: other, edge: edge, before: before, rect: box,
+                     said: 'À côté de « ' + host.labelOf(other) + ' »' };
+        }
         var SIDE_SAID = { top: 'au-dessus de', bottom: 'en dessous de', left: 'à gauche de', right: 'à droite de' };
-        /** IMBRIQUER dans la section de la page sous le pointeur (`dropping.sections`, prises au début
-         *  du geste — le moteur écarte les panneaux pendant le survol) : près d'un bord intérieur, de
-         *  ce côté de la brique (le repère, la moitié de ce côté) ; au centre, dans elle, dessous (le
-         *  repère, la brique entière). */
-        function sectionTarget(x, y, f) {
+        var SIDES = ['top', 'bottom', 'left', 'right'];
+        function across(side) { return side === 'left' || side === 'right'; }
+        /** Les NIVEAUX qui se rejoignent sur le bord `side` de la section `s`, du plus extérieur au
+         *  plus intérieur (décision de Fabien du 2026-12-22) : le cadre, quand sa zone de bord la
+         *  recouvre (une brique de la page) ; « à côté », quand c'est un bout de la ligne d'un
+         *  panneau épinglé ; chaque brique mère dont le bord est le sien (`s.levels`, lu au début du
+         *  geste) ; elle-même. */
+        function levelsOf(s, side, dist) {
+            var out = [];
+            if (!s.docked && allowed(side) && dist[side] <= EDGE_ZONE) out.push({ frame: true });
+            if (s.docked && isSide(s.docked) !== across(side) && (s.levels || {}).outer && s.levels.outer[side]) {
+                out.push({ beside: true });
+            }
+            ((s.levels || {})[side] || []).forEach(function (lv) { out.push(lv); });
+            out.push({ leaf: true });
+            return out;
+        }
+        /** Les colonnes libres à côté du panneau `key`, au début du geste (sans le panneau glissé). */
+        function roomOf(key, side) {
+            var memo = dropping.rooms, k = key + ':' + side;
+            if (!(k in memo)) {
+                var place = dropping.places[key] || host.placeOf(key);
+                memo[k] = host.room && place ? host.room(place, side, dropping.key) : 0;
+            }
+            return memo[k];
+        }
+        /** Côte à côte, chacune garderait-elle au moins la taille minimale d'une brique ? Elles
+         *  s'élargissent s'il y a la place à côté (le panneau entier) ; sinon elles partagent la
+         *  largeur visée, et sous le minimum le côté n'est pas offert (décision du 2026-12-22). */
+        function fitsBeside(s, lv, side, width) {
+            if (!across(side)) return true;
+            if (!s.docked && ((lv.leaf && !(s.levels && s.levels.composed)) || (lv.path && !lv.path.length))) {
+                if (roomOf(s.key, side) > 0) return true;
+            }
+            return !narrows(width / 2);
+        }
+        /** IMBRIQUER dans une brique — de la page (`pinned` vide) ou du panneau épinglé `pinned` —
+         *  sous le pointeur (`dropping.sections`, prises au début du geste : le moteur écarte les
+         *  panneaux pendant le survol). Près d'un bord, la bande se PARTAGE entre les niveaux qui s'y
+         *  rejoignent (`levelAt`) : le cadre (l'épingler), « à côté » (la ligne d'un panneau épinglé),
+         *  une brique mère (`{path}`, une composition de ce côté), la brique elle-même (de ce côté) ;
+         *  hors des bords, au centre, l'imbriquer DANS elle, dessous. */
+        function sectionTarget(x, y, f, dist, pinned) {
             var list = (dropping && dropping.sections) || [];
             for (var i = 0; i < list.length; i++) {
                 var s = list[i], r = s.rect;
-                if (!pointIn(r, x, y) || !r.width || !r.height) continue;
-                var fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
-                var d = { top: fy, bottom: 1 - fy, left: fx, right: 1 - fx }, side = '';
-                Object.keys(d).forEach(function (k) {
-                    if (d[k] < NEST_BORDER && (!side || d[k] < d[side])) side = k;
+                if ((pinned ? s.key !== pinned : !!s.docked) || !pointIn(r, x, y) || !r.width || !r.height) continue;
+                var d = { top: y - r.top, bottom: r.bottom - y, left: x - r.left, right: r.right - x };
+                var best = null;
+                SIDES.forEach(function (side) {
+                    var dim = across(side) ? r.width : r.height, levels = levelsOf(s, side, dist);
+                    var at = levelAt(d[side], dim, levels.length);
+                    if (at < 0) return;
+                    var band = Math.min(dim / 2, Math.max(NEST_BORDER * dim, LEVEL_STRIP * levels.length));
+                    if (!best || d[side] / band < best.ratio) best = { side: side, level: levels[at], ratio: d[side] / band };
                 });
-                var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
+                var lv = best && best.level;
+                if (lv && lv.frame) return edgeTarget(best.side);
+                if (lv && lv.beside) {
+                    var item = frame.querySelector('.wama-dock-row > [data-panel="' + s.key + '"]');
+                    if (item) return besideTarget(s.key, s.docked, best.side === 'left' || best.side === 'top',
+                                                  item.getBoundingClientRect(), f);
+                }
+                var side = lv && !lv.beside ? best.side : '';
+                var whole = lv && lv.path ? lv.rect : r;
+                if (side && !fitsBeside(s, lv, side, whole.width)) side = '';
+                var box = { left: whole.left - f.left, top: whole.top - f.top, width: whole.width, height: whole.height };
+                if (!side) box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
                 if (side === 'top' || side === 'bottom') box.height /= 2;
                 if (side === 'left' || side === 'right') box.width /= 2;
                 if (side === 'bottom') box.top += box.height;
                 if (side === 'right') box.left += box.width;
-                return { kind: 'nest', other: s.key, target: s.id, side: side || 'bottom', page: true,
-                         rect: box, said: side ? 'Imbriquer ' + SIDE_SAID[side] + ' « ' + s.title + ' »'
+                var named = side && lv.path ? lv.names : s.title;
+                var target = side && lv.path ? { path: lv.path } : s.id;
+                return { kind: 'nest', other: s.key, target: target, side: side || 'bottom', page: !s.docked,
+                         rect: box, said: side ? 'Imbriquer ' + SIDE_SAID[side] + ' « ' + named + ' »'
                                                : 'Imbriquer dans « ' + s.title + ' »' };
             }
             return null;
+        }
+        /** Les briques MÈRES dont un bord est aussi celui de la section (`el`, rectangle `r`), côté par
+         *  côté, de la plus extérieure à la plus proche : `{side: [{path, rect, names}]}` — la
+         *  composition (`fillNest`, `data-nest-path`) dont le bord touche le sien, à 3 px près ;
+         *  `composed`, la section est-elle dans une composition ? `outer`, côté par côté, son bord
+         *  est-il celui de son panneau ? Lu au début du geste. */
+        function nestLevels(el, r, sections) {
+            var out = { composed: false, outer: {} };
+            var item = el.closest('[data-panel]'), ir = item ? item.getBoundingClientRect() : null;
+            SIDES.forEach(function (side) {
+                var found = [];
+                // Son bord est-il celui de son panneau (la bande extérieure de la ligne d'un épinglé) ?
+                out.outer[side] = !!ir && Math.abs(ir[side] - r[side]) <= 3;
+                for (var n = el.parentElement; n && !n.dataset.panel; n = n.parentElement) {
+                    if (!n.classList.contains('wama-brick-nest') || n.dataset.nestPath == null) continue;
+                    out.composed = true;
+                    var nr = n.getBoundingClientRect();
+                    if (Math.abs(nr[side] - r[side]) > 3) break;
+                    found.unshift({
+                        path: n.dataset.nestPath ? n.dataset.nestPath.split('.').map(Number) : [],
+                        rect: nr,
+                        names: sections.filter(function (o) { return o.el && n.contains(o.el); })
+                            .map(function (o) { return o.title; }).join(' + '),
+                    });
+                }
+                out[side] = found;
+            });
+            return out;
         }
         // px : l'épaisseur du TRAIT qui montre où l'onglet s'insère.
         var TAB_LINE = 4;
@@ -973,7 +1071,11 @@
         function startDrop(key, fromDock, size) {
             if (layout.frozen || !key) return;
             dropping = { key: key, fromDock: fromDock, target: null, titles: host.titles(key),
-                         sections: host.sections ? host.sections(key) : [], places: {}, seams: [] };
+                         sections: host.sections ? host.sections(key) : [], places: {}, seams: [], rooms: {} };
+            // Les briques mères qui partagent un bord avec chaque section (2026-12-22).
+            dropping.sections.forEach(function (s) {
+                s.levels = s.el ? nestLevels(s.el, s.rect, dropping.sections) : {};
+            });
             // La place de chaque panneau de la page AU DÉBUT du geste : un groupe ou une composition
             // s'y posera.
             dropping.titles.concat(dropping.sections).forEach(function (t) {
@@ -1044,7 +1146,9 @@
                     d.key = host.keyOf(id);
                     // `bring` a pu renommer le panneau visé (un onglet sorti de la tête du groupe) :
                     // on le relit par l'onglet visé.
-                    if (d.target.other) d.target.other = host.keyOf(d.target.tab || d.target.target || d.target.other);
+                    // (Une brique mère visée par son chemin, `{path}`, se relit par son panneau.)
+                    var aimed = typeof d.target.target === 'string' ? d.target.target : '';
+                    if (d.target.other) d.target.other = host.keyOf(d.target.tab || aimed || d.target.other);
                     if (d.target.other !== d.key && host.shownOf(d.key)) settleDrop(d);
                     return true;
                 },
@@ -1226,6 +1330,50 @@
         var root = withSize(node, 1);
         return nestRoot(target == null ? pair(root) : walk(root));
     }
+    /** `moving` posée du côté `side` d'une SOUS-COMPOSITION de `node`, désignée par son chemin
+     *  (`path` : l'index de chaque part depuis la racine — celui que `fillNest` écrit dans
+     *  `data-nest-path`) : la sous-composition et la posée deviennent une composition de deux
+     *  parts, de ce côté, à part égale ; la sous-composition garde sa place chez sa mère (décision
+     *  de Fabien du 2026-12-22 : « placer à l'intérieur d'une brique crée une nouvelle brique
+     *  composée qui la contient en plus de la nouvelle »). Rend la composition, ou null si le
+     *  chemin ne désigne plus rien. Pure. */
+    function nestAt(node, path, moving, side) {
+        var dir = side === 'left' || side === 'right' ? 'columns' : 'rows';
+        var before = side === 'top' || side === 'left', found = true;
+        function walk(part, depth) {
+            var out = {};
+            if (depth === path.length) {
+                var a = withSize(part, 1), b = withSize(moving, 1);
+                out[dir] = before ? [b, a] : [a, b];
+                out.size = weightOf(part);
+                return out;
+            }
+            var kids = part.brick === undefined ? part[nestDir(part)] : null;
+            if (!kids || !(path[depth] >= 0 && path[depth] < kids.length)) { found = false; return part; }
+            out[nestDir(part)] = kids.map(function (c, i) { return i === path[depth] ? walk(c, depth + 1) : c; });
+            out.size = weightOf(part);
+            return out;
+        }
+        var tree = walk(withSize(node, 1), 0);
+        return found ? nestRoot(tree) : null;
+    }
+    /** La part d'un bord qui imbrique, de chaque côté d'une brique (avant le 2026-12-22, le quart de
+     *  la brique, toujours). */
+    var NEST_BORDER = 0.25;
+    /** px : le moins qu'un niveau reçoive de la bande d'un bord partagé. */
+    var LEVEL_STRIP = 16;
+    /** Sur un bord où `count` niveaux se rejoignent — le cadre, une brique mère, …, la brique
+     *  sous le pointeur —, lequel reçoit le lâcher, à `d` px de ce bord dans une brique large (ou
+     *  haute) de `dim` px ? La bande est le quart de la brique, au moins `LEVEL_STRIP` px par
+     *  niveau, jamais plus de la moitié ; elle se PARTAGE en parts égales, la plus extérieure au
+     *  bord (Fabien, 2026-12-22 : « la zone de dépôt de la fille serait déportée de la zone de
+     *  dépôt de la mère, scindée en deux »). Rend l'index du niveau (0, le plus extérieur), ou -1
+     *  hors de la bande. Pure. */
+    function levelAt(d, dim, count) {
+        var band = Math.min(dim / 2, Math.max(NEST_BORDER * dim, LEVEL_STRIP * count));
+        if (!(count > 0) || !(d >= 0) || d >= band) return -1;
+        return Math.min(count - 1, Math.floor(d / (band / count)));
+    }
     /** Monte (`delta` -1) ou descend (+1) la brique `id` parmi ses sœurs. Pure. */
     function nestMove(node, id, delta) {
         function walk(part) {
@@ -1333,17 +1481,20 @@
      *  composition intérieure dans un conteneur de son sens (`wama-brick-nest is-rows|is-columns`),
      *  sans limite de niveaux (`sectionOf(id)` : la section — titre et corps — d'une brique). Une
      *  ancienne pile (`[{id, h}]`) se pose en `rows`. */
-    function fillNest(content, node, sectionOf) {
+    function fillNest(content, node, sectionOf, path) {
         if (Array.isArray(node)) node = nestOfPile(node);
         var dir = nestDir(node);
+        path = path || [];
         content.classList.add('wama-brick-nest', dir === 'rows' ? 'is-rows' : 'is-columns');
-        node[dir].forEach(function (part) {
+        // Son chemin dans la composition : un lâcher sur son bord l'y désigne (`nestAt`).
+        content.dataset.nestPath = path.join('.');
+        node[dir].forEach(function (part, i) {
             var el;
             if (part.brick !== undefined) {
                 el = sectionOf(part.brick);
             } else {
                 el = document.createElement('div');
-                fillNest(el, part, sectionOf);
+                fillNest(el, part, sectionOf, path.concat(i));
             }
             // Son poids dans le sens de sa mère, par une variable que la feuille lit : un style posé
             // en ligne passerait devant la règle d'une brique réduite en bande, qui doit rendre sa
@@ -1360,6 +1511,8 @@
      *    solo(id, at, grid)      une brique posée seule à `at` ;
      *    nest(tree, at, grid)    une composition posée en un panneau à `at` ;
      *    maxRows                 la plus grande hauteur d'un panneau ;
+     *    room(place, side)       les colonnes LIBRES du côté `side` (`left`, `right`) de `place`,
+     *                            sur toute sa hauteur (0 hors d'une grille) — facultatif ;
      *    quietly(fn)             `fn` sans que le moteur le garde comme un geste ;
      *    restacked()             les compositions ont changé : garder, outils, bords.
      *  Rend `{groupOf, treeOf, nest, join, move, detach, dissolveAll}`. */
@@ -1404,13 +1557,32 @@
                 // panneau, chacun gardant sa hauteur — la même règle que le centre d'un panneau
                 // épinglé et que le menu (revérification du 2026-12-21) ; une visée absente ne
                 // perd jamais le panneau posé, déjà retiré du moteur.
+                // Une SOUS-COMPOSITION visée par son chemin (`{path}`, le bord d'une brique mère
+                // dans le panneau, 2026-12-22) : elle et la posée en une composition de ce côté.
+                var path = target && typeof target === 'object' && Array.isArray(target.path) ? target.path : null;
+                var placed = path && path.length ? nestAt(a, path, b, side) : null;
+                if (path) target = null;
                 var rows = side === 'top' || side === 'bottom',
-                    whole = target == null || a.brick !== undefined || nestIds(a).indexOf(target) < 0;
-                var tree = nestPut(a, whole ? null : target, b, side,
-                                   whole && rows ? [ta.at.h, tb.at.h] : null);
+                    whole = !placed && (target == null || a.brick !== undefined || nestIds(a).indexOf(target) < 0);
                 var where = at && at.grid === ta.grid ? at : ta.at;
+                var x = where.x, w = ta.at.w, weights = whole && rows ? [ta.at.h, tb.at.h] : null;
+                // CÔTE À CÔTE, chacune garde sa largeur s'il y a la place à côté — comme l'une sous
+                // l'autre chacune garde sa hauteur ; sinon elles partagent la largeur de la visée
+                // (décision de Fabien du 2026-12-22 : « une limite de largeur, mais seulement s'il
+                // n'y a plus de place à côté, sinon la brique pourrait simplement s'élargir »).
+                // (Un panneau épinglé garde la largeur de sa ligne : la place libre est celle de la page.)
+                if (whole && !rows && host.room && !Docks.edgeOf(layout.docked, own)) {
+                    var gain = Math.min(tb.at.w, host.room({ x: where.x, y: where.y, w: ta.at.w,
+                                                             h: Math.max(ta.at.h, tb.at.h), grid: ta.grid }, side));
+                    if (gain > 0) {
+                        weights = [ta.at.w, tb.at.w];
+                        w = ta.at.w + gain;
+                        if (side === 'left') x -= gain;
+                    }
+                }
+                var tree = placed || nestPut(a, whole ? null : target, b, side, weights);
                 var h = whole && rows ? Math.min(ta.at.h + tb.at.h, host.maxRows) : Math.max(ta.at.h, rows ? 1 : tb.at.h);
-                put(tree, { x: where.x, y: where.y, w: ta.at.w, h: Math.min(h, host.maxRows) }, ta.grid);
+                put(tree, { x: x, y: where.y, w: w, h: Math.min(h, host.maxRows) }, ta.grid);
                 layout.docked = Docks.renamed(layout.docked, own, nestIds(tree)[0]);
             });
         }
@@ -2049,7 +2221,7 @@
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
-        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut,
+        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, levelAt: levelAt,
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,

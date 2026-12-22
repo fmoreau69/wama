@@ -639,9 +639,27 @@
             resetting = true;
             try { fn(); } finally { resetting = was; }
         }
+        /** Les colonnes LIBRES du côté `side` (`left`, `right`) de `place` (`{x, y, w, h, grid}`), sur
+         *  toute sa hauteur — sans compter le panneau `skip` (celui qu'on glisse) : imbriquées côte à
+         *  côte, deux briques y gardent chacune leur largeur (décision de Fabien du 2026-12-22). Rien
+         *  dans la colonne du volet ni hors d'une grille. */
+        function room(place, side, skip) {
+            var g = place && place.grid;
+            if (!g || g === panel || !g.engine) return 0;
+            var columns = g.getColumn(), free = 0, step = side === 'left' ? -1 : 1;
+            var nodes = g.engine.nodes.filter(function (n) {
+                return !(n.el && skip && n.el.dataset.panel === skip)
+                    && n.y < place.y + place.h && n.y + n.h > place.y;
+            });
+            for (var c = side === 'left' ? place.x - 1 : place.x + place.w; c >= 0 && c < columns; c += step) {
+                if (nodes.some(function (n) { return n.x <= c && c < n.x + n.w; })) break;
+                free++;
+            }
+            return free;
+        }
         var stacking = Layout.nests({
             layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,
-            maxRows: MAX_ROWS, quietly: quietly,
+            maxRows: MAX_ROWS, quietly: quietly, room: room,
             restacked: function () {
                 if (onFullGrid()) layout.slots = layoutNow();
                 syncLayoutTools();
@@ -711,7 +729,7 @@
                 if (layout.tabs[own] || layout.tabs[other]) return;
                 stacking.nest(own, other, target == null ? null : target, side, at);
             },
-            sections: pageSections,
+            sections: pageSections, room: room,
             moveTo: moveTo,
             seams: seamTargets, insert: insertAt,
             keyOf: function (id) { return groupOf(id) || id; },
@@ -1025,22 +1043,28 @@
             return out;
         }
         /** Les SECTIONS des panneaux de la page où le panneau `key` peut s'IMBRIQUER (marche 4,
-         *  2026-12-21) : `[{key, id, rect}]` — chaque brique d'un panneau seul ou composé, au début
-         *  du geste, avec son titre. Hors du panneau `key`, d'un panneau épinglé (ses cibles sont celles des bords),
-         *  d'un groupe d'onglets (superposer n'est pas imbriquer), d'un panneau caché, retiré, ou qui
-         *  refuse d'en recevoir un autre ; rien si `key` lui-même ne se laisse pas imbriquer. */
+         *  2026-12-21) : `[{key, id, title, rect, el, docked}]` — chaque brique d'un panneau seul ou
+         *  composé, de la page ou épinglé (`docked`, son bord, depuis le 2026-12-22), au début du
+         *  geste, avec son titre et sa section (`el` : l'interface y lit ses briques mères). Hors du
+         *  panneau `key`, d'un groupe d'onglets (superposer n'est pas imbriquer), d'un panneau caché,
+         *  retiré, ou qui refuse d'en recevoir un autre ; rien si `key` lui-même ne se laisse pas
+         *  imbriquer. */
         function pageSections(key) {
             var out = [];
             if (!key || layout.tabs[key] || !lets(key, 'nest')) return out;
             containers().forEach(function (other) {
                 var el = containerEl(other);
-                if (other === key || layout.tabs[other] || pins.docked(other) || hiddenPlaces[other] || el.hidden
+                if (other === key || layout.tabs[other] || hiddenPlaces[other] || el.hidden
                     || !shownOf(other) || el.classList.contains('ui-draggable-dragging')
                     || !lets(other, 'nest')) return;
+                // Un panneau ÉPINGLÉ aussi (2026-12-22) : ses briques offrent la même grammaire,
+                // `docked` dit son bord (la bande extérieure de sa ligne pose à côté).
+                var docked = pins.docked(other) ? (el.dataset.docked || '') : '';
                 membersOf(other).forEach(function (id) {
                     var section = frames[id].section;
                     if (section.hidden || isRemoved(id)) return;
-                    out.push({ key: other, id: id, title: titleOf(id), rect: section.getBoundingClientRect() });
+                    out.push({ key: other, id: id, title: titleOf(id), rect: section.getBoundingClientRect(),
+                               el: section, docked: docked });
                 });
             });
             return out;

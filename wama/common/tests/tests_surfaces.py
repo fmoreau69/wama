@@ -970,17 +970,25 @@ class SurfaceLayoutTest(TestCase):
                         'Docks.put(layout.docked, d.key, t.edge))', 'Docks.without(layout.docked, d.key)'):
             self.assertIn(gesture, drop)
         target = common.split('function dropTarget(x, y, key)', 1)[1].split('\n        }\n', 1)[0]
-        for kind in ("kind: 'edge'", "kind: 'nest'", 'EDGE_ZONE', 'EDGE_FIRST', 'Imbriquer dans',
-                     # marche 4 : inside a brick of the page, after the edge zone (which keeps its
-                     # place over the page, as before)
-                     'if (near) return edgeTarget();\n            return sectionTarget(x, y, f);'):
+        self.assertIn("return { kind: 'edge', edge: edge,", common.split('function edgeTarget(edge)', 1)[1][:200])
+        for kind in ("kind: 'nest'", 'EDGE_ZONE', 'EDGE_FIRST', 'Imbriquer dans',
+                     # marche 4 : a brick of the page before the edge zone, which is one level of
+                     # its border band there (2026-12-22) and keeps its whole width in the void ;
+                     # a pinned panel's bricks offer the same grammar
+                     'return sectionTarget(x, y, f, dist, null) || (near ? edgeTarget(near) : null);',
+                     'var inner = sectionTarget(x, y, f, dist, other);'):
             self.assertIn(kind, target)
-        inside = common.split('function sectionTarget(x, y, f)', 1)[1].split('\n        }\n', 1)[0]
+        inside = common.split('function sectionTarget(x, y, f, dist, pinned)', 1)[1].split('\n        }\n', 1)[0]
         for rule in ('var list = (dropping && dropping.sections) || [];',
-                     "if (d[k] < NEST_BORDER && (!side || d[k] < d[side])) side = k;",
-                     "return { kind: 'nest', other: s.key, target: s.id, side: side || 'bottom', page: true,"):
+                     # the band of a shared border, split by level (`levelAt`), the outermost first
+                     'var at = levelAt(d[side], dim, levels.length);',
+                     'if (lv && lv.frame) return edgeTarget(best.side);',
+                     # side by side under the least width of a brick, the side is not offered
+                     "if (side && !fitsBeside(s, lv, side, whole.width)) side = '';",
+                     "return { kind: 'nest', other: s.key, target: target, side: side || 'bottom', page: !s.docked,"):
             self.assertIn(rule, inside)
-        self.assertIn('sections: host.sections ? host.sections(key) : [], places: {}, seams: [] };', common)
+        self.assertIn('sections: host.sections ? host.sections(key) : [], places: {}, seams: [], rooms: {} };', common)
+        self.assertIn('s.levels = s.el ? nestLevels(s.el, s.rect, dropping.sections) : {};', common)
         # the old word for a nest is gone ; the centre is no longer a no-op
         for gone in ("kind: 'stack'", 'Empiler', "kind: 'none'"):
             self.assertNotIn(gone, target)
@@ -992,7 +1000,9 @@ class SurfaceLayoutTest(TestCase):
         # which sections a panel may nest into
         self.assertIn('if (layout.tabs[own] || layout.tabs[other]) return;\n'
                       '                stacking.nest(own, other, target == null ? null : target, side, at);', engine)
-        self.assertIn('            sections: pageSections,', engine)
+        self.assertIn('            sections: pageSections, room: room,', engine)
+        # the free room beside a panel, for the composed brick (side by side, each keeps its width)
+        self.assertIn('maxRows: MAX_ROWS, quietly: quietly, room: room,', engine)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
@@ -1208,6 +1218,19 @@ class SurfaceLayoutTest(TestCase):
                                          {a: 1, b: 1, c: 1}),
                 floor: L.nestRoot({rows: [{brick: "a", size: 1},
                                           {rows: [{brick: "b", size: 1}, {brick: "c", size: 10000}], size: 0.0001}]}),
+                // 2026-12-22 : a mother brick aimed at by its path (its border shared with a daughter)
+                mother: L.nestAt({rows: [{brick: "a", size: 1},
+                                         {columns: [{brick: "b", size: 1}, {brick: "c", size: 1}], size: 2}]},
+                                 [1], {brick: "d", size: 1}, "right"),
+                motherAcross: L.nestAt({rows: [{brick: "a", size: 1},
+                                               {columns: [{brick: "b", size: 1}, {brick: "c", size: 1}], size: 2}]},
+                                       [1], {brick: "d", size: 1}, "bottom"),
+                stale: L.nestAt({rows: [{brick: "a"}, {brick: "b"}]}, [5], {brick: "d"}, "right"),
+                // the band of a shared border, split by level, the outermost at the border
+                levels: [L.levelAt(5, 400, 1), L.levelAt(99, 400, 1), L.levelAt(100, 400, 1),
+                         L.levelAt(10, 400, 2), L.levelAt(60, 400, 2), L.levelAt(40, 400, 3),
+                         L.levelAt(90, 400, 3), L.levelAt(30, 100, 3), L.levelAt(47, 100, 3),
+                         L.levelAt(-1, 400, 2)],
             });"""))
         self.assertEqual({'rows': [{'brick': 'a', 'size': 1},
                                    {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1}]},
@@ -1238,6 +1261,19 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual({'b': {'rows': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}]}}, got['unreadable'])
         self.assertEqual({'rows': [{'brick': 'a', 'size': 1}, {'brick': 'b', 'size': 0.0001},
                                    {'brick': 'c', 'size': 0.0001}]}, got['floor'])
+        # (2026-12-22) the border of a MOTHER brick: along its own direction the new brick joins its
+        # daughters at that end ; across it, the mother and the new brick become a composition there,
+        # the mother keeping its place in hers ; a path that no longer names anything gives nothing
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 1},
+                                   {'columns': [{'brick': 'b', 'size': 0.5}, {'brick': 'c', 'size': 0.5},
+                                                {'brick': 'd', 'size': 1}], 'size': 2}]}, got['mother'])
+        self.assertEqual({'rows': [{'brick': 'a', 'size': 1},
+                                   {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1},
+                                   {'brick': 'd', 'size': 1}]}, got['motherAcross'])
+        self.assertIsNone(got['stale'])
+        # one level: the quarter of the brick ; two: halves, the outermost at the border ; three
+        # levels on a narrow brick: at least 16 px each, never more than half the brick
+        self.assertEqual([0, 0, -1, 0, 1, 1, 2, 1, 2, -1], got['levels'])
         # the engines read the composition — or the tab group, 2026-12-21 — a brick is in from the
         # interface, never their own loop
         self.assertIn('function groupOf(id) { return Layout.groupOf(layout.nests, id) || '

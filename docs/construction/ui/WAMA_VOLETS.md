@@ -3612,35 +3612,53 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       **16/16** (trois gestes neufs : bord intérieur droit d'une brique → côte à côte ; son centre →
       dessous ; zone du bord haut → épinglée), et la contre-épreuve (la palette réduite à la case
       visée, `page.route`) ROUGE sur les trois.
-    - ⏳ **Q2, ouverte — le bord intérieur d'une brique collée au cadre.** Deux cibles se recouvrent :
-      la zone du bord du cadre (56 px le long de chaque bord de la zone centrale, `EDGE_ZONE` :
-      épingler à ce bord de la fenêtre) et le bord intérieur de la brique (le quart de sa largeur ou
-      de sa hauteur, `NEST_BORDER` : imbriquer de ce côté). Le cadre passe avant (`dropTarget` :
-      `if (near) return edgeTarget()` avant `sectionTarget`) : de ce côté, le bord intérieur ne
-      s'atteint qu'au-delà de 56 px, et plus du tout sous 224 px de large (25 % de 224 = 56).
-      Proposition : au-dessus d'une brique, le cadre ne garde que sa bande étroite (`EDGE_FIRST`,
-      16 px, qui existe déjà) ; ses 56 px ne valent que dans le vide. Fabien (2026-12-22) propose
-      aussi une limite de largeur « seulement s'il n'y a plus de place à côté, sinon la brique
-      pourrait simplement s'élargir » — ce qui répond à une autre asymétrie, réelle : imbriquée
-      l'une sous l'autre, chacune garde sa hauteur (le panneau prend leur somme) ; côte à côte, elles
-      se PARTAGENT la largeur de la visée (`nest` : `w: ta.at.w`, poids 1/1). Règle symétrique
-      proposée : côte à côte, chacune garde sa largeur si la place libre à côté le permet ; sinon
-      elles se partagent, et sous la largeur minimale d'une brique le côté n'est pas offert.
-      Décision de Fabien attendue.
-    - ⏳ **Q3, ouverte — un panneau ÉPINGLÉ composé.** Aujourd'hui, sur un panneau épinglé : ses
-      côtés (30 % de chaque bout, dans le sens de sa ligne) posent un panneau À CÔTÉ, dans la même
-      ligne (prouvé, « glisser à côté » de `common.surface_stack`) ; son centre l'imbrique, dessous,
-      sous TOUT le panneau. Ce qui manque : viser une brique DANS la composition épinglée par son bord
-      intérieur, comme dans la page (`pageSections` écarte les panneaux épinglés). Proposition, pour
-      la même grammaire partout : la bande extérieure d'un panneau épinglé → à côté, dans sa ligne ;
-      à l'intérieur, chaque brique offre ses bords intérieurs et son centre. Décision de Fabien attendue.
-    - ⏳ relevés à la revérification du 2026-12-21 (relecteur à contexte neuf), non tranchés :
-      un groupe d'onglets ne reçoit pas d'imbrication (`pageSections` l'écarte : « superposer
-      n'est pas imbriquer ») ; une brique ne remonte pas d'une sous-composition au niveau de sa mère sans être détachée ; des
-      noms d'avant restent dans le code (`stacking`, `restacked`, `openStackMenu`,
-      `.wama-brick-stack-shell`, `check_surface_stack`) — une passe `/renommage-api` ; une
-      sous-composition dont toutes les briques sont réduites en bande garde son poids (la règle
-      `flex: 0 0 auto` d'une section réduite est couverte par le `flexGrow` posé par le moteur).
+    - ✅ **Q2 et Q3 TRANCHÉES par Fabien le 2026-12-22, livrées le jour même** — trois règles :
+      - **(B) la bande d'un bord commun se PARTAGE par niveau** (sa proposition 1 : « la zone de dépôt
+        de la fille serait déportée de la zone de dépôt de la mère, scindée en deux ») : là où se
+        rejoignent sur un même bord le cadre (sa zone de 56 px), une brique mère, la brique sous le
+        pointeur — et, dans un panneau épinglé, sa ligne —, la bande (le quart de la brique, au moins
+        16 px par niveau, jamais plus de la moitié) se coupe en parts égales, la plus EXTÉRIEURE au
+        bord (`levelAt`, `levelsOf`, `nestLevels` de `wama-layout.js`) ; la brique mère se vise par
+        son chemin dans la composition (`fillNest` écrit `data-nest-path`, `nestAt` y pose la
+        brique). Au-dessus d'une brique, la zone du cadre n'est plus qu'un niveau ; dans le vide, elle
+        garde ses 56 px. Pas de modale (Fabien) : seule la cible active s'allume, et la pastille
+        nomme la brique qui reçoit (« Imbriquer en dessous de « A + B » »).
+      - **(A) côte à côte, chacune garde sa largeur s'il y a la place à côté** (« une limite de
+        largeur, mais seulement s'il n'y a plus de place à côté, sinon la brique pourrait simplement
+        s'élargir ») : la brique composée prend les colonnes libres du côté visé (`room` du moteur,
+        `nests().nest`), les poids suivant les largeurs ; sans place, elles se partagent la largeur,
+        et sous la taille minimale d'une brique (`MIN_SIZE`, 69 px) le côté n'est pas offert
+        (`fitsBeside`). Au panneau entier seulement : plus profond dans une composition, la part se
+        partage. Un panneau épinglé garde la largeur de sa ligne.
+      - **(C) un panneau épinglé offre la même grammaire** : ses briques entrent dans les cibles
+        (`pageSections` ne les écarte plus, `docked` dit leur bord) ; la part extérieure du bord, dans
+        le sens de sa ligne, pose À CÔTÉ ; à l'intérieur, bords et centre de chaque brique. ⚠ Ce
+        qui a changé pour deux gestes prouvés : « à côté » se vise dans la part extérieure (un
+        huitième de la largeur sur une brique composée épinglée, 30 % avant) ; le centre d'un panneau
+        épinglé composé imbrique dans la brique visée, non plus sous tout le panneau.
+      Prouvé : `tests_surfaces.SurfaceLayoutTest` 23/23 (`nestAt`, `levelAt` en V8) ; au navigateur,
+      `common.surface_stack` **32/32** (largeur gardée, poids `[36, 12]` ; à côté d'une ligne
+      épinglée par sa part extérieure ; bord intérieur d'une brique épinglée ; centre d'une brique
+      épinglée) et `common.surface_palette` **18/18** (bande partagée : tout au bord, sous la brique
+      composée ; plus haut, sous la brique fille seule).
+    - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
+      - **déplacer une brique fille d'un niveau** (« ça me semble nécessaire ») : sortie par son
+        titre, avec la même grammaire — la bande de sa mère la remonte, l'intérieur d'une sœur la
+        descend ;
+      - **un groupe d'onglets reçoit des briques imbriquées** (« une brique d'onglet doit pouvoir
+        comporter des sous-briques, sinon ça ne sert à rien » — pensé pour les pages d'édition et de
+        preview par sous-process) : `pageSections` et l'hôte `nest` du moteur l'écartent encore ;
+      - **une sous-composition dont toutes les briques sont réduites** se réduit à leurs titres,
+        toujours visibles (« par clarté et lisibilité ») ;
+      - **le défilement côte à côte** (question de Fabien) : la brique au long contenu défile en
+        elle-même, la courte reste visible — la règle de NATURE (4.2b) ;
+      - les noms d'avant (`stacking`, `restacked`, `openStackMenu`, `.wama-brick-stack-shell`,
+        `check_surface_stack`) : une passe `/renommage-api` (accord de Fabien) ; les outils de
+        l'assistant pour les gestes (accord) ;
+      - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
+    - ⏳ **Relevé le 2026-12-22, non tranché** : un panneau du VOLET (`settings`, zone `panel`)
+      glissé sur une brique de la page n'arrive pas au lâcher commun (`settleDrop` jamais appelé,
+      trace du scénario) — le glisser d'une grille à l'autre ; non mesuré plus avant.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 
