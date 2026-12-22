@@ -81,7 +81,8 @@
      * FICHIERS DES DOSSIERS CONNECTÉS (2026-12-22, Fabien : « la copie est surtout utile au moment d'un
      * partage » — par cette modale, sans encombrer la card). Un fichier de dossier connecté est POINTÉ
      * (`MEDIA_STORAGE_TIERING §8.8.1`) : le destinataire le lit par WAMA tant que le dossier du
-     * propriétaire est connecté. La case le COPIE dans WAMA avant de partager. Rendue seulement quand
+     * propriétaire est connecté. La case le COPIE dans WAMA : chaque fichier doit se lire avant que le
+     * partage se fasse, la copie part ensuite en tâche de fond (`copiedNote`). Rendue seulement quand
      * l'élément en a (`connected`, compté par le serveur) ; lue par les DEUX gestes de partage.
      */
     function connectedBlock(connected) {
@@ -105,12 +106,18 @@
         return fields;
     }
 
-    /** Copiés : la proposition n'a plus d'objet — elle disparaît, le compte-rendu le dit. */
+    /**
+     * Copie lancée : elle se fait en tâche de fond (décision de Fabien du 2026-12-22 — un lot de
+     * plusieurs Go ne tient pas une requête), le propriétaire est prévenu à la fin dans WAMA. La
+     * proposition n'a plus d'objet : elle disparaît, le compte-rendu le dit. Un refus ne copie rien.
+     */
     function copiedNote(enveloppe, res) {
-        if (!res || !res.copied) return '';
+        if (!res || !res.copying) return '';
         var block = enveloppe.querySelector('[data-connected]');
         if (block) block.remove();
-        return ' — ' + res.copied + ' fichier' + (res.copied > 1 ? 's copiés' : ' copié') + ' dans WAMA';
+        var n = res.copying;
+        return ' — copie dans WAMA de ' + (n > 1 ? n + ' fichiers lancée' : '1 fichier lancée')
+            + ' : vous serez prévenu à la fin';
     }
 
     /**
@@ -322,13 +329,11 @@
                                     'beforebegin', consentBlock(res.statement || res.reason));
                                 refletter();
                             }
-                            dire('Validez le consentement pour partager — ou annulez.'
-                                + copiedNote(enveloppe, res), 'warning');
+                            dire('Validez le consentement pour partager — ou annulez.', 'warning');
                             return;
                         }
                         if (!res || res.ok === false) {
-                            dire('Partage impossible — ' + ((res && res.reason) || 'refusé')
-                                + copiedNote(enveloppe, res), 'error');
+                            dire('Partage impossible — ' + ((res && res.reason) || 'refusé'), 'error');
                             return;
                         }
                         modale.hide();
@@ -419,8 +424,6 @@
             if (consent) fields.consent = '1';
             postShare(surface, pk, nature, copyFields(enveloppe, fields)).then(function (res) {
                 if (res && res.consent_required && global.WamaApp && WamaApp.ask) {
-                    var copiedFirst = copiedNote(enveloppe, res);
-                    if (copiedFirst) dire(copiedFirst.replace(/^ — /, ''), 'info');
                     WamaApp.ask({ text: res.statement || res.reason, okLabel: 'Partager', danger: false,
                                   option: { label: 'Je valide ce consentement', checked: false } })
                         .then(function (a) {
@@ -430,8 +433,7 @@
                     return;
                 }
                 if (!res || res.ok === false) {
-                    dire('Partage impossible — ' + ((res && res.reason) || 'refusé')
-                        + copiedNote(enveloppe, res), 'error');
+                    dire('Partage impossible — ' + ((res && res.reason) || 'refusé'), 'error');
                     return;
                 }
                 input.value = '';

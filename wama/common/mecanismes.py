@@ -1519,8 +1519,11 @@ MECHANISMS = (
               "fichiers ôte seul (`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; une card "
               "partagée n'est plus allégée (`sharing.is_shared`) ; un plafond réglable "
               "fait copier les petits (`accounts.limits`, `mount_copy_mb`). Au PARTAGE (2026-12-22), "
-              "la modale propose de copier dans WAMA ce que l'élément ne lit que dans un dossier "
-              "connecté (`held_in_folder`, `bring_into_wama`, lus par `sharing`)",
+              "la modale (et l'outil `share_item` de l'assistant) propose de copier dans WAMA ce que "
+              "l'élément ne lit que dans un dossier connecté (`held_in_folder`, `require_readable` "
+              "avant de partager, puis `bring_into_wama` en tâche de fond `common.copy_connected_inputs`, "
+              "lus par `sharing`) ; la médiathèque, qui garde ses fichiers en local, COPIE un tel "
+              "fichier (`add_file_to_library`)",
               'wama/common/services/light_inputs.py',
               'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/utils/media_storage.py',),

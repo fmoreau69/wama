@@ -1542,8 +1542,12 @@ def add_to_media_library(user, file_path: str, asset_type: str,
     The role (`asset_type`) is always provided, never guessed — ask the user if unsure.
     Valid roles: voice, audio_music, audio_sfx, image, video, document, avatar, object3d.
 
+    A file of the user's WAMA space is MOVED into the library (the items that used it follow); a
+    file of a connected folder (`mounts/<id>/…`, or the input an item reads there) is COPIED and
+    stays in the folder — the library keeps its files in WAMA, never in a remote folder.
+
     Args:
-        file_path:   MEDIA_ROOT-relative path of the file to register.
+        file_path:   MEDIA_ROOT-relative path of the file to register, or `mounts/<id>/…`.
         asset_type:  One of the valid roles above (validated against its allowed extensions).
         name:        Asset display name (defaults to the file name).
         description: Optional description.
@@ -1553,17 +1557,10 @@ def add_to_media_library(user, file_path: str, asset_type: str,
     """
     if refusal := _signed_in_refusal(user, "Médiathèque"):
         return refusal
-    # ⚠ Le geste DÉPLACE (D24) un fichier de l'ARBRE de l'utilisateur (`add_file_to_library`).
-    # Un dossier CONNECTÉ n'en fait pas partie : le déplacer retirerait le fichier du NAS ou du
-    # nuage. `_resolve_user_path` l'accepte en LECTURE depuis le 2026-10-11 — d'où ce refus.
-    # L'entrée qu'une card déposée relit dans ce dossier (`light_inputs`) y est de même : l'adresse est de
-    # WAMA, le fichier est à l'utilisateur.
-    from wama.common.services.light_inputs import designation
-    from wama.common.services.user_files import is_mount_path
-    if is_mount_path(file_path) or designation(file_path, user):
-        return {'error': "Un fichier de dossier connecté ne se range pas directement en "
-                         "médiathèque : ce geste DÉPLACE le fichier, il quitterait le dossier "
-                         "connecté. Il peut en revanche être envoyé vers une app (copié à l'entrée)."}
+    # Le geste DÉPLACE (D24) un fichier de l'ARBRE de l'utilisateur (`add_file_to_library`). Un fichier
+    # de dossier CONNECTÉ — désigné `mounts/<id>/…`, ou l'entrée qu'une card relit dans ce dossier
+    # (`light_inputs`, que `resolve_media_file` lit là) — y est COPIÉ, jamais déplacé : la médiathèque
+    # garde ses fichiers en local, jamais en distant (décision de Fabien du 2026-12-22).
     src, err = _resolve_user_path(user, file_path)
     if err:
         return err
@@ -8382,7 +8379,8 @@ def list_my_shares(user) -> dict:
     THEIR answer is answered with decide_pending (list_pending_decisions gives its kind and id).
 
     Use it for "what have I shared?", "who can see my work?", "what did others share with me?".
-    Removing a share is done on the page itself (`open_page('Mes partages')`).
+    To share an item or a batch, or take its scope back ('private'), call share_item; removing a
+    person is done on the page itself (`open_page('Mes partages')`).
 
     Returns:
         {"shared": [...], "received": [...], "incoming_requests": [...],
@@ -8397,6 +8395,73 @@ def list_my_shares(user) -> dict:
     return json_safe({'shared': overview['shared'], 'received': overview['received'],
                       'incoming_requests': overview['incoming'],
                       'outgoing_requests': overview['outgoing']})
+
+
+@tool_effect(WRITE, approval='Partager un élément',
+             when=lambda args, user: bool(args.get('scope') or args.get('person')))
+def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
+               batch: bool = False, copy_connected: bool = False, consent: bool = False) -> dict:
+    """
+    SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
+    scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
+    user approves each share.
+
+    Called with neither `scope` nor `person`, it only READS what can be offered: the scopes, the
+    current state, and `connected` — the files the item only reads in the user's connected folders.
+    When `connected.count` > 0, ask the user whether to COPY them into WAMA with the share
+    (`copy_connected=true`): otherwise the people it is shared with read them through WAMA only
+    while that folder stays connected. The copy runs in the background; the user is told when done.
+    An item that shows a person needs their consent: on `consent_required`, show the `statement`
+    to the user, and call again with `consent=true` only once they validated it.
+
+    Args:
+        app:            app id of the item (a domain key such as 'enhancer.audio' too).
+        pk:             item id, or batch id with `batch=true`.
+        scope:          'private', 'public', 'unit:<id>' or 'project:<id>' — one of `scopes`.
+        person:         username or e-mail of ONE person to share with (instead of a scope).
+        mode:           what that person may do — 'read' (default), or a mode `modes` offers.
+        batch:          share the whole batch `pk` (its items with it).
+        copy_connected: copy into WAMA the files read in the user's connected folders.
+        consent:        the user validated the consent statement of an item that shows a person.
+
+    Returns:
+        {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
+        {"app","id","batch","ok", "libelle", "copying": files being copied, "persons"?} once shared;
+        {"error", "consent_required"?, "statement"?} otherwise.
+    """
+    from wama.common.utils.app_modes import surface_routes
+    base, _prefix = surface_routes(app)
+    if refusal := _refus_app(user, base):
+        return refusal
+    nature = 'lot' if batch else 'element'
+    head = {'app': app, 'id': pk, 'batch': bool(batch)}
+    if not (scope or person):
+        failure, payload = _page_view(user, 'common:api_partage', 'Partage', args=[app, nature, pk],
+                                      method='get')
+        if failure:
+            return failure
+        from wama.common.services.sharing import scope_choices, shareable_model
+        return {**head, 'label': payload.get('label'), 'state': payload.get('etat'),
+                'scopes': scope_choices(user, shareable_model(app)), 'modes': payload.get('modes'),
+                'connected': payload.get('connected')}
+    data = {'person': person, 'mode': mode or 'read'} if person else {}
+    if not person:
+        kind, _sep, ident = str(scope).partition(':')
+        data['visibility'] = kind
+        if ident:
+            data['org_unit_id' if kind == 'unit' else 'project_id'] = ident
+    if copy_connected:
+        data['copy_connected'] = '1'
+    if consent:
+        data['consent'] = '1'
+    failure, payload = _page_view(user, 'common:api_partage', 'Partage', args=[app, nature, pk], data=data)
+    if (payload or {}).get('consent_required'):
+        return {'error': payload.get('reason') or 'Consentement à valider.', 'consent_required': True,
+                'statement': payload.get('statement'),
+                'hint': "Show the statement to the user; call again with consent=true once validated."}
+    if failure:
+        return failure
+    return {**head, **{k: v for k, v in payload.items() if k != 'etat'}}
 
 
 @tool_effect(READ)
@@ -8758,6 +8823,9 @@ TOOL_REGISTRY = {
     'cancel_scheduled_action': cancel_scheduled_action,
     'list_my_notifications': list_my_notifications,
     'list_my_shares':        list_my_shares,
+    # « Partager… » d'une card ou d'un lot (2026-12-22) : la vue de la modale, copie des fichiers de
+    # dossier connecté comprise — transverse, gardé dans son corps (`_refus_app`).
+    'share_item':            share_item,
     'list_my_rag':           list_my_rag,
     # …et le texte d'UN document (2026-12-02), celui que « Depuis mon RAG » joint à une card.
     'read_rag_document':     read_rag_document,
@@ -11284,6 +11352,8 @@ ROUTE_TOOLS = {
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',
     'common:api_card_versions_compare': 'compare_item_versions',
+    # « Partager… » of an item or a batch (2026-12-22) : the tool posts the modal's view.
+    'common:api_partage': 'share_item',
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
     'common:api_card_versions_switch': 'set_item_versions',     # both : `revisions.set_versions`
     'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`

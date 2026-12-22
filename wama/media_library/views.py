@@ -378,7 +378,8 @@ def api_upload(request):
     (`asset_type`), jamais devinée ; le nom est facultatif — celui du fichier par défaut, il se
     corrige ensuite (« on ajoute, puis on règle », comme une card de file). Le geste est LA brique
     `services.add_file_to_library` (2026-09-29) : un fichier désigné est DÉPLACÉ dans la
-    médiathèque (D24), ce qui n'a de sens que pour un fichier de l'espace de l'utilisateur."""
+    médiathèque (D24), ce qui n'a de sens que pour un fichier de l'espace de l'utilisateur ; un
+    fichier de dossier connecté (`mounts/<id>/…`) y est COPIÉ (2026-12-22)."""
     from wama.common.utils.media_paths import (OutsideMediaRoot, designation_field, in_user_home,
                                                resolve_under_media_root)
     from .services import LibraryAddRefused, add_file_to_library
@@ -388,7 +389,14 @@ def api_upload(request):
     uploaded = request.FILES.get('file')
     source = None
     designated = request.POST.get(designation_field('file'), '').strip()
-    if uploaded is None and designated:
+    from wama.common.services.user_files import is_mount_path, mounted_file
+    if uploaded is None and designated and is_mount_path(designated):
+        # Un fichier de dossier CONNECTÉ, lu à la règle du gestionnaire (son montage, à ce compte) : il est
+        # COPIÉ dans la médiathèque, qui garde ses fichiers en local (décision de Fabien du 2026-12-22).
+        source = mounted_file(designated, user)
+        if source is None:
+            return JsonResponse({'error': 'Fichier introuvable'}, status=400)
+    elif uploaded is None and designated:
         try:
             source, rel = resolve_under_media_root(designated)
         except (OutsideMediaRoot, FileNotFoundError):

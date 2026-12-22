@@ -136,7 +136,8 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: 115 → 97 the same day : the 18 routes only a page's script calls leave the count
 #: (`tool_api.PAGE_ONLY_ROUTES`, Fabien : « si elles n'ont d'intérêt qu'en coulisse »).
 #: Three of them had NO caller at all : retired the same evening (R307), 15 left — unchanged.
-ROUTES_WITHOUT_TOOL_BUDGET = 97
+#: 97 → 96 on 2026-12-22 : « Partager… » of an item or a batch (`common:api_partage` → `share_item`).
+ROUTES_WITHOUT_TOOL_BUDGET = 96
 
 
 def factory_gestures(path: str, function: str) -> set:

@@ -255,11 +255,20 @@ class EveryReaderStillFindsTheInputTest(LightInputCase):
         self.assertNotEqual(self.rel, self.card.melody_reference.name)
         self.assertEqual(str(self.source), light_inputs.read_path(self.card.melody_reference.name))
 
-    def test_the_gestures_that_move_a_file_leave_the_one_of_the_user(self):
+    def test_the_media_library_copies_it_and_leaves_the_one_of_the_user(self):
+        """2026-12-22 (decision of Fabien: the media library keeps its files in WAMA, never in a remote
+        folder) — the input a card reads in the folder is COPIED into the library, never moved."""
+        from wama.media_library.models import UserAsset
         from wama.tool_api import add_to_media_library
         self._place()
-        self.assertIn('dossier connecté', add_to_media_library(self.user, self.rel, 'audio_music')['error'])
+        added = add_to_media_library(self.user, self.rel, 'audio_music')
+        kept = self.media / UserAsset.objects.get(pk=added['id']).file.name
+        self.assertEqual((False, self.SOUND), (kept.is_symlink(), kept.read_bytes()))
+        self.assertTrue(kept.name.startswith('song'), kept)
         self.assertEqual(self.SOUND, self.source.read_bytes())
+        self.card.refresh_from_db()
+        self.assertEqual(str(self.source), light_inputs.read_path(self.card.melody_reference.name),
+                         'the card still reads it in the folder')
 
     def test_the_pulse_of_the_song_is_read_there(self):
         from wama.common import surface_views
@@ -446,43 +455,113 @@ class AConnectedFileIsPointedTest(LightInputCase):
         self.assertFalse(light_inputs.name_taken(rel))
         self.assertTrue(self.source.exists())
 
+    def _share(self, url, data, *, run=True):
+        """POST the share; the copy the modal asked for is QUEUED once the request is written
+        (`sharing.launch_connected_copy`) — `run` plays the queued task, as the worker would.
+        Returns `(answer, the queued calls)`."""
+        from wama.common.services.sharing import copy_in_background
+        queued = []
+        with mock.patch('wama.common.tasks.copy_connected_inputs_task.delay',
+                        side_effect=lambda *args: queued.append(args)), \
+                self.captureOnCommitCallbacks(execute=True):
+            answer = self.client.post(url, data)
+        if run:
+            for args in queued:
+                copy_in_background(*args)
+        return answer, queued
+
     def test_the_share_modal_offers_the_copy_and_copies_only_when_asked(self):
         """2026-12-22 (Fabien : « la copie est surtout utile au moment d'un partage ») — the share modal
-        counts what the share would leave in the owner's folders; the copy is made only when ticked,
-        BEFORE sharing, and a file that cannot be read refuses the share."""
+        counts what the share would leave in the owner's folders; the copy is made only when ticked, in
+        the BACKGROUND once the share is made (decision of Fabien, the same day), and a file that cannot
+        be read refuses the share before anything changes."""
         from django.urls import reverse
+
+        from wama.common.models import Notification
         self.client.force_login(self.user, backend=BACKEND)
         card, rel, link = self._pointed()
         url = reverse('common:api_partage', args=['composer', 'element', card.pk])
         self.assertEqual({'count': 1, 'bytes': len(self.SOUND)}, self.client.get(url).json()['connected'])
-        shared = self.client.post(url, {'visibility': 'public'}).json()
-        self.assertEqual((True, 0, True), (shared['ok'], shared['copied'], link.is_symlink()),
+        shared, queued = self._share(url, {'visibility': 'public'})
+        self.assertEqual((True, 0, [], True),
+                         (shared.json()['ok'], shared.json()['copying'], queued, link.is_symlink()),
                          'not ticked: the file stays pointed')
         away = self.source.rename(self.source.with_name('away.wav'))
-        refused = self.client.post(url, {'visibility': 'private', 'copy_connected': '1'})
+        refused, queued = self._share(url, {'visibility': 'private', 'copy_connected': '1'})
         card.refresh_from_db()
-        self.assertEqual((400, 'public'), (refused.status_code, card.visibility),
-                         'an unreadable file refuses the share: nothing changes')
+        self.assertEqual((400, 'public', []), (refused.status_code, card.visibility, queued),
+                         'an unreadable file refuses the share: nothing changes, nothing queued')
         self.assertIn('joignable', refused.json()['reason'])
         away.rename(self.source)
-        copied = self.client.post(url, {'visibility': 'public', 'copy_connected': '1'}).json()
-        self.assertEqual((True, 1), (copied['ok'], copied['copied']))
+        asked, queued = self._share(url, {'visibility': 'public', 'copy_connected': '1'}, run=False)
+        self.assertEqual((True, 1, True), (asked.json()['ok'], asked.json()['copying'], link.is_symlink()),
+                         'the answer comes before the copy')
+        self.assertEqual([('composer', 'element', card.pk, self.user.pk)], queued)
+        from wama.common.services.sharing import copy_in_background
+        self.assertEqual({'copied': 1, 'error': ''}, copy_in_background(*queued[0]))
         self.assertEqual((False, self.SOUND), (link.is_symlink(), link.read_bytes()))
         self.assertFalse(light_inputs.name_taken(rel))
+        self.assertTrue(Notification.objects.filter(recipient=self.user, kind='connected_copy_done').exists())
         self.assertEqual(0, self.client.get(url).json()['connected']['count'], 'nothing left to offer')
         self._place()                                            # the lightened input counts too
         self.assertEqual(1, light_inputs.held_in_folder([self.card])['count'])
 
+    def test_the_assistant_offers_the_copy_and_shares_through_the_same_view(self):
+        """2026-12-22 — `share_item` reads what the modal offers (the files left in the folders among
+        it), then shares by the modal's view, the copy queued the same way; it is approved by the user."""
+        from django.contrib.auth.models import Group
+
+        from wama import tool_api
+        from wama.accounts.permissions import GROUP_PREFIX
+        from wama.common.services.sharing import copy_in_background
+        # The account passes the app guard, never bypasses it: the composer asks for this role.
+        self.user.groups.add(Group.objects.get_or_create(name=GROUP_PREFIX + 'communication')[0])
+        self.user = User.objects.get(pk=self.user.pk)
+        card, _rel, link = self._pointed()
+        offered = tool_api.share_item(self.user, 'composer', card.pk)
+        self.assertEqual(1, (offered.get('connected') or {}).get('count'), offered)
+        self.assertIn('public', [s['value'] for s in offered['scopes']])
+        self.assertFalse(tool_api.needs_approval('share_item', {'app': 'composer', 'pk': card.pk}, self.user))
+        self.assertTrue(tool_api.needs_approval('share_item', {'app': 'composer', 'pk': card.pk,
+                                                               'scope': 'public'}, self.user))
+        queued = []
+        with mock.patch('wama.common.tasks.copy_connected_inputs_task.delay',
+                        side_effect=lambda *args: queued.append(args)), \
+                self.captureOnCommitCallbacks(execute=True):
+            shared = tool_api.share_item(self.user, 'composer', card.pk, scope='public', copy_connected=True)
+        card.refresh_from_db()
+        self.assertEqual((True, 1, 'public'), (shared.get('ok'), shared.get('copying'), card.visibility), shared)
+        copy_in_background(*queued[0])
+        self.assertFalse(link.is_symlink())
+
+    def test_a_copy_that_fails_after_the_share_tells_the_owner_and_the_share_stays(self):
+        """The file read at the share, gone when the worker copies: the share is made, the owner is told
+        which file, the link stays and the modal offers the copy again."""
+        from django.urls import reverse
+
+        from wama.common.models import Notification
+        from wama.common.services.sharing import copy_in_background
+        self.client.force_login(self.user, backend=BACKEND)
+        card, _rel, link = self._pointed()
+        url = reverse('common:api_partage', args=['composer', 'element', card.pk])
+        _asked, queued = self._share(url, {'visibility': 'public', 'copy_connected': '1'}, run=False)
+        away = self.source.rename(self.source.with_name('away.wav'))
+        self.addCleanup(away.rename, self.source)
+        self.assertIn('joignable', copy_in_background(*queued[0])['error'])
+        card.refresh_from_db()
+        told = Notification.objects.get(recipient=self.user, kind='connected_copy_failed')
+        self.assertEqual(('public', True), (card.visibility, link.is_symlink()))
+        self.assertIn('joignable', told.body)
+
     def test_a_share_turned_down_before_the_copy_copies_nothing_and_a_shared_card_keeps_its_copy(self):
-        """Revérification du 2026-12-22 — the recipient is found BEFORE anything is copied; a refusal says
-        what was copied; a shared card is never lightened again (the copy was the user's choice)."""
+        """Revérification du 2026-12-22 — the recipient is found BEFORE anything is copied; a refusal
+        queues no copy; a shared card is never lightened again (the copy was the user's choice)."""
         from django.urls import reverse
         self.client.force_login(self.user, backend=BACKEND)
         card, _rel, link = self._pointed()
         url = reverse('common:api_partage', args=['composer', 'element', card.pk])
-        turned_down = self.client.post(url, {'person': 'nobody_by_that_name', 'copy_connected': '1'})
-        self.assertEqual((400, 0, True),
-                         (turned_down.status_code, turned_down.json()['copied'], link.is_symlink()))
+        turned_down, queued = self._share(url, {'person': 'nobody_by_that_name', 'copy_connected': '1'})
+        self.assertEqual((400, [], True), (turned_down.status_code, queued, link.is_symlink()))
         self.model.objects.filter(pk=self.card.pk).update(visibility='public')
         self.card.refresh_from_db()
         self._place()
@@ -506,8 +585,8 @@ class AConnectedFileIsPointedTest(LightInputCase):
             links.append(link)
         url = reverse('common:api_partage', args=['composer', 'lot', batch.pk])
         self.assertEqual({'count': 2, 'bytes': 2 * len(self.SOUND)}, self.client.get(url).json()['connected'])
-        copied = self.client.post(url, {'visibility': 'public', 'copy_connected': '1'}).json()
-        self.assertEqual((True, 2), (copied['ok'], copied['copied']))
+        asked, _queued = self._share(url, {'visibility': 'public', 'copy_connected': '1'})
+        self.assertEqual((True, 2), (asked.json()['ok'], asked.json()['copying']))
         self.assertEqual([(False, self.SOUND)] * 2, [(l.is_symlink(), l.read_bytes()) for l in links])
 
     def test_a_restore_of_the_medias_never_writes_through_the_link(self):
@@ -585,13 +664,30 @@ class AConnectedFileIsPointedTest(LightInputCase):
         unshare_person(self.user, card, reader)
         self.assertEqual(403, self.client.get(f'/media/{rel}').status_code)
 
-    def test_the_media_library_never_moves_it(self):
+    def test_the_media_library_copies_it_never_moves_it(self):
+        """2026-12-22 — a pointed input, a file of the folder dropped on the library page, a gone file:
+        copied into WAMA, the link and the user's file untouched; unreadable, said."""
+        from wama.common.utils.media_paths import designation_field, resolve_under_media_root
+        from wama.media_library.models import UserAsset
         from wama.media_library.services import LibraryAddRefused, add_file_to_library
-        _card, rel, _link = self._pointed()
-        from wama.common.utils.media_paths import resolve_under_media_root
-        with self.assertRaisesRegex(LibraryAddRefused, 'dossier connecté'):
-            add_file_to_library(self.user, 'audio_music', source=resolve_under_media_root(rel)[0])
+        _card, rel, link = self._pointed()
+        asset = add_file_to_library(self.user, 'audio_music', source=resolve_under_media_root(rel)[0],
+                                    name='pointed')
+        kept = self.media / asset.file.name
+        self.assertEqual((False, self.SOUND, True), (kept.is_symlink(), kept.read_bytes(), link.is_symlink()))
         self.assertEqual(self.SOUND, self.source.read_bytes())
+        self.client.force_login(self.user, backend=BACKEND)
+        from django.urls import reverse
+        dropped = self.client.post(reverse('media_library:api_upload'), {
+            'asset_type': 'audio_music', 'name': 'dropped', designation_field('file'): self.ref})
+        self.assertEqual(200, dropped.status_code, dropped.content)
+        kept = self.media / UserAsset.objects.get(user=self.user, name='dropped').file.name
+        self.assertEqual((False, self.SOUND), (kept.is_symlink(), kept.read_bytes()))
+        self.assertTrue(self.source.is_file(), 'dropped from the folder: it stays there')
+        away = self.source.rename(self.source.with_name('away.wav'))
+        self.addCleanup(away.rename, self.source)
+        with self.assertRaisesRegex(LibraryAddRefused, 'ne se lit pas'):
+            add_file_to_library(self.user, 'audio_music', source=self.source, name='gone')
 
     def test_the_media_backup_does_not_follow_it(self):
         from wama.common.services import media_backup

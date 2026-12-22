@@ -1531,10 +1531,19 @@ def check_person_share_cycle():
                 verdicts.append((recipient.username in page.inner_text(f'{modal} [data-person-list]'),
                                  'la personne s’inscrit dans la modale'))
                 verdicts.append((page.locator(f'{modal} [data-connected]').count() == 0,
-                                 'copié : la proposition quitte la modale'))
+                                 'copie lancée : la proposition quitte la modale'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
+        # La copie se fait en TÂCHE DE FOND (`common.copy_connected_inputs`, décision de Fabien du
+        # 2026-12-22) : on attend que le worker l'ait faite, le propriétaire en est prévenu.
+        import time
+        deadline = time.monotonic() + 90
+        while at_card.is_symlink() and time.monotonic() < deadline:
+            time.sleep(1)
+        verdicts.append((Notification.objects.filter(recipient=owner, kind='connected_copy_done',
+                                                     created_at__gte=started).exists(),
+                         'le propriétaire est prévenu de la fin de la copie'))
         verdicts.append((at_card.is_file() and not at_card.is_symlink()
                          and at_card.read_bytes() == source.read_bytes()
                          and not light_inputs.name_taken(rel),
@@ -1598,7 +1607,8 @@ def check_person_share_cycle():
         ObjectGrant.objects.filter(beneficiary=recipient,
                                    object_id__in=[item.pk, owner_batch.pk]).delete()
         Notification.objects.filter(recipient__in=[owner, recipient], created_at__gte=started,
-                                    kind__in=['share_received', 'access_revoked']).delete()
+                                    kind__in=['share_received', 'access_revoked', 'connected_copy_done',
+                                              'connected_copy_failed']).delete()
         ReceivedEntry.objects.filter(recipient=recipient, object_id=owner_batch.pk).delete()
         Description.objects.filter(pk=item.pk).delete()
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()

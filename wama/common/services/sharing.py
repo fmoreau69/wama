@@ -1050,11 +1050,12 @@ def connected_inputs(target, element_model, nature: str) -> dict:
 
 
 def copy_connected_inputs(target, element_model, nature: str) -> int:
-    """COPIER DANS WAMA, au moment du partage, ce que ses cards ne lisent que dans un dossier connecté du
+    """COPIER DANS WAMA ce que les cards d'un partage ne lisent que dans un dossier connecté du
     propriétaire (décision de Fabien, 2026-12-21 : « pour le partage, le choix par l'utilisateur au
     moment du partage » ; 2026-12-22 : par la modale de partage, sans encombrer la card). Sans la copie,
     le destinataire lit le fichier par WAMA tant que le dossier est connecté. Lève `RefusDePartage` en
-    disant quel fichier ne se lit pas — rien n'est alors partagé. Rend le nombre de fichiers copiés."""
+    disant quel fichier ne se lit pas (ceux déjà copiés le restent). Rend le nombre de fichiers copiés.
+    Appelée HORS de la requête (`copy_in_background`) : un lot de plusieurs Go ne tient pas une page."""
     from wama.common.services.light_inputs import InputUnreachable, bring_into_wama
     copied = 0
     for card in _carried_cards(target, element_model, nature):
@@ -1063,6 +1064,67 @@ def copy_connected_inputs(target, element_model, nature: str) -> int:
         except InputUnreachable as exc:
             raise RefusDePartage(str(exc)) from exc
     return copied
+
+
+def check_connected_copy(target, element_model, nature: str) -> int:
+    """AVANT de partager, la copie demandée est-elle possible ? Chaque fichier à copier doit se lire
+    (`light_inputs.require_readable`, un `stat` par fichier) : sinon `RefusDePartage`, qui le nomme, et
+    rien n'est partagé. Rend le nombre de fichiers que la copie prendra — la copie elle-même part en
+    tâche de fond une fois le partage fait (`launch_connected_copy`, décision de Fabien du 2026-12-22)."""
+    from wama.common.services.light_inputs import InputUnreachable, held_in_folder, require_readable
+    cards = _carried_cards(target, element_model, nature)
+    held = held_in_folder(cards)['count']
+    for card in cards if held else []:
+        try:
+            require_readable(card)
+        except InputUnreachable as exc:
+            raise RefusDePartage(str(exc)) from exc
+    return held
+
+
+def launch_connected_copy(user, surface: str, nature: str, pk) -> None:
+    """Met en file la copie dans WAMA des fichiers de dossier connecté d'un élément ou d'un lot partagé
+    (`common.copy_connected_inputs`), une fois la requête écrite en base."""
+    from django.db import transaction
+
+    from wama.common.tasks import copy_connected_inputs_task
+    transaction.on_commit(lambda: copy_connected_inputs_task.delay(surface, nature, pk, user.pk))
+
+
+def copy_in_background(surface: str, nature: str, pk, user_id) -> dict:
+    """Le corps de la tâche `common.copy_connected_inputs` : copie, puis PRÉVIENT le propriétaire —
+    combien de fichiers ne dépendent plus de son dossier, ou lequel ne s'est pas lu (le partage reste
+    fait : le destinataire lit ce fichier par WAMA tant que le dossier est connecté, et la modale
+    repropose la copie de ce qui reste). Rend `{'copied', 'error'}`."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.models import owner_field_of
+    from wama.common.services.access_requests import _label
+    from wama.common.utils.batch_common import batch_model_for_app
+    from wama.common.utils.notifications import notify_in_app
+    element_model = shareable_model(surface)
+    model = batch_model_for_app(surface) if nature == 'lot' else element_model
+    user = get_user_model().objects.filter(pk=user_id).first()
+    target = (model._default_manager.filter(pk=pk, **{owner_field_of(model): user}).first()
+              if model is not None and user is not None else None)
+    if target is None:
+        return {'copied': 0, 'error': 'introuvable'}     # retiré entre-temps : plus rien à copier
+    label = _label(target) or f'{surface} #{pk}'      # le nom que la modale de partage montre
+    try:
+        copied = copy_connected_inputs(target, element_model, nature)
+    except RefusDePartage as exc:
+        notify_in_app([user], 'connected_copy_failed', f"Copie dans WAMA incomplète : {label}",
+                      body=f"{exc} Le partage est fait : le destinataire lit ce fichier par WAMA tant que "
+                           f"votre dossier est connecté. Rouvrez le partage pour copier ce qui reste.",
+                      app=surface, item=target)
+        return {'copied': 0, 'error': str(exc)}
+    if copied:
+        notify_in_app([user], 'connected_copy_done', f"Fichiers copiés dans WAMA : {label}",
+                      body=(f"{copied} fichier{'s' if copied > 1 else ''} de vos dossiers connectés "
+                            f"{'sont' if copied > 1 else 'est'} désormais dans WAMA : le partage ne "
+                            f"dépend plus de ces dossiers."),
+                      app=surface, item=target)
+    return {'copied': copied, 'error': ''}
 
 
 def etat(element) -> dict:

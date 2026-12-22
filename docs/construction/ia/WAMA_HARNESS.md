@@ -1615,7 +1615,7 @@ baisser.
 |---|---|---|
 | outils au registre, à l'exécution (jumelles et apps nées d'un manifeste comprises) | 240 | registre `tools`, fait `outils` de `doc_facts` |
 | adresses d'action (`action_routes`) | 230, dont 133 servies par un outil (`ROUTE_TOOLS`) | `route_coverage` : bloc « Outils de l'assistant » de `/apps/`, critère `tool_routes` |
-| adresses sans outil | **97** (`ROUTES_WITHOUT_TOOL_BUDGET`) — 162 le 2026-11-16 | la garde |
+| adresses sans outil | **97** (`ROUTES_WITHOUT_TOOL_BUDGET`) — 162 le 2026-11-16 ; **96** le 2026-12-22 (`share_item`) | la garde |
 | adresses de coulisse, hors du compte | 15 (`PAGE_ONLY_ROUTES`, chacune avec sa raison) | la garde refuse une entrée périmée ou servie par un outil |
 | gestes des fabriques / du menu de la card sans outil | 0 / 0 | la garde |
 
@@ -1639,7 +1639,7 @@ baisser.
 |---|---|---|---|
 | Lab | 56 | cam_analyzer, face_analyzer | hors chantier (décision du 2026-11-16), après leur portage |
 | dossiers connectés | 5 | connecter (`filemanager:api_mounts`), retirer (`api_mount_delete`), connexion par le navigateur (`api_mount_login_flow`) et OAuth (`api_mount_oauth`), importer un dossier entier (`api_import`, outil à étendre) | ⏳ **suite proposée à Fabien le 2026-12-16** |
-| partage, transfert, accès | 7 | `common:api_partage`, `api_transfer`, `api_access`, `api_access_request`, `api_grant_revoke`, `api_replace_grant`, `api_people` | ⏳ tenu par la session du partage (`WAMA_COLLABORATION`) |
+| partage, transfert, accès | 7 → 6 | ~~`common:api_partage`~~ (✅ 2026-12-22, `share_item` : portée ou personne, élément ou lot, copie des fichiers de dossier connecté, consentement — accord de Fabien), `api_transfer`, `api_access`, `api_access_request`, `api_grant_revoke`, `api_replace_grant`, `api_people` | ⏳ tenu par la session du partage (`WAMA_COLLABORATION`) |
 | envoyer vers | 5 | `common:api_envoyer_vers`, `api_envoyer_vers_chemins`, `api_send_rendered`, `api_send_batch_rendered`, `api_send_batch_to` | ⏳ |
 | réception d'une card | 3 | `common:api_reception`, `api_reception_hidden`, `api_reception_show_all` | ⏳ |
 | RAG et souvenirs | 4 | `common:rag_preference`, `rag_retirer`, `memories_approve`, `memories_reject` | ⏳ |

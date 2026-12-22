@@ -237,6 +237,7 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         depuis l'explorateur) : il est DÉPLACÉ dans la médiathèque et ses porteurs le suivent
         (`move_into_library`, décision de Fabien du 2026-09-27 — D24). L'appelant a confiné le
         chemin ; déplacer le fichier d'un AUTRE (asset système, partagé) n'a pas de sens ici.
+        Un fichier de DOSSIER CONNECTÉ (hors des médias) est COPIÉ, jamais déplacé (2026-12-22).
     La nature n'est JAMAIS devinée : elle est fournie (l'onglet ouvert, le rôle demandé). Le nom
     par défaut est celui du fichier. Rend l'asset ; lève `LibraryAddRefused` avec un motif."""
     from pathlib import Path
@@ -248,12 +249,22 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         raise LibraryAddRefused(f"Type d'asset invalide : « {asset_type} ». "
                                 f"Valides : {', '.join(dict(ASSET_TYPES))}")
     from django.conf import settings
-    if source is not None and Path(settings.MEDIA_ROOT).resolve() not in Path(str(source)).resolve().parents:
-        # Ce geste DÉPLACE : un fichier hors des médias de WAMA — celui d'un dossier connecté, que l'entrée
-        # POINTÉE d'une card désigne par un lien (2026-12-21) — quitterait le dossier de l'utilisateur.
-        raise LibraryAddRefused("Un fichier de dossier connecté ne se range pas directement en médiathèque : "
-                                "ce geste DÉPLACE le fichier, il quitterait le dossier connecté.")
     filename = uploaded.name if uploaded is not None else Path(str(source)).name
+    if source is not None and Path(settings.MEDIA_ROOT).resolve() not in Path(str(source)).resolve().parents:
+        # Un fichier HORS des médias de WAMA — celui d'un dossier connecté, ou celui que l'entrée POINTÉE
+        # d'une card désigne par un lien (2026-12-21) — est COPIÉ, jamais déplacé : la médiathèque garde
+        # ses fichiers en local, jamais en distant (décision de Fabien du 2026-12-22), et le fichier de
+        # l'utilisateur reste dans son dossier. Il entre comme un fichier téléversé (`upload_to`).
+        try:
+            handle = open(Path(str(source)).resolve(), 'rb')
+        except OSError as exc:
+            raise LibraryAddRefused(f"« {filename} » ne se lit pas dans le dossier connecté : "
+                                    f"{exc.strerror or exc}")
+        with handle:
+            from django.core.files import File
+            return add_file_to_library(user, asset_type, uploaded=File(handle, name=filename), name=name,
+                                       description=description, tags=tags, attributes=attributes,
+                                       license=license, author=author, source_url=source_url)
     ext = Path(filename).suffix.lstrip('.').lower()
     allowed = ALLOWED_EXTENSIONS.get(asset_type, [])
     nature = ASSET_NATURES[asset_type]

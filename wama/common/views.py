@@ -2565,23 +2565,26 @@ def api_partage(request, surface: str, nature: str, pk: int):
     # résolu comme pour « Transférer à… ») + `mode` ; `revoke_person` (id) pour le retirer.
     from django.contrib.auth import get_user_model
     from wama.common.services.card_transfer import find_recipient
-    from wama.common.services.sharing import copy_connected_inputs, share_with_person, unshare_person
-    copied = 0
+    from wama.common.services.sharing import (check_connected_copy, launch_connected_copy,
+                                              share_with_person, unshare_person)
+    copying = 0
     try:
         # La personne se trouve d'abord : une saisie fausse ne copie rien.
         recipient = (find_recipient(request.POST.get('person'), request.user)
                      if request.POST.get('person') else None)
-        # COPIER DANS WAMA ce qui n'est que dans un dossier connecté, coché dans la modale (2026-12-22) :
-        # AVANT de partager — un fichier qui ne se lit pas refuse le partage (les fichiers déjà copiés le
-        # restent, c'était demandé) ; chaque réponse, refus compris, dit combien ont été copiés.
+        # COPIER DANS WAMA ce qui n'est que dans un dossier connecté, coché dans la modale (2026-12-22).
+        # Chaque fichier doit se lire AVANT de partager (sinon le refus le nomme) ; la copie part en tâche
+        # de fond une fois le partage fait (décision de Fabien du 2026-12-22) — un refus ne copie rien.
         if request.POST.get('copy_connected') == '1' and not request.POST.get('revoke_person'):
-            copied = copy_connected_inputs(cible, modele_element, nature)
+            copying = check_connected_copy(cible, modele_element, nature)
         if recipient is not None:
             report = share_with_person(request.user, cible, modele_element, recipient,
                                        request.POST.get('mode') or 'read', nature=nature,
                                        surface=surface, consent=consent)
+            if copying:
+                launch_connected_copy(request.user, surface, nature, cible.pk)
             return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons'],
-                                 'copied': copied})
+                                 'copying': copying})
         if request.POST.get('revoke_person'):
             who = get_object_or_404(get_user_model(), pk=request.POST.get('revoke_person'))
             removed = unshare_person(request.user, cible, who)
@@ -2600,10 +2603,12 @@ def api_partage(request, surface: str, nature: str, pk: int):
     except ConsentRequired as refus:
         # 409 et le TEXTE à valider : la modale le montre au lieu d'un refus sec.
         return JsonResponse({'ok': False, 'consent_required': True, 'reason': str(refus),
-                             'statement': refus.statement, 'copied': copied}, status=409)
+                             'statement': refus.statement}, status=409)
     except (RefusDePartage, AccessRequestRefused) as refus:
-        return JsonResponse({'ok': False, 'reason': str(refus), 'copied': copied}, status=400)
-    return JsonResponse({'ok': True, **compte_rendu, 'copied': copied})
+        return JsonResponse({'ok': False, 'reason': str(refus)}, status=400)
+    if copying:
+        launch_connected_copy(request.user, surface, nature, cible.pk)
+    return JsonResponse({'ok': True, **compte_rendu, 'copying': copying})
 
 @login_required
 def api_released_files(request):

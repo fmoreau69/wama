@@ -140,6 +140,16 @@ def place_outputs_task(app_label, model_name, pk):
     return done
 
 
+@shared_task(name='common.copy_connected_inputs')
+def copy_connected_inputs_task(surface, nature, pk, user_id):
+    """Copie dans WAMA les fichiers de dossier connecté d'un élément ou d'un lot qu'on vient de partager,
+    la case cochée dans la modale (`sharing.copy_in_background`, décision de Fabien du 2026-12-22 : en
+    tâche de fond — un lot de plusieurs Go ne tient pas une requête). Copie de fichiers, jamais la file
+    GPU ; le propriétaire est prévenu de la fin. Idempotente : ce qui est déjà copié n'est plus pointé."""
+    from wama.common.services.sharing import copy_in_background
+    return copy_in_background(surface, nature, pk, user_id)
+
+
 @shared_task(name='common.make_dense_peaks')
 def make_dense_peaks_task(rel):
     """PICS FINS de l'onde d'un média (`waveform.make_dense_peaks`, 2026-10-21) — ceux que lit
