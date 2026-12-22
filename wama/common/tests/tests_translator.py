@@ -152,6 +152,7 @@ class InstructionBrickTest(SimpleTestCase):
         prompt_trace = None
         translation_model = 'auto'
         objects = mock.MagicMock()
+        _meta = mock.Mock(app_label='demo_app')
 
     class _Ctx:
         app_id = 'demo_app'
@@ -160,6 +161,9 @@ class InstructionBrickTest(SimpleTestCase):
 
         def __init__(self, ensure=None, selects=None):
             self._ensure, self._selects = ensure, selects or {}
+
+        def progress(self, *args, **kwargs):
+            pass
 
         def setting_model(self, field):
             return self._selects.get(field, self.model_key)
@@ -225,6 +229,40 @@ class InstructionBrickTest(SimpleTestCase):
         instruction_process.keep_sent(item, {'prompt': {'text': 'a black cat'}})
         self.assertEqual({'enriched': True, 'keywords': ['chat'], 'sent': {'text': 'a black cat'}},
                          item.prompt_trace['prompt'])
+
+    def test_the_face_names_every_step_of_the_harness_not_only_the_translation(self):
+        """2026-12-22 (Fabien: « ça mélange l'entrée Prompt/consigne et le harnais qui s'y
+        applique ») : the process is the HARNESS applied to the instruction — its line and its face
+        say each step the prompt pipeline applied, under a label that names the treatment."""
+        from wama.common.services import instruction_process
+
+        def harness(app, field, value, *, translator=None, **kw):
+            return {'prompt': 'a black cat, studio light', 'translated': True, 'enriched': True,
+                    'reference_context': True, 'input_lang': 'fr',
+                    'routing': {'input_pivot': 'en'}, 'translator': 'demo:translator'}
+
+        item = self._Item()
+        with mock.patch('wama.common.utils.app_metadata.prompt_targets', return_value=self._TARGET), \
+                mock.patch('wama.common.utils.app_metadata.process_prompt_for', side_effect=harness):
+            line = instruction_process.instruction_step()(item, self._Ctx())
+        self.assertEqual('traduite fr → en, enrichie, références jointes', line['label'])
+        with mock.patch('wama.common.utils.app_metadata.prompt_targets', return_value=self._TARGET):
+            face = instruction_process.instruction_result(item)
+        self.assertIn('traduite fr → en par `demo:translator`, enrichie, références jointes', face)
+        self.assertEqual('Préparation de la consigne',
+                         instruction_process.instruction_spec('demo_app').label)
+
+    def test_a_failed_translation_is_said_on_the_line_with_the_other_steps(self):
+        from wama.common.services import instruction_process
+        item = self._Item()
+        with mock.patch('wama.common.utils.app_metadata.prompt_targets', return_value=self._TARGET), \
+                mock.patch('wama.common.utils.app_metadata.process_prompt_for',
+                           side_effect=self._pipeline), \
+                mock.patch('wama.common.services.translation_process.translator_for',
+                           return_value=('demo:translator', False)):
+            line = instruction_process.instruction_step()(
+                item, self._Ctx(ensure=RuntimeError('refused by the route')))
+        self.assertEqual('non traduite (traduction impossible)', line['label'])
 
 
 class _User:

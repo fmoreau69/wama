@@ -726,8 +726,9 @@ Découverte unifiée des modèles (apps + sources externes), synchronisée vers 
 
 - **Domicile** : `wama/model_manager/services/model_registry.py`
 - **Module** : Model Registry - Unified model discovery across all WAMA apps and external sources.
-- **API publique** (11) :
+- **API publique** (12) :
   - `ollama_declaration(name: str) -> dict` — Ce que `FAMILLES_OLLAMA` déclare du modèle `name`, {} hors de toute famille déclarée.
+  - `ollama_languages(infos: dict, name: str='') -> list` — Les langues d'un modèle servi par Ollama, d'après les métadonnées de son GGUF (`model_info`
   - `transformers_class_known(class_name) -> bool` — Vrai si `class_name` est exporté par le `transformers` d'un ENVIRONNEMENT D'EXÉCUTION —
   - `snapshot_classes(path) -> tuple` — `(librairie, [classes])` que nomme le snapshot pour son exécution — `diffusers` et le
   - `snapshot_engine_verdict(path) -> Optional[tuple]` — Ce que le SNAPSHOT d'un modèle dit de son moteur : `(prouvé, classe lue, réfuté)`, ou None
@@ -1035,9 +1036,10 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
 
 - **Domicile** : `wama/model_manager/services/prospector.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Prospection de modèles — version DÉTERMINISTE (sans LLM, sans scraping).
-- **API publique** (54) :
+- **API publique** (55) :
   - `hf_task_to_wama(pipeline_tag: str, tags=())` — (tâche NÔTRE, model_type) d'un dépôt HF, d'après son tag de pipeline ET les tags de sa
   - `card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str='') -> dict` — Ce que la CARTE HuggingFace dit d'un modèle, traduit en faits WAMA — MÉCANIQUEMENT, jamais
+  - `declared_languages(language) -> list` — Les langues qu'un ÉDITEUR déclare (`language` de la carte du Hub, `general.languages` des
   - `prospect_hf(task: str, limit: int=15, library: str | None=None, min_downloads: int=0, search: str | None=None, sort: str='downloads')` — Top modèles HF d'une `task` (par téléchargements), avec flag « déjà dans WAMA ».
   - `hub_files(repo_id: str, revision: str=None, token=None, repo_type: str='model')` — Les fichiers d'un dépôt TELS QUE LE HUB LES PUBLIE (`RepoSibling` : nom, taille, blob git,
   - `local_revision(snapshot_root)` — Le dossier dont les chemins de `local_inventory` sont RELATIFS : la révision la plus
@@ -1097,8 +1099,9 @@ Identité chez l'éditeur (licence, auteur, plateforme, publications arXiv de la
 
 - **Domicile** : `wama/model_manager/services/provenance.py`
 - **Module** : Identité d'un modèle chez son éditeur — et pose de cette identité PAR LE MANIFESTE.
-- **API publique** (8) :
+- **API publique** (9) :
   - `huggingface_identity(repo_id: str) -> Optional[dict]` — `{license, author, platform_ref, gated}` lu sur la carte du dépôt, ou None si injoignable.
+  - `card_languages(repo_id: str) -> list` — Les langues que la carte du dépôt `repo_id` DÉCLARE (`declared_languages`), `[]` quand elle
   - `quantized_base_identity(tags, repo_id: str='') -> dict` — `{base_model, base_model_relation: 'quantized'}` quand le dépôt se DÉCLARE la quantification
   - `arxiv_ids(tags) -> list` — Les identifiants arXiv qu'une carte Hugging Face rattache au modèle, dans son ordre.
   - `ollama_identity(name: str) -> Optional[dict]` — Identité d'un modèle Ollama. La plateforme n'expose ni licence ni auteur exploitables par
@@ -1695,7 +1698,7 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
-- **API publique** (29) :
+- **API publique** (30) :
   - `abilities_for(task: str, remote_type: str='') -> dict` — Drapeaux `ModelAbility` qu'une TÂCHE distante garantit — ceux que `select_model(requires=…)`
   - `declared_family(model_key: str) -> dict` — Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}.
   - `class CloudDiscoveryError(RuntimeError)` — Découverte impossible — message lisible par l'utilisateur, jamais la clé.
@@ -1714,6 +1717,7 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
   - `refresh_all_keys(source: str='') -> dict` — Relit chez CHAQUE fournisseur les modèles ouverts à CHAQUE clé posée — la sonde nocturne.
   - `note_unknown_model(source: str, model: str='') -> bool` — Un fournisseur vient de répondre « modèle inconnu » (404) à un appel : sa liste a peut-être
   - `register_open_models(row) -> None` — Le CATALOGUE suit la liste gardée sur la clé `row` : la partie LONGUE de `refresh_key`
+  - `served_card_capabilities(key: str, identity: dict) -> dict` — Ce que la carte du dépôt qu'un fournisseur SERT dit du modèle `key` et que sa liste ne dit
   - `hosting_ceiling(user) -> str` — PLAFOND d'hébergement du profil (`UserProfile.cloud_hosting_max`), sur l'échelle
   - `data_reuse_accepted(user) -> bool` — `user` accepte-t-il qu'un hébergeur garde ou réutilise ses requêtes ? Le dernier cran de
   - `cloud_refusal(user, source: str='') -> str` — Motif de refus d'un appel distant pour `user`, sinon ''. Sans utilisateur : ''.
@@ -3160,23 +3164,6 @@ Ce qu'une card AJOUTE au pipeline déclaré de son app — nœuds, réglages, li
   - `copy(source_item, target_item) -> bool` — La copie d'une card (`duplicate_instance`) porte le même pipeline que sa source. Rend True
   - `forget(item) -> int` — La card disparaît : son ajout aussi. Rend le nombre de lignes retirées.
 
-### Process « Consigne » d'une card
-
-Le process COMMUN AMONT d'une app dont un champ est une consigne déclarée (`PROMPT_TARGETS`, 2026-12-21, décision de Fabien ; l'Imager d'abord) : `instruction_step` (la glu, sans argument) passe chaque consigne de la card par la pipeline commune (`process_prompt_for`) pour le modèle de génération du LANCEMENT (`ctx.model_key`, tiré une fois par le squelette) — langue DÉTECTÉE, traduite par le traducteur du select de la card (`translator_param`, tiré seulement si une traduction est due, nommé à la route et à la ligne), enrichie selon la déclaration. Ce qui part au modèle est gardé (`prompt_trace[<champ>]['sent']`) et montré sur la face du process (`instruction_result`) ; la génération le lit (`prompt_for_model`), et ne retraite que s'il n'est pas gardé pour son modèle — WAMA_LLM §2bis
-
-- **Domicile** : `wama/common/services/instruction_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
-- **Module** : Le process « Consigne » d'une card — commun aux apps dont un champ est une CONSIGNE déclarée (`app_metadata.PROMPT_TARGETS`) : ce que l'utilisateur a tapé devient ce que le modèle de génération reçoit (2026-12-21, décision de Fabien : « un process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien réinventer » ; l'Imager d'abord).
-- **API publique** (9) :
-  - `instruction_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément.
-  - `instruction_watched(app: str) -> tuple` — Ce que la Consigne surveille HORS schéma : les champs-consigne déclarés de l'app, leur enrichi
-  - `instruction_spec(app: str, *, depends_on=(), share: int=1, **spec)` — Le `ProcessSpec` de la Consigne de `app` (le patron d'`output_spec`) : il surveille les
-  - `process_instruction(item, ctx, app: str=None, console=None) -> dict` — `({champ: entrée « sent »}, [traducteurs employés])` : chaque consigne déclarée de l'élément,
-  - `keep_sent(item, sent: dict) -> None` — Garde ce qui est parti au modèle dans `prompt_trace[<champ>]['sent']` — par une mise à jour
-  - `sent_entry(item, field: str)` — L'entrée « sent » gardée pour `field`, ou None.
-  - `prompt_for_model(app: str, item, field: str, model_key: str, *, console=None, **kwargs)` — Ce que la GÉNÉRATION envoie au modèle `model_key` pour `field` : la consigne que le process
-  - `instruction_step()` — La GLU du process « Consigne », au contrat du squelette (`glu(item, ctx) -> dict`).
-  - `instruction_result(item)` — Le résultat LISIBLE de la Consigne (`ProcessSpec.result`, en markdown) : pour chaque consigne
-
 ### Process « fonction » ajouté à une card (glu commune)
 
 La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patron d'`output_process` : la fonction PURE du catalogue jouée par la porte de l'exécuteur du Studio (`run_pure_function`, remontée ici), un méta-process par ses membres ; ses entrées TYPÉES lues dans ce que ses amonts ont rangé, sa sortie rangée dans le FICHIER DE TRAVAIL de la card (un par card, dossier temporaire du propriétaire) — la donnée TRANSITE, jamais dans la base de WAMA ; la ligne garde l'adresse et l'empreinte du contenu. Le FORMAT est celui du monde inscrit (`register_work_store` : le `.wdat` transitoire du monde Data, `wama_data/work_file.py`)
@@ -3224,6 +3211,23 @@ Le process OPTIONNEL d'une app qui réécrit un document en gardant sa forme (20
   - `positioned_ocr_backend(item, ctx)` — `(clé, moteur)` de l'OCR qui rend la place du texte pour `item` : TIRÉ parmi les modèles
   - `ocr_step(source_field: str, output_field: str)` — La GLU du process OCR, au contrat du squelette (`glu(item, ctx) -> dict`).
   - `read_ocr_file(item, field: str)` — Les lignes rangées par le process OCR (`{page: page du contrat}`), à passer à la couche
+
+### Process « Préparation de la consigne » d'une card
+
+Le process COMMUN AMONT d'une app dont un champ est une consigne déclarée (`PROMPT_TARGETS`, 2026-12-21, décision de Fabien ; l'Imager d'abord) : le HARNAIS de prompt appliqué à l'entrée (renommé le 2026-12-22 : la consigne est l'entrée, ce process son traitement). `instruction_step` (la glu, sans argument) passe chaque consigne de la card par la pipeline commune (`process_prompt_for`) pour le modèle de génération du LANCEMENT (`ctx.setting_model` du select que la cible nomme) — langue DÉTECTÉE, traduite par le traducteur du select de la card (`translator_param`, tiré seulement si une traduction est due, nommé à la route et à la ligne), enrichie, références jointes selon la déclaration. Ce qui part au modèle est gardé (`prompt_trace[<champ>]['sent']`) et montré sur la face du process (`instruction_result`, chaque étape appliquée) ; la génération le lit (`prompt_for_model`), et ne retraite que s'il n'est pas gardé pour son modèle — WAMA_LLM §2bis
+
+- **Domicile** : `wama/common/services/instruction_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
+- **Module** : Le process « Préparation de la consigne » d'une card — commun aux apps dont un champ est une CONSIGNE déclarée (`app_metadata.PROMPT_TARGETS`) : ce que l'utilisateur a tapé devient ce que le modèle de génération reçoit (2026-12-21, décision de Fabien : « un process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien réinventer » ; l'Imager d'abord). Renommé le 2026-12-22 (Fabien : « ça mélange l'entrée Prompt/consigne et le harnais qui s'y applique ») : la CONSIGNE est l'entrée de la card ; ce process est le HARNAIS de prompt qui s'y applique — toute la pipelin…
+- **API publique** (9) :
+  - `instruction_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément.
+  - `instruction_watched(app: str) -> tuple` — Ce que la Consigne surveille HORS schéma : les champs-consigne déclarés de l'app, leur enrichi
+  - `instruction_spec(app: str, *, depends_on=(), share: int=1, **spec)` — Le `ProcessSpec` de la Consigne de `app` (le patron d'`output_spec`) : il surveille les
+  - `process_instruction(item, ctx, app: str=None, console=None) -> dict` — `({champ: entrée « sent »}, [traducteurs employés])` : chaque consigne déclarée de l'élément,
+  - `keep_sent(item, sent: dict) -> None` — Garde ce qui est parti au modèle dans `prompt_trace[<champ>]['sent']` — par une mise à jour
+  - `sent_entry(item, field: str)` — L'entrée « sent » gardée pour `field`, ou None.
+  - `prompt_for_model(app: str, item, field: str, model_key: str, *, console=None, **kwargs)` — Ce que la GÉNÉRATION envoie au modèle `model_key` pour `field` : la consigne que le process
+  - `instruction_step()` — La GLU du process « Consigne », au contrat du squelette (`glu(item, ctx) -> dict`).
+  - `instruction_result(item)` — Le résultat LISIBLE de la Consigne (`ProcessSpec.result`, en markdown) : pour chaque consigne
 
 ### Process « Sortie » d'une card
 

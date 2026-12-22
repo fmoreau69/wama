@@ -109,20 +109,42 @@ class CloudFailoverTest(TestCase):
         self.assertIn('limite de débit', result['error'])
         self.assertEqual('ilaas:mistral', result['fallback']['model_key'])
 
+    def _routed_for(self, needs_english):
+        """A prompt pipeline that translates the request only for the model `needs_english`."""
+        def routed(app, field, value, **kwargs):
+            return 'hello' if kwargs['model_id'] == needs_english else value
+        return routed
+
     def test_a_relay_to_the_local_model_prepares_it_as_a_local_start(self):
         """The relay keeps the turn's messages (same harness) and gets what a local start gets:
-        the context window, and the request translated when the local model lacks the language."""
+        the context window, and the request translated when the local model lacks the language.
+        Since 2026-12-22 the language is routed for EVERY model of the turn, remote ones included
+        (Fabien: « on passe par les langues des modèles ») — each from the request as typed."""
         with mock.patch.object(assistant_engine, '_route_model_by_context',
                                side_effect=lambda model, messages: model) as window, \
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
-                           return_value='hello') as intent:
+                           side_effect=self._routed_for('ollama:gemma')) as intent:
             result, calls, _events = self._turn(
                 [None, 'Réponse locale.'], [('albert', 'chat'), ('ollama', 'gemma')])
         self.assertEqual(['bonjour', 'hello'], self.asked)
         self.assertEqual(1, window.call_count)
-        self.assertEqual('gemma', intent.call_args.kwargs['model_id'])
+        self.assertEqual(['albert:chat', 'ollama:gemma'],
+                         [call.kwargs['model_id'] for call in intent.call_args_list])
         self.assertEqual(('ollama', 'gemma'), calls[-1][:2])
         self.assertEqual('Réponse locale.', result['response'])
+
+    def test_a_relay_starts_again_from_the_request_as_typed(self):
+        """Counter-case: the remote model lacked the language (request translated for it), its
+        relay handles it — the relay receives the request as typed, not the translation made for
+        the model before it."""
+        with mock.patch.object(assistant_engine, '_route_model_by_context',
+                               side_effect=lambda model, messages: model), \
+                mock.patch('wama.common.utils.app_metadata.process_prompt_for',
+                           side_effect=self._routed_for('albert:chat')):
+            result, _calls, _events = self._turn(
+                [None, 'Réponse du relais.'], [('albert', 'chat'), ('ilaas', 'mistral')])
+        self.assertEqual(['hello', 'bonjour'], self.asked)
+        self.assertEqual('Réponse du relais.', result['response'])
 
     def test_the_last_call_after_the_tool_limit_switches_too(self):
         tool = '{"tool": "get_status", "args": {}}'

@@ -1068,27 +1068,33 @@ def _failover_target(user, provider, domain, tried, model=None) -> tuple | None:
 
 def _prepare_local_model(llm_model: str | None, messages: list, user, asked_index: int):
     """Le modèle LOCAL d'un tour, ajusté à ses messages — au départ du tour comme au relais d'une
-    bascule sur panne (un relais vers le local a les mêmes besoins qu'un tour local d'emblée).
+    bascule sur panne (un relais vers le local a les mêmes besoins qu'un tour local d'emblée) :
+    un modèle plus grand si les messages débordent sa fenêtre (`_route_model_by_context`).
+    La LANGUE de la demande se règle à part, pour tout modèle (`_route_asked_language`)."""
+    return _route_model_by_context(llm_model, messages)
 
-    1. Fenêtre de contexte : un modèle plus grand si les messages débordent
-       (`_route_model_by_context`).
-    2. Intention (KIND 'intent', §2bis.4 / §16.6) : si le modèle ne gère pas la langue de
-       l'utilisateur, la demande (`messages[asked_index]`) est traduite vers une langue qu'il gère.
-       Modèles multilingues (qwen…) → routing direct → AUCUN appel/chargement traducteur
-       (ressource-safe : pas de cascade). N'agit que si le modèle déclare explicitement ses
-       langues. (Cloud : sans objet — les modèles frontière sont multilingues, et le routing est
-       indexé sur le catalogue Ollama.)
-    """
-    llm_model = _route_model_by_context(llm_model, messages)
+
+def _route_asked_language(model_key: str, messages: list, user, asked_index: int, asked: str):
+    """La demande du tour (`messages[asked_index]`), dans une langue que le modèle `model_key` gère
+    — LOCAL OU DISTANT (2026-12-22, décision de Fabien : « on passe par les langues des modèles »,
+    pas par une traduction systématique vers l'anglais ; le concile en hérite, chaque membre étant
+    un tour de ce moteur sur SON modèle).
+
+    Intention (KIND 'intent', §2bis.4 / §16.6) : la pipeline de prompts commune décide, sur les
+    langues que le catalogue porte pour CE modèle (`lang_routing`). Un modèle qui gère la langue,
+    ou qui ne déclare rien → la demande part telle quelle, AUCUN appel ni chargement de traducteur.
+    Routé depuis la demande TELLE QUE TAPÉE (`asked`) : un relais vers un autre modèle repart
+    d'elle, pas de la traduction faite pour le précédent.
+
+    Jusqu'au 2026-12-22, le seul modèle local passait par là (« cloud : sans objet — les modèles
+    frontière sont multilingues ») : les modèles distants n'avaient alors aucune langue au
+    catalogue ; ils les portent depuis (carte du Hub du dépôt servi, famille déclarée)."""
     try:
         from wama.common.utils.app_metadata import process_prompt_for
-        asked = messages[asked_index]['content']
-        routed = process_prompt_for('assistant', 'message', asked, user=user, model_id=llm_model)
-        if routed and routed != asked:
-            messages[asked_index]['content'] = routed
+        routed = process_prompt_for('assistant', 'message', asked, user=user, model_id=model_key)
+        messages[asked_index]['content'] = routed or asked
     except Exception:
-        pass
-    return llm_model
+        messages[asked_index]['content'] = asked
 
 
 def _accepts_native_tools(source, model: str | None) -> bool:
@@ -3362,9 +3368,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
                                              announce=True))
     messages += opening or []
 
-    # La demande de ce tour : un relais vers le local la traduit au besoin, comme un départ local.
+    # La demande de ce tour, dans une langue que SON modèle gère (local ou distant) ; un modèle
+    # local, à la fenêtre que ses messages demandent.
     if local:
         llm_model = _prepare_local_model(llm_model, messages, user, asked_index)
+    _route_asked_language(turn_model_key(provider, llm_model), messages, user, asked_index, message)
 
     etiquette = _label(provider, llm_model, local)
     # Le modèle RETENU, dit à qui écoute dès qu'il est connu : c'est ce qui permet d'annoncer
@@ -3404,6 +3412,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
         local = provider in _LOCAL_PROVIDERS
         if local:
             llm_model = _prepare_local_model(llm_model, messages, user, asked_index)
+        _route_asked_language(turn_model_key(provider, llm_model), messages, user, asked_index,
+                              message)
         think = thinking_wanted(assistant_settings(user).get('quality_intent'))
         tried.add(turn_model_key(provider, llm_model))
         native_tools = _native_tools(llm_model)

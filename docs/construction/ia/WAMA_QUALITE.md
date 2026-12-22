@@ -4115,6 +4115,27 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      Les 234 autres (Anthropic et Claude Code 18, ILaaS 5, les 5 Ollama locaux, 206 d'OpenRouter) ne nomment aucun
      dépôt : sans déclaration, `lang_routing` les tient pour multilingues (`'*'`). ⏳ Décision :
      lire la carte des 197 à la synchro des fournisseurs (une requête par modèle, mise en cache).
+     ✅ **Fait le 2026-12-22** (Fabien : « il faut aligner pour que chaque card de modèle qui accepte
+     des langues en ait la connaissance […] il n'y a pas que Hugging Face ») — une seule règle de
+     lecture, `prospector.declared_languages` (codes ramenés à leur langue, « multilingual » →
+     `'*'`), par source :
+     - **un fournisseur qui nomme un dépôt** (OpenRouter, Albert…) : la carte de ce dépôt, lue à la
+       synchro de la clé (`cloud_models.served_card_capabilities` → `provenance.card_languages`,
+       cache 7 jours, 1 h si le Hub ne répond pas) et seulement pour une ligne qui n'a pas encore
+       de langues ; `backfill_platform_refs --licenses` la pose aussi sur les lignes existantes ;
+     - **une famille dont l'éditeur DÉCLARE ses langues** : `FAMILLES_DISTANTES` (`languages`), la
+       même déclaration humaine que la tâche ou la vue — Claude (API et Claude Code) `['*']`, la doc
+       d'Anthropic, lue le jour même (« Multilingual support is available on every model ») ;
+     - **un modèle Ollama** : ce que son GGUF dit (`general.languages`, lu par `/api/show` à la
+       découverte), sinon la carte du dépôt dont il dit dériver (`general.base_model.N.repo_url`),
+       sinon, pour un `hf.co/<org>/<dépôt>`, la carte de son propre dépôt
+       (`model_registry.ollama_languages`) ; mesuré : gemma4:12b et qwen3-embedding:4b nomment
+       leur base, PaddleOCR-VL et embeddinggemma déclarent leurs langues.
+     Gardes : `tests_cloud_models` (carte lue une fois, famille déclarée), `tests_ollama_hub_gguf`
+     (`OllamaLanguagesTest`, et la synchro qui pose les langues). ⏳ Écrit en base à la prochaine
+     synchro de chaque source (après relance) ; reste sans source lisible par la machine : ILaaS
+     (5) et les modèles d'OpenRouter qui ne nomment aucun dépôt (≈ 209 : OpenAI, Gemini, x.ai…) —
+     une déclaration par famille, d'après la doc de l'éditeur, à décider.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

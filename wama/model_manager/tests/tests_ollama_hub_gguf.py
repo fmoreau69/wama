@@ -37,16 +37,49 @@ class TheSyncKeepsThePrecisionTest(TestCase):
                     mock.patch.object(mr.ModelRegistry, '_ollama_charges', return_value={}), \
                     mock.patch.object(mr.ModelRegistry, '_ollama_capacites', return_value={}), \
                     mock.patch.object(mr.ModelRegistry, '_ollama_fiche',
-                                      return_value={'quantization': 'Q6_K', 'params_b': '5B'}):
+                                      return_value={'quantization': 'Q6_K', 'params_b': '5B',
+                                                    'languages': ['en', 'zh']}):
                 registry._discover_ollama_models()
             info = registry._models['ollama:hf.co/org/chandra-ocr-2-GGUF:Q6_K']
         finally:
             registry._models.clear()
             registry._models.update(saved)
         self.assertEqual('Q6_K', info.extra_info.get('quantization'))
+        # The languages the same call read (2026-12-22) reach the row's capabilities.
+        self.assertEqual(['en', 'zh'], info.capabilities.get('languages'))
         row = AIModel(model_key='x', extra_info=dict(info.extra_info))
         self.assertEqual('Q6_K', row.quantization)
         self.assertEqual('', AIModel(model_key='y').quantization, 'nothing said, nothing shown')
+
+
+class OllamaLanguagesTest(SimpleTestCase):
+    """2026-12-22 (Fabien: « chaque card de modèle qui accepte des langues en a la connaissance »):
+    an Ollama model's languages come from what its GGUF says (`general.languages`), else from the
+    Hub card of the repo it says it derives from, else — a Hub GGUF — from its own repo's card.
+    Never from a name."""
+
+    def _languages(self, infos, name='', cards=None):
+        from wama.model_manager.services import model_registry as mr
+        cards = cards or {}
+        with patch('wama.model_manager.services.provenance.card_languages',
+                   side_effect=lambda repo: cards.get(repo, [])) as read:
+            return mr.ollama_languages(infos, name), [c.args[0] for c in read.call_args_list]
+
+    def test_the_gguf_metadata_speaks_first(self):
+        self.assertEqual((['*'], []), self._languages(
+            {'general.languages': ['en', 'zh', 'multilingual'],
+             'general.base_model.0.repo_url': 'https://huggingface.co/org/base'}))
+        self.assertEqual((['fr', 'en'], []), self._languages({'general.languages': ['fr-FR', 'en']}))
+
+    def test_else_the_card_of_the_repo_it_derives_from_then_its_own(self):
+        base = {'general.base_model.0.repo_url': 'https://huggingface.co/google/gemma-4-12B'}
+        self.assertEqual((['en', 'fr'], ['google/gemma-4-12B']),
+                         self._languages(base, 'gemma4:12b', {'google/gemma-4-12B': ['en', 'fr']}))
+        self.assertEqual((['de'], ['google/gemma-4-12B', 'org/Chat-GGUF']),
+                         self._languages(base, 'hf.co/org/Chat-GGUF:Q4_K_M', {'org/Chat-GGUF': ['de']}))
+
+    def test_nothing_said_nothing_read_nothing_invented(self):
+        self.assertEqual(([], []), self._languages({'general.basename': 'Qwen4'}, 'qwen4:latest'))
 
 
 class GgufQuantTest(SimpleTestCase):

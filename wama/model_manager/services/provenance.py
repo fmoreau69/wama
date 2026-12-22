@@ -98,6 +98,41 @@ def huggingface_identity(repo_id: str) -> Optional[dict]:
     }
 
 
+#: Durée pendant laquelle les langues lues sur une carte du Hub se gardent (`card_languages`) : une
+#: carte change rarement, et la synchronisation d'un fournisseur en relirait des centaines.
+CARD_LANGUAGES_TTL_S = 7 * 24 * 3600
+#: …et un Hub qui n'a pas répondu, pour ne pas le relancer à chaque passe.
+CARD_UNREACHABLE_TTL_S = 3600
+
+
+def card_languages(repo_id: str) -> list:
+    """Les langues que la carte du dépôt `repo_id` DÉCLARE (`declared_languages`), `[]` quand elle
+    n'en dit rien ou que le Hub ne répond pas (2026-12-22, décision de Fabien : « chaque card de
+    modèle qui accepte des langues en a la connaissance », quel que soit le fournisseur).
+
+    Pour un modèle que WAMA ne tire pas du Hub mais qui en NOMME le dépôt : le dépôt qu'un
+    fournisseur distant sert (`cloud_identity`), celui d'où vient un GGUF servi par Ollama. La
+    lecture est `huggingface_identity`, celle de l'installation ; le résultat se garde
+    `CARD_LANGUAGES_TTL_S` ; un Hub qui ne répond pas, `CARD_UNREACHABLE_TTL_S` seulement (la
+    découverte d'Ollama et la synchronisation d'un fournisseur ne le relancent pas à chaque passe,
+    et la carte se relira)."""
+    repo_id = (repo_id or '').strip()
+    if not repo_id:
+        return []
+    from django.core.cache import cache
+    key = f'provenance:card_languages:{repo_id.lower()}'
+    known = cache.get(key)
+    if known is not None:
+        return list(known)
+    ident = huggingface_identity(repo_id)
+    if ident is None:
+        cache.set(key, [], CARD_UNREACHABLE_TTL_S)
+        return []
+    languages = list(((ident.get('declared') or {}).get('capabilities') or {}).get('languages') or [])
+    cache.set(key, languages, CARD_LANGUAGES_TTL_S)
+    return languages
+
+
 #: Étiquette que le Hub pose sur un dépôt dont la carte déclare `base_model` avec la relation
 #: `quantized` : `base_model:quantized:<org/nom>`.
 _QUANTIZED_TAG = 'base_model:quantized:'

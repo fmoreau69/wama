@@ -24,7 +24,7 @@
           "degree": "required",
           "eta": "common.services.instruction_process:instruction_eta",
           "gpu": true,
-          "label": "Consigne",
+          "label": "Préparation de la consigne",
           "result": "common.services.instruction_process:instruction_result",
           "result_format": "markdown",
           "split_from": "generate",

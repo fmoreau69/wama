@@ -70,11 +70,19 @@ def abilities_for(task: str, remote_type: str = '') -> dict:
 #: `image` (et le corpus l'aurait figé). Une famille n'est déclarée voir qu'après un tel essai.
 #: (Elles étaient déclarées le matin même dans une seconde table, `REMOTE_VISION_FAMILIES`, à côté
 #: de celle-ci : ramenées ici à la revérification — une famille se déclare UNE fois.)
+#: `languages` (2026-12-22, décision de Fabien : « chaque card de modèle qui accepte des langues en
+#: a la connaissance », tous fournisseurs) : celles que l'ÉDITEUR publie pour la famille, quand ni
+#: la liste du fournisseur ni une carte du Hub ne les donnent. Claude : « Multilingual support is
+#: available on every model » et « Claude processes input and generates output in most world
+#: languages » (docs Anthropic, Build with Claude › Multilingual support, lu le 2026-12-22) — d'où
+#: `['*']`, le même pour l'abonnement Claude Code, qui sert les mêmes modèles.
 FAMILLES_DISTANTES = {
     'albert:lightonocr': {'task': 'ocr'},
     'albert:gemma-4': {'vision': True},
     'albert:ministral-3': {'vision': True},
     'albert:mistral-small-3': {'vision': True},
+    'anthropic:claude': {'languages': ['*']},
+    'claude_code:': {'languages': ['*']},
 }
 
 
@@ -393,6 +401,10 @@ def model_info_for(source: str, item: dict):
     if item.get('context_length'):
         # La clé canonique (`model_capabilities`), celle qu'Ollama remplit depuis `/api/show`.
         caps['context_length'] = int(item['context_length'])
+    # Les langues que l'éditeur publie pour la FAMILLE (`FAMILLES_DISTANTES`, 2026-12-22) ; celles
+    # d'une carte du Hub entrent par la provenance (`served_card_capabilities`).
+    if declaration.get('languages'):
+        caps['languages'] = list(declaration['languages'])
     return ModelInfo(
         id=item['id'], name=item.get('name') or item['id'],
         model_type=ModelType(model_type), source=ModelSource(source),
@@ -709,9 +721,26 @@ def register_open_models(row) -> None:
         key = f"{row.source}:{item['id']}"
         if identity and key in row.open_models:
             try:
-                set_identity(key, identity)
+                set_identity(key, identity, capabilities=served_card_capabilities(key, identity))
             except Exception:
                 logger.warning("provenance non enregistrée pour %s", key, exc_info=True)
+
+
+def served_card_capabilities(key: str, identity: dict) -> dict:
+    """Ce que la carte du dépôt qu'un fournisseur SERT dit du modèle `key` et que sa liste ne dit
+    pas : ses LANGUES (2026-12-22, décision de Fabien — aucun fournisseur ne les publie par son API,
+    mesuré sur OpenRouter, Anthropic, Albert et ILaaS). Lues seulement quand la ligne n'en a pas
+    (`set_identity` ne comble qu'un vide, et une carte coûte une requête au Hub)."""
+    from wama.model_manager.models import AIModel
+    from .provenance import card_languages
+    repo = external_sources.hf_repo((identity or {}).get('platform_ref'))
+    if not repo:
+        return {}
+    caps = AIModel.objects.filter(model_key=key).values_list('capabilities', flat=True).first() or {}
+    if caps.get('languages'):
+        return {}
+    languages = card_languages(repo)
+    return {'languages': languages} if languages else {}
 
 
 def hosting_ceiling(user) -> str:

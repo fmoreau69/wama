@@ -92,6 +92,36 @@ def ollama_declaration(name: str) -> dict:
                  if family and family.startswith(prefix)), {})
 
 
+#: Ce que les métadonnées d'un GGUF (`model_info` de `/api/show`) disent de l'origine du modèle :
+#: l'adresse du dépôt du modèle dont il dérive, une clé par modèle d'origine.
+_GGUF_BASE_URL = re.compile(r'^general\.base_model\.\d+\.repo_url$')
+_HUB_URL = re.compile(r'^https?://huggingface\.co/([^/\s]+/[^/\s?#]+)')
+
+
+def ollama_languages(infos: dict, name: str = '') -> list:
+    """Les langues d'un modèle servi par Ollama, d'après les métadonnées de son GGUF (`model_info`
+    de `/api/show`) : celles qu'il déclare (`general.languages`), sinon celles de la carte du dépôt
+    du Hub dont il dit dériver (`general.base_model.<n>.repo_url`), sinon — un GGUF tiré du Hub
+    (`hf.co/<org>/<dépôt>:<variante>`) — celles de la carte de son propre dépôt ; les cartes par
+    `provenance.card_languages`, la lecture que la synchronisation des fournisseurs fait aussi.
+    `[]` quand rien ne les dit : jamais déduites d'un nom (2026-12-22)."""
+    from .prospector import declared_languages
+    infos = infos or {}
+    languages = declared_languages(infos.get('general.languages'))
+    if languages:
+        return languages
+    from .provenance import card_languages
+    repos = [found.group(1) for key in sorted(k for k in infos if _GGUF_BASE_URL.match(str(k)))
+             for found in [_HUB_URL.match(str(infos.get(key) or ''))] if found]
+    if (name or '').lower().startswith('hf.co/'):
+        repos.append(name[len('hf.co/'):].split(':', 1)[0])
+    for repo in repos:
+        languages = card_languages(repo)
+        if languages:
+            return languages
+    return []
+
+
 def transformers_class_known(class_name) -> bool:
     """Vrai si `class_name` est exporté par le `transformers` d'un ENVIRONNEMENT D'EXÉCUTION —
     lecture paresseuse (`dir()` d'un `_LazyModule` n'importe aucun sous-module ; `hasattr` l'aurait
@@ -3424,6 +3454,11 @@ class ModelRegistry:
                 # Le fichier de modèle du publieur (« temperature 1 », « top_k 64 »…) : ce que
                 # le moteur applique quand l'appel ne demande rien (2026-10-21).
                 'parameters': d.get('parameters') or '',
+                # Les LANGUES (2026-12-22) : celles que les métadonnées du GGUF déclarent
+                # (`general.languages`), sinon celles de la carte du dépôt dont il dit venir
+                # (`general.base_model.0.repo_url`, sur le Hub) — mesuré ce jour : 2 modèles sur 14
+                # sans langue les portent, 3 nomment leur dépôt d'origine.
+                'languages': ollama_languages(infos, nom),
             }
         except Exception as exc:
             logger.debug("[ModelRegistry] /api/show %s indisponible : %s", nom, exc)
@@ -3659,6 +3694,8 @@ class ModelRegistry:
                                     # QUALITÉ (totaux) du COÛT (actifs) — voir model_quality.py.
                                     **({'context_length': fiche['context_length']}
                                        if fiche.get('context_length') else {}),
+                                    **({'languages': fiche['languages']}
+                                       if fiche.get('languages') else {}),
                                     # La température de l'ÉDITEUR, lue dans son fichier de
                                     # modèle (même appel `/api/show`). Écrite nulle quand il
                                     # n'en publie pas : la synchronisation fusionne clé par clé,

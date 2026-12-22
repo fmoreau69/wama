@@ -1745,6 +1745,30 @@ traducteur ne change rien tant que la génération ne se rejoue pas (sa photo ne
 portage de l'anonymizer, `keep_processed_prompt` (concepts) et `keep_sent` écrivent la même entrée
 de `prompt_trace` — le premier la remplace entière : les réunir alors. ⏳ L'assistant : la même pipeline, aujourd'hui appelée pour un modèle LOCAL seul
 (`assistant_engine._prepare_local_model`).
+**2026-12-22 — l'entrée et le harnais séparés, l'assistant routé modèle par modèle** (décisions de
+Fabien : « ça mélange l'entrée Prompt/consigne et le harnais qui s'y applique » ; « on passe par les
+langues des modèles », le routage par modèle pour le concile) :
+- ✅ le process s'appelle « **Préparation de la consigne** » (`INSTRUCTION_LABEL`) : la CONSIGNE est
+  l'entrée de la card, le process est le HARNAIS de prompt qui s'y applique — toute la pipeline
+  commune (traduction, enrichissement, références, rappel de documents). Sa ligne et sa face disent
+  chaque étape appliquée (`HARNESS_STEPS`), pas la seule traduction (« traduite fr → en, enrichie,
+  références jointes » ; « non traduite (traduction impossible) »). La clé reste `instruction`,
+  rangée sur les cards déjà passées. Manifeste de pipeline de l'Imager et jumelle `imager_01`
+  régénérés (le générateur lit le manifeste : l'exporter AVANT de substituer la jumelle).
+- ✅ l'assistant route la LANGUE de la demande pour TOUT modèle du tour, local ou distant
+  (`_route_asked_language`, appelé au départ et à chaque relais) ; `_prepare_local_model` ne garde
+  que la fenêtre de contexte. Le concile en hérite : chaque membre et la conclusion sont des tours
+  du même moteur (`run_assistant_turn`, l.2506 et 2568), chacun sur SON modèle — plutôt que
+  « l'union des langues » des membres, qui serait en fait leur intersection. Un relais repart de la
+  demande TELLE QUE TAPÉE, pas de la traduction faite pour le modèle d'avant. Inerte pour un modèle
+  qui ne déclare aucune langue ; les langues des modèles distants entrent au catalogue le même jour
+  (`WAMA_QUALITE §10.13`). Garde : `tests_cloud_failover` (relais vers le local, relais qui repart
+  de la demande tapée).
+- ⏳ le refus d'un traducteur (`translator._translate_chunk` : erreur ou réponse vide du
+  fournisseur — indisponible, limite de débit, délai, clé refusée, profil « 100 % local » — ou du
+  service local) : décision de Fabien attendue entre garder l'image (consigne non traduite, dit) et
+  attendre/échouer. ⚠ Un traducteur qui répond par une PHRASE de refus (« je ne peux pas… ») est
+  aujourd'hui pris pour une traduction réussie : aucun contrôle ne le voit.
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 

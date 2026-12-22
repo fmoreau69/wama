@@ -50,10 +50,13 @@ def _decouverte_cloud_seule(self):
 
 
 def _sync_cloud_seul(test):
-    """Branche la découverte cloud seule et neutralise l'écriture du corpus pour la durée du test."""
+    """Branche la découverte cloud seule et neutralise l'écriture du corpus pour la durée du test
+    — et la lecture des cartes du Hub (`provenance.card_languages`, 2026-12-22) : un test ne va pas
+    sur le réseau ; celui qui la vérifie la remplace lui-même."""
     from wama.model_manager.services.model_registry import ModelRegistry
     for p in (mock.patch.object(ModelRegistry, 'discover_all_models', _decouverte_cloud_seule),
-              mock.patch('django.core.management.call_command')):
+              mock.patch('django.core.management.call_command'),
+              mock.patch('wama.model_manager.services.provenance.card_languages', return_value=[])):
         p.start()
         test.addCleanup(p.stop)
 
@@ -112,6 +115,37 @@ class DecouverteTest(TestCase):
         m.refresh_from_db()
         self.assertEqual(['fr', 'en'], m.capabilities.get('languages'))
         self.assertTrue(m.capabilities.get('vision'))
+
+    def test_a_served_hub_repo_gives_its_card_languages_to_the_row(self):
+        """No provider publishes a model's languages through its API (measured 2026-12-22); the
+        card of the Hub repo it SERVES does. Read for a row that has none, by the provenance — and
+        a row that already carries languages is not read again (one Hub request per card)."""
+        cards = {'google/gemma-4-31B-it': ['fr', 'en', 'de'], 'BAAI/bge-m3': ['*']}
+        with mock.patch('wama.model_manager.services.provenance.card_languages',
+                        side_effect=lambda repo: cards.get(repo, [])) as read:
+            self._relire(ALBERT_MODELS)
+            self.assertEqual(['fr', 'en', 'de'], AIModel.objects.get(
+                model_key='albert:gemma-4-31b-it').capabilities.get('languages'))
+            self.assertEqual(['*'], AIModel.objects.get(
+                model_key='albert:bge-m3').capabilities.get('languages'))
+            # No repo named, no card: nothing is invented.
+            self.assertNotIn('languages', AIModel.objects.get(
+                model_key='albert:whisper-large-v3').capabilities)
+            first = read.call_count
+            self._relire(ALBERT_MODELS)
+        self.assertEqual(first, read.call_count)
+
+    def test_a_family_whose_publisher_states_its_languages_carries_them(self):
+        """Claude: « Multilingual support is available on every model » (Anthropic docs) —
+        declared once for the family (`FAMILLES_DISTANTES`), never guessed from a name ; a family
+        that declares nothing writes nothing."""
+        anthropic = external_sources.get('anthropic').default_remote_type
+        claude = cloud_models.model_info_for(
+            'anthropic', {'id': 'claude-opus-9-9', 'type': anthropic, 'aliases': []})
+        self.assertEqual(['*'], claude.capabilities.get('languages'))
+        other = cloud_models.model_info_for(
+            'albert', {'id': 'gpt-oss-120b', 'type': 'text-generation', 'aliases': []})
+        self.assertNotIn('languages', other.capabilities)
 
     def test_remote_embedding_carries_embedding_flag_and_repo(self):
         """`requires=['embedding']` doit voir `albert:bge-m3` comme il voit `ollama:bge-m3`

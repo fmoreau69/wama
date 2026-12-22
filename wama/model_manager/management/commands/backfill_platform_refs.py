@@ -318,9 +318,13 @@ class Command(BaseCommand):
             lic = str(ident.get('license') or '')[:64]
             # Le modèle d'origine d'une QUANTIFICATION (2026-10-29) : c'est par lui que le banc
             # apparie un GGUF — sans lui, la ligne restait sans note.
+            # Les LANGUES de la carte (2026-12-22) : la même requête les rendait, la passe les
+            # jetait — `set_identity` ne les pose que sur une ligne qui n'en a pas.
+            languages = ((ident.get('declared') or {}).get('capabilities') or {}).get('languages')
             res = set_identity(m.model_key, {k: ident.get(k) for k in
                                              ('license', 'author', 'gated', 'publications',
                                               'base_model', 'base_model_relation')},
+                               capabilities={'languages': languages} if languages else None,
                                apply=ecrire, export=False)
             if res.get('error'):
                 self.stderr.write(self.style.ERROR(f"    {m.model_key} : pose en echec — "

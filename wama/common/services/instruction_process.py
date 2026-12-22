@@ -1,7 +1,10 @@
-"""Le process « Consigne » d'une card — commun aux apps dont un champ est une CONSIGNE déclarée
-(`app_metadata.PROMPT_TARGETS`) : ce que l'utilisateur a tapé devient ce que le modèle de
-génération reçoit (2026-12-21, décision de Fabien : « un process Consigne, parfaitement aligné sur
-l'existant, parfaitement schéma-driven, sans rien réinventer » ; l'Imager d'abord).
+"""Le process « Préparation de la consigne » d'une card — commun aux apps dont un champ est une
+CONSIGNE déclarée (`app_metadata.PROMPT_TARGETS`) : ce que l'utilisateur a tapé devient ce que le
+modèle de génération reçoit (2026-12-21, décision de Fabien : « un process Consigne, parfaitement
+aligné sur l'existant, parfaitement schéma-driven, sans rien réinventer » ; l'Imager d'abord).
+Renommé le 2026-12-22 (Fabien : « ça mélange l'entrée Prompt/consigne et le harnais qui s'y
+applique ») : la CONSIGNE est l'entrée de la card ; ce process est le HARNAIS de prompt qui s'y
+applique — toute la pipeline commune, dont la traduction n'est qu'une étape.
 
 Le patron est celui des process communs « Sortie », « OCR » et « Traduction » : une brique, une
 GLU au contrat du squelette, que l'app déclare comme un process de son pipeline, AVANT celui qui
@@ -32,13 +35,21 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-#: Clé du process dans le pipeline d'une app, et libellé de sa ligne sur la card.
+#: Clé du process dans le pipeline d'une app, et libellé de sa ligne sur la card. Le libellé nomme
+#: le TRAITEMENT, pas l'entrée (2026-12-22, Fabien : « j'ai peur que ça mélange l'entrée
+#: Prompt/consigne et le harnais qui s'y applique ») : la consigne est ce que l'utilisateur tape ;
+#: ce process lui applique toute la pipeline de prompts — traduction, enrichissement, références.
+#: La clé reste `instruction` : elle est rangée sur les cards déjà passées par le process.
 INSTRUCTION_KEY = 'instruction'
-INSTRUCTION_LABEL = 'Consigne'
+INSTRUCTION_LABEL = 'Préparation de la consigne'
 #: La clé, dans l'entrée d'un champ de `prompt_trace`, de ce qui est PARTI au modèle.
 SENT = 'sent'
 #: Le select du traducteur sur la card (le nom que le Describer a posé pour la Traduction).
 TRANSLATOR_FIELD = 'translation_model'
+#: Les étapes de la pipeline de prompts qu'une consigne a pu recevoir APRÈS la traduction, telles
+#: que la face les dit : (clé de l'entrée gardée, mot affiché).
+HARNESS_STEPS = (('enriched', 'enrichie'), ('references', 'références jointes'),
+                 ('rag', 'documents rappelés'))
 
 
 def instruction_eta(item):
@@ -143,6 +154,8 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
         out[field] = {'text': res.get('prompt') if res.get('prompt') is not None else value,
                       'translated': bool(res.get('translated')),
                       'enriched': bool(res.get('enriched')),
+                      'references': bool(res.get('reference_context')),
+                      'rag': bool(res.get('rag')),
                       'from': res.get('input_lang') or '',
                       'to': routing.get('input_pivot') or '',
                       'reason': reason,
@@ -195,16 +208,19 @@ def instruction_step():
         from wama.common.services.revisions import text_fingerprint
         sent, used = process_instruction(item, ctx, console=ctx.console)
         keep_sent(item, sent)
-        translated = [e for e in sent.values() if e['translated']]
         if not sent:
             label = 'Aucune consigne'
-        elif any(e['error'] for e in sent.values()):
-            label = 'traduction impossible — envoyée telle quelle'
-        elif translated:
-            first = translated[0]
-            label = f"traduite {first['from'] or '?'} → {first['to'] or '?'}"
         else:
-            label = 'envoyée telle quelle'
+            # Une étape du harnais se dit si UNE consigne l'a reçue ; la traduction, celle de la
+            # première traduite (ou l'échec, qui prime : il ne doit pas passer inaperçu).
+            entries = list(sent.values())
+            failed = next((e for e in entries if e['error']), None)
+            translated = next((e for e in entries if e['translated']), None)
+            steps = (['non traduite (traduction impossible)'] if failed
+                     else [f"traduite {translated['from'] or '?'} → {translated['to'] or '?'}"]
+                     if translated else [])
+            steps += [word for flag, word in HARNESS_STEPS if any(e.get(flag) for e in entries)]
+            label = ', '.join(steps) if steps else 'envoyée telle quelle'
         ctx.progress(100, 'Terminé')
         return {'fields': {}, 'models': used, 'label': label,
                 'output_fingerprint': text_fingerprint(
@@ -227,11 +243,10 @@ def instruction_result(item):
             how = (f"traduite {entry.get('from') or '?'} → {entry.get('to') or '?'}"
                    + (f" par `{entry['translator']}`" if entry.get('translator') else ''))
         elif entry.get('error'):
-            how = f"traduction impossible ({entry['error']}) — envoyée telle quelle"
+            how = f"non traduite — traduction impossible ({entry['error']})"
         else:
-            how = 'envoyée telle quelle (le modèle comprend sa langue)'
-        if entry.get('enriched'):
-            how += ', enrichie'
+            how = 'non traduite (le modèle comprend sa langue)'
+        how += ''.join(f', {word}' for flag, word in HARNESS_STEPS if entry.get(flag))
         lines.append(f"**{tgt['field']}** — {how}"
                      + (f" — pour `{entry['model']}`" if entry.get('model') else '')
                      + f"\n\n> {str(entry.get('text') or '').strip() or '—'}")
