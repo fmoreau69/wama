@@ -157,7 +157,13 @@ def copy_file(source: Path, dest: Path) -> tuple[bool, float, str | None]:
 
     Publique et non préfixée : `RemoteBackupService._copy_one` l'appelle aussi, pour que la
     sauvegarde PAR MODÈLE et le miroir GLOBAL n'aient pas deux façons de copier un fichier.
+
+    ⚠ Elle n'écrit JAMAIS à travers un lien (2026-12-22, revérification de l'entrée POINTÉE) :
+    `copy2` suit le lien de `dest` et écrirait le fichier où il mène — le dossier connecté d'un
+    utilisateur, au tirage d'une sauvegarde des médias (`light_inputs.point`). Refusé en le disant.
     """
+    if dest.is_symlink():
+        return False, 0.0, f"{dest.name} est un lien : on n'écrit jamais à travers"
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, dest)
@@ -320,7 +326,13 @@ def mirror_tree(source_root, dest_root, *, overwrite: bool = False, exclude=None
         dest = None
         try:
             dest = dest_root / source.relative_to(source_root)
-            if not overwrite and dest.exists() and (
+            if dest.is_symlink():
+                # Un lien de la destination (l'entrée POINTÉE d'une card, au tirage des médias) se
+                # GARDE, même en resync : `dest.exists()` le suivrait, et la copie écrirait à travers.
+                summary['skipped'] += 1
+                if on_file:
+                    on_file(source, dest, 'skipped', 0.0, None)
+            elif not overwrite and dest.exists() and (
                     keep_existing or dest.stat().st_size == source.stat().st_size):
                 summary['skipped'] += 1
                 if on_file:

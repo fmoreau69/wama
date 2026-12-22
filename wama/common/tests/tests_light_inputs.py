@@ -473,6 +473,118 @@ class AConnectedFileIsPointedTest(LightInputCase):
         self._place()                                            # the lightened input counts too
         self.assertEqual(1, light_inputs.held_in_folder([self.card])['count'])
 
+    def test_a_share_turned_down_before_the_copy_copies_nothing_and_a_shared_card_keeps_its_copy(self):
+        """Revérification du 2026-12-22 — the recipient is found BEFORE anything is copied; a refusal says
+        what was copied; a shared card is never lightened again (the copy was the user's choice)."""
+        from django.urls import reverse
+        self.client.force_login(self.user, backend=BACKEND)
+        card, _rel, link = self._pointed()
+        url = reverse('common:api_partage', args=['composer', 'element', card.pk])
+        turned_down = self.client.post(url, {'person': 'nobody_by_that_name', 'copy_connected': '1'})
+        self.assertEqual((400, 0, True),
+                         (turned_down.status_code, turned_down.json()['copied'], link.is_symlink()))
+        self.model.objects.filter(pk=self.card.pk).update(visibility='public')
+        self.card.refresh_from_db()
+        self._place()
+        self.assertTrue(self.local.is_file(), 'shared: the copy stays')
+        self.model.objects.filter(pk=self.card.pk).update(visibility='private')
+        self.card.refresh_from_db()
+        self.assertEqual([self.rel], light_inputs.lighten(self.card), 'private again: it goes')
+
+    def test_a_lot_counts_and_copies_what_its_elements_read_in_the_folder(self):
+        """Revérification du 2026-12-22 — `nature='lot'`: the modal counts the files of ALL its elements, and
+        the copy brings each one into WAMA."""
+        from django.urls import reverse
+
+        from wama.composer.models import ComposerBatch, ComposerBatchItem
+        self.client.force_login(self.user, backend=BACKEND)
+        batch = ComposerBatch.objects.create(user=self.user, total=2)
+        links = []
+        for row in range(2):
+            card, _rel, link = self._pointed()
+            ComposerBatchItem.objects.create(batch=batch, generation=card, row_index=row)
+            links.append(link)
+        url = reverse('common:api_partage', args=['composer', 'lot', batch.pk])
+        self.assertEqual({'count': 2, 'bytes': 2 * len(self.SOUND)}, self.client.get(url).json()['connected'])
+        copied = self.client.post(url, {'visibility': 'public', 'copy_connected': '1'}).json()
+        self.assertEqual((True, 2), (copied['ok'], copied['copied']))
+        self.assertEqual([(False, self.SOUND)] * 2, [(l.is_symlink(), l.read_bytes()) for l in links])
+
+    def test_a_restore_of_the_medias_never_writes_through_the_link(self):
+        """Revérification du 2026-12-22 — pulling the NAS copy back keeps the link, alive or broken: `copy2`
+        would follow it and write into the user's folder."""
+        from wama.common.services.mirror_sync import mirror_tree
+        _card, rel, link = self._pointed()
+        remote = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, remote, True)
+        (remote / rel).parent.mkdir(parents=True)
+        (remote / rel).write_bytes(b'an old copy of another size')
+        for options in ({}, {'overwrite': True}, {'keep_existing': True}):
+            with self.subTest(**options):
+                mirror_tree(remote, self.media, **options)
+                self.assertEqual((True, self.SOUND), (link.is_symlink(), self.source.read_bytes()))
+        away = self.source.rename(self.source.with_name('away.wav'))
+        mirror_tree(remote, self.media, keep_existing=True)
+        self.assertEqual((True, False), (link.is_symlink(), self.source.exists()),
+                         'a broken link is not re-created through')
+        away.rename(self.source)
+
+    def test_a_name_taken_meanwhile_is_left_to_its_card_and_no_link_means_a_copy(self):
+        """Revérification du 2026-12-22 — the link is laid BEFORE its row: a name taken by a neighbouring
+        import keeps its link and its row; a system that refuses links gets the copy of before."""
+        from wama.common.models import LightenedInput
+        from wama.common.utils import media_paths
+        _card, rel, link = self._pointed()
+        other = self.home / 'album' / 'other.wav'
+        other.write_bytes(b'other')
+        other_ref = f'mounts/{self.mount.pk}/album/other.wav'
+        with self.assertRaises(FileExistsError):
+            light_inputs.point(other, link, user=self.user, ref=other_ref, folder=self.mount.local_path)
+        self.assertEqual((str(self.source.resolve()), self.ref),
+                         (os.readlink(link), LightenedInput.objects.get(path=rel).ref))
+        free = link.with_name('free.wav')
+        with mock.patch.object(media_paths, '_free_path', side_effect=[link, free]):
+            media_paths.designate(other_ref, self.user, 'composer')
+        self.assertEqual((True, b'other'), (free.is_symlink(), free.read_bytes()), 'the next free name')
+        with mock.patch.object(light_inputs.os, 'symlink', side_effect=PermissionError(1, 'no link here')):
+            received = media_paths.designate(other_ref, self.user, 'composer')
+        held = self.media / received.value
+        self.assertEqual((False, b'other'), (held.is_symlink(), held.read_bytes()), 'no link possible: a copy')
+        self.assertFalse(light_inputs.name_taken(received.value))
+
+    def test_the_file_manager_deletes_the_link_with_its_row(self):
+        """Revérification du 2026-12-22 — deleting from the file manager, one file or a whole folder, takes
+        the link AND its row (the name is free again), never the file of the user."""
+        import json
+
+        from django.urls import reverse
+        self.client.force_login(self.user, backend=BACKEND)
+        for route, target in (('filemanager:api_delete', lambda rel: rel),
+                              ('filemanager:api_delete_all', lambda rel: rel.rsplit('/', 1)[0])):
+            with self.subTest(route=route):
+                card, rel, link = self._pointed()
+                answer = self.client.post(reverse(route), json.dumps({'path': target(rel), 'confirm': True}),
+                                          content_type='application/json')
+                self.assertEqual(200, answer.status_code, answer.content)
+                self.assertEqual((False, False), (link.is_symlink(), light_inputs.name_taken(rel)))
+                self.assertEqual(self.SOUND, self.source.read_bytes())
+                self.model.objects.filter(pk=card.pk).delete()
+
+    def test_another_account_reads_the_pointed_file_only_while_it_is_shared(self):
+        """Revérification du 2026-12-22 — `/media/<link>` is judged on the card's address: a stranger is
+        refused, a person the card is shared with reads it, and is refused again once it is withdrawn."""
+        from wama.common.services.sharing import share_with_person, unshare_person
+        card, rel, _link = self._pointed()
+        reader = User.objects.create_user('pointed_reader', password='x')
+        self.client.force_login(reader, backend=BACKEND)
+        self.assertEqual(403, self.client.get(f'/media/{rel}').status_code)
+        share_with_person(self.user, card, self.model, reader, 'read', nature='element', surface='composer',
+                          consent=True)
+        served = self.client.get(f'/media/{rel}')
+        self.assertEqual((200, self.SOUND), (served.status_code, b''.join(served.streaming_content)))
+        unshare_person(self.user, card, reader)
+        self.assertEqual(403, self.client.get(f'/media/{rel}').status_code)
+
     def test_the_media_library_never_moves_it(self):
         from wama.media_library.services import LibraryAddRefused, add_file_to_library
         _card, rel, _link = self._pointed()

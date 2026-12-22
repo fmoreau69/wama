@@ -97,12 +97,13 @@ def mount_address(path, user_id):
     from django.conf import settings
 
     from wama.filemanager.models import MountedFolder
+    from wama.filemanager.views import _resolve_path          # la conversion de la route (UNC, lecteur)
     try:
         resolved = Path(path).resolve()
         if Path(settings.MEDIA_ROOT).resolve() in resolved.parents:
             return None, None
         for mount in MountedFolder.objects.filter(user_id=user_id).order_by('-pk'):
-            root = Path(mount.local_path).resolve()
+            root = Path(_resolve_path(mount.local_path)).resolve()
             if root in resolved.parents:
                 return f'{MOUNT_PREFIX}{mount.pk}/{resolved.relative_to(root).as_posix()}', mount
     except (OSError, ValueError):

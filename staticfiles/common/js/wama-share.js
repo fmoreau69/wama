@@ -322,11 +322,13 @@
                                     'beforebegin', consentBlock(res.statement || res.reason));
                                 refletter();
                             }
-                            dire('Validez le consentement pour partager — ou annulez.', 'warning');
+                            dire('Validez le consentement pour partager — ou annulez.'
+                                + copiedNote(enveloppe, res), 'warning');
                             return;
                         }
                         if (!res || res.ok === false) {
-                            dire('Partage impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+                            dire('Partage impossible — ' + ((res && res.reason) || 'refusé')
+                                + copiedNote(enveloppe, res), 'error');
                             return;
                         }
                         modale.hide();
@@ -417,6 +419,8 @@
             if (consent) fields.consent = '1';
             postShare(surface, pk, nature, copyFields(enveloppe, fields)).then(function (res) {
                 if (res && res.consent_required && global.WamaApp && WamaApp.ask) {
+                    var copiedFirst = copiedNote(enveloppe, res);
+                    if (copiedFirst) dire(copiedFirst.replace(/^ — /, ''), 'info');
                     WamaApp.ask({ text: res.statement || res.reason, okLabel: 'Partager', danger: false,
                                   option: { label: 'Je valide ce consentement', checked: false } })
                         .then(function (a) {
@@ -426,7 +430,8 @@
                     return;
                 }
                 if (!res || res.ok === false) {
-                    dire('Partage impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+                    dire('Partage impossible — ' + ((res && res.reason) || 'refusé')
+                        + copiedNote(enveloppe, res), 'error');
                     return;
                 }
                 input.value = '';

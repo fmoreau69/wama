@@ -84,20 +84,25 @@ def _entry(rel: str):
 
 def point(source, dest: Path, *, user, ref: str, folder: str) -> None:
     """Pose à `dest` (sous MEDIA_ROOT, nom libre choisi par l'appelant) le LIEN vers `source`, fichier du
-    dossier connecté `folder` de `user` désigné par `ref` (`mounts/<id>/…`), et l'enregistre — l'état
-    d'abord, le lien ensuite : un lien sans sa ligne n'ouvrirait rien (`registered_pointer`)."""
+    dossier connecté `folder` de `user` désigné par `ref` (`mounts/<id>/…`), et l'enregistre.
+
+    Le LIEN d'abord, la ligne ensuite (revérification du 2026-12-22) : `os.symlink` ne pose rien sur un
+    nom déjà pris — deux dépôts du même nom au même instant ne s'écrasent pas, et aucune ligne n'est
+    retirée qu'on n'a pas écrite. Lève `FileExistsError` quand le nom vient d'être pris (l'appelant en
+    choisit un autre), `OSError` quand aucun lien ne peut être posé. Entre les deux gestes, le lien
+    sans sa ligne n'ouvre rien (`registered_pointer`) : un instant, pas une fuite."""
     from wama.common.models import LightenedInput
     source = Path(source).resolve()
     stat = os.stat(source)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(source, dest)
     rel = _relative(dest)
-    LightenedInput.objects.update_or_create(path=rel, defaults={
-        'user': user, 'ref': _normal(ref), 'folder': str(folder), 'size': stat.st_size, 'sha256': '',
-        'written_at': int(stat.st_mtime), 'pointed': True})
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(source, dest)
-    except OSError:
-        forget(rel)
+        LightenedInput.objects.update_or_create(path=rel, defaults={
+            'user': user, 'ref': _normal(ref), 'folder': str(folder), 'size': stat.st_size, 'sha256': '',
+            'written_at': int(stat.st_mtime), 'pointed': True})
+    except Exception:
+        dest.unlink(missing_ok=True)
         raise
 
 
@@ -126,7 +131,8 @@ def registered_pointer(rel: str):
     target = Path(os.readlink(link))
     if not target.is_absolute():
         return None
-    resolved, folder = target.resolve(), Path(row.folder).resolve()
+    from wama.filemanager.views import _resolve_path          # la conversion de la route (UNC, lecteur)
+    resolved, folder = target.resolve(), Path(_resolve_path(row.folder)).resolve()
     return resolved if folder in resolved.parents else None
 
 
@@ -429,8 +435,13 @@ def _lighten_file(card, holder, field, rel, ref) -> bool:
     from wama.common.utils.file_references import is_referenced_elsewhere
     from wama.common.utils.queue_duplication import owns_file
     from wama.filemanager.views import resolve_mount_path
+    from wama.common.services.sharing import is_shared
     local = _local(rel)
     if not local.is_file() or not owns_file(card, rel):
+        return False
+    # Une card PARTAGÉE garde sa copie (revérification du 2026-12-22) : le destinataire la lit, et une
+    # copie demandée au partage (`sharing.copy_connected_inputs`) est un choix de l'utilisateur.
+    if is_shared(card):
         return False
     _target, mount = resolve_mount_path(ref, card.user)
     source = mounted_file(ref, card.user) if mount is not None and mount.place_outputs else None
@@ -508,8 +519,15 @@ def _bring_back(rel: str) -> bool:
     target.parent.mkdir(parents=True, exist_ok=True)
     if row.pointed:
         fresh = target.with_name(f'.{uuid.uuid4().hex}.wama')
-        os.symlink(Path(source).resolve(), fresh)
-        os.replace(fresh, target)
+        try:
+            os.symlink(Path(source).resolve(), fresh)
+            os.replace(fresh, target)
+        except OSError as exc:
+            raise InputUnreachable(f"« {target.name} » n'a pas pu être relié au dossier connecté : "
+                                   f"{exc.strerror or exc}") from exc
+        finally:
+            if fresh.is_symlink():
+                fresh.unlink()
         return True
     partial = target.with_name(f'.{uuid.uuid4().hex}.wama')       # deux cards de la famille à la fois
     try:

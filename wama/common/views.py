@@ -2566,14 +2566,17 @@ def api_partage(request, surface: str, nature: str, pk: int):
     from django.contrib.auth import get_user_model
     from wama.common.services.card_transfer import find_recipient
     from wama.common.services.sharing import copy_connected_inputs, share_with_person, unshare_person
+    copied = 0
     try:
+        # La personne se trouve d'abord : une saisie fausse ne copie rien.
+        recipient = (find_recipient(request.POST.get('person'), request.user)
+                     if request.POST.get('person') else None)
         # COPIER DANS WAMA ce qui n'est que dans un dossier connecté, coché dans la modale (2026-12-22) :
-        # AVANT de partager — un fichier qui ne se lit pas refuse le geste, rien n'est partagé.
-        copied = (copy_connected_inputs(cible, modele_element, nature)
-                  if request.POST.get('copy_connected') == '1' and not request.POST.get('revoke_person')
-                  else 0)
-        if request.POST.get('person'):
-            recipient = find_recipient(request.POST.get('person'), request.user)
+        # AVANT de partager — un fichier qui ne se lit pas refuse le partage (les fichiers déjà copiés le
+        # restent, c'était demandé) ; chaque réponse, refus compris, dit combien ont été copiés.
+        if request.POST.get('copy_connected') == '1' and not request.POST.get('revoke_person'):
+            copied = copy_connected_inputs(cible, modele_element, nature)
+        if recipient is not None:
             report = share_with_person(request.user, cible, modele_element, recipient,
                                        request.POST.get('mode') or 'read', nature=nature,
                                        surface=surface, consent=consent)
@@ -2597,9 +2600,9 @@ def api_partage(request, surface: str, nature: str, pk: int):
     except ConsentRequired as refus:
         # 409 et le TEXTE à valider : la modale le montre au lieu d'un refus sec.
         return JsonResponse({'ok': False, 'consent_required': True, 'reason': str(refus),
-                             'statement': refus.statement}, status=409)
+                             'statement': refus.statement, 'copied': copied}, status=409)
     except (RefusDePartage, AccessRequestRefused) as refus:
-        return JsonResponse({'ok': False, 'reason': str(refus)}, status=400)
+        return JsonResponse({'ok': False, 'reason': str(refus), 'copied': copied}, status=400)
     return JsonResponse({'ok': True, **compte_rendu, 'copied': copied})
 
 @login_required

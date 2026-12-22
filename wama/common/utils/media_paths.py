@@ -10,6 +10,7 @@ This ensures:
 - Easy migration path for existing apps
 """
 
+import logging
 import os
 import uuid
 from contextlib import contextmanager
@@ -439,8 +440,20 @@ def _point_connected(src: Path, app_name: str, user_id, subfolder: str, *, for_i
     ceiling = effective(user, MOUNT_COPY_MB) if user is not None else 0
     if ceiling and src.stat().st_size <= ceiling * 1024 * 1024:
         return None
-    dest_path = _free_path(get_app_media_path(app_name, user_id, subfolder), src.name)
-    point(src, dest_path, user=user, ref=ref, folder=mount.local_path)
+    for _attempt in range(5):
+        dest_path = _free_path(get_app_media_path(app_name, user_id, subfolder), src.name)
+        try:
+            point(src, dest_path, user=user, ref=ref, folder=mount.local_path)
+            break
+        except FileExistsError:
+            continue                                  # le nom vient d'être pris par un dépôt voisin
+        except OSError as exc:
+            # Aucun lien possible ici (système de fichiers, droits) : la copie, comme avant le pointage.
+            logging.getLogger(__name__).warning('[entrée pointée] lien impossible pour %s (%s) : copie',
+                                                src, exc)
+            return None
+    else:
+        return None
     relative_path = get_relative_media_path(app_name, user_id, subfolder, dest_path.name)
     if for_instance is not None and field:
         from wama.common.utils.provenance import record_provenance

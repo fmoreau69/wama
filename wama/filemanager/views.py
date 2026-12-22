@@ -667,7 +667,11 @@ def api_delete(request):
             if in_use['count'] and not confirmed:
                 return JsonResponse(_in_use_payload(in_use, file_path))
 
-            default_storage.delete(file_path)
+            # L'entrée POINTÉE d'une card (lien vers un dossier connecté) : le lien part avec sa ligne,
+            # jamais le fichier où il mène (`light_inputs.drop_pointer`, 2026-12-22).
+            from wama.common.services.light_inputs import drop_pointer
+            if not drop_pointer(file_path):
+                default_storage.delete(file_path)
 
             # Also delete from UserFile if it's a temp file
             UserFile.objects.filter(user=user, file=file_path).delete()
@@ -727,11 +731,15 @@ def api_delete_all(request):
         deleted_paths = []
 
         # Walk through all files in folder and subfolders
+        from wama.common.services.light_inputs import drop_pointer
         for file_path in full_path.rglob('*'):
-            if file_path.is_file():
+            # Un lien (l'entrée POINTÉE d'une card, rompu compris) part aussi, avec sa ligne — jamais
+            # le fichier du dossier connecté où il mène (2026-12-22).
+            if file_path.is_file() or file_path.is_symlink():
                 try:
                     relative_path = file_path.relative_to(settings.MEDIA_ROOT).as_posix()
-                    file_path.unlink()
+                    if not drop_pointer(relative_path):
+                        file_path.unlink()
                     deleted_count += 1
                     deleted_paths.append(relative_path)
 

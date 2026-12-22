@@ -1514,8 +1514,10 @@ MECHANISMS = (
               "(décision de Fabien), un fichier de dossier connecté n'est même plus copié : POINTÉ par "
               "un lien enregistré à l'adresse de la card (`point`, appelé par "
               "`media_paths.reference_or_copy`), que seule la frontière de `media/` accepte "
-              "(`registered_pointer`), que la sauvegarde ne suit pas, qu'un retrait ôte seul "
-              "(`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; un plafond réglable "
+              "(`registered_pointer`), que la sauvegarde ne suit pas et que son tirage garde "
+              "(`mirror_sync` n'écrit jamais à travers un lien), qu'un retrait ou le gestionnaire de "
+              "fichiers ôte seul (`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; une card "
+              "partagée n'est plus allégée (`sharing.is_shared`) ; un plafond réglable "
               "fait copier les petits (`accounts.limits`, `mount_copy_mb`). Au PARTAGE (2026-12-22), "
               "la modale propose de copier dans WAMA ce que l'élément ne lit que dans un dossier "
               "connecté (`held_in_folder`, `bring_into_wama`, lus par `sharing`)",

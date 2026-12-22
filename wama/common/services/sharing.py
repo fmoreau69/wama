@@ -1026,6 +1026,13 @@ def persons_of(obj) -> list:
             for g in best.values()]
 
 
+def is_shared(element) -> bool:
+    """L'élément est-il partagé — une portée au-delà du privé, ou une personne (accordée ou proposée) ?
+    Lu par `light_inputs` (2026-12-22) : WAMA ne retire pas la copie d'une entrée qu'un autre lit."""
+    return (getattr(element, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE
+            or bool(persons_of(element)))
+
+
 def _carried_cards(target, element_model, nature: str) -> list:
     """Les cards dont un partage emporte les ENTRÉES : l'élément, ou les éléments d'un lot (la mère n'en a
     pas). Le lot de l'élément n'en fait pas partie : partagé avec lui, il ne montre que lui."""

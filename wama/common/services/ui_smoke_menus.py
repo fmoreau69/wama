@@ -1466,15 +1466,26 @@ def check_person_share_cycle():
     outside = Path(tempfile.mkdtemp(prefix='wama_smoke_mount_'))
     mount = MountedFolder.objects.create(user=owner, name='Témoin du partage', local_path=str(outside))
     name = 'wama_temoin_partage_personne.txt'
-    source = _temoin(outside, name, '.txt')
-    received = designate(f'mounts/{mount.pk}/{name}', owner, 'describer')
-    rel = received.value
-    at_card = Path(settings.MEDIA_ROOT) / rel
-    item = Description.objects.create(user=owner, filename=name)
-    item.input_file.name = rel
-    item.save(update_fields=['input_file'])
-    received.record(item, 'input_file')
-    owner_batch = _wrap_description_in_batch(item)
+    item = None
+    try:
+        source = _temoin(outside, name, '.txt')
+        received = designate(f'mounts/{mount.pk}/{name}', owner, 'describer')
+        rel = received.value
+        at_card = Path(settings.MEDIA_ROOT) / rel
+        item = Description.objects.create(user=owner, filename=name)
+        item.input_file.name = rel
+        item.save(update_fields=['input_file'])
+        received.record(item, 'input_file')
+        owner_batch = _wrap_description_in_batch(item)
+    except Exception:
+        # La mise en place a échoué avant le `try` du geste : son ménage ici (le lien, la card, le dossier).
+        if item is not None:
+            Description.objects.filter(pk=item.pk).delete()
+        if 'rel' in locals() and not light_inputs.drop_pointer(rel):
+            (Path(settings.MEDIA_ROOT) / rel).unlink(missing_ok=True)
+        mount.delete()
+        shutil.rmtree(outside, True)
+        raise
     if not at_card.is_symlink():
         # Un plafond de copie posé sur l'instance (`accounts.limits.MOUNT_COPY_MB`) : rien à proposer.
         Description.objects.filter(pk=item.pk).delete()
