@@ -34386,3 +34386,43 @@ au dernier repère, `bindCardKeys` ↔ `init`). Hérités : les 10 manifestes p�
 
 **Pendings système** : relancer gunicorn (`surfaces.py`, `volet.py`, `result_list.py` ;
 `staticfiles/` à jour) ; pousser les 14 commits (Fabien).
+
+## §CLÔTURE — 2026-12-22, « ASSISTANT QUI RÉPOND, MUSE GLIMMER 1.5 PAR LA ROUTE, LIBÉRATION DE LA CARTE ATTENDUE, PART DE NUIT DES MESURES » (session du 21→22/12) — commité, non poussé — 🔚 relancer gunicorn + workers + beat, puis lire le rapport de la nuit du 23/12 (le rattrapage des mesures doit y être JOUÉ, avec au moins une entrée)
+
+**Livré** (dans l'ordre) :
+- `f61ef2314` : l'assistant répond sans attendre. Un silence d'Ollama relaie comme une panne distante, et le lot ne garde que des modèles distants rapides ou des modèles locaux déjà chargés.
+- `282d7d3cd` : les premiers mots dits à l'ouverture du micro ne se perdent plus.
+- `fc2d94be2` : le préfixe `UD-` d'un GGUF fait partie du tag. Muse Glimmer 1.5 a été installé par la route, en `UD-Q5_K_M` (23 Go).
+- `cd6d25877` : revérification du 21/12, avec le manifeste de Muse.
+- `2ca3aa51b` : les trois corrections du 22/12 (« oui, fais les trois corrections ») :
+  - une tâche de développement porte l'accord de libérer la carte (`role_utils.DEVELOPMENT_RELEASE`, R314) ;
+  - l'accord d'une card vaut jusqu'au départ de l'item ;
+  - le rattrapage des mesures est joué chaque nuit, avec une part réservée.
+- `b068df7e4` : revérification à contexte neuf. Un écart bloquant a été corrigé : un worker se serait déchargé sous sa propre tâche sur une demande complète, et les deux chemins lisent maintenant `_at_work`. L'accord attend la fin des tâches sans rien demander, puis UNE demande, close quand chacun a répondu (`obtain_vram(stop_once_answered)`). Le mode dépannage n'attend pas plus que le plafond de la carte vidée.
+- Ce bloc et deux remarques consignées (ROADMAP §B1).
+
+**Contrôles mesurés dans la session** (après la dernière écriture de code) :
+- 360 tests du gouverneur OK, et 261 tests (gardes transverses, nuit, pont wama-dev-ai) OK, sous WSL.
+- 17 contre-épreuves rouges (9 au premier commit, 8 à la revérification).
+- `check_docs` : 0 cassée, 2 périmées (`user_datasets.py:134`, pas de cette session).
+- `check_redundancy` : 0 trouvaille dans les fichiers de la session.
+- `check_skills` : 0 défaut franc.
+- `doc_facts --check` : `dev-briques` est périmé par le WIP d'autres sessions ; ma ligne est commitée.
+
+**Décisions ouvertes (Fabien)** :
+1. `nightly_scenarios.MEASURES_NIGHT_MINUTES` = 20 min, valeur posée en attendant.
+2. La réserve est FIXE, même un soir où il ne reste rien à mesurer : la rendre conditionnelle ?
+3. Une card ANNULÉE pendant qu'elle attend avec un accord le garde 24 h : le retirer à l'annulation ?
+4. Ce que « Libérer la carte » ne rend pas (2,95 Go mesurés, dont ~0,65 pour le bureau Windows) : surtout les contextes CUDA des processus WAMA (386 Mio chacun). Poser le plafond à la première allocation plutôt qu'au démarrage ?
+
+**Limites de la session** (à elle, domicile ROADMAP §B1 et `WAMA_QUALITE` C8) :
+- une card servie par l'Ollama hôte et chargée EN PARTIE se ferait décharger par un accord (le squelette ne l'écarte pas, la garde des rôles si) ;
+- `role_utils._relay` garde 300 s, quel que soit le `--wait-max` du rôle ;
+- « déjà chargé par Ollama » se lit avec le retard de la synchro `/api/ps` ;
+- un scénario critique joué avant le rattrapage peut consommer sa réserve.
+
+**Pendings système** :
+- relancer gunicorn, TOUS les workers et beat. Sans relance, les workers gardent la lecture `is_busy` seule (l'écart bloquant), et la nuit garde l'ancien plan ;
+- pousser les commits de la session (geste de Fabien).
+
+**Effets de bord** : Muse Glimmer 1.5 est installé dans Ollama (23 Go). Les scripts de commit et de contre-épreuve sont dans le scratchpad, jetables. Le relecteur neuf a fini, et il ne reste aucune tâche de fond.

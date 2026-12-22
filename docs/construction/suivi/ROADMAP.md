@@ -926,6 +926,12 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       PARTIE (débordé sur le processeur) garde un besoin net (`model_vram_need`) : avec un accord, la
       libération décharge ce modèle même (`obtain_vram` → `release_ollama_host`) avant qu'il se
       recharge — la garde des rôles l'écarte (`local_llm_guard`), le squelette pas encore.
+      ⏳ Deux remarques du même relecteur, confirmées et laissées : le relais local d'un rôle
+      (`role_utils._relay`) appelle la garde avec son délai par défaut (300 s), pas le `--wait-max`
+      du rôle ; et « déjà chargé par Ollama » se lit aux lignes du registre, synchronisées depuis
+      `/api/ps` par une tâche périodique — un modèle chargé par l'appel précédent n'y est pas
+      encore, une ligne périmée y reste (même lecture que le squelette : un seul chemin, un retard
+      à connaître).
       ⏳ **Ce que « Libérer la carte » ne rend pas** (mesuré le même jour,
       compteurs « GPU Process Memory » de Windows) : sur 2,95 Go tenus sans ligne au registre, le
       bureau Windows en tenait ~0,65 ; le reste est à WAMA — le CONTEXTE CUDA de chaque processus qui
