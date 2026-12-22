@@ -10,8 +10,8 @@ Le moteur est fourni sous forme de paquet vendorisé : le code se trouve dans
 Le backend charge une instance de `YuE2Pipeline` (vendored) et l’utilise pour
 générer le fichier audio demandé. Le moteur ne supporte pas le paramètre
 `melody_path` ; il ne contrôle pas directement la durée, on le signale dans le
-log. La VRAM du processus est libérée à `unload()` via
-`torch.cuda.set_per_process_memory_fraction(1.0)`.
+log. Le pipeline vendorisé abaisse la fraction de VRAM du processus ; `unload()`
+rend celle du gouverneur (`resource_governor.restore_cuda_cap`), jamais 1.0.
 """
 
 import logging

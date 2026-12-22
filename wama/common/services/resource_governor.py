@@ -20,7 +20,7 @@ ailleurs ». C'est l'INTENTION (`ROADMAP §Gouvernance`, point 5), pas l'état. 
     moteur déclare — `BaseModelBackend.load_precisions`, FLUX) ; LTX garde une ligne de catalogue
     par précision.
 
-CE QU'IL COUVRE (état au 2026-11-05)
+CE QU'IL COUVRE (état au 2026-11-05, point 1 au 2026-12-22)
 ====================================
   1. `configure_cuda_process()`  — garde niveau PROCESS : plafonne l'allocateur
      CUDA. À appeler une fois par process susceptible de toucher le GPU ; posé à la première
@@ -43,6 +43,11 @@ CE QU'IL COUVRE (état au 2026-11-05)
 
 CE QU'IL NE COUVRE PAS ENCORE (cf. ROADMAP §Gouvernance des ressources)
 ======================================================================
+  - Le plafond d'un allocateur que WAMA ne configure pas (2026-12-22, mesuré au code) : CTranslate2
+    (faster-whisper, `whisper_backend`) n'offre aucune limite ; la session onnxruntime qu'ultralytics
+    crée lui-même pour un YOLO `.onnx` (`backends/anonymize.py`) ne reçoit pas d'options de
+    fournisseur ; un binaire natif (audio.cpp) a son allocateur. Leur empreinte reste gardée par
+    l'admission (annonce au registre), pas par un plafond.
   - Admission RAM sur la file `default` (`--autoscale=4,1` sans conscience mémoire) ; le CPU
     n'y est borné que pour les fonctions qui le déclarent.
   - Équité entre utilisateurs : la file est FIFO strict, un batch de 50 items
@@ -227,10 +232,12 @@ def restore_cuda_cap() -> bool:
     ce réglage survit au déchargement. Son `unload()` le rend ici — jamais à 1.0, qui retirerait la
     garde : une allocation au-delà de la carte déborderait alors en RAM hôte sous WSL2
     (`configure_cuda_process`). Les deux backends le faisaient chacun à sa façon, l'un à 1.0, et le
-    contrôle des backends proposés EXIGEAIT 1.0. Ne lève jamais ; False sans CUDA."""
+    contrôle des backends proposés EXIGEAIT 1.0. Ne lève jamais ; False sans CUDA, et sans contexte
+    ouvert : régler la fraction l'OUVRIRAIT (386 Mio), et un moteur qui a posé la sienne l'a ouvert —
+    sinon rien n'a bougé, le plafond en file s'appliquera au premier usage (relecteur neuf)."""
     try:
         import torch
-        if not torch.cuda.is_available():
+        if not torch.cuda.is_available() or not torch.cuda.is_initialized():
             return False
         torch.cuda.set_per_process_memory_fraction(ALLOCATOR_CAP_FRACTION)
         return True
@@ -240,14 +247,20 @@ def restore_cuda_cap() -> bool:
 
 
 def process_cap_bytes() -> int | None:
-    """Le même plafond, en OCTETS, pour les allocateurs qui ne sont pas celui de PyTorch (2026-12-22).
+    """La même fraction de la carte, en OCTETS, pour les allocateurs qui ne sont pas celui de PyTorch
+    (2026-12-22).
 
-    `set_per_process_memory_fraction` ne borne que PyTorch. Un processus qui sert onnxruntime
-    (`onnx_utils.onnx_providers`, `gpu_mem_limit`) ou TensorFlow (`tensorflow_service.runtime`,
-    périphérique logique) passe par le même pilote et déborde de la même façon : mesuré le jour même,
-    chacun REFUSE l'allocation au-delà de sa limite (onnxruntime : « Available memory … is smaller
-    than requested » ; TensorFlow : `ResourceExhaustedError`, croissance progressive comprise).
-    Lu à la carte (`total_vram_gb`) sans ouvrir de contexte. None si la carte ne se lit pas."""
+    `set_per_process_memory_fraction` ne borne que PyTorch. onnxruntime (`onnx_utils.onnx_providers`,
+    `gpu_mem_limit`) et TensorFlow (`tensorflow_service.runtime`, périphérique logique) passent par le
+    même pilote et débordent de la même façon : mesuré le jour même, chacun REFUSE l'allocation
+    au-delà de sa limite (onnxruntime : « Available memory … is smaller than requested » ;
+    TensorFlow : `ResourceExhaustedError`, croissance progressive comprise).
+    ⚠ Même valeur, pas même portée : pour TensorFlow c'est le processus ; pour onnxruntime l'ARÈNE
+    d'une session (trois sessions en ont chacune une), hors espace de travail cuDNN/cuBLAS ; et chaque
+    allocateur d'un processus a la sienne. La garde est celle du 29/07 — une allocation seule ne passe
+    jamais la carte en débordant ; la SOMME est gardée par l'admission (`card_free_gb` moins les
+    annonces), pas par ce plafond. Lu à la carte (`total_vram_gb`) sans ouvrir de contexte. None si
+    la carte ne se lit pas."""
     total = total_vram_gb()
     return int(total * ALLOCATOR_CAP_FRACTION * 1024 ** 3) if total > 0 else None
 

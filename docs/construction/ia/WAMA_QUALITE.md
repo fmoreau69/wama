@@ -3955,7 +3955,9 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     est retiré. `NIGHTLY_ENTRIES` reste le plafond du rattrapage lancé à la main (sans plan).
     Gardes : `tests_measures` (durée mesurée qui tient, une entrée de durée inconnue par nuit,
     l'installation qui fait entrer aussitôt, durée d'un lot sur ses cards réussies) —
-    contre-épreuves rouges.
+    contre-épreuves rouges. *(Les deux premières sont retirées avec `EntryBudget` le 2026-12-22 au
+    soir ; c'est `test_each_due_entry_is_declared_to_the_planner_with_its_measured_duration` qui
+    garde la durée déclarée — relu le même jour.)*
   - ✅ **① La POLITIQUE au model manager** (le même jour) : `enroll`, `catch_up`,
     `EntryBudget`, les traces d'entrée et `queue_enrollment` déplacés MOT POUR MOT
     dans `model_manager/services/model_evaluation.py` ; le catalogue (`common/catalog/measures.py`)

@@ -671,6 +671,11 @@ class VendoredEngineCheckTest(SimpleTestCase):
             'restore_cuda_cap()': VENDORED_GOOD.replace(
                 '        restore_cuda_cap()\n',
                 '        import torch\n        torch.cuda.set_per_process_memory_fraction(1.0)\n'),
+            # …et même À CÔTÉ du retour au plafond du gouverneur (relecteur neuf, même jour).
+            'règle lui-même la fraction': VENDORED_GOOD.replace(
+                '        restore_cuda_cap()\n',
+                '        restore_cuda_cap()\n        import torch\n'
+                '        torch.cuda.set_per_process_memory_fraction(1.0)\n'),
             'nomme le code VENDORISÉ': VENDORED_GOOD.replace('REQUIRED_PACKAGES: list = []',
                                                              'REQUIRED_PACKAGES = ["yue2"]'),
             # L'entrée qui télécharge, appelée — le chargeur qu'elle appelle, lui, passe (le cas

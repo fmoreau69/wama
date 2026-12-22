@@ -397,6 +397,7 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
                           "vie — VENDORED = True suffit à dire que le clone est requis")
         # Rendre le plafond du GOUVERNEUR, jamais 1.0 (2026-12-22) : ce contrôle exigeait 1.0, qui
         # retire la garde anti-débordement du worker GPU (`resource_governor.restore_cuda_cap`).
+        # La règle qui vaut pour tout backend (aucun ne règle la fraction lui-même) est plus bas.
         if _vendored_code_caps_process_vram(engine) and 'restore_cuda_cap(' not in code:
             errors.append(f"le moteur VENDORISÉ « {engine} » plafonne la VRAM de TOUT le processus "
                           "(set_per_process_memory_fraction) : rendre le plafond du gouverneur dans "
@@ -421,6 +422,14 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
                 errors.append(f"appelle {', '.join(f'{n} ({reaching[n]})' for n in reached)} : "
                               f"le code du moteur « {engine} » y télécharge lui-même — "
                               + '; '.join(replacing_loaders(engine, n, root) for n in reached))
+    if any(isinstance(n, ast.Attribute) and n.attr == 'set_per_process_memory_fraction'
+           for n in ast.walk(tree)):
+        # La règle de `tests_vram_governance.CudaCapTest` (aucun backend ne règle la fraction
+        # lui-même), appliquée AVANT l'écriture (relecteur neuf, 2026-12-22) : sinon un module qui
+        # rend aussi 1.0 à côté de `restore_cuda_cap()` passait ce contrôle.
+        errors.append("règle lui-même la fraction de VRAM du processus "
+                      "(set_per_process_memory_fraction) : le plafond est au gouverneur — le rendre "
+                      "par wama.common.services.resource_governor.restore_cuda_cap()")
     if 'component_paths' not in code:
         warnings.append("n'emploie pas component_paths : d'où viennent les poids ?")
     if 'NotImplementedError' in code:

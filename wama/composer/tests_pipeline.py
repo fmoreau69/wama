@@ -870,6 +870,7 @@ class TheEngineSaysItPlansTest(SimpleTestCase):
             pipeline.closed += 1
         pipeline.close = close
         with mock.patch.object(torch.cuda, 'is_available', return_value=True), \
+                mock.patch.object(torch.cuda, 'is_initialized', return_value=True), \
                 mock.patch.object(torch.cuda, 'set_per_process_memory_fraction') as cap, \
                 mock.patch.object(torch.cuda, 'empty_cache') as emptied:
             backend.unload()

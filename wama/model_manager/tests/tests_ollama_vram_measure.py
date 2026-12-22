@@ -272,6 +272,25 @@ class OllamaResidencyLineTest(ledger_tests._AvecRegistre):
             measured_load(NAME, lambda: 'x', keep_alive=0)
         self.assertEqual(gov.reservations(), {})
 
+    @override_settings(WAMA_TASKS_DISPATCHED=True)
+    def test_an_unreadable_reading_takes_no_line_away(self):
+        """Ollama injoignable ou trop lent (`ollama_ps` rend None en lecture stricte) : ce n'est
+        pas « rien de chargé ». Ni le relevé ni le retour d'un appel ne retirent une ligne —
+        l'annonce comprise (relecteur neuf, 2026-12-22)."""
+        from wama.common.utils.ollama_host import measured_load
+        self._refresh(ps=[_ps()], need=2.14)
+        self.t += ModelRegistry.ANNOUNCE_GRACE_S + 1
+        with mock.patch(f'{REGISTRY}.ollama_ps', return_value=None):
+            self.assertEqual(ModelRegistry.refresh_ollama_residency(), 0)
+        self.assertIn(self.OWNER, gov.reservations(), 'le relevé illisible a vidé le registre')
+        gov.release_reservation(self.OWNER)
+        with mock.patch(f'{REGISTRY}.ollama_ps', return_value=None), \
+                mock.patch('wama.common.utils.auto_model.vram_needed_gb', return_value=2.14), \
+                mock.patch(f'{REGISTRY}.measure_ollama_load',
+                           side_effect=lambda name, fn, keep_alive=None: fn()):
+            measured_load(NAME, lambda: 'x')
+        self.assertIn(self.OWNER, gov.reservations(), "l'annonce est partie sur un relevé illisible")
+
     def test_a_fresh_announcement_survives_a_refresh_that_does_not_see_it_yet(self):
         self._announce()
         self._refresh(ps=[])

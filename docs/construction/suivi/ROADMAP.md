@@ -957,7 +957,7 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       moteur vendorisé baisse le plafond le REND à celui du gouverneur ; ACE-Step le rendait à 1.0
       (garde retirée du worker GPU pour tous les modèles suivants), YuE2 recopiait la valeur, et le
       contrôle des backends proposés (`backend_proposals.check_source`, consigne du rôle `backend`)
-      EXIGEAIT 1.0. `process_cap_bytes` : le même plafond pour onnxruntime (`gpu_mem_limit`,
+      EXIGEAIT 1.0. `process_cap_bytes` : la même fraction de la carte pour onnxruntime (`gpu_mem_limit`,
       `onnx_utils.onnx_providers`) et TensorFlow (périphérique logique, `tensorflow_service.runtime`),
       que celui de PyTorch ne bornait pas — mesuré : chacun refuse au-delà
       (`ResourceExhaustedError` pour TensorFlow, croissance progressive comprise). Gardes :
@@ -967,6 +967,22 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       plafond, dont deux sur une carte à 0 octet libre — sans lui, l'allocation partait au
       débordement. ⚠ Sa portée reste le PROCESSUS : la somme des processus est gardée par
       l'admission (`card_free_gb` moins les annonces), pas par lui.
+      ⚠ **Relu à neuf le même soir** : la même FRACTION n'a pas la même portée partout — pour
+      onnxruntime, c'est l'arène d'UNE session (Supra2 en ouvre trois), hors espace de travail
+      cuDNN/cuBLAS, et chaque allocateur d'un processus a la sienne ; la garde reste celle du 29/07
+      (une allocation seule ne passe jamais la carte en débordant). Non couverts, faute de levier :
+      CTranslate2 (faster-whisper), la session qu'ultralytics ouvre lui-même pour un YOLO `.onnx`,
+      un binaire natif — leur empreinte est gardée par l'admission (en-tête du gouverneur, « ce qu'il
+      ne couvre pas »). `restore_cuda_cap` n'ouvre jamais un contexte fermé ; un relevé `/api/ps`
+      ILLISIBLE ne retire plus aucune ligne (il vidait le registre au moment même où un chargement
+      long rend Ollama lent) ; `check_source` refuse tout backend qui règle la fraction lui-même,
+      garde AST étendue à `wama_lab` et `wama_data`. ⏳ Remarques gardées : 0,95 × le total laisse
+      ~0,1 Gio de marge sous le contexte et le bureau Windows (le plafond MESURÉ de la carte,
+      `card_ceiling_gb`, est de 20,6 Go) — la valeur reste un garde-fou matériel, sans réglage
+      d'administration (lu sans base, dans la file d'initialisation de torch et les processus
+      enfants) ; deux écrivains posent l'annonce d'un modèle de l'Ollama hôte sous le même détenteur
+      (`vectors.service_client.reserve`, résidence demandée ; `announce_ollama_load`, appel), compatibles ;
+      l'unité « reprenable » du banc du code prend la médiane des lots tant qu'aucun passage n'a fini.
     - **B2 — admission et ordonnancement (À CONCEVOIR ICI avec Fabien avant une ligne)** : le worker
       GPU est `--pool=solo` = UNE tâche à la fois, tous utilisateurs, FIFO (les paliers réordonnent,
       n'empilent pas). « Empiler des process en VRAM et jusqu'où », la file de files inter-utilisateurs

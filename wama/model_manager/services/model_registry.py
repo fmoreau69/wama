@@ -747,7 +747,15 @@ class ModelRegistry:
                                                             reservations, reserve_vram)
         prefixe = OLLAMA_HOST_OWNER_PREFIX
         vivants = set()
-        for row in ModelRegistry.ollama_ps() if rows is None else rows:
+        if rows is None:
+            rows = ModelRegistry.ollama_ps(strict=True)
+        if rows is None:
+            # Relevé ILLISIBLE (Ollama injoignable, occupé au-delà du délai) : rien n'est retiré —
+            # le lire comme « tout est déchargé » libérait toutes les lignes, au moment même où un
+            # chargement long rend `/api/ps` lent (relecteur neuf, 2026-12-22). Les lignes vivent
+            # jusqu'au relevé suivant, ou à leur expiration.
+            return 0
+        for row in rows:
             nom = row.get('name') or ''
             if not nom:
                 continue
@@ -831,7 +839,9 @@ class ModelRegistry:
         Jusqu'au 2026-11-02 un chargement de conversation, de vision ou de l'assistant n'écrivait
         que sa MESURE (`measure_ollama_load`) : la ligne n'arrivait qu'au relevé périodique (10 min).
         Jusqu'au 2026-12-22 une ligne déjà posée n'était pas relue : son expiration ne suivait pas
-        celle qu'Ollama prolonge. Hors du côté autorisé, rien."""
+        celle qu'Ollama prolonge. Hors du côté autorisé, rien. Un relevé ILLISIBLE ne retire rien,
+        l'annonce comprise : rien ne dit alors que le modèle n'est pas chargé (False). Le relevé coûte
+        4 à 6 ms (mesuré le 2026-12-22, dix lectures), au regard d'un appel de plusieurs secondes."""
         from django.conf import settings
         if str(keep_alive).strip() in ('0', '0s', '0m') and not announced:
             return False
@@ -841,7 +851,9 @@ class ModelRegistry:
             from wama.common.services.resource_governor import (ollama_host_owner,
                                                                 release_reservation)
             from wama.common.utils.ollama_host import full_tag
-            rows = ModelRegistry.ollama_ps()
+            rows = ModelRegistry.ollama_ps(strict=True)
+            if rows is None:
+                return False
             ModelRegistry.refresh_ollama_residency(rows)
             if announced and full_tag(name) not in {r.get('name') for r in rows}:
                 release_reservation(ollama_host_owner(full_tag(name)))
@@ -3295,11 +3307,13 @@ class ModelRegistry:
                 for m in ModelRegistry.ollama_ps()}
 
     @staticmethod
-    def ollama_ps() -> list:
+    def ollama_ps(*, strict: bool = False) -> list | None:
         """Les lignes BRUTES de `/api/ps` (`name`, `size`, `size_vram`, `context_length`…) — le
         seul lecteur de la résidence de l'Ollama hôte, `[]` s'il est injoignable. `_ollama_charges`
         en dérive ; la mesure d'un chargement (`measure_ollama_load`) y lit aussi `size_vram`, et
-        olmOCR la liste de ce qu'il décharge avant de charger (il tenait son propre lecteur)."""
+        olmOCR la liste de ce qu'il décharge avant de charger (il tenait son propre lecteur).
+        `strict` : None quand le relevé ne se lit pas — pour qui RETIRE des lignes sur sa foi
+        (`refresh_ollama_residency`), « illisible » n'est pas « rien de chargé » (2026-12-22)."""
         try:
             import requests
             from wama.common.utils.ollama_host import ollama_base, ollama_kwargs
@@ -3308,7 +3322,7 @@ class ModelRegistry:
             return list(r.json().get('models') or [])
         except Exception as exc:
             logger.debug("[ModelRegistry] /api/ps indisponible : %s", exc)
-            return []
+            return None if strict else []
 
     #: Écart toléré entre deux relevés de la carte pour la dire STABLE, et marge sous l'annonce
     #: d'Ollama — en Mio. Un relevé nvidia-smi bouge de quelques Mio au repos (bureau Windows,

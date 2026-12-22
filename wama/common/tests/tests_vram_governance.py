@@ -396,25 +396,41 @@ class CudaCapTest(SimpleTestCase):
                 gov.ALLOCATOR_CAP_FRACTION)
 
     def test_unloading_gives_back_the_cap_of_the_governor_never_one(self):
-        torch = self._torch()
+        torch = self._torch(initialized=True)
         with mock.patch.dict(sys.modules, {'torch': torch}):
             self.assertTrue(gov.restore_cuda_cap())
         torch.cuda.set_per_process_memory_fraction.assert_called_once_with(gov.ALLOCATOR_CAP_FRACTION)
 
-    def test_no_backend_sets_the_cap_of_the_process_itself(self):
+    def test_giving_the_cap_back_never_opens_a_context(self):
+        """Un `unload()` sans moteur chargé (contexte fermé) : régler la fraction ouvrirait les
+        386 Mio que la pose différée épargne (relecteur neuf, 2026-12-22)."""
+        torch = self._torch(initialized=False)
+        with mock.patch.dict(sys.modules, {'torch': torch}):
+            self.assertFalse(gov.restore_cuda_cap())
+        torch.cuda.set_per_process_memory_fraction.assert_not_called()
+
+    def test_no_code_sets_the_cap_of_the_process_but_the_governor(self):
         """Un seul chemin : seul le gouverneur règle la fraction (ACE-Step la rendait à 1.0, YuE2
-        recopiait la valeur). Le code VENDORISÉ, lui, la règle — c'est pourquoi on la rend."""
+        recopiait la valeur) — dans les trois racines de code, comme `tests_install_route`. Le code
+        VENDORISÉ, lui, la règle : c'est pourquoi on la rend (`restore_cuda_cap`)."""
         import ast
         from pathlib import Path
-        root = Path(gov.__file__).resolve().parents[1] / 'backends'
+        repo = Path(gov.__file__).resolve().parents[3]
         found = []
-        for path in root.rglob('*.py'):
-            if 'vendor' in path.relative_to(root).parts:
-                continue
-            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
-                if (isinstance(node, ast.Attribute)
-                        and node.attr == 'set_per_process_memory_fraction'):
-                    found.append(f'{path.name}:{node.lineno}')
+        for top in ('wama', 'wama_lab', 'wama_data'):
+            for path in (repo / top).rglob('*.py'):
+                parts = path.relative_to(repo).parts
+                if ('vendor' in parts or path.name.startswith('tests')
+                        or 'tests' in parts or path.name == 'resource_governor.py'):
+                    continue
+                try:
+                    tree = ast.parse(path.read_text(encoding='utf-8'))
+                except (SyntaxError, UnicodeDecodeError):
+                    continue
+                for node in ast.walk(tree):
+                    if (isinstance(node, ast.Attribute)
+                            and node.attr == 'set_per_process_memory_fraction'):
+                        found.append(f'{path.relative_to(repo)}:{node.lineno}')
         self.assertEqual([], found)
 
     def test_the_cap_in_bytes_follows_the_card(self):

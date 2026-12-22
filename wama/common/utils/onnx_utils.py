@@ -58,8 +58,9 @@ def onnx_providers(device_id: int = 0, cpu_only: bool = False) -> list:
         # SILENCE (`preload_cuda_libraries`).
         preload_cuda_libraries()
         options = {'device_id': device_id}
-        # Le plafond du processus (2026-12-22) : celui de PyTorch ne borne pas onnxruntime, qui
-        # passe par le même pilote — au-delà, il REFUSE au lieu de déborder en RAM hôte sous WSL2.
+        # La fraction de la carte du plafond CUDA (2026-12-22) : celui de PyTorch ne borne pas
+        # onnxruntime, qui passe par le même pilote — au-delà, son arène REFUSE au lieu de déborder
+        # en RAM hôte sous WSL2. Portée : l'arène de CETTE session (`process_cap_bytes`).
         from wama.common.services.resource_governor import process_cap_bytes
         cap = process_cap_bytes()
         if cap:
