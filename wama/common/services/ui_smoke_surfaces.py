@@ -654,12 +654,41 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
                 and not at.get('nests'),
                 f"rendue à la page puis « Disposition par défaut » : retirée, rien d'épinglé ni de "
                 f"composé ({at})")
+        _added_head_gestures(page, item, slot_id, target, surface, kept, reset, verdict)
     except Exception as error:
         verdict(False, f"palette, gestes de la grammaire interrompus : {type(error).__name__} — "
                        f"{(str(error).splitlines() or [''])[0][:200]}")
     finally:
         page.set_viewport_size({'width': 1500, 'height': 1000})
         page.wait_for_timeout(600)
+
+
+def _added_head_gestures(page, item, slot_id, target, surface, kept, reset, verdict):
+    """Une brique AJOUTÉE qui porte un panneau, puis retirée (revérification du 2026-12-22) : le reste
+    garde la place du panneau, au serveur et au rechargement — il la perdait avec sa tête."""
+    from wama.common.surfaces import nest_ids
+    other = next((s.id for s in surface.slots if s.zone == 'grid' and s.id != target), None)
+    call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])
+    page.click(f'{item}[data-id="{slot_id}"] [data-palette="place"]')
+    kept()
+    done = [call('nest', target, slot_id, 'bottom'), call('nest', other, target, 'bottom'),
+            call('move', slot_id, {'zone': 'grid', 'x': 6, 'y': 0, 'w': 30, 'h': 40})]
+    before = kept()
+    page.locator(f'.wama-brick-section[data-slot="{slot_id}"] > .wama-brick-head '
+                 'button[title^="Retirer"]').first.click()
+    at = kept()
+    place = (at.get('slots') or {}).get(target) or {}
+    page.reload(wait_until='load')
+    page.wait_for_timeout(1500)
+    shown = (page.evaluate(_STACK_STATE_JS)['panels'].get(target) or {}).get('sections')
+    live = page.evaluate('() => window.WamaLayout.page().places()').get(target) or {}
+    verdict(done == [True] * 3 and list(before.get('nests') or {}) == [slot_id] and not at.get('added')
+            and {k: nest_ids(v) for k, v in (at.get('nests') or {}).items()} == {target: [target, other]}
+            and (place.get('x'), place.get('w')) == (6, 30) == (live.get('x'), live.get('w'))
+            and shown == [target, other],
+            f"la tête AJOUTÉE d'un panneau retirée : le reste garde sa place, rechargé aussi ({done}, "
+            f"{at.get('nests')}, {place} → {live}, {shown})")
+    reset()
 
 
 def _shared_band_gestures(page, target, slot_id, surface, kept, verdict, drag_from_palette, reset):
@@ -1217,6 +1246,246 @@ _TAB_LABEL_JS = """(id) => { const t = document.querySelector('.wama-brick-tab[d
     return t && !t.hidden ? t.textContent : ''; }"""
 
 
+def _page_void(page, state):
+    """Un point dans le VIDE de la page, sous son dernier panneau."""
+    frame = page.evaluate(_FRAME_BOX_JS)
+    low = max(v['rect'][3] for v in state()['panels'].values()
+              if not v['fixed'] and v['rect'][0] < frame['x'] + frame['w'])
+    return frame['x'] + frame['w'] * 0.4, min(low + 60, frame['y'] + frame['h'] - 90)
+
+
+#: Un geste NOMMÉ de l'interface d'agencement (`WamaLayout.CONTRACT`), tel quel : `[nom, arguments]`.
+_CALL_JS = '([name, args]) => window.WamaLayout.page()[name](...args)'
+
+#: Les outils qui RANGENT, dans le titre des briques `ids` : flèches, « Détacher », « Imbriquer »,
+#: « Sortir cet onglet ».
+_ARRANGING_TOOLS_JS = """(ids) => ids.reduce((n, id) => n + document.querySelectorAll(
+    ['chevron-up', 'chevron-down', 'chevron-left', 'chevron-right', 'object-ungroup', 'object-group', 'right-from-bracket']
+        .map(i => '.wama-brick-section[data-slot="' + id + '"] > .wama-brick-head button i.fa-' + i).join()).length, 0)"""
+
+
+def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
+    """L'interface des gestes est COMPLÈTE (Fabien, 2026-12-22 : « parfaitement alignée et complète
+    sur tout ce qu'on a fait ») : ce que la main fait a son geste NOMMÉ, qui fait la même chose —
+    retailler (les voisines suivent, ou non), insérer, ranger, replacer un onglet, viser une brique
+    mère, ouvrir une fenêtre — ; et les défauts de la revérification du même jour : une part à peine
+    bougée reste chez elle, un panneau épinglé va où on le lâche, une brique retirée tirée de la
+    palette en sort seule, la hauteur réglée d'un groupe se garde, une brique du volet imbriquée garde
+    une largeur, un groupe parti dans une fenêtre ne se range pas, rien ne se range sur une colonne."""
+    from wama.common.surfaces import nest_ids
+    call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])
+
+    def reset():
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        settle('disposition par défaut')
+
+    def said(kept):
+        return ({k: v['ids'] for k, v in (kept.get('tabs') or {}).items()},
+                {k: nest_ids(v) for k, v in (kept.get('nests') or {}).items()})
+
+    def at(kept, *ids):
+        slots = kept.get('slots') or {}
+        return [tuple((slots.get(i) or {}).get(k) for k in ('x', 'w')) for i in ids]
+
+    reset()
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    if len(free) < 3:
+        verdict(False, f"gestes nommés : moins de trois panneaux libres sur la surface témoin ({free})")
+        return
+    a, b, c = free[:3]
+    names = {i: page.evaluate(_MARK_SECTION_JS, i) for i in (a, b, c)}
+
+    def side_by_side():
+        call('move', a, {'zone': 'grid', 'x': 0, 'y': 0, 'w': 24, 'h': 20})
+        call('move', b, {'zone': 'grid', 'x': 24, 'y': 0, 'w': 24, 'h': 20})
+        return settle('deux panneaux joints')
+
+    # RETAILLER : la voisine jointe suit ; `alone` (Maj) la laisse.
+    start = at(side_by_side(), a, b)
+    done = [call('resize', a, {'w': 30, 'edge': 'e'})]
+    followed = at(settle('retailler, nommé'), a, b)
+    done.append(call('resize', a, {'w': 24, 'alone': True}))
+    alone = at(settle('retailler seule, nommé'), a, b)
+    done.append(call('resize', b, {'w': 24, 'edge': 'w'}))
+    joined = at(settle('retailler par la gauche, nommé'), a, b)
+    verdict(done == [True] * 3 and start == [(0, 24), (24, 24)] and followed == [(0, 30), (30, 18)]
+            and alone == [(0, 24), (30, 18)] and joined == start,
+            f"retailler, nommé : la voisine jointe suit, seule elle ne bouge pas ({done}, {start} → "
+            f"{followed} → {alone} → {joined})")
+
+    # INSÉRER entre deux panneaux joints ; ils ne le sont plus : refusé.
+    done = [call('insert', c, a, b)]
+    kept = settle('insérer, nommé')
+    (ax, aw), (cx, cw), (bx, _bw) = at(kept, a, c, b)
+    done.append(call('insert', c, a, b))
+    between = lambda ax, aw, cx, cw, bx: None not in (ax, aw, cx, cw, bx) and ax + aw == cx and cx + cw == bx
+    verdict(done == [True, False] and between(ax, aw, cx, cw, bx),
+            f"insérer, nommé : entre les deux, qui cèdent la place ; refusé s'ils ne se touchent plus "
+            f"({done}, {at(kept, a, c, b)})")
+
+    # Un panneau ÉPINGLÉ lâché sur une frontière jointe s'y insère ; dans le vide, à la case visée.
+    call('pin', c, 'top')
+    settle('épingler, nommé')
+    side_by_side()
+    box, right = page.evaluate(_SECTION_BOX_JS, a), page.evaluate(_SECTION_BOX_JS, b)
+    shown = drag(c, ((box['x'] + box['w'] + right['x']) / 2, box['y'] + box['h'] / 2))
+    kept = settle('un panneau épinglé sur une frontière')
+    (ax, aw), (cx, cw), (bx, _bw) = at(kept, a, c, b)
+    verdict(shown.get('hint') and not kept.get('docked') and between(ax, aw, cx, cw, bx),
+            f"un panneau épinglé lâché sur une frontière jointe s'y insère ({shown}, {at(kept, a, c, b)}, "
+            f"{kept.get('docked')})")
+    call('pin', c, 'top')
+    settle('épingler de nouveau')
+    shown = drag(c, _page_void(page, state))
+    kept = settle('un panneau épinglé dans le vide')
+    place = (kept.get('slots') or {}).get(c) or {}
+    verdict('ici' in shown.get('chip', '') and not kept.get('docked') and place.get('y', 0) >= 20,
+            f"un panneau épinglé lâché dans le vide de la page va à la case visée, pas à son ancienne "
+            f"place ({shown}, {place})")
+
+    # La HAUTEUR réglée d'un groupe d'onglets, sur un autre onglet que le premier.
+    reset()
+    call('superpose', a, b)
+    call('resize', b, {'h': 34})
+    kept = settle('la hauteur d’un groupe')
+    before = (kept.get('slots') or {}).get(a) or {}
+    open_page()
+    after = page.evaluate('() => window.WamaLayout.page().places()').get(a) or {}
+    verdict(before.get('sized') is True and before.get('h') == 34 == after.get('h') and after.get('sized'),
+            f"la hauteur réglée d'un groupe d'onglets se garde au rechargement ({before} → {after})")
+
+    # Une PART à peine bougée reste chez elle : l'onglet, puis la brique fille.
+    def nudge(box):
+        x, y = box['x'] + min(8, box['width'] / 4), box['y'] + box['height'] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 12, y, steps=6)
+        page.wait_for_timeout(200)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        return shown
+
+    shown = nudge(page.locator(f'.wama-brick-tab[data-tab="{b}"]').first.bounding_box())
+    kept = settle('un onglet à peine bougé')
+    verdict(shown.get('dropping') and not shown.get('hint') and said(kept) == ({a: [a, b]}, {}),
+            f"un onglet à peine bougé reste dans son groupe ({shown}, {said(kept)})")
+    call('nest', c, b, 'bottom')
+    settle('imbriquer, nommé')
+    shown = nudge(page.locator(f'.wama-brick-section[data-slot="{c}"] > .wama-brick-head '
+                               '.wama-brick-title').first.bounding_box())
+    kept = settle('une brique fille à peine bougée')
+    verdict(shown.get('dropping') and not shown.get('hint') and said(kept) == ({a: [a, b]}, {b: [b, c]}),
+            f"une brique fille à peine bougée reste dans sa composition ({shown}, {said(kept)})")
+
+    # La CROIX d'une brique d'un onglet composé ; la palette : un clic l'y remet, un glisser l'en sort.
+    item = f'.wama-palette .wama-palette-item[data-id="{c}"]'
+    press(c, 'fa-xmark')
+    kept, label = settle('retirer une brique d’un onglet'), page.evaluate(_TAB_LABEL_JS, b)
+    page.wait_for_selector(item, state='visible', timeout=5000)
+    page.click(f'{item} [data-palette="place"]')
+    settle('la remettre d’un clic')
+    tabs = page.evaluate(_TABS_SHOWN_JS, a) or {}
+    verdict(kept.get('removed') == [c] and label == names[b] and tabs.get('shown') == [b, c],
+            f"retirée d'un onglet composé, l'onglet ne la dit plus ; un clic de la palette l'y remet "
+            f"({kept.get('removed')}, « {label} », {tabs})")
+    press(c, 'fa-xmark')
+    settle('la retirer de nouveau')
+    page.wait_for_selector(item, state='visible', timeout=5000)
+    grip, to = page.locator(f'{item} .wama-palette-text').bounding_box(), _page_void(page, state)
+    page.mouse.move(grip['x'] + 20, grip['y'] + 8)
+    page.mouse.down()
+    page.mouse.move(*to, steps=14)
+    page.wait_for_timeout(250)
+    page.mouse.up()
+    page.wait_for_timeout(900)
+    kept, now = settle('la tirer de la palette'), state()
+    verdict(said(kept) == ({a: [a, b]}, {}) and not kept.get('removed')
+            and (now['panels'].get(c) or {}).get('sections') == [c],
+            f"tirée de la palette, une brique retirée sort SEULE de son panneau, qui ne bouge pas "
+            f"({said(kept)}, {now['panels'].get(c)})")
+
+    # RANGER parmi ses sœurs, REPLACER un onglet, viser une brique MÈRE par ses briques.
+    call('nest', c, b, 'bottom')
+    done = [call('shift', c, -1), call('shift', c, -1)]
+    shifted = said(settle('ranger, nommé'))
+    done.append(call('reorderTab', b, 0))
+    reordered = said(settle('replacer un onglet, nommé'))
+    done += [call('leaveTab', a), call('nest', a, [c, 'inconnue'], 'right'), call('nest', a, [c, b], 'right')]
+    kept = settle('imbriquer à côté d’une brique mère')
+    tree = (kept.get('nests') or {}).get(c) or {}
+    verdict(done == [True, False, True, True, False, True] and shifted == ({a: [a, c]}, {c: [c, b]})
+            and reordered == ({c: [c, a]}, {c: [c, b]})
+            and [nest_ids(part) for part in tree.get('columns', [])] == [[c, b], [a]],
+            f"ranger, replacer un onglet, imbriquer à côté de toute une brique mère, nommés "
+            f"({done}, {shifted}, {reordered}, {tree})")
+
+    # Une AUTRE FENÊTRE, nommée par une brique qui n'est pas la tête du panneau ; un groupe parti ne
+    # se range pas : sa barre d'onglets ne se tire plus.
+    call('unnest', a)
+    call('superpose', a, c)
+    group = said(settle('un groupe à ouvrir ailleurs'))
+    with page.context.expect_page(timeout=8000) as opened:
+        done = [call('openWindow', b)]
+    popup = opened.value
+    page.wait_for_timeout(700)
+    tab = popup.locator(f'.wama-brick-tab[data-tab="{a}"]').first.bounding_box()
+    popup.mouse.move(tab['x'] + 8, tab['y'] + tab['height'] / 2)
+    popup.mouse.down()
+    popup.mouse.move(tab['x'] + 90, tab['y'] + 90, steps=8)
+    dropping = page.evaluate(_DROP_SHOWN_JS).get('dropping')
+    popup.mouse.up()
+    done += [call('unnest', b), call('openWindow', b), call('closeWindow', b), call('closeWindow', b)]
+    kept = settle('la fenêtre fermée')
+    verdict(done == [True, False, False, True, False] and not dropping and said(kept) == group
+            and (state()['panels'].get(a) or {}).get('sections') == [a, c, b],
+            f"une autre fenêtre, nommée : le groupe y part entier, ne s'y range pas, revient ({done}, "
+            f"glisser {dropping}, {group} → {said(kept)})")
+
+    # Une brique du VOLET (une colonne) imbriquée à droite d'une brique du centre y prend une largeur.
+    reset()
+    call('move', a, {'zone': 'grid', 'x': 0, 'y': 0, 'w': 48, 'h': 20})
+    call('move', b, {'zone': 'grid', 'x': 0, 'y': 20, 'w': 48, 'h': 20})     # rien ne remonte à côté de `a`
+    call('resize', a, {'w': 20, 'alone': True})
+    call('move', c, {'zone': 'panel', 'x': 0, 'y': 0})
+    call('resize', c, {'h': 16})                     # pas plus haute que `a` : la place est à sa droite
+    zone = ((settle('une brique au volet').get('slots') or {}).get(c) or {}).get('zone')
+    call('nest', c, a, 'right')
+    kept = settle('du volet au centre')
+    sizes = [part.get('size') for part in ((kept.get('nests') or {}).get(a) or {}).get('columns', [])]
+    wide = ((kept.get('slots') or {}).get(a) or {}).get('w') or 0
+    verdict(zone == 'panel' and len(sizes) == 2 and sizes[0] == 20 and sizes[1] >= 8 and wide == sum(sizes),
+            f"du volet, imbriquée à droite d'une brique du centre : une vraie largeur ({zone}, poids "
+            f"{sizes}, panneau {wide})")
+
+    # Sur UNE colonne, rien ne se range — ni outil dans les titres, ni geste nommé ; large, tout revient.
+    tools = [page.evaluate(_ARRANGING_TOOLS_JS, [a, c])]
+    page.set_viewport_size({'width': 600, 'height': 900})
+    page.wait_for_timeout(900)
+    tools.append(page.evaluate(_ARRANGING_TOOLS_JS, [a, c]))
+    done = [call('unnest', c), call('shift', c, -1), call('resize', a, {'h': 30}), call('openWindow', a)]
+    page.set_viewport_size({'width': 1500, 'height': 2600})
+    page.wait_for_timeout(900)
+    tools.append(page.evaluate(_ARRANGING_TOOLS_JS, [a, c]))
+    verdict(tools[0] > 0 and tools[1] == 0 and tools[2] == tools[0] and done == [False] * 4
+            and said(settle('large de nouveau')) == ({}, {a: [a, c]}),
+            f"sur une colonne, aucun outil ni geste ne range ; large, ils reviennent ({tools}, {done})")
+
+    # ÉPINGLER avant un voisin de la même ligne, puis retailler cette ligne par l'un de ses panneaux.
+    reset()
+    done = [call('pin', a, 'bottom'), call('pin', b, 'bottom', a, True)]
+    docked = settle('épingler avant, nommé').get('docked')
+    tall = lambda: [rect[3] - rect[1] for rect in (state()['panels'][k]['rect'] for k in (a, b))]
+    before = tall()
+    done.append(call('resize', a, {'h': 30}))
+    settle('retailler une ligne épinglée')
+    after = tall()
+    verdict(done == [True] * 3 and docked == {'bottom': [[b, a]]} and after[0] == after[1]
+            and abs(after[0] - 30 * 11.5) <= 12 and after != before,
+            f"épingler avant un voisin, puis retailler leur ligne par le second, nommés ({done}, {docked}, "
+            f"{before} → {after})")
+
+
 def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict):
     """Un ONGLET porte une COMPOSITION (décision de Fabien du 2026-12-22 : « une brique d'onglet doit
     pouvoir comporter des sous-briques, sinon ça ne sert à rien »), par la grammaire de tout lâcher :
@@ -1274,12 +1543,10 @@ def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
 
     def drag_below(at):
         """Tire de `at` jusque dans le VIDE de la page, sous son dernier panneau."""
-        frame = page.evaluate(_FRAME_BOX_JS)
-        low = max(v['rect'][3] for v in state()['panels'].values()
-                  if not v['fixed'] and v['rect'][0] < frame['x'] + frame['w'])
+        to = _page_void(page, state)
         page.mouse.move(*at)
         page.mouse.down()
-        page.mouse.move(frame['x'] + frame['w'] * 0.4, min(low + 60, frame['y'] + frame['h'] - 90), steps=14)
+        page.mouse.move(*to, steps=14)
         page.wait_for_timeout(250)
         shown = page.evaluate(_DROP_SHOWN_JS)
         page.mouse.up()
@@ -1812,6 +2079,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         settle('disposition par défaut')
         _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
+        _interface_gestures(page, state, settle, press, drag, open_page, verdict)
     except Exception as error:
         verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
     verdict(len(guarded) >= 15,f"garde permanente : zone sûre mesurée après {len(guarded)} gestes "

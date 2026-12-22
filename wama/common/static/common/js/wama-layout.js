@@ -417,7 +417,7 @@
         });
         return {
             layout: { slots: places, columns: columns, frozen: !!desc.frozen, docked: docked, nests: nested,
-                      tabs: tabs, removed: removed },
+                      row_height: ROW_HEIGHT, tabs: tabs, removed: removed },
             flattened: flattened,
         };
     }
@@ -495,6 +495,8 @@
             if (edge === 'bottom' || edge === 'right') rows.push([key]); else rows.unshift([key]);
             return out;
         },
+        /** `edge` est-il un des quatre bords ? (Un côté où imbriquer se dit des mêmes mots.) */
+        isEdge: function (edge) { return EDGES.indexOf(edge) >= 0; },
         /** Deux panneaux dans la même ligne ? */
         together: function (docked, a, b) {
             var edge = Docks.edgeOf(docked, a);
@@ -531,7 +533,7 @@
     }
 
     /** Les BORDS d'une page, pour tout moteur. `host` — ce que le moteur fournit :
-     *    layout                  la disposition (`docked`, `stacks`, `frozen`) — le même objet que le
+     *    layout                  la disposition (`docked`, `nests`, `tabs`, `frozen`) — le même objet que le
      *                            moteur, que les bords lisent et dont ils changent `docked` ;
      *    dockEdges               les bords que le serveur applique (`surfaces.DOCK_EDGES`) ;
      *    frameHost               l'élément où poser le cadre ;
@@ -546,14 +548,20 @@
      *    wide()                  la page tient sur plusieurs colonnes (pas un téléphone) ;
      *    rowWidthOf(id)          la largeur que déclare une brique dans une ligne PARTAGÉE (`rowWidth`) ;
      *    labelOf(key), shownOf(key), openWindow(key)   le nom, s'il montre quelque chose, une fenêtre ;
-     *    titles(key), cellAt(x, y, size), placeOf(key), nest(own, other, place), moveTo(key, cell),
-     *    keyOf(id)               ce que le GLISSER vise dans la page (plus bas) ;
+     *    titles(key), sections(key), seams(key, own), cellAt(x, y, size), placeOf(key), room(place,
+     *    side, skip), superpose(target, moving, index, place), nest(own, other, place, brick, side),
+     *    moveTo(key, cell), insert(key, plan), keyOf(id)   ce que le GLISSER vise dans la page (plus
+     *                            bas) ; `moveTo` et `insert` rendent d'abord à la page un panneau épinglé ;
+     *    homeOf(key)             le rectangle d'où part une PART qu'on tire (son onglet, son titre) :
+     *                            relâchée là, elle reste — facultatif ;
+     *    lets(key, geste), mayPin(key)   ce que le panneau permet (`allows` ; s'épingler) — facultatifs ;
      *    quietly(fn)             `fn` n'est pas un geste : rien de ce qu'elle bouge ne se garde ;
      *    pinned()                un panneau a changé de bord : la disposition se garde ;
      *    keep()                  une ligne a été retaillée : les places et la disposition se gardent ;
      *    resized()               les bords ont changé de taille.
-     *  Rend `{frame, regions, apply, release, releaseAll, docked(key), forget(key), pin(docked),
-     *  menu(key, btn), allowed(edge), said(edge), margins}`. */
+     *  Rend `{frame, regions, apply, release, releaseAll, docked(key), places(), forget(key),
+     *  pin(docked), resize(key, cases), menu(key, btn), allowed(edge), said(edge), margins, startDrop,
+     *  moveDrop, endDrop, dragIn, dropping}`. */
     function edges(host) {
         var layout = host.layout;
         var choices = EDGE_CHOICES.filter(function (c) {
@@ -667,10 +675,12 @@
                         row.style.setProperty('--wama-row-size', sizeOf(places[head], edge) + 'px');
                         // La POIGNÉE, au bord intérieur de la ligne (côté page) : on la tire pour
                         // retailler la ligne sur place (2026-10-28).
-                        var grip = document.createElement('div');
-                        grip.className = 'wama-dock-resize';
-                        grip.title = 'Glisser pour retailler';
-                        row.appendChild(grip);
+                        if (!host.lets || host.lets(head, 'resize')) {
+                            var grip = document.createElement('div');
+                            grip.className = 'wama-dock-resize';
+                            grip.title = 'Glisser pour retailler';
+                            row.appendChild(grip);
+                        }
                         rows.push(row);
                     });
                     while (region.firstChild) region.removeChild(region.firstChild);
@@ -707,14 +717,23 @@
          *  retaillait qu'en le rendant à la page). La taille suit le pointeur pendant le geste ; au
          *  lâcher elle s'aligne sur les cases (rangées pour une bande, colonnes pour une colonne) et
          *  se garde dans la place du PREMIER panneau de la ligne — la même source que sa taille
-         *  (`sizeOf`), et celle qu'il retrouve rendu à la page. */
-        function resizeRow(row, px) {
-            var key = row.dataset.head, place = places[key];
-            if (!place) return;
-            var s = host.span(place, isSide(Docks.edgeOf(layout.docked, key)));
-            place[s.field] = Math.max(1, Math.min(s.max, Math.round(px / s.unit)));
+         *  (`sizeOf`), et celle qu'il retrouve rendu à la page. `head`, ce premier panneau ; `cells`, la
+         *  taille en cases : la poignée et le geste nommé (`resize`) passent par ici. */
+        function resizeRow(head, cells) {
+            var place = places[head];
+            if (!place) return false;
+            var side = isSide(Docks.edgeOf(layout.docked, head)), s = host.span(place, side);
+            // Une bande garde au moins la hauteur d'un titre (une rangée d'avant, 46 px).
+            var least = side ? 1 : Math.ceil(LEGACY_ROW_HEIGHT / s.unit);
+            place[s.field] = Math.max(least, Math.min(s.max, Math.round(cells)));
             host.keep();
             apply();
+            return true;
+        }
+        /** La ligne qui porte le panneau `key`, retaillée à `cells` cases — disposition modifiable. */
+        function resize(key, cells) {
+            var row = layout.frozen ? null : host.elementOf(key).closest('.wama-dock-row');
+            return !!row && resizeRow(row.dataset.head, cells);
         }
         if (global.WamaGestures) {
             global.WamaGestures.track(frame, {
@@ -729,6 +748,7 @@
                     // rangée de 46 px, celle d'avant le 2026-12-21 (une rangée de 11,5 px l'écraserait).
                     var sign = (edge === 'bottom' || edge === 'right') ? -1 : 1;
                     return { row: row, side: side, sign: sign, px: null,
+                             unit: host.span(places[row.dataset.head], side).unit,
                              least: Math.max(host.span(places[row.dataset.head], false).unit, LEGACY_ROW_HEIGHT),
                              from: side ? row.offsetWidth : row.offsetHeight };
                 },
@@ -738,7 +758,7 @@
                     margins();
                 },
                 end: function (ev, c, how) {
-                    if (how.moved && !how.cancelled && c.px != null) resizeRow(c.row, c.px);
+                    if (how.moved && !how.cancelled && c.px != null) resizeRow(c.row.dataset.head, c.px / c.unit);
                     else apply();
                 },
             });
@@ -813,8 +833,9 @@
         // Les zones de bord ont été retirées puis RÉTABLIES le 2026-12-21 (Fabien : « il faut garder
         // les zones et les afficher comme c'était déjà le cas ») — le cadre est la zone centrale,
         // bornée par l'en-tête, le pied et les volets : y placer un panneau, c'est déjà l'imbriquer
-        // de ce côté. L'épingle du titre (`menu`) reste l'autre chemin. Lâché hors de toute cible,
-        // un panneau épinglé revient dans la page. Les MÊMES gestes que les menus : le glisser n'est
+        // de ce côté. L'épingle du titre (`menu`) reste l'autre chemin. Lâché dans la page, un
+        // panneau épinglé y revient À LA CASE VISÉE, comme tout ce qu'on lâche (2026-12-22 — il
+        // reprenait son ancienne place). Les MÊMES gestes que les menus : le glisser n'est
         // qu'un autre chemin vers eux. Tout se dessine DANS le cadre. Ce que le moteur ajoute
         // (`host`) : les titres des panneaux (`titles(key)` → `[{key, head, rect, index}]` : `index`,
         // la place de cet onglet dans son panneau), la case visée d'une zone (`cellAt`), la place
@@ -841,6 +862,8 @@
         frame.appendChild(dropChip);
         var dropping = null;                // {key, fromDock, target, led}
 
+        /** Le bord `edge` s'offre-t-il à ce qu'on glisse — un bord de la page, une brique qui s'épingle ? */
+        function offered(edge) { return allowed(edge) && (!dropping || dropping.pins); }
         function pointIn(r, x, y) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
         /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'tabs' | 'nest' | 'seam' | 'beside'
          *  | 'stay', …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre.
@@ -849,10 +872,15 @@
         function dropTarget(x, y, key) {
             var f = frame.getBoundingClientRect();
             if (x < f.left || x > f.right || y < f.top || y > f.bottom) return null;
+            // Une PART relâchée là d'où on l'a tirée — son onglet, son titre — reste où elle est
+            // (2026-12-22) : un titre à peine bougé ne la sort pas de son panneau.
+            if (dropping.home && pointIn(dropping.home, x, y)) {
+                return { kind: 'stay', said: dropping.label || host.labelOf(key) };
+            }
             var dist = { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x };
             var near = '';
             Object.keys(dist).forEach(function (edge) {
-                if (allowed(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
+                if (offered(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
             });
             if (near && dist[near] <= EDGE_FIRST) return edgeTarget(near);
             // Le TITRE (l'onglet) sous le pointeur, épinglé ou dans la page : c'est lui qui superpose.
@@ -881,7 +909,7 @@
                     return { kind: 'nest', other: other, rect: box,
                              said: 'Imbriquer dans « ' + host.labelOf(other) + ' »' };
                 }
-                return besideTarget(other, el.dataset.docked, t < 0.5, r, f);
+                return dropping.pins ? besideTarget(other, el.dataset.docked, t < 0.5, r, f) : null;
             }
             // Une FRONTIÈRE JOINTE de la page (2026-12-20) : lâchée dessus, la brique s'insère entre
             // les deux — prises au DÉBUT du geste (`host.seams`), le moteur bougeant les briques
@@ -915,8 +943,6 @@
                      said: 'À côté de « ' + host.labelOf(other) + ' »' };
         }
         var SIDE_SAID = { top: 'au-dessus de', bottom: 'en dessous de', left: 'à gauche de', right: 'à droite de' };
-        var SIDES = ['top', 'bottom', 'left', 'right'];
-        function across(side) { return side === 'left' || side === 'right'; }
         /** Les NIVEAUX qui se rejoignent sur le bord `side` de la section `s`, du plus extérieur au
          *  plus intérieur (décision de Fabien du 2026-12-22) : le cadre, quand sa zone de bord la
          *  recouvre (une brique de la page) ; « à côté », quand c'est un bout de la ligne d'un
@@ -924,8 +950,9 @@
          *  geste) ; elle-même. */
         function levelsOf(s, side, dist) {
             var out = [];
-            if (!s.docked && allowed(side) && dist[side] <= EDGE_ZONE) out.push({ frame: true });
-            if (s.docked && isSide(s.docked) !== across(side) && (s.levels || {}).outer && s.levels.outer[side]) {
+            if (!s.docked && offered(side) && dist[side] <= EDGE_ZONE) out.push({ frame: true });
+            if (s.docked && dropping.pins && isSide(s.docked) !== isSide(side)
+                && (s.levels || {}).outer && s.levels.outer[side]) {
                 out.push({ beside: true });
             }
             ((s.levels || {})[side] || []).forEach(function (lv) { out.push(lv); });
@@ -945,7 +972,7 @@
          *  s'élargissent s'il y a la place à côté (le panneau entier) ; sinon elles partagent la
          *  largeur visée, et sous le minimum le côté n'est pas offert (décision du 2026-12-22). */
         function fitsBeside(s, lv, side, width) {
-            if (!across(side)) return true;
+            if (!isSide(side)) return true;
             if (!s.docked && ((lv.leaf && !(s.levels && s.levels.composed)) || (lv.path && !lv.path.length))) {
                 if (roomOf(s.key, side) > 0) return true;
             }
@@ -964,8 +991,8 @@
                 if ((pinned ? s.key !== pinned : !!s.docked) || !pointIn(r, x, y) || !r.width || !r.height) continue;
                 var d = { top: y - r.top, bottom: r.bottom - y, left: x - r.left, right: r.right - x };
                 var best = null;
-                SIDES.forEach(function (side) {
-                    var dim = across(side) ? r.width : r.height, levels = levelsOf(s, side, dist);
+                EDGES.forEach(function (side) {
+                    var dim = isSide(side) ? r.width : r.height, levels = levelsOf(s, side, dist);
                     var at = levelAt(d[side], dim, levels.length);
                     if (at < 0) return;
                     var band = Math.min(dim / 2, Math.max(NEST_BORDER * dim, LEVEL_STRIP * levels.length));
@@ -1003,7 +1030,7 @@
         function nestLevels(el, r, sections) {
             var out = { composed: false, outer: {} };
             var item = el.closest('[data-panel]'), ir = item ? item.getBoundingClientRect() : null;
-            SIDES.forEach(function (side) {
+            EDGES.forEach(function (side) {
                 var found = [];
                 // Son bord est-il celui de son panneau (la bande extérieure de la ligne d'un épinglé) ?
                 out.outer[side] = !!ir && Math.abs(ir[side] - r[side]) <= 3;
@@ -1015,9 +1042,12 @@
                     var inside = sections.filter(function (o) { return o.el && n.contains(o.el); });
                     found.unshift({
                         path: n.dataset.nestPath ? n.dataset.nestPath.split('.').map(Number) : [],
-                        // Ses briques : elle se retrouve par elles si la composition change avant
-                        // le lâcher (une brique fille qu'on en sort, `nestFind`).
-                        ids: inside.map(function (o) { return o.id; }),
+                        // Ses briques, celles qu'elle ne montre pas comprises (retirées, vides), sauf
+                        // celle qu'on en tire : elle se retrouve par elles si la composition change
+                        // avant le lâcher (une brique fille qu'on en sort, `nestFind`).
+                        ids: Array.prototype.map.call(n.querySelectorAll('.wama-brick-section'), function (o) {
+                            return o.dataset.slot;
+                        }).filter(function (id) { return id !== dropping.key; }),
                         rect: nr,
                         names: inside.map(function (o) { return o.title; }).join(' + '),
                     });
@@ -1076,7 +1106,7 @@
         function showDrop(x, y) {
             var t = dropping.target;
             Object.keys(dropZones).forEach(function (edge) {
-                dropZones[edge].classList.toggle('is-off', !allowed(edge));
+                dropZones[edge].classList.toggle('is-off', !offered(edge));
                 dropZones[edge].classList.toggle('is-active', !!t && t.kind === 'edge' && t.edge === edge);
             });
             dropHint.classList.toggle('is-shown', !!(t && t.rect));
@@ -1102,6 +1132,8 @@
         function startDrop(key, fromDock, size) {
             if (layout.frozen || !key) return;
             dropping = { key: key, fromDock: fromDock, target: null, titles: host.titles(key),
+                         size: size || host.placeOf(key), home: host.homeOf ? host.homeOf(key) : null,
+                         pins: !host.mayPin || host.mayPin(key),
                          sections: host.sections ? host.sections(key) : [], places: {}, seams: [], rooms: {} };
             // Les briques mères qui partagent un bord avec chaque section (2026-12-22).
             dropping.sections.forEach(function (s) {
@@ -1115,7 +1147,7 @@
             frame.classList.add('is-dropping');
             // Les frontières jointes, d'après les places du DÉBUT (`own` : la place du panneau glissé,
             // ou celle qu'aura la brique de la palette — `dragIn` les relit).
-            if (host.seams) dropping.seams = host.seams(key, size || host.placeOf(key)) || [];
+            if (host.seams) dropping.seams = host.seams(key, dropping.size) || [];
         }
         function moveDrop(x, y) {
             if (!dropping) return;
@@ -1129,6 +1161,12 @@
                 t = lock.target;
             } else {
                 dropping.lock = null;
+            }
+            // Dans le vide de la page, la CASE visée : pour tout ce que le moteur ne mène pas lui-même.
+            // (Sur une colonne, il n'y a pas de case : un panneau épinglé reprend sa place.)
+            if (!t && (dropping.fromDock || dropping.led) && dropping.size && host.wide()) {
+                t = host.cellAt(x, y, dropping.size);
+                if (t && dropping.fromDock) t.said = 'Remettre dans la page, ici';
             }
             dropping.target = t;
             showDrop(x, y);
@@ -1167,22 +1205,31 @@
             dropping.led = true;             // son appelant le mène : le moteur n'y suit pas le pointeur
             return {
                 move: function (x, y) {
-                    if (!dropping) return;
                     moveDrop(x, y);
-                    if (!dropping.target) { dropping.target = host.cellAt(x, y, size); showDrop(x, y); }
                 },
                 end: function (bring) {
                     var d = dropping;
                     cancelDrop();
                     if (!d || !d.target || d.target.kind === 'stay') return false;
-                    // `bring` a pu renommer le panneau visé (la part qu'on en a sortie était sa tête) : on
-                    // le retrouve par les briques qu'il portait, celles qui y restent.
-                    var t = d.target, there = t.other ? bricksOf(leafOf(layout.nests, layout.tabs, t.other)) : null;
+                    // `bring` a pu renommer les panneaux visés — la cible, les deux voisins d'une
+                    // frontière — quand la part qu'on en a sortie était leur tête : on les retrouve par
+                    // les briques qu'ils portaient, celles qui y restent.
+                    var t = d.target, aimed = !!t.other;
+                    var keys = (aimed ? [t.other] : []).concat(t.plan ? Object.keys(t.plan.moves) : []);
+                    var there = keys.map(function (k) { return bricksOf(leafOf(layout.nests, layout.tabs, k)); });
                     if (!bring(t)) return false;
                     d.key = host.keyOf(id);
-                    if (there) t.other = there.map(function (b) { return host.keyOf(b); })
-                        .filter(function (k) { return k && k !== d.key; })[0];
-                    if ((!there || t.other) && host.shownOf(d.key)) settleDrop(d);
+                    var now = there.map(function (ids) {
+                        return ids.map(function (b) { return host.keyOf(b); })
+                            .filter(function (k) { return k && k !== d.key; })[0];
+                    });
+                    if (aimed) t.other = now[0];
+                    if (t.plan) {
+                        var moves = {};
+                        keys.forEach(function (k, i) { if (now[i] && t.plan.moves[k]) moves[now[i]] = t.plan.moves[k]; });
+                        t.plan = { place: t.plan.place, moves: moves };
+                    }
+                    if ((!aimed || t.other) && host.shownOf(d.key)) settleDrop(d);
                     return true;
                 },
                 cancel: cancelDrop,
@@ -1214,7 +1261,7 @@
 
         return {
             frame: frame, regions: regions, apply: apply, release: release, releaseAll: releaseAll,
-            margins: margins, pin: pin, menu: menu, allowed: allowed,
+            margins: margins, pin: pin, resize: resize, menu: menu, allowed: allowed,
             startDrop: startDrop, moveDrop: moveDrop, endDrop: endDrop, dragIn: dragIn,
             /** Un glisser de panneau de la PAGE est-il en cours ? */
             // Un glisser que le MOTEUR mène (ni un panneau épinglé, ni `dragIn` : le suivre aussi ici
@@ -1481,7 +1528,8 @@
     }
     /** Les compositions gardées ramenées aux briques de la page (`known[id]`) — une ancienne pile
      *  (`legacy`, la forme `stacks`) comprise : une brique dans une seule, deux au moins, la tête est
-     *  sa première brique. La règle de `surfaces._clean_nests`. Pure. */
+     *  sa première brique. Un FILET : la règle est celle de `surfaces._clean_nests`, qui a validé ce
+     *  que la page reçoit et REFUSE une brique dans deux panneaux ; ici elle s'ignore. Pure. */
     function cleanNests(nests, known, legacy) {
         var seen = {}, out = {}, all = [];
         Object.keys(legacy || {}).forEach(function (head) { all.push(nestOfPile(legacy[head])); });
@@ -1501,9 +1549,9 @@
         return out;
     }
     /** Les groupes d'ONGLETS gardés (`{tête: {ids, active}}`) ramenés aux briques de la page
-     *  (`known[id]`) — la règle de `surfaces._clean_tabs` : une brique dans un seul groupe, deux
-     *  onglets au moins, la tête est le premier, un onglet ouvert inconnu revient au premier. Un
-     *  onglet est une brique seule ou une COMPOSITION, nommée par sa tête (`nests`, à leur forme
+     *  (`known[id]`) — un FILET, comme `cleanNests`, après `surfaces._clean_tabs` : une brique dans
+     *  un seul groupe, deux onglets au moins, la tête est le premier, un onglet ouvert inconnu
+     *  revient au premier. Un onglet est une brique seule ou une COMPOSITION, nommée par sa tête (`nests`, à leur forme
      *  ramenée) : une brique qui n'est pas la tête de la sienne n'est pas un onglet. Pure. */
     function cleanTabs(tabs, known, nests) {
         var inGroup = {}, groups = {};
@@ -1582,7 +1630,11 @@
      *    nest(tree, at, grid)    une composition posée en un panneau à `at` ;
      *    tabs(group, at, grid)   un groupe d'onglets (`{ids, active}`, chacun une brique seule ou la
      *                            tête d'une composition de `layout.nests`) posé à `at` ;
-     *    quietly(fn)             `fn` sans que le moteur le garde comme un geste. */
+     *    quietly(fn)             `fn` sans que le moteur le garde comme un geste ;
+     *    wide()                  la page tient sur plusieurs colonnes ? Sur une seule (téléphone), rien
+     *                            ne se range : ce n'est qu'un empilement — facultatif ;
+     *    front(key)              l'onglet MONTRÉ du groupe `key` (l'ouvert, sauf s'il n'a rien à
+     *                            montrer) — facultatif : l'ouvert. */
     function placing(host) {
         var layout = host.layout;
         layout.nests = layout.nests || {};
@@ -1614,14 +1666,19 @@
             layout.docked = Docks.renamed(layout.docked, key, ids[0]);
             put(ids, front || open === was ? head : open, at, grid);
         }
-        return { treeOf: treeOf, idsOf: idsOf, put: put, settle: settle };
+        /** La disposition se range-t-elle : modifiable, et sur plusieurs colonnes ? */
+        function open() { return !layout.frozen && !(host.wide && !host.wide()); }
+        return { treeOf: treeOf, idsOf: idsOf, put: put, settle: settle, open: open };
     }
 
     /** Les BRIQUES COMPOSÉES d'une page, pour tout moteur. `host` — ce que le moteur fournit, en plus
      *  de quoi poser un panneau (`placing`) :
      *    maxRows                 la plus grande hauteur d'un panneau ;
-     *    room(place, side)       les colonnes LIBRES du côté `side` (`left`, `right`) de `place`,
-     *                            sur toute sa hauteur (0 hors d'une grille) — facultatif ;
+     *    room(place, side, skip) les colonnes LIBRES du côté `side` (`left`, `right`) de `place`, sur
+     *                            toute sa hauteur, sans compter le panneau `skip` (0 hors d'une
+     *                            grille) — facultatif ;
+     *    widthIn(w, from, to)    la largeur `w` d'un panneau de la zone `from`, dite dans la zone `to`
+     *                            (une colonne de volet n'est pas une colonne de grille) — facultatif ;
      *    restacked()             les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
      *  pareil dans les deux, `placing.settle` fait suivre l'onglet.
@@ -1631,12 +1688,13 @@
         function nestHead(id) { return groupOf(layout.nests, id); }
         /** Le contenu du panneau `own` que `target` désigne : celui de la brique visée, ou d'une des
          *  briques de la mère visée (`{path, ids}` — l'une d'elles a pu sortir avant le lâcher) ; sans
-         *  visée, l'onglet ouvert. */
+         *  visée, l'onglet montré. */
         function aimedContent(own, target) {
             var aimed = typeof target === 'string' ? [target] : (target && target.ids) || [];
             var here = aimed.filter(function (id) { return panelOf(layout, id) === own; });
             if (here.length) return contentOf(layout, here[0]);
-            return layout.tabs[own] ? layout.tabs[own].active : own;
+            if (!layout.tabs[own]) return own;
+            return host.front ? host.front(own) : layout.tabs[own].active;
         }
         /** Le panneau `other` peut-il entrer dans `own` ? Une brique seule ou une composition, dans tout
          *  autre panneau ; un GROUPE d'onglets, lui, ne s'imbrique pas (une part est une brique ou une
@@ -1645,9 +1703,20 @@
             return !!own && !!other && panelOf(layout, own) !== other && !layout.tabs[other];
         }
         function restack(fn) {
-            if (layout.frozen) return;
+            if (!panels.open()) return;
             host.quietly(fn);
             host.restacked();
+        }
+        /** Les colonnes libres du côté `side` du panneau `own` (à la place `at` quand on la donne), où
+         *  `other` viendrait : lues AVANT de retirer l'un ou l'autre — un moteur qui tasse ses panneaux
+         *  ferait monter le voisin du dessous dans la place qu'on mesure (revérification du 2026-12-22).
+         *  0 en haut, en bas, ou pour un panneau épinglé, qui garde la largeur de sa ligne. */
+        function roomBeside(own, other, side, at) {
+            if (!host.room || !isSide(side) || Docks.edgeOf(layout.docked, own)) return 0;
+            var p = host.placeOf(own), q = host.placeOf(other);
+            if (!p || !q) return 0;
+            var where = at && at.grid === p.grid ? at : p;
+            return host.room({ x: where.x, y: where.y, w: p.w, h: Math.max(p.h, q.h), grid: p.grid }, side, other);
         }
         /** IMBRIQUER le panneau `other` (une brique seule ou composée) dans le panneau `own`, du côté
          *  `side` de sa brique `target` — de tout le contenu si `target` est null ou EST ce contenu (une
@@ -1664,6 +1733,7 @@
             restack(function () {
                 side = side || 'bottom';
                 var was = aimedContent(own, target), a = treeOf(was), b = treeOf(other);
+                var free = roomBeside(own, other, side, at);
                 var ta = host.take(own), tb = host.take(other);
                 delete layout.nests[other];
                 layout.docked = Docks.without(layout.docked, other);
@@ -1692,11 +1762,11 @@
                 // (décision de Fabien du 2026-12-22 : « une limite de largeur, mais seulement s'il
                 // n'y a plus de place à côté, sinon la brique pourrait simplement s'élargir »).
                 // (Un panneau épinglé garde la largeur de sa ligne : la place libre est celle de la page.)
-                if (whole && !rows && host.room && !Docks.edgeOf(layout.docked, own)) {
-                    var gain = Math.min(tb.at.w, host.room({ x: where.x, y: where.y, w: ta.at.w,
-                                                             h: Math.max(ta.at.h, tb.at.h), grid: ta.grid }, side));
+                if (whole && !rows) {
+                    var wide = host.widthIn ? host.widthIn(tb.at.w, tb.grid, ta.grid) : tb.at.w;
+                    var gain = Math.min(wide, free);
                     if (gain > 0) {
-                        weights = [ta.at.w, tb.at.w];
+                        weights = [ta.at.w, wide];
                         w = ta.at.w + gain;
                         if (side === 'left') x -= gain;
                     }
@@ -1769,24 +1839,26 @@
             return !!target && !!moving && panelOf(layout, target) !== panelOf(layout, moving);
         }
         function regroup(fn) {
-            if (layout.frozen) return;
+            if (!panels.open()) return;
             host.quietly(fn);
             host.retabbed();
         }
         /** Le panneau `moving` (une brique, une composition ou un groupe) rejoint les onglets de
-         *  `target`, à la place `index` (à la fin sans elle) ; son premier contenu passe au premier plan.
+         *  `target`, à la place `index` (à la fin sans elle), au premier plan : son contenu ouvert, le
+         *  premier s'il n'était pas un groupe.
          *  `at` : la place qu'avait `target` quand le glisser l'a visé (le moteur a pu l'écarter depuis). */
         function superpose(target, moving, index, at) {
             if (!can(target, moving)) return false;
             target = panelOf(layout, target); moving = panelOf(layout, moving);
             regroup(function () {
                 var incoming = idsOf(moving), ids = insertTabs(idsOf(target), incoming, index);
+                var front = (layout.tabs[moving] || {}).active || incoming[0];
                 var tt = host.take(target);
                 host.take(moving);
                 delete layout.tabs[target]; delete layout.tabs[moving];
                 layout.docked = Docks.renamed(Docks.without(layout.docked, moving), target, ids[0]);
                 var where = at && at.grid === tt.grid ? at : tt.at;
-                panels.put(ids, incoming[0], { x: where.x, y: where.y, w: tt.at.w, h: tt.at.h }, tt.grid);
+                panels.put(ids, front, { x: where.x, y: where.y, w: tt.at.w, h: tt.at.h }, tt.grid);
             });
             return true;
         }
@@ -2032,21 +2104,33 @@
      *  soit le moteur — monter, LIRE (`describe` ; `kept` : ce qu'il garde, au format gardé ;
      *  `places` : les places montrées, au même vocabulaire),
      *  figer, revenir au défaut, la palette, et les GESTES par leur nom :
-     *    move(id, {zone, x, y, w?, h?})   placer une brique (son panneau) — le glisser, la poignée ;
+     *    move(id, {zone, x, y, w?, h?})   placer une brique (son panneau) à une case — le glisser ;
+     *                                      épinglée, elle revient dans la page, à cette case ;
+     *    resize(id, {w?, h?, edge?, alone?})   retailler (2026-12-22) : en largeur, par son bord `edge`
+     *                                      ('e', ou 'w'), les voisines jointes suivent, sauf `alone`
+     *                                      (Maj) ; épinglée, sa ligne — les poignées ;
+     *    insert(id, left, right)           insérer entre deux panneaux joints (2026-12-22) ;
      *    nest(id, into, side?) / unnest(id) imbriquer (du côté `side` de la brique `into`, dessous
-     *                                      sinon — dans un groupe d'onglets, en l'onglet de `into`),
+     *                                      sinon — dans un groupe d'onglets, en l'onglet de `into`) ;
+     *                                      `into`, une LISTE de briques : la brique MÈRE qu'elles
+     *                                      forment, le panneau entier comme un de ses niveaux ;
      *                                      sortir d'UN niveau : de sa composition, sinon de ses onglets ;
+     *    shift(id, delta)                  la ranger parmi ses sœurs (-1 : avant, 1 : après) ;
      *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) ;
      *    showTab(id)                       l'onglet qui porte `id` au premier plan ;
+     *    reorderTab(id, index)             l'onglet qui porte `id` à la place `index` de son groupe ;
      *    leaveTab(id)                      sortir de son groupe l'onglet qui porte `id`, ENTIER —
      *                                      avec sa composition (2026-12-22) ;
-     *    pin(id, bord, à côté de?)         épingler à un bord ('' : revenir dans la page) ;
+     *    pin(id, bord, à côté de?, avant?) épingler à un bord ('' : revenir dans la page) ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
      *    openWindow(id) / closeWindow(id)  une autre fenêtre.
+     *  Un geste vaut pour le PANNEAU de la brique. Tirer une PART — un onglet, une fille — se dit en
+     *  deux gestes, ceux que fait le glisser : la sortir (`leaveTab`, `unnest`), puis la poser.
      *  Ce qu'il manque à un moteur se lit par `missing(moteur)` (une garde le liste). */
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
-                    'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab'];
+                    'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab',
+                    'resize', 'insert', 'shift', 'reorderTab'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -2058,7 +2142,8 @@
      *  reçoit —, désimbriquer, épingler, ouvrir dans une autre fenêtre demandent `movable`. */
     var GATES = { remove: 'removable', move: 'movable', nest: 'movable', unnest: 'movable',
                   pin: 'movable', openWindow: 'movable', superpose: 'movable',
-                  leaveTab: 'movable' };
+                  leaveTab: 'movable', resize: 'movable', insert: 'movable', shift: 'movable',
+                  reorderTab: 'movable' };
     /** La brique d'emplacement `slot` permet-elle `gesture` ? Un moteur le lit pour montrer ou
      *  non la croix, la poignée, l'épingle ; `adopt` le fait respecter aux gestes nommés. */
     function allows(slot, gesture) {
@@ -2320,7 +2405,7 @@
             if (typeof gesture !== 'function') return;
             layout[name] = function (id, other) {
                 var rows = typeof layout.bricks === 'function' ? layout.bricks() || [] : [];
-                var ids = name === 'nest' || name === 'superpose' ? [id, other] : [id];
+                var ids = name === 'nest' || name === 'superpose' ? [id].concat(other) : [id];
                 var refused = ids.some(function (one) {
                     return rows.some(function (row) { return row.id === one && !allows(row, name); });
                 });

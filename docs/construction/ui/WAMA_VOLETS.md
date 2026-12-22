@@ -3667,7 +3667,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         qui la porte (`panelOf`, `leafOf`, `contentOf` de `wama-layout.js`). La forme gardée ne
         change pas : `nests` porte l'arbre, `tabs` le groupe, et un onglet composé y est nommé par la
         TÊTE de sa composition ; une autre brique de cette composition n'est jamais un onglet
-        (`cleanTabs` et `_clean_tabs` côté serveur, même règle). Superposer et imbriquer restent deux
+        (`_clean_tabs` côté serveur le refuse ; `cleanTabs`, dans la page, n'est qu'un filet : il
+        l'ignore sans rien dire — *corrigé le 2026-12-22, cette ligne disait « même règle »*). Superposer et imbriquer restent deux
         gestes distincts ;
       - **la même grammaire** : lâchée dans le corps de l'onglet ouvert, une brique s'y imbrique (au
         bord, de ce côté ; au centre, dessous), et l'onglet passe au premier plan ; une brique
@@ -3686,6 +3687,54 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       Prouvé : V8 (`test_a_tab_may_carry_a_composition_and_every_gesture_works_in_it` : les neuf
       gestes, l'épinglage qui suit la tête, l'aller-retour du format gardé), serveur, et au navigateur
       `common.surface_stack` **40/40** (huit gestes neufs) ; contre-épreuves toutes rouges.
+    - ✅ **L'INTERFACE DES GESTES, complète et alignée** (revérification du 2026-12-22, demande de
+      Fabien : « que l'interface des gestes est parfaitement alignée et complète sur tout ce qu'on a
+      fait »). Chaque geste de la souris a son geste NOMMÉ, sa permission, sa garde et son geste
+      navigateur :
+
+      | à l'écran | geste nommé (`WamaLayout.CONTRACT`) |
+      |---|---|
+      | glisser un panneau à une case | `move` |
+      | tirer un bord ou un coin ; la ligne d'un panneau épinglé | `resize` (neuf ; `alone` = Maj) |
+      | lâcher sur une frontière jointe | `insert` (neuf) |
+      | lâcher sur un bord intérieur ou au centre d'une brique ; dans la bande de sa mère | `nest` (une LISTE de briques vise la mère — neuf) |
+      | flèches d'un titre | `shift` (neuf) |
+      | « Détacher », tirer une brique fille par son titre | `unnest`, puis le geste de la pose |
+      | lâcher sur un titre ou un onglet ; ouvrir un onglet ; l'en sortir ; le replacer | `superpose`, `showTab`, `leaveTab`, `reorderTab` (neuf) |
+      | épingle, zone de bord | `pin` (`before` : avant son voisin — neuf) |
+      | croix, palette | `remove`, `putBack`, `add` |
+      | « Dans une autre fenêtre » | `openWindow`, `closeWindow` (se nomment par n'importe quelle brique du panneau, rendent vrai ou faux) |
+
+      `GATES` porte la permission de chacun, `UNGATED` (dans le test) les quelques-uns qui n'en ont pas
+      et pourquoi ; un geste ajouté au contrat sans permission ni raison fait rougir
+      `tests_surfaces.LayoutInterfaceTest`. Dockview déclare ceux qu'il n'a pas (`DOCK_GAPS`).
+      **Défauts trouvés et corrigés** (relecteur au contexte neuf : quinze écarts, quatorze
+      confirmés, un infirmé comme défaut — l'écart serveur / page ci-dessus, un commentaire ; et trois
+      trouvés par les gestes navigateur ou à la relecture) :
+      - un panneau ÉPINGLÉ lâché sur une frontière jointe n'y allait pas, et lâché dans le vide
+        reprenait son ancienne place : il va où on le lâche ;
+      - retirer une brique AJOUTÉE qui portait un panneau faisait perdre au reste sa place, son onglet
+        et son épinglage au rechargement (`clean_layout` : la première brique qui reste en hérite) ;
+      - tirer de la palette une brique retirée emmenait tout son panneau : elle va seule ;
+      - « Imbriquer dans cet onglet » visait l'onglet gardé, pas celui qu'on voit ;
+      - un onglet ou une brique fille à peine bougés quittaient leur panneau : relâchés sur place, ils
+        y restent ;
+      - la hauteur réglée d'un groupe d'onglets se perdait au rechargement, celle d'un panneau épinglé
+        aussi ;
+      - une brique du volet imbriquée à droite d'une brique du centre n'y recevait qu'une colonne ; et
+        la place libre se mesurait APRÈS avoir retiré les panneaux : celui du dessous y remontait ;
+      - la barre d'onglets d'un groupe ouvert dans une autre fenêtre se tirait encore ;
+      - sur une colonne (téléphone), les titres gardaient des outils que l'interface refuse ; ils
+        partent, et reviennent quand la page redevient large.
+      Prouvé : `tests_surfaces` (`SurfaceLayoutTest`, `LayoutInterfaceTest`) ; au navigateur,
+      `common.surface_stack` **54/54** et `common.surface_palette` **24/24** ; contre-épreuves,
+      sept en processus et treize dans la page, toutes rouges.
+      ⏳ **Consigné, à décider par Fabien** : retailler deux SŒURS d'une composition par leur
+      frontière (les poids ne changent aujourd'hui que par les gestes d'imbrication) ; tirer d'un bloc
+      une sous-composition INTÉRIEURE (seul le panneau entier, ou une brique, se tirent) ; un chemin
+      au CLAVIER pour superposer, insérer et replacer un onglet (les menus des titres couvrent
+      épingler, imbriquer, ranger, détacher). ⏳ Non vérifié à l'écran : le titre d'un groupe d'onglets
+      réduit à une bande verticale (`is-narrow`).
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
       - **le défilement côte à côte** (question de Fabien) : la brique au long contenu défile en
         elle-même, la courte reste visible — la règle de NATURE (4.2b) ;

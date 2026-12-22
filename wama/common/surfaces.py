@@ -235,13 +235,18 @@ _FILE_MECHANISMS = FileCache()
 #: La grammaire de dépôt (2026-12-21, `WAMA_VOLETS §3-ter`) : le titre (l'onglet) d'un autre panneau
 #: SUPERPOSE, la zone d'un bord y PLACE, le centre d'un panneau IMBRIQUE, une frontière jointe INSÈRE ;
 #: depuis la marche 4 (2026-12-21), dans une brique de la page : près d'un de ses bords, de ce côté.
+#: Une PART se tire comme un panneau, et la bande d'un bord se partage entre les niveaux
+#: (2026-12-22) ; Maj décolle une frontière (`WamaLayout.DETACH_KEY`, 2026-12-19).
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
                "pour les superposer en onglets, à la place que montre le trait, dans la zone d’un bord "
                "pour l’y placer (il ne défile plus), dans un autre panneau pour l’y imbriquer (près "
                "d’un de ses bords, de ce côté ; au centre, dessous — un groupe d’onglets le reçoit "
                "dans l’onglet ouvert), sur la frontière de deux "
-               "panneaux pour l’insérer entre eux — et "
-               "retaillez-le par son coin. L’épingle de son titre fait de même par un menu, même "
+               "panneaux pour l’insérer entre eux. Là où plusieurs panneaux partagent un bord, le plus "
+               "près du bord vise celui qui contient les autres. Un onglet tiré par son nom sort de "
+               "son groupe, une brique imbriquée tirée par son titre sort de son panneau, et vont où "
+               "vous les lâchez. Retaillez un panneau par son bord ou son coin : le voisin qui le "
+               "touche suit, sauf si vous tenez Maj. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
@@ -1409,11 +1414,21 @@ def clean_layout(surface: Surface, payload) -> dict:
     brick_of.update({f'{ADDED_PREFIX}{key}': key for key in added})
     movable = {i for i in declared if 'movable' not in brick_limits(brick_of.get(i))}
     removable = {i for i in declared if 'removable' not in brick_limits(brick_of.get(i))}
+    # Les PANNEAUX d'abord : quand leur tête n'est plus de la page (une brique ajoutée puis retirée),
+    # `renamed` dit la brique qui la remplace, et la place, le groupe et l'épinglage du panneau la
+    # suivent (2026-12-22 — ils se perdaient au rechargement).
+    renamed: dict = {}
+    nests = _clean_nests(payload.get('nests'), payload.get('stacks'), movable,
+                         row_factor(payload.get('row_height')), renamed)
+    tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]},
+                       renamed)
     raw = payload.get('slots')
     slots = None
     if raw is not None:
         if not isinstance(raw, dict):
             raise ValueError('disposition illisible')
+        raw = {**{k: v for k, v in raw.items() if k not in renamed},
+               **{renamed[k]: v for k, v in raw.items() if k in renamed}}
         slots = {}
         # L'UNITÉ des places (2026-12-20, la grille passe de 12 à 48 colonnes) : celle que la
         # disposition dit, des douzièmes sinon — une disposition gardée avant, ou envoyée par une page
@@ -1444,9 +1459,6 @@ def clean_layout(surface: Surface, payload) -> dict:
             if place.get('sized') is True:
                 slots[slot_id]['sized'] = True
         slots = slots or None
-    nests = _clean_nests(payload.get('nests'), payload.get('stacks'), movable,
-                         row_factor(payload.get('row_height')))
-    tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]})
     # Chaque PANNEAU à plusieurs briques, sous sa tête : un groupe d'onglets avec les briques des
     # compositions qu'il porte (2026-12-22), une composition qui n'est pas un onglet.
     bricks_in = {head: nest_ids(node) for head, node in nests.items()}
@@ -1456,9 +1468,9 @@ def clean_layout(surface: Surface, payload) -> dict:
                  for head, group in tabs.items()}}
     members = {i for ids in groups.values() for i in ids[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
-    docked = _clean_docked(payload.get('docked'), movable, members)
+    docked = _clean_docked(payload.get('docked'), movable, members, renamed)
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
-    # `wama-brick-layout.js` `removeBrick`) ; la tête d'une brique composée — ou d'un groupe
+    # `wama-brick-layout.js` `undockEmpty`) ; la tête d'une brique composée — ou d'un groupe
     # d'onglets — garde l'épinglage du panneau tant que le groupe montre une autre brique.
     lone = (set(removed) - set(groups)) | {
         head for head, ids in groups.items() if all(i in removed for i in ids)}
@@ -1515,7 +1527,7 @@ def _clean_removed(raw, declared: set) -> list:
                               if isinstance(slot_id, str) and slot_id in declared))
 
 
-def _clean_docked(raw, declared: set, members: set) -> dict:
+def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
     """Les panneaux ÉPINGLÉS (2026-10-26, demande de Fabien : « locker le transport en bas ou en
     haut de page pour qu'il ne défile pas »), un réglage de LECTURE comme la disposition :
     `{bord: [[id, …], …]}`, un des `DOCK_EDGES`. Depuis le 2026-10-27 (Fabien : un petit élément
@@ -1523,7 +1535,8 @@ def _clean_docked(raw, declared: set, members: set) -> dict:
     et en bas, des panneaux côte à côte ; à gauche et à droite, des colonnes. Une liste, pas l'ordre
     des clés d'un objet : le stockage (jsonb) ne garde pas cet ordre-là.
     L'ancienne forme `{id: bord}` est relue (une ligne par panneau). Seuls les emplacements
-    déclarés ; une brique COMPOSÉE suit son groupe — c'est sa tête qui s'épingle ; un bord inconnu
+    déclarés ; une brique COMPOSÉE suit son groupe — c'est sa tête qui s'épingle, celle qui la
+    remplace quand elle a quitté la page (`renamed`, `clean_layout`) ; un bord inconnu
     ou un panneau épinglé deux fois est refusé."""
     if not raw:
         return {}
@@ -1545,6 +1558,7 @@ def _clean_docked(raw, declared: set, members: set) -> dict:
             for slot_id in row:
                 if not isinstance(slot_id, str):
                     raise ValueError(f'épinglage illisible : {edge}')
+                slot_id = renamed.get(slot_id, slot_id)
                 if slot_id not in declared or slot_id in members:
                     continue
                 if slot_id in seen:
@@ -1658,7 +1672,7 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
     return {direction: parts, 'size': size}
 
 
-def _clean_nests(raw, legacy, declared: set, rows: int = 1) -> dict:
+def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None = None) -> dict:
     """Les briques COMPOSÉES (marche 4 de l'interface d'agencement, `WAMA_VOLETS §3-ter`, décision
     de Fabien du 2026-12-21 : « la pile n'existe plus, elle est remplacée par l'imbrication »).
     `{tête: composition}` : une composition `{'rows'|'columns': [part, …]}` dont chaque part est une
@@ -1669,7 +1683,8 @@ def _clean_nests(raw, legacy, declared: set, rows: int = 1) -> dict:
     son état, seul son cadre change. Une ancienne pile (`legacy`, la forme `stacks`) se lit dans la
     même forme (`_legacy_nests`). Un emplacement retiré depuis est oublié ; une brique dans deux
     panneaux, ou une tête qui n'est pas la première brique, est refusée ; une composition d'une
-    seule brique n'en est pas une."""
+    seule brique n'en est pas une. Une tête qui n'est plus de la page laisse sa place à la première
+    qui reste : `renamed` (`{ancienne: neuve}`) la reçoit."""
     if raw is not None and not isinstance(raw, dict):
         raise ValueError('composition illisible')
     nests, seen = {}, set()
@@ -1681,12 +1696,14 @@ def _clean_nests(raw, legacy, declared: set, rows: int = 1) -> dict:
         ids = nest_ids(kept)
         if ids[0] != head and head in declared:
             raise ValueError(f'tête de panneau incohérente : {head}')
+        if ids[0] != head and renamed is not None:
+            renamed[head] = ids[0]
         if len(ids) > 1:
             nests[ids[0]] = kept
     return nests
 
 
-def _clean_tabs(raw, declared: set, taken: set) -> dict:
+def _clean_tabs(raw, declared: set, taken: set, renamed: dict) -> dict:
     """Les briques SUPERPOSÉES en onglets (2026-12-21, marche 3 de l'interface d'agencement,
     `WAMA_VOLETS §3-ter` : la grammaire de dépôt décidée par Fabien — lâcher une brique sur
     l'onglet d'une autre les superpose, une seule visible). `{tête: {'ids': [id, …], 'active': id}}` :
@@ -1698,7 +1715,8 @@ def _clean_tabs(raw, declared: set, taken: set) -> dict:
     sa tête, l'arbre reste dans `nests`. Une brique rangée SOUS la tête de sa composition (`taken`)
     ou dans deux groupes est refusée. Un emplacement retiré depuis
     est oublié ; un groupe d'une brique n'en est pas un ; un onglet ouvert inconnu revient au
-    premier."""
+    premier. `renamed` (`_clean_nests`) : un onglet dont la composition a perdu sa tête porte le nom de
+    la neuve, et la tête d'un groupe qui a quitté la page y laisse la sienne."""
     if not raw:
         return {}
     if not isinstance(raw, dict):
@@ -1710,8 +1728,8 @@ def _clean_tabs(raw, declared: set, taken: set) -> dict:
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
                 or not (active is None or isinstance(active, str)):
             raise ValueError(f'superposition illisible : {head}')
-        kept = []
-        for slot_id in ids:
+        active, kept = renamed.get(active, active), []
+        for slot_id in (renamed.get(i, i) for i in ids):
             if slot_id not in declared:
                 continue
             if slot_id in seen or slot_id in taken:
@@ -1722,6 +1740,8 @@ def _clean_tabs(raw, declared: set, taken: set) -> dict:
             continue
         if kept[0] != head and head in declared:
             raise ValueError(f'tête de panneau incohérente : {head}')
+        if kept[0] != head:
+            renamed[head] = kept[0]
         if len(kept) > 1:
             tabs[kept[0]] = {'ids': kept, 'active': active if active in kept else kept[0]}
     return tabs

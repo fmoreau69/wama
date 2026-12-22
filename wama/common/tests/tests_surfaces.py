@@ -311,10 +311,10 @@ class RegistryTest(SimpleTestCase):
                       _js('common/js/wama-dock-layout.js'))
         # Réglée à la main, dans le volet puis au centre (2026-12-19) — et seulement quand la HAUTEUR
         # a changé : élargir une brique ne fige pas la sienne.
-        self.assertIn("if (sizedByHand[rec.slot.id]) return 'hand';", layout)
+        self.assertIn("if (handSized(panelOf(rec.slot.id))) return 'hand';", layout)
         self.assertIn('if (rec.resizing || !node || !node.grid) return false;', layout)
         self.assertIn("if (resetting || building || el.gridstackNode.h === rec.startH) return;", layout)
-        self.assertIn('if (sizedByHand[n.id]) out[n.id].sized = true;', layout)
+        self.assertIn('if (handSized(n.id)) out[n.id].sized = true;', layout)
         self.assertIn('sizedByHand = {};', layout, 'the declared layout gives every brick back its content height')
 
     def test_the_kept_version_setting_is_read_and_written_without_being_said_twice(self):
@@ -1005,7 +1005,7 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('bricksIn(shownOfPanel(other)).forEach(function (id) {', engine)
         self.assertIn('            sections: pageSections, room: room,', engine)
         # the free room beside a panel, for the composed brick (side by side, each keeps its width)
-        self.assertIn('maxRows: MAX_ROWS, room: room, restacked: rearranged,', engine)
+        self.assertIn('maxRows: MAX_ROWS, room: room, widthIn: widthIn, restacked: rearranged,', engine)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
@@ -1028,7 +1028,8 @@ class SurfaceLayoutTest(TestCase):
         # interface keeps ; the engine puts a group in a zone — one host for both (2026-12-22 : a tab
         # may carry a composition, a composition may become a tab).
         self.assertIn('var placer = { layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,\n'
-                      '                       tabs: buildTabs, quietly: quietly };', engine)
+                      '                       tabs: buildTabs, quietly: quietly, wide: onFullGrid, front: shownTab };',
+                      engine)
         self.assertIn('Layout.nests(Object.assign({}, placer, {', engine)
         self.assertIn('Layout.superposing(Object.assign({}, placer, {', engine)
         for gone in ('function superpose(', 'function insertTabs(', 'function cleanTabs('):
@@ -1036,7 +1037,14 @@ class SurfaceLayoutTest(TestCase):
         for gone in ('function join(', 'function detach(', 'function moveInStack(', 'function entriesOf(',
                      'function nestPut(', 'function nestTidy('):
             self.assertNotIn(gone, engine, 'one home for a composed brick')
-        self.assertIn('dragIn: pins.dragIn,', engine)
+        # A brick of the palette goes ALONE where it is dropped, out of the panel it was removed from
+        # (2026-12-22 : its whole panel went with it) ; the pinned panel dropped in the page goes to
+        # the cell aimed at, a part let go where it was taken stays.
+        self.assertIn('dragIn: dragFromPalette,', engine)
+        self.assertIn('if (!t && (dropping.fromDock || dropping.led) && dropping.size && host.wide()) {', common)
+        self.assertIn("return { kind: 'stay', said: dropping.label || host.labelOf(key) };", target)
+        self.assertEqual(2, engine.count('            unpinned(key);\n            var el = containerEl(key)'),
+                         'placed or inserted, a pinned panel first goes back to its zone')
         self.assertIn('if (layout.frozen || !key) return;', common, 'a frozen layout does not move')
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
                / 'wama-surface.css').read_text(encoding='utf-8')
@@ -1065,8 +1073,13 @@ class SurfaceLayoutTest(TestCase):
         engine = _js(LAYOUT_JS)
         self.assertIn("row.style.setProperty('--wama-row-size', sizeOf(places[head], edge) + 'px')", common)
         self.assertNotIn('size = Math.max(size, sizeOf(', common, 'not the tallest panel any more')
-        resize = common.split('function resizeRow(row, px) {', 1)[1].split('\n        }\n', 1)[0]
-        self.assertIn('place[s.field] = Math.max(1, Math.min(s.max, Math.round(px / s.unit)));', resize)
+        # The grip and the named gesture (`resize`, 2026-12-22) go through the same function, in
+        # cells ; a strip keeps at least the height of a title.
+        resize = common.split('function resizeRow(head, cells) {', 1)[1].split('\n        }\n', 1)[0]
+        self.assertIn('place[s.field] = Math.max(least, Math.min(s.max, Math.round(cells)));', resize)
+        self.assertIn('var least = side ? 1 : Math.ceil(LEGACY_ROW_HEIGHT / s.unit);', resize)
+        self.assertIn('return !!row && resizeRow(row.dataset.head, cells);', common)
+        self.assertIn('resizeRow(c.row.dataset.head, c.px / c.unit);', common)
         self.assertIn('host.keep();', resize)
         self.assertIn("keep: function () { if (onFullGrid()) layout.slots = layoutNow(); persistLayout(); },",
                       engine)
@@ -1206,6 +1219,41 @@ class SurfaceLayoutTest(TestCase):
                     {'tabs': {'objects': {'ids': ['objects', 'actions'], 'active': 3}}},
                     {'tabs': ['objects']}):
             self.assertEqual(400, self._post(bad).status_code, bad)
+
+    def test_a_panel_whose_head_left_the_page_keeps_its_place_its_tab_and_its_pin(self):
+        """Revérification du 2026-12-22 : a panel is kept under its HEAD. When the head is no longer of
+        the page — an added brick removed, a slot the page stopped declaring —, the first brick left
+        takes over the name, and with it the place, the tab, the open tab and the pin : they were
+        lost on reload, the panel went back to where the page declares that brick."""
+        from wama.common.surfaces import clean_layout, surface
+        page = surface('anonymizer', 'review')
+        place = {'x': 8, 'y': 40, 'w': 20, 'h': 16}
+        nest = {'gone': {'rows': [{'brick': 'gone'}, {'brick': 'objects'}, {'brick': 'actions'}]}}
+        kept = lambda **more: clean_layout(page, dict({'columns': 48, 'row_height': 11.5}, **more))
+        composed = kept(slots={'gone': place}, nests=nest, docked={'left': [['gone']]})
+        self.assertEqual(['objects'], list(composed['nests']))
+        self.assertEqual({'objects': {**place, 'zone': 'grid'}}, composed['slots'])
+        self.assertEqual({'left': [['objects']]}, composed['docked'])
+        # A composition carried by a tab : the tab takes the new head's name, open tab included ; a
+        # group whose first tab left is named by the next one.
+        tabs = kept(slots={'image': place}, nests=nest,
+                    tabs={'image': {'ids': ['image', 'gone'], 'active': 'gone'}}, docked={'top': [['image']]})
+        self.assertEqual({'image': {'ids': ['image', 'objects'], 'active': 'objects'}}, tabs['tabs'])
+        self.assertEqual({'top': [['image']]}, tabs['docked'])
+        first = kept(slots={'gone': place}, tabs={'gone': {'ids': ['gone', 'image', 'actions'], 'active': 'image'}},
+                     docked={'top': [['gone']]})
+        self.assertEqual({'image': {'ids': ['image', 'actions'], 'active': 'image'}}, first['tabs'])
+        self.assertEqual({'image': {**place, 'zone': 'grid'}}, first['slots'])
+        self.assertEqual({'top': [['image']]}, first['docked'])
+        # Both at once : the group AND its first composition lose the same head.
+        both = kept(slots={'gone': place}, nests=nest, tabs={'gone': {'ids': ['gone', 'image']}},
+                    docked={'top': [['gone']]})
+        self.assertEqual({'objects': {'ids': ['objects', 'image'], 'active': 'objects'}}, both['tabs'])
+        self.assertEqual(({'objects': {**place, 'zone': 'grid'}}, {'top': [['objects']]}),
+                         (both['slots'], both['docked']))
+        # One brick left : no panel of several any more, still at the panel's place.
+        alone = kept(slots={'gone': place}, nests={'gone': {'rows': [{'brick': 'gone'}, {'brick': 'objects'}]}})
+        self.assertEqual(({}, {'objects': {**place, 'zone': 'grid'}}), (alone['nests'], alone['slots']))
 
     def test_a_composed_brick_is_one_tree_whatever_the_gesture(self):
         """The composed brick in V8, on the SERVED file (marche 4, 2026-12-21) — the rule of the
@@ -1529,6 +1577,55 @@ class LayoutInterfaceTest(SimpleTestCase):
                          'dropped in a brick alone : the panel takes both heights, as join')
         self.assertEqual({'rows': [{'brick': 'v', 'size': 3}, {'brick': 'w', 'size': 2}, {'brick': 'z', 'size': 4}]},
                          missing['nests']['v'], 'an unknown target : under the whole panel, nothing lost')
+
+    def test_what_an_engine_says_of_its_page_is_heard_by_the_common_gestures(self):
+        """Revérification du 2026-12-22 — three things only the engine knows, asked through the host :
+        on ONE column (a phone) nothing is arranged, whatever the way in (the title tools acted where
+        the named gestures refused) ; the tab SHOWN is not always the open one (its brick may be
+        removed or empty), and that is what « nest in this tab » aims at ; a panel's width in the side
+        panel is not a width of the grid (nested beside, it got one column). And superposing a GROUP
+        keeps its own open tab in front."""
+        engine = self._v8()
+        engine.eval('''
+            var L = window.WamaLayout;
+            function world(more) {
+                var places = {}, layout = {nests: {}, tabs: {}, docked: {}, frozen: false};
+                function put(id, at, grid) { places[id] = {x: at.x, y: at.y, w: at.w, h: at.h, grid: grid}; }
+                ["a", "b", "c", "d"].forEach(function (id, i) { put(id, {x: 0, y: 4 * i, w: 12, h: 4}, "grid"); });
+                var host = Object.assign({
+                    layout: layout, maxRows: 100, placeOf: function (key) { return places[key] || null; },
+                    take: function (key) {
+                        var p = places[key]; delete places[key];
+                        return {at: {x: p.x, y: p.y, w: p.w, h: p.h}, grid: p.grid};
+                    },
+                    solo: put, nest: function (tree, at, grid) { put(L.nestIds(tree)[0], at, grid); },
+                    tabs: function (group, at, grid) { put(group.ids[0], at, grid); },
+                    shown: function () {}, quietly: function (fn) { fn(); },
+                    retabbed: function () {}, restacked: function () {},
+                }, more);
+                return {places: places, layout: layout, nests: L.nests(host), tabs: L.superposing(host)};
+            }
+            var narrow = world({wide: function () { return false; }});
+            narrow.nests.nest("a", "b", "a", "right"); narrow.tabs.superpose("a", "c");
+            var shown = world({front: function () { return "a"; }});
+            shown.tabs.superpose("a", "b"); shown.nests.nest("a", "c", null, null);
+            // (…and the room beside is read BEFORE a panel is taken out : an engine that packs would let the
+            // one below rise into it.)
+            var beside = world({room: function () { return beside.places.a && beside.places.d ? 40 : 0; },
+                                widthIn: function (w, from, to) { return from === "panel" && to === "grid" ? 16 : w; }});
+            beside.places.d.grid = "panel"; beside.places.d.w = 1;
+            beside.nests.nest("a", "d", "a", "right");
+            var group = world({});
+            group.tabs.superpose("b", "c"); group.tabs.superpose("b", "d"); group.tabs.show("c");
+            group.tabs.superpose("a", "b", 0);
+            var out = {narrow: [narrow.layout, Object.keys(narrow.places).length], shown: shown.layout,
+                       beside: [beside.layout.nests, beside.places.a.w], group: group.layout.tabs};
+        ''')
+        out = self._call(engine, 'out')
+        self.assertEqual([{'nests': {}, 'tabs': {}, 'docked': {}, 'frozen': False}, 4], out['narrow'])
+        self.assertEqual({'a': {'rows': [{'brick': 'a', 'size': 4}, {'brick': 'c', 'size': 4}]}}, out['shown']['nests'])
+        self.assertEqual([{'a': {'columns': [{'brick': 'a', 'size': 12}, {'brick': 'd', 'size': 16}]}}, 28], out['beside'])
+        self.assertEqual({'b': {'ids': ['b', 'c', 'd', 'a'], 'active': 'c'}}, out['group'])
 
     def test_superposed_and_nested_bricks_are_two_different_things(self):
         """Fabien, 2026-12-15 : superposer = des onglets, une seule visible ; imbriquer = une brique
@@ -1862,7 +1959,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                 return [{id: 'f', removable: false, movable: false}, {id: 'k', removable: true, movable: true},
                         {id: 'r', movable: false}];
             }};
-            ['move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow'].forEach(function (n) {
+            Object.keys(window.WamaLayout.GATES).concat(['closeWindow']).forEach(function (n) {
                 fake[n] = gesture(n);
             });
             var Lay = window.WamaLayout, L = Lay.adopt(fake);
@@ -1870,7 +1967,11 @@ class LayoutInterfaceTest(SimpleTestCase):
                 stopped: [L.remove('f'), L.move('f', {}), L.nest('f', 'k'), L.nest('k', 'f'), L.unnest('f'),
                           L.pin('f', 'top'), L.openWindow('f'), L.move('r', {})],
                 done: [L.remove('k'), L.move('k', {}), L.nest('k', 'x'), L.remove('r'), L.closeWindow('f')],
-                calls: calls, page: Lay.page() === L,
+                calls: calls.slice(), page: Lay.page() === L,
+                // Every gated gesture, on a brick that refuses it ; the brick that RECEIVES is asked too,
+                // each brick of a mother aimed at by her list (2026-12-22).
+                every: Object.keys(Lay.GATES).filter(function (n) { return L[n]('f') !== false; }),
+                received: [L.superpose('k', 'f'), L.superpose('f', 'k'), L.nest('k', ['x', 'f']), L.nest('k', ['x', 'y'])],
                 allows: [Lay.allows({}, 'remove'), Lay.allows({removable: false}, 'move'),
                          Lay.allows({movable: false}, 'move'), Lay.allows(null, 'remove'),
                          Lay.allows({movable: false}, 'putBack')]};
@@ -1880,6 +1981,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(['remove k', 'move k,[object Object]', 'nest k,x', 'remove r', 'closeWindow f'],
                          out['calls'], 'a gesture a brick does not allow never reaches the engine')
         self.assertTrue(out['page'])
+        self.assertEqual([], out['every'], 'gated, yet done on a brick that refuses it')
+        self.assertEqual([False, False, False, True], out['received'])
         self.assertEqual([True, True, False, True, True], out['allows'])
         # The grid engine reads the same rule for what it SHOWS : the cross, the pin, the drag and
         # the handles, the titles another panel superposes onto (2026-12-21 : a title drop
@@ -1889,7 +1992,11 @@ class LayoutInterfaceTest(SimpleTestCase):
                       "if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark'",
                       "!lets(id, 'pin')", "if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }",
                       "|| !lets(other, 'superpose')) return;",
-                      "if (tabbed && id === (head || id) && lets(id, 'leaveTab'))",
+                      "if (tabbed && wide && id === (head || id) && lets(id, 'leaveTab'))",
+                      # …and nothing in the titles arranges a page laid out on one column (2026-12-22)
+                      "var movable = wide && lets(id, 'nest');", "var wide = arranged = onFullGrid();",
+                      # …the tools follow the GRID's change of columns, 100 ms after the window's
+                      "if (grid) grid.on('change', queueBands);",
                       # the « Imbriquer » menu and the drop inside a section offer only panels that
                       # let themselves be nested, and a brick that cannot move has no tool to move
                       # among its sisters or leave its composition
@@ -1897,7 +2004,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                       "if (!key || (layout.tabs[key] && !part) || !lets(key, 'nest')) return out;",
                       "|| !lets(other, 'nest')) return;",
                       "if (sib && movable && sib.index > 0)", "if (sib && movable && sib.index < sib.count - 1)",
-                      "if (tree && lets(id, 'unnest'))"):
+                      "if (tree && wide && lets(id, 'unnest'))"):
             self.assertIn(shown, grid)
         # Every engine's list says the two settings by the interface's single writing.
         for name, engine_js in (('grid', grid), ('dock', _js('common/js/wama-dock-layout.js'))):
@@ -2136,19 +2243,18 @@ class LayoutInterfaceTest(SimpleTestCase):
         # The grid engine APPLIES the rule during the resize — on the places taken at its start, in
         # the width only, a brick the interface does not let move being fixed — and owns none of it.
         layout = _js('common/js/wama-brick-layout.js')
-        self.assertIn(": Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {", layout)
-        self.assertIn("edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });", layout)
+        self.assertIn("return alone ? { place: place, moves: {} } : Layout.joints(start, id, start[id], place, {", layout)
+        self.assertIn("edges: ['e', 'w'], fixed: function (other) { return !lets(other, 'move'); } });", layout)
         self.assertIn("onGesture(grid, 'resizestart', function () {", layout)
         # By CHOICE (Fabien, 2026-12-19) : the key the interface names, held during the gesture,
         # unsticks the border — only the dragged edge moves, a neighbour that followed goes back.
         self.assertEqual('shiftKey', self._call(engine, 'window.WamaLayout.DETACH_KEY'))
-        self.assertIn('var detached = Layout.detaching(e);', layout)
+        self.assertIn('var out = pulledTo(jointStart, n.id, placeOfNode(n), Layout.detaching(e));', layout)
         # The held key is followed ONCE by the interface, not by every engine created (revérification
         # du 2026-12-20) ; an event carrying it detaches by itself.
         self.assertEqual([True, False], self._call(
             engine, "[window.WamaLayout.detaching({shiftKey: true}), window.WamaLayout.detaching({})]"))
         self.assertNotIn("global.addEventListener('keydown'", layout)
-        self.assertIn("var out = detached ? { place: placeOfNode(n), moves: {} }", layout)
         self.assertIn('if (!out.moves[id]) out.moves[id] = { x: jointStart[id].x, w: jointStart[id].w };', layout)
         # gridstack keeps ONE handler per gesture event (`_gsEventHandler[name] = callback`) : a
         # second `on` silently replaced the first — the magnetism had taken the grid's end-of-resize
@@ -2192,7 +2298,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # The drop target is the interface's (taken at the START of the gesture, the engine moving
         # bricks while one hovers) ; the engine gives the borders in pixels and applies the plan.
         common = _js('common/js/wama-layout.js')
-        self.assertIn("if (host.seams) dropping.seams = host.seams(key, size || host.placeOf(key)) || [];", common)
+        self.assertIn("if (host.seams) dropping.seams = host.seams(key, dropping.size) || [];", common)
         self.assertIn("else if (t.kind === 'seam') host.insert(d.key, t.plan);", common)
         self.assertIn("var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });", layout)
         self.assertIn("seams: seamTargets, insert: insertAt,", layout)
@@ -2282,7 +2388,13 @@ class LayoutInterfaceTest(SimpleTestCase):
     #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
     DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow',
-                 'superpose', 'showTab', 'leaveTab']
+                 'superpose', 'showTab', 'leaveTab', 'resize', 'insert', 'shift', 'reorderTab']
+
+    #: The gestures of the contract that ask no permission of the brick, each with its reason — every
+    #: other gesture has its line in `WamaLayout.GATES`.
+    UNGATED = {'putBack': 'gives a removed brick back', 'add': 'the page decides what it can carry',
+               'dragIn': 'the palette : adds or puts back', 'closeWindow': 'the panel comes home',
+               'showTab': 'a reading, frozen included'}
 
     def test_every_engine_offers_the_whole_contract_or_says_what_it_lacks(self):
         """The interface declares the CONTRACT of an engine (`WamaLayout.CONTRACT`) : read, keep,
@@ -2292,6 +2404,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         import re
         contract = self._call(self._v8(), 'window.WamaLayout.CONTRACT')
         self.assertIn('move', contract)
+        # The interface is COMPLETE (Fabien, 2026-12-22) : a name of the contract is a gated gesture,
+        # an ungated one that says why, or a reading / the state of the layout.
+        gates = self._call(self._v8(), 'Object.keys(window.WamaLayout.GATES)')
+        self.assertEqual({'build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved',
+                          'setShown', 'bricks', 'elementOf'}, set(contract) - set(gates) - set(self.UNGATED))
+        self.assertEqual(set(), (set(gates) | set(self.UNGATED)) - set(contract))
         grid, dock = _js(LAYOUT_JS), _js('common/js/wama-dock-layout.js')
         grid_api = grid[grid.index('var api = {'):grid.index('return Layout.adopt(api);')]
         dock_api = dock[dock.index('return Layout.adopt({'):]
@@ -2299,7 +2417,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([], [name for name in contract if name not in offered(grid_api)])
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
-        for gesture, inner in (('moveGesture', 'moveTo(key'), ('nestGesture', "stacking.nest(own, key, into, side || 'bottom')"),
+        for gesture, inner in (('moveGesture', 'moveTo(key'),
+                               ('nestGesture', "stacking.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom')"),
+                               ('resizeGesture', 'pulledTo(placesNow(), key,'), ('resizeGesture', 'pins.resize(key, cells)'),
+                               ('insertGesture', 'insertAt(key, seam.plan)'), ('shiftGesture', 'stacking.move(id, delta)'),
+                               ('reorderTabGesture', 'tabbing.reorder(id, index)'),
+                               ('openWindowGesture', 'windows.open(key)'), ('closeWindowGesture', 'windows.close(key)'),
                                ('unnestGesture', 'detach(id)'), ('unnestGesture', 'tabbing.leave(id)'),
                                ('leaveTabGesture', 'tabbing.leave(id)'),
                                ('pinGesture', 'pins.pin('), ('removeGesture', 'removeBrick(id)'),
