@@ -173,6 +173,48 @@ class TheNeedOfTheProcessTest(_Base):
                           model_key='family:m')
 
 
+class RequesterTierTest(TestCase):
+    """T3 (a), `WAMA_VERIFICATION §12.7` — decided by Fabien on 2026-12-15, specified on 2026-12-22
+    (« only the model evaluations, outside tasks »): the card of a TEST account or of the model
+    EVALUATION account leaves after every task of a person, whatever its app; a person's card — a
+    visitor's too, and a lot comparing several models — keeps the route of its app."""
+
+    def test_each_launch_of_a_card_carries_the_tier_of_its_requester(self):
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        from wama.common.services.nightly_tests import TEST_USERNAME
+        from wama.common.utils.item_views import _launch, declaration_for
+        users = get_user_model().objects
+        accounts = {name: users.get_or_create(username=name)[0] for name in (
+            'tier_person', 'wama_visitor_tier', TEST_USERNAME, EVALUATION_USERNAME)}
+        expected = {'tier_person': None, 'wama_visitor_tier': None,
+                    TEST_USERNAME: gov.TIER_VALUES['basse'],
+                    EVALUATION_USERNAME: gov.TIER_VALUES['basse']}
+        checked = 0
+        for app, model in _adopters():
+            declared = declaration_for(model)
+            if declared is None:
+                continue
+            checked += 1
+            for name, account in accounts.items():
+                item = _instance(model, account)
+                with self.subTest(app=app, account=name), \
+                        mock.patch('celery.app.task.Task.apply_async',
+                                   return_value=mock.Mock(id='t')) as sent:
+                    _launch(declared, item)
+                    self.assertEqual(expected[name], sent.call_args.kwargs.get('priority'))
+        self.assertGreater(checked, 0)
+
+    def test_the_tier_of_the_requester_never_raises_a_priority(self):
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        person, _ = get_user_model().objects.get_or_create(username='tier_person')
+        evaluation, _ = get_user_model().objects.get_or_create(username=EVALUATION_USERNAME)
+        self.assertEqual(gov.celery_priority_for('transcriber'),
+                         gov.celery_priority_for('transcriber', person))
+        self.assertEqual(gov.TIER_VALUES['basse'], gov.celery_priority_for('transcriber', evaluation))
+        self.assertEqual(gov.TIER_VALUES['basse'], gov.celery_priority_for('imager', evaluation))
+        self.assertEqual(gov.TIER_VALUES['basse'], gov.celery_priority_for('imager', person))
+
+
 class EachProcessOnItsQueueTest(_Base):
 
     def test_a_gpu_process_delivered_on_the_default_queue_is_handed_over_to_the_gpu_queue(self):
@@ -191,6 +233,19 @@ class EachProcessOnItsQueueTest(_Base):
         self.assertEqual('RUNNING', item.status, 'a hand-over is not a failure')
         self.assertEqual({'convert': JOB_SUCCESS, 'enhance': JOB_PENDING}, self._states(item))
         self.assertEqual([], gov.running_tasks())
+
+    def test_a_card_of_the_evaluation_account_is_handed_over_behind_the_tasks_of_people(self):
+        """T3 (a), `WAMA_VERIFICATION §12.7` (decided 2026-12-15, specified 2026-12-22): the
+        priority of a hand-over is also the one its REQUESTER imposes — a model evaluation stays
+        behind, whatever its app."""
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        task, sent = _task('default')
+        account, _ = get_user_model().objects.get_or_create(username=EVALUATION_USERNAME)
+        item = _instance(self.model, account)
+        self.model.objects.filter(pk=item.pk).update(status='RUNNING')
+        with self.assertRaises(_Resent):
+            self._run(item, task)
+        self.assertEqual(gov.TIER_VALUES['basse'], sent[0]['priority'])
 
     def test_a_cpu_process_leaves_the_gpu_queue_and_the_delivered_priority_is_never_reused(self):
         self.pipeline = AppPipeline(self.app, (

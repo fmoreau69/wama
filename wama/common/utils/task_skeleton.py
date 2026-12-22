@@ -857,7 +857,8 @@ def _hand_over_to(task, app_id: str, queue: str, ctx) -> None:
     du converter (file par défaut, sans priorité) devant toute la file GPU. Une option passée
     l'emporte sur celle de la livraison (`app/task.py:629-651`, `canvas.py:341`, mesuré aussi)."""
     from wama.common.services.resource_governor import celery_priority_for
-    priority = celery_priority_for(ctx.item._meta.app_label)
+    # Et le palier du DEMANDEUR (T3 (a)) : la card d'un compte de test ou d'évaluation reste derrière.
+    priority = celery_priority_for(ctx.item._meta.app_label, getattr(ctx.item, 'user', None))
     ctx.console(f"Étape suivante sur la file « {queue} ».", level='info')
     logger.info("[%s] item #%s : re-livré sur la file %s", app_id, ctx.item.pk, queue)
     _retry(task, queue=queue, priority=priority, countdown=0,

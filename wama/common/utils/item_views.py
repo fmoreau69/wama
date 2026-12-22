@@ -198,8 +198,13 @@ def _reset_with(declaration, settings=None, apply_settings=None, on_queue_settin
 def _launch(declaration, item):
     """Envoie la tâche de l'élément verrouillé et retient son id. Un envoi qui échoue (broker
     absent) rend l'élément à l'attente au lieu de le laisser « en cours » sans tâche."""
+    from wama.common.services.resource_governor import requester_options
     try:
-        task = declaration.task_of(item).delay(item.pk)
+        # Le palier du DEMANDEUR (T3 (a)) : une card d'un compte de test ou d'évaluation part après
+        # les tâches des personnes ; sinon la route de l'app décide.
+        options = requester_options(item)
+        sender = declaration.task_of(item)
+        task = sender.apply_async((item.pk,), **options) if options else sender.delay(item.pk)
     except Exception:
         item.status = JOB_PENDING
         item.save(update_fields=['status'])

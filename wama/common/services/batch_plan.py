@@ -548,7 +548,7 @@ def yield_card(task, ctx, item, *, error_field: str, message: str, queue: str = 
         'kwargs': dict(getattr(request, 'kwargs', None) or {}),
         'retries': int(getattr(request, 'retries', 0) or 0) + 1,
         'queue': queue or '',
-        'priority': celery_priority_for(item._meta.app_label),
+        'priority': celery_priority_for(item._meta.app_label, getattr(item, 'user', None)),
     })
     fields = {'status': JOB_AWAITING_RESOURCES}
     if error_field in {f.name for f in item._meta.get_fields()}:

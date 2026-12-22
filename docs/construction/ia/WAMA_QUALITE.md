@@ -3866,13 +3866,19 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     priori avec la cascade. […] On a déjà mis en place le fait qu'une tâche utilisateur passe avant
     les tests et évaluations. »* Ce que le code porte de « tirage manuel » : dans un lot, la card
     d'entrée reçoit le modèle posé à la main (`model_evaluation._enter_lot`, `update_item_settings`),
-    jamais « auto » — ⏳ lecture à confirmer par Fabien ; aucun mécanisme ne rend un modèle tirable
-    « à la main seulement » tant qu'il n'est pas évalué (rien de tel dans `model_selector` ni
-    `auto_model`). En attendant sa note interne, le modèle sert : choisi à la main, ou tiré par la
+    jamais « auto ». **Précisé par Fabien le 2026-12-22** : *« seulement en tirage manuel signifie en
+    tirage manuel. Le modèle est proposé en tirage manuel, seul l'auto ne le prend pas car il n'a pas
+    de note »*. En attendant sa note interne, le modèle sert : choisi à la main, ou tiré par la
     cascade s'il porte une note sur l'un de ses étages (`model_selector._quality_ladder` : mesure
-    WAMA, famille, indice unifié, bancs tiers et leurs lectures inter-échelles, a priori déclaré) ;
-    sans aucune note, il reste classé dernier (Q10, plus haut). Sur la priorité, mesuré : voir ③
-    ci-dessous — vrai pour les tests et les bancs, PAS pour les cards d'entrée de lot.
+    WAMA, famille, indice unifié, bancs tiers et leurs lectures inter-échelles, a priori déclaré).
+    Ce que fait « auto » d'un modèle SANS note sur l'étage retenu, lu dans le code
+    (`model_selector.unrated_verdicts`, Q10 du 2026-11-12) : « battu même au mieux » ou
+    « indéterminé », il n'est pas tiré — le meilleur noté l'est ; ⚠ deux cas où il peut l'être :
+    « gagnant même au pire », quand son coût est MESURÉ (pas le cas d'un modèle qui vient d'être
+    installé : ni vitesse apprise ni VRAM relevée) ; et un lot où AUCUN modèle n'a de note (étage
+    `vram`, « taille seule, aucune note », `unrated_verdicts` rend {}), où le nouveau concourt à la
+    taille comme les autres. ⏳ Fermer ou garder ces deux cas : à trancher par Fabien. Sur la
+    priorité : voir ③ ci-dessous.
     ⚠ **Écart de session retiré le soir
     même** : `0f9c4327f` avait remplacé l'entrée par une MARQUE que la nuit plaçait en tête
     (`request_measure`, `entry_order`) — une variante de la décision du 19/12, relevée par Fabien
@@ -3909,13 +3915,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     révision du modèle dans le `detail` de chaque note, une case périmée quand elle diffère ;
     ③ la priorité : ce qui est EN PLACE — la campagne des tests (`_nightly_tests`) et les passages de
     banc (`_measure_replay`) partent au palier `basse` (`resource_governor.APP_TIERS`), toute tâche
-    d'utilisateur passe devant eux dans la file GPU ; ce qui ne l'est pas — une card d'entrée de LOT
-    part au palier de son app (`settings.CELERY_TASK_ROUTES`, `_prio('transcriber')` = `haute`), le
-    compte qui la demande n'est lu nulle part : c'est T3 (a) de `WAMA_VERIFICATION §12.7`, décidé le
-    2026-12-15 (décision 5), non construit, comme (b) « céder la place ». Conséquence de l'entrée
-    immédiate : un modèle de transcription installé fait partir aussitôt une card par lot (19 lots
-    aujourd'hui) au palier `haute`, devant les tâches des apps `normale` et `basse` — l'entrée à
-    l'installation (`enroll_models_task` → `enroll`) n'a ni plafond ni échéance. ④ T4 (la campagne
+    d'utilisateur passe devant eux dans la file GPU ; ✅ depuis le 2026-12-22, les cards d'entrée de
+    LOT aussi : elles appartiennent au compte d'évaluation, qui part au palier `basse` quelle que soit
+    l'app (T3 (a) de `WAMA_VERIFICATION §12.7`, construit ce jour-là, précisé par Fabien : *« uniquement
+    les évaluations de modèles hors tâches »* — le lot de comparaison d'une personne reste une tâche,
+    au palier de son app). L'entrée immédiate à l'installation ne passe donc plus devant personne ;
+    elle n'a toujours ni plafond ni échéance (`enroll_models_task` → `enroll`), et une card d'entrée
+    déjà EN COURS n'est pas interrompue (la priorité réordonne, elle ne préempte pas). ⏳ (b) « céder
+    la place » reste à construire. ④ T4 (la campagne
     et ses évaluations dans la supervision : reports, retards, ce qui reste à mesurer ; la règle
     d'admission réunie, ci-dessus ; une entrée `Mechanism` pour les mesures, absente de
     `common/mecanismes.py` — `model_evaluation.py` y est « non rattaché »). Remarques du relecteur

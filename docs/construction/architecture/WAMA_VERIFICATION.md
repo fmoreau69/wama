@@ -2408,6 +2408,18 @@ Ce qui ne l'est pas :
 Proposé :
 - **(a) le palier dépend aussi du DEMANDEUR** : une tâche d'un compte de test (`is_test_account`) part
   au palier `basse`, quelle que soit son app. Décidé à un seul endroit, là où le palier se calcule ;
+  ✅ **construit le 2026-12-22**, précisé par Fabien le jour même : *« on parle bien uniquement des
+  évaluations de modèles hors tâches. Un lot de comparaison dans le Transcriber sur plusieurs modèles
+  est une tâche qui ne doit pas être reléguée »* — le compte d'ÉVALUATION des modèles
+  (`catalog.measures.EVALUATION_USERNAME`, à qui appartiennent les lots où un modèle entre) y est
+  donc avec les comptes de test ; une personne, un visiteur compris, garde le palier de son app.
+  Le compte lu est celui de la CARD (le même à chaque relivraison). Domicile :
+  `resource_governor.requester_tier` (lu par `celery_priority_for(app, compte)` et
+  `requester_options`) ; posé à chaque départ d'une card (▶ et « tout lancer », `item_views._launch` ;
+  lot, `batch_views` ; étape, `process_views`) et aux deux relivraisons qui recalculent la priorité
+  (`task_skeleton._hand_over_to`, `batch_plan.yield_card`) — les autres gardent celle du message
+  (`celery Task.signature_from_request`). Garde : `tests_process_governance.RequesterTierTest`.
+  Les passages de banc l'étaient déjà (`_measure_replay`, `basse`) ;
 - **(b) céder la place entre deux scénarios** : avant chaque scénario, le planificateur lit
   `global_queue.snapshot`. Si un utilisateur a un traitement en attente ou en cours sur la ressource
   que le scénario exige, il attend, avec une borne, puis reporte le scénario. Rien n'est tué ;

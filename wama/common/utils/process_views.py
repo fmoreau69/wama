@@ -76,7 +76,9 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process)
     if err:
         return None, None, launch_refusal(err)
-    task = task_for(item).apply_async(args=(item.pk,), kwargs={'process': process})
+    from wama.common.services.resource_governor import requester_options
+    task = task_for(item).apply_async(args=(item.pk,), kwargs={'process': process},
+                                      **requester_options(item))
     item.task_id = task.id
     item.save(update_fields=['task_id'])
     return item, task, None

@@ -2191,13 +2191,43 @@ def tier_for(app_label: str) -> str:
     return APP_TIERS.get(app_label, DEFAULT_TIER)
 
 
-def celery_priority_for(app_label: str) -> int:
+def requester_tier(account) -> str:
+    """Le palier qu'impose le DEMANDEUR, quelle que soit l'app — '' quand c'est l'app qui décide.
+
+    `WAMA_VERIFICATION §12.7`, T3 (a), décidé par Fabien le 2026-12-15 et précisé le 2026-12-22
+    (« uniquement les évaluations de modèles hors tâches ») : un compte de TEST
+    (`nightly_tests.is_test_account`) et le compte d'ÉVALUATION des modèles
+    (`catalog.measures.EVALUATION_USERNAME`, à qui appartiennent les lots d'évaluation où un modèle
+    entre) passent après toute tâche d'une personne. Une personne — un visiteur aussi — garde le
+    palier de l'app : son lot qui compare plusieurs modèles est une TÂCHE, jamais reléguée."""
+    username = getattr(account, 'username', None)
+    if not username:
+        return ''
+    from wama.common.catalog.measures import EVALUATION_USERNAME
+    from wama.common.services.nightly_tests import is_test_account
+    return 'basse' if username == EVALUATION_USERNAME or is_test_account(account) else ''
+
+
+def celery_priority_for(app_label: str, account=None) -> int:
     """
     Valeur `priority` à passer à Celery pour cette app, dans la convention du
     transport Redis (**0 = le plus prioritaire**). Seule fonction qui connaît
-    cette inversion — ne pas la ré-implémenter ailleurs.
+    cette inversion — ne pas la ré-implémenter ailleurs. `account` : le compte pour qui
+    le travail se fait — son palier (`requester_tier`) l'emporte quand il est plus bas.
     """
-    return TIER_VALUES[tier_for(app_label)]
+    return max(TIER_VALUES[tier_for(app_label)], TIER_VALUES.get(requester_tier(account), 0))
+
+
+def requester_options(item) -> dict:
+    """Les options d'ENVOI de la tâche d'une card : `{'priority': …}` quand son compte impose un
+    palier (`requester_tier`), {} sinon — la route de l'app décide, rien ne change pour une personne.
+    Lu par chaque lancement d'une card (▶, lot, étape) ; les relivraisons de Celery gardent la
+    priorité du message (`Task.signature_from_request`), celles du squelette la recalculent par
+    `celery_priority_for(app, compte)`."""
+    account = getattr(item, 'user', None)
+    if not requester_tier(account):
+        return {}
+    return {'priority': celery_priority_for(item._meta.app_label, account)}
 
 
 def task_routes() -> dict:

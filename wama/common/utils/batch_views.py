@@ -971,6 +971,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         started, left = [], []
         # Une card DÉSACTIVÉE dans le lot (`card_activity`, 2026-12-20) garde sa place et ne part pas.
         from wama.common.services.card_activity import active_only
+        from wama.common.services.resource_governor import requester_options
         from wama.common.utils.process_control import ALREADY_RUNNING, NOT_FOUND
         for item in active_only(_members(request, b)):
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
@@ -988,7 +989,9 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             if keep and not revisions.versions_on(surface, locked):
                 # Garder chaque passage ACTIVE les versions de la card (une contrainte du lot répété).
                 revisions.set_versions(surface, locked, True, by='constraint')
-            t = (task_for(locked) if task_for is not None else task).delay(locked.id)
+            sender = task_for(locked) if task_for is not None else task
+            options = requester_options(locked)       # le palier du demandeur (T3 (a))
+            t = sender.apply_async((locked.id,), **options) if options else sender.delay(locked.id)
             locked.task_id = t.id
             locked.save(update_fields=['task_id'])
             started.append(locked.id)
