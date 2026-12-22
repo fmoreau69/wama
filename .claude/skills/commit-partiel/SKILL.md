@@ -394,6 +394,16 @@ mais c'est défaire son geste dans son dos.
   tout chemin que l'index partagé portait déjà (`git diff --cached --name-only`, lu AVANT le
   commit) ; et relever ce total avant, pour pouvoir prouver la restauration si elle s'impose.
 
+- 🔴 **2026-12-22 — un fichier de BLOC réutilisé du scratchpad a été commité PÉRIMÉ.** Le bloc de
+  clôture du soir s'écrivait dans le même nom que celui de midi ; l'outil d'écriture a refusé
+  (fichier existant non relu), le script de commit, lancé dans le même tour, a pris l'ANCIEN
+  contenu — la `§CLÔTURE` de midi posée une seconde fois dans le journal (`dd9eabb15`, réparé par
+  `4b171ac5f`). Toutes les gardes étaient vertes : `numstat` 40/0, aucune suppression, HEAD fixe.
+  ✅ Le script de commit EXIGE l'ancre du bloc attendu dans le blob qu'il compose (`grep -c
+  "<titre du bloc>"` = 1 sur le blob, AVANT le `commit-tree`), et un bloc neuf prend un nom neuf ;
+  une écriture refusée arrête le tour, elle ne se suit pas d'un commit dans le même lot d'appels.
+  ⭐ *Une garde qui compte des lignes ne sait pas LESQUELLES : elle ne voit pas un contenu périmé.*
+
 ## 4. Docs générées
 
 Un bloc régénéré (`doc_facts`) projette le REGISTRE tel qu'il est dans l'arbre, WIP d'autrui
