@@ -297,14 +297,16 @@ class AceStepBackend(MusicGenerationBackend):
         self._loaded = False
         self._loaded_model = None
         gc.collect()
-        # Le moteur plafonne la VRAM du processus — la rendre.
-        try:
-            import torch
-            if torch.cuda.is_available():
-                torch.cuda.set_per_process_memory_fraction(1.0)
+        # Le moteur plafonne la VRAM du processus : rendre le plafond du GOUVERNEUR, jamais 1.0 —
+        # c'était le cas jusqu'au 2026-12-22, qui retirait la garde anti-débordement du worker GPU
+        # pour tous les modèles suivants (`resource_governor.restore_cuda_cap`).
+        from wama.common.services.resource_governor import restore_cuda_cap
+        if restore_cuda_cap():
+            try:
+                import torch
                 torch.cuda.empty_cache()
-        except Exception:
-            pass
+            except Exception:
+                pass
         logger.info("[ACE-Step] Modèle déchargé.")
 
     # ------------------------------------------------------------------

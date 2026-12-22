@@ -106,7 +106,11 @@ class VoiceEngineUsesTheCommonProvidersTest(SimpleTestCase):
                 mock.patch('wama.common.utils.onnx_utils.onnx_providers',
                            return_value=['SENTINEL']), \
                 mock.patch.object(module.KokoroOnnxBackend, 'process', return_value='/nowhere'), \
-                mock.patch.object(module.os, 'unlink'):
+                mock.patch.object(module.os, 'unlink'), \
+                mock.patch('wama.common.backends.base._vram_snapshot', return_value=None):
+            # La sonde d'avant chargement IMPORTE torch : sous ce `patch.dict` de sys.modules, il
+            # en était retiré à la sortie, et l'import suivant d'un autre test échouait (« function
+            # '_has_torch_function' already has a docstring » — 26 rouges de suite, 2026-12-22).
             backend.load()
         self.assertEqual(fake_ort.InferenceSession.call_args.kwargs['providers'], ['SENTINEL'])
         self.assertEqual(backend.execution_provider, 'CUDAExecutionProvider')

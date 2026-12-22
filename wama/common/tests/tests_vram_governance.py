@@ -10,6 +10,7 @@ non implémenté » (ROADMAP :546).
 
 Aucun GPU, aucun Redis : le faux Redis des tests du registre, le temps est une variable.
 """
+import sys
 from unittest import mock
 
 from django.test import SimpleTestCase
@@ -356,6 +357,71 @@ class ReleaseChannelTest(_WithRegistry):
                         return_value=3) as m:
             self.assertEqual(gov.contract_tenant('gpu').unload(), 3)
         m.assert_called_once_with()
+
+
+class CudaCapTest(SimpleTestCase):
+    """Le plafond de l'allocateur CUDA (2026-12-22, décision de Fabien) : posé à la PREMIÈRE
+    allocation — poser le plafond ouvrait le contexte CUDA, 386 Mio que tout processus tenait sans
+    rien charger —, et jamais retiré par un backend."""
+
+    def setUp(self):
+        patcher = mock.patch.object(gov, '_cuda_configured', False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _torch(self, *, lazy=True, initialized=False):
+        torch = mock.MagicMock()
+        torch.cuda.is_available.return_value = True
+        torch.cuda.is_initialized.return_value = initialized
+        torch.cuda.get_device_properties.return_value.total_memory = 24 * 1024 ** 3
+        if not lazy:
+            del torch.cuda._lazy_call
+        return torch
+
+    def test_the_cap_waits_for_the_first_allocation_and_is_set_there(self):
+        torch = self._torch()
+        with mock.patch.dict(sys.modules, {'torch': torch}):
+            self.assertTrue(gov.configure_cuda_process())
+            torch.cuda.set_per_process_memory_fraction.assert_not_called()
+            (queued,), _ = torch.cuda._lazy_call.call_args
+            queued()
+        torch.cuda.set_per_process_memory_fraction.assert_called_once_with(gov.ALLOCATOR_CAP_FRACTION)
+
+    def test_cuda_already_open_or_without_the_queue_the_cap_is_set_at_once(self):
+        for torch in (self._torch(initialized=True), self._torch(lazy=False)):
+            with mock.patch.object(gov, '_cuda_configured', False), \
+                    mock.patch.dict(sys.modules, {'torch': torch}):
+                self.assertTrue(gov.configure_cuda_process())
+            torch.cuda.set_per_process_memory_fraction.assert_called_once_with(
+                gov.ALLOCATOR_CAP_FRACTION)
+
+    def test_unloading_gives_back_the_cap_of_the_governor_never_one(self):
+        torch = self._torch()
+        with mock.patch.dict(sys.modules, {'torch': torch}):
+            self.assertTrue(gov.restore_cuda_cap())
+        torch.cuda.set_per_process_memory_fraction.assert_called_once_with(gov.ALLOCATOR_CAP_FRACTION)
+
+    def test_no_backend_sets_the_cap_of_the_process_itself(self):
+        """Un seul chemin : seul le gouverneur règle la fraction (ACE-Step la rendait à 1.0, YuE2
+        recopiait la valeur). Le code VENDORISÉ, lui, la règle — c'est pourquoi on la rend."""
+        import ast
+        from pathlib import Path
+        root = Path(gov.__file__).resolve().parents[1] / 'backends'
+        found = []
+        for path in root.rglob('*.py'):
+            if 'vendor' in path.relative_to(root).parts:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if (isinstance(node, ast.Attribute)
+                        and node.attr == 'set_per_process_memory_fraction'):
+                    found.append(f'{path.name}:{node.lineno}')
+        self.assertEqual([], found)
+
+    def test_the_cap_in_bytes_follows_the_card(self):
+        with mock.patch.object(gov, 'total_vram_gb', return_value=24.0):
+            self.assertEqual(int(24 * gov.ALLOCATOR_CAP_FRACTION * 1024 ** 3), gov.process_cap_bytes())
+        with mock.patch.object(gov, 'total_vram_gb', return_value=0.0):
+            self.assertIsNone(gov.process_cap_bytes())
 
 
 class WorkerRegistersItselfTest(SimpleTestCase):

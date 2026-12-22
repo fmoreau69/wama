@@ -23,7 +23,9 @@ ailleurs ». C'est l'INTENTION (`ROADMAP §Gouvernance`, point 5), pas l'état. 
 CE QU'IL COUVRE (état au 2026-11-05)
 ====================================
   1. `configure_cuda_process()`  — garde niveau PROCESS : plafonne l'allocateur
-     CUDA. À appeler une fois par process susceptible de toucher le GPU.
+     CUDA. À appeler une fois par process susceptible de toucher le GPU ; posé à la première
+     allocation (2026-12-22). `restore_cuda_cap()` le rend après un moteur qui l'a changé ;
+     `process_cap_bytes()` le donne aux allocateurs hors PyTorch (onnxruntime, TensorFlow).
   2. Registre VRAM PARTAGÉ (Redis) — `reserve_vram` / `release_reservation` /
      `unseen_reserved_gb` / `effective_free_gb`, visible de TOUS les process (worker
      GPU, service TTS, workers web), contrairement au registre d'unloaders qui reste
@@ -99,6 +101,16 @@ def configure_cuda_process() -> bool:
     ne couvrait que la voie diffusers de l'imager, alors que transcriber,
     reader, describer, avatarizer et le service TTS font `.to('cuda')` en
     direct et pouvaient encore tuer la VM.
+
+    POSÉ À LA PREMIÈRE ALLOCATION, pas à l'appel (2026-12-22, décision de Fabien) : poser le plafond
+    (`set_per_process_memory_fraction`) OUVRE le contexte CUDA du processus — 386 Mio sur la carte,
+    mesurés sur un processus neuf, qu'aucune libération ne rend avant la fin du processus. Chaque
+    enfant du worker `default`, le web et les services les tenaient donc sans jamais rien charger :
+    l'essentiel des 2,95 Go que « Libérer la carte » ne rendait pas. Le plafond passe désormais par
+    la file d'initialisation de torch (`torch.cuda._lazy_call`) : il est posé DANS l'initialisation
+    CUDA que déclenche le premier usage du GPU, avant que la première allocation ne parte — la
+    protection est la même, un processus qui ne touche jamais la carte n'y prend plus rien. CUDA
+    déjà initialisé, ou torch sans cette file : posé tout de suite, comme avant.
     """
     global _cuda_configured
     if _cuda_configured:
@@ -108,6 +120,26 @@ def configure_cuda_process() -> bool:
 
         if not torch.cuda.is_available():
             return False
+        lazy_call = getattr(torch.cuda, '_lazy_call', None)
+        is_initialized = getattr(torch.cuda, 'is_initialized', None)
+        _cuda_configured = True
+        if lazy_call is None or is_initialized is None or is_initialized():
+            return _apply_cuda_cap(torch)
+        lazy_call(lambda: _apply_cuda_cap(torch))
+        logger.info(f"[ResourceGovernor] pid={os.getpid()} plafond CUDA "
+                    f"({ALLOCATOR_CAP_FRACTION:.0%}) posé à la première allocation")
+        return True
+    except Exception as exc:
+        _cuda_configured = False
+        logger.warning(f"[ResourceGovernor] plafond CUDA non appliqué : {exc}")
+        return False
+
+
+def _apply_cuda_cap(torch) -> bool:
+    """Pose le plafond — tout de suite, ou dans l'initialisation CUDA de torch. Ne lève jamais :
+    une exception dans la file d'initialisation ferait échouer le premier usage du GPU
+    (`DeferredCudaCallError`), donc la tâche qui le demande."""
+    try:
         torch.cuda.set_per_process_memory_fraction(ALLOCATOR_CAP_FRACTION)
         total_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
         logger.info(
@@ -115,7 +147,6 @@ def configure_cuda_process() -> bool:
             f"{ALLOCATOR_CAP_FRACTION:.0%} de {total_gb:.1f} GB "
             f"(= {total_gb * ALLOCATOR_CAP_FRACTION:.1f} GB) — anti-débordement WDDM"
         )
-        _cuda_configured = True
         return True
     except Exception as exc:
         logger.warning(f"[ResourceGovernor] plafond CUDA non appliqué : {exc}")
@@ -187,6 +218,38 @@ def capped_child_env(env: dict | None = None) -> dict:
     env['PYTHONPATH'] = CHILD_BOOT_DIR + (os.pathsep + existing if existing else '')
     env['WAMA_CUDA_CAP_FRACTION'] = str(ALLOCATOR_CAP_FRACTION)
     return env
+
+
+def restore_cuda_cap() -> bool:
+    """Rend au processus le plafond du GOUVERNEUR, après qu'un moteur l'a changé (2026-12-22).
+
+    Un moteur vendorisé peut poser SON plafond au processus (YuE2 : budget − 2 Gio ; ACE-Step), et
+    ce réglage survit au déchargement. Son `unload()` le rend ici — jamais à 1.0, qui retirerait la
+    garde : une allocation au-delà de la carte déborderait alors en RAM hôte sous WSL2
+    (`configure_cuda_process`). Les deux backends le faisaient chacun à sa façon, l'un à 1.0, et le
+    contrôle des backends proposés EXIGEAIT 1.0. Ne lève jamais ; False sans CUDA."""
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return False
+        torch.cuda.set_per_process_memory_fraction(ALLOCATOR_CAP_FRACTION)
+        return True
+    except Exception as exc:
+        logger.warning(f"[ResourceGovernor] plafond CUDA non rendu : {exc}")
+        return False
+
+
+def process_cap_bytes() -> int | None:
+    """Le même plafond, en OCTETS, pour les allocateurs qui ne sont pas celui de PyTorch (2026-12-22).
+
+    `set_per_process_memory_fraction` ne borne que PyTorch. Un processus qui sert onnxruntime
+    (`onnx_utils.onnx_providers`, `gpu_mem_limit`) ou TensorFlow (`tensorflow_service.runtime`,
+    périphérique logique) passe par le même pilote et déborde de la même façon : mesuré le jour même,
+    chacun REFUSE l'allocation au-delà de sa limite (onnxruntime : « Available memory … is smaller
+    than requested » ; TensorFlow : `ResourceExhaustedError`, croissance progressive comprise).
+    Lu à la carte (`total_vram_gb`) sans ouvrir de contexte. None si la carte ne se lit pas."""
+    total = total_vram_gb()
+    return int(total * ALLOCATOR_CAP_FRACTION * 1024 ** 3) if total > 0 else None
 
 
 #: VRAM de la carte une fois MESURÉE (elle ne change pas pendant la vie du processus), et son nom.
@@ -1258,7 +1321,9 @@ def card_ceiling_gb() -> float | None:
     plafond (`configure_cuda_process`), 386 Mio même sans modèle (mesuré sur un processus neuf), ici
     quatre workers ; la part hors poids des deux services qui tiennent un modèle (~1 Go) ; le bureau
     Windows ne pesait qu'environ 0,65 Go. Une libération décharge les POIDS, pas ces contextes —
-    d'où leur place hors du plafond. Cette docstring les disait « bureau Windows, contextes CUDA »."""
+    d'où leur place hors du plafond. Cette docstring les disait « bureau Windows, contextes CUDA ».
+    Depuis le soir même, le plafond attend la PREMIÈRE ALLOCATION (`configure_cuda_process`) : seuls
+    les processus qui ont touché la carte y tiennent encore un contexte."""
     free, used = _card_reading()
     if free is None:
         return None

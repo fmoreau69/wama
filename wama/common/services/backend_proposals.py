@@ -395,11 +395,13 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
             errors.append(f"REQUIRED_PACKAGES nomme le code VENDORISÉ lui-même ({sorted(own)}) : "
                           "il n'est pas dans le venv, missing_packages() le déclarerait absent à "
                           "vie — VENDORED = True suffit à dire que le clone est requis")
-        if (_vendored_code_caps_process_vram(engine)
-                and not re.search(r'set_per_process_memory_fraction\(\s*1(\.0*)?\b', code)):
+        # Rendre le plafond du GOUVERNEUR, jamais 1.0 (2026-12-22) : ce contrôle exigeait 1.0, qui
+        # retire la garde anti-débordement du worker GPU (`resource_governor.restore_cuda_cap`).
+        if _vendored_code_caps_process_vram(engine) and 'restore_cuda_cap(' not in code:
             errors.append(f"le moteur VENDORISÉ « {engine} » plafonne la VRAM de TOUT le processus "
-                          "(set_per_process_memory_fraction) : la rendre (1.0) dans unload(), sinon "
-                          "le worker GPU partagé reste bridé pour les modèles suivants")
+                          "(set_per_process_memory_fraction) : rendre le plafond du gouverneur dans "
+                          "unload() par wama.common.services.resource_governor.restore_cuda_cap(), "
+                          "sinon le worker GPU partagé reste bridé pour les modèles suivants")
         # Ce que le moteur télécharge LUI-MÊME (2026-11-08, ACE-Step : `initialize_service` y mène
         # par `_ensure_models_present`) : la lecture du contrôle de la route sur le code du CLONE.
         # Le contrôle par motif ci-dessus ne voit que les appels écrits dans le backend.

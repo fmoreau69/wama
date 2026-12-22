@@ -58,6 +58,25 @@ def preload_wheel_nvjitlink() -> bool:
     return False
 
 
+def cap_tensorflow(tf, gpu) -> bool:
+    """Le plafond du processus, pour TensorFlow (2026-12-22) : celui de PyTorch ne le borne pas, et il
+    passe par le même pilote. Posé en périphérique LOGIQUE avant le premier usage — mesuré : la
+    croissance progressive (`TF_FORCE_GPU_ALLOW_GROWTH`) reste active, une allocation au-delà lève
+    `ResourceExhaustedError` au lieu de déborder en RAM hôte sous WSL2
+    (`resource_governor.process_cap_bytes`)."""
+    from wama.common.services.resource_governor import process_cap_bytes
+    cap = process_cap_bytes()
+    if not cap:
+        return False
+    try:
+        tf.config.set_logical_device_configuration(
+            gpu, [tf.config.LogicalDeviceConfiguration(memory_limit=cap // (1024 ** 2))])
+        return True
+    except (RuntimeError, ValueError):
+        logger.exception('[tensorflow] plafond non posé : le contexte est déjà ouvert')
+        return False
+
+
 def tensorflow():
     """Le module `tensorflow`, préparé pour ce processus : la seule façon d'y accéder."""
     global _tensorflow, _on_the_card
@@ -68,9 +87,12 @@ def tensorflow():
             preload_wheel_nvjitlink()
         import tensorflow as tf
         if _on_the_card:
-            if not tf.config.list_physical_devices('GPU'):
+            gpus = tf.config.list_physical_devices('GPU')
+            if not gpus:
                 logger.warning('[tensorflow] aucune carte visible : le service tourne sur le processeur')
                 _on_the_card = False
+            else:
+                cap_tensorflow(tf, gpus[0])
         else:
             try:
                 tf.config.set_visible_devices([], 'GPU')

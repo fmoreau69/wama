@@ -203,19 +203,15 @@ class YuE2Backend(MusicGenerationBackend):
             del pipeline
         import gc
         gc.collect()
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                # Le pipeline vendorisé pose SON plafond au process à sa construction (budget
-                # mémoire − 2 Gio). On rend au process le plafond du GOUVERNEUR, pas 1.0 : sans
-                # lui, une allocation qui dépasse la carte déborde en RAM hôte sous WSL2 au lieu
-                # d'échouer (`resource_governor.configure_cuda_process`).
-                from wama.common.services.resource_governor import ALLOCATOR_CAP_FRACTION
-                torch.cuda.set_per_process_memory_fraction(ALLOCATOR_CAP_FRACTION)
+        # Le pipeline vendorisé pose SON plafond au process à sa construction (budget mémoire
+        # − 2 Gio) : on rend celui du GOUVERNEUR (`resource_governor.restore_cuda_cap`).
+        from wama.common.services.resource_governor import restore_cuda_cap
+        if restore_cuda_cap():
+            try:
+                import torch
                 torch.cuda.empty_cache()
-        except Exception:
-            pass
+            except Exception:
+                pass
 
     #: Le compilateur de partition DU MOTEUR (vendorisé, importé tel quel — jamais recopié) :
     #: notes → ABC dans le dialecte instrumental de YuE2 (mélodie en voix `Ins`).

@@ -164,6 +164,7 @@ import django
 django.setup()
 from wama.common.services import resource_governor as rg
 calls = []
+real = rg.configure_cuda_process
 rg.configure_cuda_process = lambda: calls.append('cap') or False
 hooked = any(type(f).__name__ == '_CapWhenTorchLoads' for f in sys.meta_path)
 print('BEFORE', 'torch' in sys.modules, hooked, calls)
@@ -173,6 +174,10 @@ except ImportError:
     print('NO_TORCH')
     raise SystemExit(0)
 print('AFTER', calls, any(type(f).__name__ == '_CapWhenTorchLoads' for f in sys.meta_path))
+if torch.cuda.is_available():
+    before = len(torch.cuda._queued_calls)
+    real()
+    print('LAZY', torch.cuda.is_initialized(), len(torch.cuda._queued_calls) - before)
 '''
 
     def test_the_cap_is_set_when_torch_loads_and_the_hook_leaves(self):
@@ -183,6 +188,11 @@ print('AFTER', calls, any(type(f).__name__ == '_CapWhenTorchLoads' for f in sys.
         if 'NO_TORCH' in out:
             self.skipTest('torch absent de ce venv')
         self.assertIn("AFTER ['cap'] False", out)
+        # Contre la VRAIE API de torch (`_lazy_call`, privée, 2026-12-22) : le plafond attend la
+        # première allocation, aucun contexte n'est ouvert — un renommage le ferait poser tout de
+        # suite, donc rouvrir 386 Mio par processus, sans qu'aucun test simulé ne le voie.
+        if 'LAZY' in out:
+            self.assertIn('LAZY False 1', out)
 
     def test_torch_already_loaded_gets_the_cap_at_once(self):
         from wama.common.services import resource_governor as rg

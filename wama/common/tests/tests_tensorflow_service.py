@@ -196,6 +196,19 @@ class RuntimeTest(SimpleTestCase):
         fake.config.set_visible_devices.assert_not_called()
         self.assertTrue(runtime.on_the_card())
 
+    def test_the_service_on_the_card_is_held_under_the_cap_of_the_process(self):
+        """Le plafond du processus vaut pour TensorFlow (2026-12-22) : celui de PyTorch ne le borne
+        pas, et au-delà le pilote déborde en RAM hôte sous WSL2."""
+        patcher, fake = self._fake_tf()
+        runtime.use_the_card()
+        with patcher, mock.patch.object(runtime, 'preload_wheel_nvjitlink'), \
+                mock.patch.object(gov, 'process_cap_bytes', return_value=22 * 1024 ** 3):
+            runtime.tensorflow()
+        gpu, (logical,) = fake.config.set_logical_device_configuration.call_args.args
+        self.assertEqual('GPU:0', gpu)
+        fake.config.LogicalDeviceConfiguration.assert_called_once_with(memory_limit=22 * 1024)
+        self.assertIs(fake.config.LogicalDeviceConfiguration.return_value, logical)
+
     def test_a_service_that_sees_no_card_says_it_runs_on_the_processor(self):
         patcher, _fake = self._fake_tf(gpus=())
         runtime.use_the_card()

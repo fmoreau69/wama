@@ -582,7 +582,8 @@ def _vram_snapshot() -> Optional[int]:
 def _context_free_bytes() -> Optional[int]:
     """Libre vu par le contexte CUDA de ce process (`mem_get_info`), None s'il n'en a pas encore
     ouvert : le lire l'ouvrirait, et un backend qui finit sur CPU tiendrait quelques centaines de
-    Mo pour rien. Les workers et le service de voix l'ouvrent au démarrage (`configure_cuda_process`)."""
+    Mo pour rien. Depuis le 2026-12-22, aucun processus ne l'ouvre plus au démarrage : le plafond
+    (`configure_cuda_process`) attend la première allocation."""
     try:
         import torch
 

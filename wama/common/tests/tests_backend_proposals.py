@@ -581,8 +581,8 @@ class SongBackend(MusicGenerationBackend):
         return True
 
     def unload(self):
-        import torch
-        torch.cuda.set_per_process_memory_fraction(1.0)
+        from wama.common.services.resource_governor import restore_cuda_cap
+        restore_cuda_cap()
 
     def generate(self, model_id, prompt, duration, output_path, melody_path=None,
                  progress_callback=None, on_audio=None, score_path=None):
@@ -666,8 +666,11 @@ class VendoredEngineCheckTest(SimpleTestCase):
             'PAQUET': VENDORED_GOOD.replace('"yue2.pipeline", subdir="src"',
                                             '"pipeline", subdir="src/yue2"'),
             'aucun module': VENDORED_GOOD.replace('yue2.pipeline', 'yue2.nowhere'),
-            'plafonne la VRAM': VENDORED_GOOD.replace(
-                'torch.cuda.set_per_process_memory_fraction(1.0)', 'pass'),
+            'plafonne la VRAM': VENDORED_GOOD.replace('        restore_cuda_cap()\n', '        pass\n'),
+            # Rendre 1.0 retirait la garde du processus, et ce contrôle l'EXIGEAIT (2026-12-22).
+            'restore_cuda_cap()': VENDORED_GOOD.replace(
+                '        restore_cuda_cap()\n',
+                '        import torch\n        torch.cuda.set_per_process_memory_fraction(1.0)\n'),
             'nomme le code VENDORISÉ': VENDORED_GOOD.replace('REQUIRED_PACKAGES: list = []',
                                                              'REQUIRED_PACKAGES = ["yue2"]'),
             # L'entrée qui télécharge, appelée — le chargeur qu'elle appelle, lui, passe (le cas
@@ -1326,9 +1329,18 @@ class ComponentPathsTest(TestCase):
 class OnnxProvidersTest(SimpleTestCase):
 
     def test_cpu_only_never_offers_a_gpu_and_cpu_is_always_the_fallback(self):
+        """La carte est demandée sous le plafond du processus (`gpu_mem_limit`, 2026-12-22) : celui
+        de PyTorch ne borne pas onnxruntime, qui au-delà déborderait en RAM hôte sous WSL2."""
+        from wama.common.services import resource_governor as gov
         from wama.common.utils.onnx_utils import onnx_providers
         self.assertEqual(['CPUExecutionProvider'], onnx_providers(cpu_only=True))
         with mock.patch('onnxruntime.get_available_providers',
-                        return_value=['CUDAExecutionProvider', 'CPUExecutionProvider']):
+                        return_value=['CUDAExecutionProvider', 'CPUExecutionProvider']), \
+                mock.patch.object(gov, 'process_cap_bytes', return_value=12345):
+            self.assertEqual([('CUDAExecutionProvider', {'device_id': 0, 'gpu_mem_limit': 12345}),
+                              'CPUExecutionProvider'], onnx_providers())
+        with mock.patch('onnxruntime.get_available_providers',
+                        return_value=['CUDAExecutionProvider', 'CPUExecutionProvider']), \
+                mock.patch.object(gov, 'process_cap_bytes', return_value=None):
             self.assertEqual([('CUDAExecutionProvider', {'device_id': 0}), 'CPUExecutionProvider'],
                              onnx_providers())

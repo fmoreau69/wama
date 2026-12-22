@@ -941,14 +941,32 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       `WAMA_DEVELOPMENT_CARD_WAIT_MINUTES`) : `--wait-max` n'est plus qu'une surcharge ponctuelle,
       et ni la garde (300 s), ni le banc du code (1 800 s) n'écrivent plus leur délai. Une card
       attend toujours sans plafond.
-      ⏳ **Ce que « Libérer la carte » ne rend pas** (mesuré le même jour,
+      ✅ **Ce que « Libérer la carte » ne rendait pas** (mesuré le même jour,
       compteurs « GPU Process Memory » de Windows) : sur 2,95 Go tenus sans ligne au registre, le
       bureau Windows en tenait ~0,65 ; le reste est à WAMA — le CONTEXTE CUDA de chaque processus qui
-      pose le plafond au démarrage (`configure_cuda_process`, `set_per_process_memory_fraction`),
+      posait le plafond au démarrage (`configure_cuda_process`, `set_per_process_memory_fraction`),
       386 Mio même sans modèle (mesuré sur un processus neuf ; quatre workers ici), et la part hors
-      poids des services qui tiennent un modèle. Le plafond de la carte vidée (`card_ceiling_gb`, 20,6
-      Go) les exclut à juste titre ; les rendre supposerait de poser le plafond à la première
-      allocation plutôt qu'au démarrage — décision de Fabien, signalée, pas prise.
+      poids des services qui tiennent un modèle. **Décision de Fabien, le soir même : le plafond se
+      pose à la PREMIÈRE ALLOCATION** — par la file d'initialisation de torch (`_lazy_call`), donc
+      dans l'initialisation CUDA que déclenche le premier usage du GPU, avant la première
+      allocation : la garde est la même, un processus qui ne touche jamais la carte n'y prend plus
+      rien (mesuré : +0 Mio à la pose, contexte fermé ; plafond 0,95 au premier tenseur). Ce que
+      la relance rendra se mesurera aux mêmes compteurs.
+      ✅ **Le plafond, aligné dans tout WAMA** (même passe, question de Fabien « nécessaire, au bon
+      niveau, parfaitement aligné ? ») — `resource_governor.restore_cuda_cap` : un backend dont le
+      moteur vendorisé baisse le plafond le REND à celui du gouverneur ; ACE-Step le rendait à 1.0
+      (garde retirée du worker GPU pour tous les modèles suivants), YuE2 recopiait la valeur, et le
+      contrôle des backends proposés (`backend_proposals.check_source`, consigne du rôle `backend`)
+      EXIGEAIT 1.0. `process_cap_bytes` : le même plafond pour onnxruntime (`gpu_mem_limit`,
+      `onnx_utils.onnx_providers`) et TensorFlow (périphérique logique, `tensorflow_service.runtime`),
+      que celui de PyTorch ne bornait pas — mesuré : chacun refuse au-delà
+      (`ResourceExhaustedError` pour TensorFlow, croissance progressive comprise). Gardes :
+      `tests_vram_governance.CudaCapTest`, `tests_boot_cost.CudaCapFollowsTorchTest` (le vrai
+      torch), `OnnxProvidersTest`, `tests_tensorflow_service.RuntimeTest`. Nécessaire, mesuré :
+      parmi les OOM des journaux, ceux qui citent la limite (« allowed ») sont tous des refus du
+      plafond, dont deux sur une carte à 0 octet libre — sans lui, l'allocation partait au
+      débordement. ⚠ Sa portée reste le PROCESSUS : la somme des processus est gardée par
+      l'admission (`card_free_gb` moins les annonces), pas par lui.
     - **B2 — admission et ordonnancement (À CONCEVOIR ICI avec Fabien avant une ligne)** : le worker
       GPU est `--pool=solo` = UNE tâche à la fois, tous utilisateurs, FIFO (les paliers réordonnent,
       n'empilent pas). « Empiler des process en VRAM et jusqu'où », la file de files inter-utilisateurs

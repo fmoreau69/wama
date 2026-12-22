@@ -187,8 +187,9 @@ def vendor_material(engine: str, repo_id: str) -> str:
              "lisent par `wama.common.utils.model_components.component_repos(clé)` → "
              "{rôle: (dépôt HF, cache_dir)} : passer l'identifiant ET ce cache_dir."
              + ("\n⚠ Ce moteur plafonne la VRAM de TOUT le processus "
-                "(`torch.cuda.set_per_process_memory_fraction`) : la rendre par "
-                "`torch.cuda.set_per_process_memory_fraction(1.0)` dans unload()."
+                "(`torch.cuda.set_per_process_memory_fraction`) : rendre le plafond du gouverneur "
+                "dans unload() par `wama.common.services.resource_governor.restore_cuda_cap()` "
+                "— jamais 1.0, qui retire la garde anti-débordement du processus."
                 if _vendored_code_caps_process_vram(engine) else '')]
     if vendor_loader_defaults(root, repo_id):
         for path in sorted(root.rglob('*.py')):
