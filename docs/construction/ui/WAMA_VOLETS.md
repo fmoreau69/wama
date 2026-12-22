@@ -3641,15 +3641,30 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       épinglée par sa part extérieure ; bord intérieur d'une brique épinglée ; centre d'une brique
       épinglée) et `common.surface_palette` **18/18** (bande partagée : tout au bord, sous la brique
       composée ; plus haut, sous la brique fille seule).
+    - ✅ **Une brique fille se déplace d'un niveau** (décision de Fabien du 2026-12-22, « ça me
+      semble nécessaire ») : le titre d'une brique FILLE d'une composition (pas la tête) la sort de
+      sa composition et la pose où on la lâche, avec la grammaire de tout lâcher — au centre ou au
+      bord intérieur d'une sœur, elle DESCEND d'un niveau ; dans la bande de sa mère, elle REMONTE
+      (`dragMembers` du moteur, `is-member` sur son titre, que la grille ignore ; le titre de la
+      tête tire toujours tout le panneau). La brique mère visée se retrouve par ses briques
+      (`nestFind`) : la fille sortie avant le lâcher a pu changer les chemins. Prouvé :
+      `common.surface_palette` (descend dans une sœur, remonte sous sa mère) ; contre-épreuve, le
+      titre d'une fille rendu au panneau entier → rouge.
+    - ✅ **Une sous-composition dont toutes les briques sont réduites se replie à leurs titres**,
+      toujours visibles (« il faut toujours laisser les onglets de ses filles repliées visibles ») :
+      `collapsedOf` (pur) donne ses chemins, le moteur la marque `is-reduced`, elle ne garde que la
+      hauteur de ses titres et rend le reste à ses sœurs. Côte à côte, une brique réduite en hauteur
+      garde sa part de la LARGEUR — elle ne rend sa place que dans le sens où elle est réduite
+      (avant : réduite, elle se rétrécissait à la largeur de son titre, 25 px mesurés au lieu de
+      300). Prouvé : V8 (`collapsedOf`) et `common.surface_palette` (repli réel ; largeur gardée,
+      vérifiée aussi à titres courts) ; contre-épreuves, marquage retiré → rouge, règle de largeur
+      retirée → rouge.
+      ⚠ Relevé, non traité : le titre de la brique « Image et zones » (anonymizer) mesure 122 px
+      de haut à 306 px de large — ses outils passent sur plusieurs lignes.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
-      - **déplacer une brique fille d'un niveau** (« ça me semble nécessaire ») : sortie par son
-        titre, avec la même grammaire — la bande de sa mère la remonte, l'intérieur d'une sœur la
-        descend ;
       - **un groupe d'onglets reçoit des briques imbriquées** (« une brique d'onglet doit pouvoir
         comporter des sous-briques, sinon ça ne sert à rien » — pensé pour les pages d'édition et de
         preview par sous-process) : `pageSections` et l'hôte `nest` du moteur l'écartent encore ;
-      - **une sous-composition dont toutes les briques sont réduites** se réduit à leurs titres,
-        toujours visibles (« par clarté et lisibilité ») ;
       - **le défilement côte à côte** (question de Fabien) : la brique au long contenu défile en
         elle-même, la courte reste visible — la règle de NATURE (4.2b) ;
       - les noms d'avant (`stacking`, `restacked`, `openStackMenu`, `.wama-brick-stack-shell`,

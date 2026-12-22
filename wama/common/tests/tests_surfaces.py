@@ -947,10 +947,11 @@ class SurfaceLayoutTest(TestCase):
         (nesting by zone), and the centre of a pinned panel NESTS into it (« déposer à l'intérieur
         d'une brique UI hors des bords place la brique à l'intérieur »)."""
         engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
-        # the page panel's pointer and a tab's drag out of its group (2026-12-21), in the engine;
-        # the row grip (2026-10-28) and the pinned panel's drag, common to every engine since
-        # 2026-12-15 (`WamaLayout.edges`)
-        self.assertEqual(2, engine.count('global.WamaGestures.track('))
+        # the page panel's pointer, a tab's drag out of its group (2026-12-21) and a daughter
+        # brick's drag out of its composition (2026-12-22), in the engine; the row grip
+        # (2026-10-28) and the pinned panel's drag, common to every engine since 2026-12-15
+        # (`WamaLayout.edges`)
+        self.assertEqual(3, engine.count('global.WamaGestures.track('))
         self.assertEqual(2, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
@@ -1014,6 +1015,13 @@ class SurfaceLayoutTest(TestCase):
         # composed, in a zone
         self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,', engine)
         self.assertIn('Layout.fillNest(content, tree, sectionOf);', engine)
+        # (2026-12-22) the title of a DAUGHTER brick takes it out of its composition, by the common
+        # drop ; the grid leaves it alone, the head's title still moves the whole panel
+        self.assertIn("draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },", engine)
+        self.assertIn("rec.head.classList.toggle('is-member', !!tree && !tabbed && i !== 0);", engine)
+        self.assertIn('c.drag.end(function () { stacking.detach(c.id); return true; });', engine)
+        self.assertIn('[root, panelRoot, dockFrame].filter(Boolean).forEach(dragMembers);', engine)
+        self.assertIn("if (head && head.classList.contains('is-member')) return false;", common)
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
         # interface keeps ; the engine puts a group in a zone.
         self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, tabs: buildTabs, quietly: quietly,',
@@ -1226,6 +1234,16 @@ class SurfaceLayoutTest(TestCase):
                                                {columns: [{brick: "b", size: 1}, {brick: "c", size: 1}], size: 2}]},
                                        [1], {brick: "d", size: 1}, "bottom"),
                 stale: L.nestAt({rows: [{brick: "a"}, {brick: "b"}]}, [5], {brick: "d"}, "right"),
+                // a mother found again by her bricks, once a daughter has left before the drop
+                found: [L.nestFind({rows: [{brick: "a"}, {columns: [{brick: "b"}, {brick: "c"}]}]}, ["c", "b"]),
+                        L.nestFind({rows: [{brick: "a"}, {brick: "b"}]}, ["b", "a"]),
+                        L.nestFind({rows: [{brick: "a"}, {brick: "b"}]}, ["b"]),
+                        L.nestFind({rows: [{brick: "a"}, {brick: "b"}]}, ["x"])],
+                // a sub-composition whose bricks are all reduced folds to their titles (2026-12-22);
+                // never the root, never one that keeps an open brick
+                collapsed: [L.collapsedOf({rows: [{brick: "a"}, {columns: [{brick: "b"}, {rows: [{brick: "c"}, {brick: "d"}]}]}]}, ["b", "c", "d"]),
+                            L.collapsedOf({rows: [{brick: "a"}, {columns: [{brick: "b"}, {brick: "c"}]}]}, ["b"]),
+                            L.collapsedOf({rows: [{brick: "a"}, {brick: "b"}]}, ["a", "b"])],
                 // the band of a shared border, split by level, the outermost at the border
                 levels: [L.levelAt(5, 400, 1), L.levelAt(99, 400, 1), L.levelAt(100, 400, 1),
                          L.levelAt(10, 400, 2), L.levelAt(60, 400, 2), L.levelAt(40, 400, 3),
@@ -1271,6 +1289,8 @@ class SurfaceLayoutTest(TestCase):
                                    {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1},
                                    {'brick': 'd', 'size': 1}]}, got['motherAcross'])
         self.assertIsNone(got['stale'])
+        self.assertEqual([{'path': [1]}, {'path': []}, {'brick': 'b'}, None], got['found'])
+        self.assertEqual([['1', '1.1'], [], []], got['collapsed'])
         # one level: the quarter of the brick ; two: halves, the outermost at the border ; three
         # levels on a narrow brick: at least 16 px each, never more than half the brick
         self.assertEqual([0, 0, -1, 0, 1, 1, 2, 1, 2, -1], got['levels'])
@@ -1922,6 +1942,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-body { display: none; }', css)
         self.assertIn('.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
+        # a sub-composition all reduced folds to its titles; side by side, a brick reduced in height
+        # keeps its share of the WIDTH (decision of 2026-12-22)
+        self.assertIn("Layout.collapsedOf(layout.nests[key], Object.keys(reduced))", layout)
+        self.assertIn("n.classList.toggle('is-reduced', !!folded[n.dataset.nestPath]);", layout)
+        self.assertIn('.wama-brick-nest.is-rows > .wama-brick-nest.is-reduced { flex: 0 0 auto; }', css)
+        self.assertIn('.wama-brick-nest.is-columns > .wama-brick-nest.is-reduced { flex: var(--wama-nest-weight, 1) 1 0; }', css)
 
     def test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content(self):
         """REDUCE TO A BAND IN WIDTH (B17, step 2, 2026-12-20 — made possible by the 48-column grid ;

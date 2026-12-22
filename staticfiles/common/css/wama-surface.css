@@ -51,6 +51,12 @@
    brique composée, elle rend sa place aux autres. */
 .wama-brick-section.is-reduced > .wama-brick-body { display: none; }
 .wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
+/* … et une SOUS-COMPOSITION dont toutes les briques le sont se replie à leurs titres, toujours visibles
+   (décision de Fabien du 2026-12-22, `WamaLayout.collapsedOf`). Côte à côte, une brique réduite en
+   hauteur garde sa part de la LARGEUR : sa place ne se rend que dans le sens où elle est réduite. */
+.wama-brick-nest.is-rows > .wama-brick-nest.is-reduced { flex: 0 0 auto; }
+.wama-brick-nest.is-columns > .wama-brick-section.is-reduced,
+.wama-brick-nest.is-columns > .wama-brick-nest.is-reduced { flex: var(--wama-nest-weight, 1) 1 0; }
 .wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools),
 .wama-centre-grid.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools),
 .wama-surface-panel.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools) { display: flex; }

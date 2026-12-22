@@ -703,6 +703,144 @@ def _shared_band_gestures(page, target, slot_id, surface, kept, verdict, drag_fr
                   and [nest_ids(part) for part in tree.get('columns', [])] == [[target], [slot_id, other]])
             text = f"au même bord, plus haut dans la bande : « {other} » sous la brique fille seule"
         verdict(ok, f"{text} ({shown}, {at.get('nests')})")
+        if outer and ok:
+            _member_level_gestures(page, target, slot_id, other, outer_title, inner_title, kept, verdict)
+
+
+def _member_level_gestures(page, target, slot_id, other, outer_title, inner_title, kept, verdict):
+    """Une brique FILLE se déplace d'un NIVEAU par son titre (décision de Fabien du 2026-12-22 :
+    « déplacer une brique fille pour la placer directement au niveau supérieur ou inférieur ») : sous
+    la brique composée, `other` lâché au centre de la brique de la palette y DESCEND (dedans, sous
+    elle) ; lâché tout au bord bas de `target`, il REMONTE sous toute la composition. La même
+    grammaire que tout lâcher, la pastille annonçant la brique qui reçoit."""
+    from wama.common.surfaces import nest_ids
+
+    def drag_member(to):
+        title = page.locator(f'.wama-brick-section[data-slot="{other}"] > .wama-brick-head '
+                             '.wama-brick-title').first.bounding_box()
+        page.mouse.move(title['x'] + 4, title['y'] + title['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(to[0], to[1], steps=14)
+        page.wait_for_timeout(250)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        at = kept()
+        return shown, (at.get('nests') or {}).get(target) or {}, at
+
+    box = page.evaluate(_SECTION_BOX_JS, slot_id)
+    shown, tree, at = drag_member((box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.5))
+    verdict(f'Imbriquer dans « {inner_title} »' in shown.get('chip', '')
+            and [nest_ids(part) for part in tree.get('columns', [])] == [[target], [slot_id, other]],
+            f"une brique fille tirée par son titre au centre d'une sœur : elle DESCEND d'un niveau, "
+            f"dedans ({shown}, {at.get('nests')})")
+    box = page.evaluate(_SECTION_BOX_JS, target)
+    shown, tree, at = drag_member((box['x'] + box['w'] * 0.5, box['y'] + box['h'] - 4))
+    up = (f'en dessous de « {outer_title} »' in shown.get('chip', '')
+          and [nest_ids(part) for part in tree.get('rows', [])] == [[target, slot_id], [other]])
+    verdict(up, f"la même, lâchée tout au bord bas de sa mère : elle REMONTE d'un niveau, sous la brique "
+                f"composée ({shown}, {at.get('nests')})")
+    if up:
+        _fold_gestures(page, target, slot_id, other, kept, verdict)
+
+
+#: Le repli d'une brique composée de tête `head` : sa SOUS-composition côte à côte, repliée ou non,
+#: sa hauteur, et pour chaque brique `ids` sa réduction, sa largeur, son titre et son corps montrés.
+_FOLD_STATE_JS = """([head, ids]) => {
+    const shell = document.querySelector('.grid-stack-item[data-panel="' + head + '"]');
+    if (!shell) return null;
+    const sub = shell.querySelector('.wama-brick-nest.is-columns:not([data-nest-path=""])');
+    const content = shell.querySelector('.grid-stack-item-content');
+    const out = {folded: !!(sub && sub.classList.contains('is-reduced')), sub: sub ? sub.offsetHeight : 0,
+                 width: content ? content.clientWidth : 0, bricks: {}};
+    ids.forEach(id => {
+        const s = shell.querySelector('.wama-brick-section[data-slot="' + id + '"]');
+        if (!s) return;
+        const h = s.querySelector(':scope > .wama-brick-head'), b = s.querySelector(':scope > .wama-brick-body');
+        out.bricks[id] = {reduced: s.classList.contains('is-reduced'), w: s.offsetWidth,
+                          head: h ? h.offsetHeight : 0, body: b ? b.offsetHeight : 0};
+    });
+    return out; }"""
+
+#: Une brique par son geste NOMMÉ (`WamaLayout.page()`, celui de l'assistant) : `[name, id, place]`,
+#: la place lue de sa place actuelle et complétée de `place`.
+_NAMED_GESTURE_JS = """([name, id, place]) => {
+    const lay = window.WamaLayout && window.WamaLayout.page();
+    if (!lay) return false;
+    if (name === 'unnest') return !!lay.unnest(id);
+    const at = lay.places()[id] || {};
+    return !!lay.move(id, Object.assign({zone: 'grid', x: at.x || 0, y: at.y || 0}, place)); }"""
+
+
+def _fold_gestures(page, target, slot_id, other, kept, verdict):
+    """Une SOUS-COMPOSITION dont toutes les briques sont réduites se replie à leurs titres, qui
+    restent visibles (décision de Fabien du 2026-12-22 : « il faut toujours laisser les onglets de ses
+    filles repliées visibles ») : `other` sorti, agrandi, reposé sous la brique composée (chacune garde
+    sa hauteur), puis le panneau ramené à une hauteur où la part côte à côte tombe sous le minimum —
+    elle ne garde que la hauteur de ses titres, chacun à sa part de la largeur ; `other` prend le reste."""
+    from wama.common.surfaces import nest_ids
+    page.evaluate(_NAMED_GESTURE_JS, ['unnest', other, {}])
+    kept()
+    # Haute, pour qu'il lui reste de la place sous des titres hauts (celui de l'image : 122 px à
+    # 306 px de large, mesuré le 2026-12-22).
+    page.evaluate(_NAMED_GESTURE_JS, ['move', other, {'h': 160}])
+    kept()
+    box = page.evaluate(_SECTION_BOX_JS, target)
+    title = page.locator(f'.wama-brick-section[data-slot="{other}"] > .wama-brick-head '
+                         '.wama-brick-title').first.bounding_box()
+    page.mouse.move(title['x'] + 4, title['y'] + title['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(box['x'] + box['w'] * 0.5, box['y'] + box['h'] - 4, steps=14)
+    page.wait_for_timeout(250)
+    page.mouse.up()
+    at = kept()
+    tree = (at.get('nests') or {}).get(target) or {}
+    parts = tree.get('rows', [])
+    sizes = [part.get('size') or 0 for part in parts]
+    if [nest_ids(part) for part in parts] != [[target, slot_id], [other]] or len(sizes) != 2 or not all(sizes):
+        verdict(False, f"repli : la brique composée à replier ne s'est pas formée ({at.get('nests')})")
+        return
+    # La part côte à côte à ~50 px (sous le minimum de 69 px, au-dessus d'un titre) : la hauteur du
+    # panneau qui la lui donne, en rangées de la grille.
+    row = page.evaluate('() => window.WamaLayout.ROW_HEIGHT') or 11.5
+    rows = max(4, round(50 * sum(sizes) / sizes[0] / row))
+    page.evaluate(_NAMED_GESTURE_JS, ['move', target, {'h': rows}])
+    kept()
+    got = page.evaluate(_FOLD_STATE_JS, [target, [target, slot_id, other]]) or {}
+    bricks = got.get('bricks') or {}
+    pair = [bricks.get(i) or {} for i in (target, slot_id)]
+    rest = bricks.get(other) or {}
+    tallest = max([b.get('head', 0) for b in pair] or [0])
+    verdict(got.get('folded') and all(b.get('reduced') and b.get('head', 0) > 0 and b.get('body') == 0 for b in pair)
+            and 0 < got.get('sub', 0) <= tallest + 3 and rest.get('body', 0) > 0 and not rest.get('reduced'),
+            f"une sous-composition toute réduite se replie à ses titres, visibles ; la sœur prend le reste "
+            f"({rows} rangées, poids {sizes}, {got})")
+    verdict(all(b.get('w', 0) >= 0.3 * got.get('width', 0) > 0 for b in pair),
+            f"repliées côte à côte, chacune garde sa part de la largeur ({got})")
+    # Les titres de la page témoin sont LARGES (leurs outils les remplissent) : la largeur gardée s'y
+    # voit mal. La même composition à titres COURTS, montée un instant dans la page, avec sa feuille
+    # servie (mesuré le 2026-12-22 : sans la règle, 25 et 24 px au lieu de 300).
+    short = page.evaluate(_FOLD_SHORT_TITLES_JS) or []
+    verdict(len(short) == 2 and all(w >= 250 for w in short),
+            f"repliées côte à côte à titres courts, chacune garde sa part de la largeur ({short} px sur 600)")
+
+
+#: Une brique composée minimale, montée un instant dans la page : deux briques réduites côte à côte,
+#: titres d'une lettre, sous-composition repliée ; rend leurs largeurs, puis se retire.
+_FOLD_SHORT_TITLES_JS = """() => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:absolute;left:-10000px;top:0;width:600px;height:400px;display:flex';
+    host.className = 'grid-stack-item wama-brick-stack-shell';
+    const brick = (id, reduced, weight) => '<div class="wama-brick-section' + (reduced ? ' is-reduced' : '')
+        + '" data-probe="' + id + '" style="--wama-nest-weight:' + weight + '"><div class="wama-brick-head">'
+        + '<span class="wama-brick-title">' + id + '</span></div><div class="wama-brick-body">x</div></div>';
+    host.innerHTML = '<div class="grid-stack-item-content" style="display:flex;flex:1">'
+        + '<div class="wama-brick-nest is-rows" data-nest-path="" style="flex:1">'
+        + '<div class="wama-brick-nest is-columns is-reduced" data-nest-path="0" style="--wama-nest-weight:1">'
+        + brick('A', true, 1) + brick('B', true, 1) + '</div>' + brick('C', false, 3) + '</div></div>';
+    document.body.appendChild(host);
+    const out = ['A', 'B'].map(id => host.querySelector('[data-probe="' + id + '"]').offsetWidth);
+    host.remove();
+    return out; }"""
 
 
 #: Le glisser NATIF d'une fenêtre à l'autre, rejoué par ses événements — un navigateur piloté ne

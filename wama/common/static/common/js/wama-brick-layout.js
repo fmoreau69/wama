@@ -104,6 +104,8 @@
         // La hauteur d'une rangée : `surfaces.ROW_HEIGHT` (11,5 px depuis le 2026-12-21, 46 avant),
         // passée par la page — gridstack la prend telle quelle (`cellHeight`).
         var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;
+        /** Le titre d'une brique FILLE d'une composition (pas la tête) : il la sort (`dragMembers`). */
+        var MEMBER_HEAD = '.wama-brick-head.is-member';
         /** Les rangées qu'il faut pour `px` (au moins une). */
         function rowsFor(px) { return Math.max(1, Math.ceil(px / CELL_HEIGHT)); }
         // Le plafond de lignes et les bords d'épinglage sont ceux que le serveur applique
@@ -130,6 +132,9 @@
         var grid = root ? global.GridStack.init({
             column: COLUMNS, cellHeight: CELL_HEIGHT, margin: 6, float: false,
             handle: '.wama-brick-head', resizable: { handles: 'e, se, s, sw, w' },
+            // Le titre d'une brique FILLE la sort de sa composition (`dragMembers`), il ne tire pas
+            // tout le panneau : la grille l'ignore (2026-12-22).
+            draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
             staticGrid: !!layout.frozen, acceptWidgets: !!panelRoot,
             // Téléphone : une colonne, les panneaux dans l'ordre de la grille (option de gridstack).
             // Au-dessus du seuil, gridstack prend `columnMax` — 12 s'il n'est pas dit (relevé le
@@ -140,6 +145,7 @@
         var panel = panelRoot ? global.GridStack.init({
             column: 1, cellHeight: CELL_HEIGHT, margin: 6, float: false, minRow: rowsFor(LEAST),
             handle: '.wama-brick-head', resizable: { handles: 's' },
+            draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
             staticGrid: !!layout.frozen, acceptWidgets: true,
         }, panelRoot) : null;
         var zones = [grid, panel].filter(Boolean);
@@ -412,6 +418,16 @@
             Object.keys(frames).forEach(function (id) {
                 frames[id].section.classList.toggle('is-reduced', !!reduced[id]);
             });
+            // Une sous-composition dont toutes les briques sont réduites se replie à leurs titres
+            // (`collapsedOf`, décision de Fabien du 2026-12-22).
+            Object.keys(layout.nests).forEach(function (key) {
+                var shell = shells[key], folded = {};
+                if (!shell) return;
+                Layout.collapsedOf(layout.nests[key], Object.keys(reduced)).forEach(function (path) { folded[path] = true; });
+                shell.querySelectorAll('.wama-brick-nest').forEach(function (n) {
+                    n.classList.toggle('is-reduced', !!folded[n.dataset.nestPath]);
+                });
+            });
             reopened.forEach(refit);
         }
 
@@ -618,6 +634,40 @@
                 },
             });
         }
+        /** Glisser le titre d'une brique FILLE la sort de sa composition et la pose où on la lâche,
+         *  avec la grammaire de tout lâcher (décision de Fabien du 2026-12-22 : « déplacer une brique
+         *  fille pour la placer directement au niveau supérieur ou inférieur ») — la bande d'une
+         *  brique mère la remonte d'un niveau, l'intérieur d'une sœur la descend, ailleurs elle va où
+         *  irait un panneau. Le chemin de l'onglet (`dragTabs`), dont `bring` est ici `detach`. Le
+         *  titre de la brique de TÊTE tire tout le panneau, comme avant. */
+        function dragMembers(zone) {
+            if (!global.WamaGestures) return;
+            global.WamaGestures.track(zone, {
+                touchAction: false, threshold: 6,
+                start: function (ev) {
+                    if (layout.frozen || ev.target.closest('button, select, input, textarea, a')) return false;
+                    var head = ev.target.closest(MEMBER_HEAD), section = head && head.closest('.wama-brick-section');
+                    var id = section && section.dataset.slot;
+                    if (!id || !frames[id] || !layout.nests[groupOf(id)] || !lets(id, 'unnest')) return false;
+                    return { id: id, drag: null };
+                },
+                move: function (ev, c) {
+                    if (!c.drag) {
+                        var place = placeOf(keyOf(c.id)) || { w: FROM_PANEL_W, h: rowsFor(184) };
+                        var share = Layout.nestShare(layout.nests[keyOf(c.id)], c.id);
+                        c.drag = pins.dragIn(c.id, titleOf(c.id), { w: Math.max(1, Math.round(place.w * share.w)),
+                                                                     h: Math.max(1, Math.round(place.h * share.h)) });
+                        if (!c.drag) return;
+                    }
+                    c.drag.move(ev.clientX, ev.clientY);
+                },
+                end: function (ev, c, how) {
+                    if (!c.drag) return;
+                    if (how.cancelled) { c.drag.cancel(); return; }
+                    c.drag.end(function () { stacking.detach(c.id); return true; });
+                },
+            });
+        }
         /** Retire un panneau de sa zone (sans détruire ses briques) : rend sa place et sa zone. */
         function take(key) {
             var el = containerEl(key), node = el.gridstackNode, place = placeOf(key);
@@ -739,6 +789,7 @@
             resized: function () { emit('resize'); },
         });
         var dockFrame = pins.frame;
+        [root, panelRoot, dockFrame].filter(Boolean).forEach(dragMembers);
 
         function toolButton(icon, title, fn) {
             var b = document.createElement('button');
@@ -941,6 +992,8 @@
                 // Dans un groupe d'onglets, le titre MONTRÉ porte les outils du panneau (la tête de
                 // l'épinglage) ; il n'a pas de nom à lui, l'onglet le dit.
                 if (tabbed) i = id === shownTab(key) ? 0 : -1;
+                // Une brique FILLE (pas la tête) : son titre la sort de la composition (`dragMembers`).
+                rec.head.classList.toggle('is-member', !!tree && !tabbed && i !== 0);
                 var box = rec.stackTools;
                 if (!box) return;
                 box.innerHTML = '';
@@ -1062,7 +1115,8 @@
                 var docked = pins.docked(other) ? (el.dataset.docked || '') : '';
                 membersOf(other).forEach(function (id) {
                     var section = frames[id].section;
-                    if (section.hidden || isRemoved(id)) return;
+                    // (La brique fille qu'on sort de sa composition n'est pas sa propre cible.)
+                    if (id === key || section.hidden || isRemoved(id)) return;
                     out.push({ key: other, id: id, title: titleOf(id), rect: section.getBoundingClientRect(),
                                el: section, docked: docked });
                 });

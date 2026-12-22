@@ -960,7 +960,7 @@
                 if (side === 'bottom') box.top += box.height;
                 if (side === 'right') box.left += box.width;
                 var named = side && lv.path ? lv.names : s.title;
-                var target = side && lv.path ? { path: lv.path } : s.id;
+                var target = side && lv.path ? { path: lv.path, ids: lv.ids } : s.id;
                 return { kind: 'nest', other: s.key, target: target, side: side || 'bottom', page: !s.docked,
                          rect: box, said: side ? 'Imbriquer ' + SIDE_SAID[side] + ' « ' + named + ' »'
                                                : 'Imbriquer dans « ' + s.title + ' »' };
@@ -984,11 +984,14 @@
                     out.composed = true;
                     var nr = n.getBoundingClientRect();
                     if (Math.abs(nr[side] - r[side]) > 3) break;
+                    var inside = sections.filter(function (o) { return o.el && n.contains(o.el); });
                     found.unshift({
                         path: n.dataset.nestPath ? n.dataset.nestPath.split('.').map(Number) : [],
+                        // Ses briques : elle se retrouve par elles si la composition change avant
+                        // le lâcher (une brique fille qu'on en sort, `nestFind`).
+                        ids: inside.map(function (o) { return o.id; }),
                         rect: nr,
-                        names: sections.filter(function (o) { return o.el && n.contains(o.el); })
-                            .map(function (o) { return o.title; }).join(' + '),
+                        names: inside.map(function (o) { return o.title; }).join(' + '),
                     });
                 }
                 out[side] = found;
@@ -1162,6 +1165,8 @@
                 start: function (ev) {
                     if (layout.frozen || ev.target.closest('button, select, input, textarea, a')) return false;
                     var head = ev.target.closest('.wama-brick-head');
+                    // (Le titre d'une brique FILLE la sort de sa composition : le geste du moteur.)
+                    if (head && head.classList.contains('is-member')) return false;
                     var el = head && head.closest('.wama-dock-row > [data-panel]');
                     return el ? { el: el } : false;
                 },
@@ -1356,6 +1361,24 @@
         }
         var tree = walk(withSize(node, 1), 0);
         return found ? nestRoot(tree) : null;
+    }
+    /** La part de `node` dont les briques sont exactement `ids` (dans n'importe quel ordre) :
+     *  `{path}` d'une composition, `{brick}` d'une brique seule, ou null. Pure. */
+    function nestFind(node, ids) {
+        var want = ids.slice().sort().join('|');
+        function walk(part, path) {
+            if (nestIds(part).slice().sort().join('|') === want) {
+                return part.brick !== undefined ? { brick: part.brick } : { path: path };
+            }
+            if (part.brick !== undefined) return null;
+            var kids = part[nestDir(part)] || [];
+            for (var i = 0; i < kids.length; i++) {
+                var hit = walk(kids[i], path.concat(i));
+                if (hit) return hit;
+            }
+            return null;
+        }
+        return node && ids && ids.length ? walk(node, []) : null;
     }
     /** La part d'un bord qui imbrique, de chaque côté d'une brique (avant le 2026-12-22, le quart de
      *  la brique, toujours). */
@@ -1560,6 +1583,13 @@
                 // Une SOUS-COMPOSITION visée par son chemin (`{path}`, le bord d'une brique mère
                 // dans le panneau, 2026-12-22) : elle et la posée en une composition de ce côté.
                 var path = target && typeof target === 'object' && Array.isArray(target.path) ? target.path : null;
+                // La brique mère se retrouve par ses briques (une fille sortie avant le lâcher a pu
+                // changer les chemins) : une brique seule redevient une cible de brique.
+                if (path && Array.isArray(target.ids)) {
+                    var found = nestFind(a, target.ids);
+                    if (found && found.brick) { target = found.brick; path = null; }
+                    else if (found) path = found.path;
+                }
                 var placed = path && path.length ? nestAt(a, path, b, side) : null;
                 if (path) target = null;
                 var rows = side === 'top' || side === 'bottom',
@@ -2048,6 +2078,23 @@
             return reduces(height * nestShare(tree, id).h, follows ? follows(id) : false);
         });
     }
+    /** Les SOUS-COMPOSITIONS de `tree` dont toutes les briques sont réduites (`reduced`, la liste
+     *  des ids réduits) : leurs chemins (`data-nest-path`, indices joints par « . »), jamais la
+     *  racine. Une telle sous-composition se replie à leurs titres, qui restent visibles (décision
+     *  de Fabien du 2026-12-22 : « il faut toujours laisser les onglets de ses filles repliées
+     *  visibles »), et rend sa place à ses sœurs, comme une brique réduite. Pure. */
+    function collapsedOf(tree, reduced) {
+        if (Array.isArray(tree)) tree = nestOfPile(tree);
+        var out = [], down = {};
+        (reduced || []).forEach(function (id) { down[id] = true; });
+        (function walk(part, path) {
+            if (!part || part.brick !== undefined) return;
+            var ids = nestIds(part);
+            if (path.length && ids.length && ids.every(function (id) { return down[id]; })) out.push(path.join('.'));
+            (part[nestDir(part)] || []).forEach(function (kid, i) { walk(kid, path.concat(i)); });
+        })(tree, []);
+        return out;
+    }
     /** Les briques ÉTROITES d'une brique composée large de `width` px : celles dont la part de la
      *  largeur passe sous le minimum (`narrows`) — des parts côte à côte. Pure. */
     function narrowsOf(tree, width) {
@@ -2217,11 +2264,11 @@
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf,
+        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf, collapsedOf: collapsedOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
-        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, levelAt: levelAt,
+        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt,
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
