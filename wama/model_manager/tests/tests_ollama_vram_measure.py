@@ -214,6 +214,64 @@ class OllamaResidencyLineTest(ledger_tests._AvecRegistre):
                 self._refresh(ps=[_ps(size_gb=ps_gb)], need=need)
                 self.assertAlmostEqual(gov.reservations()[self.OWNER], expected, places=2)
 
+    def test_a_partly_loaded_model_weighs_only_its_part_on_the_card(self):
+        """Ollama a versé des couches en RAM (`size_vram` < `size`) : la carte n'en tient que
+        `size_vram` — la ligne pèse cela, pas le besoin du catalogue (2026-12-22). Mesuré ce jour-là
+        dans les journaux d'Ollama : 0 chargement partiel sur 429 depuis le 17/12 ; le cas reste
+        celui d'un modèle plus gros que la carte libre."""
+        self._refresh(ps=[_ps(size_gb=3.0, vram_gb=1.0)], need=2.14)
+        self.assertAlmostEqual(gov.reservations()[self.OWNER], 1.0, places=2)
+
+    def test_the_line_expires_with_the_residence_ollama_announces(self):
+        """`expires_at` : Ollama rend le modèle au bout de son `keep_alive` ; la ligne part avec lui,
+        sans attendre le relevé suivant (2026-12-22)."""
+        from datetime import datetime, timedelta, timezone
+        soon = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+        row = dict(_ps(), expires_at=soon)
+        gb, expires_in_s = ModelRegistry.resident_row(row)
+        self.assertAlmostEqual(expires_in_s, 300, delta=5)
+        with mock.patch(f'{GOV}.reserve_vram') as reserve:
+            self._refresh(ps=[row], need=2.14)
+        self.assertAlmostEqual(reserve.call_args.kwargs['expires_in_s'], 300, delta=5)
+        self.assertIsNone(ModelRegistry.resident_row(_ps())[1], 'sans expiration dite : aucune')
+
+    @override_settings(WAMA_TASKS_DISPATCHED=True)
+    def test_a_load_is_announced_before_the_call_and_reconciled_after(self):
+        """La ligne existe PENDANT l'appel, qui charge le modèle dans la même requête — l'écart
+        avec le contrat d'un backend, qui annonce avant de charger (2026-12-22, Fabien :
+        « pourquoi ce fonctionnement divergeant ? »)."""
+        from wama.common.utils.ollama_host import measured_load
+        seen = []
+
+        def call():
+            seen.append(dict(gov.reservations()))
+            return 'answer'
+        with mock.patch(f'{REGISTRY}.ollama_ps', return_value=[_ps()]), \
+                mock.patch('wama.common.utils.auto_model.vram_needed_gb', return_value=2.14), \
+                mock.patch(f'{REGISTRY}.measure_ollama_load',
+                           side_effect=lambda name, fn, keep_alive=None: fn()):
+            self.assertEqual(measured_load(NAME, call), 'answer')
+        self.assertEqual(seen, [{self.OWNER: 2.14}], 'annoncé avant que la réponse arrive')
+        self.assertEqual(gov.reservations(), {self.OWNER: 2.14})
+
+    @override_settings(WAMA_TASKS_DISPATCHED=True)
+    def test_an_announced_load_that_left_nothing_resident_takes_its_line_away(self):
+        """`keep_alive` à 0, ou un appel en échec : l'annonce part au retour, sans attendre la
+        grâce des annonces."""
+        from wama.common.utils.ollama_host import measured_load
+
+        def fails():
+            raise RuntimeError('refus')
+        with mock.patch(f'{REGISTRY}.ollama_ps', return_value=[]), \
+                mock.patch('wama.common.utils.auto_model.vram_needed_gb', return_value=2.14), \
+                mock.patch(f'{REGISTRY}.measure_ollama_load',
+                           side_effect=lambda name, fn, keep_alive=None: fn()):
+            with self.assertRaises(RuntimeError):
+                measured_load(NAME, fails)
+            self.assertEqual(gov.reservations(), {})
+            measured_load(NAME, lambda: 'x', keep_alive=0)
+        self.assertEqual(gov.reservations(), {})
+
     def test_a_fresh_announcement_survives_a_refresh_that_does_not_see_it_yet(self):
         self._announce()
         self._refresh(ps=[])

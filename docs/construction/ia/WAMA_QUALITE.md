@@ -3770,6 +3770,15 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     mesurer (40 % de la plage de semaine) — la rendre conditionnelle est à décider ; et seuls les
     scénarios NON critiques la respectent, un critique joué avant le rattrapage peut la consommer
     (le plan le signale, `over_budget`).
+    → *Remplacé le soir du 2026-12-22* (Fabien : « la plage de temps des tests d'évaluation doit être
+    gérée automatiquement par le gestionnaire/superviseur de l'ensemble des tests — universel,
+    uniforme, parfaitement aligné »). Part fixe, `MEASURES_NIGHT_MINUTES` et `EntryBudget` retirés :
+    chaque entrée due est une unité de travail (`model_evaluation.queued_work`, déclarée au scénario
+    par `Scenario.queued_work`) que le planificateur des tests place comme un test — sa durée mesurée,
+    la date depuis laquelle elle est due, la criticité du scénario (**haute**, rendue à son sens :
+    la note des modèles servis) ; le banc du code, qui reprend d'une nuit à l'autre, prend ce qui
+    reste, en dernier. La campagne passe au rattrapage les seules entrées placées (`catch_up(work=…)`).
+    Détail et mesure du plan réel : `WAMA_VERIFICATION §12.6` et §12.9.
   - **Ce que l'alignement laisse, consigné** : les ENTRÉES DE LOT (cards du transcriber) mises en file
     par la nuit partent dans la file de leur app, sans échéance — rien ne les arrête au matin ; le
     palier du demandeur et « céder la place » (`WAMA_VERIFICATION §12.7`, T3) ne sont pas construits,
@@ -3860,11 +3869,13 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     (décision du 2026-11-29, §10.11 : le Lab et Data en déclarent aussi). Le PLANIFICATEUR des tests
     relève de la supervision (`WAMA_VERIFICATION §12.8`). **Un seul planificateur place tout le travail
     de la nuit** : l'évaluation dit ce qui est dû et ce que ça coûte, la campagne décide quand.
-    ⚠ *Intention, pas encore l'état* (relecteur neuf du 2026-12-21) : la règle « une entrée ne part
+    ~~⚠ *Intention, pas encore l'état* (relecteur neuf du 2026-12-21) : la règle « une entrée ne part
     que si sa durée tient avant l'échéance » vit aujourd'hui en DEUX endroits — pour un scénario dans
     `nightly_tests.run_all` (repli : son délai déclaré), pour une entrée dans
     `model_evaluation.EntryBudget` (repli : une par nuit), donc hors de la supervision. À réunir avec
-    ④ T4, quand la campagne portera ses évaluations.
+    ④ T4, quand la campagne portera ses évaluations.~~ ✅ **Réunie le 2026-12-22** : la règle ne vit
+    plus qu'au planificateur (`nightly_plan.plan_nights`, unités `Work`) ; `EntryBudget` est retiré.
+    Reste de ④ T4 : la campagne et ce qui reste à mesurer, lus par la supervision.
   - **Ce que l'existant faisait déjà** (relu, ne pas refaire) : un modèle évalué ne se réévalue jamais
     — il est dans l'ensemble, plus aucune case ne manque (`missing_cells`) ; une entrée en file ou en
     échec n'est pas reposée avant 7 jours (`ENTRY_RETRY_DAYS`) ; la dominance propose au retrait
@@ -3910,6 +3921,10 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     (lecture seule) : 20 entrées posées, **28 min** estimées, 73 cases pour les nuits suivantes ;
     remesuré après le retour à l'ordre stable (même soir) : 20 entrées, **26 min**, 79 cases restantes
     — c'est le plafond de 20 qui arrête la nuit, pas son temps.
+    → *Depuis le 2026-12-22 au soir* : ces durées sont celles que chaque unité déclare au
+    planificateur des tests (`model_evaluation.queued_work`) ; une entrée sans durée mesurée prend la
+    médiane des mesurées (sinon le plafond du scénario) au lieu d'« une par nuit », et `EntryBudget`
+    est retiré. `NIGHTLY_ENTRIES` reste le plafond du rattrapage lancé à la main (sans plan).
     Gardes : `tests_measures` (durée mesurée qui tient, une entrée de durée inconnue par nuit,
     l'installation qui fait entrer aussitôt, durée d'un lot sur ses cards réussies) —
     contre-épreuves rouges.

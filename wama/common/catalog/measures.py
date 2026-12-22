@@ -82,8 +82,8 @@ class EvaluationSet:
     night_only: str = ''
     #: La durée MESURÉE d'une entrée, en secondes, None quand rien ne la mesure : pour un lot, la
     #: médiane des durées réelles de ses cards (`processing_seconds`, la règle de
-    #: `global_queue.typical_seconds` appliquée au lot — même entrée, autres modèles). Le rattrapage
-    #: de la nuit n'admet que ce qui tient avant l'échéance (`EntryBudget`, 2026-12-21).
+    #: `global_queue.typical_seconds` appliquée au lot — même entrée, autres modèles). C'est la durée
+    #: qu'une entrée due déclare au planificateur de la nuit (`model_evaluation.queued_work`).
     entry_seconds: Optional[float] = None
 
     @property

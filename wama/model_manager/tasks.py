@@ -248,8 +248,8 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     elif entry and any(m.get('unfinished') for m in measures):
         forget_entry(model_key, entry)
     elif entry:
-        # Fini : sa durée est la mesure d'une entrée dans ce banc, que lit le budget de la nuit
-        # (`model_evaluation.EntryBudget`, 2026-12-21).
+        # Fini : sa durée est la mesure d'une entrée dans ce banc, que lit le planificateur de la
+        # nuit (`model_evaluation.queued_work`, 2026-12-22).
         note_entry(model_key, entry, seconds=time.monotonic() - started)
     return [{'model': m.get('model'), 'error': m.get('error'),
              'unfinished': m.get('unfinished') or 0} for m in measures]

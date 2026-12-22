@@ -1212,6 +1212,10 @@ if ENABLE_CELERY:
     WAMA_TESTS_INTERVAL_HIGH = int(os.environ.get('WAMA_TESTS_INTERVAL_HIGH', '2') or 1)
     WAMA_TESTS_INTERVAL_NORMAL = int(os.environ.get('WAMA_TESTS_INTERVAL_NORMAL', '7') or 1)
     WAMA_TESTS_INTERVAL_LOW = int(os.environ.get('WAMA_TESTS_INTERVAL_LOW', '30') or 1)
+    # Attente maximale de la carte par une tâche de développement (2026-12-22, `accounts/limits.py`
+    # `development_card_wait_minutes`) : 5 min, la valeur que la garde des rôles écrivait (300 s).
+    WAMA_DEVELOPMENT_CARD_WAIT_MINUTES = int(
+        os.environ.get('WAMA_DEVELOPMENT_CARD_WAIT_MINUTES', '5') or 0)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

@@ -507,8 +507,10 @@ def attempt_task(task: dict, model_key: str, user_id=None) -> dict:
         try:
             proposed = subprocess.run(
                 runner + ['--write', '--root', str(tree.path), '--task', task_prompt(task),
-                          '--files', ','.join(scope), '--provider', provider, '--model', model,
-                          '--wait-max', '1800'] + (['--num-ctx', str(num_ctx)] if num_ctx else []),
+                          '--files', ','.join(scope), '--provider', provider, '--model', model]
+                + (['--num-ctx', str(num_ctx)] if num_ctx else []),
+                # L'attente de la carte : celle de toute tâche de développement, réglée sur la page
+                # « Seuils et limites » (2026-12-22 ; 1800 s écrits ici jusque-là).
                 cwd=str(root), capture_output=True, text=True, env=env,
                 stdin=subprocess.DEVNULL, timeout=ROLE_TIMEOUT_S)
         except subprocess.TimeoutExpired:

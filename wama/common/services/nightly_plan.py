@@ -212,19 +212,40 @@ def last_nights(scenarios) -> dict:
     return {sc.id: found[sc.id] for sc in scenarios if sc.id in found}
 
 
+@dataclass(frozen=True)
+class Work:
+    """Une unité du travail qu'un scénario met en file (`Scenario.queued_work`) : l'entrée d'un
+    modèle dans une mesure, que celui qui porte ce travail DÉCLARE au planificateur (2026-12-22 —
+    `WAMA_QUALITE §10.13` : « l'évaluation dit ce qui est dû et ce que ça coûte, la campagne décide
+    quand »). `minutes` : sa durée MESURÉE, None quand rien ne la mesure ; `since` : la nuit depuis
+    laquelle elle est due (None : jamais posée, comme un test jamais joué) ; `resumable` : elle
+    s'arrête avant l'échéance et reprend la nuit suivante (le banc du code) — elle prend alors ce que
+    la plage laisse, au lieu d'attendre une nuit où elle tiendrait entière."""
+    id: str
+    minutes: Optional[float]
+    since: Optional[date] = None
+    resumable: bool = False
+
+
 @dataclass
 class Placed:
-    """Un scénario placé (ou reporté) une nuit, avec ses facteurs."""
+    """Un scénario — ou une unité de son travail (`work`) — placé (ou reporté) une nuit, avec ses
+    facteurs. Une unité de travail porte la criticité et l'intervalle de son scénario."""
     scenario: object
     criticality: str
     minutes: float
     interval: int
     elapsed: Optional[int]            # nuits depuis son dernier passage ; None = jamais joué
     measured: bool
+    work: Optional[Work] = None
 
     @property
     def urgency(self) -> float:
         return float('inf') if self.elapsed is None else self.elapsed / self.interval
+
+    @property
+    def id(self) -> str:
+        return self.work.id if self.work is not None else self.scenario.id
 
 
 @dataclass
@@ -233,10 +254,27 @@ class NightPlan:
     placed: list = field(default_factory=list)
     deferred: list = field(default_factory=list)      # dus, sans place dans la plage
     over_budget: list = field(default_factory=list)   # critiques placés au-delà de la plage
+    #: Le travail mis en file que le plan a placé (`Placed.work`), joué par son scénario.
+    work: list = field(default_factory=list)
 
     @property
     def minutes(self) -> float:
-        return sum(p.minutes for p in self.placed)
+        return sum(p.minutes for p in self.placed) + sum(p.minutes for p in self.work)
+
+    def reserves(self) -> dict:
+        """`{scénario: minutes}` — le temps que le plan donne au travail de chaque scénario : la
+        campagne le laisse libre aux scénarios joués avant lui (`nightly_tests.run_all`)."""
+        out: dict = {}
+        for row in self.work:
+            out[row.scenario.id] = out.get(row.scenario.id, 0.0) + row.minutes
+        return out
+
+    def work_ids(self) -> dict:
+        """`{scénario: [identifiant du travail placé, …]}`, dans l'ordre du placement."""
+        out: dict = {}
+        for row in self.work:
+            out.setdefault(row.scenario.id, []).append(row.work.id)
+        return out
 
     def ordered(self) -> list:
         """L'ordre de jeu : les chargements de modèles en tête (comme `select_scenarios`), puis ce
@@ -253,6 +291,24 @@ def steady_minutes(rows) -> float:
     return sum(row.minutes / row.interval for row in rows)
 
 
+def queued_work(sc) -> list:
+    """Le travail que `sc` mettrait en file (`Scenario.queued_work`), `[Work]` dont la durée est
+    connue : une unité que rien ne mesure prend la médiane des unités mesurées du même scénario —
+    la règle de `code_bench.expected_seconds` (« les siennes, sinon toutes, sinon le délai ») —, et
+    sans aucune mesure, le délai que le scénario déclare (le repli d'un scénario jamais mesuré).
+    Un fournisseur qui échoue ne prive pas la nuit de ses tests : rien, et c'est dit au journal."""
+    if not callable(getattr(sc, 'queued_work', None)):
+        return []
+    try:
+        units = list(sc.queued_work() or ())
+    except Exception:
+        logger.warning("[nightly] travail en file de %s illisible", sc.id, exc_info=True)
+        return []
+    known = [u.minutes for u in units if u.minutes]
+    fallback = statistics.median(known) if known else (sc.timeout_s or 300) / 60.0
+    return [u if u.minutes else Work(u.id, fallback, u.since, u.resumable) for u in units]
+
+
 def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, minutes=None,
                 last=None, windows=None, rules=None) -> list:
     """Le plan des `nights` nuits à venir (la première : `first`, sinon la prochaine).
@@ -265,7 +321,17 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
       3. une nuit qui a encore de la place AVANCE les tests dont la moitié de l'intervalle est
          écoulée, les plus urgents d'abord, sans dépasser la charge moyenne qu'exigent les
          intervalles (`steady_minutes`) — sans quoi tous les tests d'une criticité reviendraient la
-         même nuit.
+         même nuit ;
+      4. le TRAVAIL qu'un scénario met en file (`Scenario.queued_work`, les entrées de mesure du
+         rattrapage) prend le temps qui reste, les plus urgentes d'abord (décision du 2026-12-21,
+         « les évaluations prennent le temps qui reste »).
+    Une unité de ce travail est placée comme un test (2026-12-22, Fabien : « la plage de temps des
+    tests d'évaluation doit être gérée automatiquement par le gestionnaire de l'ensemble des
+    tests ») : sa durée mesurée, l'intervalle de la criticité de son scénario, sa nuit d'échéance
+    (`Work.since`) — due, elle concourt avec les tests dus à l'étape 2 ; une unité qui se reprend
+    (`Work.resumable`) prend ce qui reste plutôt que d'attendre une nuit où elle tiendrait entière.
+    Son scénario, qui la met en file, est placé avec elle. Aucune part n'est réservée d'avance : un
+    soir où rien n'attend, le travail ne prend rien.
     Les nuits suivantes tiennent compte de ce que les précédentes ont placé.
 
     `scenarios`, `minutes`, `last`, `windows` : injectables (tests) ; sinon le registre, les
@@ -285,11 +351,12 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
         criticality = scenario_criticality(sc, twins)
         measured = sc.id in minutes
         own = minutes[sc.id] if measured else (sc.timeout_s or 300) / 60.0
-        # La part de plage laissée au travail qu'il met en file (`Scenario.reserved_minutes`).
-        factors[sc.id] = (criticality, own + float(getattr(sc, 'reserved_minutes', 0) or 0),
-                          intervals[criticality], measured)
+        factors[sc.id] = (criticality, own, intervals[criticality], measured)
     target = steady_minutes([Placed(sc, *factors[sc.id][:3], None, factors[sc.id][3])
                              for sc in scenarios])
+    # Le travail en file, lu UNE fois pour tout le plan ; ce qu'une nuit place n'attend plus les
+    # suivantes (une unité qui se reprend garde ce qu'il lui reste).
+    pending = {sc.id: {w.id: w for w in queued_work(sc)} for sc in scenarios}
     if not callable(windows):
         # La maintenance et les heures creuses, lues UNE fois pour toutes les nuits du plan.
         from .scheduled_actions import quiet_hours
@@ -306,33 +373,84 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
         morning = first + timedelta(days=offset)
         window = windows(morning)
         plan = NightPlan(window=window)
-        rows = []
+        rows, by_id = [], {}
         for sc in scenarios:
             criticality, cost, interval, measured = factors[sc.id]
             previous = last.get(sc.id)
             elapsed = None if previous is None else (morning - previous).days
             rows.append(Placed(sc, criticality, cost, interval, elapsed, measured))
+            by_id[sc.id] = rows[-1]
+        units = [Placed(by_id[sc_id].scenario, by_id[sc_id].criticality, unit.minutes,
+                        by_id[sc_id].interval,
+                        None if unit.since is None else max(0, (morning - unit.since).days),
+                        True, work=unit)
+                 for sc_id, waiting in pending.items() for unit in waiting.values()]
         rank = {c: i for i, c in enumerate(CRITICALITIES)}
-        due = sorted((r for r in rows if r.urgency >= 1),
+        due = sorted((r for r in rows + units if r.urgency >= 1),
                      key=lambda r: (r.criticality != 'critical', -r.urgency, r.minutes,
                                     rank[r.criticality]))
-        budget, used = window.minutes, 0.0
+        budget, state = window.minutes, {'used': 0.0}
+        placed_ids = set()
+
+        def place(row) -> None:
+            plan.placed.append(row)
+            placed_ids.add(row.scenario.id)
+            state['used'] += row.minutes
+
+        def place_work(row) -> bool:
+            """L'unité et, s'il n'y est pas encore, son scénario — qui la met en file."""
+            parent = by_id[row.scenario.id]
+            extra = 0.0 if parent.scenario.id in placed_ids else parent.minutes
+            room = budget - state['used'] - extra
+            take = row.minutes if row.minutes <= room else (
+                room if row.work.resumable and room > 0 else 0.0)
+            if take <= 0:
+                return False
+            if extra:
+                place(parent)
+            plan.work.append(Placed(row.scenario, row.criticality, take, row.interval,
+                                    row.elapsed, row.measured, work=row.work))
+            state['used'] += take
+            return True
+
         for row in due:
-            if row.criticality == 'critical' or used + row.minutes <= budget:
-                plan.placed.append(row)
-                used += row.minutes
-                if used > budget:
+            if row.work is not None:
+                if not row.work.resumable and not place_work(row):
+                    plan.deferred.append(row)
+                continue
+            if row.scenario.id in placed_ids:
+                continue                  # déjà placé avec son travail
+            if row.criticality == 'critical' or state['used'] + row.minutes <= budget:
+                place(row)
+                if state['used'] > budget:
                     plan.over_budget.append(row)
             else:
                 plan.deferred.append(row)
         ahead = sorted((r for r in rows if PULL_FORWARD_SHARE <= r.urgency < 1),
                        key=lambda r: (-r.urgency, r.minutes))
         for row in ahead:
-            if used + row.minutes <= min(budget, target):
-                plan.placed.append(row)
-                used += row.minutes
+            if row.scenario.id not in placed_ids and \
+                    state['used'] + row.minutes <= min(budget, target):
+                place(row)
+        # Le travail qui n'était pas encore dû prend le temps qui reste ; celui qui se reprend
+        # (`Work.resumable`, le banc du code) vient EN DERNIER, dû ou non : il prend le reste de la
+        # nuit (décision C8 du 2026-12-21), sans priver de place ce qui passe avant lui.
+        for row in sorted((r for r in units if r.urgency < 1 and not r.work.resumable),
+                          key=lambda r: (-r.urgency, r.minutes)):
+            place_work(row)
+        for row in sorted((r for r in units if r.work.resumable),
+                          key=lambda r: (-r.urgency, r.minutes)):
+            if not place_work(row) and row.urgency >= 1:
+                plan.deferred.append(row)
         for row in plan.placed:
             last[row.scenario.id] = morning
+        for row in plan.work:
+            left = row.work.minutes - row.minutes
+            waiting = pending[row.scenario.id]
+            if left > 0.01:
+                waiting[row.work.id] = Work(row.work.id, left, row.work.since, row.work.resumable)
+            else:
+                waiting.pop(row.work.id, None)
         plans.append(plan)
     return plans
 
@@ -421,13 +539,15 @@ def run_planned_night(morning: date, plans=None) -> dict:
     planned = {'night': morning.isoformat(), 'begins': plan.window.begins.isoformat(),
                'ends': plan.window.ends.isoformat(), 'deadline': deadline.isoformat(),
                'minutes': round(plan.minutes),
-               'deferred': [row.scenario.id for row in plan.deferred],
-               'over_budget': [row.scenario.id for row in plan.over_budget]}
+               'deferred': [row.id for row in plan.deferred],
+               'over_budget': [row.scenario.id for row in plan.over_budget],
+               'work': plan.work_ids(),
+               'work_minutes': {k: round(v, 1) for k, v in plan.reserves().items()}}
     # `cadence='planned'` : le rythme que la page « Exploitation » donne à filtrer (`data-f-rythme`).
     return run_all([row.scenario for row in rows], cadence='planned', deadline=deadline,
                    costs={row.scenario.id: row.minutes for row in rows},
                    always={row.scenario.id for row in rows if row.criticality == 'critical'},
-                   planned=planned)
+                   planned=planned, reserves=plan.reserves(), work=plan.work_ids())
 
 
 def planned_windows(start: datetime, end: datetime) -> list:

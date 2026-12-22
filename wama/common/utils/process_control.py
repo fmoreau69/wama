@@ -19,7 +19,10 @@ pas est le plus souvent un worker OCCUPÉ par la tâche qu'on s'apprête à déc
 """
 from __future__ import annotations
 
+import logging
 import uuid
+
+logger = logging.getLogger(__name__)
 
 
 #: Durée d'une autorisation de REMPLACEMENT : le temps que la page enchaîne le lancement après
@@ -141,10 +144,26 @@ def end_passes(item, *, durable: bool = True) -> None:
     passage en vol part ; une card RÉUSSIE entre deux passages quitte aussi le compte durable — sa
     dernière révision nomme le lancement qui l'a produite, la card n'en porte plus aucun
     (`batch_plan.waiting_pass` ne la compte plus, l'ordonnanceur ne la relance pas). `durable=False` :
-    la note seule (le dernier passage, que plus rien ne suit)."""
+    la note seule (le dernier passage, que plus rien ne suit).
+    Le lancement fini, l'accord de libération de la card part aussi (`withdraw_release_grant`)."""
     _note_passes(type(item), item.pk, None)
+    withdraw_release_grant(item)
     if durable and any(f.name == 'task_id' for f in type(item)._meta.concrete_fields):
         type(item).objects.filter(pk=item.pk, status='SUCCESS').exclude(task_id='').update(task_id='')
+
+
+def withdraw_release_grant(item) -> None:
+    """Retire l'accord « libérer la carte pour cette card » (`resource_governor.grant_release`) : la
+    card arrêtée, en échec ou retirée n'attend plus de place (2026-12-22, Fabien : « une card
+    annulée est annulée, il n'y a rien à garder, il faut le retirer à l'annulation »). Il durait
+    jusque-là son TTL : relancée dans l'heure, la card aurait déchargé la carte sur un accord donné
+    pour un autre lancement. La clé est celle du squelette (`DetailRegistry.surface_or_label`)."""
+    from wama.common.utils.detail_registry import DetailRegistry
+    try:
+        from wama.common.services.resource_governor import revoke_grant
+        revoke_grant(DetailRegistry.surface_or_label(type(item)), item.pk)
+    except Exception:
+        logger.debug('[process_control] accord de libération non retiré', exc_info=True)
 
 
 def hold_between_passes(item) -> None:

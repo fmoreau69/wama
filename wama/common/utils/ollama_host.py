@@ -92,14 +92,21 @@ def measured_load(name: str, call, *, keep_alive=None):
     Le point d'entrée des appelants du substrat (2026-10-20) : les espaces de vecteurs,
     `llm_utils.ollama_chat`, le tour de l'assistant, le client de vision (`vision_probe`, que le
     Describer emprunte) et la chauffe du banc. Hors Django (service
-    de vectorisation, catalogue absent), l'appel nu — la mesure vit au model_manager."""
+    de vectorisation, catalogue absent), l'appel nu — la mesure vit au model_manager.
+
+    La ligne de résidence au gouverneur est ANNONCÉE avant l'appel et RÉCONCILIÉE après, même en
+    échec (2026-12-22) : le modèle se charge dans la requête même, et un premier appel long le
+    laissait invisible jusqu'à sa réponse — l'écart avec le contrat d'un backend in-process, qui
+    annonce avant de charger."""
     try:
         from wama.model_manager.services.model_registry import ModelRegistry
     except Exception:
         return call()
-    result = ModelRegistry.measure_ollama_load(name, call, keep_alive=keep_alive)
-    ModelRegistry.publish_ollama_load(name, keep_alive=keep_alive)
-    return result
+    announced = ModelRegistry.announce_ollama_load(name)
+    try:
+        return ModelRegistry.measure_ollama_load(name, call, keep_alive=keep_alive)
+    finally:
+        ModelRegistry.publish_ollama_load(name, keep_alive=keep_alive, announced=announced)
 
 
 def learn_load(name: str, reply) -> None:

@@ -60,6 +60,7 @@ TESTS_END_HOUR_WEEKDAY, TESTS_END_HOUR_WEEKEND = 'tests_window_end_hour', 'tests
 #: L'intervalle maximal d'un test, par criticité (`nightly_plan.CRITICALITIES`) : la clé de chacun.
 TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval_high',
                   'normal': 'tests_interval_normal', 'low': 'tests_interval_low'}
+DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
 
 
 @dataclass(frozen=True)
@@ -162,6 +163,17 @@ LIMITS = {limit.key: limit for limit in (
           ('normal', TESTS_INTERVAL['normal'], 'de criticité normale',
            "Les gestes du substrat, le rendu, les suites de tests, les traitements réels."),
           ('low', TESTS_INTERVAL['low'], 'de basse criticité', "Les jumelles du bac à sable."))),
+    # 2026-12-22, Fabien : « le délai doit suivre les règles décidées et suivre les seuils et
+    # limites de la page dédiée ». Une CARD attend sans plafond (B1, 2026-09-20) ; une tâche de
+    # développement a un plafond — 300 s écrits dans la garde des rôles, 1800 au banc du code, et
+    # rien au relais (`wama-dev-ai/role_utils.local_llm_guard`).
+    Limit(DEVELOPMENT_CARD_WAIT, "Tâches de développement : attente maximale de la carte", 'minutes',
+          "Un rôle de développement dont le modèle local ne tient pas dans la carte libre attend au "
+          "plus ce temps que les tâches en cours finissent, puis demande la libération de la carte "
+          "(l'accord que porte une tâche de développement) ; en mode dépannage, il renonce au-delà. "
+          "Une card attend sans plafond. 0 = n'attend pas.",
+          setting='WAMA_DEVELOPMENT_CARD_WAIT_MINUTES', erases=False, maximum=24 * 60,
+          instance=True),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
 ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)

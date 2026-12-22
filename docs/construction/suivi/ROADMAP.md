@@ -920,18 +920,27 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       une ligne d'un process qui n'écoute pas ne fait plus attendre. Le mode dépannage d'un rôle
       attend au plus ce que la carte vidée offre (`card_ceiling_gb`), une fois `--wait-max`, pas
       deux. Un refus « ne tiendra jamais » retire l'accord.
-      ⏳ À trancher : une card ANNULÉE pendant qu'elle attend avec un accord le garde (24 h) — une
-      relance dans la journée libère la carte sans nouvel accord (le cas existait déjà avant une
-      première tentative). ⏳ Une card dont le modèle est servi par l'Ollama hôte et déjà chargé EN
-      PARTIE (débordé sur le processeur) garde un besoin net (`model_vram_need`) : avec un accord, la
-      libération décharge ce modèle même (`obtain_vram` → `release_ollama_host`) avant qu'il se
-      recharge — la garde des rôles l'écarte (`local_llm_guard`), le squelette pas encore.
-      ⏳ Deux remarques du même relecteur, confirmées et laissées : le relais local d'un rôle
-      (`role_utils._relay`) appelle la garde avec son délai par défaut (300 s), pas le `--wait-max`
-      du rôle ; et « déjà chargé par Ollama » se lit aux lignes du registre, synchronisées depuis
-      `/api/ps` par une tâche périodique — un modèle chargé par l'appel précédent n'y est pas
-      encore, une ligne périmée y reste (même lecture que le squelette : un seul chemin, un retard
-      à connaître).
+      ~~⏳ À trancher : une card ANNULÉE pendant qu'elle attend avec un accord le garde (24 h).~~
+      ✅ **Tranché par Fabien le soir même** (« une card annulée est annulée, il n'y a rien à
+      garder ») : arrêtée, en échec ou retirée, la card perd son accord
+      (`process_control.withdraw_release_grant`, appelé par `end_passes` et par `discard_element`).
+      Garde : `tests_vram_wait.ThreeCasesTest` (arrêt, échec, retrait ; contre-épreuves rouges).
+      ✅ **Les écarts Ollama, corrigés le même soir** (Fabien : « tu es sûr pour les modèles qu'Ollama
+      charge ? Pourquoi ce fonctionnement divergeant ? ») — la ligne d'un modèle de l'Ollama hôte
+      pèse sa part SUR LA CARTE (`size_vram` quand Ollama en a versé en RAM) et expire avec la
+      résidence qu'Ollama annonce (`expires_at`) — `ModelRegistry.resident_row` ; elle est ANNONCÉE
+      avant l'appel et RÉCONCILIÉE après, même en échec (`ollama_host.measured_load` →
+      `announce_ollama_load` / `publish_ollama_load(announced=…)`), comme le contrat d'un backend
+      annonce avant de charger ; « déjà chargé » est la seule décision du squelette pour la garde
+      des rôles aussi (`local_llm_guard`) ; le relais d'un rôle garde l'attente du rôle
+      (`ROLE_WAIT_MAX`). Mesuré dans les journaux d'Ollama : 0 chargement partiel sur 429 depuis le
+      17/12. Gardes : `tests_ollama_vram_measure.OllamaResidencyLineTest`,
+      `tests_out_of_process_holders.OllamaHostTest`, `tests_dev_ai_bridge.RoleGpuGuardTest`.
+      ✅ **L'attente d'une tâche de développement suit la page « Seuils et limites »**
+      (`accounts.limits.DEVELOPMENT_CARD_WAIT`, réglage d'instance, 5 min par défaut —
+      `WAMA_DEVELOPMENT_CARD_WAIT_MINUTES`) : `--wait-max` n'est plus qu'une surcharge ponctuelle,
+      et ni la garde (300 s), ni le banc du code (1 800 s) n'écrivent plus leur délai. Une card
+      attend toujours sans plafond.
       ⏳ **Ce que « Libérer la carte » ne rend pas** (mesuré le même jour,
       compteurs « GPU Process Memory » de Windows) : sur 2,95 Go tenus sans ligne au registre, le
       bureau Windows en tenait ~0,65 ; le reste est à WAMA — le CONTEXTE CUDA de chaque processus qui

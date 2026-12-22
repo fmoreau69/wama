@@ -497,10 +497,10 @@ def _run_wama_data(ctx):
     return ok, f"{len(modules)} module(s) découvert(s) — {detail}"
 
 
-#: Minutes de la plage de nuit laissées aux mesures que pose le rattrapage (`Scenario.reserved_minutes`) :
-#: ses passages de banc jouent jusqu'à l'échéance de la campagne. Valeur proposée le 2026-12-22, à
-#: confirmer par Fabien — 20 des 50 minutes de la plage d'une nuit de semaine.
-MEASURES_NIGHT_MINUTES = 20
+def _measures_due_work():
+    """Les entrées dues du rattrapage, déclarées au planificateur (`Scenario.queued_work`)."""
+    from wama.model_manager.services.model_evaluation import queued_work
+    return queued_work()
 
 
 def _run_measures_catch_up(ctx):
@@ -508,16 +508,19 @@ def _run_measures_catch_up(ctx):
     ENTRE dans les lots et bancs de sa tâche où il manque encore (l'installation l'y fait entrer
     aussitôt : la nuit rattrape les échecs et les modèles installés avant). Rouge : une entrée a
     échoué (son motif est dit).
-    L'échéance de la campagne (`ctx['deadline']`) borne ce qui est mis en file : une entrée n'est
-    posée que si sa durée MESURÉE tient encore avant elle (`model_evaluation.EntryBudget`, 2026-12-21), au
-    plus `NIGHTLY_ENTRIES` ; les bancs joués la nuit seulement (`bench.NIGHT_REPLAY`, le code)
-    s'arrêtent avant elle puis reprennent la nuit suivante (décision C8 de Fabien, 2026-12-21)."""
+    Dans une nuit planifiée, il pose les entrées que le planificateur a placées (`ctx['work']`,
+    `nightly_plan.plan_nights` : leur durée mesurée, leur échéance, la criticité du scénario) ;
+    l'échéance de la campagne (`ctx['deadline']`) borne les passages, et les bancs joués la nuit
+    seulement (`bench.NIGHT_REPLAY`, le code) s'arrêtent avant elle puis reprennent la nuit
+    suivante (décision C8 de Fabien, 2026-12-21)."""
     from wama.model_manager.services.model_evaluation import catch_up
-    r = catch_up(deadline=(ctx or {}).get('deadline'))
+    ctx = ctx or {}
+    r = catch_up(deadline=ctx.get('deadline'),
+                 work=ctx.get('work') if ctx.get('deadline') is not None else None)
     detail = (f"{r['entered']} entrée(s) posée(s) ({', '.join(r['models']) or 'aucun modèle'}), "
               f"{r['left']} case(s) encore à mesurer")
     if r.get('later'):
-        detail += f", dont {r['later']} laissée(s) à la nuit suivante faute de temps"
+        detail += f", dont {r['later']} laissée(s) aux nuits suivantes par le plan"
     if r['not_replayable']:
         detail += f" ; non rejouable : {' | '.join(r['not_replayable'][:3])}"
     if r['errors']:
@@ -594,15 +597,17 @@ def register_scenarios():
     # que ses manques ; le banc du code n'est plus joué QUE la nuit (décision C8), et son passage
     # s'étale sur plusieurs nuits — un rattrapage tous les 30 jours (`interval_nights('low')`) ne
     # le finirait jamais. Le scénario lui-même coûte quelques secondes (il ne fait que poser).
-    # CRITIQUE et une PART de plage réservée depuis le 2026-12-22 : « haute », il a été reporté la
-    # nuit du 22 (plage de 50 min pleine), et même placé il passait en dernier sans temps restant —
-    # aucun modèle n'entrait dans aucune mesure (Muse Glimmer 1.5, installé la veille).
+    # Ce qu'il pose est DÉCLARÉ au planificateur (`queued_work`, 2026-12-22) : chaque entrée due a
+    # sa place dans la nuit comme un test, l'urgence de son échéance, la criticité du scénario. La
+    # nuit du 22, reporté (plage pleine) puis placé sans temps restant, il n'avait fait entrer
+    # aucun modèle — corrigé le matin par une criticité « critique » et 20 min réservées, retirées
+    # le soir même (Fabien : « géré automatiquement par le gestionnaire de l'ensemble des tests »).
     register(id='common.measures.catch_up', app='common', stage='wired',
              description="Mesures internes : les modèles installés entrent dans les lots et bancs "
-                         "de leur tâche où ils manquent encore, autant que le "
-                         "temps mesuré de chaque entrée tient avant l'échéance de la campagne",
-             run=_run_measures_catch_up, timeout_s=300, criticality='critical',
-             reserved_minutes=MEASURES_NIGHT_MINUTES,
+                         "de leur tâche où ils manquent encore — chaque entrée due placée dans la "
+                         "nuit par le planificateur des tests, selon sa durée mesurée",
+             run=_run_measures_catch_up, timeout_s=300, criticality='high',
+             queued_work=_measures_due_work,
              # Ce qu'il pose tient le worker GPU jusqu'à l'échéance (le banc du code) : il ferme la
              # nuit, pour ne faire attendre aucun geste joué après lui (revérification du 2026-12-21).
              last=True)

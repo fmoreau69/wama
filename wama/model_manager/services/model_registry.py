@@ -698,10 +698,10 @@ class ModelRegistry:
         return self._models
 
     @staticmethod
-    def refresh_ollama_residency() -> int:
+    def refresh_ollama_residency(rows=None) -> int:
         """
-        DÉCLARE au gouverneur les modèles résidents dans l'OLLAMA HÔTE (`/api/ps`), et
-        retire ceux qui n'y sont plus. Retourne le nombre de résidents déclarés.
+        DÉCLARE au gouverneur les modèles résidents dans l'OLLAMA HÔTE (`/api/ps`, ou `rows` déjà
+        lues), et retire ceux qui n'y sont plus. Retourne le nombre de résidents déclarés.
 
         TROU COMBLÉ LE 2026-08-19 (question Fabien : « le LLM est resté chargé mais je vois
         *No idle models detected* »). Le gouverneur ne connaissait la résidence que par les
@@ -728,26 +728,33 @@ class ModelRegistry:
         process, elle, ne voit pas l'hôte (`unseen_reserved_gb('process')` la retranche).
         Une ligne ABSENTE de `/api/ps` posée il y a moins de `ANNOUNCE_GRACE_S` est l'annonce d'un
         chargement en cours (le client l'écrit AVANT d'appeler) : elle reste ; son auteur la libère.
+
+        Deux écarts corrigés le 2026-12-22 (Fabien : « tu es sûr pour les modèles qu'Ollama
+        charge ? ») — `resident_row` :
+          • un modèle chargé EN PARTIE (Ollama a versé des couches en RAM, `size_vram` < `size`) ne
+            tient sur la carte que `size_vram` : la ligne pèse cela, pas le besoin du catalogue — le
+            squelette en retranche la part résidente et ne décharge pas pour une place déjà prise.
+            Mesuré ce jour-là dans les journaux d'Ollama : 0 chargement partiel sur 429 depuis le
+            17/12, le cas reste possible pour un modèle plus gros que la carte libre ;
+          • la ligne EXPIRE avec la résidence qu'Ollama annonce (`expires_at`) : un modèle qu'il
+            rend au bout de son `keep_alive` ne paraît plus chargé jusqu'au relevé suivant (10 min,
+            plus la grâce des annonces).
         """
         from wama.common.services.resource_governor import (OLLAMA_HOST_OWNER_PREFIX,
                                                             OUTSIDE_TORCH,
                                                             line_age_s, ollama_host_owner,
                                                             release_reservation,
                                                             reservations, reserve_vram)
-        from wama.common.utils.auto_model import vram_needed_gb
         prefixe = OLLAMA_HOST_OWNER_PREFIX
-        try:
-            charges = ModelRegistry._ollama_charges()
-        except Exception:
-            return 0
         vivants = set()
-        for nom, go in charges.items():
+        for row in ModelRegistry.ollama_ps() if rows is None else rows:
+            nom = row.get('name') or ''
             if not nom:
                 continue
             owner = ollama_host_owner(nom)
             vivants.add(owner)
-            reserve_vram(owner, max(float(go or 0), vram_needed_gb(f'ollama:{nom}') or 0.0),
-                         allocated=OUTSIDE_TORCH)
+            gb, expires_in_s = ModelRegistry.resident_row(row)
+            reserve_vram(owner, gb, allocated=OUTSIDE_TORCH, expires_in_s=expires_in_s)
         # Ollama a déchargé (keep_alive écoulé) → la ligne doit disparaître TOUT DE SUITE :
         # laisser expirer au TTL ferait croire le GPU occupé pendant une heure.
         for owner in reservations():
@@ -759,26 +766,85 @@ class ModelRegistry:
         return len(vivants)
 
     @staticmethod
-    def publish_ollama_load(name: str, *, keep_alive=None) -> bool:
-        """Après un appel à l'Ollama hôte qui GARDE `name` chargé : sa ligne de résidence au
-        gouverneur, tout de suite (`refresh_ollama_residency`). Rend True si le relevé a eu lieu.
+    def resident_row(row: dict) -> tuple:
+        """`(Go, secondes avant expiration | None)` d'une ligne de `/api/ps` : ce que le modèle
+        tient SUR LA CARTE — au moins le besoin du catalogue quand il y est entier (`/api/ps`
+        sous-compte ses projecteurs), sa seule part GPU (`size_vram`) quand Ollama en a versé en
+        RAM — et le temps que sa résidence durera (`expires_at`)."""
+        from datetime import datetime, timezone
+
+        from wama.common.utils.auto_model import vram_needed_gb
+        size = int(row.get('size') or 0)
+        on_card = row.get('size_vram')
+        on_card = size if on_card is None else int(on_card)
+        if on_card < size:
+            gb = on_card / 1024 ** 3
+        else:
+            gb = max(size / 1024 ** 3, vram_needed_gb(f"ollama:{row.get('name')}") or 0.0)
+        expires_in_s = None
+        try:
+            expires = datetime.fromisoformat(str(row.get('expires_at') or '').replace('Z', '+00:00'))
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=timezone.utc)
+            expires_in_s = max(0.0, (expires - datetime.now(timezone.utc)).total_seconds())
+        except ValueError:
+            pass
+        return round(gb, 3), expires_in_s
+
+    @staticmethod
+    def announce_ollama_load(name: str) -> bool:
+        """AVANT un appel à l'Ollama hôte qui peut charger `name` : sa ligne en ANNONCE (le besoin
+        du catalogue, non pris), s'il n'en a pas encore — comme le contrat d'un backend annonce
+        avant de charger (`_wrap_load`). Rend True si elle a été posée : l'appel la RÉCONCILIE
+        ensuite (`publish_ollama_load(announced=True)`).
+
+        2026-12-22 (Fabien : « pourquoi ce fonctionnement divergeant ? ») : la ligne n'arrivait
+        qu'APRÈS l'appel. Ollama charge dans un autre processus, dans la même requête HTTP que la
+        génération — un premier appel long (un rôle de développement, plusieurs minutes) laissait
+        le modèle invisible du gouverneur pendant tout ce temps : le tirage, la libération et le
+        « déjà chargé » du squelette ne le voyaient pas. Sans besoin connu au catalogue, rien."""
+        from django.conf import settings
+        if not getattr(settings, 'WAMA_TASKS_DISPATCHED', True):
+            return False
+        try:
+            from wama.common.services.resource_governor import (ollama_host_owner, reservations,
+                                                                reserve_vram)
+            from wama.common.utils.auto_model import vram_needed_gb
+            from wama.common.utils.ollama_host import full_tag
+            owner = ollama_host_owner(full_tag(name))
+            if owner in reservations():
+                return False
+            need = vram_needed_gb(f'ollama:{full_tag(name)}')
+            return bool(need) and reserve_vram(owner, float(need))
+        except Exception:
+            logger.debug("[ModelRegistry] chargement de %s non annoncé", name, exc_info=True)
+            return False
+
+    @staticmethod
+    def publish_ollama_load(name: str, *, keep_alive=None, announced: bool = False) -> bool:
+        """Après un appel à l'Ollama hôte : la ligne de résidence de `name` RÉCONCILIÉE avec
+        `/api/ps` (`refresh_ollama_residency`) — son poids sur la carte, son expiration, qu'Ollama
+        prolonge à chaque appel. Rend True si le relevé a eu lieu. `announced` : l'appel avait posé
+        l'annonce (`announce_ollama_load`) — un modèle absent après lui (`keep_alive` à 0, refus
+        d'Ollama) la voit partir, sans attendre la grâce des annonces.
 
         Jusqu'au 2026-11-02 un chargement de conversation, de vision ou de l'assistant n'écrivait
-        que sa MESURE (`measure_ollama_load`) : la ligne n'arrivait qu'au relevé périodique (10 min),
-        et d'ici là le tirage ne voyait pas ces Go — la sonde d'un process ne voit rien de l'hôte.
-        Une ligne déjà posée n'est pas relue (le relevé périodique la tient) :
-        un tour d'assistant appelle le modèle plusieurs fois. Hors du côté autorisé, rien."""
+        que sa MESURE (`measure_ollama_load`) : la ligne n'arrivait qu'au relevé périodique (10 min).
+        Jusqu'au 2026-12-22 une ligne déjà posée n'était pas relue : son expiration ne suivait pas
+        celle qu'Ollama prolonge. Hors du côté autorisé, rien."""
         from django.conf import settings
-        if str(keep_alive).strip() in ('0', '0s', '0m'):
+        if str(keep_alive).strip() in ('0', '0s', '0m') and not announced:
             return False
         if not getattr(settings, 'WAMA_TASKS_DISPATCHED', True):
             return False
         try:
-            from wama.common.services.resource_governor import ollama_host_owner, reservations
+            from wama.common.services.resource_governor import (ollama_host_owner,
+                                                                release_reservation)
             from wama.common.utils.ollama_host import full_tag
-            if ollama_host_owner(full_tag(name)) in reservations():
-                return False
-            ModelRegistry.refresh_ollama_residency()
+            rows = ModelRegistry.ollama_ps()
+            ModelRegistry.refresh_ollama_residency(rows)
+            if announced and full_tag(name) not in {r.get('name') for r in rows}:
+                release_reservation(ollama_host_owner(full_tag(name)))
             return True
         except Exception:
             logger.debug("[ModelRegistry] résidence de %s non déclarée", name, exc_info=True)

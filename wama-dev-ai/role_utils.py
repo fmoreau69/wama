@@ -1326,9 +1326,10 @@ def add_llm_arguments(parser, role='dev'):
         '--force', action='store_true',
         help="Sauter l'ATTENTE de VRAM libre en mode dépannage (GO explicite ; le keep_alive reste)")
     parser.add_argument(
-        '--wait-max', type=float, default=300.0,
-        help="Attente maximale, en secondes (défaut 300), que la carte se libère pour un modèle "
-             "local qui n'y tient pas — et de VRAM libre en mode dépannage")
+        '--wait-max', type=float, default=None,
+        help="Attente maximale, en secondes, que la carte se libère pour un modèle local qui n'y "
+             "tient pas — et de VRAM libre en mode dépannage (défaut : la page « Seuils et "
+             "limites », « Tâches de développement : attente maximale de la carte »)")
     parser.add_argument(
         '--llm-timeout', type=int, default=None, action=_LlmOverride, metavar='SECONDES',
         help="Délai d'attente de la réponse du modèle (défaut : celui du rôle, 600 à 1800 s ; "
@@ -1486,7 +1487,9 @@ def _relay(provider, reason, error, system, user_msg, num_ctx, temperature, time
           f'{source}:{target}')
     RELAYS.append({'from': provider, 'provider': source, 'model': target, 'reason': reason})
     if source == 'ollama':
-        keep_alive = local_llm_guard('ollama', target, log=lambda m: print(f'[role_utils] {m}'))
+        # L'attente du RÔLE (`--wait-max`, sinon la page des seuils), pas un délai propre au relais.
+        keep_alive = local_llm_guard('ollama', target, wait_max=ROLE_WAIT_MAX,
+                                     log=lambda m: print(f'[role_utils] {m}'))
         return call_ollama(target, system, user_msg, num_ctx=num_ctx, keep_alive=keep_alive,
                            temperature=temperature, timeout=timeout)
     from wama.common.utils.llm_utils import chat_with_source
@@ -1504,8 +1507,19 @@ def _relay(provider, reason, error, system, user_msg, num_ctx, temperature, time
 #: transmet au canal commun (`obtain_vram`) quand le modèle local tiré ne tient pas dans le libre.
 DEVELOPMENT_RELEASE = 'tâche de développement'
 
+#: L'attente que le rôle a passée à sa garde (`--wait-max`), reprise par son relais (`_relay`) ;
+#: None = la page « Seuils et limites ». Un rôle est un processus : une valeur par processus.
+ROLE_WAIT_MAX = None
 
-def local_llm_guard(provider, model, *, force=False, wait_max=300.0,
+
+def development_wait_s() -> float:
+    """L'attente maximale de la carte par une tâche de développement, en secondes — la règle de la
+    page « Seuils et limites » (`accounts.limits.DEVELOPMENT_CARD_WAIT`, réglage d'instance)."""
+    from wama.accounts import limits
+    return 60.0 * max(0, int(limits.general_rule(limits.DEVELOPMENT_CARD_WAIT) or 0))
+
+
+def local_llm_guard(provider, model, *, force=False, wait_max=None,
                     release_reason=DEVELOPMENT_RELEASE, log=print):
     """La garde GPU d'un appel de rôle — `keep_alive` à passer à `call_llm`.
 
@@ -1528,20 +1542,27 @@ def local_llm_guard(provider, model, *, force=False, wait_max=300.0,
     Le BESOIN est celui que le squelette des tâches retiendrait (`task_skeleton.model_vram_need` :
     la cascade commune du catalogue, mesurée → source → déclarée → preset, moins ce que l'Ollama hôte
     en tient déjà), jamais `config.py` ; « rien à attendre » et « inconnu » se distinguent comme au
-    lot de l'assistant (`development_models.responsive_lot`, par `auto_model.vram_needed_gb`). Un
-    modèle que l'Ollama hôte tient, même EN PARTIE (le reste au processeur), ne fait rien décharger :
-    une libération le déchargerait lui-même (`release_ollama_host`). Besoin inconnu : ni attente ni
+    lot de l'assistant (`development_models.responsive_lot`, par `auto_model.vram_needed_gb`).
+    « Déjà chargé » est la décision du squelette, et elle seule : plus rien à prendre (`need` None).
+    Jusqu'au 2026-12-22 la garde y ajoutait « l'Ollama hôte en tient une part », pour ne pas faire
+    décharger un modèle chargé EN PARTIE — un fonctionnement divergent (relevé de Fabien) : la ligne
+    de résidence pèse désormais sa part sur la carte (`ModelRegistry.resident_row`), et le reste
+    demandé se traite comme pour une card, accord compris. Besoin inconnu : ni attente ni
     libération, et on le DIT.
     `force` saute l'ATTENTE, jamais le keep_alive. Refus : `SystemExit`, avec qui tient la carte.
     `effective_free_gb` lit la carte par nvidia-smi depuis le 2026-11-04 et n'ouvre plus de
     contexte CUDA dans ce process.
+    `wait_max` (secondes) : None = la page « Seuils et limites » (`development_wait_s`, 2026-12-22 ;
+    300 s écrits ici jusque-là, 1800 au banc du code). Retenu pour le relais du rôle (`ROLE_WAIT_MAX`).
     """
+    global ROLE_WAIT_MAX
+    ROLE_WAIT_MAX = wait_max
     if provider != 'ollama':
         log(f'[gpu] fournisseur distant ({provider}) — aucune charge GPU locale, pas d\'attente')
         return None
     from wama.common.services.resource_governor import (
-        OLLAMA_HOST_SOURCE, card_ceiling_gb, effective_free_gb, gpu_safe_mode, holders_summary,
-        obtain_vram, pipeline_keep_alive, served_resident_gb, tenant_id, wait_for_free_vram)
+        card_ceiling_gb, effective_free_gb, gpu_safe_mode, holders_summary, obtain_vram,
+        pipeline_keep_alive, tenant_id, wait_for_free_vram)
     from wama.common.utils.auto_model import vram_needed_gb
     from wama.common.utils.model_keys import catalog_key
     from wama.common.utils.task_skeleton import model_vram_need
@@ -1556,10 +1577,12 @@ def local_llm_guard(provider, model, *, force=False, wait_max=300.0,
         log(f'[gpu] besoin VRAM de {model} inconnu au catalogue — ni attente ni libération '
             f'possibles ; keep_alive={keep_alive!r}')
         return keep_alive
-    if need is None or served_resident_gb(key, OLLAMA_HOST_SOURCE) > 0:
+    if need is None:
         log(f'[gpu] {model} est déjà chargé par Ollama — rien à attendre ; keep_alive={keep_alive!r}')
         return keep_alive
     import time
+    if wait_max is None:
+        wait_max = development_wait_s()
     end = time.monotonic() + (0.0 if force else max(0.0, wait_max))
     # Ce que la carte vidée peut offrir au mieux : au-delà, Ollama passe le reste au processeur, et
     # aucune attente ne le changerait (le mode dépannage n'attend donc pas plus que ce plafond).

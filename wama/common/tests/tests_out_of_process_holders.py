@@ -131,29 +131,44 @@ class OllamaHostTest(_WithRegistry):
     @override_settings(WAMA_TASKS_DISPATCHED=True)
     def test_a_load_that_keeps_the_model_publishes_its_line_at_once(self):
         from wama.model_manager.services.model_registry import ModelRegistry
-        with mock.patch.object(ModelRegistry, 'refresh_ollama_residency') as refresh:
+        rows = [{'name': 'qwen3:4b', 'size': 1}]
+        with mock.patch.object(ModelRegistry, 'ollama_ps', return_value=rows), \
+                mock.patch.object(ModelRegistry, 'refresh_ollama_residency') as refresh:
             self.assertTrue(ModelRegistry.publish_ollama_load('qwen3:4b'))
             self.assertFalse(ModelRegistry.publish_ollama_load('qwen3:4b', keep_alive=0))
-        refresh.assert_called_once_with()
+        refresh.assert_called_once_with(rows)
 
-    def test_every_measured_load_publishes_the_residence(self):
-        """Le point d'entrée de tous les appelants (vecteurs, conversation, assistant, vision)."""
+    def test_every_measured_load_announces_then_reconciles_the_residence(self):
+        """Le point d'entrée de tous les appelants (vecteurs, conversation, assistant, vision) :
+        l'annonce AVANT l'appel, la réconciliation APRÈS — même en échec (2026-12-22)."""
         from wama.common.utils.ollama_host import measured_load
         from wama.model_manager.services.model_registry import ModelRegistry
-        with mock.patch.object(ModelRegistry, 'measure_ollama_load', return_value='answer'), \
+        with mock.patch.object(ModelRegistry, 'announce_ollama_load', return_value=True), \
+                mock.patch.object(ModelRegistry, 'measure_ollama_load', return_value='answer'), \
                 mock.patch.object(ModelRegistry, 'publish_ollama_load') as publish:
             self.assertEqual(measured_load('qwen3:4b', lambda: 'answer', keep_alive='5m'),
                              'answer')
-        publish.assert_called_once_with('qwen3:4b', keep_alive='5m')
+        publish.assert_called_once_with('qwen3:4b', keep_alive='5m', announced=True)
+        with mock.patch.object(ModelRegistry, 'announce_ollama_load', return_value=False), \
+                mock.patch.object(ModelRegistry, 'measure_ollama_load',
+                                  side_effect=RuntimeError('coupé')), \
+                mock.patch.object(ModelRegistry, 'publish_ollama_load') as publish:
+            with self.assertRaises(RuntimeError):
+                measured_load('qwen3:4b', lambda: 'answer')
+        publish.assert_called_once_with('qwen3:4b', keep_alive=None, announced=False)
 
     @override_settings(WAMA_TASKS_DISPATCHED=True)
-    def test_a_model_already_in_the_registry_is_not_read_again(self):
+    def test_a_model_already_in_the_registry_is_read_again_and_not_announced_twice(self):
+        """Jusqu'au 2026-12-22 une ligne déjà posée n'était plus relue : son poids et son
+        expiration ne suivaient pas ce qu'Ollama prolonge à chaque appel."""
         from wama.common.utils.ollama_host import full_tag
         from wama.model_manager.services.model_registry import ModelRegistry
         gov.reserve_vram(gov.ollama_host_owner(full_tag('qwen3:4b')), 3.2)
-        with mock.patch.object(ModelRegistry, 'refresh_ollama_residency') as refresh:
-            self.assertFalse(ModelRegistry.publish_ollama_load('qwen3:4b'))
-        refresh.assert_not_called()
+        self.assertFalse(ModelRegistry.announce_ollama_load('qwen3:4b'))
+        with mock.patch.object(ModelRegistry, 'ollama_ps', return_value=[]), \
+                mock.patch.object(ModelRegistry, 'refresh_ollama_residency') as refresh:
+            self.assertTrue(ModelRegistry.publish_ollama_load('qwen3:4b'))
+        refresh.assert_called_once_with([])
 
 
 class OtherHoldersTest(_WithRegistry):

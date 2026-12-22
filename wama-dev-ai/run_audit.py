@@ -658,9 +658,10 @@ def main():
     parser.add_argument(
         "--wait-max",
         type=float,
-        default=300.0,
-        help="Attente maximale, en secondes (défaut 300), que la carte se libère pour un modèle "
-             "local qui n'y tient pas — et de VRAM libre en mode dépannage GPU",
+        default=None,
+        help="Attente maximale, en secondes, que la carte se libère pour un modèle local qui n'y "
+             "tient pas — et de VRAM libre en mode dépannage GPU (défaut : la page « Seuils et "
+             "limites », « Tâches de développement : attente maximale de la carte »)",
     )
     parser.add_argument(
         "--prompt", "-p",

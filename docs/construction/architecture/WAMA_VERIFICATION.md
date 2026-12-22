@@ -2384,10 +2384,20 @@ dans une plage de 6 h.
 - **Un scénario ne part que si sa durée mesurée tient avant l'heure de fin.** Rien n'est tué en
   cours de route : c'est la règle « signaler, sans tuer » du 2026-11-28 (§11.4). Ce qui n'est pas
   parti est reporté et dit au rapport (« reportés »).
-- **Un scénario qui met du travail en file RÉSERVE sa part de la plage** (`Scenario.reserved_minutes`,
-  2026-12-22) : le planificateur la compte dans son coût, la campagne la laisse libre aux scénarios
-  qui le précèdent. Le seul déclarant est le rattrapage des mesures, critique et joué en dernier
-  (`WAMA_QUALITE §10.13`, C8) — la nuit du 22, reporté puis sans minute restante, il n'avait rien mesuré.
+- **Le travail qu'un scénario met en file se PLACE comme un test** (`Scenario.queued_work`,
+  `nightly_plan.Work`, 2026-12-22, Fabien : « la plage de temps des tests d'évaluation doit être
+  gérée automatiquement par le gestionnaire de l'ensemble des tests — universel, uniforme ») : chaque
+  unité déclare sa durée MESURÉE (sinon la médiane des mesurées, sinon le plafond du scénario), la
+  date depuis laquelle elle est due, et si elle REPREND d'une nuit à l'autre. Le planificateur la
+  range avec les tests, par urgence, sous la criticité du scénario ; les unités qui reprennent (le
+  banc du code) prennent ce qui reste, en dernier ; le reste passe aux nuits suivantes, dit au plan
+  (« travail en file », `--plan`). La campagne garde aux scénarios suivants le temps de leur travail
+  placé, et le scénario ne joue QUE les unités que le plan lui a données (`ctx['work']`). Une nuit
+  sans travail dû n'en réserve aucun. Le seul déclarant est le rattrapage des mesures
+  (`WAMA_QUALITE §10.13`, C8) — la nuit du 22, reporté puis sans minute restante, il n'avait rien
+  mesuré. Il remplace la part FIXE de 20 min posée le matin même (`reserved_minutes`, retirée).
+  Gardes : `tests_nightly_modes.PlacementTest`, `tests_measures` (entrées déclarées, nuit planifiée,
+  reprise du banc).
 - **La maintenance et les tests ne se chevauchent pas** : la garde `ReservedNightlyWindowTest` reste.
   Les sauvegardes (01:30 → ≈ 03:50) et la purge (04:00) tombent aujourd'hui dans 02:00 → 08:00. Il
   faut soit les avancer avant 02:00, soit faire commencer les tests après elles (12.9, décision 2).
@@ -2523,18 +2533,17 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
   atteint le contexte), `tests_measures.BenchEntryTest`.
 - **Les évaluations de modèles prennent le TEMPS qui reste** (2026-12-21, décision de Fabien —
   `WAMA_QUALITE §10.13`, « Évaluer dans la durée ») : un seul planificateur place le travail de la
-  nuit. Le rattrapage des mesures ferme la campagne (`Scenario.last`) ; il ne pose une entrée que si
-  sa durée MESURÉE tient encore avant l'échéance (`model_evaluation.EntryBudget` — la règle d'un test du
-  §12.6). L'installation, elle, fait entrer le modèle aussitôt (décision du 2026-12-19, rétablie le
-  2026-12-21 au soir après un écart de session) : la nuit ne rattrape que ce qui manque encore.
-  ⚠ Corrigé le 2026-12-22 (la nuit du 22 n'a rien mesuré : les autres scénarios avaient pris tout le
-  temps) — « le temps qui reste » ne suffisait pas : le rattrapage déclare une PART réservée
-  (`Scenario.reserved_minutes`, `MEASURES_NIGHT_MINUTES`, valeur à confirmer par Fabien), que les
-  scénarios placés avant lui ne consomment pas (§12.6), et il est placé chaque nuit. Ce n'est pas une
-  criticité au sens de la table ci-dessus (ce que coûte un défaut non vu) : `criticality='critical'`
-  y sert à le PLACER chaque nuit — tant que `TESTS_INTERVAL['critical']` vaut 1. ⏳ La réserve est
-  fixe, même un soir où il ne reste rien à mesurer ; la rendre conditionnelle (l'`EntryBudget` sait
-  s'il reste des entrées) est à décider.
+  nuit. Le rattrapage des mesures ferme la campagne (`Scenario.last`). L'installation, elle, fait
+  entrer le modèle aussitôt (décision du 2026-12-19, rétablie le 2026-12-21 au soir après un écart de
+  session) : la nuit ne rattrape que ce qui manque encore.
+  ⚠ Corrigé deux fois le 2026-12-22 (la nuit du 22 n'a rien mesuré : les autres scénarios avaient pris
+  tout le temps). Le matin, une part FIXE de 20 min réservée chaque nuit, sous une criticité
+  « critique » qui ne servait qu'à le placer — retirée le soir même : chaque entrée due est une unité
+  de travail que le planificateur place comme un test (§12.6, `model_evaluation.queued_work`), le
+  rattrapage est de criticité HAUTE (ce qu'il garde : la note des modèles servis), et il ne pose que
+  les entrées que le plan lui a données (`catch_up(work=…)`). Mesuré au `--plan` réel du soir :
+  ~98 entrées dues, écoulées en cinq nuits par urgence (25, 28, 17, 23 puis 5 unités), aucune minute
+  réservée les nuits suivantes ; les passages du banc du code, qui reprennent, viennent après.
   ⏳ la campagne et ce qui reste à mesurer dans la supervision (T4).
 - **Reste de T2** : le facteur « risque du jour » (code changé depuis le dernier passage) ; le
   découpage de la suite du commun par criticité ; le coût du registre au départ de la campagne

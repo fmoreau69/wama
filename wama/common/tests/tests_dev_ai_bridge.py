@@ -1150,11 +1150,16 @@ class RoleGpuGuardTest(SimpleTestCase):
         cls.role_utils = _charger('role_utils')
 
     def _guard(self, *, safe=True, need=12.0, free=20.0, wait=(True, 20.0), resident=0.0,
-               ceiling=20.6, obtained=(True, 30.0), busy=(), **kw):
+               ceiling=20.6, obtained=(True, 30.0), busy=(), limit_s=300.0, **kw):
+        """`limit_s` : l'attente de la page « Seuils et limites » (la base n'est pas lue ici) ;
+        None la laisse se lire, pour le test qui la règle."""
+        from contextlib import nullcontext
         from unittest.mock import patch
         self.logs = []
         busy = iter(busy)
         with patch(f'{self.GOV}.gpu_safe_mode', return_value=safe), \
+                (patch.object(self.role_utils, 'development_wait_s', return_value=limit_s)
+                 if limit_s is not None else nullcontext()), \
                 patch(f'{self.GOV}.gpu_is_busy', side_effect=lambda **_: next(busy, False)), \
                 patch('time.sleep') as self.slept, \
                 patch(f'{self.GOV}.effective_free_gb', return_value=free) as probe, \
@@ -1191,15 +1196,40 @@ class RoleGpuGuardTest(SimpleTestCase):
         for call in (waiting, obtain):
             call.assert_not_called()
 
-    def test_a_model_ollama_already_holds_neither_waits_nor_releases(self):
-        """Une libération déchargerait le modèle lui-même (`release_ollama_host`), puis le
-        rechargerait : le modèle déjà chargé, en entier (« rien à attendre » du squelette) ou EN
-        PARTIE (le reste au processeur), part tel quel."""
-        for resident in (23.0, 18.0):
-            probe, waiting, obtain, _ = self._guard(free=1.0, need=23.0, resident=resident)
-            for call in (probe, waiting, obtain):
-                call.assert_not_called()
-            self.assertTrue(any('déjà chargé' in m for m in self.logs), self.logs)
+    def test_already_loaded_is_the_skeleton_s_decision_and_only_it(self):
+        """Le modèle que l'Ollama hôte tient en entier (« rien à attendre » du squelette) part tel
+        quel. Tenu EN PARTIE, il ne l'est plus pour la garde (2026-12-22, Fabien : « pourquoi ce
+        fonctionnement divergeant ? ») : le reste se demande comme pour une card — la ligne de
+        résidence ne pèse que sa part sur la carte (`ModelRegistry.resident_row`)."""
+        probe, waiting, obtain, _ = self._guard(free=1.0, need=23.0, resident=23.0)
+        for call in (probe, waiting, obtain):
+            call.assert_not_called()
+        self.assertTrue(any('déjà chargé' in m for m in self.logs), self.logs)
+        _, _, obtain, _ = self._guard(safe=False, free=1.0, need=23.0, resident=18.0)
+        self.assertEqual(5.0, obtain.call_args.args[0], 'le reste, pas le besoin entier')
+        self.assertFalse(any('déjà chargé' in m for m in self.logs), self.logs)
+
+    def test_the_wait_follows_the_limits_page_and_the_relay_keeps_the_role_s(self):
+        """`--wait-max` absent : l'attente est la règle de la page « Seuils et limites »
+        (`development_card_wait_minutes`) ; le relais d'un rôle reprend celle du rôle, pas 300 s
+        écrits à part (2026-12-22)."""
+        from unittest.mock import patch
+        with patch('wama.accounts.limits.general_rule', return_value=7) as rule:
+            self.assertEqual(420.0, self.role_utils.development_wait_s())
+            with self.assertRaises(SystemExit) as refused:   # mode dépannage, sans --wait-max
+                self._guard(free=1.0, wait=(False, 4.0), limit_s=None)
+        rule.assert_called_with('development_card_wait_minutes')
+        self.assertIn("après 420 s d'attente", str(refused.exception))
+        self._guard(safe=False, free=20.0, wait_max=1234.0)
+        self.assertEqual(1234.0, self.role_utils.ROLE_WAIT_MAX)
+        DM = 'wama.common.services.development_models'
+        with patch.object(self.role_utils, 'local_llm_guard', return_value=None) as guard, \
+                patch.object(self.role_utils, 'call_ollama', return_value='ok'), \
+                patch(f'{DM}.development_model', return_value='ollama:qwen3:4b'), \
+                patch(f'{DM}.role_user', return_value=None):
+            self.assertEqual('ok', self.role_utils._relay('albert', 'saturé', '', 's', 'u', 4096,
+                                                          0.2, 60))
+        self.assertEqual(1234.0, guard.call_args.kwargs['wait_max'])
 
     def test_in_safe_mode_the_role_waits_for_the_need_read_in_the_catalogue(self):
         _, waiting, obtain, needed = self._guard()

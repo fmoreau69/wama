@@ -93,11 +93,17 @@ class Scenario:
     #: GPU jusqu'à l'échéance de la campagne (le rattrapage des mesures et son banc du code, C8 —
     #: revérification du 2026-12-21) ; joué au milieu, il ferait attendre les gestes suivants.
     last: bool = False
-    #: Minutes de la plage que le scénario LAISSE au travail qu'il met en file, en plus de sa propre
-    #: durée — le planificateur les compte (`nightly_plan.plan_nights`). Le rattrapage des mesures ne
-    #: coûte que quelques secondes, mais ses passages de banc jouent jusqu'à l'échéance : sans cette
-    #: part, la plage remplie par les tests ne leur laissait rien (nuit du 2026-12-22 : reporté).
-    reserved_minutes: float = 0.0
+    #: Le TRAVAIL que le scénario met en file, dit par celui qui le porte — un appelable sans
+    #: argument qui rend des `nightly_plan.Work` : chacun sa durée MESURÉE, la nuit depuis laquelle
+    #: il est dû, et s'il se reprend d'une nuit à l'autre. Le planificateur les place comme des tests
+    #: (`nightly_plan.plan_nights` : même urgence, l'intervalle de la criticité du scénario, puis le
+    #: temps qui reste) ; la campagne laisse leur temps libre aux scénarios joués avant et passe au
+    #: scénario ceux qui ont été placés (`run_all(reserves=, work=)`, `ctx['work']`).
+    #: 2026-12-22, Fabien : « la plage de temps des tests d'évaluation doit être gérée
+    #: automatiquement par le gestionnaire/superviseur de l'ensemble des tests ». Remplace la part
+    #: FIXE de plage (`reserved_minutes`, 20 min) posée le matin même : la nuit du 22, le rattrapage
+    #: des mesures avait été reporté, plage de 50 min pleine.
+    queued_work: Optional[Callable] = None
 
 
 @dataclass
@@ -542,15 +548,18 @@ def run_one(sc: Scenario, ctx: dict) -> ScenarioResult:
 
 def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
             cadence: Optional[str] = None, deadline=None, costs: Optional[dict] = None,
-            always=(), planned: Optional[dict] = None) -> dict:
+            always=(), planned: Optional[dict] = None, reserves: Optional[dict] = None,
+            work: Optional[dict] = None) -> dict:
     """Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
     `cadence` est inscrite au rapport (campagne lancée à la main par cadence).
 
     `deadline` (datetime) : un scénario ne PART que si sa durée prévue (`costs`, en minutes ; sinon
     son délai déclaré) finit avant elle — rien n'est tué en cours de route (`WAMA_VERIFICATION
-    §12.6`), en laissant libre la part que les scénarios suivants réservent (`reserved_minutes`).
-    Ceux de `always` (les critiques) partent quand même. Ce qui n'est pas parti est dit au
-    rapport (`planned['deferred_at_run']`), avec le plan de la nuit (`planned`)."""
+    §12.6`), en laissant libre le temps que le plan a donné au travail que les scénarios suivants
+    mettent en file (`reserves`, minutes par scénario). Ceux de `always` (les critiques) partent
+    quand même. Ce qui n'est pas parti est dit au rapport (`planned['deferred_at_run']`), avec le
+    plan de la nuit (`planned`). `work` : par scénario, les identifiants du travail que le plan lui
+    a donné (`Scenario.queued_work`), reçus dans son contexte (`ctx['work']`)."""
     from django.utils import timezone as dj_timezone
 
     scenarios = scenarios if scenarios is not None else [s for s in REGISTRY if s.enabled]
@@ -559,21 +568,21 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     # de banc du rattrapage des mesures) le borne à la plage de la nuit (`WAMA_QUALITE §10.13` C8).
     ctx = {"user": user, "deadline": deadline}
     results: List[ScenarioResult] = []
-    costs = costs or {}
+    costs, reserves, work = costs or {}, reserves or {}, work or {}
     deferred_at_run = []
 
     for index, sc in enumerate(scenarios):
         if deadline is not None and sc.id not in always:
             minutes = costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
-            # La part de plage que des scénarios À VENIR laissent au travail qu'ils mettent en file
-            # (`Scenario.reserved_minutes`) n'est prise par personne d'autre (2026-12-22).
-            minutes += sum(float(getattr(s, 'reserved_minutes', 0) or 0) for s in scenarios[index + 1:])
+            # Le temps que le plan a donné au travail que des scénarios À VENIR mettent en file
+            # n'est pris par personne d'autre (2026-12-22).
+            minutes += sum(float(reserves.get(s.id) or 0) for s in scenarios[index + 1:])
             if dj_timezone.now() + timedelta(minutes=minutes) > deadline:
                 deferred_at_run.append(sc.id)
                 continue
         free_vram()                       # état propre AVANT
         logger.info("[nightly] ▶ %s (%s, cible=%s)", sc.id, sc.app, sc.stage)
-        results.append(run_one(sc, ctx))
+        results.append(run_one(sc, dict(ctx, work=list(work.get(sc.id) or ()))))
         free_vram()                       # libère la VRAM APRÈS (pour le suivant)
 
     # Filet de SORTIE — le pendant fichiers du filet ORM des scénarios. Voir `sweep_test_witnesses`.

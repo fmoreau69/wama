@@ -346,42 +346,99 @@ class PlacementTest(SimpleTestCase):
             register_scenarios()
         declared = {c.kwargs['id']: c.kwargs for c in register.call_args_list if 'id' in c.kwargs}
         self.assertTrue(declared['common.measures.catch_up'].get('last'))
-        # 2026-12-22 : « haute », il a été reporté (plage de 50 min pleine), et placé il passait en
-        # dernier sans minute restante — aucun modèle n'entrait dans aucune mesure. Critique, et une
-        # part de la plage lui revient.
-        self.assertEqual('critical', declared['common.measures.catch_up'].get('criticality'))
-        self.assertGreater(declared['common.measures.catch_up'].get('reserved_minutes', 0), 0)
+        # 2026-12-22, Fabien : « la plage de temps des tests d'évaluation doit être gérée
+        # automatiquement par le gestionnaire de l'ensemble des tests ». Ni criticité forcée ni part
+        # fixe : ce qu'il met en file est DÉCLARÉ au planificateur, qui le place comme un test.
+        self.assertEqual('high', declared['common.measures.catch_up'].get('criticality'))
+        self.assertNotIn('reserved_minutes', declared['common.measures.catch_up'])
+        self.assertTrue(callable(declared['common.measures.catch_up'].get('queued_work')))
 
-    def test_the_minutes_a_scenario_reserves_are_kept_from_the_others(self):
-        """The planner counts them in its cost, and the campaign keeps them free for the scenarios
-        still to come : the catch-up queues bench passes that run up to the deadline."""
-        from datetime import date, timedelta
-        from unittest import mock
-        from django.utils import timezone
-        closing = nightly_tests.Scenario(id='t.closing', app='t', description='', stage='wired',
-                                         run=lambda ctx: (True, ''), last=True,
-                                         criticality='critical', reserved_minutes=30.0)
+    def _queuing(self, units, criticality=None):
+        return nightly_tests.Scenario(id='t.closing', app='t', description='', stage='wired',
+                                      run=lambda ctx: (True, ''), last=True, timeout_s=300,
+                                      criticality=criticality, queued_work=lambda: list(units))
+
+    def test_the_work_a_scenario_queues_is_placed_like_a_test(self):
+        """Its measured duration, the interval of its scenario's criticality, the night it is due
+        since: a due unit competes with the due tests by urgency ; a unit not yet due takes the time
+        that is left; a critical test never gives its place (it is placed first). A unit with no
+        measured duration takes the median of the scenario's measured ones."""
+        from datetime import date
+        Work = self.plan.Work
+        due = Work('u.due', 10.0, date(2026, 12, 1))
+        soon = Work('u.soon', 10.0, date(2026, 12, 15))
+        unmeasured = Work('u.unmeasured', None, date(2026, 12, 16))
+        closing = self._queuing([due, soon, unmeasured])
+        first, second = _scenario('t.first'), _scenario('t.second')
+        check = _scenario('t.check', stage='consistency')
+        self.assertEqual(10.0, {u.id: u.minutes for u in self.plan.queued_work(closing)}['u.unmeasured'])
+        scenarios = [closing, first, second, check]
+        last = {s.id: date(2026, 12, 1) for s in scenarios}
+        plan = self._plan(scenarios, {closing.id: 1.0, first.id: 20.0, second.id: 30.0,
+                                      check.id: 5.0}, last, budget=60)[0]
+        # check (critical) 5, closing 1, its due unit 10, first 20 — second (30) no longer fits,
+        # and the units not yet due take the 24 minutes left.
+        self.assertEqual(['u.due', 'u.soon', 'u.unmeasured'], [r.work.id for r in plan.work])
+        self.assertEqual({'t.closing': 30.0}, plan.reserves())
+        self.assertEqual({'t.closing': ['u.due', 'u.soon', 'u.unmeasured']}, plan.work_ids())
+        self.assertEqual(56.0, plan.minutes)
+        self.assertEqual(['t.second'], [r.id for r in plan.deferred])
+        # A critical that fills the night alone: the due unit waits, and is said.
+        plan = self._plan([closing, check], {closing.id: 1.0, check.id: 58.0}, last, budget=60)[0]
+        self.assertEqual([], plan.work)
+        self.assertIn('u.due', [r.id for r in plan.deferred])
+
+    def test_a_resumable_unit_takes_what_is_left_last_and_keeps_its_remainder(self):
+        """Decision C8 (the code bench): it stops before the deadline and resumes the next night —
+        it takes what the night leaves, after everything else, and the next nights its remainder."""
+        from datetime import date
+        bench = self.plan.Work('u.bench', 120.0, date(2026, 12, 1), resumable=True)
+        closing = self._queuing([bench])
         first, second = _scenario('t.first'), _scenario('t.second')
         scenarios = [closing, first, second]
-        plan = self._plan(scenarios, {closing.id: 1.0, first.id: 20.0, second.id: 20.0},
-                          {s.id: date(2026, 12, 1) for s in scenarios}, budget=60)[0]
-        self.assertEqual(2, len(plan.placed), [p.scenario.id for p in plan.placed])
-        self.assertIn('t.closing', [p.scenario.id for p in plan.placed])
-        self.assertEqual(1, len(plan.deferred))
-        ran = []
+        plans = self._plan(scenarios, {closing.id: 1.0, first.id: 20.0, second.id: 20.0},
+                           {s.id: date(2026, 12, 1) for s in scenarios}, budget=60, nights=2)
+        self.assertEqual(['t.closing', 't.first', 't.second'],
+                         sorted(r.scenario.id for r in plans[0].placed))
+        self.assertEqual([19.0], [r.minutes for r in plans[0].work])
+        self.assertTrue(plans[1].work)
+        self.assertLessEqual(sum(r.minutes for p in plans for r in p.work), 120.0)
+
+    def test_a_scenario_without_queued_work_takes_no_time_for_it(self):
+        """Nothing waits: no minute is kept from the tests (the fixed share of the morning of
+        2026-12-22 took 20 every night)."""
+        from datetime import date
+        closing, first = self._queuing([]), _scenario('t.first')
+        plan = self._plan([closing, first], {closing.id: 1.0, first.id: 59.0},
+                          {closing.id: date(2026, 12, 1), first.id: date(2026, 12, 1)}, budget=60)[0]
+        self.assertEqual(['t.closing', 't.first'], sorted(r.scenario.id for r in plan.placed))
+        self.assertEqual({}, plan.reserves())
+
+    def test_the_time_given_to_a_later_scenario_s_work_is_kept_from_the_others(self):
+        """The campaign keeps the minutes the plan gave to a later scenario's work free for it
+        (`reserves`), and hands the scenario the units placed (`ctx['work']`)."""
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        closing = self._queuing([])
+        first = _scenario('t.first')
+        ran, seen = [], {}
         with mock.patch.object(nightly_tests, 'get_test_user'), \
                 mock.patch.object(nightly_tests, 'free_vram'), \
                 mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
                 mock.patch.object(nightly_tests, 'run_one', side_effect=lambda sc, ctx: ran.append(sc.id)
+                                  or seen.update({sc.id: ctx.get('work')})
                                   or nightly_tests.ScenarioResult(
                                       scenario_id=sc.id, app=sc.app, ok=True, stage_target=sc.stage,
                                       stage_reached=sc.stage, duration_s=1.0)):
             report = nightly_tests.run_all([first, closing], write=False,
                                            deadline=timezone.now() + timedelta(minutes=40),
                                            costs={first.id: 20.0, closing.id: 1.0},
-                                           always={closing.id})
-        self.assertEqual(['t.closing'], ran, '20 min + the 30 reserved after it end past 40')
+                                           reserves={closing.id: 30.0},
+                                           work={closing.id: ['u.one', 'u.two']})
+        self.assertEqual(['t.closing'], ran, '20 min + the 30 given after it end past 40')
         self.assertEqual(['t.first'], report['planned']['deferred_at_run'])
+        self.assertEqual({'t.closing': ['u.one', 'u.two']}, seen)
 
     def test_what_does_not_fit_is_deferred_and_said_never_dropped(self):
         """At equal urgency the shortest goes first (more verdicts per minute) ; the other waits."""

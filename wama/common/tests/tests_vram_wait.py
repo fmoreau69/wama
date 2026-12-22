@@ -168,6 +168,18 @@ class ThreeCasesTest(_Base):
         self.assertTrue(self._defer(32.5))
         self.assertIsNone(gov.release_granted('synthesizer', self.item.pk))
 
+    def test_a_stopped_failed_or_removed_card_takes_its_grant_away(self):
+        """Fabien, 2026-12-22: « une card annulée est annulée, il n'y a rien à garder, il faut le
+        retirer à l'annulation ». The grant lived its TTL: started again within the hour, the card
+        would have emptied the card on an agreement given to another launch."""
+        from wama.common.utils.item_views import discard_element
+        from wama.common.utils.process_control import end_passes, stop_instance
+        pk = self.item.pk          # a deleted instance no longer carries its pk
+        for gesture in (stop_instance, end_passes, discard_element):
+            gov.grant_release('synthesizer', pk, user_id=self.user.pk)
+            gesture(self.item)
+            self.assertIsNone(gov.release_granted('synthesizer', pk), gesture.__name__)
+
 
 class OffloadingEngineNeedTest(TestCase):
     """Le besoin dérivé du modèle est le pic de la stratégie que son moteur SAIT appliquer

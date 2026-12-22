@@ -167,8 +167,13 @@ class Command(BaseCommand):
             for row in plan.deferred:
                 late = "" if row.elapsed is None or row.elapsed <= row.interval else (
                     f", EN RETARD de {row.elapsed - row.interval} nuit(s)")
-                self.stdout.write(f"    reporté : {row.scenario.id} ({CRITICALITY_LABELS[row.criticality]},"
+                self.stdout.write(f"    reporté : {row.id} ({CRITICALITY_LABELS[row.criticality]},"
                                   f" {row.minutes:.0f} min{late})")
+            if plan.work:
+                self.stdout.write(f"    travail en file : {len(plan.work)} unité(s), "
+                                  f"{sum(r.minutes for r in plan.work):.0f} min")
+            for row in plan.work if verbosity >= 2 else ():
+                self.stdout.write(f"    - {row.scenario.id} : {row.work.id} ({row.minutes:.1f} min)")
             if verbosity >= 2:
                 for row in plan.ordered():
                     since = "jamais joué" if row.elapsed is None else f"{row.elapsed} nuit(s)"

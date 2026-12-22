@@ -335,8 +335,11 @@ def make_card_view(*, work_model, template: str, decorate=None, get_user=request
 def discard_element(item, *, progress_key='', on_delete=None):
     """Retirer UN élément de la file : révoquer sa tâche en file, ce que l'app sait de lui
     (`on_delete`), son cache de progression, LIBÉRER ses fichiers, puis la ligne — le geste de
-    `batch_delete`, et celui de « tout effacer »."""
+    `batch_delete`, et celui de « tout effacer ». Son accord de libération part avec elle
+    (`process_control.withdraw_release_grant`)."""
+    from wama.common.utils.process_control import withdraw_release_grant
     from wama.common.utils.queue_duplication import release_card_files
+    withdraw_release_grant(item)
     task_id = getattr(item, 'task_id', '') or ''
     if task_id:
         try:

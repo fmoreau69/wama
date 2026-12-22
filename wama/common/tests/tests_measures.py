@@ -178,18 +178,24 @@ class BenchEntryTest(TestCase):
             self.assertEqual(1, evaluation.catch_up()['entered'])
         delay.assert_called_once()
 
-    def test_an_entry_is_posted_only_while_its_measured_duration_fits_before_the_deadline(self):
-        """Fabien, 2026-12-21: evaluations are led little by little, night after night, without
-        filling WAMA's calendar. A finished replay traces its duration, the set reads it, and the
-        night posts an entry only while that duration still fits before the campaign's deadline."""
+    def test_each_due_entry_is_declared_to_the_planner_with_its_measured_duration(self):
+        """Fabien, 2026-12-22: « la plage de temps des tests d'évaluation doit être gérée
+        automatiquement par le gestionnaire de l'ensemble des tests ». A finished replay traces its
+        duration, the set reads it, and each due entry declares it to the night planner
+        (`queued_work`) — with the night it is due since; nothing measured yet, no duration (the
+        planner gives it the median of the others)."""
         import time
-        from datetime import timedelta
 
         from django.utils import timezone
 
         from wama.model_manager.tasks import replay_bench_task
         key = self._set().key
-        self.assertIsNone(self._set().entry_seconds)
+        _model('test:up-new2', 'upscale', scale=4)
+        units = {u.id: u for u in evaluation.queued_work()}
+        unit = units[evaluation.work_id('test:up-new', key)]
+        self.assertIsNone(unit.minutes)
+        self.assertEqual(timezone.localdate(), unit.since)
+        self.assertFalse(unit.resumable)
         with mock.patch('wama.model_manager.services.bench.replay',
                         side_effect=lambda *a, **kw: time.sleep(0.15) or [
                             {'model': 'test:up-new', 'error': None}]):
@@ -198,25 +204,36 @@ class BenchEntryTest(TestCase):
                                                  key)['seconds'], 0)
         evaluation.note_entry('test:up-new', key, seconds=600)
         self.assertEqual(600.0, self._set().entry_seconds)
-        _model('test:up-new2', 'upscale', scale=4)
-        _model('test:up-new3', 'upscale', scale=4)
-        now = timezone.now()
-        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = evaluation.catch_up(deadline=now + timedelta(minutes=15), now=now)
-        self.assertEqual(delay.call_count, 1)
-        self.assertEqual((result['entered'], result['later']), (1, 1))
+        units = {u.id: u for u in evaluation.queued_work()}
+        # Posée, l'entrée n'est plus due ; l'autre modèle déclare la durée mesurée.
+        self.assertNotIn(evaluation.work_id('test:up-new', key), units)
+        self.assertEqual(10.0, units[evaluation.work_id('test:up-new2', key)].minutes)
 
-    def test_an_entry_of_unmeasured_duration_is_posted_once_a_night(self):
-        """Nothing measures the set's entry yet: one entry a night, the time it takes to measure."""
+    def test_a_planned_night_posts_only_the_entries_its_plan_placed(self):
+        """The campaign hands the scenario the entries the plan placed (`ctx['work']`): those alone
+        are posted, in the plan's order; the others are left to the next nights, and said."""
         from datetime import timedelta
 
         from django.utils import timezone
+
+        from wama.common.nightly_scenarios import _run_measures_catch_up
         _model('test:up-new2', 'upscale', scale=4)
-        now = timezone.now()
+        placed = evaluation.work_id('test:up-new2', self._set().key)
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
-            result = evaluation.catch_up(deadline=now + timedelta(hours=6), now=now)
-        self.assertEqual(delay.call_count, 1)
-        self.assertEqual((result['entered'], result['later']), (1, 1))
+            ok, detail = _run_measures_catch_up({'user': None, 'work': [placed],
+                                                 'deadline': timezone.now() + timedelta(hours=2)})
+        self.assertTrue(ok)
+        self.assertEqual(1, delay.call_count)
+        self.assertEqual('test:up-new2', delay.call_args.args[2])
+        self.assertIn('1 laissée(s) aux nuits suivantes', detail)
+
+    def test_a_night_bench_entry_resumes_from_one_night_to_the_next(self):
+        """Decision C8: a bench the night alone replays stops before the deadline and resumes the
+        next night — its entry is declared RESUMABLE, so the planner gives it what is left."""
+        from wama.model_manager.services import bench
+        with mock.patch.dict(bench.NIGHT_REPLAY, {'upscale': 'joué la nuit'}):
+            units = {u.id: u for u in evaluation.queued_work()}
+        self.assertTrue(units[evaluation.work_id('test:up-new', self._set().key)].resumable)
 
     def test_an_installed_model_enters_the_measures_at_once(self):
         """Decision of Fabien, 2026-12-19 (n° 4), restated on 2026-12-21: the install is one of the

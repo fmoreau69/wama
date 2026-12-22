@@ -17,9 +17,11 @@ pourrait simplement faire entrer le nouveau modèle dans le(s) lot(s) d'évaluat
 TROIS DÉCLENCHEURS, UNE BRIQUE (décision de Fabien du 2026-12-19, n° 4) : l'installation fait
 entrer le modèle AUSSITÔT (`queue_enrollment`), comme le bouton « Mesurer… » et l'outil de
 l'assistant ; dans un lot, son select est posé à la main (un tirage manuel, jamais « auto »). La
-nuit rattrape ce qui manque encore (`catch_up`) — une entrée en échec, un modèle installé avant —
-autant que le temps mesuré de chaque entrée tient avant l'échéance de sa campagne (`EntryBudget`,
-2026-12-21). Un modèle évalué ne se réévalue jamais : plus aucune case ne lui manque.
+nuit rattrape ce qui manque encore (`catch_up`) — une entrée en échec, un modèle installé avant :
+chaque entrée due est DÉCLARÉE au planificateur des tests (`queued_work`), avec sa durée mesurée et
+sa nuit d'échéance, et il lui donne sa place dans la nuit comme à un test (2026-12-22 ; jusque-là
+une admission à part, `EntryBudget`, et une part fixe de plage). Un modèle évalué ne se réévalue
+jamais : plus aucune case ne lui manque.
 
 Best-effort : une entrée manquée se dit, ne lève pas.
 """
@@ -151,52 +153,62 @@ def _enter_bench(model, eval_set: EvaluationSet, deadline=None) -> dict:
     return {'queued': True, 'task_id': getattr(result, 'id', '')}
 
 
-class EntryBudget:
-    """Le TEMPS que la nuit laisse aux entrées, après ses tests (2026-12-21, demande de Fabien :
-    « mener les évaluations petit à petit dans la durée », sans remplir le calendrier).
+#: Séparateur de l'identifiant d'une unité de travail (`work_id`) : ni une clé de modèle ni une clé
+#: d'ensemble ne le portent (les deux portent des deux-points).
+WORK_SEPARATOR = ' → '
 
-    Le rattrapage ferme la campagne (`Scenario.last`) : ce qu'il pose se joue ensuite, à la file,
-    jusqu'à l'échéance de la campagne (`nightly_plan.campaign_deadline`). Une entrée n'est admise
-    que si sa durée MESURÉE (`EvaluationSet.entry_seconds`) tient encore avant elle — la règle d'un
-    test de la campagne (« il ne part que s'il finit avant l'échéance », `WAMA_VERIFICATION §12.6`).
-    Une durée que rien ne mesure encore : `UNMEASURED_PER_NIGHT` entrée(s) par nuit, le temps
-    qu'elle se mesure. Un banc joué la nuit seulement (`night_only`) se borne lui-même par
-    l'échéance : il prend le reste de la nuit."""
 
-    def __init__(self, deadline, now=None):
-        from django.utils import timezone
-        self.left = (deadline - (now or timezone.now())).total_seconds()
-        self.unmeasured = UNMEASURED_PER_NIGHT
+def work_id(model_key: str, set_key: str) -> str:
+    """L'identifiant d'une ENTRÉE à poser — l'unité de travail que le rattrapage déclare au
+    planificateur des tests (`queued_work`) et qu'il reçoit, placée, de la campagne."""
+    return f'{model_key}{WORK_SEPARATOR}{set_key}'
 
-    def admit(self, eval_set: EvaluationSet) -> bool:
-        if eval_set.night_only:
-            return self.left > 0
+
+def queued_work(now=None) -> list:
+    """Les entrées DUES, une `nightly_plan.Work` chacune — ce que le rattrapage met en file, dit au
+    planificateur des tests (`Scenario.queued_work`), qui leur donne leur place dans la nuit comme
+    à un test (2026-12-22, Fabien : « la plage de temps des tests d'évaluation doit être gérée
+    automatiquement par le gestionnaire de l'ensemble des tests »).
+
+    Sa durée : la durée MESURÉE d'une entrée de l'ensemble (`EvaluationSet.entry_seconds`), sinon
+    rien — le planificateur prend alors la médiane des autres (`nightly_plan.queued_work`). Sa nuit
+    d'échéance : l'installation du modèle, ou la fin du délai de reprise d'une entrée en échec
+    (`ENTRY_RETRY_DAYS`). Un banc joué la nuit seulement (`night_only`) se REPREND d'une nuit à
+    l'autre : il prend ce qui reste (décision C8). Une case en attente (posée, ou en échec récent)
+    n'est pas due ; une case non rejouable non plus."""
+    from datetime import timedelta
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+    from wama.common.services.nightly_plan import Work
+    from wama.model_manager.models import AIModel
+    sets = {s.key: s for s in evaluation_sets()}
+    cells = [c for c in missing_cells(sets=list(sets.values()))
+             if c['replayable'] and not c['pending']]
+    models = {m.model_key: m for m in AIModel.objects.filter(
+        model_key__in={c['model'] for c in cells})}
+    today = timezone.localdate(now or timezone.now())
+    units = []
+    for cell in cells:
+        model, eval_set = models.get(cell['model']), sets[cell['set']]
+        since = timezone.localdate(model.created_at) if getattr(model, 'created_at', None) else today
+        entry = ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(eval_set.key)
+        failed_at = parse_datetime(str((entry or {}).get('at') or ''))
+        if failed_at is not None:
+            since = max(since, timezone.localdate(failed_at + timedelta(days=ENTRY_RETRY_DAYS)))
         seconds = eval_set.entry_seconds
-        if seconds is None:
-            if self.unmeasured <= 0 or self.left <= 0:
-                return False
-            self.unmeasured -= 1
-            return True
-        if seconds > self.left:
-            return False
-        self.left -= seconds
-        return True
-
-
-#: Entrées de durée NON mesurée admises par nuit (`EntryBudget`) : la première se mesure, la
-#: suivante est alors comptée comme les autres.
-UNMEASURED_PER_NIGHT = 1
+        units.append(Work(work_id(cell['model'], eval_set.key),
+                          None if seconds is None else seconds / 60.0, min(since, today),
+                          resumable=bool(eval_set.night_only)))
+    return units
 
 
 def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
-           sets: Optional[List[EvaluationSet]] = None, deadline=None,
-           time_budget: Optional[EntryBudget] = None) -> dict:
+           sets: Optional[List[EvaluationSet]] = None, deadline=None) -> dict:
     """Fait ENTRER `model_key` dans chaque ensemble de sa tâche qui ne l'a pas encore mesuré.
     Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste ;
-    `limit` : au plus autant d'entrées (le budget d'une nuit), 0 = toutes ; `deadline` : l'échéance
-    de la campagne de nuit — sans elle, un banc joué la nuit seulement (`night_only`) est laissé à
-    la nuit, et dit (`at_night`) ; `time_budget` : le temps de la nuit (`EntryBudget`) — une entrée
-    qui n'y tient pas est laissée à la nuit suivante (`later`)."""
+    `limit` : au plus autant d'entrées, 0 = toutes ; `deadline` : l'échéance de la campagne de
+    nuit — sans elle, un banc joué la nuit seulement (`night_only`) est laissé à la nuit, et dit
+    (`at_night`)."""
     from wama.model_manager.models import AIModel
     model = AIModel.objects.filter(model_key=model_key).first()
     if model is None:
@@ -224,10 +236,6 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
         if dry_run:
             entered.append({'set': s.key, 'label': s.label, 'dry_run': True})
             continue
-        if time_budget is not None and not time_budget.admit(s):
-            skipped.append({'set': s.key, 'label': s.label, 'later': True,
-                            'reason': "ne tient plus avant l'échéance de la nuit"})
-            continue
         try:
             outcome = (_enter_lot(model, s) if s.runner == LOTS
                        else _enter_bench(model, s, deadline))
@@ -240,41 +248,53 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
     return {'model': model_key, 'task': model_task(model), 'entered': entered, 'skipped': skipped}
 
 
-#: Entrées posées au plus par NUIT (`catch_up`), en plus du temps (`EntryBudget`) : un plafond de
-#: sûreté — un modèle de transcription entre dans une vingtaine de lots de réunions ; la première
-#: nuit en aurait posé environ 150 (mesuré le 2026-12-19).
+#: Entrées posées au plus par un rattrapage lancé HORS d'une nuit planifiée (`catch_up` sans
+#: `work`, à la main) : un plafond de sûreté — un modèle de transcription entre dans une vingtaine
+#: de lots de réunions ; la première nuit en aurait posé environ 150 (mesuré le 2026-12-19). Une
+#: nuit planifiée pose ce que le plan a placé (`work`) : c'est son temps qui borne.
 NIGHTLY_ENTRIES = 20
 
 
-def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, now=None) -> dict:
-    """Le RATTRAPAGE d'une nuit : fait entrer les modèles locaux installés dans les ensembles
-    rejouables où ils manquent, dans un ordre stable (clé de modèle), au plus `budget` entrées et,
-    avec une échéance, au plus le TEMPS qu'elle laisse (`EntryBudget`). Les nuits suivantes
-    reprennent où celle-ci s'arrête : une card posée compte déjà pour son lot. `deadline` :
-    l'échéance de la campagne (`nightly_tests.run_all`) — elle borne les passages, et ouvre ceux
-    qui ne se jouent que la nuit (`EvaluationSet.night_only`).
-    Rend `{entered, models, errors, not_replayable, failed, left, later}`."""
+def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, work=None) -> dict:
+    """Le RATTRAPAGE : fait entrer les modèles locaux installés dans les ensembles rejouables où ils
+    manquent. `work` : les entrées que le planificateur des tests a placées cette nuit
+    (`queued_work`, reçues de la campagne, `ctx['work']`) — elles seules sont posées, dans l'ordre
+    du plan ; sans plan, un ordre stable (clé de modèle), au plus `budget` entrées, les bancs joués
+    la nuit seulement en dernier. `deadline` : l'échéance de la campagne — elle borne les passages,
+    et ouvre ceux qui ne se jouent que la nuit (`EvaluationSet.night_only`).
+    Rend `{entered, models, errors, not_replayable, failed, left, later}` ; `later` : les entrées
+    dues que le plan n'a pas placées, laissées aux nuits suivantes."""
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
     open_cells = [c for c in cells if c['replayable'] and not c['pending']]
-    keys = sorted({c['model'] for c in open_cells})
-    time_budget = EntryBudget(deadline, now) if deadline is not None else None
-    entered, later, errors, touched = 0, 0, [], []
-    # Les ensembles joués la nuit seulement (`night_only`, le banc du code) en DERNIER : un passage y
-    # tient le worker GPU jusqu'à l'échéance, et les passages courts mis en file après lui partiraient
-    # trop tard, reportés nuit après nuit (revérification du 2026-12-21).
-    for group in ([s for s in sets if not s.night_only], [s for s in sets if s.night_only]):
-        for key in keys:
-            if entered >= budget or not group:
-                break
-            result = enroll(key, limit=budget - entered, sets=group, deadline=deadline,
-                            time_budget=time_budget)
-            if result.get('entered'):
-                touched.append(key)
-            entered += len(result.get('entered') or [])
-            later += sum(1 for s in result.get('skipped') or [] if s.get('later'))
-            errors += [f"{key} → {s['label']} : {s['error']}"
-                       for s in result.get('skipped') or [] if s.get('error')]
+    entered, errors, touched = 0, [], []
+
+    def enter(key, group, limit=0):
+        nonlocal entered, errors
+        result = enroll(key, limit=limit, sets=group, deadline=deadline)
+        if result.get('entered'):
+            touched.append(key)
+        entered += len(result.get('entered') or [])
+        errors += [f"{key}{WORK_SEPARATOR}{s['label']} : {s['error']}"
+                   for s in result.get('skipped') or [] if s.get('error')]
+
+    if work is not None:
+        by_key = {s.key: s for s in sets}
+        for unit in work:
+            key, _sep, set_key = str(unit).partition(WORK_SEPARATOR)
+            if set_key in by_key:
+                enter(key, [by_key[set_key]])
+        later = max(len(open_cells) - len(work), 0)
+    else:
+        keys = sorted({c['model'] for c in open_cells})
+        # Les ensembles joués la nuit seulement (`night_only`, le banc du code) en DERNIER : un
+        # passage y tient le worker GPU jusqu'à l'échéance (revérification du 2026-12-21).
+        for group in ([s for s in sets if not s.night_only], [s for s in sets if s.night_only]):
+            for key in keys:
+                if entered >= budget or not group:
+                    break
+                enter(key, group, budget - entered)
+        later = 0
     touched = list(dict.fromkeys(touched))
     return {'entered': entered, 'models': touched, 'errors': errors,
             'not_replayable': sorted({c['label'] for c in cells if not c['replayable']}),
