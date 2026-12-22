@@ -2527,6 +2527,14 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
   sa durée MESURÉE tient encore avant l'échéance (`model_evaluation.EntryBudget` — la règle d'un test du
   §12.6). L'installation, elle, fait entrer le modèle aussitôt (décision du 2026-12-19, rétablie le
   2026-12-21 au soir après un écart de session) : la nuit ne rattrape que ce qui manque encore.
+  ⚠ Corrigé le 2026-12-22 (la nuit du 22 n'a rien mesuré : les autres scénarios avaient pris tout le
+  temps) — « le temps qui reste » ne suffisait pas : le rattrapage déclare une PART réservée
+  (`Scenario.reserved_minutes`, `MEASURES_NIGHT_MINUTES`, valeur à confirmer par Fabien), que les
+  scénarios placés avant lui ne consomment pas (§12.6), et il est placé chaque nuit. Ce n'est pas une
+  criticité au sens de la table ci-dessus (ce que coûte un défaut non vu) : `criticality='critical'`
+  y sert à le PLACER chaque nuit — tant que `TESTS_INTERVAL['critical']` vaut 1. ⏳ La réserve est
+  fixe, même un soir où il ne reste rien à mesurer ; la rendre conditionnelle (l'`EntryBudget` sait
+  s'il reste des entrées) est à décider.
   ⏳ la campagne et ce qui reste à mesurer dans la supervision (T4).
 - **Reste de T2** : le facteur « risque du jour » (code changé depuis le dernier passage) ; le
   découpage de la suite du commun par criticité ; le coût du registre au départ de la campagne

@@ -1033,9 +1033,10 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     (b) tient seul, pas maintenant → `AWAITING_RESOURCES`, re-livraison dans
         `DIFFEREMENT_DELAI_S`, SANS plafond ; la card dit qui tient quoi (`holders_summary`).
     (c) l'utilisateur a ACCORDÉ la libération de toute la carte (`grant_release`, bouton de la
-        card) → demande aux tenants (`obtain_vram`), et l'item part dès que la sonde le permet ;
-        l'accord vaut jusqu'au départ de l'item, à travers ses tentatives (2026-12-22), puis se
-        retire. Jamais de déchargement d'office.
+        card) → une fois les tâches des autres process finies (`gpu_is_busy`), demande aux tenants
+        (`obtain_vram`), et l'item part dès que la sonde le permet ; l'accord vaut jusqu'au départ
+        de l'item, à travers ses tentatives (2026-12-22), puis se retire — un refus (a) le retire
+        aussi. Jamais de déchargement d'office.
 
     ⚠ Pourquoi pas `wait_for_free_vram()` ici : elle DORT dans la tâche, donc elle immobilise
     un worker Celery — N items en attente = N workers bloqués. On rend le worker : l'attente
@@ -1069,6 +1070,7 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         return False
 
     if gov.fits_alone(besoin_gb) is False:
+        gov.revoke_grant(app_id, item_id)     # l'item ne partira pas : son accord non plus
         msg = _never_fits_message(besoin_gb)
         champs = {'status': 'FAILURE'}
         if _has_field(model, error_field):
@@ -1082,16 +1084,24 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
 
     grant = gov.release_granted(app_id, item_id)
     if grant and _grant_honoured(grant, item):
-        ctx.console(f"Libération de la carte accordée : {besoin_gb:.1f} Go requis, "
-                    f"{libre:.1f} libres — demande envoyée aux services…", level='info')
-        ok, libre = gov.obtain_vram(besoin_gb, requester=gov.tenant_id(),
-                                    reason=f"{app_id} #{item_id}", console=ctx.console)
-        if ok:
-            gov.revoke_grant(app_id, item_id)
-            return False
-        # La libération n'a pas suffi (un service finit sa tâche) : l'accord RESTE, la tentative
-        # suivante redemande (2026-12-22, Fabien : « l'utilisateur accepte d'attendre la fin des
-        # tâches précédentes »). Il était retiré ici, et la card retombait dans l'attente simple.
+        # L'accord attend la fin des tâches en cours (2026-12-22, Fabien : « l'utilisateur accepte
+        # d'attendre la fin des tâches précédentes pour un déchargement complet ») : tant qu'un autre
+        # process travaille (`gpu_is_busy`), l'item attend SANS demander — une demande à chaque
+        # tentative déchargerait puis rechargerait le service de voix toutes les 45 s, garderait le
+        # worker endormi et l'assistant muet (relu à contexte neuf). Puis UNE demande, close dès que
+        # chacun a répondu (`stop_once_answered`). L'accord reste jusqu'au départ de l'item.
+        if gov.gpu_is_busy(exclude_tenant=gov.tenant_id()):
+            ctx.console("Libération de la carte accordée : elle partira quand les tâches en cours "
+                        "auront fini.", level='info')
+        else:
+            ctx.console(f"Libération de la carte accordée : {besoin_gb:.1f} Go requis, "
+                        f"{libre:.1f} libres — demande envoyée aux services…", level='info')
+            ok, libre = gov.obtain_vram(besoin_gb, requester=gov.tenant_id(),
+                                        reason=f"{app_id} #{item_id}", console=ctx.console,
+                                        stop_once_answered=True)
+            if ok:
+                gov.revoke_grant(app_id, item_id)
+                return False
 
     who = gov.holders_summary()
     msg = (f"En attente de ressources : {libre:.1f} Go libres, {besoin_gb:.1f} Go requis"

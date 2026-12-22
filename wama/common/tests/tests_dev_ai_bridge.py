@@ -1150,17 +1150,23 @@ class RoleGpuGuardTest(SimpleTestCase):
         cls.role_utils = _charger('role_utils')
 
     def _guard(self, *, safe=True, need=12.0, free=20.0, wait=(True, 20.0), resident=0.0,
-               ceiling=20.6, obtained=(True, 30.0), **kw):
+               ceiling=20.6, obtained=(True, 30.0), busy=(), **kw):
         from unittest.mock import patch
         self.logs = []
+        busy = iter(busy)
         with patch(f'{self.GOV}.gpu_safe_mode', return_value=safe), \
+                patch(f'{self.GOV}.gpu_is_busy', side_effect=lambda **_: next(busy, False)), \
+                patch('time.sleep') as self.slept, \
                 patch(f'{self.GOV}.effective_free_gb', return_value=free) as probe, \
                 patch(f'{self.GOV}.wait_for_free_vram', return_value=wait) as waiting, \
                 patch(f'{self.GOV}.obtain_vram', return_value=obtained) as obtain, \
                 patch(f'{self.GOV}.served_resident_gb', return_value=resident), \
                 patch(f'{self.GOV}.card_ceiling_gb', return_value=ceiling), \
                 patch(f'{self.GOV}.holders_summary', return_value='résidents : x (9 Go)'), \
-                patch('wama.common.utils.auto_model.vram_needed_gb', return_value=need) as needed:
+                patch('wama.common.utils.auto_model.vram_needed_gb', return_value=need), \
+                patch('wama.common.utils.task_skeleton.model_vram_need',
+                      return_value=None if need is None or need <= resident
+                      else need - resident) as needed:
             self.result = self.role_utils.local_llm_guard(kw.pop('provider', 'ollama'),
                                                           'big:8b', log=self.logs.append, **kw)
         return probe, waiting, obtain, needed
@@ -1187,11 +1193,13 @@ class RoleGpuGuardTest(SimpleTestCase):
 
     def test_a_model_ollama_already_holds_neither_waits_nor_releases(self):
         """Une libération déchargerait le modèle lui-même (`release_ollama_host`), puis le
-        rechargerait : le modèle déjà chargé, même en partie, part tel quel."""
-        probe, waiting, obtain, _ = self._guard(free=1.0, need=23.0, resident=18.0)
-        for call in (probe, waiting, obtain):
-            call.assert_not_called()
-        self.assertTrue(any('déjà chargé' in m for m in self.logs), self.logs)
+        rechargerait : le modèle déjà chargé, en entier (« rien à attendre » du squelette) ou EN
+        PARTIE (le reste au processeur), part tel quel."""
+        for resident in (23.0, 18.0):
+            probe, waiting, obtain, _ = self._guard(free=1.0, need=23.0, resident=resident)
+            for call in (probe, waiting, obtain):
+                call.assert_not_called()
+            self.assertTrue(any('déjà chargé' in m for m in self.logs), self.logs)
 
     def test_in_safe_mode_the_role_waits_for_the_need_read_in_the_catalogue(self):
         _, waiting, obtain, needed = self._guard()
@@ -1222,10 +1230,26 @@ class RoleGpuGuardTest(SimpleTestCase):
         obtain.assert_called_once()
         self.assertEqual(self.role_utils.DEVELOPMENT_RELEASE, obtain.call_args.kwargs['reason'])
         self.assertEqual(12.0, obtain.call_args.args[0])
-        self.assertEqual(300.0, obtain.call_args.kwargs['timeout_s'],
-                         "l'attente des tâches en cours est bornée par --wait-max")
-        self.assertTrue(obtain.call_args.kwargs['stop_when_nothing_left'])
+        self.assertTrue(obtain.call_args.kwargs['stop_once_answered'])
         waiting.assert_not_called()
+
+    def test_a_development_task_waits_for_the_running_tasks_before_asking(self):
+        """Relu à contexte neuf le 2026-12-22 — la demande, vivante pendant toute l'attente, rendait
+        l'assistant muet jusqu'à `--wait-max` (1800 s au banc du code). La garde attend d'abord, sans
+        rien demander, que les autres process aient fini (`gpu_is_busy`), comme l'accord d'une card ;
+        `--force` ne les attend pas."""
+        _, _, obtain, _ = self._guard(safe=False, free=4.0, busy=(True, True, True, False))
+        obtain.assert_called_once()
+        self.assertTrue(self.slept.called, 'attendu sans demander')
+        _, _, obtain, _ = self._guard(safe=False, free=4.0, busy=(True,) * 5, force=True)
+        obtain.assert_called_once()
+        self.slept.assert_not_called()
+
+    def test_in_safe_mode_a_model_the_emptied_card_cannot_hold_waits_for_the_ceiling_only(self):
+        """Attendre le besoin entier d'un modèle que la carte vidée ne tiendra jamais finissait en
+        refus certain, après avoir fait tout décharger (relu à contexte neuf, 2026-12-22)."""
+        _, waiting, _, _ = self._guard(free=8.0, need=23.0, obtained=(False, 19.9))
+        self.assertEqual(20.6, waiting.call_args.args[0])
 
     def test_consent_is_not_used_when_the_model_already_fits(self):
         _, _, obtain, _ = self._guard(safe=False, free=20.0, release_reason='audit')

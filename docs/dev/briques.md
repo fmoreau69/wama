@@ -217,7 +217,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `release_acks(request_id: str) -> dict`
   - `close_release_request(request_id: str) -> None` — Le requérant a ce qu'il voulait (ou renonce) : la demande disparaît, et les tenants qui
   - `release_ollama_host() -> int` — Décharge les modèles de l'Ollama HÔTE que le registre tient résidents (`keep_alive: 0`,
-  - `obtain_vram(needed_gb: float, requester: str, *, reason: str='', timeout_s: float=120.0, poll_s: float=2.0, console=None, stop_when_nothing_left: bool=False) -…` — Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
+  - `obtain_vram(needed_gb: float, requester: str, *, reason: str='', timeout_s: float=120.0, poll_s: float=2.0, console=None, stop_once_answered: bool=False) -> tu…` — Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
   - `release_in_progress() -> bool` — Une libération est en cours (au moins une demande vivante). L'assistant le lit pour rester
   - `unload_resident(model_key: str, *, timeout_s: float=15.0, poll_s: float=0.5) -> tuple[bool, str]` — Décharge un modèle RÉSIDENT, où qu'il vive → `(déchargé, ce qu'il faut dire à l'utilisateur)`.
   - `holders_summary(limit: int=4) -> str` — Une phrase pour l'utilisateur : QUI tient QUOI — modèles résidents (Go) et tâches en cours.

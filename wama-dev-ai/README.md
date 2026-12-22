@@ -66,15 +66,17 @@ D'USAGE d'un rôle ».
 (`WAMA_GPU_SAFE_MODE`) réduit la SUPERPOSITION de charges, il n'interdit pas de charger. La garde
 attend donc la VRAM que le CATALOGUE dit nécessaire (`wait_for_free_vram`, pas d'empilement) et
 pose `keep_alive='0'` (déchargement sitôt la réponse rendue). `--force` saute l'attente, jamais
-le keep_alive ; `--wait-max` la borne. Hors mode dépannage, rien n'est mesuré ni attendu. Un
-fournisseur distant ne charge rien sur ce GPU : aucune garde. Un refus en bloc rendrait l'agent
+le keep_alive ; `--wait-max` la borne, et le mode dépannage n'attend jamais plus que ce que la carte
+vidée peut offrir (`card_ceiling_gb`). Hors mode dépannage, la garde ne mesure que pour libérer la
+carte (ci-dessous). Un fournisseur distant ne charge rien sur ce GPU : aucune garde. Un refus en bloc rendrait l'agent
 inutilisable pendant tout le mode dépannage, et l'ignorer a crashé l'hôte deux fois le 2026-09-02.
 
 **Une tâche de développement porte l'accord de libérer la carte** (`role_utils.DEVELOPMENT_RELEASE`,
 décision de Fabien du 2026-12-22 : « ça me va comme pour Qwen4 en tâche de développement »). Quand
-le modèle local tiré ne tient pas dans le libre, la garde demande aux services de se décharger par
-le canal du gouverneur (`obtain_vram`) et attend, au plus `--wait-max`, qu'ils finissent leur tâche
-en cours ; un modèle que la carte vidée ne tiendrait pas (qwen4, Muse Glimmer 1.5) demande ce qui se
+le modèle local tiré ne tient pas dans le libre, la garde attend d'abord, au plus `--wait-max`, que
+les tâches des autres process finissent (`gpu_is_busy`, sans rien demander : une demande vivante rend
+l'assistant muet), puis demande aux services de se décharger par le canal du gouverneur
+(`obtain_vram`, close dès que chacun a répondu) — la règle de l'accord d'une card ; un modèle que la carte vidée ne tiendrait pas (qwen4, Muse Glimmer 1.5) demande ce qui se
 libère au mieux, et Ollama passe le reste au processeur. Un modèle qu'Ollama tient déjà ne fait rien
 décharger. Jusque-là seul l'audit libérait la carte, sur l'option `--free-vram` (retirée,
 `REMOVAL_LEDGER R314`) ; l'assistant, lui, ne décharge jamais rien pour un tour (il tire un modèle

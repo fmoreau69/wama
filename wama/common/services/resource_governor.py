@@ -1785,7 +1785,7 @@ def release_ollama_host() -> int:
 
 def obtain_vram(needed_gb: float, requester: str, *, reason: str = '',
                 timeout_s: float = 120.0, poll_s: float = 2.0, console=None,
-                stop_when_nothing_left: bool = False) -> tuple[bool, float]:
+                stop_once_answered: bool = False) -> tuple[bool, float]:
     """Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
     rend la mémoire en secondes, pas en minutes — au-delà, quelque chose ne libère pas et on le
     dit). Rend (obtenu, libre mesuré). La demande est close dans tous les cas.
@@ -1794,12 +1794,14 @@ def obtain_vram(needed_gb: float, requester: str, *, reason: str = '',
     (`release_ollama_host`, 2026-11-02) — il restait jusque-là sur la carte, et la demande
     expirait au bout de `timeout_s` quand il était le détenteur qui manquait.
 
-    `stop_when_nothing_left` : l'attente s'arrête AVANT `timeout_s` quand il ne reste plus rien à
-    libérer — aucune ligne du registre tenue par un autre process, aucune tâche d'un autre process
-    en cours —, deux sondes de suite (le pilote rend la mémoire en une seconde ou deux) : le reste
-    de la carte est ce qu'aucune libération ne rend (`card_ceiling_gb`). Pour qui demande toute la
-    carte vidée (une tâche de développement, 2026-12-22). Une card ne s'en sert pas : son besoin
-    tient seul (`fits_alone`), et un détenteur hors registre peut encore rendre sa place."""
+    `stop_once_answered` (2026-12-22) : l'attente s'arrête AVANT `timeout_s` quand plus rien n'est à
+    obtenir MAINTENANT — chaque process qui écoute et tient une ligne a répondu (déchargé, ou occupé :
+    il gardera ses modèles jusqu'à la fin de sa tâche) —, deux sondes de suite (le pilote rend la
+    mémoire en une seconde ou deux). Une ligne d'un process qui n'écoute pas (repli de la voix dans
+    gunicorn, sous-processus) ne fait pas attendre : elle ne répondra jamais. Le requérant qui veut
+    attendre la fin d'une tâche REDEMANDE plus tard (la card à sa tentative suivante, une tâche de
+    développement après `DIFFEREMENT_DELAI_S`) : la demande ne vit que le temps d'obtenir — c'est
+    elle qui rend l'assistant muet (`release_in_progress`)."""
     import time
     request_id = request_release(needed_gb, requester, reason)
     if request_id is None:
@@ -1812,10 +1814,12 @@ def obtain_vram(needed_gb: float, requester: str, *, reason: str = '',
             libre = effective_free_gb()
             if libre >= needed_gb:
                 return True, libre
-            if stop_when_nothing_left and _nothing_left_to_free(requester):
+            if stop_once_answered and _all_holders_answered(requester, request_id):
                 if settled:
+                    busy = sorted(t for t, a in release_acks(request_id).items() if a.get('busy'))
                     msg = (f"[ResourceGovernor] {libre:.1f} Go libres ({needed_gb:.1f} demandés) : "
-                           "plus rien à libérer, le reste est tenu hors des modèles")
+                           + (f"occupés jusqu'à la fin de leur tâche : {busy}" if busy else
+                              "plus rien à libérer, le reste est tenu hors des modèles"))
                     logger.info(msg)
                     if console:
                         try:
@@ -1844,13 +1848,32 @@ def obtain_vram(needed_gb: float, requester: str, *, reason: str = '',
         close_release_request(request_id)
 
 
-def _nothing_left_to_free(requester: str) -> bool:
-    """Plus aucun autre process ne tient de ligne au registre ni de tâche en cours : une demande de
-    libération n'a plus rien à obtenir (`obtain_vram`). Les lignes sans process (l'Ollama hôte) ne
-    comptent pas : c'est le requérant qui les décharge (`release_ollama_host`)."""
-    if any(tenant_of_owner(owner) not in (None, requester) for owner in reservations()):
-        return False
-    return not any(str(task.get('tenant') or '') not in ('', requester) for task in running_tasks())
+def _listening_tenants() -> set[str] | None:
+    """Les pids des process qui ÉCOUTENT les demandes de libération (ils se nomment au démarrage de
+    leur écoute, `start_release_listener` → `_name_tenant`) ; None si le registre ne se lit pas."""
+    client = _redis()
+    if client is None:
+        return None
+    try:
+        return {(v.decode() if isinstance(v, bytes) else str(v))
+                for v in (client.hgetall(_TENANTS_KEY) or {}).values()}
+    except Exception:
+        return None
+
+
+def _all_holders_answered(requester: str, request_id: str) -> bool:
+    """Chaque autre process qui tient une ligne au registre ET écoute a répondu à la demande : une
+    libération n'a plus rien à obtenir maintenant (`obtain_vram(stop_once_answered=True)`). Les lignes
+    sans process (l'Ollama hôte) sont au requérant (`release_ollama_host`) ; celles d'un process qui
+    n'écoute pas ne répondront jamais. Registre illisible : tous écoutent (on attend)."""
+    listening, acks = _listening_tenants(), release_acks(request_id)
+    for owner in reservations():
+        tenant = tenant_of_owner(owner)
+        if tenant in (None, requester) or tenant in acks:
+            continue
+        if listening is None or tenant in listening:
+            return False
+    return True
 
 
 def release_in_progress() -> bool:
@@ -2042,18 +2065,34 @@ class Tenant:
         return sum(1 for key in keys if self._unload_model(key))
 
 
-def _serve_targeted(tenant: Tenant, request_id: str, keys: list, me: str) -> int:
+def _at_work(tenant: Tenant, me: str) -> bool:
+    """Ce tenant est-il au travail ? Ce qu'il DÉCLARE (`is_busy`, le verrou du service de voix), son
+    dernier usage (`busy_tenants`), ou une tâche que le squelette a posée à son nom (`running_tasks`)
+    — le worker `solo` n'est jamais « occupé » de lui-même. Une seule lecture pour les demandes
+    ciblées ET complètes : la complète ne lisait que `is_busy` (relu à contexte neuf le 2026-12-22),
+    et le worker se serait déchargé sous sa tâche en cours."""
+    return (tenant.is_busy() or me in busy_tenants()
+            or any(str(task.get('tenant')) == me for task in running_tasks()))
+
+
+def _say_busy(request_id: str, me: str, ack) -> None:
+    """Acquitte « occupé » — une fois : une demande reprise à chaque passage (2026-12-22) ne réécrit
+    pas toutes les 3 s un acquittement inchangé (`acknowledge_release` relit puis réécrit le
+    dictionnaire de la demande : moins on l'écrit, moins un acquittement voisin se perd)."""
+    if not (ack and ack.get('busy')):
+        acknowledge_release(request_id, me, busy=True)
+
+
+def _serve_targeted(tenant: Tenant, request_id: str, keys: list, me: str, ack=None) -> int:
     """Une demande CIBLÉE : seul celui qui TIENT le modèle répond, et une tâche en cours le garde —
-    décharger sous elle la ferait échouer. Le worker `solo` n'est jamais « occupé » de lui-même : sa
-    tâche se lit au registre (`running_tasks`), son dernier usage à `busy_tenants`."""
+    décharger sous elle la ferait échouer (`_at_work`)."""
     mine = {key for owner in reservations() if tenant_of_owner(owner) == me
             for key in model_keys_of(owner)}
     held = [key for key in keys if key in mine]
     if not held:
         return 0
-    if (tenant.is_busy() or me in busy_tenants()
-            or any(str(task.get('tenant')) == me for task in running_tasks())):
-        acknowledge_release(request_id, me, busy=True)
+    if _at_work(tenant, me):
+        _say_busy(request_id, me, ack)
         return 0
     try:
         freed = tenant.unload_models(held)
@@ -2084,10 +2123,10 @@ def serve_release_requests(tenant: Tenant) -> int:
         if ack is not None and not ack.get('busy'):
             continue
         if line.get('models'):
-            freed_total += _serve_targeted(tenant, request_id, line['models'], me)
+            freed_total += _serve_targeted(tenant, request_id, line['models'], me, ack)
             continue
-        if tenant.is_busy():
-            acknowledge_release(request_id, me, busy=True)
+        if _at_work(tenant, me):
+            _say_busy(request_id, me, ack)
             continue
         try:
             freed = tenant.unload()

@@ -909,9 +909,24 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       dans l'attente simple : il vaut jusqu'au départ de l'item ; ③ les tâches de DÉVELOPPEMENT
       portent l'accord (`role_utils.DEVELOPMENT_RELEASE`, R314) — l'assistant, jamais. Gardes :
       `tests_vram_governance`, `tests_vram_wait.ThreeCasesTest`, `tests_dev_ai_bridge.RoleGpuGuardTest`.
+      *Relu à contexte neuf le même jour* — quatre reprises : une demande COMPLÈTE ne lisait que ce
+      que le tenant déclare (`is_busy`), jamais faux pour un worker : il se serait déchargé sous sa
+      propre tâche ; les deux chemins lisent désormais la même chose (`_at_work` : déclaré, dernier
+      usage, tâche posée par le squelette). L'accord n'envoie plus de demande à chaque tentative (le
+      service de voix se déchargeait et se rechargeait toutes les 45 s, le worker dormait 120 s,
+      l'assistant restait muet) : la card et la tâche de développement ATTENDENT sans rien demander
+      que les tâches des autres process finissent (`gpu_is_busy`), puis UNE demande, close dès que
+      chaque process qui tient une ligne et ÉCOUTE a répondu (`obtain_vram(stop_once_answered)`) —
+      une ligne d'un process qui n'écoute pas ne fait plus attendre. Le mode dépannage d'un rôle
+      attend au plus ce que la carte vidée offre (`card_ceiling_gb`), une fois `--wait-max`, pas
+      deux. Un refus « ne tiendra jamais » retire l'accord.
       ⏳ À trancher : une card ANNULÉE pendant qu'elle attend avec un accord le garde (24 h) — une
       relance dans la journée libère la carte sans nouvel accord (le cas existait déjà avant une
-      première tentative). ⏳ **Ce que « Libérer la carte » ne rend pas** (mesuré le même jour,
+      première tentative). ⏳ Une card dont le modèle est servi par l'Ollama hôte et déjà chargé EN
+      PARTIE (débordé sur le processeur) garde un besoin net (`model_vram_need`) : avec un accord, la
+      libération décharge ce modèle même (`obtain_vram` → `release_ollama_host`) avant qu'il se
+      recharge — la garde des rôles l'écarte (`local_llm_guard`), le squelette pas encore.
+      ⏳ **Ce que « Libérer la carte » ne rend pas** (mesuré le même jour,
       compteurs « GPU Process Memory » de Windows) : sur 2,95 Go tenus sans ligne au registre, le
       bureau Windows en tenait ~0,65 ; le reste est à WAMA — le CONTEXTE CUDA de chaque processus qui
       pose le plafond au démarrage (`configure_cuda_process`, `set_per_process_memory_fraction`),

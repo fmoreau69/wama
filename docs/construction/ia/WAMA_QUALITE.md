@@ -3761,11 +3761,15 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     Muse Glimmer 1.5, installé la veille, sans aucune entrée ; le plan des quatre nuits suivantes le
     reportait encore une nuit sur deux. Et placé, il passait en dernier dans une plage pleine : son
     `EntryBudget` n'avait plus rien à admettre. Corrigé (« oui, fais les trois corrections ») : il est
-    **critique** (joué chaque nuit) et RÉSERVE une part de la plage (`Scenario.reserved_minutes`, compté
+    **critique** (joué chaque nuit tant que le réglage d'instance `TESTS_INTERVAL['critical']` vaut 1)
+    et RÉSERVE une part de la plage (`Scenario.reserved_minutes`, compté
     par `plan_nights` et laissé libre par `run_all` aux scénarios d'avant —
     `nightly_scenarios.MEASURES_NIGHT_MINUTES` = **20 min, valeur à confirmer par Fabien**). Gardes :
     `tests_nightly_modes.PlacementTest` (déclaration, réserve au plan et à la campagne ; contre-épreuves
-    rouges).
+    rouges). ⏳ Relu à neuf le même jour : la réserve est FIXE, même un soir où il ne reste rien à
+    mesurer (40 % de la plage de semaine) — la rendre conditionnelle est à décider ; et seuls les
+    scénarios NON critiques la respectent, un critique joué avant le rattrapage peut la consommer
+    (le plan le signale, `over_budget`).
   - **Ce que l'alignement laisse, consigné** : les ENTRÉES DE LOT (cards du transcriber) mises en file
     par la nuit partent dans la file de leur app, sans échéance — rien ne les arrête au matin ; le
     palier du demandeur et « céder la place » (`WAMA_VERIFICATION §12.7`, T3) ne sont pas construits,

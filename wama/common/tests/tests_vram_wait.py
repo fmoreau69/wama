@@ -144,6 +144,30 @@ class ThreeCasesTest(_Base):
         obtain.assert_called_once()
         self.assertIsNone(gov.release_granted('synthesizer', self.item.pk))
 
+    def test_a_grant_waits_for_the_running_tasks_without_asking_then_asks_once(self):
+        """Relu à contexte neuf le 2026-12-22 — redemander à chaque tentative déchargeait et
+        rechargeait le service de voix toutes les 45 s, endormait le worker et rendait l'assistant
+        muet tant que la demande vivait. L'item attend sans rien demander que la tâche de l'autre
+        process finisse, puis UNE demande, close dès que chacun a répondu."""
+        gov.grant_release('synthesizer', self.item.pk, user_id=self.user.pk)
+        with mock.patch.object(gov, 'tenant_id', return_value='9'):
+            token = gov.task_started('imager', 4, 18.0)
+        with mock.patch.object(gov, 'obtain_vram') as obtain:
+            with self.assertRaises(_Retry):
+                self._defer(20.0)
+        obtain.assert_not_called()
+        self.assertEqual(self._status(), 'AWAITING_RESOURCES')
+        self.assertIsNotNone(gov.release_granted('synthesizer', self.item.pk))
+        gov.task_finished(token)
+        with mock.patch.object(gov, 'obtain_vram', return_value=(True, 22.0)) as obtain:
+            self.assertFalse(self._defer(20.0))
+        self.assertTrue(obtain.call_args.kwargs['stop_once_answered'])
+
+    def test_a_grant_for_what_never_fits_is_withdrawn_with_the_refusal(self):
+        gov.grant_release('synthesizer', self.item.pk, user_id=self.user.pk)
+        self.assertTrue(self._defer(32.5))
+        self.assertIsNone(gov.release_granted('synthesizer', self.item.pk))
+
 
 class OffloadingEngineNeedTest(TestCase):
     """Le besoin dérivé du modèle est le pic de la stratégie que son moteur SAIT appliquer

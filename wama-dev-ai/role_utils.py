@@ -1518,17 +1518,20 @@ def local_llm_guard(provider, model, *, force=False, wait_max=300.0,
     `release_reason` : l'ACCORD de libérer la carte (règle du gouverneur, B1 — jamais de
     déchargement d'office). Une tâche de développement le porte (`DEVELOPMENT_RELEASE`, décision
     du 2026-12-22 ; jusque-là seul l'audit le passait, sur `--free-vram`) : quand le modèle ne tient
-    pas dans le libre, la garde le transmet par le canal commun (`obtain_vram`) et ATTEND, au plus
-    `wait_max`, que les services se déchargent — un service au travail garde son modèle jusqu'à la
-    fin de sa tâche, puis se décharge (`resource_governor.serve_release_requests`). Un modèle que la
-    carte vidée ne tiendrait pas (qwen4) : la garde demande ce qu'elle peut libérer au mieux
-    (`card_ceiling_gb`), et Ollama passe le reste au processeur — c'est dit.
+    pas dans le libre, la garde ATTEND, au plus `wait_max`, que les tâches des autres process
+    finissent (`gpu_is_busy`, sans rien demander), puis transmet l'accord par le canal commun
+    (`obtain_vram`, close dès que chacun a répondu) — la règle de l'accord d'une card
+    (`task_skeleton._differer_faute_de_vram`). Un modèle que la carte vidée ne tiendrait pas (qwen4) :
+    la garde demande ce qu'elle peut libérer au mieux (`card_ceiling_gb`), et Ollama passe le reste au
+    processeur — c'est dit ; le mode dépannage n'attend pas plus que ce plafond.
 
-    Le BESOIN se lit au catalogue (`auto_model.vram_needed_gb`, la cascade commune : mesurée →
-    source → déclarée → preset), jamais dans `config.py`. Un modèle que l'Ollama hôte tient déjà
-    (`served_resident_gb`, la lecture du squelette des tâches ; en partie s'il déborde sur le
-    processeur) n'attend rien et ne fait rien décharger — une libération le déchargerait lui-même.
-    Besoin inconnu : ni attente ni libération, et on le DIT.
+    Le BESOIN est celui que le squelette des tâches retiendrait (`task_skeleton.model_vram_need` :
+    la cascade commune du catalogue, mesurée → source → déclarée → preset, moins ce que l'Ollama hôte
+    en tient déjà), jamais `config.py` ; « rien à attendre » et « inconnu » se distinguent comme au
+    lot de l'assistant (`development_models.responsive_lot`, par `auto_model.vram_needed_gb`). Un
+    modèle que l'Ollama hôte tient, même EN PARTIE (le reste au processeur), ne fait rien décharger :
+    une libération le déchargerait lui-même (`release_ollama_host`). Besoin inconnu : ni attente ni
+    libération, et on le DIT.
     `force` saute l'ATTENTE, jamais le keep_alive. Refus : `SystemExit`, avec qui tient la carte.
     `effective_free_gb` lit la carte par nvidia-smi depuis le 2026-11-04 et n'ouvre plus de
     contexte CUDA dans ce process.
@@ -1541,48 +1544,63 @@ def local_llm_guard(provider, model, *, force=False, wait_max=300.0,
         obtain_vram, pipeline_keep_alive, served_resident_gb, tenant_id, wait_for_free_vram)
     from wama.common.utils.auto_model import vram_needed_gb
     from wama.common.utils.model_keys import catalog_key
+    from wama.common.utils.task_skeleton import model_vram_need
     keep_alive = pipeline_keep_alive()
     must_wait = gpu_safe_mode() and not force
     if not (must_wait or release_reason):
         log(f'[gpu] keep_alive={keep_alive!r} (mode dépannage éteint : aucune attente)')
         return keep_alive
     key = catalog_key(model, 'ollama')
-    need = vram_needed_gb(key)
-    if need is None:
+    need = model_vram_need(key)
+    if need is None and vram_needed_gb(key) is None:
         log(f'[gpu] besoin VRAM de {model} inconnu au catalogue — ni attente ni libération '
             f'possibles ; keep_alive={keep_alive!r}')
         return keep_alive
-    if served_resident_gb(key, OLLAMA_HOST_SOURCE) > 0:
-        # Chargé, en entier ou en partie (le reste au processeur) : sa ligne est l'Ollama hôte, et une
-        # libération le DÉCHARGERAIT lui-même (`release_ollama_host`) avant de le recharger.
+    if need is None or served_resident_gb(key, OLLAMA_HOST_SOURCE) > 0:
         log(f'[gpu] {model} est déjà chargé par Ollama — rien à attendre ; keep_alive={keep_alive!r}')
         return keep_alive
+    import time
+    end = time.monotonic() + (0.0 if force else max(0.0, wait_max))
+    # Ce que la carte vidée peut offrir au mieux : au-delà, Ollama passe le reste au processeur, et
+    # aucune attente ne le changerait (le mode dépannage n'attend donc pas plus que ce plafond).
+    target, ceiling = need, card_ceiling_gb()
+    if ceiling is not None and ceiling < need:
+        log(f'[gpu] {model} demande {need:.1f} Go, la carte vidée en offre au mieux '
+            f'{ceiling:.1f} : Ollama passera le reste au processeur')
+        target = ceiling
     if release_reason and effective_free_gb() < need:
-        target, ceiling = need, card_ceiling_gb()
-        if ceiling is not None and ceiling < need:
-            log(f'[gpu] {model} demande {need:.1f} Go, la carte vidée en offre au mieux '
-                f'{ceiling:.1f} : Ollama passera le reste au processeur')
-            target = ceiling
+        # On attend la fin des tâches des autres process SANS rien demander (une demande vivante
+        # rend l'assistant muet), puis UNE demande, close dès que chacun a répondu — la règle de
+        # l'accord d'une card (`task_skeleton._differer_faute_de_vram`, même jour). `--force` ne
+        # les attend pas.
+        from wama.common.services.resource_governor import gpu_is_busy
+        from wama.common.utils.task_skeleton import DIFFEREMENT_DELAI_S
+        me = tenant_id()
+        if gpu_is_busy(exclude_tenant=me) and time.monotonic() < end:
+            log(f'[gpu] libération de la carte ACCORDÉE ({release_reason}) : elle partira quand les '
+                f'tâches en cours auront fini ({wait_max:.0f} s au plus) — {holders_summary()}')
+            while gpu_is_busy(exclude_tenant=me) and time.monotonic() < end:
+                time.sleep(min(DIFFEREMENT_DELAI_S, max(0.0, end - time.monotonic())))
         log(f'[gpu] libération de la carte ACCORDÉE ({release_reason}) : {target:.1f} Go — '
-            f'demande envoyée aux services, attente de leur fin de tâche ({wait_max:.0f} s au plus)')
-        ok, free = obtain_vram(target, requester=tenant_id(), reason=release_reason,
-                               timeout_s=wait_max, console=lambda m: log(f'[gpu] {m}'),
-                               stop_when_nothing_left=True)
+            'demande envoyée aux services')
+        ok, free = obtain_vram(target, requester=me, reason=release_reason,
+                               console=lambda m: log(f'[gpu] {m}'), stop_once_answered=True)
         if not ok:
             who = holders_summary()
             log(f'[gpu] {free:.1f} Go libres : on part quand même, Ollama partage le modèle avec '
                 'le processeur' + (f' — {who}' if who else ''))
     if not must_wait:
         return keep_alive
-    ok, free = wait_for_free_vram(need, timeout_s=wait_max, console=lambda m: log(f'[gpu] {m}'))
+    ok, free = wait_for_free_vram(target, timeout_s=max(0.0, end - time.monotonic()),
+                                  console=lambda m: log(f'[gpu] {m}'))
     if not ok:
         who = holders_summary()
         # Refus DIT, jamais un défaut silencieux (contrat de `wait_for_free_vram`).
         raise SystemExit(
-            f"[gpu] REFUS : {free:.1f} Go libres < {need:.1f} Go requis pour {model} après "
+            f"[gpu] REFUS : {free:.1f} Go libres < {target:.1f} Go requis pour {model} après "
             f"{wait_max:.0f} s d'attente (mode dépannage GPU)" + (f" — {who}" if who else '')
             + ". Réessayer plus tard, ou --force sur GO explicite.")
-    log(f'[gpu] VRAM libre {free:.1f} Go ≥ {need:.1f} Go requis — keep_alive={keep_alive!r}')
+    log(f'[gpu] VRAM libre {free:.1f} Go ≥ {target:.1f} Go requis — keep_alive={keep_alive!r}')
     return keep_alive
 
 
