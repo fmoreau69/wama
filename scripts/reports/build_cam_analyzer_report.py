@@ -20,14 +20,14 @@ from wama.common.catalog import function_catalog as fc
 from wama_lab.cam_analyzer.models import (AnalysisSession, CameraView, ConflictEvent, DetectionFrame,
                                           LaneEvent, TemporalSegment)
 from wama_lab.cam_analyzer.utils.ortho_markings import SHUTTLE_TRACK_LABELS
-from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES, FEATURES, effective
+from wama_lab.cam_analyzer.utils.features import FEATURES, effective
 from wama_lab.cam_analyzer.utils.pass_tracking import PASSES
 
 HERE = Path('scripts/reports')
 sys.path.insert(0, str(HERE))
 from shell_page import date_fr, esc, fill_shell, num  # noqa: E402
 from schema_drawing import figure  # noqa: E402
-from cam_analyzer_schemas import SCHEMAS, result_port, unresolved  # noqa: E402
+from cam_analyzer_schemas import SCHEMAS, explains, schema_href, schemas_of, unresolved  # noqa: E402
 
 OUT = Path('wama/templates/includes/wama_rapport_cam_analyzer.html')
 SESSION_NAME = 'ENA_CASA_P97_20220404_124000_seg'
@@ -130,8 +130,9 @@ def describe(p):
 
 
 def schema_links(pass_key):
-    """Les schémas qui expliquent cette passe (déclarés dans `cam_analyzer_schemas.SCHEMAS`)."""
-    return ''.join(f'<br><a href="#schema-{s.key}">→ schéma : {esc(s.title)}</a>'
+    """Les schémas qui expliquent cette passe (déclarés dans `cam_analyzer_schemas.SCHEMAS`), sur cette page
+    ou sur le rapport des exports."""
+    return ''.join(f'<br><a href="{schema_href(s, "pipeline")}">→ schéma : {esc(s.title)}</a>'
                    for s in SCHEMAS if pass_key in s.passes)
 
 
@@ -235,25 +236,11 @@ flags_off_text = ', '.join(f'« {esc(f.label)} »' for f in flags_off) or 'aucun
 missing_attachments = unresolved()
 if missing_attachments:
     print('⚠ schémas rattachés à ce qui n\'existe plus :', '; '.join(missing_attachments))
-family_by_key = {f.key: f for f in FEATURE_FAMILIES}
-
-
-def explains(schema):
-    parts = [f'passe « {esc(by_key[k].label)} »' for k in schema.passes if k in by_key]
-    parts += [f'bascules « {esc(family_by_key[k].label)} »' for k in schema.families if k in family_by_key]
-    by_spec = {}
-    for result in schema.results:
-        spec, _port = result_port(result)
-        if spec:
-            by_spec.setdefault(spec.name, []).append(result)
-    parts += [f'résultat « {esc(name)} » (' + ', '.join(f'<code>{esc(r)}</code>' for r in results) + ')'
-              for name, results in by_spec.items()]
-    return 'Explique : ' + ' · '.join(parts) if parts else ''
 
 
 schemas_html = ''.join(figure(f'schema-{s.key}', f'{i}. {s.title}', s.caption, s.draw(), s.legend_entries(),
                               explains(s))
-                       for i, s in enumerate(SCHEMAS, 1))
+                       for i, s in enumerate(schemas_of('pipeline'), 1))
 
 # La position de la navette le long de la route, au niveau d'un repère (« Contrôle des caméras »).
 pose_along = (rs.get('marking_control') or {}).get('pose_along') or {}
@@ -269,7 +256,7 @@ def pose_along_rows():
         out.append(f'<tr><td>{esc(SHUTTLE_TRACK_LABELS.get(track, track))}</td><td>{len(passes)}</td>'
                    f'<td>{num(statistics.median(offs), 2) + " m" if offs else "—"}</td>'
                    f'<td>{f"{num(offs[0], 2)} à {num(offs[-1], 2)} m" if offs else "—"}</td>'
-                   f'<td>{num(statistics.median(sig), 2) + " m" if sig else "—"}</td>'
+                   f'<td>{num(statistics.median(sig), 2) + f" m ({len(sig)} passages sur {len(passes)})" if sig else "—"}</td>'
                    f'<td>{esc(slopes or "—")}</td></tr>')
     return ''.join(out)
 
@@ -277,8 +264,8 @@ def pose_along_rows():
 if pose_along:
     pose_along_html = ('<div class="tbl"><table><thead><tr><th>Position de la navette</th><th>Passages lus au '
                        'niveau d\'un repère</th><th>Erreur médiane (&gt; 0 : dessinée en arrière)</th>'
-                       '<th>D\'un passage à l\'autre</th><th>σ d\'un passage, médiane des passages (borne basse : '
-                       'images consécutives comptées indépendantes)</th>'
+                       '<th>D\'un passage à l\'autre</th><th>σ d\'un passage, médiane des passages (images '
+                       'tirées par blocs d\'une seconde + part restante de la caméra)</th>'
                        '<th>Pente par caméra</th></tr></thead><tbody>' + pose_along_rows() + '</tbody></table></div>')
 else:
     pose_along_html = ('<p>Pas encore calculée sur cette session : la passe « '

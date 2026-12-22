@@ -8,7 +8,8 @@ from django.test import SimpleTestCase
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama_data.functions.geometry.landmark_alignment import (abeam_offset_frame, abeam_offsets,
                                                              alignment_rejection, along_alignment,
-                                                             along_slopes, usable_alignment)
+                                                             along_slopes, usable_alignment,
+                                                             with_camera_part)
 
 
 def rect(x0, x1, y0, y1):
@@ -60,16 +61,27 @@ class AbeamOffsetsTest(SimpleTestCase):
 
     def test_only_frames_taken_abeam_count_and_their_spread_is_said(self):
         """Le passage A : quatre images au niveau du repère, une à 8 m (la part de la caméra y pèse) qui
-        ne compte pas. Le passage B, deux images : leur médiane, sans intervalle."""
+        ne compte pas. Le passage B, deux images : leur médiane, sans dispersion."""
         obs = [('A', 'left', 1.0, 0.5), ('A', 'left', 1.2, -1.0), ('A', 'right', 0.8, 2.0),
                ('A', 'left', 1.1, 1.5), ('A', 'front', 3.0, 8.0),
                ('B', 'left', -2.0, 0.2), ('B', 'left', -1.0, 0.4)]
         a, b = abeam_offsets(obs)
         self.assertEqual((a['pass'], a['frames'], a['offset_m'], a['cameras']), ('A', 4, 1.05, ['left', 'right']))
-        self.assertLessEqual(a['ci95_m'][0], 1.05)
-        self.assertGreaterEqual(a['ci95_m'][1], 1.05)
-        self.assertGreater(a['sigma_m'], 0)
-        self.assertEqual((b['frames'], b['offset_m'], b['ci95_m'], b['sigma_m']), (2, -1.5, None, None))
+        self.assertGreater(a['sigma_frames_m'], 0)
+        self.assertEqual((b['frames'], b['offset_m'], b['sigma_frames_m']), (2, -1.5, None))
+
+    def test_frames_close_in_time_are_drawn_together_as_one_block(self):
+        """Six images d'un même passage, deux par demi-seconde : trois blocs d'une seconde, pas six images
+        indépendantes. Les mêmes six images prises dans une seule seconde ne forment qu'un bloc et ne
+        disent pas leur dispersion (décision « a » du 2026-12-22)."""
+        shifts = (0.0, 0.1, 1.0, 1.1, 2.0, 2.1)
+        spread = abeam_offsets([('A', 'left', s, 0.0, t) for s, t in zip(shifts, (0.0, 0.5, 1.0, 1.5, 2.0, 2.5))])[0]
+        self.assertEqual((spread['frames'], spread['blocks']), (6, 3))
+        self.assertGreater(spread['sigma_frames_m'], 0)
+        packed = abeam_offsets([('A', 'left', s, 0.0, 0.1 * i) for i, s in enumerate(shifts)])[0]
+        self.assertEqual((packed['blocks'], packed['sigma_frames_m']), (1, None))
+        alone = abeam_offsets([('A', 'left', s, 0.0) for s in shifts])[0]
+        self.assertEqual(alone['blocks'], 6, "sans le temps, chaque image est son propre bloc")
 
     def test_numbered_passes_come_in_their_number_order(self):
         obs = [(key, 'left', 0.0, 0.0) for key in ('10', '2', '1')]
@@ -93,12 +105,32 @@ class AlongSlopesTest(SimpleTestCase):
         self.assertEqual(slopes['left']['slope'], 0.0)
 
 
+class CameraPartTest(SimpleTestCase):
+
+    def test_the_camera_part_is_bounded_by_its_worst_slope_and_combined_with_the_frames(self):
+        """La gauche a une pente de 0,1, intervalle [−0,05 ; 0,3] : au pire 0,3. Ses images au niveau du
+        repère, à 2 m, −2 m et 1 m : bornes 0,6, 0,6 et 0,3, médiane 0,6, comptée comme uniforme
+        (σ = 0,6 / √3 ≈ 0,35). Composée avec la part des images (0,3) : σ ≈ 0,46, intervalle ± 1,96 σ.
+        Un passage sans part des images garde sa part de caméra, sans σ composé ; une caméra sans pente
+        n'en ajoute aucune (décision « b » du 2026-12-22)."""
+        passes = [{'pass': 'A', 'offset_m': 1.0, 'sigma_frames_m': 0.3},
+                  {'pass': 'B', 'offset_m': -1.0, 'sigma_frames_m': None}]
+        obs = [('A', 'left', 1.0, 2.0), ('A', 'left', 1.0, -2.0), ('A', 'left', 1.0, 1.0), ('A', 'front', 3.0, 8.0),
+               ('B', 'left', -1.0, 1.0), ('B', 'roof', -1.0, 2.0)]
+        a, b = with_camera_part(passes, obs, {'left': {'slope': 0.1, 'ci95': [-0.05, 0.3]}})
+        self.assertEqual((a['sigma_camera_m'], a['sigma_m'], a['ci95_m']), (0.35, 0.46, [0.1, 1.9]))
+        self.assertEqual((b['sigma_camera_m'], b['sigma_m'], b['ci95_m']), (0.09, None, None))
+        self.assertNotIn('sigma_m', passes[0], "les lignes d'origine restent intactes")
+
+
 class AbeamOffsetFrameTest(SimpleTestCase):
 
     def test_the_function_reads_a_table_and_gives_its_slopes_beside(self):
-        df = pd.DataFrame([{'pass': 'A', 'camera': 'left', 'shift_m': s, 'm': m}
-                           for s, m in ((1.0, 0.1), (1.2, 0.2), (0.8, -0.3))]
-                          + [{'pass': 'A', 'camera': 'front', 'shift_m': 0.2, 'm': 6.0}])
+        df = pd.DataFrame([{'pass': 'A', 'camera': 'left', 'shift_m': s, 'm': m, 't': t}
+                           for s, m, t in ((1.0, 0.1, 0.0), (1.2, 0.2, 1.0), (0.8, -0.3, 2.0))]
+                          + [{'pass': 'A', 'camera': 'front', 'shift_m': 0.2, 'm': 6.0, 't': 3.0}])
         out = abeam_offset_frame(TypedFrame(df, DataType.TABLE))
         self.assertEqual(list(out.df['offset_m']), [1.0])
+        self.assertEqual(list(out.df['blocks']), [3])
+        self.assertIsNotNone(out.df['sigma_m'][0])
         self.assertIn('front', out.meta['slopes'])

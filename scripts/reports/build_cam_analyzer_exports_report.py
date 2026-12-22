@@ -26,6 +26,8 @@ from wama_lab.cam_analyzer.utils.prediction_adapter import CLASS_DIMS, gps_time_
 HERE = Path('scripts/reports')
 sys.path.insert(0, str(HERE))
 from shell_page import date_fr, esc, fill_shell, nb, num  # noqa: E402
+from schema_drawing import figure  # noqa: E402
+from cam_analyzer_schemas import explains, schemas_of, unresolved  # noqa: E402
 
 OUT = Path('wama/templates/includes/wama_rapport_cam_analyzer_exports.html')
 SESSION_NAME = 'ENA_CASA_P97_20220404_124000_seg'
@@ -253,6 +255,14 @@ dims = ', '.join(f'{k} {num(v[0])} × {num(v[1])} m' for k, v in CLASS_DIMS.item
 fast = sorted((r for r in ins if (r.get('vmax_kmh') or 0) > 90), key=lambda r: -r['vmax_kmh'])
 zero_ttc = sum(1 for r in ins + ovt if r.get('ttc_min_s') == 0)
 
+# Les schémas de ce rapport (`cam_analyzer_schemas`, rapport 'exports'), joués par le calcul des exports.
+missing_attachments = unresolved()
+if missing_attachments:
+    print('⚠ schémas rattachés à ce qui n\'existe plus :', '; '.join(missing_attachments))
+schemas = {sc.key: figure(f'schema-{sc.key}', f'Schéma. {sc.title}', sc.caption, sc.draw(), sc.legend_entries(),
+                          explains(sc))
+           for sc in schemas_of('exports')}
+
 body = f'''
 <p>Ce rapport explique, colonne par colonne, les deux exports CSV « par véhicule » du Cam Analyzer, et dit
 exactement <strong>quelles lignes</strong> ils contiennent, sur la session <strong>{esc(s.name)}</strong>.
@@ -323,6 +333,8 @@ passage, puis par première observation.</p>
 <div class="tbl"><table><thead><tr><th>Intersection</th><th>Passages de la navette</th><th>Passages avec au moins
 une ligne</th><th>Lignes</th><th>Dont insertions</th></tr></thead><tbody>{inter_rows}</tbody></table></div>
 
+{schemas['insertion']}
+
 <h3>Les {len(vt.EXPORTS["insertions"].columns)} colonnes</h3>
 <p>« Remplie » compte les lignes où la case n'est pas vide ; « Dans cette session » donne l'étendue ou les
 effectifs des valeurs.</p>
@@ -344,6 +356,8 @@ session, seul le premier dépassement est retenu. Sur cette session : <strong>{l
 doublent la navette, {sum(1 for r in ovt if r["direction"] == "shuttle_overtakes_vehicle")} est doublé par
 elle ; {sum(1 for r in ovt if r["cut_in"])} se rabattent devant elle. L'ordre des lignes : par instant « à
 hauteur ».</p>
+
+{schemas['overtake']}
 
 <h3>Les {len(vt.EXPORTS["overtakes"].columns)} colonnes</h3>
 <div class="tbl"><table>{TABLE_HEAD}<tbody>{ovt_cols}</tbody></table></div>

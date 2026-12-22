@@ -48,8 +48,13 @@
           "t0_s",
           "t1_s",
           "t2_s",
+          "d0_m",
+          "d1_m",
+          "d2_m",
+          "gap_to_shuttle_at_t1_m",
           "dmin_m",
-          "ttc_min_s"
+          "ttc_min_s",
+          "pet_s"
         ],
         "required_fields": []
       },
@@ -64,7 +69,8 @@
           "direction",
           "side",
           "t_alongside_s",
-          "lateral_gap_min_m"
+          "lateral_gap_min_m",
+          "cut_in"
         ],
         "required_fields": []
       }

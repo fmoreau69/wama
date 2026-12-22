@@ -408,8 +408,11 @@ class PassLinesTest(TestCase):
         control = self._play_marking_control(gp)
         for track_name in ('gps', 'lane'):
             along = control['pose_along'][track_name]
-            self.assertEqual(along['passes'], [{'pass': '0', 'frames': 3, 'offset_m': 1.0, 'ci95_m': [1.0, 1.0],
-                                                'sigma_m': 0.0, 'abs_m_p50': 0.0, 'cameras': ['right']}])
+            # trois images à une seconde d'intervalle = trois blocs (le temps de l'image les forme, « a + b »
+            # du 2026-12-22) ; la bande vue à m = 0 ne laisse aucune part à la caméra
+            self.assertEqual(along['passes'], [{'pass': '0', 'frames': 3, 'blocks': 3, 'offset_m': 1.0,
+                                                'sigma_frames_m': 0.0, 'sigma_camera_m': 0.0, 'sigma_m': 0.0,
+                                                'ci95_m': [1.0, 1.0], 'abs_m_p50': 0.0, 'cameras': ['right']}])
             self.assertEqual(along['rejected'], {'no_match': 0, 'ambiguous': 0, 'at_search_edge': 0,
                                                  'wide_plateau': 3},
                              "l'avant : une bande trop courte pour dire où — comptée sous SA cause")
@@ -418,7 +421,7 @@ class PassLinesTest(TestCase):
         lines = self.line('marking_control').output_summary['lines']
         self.assertIn("navette le long de la route, GPS sans recalage : 1 passages au niveau d'un passage "
                       "piéton, écart médian 1.0 m (de 1.0 à 1.0 ; > 0 = dessinée en arrière), σ d'un passage "
-                      "(médiane) 0.0 m", lines)
+                      "(médiane) 0.0 m, sur 1 passages", lines)
 
 
 class LandmarkSchemaTest(SimpleTestCase):
@@ -433,3 +436,24 @@ class LandmarkSchemaTest(SimpleTestCase):
         drawing = cam.schema_landmark()[0]
         self.assertIn(f"glissement mesuré : {cam.num(result['shift_m'])} m", drawing)
         self.assertIn(f"plateau {cam.num(result['plateau_m'])} m", drawing)
+
+    def test_the_export_schemas_show_what_the_export_computation_returns_on_their_scene(self):
+        """Rapport des exports (2026-12-22) : l'insertion et le dépassement dessinés sont ceux que
+        `insertion_rows` / `overtaking_rows` rendent sur la scène — ses colonnes, pas des nombres écrits."""
+        from wama.common.tests.tests_app_about import _report_module
+        cam = _report_module('cam_analyzer_schemas')
+        row, _shuttle, _car = cam.insertion_of_the_scene()
+        self.assertTrue(row['inserted'] and row['before_shuttle'])
+        self.assertLess(row['t0_s'], row['t1_s'])
+        self.assertLess(row['t1_s'], row['t2_s'])
+        insertion = cam.schema_insertion()[0]
+        for key in ('t0_s', 't1_s', 't2_s', 'd1_m', 'pet_s'):
+            self.assertIn(cam.num(row[key]), insertion, key)
+        self.assertIn(f"+{cam.num(row['gap_to_shuttle_at_t1_m'])} m", insertion)
+        ttc, _first, _second = cam.ttc_of_the_scene()
+        self.assertIn(f"contact dans {cam.num(ttc)} s", cam.schema_insertion()[1])
+        row, _shuttle, _car = cam.overtake_of_the_scene()
+        self.assertEqual(('vehicle_overtakes_shuttle', 'left', True), (row['direction'], row['side'], row['cut_in']))
+        overtake = cam.schema_overtake()[0]
+        self.assertIn(f"écart {cam.num(row['lateral_gap_min_m'])} m", overtake)
+        self.assertIn(f"à {cam.num(row['cut_in_gap_m'])} m de son avant", overtake)

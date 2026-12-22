@@ -664,10 +664,12 @@ _spec('vehicle_tables', 'Tableaux par véhicule (insertions, dépassements)',
               PortSpec('windows', DT.EVENTS, required_fields=['start', 'end'],
                        description="Fenêtres d'intersection : seules les insertions y sont cherchées.")],
       outputs=[PortSpec('insertions', DT.TABLE,
-                        produced_fields=['id', 'intersection', 't0_s', 't1_s', 't2_s', 'dmin_m', 'ttc_min_s'],
+                        produced_fields=['id', 'intersection', 't0_s', 't1_s', 't2_s', 'd0_m', 'd1_m', 'd2_m',
+                                         'gap_to_shuttle_at_t1_m', 'dmin_m', 'ttc_min_s', 'pet_s'],
                         description="Une ligne par véhicule susceptible de s'insérer."),
                PortSpec('overtakes', DT.TABLE,
-                        produced_fields=['id', 'direction', 'side', 't_alongside_s', 'lateral_gap_min_m'],
+                        produced_fields=['id', 'direction', 'side', 't_alongside_s', 'lateral_gap_min_m',
+                                         'cut_in'],
                         description="Une ligne par dépassement.")])
 
 

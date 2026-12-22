@@ -230,17 +230,17 @@ def camera_marking_control(session, positions=None):
     Fabien : « commence par la navette au niveau d'un repère »). Les bandes vues à moins de
     `ALIGN_MAX_RANGE_M`, entières, sont glissées le long de la route jusqu'à tomber dans les passages de
     l'orthophoto (`landmark_alignment.along_alignment`) ; par fenêtre, la médiane des glissements des
-    images prises AU NIVEAU du passage (la part de la caméra s'y annule) et son intervalle de confiance
-    (`abeam_offsets`), puis la pente par caméra (`along_slopes`). Rangé sous `pose_along`.
+    images prises AU NIVEAU du passage (la part de la caméra s'y annule), la pente par caméra, et
+    l'incertitude composée du passage — part des images par blocs d'une seconde, part restante de la
+    caméra (`landmark_alignment.along_track_error`). Rangé sous `pose_along`.
 
     Rend {'cameras': {position: {'calibrates', 'frames', 'detections', 'tracks': {pose: [tranches]}}},
     'pose_along': {pose: {'observations', 'passes', 'slopes', 'rejected'}}, 'windows_with_ortho',
     'tracks'} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses de la navette jouées :
     `gps`, et `lane` quand le recalage par la voie est calculé). `observations` = [fenêtre, caméra,
     temps GPS (s), glissement (m), m (m), plateau (m)] — gardées pour rejouer l'analyse sans la vidéo."""
-    from wama_data.functions.geometry.landmark_alignment import (abeam_offsets, alignment_rejection,
-                                                                 along_alignment, along_slopes,
-                                                                 usable_alignment)
+    from wama_data.functions.geometry.landmark_alignment import (alignment_rejection, along_alignment,
+                                                                 along_track_error, usable_alignment)
     from wama_data.functions.geometry.placement_metrics import (reference_gap,
                                                                  reference_gap_by_range)
     from ..models import DetectionFrame
@@ -340,10 +340,9 @@ def camera_marking_control(session, positions=None):
             'tracks': {k: reference_gap_by_range(v) for k, v in obs.items()}}
     along_by_track = {}
     for k, rows in aligned.items():
-        flat = [(w, c, s, m) for w, c, _, s, m, _ in rows]
-        passes = abeam_offsets(flat)
-        along_by_track[k] = {'observations': rows, 'passes': passes, 'slopes': along_slopes(flat, passes),
-                             'rejected': rejected[k]}
+        # le temps GPS de l'image forme les blocs du rééchantillonnage (décision « a + b » du 2026-12-22)
+        along_by_track[k] = {'observations': rows, 'rejected': rejected[k],
+                             **along_track_error((w, c, s, m, t) for w, c, t, s, m, _ in rows)}
     return {'cameras': cameras, 'pose_along': along_by_track, 'windows_with_ortho': len(polys_by_window),
             'tracks': list(tracks)}
 
@@ -373,7 +372,8 @@ def control_lines(control) -> list:
         lines.append(f"navette le long de la route, {name} : {len(passes)} passages au niveau d'un passage "
                      f"piéton, écart médian {round(statistics.median(offs), 2)} m (de {offs[0]} à {offs[-1]} ; "
                      f"> 0 = dessinée en arrière)"
-                     + (f", σ d'un passage (médiane) {round(statistics.median(sig), 2)} m" if sig else ''))
+                     + (f", σ d'un passage (médiane) {round(statistics.median(sig), 2)} m, "
+                        f"sur {len(sig)} passages" if sig else ''))
         slopes = ' · '.join(f"{c} {v['slope']}" + (f" [{v['ci95'][0]} ; {v['ci95'][1]}]" if v.get('ci95') else '')
                             for c, v in (along.get('slopes') or {}).items())
         if slopes:

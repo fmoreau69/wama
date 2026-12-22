@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-22
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **Incertitude COMPOSÉE de la navette au niveau d'un repère, et schémas du rapport des exports** (mesure seule, pas de bascule) — (1) `landmark_alignment` : la médiane d'un passage est rééchantillonnée par BLOCS d'une seconde d'images (`time_blocks`, temps GPS, dès 3 blocs) et la part restante de la caméra (pire pente × distance au niveau du repère, / √3) s'y ajoute (`with_camera_part`, `along_track_error`) : `sigma_frames_m`, `sigma_camera_m`, `sigma_m`, `ci95_m` ; `ParamSpec` `block_s`, manifeste réexporté ; console et colonne du rapport le disent. (2) Deux schémas du rapport des exports (`/reports/cam-analyzer-exports/`), insertion (t0/t1/t2, distances, point d'entrée, PET, TTC) et dépassement, JOUÉS par `insertion_rows` / `overtaking_rows` / `observed_ttc` sur une scène d'illustration, déclarés avec leur rapport (`Schema.report`) ; `explains` partagé par les deux générateurs ; ports de `cam_analyzer.vehicle_tables` complétés (manifeste réexporté). | Fabien, 2026-12-22 : « a + b, vas-y » (blocs + part de la caméra) ; « vérifier au navigateur les rapports (il y en a 2 et les 2 nécessitent des schémas) ». | Rejeu sur les observations rangées de `4da52df3` : 6 passages sur 13 portent un σ, σ médian 0,54 m (0,38 m avec l'ancienne borne basse). Schémas vus au navigateur (copies des pages générées, gunicorn servant encore les gabarits en cache) : t1/t2 superposés puis séparés (virage), dépassement caché par la navette puis vu depuis sa gauche. Tests : `tests_landmark_alignment` (+2), `tests_pass_lines` (+1, et le contrôle ajusté). Contre-épreuves rouges : blocs neutralisés, part de la caméra à zéro, écart du dépassement écrit à la main. Consignés à `CHAINE` : pourquoi la navette est mal placée d'un passage à l'autre (pose GPS, pas la mesure) et la correction proposée (⏳ go de Fabien) ; pente du sol et élévation IGN (⏳ plan) ; choix des caméras SAM3 = marche R3, outil de l'assistant après le portage. Relancer gunicorn et les workers, puis rejouer « Contrôle des caméras ». |
+
 ## 2026-12-21
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

@@ -11,7 +11,7 @@
       {
         "cardinality": "one",
         "data_type": "table",
-        "description": "Une ligne par image retenue (`usable_alignment`) : passage, caméra, glissement le long de la route (m, > 0 : la carte place le repère plus loin) et milieu des repères vus, le long de la route, relatif à la caméra (m).",
+        "description": "Une ligne par image retenue (`usable_alignment`) : passage, caméra, glissement le long de la route (m, > 0 : la carte place le repère plus loin), milieu des repères vus, le long de la route, relatif à la caméra (m), et — facultatif — le temps de l'image `t` (s), qui forme les blocs (sans lui, chaque image est son propre bloc).",
         "group": "travail",
         "key": "observations",
         "optional": false,
@@ -35,7 +35,7 @@
           "segmentation",
           "orthophoto"
         ],
-        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière), intervalle à 95 % et σ de la médiane par rééchantillonnage des images (borne basse). Pentes par caméra dans `meta['slopes']`.",
+        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière) ; σ de la médiane par rééchantillonnage des blocs d'images, σ de la part restante de la caméra (borne / √3), σ composé et intervalle à 95 %. Pentes par caméra dans `meta['slopes']`.",
         "estimate_field": "offset_m",
         "estimates": "offset",
         "key": "passes",
@@ -43,9 +43,12 @@
         "produced_fields": [
           "pass",
           "frames",
+          "blocks",
           "offset_m",
-          "ci95_m",
+          "sigma_frames_m",
+          "sigma_camera_m",
           "sigma_m",
+          "ci95_m",
           "abs_m_p50",
           "cameras"
         ],
@@ -66,6 +69,17 @@
         "min": 0.5,
         "type": "float",
         "unit": "m"
+      },
+      {
+        "choices": null,
+        "default": 1.0,
+        "description": "Des images plus proches que cette durée partagent leur erreur : le rééchantillonnage les tire ensemble.",
+        "key": "block_s",
+        "label": "Bloc d'images",
+        "max": 10.0,
+        "min": 0.1,
+        "type": "float",
+        "unit": "s"
       }
     ],
     "projects": [],
@@ -78,7 +92,7 @@
       "uncertainty"
     ]
   },
-  "description": "Mesure, contre des repères au sol connus sur une carte (passages piétons segmentés sur une orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance des caméras s'annule, avec son intervalle de confiance (borne basse : images consécutives rééchantillonnées comme indépendantes). La pente avec la distance du repère, par caméra, mêle l'erreur d'échelle propre à une caméra et une pose qui varie pendant le passage, qui donne la même pente à toutes les caméras.",
+  "description": "Mesure, contre des repères au sol connus sur une carte (passages piétons segmentés sur une orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance des caméras s'annule, avec son incertitude composée : la part des images (rééchantillonnage par blocs d'une seconde) et la part restante de la caméra (pente × distance, bornée). La pente avec la distance du repère, par caméra, mêle l'erreur d'échelle propre à une caméra et une pose qui varie pendant le passage, qui donne la même pente à toutes les caméras.",
   "key": "landmark_abeam_offset",
   "manifest_kind": "function",
   "name": "Position le long de la route, au niveau d'un repère",

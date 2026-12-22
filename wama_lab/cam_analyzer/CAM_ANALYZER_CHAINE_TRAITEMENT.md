@@ -1261,13 +1261,63 @@ grandeur. Celle-ci isole la pose de la navette le long de la route.
   rééchantillonne les IMAGES d'un passage comme si elles étaient indépendantes, alors que des images
   consécutives voient les mêmes bandes sous presque le même angle ; et la part restante de la caméra (pente
   × `abs_m_p50`) n'y entre pas. L'en-tête de colonne du rapport et la docstring de la brique le disent
-  (« borne basse »). ⏳ À trancher par Fabien avant publication : rééchantillonner par BLOCS (une bande, ou une
-  seconde, à la fois) ; y ajouter la part de la caméra ; ou n'annoncer que l'écart entre passages.
+  (« borne basse »). ✅ *Tranché par Fabien le 2026-12-22, « a + b »* : l'incertitude d'un passage est
+  désormais COMPOSÉE (méthode GUM, `landmark_alignment.with_camera_part`, `along_track_error`) — part A,
+  l'écart-type de la médiane quand on tire au hasard des BLOCS d'une seconde d'images (temps GPS, `BLOCK_S`),
+  dès trois blocs (`MIN_BLOCKS`) ; part B, la part restante de la caméra, bornée par sa pire pente (bout de
+  l'intervalle compris) × la distance au niveau du repère, médiane des images, comptée en loi uniforme
+  (borne / √3) ; `sigma_m` = racine de la somme des carrés, `ci95_m` = décalage ± 1,96 σ. Hors du budget,
+  toujours : le géoréférencement de l'orthophoto et la peinture. Rejoué sur les observations rangées de
+  `4da52df3` (pose recalée par la voie) : **6 passages sur 13 portent un σ** (les autres ont moins de trois
+  secondes d'images au niveau du repère), **σ médian 0,54 m** (0,38 m avec l'ancienne borne basse) ; passage
+  1 : part A 0,49 m, part B 0,24 m, σ 0,54 m. La colonne du rapport le dit. Contre-épreuves rouges : blocs
+  neutralisés, part de la caméra mise à zéro.
 ⏳ À trancher par Fabien : (a) départager les lectures (1) et (2) — vitesse GPS contre défilement des
 garés, ou pose ajustée PAR IMAGE au lieu d'une par fenêtre ; (b) la mesure « un repère devant, un repère
 derrière » (second dessin du schéma du repère), qui en découle ; (c) seulement ensuite, corriger la pose
 par ces mesures (comme `ortho_correction` le fait déjà avec la seule caméra avant) puis mesurer
 l'inclinaison des caméras sur une pose sûre, rattachée au montage et non à la session.
+
+**Pourquoi la navette est mal placée le long de la route, d'un passage à l'autre (2026-12-22)** — question
+de Fabien (« Pourquoi ces écarts de placement de la navette en vue de dessus ? On peut le corriger ? »).
+Mesuré sur les observations rangées de `4da52df3` (sondes en lecture seule) :
+· *Ce n'est pas la mesure* : sur un même passage, gauche et droite disent la même chose à ~1 m près
+  (passage 2 : gauche 4,05-4,9, droite 3,0 ; 18 : 6,45 contre 5,0-6,05 ; 22 : 1,8 contre 0,75-1,15), et le
+  σ d'un passage (~0,5 m) est bien plus petit que l'écart entre passages (−1,8 à +6,05 m). C'est l'erreur
+  de la pose GPS le long de la route, qui change en quelques minutes.
+· *Ce n'est pas un retard d'horloge* : corrélation décalage ↔ vitesse −0,26 (vitesses 1,5-4,8 m/s).
+· *Une part selon le SENS* : les 13 passages sont au même carrefour (Roumanille-Poincaré) ; vers le nord
+  (cap 5-10°) médiane ≈ +3,4 m, vers le sud (≈ 180°) ≈ −0,2 m. Lecture possible, faiblement établie : une
+  part commune ≈ 2 m (bras de levier de l'antenne, montage, ou ~0,8 s de retard) et une part liée au sens
+  ≈ ±1 m (géoréférencement de la carte, biais local du GNSS).
+· *Dans un passage, le glissement dérive quand la navette freine* (passage 17 : 0 → −1,45 m pendant que m
+  passe de 0,15 à −1,3) : la pose avance plus que ce que la caméra voit.
+· *La correction existante ne la voit pas* : ⚑ `ortho_correction` (allumée sur `4da52df3` et `cf6bea64`)
+  ancre la pose sur le bord proche du passage vu par la seule caméra AVANT (`measure_passes`), dont l'erreur
+  ne s'annule pas à distance, et n'applique qu'environ la moitié (alpha 0,52) ; ses ancres s'écartent de la
+  mesure au niveau du repère jusqu'à 8,5 m (passage 18 : −2,45 contre +6,05).
+⏳ *Proposition, à valider par Fabien* : une bascule ⚑ (défaut OFF) qui nourrit les ancres de
+`ortho_correction` par les décalages AU NIVEAU du repère (part de la caméra annulée, poids entier dans la
+fenêtre, effacée sur ± la portée), au lieu du bord proche de la caméra avant. A/B : décalages résiduels au
+niveau du repère, caméras tenues à l'écart, écarts par tranche de distance du contrôle des caméras. Limite :
+un seul carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle
+vaut aux carrefours, là où TTC et PET se calculent.
+
+**La pente du SOL et l'élévation IGN (2026-12-22, question de Fabien — ⏳ plan, rien d'écrit)** — la
+« pente » des sections ci-dessus est celle de la régression glissement ↔ distance d'une caméra, pas celle
+du sol ; mais un CHANGEMENT de pente du sol produit exactement une erreur qui croît avec la distance. Une
+pente constante est sans effet (la navette s'incline avec elle) ; ce qui fausse, c'est un changement de
+pente (bosse, creux) et le dévers. Ordre de grandeur, sol supposé plat : erreur ≈ Δz × d / h — caméra à
+2,4 m, sol 0,2 m plus haut à 20 m : ~1,7 m. Sources IGN (Géoplateforme, déjà interrogée en WFS par
+`wama_data/functions/geo/ign_vector.py`) : RGE ALTI 1 m (service d'altimétrie), LiDAR HD MNT 0,5 m (~10 cm
+en vertical), et la Z des tronçons de la BD TOPO. Interpoler (bilinéaire) le MNT LiDAR HD suffit pour la
+pente et le profil le long de la route ; le RGE ALTI plus ancien peut être juste au plus près et ne voit pas
+le bombement de la chaussée. Plan : une brique pure `wama_data/functions/geo/` (tuiles de terrain par
+session, source DÉCLARÉE dans `external_sources`, route des DONNÉES) ; tangage et roulis de la navette tirés
+du MNT sous son empreinte ; intersection rayon ↔ terrain au lieu de rayon ↔ plan, derrière une bascule ⚑ ;
+une mesure de Δz à la portée maximale par carrefour pour dire quand le sol plat suffit. Compléments : le
+tangage d'une centrale inertielle s'il y en a une, des indices visuels (point de fuite des lignes, profondeur
+estimée).
 
 **Les schémas explicatifs (2026-12-21)** — demande de Fabien (« des schémas, dessins, graphiques simples à
 comprendre, homogènes dans leur forme et style » ; dessins 2D en perspective avec cotes, lignes, flèches,
@@ -1290,12 +1340,26 @@ visée, juste/faux, cote) — navette, voiture, chaussée IGN et passages sont d
 feuille de style des rapports. La ligne de visée du schéma 2 se coupe par la brique de la métrique #9
 (`placement_metrics.ray_road_intervals`), plus par un pas de 10 cm. ⚠ Le schéma 1 est ILLUSTRATIF : hauteur
 2,4 m et inclinaison 17,5° posées à la main (ordres de grandeur des caméras de la navette), pas lues d'une
-session. ⏳ Schémas du rapport des exports (colonnes) et des autres étapes, au fil des mesures.
+session. ✅ *Rapport des exports, 2026-12-22* (« les 2 nécessitent des schémas ») : deux schémas,
+déclarés au même endroit avec le rapport qui les montre (`Schema.report`, `schemas_of`), joués par le calcul
+même des exports sur une scène d'illustration — l'insertion (t0, t1, t2, d0/d1/d2, point d'entrée E et
+écart à t1, PET ; TTC de deux rectangles prolongés : `insertion_rows`, `observed_ttc`) et le dépassement
+(début, à hauteur, fin, rabattement, écart latéral, vu depuis la gauche de la navette : `overtaking_rows`).
+Le lien d'une passe vers un schéma de l'autre rapport y mène (`schema_href`) ; « Explique : … » se lit au
+même endroit pour les deux rapports (`cam_analyzer_schemas.explains`). Les deux ports de `vehicle_tables`
+déclarent désormais les colonnes que les schémas expliquent. Gardé par `LandmarkSchemaTest` (ses nombres
+sont ceux du calcul ; contre-épreuve rouge). Vus au navigateur (copie des pages servie à part : gunicorn
+sert les gabarits en cache jusqu'à sa relance). ⏳ Schémas des autres étapes, au fil des mesures.
 
 **Remarques de la revérification du 2026-12-21, non corrigées** — (a) le choix des caméras où jouer SAM3
 (`AnalysisProfile.sam3_positions`) n'est réglable que dans le formulaire de profil écrit à la main, pas par
 un schéma ; (b) les invites de `sam3_test_frame_task` n'ont ni route ni outil de l'assistant (`tool_api`) :
 l'essai d'une image ne se lance que depuis la page. Les deux attendent le portage du Lab sur le schéma.
+*Décidé le 2026-12-22* : (a) c'est la marche R3 de la ROUTE §10.6 (tout le profil en un module `params`
+dérivé d'`AnalysisProfile`, modale au cycle commun `settingsModal`) — faire passer ce SEUL champ par un
+schéma créerait une modale mixte, un second chemin ; (b) Fabien : « compléter l'assistant, seulement si on
+n'aura pas à y revenir après le portage, sinon on attend » — le cam_analyzer n'a encore AUCUN outil
+(`tool_api` ne le cite pas), on attend donc le portage.
 Corrigé dans la même passe : le compte des arbitrages SAM3 (`output_summary['arbitrated']`) était CUMULÉ
 d'une caméra à l'autre — il est désormais celui de chaque caméra.
 

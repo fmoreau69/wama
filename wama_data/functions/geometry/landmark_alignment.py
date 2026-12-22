@@ -20,17 +20,25 @@ Deux étages, chacun pur (numpy) :
    plateforme et celle de la CAMÉRA, qui croît avec la distance du repère le long de la route (`m`). Au
    niveau de la caméra (`|m|` petit), la part de la caméra s'annule — quelle que soit son erreur de
    hauteur, d'inclinaison ou d'échelle — et il ne reste que la pose. Par passage : la médiane des
-   glissements des images prises au niveau du repère, avec un intervalle de confiance à 95 % par
-   rééchantillonnage des images (`abeam_offsets`). La PENTE du glissement avec `m`, par caméra et sur
-   tous les passages (`along_slopes`), dit le reste : erreur d'échelle propre à la caméra, OU erreur de
-   pose qui varie pendant le passage. Le SIGNE ne les départage pas : des caméras qui placent trop loin
-   donnent une pente négative à l'avant comme à l'arrière, tout comme une pose qui dérive. Une dérive
-   donne la même pente à TOUTES les caméras ; des pentes qui diffèrent d'une caméra à l'autre sont
-   propres aux caméras ; un contrôle indépendant de la pose (longueur au sol d'un repère connu) départage.
+   glissements des images prises au niveau du repère (`abeam_offsets`). La PENTE du glissement avec `m`,
+   par caméra et sur tous les passages (`along_slopes`), dit le reste : erreur d'échelle propre à la
+   caméra, OU erreur de pose qui varie pendant le passage. Le SIGNE ne les départage pas : des caméras qui
+   placent trop loin donnent une pente négative à l'avant comme à l'arrière, tout comme une pose qui
+   dérive. Une dérive donne la même pente à TOUTES les caméras ; des pentes qui diffèrent d'une caméra à
+   l'autre sont propres aux caméras ; un contrôle indépendant de la pose (longueur au sol d'un repère
+   connu) départage.
 
-   ⚠ L'intervalle d'un passage est une BORNE BASSE de son incertitude : les images rééchantillonnées sont
-   des images consécutives d'un même passage, traitées comme indépendantes ; et la part restante de la
-   caméra au niveau du repère (pente × `abs_m_p50`) n'y entre pas — elle se lit à côté.
+3. **Incertitude d'un passage** (`with_camera_part`, décision de Fabien du 2026-12-22, « a + b »), en
+   deux parts combinées comme le fait le GUM (incertitude-type composée, racine de la somme des carrés) :
+   - la part des IMAGES (type A) : rééchantillonnage par BLOCS de `BLOCK_S` secondes, jamais image par
+     image — des images à une demi-seconde d'intervalle voient le même repère sous la même pose et
+     partagent leur erreur ; les compter comme indépendantes donnait une borne basse (revérification du
+     2026-12-21). Sous `MIN_BLOCKS` blocs, le passage ne dit pas sa dispersion ;
+   - la part de la CAMÉRA (type B) : au niveau du repère, ce qui reste de l'erreur d'échelle de la caméra
+     vaut au plus |pente| × |m|, la pente prise au bout le plus défavorable de son intervalle ; bornée,
+     elle compte comme une loi uniforme sur ± cette borne (écart-type borne / √3).
+   Ce qui reste HORS de l'intervalle, et ne se lit qu'en comparant les passages entre eux : ce que tous
+   les passages d'un même repère partagent (géoréférencement de la carte, peinture du repère).
 
 Ce que la mesure NE sépare pas, et qui entre dans son budget d'incertitude : un décalage du montage de
 la caméra le long de la plateforme, un décalage d'horloge entre vidéo et GPS (il vaut vitesse × délai :
@@ -51,6 +59,10 @@ SEARCH_M = 8.0
 MAX_PLATEAU_M = 2.0
 #: « Au niveau » d'un repère : son milieu à moins de cette distance (m) de la caméra le long de la route.
 ABEAM_M = 3.0
+#: Durée d'un bloc (s) : des images plus proches que cela, sous la même pose, partagent leur erreur.
+BLOCK_S = 1.0
+#: Sous ce nombre de blocs, un passage ne dit pas sa dispersion (un ou deux blocs ne la montrent pas).
+MIN_BLOCKS = 3
 
 
 def polygon_mask(polygon, xs, ys):
@@ -143,44 +155,64 @@ def _pass_order(key):
     return (0, int(text), '') if text.isdigit() else (1, 0, text)
 
 
-def _bootstrap_median(values, *, n_boot, seed):
+def _rows(observations):
+    """(passage, caméra, glissement, m, temps) — le temps (s) est facultatif : sans lui, chaque image est
+    son propre bloc."""
+    for row in observations:
+        key, camera, shift, m = row[:4]
+        yield key, camera, shift, m, (row[4] if len(row) > 4 else None)
+
+
+def time_blocks(times, *, block_s=BLOCK_S):
+    """Indice de bloc de chaque image : tranches de `block_s` secondes depuis la première image du passage
+    (temps None : un bloc par image)."""
+    if any(t is None for t in times):
+        return list(range(len(times)))
+    t0 = min(times)
+    return [int((float(t) - t0) // block_s) for t in times]
+
+
+def _block_bootstrap_median_sd(values, blocks, *, n_boot, seed):
+    """Écart-type de la médiane, en tirant des BLOCS entiers avec remise (autant que le passage en a)."""
     rng = np.random.default_rng(seed)
-    values = np.asarray(values, float)
-    meds = np.median(values[rng.integers(0, len(values), (n_boot, len(values)))], axis=1)
-    lo, hi = np.percentile(meds, [2.5, 97.5])
-    return float(lo), float(hi)
+    groups = {}
+    for v, b in zip(values, blocks):
+        groups.setdefault(b, []).append(float(v))
+    arrays = [np.asarray(g) for g in groups.values()]
+    meds = [float(np.median(np.concatenate([arrays[i] for i in rng.integers(0, len(arrays), len(arrays))])))
+            for _ in range(n_boot)]
+    return float(np.std(meds))
 
 
-def abeam_offsets(observations, *, abeam_m=ABEAM_M, min_frames=1, n_boot=400, seed=0):
+def abeam_offsets(observations, *, abeam_m=ABEAM_M, min_frames=1, block_s=BLOCK_S, min_blocks=MIN_BLOCKS,
+                  n_boot=400, seed=0):
     """Erreur de pose LE LONG de la route, par passage, lue sur les images prises AU NIVEAU d'un repère.
 
-    `observations` = [(passage, caméra, glissement (m), m (m))] — `m` = milieu des repères vus le long
-    de la route, relatif à la caméra. Rend [{'pass', 'frames', 'offset_m', 'ci95_m', 'sigma_m',
-    'abs_m_p50', 'cameras'}] trié par passage : `offset_m` > 0 = la plateforme est dessinée en
-    ARRIÈRE de sa vraie position ; `ci95_m` = intervalle à 95 % par rééchantillonnage des images (None
-    sous trois images : une ou deux images ne disent pas leur dispersion) ; `sigma_m` = sa demi-largeur
-    / 1,96 (None de même) — l'écart-type de la MÉDIANE, borne basse (images consécutives traitées comme
-    indépendantes, cf. en-tête) ; `abs_m_p50` = distance médiane du repère à la caméra, le long de la
-    route (ce qui reste de la part de la caméra est au plus pente × cette distance, cf. `along_slopes`)."""
+    `observations` = [(passage, caméra, glissement (m), m (m)[, temps (s)])] — `m` = milieu des repères
+    vus le long de la route, relatif à la caméra. Rend [{'pass', 'frames', 'blocks', 'offset_m',
+    'sigma_frames_m', 'abs_m_p50', 'cameras'}] trié par passage : `offset_m` > 0 = la plateforme est
+    dessinée en ARRIÈRE de sa vraie position ; `blocks` = tranches de `block_s` secondes qui portent ces
+    images ; `sigma_frames_m` = écart-type de la MÉDIANE par rééchantillonnage des blocs (None sous
+    `min_blocks` blocs : ils ne montrent pas leur dispersion) ; `abs_m_p50` = distance médiane du repère à
+    la caméra, le long de la route. La part de la caméra s'ajoute par `with_camera_part`."""
     by_pass = {}
-    for key, camera, shift, m in observations:
+    for key, camera, shift, m, t in _rows(observations):
         if shift is None or m is None or abs(m) > abeam_m:
             continue
-        by_pass.setdefault(key, []).append((camera, float(shift), float(m)))
+        by_pass.setdefault(key, []).append((camera, float(shift), float(m), t))
     out = []
     for key in sorted(by_pass, key=_pass_order):
         rows = by_pass[key]
         if len(rows) < min_frames:
             continue
-        shifts = [s for _, s, _ in rows]
-        line = {'pass': key, 'frames': len(rows), 'offset_m': round(float(np.median(shifts)), 2),
-                'ci95_m': None, 'sigma_m': None,
-                'abs_m_p50': round(float(np.median([abs(m) for _, _, m in rows])), 2),
-                'cameras': sorted({c for c, _, _ in rows})}
-        if len(rows) >= 3:
-            lo, hi = _bootstrap_median(shifts, n_boot=n_boot, seed=seed)
-            line['ci95_m'] = [round(lo, 2), round(hi, 2)]
-            line['sigma_m'] = round((hi - lo) / 2 / 1.96, 2)
+        shifts = [r[1] for r in rows]
+        blocks = time_blocks([r[3] for r in rows], block_s=block_s)
+        line = {'pass': key, 'frames': len(rows), 'blocks': len(set(blocks)),
+                'offset_m': round(float(np.median(shifts)), 2), 'sigma_frames_m': None,
+                'abs_m_p50': round(float(np.median([abs(r[2]) for r in rows])), 2),
+                'cameras': sorted({r[0] for r in rows})}
+        if line['blocks'] >= min_blocks:
+            line['sigma_frames_m'] = round(_block_bootstrap_median_sd(shifts, blocks, n_boot=n_boot, seed=seed), 2)
         out.append(line)
     return out
 
@@ -197,7 +229,7 @@ def along_slopes(observations, abeam, *, min_passes=3, n_boot=400, seed=0):
     la même pente à toutes les caméras. Le signe seul ne départage pas (cf. en-tête du module)."""
     ref = {line['pass']: line['offset_m'] for line in abeam}
     by_cam = {}
-    for key, camera, shift, m in observations:
+    for key, camera, shift, m, _t in _rows(observations):
         if shift is None or m is None or key not in ref:
             continue
         by_cam.setdefault(camera, {}).setdefault(key, []).append((float(m), float(shift) - ref[key]))
@@ -229,13 +261,54 @@ def along_slopes(observations, abeam, *, min_passes=3, n_boot=400, seed=0):
     return out
 
 
-def abeam_offset_frame(observations: TypedFrame, *, abeam_m=ABEAM_M) -> TypedFrame:
-    """Wrapper FunctionSpec : une ligne par passage."""
+def with_camera_part(passes, observations, slopes, *, abeam_m=ABEAM_M):
+    """Ajoute à chaque passage de `abeam_offsets` la part de la CAMÉRA et l'incertitude composée.
+
+    Pour chaque image au niveau du repère, la part restante de sa caméra est bornée par |pente| × |m|,
+    la pente prise au bout le plus défavorable de son intervalle (`along_slopes`) ; la borne du passage
+    est la médiane de ces bornes, et compte comme une loi uniforme : `sigma_camera_m` = borne / √3.
+    `sigma_m` = racine de la somme des carrés des deux parts (None quand la part des images manque) ;
+    `ci95_m` = `offset_m` ± 1,96 `sigma_m`. Rend de nouvelles lignes, les anciennes restent intactes."""
+    worst = {}
+    for camera, s in (slopes or {}).items():
+        worst[camera] = max([abs(s['slope'])] + [abs(v) for v in (s.get('ci95') or [])])
+    bounds = {}
+    for key, camera, shift, m, _t in _rows(observations):
+        if shift is None or m is None or abs(m) > abeam_m:
+            continue
+        bounds.setdefault(key, []).append(worst.get(camera, 0.0) * abs(float(m)))
+    out = []
+    for line in passes:
+        line = dict(line)
+        b = bounds.get(line['pass']) or [0.0]
+        cam = float(np.median(b)) / np.sqrt(3.0)
+        line['sigma_camera_m'] = round(cam, 2)
+        line['sigma_m'] = line['ci95_m'] = None
+        if line.get('sigma_frames_m') is not None:
+            sigma = float(np.hypot(line['sigma_frames_m'], cam))
+            line['sigma_m'] = round(sigma, 2)
+            line['ci95_m'] = [round(line['offset_m'] - 1.96 * sigma, 2), round(line['offset_m'] + 1.96 * sigma, 2)]
+        out.append(line)
+    return out
+
+
+def along_track_error(observations, *, abeam_m=ABEAM_M, block_s=BLOCK_S):
+    """Les trois étages d'un coup : erreur de pose par passage, pentes par caméra, incertitude composée.
+    Rend {'passes', 'slopes'}."""
+    observations = list(observations)
+    passes = abeam_offsets(observations, abeam_m=abeam_m, block_s=block_s)
+    slopes = along_slopes(observations, passes)
+    return {'passes': with_camera_part(passes, observations, slopes, abeam_m=abeam_m), 'slopes': slopes}
+
+
+def abeam_offset_frame(observations: TypedFrame, *, abeam_m=ABEAM_M, block_s=BLOCK_S) -> TypedFrame:
+    """Wrapper FunctionSpec : une ligne par passage (colonne `t` facultative : temps de l'image, s)."""
     import pandas as pd
     df = observations.df
-    res = abeam_offsets(zip(df['pass'], df['camera'], df['shift_m'], df['m']), abeam_m=abeam_m)
-    return TypedFrame(pd.DataFrame(res), DataType.TABLE,
-                      meta={'slopes': along_slopes(zip(df['pass'], df['camera'], df['shift_m'], df['m']), res)})
+    times = df['t'] if 't' in df.columns else [None] * len(df)
+    res = along_track_error(zip(df['pass'], df['camera'], df['shift_m'], df['m'], times),
+                           abeam_m=abeam_m, block_s=block_s)
+    return TypedFrame(pd.DataFrame(res['passes']), DataType.TABLE, meta={'slopes': res['slopes']})
 
 
 ABEAM_OFFSET_SPEC = register(FunctionSpec(
@@ -245,8 +318,9 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
                 "orthophoto), l'erreur de position d'une plateforme LE LONG de sa route : pour chaque image, "
                 "le glissement qui pose les repères vus par une caméra sur ceux de la carte ; par passage, "
                 "la médiane des glissements des images prises AU NIVEAU du repère, où l'erreur de distance "
-                "des caméras s'annule, avec son intervalle de confiance (borne basse : images consécutives "
-                "rééchantillonnées comme indépendantes). La pente avec la distance du repère, par caméra, "
+                "des caméras s'annule, avec son incertitude composée : la part des images (rééchantillonnage "
+                "par blocs d'une seconde) et la part restante de la caméra (pente × distance, bornée). "
+                "La pente avec la distance du repère, par caméra, "
                 "mêle l'erreur d'échelle propre à une caméra et une pose qui varie pendant le passage, qui "
                 "donne la même pente à toutes les caméras.",
     category=FunctionCategory.INDICATOR,
@@ -254,16 +328,19 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
     inputs=[
         PortSpec('observations', DataType.TABLE, required_fields=['pass', 'camera', 'shift_m', 'm'],
                  description="Une ligne par image retenue (`usable_alignment`) : passage, caméra, glissement "
-                             "le long de la route (m, > 0 : la carte place le repère plus loin) et milieu "
-                             "des repères vus, le long de la route, relatif à la caméra (m)."),
+                             "le long de la route (m, > 0 : la carte place le repère plus loin), milieu "
+                             "des repères vus, le long de la route, relatif à la caméra (m), et — "
+                             "facultatif — le temps de l'image `t` (s), qui forme les blocs (sans lui, "
+                             "chaque image est son propre bloc)."),
     ],
     outputs=[
         PortSpec('passes', DataType.TABLE,
-                 produced_fields=['pass', 'frames', 'offset_m', 'ci95_m', 'sigma_m', 'abs_m_p50', 'cameras'],
+                 produced_fields=['pass', 'frames', 'blocks', 'offset_m', 'sigma_frames_m', 'sigma_camera_m',
+                                  'sigma_m', 'ci95_m', 'abs_m_p50', 'cameras'],
                  description="Une ligne par passage : erreur de pose le long de la route (m, > 0 : la "
-                             "plateforme est dessinée en arrière), intervalle à 95 % et σ de la médiane par "
-                             "rééchantillonnage des images (borne basse). Pentes par caméra dans "
-                             "`meta['slopes']`.",
+                             "plateforme est dessinée en arrière) ; σ de la médiane par rééchantillonnage "
+                             "des blocs d'images, σ de la part restante de la caméra (borne / √3), σ "
+                             "composé et intervalle à 95 %. Pentes par caméra dans `meta['slopes']`.",
                  estimates='offset', estimate_field='offset_m',
                  uncertainty={'field': 'sigma_m'},
                  derived_from=['gps', 'image', 'segmentation', 'orthophoto']),
@@ -273,6 +350,10 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
                   description="Un repère est « au niveau » de la caméra quand son milieu est à moins de "
                               "cette distance d'elle, le long de la route.",
                   label='Au niveau du repère'),
+        ParamSpec('block_s', 'float', BLOCK_S, 0.1, 10.0, unit='s',
+                  description="Des images plus proches que cette durée partagent leur erreur : le "
+                              "rééchantillonnage les tire ensemble.",
+                  label="Bloc d'images"),
     ],
     cost={'cpu_bound': True},
     fn=abeam_offset_frame,
