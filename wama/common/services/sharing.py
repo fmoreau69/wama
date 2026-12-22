@@ -386,8 +386,14 @@ def scope_choices(user, model=None) -> list:
     """Les portées que `user` peut offrir, à plat : `[{value, label}]` (`portees_offrables`) — à un
     élément de `model` quand il est nommé (`offered_scopes` : bornées par ce que son registre
     déclare ; les niveaux d'un document du RAG, 2026-12-08)."""
+    return flat_scopes(offered_scopes(user, model) if model is not None else portees_offrables(user))
+
+
+def flat_scopes(offers) -> list:
+    """`[{value, label}]` d'une offre de portées (`offered_scopes`, `portees_offrables`) : LA mise à plat,
+    celle de `scope_choices` et de l'outil de partage, qui lit l'offre que la modale reçoit (2026-12-22)."""
     flat = []
-    for offer in (offered_scopes(user, model) if model is not None else portees_offrables(user)):
+    for offer in offers or []:
         if offer['cibles']:
             flat += [{'value': f"{offer['valeur']}:{c['id']}",
                       'label': f"{offer['libelle']} — {c['libelle']}"} for c in offer['cibles']]
@@ -1068,7 +1074,8 @@ def copy_connected_inputs(target, element_model, nature: str) -> int:
 
 def check_connected_copy(target, element_model, nature: str) -> int:
     """AVANT de partager, la copie demandée est-elle possible ? Chaque fichier à copier doit se lire
-    (`light_inputs.require_readable`, un `stat` par fichier) : sinon `RefusDePartage`, qui le nomme, et
+    (`light_inputs.require_readable` : le dossier relu, remonté s'il le faut, l'empreinte d'un fichier
+    dont la date a changé recalculée — dans la requête) : sinon `RefusDePartage`, qui le nomme, et
     rien n'est partagé. Rend le nombre de fichiers que la copie prendra — la copie elle-même part en
     tâche de fond une fois le partage fait (`launch_connected_copy`, décision de Fabien du 2026-12-22)."""
     from wama.common.services.light_inputs import InputUnreachable, held_in_folder, require_readable
@@ -1095,35 +1102,54 @@ def copy_in_background(surface: str, nature: str, pk, user_id) -> dict:
     """Le corps de la tâche `common.copy_connected_inputs` : copie, puis PRÉVIENT le propriétaire —
     combien de fichiers ne dépendent plus de son dossier, ou lequel ne s'est pas lu (le partage reste
     fait : le destinataire lit ce fichier par WAMA tant que le dossier est connecté, et la modale
-    repropose la copie de ce qui reste). Rend `{'copied', 'error'}`."""
+    repropose la copie de ce qui reste). Rend `{'copied', 'error'}`.
+    La modale a promis « vous serez prévenu à la fin » : le propriétaire l'est dans TOUS les cas — rien
+    à copier (une copie précédente l'a fait), élément retiré entre-temps, erreur inattendue (relevé à la
+    revérification du 2026-12-22) ; la notification mène à la file de l'élément."""
     from django.contrib.auth import get_user_model
 
     from wama.common.models import owner_field_of
     from wama.common.services.access_requests import _label
     from wama.common.utils.batch_common import batch_model_for_app
-    from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.notifications import _job_url, notify_in_app
     element_model = shareable_model(surface)
     model = batch_model_for_app(surface) if nature == 'lot' else element_model
     user = get_user_model().objects.filter(pk=user_id).first()
     target = (model._default_manager.filter(pk=pk, **{owner_field_of(model): user}).first()
               if model is not None and user is not None else None)
     if target is None:
-        return {'copied': 0, 'error': 'introuvable'}     # retiré entre-temps : plus rien à copier
+        # Retiré entre-temps (ou pas à ce compte) : plus rien à copier, et le propriétaire le sait.
+        if user is not None:
+            notify_in_app([user], 'connected_copy_failed', f"Copie dans WAMA abandonnée : {surface} #{pk}",
+                          body="L'élément partagé n'existe plus : il n'y avait plus rien à copier.",
+                          app=surface)
+        return {'copied': 0, 'error': 'introuvable'}
     label = _label(target) or f'{surface} #{pk}'      # le nom que la modale de partage montre
+    url = _job_url(target, surface)
+
+    def tell(kind, title, body):
+        notify_in_app([user], kind, title, body=body, url=url, app=surface, item=target)
+
     try:
         copied = copy_connected_inputs(target, element_model, nature)
     except RefusDePartage as exc:
-        notify_in_app([user], 'connected_copy_failed', f"Copie dans WAMA incomplète : {label}",
-                      body=f"{exc} Le partage est fait : le destinataire lit ce fichier par WAMA tant que "
-                           f"votre dossier est connecté. Rouvrez le partage pour copier ce qui reste.",
-                      app=surface, item=target)
+        tell('connected_copy_failed', f"Copie dans WAMA incomplète : {label}",
+             f"{exc} Le partage est fait : le destinataire lit ce fichier par WAMA tant que votre dossier "
+             f"est connecté. Rouvrez le partage pour copier ce qui reste.")
         return {'copied': 0, 'error': str(exc)}
+    except Exception as exc:
+        tell('connected_copy_failed', f"Copie dans WAMA interrompue : {label}",
+             f"Erreur inattendue ({type(exc).__name__}). Le partage est fait ; rouvrez-le pour copier ce "
+             f"qui reste.")
+        raise
     if copied:
-        notify_in_app([user], 'connected_copy_done', f"Fichiers copiés dans WAMA : {label}",
-                      body=(f"{copied} fichier{'s' if copied > 1 else ''} de vos dossiers connectés "
-                            f"{'sont' if copied > 1 else 'est'} désormais dans WAMA : le partage ne "
-                            f"dépend plus de ces dossiers."),
-                      app=surface, item=target)
+        tell('connected_copy_done', f"Fichiers copiés dans WAMA : {label}",
+             f"{copied} fichier{'s' if copied > 1 else ''} de vos dossiers connectés "
+             f"{'sont' if copied > 1 else 'est'} désormais dans WAMA : le partage ne dépend plus de ces "
+             f"dossiers.")
+    else:
+        tell('connected_copy_done', f"Rien à copier dans WAMA : {label}",
+             "Ses fichiers étaient déjà dans WAMA : le partage ne dépend d'aucun dossier connecté.")
     return {'copied': copied, 'error': ''}
 
 

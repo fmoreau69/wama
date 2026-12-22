@@ -1613,8 +1613,8 @@ baisser.
 
 | mesure | valeur | qui la lit |
 |---|---|---|
-| outils au registre, à l'exécution (jumelles et apps nées d'un manifeste comprises) | 240 | registre `tools`, fait `outils` de `doc_facts` |
-| adresses d'action (`action_routes`) | 230, dont 133 servies par un outil (`ROUTE_TOOLS`) | `route_coverage` : bloc « Outils de l'assistant » de `/apps/`, critère `tool_routes` |
+| outils au registre, à l'exécution (jumelles et apps nées d'un manifeste comprises) | 240 ; **244** remesuré le 2026-12-22 | registre `tools`, fait `outils` de `doc_facts` |
+| adresses d'action (`action_routes`) | 230, dont 133 servies par un outil (`ROUTE_TOOLS`) ; **231 dont 135** remesuré le 2026-12-22 | `route_coverage` : bloc « Outils de l'assistant » de `/apps/`, critère `tool_routes` |
 | adresses sans outil | **97** (`ROUTES_WITHOUT_TOOL_BUDGET`) — 162 le 2026-11-16 ; **96** le 2026-12-22 (`share_item`) | la garde |
 | adresses de coulisse, hors du compte | 15 (`PAGE_ONLY_ROUTES`, chacune avec sa raison) | la garde refuse une entrée périmée ou servie par un outil |
 | gestes des fabriques / du menu de la card sans outil | 0 / 0 | la garde |

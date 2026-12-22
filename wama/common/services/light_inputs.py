@@ -185,8 +185,10 @@ def bring_into_wama(card) -> list:
     """Ce que `card` ne lit que dans un dossier connecté revient DANS WAMA : l'entrée allégée est recopiée
     (`restore`), l'entrée pointée devient une copie (`materialize`). Le geste d'un transfert, et la copie
     que l'utilisateur demande en partageant (`sharing.copy_connected_inputs`, 2026-12-22). Lève
-    `InputUnreachable` quand un fichier ne se lit pas ; rend les chemins revenus."""
-    return restore(card) + materialize(card)
+    `InputUnreachable` quand un fichier ne se lit pas ; rend les chemins revenus, chacun UNE fois — une
+    entrée pointée dont le lien manquait est reliée par `restore` puis copiée par `materialize`, et le
+    compte « N fichiers copiés » la comptait deux fois (revérification du 2026-12-22)."""
+    return list(dict.fromkeys(restore(card) + materialize(card)))
 
 
 def held_in_folder(cards) -> dict:

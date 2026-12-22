@@ -8442,16 +8442,21 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
                                       method='get')
         if failure:
             return failure
-        from wama.common.services.sharing import scope_choices, shareable_model
+        # L'offre que la MODALE reçoit (`portees`), mise à plat — jamais recalculée à côté : la vue la lit
+        # sur l'élément d'une famille de registre (revérification du 2026-12-22).
+        from wama.common.services.sharing import flat_scopes
         return {**head, 'label': payload.get('label'), 'state': payload.get('etat'),
-                'scopes': scope_choices(user, shareable_model(app)), 'modes': payload.get('modes'),
+                'scopes': flat_scopes(payload.get('portees')), 'modes': payload.get('modes'),
                 'connected': payload.get('connected')}
     data = {'person': person, 'mode': mode or 'read'} if person else {}
     if not person:
-        kind, _sep, ident = str(scope).partition(':')
+        # LA lecture de la forme `unit:<id>` / `project:<id>` (`sharing.scope_parts`, celle de `share_scope`).
+        from wama.common.models import ScopedVisibility
+        from wama.common.services.sharing import scope_parts
+        kind, ident = scope_parts(str(scope))
         data['visibility'] = kind
-        if ident:
-            data['org_unit_id' if kind == 'unit' else 'project_id'] = ident
+        if ident and kind in (ScopedVisibility.VIS_UNIT, ScopedVisibility.VIS_PROJECT):
+            data['org_unit_id' if kind == ScopedVisibility.VIS_UNIT else 'project_id'] = ident
     if copy_connected:
         data['copy_connected'] = '1'
     if consent:

@@ -444,6 +444,14 @@ class AConnectedFileIsPointedTest(LightInputCase):
         with self.assertRaisesRegex(light_inputs.InputUnreachable, 'Reconnectez'):
             light_inputs.restore(card)
 
+    def test_a_file_brought_back_is_counted_once(self):
+        """Revérification du 2026-12-22 — a pointed input whose link went missing is linked again by
+        `restore`, then copied by `materialize`: « N fichiers copiés » counted it twice."""
+        card, rel, link = self._pointed()
+        link.unlink()
+        self.assertEqual([rel], light_inputs.bring_into_wama(card))
+        self.assertEqual((False, self.SOUND), (link.is_symlink(), link.read_bytes()))
+
     def test_a_transfer_hands_over_a_copy(self):
         from wama.common.services.card_transfer import transfer_card
         recipient = User.objects.create_user('pointed_recipient', password='x')
@@ -552,6 +560,47 @@ class AConnectedFileIsPointedTest(LightInputCase):
         told = Notification.objects.get(recipient=self.user, kind='connected_copy_failed')
         self.assertEqual(('public', True), (card.visibility, link.is_symlink()))
         self.assertIn('joignable', told.body)
+        self.assertTrue(told.url, 'the notification leads to the queue of the item')
+
+    def test_the_owner_is_told_whatever_the_copy_finds_and_only_the_owner_is_served(self):
+        """Revérification du 2026-12-22 — the modal promised « vous serez prévenu à la fin »: a copy with
+        nothing left, an item removed meanwhile, an unexpected error are told too; a queued call naming
+        another account copies nothing of this card."""
+        from wama.common.models import Notification
+        from wama.common.services import sharing
+        card, _rel, link = self._pointed()
+        stranger = User.objects.create_user('pointed_stranger', password='x')
+        self.assertEqual({'copied': 0, 'error': 'introuvable'},
+                         sharing.copy_in_background('composer', 'element', card.pk, stranger.pk))
+        self.assertTrue(link.is_symlink(), 'not the owner: nothing copied')
+        self.assertEqual(1, sharing.copy_in_background('composer', 'element', card.pk, self.user.pk)['copied'])
+        self.assertEqual(0, sharing.copy_in_background('composer', 'element', card.pk, self.user.pk)['copied'])
+        told = Notification.objects.filter(recipient=self.user, kind='connected_copy_done').order_by('pk')
+        self.assertEqual(2, told.count())
+        self.assertIn('Rien à copier', told.last().title)
+        with mock.patch.object(sharing, 'copy_connected_inputs', side_effect=RuntimeError('disk')), \
+                self.assertRaises(RuntimeError):
+            sharing.copy_in_background('composer', 'element', card.pk, self.user.pk)
+        self.assertTrue(Notification.objects.filter(recipient=self.user, kind='connected_copy_failed',
+                                                    title__contains='interrompue').exists())
+        self.model.objects.filter(pk=card.pk).delete()
+        self.assertEqual('introuvable', sharing.copy_in_background('composer', 'element', card.pk,
+                                                                   self.user.pk)['error'])
+        self.assertTrue(Notification.objects.filter(recipient=self.user, kind='connected_copy_failed',
+                                                    title__contains='abandonnée').exists())
+
+    def test_a_share_turned_down_after_the_check_queues_no_copy(self):
+        """Revérification du 2026-12-22 — every file reads, then the share itself is turned down: the copy
+        is queued only once the share is made, so nothing is queued and the link stays."""
+        from django.urls import reverse
+
+        from wama.common.services import sharing
+        self.client.force_login(self.user, backend=BACKEND)
+        card, _rel, link = self._pointed()
+        url = reverse('common:api_partage', args=['composer', 'element', card.pk])
+        with mock.patch.object(sharing, 'partager', side_effect=sharing.RefusDePartage('no scope')):
+            turned_down, queued = self._share(url, {'visibility': 'public', 'copy_connected': '1'})
+        self.assertEqual((400, [], True), (turned_down.status_code, queued, link.is_symlink()))
 
     def test_a_share_turned_down_before_the_copy_copies_nothing_and_a_shared_card_keeps_its_copy(self):
         """Revérification du 2026-12-22 — the recipient is found BEFORE anything is copied; a refusal
@@ -684,10 +733,35 @@ class AConnectedFileIsPointedTest(LightInputCase):
         kept = self.media / UserAsset.objects.get(user=self.user, name='dropped').file.name
         self.assertEqual((False, self.SOUND), (kept.is_symlink(), kept.read_bytes()))
         self.assertTrue(self.source.is_file(), 'dropped from the folder: it stays there')
+        with mock.patch('wama.media_library.services.estimate_attributes', return_value={}) as listened:
+            estimated = self.client.post(reverse('media_library:api_estimate'), {
+                'asset_type': 'audio_music', designation_field('file'): self.ref})
+        self.assertEqual(200, estimated.status_code, estimated.content)
+        self.assertEqual(self.SOUND, Path(listened.call_args[0][1]).read_bytes(), 'the add card listens too')
         away = self.source.rename(self.source.with_name('away.wav'))
         self.addCleanup(away.rename, self.source)
         with self.assertRaisesRegex(LibraryAddRefused, 'ne se lit pas'):
             add_file_to_library(self.user, 'audio_music', source=self.source, name='gone')
+
+    def test_the_media_library_never_moves_the_file_of_another_account(self):
+        """Revérification du 2026-12-22 — the assistant's tool reads what `readable_by` lets it read (an
+        administrator: every file); the gesture MOVES a file of the medias. Only a file of the caller's
+        own tree moves, and a file already in the library is said — for every caller, not only the page."""
+        from wama import tool_api
+        from wama.media_library.models import UserAsset
+        owner_file = self.media / f'users/{self.user.pk}/temp/owned.wav'
+        owner_file.parent.mkdir(parents=True, exist_ok=True)
+        owner_file.write_bytes(self.SOUND)
+        rel = owner_file.relative_to(self.media).as_posix()
+        admin = User.objects.create_superuser('pointed_admin', password='x')
+        answer = tool_api.add_to_media_library(admin, rel, 'audio_music', name='taken')
+        self.assertIn('votre espace', answer.get('error', ''), answer)
+        self.assertEqual((True, False), (owner_file.is_file(), UserAsset.objects.filter(user=admin).exists()))
+        kept = tool_api.add_to_media_library(self.user, rel, 'audio_music', name='mine')
+        self.assertIn('id', kept, kept)
+        moved = UserAsset.objects.get(pk=kept['id']).file.name
+        again = tool_api.add_to_media_library(self.user, moved, 'audio_music', name='twice')
+        self.assertIn('déjà dans la médiathèque', again.get('error', ''), again)
 
     def test_the_media_backup_does_not_follow_it(self):
         from wama.common.services import media_backup

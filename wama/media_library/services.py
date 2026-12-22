@@ -236,7 +236,8 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
       • `source`   — un fichier de l'ARBRE de l'utilisateur (temporaire, sortie d'app, glissé
         depuis l'explorateur) : il est DÉPLACÉ dans la médiathèque et ses porteurs le suivent
         (`move_into_library`, décision de Fabien du 2026-09-27 — D24). L'appelant a confiné le
-        chemin ; déplacer le fichier d'un AUTRE (asset système, partagé) n'a pas de sens ici.
+        chemin ; le fichier d'un AUTRE (asset système, partagé, entrée d'une card reçue) est REFUSÉ
+        ici, quel que soit l'appelant, comme un fichier déjà dans la médiathèque (409).
         Un fichier de DOSSIER CONNECTÉ (hors des médias) est COPIÉ, jamais déplacé (2026-12-22).
     La nature n'est JAMAIS devinée : elle est fournie (l'onglet ouvert, le rôle demandé). Le nom
     par défaut est celui du fichier. Rend l'asset ; lève `LibraryAddRefused` avec un motif."""
@@ -265,6 +266,19 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
             return add_file_to_library(user, asset_type, uploaded=File(handle, name=filename), name=name,
                                        description=description, tags=tags, attributes=attributes,
                                        license=license, author=author, source_url=source_url)
+    if source is not None:
+        # Un fichier des médias ne se DÉPLACE que s'il est dans l'arbre de CET utilisateur, et pas déjà un
+        # asset — la règle de la card d'ajout de la page, écrite ici pour TOUT appelant (revérification du
+        # 2026-12-22 : l'outil de l'assistant ne la portait pas, et `readable_by` lui laissait désigner
+        # l'entrée d'une card reçue en partage, ou tout fichier pour un administrateur : le fichier
+        # d'autrui partait dans la médiathèque de l'appelant, et la card d'autrui avec lui).
+        from wama.common.utils.media_paths import in_user_home
+        rel = Path(str(source)).resolve().relative_to(Path(settings.MEDIA_ROOT).resolve()).as_posix()
+        if not in_user_home(rel, user.id):
+            raise LibraryAddRefused("Seul un fichier de votre espace rejoint votre médiathèque ; "
+                                    "un asset partagé ou système se désigne depuis une card.")
+        if UserAsset.objects.filter(file=rel).exists():
+            raise LibraryAddRefused('Ce fichier est déjà dans la médiathèque.', status=409)
     ext = Path(filename).suffix.lstrip('.').lower()
     allowed = ALLOWED_EXTENSIONS.get(asset_type, [])
     nature = ASSET_NATURES[asset_type]

@@ -1825,7 +1825,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (36) :
+- **API publique** (37) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -1840,6 +1840,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `pending_requests(user) -> tuple` — `(entrantes, sortantes)` — les demandes d'accès et les PROPOSITIONS de partage qui attendent,
   - `scope_label(element) -> str` — La portée d'un élément partagé, dite par sa CIBLE (« LESCOT », « Projet X », « Public ») —
   - `scope_choices(user, model=None) -> list` — Les portées que `user` peut offrir, à plat : `[{value, label}]` (`portees_offrables`) — à un
+  - `flat_scopes(offers) -> list` — `[{value, label}]` d'une offre de portées (`offered_scopes`, `portees_offrables`) : LA mise à plat,
   - `scope_value(element) -> str` — La portée COURANTE d'un élément dans la forme de `scope_choices`.
   - `scope_parts(scope: str) -> tuple` — `(visibilité, cible)` d'une portée écrite dans la forme de `scope_choices` (`unit:<id>`,
   - `share_scope(user, element, scope: str, consent: bool=False) -> dict` — Pose la portée `scope` (forme de `scope_choices`) par `partager`.
@@ -2891,7 +2892,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (214) :
+- **API publique** (215) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -3077,6 +3078,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `cancel_scheduled_action(user, schedule_id: int) -> dict` — Cancel one of the user's scheduled launches; the card stays in its queue, waiting.
   - `list_my_notifications(user, unread_only: bool=False, limit: int=20) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
   - `list_my_shares(user) -> dict` — What the user shared and what was shared with them ("Mes partages"): for each entry its
+  - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False) -> dict` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
   - `list_my_rag(user, level: str='', query: str='', limit: int=50) -> dict` — List the documents the user has entrusted to the RAG ("Mon RAG"): each source, at which
   - `read_rag_document(user, document_id: int) -> dict` — Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
   - `read_document_text(user, file_path: str) -> dict` — Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document
@@ -3649,7 +3651,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ReceivedEntry(models.Model)` — Le RANGEMENT, chez le destinataire, d'une entrée de file qu'on lui a partagée (2026-10-02).
   - `class ObjectGrant(models.Model)` — Un DROIT sur une instance — et la DEMANDE de ce droit : la même ligne (2026-10-03).
   - `class ReleasedFile(models.Model)` — Un fichier que plus aucune card n'appelle — GARDÉ, l'utilisateur prévenu (2026-09-30).
-  - `class LightenedInput(models.Model)` — Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04).
+  - `class LightenedInput(models.Model)` — Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04) —
   - `class PromptScoped(models.Model)` — Modèle portant un prompt utilisateur TRAITÉ par la PromptPipeline (enrichissement).
   - `class ScopedQuerySet(models.QuerySet)` — QuerySet des modèles `ScopedVisibility` : expose `visible_to(user)`.
   - `class ScopedManager(models.Manager.from_queryset(ScopedQuerySet))` — Manager par défaut des modèles partageables.
@@ -5710,7 +5712,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ReceivedEntry(models.Model)` — Le RANGEMENT, chez le destinataire, d'une entrée de file qu'on lui a partagée (2026-10-02).
   - `class ObjectGrant(models.Model)` — Un DROIT sur une instance — et la DEMANDE de ce droit : la même ligne (2026-10-03).
   - `class ReleasedFile(models.Model)` — Un fichier que plus aucune card n'appelle — GARDÉ, l'utilisateur prévenu (2026-09-30).
-  - `class LightenedInput(models.Model)` — Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04).
+  - `class LightenedInput(models.Model)` — Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04) —
   - `class PromptScoped(models.Model)` — Modèle portant un prompt utilisateur TRAITÉ par la PromptPipeline (enrichissement).
   - `class ScopedQuerySet(models.QuerySet)` — QuerySet des modèles `ScopedVisibility` : expose `visible_to(user)`.
   - `class ScopedManager(models.Manager.from_queryset(ScopedQuerySet))` — Manager par défaut des modèles partageables.
@@ -5829,7 +5831,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (214) :
+- **API publique** (215) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -6015,6 +6017,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `cancel_scheduled_action(user, schedule_id: int) -> dict` — Cancel one of the user's scheduled launches; the card stays in its queue, waiting.
   - `list_my_notifications(user, unread_only: bool=False, limit: int=20) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
   - `list_my_shares(user) -> dict` — What the user shared and what was shared with them ("Mes partages"): for each entry its
+  - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False) -> dict` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
   - `list_my_rag(user, level: str='', query: str='', limit: int=50) -> dict` — List the documents the user has entrusted to the RAG ("Mon RAG"): each source, at which
   - `read_rag_document(user, document_id: int) -> dict` — Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
   - `read_document_text(user, file_path: str) -> dict` — Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document

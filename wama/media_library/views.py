@@ -379,9 +379,12 @@ def api_upload(request):
     corrige ensuite (« on ajoute, puis on règle », comme une card de file). Le geste est LA brique
     `services.add_file_to_library` (2026-09-29) : un fichier désigné est DÉPLACÉ dans la
     médiathèque (D24), ce qui n'a de sens que pour un fichier de l'espace de l'utilisateur ; un
-    fichier de dossier connecté (`mounts/<id>/…`) y est COPIÉ (2026-12-22)."""
-    from wama.common.utils.media_paths import (OutsideMediaRoot, designation_field, in_user_home,
-                                               resolve_under_media_root)
+    fichier de dossier connecté (`mounts/<id>/…`) y est COPIÉ (2026-12-22). La désignation passe par
+    LA brique commune (`media_paths.designated_source` : le dossier connecté par la règle du
+    gestionnaire, tout autre chemin par le confinement et la lisibilité) ; « seulement un fichier de
+    votre espace » et « déjà dans la médiathèque » sont la règle de `add_file_to_library`, pour tout
+    appelant (revérification du 2026-12-22)."""
+    from wama.common.utils.media_paths import InputRefused, designated_source, designation_field
     from .services import LibraryAddRefused, add_file_to_library
 
     user = _get_user(request)
@@ -389,24 +392,11 @@ def api_upload(request):
     uploaded = request.FILES.get('file')
     source = None
     designated = request.POST.get(designation_field('file'), '').strip()
-    from wama.common.services.user_files import is_mount_path, mounted_file
-    if uploaded is None and designated and is_mount_path(designated):
-        # Un fichier de dossier CONNECTÉ, lu à la règle du gestionnaire (son montage, à ce compte) : il est
-        # COPIÉ dans la médiathèque, qui garde ses fichiers en local (décision de Fabien du 2026-12-22).
-        source = mounted_file(designated, user)
-        if source is None:
-            return JsonResponse({'error': 'Fichier introuvable'}, status=400)
-    elif uploaded is None and designated:
+    if uploaded is None and designated:
         try:
-            source, rel = resolve_under_media_root(designated)
-        except (OutsideMediaRoot, FileNotFoundError):
+            source = designated_source(designated, user)[0]
+        except InputRefused:
             return JsonResponse({'error': 'Fichier introuvable'}, status=400)
-        if not in_user_home(rel, user.id):
-            return JsonResponse({'error': "Seul un fichier de votre espace rejoint votre médiathèque ; "
-                                          "un asset partagé ou système se désigne depuis une card."},
-                                status=400)
-        if UserAsset.objects.filter(file=rel).exists():
-            return JsonResponse({'error': 'Ce fichier est déjà dans la médiathèque.'}, status=409)
     if uploaded is None and source is None:
         return JsonResponse({'error': 'Fichier requis'}, status=400)
 
@@ -438,13 +428,14 @@ def api_estimate(request):
 
     Même entrée que `api_upload` (`file` téléversé, ou `file__designated`) et même nature
     (`asset_type`) ; rien n'est enregistré. Un fichier désigné passe les gardes communes
-    (confinement, droit de lecture). Rend `{'proposals': {clé: {value, label, confidence}}}`."""
+    (`media_paths.designated_source` : dossier connecté compris, comme `api_upload` — depuis le
+    2026-12-22, un `mounts/<id>/…` glissé n'était pas estimé). Rend
+    `{'proposals': {clé: {value, label, confidence}}}`."""
     import os
     import tempfile
     from pathlib import Path
 
-    from wama.common.utils.media_paths import (OutsideMediaRoot, designation_field, readable_by,
-                                               resolve_under_media_root)
+    from wama.common.utils.media_paths import InputRefused, designated_source, designation_field
     from .natures import ASSET_NATURES
     from .services import estimate_attributes
 
@@ -465,11 +456,9 @@ def api_estimate(request):
             os.unlink(tmp.name)
     if designated:
         try:
-            source, rel = resolve_under_media_root(designated)
-        except (OutsideMediaRoot, FileNotFoundError):
-            return JsonResponse({'error': 'Fichier introuvable'}, status=400)
-        if not readable_by(rel, user):
-            return JsonResponse({'error': 'Fichier non lisible pour vous'}, status=403)
+            source = designated_source(designated, user)[0]
+        except InputRefused:
+            return JsonResponse({'error': 'Fichier introuvable ou non lisible pour vous'}, status=403)
         return JsonResponse({'proposals': estimate_attributes(asset_type, str(source))})
     return JsonResponse({'error': 'Fichier requis'}, status=400)
 

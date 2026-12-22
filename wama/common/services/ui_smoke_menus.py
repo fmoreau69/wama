@@ -770,19 +770,19 @@ def check_tree_delete_in_use():
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
+        # Après le navigateur (ORM) : la card a SURVÉCU, et son entrée est vide.
+        job.refresh_from_db()
+        verdicts.append((bool(ConversionJob.objects.filter(pk=job.pk).exists()),
+                         'la card survit à la suppression de son fichier'))
+        verdicts.append((not job.input_file.name,
+                         f'la card est DÉTACHÉE (entrée « {job.input_file.name} »)'))
     finally:
         _drop_new_sessions(before)
         temoin.unlink(missing_ok=True)
-
-    # Après le navigateur (ORM) : la card a SURVÉCU, et son entrée est vide.
-    job.refresh_from_db()
-    verdicts.append((bool(ConversionJob.objects.filter(pk=job.pk).exists()),
-                     'la card survit à la suppression de son fichier'))
-    verdicts.append((not job.input_file.name,
-                     f'la card est DÉTACHÉE (entrée « {job.input_file.name} »)'))
-    # Ménage : `_retirer` vise un asset (`.file`) — ici l'entrée est justement VIDE, et le fichier
-    # est déjà parti ; la ligne témoin suffit.
-    ConversionJob.objects.filter(pk=job.pk).delete()
+        # Ménage DANS le `finally` (2026-12-22) : une page refusée (retour anticipé) ou une erreur
+        # le sautait, et la card témoin restait. `_retirer` vise un asset (`.file`) — ici l'entrée
+        # est justement VIDE, et le fichier est déjà parti ; la ligne témoin suffit.
+        ConversionJob.objects.filter(pk=job.pk).delete()
     return _bilan(verdicts)
 
 
@@ -982,29 +982,32 @@ def check_received_card_duplicate():
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
+        copies = list(Description.objects.filter(user=requester).exclude(pk__in=before_ids))
+        copy = copies[0] if len(copies) == 1 else None
+        verdicts.append((copy is not None, f'{len(copies)} copie(s) créée(s) chez le destinataire'))
+        if copy is not None:
+            copied = Path(settings.MEDIA_ROOT) / copy.input_file.name if copy.input_file else None
+            verdicts.append((copy.visibility == 'private', 'la copie naît privée'))
+            verdicts.append((bool(copied) and copied.exists()
+                             and copy.input_file.name.startswith(app_media_dir('describer', uid, '')),
+                             f'son fichier est une copie chez le destinataire ({copy.input_file.name})'))
+        verdicts.append((source.exists(), 'le fichier du propriétaire est intact'))
     finally:
         _drop_new_sessions(before)
-        copies = list(Description.objects.filter(user=requester).exclude(pk__in=before_ids))
         partager(owner, item, 'private')
-    copy = copies[0] if len(copies) == 1 else None
-    verdicts.append((copy is not None, f'{len(copies)} copie(s) créée(s) chez le destinataire'))
-    if copy is not None:
-        copied = Path(settings.MEDIA_ROOT) / copy.input_file.name if copy.input_file else None
-        verdicts.append((copy.visibility == 'private', 'la copie naît privée'))
-        verdicts.append((bool(copied) and copied.exists()
-                         and copy.input_file.name.startswith(app_media_dir('describer', uid, '')),
-                         f'son fichier est une copie chez le destinataire ({copy.input_file.name})'))
-    verdicts.append((source.exists(), 'le fichier du propriétaire est intact'))
-    # Ménage : les lignes témoins (lots compris) et leurs fichiers.
-    for c in copies:
-        path = Path(settings.MEDIA_ROOT) / c.input_file.name if c.input_file else None
-        BatchDescription.objects.filter(user=requester, items__description=c).delete()
-        Description.objects.filter(pk=c.pk).delete()
-        if path:
-            path.unlink(missing_ok=True)
-    Description.objects.filter(pk=item.pk).delete()
-    BatchDescription.objects.filter(pk=owner_batch.pk).delete()
-    source.unlink(missing_ok=True)
+        # Ménage DANS le `finally` (2026-12-22) : une page refusée (retour anticipé) ou une erreur le
+        # sautait — cinq cards témoins et leurs lots restaient au compte développeur, et le passage
+        # suivant effaçait leur fichier (même nom) : 404 dans la console des autres gestes.
+        # Les lignes témoins (lots compris) et leurs fichiers, copies du destinataire comprises.
+        for c in Description.objects.filter(user=requester).exclude(pk__in=before_ids):
+            path = Path(settings.MEDIA_ROOT) / c.input_file.name if c.input_file else None
+            BatchDescription.objects.filter(user=requester, items__description=c).delete()
+            Description.objects.filter(pk=c.pk).delete()
+            if path:
+                path.unlink(missing_ok=True)
+        Description.objects.filter(pk=item.pk).delete()
+        BatchDescription.objects.filter(pk=owner_batch.pk).delete()
+        source.unlink(missing_ok=True)
     return _bilan(verdicts)
 
 
@@ -1151,17 +1154,18 @@ def check_received_entry_arrangement():
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
+        verdicts.append((Description.objects.filter(pk=item.pk, user=owner).exists() and source.exists(),
+                         'l’élément du propriétaire et son fichier sont intacts'))
     finally:
         _drop_new_sessions(before)
         partager(owner, item, 'private')
-    verdicts.append((Description.objects.filter(pk=item.pk, user=owner).exists() and source.exists(),
-                     'l’élément du propriétaire et son fichier sont intacts'))
-    # Ménage : la ligne de rangement, le témoin, son lot, son fichier.
-    ReceivedEntry.objects.filter(recipient=requester).filter(
-        object_type=BatchDescription._meta.label, object_id=owner_batch.pk).delete()
-    Description.objects.filter(pk=item.pk).delete()
-    BatchDescription.objects.filter(pk=owner_batch.pk).delete()
-    source.unlink(missing_ok=True)
+        # Ménage DANS le `finally` (2026-12-22, même défaut que `check_received_card_duplicate`) :
+        # la ligne de rangement, le témoin, son lot, son fichier.
+        ReceivedEntry.objects.filter(recipient=requester).filter(
+            object_type=BatchDescription._meta.label, object_id=owner_batch.pk).delete()
+        Description.objects.filter(pk=item.pk).delete()
+        BatchDescription.objects.filter(pk=owner_batch.pk).delete()
+        source.unlink(missing_ok=True)
     return _bilan(verdicts)
 
 

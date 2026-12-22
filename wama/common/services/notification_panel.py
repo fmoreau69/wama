@@ -32,6 +32,10 @@ STYLE_BY_KIND = {
     'share_offered': ('fa-share-alt', 'info'),
     'share_accepted': ('fa-user-check', 'success'),
     'share_declined': ('fa-user-times', 'warning'),
+    # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé, en tâche de fond
+    # (`sharing.copy_in_background`, 2026-12-22) : faite, ou ce qui ne s'est pas copié.
+    'connected_copy_done': ('fa-cloud-arrow-down', 'success'),
+    'connected_copy_failed': ('fa-triangle-exclamation', 'warning'),
     # « Demander la promotion » d'un élément d'auteur (`access_requests.request_promotion`,
     # 2026-10-20) : la demande aux administrateurs, puis la réponse à son auteur.
     'promotion_requested': ('fa-arrow-up-from-bracket', 'info'),

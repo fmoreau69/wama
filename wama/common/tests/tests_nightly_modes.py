@@ -608,3 +608,39 @@ class CadenceOnTheRealRegistryTest(SimpleTestCase):
         for cadence in nightly_tests.CADENCES:
             self.assertEqual([], [s.id for s in nightly_tests.select_scenarios(cadence=cadence)
                                   if s.stage == 'consistency'], cadence)
+
+
+class ScenarioCleanupTest(SimpleTestCase):
+    """A browser scenario clears its witnesses WHATEVER HAPPENS (2026-12-22).
+
+    Three scenarios of `ui_smoke_menus` cleared their witness cards AFTER their `finally`: a page refused
+    (early `return`) or any error skipped it. Measured that day: five witness cards and their batches of
+    the developer test account, from October to December; the next run of the same scenario deleted their
+    file (same name), and every gesture of the describer page then logged a 404 in its console. Read by
+    AST on every `ui_smoke*.py`: no cleanup call after a scenario's last `try … finally`."""
+
+    CLEANUP_CALLS = {'delete', 'unlink', 'rmtree', '_purge_created', 'drop_pointer', 'release_card_files'}
+
+    def test_a_scenario_clears_its_witnesses_whatever_happens(self):
+        import ast
+        from pathlib import Path
+
+        from wama.common.services import ui_smoke
+        found, scanned = [], 0
+        for path in sorted(Path(ui_smoke.__file__).parent.glob('ui_smoke*.py')):
+            for fn in ast.parse(path.read_text(encoding='utf-8')).body:
+                if not isinstance(fn, ast.FunctionDef):
+                    continue
+                guarded = [i for i, node in enumerate(fn.body) if isinstance(node, ast.Try) and node.finalbody]
+                if not guarded:
+                    continue
+                scanned += 1
+                for node in fn.body[guarded[-1] + 1:]:
+                    for call in ast.walk(node):
+                        if not isinstance(call, ast.Call):
+                            continue
+                        name = getattr(call.func, 'attr', None) or getattr(call.func, 'id', None)
+                        if name in self.CLEANUP_CALLS:
+                            found.append(f'{path.name}:{call.lineno} {fn.name}')
+        self.assertGreater(scanned, 20, 'almost no scenario read: this test would measure nothing')
+        self.assertEqual([], found, 'a cleanup after the finally is skipped by an early return or an error')
