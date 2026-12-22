@@ -126,13 +126,14 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (23) :
+- **API publique** (24) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `pass_note(item) -> dict` — La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
   - `pass_notes(cards) -> dict` — `{pk: note}` des cards de `cards` dont un passage est en vol — une lecture du cache pour toutes.
   - `passes_of(item, app_id: str='') -> dict` — `{id, number, total, user, keep, mode}` — le passage où en est `item` dans une répétition ; `{}` hors
   - `end_passes(item, *, durable: bool=True) -> None` — Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise. La note du
+  - `withdraw_release_grant(item) -> None` — Retire l'accord « libérer la carte pour cette card » (`resource_governor.grant_release`) : la
   - `hold_between_passes(item) -> None` — La card va être dite réussie : la note de son passage ne couvre plus que l'instant qui la sépare de
   - `settle_pass(item) -> None` — L'ordonnanceur a pris l'issue RÉUSSIE de `item` (son passage gardé en version) : sa note le dit
   - `begin_processing(model, pk, *, user=None, reset=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', passes: dict | None=…` — Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
