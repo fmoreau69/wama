@@ -203,8 +203,11 @@
 .wama-brick-tab:hover { color: var(--wama-edit-brick-text); }
 .wama-brick-tab.is-active { color: var(--wama-edit-brick-text); border-color: var(--wama-edit-border);
   background: rgba(var(--wama-accent-rgb), .08); }
-.wama-brick-tabs .wama-brick-section.is-tab-hidden { display: none; }
-.wama-brick-tabs .wama-brick-section > .wama-brick-head > .wama-brick-title { visibility: hidden; }
+.wama-brick-tabs .is-tab-hidden { display: none; }
+.wama-brick-tabs > .grid-stack-item-content > .wama-brick-section > .wama-brick-head > .wama-brick-title { visibility: hidden; }
+/* Un onglet qui porte une COMPOSITION (2026-12-22) : elle prend toute la place sous la barre, et
+   chacune de ses briques garde son nom — l'onglet les dit toutes. */
+.wama-brick-tabs > .grid-stack-item-content > .wama-brick-nest { flex: 1 1 0; }
 .wama-brick-stack-tools { display: inline-flex; align-items: center; gap: .15rem; }
 .wama-brick-stack-tools:empty { display: none; }
 .wama-surface-page.is-frozen .wama-brick-stack-tools, .wama-centre-grid.is-frozen .wama-brick-stack-tools,

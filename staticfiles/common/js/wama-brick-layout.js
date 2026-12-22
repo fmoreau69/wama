@@ -264,6 +264,7 @@
          *  d'onglets quand elle en est l'onglet montré (2026-12-21 : la hauteur d'un groupe suit la
          *  nature de la brique visible) ; null dans une brique composée, ou onglet caché. */
         function shownNode(rec) {
+            if (nestHead(rec.slot.id)) return null;
             var key = Layout.tabGroupOf(layout.tabs, rec.slot.id);
             if (!key) return rec.el.gridstackNode;
             return shownTab(key) === rec.slot.id && shells[key] ? shells[key].gridstackNode : null;
@@ -394,9 +395,12 @@
             var reduced = {}, narrow = {};
             containers().forEach(function (key) {
                 var content = containerEl(key).querySelector('.grid-stack-item-content');
-                var width = content ? content.clientWidth : 0, tree = layout.nests[key];
-                (tree ? Layout.narrowsOf(tree, width) : Layout.narrows(width) ? membersOf(key) : [])
-                    .forEach(function (id) { narrow[id] = true; });
+                var width = content ? content.clientWidth : 0;
+                contentsOf(key).forEach(function (one) {
+                    var tree = layout.nests[one];
+                    (tree ? Layout.narrowsOf(tree, width) : Layout.narrows(width) ? [one] : [])
+                        .forEach(function (id) { narrow[id] = true; });
+                });
             });
             var reopened = [];
             Object.keys(frames).forEach(function (id) {
@@ -407,10 +411,11 @@
             var follows = function (id) { return !!frames[id] && followsContent(frames[id]); };
             containers().forEach(function (key) {
                 var content = containerEl(key).querySelector('.grid-stack-item-content');
-                var height = content ? content.clientHeight : 0;
-                var tree = layout.nests[key];
-                // Un groupe d'onglets : seule la brique montrée a une hauteur, celle du panneau.
-                var one = layout.tabs[key] ? shownTab(key) : key;
+                // Un groupe d'onglets : seul le contenu montré a une hauteur, celle du panneau sous sa
+                // barre d'onglets.
+                var bar = content && content.querySelector(':scope > .wama-brick-tabbar');
+                var height = content ? content.clientHeight - (bar ? bar.offsetHeight : 0) : 0;
+                var one = shownOfPanel(key), tree = layout.nests[one];
                 (tree ? Layout.bandsOf(tree, height, follows)
                       : Layout.reduces(height, follows(one)) ? [one] : [])
                     .forEach(function (id) { if (!narrow[id]) reduced[id] = true; });
@@ -421,10 +426,13 @@
             // Une sous-composition dont toutes les briques sont réduites se replie à leurs titres
             // (`collapsedOf`, décision de Fabien du 2026-12-22).
             Object.keys(layout.nests).forEach(function (key) {
-                var shell = shells[key], folded = {};
+                var shell = shells[panelOf(key)], folded = {};
                 if (!shell) return;
                 Layout.collapsedOf(layout.nests[key], Object.keys(reduced)).forEach(function (path) { folded[path] = true; });
                 shell.querySelectorAll('.wama-brick-nest').forEach(function (n) {
+                    // (Un groupe d'onglets porte plusieurs compositions : chacune les siennes.)
+                    var tab = n.closest('[data-tab-content]');
+                    if (tab && tab.dataset.tabContent !== key) return;
                     n.classList.toggle('is-reduced', !!folded[n.dataset.nestPath]);
                 });
             });
@@ -448,23 +456,29 @@
         layout.tabs = layout.tabs || {};
         var shells = {};                    // tête → l'élément du panneau composé ou d'un groupe
 
-        /** La tête du panneau (brique composée ou onglets) où est la brique `id`, ou null. */
-        function groupOf(id) { return Layout.groupOf(layout.nests, id) || Layout.tabGroupOf(layout.tabs, id); }
-        /** La brique que le panneau `key` montre en titre : son onglet montré pour un groupe d'onglets,
-         *  sa tête sinon. */
+        // Une brique se résout en DEUX temps, par l'interface (2026-12-22, décision de Fabien : « une
+        // brique d'onglet doit pouvoir comporter des sous-briques ») : sa composition, puis le groupe
+        // d'onglets où celle-ci — ou elle, seule — est un onglet.
+        /** La tête du panneau où est la brique `id` (elle-même, seule). */
+        function panelOf(id) { return Layout.panelOf(layout, id); }
+        /** La tête de la composition où est la brique `id`, ou null. */
+        function nestHead(id) { return Layout.groupOf(layout.nests, id); }
+        /** Le contenu que le panneau `key` montre : son onglet montré pour un groupe d'onglets, lui
+         *  sinon — une brique seule ou la tête d'une composition, dont le titre porte ses outils. */
         function shownOfPanel(key) { return layout.tabs[key] ? shownTab(key) : key; }
+        /** Les contenus du panneau `key` : ses onglets, dans l'ordre, ou lui seul. */
+        function contentsOf(key) { return layout.tabs[key] ? layout.tabs[key].ids.slice() : [key]; }
+        /** Les briques du contenu de tête `head`. */
+        function bricksIn(head) { return layout.nests[head] ? Layout.nestIds(layout.nests[head]) : [head]; }
         /** Les briques du panneau `key`, dans leur ordre (lui seul s'il n'en porte pas d'autres). */
-        function membersOf(key) {
-            if (layout.nests[key]) return Layout.nestIds(layout.nests[key]);
-            return layout.tabs[key] ? layout.tabs[key].ids.slice() : [key];
-        }
+        function membersOf(key) { return [].concat.apply([], contentsOf(key).map(bricksIn)); }
+        /** La brique `id` montre-t-elle quelque chose (ni retirée, ni son contenu) ? */
+        function isShown(id) { return !!frames[id] && !frames[id].section.hidden && !isRemoved(id); }
         /** Les panneaux de la page : une brique seule, ou la tête d'un panneau composé — hors de ceux qui sont
          *  partis dans une autre fenêtre (`windows`), que la page ne range plus. */
         function containers() {
             return slots.map(function (s) { return s.id; }).filter(function (id) {
-                if (!frames[id] || windows.has(id)) return false;
-                var key = groupOf(id);
-                return !key || key === id;
+                return !!frames[id] && !windows.has(id) && panelOf(id) === id;
             });
         }
         function containerEl(key) { return shells[key] || frames[key].el; }
@@ -496,9 +510,12 @@
             place.grid.makeWidget(el, sized(key, at));
         }
         function titleOf(id) { return frames[id].head.querySelector('.wama-brick-title').textContent; }
-        function labelOf(key) {
-            return membersOf(key).map(titleOf).join(layout.tabs[key] ? ' | ' : ' + ');
+        /** Le nom du contenu de tête `head` : ses briques, celles qu'il montre s'il y en a. */
+        function contentLabel(head) {
+            var ids = bricksIn(head), shown = ids.filter(isShown);
+            return (shown.length ? shown : ids).map(titleOf).join(' + ');
         }
+        function labelOf(key) { return contentsOf(key).map(contentLabel).join(' | '); }
         /** La place d'une zone : la colonne du volet n'a qu'une colonne. */
         function fit(at, g) {
             return g === panel ? { x: 0, y: at.y, w: 1, h: at.h }
@@ -509,6 +526,7 @@
             var section = frames[id].section;
             section.style.removeProperty('--wama-nest-weight');
             section.classList.remove('is-tab-hidden');
+            delete section.dataset.tabContent;
             return section;
         }
         function putSolo(id, at, g) {
@@ -542,8 +560,9 @@
         }
         /** Un groupe d'ONGLETS (`{ids, active}`) posé en un panneau à `at` : une barre d'onglets — son
          *  espace vide est la poignée du groupe entier (Premiere), un onglet se clique pour passer au
-         *  premier plan et se glisse pour sortir du groupe (`dragTab`) — puis les sections, une seule
-         *  montrée. La section montrée garde son titre (ses outils), sans son nom, déjà sur l'onglet. */
+         *  premier plan et se glisse pour sortir du groupe (`dragTabs`) — puis les contenus, un seul
+         *  montré : la section d'une brique seule, qui garde son titre (ses outils) sans son nom, déjà
+         *  sur l'onglet, ou une COMPOSITION (2026-12-22), dont chaque brique garde le sien. */
         function buildTabs(group, at, g) {
             var key = group.ids[0];
             var el = document.createElement('div');
@@ -560,13 +579,17 @@
                 tab.className = 'wama-brick-tab';
                 tab.dataset.tab = id;
                 tab.setAttribute('role', 'tab');
-                tab.textContent = titleOf(id);
                 tab.addEventListener('click', function () { tabbing.show(id); });
                 bar.appendChild(tab);
             });
             dragTabs(bar);
             content.appendChild(bar);
-            group.ids.forEach(function (id) { content.appendChild(sectionOf(id)); });
+            group.ids.forEach(function (id) {
+                var tree = layout.nests[id], body = tree ? document.createElement('div') : sectionOf(id);
+                if (tree) Layout.fillNest(body, tree, sectionOf);
+                body.dataset.tabContent = id;
+                content.appendChild(body);
+            });
             el.appendChild(content);
             g.el.appendChild(el);
             var place = fit(at, g);
@@ -578,49 +601,55 @@
             return el;
         }
         /** L'onglet MONTRÉ du groupe `key` : l'ouvert, s'il a quelque chose à montrer, sinon le premier
-         *  qui en a — un onglet retiré de la page ou dont le contenu s'est retiré n'a pas d'onglet. */
+         *  qui en a — un onglet dont toutes les briques sont retirées, ou vides, ne se montre pas. */
         function shownTab(key) {
             var group = layout.tabs[key], ids = group ? group.ids : [];
-            var open = function (id) { return frames[id] && !frames[id].section.hidden && !isRemoved(id); };
+            var open = function (id) { return !!id && bricksIn(id).some(isShown); };
             return open(group && group.active) ? group.active : ids.filter(open)[0] || (group && group.active);
         }
-        /** La barre et les sections du groupe `key` d'après l'onglet ouvert. */
+        /** La barre et les contenus du groupe `key` d'après l'onglet ouvert. */
         function syncTabs(key) {
             var el = shells[key], group = layout.tabs[key];
             if (!el || !group) return;
             var shown = shownTab(key);
             el.querySelectorAll('.wama-brick-tab').forEach(function (tab) {
                 var id = tab.dataset.tab, on = id === shown;
-                tab.hidden = frames[id].section.hidden || isRemoved(id);
+                tab.textContent = contentLabel(id);
+                tab.hidden = !bricksIn(id).some(isShown);
                 tab.classList.toggle('is-active', on);
                 tab.setAttribute('aria-selected', on ? 'true' : 'false');
             });
-            group.ids.forEach(function (id) { frames[id].section.classList.toggle('is-tab-hidden', id !== shown); });
+            el.querySelectorAll('[data-tab-content]').forEach(function (body) {
+                body.classList.toggle('is-tab-hidden', body.dataset.tabContent !== shown);
+            });
         }
         /** Glisser un ONGLET le sort de son groupe — vers un autre titre, une frontière, une case de
          *  la page —, ou le replace dans le sien (`reorder`) : le chemin du glisser de la palette
          *  (`pins.dragIn`), dont `bring` est ici la sortie du groupe. Disposition modifiable seulement. */
-        var draggingTab = null;             // l'onglet qu'on tire hors de son groupe (`dragTabs`)
+        // La PART d'un panneau qu'on en tire, son panneau restant en place : `{id, as}` — un onglet
+        // entier (`'tab'`, `dragTabs`) ou une brique de sa composition (`'brick'`, `dragMembers`).
+        var pulled = null;
+        function isPart(id) { return !!pulled && pulled.id === id; }
         function dragTabs(bar) {
             if (!global.WamaGestures) return;
             global.WamaGestures.track(bar, {
                 touchAction: false, threshold: 6,
                 start: function (ev) {
                     var tab = ev.target.closest('.wama-brick-tab');
-                    if (!tab || layout.frozen || !lets(tab.dataset.tab, 'unnest')) return false;
+                    if (!tab || layout.frozen || !lets(tab.dataset.tab, 'leaveTab')) return false;
                     return { id: tab.dataset.tab, drag: null };
                 },
                 move: function (ev, c) {
                     if (!c.drag) {
                         var place = placeOf(keyOf(c.id)) || { w: FROM_PANEL_W, h: rowsFor(184) };
-                        draggingTab = c.id;
-                        c.drag = pins.dragIn(c.id, titleOf(c.id), { w: place.w, h: place.h });
-                        if (!c.drag) { draggingTab = null; return; }
+                        pulled = { id: c.id, as: 'tab' };
+                        c.drag = pins.dragIn(c.id, contentLabel(c.id), { w: place.w, h: place.h });
+                        if (!c.drag) { pulled = null; return; }
                     }
                     c.drag.move(ev.clientX, ev.clientY);
                 },
                 end: function (ev, c, how) {
-                    draggingTab = null;
+                    pulled = null;
                     if (!c.drag) return;
                     if (how.cancelled) { c.drag.cancel(); return; }
                     c.drag.end(function (target) {
@@ -639,7 +668,8 @@
          *  fille pour la placer directement au niveau supérieur ou inférieur ») — la bande d'une
          *  brique mère la remonte d'un niveau, l'intérieur d'une sœur la descend, ailleurs elle va où
          *  irait un panneau. Le chemin de l'onglet (`dragTabs`), dont `bring` est ici `detach`. Le
-         *  titre de la brique de TÊTE tire tout le panneau, comme avant. */
+         *  titre de la brique de TÊTE tire tout le panneau ; dans un groupe d'onglets, où la barre tire
+         *  le panneau et l'onglet sa composition, il n'est que le sien (`is-member`). */
         function dragMembers(zone) {
             if (!global.WamaGestures) return;
             global.WamaGestures.track(zone, {
@@ -648,20 +678,22 @@
                     if (layout.frozen || ev.target.closest('button, select, input, textarea, a')) return false;
                     var head = ev.target.closest(MEMBER_HEAD), section = head && head.closest('.wama-brick-section');
                     var id = section && section.dataset.slot;
-                    if (!id || !frames[id] || !layout.nests[groupOf(id)] || !lets(id, 'unnest')) return false;
+                    if (!id || !frames[id] || !nestHead(id) || !lets(id, 'unnest')) return false;
                     return { id: id, drag: null };
                 },
                 move: function (ev, c) {
                     if (!c.drag) {
                         var place = placeOf(keyOf(c.id)) || { w: FROM_PANEL_W, h: rowsFor(184) };
-                        var share = Layout.nestShare(layout.nests[keyOf(c.id)], c.id);
+                        var share = Layout.nestShare(layout.nests[nestHead(c.id)], c.id);
+                        pulled = { id: c.id, as: 'brick' };
                         c.drag = pins.dragIn(c.id, titleOf(c.id), { w: Math.max(1, Math.round(place.w * share.w)),
                                                                      h: Math.max(1, Math.round(place.h * share.h)) });
-                        if (!c.drag) return;
+                        if (!c.drag) { pulled = null; return; }
                     }
                     c.drag.move(ev.clientX, ev.clientY);
                 },
                 end: function (ev, c, how) {
+                    pulled = null;
                     if (!c.drag) return;
                     if (how.cancelled) { c.drag.cancel(); return; }
                     c.drag.end(function () { stacking.detach(c.id); return true; });
@@ -698,7 +730,7 @@
             if (!g || g === panel || !g.engine) return 0;
             var columns = g.getColumn(), free = 0, step = side === 'left' ? -1 : 1;
             var nodes = g.engine.nodes.filter(function (n) {
-                return !(n.el && skip && n.el.dataset.panel === skip)
+                return !(n.el && skip && !isPart(skip) && n.el.dataset.panel === skip)
                     && n.y < place.y + place.h && n.y + n.h > place.y;
             });
             for (var c = side === 'left' ? place.x - 1 : place.x + place.w; c >= 0 && c < columns; c += step) {
@@ -707,22 +739,28 @@
             }
             return free;
         }
-        var stacking = Layout.nests({
-            layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,
-            maxRows: MAX_ROWS, quietly: quietly, room: room,
-            restacked: function () {
-                if (onFullGrid()) layout.slots = layoutNow();
-                syncLayoutTools();
-                syncShown();
-                pins.apply();
-                persistLayout();
-                queueBands();                    // une composition change : la part de chacune aussi
-            },
-        });
+        /** Les panneaux ont changé de forme (une composition, des onglets) : la disposition se garde, la
+         *  hauteur d'un groupe suit la brique qu'il montre, la part de chacune se relit. */
+        function rearranged() {
+            if (onFullGrid()) layout.slots = layoutNow();
+            Object.keys(layout.tabs).forEach(function (key) { refit(frames[shownTab(key)]); });
+            syncLayoutTools();
+            syncShown();
+            pins.apply();
+            persistLayout();
+            queueBands();
+            emit('resize');
+        }
+        // Poser un panneau — seul, composé ou en onglets — : ce que ce moteur fournit aux deux briques
+        // communes (`WamaLayout.placing`).
+        var placer = { layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,
+                       tabs: buildTabs, quietly: quietly };
+        var stacking = Layout.nests(Object.assign({}, placer, {
+            maxRows: MAX_ROWS, room: room, restacked: rearranged,
+        }));
         // SUPERPOSER : commun à tout moteur (`WamaLayout.superposing` — l'ordre des onglets, l'onglet
         // ouvert, la tête) ; ce moteur pose un groupe (`buildTabs`) et montre l'onglet ouvert.
-        var tabbing = Layout.superposing({
-            layout: layout, placeOf: placeOf, take: take, solo: putSolo, tabs: buildTabs, quietly: quietly,
+        var tabbing = Layout.superposing(Object.assign({}, placer, {
             // L'onglet ouvert change : une préférence de LECTURE, gardée figée aussi — la hauteur du
             // panneau suit la nature de la brique montrée.
             shown: function (key) {
@@ -733,17 +771,8 @@
                 persistLayout();
                 emit('resize');
             },
-            retabbed: function () {
-                if (onFullGrid()) layout.slots = layoutNow();
-                Object.keys(layout.tabs).forEach(function (key) { refit(frames[shownTab(key)]); });
-                syncLayoutTools();
-                syncShown();
-                pins.apply();
-                persistLayout();
-                queueBands();
-                emit('resize');
-            },
-        });
+            retabbed: rearranged,
+        }));
 
         // Les AUTRES FENÊTRES : communes à tout moteur depuis le 2026-12-15 (`WamaLayout.windows`) ;
         // ce moteur sort le panneau de sa zone (`lift`) et l'y remet (`bringBack`).
@@ -773,16 +802,16 @@
             labelOf: labelOf, shownOf: shownOf, openWindow: windows.open,
             titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose,
             // IMBRIQUER (marche 4, 2026-12-21) : au centre d'un panneau épinglé, sous lui tout entier ;
-            // dans une section de la page, du côté visé de cette brique (`target`, `side`). Jamais dans
-            // un groupe d'onglets ni un groupe dans une composition — superposer n'est pas imbriquer.
+            // dans une section de la page, du côté visé de cette brique (`target`, `side`) — dans un
+            // groupe d'onglets, en l'onglet ouvert (2026-12-22). Un groupe, lui, n'entre pas dans une
+            // composition (`stacking.can`).
             nest: function (own, other, at, target, side) {
-                if (layout.tabs[own] || layout.tabs[other]) return;
                 stacking.nest(own, other, target == null ? null : target, side, at);
             },
             sections: pageSections, room: room,
             moveTo: moveTo,
             seams: seamTargets, insert: insertAt,
-            keyOf: function (id) { return groupOf(id) || id; },
+            keyOf: panelOf,
             quietly: quietly,
             pinned: function () { syncLayoutTools(); persistLayout(); },
             keep: function () { if (onFullGrid()) layout.slots = layoutNow(); persistLayout(); },
@@ -817,9 +846,9 @@
         function openStackMenu(key, btn) {
             // Seuls les panneaux qui se laissent imbriquer (`WamaLayout.allows`) — le glisser vers un
             // titre suit la même règle (`pageTitles`).
-            // Superposer n'est pas imbriquer : un groupe d'onglets n'entre pas dans une composition.
+            // Un groupe d'onglets reçoit (en son onglet ouvert) mais n'entre pas (`stacking.can`).
             var others = containers().filter(function (k) {
-                return k !== key && shownOf(k) && lets(k, 'nest') && !layout.tabs[k];
+                return shownOf(k) && lets(k, 'nest') && stacking.can(key, k);
             });
             Layout.menuAt(btn, others.length ? others.map(function (k) {
                 return { icone: 'fas fa-object-group', libelle: labelOf(k),
@@ -835,9 +864,7 @@
         // n'est pas un geste de l'utilisateur : rien ne se garde.
         /** Le panneau `key` (brique seule ou composée) a-t-il quelque chose à montrer ? */
         function shownOf(key) {
-            return membersOf(key).some(function (id) {
-                return !frames[id].section.hidden && !isRemoved(id);
-            });
+            return membersOf(key).some(isShown);
         }
         function isRemoved(id) { return layout.removed.indexOf(id) >= 0; }
         /** Une brique a quitté la page, y est revenue ou s'y est ajoutée : la palette se relit. */
@@ -862,7 +889,7 @@
         function removeBrick(id) {
             if (layout.frozen || isRemoved(id) || !lets(id, 'remove')) return;
             layout.removed = layout.removed.concat([id]);
-            var key = groupOf(id) || id;
+            var key = panelOf(id);
             if (!shownOf(key)) layout.docked = Docks.without(layout.docked, key);
             syncRemoved();
             pins.apply();                   // désépinglé, il regagne sa zone pour s'y garer
@@ -974,7 +1001,7 @@
             if (!rec || rec.section.hidden === !on) return;
             rec.section.hidden = !on;
             syncAllTabs();
-            if (Layout.tabGroupOf(layout.tabs, id)) syncLayoutTools();   // l'onglet montré a pu changer
+            if (layout.tabs[panelOf(id)]) syncLayoutTools();   // l'onglet montré a pu changer
             syncShown();
             pins.apply();                   // revenu, un panneau épinglé regagne son bord
             if (!layout.frozen) tellBricks();
@@ -983,17 +1010,16 @@
         /** Les outils de disposition de chaque titre, d'après les compositions et les épinglages. */
         function syncLayoutTools() {
             Object.keys(frames).forEach(function (id) {
-                var rec = frames[id], key = groupOf(id), tree = key ? layout.nests[key] : null;
-                var tabbed = !!(key && layout.tabs[key]);
-                // Sa place parmi ses sœurs (le sens de sa mère : monter/descendre, ou gauche/droite) ;
-                // la tête du panneau (`i` 0) porte les outils du panneau.
+                var rec = frames[id], key = panelOf(id), head = nestHead(id);
+                var tree = head ? layout.nests[head] : null, tabbed = !!layout.tabs[key];
+                // Sa place parmi ses sœurs (le sens de sa mère : monter/descendre, ou gauche/droite).
                 var sib = tree ? Layout.nestPlace(tree, id) : null;
-                var i = tree ? (Layout.nestIds(tree)[0] === id ? 0 : 1) : 0;
-                // Dans un groupe d'onglets, le titre MONTRÉ porte les outils du panneau (la tête de
-                // l'épinglage) ; il n'a pas de nom à lui, l'onglet le dit.
-                if (tabbed) i = id === shownTab(key) ? 0 : -1;
-                // Une brique FILLE (pas la tête) : son titre la sort de la composition (`dragMembers`).
-                rec.head.classList.toggle('is-member', !!tree && !tabbed && i !== 0);
+                // Le titre qui porte les outils du PANNEAU : sa tête, celle de l'onglet MONTRÉ dans un
+                // groupe (une brique seule n'y a pas de nom à elle, l'onglet le dit).
+                var lead = shownOfPanel(key) === id;
+                // Une brique qui SORT de sa composition par son titre (`dragMembers`) : une fille, pas la
+                // tête d'un panneau, dont le titre le tire entier — dans un groupe d'onglets, toutes.
+                rec.head.classList.toggle('is-member', !!tree && (tabbed || id !== head));
                 var box = rec.stackTools;
                 if (!box) return;
                 box.innerHTML = '';
@@ -1009,16 +1035,19 @@
                     function () { stacking.move(id, 1); }));
                 if (tree && lets(id, 'unnest')) box.appendChild(toolButton('fa-object-ungroup', 'Détacher du panneau',
                     function () { stacking.detach(id); }));
-                if (tabbed && lets(id, 'unnest')) box.appendChild(toolButton('fa-object-ungroup',
+                // Deux gestes, deux dessins : sortir CETTE brique d'un niveau (ci-dessus), sortir l'ONGLET
+                // entier de son groupe.
+                if (tabbed && id === (head || id) && lets(id, 'leaveTab')) box.appendChild(toolButton('fa-right-from-bracket',
                     'Sortir cet onglet du groupe (il reprend une place à lui)', function () { tabbing.leave(id); }));
-                if (i === 0 && movable && !tabbed) box.appendChild(toolButton('fa-object-group',
-                    'Imbriquer un autre panneau dans celui-ci (une seule brique, déplacée ensemble)',
-                    function (b) { openStackMenu(key || id, b); }));
+                if (lead && movable) box.appendChild(toolButton('fa-object-group',
+                    tabbed ? 'Imbriquer un autre panneau dans cet onglet'
+                           : 'Imbriquer un autre panneau dans celui-ci (une seule brique, déplacée ensemble)',
+                    function (b) { openStackMenu(key, b); }));
                 // L'épingle : sur la tête du panneau seulement — c'est le panneau qui s'épingle.
-                var dockable = membersOf(key || id).some(function (one) { return frames[one].def.dockable; });
-                var edge = i === 0 ? Docks.edgeOf(layout.docked, key || id) : '';
+                var dockable = membersOf(key).some(function (one) { return frames[one].def.dockable; });
+                var edge = lead ? Docks.edgeOf(layout.docked, key) : '';
                 if (rec.dockBtn) {
-                    rec.dockBtn.hidden = i !== 0 || !lets(id, 'pin');
+                    rec.dockBtn.hidden = !lead || !lets(id, 'pin');
                     rec.dockBtn.classList.toggle('active', !!edge);
                     rec.dockBtn.classList.toggle('is-optional', !dockable && !edge);
                     rec.dockBtn.title = (edge ? pins.said(edge) + ' — ' : '') + 'Garder ce panneau à l’écran…';
@@ -1039,25 +1068,23 @@
          *  `rows`), une brique dans une seule —, puis monte les briques dans l'ordre déclaré, chacune
          *  déjà attachée à la page où qu'elle soit. */
         function buildAll() {
-            var known = {}, inGroup = {};
+            var known = {};
             slots.forEach(function (s) { known[s.id] = true; });
-            var groups = layout.nests = Layout.cleanNests(layout.nests, known, layout.stacks);
+            layout.nests = Layout.cleanNests(layout.nests, known, layout.stacks);
             delete layout.stacks;
-            Object.keys(groups).forEach(function (key) {
-                Layout.nestIds(groups[key]).forEach(function (id) { inGroup[id] = true; });
+            // Les groupes d'onglets gardés, par la règle commune : un onglet est une brique seule ou la
+            // tête d'une composition.
+            layout.tabs = Layout.cleanTabs(layout.tabs, known, layout.nests);
+            slots.forEach(function (slot) {
+                build(slot, !nestHead(slot.id) && !Layout.tabGroupOf(layout.tabs, slot.id));
             });
-            // Les groupes d'onglets gardés, par la règle commune : une brique déjà dans une
-            // composition n'y entre pas.
-            var tabbed = layout.tabs = Layout.cleanTabs(layout.tabs, known, inGroup);
-            Object.keys(tabbed).forEach(function (key) {
-                tabbed[key].ids.forEach(function (id) { inGroup[id] = true; });
+            // Une composition qui est un onglet se pose avec son groupe.
+            Object.keys(layout.nests).forEach(function (key) {
+                if (Layout.tabGroupOf(layout.tabs, key)) return;
+                buildShell(layout.nests[key], frames[key].place, gridOf(frames[key].zone));
             });
-            slots.forEach(function (slot) { build(slot, !inGroup[slot.id]); });
-            Object.keys(groups).forEach(function (key) {
-                buildShell(groups[key], frames[key].place, gridOf(frames[key].zone));
-            });
-            Object.keys(tabbed).forEach(function (key) {
-                buildTabs(tabbed[key], frames[key].place, gridOf(frames[key].zone));
+            Object.keys(layout.tabs).forEach(function (key) {
+                buildTabs(layout.tabs[key], frames[key].place, gridOf(frames[key].zone));
             });
             slots.forEach(function (slot) { mountBrick(frames[slot.id]); });
         }
@@ -1069,26 +1096,25 @@
         // glisser dans SES zones : les titres des panneaux, la case sous le pointeur, poser à une
         // case ; et il branche son propre glisser (plus bas).
         /** Les TITRES des panneaux — de la page et épinglés — où le panneau `key` peut se SUPERPOSER
-         *  (2026-12-21) : `[{key, tab, head, rect, index}]` — le titre d'une brique seule (`index` 0),
-         *  chaque onglet d'un groupe (`index`, sa place). Hors du panneau `key` (de l'onglet `key`,
-         *  glissé hors de son groupe), de celui que la grille fait glisser, d'une brique composée
-         *  (superposer n'est pas imbriquer) et d'un panneau qui refuse d'en recevoir un autre. */
+         *  (2026-12-21) : `[{key, tab, head, rect, index}]` — le titre d'une brique seule ou de la tête
+         *  d'une composition (`index` 0 : ils feront un groupe), chaque onglet d'un groupe (`index`, sa
+         *  place). Hors du panneau `key` — sauf quand on n'en tire qu'une PART, qui peut y revenir en
+         *  onglet —, de l'onglet qu'on tire, de celui que la grille fait glisser, et d'un panneau qui
+         *  refuse d'en recevoir un autre. */
         function pageTitles(key) {
-            var out = [], tabOut = draggingTab === key;
-            if (layout.nests[key]) return out;           // une brique composée ne se superpose pas
+            var out = [], part = isPart(key);
             containers().forEach(function (other) {
                 var el = containerEl(other);
-                // Le panneau glissé lui-même — sauf quand on n'en tire qu'un onglet, qui peut s'y replacer.
-                if ((other === key && !tabOut) || layout.nests[other] || hiddenPlaces[other] || el.hidden
+                if ((other === key && !part) || hiddenPlaces[other] || el.hidden
                     || !shownOf(other) || el.classList.contains('ui-draggable-dragging')
                     || !lets(other, 'superpose')) return;
                 if (layout.tabs[other]) {
                     el.querySelectorAll('.wama-brick-tab').forEach(function (tab, index) {
-                        if (tab.hidden || tab.dataset.tab === key) return;
+                        if (tab.hidden || (part && pulled.as === 'tab' && tab.dataset.tab === key)) return;
                         out.push({ key: other, tab: tab.dataset.tab, head: tab, index: index,
                                    rect: tab.getBoundingClientRect() });
                     });
-                } else if (other !== key) {
+                } else {
                     var head = frames[other].head;
                     out.push({ key: other, tab: other, head: head, index: 0, rect: head.getBoundingClientRect() });
                 }
@@ -1097,26 +1123,27 @@
         }
         /** Les SECTIONS des panneaux de la page où le panneau `key` peut s'IMBRIQUER (marche 4,
          *  2026-12-21) : `[{key, id, title, rect, el, docked}]` — chaque brique d'un panneau seul ou
-         *  composé, de la page ou épinglé (`docked`, son bord, depuis le 2026-12-22), au début du
-         *  geste, avec son titre et sa section (`el` : l'interface y lit ses briques mères). Hors du
-         *  panneau `key`, d'un groupe d'onglets (superposer n'est pas imbriquer), d'un panneau caché,
-         *  retiré, ou qui refuse d'en recevoir un autre ; rien si `key` lui-même ne se laisse pas
-         *  imbriquer. */
+         *  composé, ou de l'onglet MONTRÉ d'un groupe (2026-12-22), de la page ou épinglé (`docked`, son
+         *  bord), au début du geste, avec son titre et sa section (`el` : l'interface y lit ses briques
+         *  mères). Hors du panneau `key` — de la seule part qu'on en tire —, d'un panneau caché, retiré,
+         *  ou qui refuse d'en recevoir un autre ; rien si `key` lui-même ne se laisse pas imbriquer (un
+         *  groupe d'onglets : une part est une brique ou une composition). */
         function pageSections(key) {
-            var out = [];
-            if (!key || layout.tabs[key] || !lets(key, 'nest')) return out;
+            var out = [], part = isPart(key);
+            if (!key || (layout.tabs[key] && !part) || !lets(key, 'nest')) return out;
+            // Ce qu'on glisse n'est pas sa propre cible : l'onglet entier, ou la seule brique.
+            var mine = part && pulled.as === 'tab' ? bricksIn(key) : [key];
             containers().forEach(function (other) {
                 var el = containerEl(other);
-                if (other === key || layout.tabs[other] || hiddenPlaces[other] || el.hidden
+                if ((other === key && !part) || hiddenPlaces[other] || el.hidden
                     || !shownOf(other) || el.classList.contains('ui-draggable-dragging')
                     || !lets(other, 'nest')) return;
                 // Un panneau ÉPINGLÉ aussi (2026-12-22) : ses briques offrent la même grammaire,
                 // `docked` dit son bord (la bande extérieure de sa ligne pose à côté).
                 var docked = pins.docked(other) ? (el.dataset.docked || '') : '';
-                membersOf(other).forEach(function (id) {
+                bricksIn(shownOfPanel(other)).forEach(function (id) {
                     var section = frames[id].section;
-                    // (La brique fille qu'on sort de sa composition n'est pas sa propre cible.)
-                    if (id === key || section.hidden || isRemoved(id)) return;
+                    if (mine.indexOf(id) >= 0 || !isShown(id)) return;
                     out.push({ key: other, id: id, title: titleOf(id), rect: section.getBoundingClientRect(),
                                el: section, docked: docked });
                 });
@@ -1174,7 +1201,7 @@
             var width = own && own.grid === panel ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;
             var r = grid.el.getBoundingClientRect(), cw = grid.cellWidth(), ch = grid.getCellHeight(true);
             var fixed = function (id) { return !lets(id, 'move'); };
-            return Layout.seams(places, key).map(function (seam) {
+            return Layout.seams(places, isPart(key) ? null : key).map(function (seam) {
                 var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });
                 if (!plan) return null;
                 var p = plan.place;
@@ -1210,7 +1237,7 @@
          *  si le compte l'a ajoutée, si son contenu s'est retiré de lui-même (l'aperçu sans card). */
         function bricksOnPage() {
             return slots.filter(function (s) { return frames[s.id]; }).map(function (s) {
-                var place = hiddenPlaces[groupOf(s.id) || s.id] || frames[s.id].place;
+                var place = hiddenPlaces[panelOf(s.id)] || frames[s.id].place;
                 return Object.assign({ id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
                          removed: isRemoved(s.id), added: !!s.added, empty: frames[s.id].section.hidden,
                          // Réduite à sa barre de titre (`syncBands`).
@@ -1329,8 +1356,10 @@
             resetting = true;
             restoreHidden();                     // un panneau retiré se range aussi, puis se retire
             pins.releaseAll();                         // chacun reprend place dans la grille, pour s'y ranger
-            stacking.dissolveAll();              // une composition est un geste de disposition : défaite
-            tabbing.dissolveAll();               // un groupe d'onglets aussi
+            // Des onglets, une composition sont des gestes de disposition : défaits — les groupes
+            // d'abord, chaque composition d'un onglet redevient un panneau.
+            tabbing.dissolveAll();
+            stacking.dissolveAll();
             zones.forEach(function (g) { g.batchUpdate(); });
             slots.forEach(function (slot) {
                 var m = frames[slot.id];
@@ -1505,8 +1534,8 @@
         // une garde ou l'assistant les joue sans toucher gridstack. Ce sont les mêmes fonctions
         // que l'interface appelle : un geste nommé n'a pas de chemin à lui. Chacun rend vrai s'il
         // a eu lieu ; disposition figée, ou sur une colonne (téléphone), rien.
-        /** Le panneau qui porte la brique `id` : elle-même, ou la tête de sa brique imbriquée. */
-        function keyOf(id) { return frames[id] ? (groupOf(id) || id) : null; }
+        /** Le panneau qui porte la brique `id` (`panelOf`), null si la page ne la porte pas. */
+        function keyOf(id) { return frames[id] ? panelOf(id) : null; }
         function zoneGrid(zone) { return zone === 'panel' ? panel : grid; }
         function canArrange(key) { return !!key && !layout.frozen && onFullGrid() && !windows.has(key); }
         /** Placer la brique `id` (son panneau) en `where` = `{zone: 'centre'|'panel', x, y, w?, h?}`
@@ -1537,23 +1566,25 @@
         }
         /** Imbriquer : le panneau de `id` entre DANS la brique `into` — du côté `side` (`top`,
          *  `bottom`, `left`, `right`) quand on le donne, sous elle sinon (le lâcher au centre : « la
-         *  brique à l'intérieur de celle sur laquelle on dépose », Fabien, 2026-12-21). */
+         *  brique à l'intérieur de celle sur laquelle on dépose », Fabien, 2026-12-21) ; dans un groupe
+         *  d'onglets, en l'onglet de `into` (2026-12-22). */
         function nestGesture(id, into, side) {
             var key = keyOf(id), own = keyOf(into);
-            if (!canArrange(key) || !canArrange(own) || key === own) return false;
-            if (layout.tabs[key] || layout.tabs[own]) return false;   // superposer n'est pas imbriquer
+            if (!canArrange(key) || !canArrange(own) || !stacking.can(own, key)) return false;
             if (side && ['top', 'bottom', 'left', 'right'].indexOf(side) < 0) return false;
             stacking.nest(own, key, into, side || 'bottom');
             return true;
         }
-        /** Sortir `id` de son panneau composé — une brique composée (elle reprend sa part) ou un groupe
-         *  d'onglets (sa place à lui) —, juste sous le panneau. */
+        /** Sortir `id` d'UN niveau : de sa composition (elle reprend sa part), sinon de son groupe
+         *  d'onglets (une place à elle), juste sous le panneau. */
         function unnestGesture(id) {
-            if (!canArrange(keyOf(id)) || !groupOf(id)) return false;
-            if (Layout.tabGroupOf(layout.tabs, id)) return tabbing.leave(id);
+            if (!canArrange(keyOf(id))) return false;
+            if (!nestHead(id)) return tabbing.leave(id);
             stacking.detach(id);
             return true;
         }
+        /** Sortir de son groupe l'ONGLET qui porte `id`, entier — sa composition le suit. */
+        function leaveTabGesture(id) { return canArrange(keyOf(id)) && tabbing.leave(id); }
         /** SUPERPOSER le panneau de `id` en onglet(s) de celui de `into`, à la place `index` (à la fin
          *  sans elle) — le lâcher sur un titre ; la brique passe au premier plan. */
         function superposeGesture(into, id, index) {
@@ -1591,10 +1622,7 @@
             // Une brique RETIRÉE n'est plus dans la disposition (son panneau garde sa place, caché) ;
             // un panneau dont le contenu s'est seulement retiré, si.
             var keep = function (id) { return !isRemoved(id); };
-            var leafOf = function (key) {
-                if (layout.nests[key]) return { nest: layout.nests[key] };
-                return layout.tabs[key] ? { tabs: membersOf(key), active: layout.tabs[key].active } : { brick: key };
-            };
+            var leafOf = function (key) { return Layout.leafOf(layout.nests, layout.tabs, key); };
             var inZone = { grid: [], panel: [] };
             // Les panneaux CACHÉS d'abord : à rangée égale, ceux que la grille a remontés sur leur
             // place viennent après eux — c'est là qu'ils reviennent quand leur contenu revient.
@@ -1662,7 +1690,7 @@
              *  retirer. */
             places: livePlaces,
             move: moveGesture, nest: nestGesture, unnest: unnestGesture, pin: pinGesture,
-            remove: removeGesture, superpose: superposeGesture, showTab: showTabGesture,
+            remove: removeGesture, superpose: superposeGesture, showTab: showTabGesture, leaveTab: leaveTabGesture,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

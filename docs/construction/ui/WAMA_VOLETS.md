@@ -3507,10 +3507,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     (`page.route`, posées 4/4), ROUGES sur leurs gestes : le code de dépôt de HEAD, les zones cachées
     (leur règle d'affichage retirée — le scénario exige désormais la zone VISIBLE), le centre inerte.
   - **Restes** :
-    - ⏳ non joués au navigateur : tirer un onglet hors du groupe ou à une autre place PAR LE
-      GLISSER (l'outil « Sortir » l'est), tirer le groupe par l'espace vide de sa barre ;
-    - ⏳ une pile n'entre pas dans un groupe ni l'inverse (les piles disparaissent avec la brique
-      composée, marche 4) ; superposer dans un panneau épinglé à une pile est refusé ;
+    - ⏳ non joués au navigateur : replacer un onglet dans son groupe PAR LE GLISSER, tirer le groupe
+      par l'espace vide de sa barre (tirer un onglet hors du groupe l'est depuis le 2026-12-22) ;
+    - ✅ une composition entre dans un groupe d'onglets depuis le 2026-12-22 (marche 4 ci-dessous) ;
     - ⏳ les options d'affichage d'un groupe (onglets à gauche, accordéon) ;
     - ⏳ le moteur dockview (en attente) n'offre ni `superpose` ni `showTab` (`DOCK_GAPS`), et ne lit
       pas `tabs` ;
@@ -3661,10 +3660,33 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       retirée → rouge.
       ⚠ Relevé, non traité : le titre de la brique « Image et zones » (anonymizer) mesure 122 px
       de haut à 306 px de large — ses outils passent sur plusieurs lignes.
+    - ✅ **Un onglet porte une composition** (décision de Fabien du 2026-12-22 : « une brique d'onglet
+      doit pouvoir comporter des sous-briques, sinon ça ne sert à rien » — pensé pour les pages
+      d'édition et de preview par sous-process), livré le jour même :
+      - **deux étages, un seul langage** : une brique se résout en sa composition, puis en l'onglet
+        qui la porte (`panelOf`, `leafOf`, `contentOf` de `wama-layout.js`). La forme gardée ne
+        change pas : `nests` porte l'arbre, `tabs` le groupe, et un onglet composé y est nommé par la
+        TÊTE de sa composition ; une autre brique de cette composition n'est jamais un onglet
+        (`cleanTabs` et `_clean_tabs` côté serveur, même règle). Superposer et imbriquer restent deux
+        gestes distincts ;
+      - **la même grammaire** : lâchée dans le corps de l'onglet ouvert, une brique s'y imbrique (au
+        bord, de ce côté ; au centre, dessous), et l'onglet passe au premier plan ; une brique
+        composée lâchée sur un titre devient UN onglet ; tiré par son onglet, l'onglet sort ENTIER ;
+        tirée par son titre, une de ses briques sort seule, la tête comprise (la barre d'onglets tire
+        le panneau). L'onglet dit toutes ses briques (« Objets + Suivi d'objet ») ;
+      - **deux sorties, deux outils** : « Détacher du panneau » sort une brique d'UN niveau ;
+        « Sortir cet onglet du groupe » (`leaveTab`, geste nommé de l'interface) sort l'onglet et sa
+        composition ;
+      - **reste refusé** : un GROUPE d'onglets entier imbriqué dans une brique — une part d'une
+        composition est une brique ou une composition ;
+      - ⚠ **défaut trouvé par le geste navigateur, plus ancien** : un onglet ou une brique fille
+        lâchés dans le VIDE de la page n'y allaient pas — le suivi du pointeur que la grille garde
+        pour ses propres glissers effaçait la case visée. Un glisser mené par son appelant (`dragIn`)
+        n'est plus celui du moteur (`dropping.led`).
+      Prouvé : V8 (`test_a_tab_may_carry_a_composition_and_every_gesture_works_in_it` : les neuf
+      gestes, l'épinglage qui suit la tête, l'aller-retour du format gardé), serveur, et au navigateur
+      `common.surface_stack` **40/40** (huit gestes neufs) ; contre-épreuves toutes rouges.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
-      - **un groupe d'onglets reçoit des briques imbriquées** (« une brique d'onglet doit pouvoir
-        comporter des sous-briques, sinon ça ne sert à rien » — pensé pour les pages d'édition et de
-        preview par sous-process) : `pageSections` et l'hôte `nest` du moteur l'écartent encore ;
       - **le défilement côte à côte** (question de Fabien) : la brique au long contenu défile en
         elle-même, la courte reste visible — la règle de NATURE (4.2b) ;
       - les noms d'avant (`stacking`, `restacked`, `openStackMenu`, `.wama-brick-stack-shell`,

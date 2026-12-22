@@ -815,9 +815,14 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                 for node in (kept.get('nests') or {}).values()}
 
     def superposed(kept):
-        """Les groupes d'onglets : leurs briques, dans l'ordre (l'onglet ouvert n'en est pas)."""
+        """Les groupes d'onglets : leurs onglets, dans l'ordre (l'ouvert n'en est pas)."""
         return {tuple(group['ids']) for group in (kept.get('tabs') or {}).values()
                 if len(group['ids']) > 1}
+
+    def tab_name(tab):
+        """Un onglet dit toutes ses briques : seule, ou celles de la composition qu'il porte."""
+        node = (layout.get('nests') or {}).get(tab)
+        return ' + '.join(title(i) for i in (nest_ids(node) if node else [tab]))
 
     def said_pins(found):
         return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
@@ -836,7 +841,7 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                  ids for shape, ids in composed(layout).items() if shape not in composed(base))]),
              ('unnested', 'Séparées', [' + '.join(title(i) for i in group) for group in sorted(
                  set(composed(base).values()) - set(composed(layout).values()))]),
-             ('superposed', 'Superposées', [' | '.join(title(i) for i in group)
+             ('superposed', 'Superposées', [' | '.join(tab_name(i) for i in group)
                                             for group in sorted(superposed(layout) - superposed(base))]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
               if layout.get('frozen') is False else []))

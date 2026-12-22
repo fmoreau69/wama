@@ -1212,6 +1212,141 @@ _IN_SHELL_JS = """(ids) => ids.every(id => {
     return !!(s && s.closest('.wama-brick-stack-shell')); })"""
 
 
+#: L'onglet `id` : son nom montré, et le nom de chaque brique qu'il porte.
+_TAB_LABEL_JS = """(id) => { const t = document.querySelector('.wama-brick-tab[data-tab="' + id + '"]');
+    return t && !t.hidden ? t.textContent : ''; }"""
+
+
+def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict):
+    """Un ONGLET porte une COMPOSITION (décision de Fabien du 2026-12-22 : « une brique d'onglet doit
+    pouvoir comporter des sous-briques, sinon ça ne sert à rien »), par la grammaire de tout lâcher :
+    dans le corps de l'onglet ouvert, une brique s'y imbrique ; l'onglet dit toutes ses briques, se
+    ferme et se rouvre entier, survit au rechargement, se tire ENTIER hors du groupe ; une brique
+    composée lâchée sur un titre y devient un onglet ; une de ses briques en sort seule, sa tête
+    comprise ; « Sortir cet onglet » le fait d'un bouton."""
+    from wama.common.surfaces import nest_ids
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    if len(free) < 3:
+        verdict(False, f"onglet composé : moins de trois panneaux libres sur la surface témoin ({free})")
+        return
+    a, b, c = free[:3]
+    names = {i: page.evaluate(_MARK_SECTION_JS, i) for i in (a, b, c)}
+
+    def on_title(slot_id, share):
+        """Un point du TITRE d'un panneau seul, ou de l'onglet `slot_id` d'un groupe."""
+        tab = page.locator(f'.wama-brick-tab[data-tab="{slot_id}"]')
+        box = (tab.first if tab.count() else page.locator(
+            f'.wama-brick-section[data-slot="{slot_id}"] > .wama-brick-head').first).bounding_box()
+        return box['x'] + box['width'] * share, box['y'] + box['height'] / 2
+
+    def said(kept):
+        """Ce que garde le serveur : les groupes, et les briques de chaque composition."""
+        return kept.get('tabs') or {}, {k: nest_ids(v) for k, v in (kept.get('nests') or {}).items()}
+
+    drag(b, on_title(a, 0.75))
+    settle('superposer deux panneaux')
+    box = page.evaluate(_SECTION_BOX_JS, b)
+    shown = drag(c, (box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.55))
+    kept = settle('imbriquer dans l’onglet ouvert')
+    group = {a: {'ids': [a, b], 'active': b}}
+    tabs, label = page.evaluate(_TABS_SHOWN_JS, a), page.evaluate(_TAB_LABEL_JS, b)
+    rects = [page.evaluate(_SECTION_BOX_JS, i) for i in (b, c)]
+    verdict(shown.get('hint') and f'Imbriquer dans « {names[b]} »' in shown.get('chip', '')
+            and said(kept) == (group, {b: [b, c]})
+            and tabs == {'tabs': [a, b], 'active': b, 'shown': [b, c]}
+            and label == f'{names[b]} + {names[c]}' and page.evaluate(_IN_SHELL_JS, [a, b, c])
+            and all(r and r['h'] > 20 for r in rects) and rects[1]['y'] >= rects[0]['y'] + rects[0]['h'] - 1,
+            f"lâchée dans le corps de l'onglet ouvert : il porte les deux, l'une sous l'autre, et les "
+            f"dit ({shown}, {said(kept)}, {tabs}, « {label} », {rects})")
+
+    page.locator(f'.wama-brick-tab[data-tab="{a}"]').first.click()
+    settle('ouvrir l’onglet simple')
+    closed = page.evaluate(_TABS_SHOWN_JS, a)
+    page.locator(f'.wama-brick-tab[data-tab="{b}"]').first.click()
+    settle('rouvrir l’onglet composé')
+    open_page()
+    kept, tabs = settle('recharger'), page.evaluate(_TABS_SHOWN_JS, a)
+    verdict(closed and closed['shown'] == [a] and said(kept) == (group, {b: [b, c]})
+            and tabs == {'tabs': [a, b], 'active': b, 'shown': [b, c]},
+            f"l'onglet composé se ferme et se rouvre entier, et survit au rechargement "
+            f"({closed}, {tabs}, {said(kept)})")
+
+    def drag_below(at):
+        """Tire de `at` jusque dans le VIDE de la page, sous son dernier panneau."""
+        frame = page.evaluate(_FRAME_BOX_JS)
+        low = max(v['rect'][3] for v in state()['panels'].values()
+                  if not v['fixed'] and v['rect'][0] < frame['x'] + frame['w'])
+        page.mouse.move(*at)
+        page.mouse.down()
+        page.mouse.move(frame['x'] + frame['w'] * 0.4, min(low + 60, frame['y'] + frame['h'] - 90), steps=14)
+        page.wait_for_timeout(250)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        return shown
+
+    # Tiré par son ONGLET sous le dernier panneau de la page : il en sort entier.
+    shown = drag_below(on_title(b, 0.5))
+    kept, now = settle('tirer l’onglet hors du groupe'), state()
+    verdict('Poser' in shown.get('chip', '') and said(kept) == ({}, {b: [b, c]})
+            and (now['panels'].get(b) or {}).get('sections') == [b, c]
+            and (now['panels'].get(a) or {}).get('sections') == [a],
+            f"tiré par son onglet, il quitte le groupe ENTIER, sa composition avec lui "
+            f"({shown}, {said(kept)}, { {k: v['sections'] for k, v in now['panels'].items()} })")
+
+    shown = drag(b, on_title(a, 0.25))
+    kept, tabs = settle('une composition sur un titre'), page.evaluate(_TABS_SHOWN_JS, b)
+    verdict(shown.get('line') and said(kept) == ({b: {'ids': [b, a], 'active': b}}, {b: [b, c]})
+            and tabs == {'tabs': [b, a], 'active': b, 'shown': [b, c]},
+            f"une brique composée lâchée sur la moitié gauche d'un titre : UN onglet devant, sa "
+            f"composition gardée ({shown}, {said(kept)}, {tabs})")
+
+    # Sa TÊTE, tirée par son titre sur l'onglet voisin : elle seule en sort, en onglet ; ce qui reste
+    # prend le nom et la place de l'onglet, du groupe et du panneau.
+    shown = drag(b, on_title(a, 0.75))
+    kept, tabs = settle('tirer la tête de la composition'), page.evaluate(_TABS_SHOWN_JS, c)
+    verdict(shown.get('line') and said(kept) == ({c: {'ids': [c, a, b], 'active': b}}, {})
+            and tabs == {'tabs': [c, a, b], 'active': b, 'shown': [b]},
+            f"la tête d'une composition, tirée par son titre sur l'onglet voisin : un onglet à elle, "
+            f"le reste garde le sien ({shown}, {said(kept)}, {tabs})")
+
+    # Les gestes NOMMÉS, ceux de l'assistant : imbriquer en un onglet, sortir d'UN niveau, sortir
+    # l'onglet entier ; puis le bouton du titre.
+    played = page.evaluate("""([a, b, c]) => { const lay = window.WamaLayout.page();
+        const said = () => { const d = lay.kept().layout; return [Object.values(d.tabs).map(t => t.ids.join()).join('|'),
+                                                                  Object.keys(d.nests).join('|')]; };
+        const out = [[lay.nest(b, a, 'right'), said()]];
+        out.push([lay.superpose(a, b), said()]);              // déjà dans le même panneau : refusé
+        return out; }""", [a, b, c])
+    verdict(played[0][0] is False and played[1][0] is False,
+            f"nommés, imbriquer et superposer deux briques du MÊME panneau n'ont pas lieu ({played})")
+    press(b, 'fa-right-from-bracket')
+    kept = settle('sortir l’onglet')
+    page.evaluate("([b, a]) => window.WamaLayout.page().nest(b, a, 'right')", [b, a])
+    kept = settle('imbriquer, nommé, dans un onglet')
+    nested = said(kept)
+    page.evaluate("(b) => window.WamaLayout.page().leaveTab(b)", b)
+    kept = settle('sortir l’onglet entier, nommé')
+    left = said(kept)
+    page.evaluate("(b) => window.WamaLayout.page().unnest(b)", b)
+    kept = settle('sortir d’un niveau, nommé')
+    verdict(nested == ({c: {'ids': [c, a], 'active': a}}, {a: [a, b]}) and left == ({}, {a: [a, b]})
+            and said(kept) == ({}, {}),
+            f"« Sortir cet onglet » puis les gestes nommés : imbriquer en l'onglet visé, sortir "
+            f"l'onglet entier, sortir d'un niveau ({nested}, {left}, {said(kept)})")
+
+    # Une brique FILLE tirée par son titre dans le vide de la page y reprend un panneau.
+    page.evaluate("([b, a]) => window.WamaLayout.page().nest(b, a, 'bottom')", [b, a])
+    settle('imbriquer de nouveau')
+    title = page.locator(f'.wama-brick-section[data-slot="{b}"] > .wama-brick-head .wama-brick-title').first.bounding_box()
+    shown = drag_below((title['x'] + 4, title['y'] + title['height'] / 2))
+    kept, now = settle('tirer une brique fille dans la page'), state()
+    verdict('Poser' in shown.get('chip', '') and said(kept) == ({}, {})
+            and all((now['panels'].get(i) or {}).get('sections') == [i] for i in (a, b)),
+            f"une brique fille tirée par son titre dans le vide de la page y reprend un panneau "
+            f"({shown}, {said(kept)})")
+
+
 def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_stack`, dans l'ordre ; un geste impossible est un verdict
     rouge. Les panneaux se pilotent par leurs BOUTONS et le menu commun — ce que fait la main."""
@@ -1319,7 +1454,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"cliquer un onglet l'ouvre, gardé avec la disposition ({tabs}, {kept.get('tabs')})")
         page.locator(f'.wama-brick-tab[data-tab="{second}"]').first.click()
         settle('ouvrir l’autre onglet')
-        press(second, 'fa-object-ungroup')
+        press(second, 'fa-right-from-bracket')
         kept, now = settle('sortir du groupe'), state()
         verdict(not kept.get('tabs') and (now['panels'].get(first) or {}).get('sections') == [first]
                 and (now['panels'].get(second) or {}).get('sections') == [second],
@@ -1668,6 +1803,15 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"téléphone : la colonne reste dans la page, rien de réécrit "
                 f"({now['panels'].get(first)}, {kept.get('docked')}, marge {now['padLeft']}, "
                 f"réécrit : { {k: (kept_wide.get(k), kept.get(k)) for k in set(kept) | set(kept_wide) if kept.get(k) != kept_wide.get(k)} })")
+
+        # DES ONGLETS QUI PORTENT UNE COMPOSITION, d'une page rendue à sa disposition déclarée.
+        page.set_viewport_size({'width': 1500, 'height': 2600})
+        open_page()
+        press(first, 'fa-thumbtack')
+        pick('Dans la page')
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        settle('disposition par défaut')
+        _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
     except Exception as error:
         verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
     verdict(len(guarded) >= 15,f"garde permanente : zone sûre mesurée après {len(guarded)} gestes "

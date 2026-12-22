@@ -238,7 +238,8 @@ _FILE_MECHANISMS = FileCache()
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
                "pour les superposer en onglets, à la place que montre le trait, dans la zone d’un bord "
                "pour l’y placer (il ne défile plus), dans un autre panneau pour l’y imbriquer (près "
-               "d’un de ses bords, de ce côté ; au centre, dessous), sur la frontière de deux "
+               "d’un de ses bords, de ce côté ; au centre, dessous — un groupe d’onglets le reçoit "
+               "dans l’onglet ouvert), sur la frontière de deux "
                "panneaux pour l’insérer entre eux — et "
                "retaillez-le par son coin. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre.")
@@ -1445,9 +1446,14 @@ def clean_layout(surface: Surface, payload) -> dict:
         slots = slots or None
     nests = _clean_nests(payload.get('nests'), payload.get('stacks'), movable,
                          row_factor(payload.get('row_height')))
-    tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)})
-    groups = {**{head: nest_ids(node) for head, node in nests.items()},
-              **{head: group['ids'] for head, group in tabs.items()}}
+    tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]})
+    # Chaque PANNEAU à plusieurs briques, sous sa tête : un groupe d'onglets avec les briques des
+    # compositions qu'il porte (2026-12-22), une composition qui n'est pas un onglet.
+    bricks_in = {head: nest_ids(node) for head, node in nests.items()}
+    tabbed = {i for group in tabs.values() for i in group['ids']}
+    groups = {**{head: ids for head, ids in bricks_in.items() if head not in tabbed},
+              **{head: [i for tab in group['ids'] for i in bricks_in.get(tab, [tab])]
+                 for head, group in tabs.items()}}
     members = {i for ids in groups.values() for i in ids[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
     docked = _clean_docked(payload.get('docked'), movable, members)
@@ -1686,9 +1692,11 @@ def _clean_tabs(raw, declared: set, taken: set) -> dict:
     l'onglet d'une autre les superpose, une seule visible). `{tête: {'ids': [id, …], 'active': id}}` :
     les onglets dans leur ordre, la tête en premier — elle donne au panneau sa place (`slots`) et son
     épinglage (`docked`), comme la tête d'une brique composée —, et l'onglet ouvert, une
-    préférence de LECTURE gardée avec la disposition. ⚠ Superposer n'est pas imbriquer (Fabien,
-    2026-12-15) : une brique composée (`nests`) n'est jamais un groupe d'onglets ; une brique déjà
-    dans une composition (`taken`) ou dans deux groupes est refusée. Un emplacement retiré depuis
+    préférence de LECTURE gardée avec la disposition. Superposer n'est pas imbriquer (Fabien,
+    2026-12-15), mais un onglet peut PORTER une composition (Fabien, 2026-12-22 : « une brique
+    d'onglet doit pouvoir comporter des sous-briques, sinon ça ne sert à rien ») : il se nomme par
+    sa tête, l'arbre reste dans `nests`. Une brique rangée SOUS la tête de sa composition (`taken`)
+    ou dans deux groupes est refusée. Un emplacement retiré depuis
     est oublié ; un groupe d'une brique n'en est pas un ; un onglet ouvert inconnu revient au
     premier."""
     if not raw:
