@@ -402,7 +402,10 @@ def check_surface_palette(page_hook=None):
     déclare pas (`Surface.fit`, aucune nommée) : disposition modifiable, la palette la propose ; un
     clic la pose, montée, gardée par sa clé ; elle reste au rechargement ; sa croix la retire (plus
     « ajoutée ») et la palette la repropose ; un glisser sur la page la pose de nouveau ;
-    « Disposition par défaut » la retire. Puis (marche ④) la palette dans SA fenêtre : un clic, puis
+    « Disposition par défaut » la retire. Depuis le 2026-12-22 (Fabien : « depuis la palette, le
+    comportement est le même »), la grammaire du glisser : sur le bord intérieur droit d'une brique
+    de la page, côte à côte ; en son centre, dessous ; dans la zone du bord haut, épinglée — chaque
+    fois annoncée avant le lâcher. Puis (marche ④) la palette dans SA fenêtre : un clic, puis
     un glisser d'une fenêtre à l'autre, la posent ; la fenêtre fermée, elle revient dans la page.
     Mêmes garanties de sortie que `check_surface_layout`."""
     from wama.common.surfaces import BRICKS
@@ -561,9 +564,100 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
     at = kept()
     verdict(not mounted(slot_id) and not at.get('added'),
             f"« Disposition par défaut » la retire ({at.get('added')})")
+    _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, verdict)
     _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict)
     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
+
+
+def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, verdict):
+    """La palette suit la MÊME grammaire que le glisser d'un panneau (Fabien, 2026-12-22 : « depuis la
+    palette, le comportement est le même : on peut placer une brique sur un bord, à côté, au centre,
+    etc. Toujours les mêmes gestes universels et uniformes dans tout wama ») : tirée de la palette et
+    lâchée sur le bord intérieur droit d'une brique de la page, les deux côte à côte en une brique
+    composée ; au centre, dedans, dessous ; dans la zone du bord haut du cadre, épinglée en haut —
+    chaque fois annoncée avant le lâcher. « Disposition par défaut » la retire entre deux gestes."""
+    from wama.common.surfaces import nest_ids
+
+    def composed(at, head):
+        tree = (at.get('nests') or {}).get(head)
+        return nest_ids(tree) if tree else []
+
+    def drag_from_palette(to):
+        start = page.locator(f'{item}[data-id="{slot_id}"] .wama-palette-text').bounding_box()
+        page.mouse.move(start['x'] + 20, start['y'] + 8)
+        page.mouse.down()
+        page.mouse.move(to[0], to[1], steps=14)
+        page.wait_for_timeout(250)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        page.wait_for_timeout(1500)
+        return shown
+
+    def reset():
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        return kept()
+
+    # Une fenêtre haute : la brique visée se voit entière, et son bord intérieur droit loin du bord
+    # du cadre (sinon la zone du bord du cadre l'emporte — reste de la marche 4, `WAMA_VOLETS §3-ter`).
+    page.set_viewport_size({'width': 1500, 'height': 2600})
+    page.wait_for_timeout(600)
+    try:
+        frame = page.evaluate(_FRAME_BOX_JS)
+        target, box = None, None
+        for slot in surface.slots:
+            if slot.zone != 'grid':
+                continue
+            b = page.evaluate(_SECTION_BOX_JS, slot.id)
+            if (b and b['w'] >= 240 and b['h'] >= 120 and frame['x'] + frame['w'] - (b['x'] + b['w']) >= 80
+                    and b['y'] + b['h'] < frame['y'] + frame['h'] - 80):
+                target, box = slot.id, b
+                break
+        if not target:
+            verdict(False, "palette : aucune brique de la page assez loin du bord du cadre pour y imbriquer")
+            return
+        shown = drag_from_palette((box['x'] + box['w'] * 0.85, box['y'] + box['h'] * 0.5))
+        at = kept()
+        verdict(shown.get('hint') and 'Imbriquer à droite de' in shown.get('chip', '')
+                and composed(at, target) == [target, slot_id]
+                and 'columns' in (at.get('nests') or {}).get(target, {})
+                and at.get('added') == [key] and mounted(slot_id),
+                f"tirée de la palette sur le bord droit de « {target} » : côte à côte en une brique "
+                f"composée ({shown}, {at.get('nests')}, {at.get('added')})")
+        at = reset()
+        box = page.evaluate(_SECTION_BOX_JS, target)
+        shown = drag_from_palette((box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.5))
+        at = kept()
+        verdict(shown.get('hint') and 'Imbriquer dans' in shown.get('chip', '')
+                and composed(at, target) == [target, slot_id]
+                and 'rows' in (at.get('nests') or {}).get(target, {})
+                and at.get('added') == [key] and mounted(slot_id),
+                f"tirée de la palette au centre de « {target} » : dedans, dessous "
+                f"({shown}, {at.get('nests')}, {at.get('added')})")
+        at = reset()
+        frame = page.evaluate(_FRAME_BOX_JS)
+        shown = drag_from_palette((frame['x'] + frame['w'] / 2, frame['y'] + 8))
+        at = kept()
+        verdict(shown.get('zone') == 'top' and 'haut' in shown.get('chip', '')
+                and at.get('docked') == {'top': [[slot_id]]} and at.get('added') == [key],
+                f"tirée de la palette dans la zone du bord haut : épinglée en haut "
+                f"({shown}, {at.get('docked')}, {at.get('added')})")
+        # Rendue à la page par son épingle, puis retirée : la suite part de la disposition déclarée.
+        page.locator(f'.wama-brick-section[data-slot="{slot_id}"] > .wama-brick-head '
+                     'button:has(i.fa-thumbtack)').first.click()
+        page.locator('.wama-card-menu button.wama-cm-item', has_text='Dans la page').first.click()
+        kept()
+        at = reset()
+        verdict(not mounted(slot_id) and not at.get('added') and not at.get('docked')
+                and not at.get('nests'),
+                f"rendue à la page puis « Disposition par défaut » : retirée, rien d'épinglé ni de "
+                f"composé ({at})")
+    except Exception as error:
+        verdict(False, f"palette, gestes de la grammaire interrompus : {type(error).__name__} — "
+                       f"{(str(error).splitlines() or [''])[0][:200]}")
+    finally:
+        page.set_viewport_size({'width': 1500, 'height': 1000})
+        page.wait_for_timeout(600)
 
 
 #: Le glisser NATIF d'une fenêtre à l'autre, rejoué par ses événements — un navigateur piloté ne
@@ -3678,8 +3772,10 @@ def register_surface_scenarios():
         description=("Palette des briques d'une page d'édition : disposition modifiable, elle propose "
                      "une brique que la page ne déclare pas mais peut porter ; un clic la pose, "
                      "montée et gardée par compte ; elle reste au rechargement ; sa croix la retire "
-                     "et la palette la repropose ; un GLISSER sur la page la repose ; « Disposition "
-                     "par défaut » la retire"),
+                     "et la palette la repropose ; un GLISSER sur la page la repose, avec la même "
+                     "grammaire qu'un panneau (bord intérieur d'une brique : côte à côte ; son "
+                     "centre : dessous ; zone d'un bord : épinglée), annoncée avant le lâcher ; "
+                     "« Disposition par défaut » la retire"),
         run=lambda ctx: check_surface_palette(),
         timeout_s=240, vram_gb=0.0,
     )

@@ -3604,11 +3604,39 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       brique composée y devient un groupe à onglets (`wama-dock-layout.js:352-354`, comme la pile
       avant elle) ;
     - ⏳ l'assistant n'a toujours aucun outil pour les gestes (même reste que la marche 3) ;
-    - ⏳ relevés à la revérification du 2026-12-21 (relecteur à contexte neuf), non tranchés : le bord
-      intérieur d'une brique qui touche le cadre est hors d'atteinte de ce côté — la zone du bord du
-      cadre (`EDGE_ZONE`, 56 px) passe avant, une brique de moins de ~224 px ne s'y imbrique pas ;
-      un panneau ÉPINGLÉ composé n'offre que son centre entier (`pageSections` ne prend que la page) ;
-      une brique ne remonte pas d'une sous-composition au niveau de sa mère sans être détachée ; des
+    - ✅ **La palette suit la même grammaire** (décision de Fabien du 2026-12-22 : « depuis la palette,
+      le comportement est le même : on peut placer une brique sur un bord, à côté, au centre, etc.
+      Toujours les mêmes gestes universels et uniformes dans tout wama ») — c'était déjà le code : le
+      glisser de la palette passe par le même `dropTarget` (`wama-layout.js`, `dragIn`), la case visée
+      d'une zone ne servant qu'en dernier. Prouvé au navigateur le jour même : `common.surface_palette`
+      **16/16** (trois gestes neufs : bord intérieur droit d'une brique → côte à côte ; son centre →
+      dessous ; zone du bord haut → épinglée), et la contre-épreuve (la palette réduite à la case
+      visée, `page.route`) ROUGE sur les trois.
+    - ⏳ **Q2, ouverte — le bord intérieur d'une brique collée au cadre.** Deux cibles se recouvrent :
+      la zone du bord du cadre (56 px le long de chaque bord de la zone centrale, `EDGE_ZONE` :
+      épingler à ce bord de la fenêtre) et le bord intérieur de la brique (le quart de sa largeur ou
+      de sa hauteur, `NEST_BORDER` : imbriquer de ce côté). Le cadre passe avant (`dropTarget` :
+      `if (near) return edgeTarget()` avant `sectionTarget`) : de ce côté, le bord intérieur ne
+      s'atteint qu'au-delà de 56 px, et plus du tout sous 224 px de large (25 % de 224 = 56).
+      Proposition : au-dessus d'une brique, le cadre ne garde que sa bande étroite (`EDGE_FIRST`,
+      16 px, qui existe déjà) ; ses 56 px ne valent que dans le vide. Fabien (2026-12-22) propose
+      aussi une limite de largeur « seulement s'il n'y a plus de place à côté, sinon la brique
+      pourrait simplement s'élargir » — ce qui répond à une autre asymétrie, réelle : imbriquée
+      l'une sous l'autre, chacune garde sa hauteur (le panneau prend leur somme) ; côte à côte, elles
+      se PARTAGENT la largeur de la visée (`nest` : `w: ta.at.w`, poids 1/1). Règle symétrique
+      proposée : côte à côte, chacune garde sa largeur si la place libre à côté le permet ; sinon
+      elles se partagent, et sous la largeur minimale d'une brique le côté n'est pas offert.
+      Décision de Fabien attendue.
+    - ⏳ **Q3, ouverte — un panneau ÉPINGLÉ composé.** Aujourd'hui, sur un panneau épinglé : ses
+      côtés (30 % de chaque bout, dans le sens de sa ligne) posent un panneau À CÔTÉ, dans la même
+      ligne (prouvé, « glisser à côté » de `common.surface_stack`) ; son centre l'imbrique, dessous,
+      sous TOUT le panneau. Ce qui manque : viser une brique DANS la composition épinglée par son bord
+      intérieur, comme dans la page (`pageSections` écarte les panneaux épinglés). Proposition, pour
+      la même grammaire partout : la bande extérieure d'un panneau épinglé → à côté, dans sa ligne ;
+      à l'intérieur, chaque brique offre ses bords intérieurs et son centre. Décision de Fabien attendue.
+    - ⏳ relevés à la revérification du 2026-12-21 (relecteur à contexte neuf), non tranchés :
+      un groupe d'onglets ne reçoit pas d'imbrication (`pageSections` l'écarte : « superposer
+      n'est pas imbriquer ») ; une brique ne remonte pas d'une sous-composition au niveau de sa mère sans être détachée ; des
       noms d'avant restent dans le code (`stacking`, `restacked`, `openStackMenu`,
       `.wama-brick-stack-shell`, `check_surface_stack`) — une passe `/renommage-api` ; une
       sous-composition dont toutes les briques sont réduites en bande garde son poids (la règle
