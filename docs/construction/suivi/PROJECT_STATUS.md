@@ -34444,42 +34444,69 @@ Demande de Fabien : « la plage de temps des tests d'évaluation doit être gér
 
 **Pendings système** : relancer gunicorn, TOUS les workers et beat (sinon la nuit garde l'ancien plan et le gouverneur l'ancienne lecture d'Ollama) ; pousser (geste de Fabien).
 
-## §CLÔTURE — 2026-12-22, « ASSISTANT QUI RÉPOND, MUSE GLIMMER 1.5 PAR LA ROUTE, LIBÉRATION DE LA CARTE ATTENDUE, PART DE NUIT DES MESURES » (session du 21→22/12) — commité, non poussé — 🔚 relancer gunicorn + workers + beat, puis lire le rapport de la nuit du 23/12 (le rattrapage des mesures doit y être JOUÉ, avec au moins une entrée)
+## §CLÔTURE — 2026-12-22 au soir, « GOUVERNEUR : PLAFOND CUDA À LA PREMIÈRE ALLOCATION + REVÉRIFICATION » — chantier terminé, sans décision ouverte — 🔚 relancer, puis remesurer « Libérer la carte »
 
-**Livré** (dans l'ordre) :
-- `f61ef2314` : l'assistant répond sans attendre. Un silence d'Ollama relaie comme une panne distante, et le lot ne garde que des modèles distants rapides ou des modèles locaux déjà chargés.
-- `282d7d3cd` : les premiers mots dits à l'ouverture du micro ne se perdent plus.
-- `fc2d94be2` : le préfixe `UD-` d'un GGUF fait partie du tag. Muse Glimmer 1.5 a été installé par la route, en `UD-Q5_K_M` (23 Go).
-- `cd6d25877` : revérification du 21/12, avec le manifeste de Muse.
-- `2ca3aa51b` : les trois corrections du 22/12 (« oui, fais les trois corrections ») :
-  - une tâche de développement porte l'accord de libérer la carte (`role_utils.DEVELOPMENT_RELEASE`, R314) ;
-  - l'accord d'une card vaut jusqu'au départ de l'item ;
-  - le rattrapage des mesures est joué chaque nuit, avec une part réservée.
-- `b068df7e4` : revérification à contexte neuf. Un écart bloquant a été corrigé : un worker se serait déchargé sous sa propre tâche sur une demande complète, et les deux chemins lisent maintenant `_at_work`. L'accord attend la fin des tâches sans rien demander, puis UNE demande, close quand chacun a répondu (`obtain_vram(stop_once_answered)`). Le mode dépannage n'attend pas plus que le plafond de la carte vidée.
-- Ce bloc et deux remarques consignées (ROADMAP §B1).
+> Suite du `§PALIER 2026-12-22 au soir` (`7b8b56f0b`). Sa ligne « Décision ouverte (Fabien) : poser
+> le plafond à la première allocation » est TRANCHÉE (Fabien, le soir même : « oui ») — bloc
+> append-only, le palier n'est pas réécrit.
 
-**Contrôles mesurés dans la session** (après la dernière écriture de code) :
-- 360 tests du gouverneur OK, et 261 tests (gardes transverses, nuit, pont wama-dev-ai) OK, sous WSL.
-- 17 contre-épreuves rouges (9 au premier commit, 8 à la revérification).
-- `check_docs` : 0 cassée, 2 périmées (`user_datasets.py:134`, pas de cette session).
-- `check_redundancy` : 0 trouvaille dans les fichiers de la session.
-- `check_skills` : 0 défaut franc.
-- `doc_facts --check` : `dev-briques` est périmé par le WIP d'autres sessions ; ma ligne est commitée.
+**Livré**
+- `89599e25c` — le plafond CUDA posé à la PREMIÈRE allocation (`configure_cuda_process` met
+  `_apply_cuda_cap` dans la file d'initialisation de torch, `_lazy_call` ; pose immédiate si CUDA est
+  déjà ouvert ou si la file manque). Mesuré sur le vrai torch : +0 Mio à la pose, contexte fermé ;
+  fraction 0,95 au premier tenseur. Aligné dans tout WAMA : `restore_cuda_cap` (YuE2, ACE-Step —
+  qui rendait 1.0 —, contrôle des backends proposés, consigne du rôle `backend`), `process_cap_bytes`
+  pour onnxruntime (`gpu_mem_limit`, `onnx_utils.onnx_providers`) et TensorFlow
+  (`tensorflow_service.runtime.cap_tensorflow`). Nécessaire, mesuré : 1 196 lignes d'OOM dans
+  `logs/`, les 3 distinctes qui citent « allowed » sont toutes des refus du plafond (dont deux sur
+  une carte à 0 octet libre) — sans lui, l'allocation partait au débordement en RAM hôte sous WSL2.
+- `aa0ebdd6f` — revérification (relecteur neuf, 17 écarts relus au code) : un relevé `/api/ps`
+  ILLISIBLE ne retire plus aucune ligne (`ollama_ps(strict=True)`) — il vidait le registre au
+  retour d'un appel en échec ; `restore_cuda_cap` n'ouvre jamais un contexte fermé ;
+  `check_source` refuse tout backend qui règle la fraction lui-même ; garde AST étendue à
+  `wama_lab`/`wama_data` ; portée réelle écrite (même fraction, pas même portée : arène d'UNE
+  session onnxruntime ; non couverts faute de levier : CTranslate2, la session d'ultralytics, un
+  binaire natif — en-tête du gouverneur et `ROADMAP §B1`).
+- Écarts du relecteur : confirmés et corrigés — n° 1, 3, 4 (consigné), 5, 6, 7, 8 ; n° 10 sans
+  objet sur la machine à carte ; infirmés ou gardés en remarque, raison au `ROADMAP §B1` : n° 2
+  (coût du relevé MESURÉ à 4–6 ms), n° 12 (trois médianes sur trois sources différentes — une
+  ligne `median(x) if x else repli`, pas une brique), n° 15 (deux écrivains de l'annonce,
+  compatibles), n° 16 (le test du composer garde un comportement propre à YuE2 : fermer le
+  pipeline), n° 17 (le bloc `ENABLE_CELERY` de `settings.py` est celui de TOUTES les limites,
+  préexistant).
+- `dd9eabb15` portait par erreur une seconde copie de la `§CLÔTURE — 2026-12-22` de midi (fichier
+  de bloc périmé du scratchpad) : ce commit-ci la retire et pose ce bloc.
 
-**Décisions ouvertes (Fabien)** :
-1. `nightly_scenarios.MEASURES_NIGHT_MINUTES` = 20 min, valeur posée en attendant.
-2. La réserve est FIXE, même un soir où il ne reste rien à mesurer : la rendre conditionnelle ?
-3. Une card ANNULÉE pendant qu'elle attend avec un accord le garde 24 h : le retirer à l'annulation ?
-4. Ce que « Libérer la carte » ne rend pas (2,95 Go mesurés, dont ~0,65 pour le bureau Windows) : surtout les contextes CUDA des processus WAMA (386 Mio chacun). Poser le plafond à la première allocation plutôt qu'au démarrage ?
+**Réponses données à Fabien** : nécessaire (mesuré), correct (vrai torch), au bon niveau pour ce
+qu'il garde — une allocation seule ne passe jamais la carte —, la somme restant à l'admission ;
+**pas de réglage d'administration** (garde-fou matériel, lu sans base dans la file
+d'initialisation de torch et les processus enfants ; reste `WAMA_CUDA_CAP_FRACTION`, 0,95).
 
-**Limites de la session** (à elle, domicile ROADMAP §B1 et `WAMA_QUALITE` C8) :
-- une card servie par l'Ollama hôte et chargée EN PARTIE se ferait décharger par un accord (le squelette ne l'écarte pas, la garde des rôles si) ;
-- `role_utils._relay` garde 300 s, quel que soit le `--wait-max` du rôle ;
-- « déjà chargé par Ollama » se lit avec le retard de la synchro `/api/ps` ;
-- un scénario critique joué avant le rattrapage peut consommer sa réserve.
+**Contrôles (mesurés ce soir)** — 561 tests OK après la dernière écriture de code
+(`tests_vram_governance`, `tests_backend_proposals`, `tests_onnx_runtime`,
+`tests_tensorflow_service`, `composer.tests_pipeline`, `tests_out_of_process_holders`,
+`model_manager.tests_ollama_vram_measure`, `tests_dev_ai_bridge`,
+`tests_boot_cost.CudaCapFollowsTorchTest`, `tests_vram_ledger`, `tests_identifier_language`,
+`tests_install_route`, `tests_hf_cache_routing`, `tests_test_layout`) ; contre-épreuves rouges :
+7 pour `89599e25c`, 4 pour `aa0ebdd6f`. `check_docs` : 0 cassée, 3 périmées sur 5 253 (toutes
+`user_datasets.py:134`, d'une autre session). `doc_facts --check` : 2 blocs (la doc des briques —
+lignes d'autres sessions —, et la cellule de décompte du gouverneur de `WAMA_MECANISMES`, laissée
+à qui régénère). `check_redundancy` : 179, aucune dans mes symboles. `check_skills` : 0 défaut.
 
-**Pendings système** :
-- relancer gunicorn, TOUS les workers et beat. Sans relance, les workers gardent la lecture `is_busy` seule (l'écart bloquant), et la nuit garde l'ancien plan ;
-- pousser les commits de la session (geste de Fabien).
+**Pendings système**
+- 🔴 relancer gunicorn, TOUS les workers, beat et les services (voix, privacy, TensorFlow) : le
+  plafond différé, `gpu_mem_limit` et le périphérique logique TensorFlow ne servent qu'après ;
+- puis remesurer ce que « Libérer la carte » laisse (compteurs « GPU Process Memory » de Windows) :
+  le contexte de 386 Mio par processus qui ne touche pas la carte doit avoir disparu ;
+- lire `run_nightly_tests --plan` et le rapport de la nuit du 23/12 (première nuit à plage
+  planifiée) ;
+- pousser : `9146ae809`, `4b0d18689`, `7b8b56f0b`, `89599e25c`, `aa0ebdd6f`, `dd9eabb15` et le
+  commit de ce bloc.
 
-**Effets de bord** : Muse Glimmer 1.5 est installé dans Ollama (23 Go). Les scripts de commit et de contre-épreuve sont dans le scratchpad, jetables. Le relecteur neuf a fini, et il ne reste aucune tâche de fond.
+**Question ouverte (non bloquante)** : la durée d'un traitement (`TASK_MAX_MINUTES`, 30 par défaut)
+doit-elle rejoindre la page « Seuils et limites » comme l'attente d'une tâche de développement ?
+
+**Remarques gardées** (`ROADMAP §B1`) : marge de ~0,1 Gio sous 0,95 × la carte une fois le contexte
+et le bureau Windows comptés ; l'unité « reprenable » du banc du code prend la médiane des lots tant
+qu'aucun passage n'a fini ; le banc du code demande la libération de la carte après 5 min
+d'attente (au lieu de 30), conforme à la page des seuils.
