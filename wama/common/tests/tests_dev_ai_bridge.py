@@ -1135,7 +1135,12 @@ class RoleGpuGuardTest(SimpleTestCase):
     Elle vivait dans le seul rôle `model`, avec un besoin VRAM lu dans `config.py` ; l'audit,
     lui, déchargeait TOUT Ollama au début et à la fin de chaque run. Ce qui est gardé : la règle
     du gouverneur (on attend en mode dépannage ; on ne libère que sur ACCORD), le besoin lu au
-    CATALOGUE, et aucune sonde quand rien n'est à décider."""
+    CATALOGUE, et aucune sonde quand rien n'est à décider.
+
+    Depuis le 2026-12-22 (Fabien : « ça me va comme pour Qwen4 en tâche de développement »), une
+    tâche de développement PORTE l'accord (`DEVELOPMENT_RELEASE`) : le modèle local qui ne tient pas
+    dans le libre fait libérer la carte, en attendant la fin des tâches en cours. Jusque-là, seul
+    l'audit le passait, sur `--free-vram` ; hors mode dépannage, la garde ne sondait rien."""
 
     GOV = 'wama.common.services.resource_governor'
 
@@ -1144,13 +1149,16 @@ class RoleGpuGuardTest(SimpleTestCase):
         super().setUpClass()
         cls.role_utils = _charger('role_utils')
 
-    def _guard(self, *, safe=True, need=12.0, free=20.0, wait=(True, 20.0), **kw):
+    def _guard(self, *, safe=True, need=12.0, free=20.0, wait=(True, 20.0), resident=0.0,
+               ceiling=20.6, obtained=(True, 30.0), **kw):
         from unittest.mock import patch
         self.logs = []
         with patch(f'{self.GOV}.gpu_safe_mode', return_value=safe), \
                 patch(f'{self.GOV}.effective_free_gb', return_value=free) as probe, \
                 patch(f'{self.GOV}.wait_for_free_vram', return_value=wait) as waiting, \
-                patch(f'{self.GOV}.obtain_vram', return_value=(True, 30.0)) as obtain, \
+                patch(f'{self.GOV}.obtain_vram', return_value=obtained) as obtain, \
+                patch(f'{self.GOV}.served_resident_gb', return_value=resident), \
+                patch(f'{self.GOV}.card_ceiling_gb', return_value=ceiling), \
                 patch(f'{self.GOV}.holders_summary', return_value='résidents : x (9 Go)'), \
                 patch('wama.common.utils.auto_model.vram_needed_gb', return_value=need) as needed:
             self.result = self.role_utils.local_llm_guard(kw.pop('provider', 'ollama'),
@@ -1163,11 +1171,27 @@ class RoleGpuGuardTest(SimpleTestCase):
         for call in (probe, waiting, obtain):
             call.assert_not_called()
 
-    def test_out_of_safe_mode_nothing_is_probed_nor_awaited(self):
-        probe, waiting, obtain, needed = self._guard(safe=False)
+    def test_without_consent_and_out_of_safe_mode_nothing_is_probed_nor_awaited(self):
+        probe, waiting, obtain, needed = self._guard(safe=False, release_reason='')
         self.assertIsNone(self.result, "keep_alive nominal : le défaut d'Ollama")
         for call in (probe, waiting, obtain, needed):
             call.assert_not_called()
+
+    def test_out_of_safe_mode_a_model_that_fits_is_neither_awaited_nor_released(self):
+        probe, waiting, obtain, needed = self._guard(safe=False, free=20.0)
+        self.assertIsNone(self.result)
+        needed.assert_called_once_with('ollama:big:8b')
+        probe.assert_called_once()
+        for call in (waiting, obtain):
+            call.assert_not_called()
+
+    def test_a_model_ollama_already_holds_neither_waits_nor_releases(self):
+        """Une libération déchargerait le modèle lui-même (`release_ollama_host`), puis le
+        rechargerait : le modèle déjà chargé, même en partie, part tel quel."""
+        probe, waiting, obtain, _ = self._guard(free=1.0, need=23.0, resident=18.0)
+        for call in (probe, waiting, obtain):
+            call.assert_not_called()
+        self.assertTrue(any('déjà chargé' in m for m in self.logs), self.logs)
 
     def test_in_safe_mode_the_role_waits_for_the_need_read_in_the_catalogue(self):
         _, waiting, obtain, needed = self._guard()
@@ -1191,17 +1215,29 @@ class RoleGpuGuardTest(SimpleTestCase):
         waiting.assert_not_called()
         self.assertEqual('0', self.result)
 
-    def test_freeing_the_card_needs_the_explicit_consent(self):
-        _, _, obtain, _ = self._guard(safe=False, free=4.0)
+    def test_freeing_the_card_needs_a_consent_and_a_development_task_carries_one(self):
+        _, _, obtain, _ = self._guard(safe=False, free=4.0, release_reason='')
         obtain.assert_not_called()
-        _, waiting, obtain, _ = self._guard(safe=False, free=4.0, release_reason='audit')
+        _, waiting, obtain, _ = self._guard(safe=False, free=4.0)
         obtain.assert_called_once()
-        self.assertEqual('audit', obtain.call_args.kwargs['reason'])
+        self.assertEqual(self.role_utils.DEVELOPMENT_RELEASE, obtain.call_args.kwargs['reason'])
+        self.assertEqual(12.0, obtain.call_args.args[0])
+        self.assertEqual(300.0, obtain.call_args.kwargs['timeout_s'],
+                         "l'attente des tâches en cours est bornée par --wait-max")
+        self.assertTrue(obtain.call_args.kwargs['stop_when_nothing_left'])
         waiting.assert_not_called()
 
     def test_consent_is_not_used_when_the_model_already_fits(self):
         _, _, obtain, _ = self._guard(safe=False, free=20.0, release_reason='audit')
         obtain.assert_not_called()
+
+    def test_a_model_the_emptied_card_cannot_hold_asks_for_the_ceiling_and_goes_anyway(self):
+        """Muse Glimmer 1.5 (23 Go) sur une carte qui en libère 20,6 au mieux : on demande tout ce
+        qui se libère, Ollama passe le reste au processeur — et le rôle PART, sans refus."""
+        _, _, obtain, _ = self._guard(safe=False, free=8.0, need=23.0, obtained=(False, 19.9))
+        self.assertEqual(20.6, obtain.call_args.args[0])
+        self.assertIsNone(self.result)
+        self.assertTrue(any('processeur' in m for m in self.logs), self.logs)
 
 
 class RolesFollowTheCommonRouteTest(SimpleTestCase):

@@ -505,7 +505,8 @@ def api_vram_grant(request):
     ok = grant_release(app_id, item_id, user_id=request.user.pk)
     return JsonResponse({'success': bool(ok),
                          'message': ("Accord enregistré : la carte sera libérée pour cet élément "
-                                     "à sa prochaine tentative (moins d'une minute).") if ok
+                                     "à sa prochaine tentative (moins d'une minute) ; un service "
+                                     "au travail finit d'abord sa tâche, l'accord l'attend.") if ok
                          else "Gouverneur indisponible (Redis) — accord non enregistré."},
                         status=200 if ok else 503)
 

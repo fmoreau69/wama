@@ -1013,7 +1013,10 @@ def _never_fits_message(need_gb) -> str:
     from wama.common.services import resource_governor as gov
     total = gov.total_vram_gb()
     room = gov.card_ceiling_gb()
-    held = (f" (sur {total:.1f}, le reste est tenu hors de WAMA)"
+    # Le reste n'est PAS « hors de WAMA » (mesuré le 2026-12-22, `resource_governor.card_ceiling_gb`) :
+    # surtout les contextes CUDA de ses processus, que décharger un modèle ne rend pas.
+    held = (f" (sur {total:.1f}, le reste est tenu par ce qu'une libération ne rend pas : "
+            f"contextes des processus, bureau)"
             if room is not None and room < total else '')
     return (f"Ce traitement demande {need_gb:.1f} Go de VRAM et la carte peut en libérer au "
             f"mieux {room if room is not None else total:.1f}{held} : il ne tiendra jamais, "
@@ -1031,7 +1034,8 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         `DIFFEREMENT_DELAI_S`, SANS plafond ; la card dit qui tient quoi (`holders_summary`).
     (c) l'utilisateur a ACCORDÉ la libération de toute la carte (`grant_release`, bouton de la
         card) → demande aux tenants (`obtain_vram`), et l'item part dès que la sonde le permet ;
-        l'accord sert une fois. Jamais de déchargement d'office.
+        l'accord vaut jusqu'au départ de l'item, à travers ses tentatives (2026-12-22), puis se
+        retire. Jamais de déchargement d'office.
 
     ⚠ Pourquoi pas `wait_for_free_vram()` ici : elle DORT dans la tâche, donc elle immobilise
     un worker Celery — N items en attente = N workers bloqués. On rend le worker : l'attente
@@ -1082,9 +1086,12 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
                     f"{libre:.1f} libres — demande envoyée aux services…", level='info')
         ok, libre = gov.obtain_vram(besoin_gb, requester=gov.tenant_id(),
                                     reason=f"{app_id} #{item_id}", console=ctx.console)
-        gov.revoke_grant(app_id, item_id)
         if ok:
+            gov.revoke_grant(app_id, item_id)
             return False
+        # La libération n'a pas suffi (un service finit sa tâche) : l'accord RESTE, la tentative
+        # suivante redemande (2026-12-22, Fabien : « l'utilisateur accepte d'attendre la fin des
+        # tâches précédentes »). Il était retiré ici, et la card retombait dans l'attente simple.
 
     who = gov.holders_summary()
     msg = (f"En attente de ressources : {libre:.1f} Go libres, {besoin_gb:.1f} Go requis"

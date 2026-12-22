@@ -93,6 +93,11 @@ class Scenario:
     #: GPU jusqu'à l'échéance de la campagne (le rattrapage des mesures et son banc du code, C8 —
     #: revérification du 2026-12-21) ; joué au milieu, il ferait attendre les gestes suivants.
     last: bool = False
+    #: Minutes de la plage que le scénario LAISSE au travail qu'il met en file, en plus de sa propre
+    #: durée — le planificateur les compte (`nightly_plan.plan_nights`). Le rattrapage des mesures ne
+    #: coûte que quelques secondes, mais ses passages de banc jouent jusqu'à l'échéance : sans cette
+    #: part, la plage remplie par les tests ne leur laissait rien (nuit du 2026-12-22 : reporté).
+    reserved_minutes: float = 0.0
 
 
 @dataclass
@@ -543,7 +548,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
 
     `deadline` (datetime) : un scénario ne PART que si sa durée prévue (`costs`, en minutes ; sinon
     son délai déclaré) finit avant elle — rien n'est tué en cours de route (`WAMA_VERIFICATION
-    §12.6`). Ceux de `always` (les critiques) partent quand même. Ce qui n'est pas parti est dit au
+    §12.6`), en laissant libre la part que les scénarios suivants réservent (`reserved_minutes`).
+    Ceux de `always` (les critiques) partent quand même. Ce qui n'est pas parti est dit au
     rapport (`planned['deferred_at_run']`), avec le plan de la nuit (`planned`)."""
     from django.utils import timezone as dj_timezone
 
@@ -556,9 +562,12 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     costs = costs or {}
     deferred_at_run = []
 
-    for sc in scenarios:
+    for index, sc in enumerate(scenarios):
         if deadline is not None and sc.id not in always:
             minutes = costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
+            # La part de plage que des scénarios À VENIR laissent au travail qu'ils mettent en file
+            # (`Scenario.reserved_minutes`) n'est prise par personne d'autre (2026-12-22).
+            minutes += sum(float(getattr(s, 'reserved_minutes', 0) or 0) for s in scenarios[index + 1:])
             if dj_timezone.now() + timedelta(minutes=minutes) > deadline:
                 deferred_at_run.append(sc.id)
                 continue

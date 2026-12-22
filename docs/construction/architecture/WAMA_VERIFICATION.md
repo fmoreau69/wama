@@ -2384,6 +2384,10 @@ dans une plage de 6 h.
 - **Un scénario ne part que si sa durée mesurée tient avant l'heure de fin.** Rien n'est tué en
   cours de route : c'est la règle « signaler, sans tuer » du 2026-11-28 (§11.4). Ce qui n'est pas
   parti est reporté et dit au rapport (« reportés »).
+- **Un scénario qui met du travail en file RÉSERVE sa part de la plage** (`Scenario.reserved_minutes`,
+  2026-12-22) : le planificateur la compte dans son coût, la campagne la laisse libre aux scénarios
+  qui le précèdent. Le seul déclarant est le rattrapage des mesures, critique et joué en dernier
+  (`WAMA_QUALITE §10.13`, C8) — la nuit du 22, reporté puis sans minute restante, il n'avait rien mesuré.
 - **La maintenance et les tests ne se chevauchent pas** : la garde `ReservedNightlyWindowTest` reste.
   Les sauvegardes (01:30 → ≈ 03:50) et la purge (04:00) tombent aujourd'hui dans 02:00 → 08:00. Il
   faut soit les avancer avant 02:00, soit faire commencer les tests après elles (12.9, décision 2).

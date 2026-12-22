@@ -217,7 +217,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `release_acks(request_id: str) -> dict`
   - `close_release_request(request_id: str) -> None` — Le requérant a ce qu'il voulait (ou renonce) : la demande disparaît, et les tenants qui
   - `release_ollama_host() -> int` — Décharge les modèles de l'Ollama HÔTE que le registre tient résidents (`keep_alive: 0`,
-  - `obtain_vram(needed_gb: float, requester: str, *, reason: str='', timeout_s: float=120.0, poll_s: float=2.0, console=None) -> tuple[bool, float]` — Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
+  - `obtain_vram(needed_gb: float, requester: str, *, reason: str='', timeout_s: float=120.0, poll_s: float=2.0, console=None, stop_when_nothing_left: bool=False) -…` — Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
   - `release_in_progress() -> bool` — Une libération est en cours (au moins une demande vivante). L'assistant le lit pour rester
   - `unload_resident(model_key: str, *, timeout_s: float=15.0, poll_s: float=0.5) -> tuple[bool, str]` — Décharge un modèle RÉSIDENT, où qu'il vive → `(déchargé, ce qu'il faut dire à l'utilisateur)`.
   - `holders_summary(limit: int=4) -> str` — Une phrase pour l'utilisateur : QUI tient QUOI — modèles résidents (Go) et tâches en cours.
@@ -225,7 +225,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `model_task_minutes(model_key: str | None) -> int` — Durée max déclarée pour un modèle au catalogue (minutes), 0 si aucune.
   - `task_time_limit_s(app_id: str, user=None, model_key: str | None=None) -> float` — Plafond de durée d'UN traitement, en secondes : le réglage de l'utilisateur s'il en a posé
   - `class Tenant` — Ce qu'un process qui tient de la VRAM DÉCLARE au gouverneur : son nom, comment savoir
-  - `serve_release_requests(tenant: Tenant) -> int` — UN passage : sert les demandes que ce tenant n'a pas encore acquittées, restaure après
+  - `serve_release_requests(tenant: Tenant) -> int` — UN passage : sert les demandes que ce tenant n'a pas encore servies, restaure après
   - `start_release_listener(tenant: Tenant, poll_s: float=RELEASE_POLL_S) -> bool` — Lance, une fois par process, le thread démon qui sert les demandes de libération pour
   - `contract_tenant(name: str, *, restore=None, is_busy=None) -> Tenant` — Le tenant par défaut d'un process qui héberge des modèles : décharge par
   - `tier_for(app_label: str) -> str` — Palier déclaré d'une app (nom lisible).

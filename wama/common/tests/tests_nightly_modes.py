@@ -346,6 +346,42 @@ class PlacementTest(SimpleTestCase):
             register_scenarios()
         declared = {c.kwargs['id']: c.kwargs for c in register.call_args_list if 'id' in c.kwargs}
         self.assertTrue(declared['common.measures.catch_up'].get('last'))
+        # 2026-12-22 : « haute », il a été reporté (plage de 50 min pleine), et placé il passait en
+        # dernier sans minute restante — aucun modèle n'entrait dans aucune mesure. Critique, et une
+        # part de la plage lui revient.
+        self.assertEqual('critical', declared['common.measures.catch_up'].get('criticality'))
+        self.assertGreater(declared['common.measures.catch_up'].get('reserved_minutes', 0), 0)
+
+    def test_the_minutes_a_scenario_reserves_are_kept_from_the_others(self):
+        """The planner counts them in its cost, and the campaign keeps them free for the scenarios
+        still to come : the catch-up queues bench passes that run up to the deadline."""
+        from datetime import date, timedelta
+        from unittest import mock
+        from django.utils import timezone
+        closing = nightly_tests.Scenario(id='t.closing', app='t', description='', stage='wired',
+                                         run=lambda ctx: (True, ''), last=True,
+                                         criticality='critical', reserved_minutes=30.0)
+        first, second = _scenario('t.first'), _scenario('t.second')
+        scenarios = [closing, first, second]
+        plan = self._plan(scenarios, {closing.id: 1.0, first.id: 20.0, second.id: 20.0},
+                          {s.id: date(2026, 12, 1) for s in scenarios}, budget=60)[0]
+        self.assertEqual(2, len(plan.placed), [p.scenario.id for p in plan.placed])
+        self.assertIn('t.closing', [p.scenario.id for p in plan.placed])
+        self.assertEqual(1, len(plan.deferred))
+        ran = []
+        with mock.patch.object(nightly_tests, 'get_test_user'), \
+                mock.patch.object(nightly_tests, 'free_vram'), \
+                mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
+                mock.patch.object(nightly_tests, 'run_one', side_effect=lambda sc, ctx: ran.append(sc.id)
+                                  or nightly_tests.ScenarioResult(
+                                      scenario_id=sc.id, app=sc.app, ok=True, stage_target=sc.stage,
+                                      stage_reached=sc.stage, duration_s=1.0)):
+            report = nightly_tests.run_all([first, closing], write=False,
+                                           deadline=timezone.now() + timedelta(minutes=40),
+                                           costs={first.id: 20.0, closing.id: 1.0},
+                                           always={closing.id})
+        self.assertEqual(['t.closing'], ran, '20 min + the 30 reserved after it end past 40')
+        self.assertEqual(['t.first'], report['planned']['deferred_at_run'])
 
     def test_what_does_not_fit_is_deferred_and_said_never_dropped(self):
         """At equal urgency the shortest goes first (more verdicts per minute) ; the other waits."""

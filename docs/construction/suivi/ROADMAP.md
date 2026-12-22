@@ -901,6 +901,24 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       squelette ; information systématique sur la card. Adoptants imager vidéo + composer :
       `vram_needed` dépend du pic (sœur) et du portage de ces apps (autres sessions).
       *Relevé du 2026-11-10* : l'angle mort `_VRAM_UNLOADERS` est fermé depuis le 2026-09-20 (`resource_governor.contract_tenant`) ; reste Kokoro-gunicorn.
+      *2026-12-22 (Fabien : « l'utilisateur accepte d'attendre la fin des tâches précédentes pour un
+      déchargement complet »)* — trois écarts au cas (c), mesurés et corrigés : ① un tenant qui
+      répondait « occupé » ne reprenait JAMAIS la demande (`serve_release_requests` sautait tout
+      acquittement) : il se décharge désormais à la fin de sa tâche, tant que la demande vit ;
+      ② l'accord d'une card était retiré après une libération qui n'avait pas suffi, la card retombait
+      dans l'attente simple : il vaut jusqu'au départ de l'item ; ③ les tâches de DÉVELOPPEMENT
+      portent l'accord (`role_utils.DEVELOPMENT_RELEASE`, R314) — l'assistant, jamais. Gardes :
+      `tests_vram_governance`, `tests_vram_wait.ThreeCasesTest`, `tests_dev_ai_bridge.RoleGpuGuardTest`.
+      ⏳ À trancher : une card ANNULÉE pendant qu'elle attend avec un accord le garde (24 h) — une
+      relance dans la journée libère la carte sans nouvel accord (le cas existait déjà avant une
+      première tentative). ⏳ **Ce que « Libérer la carte » ne rend pas** (mesuré le même jour,
+      compteurs « GPU Process Memory » de Windows) : sur 2,95 Go tenus sans ligne au registre, le
+      bureau Windows en tenait ~0,65 ; le reste est à WAMA — le CONTEXTE CUDA de chaque processus qui
+      pose le plafond au démarrage (`configure_cuda_process`, `set_per_process_memory_fraction`),
+      386 Mio même sans modèle (mesuré sur un processus neuf ; quatre workers ici), et la part hors
+      poids des services qui tiennent un modèle. Le plafond de la carte vidée (`card_ceiling_gb`, 20,6
+      Go) les exclut à juste titre ; les rendre supposerait de poser le plafond à la première
+      allocation plutôt qu'au démarrage — décision de Fabien, signalée, pas prise.
     - **B2 — admission et ordonnancement (À CONCEVOIR ICI avec Fabien avant une ligne)** : le worker
       GPU est `--pool=solo` = UNE tâche à la fois, tous utilisateurs, FIFO (les paliers réordonnent,
       n'empilent pas). « Empiler des process en VRAM et jusqu'où », la file de files inter-utilisateurs
@@ -1298,7 +1316,9 @@ AVANT `wama_worker_env` (`start_wama_prod.sh`). Le multi-venv lui-même :
 `INFRA_WSL_VS_WINDOWS.md §Venvs isolés`, bloc du même jour.
 Soldés le soir, après relance : ⑤ un accord « Libérer la carte » que le lancement n'a pas utilisé
 ne lui survit plus (`_differer_faute_de_vram` le retire quand l'item part — il valait 24 h et aurait
-vidé la carte sans nouvel accord à une relance) ; ⑥ les enfants du worker `default` (prefork) ne
+vidé la carte sans nouvel accord à une relance) — *précisé le 2026-12-22 : il ne survit pas au
+DÉPART de l'item, mais vaut à travers ses tentatives tant qu'une libération n'a pas suffi (§B1,
+note du même jour)* ; ⑥ les enfants du worker `default` (prefork) ne
 naissent plus EMPOISONNÉS pour CUDA : `torch.cuda.is_available()` initialisait le pilote dans le
 PARENT, d'où « Cannot re-initialize CUDA in forked subprocess » et le plafond non posé à chaque
 enfant depuis au moins le 31/10 — `PYTORCH_NVML_BASED_CUDA_CHECK=1` posé une fois dans `settings.py`,
@@ -2300,7 +2320,9 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      (`draw_snapshot`, 132 tirages, avant `assistant_responsive_before_1221`) : 24 changent, tous
      `qwen4` → `ilaas/qwen-3.8-27b` (comptes à distant admis) ou `ollama/qwen3.8:latest` (fmoreau,
      100 % local), aux curseurs 85/100. `qwen4` reste le modèle du niveau DÉVELOPPEMENT (rôles en
-     tâche de fond), où l'attente se tolère. Gardes : `tests_development_models.
+     tâche de fond), où l'attente se tolère — *et depuis le 2026-12-22 une tâche de développement
+     LIBÈRE la carte pour lui (`role_utils.DEVELOPMENT_RELEASE`, `REMOVAL_LEDGER R314`, §B1 note du
+     même jour) ; l'assistant ne décharge jamais rien pour un tour.* Gardes : `tests_development_models.
      AssistantRespondsWithoutWaitingTest`, `tests_cloud_failover` (relais local, notes du silence et
      du refus), `tests_tool_result_budget.RemoteWindowRelayTest` mis à jour (un local à charger
      n'entre plus au relais quand un distant est admis) — contre-épreuves en processus, rouges.

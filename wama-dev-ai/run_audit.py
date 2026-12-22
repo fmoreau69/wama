@@ -232,8 +232,9 @@ class AuditToolRegistry(ToolRegistry):
 # l'API web (`/model-manager/api/clear-gpu/`, mot de passe lu dans `.env`) qui ne vidait que le
 # process WEB, pas les workers qui tiennent la carte. La règle du gouverneur (B1, Fabien, 16 et
 # 20/09) dit l'inverse : on ATTEND ; libérer la carte n'intervient que sur ACCORD EXPLICITE, par
-# le canal commun. C'est `role_utils.local_llm_guard` qui l'applique, comme pour les six rôles ;
-# l'accord est l'option `--free-vram`.
+# le canal commun. C'est `role_utils.local_llm_guard` qui l'applique, comme pour les rôles ; l'accord
+# était l'option `--free-vram` jusqu'au 2026-12-22 — depuis, toute tâche de développement le porte
+# (`role_utils.DEVELOPMENT_RELEASE`, décision de Fabien), l'audit compris.
 
 def _release_own_model(model_id: str, verbose: bool = True) -> bool:
     """Décharge le SEUL modèle de ce run, par la brique commune (`MemoryManager.unload_model` :
@@ -655,17 +656,11 @@ def main():
         help="Non-interactive mode (for cron/scheduled runs)",
     )
     parser.add_argument(
-        "--free-vram",
-        action="store_true",
-        help="ACCORD EXPLICITE de libérer la carte si le modèle n'y tient pas : demande aux "
-             "services résidents de se décharger (canal du gouverneur ; un service qui sert "
-             "n'est pas interrompu). Sans lui, l'audit attend, et ne décharge personne.",
-    )
-    parser.add_argument(
         "--wait-max",
         type=float,
         default=300.0,
-        help="Attente maximale de VRAM libre en mode dépannage GPU, en secondes (défaut 300)",
+        help="Attente maximale, en secondes (défaut 300), que la carte se libère pour un modèle "
+             "local qui n'y tient pas — et de VRAM libre en mode dépannage GPU",
     )
     parser.add_argument(
         "--prompt", "-p",
@@ -692,10 +687,10 @@ def main():
     agent = AuditAgent(model_role=args.model, verbose=verbose, force_model=args.force_model,
                        prompt=args.prompt)
     # La garde GPU COMMUNE des rôles (2026-10-13) — elle remplace le déchargement de TOUT Ollama
-    # et le vidage par l'API web : on attend en mode dépannage, on ne libère que sur accord.
+    # et le vidage par l'API web : on attend en mode dépannage, et la carte se libère par l'accord
+    # que porte une tâche de développement (2026-12-22).
     from role_utils import local_llm_guard
     local_llm_guard('ollama', agent.model_id, wait_max=args.wait_max,
-                    release_reason='audit wama-dev-ai' if args.free_vram else '',
                     log=lambda m: print(f'[Audit] {m}'))
     result = agent.run(args.task)
 

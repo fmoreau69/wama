@@ -497,6 +497,12 @@ def _run_wama_data(ctx):
     return ok, f"{len(modules)} module(s) découvert(s) — {detail}"
 
 
+#: Minutes de la plage de nuit laissées aux mesures que pose le rattrapage (`Scenario.reserved_minutes`) :
+#: ses passages de banc jouent jusqu'à l'échéance de la campagne. Valeur proposée le 2026-12-22, à
+#: confirmer par Fabien — 20 des 50 minutes de la plage d'une nuit de semaine.
+MEASURES_NIGHT_MINUTES = 20
+
+
 def _run_measures_catch_up(ctx):
     """Les mesures INTERNES rattrapées (`WAMA_QUALITE §10.13`, M3) : chaque modèle local installé
     ENTRE dans les lots et bancs de sa tâche où il manque encore (l'installation l'y fait entrer
@@ -588,11 +594,15 @@ def register_scenarios():
     # que ses manques ; le banc du code n'est plus joué QUE la nuit (décision C8), et son passage
     # s'étale sur plusieurs nuits — un rattrapage tous les 30 jours (`interval_nights('low')`) ne
     # le finirait jamais. Le scénario lui-même coûte quelques secondes (il ne fait que poser).
+    # CRITIQUE et une PART de plage réservée depuis le 2026-12-22 : « haute », il a été reporté la
+    # nuit du 22 (plage de 50 min pleine), et même placé il passait en dernier sans temps restant —
+    # aucun modèle n'entrait dans aucune mesure (Muse Glimmer 1.5, installé la veille).
     register(id='common.measures.catch_up', app='common', stage='wired',
              description="Mesures internes : les modèles installés entrent dans les lots et bancs "
                          "de leur tâche où ils manquent encore, autant que le "
                          "temps mesuré de chaque entrée tient avant l'échéance de la campagne",
-             run=_run_measures_catch_up, timeout_s=300, criticality='high',
+             run=_run_measures_catch_up, timeout_s=300, criticality='critical',
+             reserved_minutes=MEASURES_NIGHT_MINUTES,
              # Ce qu'il pose tient le worker GPU jusqu'à l'échéance (le banc du code) : il ferme la
              # nuit, pour ne faire attendre aucun geste joué après lui (revérification du 2026-12-21).
              last=True)

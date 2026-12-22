@@ -157,6 +157,19 @@ class ReleaseChannelTest(_WithRegistry):
         self.assertEqual(holder.resident, 2)
         self.assertTrue(gov.release_acks(request_id)['6000']['busy'])
 
+    def test_a_busy_tenant_unloads_once_its_task_is_over_while_the_request_lives(self):
+        """2026-12-22 — le premier acquittement « occupé » valait pour toujours : le service ne se
+        déchargeait jamais pour cette demande, et le requérant attendait jusqu'au bout de son délai."""
+        request_id = gov.request_release(20.0, requester='4242')
+        holder = _FakeTenant('tts', busy=True)
+        with self._as('6000'):
+            gov.serve_release_requests(holder.tenant)
+            holder.busy = False
+            self.assertEqual(gov.serve_release_requests(holder.tenant), 2)
+            self.assertEqual(gov.serve_release_requests(holder.tenant), 0, 'servie une fois')
+        ack = gov.release_acks(request_id)['6000']
+        self.assertEqual((ack['freed'], ack['busy']), (2, False))
+
     def test_the_requester_never_unloads_itself_for_its_own_request(self):
         gov.request_release(20.0, requester='4242')
         me = _FakeTenant('gpu-worker')
@@ -360,3 +373,30 @@ class ObtainVramTest(_WithRegistry):
         self.assertEqual((ok, libre), (False, 2.0))
         self.assertIn("occupés : ['6000']", lines[0])
         self.assertEqual(gov.pending_release_requests(), {})
+
+    def test_asking_for_the_whole_emptied_card_stops_once_nothing_is_left_to_free(self):
+        """2026-12-22 — une tâche de développement demande toute la carte vidée : le reste
+        (contextes CUDA, bureau) ne se libère jamais, l'attendre jusqu'au délai ne changerait rien.
+        Deux sondes sans détenteur suffisent ; une ligne d'un autre process fait attendre."""
+        import itertools
+        lines = []
+        # Une horloge qui avance de 100 s par lecture : sans l'arrêt, le délai finit l'attente.
+        with mock.patch.object(gov, 'effective_free_gb', return_value=19.5), \
+                mock.patch('time.sleep'), \
+                mock.patch('time.monotonic', side_effect=itertools.count(0, 100)):
+            ok, libre = gov.obtain_vram(20.6, requester='4242', timeout_s=3600, poll_s=0,
+                                        console=lines.append, stop_when_nothing_left=True)
+        self.assertEqual((ok, libre), (False, 19.5))
+        self.assertIn('plus rien à libérer', lines[0])
+        self.assertEqual(gov.pending_release_requests(), {})
+        holder = {'Kokoro:6000#tts': 0.5}
+        probes = iter([19.0, 19.0, 19.0, 21.0])
+        with mock.patch.object(gov, 'reservations', side_effect=lambda **_: holder), \
+                mock.patch.object(gov, 'effective_free_gb', side_effect=lambda: next(probes)), \
+                mock.patch('time.sleep'):
+            self.assertEqual(gov.obtain_vram(20.6, requester='4242', timeout_s=3600, poll_s=0,
+                                             stop_when_nothing_left=True), (True, 21.0))
+        with mock.patch.object(gov, 'effective_free_gb', side_effect=[1.0, 1.0, 1.0, 30.0]), \
+                mock.patch('time.sleep'):
+            self.assertEqual(gov.obtain_vram(20.0, requester='4242', timeout_s=60, poll_s=0),
+                             (True, 30.0), "sans l'option, une card attend toujours sa sonde")

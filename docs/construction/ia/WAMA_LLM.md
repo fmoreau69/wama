@@ -3620,6 +3620,11 @@ le gouverneur, à généraliser »).
    `model` seul) vivent dans `add_llm_arguments`.
 3. **L'audit ne décharge plus personne.** `django.setup()` comme les rôles ; il libère SON modèle
    (`MemoryManager.unload_model`, ligne de résidence comprise) ; `--free-vram` est l'accord.
+   → *Corrigé le 2026-12-22 (décision de Fabien) : toute tâche de développement porte l'accord
+   (`role_utils.DEVELOPMENT_RELEASE`, défaut de `release_reason`) et la garde ne sonde plus
+   seulement en mode dépannage ; l'option `--free-vram` est retirée (`REMOVAL_LEDGER R314`). Un
+   modèle qu'Ollama tient déjà ne fait rien décharger ; un modèle que la carte vidée ne tient pas
+   demande ce qui se libère au mieux (`card_ceiling_gb`).*
    Retirés avec leur périmètre : `_free_ollama_models`, `_free_wama_vram`, `--no-free-vram`,
    `--ask-password`, `WAMA_BASE_URL`/`WAMA_USERNAME`/`WAMA_PASSWORD` (`config.py`, `.env.example`).
    ⚠ Un `.env` local peut encore porter `WAMA_PASSWORD` : plus lu, à retirer à la main.

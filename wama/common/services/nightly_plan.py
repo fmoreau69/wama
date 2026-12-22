@@ -284,7 +284,9 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
     for sc in scenarios:
         criticality = scenario_criticality(sc, twins)
         measured = sc.id in minutes
-        factors[sc.id] = (criticality, minutes[sc.id] if measured else (sc.timeout_s or 300) / 60.0,
+        own = minutes[sc.id] if measured else (sc.timeout_s or 300) / 60.0
+        # La part de plage laissée au travail qu'il met en file (`Scenario.reserved_minutes`).
+        factors[sc.id] = (criticality, own + float(getattr(sc, 'reserved_minutes', 0) or 0),
                           intervals[criticality], measured)
     target = steady_minutes([Placed(sc, *factors[sc.id][:3], None, factors[sc.id][3])
                              for sc in scenarios])

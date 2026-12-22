@@ -3756,6 +3756,16 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     jours) : un passage du code s'étale sur plusieurs nuits. ⚠ Le banc du code n'a d'ensemble
     qu'après son premier passage RANGÉ (règle M1 : un ensemble dérive de ce qui est rangé) — le
     premier `--record` reste un geste à la main.
+    → *Constat du 2026-12-22 : « haute » ne suffisait pas.* La nuit du 22 n'a rien mesuré : plage de
+    50 min (04:10-05:00), le scénario REPORTÉ (`planned.deferred` du rapport `nightly_20261222_050004`),
+    Muse Glimmer 1.5, installé la veille, sans aucune entrée ; le plan des quatre nuits suivantes le
+    reportait encore une nuit sur deux. Et placé, il passait en dernier dans une plage pleine : son
+    `EntryBudget` n'avait plus rien à admettre. Corrigé (« oui, fais les trois corrections ») : il est
+    **critique** (joué chaque nuit) et RÉSERVE une part de la plage (`Scenario.reserved_minutes`, compté
+    par `plan_nights` et laissé libre par `run_all` aux scénarios d'avant —
+    `nightly_scenarios.MEASURES_NIGHT_MINUTES` = **20 min, valeur à confirmer par Fabien**). Gardes :
+    `tests_nightly_modes.PlacementTest` (déclaration, réserve au plan et à la campagne ; contre-épreuves
+    rouges).
   - **Ce que l'alignement laisse, consigné** : les ENTRÉES DE LOT (cards du transcriber) mises en file
     par la nuit partent dans la file de leur app, sans échéance — rien ne les arrête au matin ; le
     palier du demandeur et « céder la place » (`WAMA_VERIFICATION §12.7`, T3) ne sont pas construits,

@@ -70,9 +70,18 @@ le keep_alive ; `--wait-max` la borne. Hors mode dépannage, rien n'est mesuré 
 fournisseur distant ne charge rien sur ce GPU : aucune garde. Un refus en bloc rendrait l'agent
 inutilisable pendant tout le mode dépannage, et l'ignorer a crashé l'hôte deux fois le 2026-09-02.
 
+**Une tâche de développement porte l'accord de libérer la carte** (`role_utils.DEVELOPMENT_RELEASE`,
+décision de Fabien du 2026-12-22 : « ça me va comme pour Qwen4 en tâche de développement »). Quand
+le modèle local tiré ne tient pas dans le libre, la garde demande aux services de se décharger par
+le canal du gouverneur (`obtain_vram`) et attend, au plus `--wait-max`, qu'ils finissent leur tâche
+en cours ; un modèle que la carte vidée ne tiendrait pas (qwen4, Muse Glimmer 1.5) demande ce qui se
+libère au mieux, et Ollama passe le reste au processeur. Un modèle qu'Ollama tient déjà ne fait rien
+décharger. Jusque-là seul l'audit libérait la carte, sur l'option `--free-vram` (retirée,
+`REMOVAL_LEDGER R314`) ; l'assistant, lui, ne décharge jamais rien pour un tour (il tire un modèle
+qui tient ou déjà chargé, `development_models.responsive_lot`).
+
 **L'audit** (`run_audit.py`) passe par la même garde et ne décharge plus que SON modèle en fin
-de run. Libérer la carte pour lui (demander aux services résidents de se décharger) exige
-l'accord explicite `--free-vram` — règle du gouverneur : on attend, on ne décharge jamais d'office.
+de run.
 
 ## Les rôles (le cœur actuel de l'outil)
 

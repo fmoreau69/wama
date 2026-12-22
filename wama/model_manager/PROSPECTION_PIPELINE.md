@@ -7848,8 +7848,12 @@ tient pas seul. L'assistant ne le tire que DÉJÀ chargé (`development_models.r
 jour, `ROADMAP §8d`) ; une tâche de développement l'attend, comme qwen4 (décision de Fabien du même
 jour : « ça me va comme pour Qwen4 en tâche de développement »). Mesuré à la revérification : sans
 accord explicite de libérer la carte (`role_utils.local_llm_guard(release_reason=…)`, posé par
-`run_audit --free-vram` seulement), rien n'est déchargé d'office (règle B1 du gouverneur) — Ollama
-range ses propres modèles et déborde sur le processeur. Et il n'est encore tiré par AUCUN tirage
+`run_audit --free-vram` seulement), rien n'était déchargé pour une tâche de développement — Ollama
+débordait sur le processeur. → *Corrigé le 2026-12-22 (« oui, fais les trois corrections ») : toute
+tâche de développement porte l'accord (`role_utils.DEVELOPMENT_RELEASE`, `R314`) ; la garde demande ce
+que la carte libère au mieux (20,6 Go mesurés, `card_ceiling_gb`), attend que les services finissent
+leur tâche (`--wait-max`), et Ollama passe le reste (~2,4 Go) au processeur. L'assistant, lui, ne
+décharge rien pour un tour.* Et il n'est encore tiré par AUCUN tirage
 (photo de 132 tirages, assistant et développement) : il n'a aucune note (`benchmark_meta` vide),
 quand qwen4 et qwen3.8 en ont ; la synchro nocturne des bancs la lui apportera si une source le
 classe, sa mesure interne sinon. Le projecteur Q4_K_M du premier essai (1,66 Go) reste dans les blobs d'Ollama sans

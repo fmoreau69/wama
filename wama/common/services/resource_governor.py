@@ -1247,11 +1247,18 @@ def card_used_gb() -> float | None:
 def card_ceiling_gb() -> float | None:
     """Ce que la carte peut libérer AU MIEUX : son libre, plus ce que les détenteurs du registre y
     tiennent déjà (ils se déchargent, `obtain_vram` ; un sous-processus finit) — donc la carte moins
-    ce qu'aucune ligne ne nomme (bureau Windows, contextes CUDA). None si elle ne se lit pas.
+    ce qu'aucune ligne ne nomme. None si elle ne se lit pas. Une MESURE à chaque appel, jamais une
+    constante : 20,3 Go le 2026-11-05, 20,6 le 2026-12-22.
 
     Écrit le 2026-11-05 : `fits_alone` comparait au TOTAL de la carte. Mesuré ce jour-là, 3,3 Go
     occupés sans ligne et 0,41 Go que le pilote se réserve laissaient 20,3 Go au mieux sur 23,99 :
-    FLUX.1-dev (22,17) « tenait seul » et attendait sans fin une place qui ne viendrait jamais."""
+    FLUX.1-dev (22,17) « tenait seul » et attendait sans fin une place qui ne viendrait jamais.
+    ⚠ Ce qu'aucune ligne ne nomme est surtout À WAMA (mesuré le 2026-12-22, compteurs « GPU Process
+    Memory » de Windows : 2,95 Go sans ligne) : le CONTEXTE CUDA de chaque processus qui pose le
+    plafond (`configure_cuda_process`), 386 Mio même sans modèle (mesuré sur un processus neuf), ici
+    quatre workers ; la part hors poids des deux services qui tiennent un modèle (~1 Go) ; le bureau
+    Windows ne pesait qu'environ 0,65 Go. Une libération décharge les POIDS, pas ces contextes —
+    d'où leur place hors du plafond. Cette docstring les disait « bureau Windows, contextes CUDA »."""
     free, used = _card_reading()
     if free is None:
         return None
@@ -1777,25 +1784,48 @@ def release_ollama_host() -> int:
 
 
 def obtain_vram(needed_gb: float, requester: str, *, reason: str = '',
-                timeout_s: float = 120.0, poll_s: float = 2.0, console=None) -> tuple[bool, float]:
+                timeout_s: float = 120.0, poll_s: float = 2.0, console=None,
+                stop_when_nothing_left: bool = False) -> tuple[bool, float]:
     """Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
     rend la mémoire en secondes, pas en minutes — au-delà, quelque chose ne libère pas et on le
     dit). Rend (obtenu, libre mesuré). La demande est close dans tous les cas.
 
     L'Ollama HÔTE n'est le tenant d'aucun process WAMA : c'est le requérant qui le décharge
     (`release_ollama_host`, 2026-11-02) — il restait jusque-là sur la carte, et la demande
-    expirait au bout de `timeout_s` quand il était le détenteur qui manquait."""
+    expirait au bout de `timeout_s` quand il était le détenteur qui manquait.
+
+    `stop_when_nothing_left` : l'attente s'arrête AVANT `timeout_s` quand il ne reste plus rien à
+    libérer — aucune ligne du registre tenue par un autre process, aucune tâche d'un autre process
+    en cours —, deux sondes de suite (le pilote rend la mémoire en une seconde ou deux) : le reste
+    de la carte est ce qu'aucune libération ne rend (`card_ceiling_gb`). Pour qui demande toute la
+    carte vidée (une tâche de développement, 2026-12-22). Une card ne s'en sert pas : son besoin
+    tient seul (`fits_alone`), et un détenteur hors registre peut encore rendre sa place."""
     import time
     request_id = request_release(needed_gb, requester, reason)
     if request_id is None:
         return False, effective_free_gb()
     release_ollama_host()
     fin = time.monotonic() + max(0.0, timeout_s)
+    settled = False
     try:
         while True:
             libre = effective_free_gb()
             if libre >= needed_gb:
                 return True, libre
+            if stop_when_nothing_left and _nothing_left_to_free(requester):
+                if settled:
+                    msg = (f"[ResourceGovernor] {libre:.1f} Go libres ({needed_gb:.1f} demandés) : "
+                           "plus rien à libérer, le reste est tenu hors des modèles")
+                    logger.info(msg)
+                    if console:
+                        try:
+                            console(msg)
+                        except Exception:
+                            pass
+                    return False, libre
+                settled = True
+            else:
+                settled = False
             if time.monotonic() >= fin:
                 acks = release_acks(request_id)
                 occupes = sorted(t for t, a in acks.items() if a.get('busy'))
@@ -1812,6 +1842,15 @@ def obtain_vram(needed_gb: float, requester: str, *, reason: str = '',
             time.sleep(poll_s)
     finally:
         close_release_request(request_id)
+
+
+def _nothing_left_to_free(requester: str) -> bool:
+    """Plus aucun autre process ne tient de ligne au registre ni de tâche en cours : une demande de
+    libération n'a plus rien à obtenir (`obtain_vram`). Les lignes sans process (l'Ollama hôte) ne
+    comptent pas : c'est le requérant qui les décharge (`release_ollama_host`)."""
+    if any(tenant_of_owner(owner) not in (None, requester) for owner in reservations()):
+        return False
+    return not any(str(task.get('tenant') or '') not in ('', requester) for task in running_tasks())
 
 
 def release_in_progress() -> bool:
@@ -2026,16 +2065,23 @@ def _serve_targeted(tenant: Tenant, request_id: str, keys: list, me: str) -> int
 
 
 def serve_release_requests(tenant: Tenant) -> int:
-    """UN passage : sert les demandes que ce tenant n'a pas encore acquittées, restaure après
+    """UN passage : sert les demandes que ce tenant n'a pas encore servies, restaure après
     celles qui sont closes. Rend le nombre d'instances déchargées. Appelé en boucle par le
-    thread de `start_release_listener`, et directement par les tests."""
+    thread de `start_release_listener`, et directement par les tests.
+
+    Une demande acquittée « occupé » est REPRISE au passage suivant (2026-12-22) : le tenant se
+    décharge à la fin de sa tâche, tant que la demande vit. Jusque-là le premier acquittement
+    valait pour toujours — un service occupé au moment de la demande ne se déchargeait jamais
+    pour elle, et le requérant attendait sa sonde jusqu'au bout du délai, alors que l'accord de
+    l'utilisateur est d'attendre la fin des tâches en cours (Fabien, même jour)."""
     me = tenant_id()
     pending = pending_release_requests()
     freed_total = 0
     for request_id, line in pending.items():
         if line.get('requester') == me:
             continue                     # on ne se décharge pas pour sa propre demande
-        if me in release_acks(request_id):
+        ack = release_acks(request_id).get(me)
+        if ack is not None and not ack.get('busy'):
             continue
         if line.get('models'):
             freed_total += _serve_targeted(tenant, request_id, line['models'], me)

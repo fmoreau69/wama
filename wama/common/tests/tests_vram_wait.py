@@ -77,14 +77,16 @@ class ThreeCasesTest(_Base):
         self.assertIn('même seul', self.item.error_message)
 
     def test_what_the_card_cannot_free_is_refused_and_the_held_part_is_said(self):
-        """2026-11-05 : 3,7 Go tenus hors de WAMA laissent 20,3 Go au mieux. FLUX.1-dev en poids
-        pleins (22,17) « tenait seul » face au total et attendait sans fin."""
+        """2026-11-05 : 3,7 Go tenus sans ligne au registre laissent 20,3 Go au mieux. FLUX.1-dev en
+        poids pleins (22,17) « tenait seul » face au total et attendait sans fin. Le message disait
+        ce reste « hors de WAMA » : mesuré le 2026-12-22, c'est surtout les contextes CUDA de ses
+        propres processus, que décharger un modèle ne rend pas."""
         with mock.patch(SYSTEM_MONITOR, return_value=[{'memory_free_gb': 20.3,
                                                        'memory_used_gb': 3.7}]):
             self.assertTrue(self._defer(22.17))
         self.assertEqual(self._status(), 'FAILURE')
         self.assertIn('libérer au mieux 20.3', self.item.error_message)
-        self.assertIn('hors de WAMA', self.item.error_message)
+        self.assertIn("ce qu'une libération ne rend pas", self.item.error_message)
 
     def test_what_fits_alone_but_not_now_waits_without_a_ceiling_and_says_who_holds(self):
         gov.reserve_vram('wama.x.Big:1#imager:qwen-image-2', 18.0)
@@ -134,6 +136,13 @@ class ThreeCasesTest(_Base):
             with self.assertRaises(_Retry):
                 self._defer(20.0)
         self.assertEqual(self._status(), 'AWAITING_RESOURCES')
+        # 2026-12-22 (Fabien : « l'utilisateur accepte d'attendre la fin des tâches précédentes ») :
+        # l'accord survit à une tentative qui n'a pas suffi, la suivante redemande.
+        self.assertIsNotNone(gov.release_granted('synthesizer', self.item.pk))
+        with mock.patch.object(gov, 'obtain_vram', return_value=(True, 22.0)) as obtain:
+            self.assertFalse(self._defer(20.0))
+        obtain.assert_called_once()
+        self.assertIsNone(gov.release_granted('synthesizer', self.item.pk))
 
 
 class OffloadingEngineNeedTest(TestCase):

@@ -3384,8 +3384,9 @@ def free_gpu_for_item(user, app: str, item_id: int, confirm: bool = False) -> di
     """
     Agree that the WHOLE graphics card be freed so one of the user's items waiting for resources
     can start — the « Libérer la carte » gesture of a waiting card. WAMA never frees the card on
-    its own: ask the user, then call with confirm=true. The item starts at its next attempt (less
-    than a minute). The user's own items only (any item for an administrator).
+    its own: ask the user, then call with confirm=true. The card is freed at the item's next attempt
+    (less than a minute); a service at work finishes its task first, and the agreement waits for it.
+    The user's own items only (any item for an administrator).
 
     Args:
         app: the item's app.
