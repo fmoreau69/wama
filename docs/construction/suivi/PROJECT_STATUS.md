@@ -34426,3 +34426,20 @@ au dernier repère, `bindCardKeys` ↔ `init`). Hérités : les 10 manifestes p�
 - pousser les commits de la session (geste de Fabien).
 
 **Effets de bord** : Muse Glimmer 1.5 est installé dans Ollama (23 Go). Les scripts de commit et de contre-épreuve sont dans le scratchpad, jetables. Le relecteur neuf a fini, et il ne reste aucune tâche de fond.
+
+## §PALIER — 2026-12-22 au soir, « CHANTIER GOUVERNEUR / NUIT TERMINÉ » (suite de la clôture ci-dessus) — commité, non poussé — 🔚 relancer gunicorn + TOUS les workers + beat, puis lire `run_nightly_tests --plan` et le rapport de la nuit du 23/12 (le rattrapage doit y jouer ses unités placées)
+
+Demande de Fabien : « la plage de temps des tests d'évaluation doit être gérée automatiquement par le gestionnaire de l'ensemble des tests — universel, uniforme ; une card annulée est annulée ; corriger les écarts relevés ; le délai suit les règles décidées et la page des seuils ; pourquoi ce fonctionnement divergeant ? — on ne laisse pas de restes ».
+
+**Livré** — `9146ae809` (26 fichiers) puis `4b0d18689` (`docs/dev/briques.md`, ma seule ligne) :
+- le travail qu'un scénario met en file se PLACE comme un test (`Scenario.queued_work`, `nightly_plan.Work`, `model_evaluation.queued_work`, `catch_up(work=)`) ; retirés : `reserved_minutes`, `MEASURES_NIGHT_MINUTES`, `EntryBudget`, `UNMEASURED_PER_NIGHT` ; le rattrapage revient en criticité haute. Plan réel : ~98 entrées dues écoulées en cinq nuits, rien réservé une nuit sans travail ;
+- une card arrêtée, en échec ou retirée perd son accord (`process_control.withdraw_release_grant`) — décisions ouvertes 2 et 3 du bloc précédent soldées ;
+- résidence Ollama : poids sur la carte (`size_vram`) et expiration (`expires_at`) — `ModelRegistry.resident_row` ; annonce AVANT l'appel, réconciliation après (`announce_ollama_load`, `publish_ollama_load(announced=)`) ; « déjà chargé » = la seule décision du squelette, garde des rôles comprise ; mesuré : 0 chargement partiel sur 429 depuis le 17/12 ;
+- l'attente de la carte par une tâche de développement : limite d'instance `development_card_wait_minutes` (page « Seuils et limites », 5 min) ; le relais d'un rôle reprend l'attente du rôle.
+- Les quatre limites listées au bloc précédent sont soldées par ces points ; la décision ouverte 1 (20 min) tombe avec la part fixe.
+
+**Contrôles mesurés** : 638 tests OK sous WSL (périmètre + `tests_identifier_language`, `tests_test_layout`, `tests_install_route`, `tests_hf_cache_routing`, `tests_tool_api_coverage`) ; 9 contre-épreuves rouges (2 sur l'accord, 7 sur Ollama, la garde et l'attente) ; `check_docs` 0 cassée, 3 périmées (`user_datasets.py`, pas de cette session) ; `check_redundancy` : rien dans mes fichiers ; `doc_facts --check` : `dev-briques` périmé par le WIP d'autres sessions seulement.
+
+**Décision ouverte (Fabien)**, seule restante du chantier : ce que « Libérer la carte » ne rend pas — les contextes CUDA des processus WAMA (386 Mio chacun, ~2,3 Go sur 2,95 mesurés). Poser le plafond à la première allocation plutôt qu'au démarrage (`configure_cuda_process`) ?
+
+**Pendings système** : relancer gunicorn, TOUS les workers et beat (sinon la nuit garde l'ancien plan et le gouverneur l'ancienne lecture d'Ollama) ; pousser (geste de Fabien).
