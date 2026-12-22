@@ -167,6 +167,34 @@ class SpeakerMetricsTest(_WitnessSurface):
         self.assertEqual('composer:musicgen-small', summary['models'][0]['model_key'])
         self.assertEqual(0.5, summary['models'][0]['rates']['der'])
 
+    def test_the_best_version_is_measured_under_no_model_and_named_as_such(self):
+        """2026-12-22 (marche 7, livrable 4) : the BEST VERSION of a card's variations has no producer,
+        neither for its words nor for its speakers — its rows never feed the quality a model learns
+        (`internal_quality` drops the empty key) ; the « Évaluation » face and the lot's line name it
+        « Meilleure version ». Before, its speaker rows went under the diarizer of the card."""
+        from unittest import mock
+        from wama.common.models import ResultEvaluation
+        from wama.common.services.fusion_process import FUSION_LABEL
+        best = self._item('x|0|3|le chat dort\nx|3|6|le chien court')
+        other = self._item('x|0|3|le chat dort\ny|3|6|le chien court', model='musicgen-large')
+        with mock.patch.object(evaluation, 'best_versions', side_effect=lambda items: {
+                i.pk for i in items if i is not None and i.pk == best.pk}):
+            evaluation.attach_reference(SURFACE, [best, other], self._upload(self.REFERENCE))
+            rows = ResultEvaluation.objects.filter(app=SURFACE, object_id=best.pk)
+            self.assertEqual({('wer', ''), ('cpwer', ''), ('der', '')},
+                             set(rows.values_list('metric', 'model_key')))
+            self.assertEqual(FUSION_LABEL, evaluation.item_evaluation(SURFACE, best)['model_label'])
+            summary = evaluation.batch_evaluation(SURFACE, [best, other])
+            labels = {m['model_key']: m['model_label'] for m in summary['models']}
+            self.assertEqual(FUSION_LABEL, labels.get(''), labels)
+            self.assertEqual({'', 'composer:musicgen-large'}, set(labels))
+        # Counter-proof : the same card, not a best version, keeps its model and its diarizer.
+        evaluation.evaluate(SURFACE, best)
+        self.assertEqual({('wer', 'composer:musicgen-small'), ('cpwer', 'diarizer:witness'),
+                          ('der', 'diarizer:witness')},
+                         set(ResultEvaluation.objects.filter(app=SURFACE, object_id=best.pk)
+                             .values_list('metric', 'model_key')))
+
     def test_an_undiarized_result_has_no_speaker_rows_and_loses_the_old_ones(self):
         from wama.common.models import ResultEvaluation
         item = self._item('x|0|3|le chat dort\ny|3|6|le chien court')
@@ -206,6 +234,47 @@ class ReferenceFileTest(_WitnessSurface):
         evaluation.detach_reference(SURFACE, [b])
         self.assertFalse(os.path.exists(path), 'nobody designates it any more')
         self.assertIsNone(evaluation.item_evaluation(SURFACE, b))
+
+    def _family(self):
+        """A source, two VARIATIONS of it and a PART of it (a separated stem) — no fusion run."""
+        source = self._item('le chat dort', model='musicgen-small')
+        variations = [self._item('le chat dort', model=model, derived_from=source,
+                                 derived_role=f'variation:composer:{model}')
+                      for model in ('musicgen-small', 'musicgen-large')]
+        part = self._item('le chat', derived_from=source, derived_role='drums')
+        return source, variations, part
+
+    def test_a_reference_goes_to_the_whole_family_of_a_plan_and_leaves_with_it(self):
+        """2026-12-22 (marche 7, livrable 4) : one input, one truth — a reference put on the source, on
+        one variation or on the lot of the family reaches the source AND every variation, and leaves
+        them all together ; a part of the source (another nature of derived card) is never touched,
+        nor a lot of doubles (the evaluation lots of `asr_eval_corpus`)."""
+        source, variations, part = self._family()
+        for put_on in ([variations[1]], [source], variations):
+            with self.subTest(put_on=[c.derived_role or 'source' for c in put_on]):
+                report = evaluation.attach_reference(SURFACE, put_on, self._upload('le chat dort'))
+                self.assertEqual(3, report['targets'])
+                held = {c.pk: type(c).objects.get(pk=c.pk).melody_reference.name
+                        for c in [source, *variations, part]}
+                self.assertEqual(1, len({held[c.pk] for c in [source, *variations]}), held)
+                self.assertTrue(held[source.pk])
+                self.assertFalse(held[part.pk], 'a part is not a version of the same truth')
+                evaluation.detach_reference(SURFACE, [put_on[0]])
+                self.assertFalse(any(type(c).objects.get(pk=c.pk).melody_reference.name
+                                     for c in [source, *variations]))
+        doubles = [self._item(), self._item(model='musicgen-large')]
+        self.assertEqual(doubles, evaluation.reference_family(doubles), 'a lot of doubles stays itself')
+
+    def test_the_lot_of_variations_is_compared_with_its_source_and_no_other_lot_is(self):
+        """The best version sits in the line of its variations' lot (`batch_evaluation`) ; a lot that
+        is not the variations of ONE source is read as it is."""
+        source, variations, part = self._family()
+        self.assertEqual([*variations, source], evaluation.with_family_source(variations))
+        self.assertEqual([variations[0], part], evaluation.with_family_source([variations[0], part]))
+        doubles = [self._item(), self._item()]
+        self.assertEqual(doubles, evaluation.with_family_source(doubles))
+        evaluation.attach_reference(SURFACE, [source], self._upload('le chat dort'))
+        self.assertEqual(3, evaluation.batch_evaluation(SURFACE, variations)['evaluated_items'])
 
     def test_an_unread_format_is_refused_by_name(self):
         with self.assertRaisesMessage(evaluation.ReferenceRefused, '.pdf'):

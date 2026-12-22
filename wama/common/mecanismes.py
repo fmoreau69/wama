@@ -1710,7 +1710,11 @@ MECHANISMS = (
               "MESURES SANS RÉFÉRENCE d'une sortie (`register_check`), déclarées par process "
               "(`ProcessSpec.checks`), jouées par le squelette, gardées sur la ligne du process et "
               "montrées par la bande des process et la face « Évaluation » — la part de la parole "
-              "qu'une transcription couvre, avec « Relancer avec » le modèle local",
+              "qu'une transcription couvre, avec « Relancer avec » le modèle local. 2026-12-22 : le "
+              "PLAN D'ESSAIS — une référence vaut pour toute la famille (`reference_family`), la "
+              "meilleure version n'a aucun producteur (`best_versions` : clé vide, texte et "
+              "locuteurs), se nomme « Meilleure version » et se compare à ses variations dans la "
+              "ligne du lot (`with_family_source`)",
               'wama/common/services/result_evaluation.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/common/tests/tests_result_evaluation.py',
                        'wama/common/static/common/js/wama-evaluation.js',

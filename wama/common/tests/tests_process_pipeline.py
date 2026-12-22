@@ -3575,6 +3575,52 @@ class VariationsOfACardTest(TestCase):
                     stop_instance(model.objects.get(pk=source.pk))
                 self.assertEqual('FAILURE', model.objects.get(pk=cards[1].pk).status)
 
+    def test_a_card_carries_its_best_version_until_a_step_upstream_of_the_fusion_plays_again(self):
+        """Livrable 4 (2026-12-22) : `result_evaluation.best_versions`, read by the measure (no producer)
+        and by the evaluation views (« Meilleure version »), on every real pipeline that fuses — no app
+        named. The fusion succeeded : the card carries the best version, and what follows the fusion
+        changes nothing ; a step UPSTREAM of it played afterwards (the source back to one model,
+        relaunched) : the card carries the result of a model again. A version read on its own lines."""
+        import copy
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.models import ProcessRun
+        from wama.common.services import process_runs
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.services.process_pipeline import PRELOADED, pipeline_of
+        from wama.common.services.result_evaluation import best_versions
+        user = get_test_user()
+        judged = 0
+        for app, model, source, _name in self._surfaces(user):
+            pipeline = pipeline_of(source)
+            fusing = [s.key for s in pipeline.specs if s.fuses_variations]
+            if not fusing:
+                continue
+            judged += 1
+            with self.subTest(app=app):
+                beyond = pipeline.from_fusion()
+                upstream = next(s.key for s in pipeline.specs if s.key not in beyond)
+                after = next((key for key in beyond if key not in fusing), None)
+                now = timezone.now()
+
+                def played(key, minutes):
+                    process_runs.start(source, key)
+                    process_runs.succeed(source, key)
+                    ProcessRun.objects.filter(**process_runs.address(source), node_id=key).update(
+                        finished_at=now + timedelta(minutes=minutes))
+                self.assertEqual(set(), best_versions([source]), 'no fusion yet')
+                played(upstream, 0)
+                played(fusing[0], 1)
+                if after:
+                    played(after, 2)
+                self.assertEqual({source.pk}, best_versions([source]))
+                version = copy.copy(source)
+                setattr(version, PRELOADED, list(process_runs.lines(source)))
+                played(upstream, 3)
+                self.assertEqual(set(), best_versions([source]), 'a model played again upstream')
+                self.assertEqual({source.pk}, best_versions([version]), 'a version reads its own lines')
+        self.assertTrue(judged, 'no pipeline fuses variations: nothing is guarded')
+
 
 class ACardTurnedOffTest(TestCase):
     """2026-12-01 (Fabien : « on a qu'à la désactiver »), revu le 2026-12-02 (« un alignement

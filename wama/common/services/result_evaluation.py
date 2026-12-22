@@ -272,7 +272,8 @@ def version_evaluation(surface: str, version) -> Optional[dict]:
     from wama.common.models import ResultEvaluation
     now = timezone.now()
     return _measure_view(spec, [ResultEvaluation(metric=metric, measured_at=now, **fields)
-                                for metric, fields in measures], checks=[])
+                                for metric, fields in measures], checks=[],
+                         best=version.pk in best_versions([version]))
 
 
 def has_reference(surface: str, item) -> bool:
@@ -296,7 +297,10 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
         hypothesis = ' '.join((s.get('text') or '').strip() for s in kept_segments).strip()
     sha = _file_sha256(path)
     name = os.path.basename(reference.name)
-    model_key = spec.model_key(item) or ''
+    # La MEILLEURE VERSION n'a aucun producteur, ni pour son texte ni pour ses locuteurs (`best_versions`) :
+    # ses lignes ne nourrissent la qualité apprise d'aucun modèle (`internal_quality` écarte la clé vide).
+    best = item.pk in best_versions([item])
+    model_key = '' if best else spec.model_key(item) or ''
     language = (spec.language(item) or '') if spec.language else ''
 
     measures = []
@@ -326,8 +330,8 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
                 measure = None
             if measure is None:          # sans objet : sortie non diarisée, pas de temps…
                 continue
-            speaker_key = (spec.segment_model_key(item) if spec.segment_model_key
-                           else model_key) or model_key
+            speaker_key = '' if best else (spec.segment_model_key(item) if spec.segment_model_key
+                                           else model_key) or model_key
             defaults = {**common, 'model_key': speaker_key, 'protocol': spec.segment_protocol,
                         'detail': {**measure.as_dict(), 'reading': reading,
                                    'language': language, 'result_model_key': model_key}}
@@ -337,7 +341,52 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
 
 # ── Lecture (interface) ─────────────────────────────────────────────────────────────────────
 
-def _model_label(model_key: str) -> str:
+def best_versions(items) -> set:
+    """Les pk des éléments qui portent la MEILLEURE VERSION de leurs variations (`WAMA_QUALITE
+    §10.12.1`, marche 7 de l'ordonnanceur de lot) : la dernière ligne réussie de leur process de fusion
+    (`ProcessSpec.fuses_variations`), qu'aucune étape EN AMONT n'a rejouée depuis — une source revenue à
+    une seule valeur et relancée porte de nouveau le résultat d'un modèle. Une VERSION (`revisions.item_at`)
+    se lit par les lignes de son passage, que l'élément porte (`PRELOADED`). Une requête par type
+    d'élément au plus ; aucune pour une app qui ne fusionne rien."""
+    from wama.common.models import JOB_SUCCESS
+    from wama.common.services.process_pipeline import PRELOADED, pipeline_of
+    from wama.common.services.process_runs import lines_by_item
+    candidates = []
+    for item in items or ():
+        if item is None or getattr(item, 'pk', None) is None:
+            continue
+        pipeline = pipeline_of(item)
+        fusing = {spec.key for spec in pipeline.specs if spec.fuses_variations} if pipeline else set()
+        if fusing:
+            candidates.append((item, pipeline, fusing))
+    by_type = {}
+    for item, _pipeline, _fusing in candidates:
+        if getattr(item, PRELOADED, None) is None:
+            by_type.setdefault(type(item), []).append(item)
+    loaded = {}
+    for model, members in by_type.items():
+        loaded.update({(model, pk): rows for pk, rows in lines_by_item(members).items()})
+    found = set()
+    for item, pipeline, fusing in candidates:
+        rows = getattr(item, PRELOADED, None)
+        if rows is None:
+            rows = loaded.get((type(item), str(item.pk)), [])
+        done = [row for row in rows if row.instance_key == '' and row.status == JOB_SUCCESS
+                and row.finished_at is not None]
+        fused_at = max((row.finished_at for row in done if row.node_id in fusing), default=None)
+        if fused_at is None:
+            continue
+        beyond = pipeline.from_fusion()
+        if any(row.finished_at > fused_at for row in done if row.node_id not in beyond):
+            continue
+        found.add(item.pk)
+    return found
+
+
+def _model_label(model_key: str, best: bool = False) -> str:
+    if best:
+        from wama.common.services.fusion_process import FUSION_LABEL
+        return FUSION_LABEL
     if not model_key:
         return 'Modèle inconnu'
     if model_key.startswith(EXTERNAL_PREFIX):
@@ -357,8 +406,12 @@ def _configurations(spec: EvaluationSpec, items: list) -> Dict[int, Tuple[str, s
     # routes propres, `schema_for_app` ne rendait rien (revérification du 2026-12-14).
     schema = {p['name']: p for p in (element_schema(items[0]) if items else schema_for_app(spec.surface))
               if p.get('name')}
+    # La MEILLEURE VERSION est sa propre configuration (`best_versions`) : ni modèle, ni réglages — ceux
+    # de sa source, tenus en plusieurs valeurs, ne distinguent pas les variations entre elles.
+    from wama.common.services.fusion_process import FUSION_KEY
+    best = best_versions(items)
     names = list(spec.config_params)
-    values = {i.pk: {n: getattr(i, n, None) for n in names} for i in items}
+    values = {i.pk: {n: getattr(i, n, None) for n in names} for i in items if i.pk not in best}
     varying = [n for n in names if len({repr(v[n]) for v in values.values()}) > 1]
 
     def shown(name, value):
@@ -370,6 +423,9 @@ def _configurations(spec: EvaluationSpec, items: list) -> Dict[int, Tuple[str, s
 
     out = {}
     for item in items:
+        if item.pk in best:
+            out[item.pk] = (f'|{FUSION_KEY}', _model_label('', best=True))
+            continue
         model_key = spec.model_key(item) or ''
         settings = [(n, values[item.pk][n]) for n in varying]
         key = model_key + ''.join(f'|{n}={v!r}' for n, v in settings)
@@ -397,11 +453,12 @@ def item_evaluation(surface: str, item) -> Optional[dict]:
             return {'reference_name': os.path.basename(reference.name), 'metrics': [],
                     'pending': True, 'checks': checks}
         return _checks_only(checks)
-    return _measure_view(spec, rows, checks)
+    return _measure_view(spec, rows, checks, best=item.pk in best_versions([item]))
 
 
-def _measure_view(spec: EvaluationSpec, rows: list, checks: list) -> dict:
-    """Des lignes de mesure (`ResultEvaluation`, gardées ou non) à ce que dessine la face « Évaluation »."""
+def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = False) -> dict:
+    """Des lignes de mesure (`ResultEvaluation`, gardées ou non) à ce que dessine la face « Évaluation ».
+    `best` : l'élément porte la meilleure version de ses variations (`best_versions`) — nommée comme telle."""
     # Le modèle de la card est celui des mesures de TEXTE ; une mesure de diarisation est rangée
     # sous le diariseur (`segment_model_key`) et ne doit pas renommer la card.
     first = next((r for r in rows if r.metric in _text_metrics()), rows[0])
@@ -409,7 +466,7 @@ def _measure_view(spec: EvaluationSpec, rows: list, checks: list) -> dict:
         'reference_name': first.reference_name,
         'reference_sha256': first.reference_sha256,
         'model_key': first.model_key,
-        'model_label': _model_label(first.model_key),
+        'model_label': _model_label(first.model_key, best=best),
         'protocol': first.protocol,
         'measured_at': first.measured_at.isoformat(),
         'reading': (first.detail or {}).get('reading') or {},
@@ -678,7 +735,7 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
     spec = evaluation_spec(surface)
     if spec is None:
         return None
-    items = [i for i in items if i is not None]
+    items = with_family_source(items)
     if not items:
         return None
     from wama.common.models import ResultEvaluation
@@ -823,8 +880,54 @@ class ReferenceRefused(ValueError):
     """La référence ne peut pas être posée — le motif est DIT à l'utilisateur."""
 
 
+def with_family_source(items) -> list:
+    """Les éléments d'un lot, plus leur SOURCE quand ce lot est celui des VARIATIONS d'une card (`WAMA_QUALITE
+    §10.12.1`, marche 7) : sa meilleure version se compare à ses variations dans la même ligne
+    d'évaluation (`batch_evaluation`), comme un modèle de plus. Tout autre lot reste tel quel — un lot
+    composé par l'utilisateur, un lot d'évaluation fait de doubles, les pistes d'un morceau."""
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    items = [item for item in items or () if item is not None]
+    if not items or not hasattr(type(items[0]), 'derived_from'):
+        return items
+    sources = {getattr(item, 'derived_from_id', None) for item in items}
+    if (len(sources) != 1 or None in sources
+            or any(role_kind(getattr(item, 'derived_role', '')) != VARIATION for item in items)):
+        return items
+    source = type(items[0])._default_manager.filter(pk=next(iter(sources))).first()
+    return items + [source] if source is not None else items
+
+
+def reference_family(targets) -> list:
+    """`targets` et, pour toute card d'un PLAN D'ESSAIS, sa famille entière : sa source et toutes ses
+    variations, actives ou non (`derived_cards.role_kind`). Une même entrée a une même vérité : une
+    référence posée ou retirée sur l'une l'est sur toutes, quel que soit l'endroit du geste — la card
+    source, une variation, le lot de la famille. Les variations sont au compte de leur source ; rien
+    d'un autre compte n'est jamais touché. Dans l'ordre : `targets`, puis ce que la famille ajoute."""
+    from django.db.models import Q
+
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    out = {}
+    for target in targets or ():
+        out.setdefault((type(target), target.pk), target)
+    for model in {type(target) for target in targets or ()}:
+        if not hasattr(model, 'derived_from'):
+            continue
+        mine = [target for target in targets if type(target) is model]
+        roots = {target.pk for target in mine} | {
+            target.derived_from_id for target in mine
+            if target.derived_from_id and role_kind(target.derived_role) == VARIATION}
+        found = model._default_manager.filter(Q(pk__in=roots) | Q(derived_from__in=roots))
+        if hasattr(model, 'user'):
+            found = found.filter(user_id__in={getattr(target, 'user_id', None) for target in mine})
+        for card in found.order_by('pk'):
+            if card.pk in roots or role_kind(card.derived_role) == VARIATION:
+                out.setdefault((model, card.pk), card)
+    return list(out.values())
+
+
 def attach_reference(surface: str, targets: List, uploaded) -> dict:
-    """Pose UNE référence sur un ou plusieurs éléments (une card, ou toutes celles d'un lot).
+    """Pose UNE référence sur un ou plusieurs éléments (une card, ou toutes celles d'un lot) — et sur
+    la famille de chacun quand il est d'un plan d'essais (`reference_family`).
 
     Le fichier est enregistré UNE fois ; les autres éléments désignent le même chemin — c'est le
     contrat de partage que `safe_delete_file` sait tenir (un fichier encore désigné n'est pas
@@ -835,6 +938,7 @@ def attach_reference(surface: str, targets: List, uploaded) -> dict:
         raise ReferenceRefused(f"{surface} ne sait pas évaluer ses résultats")
     if not targets:
         raise ReferenceRefused("aucun élément à qui poser la référence")
+    targets = reference_family(targets)
     ext = os.path.splitext(getattr(uploaded, 'name', '') or '')[1].lower()
     if spec.reference_extensions and ext not in spec.reference_extensions:
         raise ReferenceRefused(
@@ -912,12 +1016,14 @@ def detach_result(surface: str, item) -> int:
 
 
 def detach_reference(surface: str, targets: List) -> int:
-    """Retire la référence d'éléments ; le fichier n'est supprimé que s'il n'est plus désigné."""
+    """Retire la référence d'éléments — et de la famille de chacun quand il est d'un plan d'essais
+    (`reference_family`) ; le fichier n'est supprimé que s'il n'est plus désigné."""
     import copy
     from wama.common.utils.queue_duplication import safe_delete_file
     spec = evaluation_spec(surface)
     if spec is None:
         return 0
+    targets = reference_family(targets)
     released = {}                                   # chemin → une card qui le désignait
     detached = 0
     for item in targets:

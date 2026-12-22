@@ -6676,7 +6676,9 @@ def set_item_result_file(user, app: str, port: str = 'reference_result', pk: int
     référence… » and « Résultat existant… » —, or take it off (remove=true).
 
     - reference_result: the EXPECTED result, against which the item's result is measured; on a
-      batch (batch_id), the same reference goes on every item and the models are compared.
+      batch (batch_id), the same reference goes on every item and the models are compared. On a
+      card of a plan d'essais (a source or one of its variations), it goes on the whole family —
+      the source's best version is then compared with its variations.
     - work_result: a result produced ELSEWHERE that stands for the processing of the item.
 
     Only an app that declares the port offers it; the file is one the user can designate (a

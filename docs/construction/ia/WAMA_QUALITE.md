@@ -3222,7 +3222,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     pistes), quand une fusion choisit entre des ALTERNATIVES (« juxtaposer ou empiler », plus bas).
 >     L'activation des variations reste celle du lot, sans réglage ni migration.
 >   - ⏳ Restes : la piste déclarée des statuts (`register_tracks`) et son dessin dans l'éditeur ; la
->     meilleure version mesurée comme telle contre une référence (son `model_key` est vide) ; l'union de
+>     meilleure version mesurée comme telle contre une référence (son `model_key` est vide — ✅ le
+>     2026-12-22, plus bas) ; l'union de
 >     détections de l'Anonymizer (son option de la même étape) ; le select à choix multiple de
 >     `wama-params.js` ; la régénération de la jumelle `transcriber_01` et le manifeste `app` du Transcriber
 >     (bloqué par la décision sur `translategemma`) ; la bande de la source montre encore les étapes de ses
@@ -3322,6 +3323,33 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     → None), donc pas de lecteur de texte horodaté pour sa fusion. Le remède n'est PAS de lui prêter
 >     celle de sa source tel quel : son champ `surface` rangerait ses évaluations sous `transcriber`
 >     avec des identifiants d'éléments de la jumelle. À trancher dans le livrable 6.
+>   - ✅ **La meilleure version MESURÉE, à côté de ses variations — le point 5 de §10.12** (2026-12-22 ;
+>     Fabien : *« aligné avec les lots d'évaluation (fichier audio + verbatim injecté en entrée) ? Donc
+>     pas seulement pour l'accord entre moteurs mais aussi pour l'évaluation des modèles »*). Une
+>     variation EST une card de lot d'évaluation (même entrée, une configuration) : le même squelette la
+>     mesure contre la référence (`task_skeleton._measure_against_reference`), ses lignes nourrissent la
+>     même qualité apprise (`internal_quality`) et se comparent dans la même ligne « Évaluation » du lot
+>     (`_batch_evaluation_line.html`). Ce qui manquait, ajouté dans `result_evaluation`, pour TOUTE app :
+>     (1) **une même vérité pour la famille** — une référence posée ou retirée sur la source, une
+>     variation ou le lot de la famille va à la source ET à toutes ses variations (`reference_family`,
+>     lu par `attach_reference`/`detach_reference`, donc par la route, l'outil de l'assistant
+>     `set_item_result_file` et `asr_eval_corpus`) ; une PARTIE de la source (piste séparée) et un lot de
+>     doubles restent tels quels ; (2) **la meilleure version n'a aucun producteur** — mesuré : ses
+>     lignes cpWER/DER partaient sous la clé du pipeline pyannote de la card
+>     (`transcriber/apps.py::_speaker_model_key`), alors que ses locuteurs viennent du vote des
+>     variations ; la règle commune `best_versions` (dernière fusion réussie qu'aucune étape EN AMONT
+>     n'a rejouée depuis ; une version lit les lignes de son passage) range texte ET locuteurs sous la
+>     clé vide, que l'indice écarte ; (3) **nommée « Meilleure version »** (`FUSION_LABEL`) dans la
+>     face « Évaluation » et dans la ligne du lot — et non plus « Modèle inconnu » ; (4) **comparée à
+>     ses variations** : la ligne d'évaluation du lot des variations d'UNE source y ajoute la source
+>     (`with_family_source`, lu par `batch_evaluation`, donc par la card mère et l'API) — aucun gabarit
+>     neuf. Gardes : `tests_result_evaluation` (famille, lot des variations, clé vide et libellé, avec
+>     contre-épreuve) et `VariationsOfACardTest` (`best_versions` sur tout pipeline réel qui fusionne).
+>     Même jour, corrigé : le menu ⬇ d'un lot offrait les FORMATS de l'archive (txt, srt…) sans aucun
+>     résultat — ils suivent désormais la règle de l'archive (`export_formats.lot_menu`).
+>     ⏳ L'Anonymizer (« auto » dans une liste, mesuré : le tirage commun ignore les classes demandées)
+>     est laissé tel quel sur décision de Fabien (« on y revient après ») ; la conversion des lots
+>     d'évaluation existants dans la forme du plan (décision (3) du 2026-12-08) reste à faire.
 >   - ⏳ La refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans
 >     rien casser.
 

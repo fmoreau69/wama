@@ -618,11 +618,17 @@ def lot_menu(app_name: str, lot_url: str, items, ready: bool) -> list:
         return archive
     # L'archive des RÉSULTATS seulement quand une card réussie en porte un (un lot de pistes pas
     # encore traitées n'en a aucun : l'entrée rendrait une archive vide). Sans spec, on ne sait pas.
+    # Les FORMATS de l'archive suivent la même règle (2026-12-22) : un lot de variations pas encore
+    # lancées offrait txt, srt… d'une archive qui n'aurait rien contenu.
     results = any(getattr(item, 'status', '') == 'SUCCESS'
                   and has_declared_result(item) is not False for item in items)
-    head = ([{**archive[0], 'heading': _('Archive ZIP')}, *archive[1:]] if archive else
-            [{'value': 'zip', 'label': _('Archive ZIP des résultats'), 'icon': 'fas fa-file-archive',
-              'url': lot_url}] if results or not contents else [])
+    if contents and not results:
+        head = []
+    elif archive:
+        head = [{**archive[0], 'heading': _('Archive ZIP')}, *archive[1:]]
+    else:
+        head = [{'value': 'zip', 'label': _('Archive ZIP des résultats'), 'icon': 'fas fa-file-archive',
+                 'url': lot_url}]
     head += contents
     if head and head[0].get('separator'):
         head[0] = {**head[0], 'separator': False}       # aucun trait au-dessus de la 1re entrée

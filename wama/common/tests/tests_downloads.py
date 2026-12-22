@@ -692,13 +692,15 @@ class BatchCardZipButtonTests(SimpleTestCase):
                 self.assertNotIn('disabled', zip_part)
 
     def _scores_card(self, success_count, scores=True):
-        """The reader's parent card over two pages read as scores (or as texts)."""
+        """The reader's parent card over two pages read as scores (or as texts) — the first
+        `success_count` of them successful (the archive and its formats wait for one, 2026-12-22)."""
         from types import SimpleNamespace
         from django.template.loader import render_to_string
         from wama.reader.models import ReadingItem
         pages = [SimpleNamespace(elem=ReadingItem(score_file='out/p.abc' if scores else None,
-                                                  result_text='' if scores else 'texte'))
-                 for _ in range(2)]
+                                                  result_text='' if scores else 'texte',
+                                                  status='SUCCESS' if index < success_count else 'PENDING'))
+                 for index in range(2)]
         batch_info = {'obj': SimpleNamespace(id=7, total=2, pk=7), 'items': pages,
                       'has_success': bool(success_count), 'success_count': success_count,
                       'running_count': 0, 'failure_count': 0}
@@ -783,6 +785,28 @@ class BatchCardZipButtonTests(SimpleTestCase):
             menu = export_formats.lot_menu('anonymizer', '/lot/7/dl/', [object(), object()], False)
         self.assertEqual([('zip', '/lot/7/dl/', False), ('pdf', '/lot/7/dl/?combine=1&format=pdf', True)],
                          [(e['value'], e['url'], e.get('hidden', False)) for e in menu])
+
+    def test_the_formats_of_the_archive_wait_for_a_result_like_the_archive(self):
+        """2026-12-22 : the declared formats of the archive (txt, srt… for the Transcriber) follow the
+        rule of the archive itself — offered once a card succeeded with a result, never before, when
+        the lot has its contents to offer. A lot without contents to offer keeps them (no change)."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.utils import export_formats
+        archive = [{'value': 'zip', 'label': 'ZIP', 'url': '/lot/7/dl/'},
+                   {'value': 'txt', 'label': 'TXT', 'url': '/lot/7/dl/?fmt=txt'}]
+        contents = [{'value': 'content:all', 'label': 'Tout', 'url': '/lot/7/dl/?content=all'}]
+
+        def menu(status, offered=contents):
+            items = [SimpleNamespace(status=status), SimpleNamespace(status='PENDING')]
+            with mock.patch.object(export_formats, 'entries_for_app', return_value=archive), \
+                    mock.patch.object(export_formats, 'combined_formats', return_value=[]), \
+                    mock.patch.object(export_formats, 'lot_content_entries', return_value=offered), \
+                    mock.patch.object(export_formats, 'has_declared_result', return_value=True):
+                return [e['value'] for e in export_formats.lot_menu('transcriber', '/lot/7/dl/', items, False)]
+        self.assertEqual(['zip', 'txt', 'content:all'], menu('SUCCESS'))
+        self.assertEqual(['content:all'], menu('PENDING'), 'no result : neither the archive nor its formats')
+        self.assertEqual(['zip', 'txt'], menu('PENDING', offered=[]), 'nothing else to offer : unchanged')
 
     def test_a_lot_the_app_can_join_offers_one_file_in_its_menu(self):
         """2026-11-10, Fabien : the elements of a lot in ONE file (the pages of a score), offered
@@ -988,13 +1012,15 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                 url = reverse(f'{app}:batch_download', args=[lot.pk])
                 menu = lot_menu(app, url, list(batch_elements(lot, model)), False)
                 values = [e['value'] for e in menu]
-                # The contents come after the archive formats the app DECLARES (`lot_menu` : « les
-                # formats de l'archive ZIP, puis… ») — the Transcriber declares some, and carries
-                # derived cards since 2026-12-21 (plan d'essais) : this test met it then.
+                # No card has a result : neither the archive nor ITS FORMATS (2026-12-22 — the
+                # Transcriber, which declares archive formats and carries derived cards since the
+                # plan d'essais of 2026-12-21, offered txt, srt… of an archive that held nothing).
+                # The contents come first ; what follows is the one-file form, hidden until done.
                 contents = [e for e in menu if str(e['value']).startswith('content:')]
-                self.assertEqual(['content:all', 'content:inputs'],
-                                 [e['value'] for e in contents][:2], values)
-                self.assertNotIn('zip', values, 'no card has a result : no empty archive offered')
+                self.assertEqual(['content:all', 'content:inputs'], values[:2], values)
+                self.assertEqual([], [e['value'] for e in menu if not e.get('joined')
+                                      and not str(e['value']).startswith('content:')],
+                                 'no card has a result : no archive, no archive format offered')
                 # The assistant is given the same choices (`get_batch_result`, read by the API too).
                 from wama import tool_api
                 from wama.common.utils.detail_registry import DetailRegistry
