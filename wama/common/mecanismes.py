@@ -1516,7 +1516,9 @@ MECHANISMS = (
               "`media_paths.reference_or_copy`), que seule la frontière de `media/` accepte "
               "(`registered_pointer`), que la sauvegarde ne suit pas, qu'un retrait ôte seul "
               "(`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; un plafond réglable "
-              "fait copier les petits (`accounts.limits`, `mount_copy_mb`)",
+              "fait copier les petits (`accounts.limits`, `mount_copy_mb`). Au PARTAGE (2026-12-22), "
+              "la modale propose de copier dans WAMA ce que l'élément ne lit que dans un dossier "
+              "connecté (`held_in_folder`, `bring_into_wama`, lus par `sharing`)",
               'wama/common/services/light_inputs.py',
               'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/utils/media_storage.py',),

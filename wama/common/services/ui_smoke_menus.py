@@ -1436,15 +1436,24 @@ def check_person_share_cycle():
     la modale. Destinataire (compte de test) : prévenu en bas à droite (N1), la card est dans SA
     file, marquée « Reçue de ». Propriétaire : « Mes partages » dit la personne et depuis quand,
     « retirer ». Destinataire : la card a quitté sa file (effet immédiat, lot compris).
+
+    Depuis le 2026-12-22, l'entrée de la card vient d'un DOSSIER CONNECTÉ du propriétaire, donc POINTÉE
+    (`MEDIA_STORAGE_TIERING §8.8.1`) : la modale propose de la copier dans WAMA, le propriétaire coche,
+    et le fichier à l'adresse de la card devient une copie (le lien part, la proposition aussi).
     """
+    import shutil
+    import tempfile
+
     from django.contrib.auth import get_user_model
     from playwright.sync_api import sync_playwright
 
     from wama.common.models import Notification, ObjectGrant, ReceivedEntry
+    from wama.common.services import light_inputs
     from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
-    from wama.common.utils.media_paths import app_media_dir
+    from wama.common.utils.media_paths import designate
     from wama.describer.models import BatchDescription, Description
     from wama.describer.views import _wrap_description_in_batch
+    from wama.filemanager.models import MountedFolder
 
     page_path = '/describer/'
     recipient_token, uid = _test_session_key('describer'), _test_account_id('describer')
@@ -1453,15 +1462,27 @@ def check_person_share_cycle():
     if not (recipient_token and owner_token and uid and owner) or owner.pk == uid:
         raise SkipScenario('deux comptes de test distincts sont nécessaires')
     recipient = get_user_model().objects.get(pk=uid)
-    home = app_media_dir('describer', owner.pk, 'input')
-    folder = Path(settings.MEDIA_ROOT) / home
-    folder.mkdir(parents=True, exist_ok=True)
+    # Un dossier connecté jetable du propriétaire, hors des médias (le serveur le lit sur la même machine).
+    outside = Path(tempfile.mkdtemp(prefix='wama_smoke_mount_'))
+    mount = MountedFolder.objects.create(user=owner, name='Témoin du partage', local_path=str(outside))
     name = 'wama_temoin_partage_personne.txt'
-    source = _temoin(folder, name, '.txt')
+    source = _temoin(outside, name, '.txt')
+    received = designate(f'mounts/{mount.pk}/{name}', owner, 'describer')
+    rel = received.value
+    at_card = Path(settings.MEDIA_ROOT) / rel
     item = Description.objects.create(user=owner, filename=name)
-    item.input_file.name = f'{home}/{name}'
+    item.input_file.name = rel
     item.save(update_fields=['input_file'])
+    received.record(item, 'input_file')
     owner_batch = _wrap_description_in_batch(item)
+    if not at_card.is_symlink():
+        # Un plafond de copie posé sur l'instance (`accounts.limits.MOUNT_COPY_MB`) : rien à proposer.
+        Description.objects.filter(pk=item.pk).delete()
+        BatchDescription.objects.filter(pk=owner_batch.pk).delete()
+        at_card.unlink(missing_ok=True)
+        mount.delete()
+        shutil.rmtree(outside, True)
+        raise SkipScenario("le plafond de copie des dossiers connectés copie le témoin : rien n'est pointé")
     card = f".wama-card[data-id='{item.pk}']"
     label_js = f"() => getComputedStyle(document.querySelector(\"{card}\"), '::before').content"
     from django.utils import timezone
@@ -1487,15 +1508,27 @@ def check_person_share_cycle():
                 page.locator('.wama-card-menu .wama-cm-item:has-text("Partager…")').first.click()
                 modal = '.wama-share-modal.show'
                 page.wait_for_selector(f'{modal} [data-person-input]', timeout=15000)
+                offer = page.locator(f'{modal} [data-connected]')
+                verdicts.append((offer.count() == 1 and 'dossiers connectés' in offer.inner_text(),
+                                 'la modale propose de copier le fichier du dossier connecté'))
+                if offer.count():
+                    page.check(f'{modal} [data-copy-connected]')
                 page.fill(f'{modal} [data-person-input]', recipient.username)
                 page.select_option(f'{modal} [data-person-mode]', 'read')
                 page.click(f'{modal} [data-person-add]')
                 page.wait_for_selector(f'{modal} [data-person-row]', timeout=15000)
                 verdicts.append((recipient.username in page.inner_text(f'{modal} [data-person-list]'),
                                  'la personne s’inscrit dans la modale'))
+                verdicts.append((page.locator(f'{modal} [data-connected]').count() == 0,
+                                 'copié : la proposition quitte la modale'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
+        verdicts.append((at_card.is_file() and not at_card.is_symlink()
+                         and at_card.read_bytes() == source.read_bytes()
+                         and not light_inputs.name_taken(rel),
+                         'le fichier est COPIÉ dans WAMA à l’adresse de la card (le lien est parti)'))
+        verdicts.append((source.is_file(), 'le fichier du dossier connecté reste en place'))
         lines = ObjectGrant.objects.filter(beneficiary=recipient, state='granted', level='read')
         verdicts.append((lines.filter(object_id=item.pk).exists()
                          and lines.filter(object_id=owner_batch.pk).exists(),
@@ -1558,7 +1591,11 @@ def check_person_share_cycle():
         ReceivedEntry.objects.filter(recipient=recipient, object_id=owner_batch.pk).delete()
         Description.objects.filter(pk=item.pk).delete()
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()
-        source.unlink(missing_ok=True)
+        # La card retirée : son lien (s'il reste) ou la copie que le partage a faite, puis le dossier.
+        if not light_inputs.drop_pointer(rel):
+            at_card.unlink(missing_ok=True)
+        mount.delete()
+        shutil.rmtree(outside, True)
     return _bilan(verdicts)
 
 

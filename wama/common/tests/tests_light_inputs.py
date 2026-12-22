@@ -446,6 +446,33 @@ class AConnectedFileIsPointedTest(LightInputCase):
         self.assertFalse(light_inputs.name_taken(rel))
         self.assertTrue(self.source.exists())
 
+    def test_the_share_modal_offers_the_copy_and_copies_only_when_asked(self):
+        """2026-12-22 (Fabien : « la copie est surtout utile au moment d'un partage ») — the share modal
+        counts what the share would leave in the owner's folders; the copy is made only when ticked,
+        BEFORE sharing, and a file that cannot be read refuses the share."""
+        from django.urls import reverse
+        self.client.force_login(self.user, backend=BACKEND)
+        card, rel, link = self._pointed()
+        url = reverse('common:api_partage', args=['composer', 'element', card.pk])
+        self.assertEqual({'count': 1, 'bytes': len(self.SOUND)}, self.client.get(url).json()['connected'])
+        shared = self.client.post(url, {'visibility': 'public'}).json()
+        self.assertEqual((True, 0, True), (shared['ok'], shared['copied'], link.is_symlink()),
+                         'not ticked: the file stays pointed')
+        away = self.source.rename(self.source.with_name('away.wav'))
+        refused = self.client.post(url, {'visibility': 'private', 'copy_connected': '1'})
+        card.refresh_from_db()
+        self.assertEqual((400, 'public'), (refused.status_code, card.visibility),
+                         'an unreadable file refuses the share: nothing changes')
+        self.assertIn('joignable', refused.json()['reason'])
+        away.rename(self.source)
+        copied = self.client.post(url, {'visibility': 'public', 'copy_connected': '1'}).json()
+        self.assertEqual((True, 1), (copied['ok'], copied['copied']))
+        self.assertEqual((False, self.SOUND), (link.is_symlink(), link.read_bytes()))
+        self.assertFalse(light_inputs.name_taken(rel))
+        self.assertEqual(0, self.client.get(url).json()['connected']['count'], 'nothing left to offer')
+        self._place()                                            # the lightened input counts too
+        self.assertEqual(1, light_inputs.held_in_folder([self.card])['count'])
+
     def test_the_media_library_never_moves_it(self):
         from wama.media_library.services import LibraryAddRefused, add_file_to_library
         _card, rel, _link = self._pointed()

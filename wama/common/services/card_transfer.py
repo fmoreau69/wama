@@ -258,11 +258,10 @@ def _bring_inputs_back(elements) -> None:
     (`light_inputs`) : elle revient avant de partir — le nouveau propriétaire n'a pas ce dossier. De même
     l'entrée POINTÉE (2026-12-21) : son lien devient une copie. Un fichier injoignable refuse le transfert
     en disant pourquoi."""
-    from wama.common.services.light_inputs import InputUnreachable, materialize, restore
+    from wama.common.services.light_inputs import InputUnreachable, bring_into_wama
     for element in elements:
         try:
-            restore(element)
-            materialize(element)
+            bring_into_wama(element)
         except InputUnreachable as exc:
             raise RefusDePartage(str(exc)) from exc
 

@@ -78,6 +78,42 @@
     }
 
     /**
+     * FICHIERS DES DOSSIERS CONNECTÉS (2026-12-22, Fabien : « la copie est surtout utile au moment d'un
+     * partage » — par cette modale, sans encombrer la card). Un fichier de dossier connecté est POINTÉ
+     * (`MEDIA_STORAGE_TIERING §8.8.1`) : le destinataire le lit par WAMA tant que le dossier du
+     * propriétaire est connecté. La case le COPIE dans WAMA avant de partager. Rendue seulement quand
+     * l'élément en a (`connected`, compté par le serveur) ; lue par les DEUX gestes de partage.
+     */
+    function connectedBlock(connected) {
+        if (!connected || !connected.count) return '';
+        var n = connected.count;
+        var size = global.WamaApp && WamaApp.formatSize ? WamaApp.formatSize(connected.bytes) : '';
+        return '<div class="wama-share-connected mb-3" data-connected>'
+            + '<label class="form-check small mb-1"><input type="checkbox" class="form-check-input" '
+            + 'data-copy-connected> Copier dans WAMA '
+            + (n > 1 ? 'les ' + n + ' fichiers' : 'le fichier') + ' venu' + (n > 1 ? 's' : '')
+            + ' de vos dossiers connectés' + (size ? ' (' + echapper(size) + ')' : '') + '</label>'
+            + '<div class="small text-body-secondary"><i class="fas fa-link me-1"></i>Sinon, '
+            + (n > 1 ? 'ils restent' : 'il reste') + ' dans votre dossier : on '
+            + (n > 1 ? 'les' : 'le') + ' lit tant qu\'il est connecté.</div></div>';
+    }
+
+    /** La case cochée : le champ à joindre au partage, et ce que le compte-rendu en dira. */
+    function copyFields(enveloppe, fields) {
+        var box = enveloppe.querySelector('[data-copy-connected]');
+        if (box && box.checked) fields.copy_connected = '1';
+        return fields;
+    }
+
+    /** Copiés : la proposition n'a plus d'objet — elle disparaît, le compte-rendu le dit. */
+    function copiedNote(enveloppe, res) {
+        if (!res || !res.copied) return '';
+        var block = enveloppe.querySelector('[data-connected]');
+        if (block) block.remove();
+        return ' — ' + res.copied + ' fichier' + (res.copied > 1 ? 's copiés' : ' copié') + ' dans WAMA';
+    }
+
+    /**
      * PARTAGE À UNE PERSONNE (2026-10-06, question de Fabien : « on ne peut pas partager à un
      * utilisateur seul »). Une PORTÉE donne la lecture ; une PERSONNE nommée reçoit le MODE choisi
      * — c'est là, et seulement là, que la collaboration s'accorde (E1, 2026-10-03). Les modes
@@ -165,6 +201,7 @@
             + '<button type="button" class="btn-close" data-bs-dismiss="modal"></button>'
             + '</div><div class="modal-body">'
             + (nom ? '<p class="text-body-secondary small mb-3">' + echapper(nom) + '</p>' : '')
+            + connectedBlock(donnees.connected)
             + orpheline
             + lignes
             + (e.consent ? consentBlock(e.consent.statement) : '')
@@ -273,7 +310,7 @@
                     if (cible && !cible.disabled) {
                         fields[choix.value === 'unit' ? 'org_unit_id' : 'project_id'] = cible.value;
                     }
-                    postShare(surface, pk, nature, fields).then(function (res) {
+                    postShare(surface, pk, nature, copyFields(enveloppe, fields)).then(function (res) {
                         if (res && res.consent_required) {
                             // Le serveur exige un consentement que la modale ne montrait pas : on
                             // l'ajoute et on attend la validation, au lieu d'un refus sec.
@@ -296,7 +333,7 @@
                         // Le compte-rendu DIT ce qui a été touché : on n'annonce pas plus large
                         // que le serveur n'a fait. Le lot compte — une card partagée sans son
                         // lot n'apparaît PAS chez le destinataire (§7.4bis).
-                        var msg = 'Portée appliquée : ' + res.libelle;
+                        var msg = 'Portée appliquée : ' + res.libelle + copiedNote(enveloppe, res);
                         if (res.lot_non_partageable) {
                             dire(msg + " — ⚠ le lot de cet élément n'est pas partageable, "
                                 + "le destinataire ne le verra pas dans sa file", 'error');
@@ -378,7 +415,7 @@
             if (!who) { dire('Indiquez l\'identifiant ou l\'adresse e-mail de la personne', 'error'); return; }
             var fields = { person: who, mode: mode.value };
             if (consent) fields.consent = '1';
-            postShare(surface, pk, nature, fields).then(function (res) {
+            postShare(surface, pk, nature, copyFields(enveloppe, fields)).then(function (res) {
                 if (res && res.consent_required && global.WamaApp && WamaApp.ask) {
                     WamaApp.ask({ text: res.statement || res.reason, okLabel: 'Partager', danger: false,
                                   option: { label: 'Je valide ce consentement', checked: false } })
@@ -394,9 +431,10 @@
                 }
                 input.value = '';
                 redraw(res.persons);
-                dire(res.pending
+                dire((res.pending
                     ? 'Proposé à ' + res.person + ' (' + res.libelle + ') — en attente de sa réponse'
-                    : 'Partagé avec ' + res.person + ' (' + res.libelle + ') — prévenu dans WAMA', 'success');
+                    : 'Partagé avec ' + res.person + ' (' + res.libelle + ') — prévenu dans WAMA')
+                    + copiedNote(enveloppe, res), 'success');
             });
         }
 

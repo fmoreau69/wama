@@ -175,6 +175,23 @@ def materialize(card) -> list:
     return done
 
 
+def bring_into_wama(card) -> list:
+    """Ce que `card` ne lit que dans un dossier connecté revient DANS WAMA : l'entrée allégée est recopiée
+    (`restore`), l'entrée pointée devient une copie (`materialize`). Le geste d'un transfert, et la copie
+    que l'utilisateur demande en partageant (`sharing.copy_connected_inputs`, 2026-12-22). Lève
+    `InputUnreachable` quand un fichier ne se lit pas ; rend les chemins revenus."""
+    return restore(card) + materialize(card)
+
+
+def held_in_folder(cards) -> dict:
+    """Les entrées que ces cards ne lisent que dans un dossier connecté — allégées ou pointées : leur
+    nombre et leur poids (la taille relevée au dépôt), ce que la modale de partage propose de copier."""
+    rels = {rel for card in cards for rel in _files(card) if _folder_only(rel)}
+    from wama.common.models import LightenedInput
+    size = sum(LightenedInput.objects.filter(path__in=rels).values_list('size', flat=True)) if rels else 0
+    return {'count': len(rels), 'bytes': size}
+
+
 def name_taken(rel: str) -> bool:
     """Ce chemin (relatif à MEDIA_ROOT) est-il celui d'une entrée allégée ? Il n'est pas libre, même si
     le disque ne le porte plus."""
@@ -216,7 +233,12 @@ def forget(rel: str) -> None:
 
 def only_in_folder(card) -> bool:
     """La card a-t-elle une entrée que WAMA ne garde pas — allégée, ou pointée ?"""
-    return any((not _local(rel).exists() or is_linked(rel)) and name_taken(rel) for rel in _files(card))
+    return any(_folder_only(rel) for rel in _files(card))
+
+
+def _folder_only(rel: str) -> bool:
+    """`rel` n'est que dans un dossier connecté : allégée (absente du disque) ou pointée (un lien)."""
+    return (not _local(rel).exists() or is_linked(rel)) and name_taken(rel)
 
 
 def _unchanged(path, row) -> bool:

@@ -1596,17 +1596,19 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
 
 ### L'entrée d'une card déposée, relue dans le dossier connecté
 
-Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée (2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement (squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers (`common/utils/media_storage.py`) ; rien n'est déclaré par app. Depuis le 2026-12-21 (décision de Fabien), un fichier de dossier connecté n'est même plus copié : POINTÉ par un lien enregistré à l'adresse de la card (`point`, appelé par `media_paths.reference_or_copy`), que seule la frontière de `media/` accepte (`registered_pointer`), que la sauvegarde ne suit pas, qu'un retrait ôte seul (`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; un plafond réglable fait copier les petits (`accounts.limits`, `mount_copy_mb`)
+Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée (2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement (squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers (`common/utils/media_storage.py`) ; rien n'est déclaré par app. Depuis le 2026-12-21 (décision de Fabien), un fichier de dossier connecté n'est même plus copié : POINTÉ par un lien enregistré à l'adresse de la card (`point`, appelé par `media_paths.reference_or_copy`), que seule la frontière de `media/` accepte (`registered_pointer`), que la sauvegarde ne suit pas, qu'un retrait ôte seul (`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; un plafond réglable fait copier les petits (`accounts.limits`, `mount_copy_mb`). Au PARTAGE (2026-12-22), la modale propose de copier dans WAMA ce que l'élément ne lit que dans un dossier connecté (`held_in_folder`, `bring_into_wama`, lus par `sharing`)
 
 - **Domicile** : `wama/common/services/light_inputs.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Une card déposée ne garde pas de seconde copie de son ENTRÉE (2026-12-04, décision de Fabien).
-- **API publique** (19) :
+- **API publique** (21) :
   - `class InputUnreachable(RuntimeError)` — L'entrée d'une card allégée ne peut pas être relue ; le message est pour l'utilisateur.
   - `point(source, dest: Path, *, user, ref: str, folder: str) -> None` — Pose à `dest` (sous MEDIA_ROOT, nom libre choisi par l'appelant) le LIEN vers `source`, fichier du
   - `registered_pointer(rel: str)` — Le fichier où mène le lien de `rel`, s'il est un lien que WAMA a posé et qui mène TOUJOURS dans le
   - `is_pointer(rel: str) -> bool` — `rel` est-il une entrée POINTÉE (un lien enregistré) — vivant ou rompu ?
   - `drop_pointer(rel: str) -> bool` — Plus aucune card ne désigne cette entrée pointée : le LIEN part (jamais le fichier où il mène) avec
   - `materialize(card) -> list` — COPIE dans WAMA, à leur adresse, les entrées POINTÉES de `card` — un transfert (le nouveau
+  - `bring_into_wama(card) -> list` — Ce que `card` ne lit que dans un dossier connecté revient DANS WAMA : l'entrée allégée est recopiée
+  - `held_in_folder(cards) -> dict` — Les entrées que ces cards ne lisent que dans un dossier connecté — allégées ou pointées : leur
   - `name_taken(rel: str) -> bool` — Ce chemin (relatif à MEDIA_ROOT) est-il celui d'une entrée allégée ? Il n'est pas libre, même si
   - `in_folder_only(rel: str) -> bool` — Une card désigne-t-elle encore cette entrée allégée ? Ses fichiers dérivés (copie de lecture, onde)
   - `lightened_paths(folder: str='') -> set` — Les entrées qui ne sont que dans un dossier connecté (sous `folder` s'il est dit) — pour l'audit des
@@ -1818,7 +1820,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (30) :
+- **API publique** (32) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -1848,6 +1850,8 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `share_with_person(user, target, element_model, recipient, level: str='read', *, nature: str='element', surface: str='', consent: bool=False) -> dict` — Partage `target` (un élément, ou un lot si `nature='lot'`) avec UNE personne, dans un mode
   - `unshare_person(user, target, beneficiary) -> int` — Retire à `beneficiary` tout partage EN PERSONNE sur `target` (et ce qu'il couvre, par
   - `persons_of(obj) -> list` — Les personnes à qui `obj` est partagé EN PERSONNE : `[{grant, user_id, name, mode, since,
+  - `connected_inputs(target, element_model, nature: str) -> dict` — Ce que le partage laisserait dans les dossiers connectés du propriétaire — nombre et poids des
+  - `copy_connected_inputs(target, element_model, nature: str) -> int` — COPIER DANS WAMA, au moment du partage, ce que ses cards ne lisent que dans un dossier connecté du
   - `etat(element) -> dict` — La portée COURANTE d'un élément, telle que l'UI doit la pré-sélectionner — et, s'il porte
 
 ### Projection des faits en souvenirs

@@ -2541,8 +2541,12 @@ def api_partage(request, surface: str, nature: str, pk: int):
         from wama.common.services.access_requests import _label
         from wama.common.services.sharing import offered_modes, offered_scopes
         declared = cible if family is not None else modele_element
+        # `connected` (2026-12-22) : les entrées que le partage laisserait dans les dossiers connectés
+        # du propriétaire — la modale propose alors de les copier dans WAMA.
+        from wama.common.services.sharing import connected_inputs
         return JsonResponse({'ok': True, 'surface': surface, 'nature': nature, 'pk': pk,
                              'label': _label(cible), 'etat': etat(cible),
+                             'connected': connected_inputs(cible, modele_element, nature),
                              'portees': offered_scopes(request.user, declared),
                              'modes': offered_modes(declared)})
 
@@ -2561,14 +2565,20 @@ def api_partage(request, surface: str, nature: str, pk: int):
     # résolu comme pour « Transférer à… ») + `mode` ; `revoke_person` (id) pour le retirer.
     from django.contrib.auth import get_user_model
     from wama.common.services.card_transfer import find_recipient
-    from wama.common.services.sharing import share_with_person, unshare_person
+    from wama.common.services.sharing import copy_connected_inputs, share_with_person, unshare_person
     try:
+        # COPIER DANS WAMA ce qui n'est que dans un dossier connecté, coché dans la modale (2026-12-22) :
+        # AVANT de partager — un fichier qui ne se lit pas refuse le geste, rien n'est partagé.
+        copied = (copy_connected_inputs(cible, modele_element, nature)
+                  if request.POST.get('copy_connected') == '1' and not request.POST.get('revoke_person')
+                  else 0)
         if request.POST.get('person'):
             recipient = find_recipient(request.POST.get('person'), request.user)
             report = share_with_person(request.user, cible, modele_element, recipient,
                                        request.POST.get('mode') or 'read', nature=nature,
                                        surface=surface, consent=consent)
-            return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons']})
+            return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons'],
+                                 'copied': copied})
         if request.POST.get('revoke_person'):
             who = get_object_or_404(get_user_model(), pk=request.POST.get('revoke_person'))
             removed = unshare_person(request.user, cible, who)
@@ -2590,7 +2600,7 @@ def api_partage(request, surface: str, nature: str, pk: int):
                              'statement': refus.statement}, status=409)
     except (RefusDePartage, AccessRequestRefused) as refus:
         return JsonResponse({'ok': False, 'reason': str(refus)}, status=400)
-    return JsonResponse({'ok': True, **compte_rendu})
+    return JsonResponse({'ok': True, **compte_rendu, 'copied': copied})
 
 @login_required
 def api_released_files(request):

@@ -1026,6 +1026,38 @@ def persons_of(obj) -> list:
             for g in best.values()]
 
 
+def _carried_cards(target, element_model, nature: str) -> list:
+    """Les cards dont un partage emporte les ENTRÉES : l'élément, ou les éléments d'un lot (la mère n'en a
+    pas). Le lot de l'élément n'en fait pas partie : partagé avec lui, il ne montre que lui."""
+    if nature != 'lot':
+        return [target]
+    from wama.common.utils.batch_common import batch_elements
+    return list(batch_elements(target, element_model))
+
+
+def connected_inputs(target, element_model, nature: str) -> dict:
+    """Ce que le partage laisserait dans les dossiers connectés du propriétaire — nombre et poids des
+    entrées allégées ou pointées (`light_inputs.held_in_folder`) : la modale propose de les copier."""
+    from wama.common.services.light_inputs import held_in_folder
+    return held_in_folder(_carried_cards(target, element_model, nature))
+
+
+def copy_connected_inputs(target, element_model, nature: str) -> int:
+    """COPIER DANS WAMA, au moment du partage, ce que ses cards ne lisent que dans un dossier connecté du
+    propriétaire (décision de Fabien, 2026-12-21 : « pour le partage, le choix par l'utilisateur au
+    moment du partage » ; 2026-12-22 : par la modale de partage, sans encombrer la card). Sans la copie,
+    le destinataire lit le fichier par WAMA tant que le dossier est connecté. Lève `RefusDePartage` en
+    disant quel fichier ne se lit pas — rien n'est alors partagé. Rend le nombre de fichiers copiés."""
+    from wama.common.services.light_inputs import InputUnreachable, bring_into_wama
+    copied = 0
+    for card in _carried_cards(target, element_model, nature):
+        try:
+            copied += len(bring_into_wama(card))
+        except InputUnreachable as exc:
+            raise RefusDePartage(str(exc)) from exc
+    return copied
+
+
 def etat(element) -> dict:
     """La portée COURANTE d'un élément, telle que l'UI doit la pré-sélectionner — et, s'il porte
     une personne, le texte de consentement que la modale fera valider AVANT d'envoyer (prévenir
