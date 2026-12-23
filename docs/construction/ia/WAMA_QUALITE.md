@@ -3924,14 +3924,31 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     de note »*. En attendant sa note interne, le modèle sert : choisi à la main, ou tiré par la
     cascade s'il porte une note sur l'un de ses étages (`model_selector._quality_ladder` : mesure
     WAMA, famille, indice unifié, bancs tiers et leurs lectures inter-échelles, a priori déclaré).
-    Ce que fait « auto » d'un modèle SANS note sur l'étage retenu, lu dans le code
-    (`model_selector.unrated_verdicts`, Q10 du 2026-11-12) : « battu même au mieux » ou
-    « indéterminé », il n'est pas tiré — le meilleur noté l'est ; ⚠ deux cas où il peut l'être :
-    « gagnant même au pire », quand son coût est MESURÉ (pas le cas d'un modèle qui vient d'être
-    installé : ni vitesse apprise ni VRAM relevée) ; et un lot où AUCUN modèle n'a de note (étage
-    `vram`, « taille seule, aucune note », `unrated_verdicts` rend {}), où le nouveau concourt à la
-    taille comme les autres. ⏳ Fermer ou garder ces deux cas : à trancher par Fabien. Sur la
-    priorité : voir ③ ci-dessous.
+    *Reformulé le 2026-12-23 (Fabien : « un nouveau modèle ajouté ou tout modèle est tiré en auto
+    en suivant la cascade […] La question est au-delà de la cascade ») — la version de la veille
+    traitait le nouveau modèle comme un cas à part ; il n'y en a pas.* Tout modèle, nouveau compris,
+    passe par la même cascade (`model_selector._quality_ladder`, l.389-540) : mesure WAMA → sous-
+    indice de famille → indice unifié → banc tiers → échelle commune → rang centile → échelle la
+    plus partagée → a priori → (un seul noté) → TAILLE (`vram`, VRAM déclarée, locaux seuls,
+    l.534-536) → aucune note ; un étage classe s'il compare au moins deux modèles. Deux faits
+    mesurés le même jour : ① le nombre de PARAMÈTRES est déjà un étage, l'a priori structurel
+    (`model_quality.apriori_quality_index`, log₂ des paramètres effectifs + contexte +
+    quantification) — mais calculé pour les seuls LLM Ollama (`model_registry.py:3685`) ; hors
+    d'eux, l'a priori n'existe que pour la musique (`DECLARED_PRIORS`). ② « Au-delà de la
+    cascade » se mesure (`draw_snapshot.take`, compte système, machine au repos, 95 lots) : 35
+    classés à la taille, 7 sans rien ; sur les 35, 21 n'ont qu'un modèle (pas de choix) et 14
+    départagent plusieurs modèles par leur VRAM déclarée (détection de l'anonymizer, synchro
+    labiale, séparation de pistes, amélioration audio, agrandissement, vidéo, analyse de visage,
+    mise en page, PII). Leurs paramètres sont rarement relevés (9 modèles sur 33 ; 170 locaux sur
+    415 en tout) et la VRAM y départage mal (six agrandisseurs à 0,1 Go ; talkinghead 0,2 contre
+    MuseTalk 4). À côté, la règle Q10 (`unrated_verdicts`, ce n'est pas un étage) fait tirer un
+    modèle que l'étage retenu ne note pas quand il gagne même au pire, coût MESURÉ : 34 tirages ce
+    jour-là (`ollama:qwen3.5:4b` 22, `describer:blip` 8, Kokoro ONNX 3, LinTO 1). ⏳ La question
+    posée à Fabien : que fait « auto » dans un lot où rien n'est noté — garder la taille en
+    dernier recours, étendre l'a priori structurel (paramètres) à tout modèle local dont les
+    paramètres sont relevés, ou ne lire taille et paramètres qu'entre variantes d'un même modèle
+    (`base_model` + `base_model_relation`, déjà déclarés). Le remède de fond reste une NOTE sur ces
+    tâches (mesure par tâche, bancs tiers), comme pour Qwen4. Sur la priorité : voir ③ ci-dessous.
     ⚠ **Écart de session retiré le soir
     même** : `0f9c4327f` avait remplacé l'entrée par une MARQUE que la nuit plaçait en tête
     (`request_measure`, `entry_order`) — une variante de la décision du 19/12, relevée par Fabien
