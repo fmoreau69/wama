@@ -155,7 +155,8 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
       const tile = b.closest('.wama-cat-card');
       tile.querySelectorAll('[data-revoke]').forEach(marked);
       say(res.message, 'info');
-    } else { b.closest('.wama-cat-card').remove(); say(res.message || 'Partage retiré.', 'success'); }
+    } else if (res.withdrawn) { b.closest('.wama-cat-card').remove(); say(res.message || 'Partage retiré.', 'success'); }
+    else say(res.message || 'Rien à retirer.', 'info');   // déjà demandé, ou rien en vigueur : la tuile reste
   }
   gesture('[data-unshare-catalogue]', function (b) {
     post(document.getElementById('sharesGrid').dataset.unshareCatalogueUrl,

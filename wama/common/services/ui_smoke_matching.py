@@ -545,6 +545,20 @@ def check_share_consent(nature: str = 'voice'):
     return _bilan(verdicts)
 
 
+def _drop_request_notices(obj) -> None:
+    """Au ménage d'un scénario de partage : les notifications que ses demandes ont envoyées — aux
+    comptes de test, ET aux ADMINISTRATEURS réels appelés à arbitrer —, retrouvées par l'adresse de la
+    page de chaque demande (`request_page_url`), avant que les lignes ne partent ; et celles du
+    retrait qui parlent de l'élément (`object_type`/`object_id`, convention de `notify_in_app`)."""
+    from wama.common.models import Notification, ObjectGrant
+    from wama.common.services.access_requests import request_page_url
+    urls = [request_page_url(g) for g in ObjectGrant.objects.filter(object_type=obj._meta.label,
+                                                                     object_id=obj.pk)]
+    Notification.objects.filter(url__in=[u for u in urls if u]).delete()
+    Notification.objects.filter(kind__startswith='removal_', object_type=type(obj).__name__,
+                                object_id=str(obj.pk)).delete()
+
+
 def check_relinquish_shared_card():
     """SE DESSAISIR d'une card partagée (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`).
     (ok, detail)
@@ -634,6 +648,7 @@ def check_relinquish_shared_card():
                 lot = job.batch if job is not None else None
                 for obj in (job, lot):
                     if obj is not None:
+                        _drop_request_notices(obj)
                         ObjectGrant.objects.filter(object_type=obj._meta.label,
                                                    object_id=obj.pk).delete()
                         type(obj).objects.filter(pk=obj.pk).delete()
@@ -735,11 +750,17 @@ def check_remove_shared_for_all():
                          'contre-épreuve : refusée, la card reste et passe à un administrateur'))
     finally:
         def cleanup():
+            from wama.common.models import Notification
             for card in cards:
+                # Une card retirée pour tous n'est plus là : ses notifications, par leur élément.
+                for name, pk in (('ConversionJob', card.pk), ('ConversionBatch', card.batch_id)):
+                    Notification.objects.filter(kind__startswith='removal_', object_type=name,
+                                                object_id=str(pk)).delete()
                 job = ConversionJob.objects.filter(pk=card.pk).first()
                 for obj in (job, job.batch if job is not None else None,
                             ConversionBatch.objects.filter(pk=card.batch_id).first()):
                     if obj is not None:
+                        _drop_request_notices(obj)
                         ObjectGrant.objects.filter(object_type=obj._meta.label,
                                                    object_id=obj.pk).delete()
                         type(obj).objects.filter(pk=obj.pk).delete()
@@ -848,6 +869,7 @@ def check_unshare_person():
                 job = ConversionJob.objects.filter(pk=card.pk).first()
                 for obj in (job, ConversionBatch.objects.filter(pk=card.batch_id).first()):
                     if obj is not None:
+                        _drop_request_notices(obj)
                         ObjectGrant.objects.filter(object_type=obj._meta.label,
                                                    object_id=obj.pk).delete()
                         type(obj).objects.filter(pk=obj.pk).delete()

@@ -160,8 +160,10 @@ def _shares():
     (unité, projet, tout le monde), `{user: [{visibility, unit, project, count}]}`."""
     from django.db.models import Count
     from wama.common.models import ObjectGrant
+    # Une demande de RETRAIT acceptée (`share_removal`, 2026-12-23) reste « accordée » : la trace d'une
+    # réponse, pas un partage.
     live = ObjectGrant.in_force().filter(granted_by__isnull=False).exclude(
-        level=ObjectGrant.LEVEL_SYSTEM)
+        level__in=(ObjectGrant.LEVEL_SYSTEM, *ObjectGrant.REMOVAL_LEVELS))
     edges = {}
     for row in (live.filter(beneficiary__isnull=False)
                 .values('granted_by_id', 'beneficiary_id', 'level').annotate(n=Count('pk'))

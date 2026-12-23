@@ -1432,6 +1432,25 @@ class VerbesDeCycleTest(TestCase):
                          (out.get('removal_requested'), out.get('parties')), out)
         self.assertTrue(ImageGeneration.objects.filter(pk=item.pk).exists())
 
+    def test_taking_back_one_share_line_asks_its_holder_through_the_page_route(self):
+        """« retirer » UNE ligne de partage (2026-12-23) : `unshare='grant:<id>'` poste la route de
+        la page Partages — la seule voie vers un partage transmis, dont le nom reste caché ; le
+        partage reste jusqu'à l'accord de qui l'a reçu. Une ligne d'autrui est refusée."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import share_with_person
+        from wama.imager.models import ImageGeneration
+        item = _item(self.moi)
+        share_with_person(self.moi, item, ImageGeneration, self.autre, surface='imager')
+        line = ObjectGrant.objects.get(object_id=item.pk, beneficiary=self.autre,
+                                       object_type=item._meta.label)
+        out = T.share_item(self.moi, 'imager', item.pk, unshare=f'grant:{line.pk}')
+        self.assertTrue(out.get('unshare_requested'), out)
+        self.assertTrue(ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_UNSHARE,
+                                                   beneficiary=self.autre).exists())
+        self.assertIn('error', T.share_item(self.autre, 'imager', item.pk,
+                                            unshare=f'grant:{line.pk}'))
+        self.assertIn('error', T.share_item(self.moi, 'imager', item.pk, unshare='grant:abc'))
+
     def test_duplique_le_MIEN_et_rend_un_nouvel_element(self):
         from wama.imager.models import ImageGeneration
         item = _item(self.moi, 'à dupliquer')

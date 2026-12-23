@@ -8500,8 +8500,9 @@ def list_my_shares(user) -> dict:
     THEIR answer is answered with decide_pending (list_pending_decisions gives its kind and id).
 
     Use it for "what have I shared?", "who can see my work?", "what did others share with me?".
-    To share an item or a batch, or take its scope back ('private'), call share_item; removing a
-    person is done on the page itself (`open_page('Mes partages')`).
+    To share an item or a batch, or take a share back, call share_item (`unshare=` a username,
+    'all', or 'grant:<id>' from `persons[].grant` here) — taking back a share in force asks its
+    holder's consent.
 
     Returns:
         {"shared": [...], "received": [...], "incoming_requests": [...],
@@ -8543,8 +8544,10 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     keep stays with them. Say so, get the user's agreement, then call with confirm=true.
 
     Taking a share BACK is asked too (« Retirer le partage », 2026-12-23): `unshare='all'` asks every
-    share, `unshare='<username>'` one person, and a `scope` that narrows the current one (back to
-    'private', or another unit or project) asks the level that received it. An offer not yet accepted
+    share, `unshare='<username>'` one person, `unshare='grant:<id>'` one share line as list_my_shares
+    gives it (`persons[].grant` — the only way to a share passed on with the item, whose holder's
+    name stays hidden), and `scope='private'` asks the level that received it. Moving it straight to
+    ANOTHER level is refused: that level consents first, then share again. An offer not yet accepted
     is withdrawn at once; a share in force stays until its holder agrees — the level through its
     managers, else an administrator; a person's refusal goes to an administrator. Tell the user so.
 
@@ -8559,7 +8562,8 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         consent:        the user validated the consent statement of an item that shows a person.
         remove_for_all: ask every share to consent to deleting the item (with confirm=true).
         confirm:        the user agreed to `remove_for_all`.
-        unshare:        take shares back: 'all', or the username of ONE person it is shared with.
+        unshare:        take shares back: 'all', the username of ONE person it is shared with, or
+                        'grant:<id>' for one share line.
 
     Returns:
         {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
@@ -8585,6 +8589,22 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         return failure or {**head, **(payload or {})}
     if unshare:
         # « Retirer le partage » (2026-12-23) : la même vue, une demande d'accord par partage en vigueur.
+        line = unshare.strip()
+        if line.lower().startswith('grant:'):
+            # UNE ligne, comme « retirer » sur la page Partages : la seule voie vers un partage transmis.
+            grant_id = line.partition(':')[2].strip()
+            if not grant_id.isdigit():
+                return {'error': f"ligne de partage inconnue : {line!r}"}
+            failure, payload = _page_view(user, 'common:api_grant_revoke', 'Retrait du partage',
+                                          args=[int(grant_id)])
+            if failure:
+                return failure
+            payload = payload or {}
+            if payload.get('reason'):
+                return {'error': payload['reason']}
+            return {**head, 'ok': True, 'withdrawn': int(bool(payload.get('done'))),
+                    'unshare_requested': bool(payload.get('requested')),
+                    'message': payload.get('message', '')}
         if unshare.strip().lower() == 'all':
             data = {'visibility': 'private', 'unshare_persons': '1'}
         else:

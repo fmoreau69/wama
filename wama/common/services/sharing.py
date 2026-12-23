@@ -240,7 +240,8 @@ def shares_overview(user, limit: int = 200) -> dict:
             # l'élément, 2026-12-23 — Fabien : « donner l'information de qui partage »).
             from wama.common.models import owner_id_of
             given = (ObjectGrant.in_force().filter(object_type=entry._meta.label, object_id=entry.pk,
-                                                   beneficiary=user, granted_by__isnull=False)
+                                                   beneficiary=user, granted_by__isnull=False,
+                                                   level__in=ObjectGrant.VISIBLE_LEVELS)
                      .exclude(granted_by_id=owner_id_of(entry)).select_related('granted_by').first())
             row['shared_by'] = given.granted_by.username if given is not None else ''
         return row

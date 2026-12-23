@@ -628,8 +628,10 @@ class RelinquishingASharedElementTest(TestCase):
         self.assertNotIn('rq_reader', ' '.join(r['name'] for r in rows), 'their names stay hidden')
         # Retirer un partage transmis se DEMANDE, comme tout partage en vigueur depuis le 2026-12-23
         # au soir : rien n'est retiré avant l'accord de qui l'a reçu.
-        self.assertTrue(request_unshare(self.admin, self.job, _job_model(),
-                                        persons=[self.reader])['unshare_requested'])
+        asked = request_unshare(self.admin, self.job, _job_model(), persons=[self.reader])
+        self.assertTrue(asked['unshare_requested'])
+        self.assertNotIn('rq_reader', asked['message'] + ' '.join(asked['parties']),
+                         'the request does not name them either')
         line = ObjectGrant.in_force().get(object_type=self.job._meta.label,
                                           object_id=self.job.pk, beneficiary=self.reader)
         with self.assertRaisesRegex(AccessRequestRefused, 'transmis'):
@@ -782,6 +784,9 @@ class RemovingASharedElementForAllTest(TestCase):
                 self._answer(intruder, self.collaborator, True)
         self._answer(self.admin, self.collaborator, False)      # l'administrateur le lui laisse
         self.assertEqual(ObjectGrant.STATE_REFUSED, self._row_of(self.collaborator).state)
+        self.assertTrue(Notification.objects.filter(recipient=self.collaborator, kind='removal_answered',
+                                                    body__contains='rm_admin').exists(),
+                        'the person who keeps it is told who decided')
         self._answer(self.reader, self.reader, True)
         self.assertTrue(self._exists(), 'kept by the collaborator')
         self.assertTrue(_sees(self.collaborator, self.job))
@@ -797,6 +802,21 @@ class RemovingASharedElementForAllTest(TestCase):
         self.assertFalse(_sees(self.collaborator, self.job))
         self.assertTrue(Notification.objects.filter(recipient=self.collaborator,
                                                     kind='access_revoked').exists())
+
+    def test_an_administrator_never_arbitrates_a_removal_aimed_at_themselves(self):
+        from wama.common.services.access_requests import AccessRequestRefused
+        from wama.common.services.notification_panel import notification_actions as actions_for
+        other = User.objects.create_user('rm_other_admin', password='x', is_staff=True,
+                                         is_superuser=True)
+        share_with_person(self.owner, self.job, _job_model(), other, 'read')
+        self._request()
+        self._answer(other, other, False)                   # il refuse : l'arbitrage s'ouvre
+        with self.assertRaises(AccessRequestRefused):
+            self._answer(other, other, True)                # mais il ne tranche pas son litige
+        note = Notification.objects.filter(kind='removal_arbitration').first()
+        self.assertEqual([], actions_for(note, other) if note else [])
+        self._answer(self.admin, other, True)               # un autre administrateur, oui
+        self.assertFalse(_sees(other, self.job))
 
     def test_a_level_consents_for_its_members_and_its_scope_is_taken_back(self):
         partager(self.owner, self.job, 'public')
@@ -988,10 +1008,28 @@ class LevelManagersAndUnshareTest(TestCase):
         self.assertTrue(drops_level(self.job, ScopedVisibility.VIS_UNIT, other.id))
         self.client.force_login(self.owner)
         url = reverse('common:api_partage', args=['converter', 'element', self.job.pk])
+        # D'un niveau à un AUTRE : refusé en le disant, rien n'est demandé ni changé — la nouvelle
+        # portée ne peut attendre l'accord de l'ancienne.
+        moved = self.client.post(url, {'visibility': ScopedVisibility.VIS_UNIT, 'org_unit_id': other.id})
+        self.assertEqual(400, moved.status_code)
+        self.assertIn('Retirer le partage', moved.json()['reason'])
+        self.assertFalse(self._rows().exists())
         answer = self.client.post(url, {'visibility': 'private'}).json()
         self.assertTrue(answer['ok'] and answer['unshare_requested'])
         self.job.refresh_from_db()
         self.assertEqual(ScopedVisibility.VIS_UNIT, self.job.visibility, 'the level consents first')
+
+    def test_a_scope_widened_meanwhile_is_not_taken_back_by_the_old_answer(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import request_unshare
+        self._manage(self.head, 'LM_LAB')
+        request_unshare(self.owner, self.job, _job_model(), persons=[], level=True)
+        partager(self.owner, self.job, ScopedVisibility.VIS_PUBLIC)   # élargi pendant l'attente
+        answer = answer_any(self.head, self._rows().get(), True)
+        self.assertTrue(answer.get('stale'), answer)
+        self.job.refresh_from_db()
+        self.assertEqual(ScopedVisibility.VIS_PUBLIC, self.job.visibility,
+                         'the answer was about the unit, not the new scope')
 
     def test_an_arbitration_is_reminded_then_expires_and_the_access_stays(self):
         from datetime import timedelta

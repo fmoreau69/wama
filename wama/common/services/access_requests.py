@@ -234,7 +234,7 @@ def answer_any(user, grant: ObjectGrant, accept: bool, consent: bool = False) ->
 def withdraw_offers(lines) -> int:
     """Retire les PROPOSITIONS encore sans réponse parmi `lines` (`ObjectGrant`) — l'auteur les
     reprend, ou l'élément disparaît : elles ne se répondent plus. LA clôture d'une proposition,
-    pour « retirer » (`revoke`, `sharing.unshare_person`) et le retrait d'un document du RAG."""
+    pour « retirer » (`revoke`, `share_removal.request_unshare`) et le retrait d'un document du RAG."""
     return lines.filter(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered')).update(
         state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
 

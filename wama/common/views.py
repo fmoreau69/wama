@@ -2599,7 +2599,14 @@ def api_partage(request, surface: str, nature: str, pk: int):
             return JsonResponse({'ok': True, 'removed': report['withdrawn'], **report,
                                  'persons': etat(cible)['persons']})
         everyone = request.POST.get('unshare_persons') == '1'      # « Retirer le partage »
-        if everyone or drops_level(cible, visibility, unite, projet):
+        # Une portée EXPLICITE seulement : un envoi sans portée reste refusé par `partager`.
+        narrowing = bool(visibility) and drops_level(cible, visibility, unite, projet)
+        if narrowing and not everyone and visibility != 'private':
+            # D'un niveau à un AUTRE (unité → autre unité, projet, public → unité) : la nouvelle
+            # portée ne peut attendre l'accord de l'ancienne — la demande ne porte que le retrait.
+            raise RefusDePartage("le niveau qui l'a reçu consent d'abord à son retrait : « Retirer "
+                                 "le partage », puis partagez au nouveau niveau")
+        if everyone or narrowing:
             report = request_unshare(request.user, cible, modele_element,
                                      persons=None if everyone else [], level=True)
             return JsonResponse({'ok': True, **report, 'etat': etat(cible)})
@@ -2848,7 +2855,8 @@ def access_request_page(request, pk: int):
         if removal and grant.state == ObjectGrant.STATE_REQUESTED:
             # Un retrait en ARBITRAGE (2026-12-23, marche M2) : un autre administrateur que son
             # auteur le tranche ; la personne concernée suit l'état.
-            decider = is_admin_tier(request.user) and request.user.pk != grant.granted_by_id
+            from wama.common.services.share_removal import may_arbitrate
+            decider = may_arbitrate(request.user, grant)
             if not (decider or grant.beneficiary_id == request.user.pk
                     or grant.granted_by_id == request.user.pk):
                 raise Http404

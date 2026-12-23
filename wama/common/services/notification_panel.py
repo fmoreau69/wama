@@ -46,6 +46,7 @@ STYLE_BY_KIND = {
     'removal_requested': ('fa-trash-can-arrow-up', 'info'),
     'removal_reminder': ('fa-trash-can-arrow-up', 'warning'),
     'removal_arbitration': ('fa-scale-balanced', 'warning'),
+    'removal_arbitration_reminder': ('fa-scale-balanced', 'warning'),
     'removal_done': ('fa-trash-can', 'success'),
     'removal_kept': ('fa-people-arrows', 'warning'),
     # La réponse à une demande de retrait — d'un partage (« Retirer le partage », niveau `unshare`)
@@ -151,14 +152,11 @@ def _removal_arbitration_actions(notification, user) -> list:
     match = _REQUEST_URL.match(notification.url or '')
     if not match:
         return []
-    from wama.accounts.permissions import is_admin_tier
     from wama.common.models import ObjectGrant
-    if not is_admin_tier(user):
-        return []
+    from wama.common.services.share_removal import may_arbitrate
     grant = ObjectGrant.objects.filter(pk=int(match.group(1)), level__in=ObjectGrant.REMOVAL_LEVELS,
-                                       state=ObjectGrant.STATE_REQUESTED).exclude(
-        granted_by=user).first()
-    if grant is None:
+                                       state=ObjectGrant.STATE_REQUESTED).first()
+    if grant is None or not may_arbitrate(user, grant):
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
     return [
@@ -181,6 +179,7 @@ ACTIONS_BY_KIND = {
     'removal_requested': _share_offer_actions,
     'removal_reminder': _share_offer_actions,
     'removal_arbitration': _removal_arbitration_actions,
+    'removal_arbitration_reminder': _removal_arbitration_actions,
 }
 
 

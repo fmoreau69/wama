@@ -1296,6 +1296,26 @@ def check_received_card_readonly_and_request():
     return _bilan(verdicts)
 
 
+#: Les notifications d'un retrait de partage demandé puis accepté (`share_removal`), au ménage.
+UNSHARE_KINDS = ('removal_requested', 'removal_answered')
+
+
+def _answer_unshare(person, *objects) -> bool:
+    """`person` ACCEPTE la demande de retrait de son partage qui l'attend sur `objects` — par le
+    service de la route « Accepter » (`access_requests.answer_offer`) ; le geste de la page de la
+    demande est joué par `converter.unshare_person`. Rend s'il y en avait une."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import answer_offer
+    row = ObjectGrant.objects.filter(
+        beneficiary=person, level=ObjectGrant.LEVEL_UNSHARE, state=ObjectGrant.STATE_OFFERED,
+        object_type__in=[o._meta.label for o in objects],
+        object_id__in=[o.pk for o in objects]).first()
+    if row is None:
+        return False
+    answer_offer(person, row, True)
+    return True
+
+
 def check_collaboration_cycle():
     """La COLLABORATION de bout en bout (2026-10-03, E1-E5 tranchées par Fabien). (ok, detail)
 
@@ -1404,10 +1424,12 @@ def check_collaboration_cycle():
                 try:
                     page.goto(BASE_URL + '/common/shares/', wait_until='networkidle', timeout=60000)
                     page.click(f'[data-revoke="{grant.pk}"]')
-                    page.wait_for_selector(f'[data-person="{grant.pk}"]', state='detached',
-                                           timeout=15000)
+                    # Le retrait d'une collaboration en vigueur se DEMANDE (2026-12-23).
+                    page.wait_for_selector(f'[data-person="{grant.pk}"] [data-unshare-pending]',
+                                           state='attached', timeout=15000)
                 finally:
                     nav.close()
+            verdicts.append((_answer_unshare(requester, item, owner_batch), 'la personne accepte le retrait'))
             grant.refresh_from_db()
             verdicts.append((grant.state == 'revoked', '« Mes partages » : le droit est retiré'))
             with sync_playwright() as p:
@@ -1415,7 +1437,7 @@ def check_collaboration_cycle():
                 try:
                     page.goto(BASE_URL + page_path, wait_until='networkidle', timeout=60000)
                     verdicts.append(('Lecture seule' in (page.evaluate(label_js) or ''),
-                                     'retiré : de nouveau en lecture seule (effet immédiat)'))
+                                     'retiré : de nouveau en lecture seule (dès l’accord)'))
                 finally:
                     nav.close()
     finally:
@@ -1424,7 +1446,7 @@ def check_collaboration_cycle():
         ObjectGrant.objects.filter(beneficiary=requester, object_id__in=[item.pk, owner_batch.pk]).delete()
         Notification.objects.filter(recipient__in=[owner, requester], created_at__gte=started,
                                     kind__in=['access_request', 'access_granted',
-                                              'access_revoked']).delete()
+                                              'access_revoked', *UNSHARE_KINDS]).delete()
         ReceivedEntry.objects.filter(recipient=requester, object_id=owner_batch.pk).delete()
         Description.objects.filter(pk=item.pk).delete()
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()
@@ -1591,19 +1613,23 @@ def check_person_share_cycle():
                     verdicts.append((pill.count() == 1 and 'depuis le' in pill.inner_text(),
                                      '« Mes partages » : la personne, depuis quand'))
                     page.click(f'[data-revoke="{batch_line.pk}"]')
-                    page.wait_for_selector(f'[data-person="{batch_line.pk}"]', state='detached',
-                                           timeout=15000)
+                    # Retirer un partage en vigueur se DEMANDE (2026-12-23) : la pastille reste,
+                    # marquée, jusqu'à l'accord de la personne.
+                    page.wait_for_selector(f'[data-person="{batch_line.pk}"] [data-unshare-pending]',
+                                           state='attached', timeout=15000)
                 finally:
                     nav.close()
+            verdicts.append((_answer_unshare(recipient, item, owner_batch), 'la personne accepte le retrait'))
             verdicts.append((not ObjectGrant.in_force().filter(beneficiary=recipient,
-                                                               object_id__in=[item.pk, owner_batch.pk])
+                                                               object_id__in=[item.pk, owner_batch.pk],
+                                                               level__in=ObjectGrant.VISIBLE_LEVELS)
                              .exists(), 'retiré : la card et son lot, ensemble'))
             with sync_playwright() as p:
                 nav, page, errors = _ouvrir(p, recipient_token)
                 try:
                     page.goto(BASE_URL + page_path, wait_until='networkidle', timeout=60000)
                     verdicts.append((page.locator(card).count() == 0,
-                                     'retiré : la card quitte sa file (effet immédiat)'))
+                                     'retiré : la card quitte sa file (dès l’accord)'))
                 finally:
                     nav.close()
     finally:
@@ -1612,7 +1638,7 @@ def check_person_share_cycle():
                                    object_id__in=[item.pk, owner_batch.pk]).delete()
         Notification.objects.filter(recipient__in=[owner, recipient], created_at__gte=started,
                                     kind__in=['share_received', 'access_revoked', 'connected_copy_done',
-                                              'connected_copy_failed']).delete()
+                                              'connected_copy_failed', *UNSHARE_KINDS]).delete()
         ReceivedEntry.objects.filter(recipient=recipient, object_id=owner_batch.pk).delete()
         Description.objects.filter(pk=item.pk).delete()
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()

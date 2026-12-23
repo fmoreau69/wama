@@ -43,6 +43,16 @@ logger = logging.getLogger(__name__)
 
 REQUEST_KIND, REMINDER_KIND = 'removal_requested', 'removal_reminder'
 ARBITRATION_KIND, ANSWERED_KIND = 'removal_arbitration', 'removal_answered'
+ARBITRATION_REMINDER_KIND = 'removal_arbitration_reminder'
+
+
+def may_arbitrate(user, grant) -> bool:
+    """Un ADMINISTRATEUR tranche un retrait en arbitrage — jamais son auteur, ni la personne qu'il
+    vise : on ne tranche pas son propre litige. LA règle, lue par la réponse, la page de la demande
+    et les boutons de la cloche."""
+    from wama.accounts.permissions import is_admin_tier
+    return (is_admin_tier(user)
+            and getattr(user, 'pk', None) not in (grant.granted_by_id, grant.beneficiary_id))
 
 
 def _remove():
@@ -87,8 +97,12 @@ def pending_state(entry) -> dict:
         opened = [g for g in removal if g.state in (ObjectGrant.STATE_OFFERED,
                                                     ObjectGrant.STATE_REQUESTED)]
         if opened:
-            # Une ligne par personne sollicitée : un niveau compte pour UNE réponse.
-            parties = {(g.visibility or g.beneficiary_id) for g in removal}
+            # La demande EN COURS seule : une demande d'avant s'est close avant qu'elle ne parte, ses
+            # lignes ont répondu avant la première ouverte. Une ligne par personne sollicitée : un
+            # niveau compte pour UNE réponse.
+            start = min(g.created_at for g in opened)
+            current = [g for g in removal if g in opened or (g.answered_at and g.answered_at >= start)]
+            parties = {(g.visibility or g.beneficiary_id) for g in current}
             waiting = {(g.visibility or g.beneficiary_id) for g in opened}
             label = (f"Retrait pour tous en attente — {len(parties) - len(waiting)}/{len(parties)} "
                      "réponse(s)")
@@ -98,7 +112,8 @@ def pending_state(entry) -> dict:
     cession = _cession_lines(entry).filter(state=ObjectGrant.STATE_OFFERED).select_related(
         'beneficiary').first()
     if cession is not None:
-        return {'label': f"Vous vous en dessaisissez — reprise proposée à {_who(cession.beneficiary)}",
+        return {'label': ("Vous vous en dessaisissez — reprise proposée à "
+                          f"{_person_for_owner([entry], cession.beneficiary)}"),
                 'removal': False}
     if any(g.visibility for g in unshare_pending(entry)):
         return {'label': "Retrait du partage au niveau demandé", 'removal': False}
@@ -177,18 +192,36 @@ def _who(user) -> str:
     return (user.get_full_name() or user.username) if user is not None else '?'
 
 
+HIDDEN_PERSON = "une personne qui l'a reçu"
+
+
+def _person_for_owner(objects, person) -> str:
+    """`person`, nommée pour le PROPRIÉTAIRE de `objects` — sauf quand son partage lui a été TRANSMIS
+    avec l'élément (`access_requests.transmitted` : l'héritier ne sait pas qui l'a reçu, 2026-12-23)."""
+    from django.db.models import Q
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import transmitted
+    q = Q(pk__in=[])
+    for o in objects:
+        q |= Q(object_type=o._meta.label, object_id=o.pk)
+    lines = ObjectGrant.objects.filter(q, beneficiary=person, level__in=ObjectGrant.VISIBLE_LEVELS)
+    by_label = {o._meta.label: o for o in objects}
+    if any(transmitted(g, by_label.get(g.object_type, objects[0])) for g in lines):
+        return HIDDEN_PERSON
+    return _who(person)
+
+
 def _tell_arbiters(grant, obj, why: str, *, reminder: bool = False) -> int:
     """Un retrait non consenti passe à un administrateur : TOUS sont prévenus, sauf l'auteur de la
     demande et la personne concernée — on ne tranche pas son propre litige. Rend combien."""
     from wama.accounts.permissions import administrators
     from wama.common.services.access_requests import _label, request_page_url
     from wama.common.services.sharing import _family_label, _tell_person
-    excluded = {grant.granted_by_id, grant.beneficiary_id}
     days = _days(_arbitration_key())
     told = 0
     for admin in administrators():
-        if admin.pk not in excluded:
-            _tell_person(admin, ARBITRATION_KIND,
+        if may_arbitrate(admin, grant):
+            _tell_person(admin, ARBITRATION_REMINDER_KIND if reminder else ARBITRATION_KIND,
                          ("Rappel : " if reminder else "")
                          + f"Retrait de « {_label(obj)} » à trancher",
                          f"{_family_label(obj)}. {_who(grant.granted_by)} en a demandé "
@@ -273,6 +306,10 @@ def request_removal(user, entry, element_model) -> dict:
     names = []
     with transaction.atomic():
         withdraw_offers(_cession_lines(entry))
+        # Les retraits de PARTAGE qui attendaient (arbitrage compris) : le retrait pour tous les
+        # remplace.
+        _open(_lines(entry, ObjectGrant.LEVEL_UNSHARE)).update(state=ObjectGrant.STATE_REVOKED,
+                                                                answered_at=timezone.now())
         if element_model is not None and type(entry) is not batch_model_for(element_model):
             leave_batch(entry)                # une card d'un lot de plusieurs : elle seule part
         for scope, users, managers in parties:
@@ -281,7 +318,7 @@ def request_removal(user, entry, element_model) -> dict:
                 _withdraw_level(entry, objects, user)
                 names.append(f"{scope_label(entry)} (vous en êtes responsable)")
                 continue
-            names.append(scope_label(entry) if scope else users[0].username)
+            names.append(scope_label(entry) if scope else _person_for_owner(objects, users[0]))
             if scope:
                 text = (f"{_who(user)} demande à retirer « {label} » du niveau",
                         f"{family}. Il est partagé à « {scope_label(entry)} » : "
@@ -395,7 +432,7 @@ def request_unshare(user, entry, element_model, *, persons=None, level=False) ->
             if not ObjectGrant.in_force().filter(q, beneficiary=person,
                                                  level__in=ObjectGrant.VISIBLE_LEVELS).exists():
                 continue                            # rien en vigueur : la proposition est retirée
-            names.append(_who(person))
+            names.append(_person_for_owner(objects, person))
             _ask(user, entry, surface, ObjectGrant.LEVEL_UNSHARE, [person], '',
                  (f"{_who(user)} demande à vous retirer « {label} »",
                   f"{family}. Il vous est partagé, et ne vous sera retiré qu'avec votre accord. "
@@ -431,16 +468,11 @@ def party_label(grant, obj, viewer) -> str:
     """Le PARTAGE que vise une demande de retrait, tel que `viewer` peut le lire : « le niveau … »,
     ou la personne — sauf pour l'auteur de la demande quand le partage de cette personne lui a été
     TRANSMIS (`access_requests.transmitted` : il ne sait pas qui l'a reçu, 2026-12-23)."""
-    from wama.common.models import ObjectGrant
     from wama.common.services.sharing import scope_label
     if grant.visibility:
         return f"le niveau « {scope_label(obj)} »" if obj is not None else 'le niveau'
-    hidden = (getattr(viewer, 'pk', None) == grant.granted_by_id and ObjectGrant.objects.filter(
-        object_type=grant.object_type, object_id=grant.object_id, beneficiary_id=grant.beneficiary_id,
-        level__in=ObjectGrant.VISIBLE_LEVELS).exclude(granted_by_id=grant.granted_by_id)
-        .exclude(granted_by__isnull=True).exists())
-    if hidden:
-        return "une personne qui l'a reçu"
+    if obj is not None and getattr(viewer, 'pk', None) == grant.granted_by_id:
+        return _person_for_owner([obj], grant.beneficiary)
     return _who(grant.beneficiary)
 
 
@@ -452,6 +484,13 @@ def request_removal_of_element(element) -> dict:
     from django.contrib.auth import get_user_model
     owner = get_user_model().objects.filter(pk=owner_id_of(element)).first()
     return request_removal(owner, _entry_to_cede(element), type(element))
+
+
+def _stale(grant, obj) -> bool:
+    """La demande ne vaut plus : l'élément a changé de main depuis (son auteur n'en est plus le
+    propriétaire) — personne ne peut plus y répondre."""
+    from wama.common.models import owner_id_of
+    return grant.granted_by_id is None or owner_id_of(obj) != grant.granted_by_id
 
 
 def _withdraw_person(objects, person, owner, *, by=None, why='') -> None:
@@ -537,8 +576,7 @@ def answer_removal(user, grant, accept: bool) -> dict:
     le partage qu'elle vise ; une personne qui refuse passe à l'arbitrage, un niveau qui refuse le
     garde. L'auteur est prévenu de QUI a répondu. Un retrait pour tous, quand plus rien n'attend, se
     règle (`_settle`)."""
-    from wama.accounts.permissions import is_admin_tier
-    from wama.common.models import ObjectGrant, owner_id_of
+    from wama.common.models import ObjectGrant, scope_ids
     from wama.common.services.access_requests import (AccessRequestRefused, close_request, target,
                                                       withdraw_offers)
     with transaction.atomic():
@@ -547,16 +585,24 @@ def answer_removal(user, grant, accept: bool) -> dict:
             if grant.beneficiary_id != getattr(user, 'pk', None):
                 raise AccessRequestRefused('seul son destinataire répond à cette demande')
         elif grant.state == ObjectGrant.STATE_REQUESTED:
-            if not is_admin_tier(user) or user.pk == grant.granted_by_id:
-                raise AccessRequestRefused("seul un autre administrateur tranche ce retrait")
+            if not may_arbitrate(user, grant):
+                raise AccessRequestRefused("seul un autre administrateur, ni son auteur ni la personne "
+                                           "qu'il vise, tranche ce retrait")
         else:
             raise AccessRequestRefused('cette demande a déjà reçu une réponse')
         obj, owner = target(grant), grant.granted_by
-        if obj is None or owner is None or owner_id_of(obj) != owner.pk:
+        if obj is None or _stale(grant, obj):
             raise AccessRequestRefused("l'élément n'est plus à retirer")
         element_model = _element_model(grant)
         for_all = grant.level == ObjectGrant.LEVEL_REMOVE
         level = bool(grant.visibility)
+        if level and not for_all and (grant.visibility, grant.scope_org_unit_id,
+                                      grant.scope_project_id) != (obj.visibility, *scope_ids(obj)):
+            # La portée a changé depuis la demande (élargie entre-temps) : celle qui y répondrait
+            # n'est plus celle qu'on avait demandée — la demande se clôt, rien n'est retiré.
+            close_request(grant, owner, ObjectGrant.STATE_REVOKED)
+            withdraw_offers(_lines(obj, grant.level).filter(visibility=grant.visibility))
+            return {'state': grant.state, 'stale': True}
         # Le retrait d'une PORTÉE se pose sur la card ET son lot ; tout le reste se lit sur l'entrée
         # (`request_unshare`).
         objects = (_scope_objects(obj, element_model) if level and not for_all
@@ -576,6 +622,14 @@ def answer_removal(user, grant, accept: bool) -> dict:
             close_request(grant, owner, ObjectGrant.STATE_GRANTED)
         elif level or arbitrated:
             close_request(grant, owner, ObjectGrant.STATE_REFUSED)
+            if arbitrated and grant.beneficiary_id:
+                # Qui a tranché se dit aussi à la personne qui garde son accès.
+                from wama.common.services.access_requests import _label
+                from wama.common.utils.notifications import notify_in_app
+                notify_in_app([grant.beneficiary], ANSWERED_KIND,
+                              f"Vous gardez « {_label(obj)} »",
+                              body=(f"Son propriétaire en avait demandé {_what(grant)} ; "
+                                    f"{_who(user)}, administrateur, l'a refusé."), url='')
         else:
             _escalate(grant, obj, "a refusé")                  # un LITIGE : un administrateur tranche
         if level:                                              # un responsable a parlé pour le niveau
@@ -648,6 +702,9 @@ def removal_deadlines(now=None) -> dict:
         obj, url = target(grant), request_page_url(grant)
         if obj is None:
             continue                              # l'élément a disparu : `forget_orphans` la clôt
+        if _stale(grant, obj):                    # il a changé de main : plus personne n'y répond
+            close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
+            continue
         if now - grant.created_at >= timedelta(days=days):
             with transaction.atomic():
                 if grant.visibility:
@@ -678,21 +735,29 @@ def removal_deadlines(now=None) -> dict:
         obj, url = target(grant), request_page_url(grant)
         if obj is None:
             continue
+        if _stale(grant, obj):
+            close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
+            continue
         since = grant.answered_at or grant.created_at
         if now - since >= timedelta(days=arbitration):
             close_request(grant, grant.granted_by, ObjectGrant.STATE_REFUSED)
             title = (f"Retrait de « {_label(obj)} » refusé : aucun administrateur ne l'a tranché "
                      f"sous {arbitration} jours")
-            notify_in_app([p for p in (grant.granted_by, grant.beneficiary) if p is not None],
-                          ANSWERED_KIND, title,
-                          body=(f"{_who(grant.beneficiary)} garde son accès ; le silence ne vaut "
-                                "jamais accord."), url='')
+            # Chacun lit ce qu'il peut savoir : l'auteur ne voit pas le nom d'un partage transmis.
+            if grant.granted_by is not None:
+                who = party_label(grant, obj, grant.granted_by)
+                notify_in_app([grant.granted_by], ANSWERED_KIND, title,
+                              body=(f"L'accès reste à {who} ; le silence ne vaut jamais accord."),
+                              url='')
+            if grant.beneficiary is not None:
+                notify_in_app([grant.beneficiary], ANSWERED_KIND, title,
+                              body="Vous gardez votre accès ; le silence ne vaut jamais accord.",
+                              url='')
             done['arbitration_expired'] += 1
             if grant.level == ObjectGrant.LEVEL_REMOVE:
                 to_settle[(obj._meta.label, obj.pk)] = (grant, obj)
         elif now - since >= timedelta(days=remind):
-            told = Notification.objects.filter(kind=ARBITRATION_KIND, url=url)
-            if not told.filter(title__startswith='Rappel').exists():
+            if not Notification.objects.filter(kind=ARBITRATION_REMINDER_KIND, url=url).exists():
                 done['arbitration_reminded'] += bool(_tell_arbiters(
                     grant, obj, "n'a pas consenti", reminder=True))
     for grant, obj in to_settle.values():
