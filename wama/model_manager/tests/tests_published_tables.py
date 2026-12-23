@@ -154,6 +154,80 @@ class LoadLinagoraTest(SimpleTestCase):
                          by_repo['linagora/linto_stt_fr_fastconformer_pc']['provenance'])
 
 
+class LoadPiimbTest(SimpleTestCase):
+    """The PII Masking Benchmark (2026-12-23): `pii-detection` had no score at all. One harness,
+    six datasets, one JSON per model and per dataset at a pinned revision."""
+
+    def _run(self, runs):
+        import json
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for run, (name, scores) in runs.items():
+            folder = Path(tmp.name) / 'results' / run
+            folder.mkdir(parents=True)
+            (folder / 'model_meta.json').write_text(
+                json.dumps({'name': name, 'n_parameters': 300_000_000}), encoding='utf-8')
+            for ds, score in scores.items():
+                (folder / f'{ds}.json').write_text(
+                    json.dumps({'scores': {'test': [{'main_score': score}]}}), encoding='utf-8')
+
+        def snapshot(repo, **kw):
+            self.assertEqual(b.PIIMB_REVISION, kw.get('revision'), 'the pinned revision, always')
+            return tmp.name
+
+        with mock.patch('huggingface_hub.snapshot_download', side_effect=snapshot):
+            return b.load_piimb()[0]['pii-detection']
+
+    def test_an_unreadable_set_is_an_unavailable_source_never_a_partial_population(self):
+        with mock.patch('huggingface_hub.snapshot_download', side_effect=OSError('429')), \
+                self.assertRaises(b.SourceUnavailable):
+            b.load_piimb()
+        # A run missing one of its files at the pinned revision is an incomplete download.
+        missing = {'org__a__float32': ('org/a', dict.fromkeys(b.PIIMB_DATASETS, 0.8)),
+                   'org__b__float32': ('org/b', dict.fromkeys(b.PIIMB_DATASETS[:5], 0.8))}
+        with self.assertRaises(b.SourceUnavailable):
+            self._run(missing)
+
+    def test_the_mean_f2_of_the_six_datasets_the_best_precision_and_never_fewer(self):
+        six = dict.fromkeys(b.PIIMB_DATASETS, 0.9)
+        entries = self._run({
+            'fastino__gliner2-privacy-filter-PII-multi__float32':
+                ('fastino/gliner2-privacy-filter-PII-multi', six),
+            'org__filter__bfloat16': ('org/filter', dict.fromkeys(b.PIIMB_DATASETS, 0.5)),
+            'org__filter__float32': ('org/filter', dict.fromkeys(b.PIIMB_DATASETS, 0.6)),
+            'org__partial__float32': ('org/partial', {**dict.fromkeys(b.PIIMB_DATASETS[:5], 0.99),
+                                                      b.PIIMB_DATASETS[5]: None}),
+        })
+        by_repo = {e['repo']: e for e in entries}
+        gliner = by_repo['fastino/gliner2-privacy-filter-pii-multi']
+        self.assertEqual((90.0, 0.3), (gliner['value'], gliner['size_b']))
+        self.assertEqual(b.PROVENANCE_INDEPENDENT, gliner['provenance'])
+        self.assertEqual(60.0, by_repo['org/filter']['value'], 'one model, two precisions: the best')
+        self.assertNotIn('org/partial', by_repo, 'without the six datasets: no score')
+
+    def test_a_pii_model_reads_the_bench_by_its_exact_repository_only(self):
+        sources = {'piimb': {'pii-detection': [
+            {'name': 'bardsai/eu-pii-anonimization-multilang', 'slug': 'bardsai/eu-pii-anonimization-multilang',
+             'repo': 'bardsai/eu-pii-anonimization-multilang', 'identity': None, 'value': 70.0,
+             'provenance': b.PROVENANCE_INDEPENDENT}]}}
+        older = AIModel(model_key='huggingface:bardsai/eu-pii-anonimization-multilang',
+                        name='eu-pii-anonimization-multilang',
+                        platform_ref='huggingface:bardsai/eu-pii-anonimization-multilang',
+                        capabilities={'task': 'pii-detection'})
+        self.assertEqual(['pii-detection'], b._local_categories(older))
+        bench, _ = b._benchmark_for_category(older, 'pii-detection', None, sources)
+        self.assertEqual((70.0, 'piimb_f2_6_datasets', 'repo'),
+                         (bench['value'], bench['scale'], bench['matched_by']))
+        # Counter-check: the v3 we install is another model — the v1 score is not its own.
+        v3 = AIModel(model_key='huggingface:bardsai/eu-pii-anonimization-multilang-v3',
+                     name='eu-pii-anonimization-multilang-v3',
+                     platform_ref='huggingface:bardsai/eu-pii-anonimization-multilang-v3',
+                     capabilities={'task': 'pii-detection'})
+        self.assertIsNone(b._benchmark_for_category(v3, 'pii-detection', None, sources)[0])
+
+
 class MatchingTest(SimpleTestCase):
 
     def test_a_yolo_row_gets_its_author_s_value_and_a_face_fine_tune_does_not(self):
@@ -183,3 +257,4 @@ class MatchingTest(SimpleTestCase):
             b.leaderboard_repos()
         self.assertNotIn('published_tables', loaded)
         self.assertIn('linagora_asr', loaded, 'a single-harness leaderboard does rank a population')
+        self.assertIn('piimb', loaded, 'so does the PII Masking Benchmark')

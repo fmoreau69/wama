@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 #: plus bas reste le registre des BANCS — il dit comment LIRE une valeur (priorité, échelle,
 #: méta) ; il ne dit plus où joindre la plateforme. Deux registres, deux questions.
 from wama.common.external_sources import (ARENA_DATASET, LINAGORA_RESULTS_REPO,  # noqa: F401
-                                          MTEB_RESULTS_REPO,
+                                          MTEB_RESULTS_REPO, PIIMB_RESULTS_REPO,
                                           OPEN_ASR_DATASETS, api_key as _api_key,
                                           base_url as _base_url_of,
                                           get as _source, proxies_for as _proxies_for)
@@ -182,6 +182,11 @@ CATEGORIES = {
     'classify-imagenet': {'published': True},
     'pose-coco': {'published': True},
     'obb-dota': {'published': True},
+    # ── 2026-12-23 : la DÉTECTION DE DONNÉES PERSONNELLES — PII Masking Benchmark (`load_piimb`) ─
+    # Un harnais unique passe 36 modèles (GLiNER, encodeurs, filtres de confidentialité) sur six
+    # jeux ; la tâche `pii-detection` n'avait aucune note. Langues mêlées (anglais, européennes,
+    # juridique) : pas de `language`, l'échelle est celle des six jeux ensemble.
+    'pii-detection': {'piimb': True},
 }
 
 #: Tâche canonique du catalogue (`capabilities.task` / `ModelTask`) → catégorie(s) de
@@ -211,6 +216,8 @@ TASK_TO_BENCH_CATEGORY = {
     'classify': 'classify-imagenet',
     'pose': 'pose-coco',
     'obb': 'obb-dota',
+    # 2026-12-23 : la détection de données personnelles, notée par le PII Masking Benchmark.
+    'pii-detection': 'pii-detection',
 }
 
 #: Équivalences CONFIRMÉES À LA MAIN : model_key local → slug/nom EXACT chez le tiers.
@@ -1033,6 +1040,76 @@ def load_linagora_asr():
     return {'speech-to-text-fr-linagora': sorted(best.values(), key=lambda e: e['value'])}, {}
 
 
+#: Le PII Masking Benchmark (2026-12-23, son jeu : `external_sources.PIIMB_RESULTS_REPO`) : la
+#: révision FIGÉE (avancer la révision est un geste, comme le commit de Linagora), les six jeux
+#: exigés (un modèle sans les six n'est pas noté) et la métrique lue : `main_score`, le F2 du banc
+#: (le rappel pèse double — une donnée personnelle oubliée est une fuite).
+PIIMB_REVISION = 'afabf2d0b147757d6099cba1282cbd4d03d61af0'
+PIIMB_DATASETS = ('ai4privacy-en', 'ai4privacy-multi', 'gretel', 'mapa-eur-lex', 'nemotron-pii',
+                  'privy')
+
+
+def load_piimb():
+    """{'pii-detection': [entrées]} — moyenne des `main_score` (F2, ×100) des six jeux de chaque
+    exécution (`results/<org>__<modèle>__<précision>/`), le dépôt EXACT lu dans son
+    `model_meta.json` (`name`). Un même dépôt passé en deux précisions garde la MEILLEURE — c'est le
+    modèle qu'on installe, pas sa précision (règle de Linagora). Indépendant : un seul harnais pour
+    tous (`piimb_version`).
+
+    Le jeu se télécharge EN UNE FOIS (`snapshot_download`), jamais fichier par fichier : mesuré le
+    jour de l'écriture, 252 appels un à un rendaient 2 puis 20 modèles sur 36 selon le passage
+    (échecs passagers du Hub). Une population partielle fausse le rang centile de tous les autres :
+    le jeu est lu entier, ou la source est indisponible."""
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError as e:
+        raise SourceUnavailable(f'outillage absent ({e})')
+    try:
+        root = Path(snapshot_download(
+            PIIMB_RESULTS_REPO, repo_type='dataset', revision=PIIMB_REVISION,
+            allow_patterns=['results/*/model_meta.json',
+                            *(f'results/*/{ds}.json' for ds in PIIMB_DATASETS)]))
+    except Exception as e:
+        raise SourceUnavailable(f'PII Masking Benchmark : jeu illisible ({e})')
+    runs = sorted(p.parent.name for p in (root / 'results').glob('*/model_meta.json'))
+
+    def read(run, name):
+        with open(root / 'results' / run / f'{name}.json', encoding='utf-8') as fh:
+            return json.load(fh)
+
+    # À la révision figée, chaque exécution porte ses six fichiers (mesuré : 36 sur 36). Un fichier
+    # absent ou illisible est donc un téléchargement INCOMPLET, pas un modèle sans note — vécu le
+    # jour de l'écriture : 20 exécutions sur 36 lues, le centile de gliner2 à 75 au lieu de 83,3.
+    # La source se dit indisponible plutôt que de classer sur une population tronquée.
+    best = {}
+    for run in runs:
+        try:
+            meta = read(run, 'model_meta')
+            tests = [((read(run, ds).get('scores') or {}).get('test') or [{}])[0]
+                     for ds in PIIMB_DATASETS]
+        except Exception as e:
+            raise SourceUnavailable(f'PII Masking Benchmark : {run} incomplet ou illisible ({e})')
+        repo = _repo_id(meta.get('name') or '')
+        if not repo:
+            continue
+        scores = {ds: float(t['main_score']) * 100.0 for ds, t in zip(PIIMB_DATASETS, tests)
+                  if isinstance(t.get('main_score'), (int, float))}
+        if len(scores) != len(PIIMB_DATASETS):
+            continue                      # sans les six jeux : pas noté, jamais moyenné sur moins
+        value = round(sum(scores.values()) / len(scores), 2)
+        if repo in best and best[repo]['value'] >= value:
+            continue
+        params = meta.get('n_parameters')
+        best[repo] = {'name': meta.get('name') or repo, 'slug': repo, 'repo': repo, 'identity': None,
+                      'value': value, 'datasets': {k: round(v, 2) for k, v in scores.items()},
+                      'run': run, 'size_b': (round(params / 1e9, 3)
+                                             if isinstance(params, (int, float)) else None),
+                      'provenance': PROVENANCE_INDEPENDENT}
+    if not best:
+        raise SourceUnavailable('PII Masking Benchmark : aucune exécution complète lisible')
+    return {'pii-detection': sorted(best.values(), key=lambda e: -e['value'])}, {}
+
+
 #: Les tableaux PUBLIÉS, déclarés un par un — l'adresse (hôte du registre `external_sources` +
 #: chemin figé à un commit), où commence le tableau (`after`), la colonne lue (`column`, un
 #: fragment de son en-tête), la catégorie, l'échelle, le sens et la provenance. Une ligne se
@@ -1730,6 +1807,11 @@ def _meta_linagora(chosen, candidates):
             'linagora_datasets': chosen.get('datasets') or {}, 'linagora_run': chosen.get('run', '')}
 
 
+def _meta_piimb(chosen, candidates):
+    return {'piimb_name': chosen['name'], 'piimb_f2': chosen['value'],
+            'piimb_datasets': chosen.get('datasets') or {}, 'piimb_run': chosen.get('run', '')}
+
+
 def _meta_published(chosen, candidates):
     return {'published_name': chosen['name'], 'published_value': chosen['value'],
             'published_table': chosen.get('source_name') or '',
@@ -1869,6 +1951,16 @@ SOURCES = (
      'scale': lambda e, cat: e.get('scale'),
      'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_published},
+    # 2026-12-23 : la détection de données personnelles — un harnais unique, indépendant. Placé
+    # après les autres parce qu'il est arrivé après : aucune autre source ne note cette catégorie,
+    # la priorité n'y départage rien.
+    {'key': 'piimb', 'label': 'PII Masking Benchmark (piimb, MIT)', 'priority': 8,
+     'provenance': PROVENANCE_INDEPENDENT,
+     'source_name': 'piimb', 'loader': lambda: load_piimb(),
+     'value': lambda e: e.get('value'),
+     'scale': lambda e, cat: 'piimb_f2_6_datasets',
+     'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
+     'meta': _meta_piimb},
 )
 
 #: Ordre de consultation — figé une fois, pas retrié à chaque modèle.

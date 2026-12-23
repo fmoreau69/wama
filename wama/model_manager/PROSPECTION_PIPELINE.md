@@ -7860,3 +7860,40 @@ classe, sa mesure interne sinon. Le projecteur Q4_K_M du premier essai (1,66 Go)
 manifeste qui le désigne : Ollama retire ces blobs à son prochain démarrage.
 ⏳ L'estimation de VRAM d'`install_options` ne sait pas quel projecteur le Hub joindra au tag : elle
 annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.
+
+## Session du 2026-12-23 — le PII Masking Benchmark, 8ᵉ source : la détection de données personnelles notée
+
+> Fabien : *« Ok pour tout le reste que tu indiques et tu pourras faire entrer les nouvelles sources de
+> benchmark dans wama »* (`WAMA_QUALITE §10.13`, décisions du 2026-12-23). La veille du 2026-12-13
+> (plus haut) disait « sans aucune source lisible : […] les données personnelles en français » ; une
+> recherche du jour a trouvé ce banc, multilingue (dont le français), pas français seul.
+
+- **La source** : `piimb/pii-masking-benchmark-results` (jeu de données du Hub, licence MIT), un
+  harnais unique (`piimb_version` 0.3.0) pour **36 modèles** sur six jeux (ai4privacy en et multi,
+  gretel, MAPA EUR-Lex, nemotron-pii, privy) ; un JSON par modèle et par jeu, `model_meta.json` porte
+  le dépôt exact. Déclarée au registre `external_sources` (`piimb`, `PIIMB_RESULTS_REPO`) et à
+  `benchmark_sync.SOURCES` (priorité 8, indépendante, capacité en pourcentage) ; catégorie et tâche
+  `pii-detection`. Échelle `piimb_f2_6_datasets` : moyenne des `main_score` (F2 — le rappel pèse
+  double, une donnée oubliée est une fuite) ×100 ; sans les six jeux, pas de note ; deux précisions
+  d'un même dépôt, la meilleure (règle de Linagora). Révision FIGÉE (`PIIMB_REVISION`).
+- **Lu en une fois** (`snapshot_download`) : fichier par fichier, deux passages ont lu 2 puis 20
+  exécutions sur 36 (échecs passagers du Hub), et le centile de gliner2 passait de 83,3 à 75. À la
+  révision figée les 36 sont complètes (mesuré) : un fichier absent ou illisible rend la source
+  INDISPONIBLE, jamais une population tronquée.
+- **Mesuré à blanc** (`sync_benchmarks --dry-run`, rien écrit) : 36 entrées ; **un** modèle installé
+  noté, `fastino/gliner2-privacy-filter-PII-multi` (79,97, 83ᵉ centile). `bardsai/…-multilang-v3`
+  ne l'est pas : le banc note la version d'avant, et l'appariement reste exact. L'indice unifié
+  écarte `pii-detection/capacity` (ancrage non figé, une seule échelle). **Aucun tirage ne change** :
+  un étage ne classe que s'il compare au moins deux modèles (`model_selector`, 2026-11-10).
+- **Ce qu'elle change** : la note de gliner2 à la prochaine synchro nocturne, et la DÉCOUVERTE — la
+  prospection proposera les premiers dépôts non installés du classement
+  (`BENCH_CANDIDATES_PER_CATEGORY` = 3 : les filtres d'OpenMed en tête), un administrateur valide.
+- Tests : `tests_published_tables.LoadPiimbTest` (moyenne, précision, jeu incomplet, téléchargement
+  incomplet, appariement exact, contre-épreuve de la v3) et la découverte ; contre-épreuves rouges
+  (tâche déliée, source retirée).
+- ⏳ **MVSep** (séparation de pistes — `htdemucs_ft`, `htdemucs_6s` installés y sont notés) : une API
+  JSON sans clé (veille du 2026-12-13), noms libres sans dépôt, **licence non écrite** — question
+  posée à Fabien avant d'écrire un lecteur. **Aucune source** lisible par machine qui note les modèles
+  installés de la synchro labiale, de l'agrandissement, de l'analyse de visage ni de la détection
+  de visages ou de plaques (recherche du jour) ; VBench reste privé, et l'archive figée de Papers
+  with Code n'offre que des valeurs d'auteurs (DeepFilterNet 3, HT Demucs).

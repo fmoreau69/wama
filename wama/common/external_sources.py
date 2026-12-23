@@ -832,6 +832,15 @@ SOURCES: tuple[ExternalSource, ...] = (
         "WER français sans casse ni ponctuation, sept jeux, un harnais — JSON lus sur GitHub",
         kind='banc', attribution='Linagora — French ASR Leaderboard (linagora-labs/asr_benchmark)',
         doc='wama/model_manager/PROSPECTION_PIPELINE.md'),
+    # 2026-12-23 (Fabien : « tu pourras faire entrer les nouvelles sources de benchmark dans
+    # wama ») — 8ᵉ banc : la DÉTECTION DE DONNÉES PERSONNELLES, une tâche du catalogue sans aucune
+    # note. Un harnais unique (`piimb_version`) passe 36 modèles sur six jeux ; un JSON par modèle
+    # et par jeu, dans un jeu de données du Hub sous licence MIT.
+    ExternalSource(
+        'piimb', 'PII Masking Benchmark (piimb)', 'https://huggingface.co',
+        "F2 de détection de données personnelles, six jeux, un harnais — JSON publiés sur le Hub",
+        kind='banc', attribution='PII Masking Benchmark (piimb/pii-masking-benchmark-results, MIT)',
+        doc='wama/model_manager/PROSPECTION_PIPELINE.md'),
     # 7ᵉ banc : les TABLEAUX publiés par l'auteur d'un modèle ou le mainteneur d'un banc
     # (`benchmark_sync.PUBLISHED_TABLES` : docs d'Ultralytics, fiche d'olmOCR-2…), chacun figé à
     # un commit. Valeurs d'auteur : jamais de rang centile.
@@ -1165,6 +1174,10 @@ MTEB_RESULTS_REPO = 'embeddings-benchmark/results'
 #: Le dépôt GitHub du classement français de Linagora (2026-10-29), même nature que
 #: `MTEB_RESULTS_REPO` — le commit lu, lui, est figé par `benchmark_sync.LINAGORA_COMMIT`.
 LINAGORA_RESULTS_REPO = 'linagora-labs/asr_benchmark'
+
+#: Le jeu de résultats du PII Masking Benchmark sur le Hub (2026-12-23), même nature — la révision
+#: lue est figée par `benchmark_sync.PIIMB_REVISION`.
+PIIMB_RESULTS_REPO = 'piimb/pii-masking-benchmark-results'
 
 
 def by_key() -> dict[str, ExternalSource]:

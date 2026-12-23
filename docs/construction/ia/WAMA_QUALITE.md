@@ -4088,9 +4088,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     Les paramètres, eux, prédisent FAIBLEMENT la note dans une échelle (R² de 0 à 0,46, pente positive
     partout sauf AMI-Cleaned) : un signal réel mais faible, ce qui fonde « la taille en dernier recours,
     arbitrée par le curseur ». ⏳ la quantification et le contexte ne se calibrent pas sur ces notes (les
-    bancs notent le modèle d'origine, sans contexte publié) : leurs poids restent déclarés. ⏳ les
-    sources de bancs des tâches sans note (③ de la proposition) : recherche des fichiers lisibles par
-    machine en cours, à faire entrer par `benchmark_sync`.
+    bancs notent le modèle d'origine, sans contexte publié) : leurs poids restent déclarés. 🔄 les
+    sources de bancs des tâches sans note (③ de la proposition ; « tu pourras faire entrer les
+    nouvelles sources de benchmark dans wama ») : ✅ le PII Masking Benchmark, 8ᵉ source
+    (`benchmark_sync.load_piimb`, détail `PROSPECTION_PIPELINE`, session du 2026-12-23) ; ⏳ MVSep
+    (séparation de pistes : licence non écrite, question posée à Fabien) ; rien de lisible pour la
+    synchro labiale, l'agrandissement, l'analyse et la détection de visages ou de plaques.
     ⚠ **Écart de session retiré le soir
     même** : `0f9c4327f` avait remplacé l'entrée par une MARQUE que la nuit plaçait en tête
     (`request_measure`, `entry_order`) — une variante de la décision du 19/12, relevée par Fabien
