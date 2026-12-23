@@ -713,14 +713,14 @@ class SurfaceLayoutTest(TestCase):
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'stored': False}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': False}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
         res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'stored': True}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
@@ -729,7 +729,7 @@ class SurfaceLayoutTest(TestCase):
         from wama.common.surfaces import surface
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
     def test_a_place_that_does_not_say_its_unit_is_read_in_twelfths(self):
         """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
@@ -777,7 +777,7 @@ class SurfaceLayoutTest(TestCase):
         self._post({'slots': None, 'frozen': False})
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'stored': True}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True}, self._config(self.user)['layout'])
 
     def test_a_folded_brick_is_kept_where_it_differs_from_what_the_page_says(self):
         """FOLD a brick to its title, by choice (2026-12-23, `WAMA_VOLETS §3-ter`, first need of the
@@ -823,6 +823,37 @@ class SurfaceLayoutTest(TestCase):
         closed = clean_layout(found, {'slots': slots, 'columns': 48, 'row_height': 11.5, 'frozen': True,
                                       'collapsed': {'image': True}})
         self.assertEqual(['collapsed'], [entry['key'] for entry in layout_changes(found, closed)])
+
+    def test_the_side_panels_keep_the_width_the_account_gave_them(self):
+        """The panels of the page are narrow by default and adjustable at will (Fabien, 2026-12-23,
+        `WAMA_VOLETS §3-ter`, step 4.3) : a width in px, kept with the layout of the page, served
+        BEFORE the first paint, said among the changes ; alone, it asks no grid."""
+        from wama.common.surfaces import SIDE_PANEL_WIDTHS, SIDE_PANELS, clean_layout, surface
+        from wama.common.utils.volet import is_arranged, layout_changes
+        self.client.force_login(self.user)
+        res = self._post({'slots': None, 'frozen': True,
+                          'side_panels': {'right_panel': {'width': 480}, 'gone': {'width': 300}}})
+        self.assertEqual({'right_panel': {'width': 480}}, res.json()['layout']['side_panels'])
+        page = self.client.get(self.base)
+        self.assertEqual({'right_panel': {'width': 480}}, page.context['config']['layout']['side_panels'])
+        html = page.content.decode()
+        self.assertLess(html.index('--wama-right-width: 480px;'), html.index('</head>'), 'before the first paint')
+        self.assertNotIn('--wama-left-width', html)
+        low, high = SIDE_PANEL_WIDTHS
+        for bad in ('wide', ['right_panel'], {'right_panel': 480}, {'right_panel': {'width': low - 1}},
+                    {'right_panel': {'width': high + 1}}, {'right_panel': {'width': '480'}},
+                    {'right_panel': {'width': True}}, {'right_panel': {}}):
+            self.assertEqual(400, self._post({'slots': None, 'side_panels': bad}).status_code, bad)
+        found = surface('anonymizer', 'review')
+        wide = clean_layout(found, {'frozen': True, 'side_panels': {'left_panel': {'width': 320}}})
+        self.assertFalse(is_arranged(wide), 'no brick moved : the page needs no grid')
+        self.assertEqual([('side_panels', [f"{SIDE_PANELS['left_panel']} : 320 px"])],
+                         [(entry['key'], entry['names']) for entry in layout_changes(found, wide)])
+        self.assertEqual([('side_panels', [f"{SIDE_PANELS['left_panel']} : celle de la page"])],
+                         [(entry['key'], entry['names'])
+                          for entry in layout_changes(found, clean_layout(found, {'frozen': True}), wide)])
+        self._post({'slots': None, 'frozen': True, 'side_panels': {}})
+        self.assertNotIn('--wama-right-width', self.client.get(self.base).content.decode())
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
         self.client.force_login(self.user)
@@ -2224,6 +2255,16 @@ class LayoutInterfaceTest(SimpleTestCase):
         from wama.common.surfaces import LEGACY_ROW_HEIGHT, ROW_HEIGHT
         self.assertEqual([ROW_HEIGHT, LEGACY_ROW_HEIGHT],
                          self._call(engine, f'[{L}.ROW_HEIGHT, {L}.LEGACY_ROW_HEIGHT]'))
+        # The side panels and the widths they may take : the ones the server keeps.
+        from wama.common.surfaces import SIDE_PANEL_WIDTHS, SIDE_PANELS
+        self.assertEqual([list(SIDE_PANELS), list(SIDE_PANEL_WIDTHS)],
+                         self._call(engine, f'[Object.keys({L}.SIDE_PANELS), {L}.SIDE_PANEL_WIDTHS]'))
+        self.assertEqual([[True, 480], [False, 480], [True, 200], [True, None], [False, None], [False, None]],
+                         self._call(engine, "(function () { var layout = {}; return ["
+                                    "['right_panel', {w: 480.2}], ['right_panel', {w: 480}], ['right_panel', {w: 20}],"
+                                    " ['right_panel', {h: 'content', w: 300}], ['right_panel', {w: 0}], ['queue', {w: 300}]]"
+                                    f".map(function (a) {{ return [{L}.sizeSidePanel(layout, a[0], a[1]),"
+                                    " (layout.side_panels.right_panel || {}).width || null]; }); })()"))
         self.assertEqual({'a': {'x': 3, 'y': 4, 'w': 9, 'h': 8}, 'p': {'x': 0, 'y': 8, 'w': 1, 'h': 12, 'zone': 'panel'}},
                          self._call(engine, f'{L}.inRows({{a:{{x:3,y:1,w:9,h:2}},p:{{x:0,y:2,w:1,h:3,zone:"panel"}}}})'))
         self.assertEqual({'a': {'x': 3, 'y': 1, 'w': 9, 'h': 2}},

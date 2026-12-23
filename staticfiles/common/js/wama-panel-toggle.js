@@ -28,6 +28,12 @@
  * vers une app et le clic sur une card qui remplit l'inspecteur exigent un centre VIVANT pendant
  * que le volet est ouvert. Aussi aucun voile ni fermeture « au clic dehors ».
  *
+ * LA LARGEUR (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3 ; Fabien : « les volets étant étroits par
+ * défaut, mais ajustables à volonté »). Quand la disposition se modifie (le cadenas), la frontière se
+ * TIRE ; sans glisser, le clic replie toujours. Au clavier, ← et → sur la frontière. Près de la largeur
+ * de la page, elle la reprend. Ce module MESURE et montre ; la largeur se garde avec la disposition de la
+ * page, qui s'y déclare (`follow`) — le contexte étroit garde ses largeurs à lui.
+ *
  * Après chaque bascule, une fois l'animation finie : un `resize` (tout ce qui mesure sa largeur
  * — cards v3, liens du studio, carte Leaflet — se recale sans rien connaître de cette brique)
  * et un événement `wama:panels` {side, collapsed} pour qui veut réagir précisément.
@@ -39,6 +45,9 @@
  *   WamaPanels.setAll(bool)         — les deux volets d'un geste (en étroit : n'en rouvre qu'un)
  *   WamaPanels.allOpen()            — « déployés » : aucun volet présent n'est replié
  *   WamaPanels.isNarrow()           — le contexte étroit est-il actif ?
+ *   WamaPanels.setWidth(side, px)   — la largeur du volet ; 0 : celle de la page
+ *   WamaPanels.follow({adjustable(), keep(side, px)}) — la disposition qui garde les largeurs
+ *   WamaPanels.refresh()            — le cadenas a changé
  */
 (function (global) {
   'use strict';
@@ -52,6 +61,85 @@
   var ANIM_MS = 240;   // un peu plus que la transition CSS (.22 s)
   var edges = {};
   var context = global.WamaPanelsContext;   // posé par base.html, avant le premier rendu
+
+  // ── La largeur ───────────────────────────────────────────────────────────────────────────
+  var WIDTH_MIN = 200;     // le plus étroit que la feuille donne à un volet (`SIDE_PANEL_WIDTHS`)
+  var CENTRE_MIN = 360;    // ce qui reste à la zone centrale, volets ouverts
+  var SCREEN_SHARE = 0.4;  // jamais plus de la fenêtre (la borne de la feuille)
+  var SNAP = 10;           // à ce peu de la largeur de la page, on la reprend
+  var KEY_STEP = 16;
+  var keeper = null;       // la disposition de la page (`follow`)
+
+  function adjustable() { return !!keeper && !isNarrow() && !!keeper.adjustable(); }
+  function shownWidth(side) {
+    var el = document.getElementById(SIDES[side].panel);
+    return el ? el.offsetWidth : 0;
+  }
+  function paintWidth(side, px) {
+    var style = document.documentElement.style, name = '--wama-' + side + '-width';
+    // `initial` : la largeur que le serveur a posée (`_side_panels.html`) ne vaut plus non plus.
+    style.setProperty(name, px ? px + 'px' : 'initial');
+  }
+  /** La largeur que la PAGE donne au volet, sans réglage. */
+  function pageWidth(side) {
+    var style = document.documentElement.style, name = '--wama-' + side + '-width', was = style.getPropertyValue(name);
+    style.setProperty(name, 'initial');
+    var px = shownWidth(side);
+    if (was) style.setProperty(name, was); else style.removeProperty(name);
+    return px;
+  }
+  /** `px` dans ce que l'écran permet ; 0 près de la largeur de la page (`own`). */
+  function fitting(side, px, own) {
+    var other = SIDES[side].other, view = document.documentElement.clientWidth;
+    var taken = !document.getElementById(SIDES[other].panel) || isCollapsed(other) ? 0 : shownWidth(other);
+    var most = Math.max(WIDTH_MIN, Math.min(view * SCREEN_SHARE, view - taken - CENTRE_MIN));
+    px = Math.round(Math.min(Math.max(px, WIDTH_MIN), most));
+    return Math.abs(px - own) <= SNAP ? 0 : px;
+  }
+  function setWidth(side, px) {
+    if (!SIDES[side] || !document.getElementById(SIDES[side].panel)) return;
+    paintWidth(side, px);
+    announce([side]);
+  }
+  function refresh() {
+    document.body.classList.toggle('wama-panels-adjustable', adjustable());
+    Object.keys(edges).forEach(paint);
+  }
+  function follow(layout) { keeper = layout; refresh(); }
+
+  /** La frontière `edge` se tire ; rend `swallowed()` : le clic qui suit un glisser n'est pas un clic. */
+  function pullable(edge, side) {
+    var pulled = false, sign = side === 'left' ? 1 : -1;
+    if (global.WamaGestures) global.WamaGestures.track(edge, {
+      touchAction: false,
+      start: function () {
+        pulled = false;
+        if (!adjustable() || isCollapsed(side)) return false;
+        return { from: shownWidth(side), own: pageWidth(side), was: document.documentElement.style.getPropertyValue('--wama-' + side + '-width') };
+      },
+      move: function (ev, c, d) {
+        pulled = true;
+        document.body.classList.add('wama-panel-resizing');
+        c.px = fitting(side, c.from + sign * d.dx, c.own);
+        paintWidth(side, c.px);
+      },
+      end: function (ev, c, how) {
+        document.body.classList.remove('wama-panel-resizing');
+        if (how.moved && !how.cancelled && c.px != null) { keeper.keep(side, c.px); return; }
+        if (c.px == null) return;
+        if (c.was) document.documentElement.style.setProperty('--wama-' + side + '-width', c.was);
+        else document.documentElement.style.removeProperty('--wama-' + side + '-width');
+      },
+    });
+    edge.addEventListener('keydown', function (e) {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !adjustable() || isCollapsed(side)) return;
+      e.preventDefault();
+      var step = KEY_STEP * sign * (e.key === 'ArrowRight' ? 1 : -1), from = shownWidth(side), own = pageWidth(side);
+      // Le pas dépasse le cran : on quitte la largeur de la page comme on y revient.
+      keeper.keep(side, fitting(side, from + step, own));
+    });
+    return function () { var was = pulled; pulled = false; return was; };
+  }
 
   function isNarrow() { return !!(context && context.narrow()); }
 
@@ -70,7 +158,7 @@
     if (!edge) return;
     var s = SIDES[side], collapsed = isCollapsed(side);
     var label = (collapsed ? 'Afficher ' : 'Masquer ') + s.what;
-    edge.title = label;
+    edge.title = label + (!collapsed && adjustable() ? ' — tirez pour régler sa largeur' : '');
     edge.setAttribute('aria-label', label);
     edge.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     edge.querySelector('i').className = 'fas ' + (collapsed ? s.openIcon : s.closeIcon);
@@ -154,7 +242,7 @@
     var before = { left: isCollapsed('left'), right: isCollapsed('right') };
     context.apply();
     var changed = ['left', 'right'].filter(function (side) { return isCollapsed(side) !== before[side]; });
-    ['left', 'right'].forEach(paint);
+    refresh();
     paintSwitch();
     if (changed.length) announce(changed);
   }
@@ -175,7 +263,8 @@
       var y = Math.min(Math.max(e.clientY - r.top, 24), r.height - 24);
       edge.style.setProperty('--y', y + 'px');
     });
-    edge.addEventListener('click', function () { toggle(side); });
+    var swallowed = pullable(edge, side);
+    edge.addEventListener('click', function () { if (!swallowed()) toggle(side); });
     document.body.appendChild(edge);
     edges[side] = edge;
     paint(side);
@@ -210,5 +299,5 @@
   }, true);
 
   global.WamaPanels = { toggle: toggle, setCollapsed: setCollapsed, isCollapsed: isCollapsed, isNarrow: isNarrow,
-                        setAll: setAll, allOpen: allOpen };
+                        setAll: setAll, allOpen: allOpen, setWidth: setWidth, follow: follow, refresh: refresh };
 })(window);

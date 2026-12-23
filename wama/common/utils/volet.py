@@ -757,11 +757,11 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     (`default_layout`) pour dire si elle est disposée, l'origine pour une tuile (`origin_changes`). `[{key, label, names, facet}]`, dans
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
     au centre, épinglées, désépinglées, imbriquées (une forme neuve), séparées (une brique composée du
-    défaut défaite), superposées en onglets, repliées à leur titre, dépliées, et le cadenas laissé
-    ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
+    défaut défaite), superposées en onglets, repliées à leur titre, dépliées, les volets dont la largeur
+    est réglée, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
-    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout, nest_ids,
-                                      nest_label, nest_shape)
+    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, declared_layout,
+                                      nest_ids, nest_label, nest_shape)
     base = base or declared_layout()
     slots = {s.id: s for s in declared.slots}
 
@@ -840,6 +840,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     def said_pins(found):
         return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
 
+    def width_of(kept, panel):
+        return ((kept.get('side_panels') or {}).get(panel) or {}).get('width')
+
     added_now, added_was = layout.get('added') or [], base.get('added') or []
     removed_now, removed_was = layout.get('removed') or [], base.get('removed') or []
     found = (('added', 'Ajoutées', [BRICKS[k].name for k in added_now
@@ -857,6 +860,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                                             for group in sorted(superposed(layout) - superposed(base))]),
              ('collapsed', 'Repliées', [title(i) for i in slots if i in folded(layout) - folded(base)]),
              ('expanded', 'Dépliées', [title(i) for i in slots if i in folded(base) - folded(layout)]),
+             ('side_panels', 'Largeur des volets', [
+                 f"{name} : {f'{width_of(layout, p)} px' if width_of(layout, p) else 'celle de la page'}"
+                 for p, name in SIDE_PANELS.items() if width_of(layout, p) != width_of(base, p)]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
               if layout.get('frozen') is False else []))
     # `facet` : la facette de la tuile (`data-f-<facet>`), dont l'inspecteur de registre redit le
@@ -964,7 +970,7 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
     # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
     payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'nests',
-                                           'tabs', 'removed', 'added', 'collapsed')}
+                                           'tabs', 'removed', 'added', 'collapsed', 'side_panels')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:
@@ -1022,7 +1028,8 @@ GESTURE_NEEDS = {
     'leaveTab': "la brique doit être dans un groupe d'onglets",
     'reorderTab': "la brique doit être dans un groupe d'onglets",
     'pin': "la brique doit pouvoir se déplacer ; la rendre à la page demande qu'elle soit épinglée",
-    'resize': "la taille doit changer ; une brique qui suit son contenu ne se règle qu'en largeur",
+    'resize': "la taille doit changer ; une brique qui suit son contenu ne se règle qu'en largeur, et un "
+              "volet aussi (en pixels)",
     'collapse': "la brique doit être sur la page, et dépliée",
     'expand': "la brique doit être sur la page, et repliée",
 }
@@ -1041,10 +1048,10 @@ def _arranged_slots(home: dict, current: dict) -> list:
 
 def arrangement(page: str, user) -> dict:
     """Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
-    `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre) et
-    l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
+    `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre), ses
+    `side_panels` (les volets, `width` quand le compte l'a réglée) et l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
     (`WamaLayout.show`). {} si rien ne la nomme."""
-    from wama.common.surfaces import BRICKS
+    from wama.common.surfaces import BRICKS, SIDE_PANELS
     from wama.common.utils.layout_engine import play
     home = layout_home(page, user)
     if home is None:
@@ -1059,6 +1066,8 @@ def arrangement(page: str, user) -> dict:
     played = play([s.to_dict() for s in slots], current)
     return {'panels': [{'id': s.id, 'name': name(s),
                         **({'collapsed': True} if s.id in played['collapsed'] else {})} for s in slots],
+            'side_panels': [{'id': p, 'name': name, **((current.get('side_panels') or {}).get(p) or {})}
+                            for p, name in SIDE_PANELS.items()],
             'arrangement': played['said']}
 
 
@@ -1068,8 +1077,9 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     (`layout_engine`), gardé par l'écriture commune. Le cadenas se lève le temps du geste et se
     referme comme il était. `brick`, `target` : un emplacement, ou une clé du registre qui n'en a
     qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
-    qu'ils forment (pour `insert`, `target` : les deux voisines). `how` : `{side, index, zone, width, rows}`. Rend
+    qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille. `how` : `{side, index, zone, width, rows}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
+    from wama.common.surfaces import SIDE_PANELS
     from wama.common.utils.layout_engine import GESTURES, play
     home = layout_home(page, user)
     if home is None:
@@ -1092,7 +1102,8 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
         return out
 
     try:
-        moving, aimed = named(brick), named(target)
+        side = gesture == 'resize' and str(brick).strip() in SIDE_PANELS
+        moving, aimed = [brick.strip()] if side else named(brick), named(target)
     except ValueError as error:
         return {'error': str(error)}
     if not moving:

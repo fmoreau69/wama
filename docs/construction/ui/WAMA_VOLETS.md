@@ -1981,9 +1981,11 @@ densité de plus, des cards fines sur une seule ligne, valable partout ; les sec
   à part entière (mes fichiers, médiathèque, dossiers montés, et la section « Projets » à venir —
   `WAMA_COLLABORATION §4.9`), et le volet gauche une brique COMPOSÉE de ces briques (`UIBrick.contains`,
   « composer », ci-dessous) — rangeable, réductible, placée comme les autres ;
-- le défaut du repli, expliqué : la frontière cliquable est une bande de 10 px sur toute la hauteur, posée
-  côté ZONE CENTRALE (`wama-panel-toggle.css:41-58`) — pour le volet droit, exactement où passe la barre de
-  défilement du centre : on saisit la barre, on replie le volet ;
+- le défaut du repli, expliqué : la frontière cliquable était une bande de 10 px sur toute la hauteur, posée
+  côté ZONE CENTRALE — pour le volet droit, exactement où passe la barre de défilement du centre : on
+  saisissait la barre, on repliait le volet. ✅ **Corrigé le 2026-12-23** : à droite, la bande est DANS le
+  volet (`--edge-in`, `wama-panel-toggle.css`), à la souris ; au doigt, où il n'y a pas de barre à saisir,
+  elle garde sa place ;
 - une brique a déjà sa barre de titre (la poignée du glisser, `:205-210`) : l'onglet d'identification
   existe ;
 - la densité Compact est déjà « une ligne par élément » (`toolbar/_densite.html:25-26`, ~62 px avec ses
@@ -3609,7 +3611,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - 🔄 la composée par DÉCLARATION (`UIBrick.contains` : `item_preview`, `media_viewer`) : son rendu
       existe depuis le 2026-12-23 (`UIBrick.composition`, « Une composition DÉCLARÉE » plus bas), ces
       deux-là dessinent encore le leur ;
-    - ⏳ **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES ;
+    - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
+      ✅ la LARGEUR des deux volets (2026-12-23, bloc « La largeur d'un volet se règle » plus bas) ;
+      ⏳ la bande au lieu du repli, le volet déplaçable à un bord, les sections du volet gauche, le centre ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
@@ -3934,6 +3938,27 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       clavier, sur CHAQUE page que découvrent les URL — une app neuve y entre seule, une page sans
       cadenas se saute en le disant ; dans `centre_layout`, la largeur qui refuse le côte à côte, le titre
       en chemin, la brique qui grandit sous la main.
+    - ✅ **La LARGEUR d'un volet se règle** (2026-12-23 ; Fabien : « les volets étant étroits par défaut,
+      mais ajustables à volonté ») — premier pas de 4.3, les deux volets du même geste, sur toute page :
+      - **le geste** : disposition déverrouillée, on TIRE la frontière du volet ; un simple clic le replie
+        toujours. Au clavier, ← et → sur la frontière. Près de la largeur de la page, il la reprend
+        (`SNAP`). Figée, la frontière ne se tire plus : le cadenas vaut pour les volets aussi ;
+      - **les bornes** : 200 px au moins, 40 % de la fenêtre au plus, et 360 px laissés au centre. Sous
+        992 px (contexte étroit), la largeur de la feuille, réglage ignoré ;
+      - **gardé avec la disposition** de la page et du compte : `side_panels: {left_panel|right_panel:
+        {width}}` (`surfaces.SIDE_PANELS`, `SIDE_PANEL_WIDTHS`), effacé par « Par défaut », dit dans
+        « Mes agencements » (« Largeur des volets »). Seule, elle ne monte pas la grille à l'ouverture ;
+      - **sans saut** : le serveur la pose avant le premier rendu (`_side_panels.html`) ; tout ce qui se
+        cale sur un volet lit déjà ses gouttières (§1), rien d'autre n'a changé ;
+      - **le même `resize`** que toute brique au contrat, un volet désigné par son nom et en pixels, donc
+        l'assistant aussi (`arrange_page_brick`, `get_page_bricks` → `side_panels`) ;
+      - ⚠ une largeur par PAGE, comme le reste de l'agencement : élargir l'explorateur sur une page ne
+        l'élargit pas sur les autres ;
+      - un défaut d'avant, trouvé en jouant le geste : volet gauche replié et palette rangée, la palette
+        recouvrait la frontière et le volet ne se rouvrait plus (`wama-page-controls.css`).
+      Gardes : `SurfaceLayoutTest` et `LayoutInterfaceTest` (la forme gardée, les bornes, l'accord des deux
+      moteurs), `tests_volet` (l'assistant) ; au navigateur, `_side_panel_gestures` dans chaque
+      `<page>.layout`, et dans `centre_layout` la largeur au rechargement et la frontière d'une page figée.
     - ⏳ **Relevé le 2026-12-23, non corrigé** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :

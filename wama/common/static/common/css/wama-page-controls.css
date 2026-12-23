@@ -114,6 +114,9 @@
    vise, ce qu'elle couvre. */
 body.wama-palette-docked,
 body.wama-left-collapsed.wama-palette-docked { --wama-left-gutter: var(--fm-sidebar-width, 280px); }
+/* La frontière du volet replié suit : au bord de la fenêtre, la palette la recouvrait et le volet ne se
+   rouvrait plus (2026-12-23). */
+body.wama-left-collapsed.wama-palette-docked .wama-panel-edge[data-side="left"] { left: calc(var(--wama-left-gutter) - 1px); }
 .wama-palette.is-docked {
     left: 0; top: var(--fm-header-height, 50px); bottom: var(--fm-footer-height, 40px);
     width: var(--fm-sidebar-width, 280px); max-height: none;

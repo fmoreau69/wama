@@ -39,10 +39,12 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
 .top_nav { transition: left var(--wama-panel-anim), right var(--wama-panel-anim); }
 
 /* ── La frontière cliquable ───────────────────────────────────────────────────────────────
-   Posée À CÔTÉ du volet, côté zone centrale (1 px sur le liseré) : la barre de défilement de
-   l'explorateur longe son bord droit, la frontière ne doit pas la recouvrir. */
+   Posée du côté SANS barre de défilement : à gauche, côté zone centrale (1 px sur le liseré), la
+   barre de l'explorateur longe son bord droit ; à droite, DANS le volet (2026-12-23, `--edge-in`) —
+   côté centre, elle recouvrait la barre de défilement de la page : on la saisissait, on repliait le
+   volet. */
 .wama-panel-edge {
-    --y: 50%;
+    --y: 50%; --edge-in: 10px;
     position: fixed;
     top: var(--fm-header-height, 50px);
     bottom: var(--fm-footer-height, 40px);
@@ -55,7 +57,7 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
     -webkit-tap-highlight-color: transparent;
 }
 .wama-panel-edge[data-side="left"]  { left: calc(var(--wama-left-gutter) - 1px); }
-.wama-panel-edge[data-side="right"] { right: calc(var(--wama-right-gutter) - 1px); }
+.wama-panel-edge[data-side="right"] { right: calc(var(--wama-right-gutter) - var(--edge-in)); }
 .wama-panel-edge:focus { outline: none; }
 
 /* La ligne : le liseré qui s'allume. */
@@ -67,7 +69,7 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
     transition: opacity .15s ease;
 }
 .wama-panel-edge[data-side="left"]::before  { left: 0; }
-.wama-panel-edge[data-side="right"]::before { right: 0; }
+.wama-panel-edge[data-side="right"]::before { right: calc(var(--edge-in) - 1px); }
 
 /* La pastille : suit le pointeur le long de la frontière (--y posé par le script). Elle
    apparaît au survol par la convention commune (`wama-reveal-host` sur la frontière,
@@ -86,7 +88,14 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
     pointer-events: none;
 }
 .wama-panel-edge[data-side="left"]  .wama-panel-edge-pill { left: 0;  transform: translate(-50%, -50%); }
-.wama-panel-edge[data-side="right"] .wama-panel-edge-pill { right: 0; transform: translate(50%, -50%); }
+.wama-panel-edge[data-side="right"] .wama-panel-edge-pill { right: calc(var(--edge-in) - 1px); transform: translate(50%, -50%); }
+/* La disposition se MODIFIE (cadenas ouvert, 2026-12-23) : la frontière se tire et règle la largeur du
+   volet ; un clic la replie toujours. Pendant qu'on tire, rien n'anime : le volet suit le pointeur. */
+body.wama-panels-adjustable .wama-panel-edge { cursor: ew-resize; touch-action: none; }
+body.wama-left-collapsed  .wama-panel-edge[data-side="left"],
+body.wama-right-collapsed .wama-panel-edge[data-side="right"] { --edge-in: 1px; cursor: pointer; }
+body.wama-panel-resizing, body.wama-panel-resizing * { transition: none !important; }
+body.wama-panel-resizing { cursor: ew-resize; user-select: none; }
 
 /* Survol : un court délai — un pointeur qui ne fait que PASSER ne fait rien clignoter. */
 .wama-panel-edge { --wama-reveal-delay: .12s; }
@@ -108,7 +117,7 @@ body.wama-right-collapsed .wama-panel-edge[data-side="right"] .wama-panel-edge-p
    montre ; elle reste ici un peu en retrait), la zone atteint le plancher tactile commun.
    Mesure tablette du 2026-10-10 : un geste qui n'existe qu'au survol n'existe pas au doigt. */
 @media (pointer: coarse) {
-    .wama-panel-edge { width: var(--wama-touch-min, 24px); }
+    .wama-panel-edge { width: var(--wama-touch-min, 24px); --edge-in: 1px; }
     .wama-panel-edge .wama-panel-edge-pill { opacity: .8; width: 22px; height: 40px; border-radius: 11px; font-size: .75rem; }
     .wama-panel-edge::before { opacity: .25; }
 }

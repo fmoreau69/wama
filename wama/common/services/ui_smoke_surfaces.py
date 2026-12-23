@@ -2993,9 +2993,12 @@ def _panel_gestures(page, url, stored, verdict, errors):
     def open_page():
         page.goto(url, wait_until='load', timeout=45000)
         page.wait_for_timeout(1200)
+        _avatar_here(page)
 
     def lock():
         page.click('#wamaLayoutToggle')
+        # Le premier clic charge la grille : on attend la disposition montée, pas un délai (`_centre_gestures`).
+        page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
         page.wait_for_timeout(900)
 
     def show(ids, display):
@@ -3137,6 +3140,7 @@ def _palette_gestures(page, target, state, stored, verdict, remove):
     verdict(True, f"la palette propose « {target} », retirée")
     page.click(f'{item} [data-palette="place"]')
     page.wait_for_timeout(900)
+    _saved(page)
     kept = _in_plain_thread(stored) or {}
     s = state()
     verdict(target in s['panels'] and not kept.get('removed'),
@@ -3157,6 +3161,7 @@ def _palette_gestures(page, target, state, stored, verdict, remove):
         page.wait_for_timeout(40)
     page.mouse.up()
     page.wait_for_timeout(1200)
+    _saved(page)
     kept = _in_plain_thread(stored) or {}
     s = state()
     verdict(target in s['panels'] and not kept.get('removed'),
@@ -4029,6 +4034,10 @@ def _transit_gesture(page, app, verdict):
     if len(hand) < 3:
         verdict(False, f"{app} : moins de trois briques à prendre dans le volet ({hand})")
         return
+    # Des hauteurs CHOISIES (des réglages longs mettaient la cible hors de l'écran) : la première, plus
+    # haute, passe devant la troisième, qui remonte à travers le corps de la deuxième.
+    page.evaluate("ids => ids.forEach((id, i) => window.WamaLayout.page().resize(id, {h: i ? 22 : 44}))", hand[:2])
+    page.evaluate(_AT_REST_JS)
     # Pas la brique tenue en main : gridstack la garde sans transition.
     slow = page.add_style_tag(content='.grid-stack > .grid-stack-item:not(.ui-draggable-dragging) '
                                       '{ transition: all 9s linear !important; }')
@@ -4181,12 +4190,7 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         page.wait_for_timeout(900)
 
     def saved():
-        # Ce que le serveur a REÇU, pas ce qu'un délai fixe laisse supposer (2026-12-21) : l'envoi
-        # attend 300 ms sans autre changement et le fil de la page est chargé ; relu à 900 ms,
-        # l'état gardé précédait parfois le geste (mesuré sur HEAD aussi : envoi à 1,1 s du clic).
-        # `saved()` est le geste du produit pour qui lit la disposition gardée (« Proposer »).
-        page.evaluate('() => { const p = window.WamaLayout && window.WamaLayout.page();'
-                      ' return p && p.saved ? p.saved().then(() => true) : false; }')
+        _saved(page)
 
     try:
         s = state()
@@ -4265,6 +4269,8 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         _band_gesture(page, app, queue, lock, verdict)
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         page.wait_for_timeout(900)
+        was = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
+        _pull_side(page, was, -80)
         lock()
         page.wait_for_timeout(500)
         unfit = state()['unfit']
@@ -4272,6 +4278,13 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         open_page()
         s = state()
         verdict(not s['grid'] and s['loose'] == order, f"{app} : figée puis rechargée, la page d'avant ({s})")
+        # …au volet droit près, élargi avant de figer : sa largeur revient sans la grille, et ne se tire plus.
+        now = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
+        _pull_side(page, now, -40)
+        after = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
+        verdict(now['width'] == after['width'] == was['width'] + 80,
+                f"{app} : le volet élargi l'est encore au rechargement ({was['width']} → {now['width']} px),"
+                f" et figé, sa frontière ne se tire plus ({after['width']} px)")
     except Exception as error:
         verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
 
@@ -4342,13 +4355,115 @@ def _page_drag(page, source, target, where):
     return shown
 
 
+#: Les VOLETS de la page : largeur, ce que la page en montre, et ce qui se trouve sous la barre de
+#: défilement du centre (jamais la frontière d'un volet : elle repliait le volet qu'on voulait défiler).
+_SIDE_PANELS_JS = """() => {
+    const out = {};
+    for (const [side, id] of [['left', 'filemanager-sidebar'], ['right', 'wama-right-panel']]) {
+        const panel = document.getElementById(id), edge = document.querySelector(`.wama-panel-edge[data-side="${side}"]`);
+        if (!panel || !edge) continue;
+        const r = panel.getBoundingClientRect(), e = edge.getBoundingClientRect();
+        out[side] = {width: Math.round(r.width), x: e.left + e.width / 2, y: e.top + e.height / 2,
+                     edge: Math.round(side === 'left' ? r.right : r.left), shut: WamaPanels.isCollapsed(side)};
+    }
+    const main = document.querySelector('body > .container, body > .container-fluid').getBoundingClientRect();
+    const over = document.elementFromPoint(main.right - 5, innerHeight / 2);
+    return {panels: out, centre: [Math.round(main.left), Math.round(main.right)],
+            bar: !!(over && over.closest('.wama-panel-edge')),
+            kept: ((window.WamaLayout && window.WamaLayout.page()) || {kept: () => ({layout: {}})}).kept().layout.side_panels || {}};
+}"""
+
+
+def _saved(page):
+    """Attend que le serveur ait REÇU la disposition (2026-12-21) : l'envoi attend 300 ms sans autre
+    changement et le fil de la page est chargé ; relu après un délai fixe, l'état gardé précédait parfois
+    le geste (mesuré sur HEAD aussi : envoi à 1,1 s du clic). `saved()` est le geste du produit pour qui
+    lit la disposition gardée (« Proposer »)."""
+    page.evaluate('() => { const p = window.WamaLayout && window.WamaLayout.page();'
+                  ' return p && p.saved ? p.saved().then(() => true) : false; }')
+
+
+def _avatar_here(page):
+    """Attend que l'avatar du volet soit chargé (2026-12-24) : sa ligne « Chargement… » s'efface alors et
+    tout ce qui le suit remonte de 25 px — au milieu d'une mesure ou d'un geste, sur une machine chargée.
+    Un avatar qui ne se charge pas n'arrête rien."""
+    try:
+        page.wait_for_function("""() => { const s = document.getElementById('assistant-avatar-section');
+            return !s || ![...s.querySelectorAll('.text-muted')].some(e => e.offsetHeight && /^Chargement/.test(e.textContent.trim())); }""",
+                               timeout=15000)
+    except Exception:                                       # noqa: BLE001 — la mesure se fait sans lui
+        pass
+
+
+def _panels_at_rest(page):
+    """Attend que plus rien ne glisse (le volet, sa frontière, la zone centrale) : un délai fixe ne suffit
+    pas sur une machine chargée, et le clic suivant manquait la frontière."""
+    page.wait_for_timeout(60)
+    page.wait_for_function("() => !document.getAnimations().some(a => a instanceof CSSTransition)")
+
+
+def _pull_side(page, edge, by):
+    """Tire la frontière d'un volet (`_SIDE_PANELS_JS`) de `by` px."""
+    page.mouse.move(edge['x'], edge['y'])
+    page.mouse.down()
+    page.mouse.move(edge['x'] + by, edge['y'], steps=8)
+    page.mouse.up()
+    _panels_at_rest(page)
+
+
+def _side_panel_gestures(page, verdict):
+    """La largeur des VOLETS (décision de Fabien du 2026-12-23 : « ajustables à volonté ») : leur frontière
+    se tire, la zone centrale suit, la disposition la garde ; un clic replie toujours et rouvre à cette
+    largeur ; au clavier aussi ; « Par défaut » rend celle de la page. Le même geste pour les deux."""
+    look = lambda: page.evaluate(_SIDE_PANELS_JS)                                            # noqa: E731
+    first = look()
+    verdict(not first['bar'], "la barre de défilement du centre n'est sous aucune frontière de volet")
+    for side, was in first['panels'].items():
+        way, name = (1 if side == 'left' else -1), f'{side}_panel'
+        _pull_side(page, was, way * 80)
+        wide = look()
+        now = wide['panels'][side]
+        joined = wide['centre'][0 if side == 'left' else 1]
+        verdict(now['width'] == was['width'] + 80 and not now['shut'] and abs(joined - now['edge']) <= 1
+                and wide['kept'].get(name) == {'width': now['width']},
+                f"le volet {side} tiré de 80 px ({was['width']} → {now['width']} px, zone centrale au bord,"
+                f" gardé {wide['kept'].get(name)})")
+        for _ in range(2):
+            now = look()['panels'][side]
+            page.mouse.click(now['x'], now['y'])
+            _panels_at_rest(page)
+        now = look()['panels'][side]
+        verdict(not now['shut'] and now['width'] == was['width'] + 80,
+                f"le volet {side} replié d'un clic puis rouvert à sa largeur ({now['width']} px)")
+        page.focus(f'.wama-panel-edge[data-side="{side}"]')
+        page.keyboard.press('ArrowRight' if side == 'left' else 'ArrowLeft')
+        now = look()['panels'][side]
+        verdict(now['width'] == was['width'] + 96, f"… et au clavier, d'un pas ({now['width']} px)")
+    view = page.viewport_size['width']
+    for side in first['panels']:                       # l'autre à sa largeur : le centre garde la sienne
+        now = look()['panels'][side]
+        _pull_side(page, now, view / 2 * (1 if side == 'left' else -1))
+        most = look()
+        _pull_side(page, most['panels'][side], -view / 2 * (1 if side == 'left' else -1) + 20)
+        least = look()['panels'][side]['width']
+        room = most['centre'][1] - most['centre'][0]
+        verdict(now['width'] < most['panels'][side]['width'] <= view * 0.4 + 1 and room >= 359 and least == 200,
+                f"le volet {side} borné : {most['panels'][side]['width']} px au plus, {room} px laissés au centre,"
+                f" {least} px au moins")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    back = look()
+    verdict({s: p['width'] for s, p in back['panels'].items()} == {s: p['width'] for s, p in first['panels'].items()}
+            and not back['kept'], f"« Par défaut » rend aux volets la largeur de la page ({back['panels']})")
+
+
 def _page_layout_gestures(page, verdict):
     """LES MÊMES GESTES PARTOUT (décision de Fabien du 2026-12-23) : au centre comme dans le volet, le
     premier panneau d'une zone lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
     (si la moitié de sa LARGEUR porte encore une brique : la seule règle, aucune zone nommée), sur son
     titre ; puis d'une zone à l'autre, dans les deux sens ; au clavier dans le volet ; puis replié et
     rouvert. Chaque geste est annoncé avant le lâcher, ne perd aucune brique, n'en recouvre aucune, et
-    « Par défaut » rend la page. Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
+    « Par défaut » rend la page. Et la largeur des volets (`_side_panel_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
     jamais tu."""
     look = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
     first, unplayed = look(), []
@@ -4422,6 +4537,7 @@ def _page_layout_gestures(page, verdict):
         verdict(shut['body'] == 0 and shut['panel'] <= shut['head'] + 24 and back['body'] > 0
                 and abs(back['panel'] - was['panel']) <= 13,
                 f"« {a} » repliée à son titre, puis rouverte à sa hauteur ({was} → {shut} → {back})")
+    _side_panel_gestures(page, verdict)
     faults = page.evaluate(_SAFE_AREA_JS)
     verdict(not faults, f"rien d'épinglé hors de la zone sûre ({faults})")
     return unplayed
@@ -4458,6 +4574,7 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
                 page_hook(page)
             page.goto(url, wait_until='load', timeout=45000)
             page.wait_for_timeout(800)
+            _avatar_here(page)
             if not page.is_visible('#wamaLayoutToggle'):
                 raise SkipScenario(f"{app} : page sans disposition — pas encore portée en briques")
             page.click('#wamaLayoutToggle')
@@ -5243,6 +5360,7 @@ def check_panel_fit(page_hook=None):
                             url = BASE_URL.rstrip('/') + reverse(
                                 'common:surface', args=[surface.app, surface.key, pk])
                             page.goto(url, wait_until='load', timeout=45000)
+                            _avatar_here(page)
                             page.wait_for_selector('.grid-stack-item .wama-brick-body', timeout=20000)
                             page.wait_for_timeout(2500)
                             first = page.evaluate(_PANEL_HEIGHTS_JS)

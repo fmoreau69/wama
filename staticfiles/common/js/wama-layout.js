@@ -2772,6 +2772,21 @@
         };
     }
 
+    /** Les VOLETS de la page (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3), briques mères : leur bord.
+     *  Ceux du serveur (`surfaces.SIDE_PANELS`), comme leurs largeurs admises (`SIDE_PANEL_WIDTHS`, px). */
+    var SIDE_PANELS = { left_panel: 'left', right_panel: 'right' }, SIDE_PANEL_WIDTHS = [200, 1600];
+    /** RETAILLER le volet `id` : `how.w` px, ou la largeur de la page (`h: 'content'`, `w: 0` — ce qu'une
+     *  brique appelle « suivre son contenu »). Écrit `layout.side_panels` ; vrai si elle a changé. Pure. */
+    function sizeSidePanel(layout, id, how) {
+        var width = how && how.h !== 'content' && how.w > 0
+            ? Math.round(Math.min(Math.max(how.w, SIDE_PANEL_WIDTHS[0]), SIDE_PANEL_WIDTHS[1])) : 0;
+        var kept = layout.side_panels = layout.side_panels || {};
+        if (!SIDE_PANELS[id] || layout.frozen || ((kept[id] || {}).width || 0) === width) return false;
+        if (width) kept[id] = { width: width };
+        else delete kept[id];
+        return true;
+    }
+
     /** La largeur `w` d'un panneau, dite dans une autre zone (`fromPanel`, `toPanel` : la colonne du volet
      *  ou la grille de `columns` colonnes) : le volet n'a qu'une colonne ; venu de lui, il prend au centre
      *  celle d'une colonne de droite, un tiers de la grille. Pure. */
@@ -2981,7 +2996,7 @@
      *  figer, revenir au défaut, la palette, et les GESTES par leur nom :
      *    move(id, {zone, x, y, w?, h?})   placer une brique (son panneau) à une case — le glisser ;
      *                                      épinglée, elle revient dans la page, à cette case ;
-     *    resize(id, {w?, h?, edge?, alone?})   retailler (2026-12-22) : en largeur, par son bord `edge`
+     *    resize(id, {w?, h?, edge?, alone?})   retailler (2026-12-22) — un volet aussi (`SIDE_PANELS`, `w` en px) : en largeur, par son bord `edge`
      *                                      ('e', ou 'w'), les voisines jointes suivent, sauf `alone`
      *                                      (Maj) ; épinglée, sa ligne — les poignées ; `h: 'content'`
      *                                      (2026-12-23) lui rend la hauteur de son contenu — le
@@ -3515,6 +3530,7 @@
     var current = null;
 
     global.WamaLayout = {
+        SIDE_PANELS: SIDE_PANELS, SIDE_PANEL_WIDTHS: SIDE_PANEL_WIDTHS, sizeSidePanel: sizeSidePanel,
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune, leafOf: leafOf,
         contentOf: contentOf, panelOf: panelOf,

@@ -1835,7 +1835,8 @@
                                        nests: layout.nests || {},
                                        tabs: layout.tabs || {},
                                        removed: layout.removed || [],
-                                       added: addedNow(), collapsed: layout.collapsed }),
+                                       added: addedNow(), collapsed: layout.collapsed,
+                                       side_panels: layout.side_panels || {} }),
             }).then(App.jsonOrExplain).then(function (res) {
                 if (res && res.error) throw new Error(res.error);
                 writeLayout(opts.key, null);
@@ -1874,6 +1875,8 @@
             syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             folds.clear();                       // repliée ou non : ce que la page en déclare
+            layout.side_panels = {};             // chaque volet, sa largeur de la page
+            showSidePanels();
             openRows = {};
             paintFolds();
             windows.closeAll();                          // chacun revient dans la page
@@ -1928,6 +1931,7 @@
             refitAll();                          // figée, un titre sans outils se masque
             pins.apply();                        // rendue modifiable, un panneau épinglé reste immobile
             queueBands();
+            if (global.WamaPanels) global.WamaPanels.refresh();
             persistLayout();
             emit('layout', { frozen: layout.frozen });
             emit('resize');
@@ -2118,6 +2122,12 @@
          *  `alone` (Maj). Épinglé, c'est sa LIGNE : `h` pour une bande, `w` pour une colonne.
          *  `h: 'content'` : la hauteur réglée à la main s'oublie (`releaseHeight`). */
         function resizeGesture(id, how) {
+            if (Layout.SIDE_PANELS[id]) {
+                if (!Layout.sizeSidePanel(layout, id, how)) return false;
+                showSidePanels();
+                persistLayout();
+                return true;
+            }
             var key = keyOf(id);
             how = how || {};
             if (!canArrange(key) || hiddenPlaces[key]) return false;
@@ -2157,6 +2167,21 @@
             queueBands();
             emit('resize');
             return true;
+        }
+        /** Les VOLETS à la largeur de la disposition, et leur frontière qui se tire (`WamaPanels`). */
+        function showSidePanels() {
+            if (!global.WamaPanels) return;
+            Object.keys(Layout.SIDE_PANELS).forEach(function (id) {
+                global.WamaPanels.setWidth(Layout.SIDE_PANELS[id], ((layout.side_panels || {})[id] || {}).width || 0);
+            });
+        }
+        if (global.WamaPanels) {
+            global.WamaPanels.follow({
+                adjustable: function () { return !layout.frozen; },
+                keep: function (side, width) {
+                    if (!api.resize(side + '_panel', { w: width })) showSidePanels();
+                },
+            });
         }
         /** Le panneau `key` oublie sa hauteur réglée à la main : il reprend celle de sa nature — son contenu,
          *  ou ce que la page lui déclare là. Faux s'il n'en avait pas. */
@@ -2271,7 +2296,7 @@
                 return {
                     layout: { slots: layout.slots, frozen: !!layout.frozen, docked: layout.docked || {},
                               nests: layout.nests || {}, tabs: layout.tabs || {}, removed: layout.removed || [],
-                              collapsed: layout.collapsed },
+                              collapsed: layout.collapsed, side_panels: layout.side_panels || {} },
                     slots: slots.map(function (s) {
                         return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone };
                     }),

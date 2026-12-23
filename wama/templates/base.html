@@ -98,6 +98,7 @@
     l'incluaient (accueil, médiathèque) ne doivent PAS la ré-inclure.{% endcomment %}
     {% include 'common/_three_importmap.html' %}
     {% block extra_css %}{% endblock %}
+    {% block side_panels %}{% if volet.actif and volet.arrangeable %}{% include 'common/_side_panels.html' with sides=panel_layout.layout.side_panels only %}{% endif %}{% endblock %}
     <!-- Shims IE<9 (html5shiv/respond) retirés 2026-06-29 : obsolètes + c'étaient des liens CDN. -->
 
   </head>

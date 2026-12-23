@@ -1296,16 +1296,17 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  `side`: back in the page), 'resize', 'collapse' (fold to its title), 'expand'
                  (unfold).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
-                 the composition, or the tab, they form, as one block.
+                 the composition, or the tab, they form, as one block. For 'resize' also a side
+                 panel of the page: 'left_panel' or 'right_panel'.
         target:  the panel id the gesture aims at; several, separated by commas: the composition
                  they form.
         side:    'top', 'bottom', 'left' or 'right'.
         index:   a position (0 first), or -1 / 1 for 'shift'.
         zone:    'centre' or 'panel' (the right column), for 'move' without a target.
         width:   for 'resize': the share of the page width (of its composition for a nested
-                 brick), 0 to 1.
+                 brick), 0 to 1; for a side panel, its width in pixels (200 to 1600).
         rows:    for 'resize': the height in rows of 11.5 px. Neither width nor rows: the brick
-                 follows its content again.
+                 follows its content again, a side panel takes back the width of the page.
 
     Returns:
         {"page", "arrangement": {place: str}, "message"} or {"error"} (what the gesture needs).
@@ -1317,7 +1318,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
     if side not in ('', 'top', 'bottom', 'left', 'right') or zone not in ('', 'centre', 'panel'):
         return {'error': "side : top, bottom, left ou right ; zone : centre ou panel."}
     done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
-                         width=min(max(float(width or 0), 0), 1),
+                         width=max(float(width or 0), 0),
                          rows=int(rows or 0) or (0 if width else 'content'))
     if 'error' in done:
         return done

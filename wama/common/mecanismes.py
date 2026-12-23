@@ -4157,7 +4157,10 @@ MECHANISMS = (
               "(`WamaPanelsContext`, posé par base.html avant le premier rendu). La barre du haut "
               "et le pied sont des grilles `1fr auto 1fr` : rien ne s'y chevauche, les libellés "
               "s'effacent derrière leur icône quand la barre manque de place (requête de "
-              "conteneur) ; mesuré chaque nuit par `common.layout.tablet`",
+              "conteneur) ; mesuré chaque nuit par `common.layout.tablet`. LA LARGEUR (2026-12-23) : "
+              "disposition déverrouillée, la frontière se TIRE (ou ← →), la largeur est gardée avec la "
+              "disposition de la page (`follow`, `surfaces.SIDE_PANELS`) et posée avant le premier "
+              "rendu (`_side_panels.html`)",
               'wama/common/static/common/js/wama-panel-toggle.js', 'docs/construction/ui/WAMA_VOLETS.md',
               annexes=('wama/common/static/common/css/wama-panel-toggle.css',
                        'wama/common/services/ui_smoke_layout.py'),

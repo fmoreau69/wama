@@ -8,9 +8,12 @@
 :root {
     --fm-header-height: 50px;
     --fm-footer-height: 40px;
-    --fm-sidebar-width: 280px;
+    /* La largeur qu'un compte a donnée au volet de cette page, s'il l'a réglée (`--wama-*-width`,
+       2026-12-23, `wama-panel-toggle.js`), sinon celle-ci ; jamais plus de 40 % de la fenêtre. Sous
+       992 px (contexte étroit), celle de la feuille. */
+    --fm-sidebar-width: min(var(--wama-left-width, 280px), 40vw);
     --fm-sidebar-width-mobile: 240px;
-    --fm-right-panel-width: 360px;
+    --fm-right-panel-width: min(var(--wama-right-width, 360px), 40vw);
 }
 
 /* === MAIN HEADER - Aligned with side panels === */
@@ -645,8 +648,8 @@ body > footer {
 /* === RESPONSIVE === */
 @media (max-width: 1200px) {
     :root {
-        --fm-sidebar-width: 240px;
-        --fm-right-panel-width: 280px;
+        --fm-sidebar-width: min(var(--wama-left-width, 240px), 40vw);
+        --fm-right-panel-width: min(var(--wama-right-width, 280px), 40vw);
     }
 }
 

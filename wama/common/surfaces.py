@@ -140,6 +140,11 @@ PANEL_COLUMNS = 1
 DOCK_EDGES = ('top', 'bottom', 'left', 'right')
 #: Le bord dit en français, pour qui lit une disposition (`volet.layout_changes`, « Agencements »).
 DOCK_EDGE_NAMES = {'top': 'en haut', 'bottom': 'en bas', 'left': 'à gauche', 'right': 'à droite'}
+#: Les VOLETS de la page (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3), briques mères comme la zone
+#: centrale : leur nom, et les largeurs qu'un compte peut leur donner, en px (le plancher est le plus
+#: étroit que la feuille leur donne ; l'écran borne le reste, `wama-panel-toggle.js`).
+SIDE_PANELS = {'left_panel': 'volet gauche', 'right_panel': 'volet droit'}
+SIDE_PANEL_WIDTHS = (200, 1600)
 #: Clé de la version « Entrée » d'un média lu (`Surface.sources_of`) — hors de l'espace des clés
 #: de process (un identifiant), pour qu'aucun process ne la prenne.
 INPUT_SOURCE = '_input'
@@ -254,7 +259,8 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "de deux briques. Un double-clic sur ce bord ou cette frontière rend la hauteur du "
                "contenu. Le triangle d’un titre replie la brique à ce titre, puis la rouvre à sa hauteur. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre. Sans souris, le bouton « Placer au clavier » "
-               "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes.")
+               "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes. "
+               "Tirez la frontière d’un volet pour régler sa largeur.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
                    "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "
@@ -1413,7 +1419,8 @@ def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
-    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool}}`
+    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool},
+    'side_panels': {volet: {width}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
     (`collapsed` le 2026-12-23, `_clean_collapsed` ; `docked` le
     2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
     `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
@@ -1512,6 +1519,7 @@ def clean_layout(surface: Surface, payload) -> dict:
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
             'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
+            'side_panels': _clean_side_panels(payload.get('side_panels')),
             'collapsed': _clean_collapsed(payload.get('collapsed'), {
                 **{s.id: getattr(s, 'collapsed', None) is True for s in surface.slots},
                 **{f'{ADDED_PREFIX}{key}': False for key in added}})}
@@ -1523,7 +1531,7 @@ def declared_layout() -> dict:
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
     return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
             'docked': {}, 'nests': {}, 'tabs': {}, 'removed': [], 'added': [], 'collapsed': {},
-            'stored': False}
+            'side_panels': {}, 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1574,6 +1582,25 @@ def _clean_collapsed(raw, declared: dict) -> dict:
     if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
         raise ValueError('replis illisibles')
     return {i: on for i, on in raw.items() if i in declared and on != declared[i]}
+
+
+def _clean_side_panels(raw) -> dict:
+    """Les VOLETS réglés par le compte (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3 ; Fabien : « les
+    volets étant étroits par défaut, mais ajustables à volonté ») : `{volet: {'width': px}}`, les seuls
+    `SIDE_PANELS`, une largeur entière dans `SIDE_PANEL_WIDTHS`. Absent : la largeur de la page."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError('volets illisibles')
+    out = {}
+    for panel, said in raw.items():
+        if panel not in SIDE_PANELS:
+            continue
+        width = said.get('width') if isinstance(said, dict) else None
+        if type(width) is not int or not SIDE_PANEL_WIDTHS[0] <= width <= SIDE_PANEL_WIDTHS[1]:
+            raise ValueError(f'volet illisible : {panel}')
+        out[panel] = {'width': width}
+    return out
 
 
 def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:

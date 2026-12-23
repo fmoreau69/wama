@@ -168,6 +168,7 @@
         };
         /** Retailler le panneau de `id` : `w` colonnes, `h` rangées ou `'content'` ; épinglé, sa ligne. */
         api.resize = function (id, how) {
+            if (Layout.SIDE_PANELS[id]) return Layout.sizeSidePanel(layout, id, how);
             var key = keyOf(id), edge = key && Docks.edgeOf(layout.docked, key);
             if (!canArrange(key)) return false;
             if (edge) {
@@ -257,7 +258,7 @@
             }, 0) };
         }
         /** Joue le geste `name` (`CONTRACT`) sur `id` ; `how` : `{target, side, index, zone, width (part
-         *  de la largeur, 0 à 1), rows (rangées, ou 'content')}`. Vrai s'il a eu lieu. */
+         *  de la largeur, 0 à 1 ; d'un volet, en px), rows (rangées, ou 'content')}`. Vrai s'il a eu lieu. */
         function play(name, id, how) {
             var key = keyOf([].concat(id)[0]), target = how.target;
             if (name === 'move') return api.move(id, cellFor(key, how));
@@ -266,10 +267,11 @@
             if (name === 'superpose') return api.superpose(target, id, how.index);
             if (name === 'pin') return api.pin(id, how.side, target);
             if (name === 'shift' || name === 'reorderTab') return api[name](id, how.index);
+            if (name === 'resize' && Layout.SIDE_PANELS[id]) return api.resize(id, { w: how.width, h: how.rows });
             if (name === 'resize') {
                 // Une brique d'une composition se retaille dedans, une autre avec son panneau.
                 var part = !!nestHead([].concat(id)[0]), whole = part ? placeOf(key).w : COLUMNS;
-                var size = { h: how.rows, w: how.width ? Math.max(1, Math.round(how.width * whole)) : 0 };
+                var size = { h: how.rows, w: how.width ? Math.max(1, Math.round(Math.min(how.width, 1) * whole)) : 0 };
                 return api[part ? 'resizePart' : 'resize'](id, size);
             }
             return api[name](id);
@@ -311,7 +313,8 @@
             }
             return { slots: Object.keys(out).length ? out : null, columns: COLUMNS, row_height: Layout.ROW_HEIGHT,
                      frozen: !!layout.frozen, docked: layout.docked, nests: layout.nests, tabs: layout.tabs,
-                     removed: layout.removed, added: layout.added || [], collapsed: layout.collapsed };
+                     removed: layout.removed, added: layout.added || [], collapsed: layout.collapsed,
+                     side_panels: layout.side_panels || {} };
         }
         /** La disposition en une phrase par endroit, au vocabulaire de l'interface (`show`). */
         function describe() {

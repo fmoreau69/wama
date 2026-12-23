@@ -807,6 +807,16 @@ class PanelBricksTest(TestCase):
         self.assertEqual((24, 30, True), tuple(kept()['queue'].get(k) for k in ('w', 'h', 'sized')))
         play('transcriber', 'resize', 'queue')
         self.assertNotIn('sized', kept()['queue'])
+        # A SIDE PANEL is resized the same way, in pixels (2026-12-23), and by nothing else.
+        self.assertNotIn('error', play('transcriber', 'resize', 'right_panel', width=480))
+        sides = lambda: {side['id']: side.get('width') for side in                    # noqa: E731
+                         get_page_bricks(self.account, 'transcriber')['side_panels']}
+        self.assertEqual({'left_panel': None, 'right_panel': 480}, sides())
+        self.assertIn('right_panel', play('transcriber', 'move', 'right_panel')['error'])
+        self.assertNotIn('error', play('transcriber', 'move', 'item_preview', zone='panel', side='top'))
+        self.assertEqual(480, sides()['right_panel'], 'another gesture keeps it')
+        self.assertNotIn('error', play('transcriber', 'resize', 'right_panel'))
+        self.assertIsNone(sides()['right_panel'], 'the width of the page again')
         # Side by side at mid-width, then a panel of the right column between the two.
         play('transcriber', 'move', 'item_preview', zone='centre')
         self.assertEqual('grid', kept()['preview']['zone'])
