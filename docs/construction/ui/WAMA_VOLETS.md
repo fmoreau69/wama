@@ -3629,7 +3629,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - ⏳ le moteur dockview (maquette en attente) lit `nests` mais n'en dessine pas l'arbre : une
       brique composée y devient un groupe à onglets (`wama-dock-layout.js:352-354`, comme la pile
       avant elle) ;
-    - ⏳ l'assistant n'a toujours aucun outil pour les gestes (même reste que la marche 3) ;
+    - ✅ l'assistant a les gestes : `arrange_page_brick` (2026-12-23, plus bas) ;
     - ✅ **La palette suit la même grammaire** (décision de Fabien du 2026-12-22 : « depuis la palette,
       le comportement est le même : on peut placer une brique sur un bord, à côté, au centre, etc.
       Toujours les mêmes gestes universels et uniformes dans tout wama ») — c'était déjà le code : le
@@ -3840,9 +3840,18 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         page, `centre_layout` : ce que l'assistant a dit est ce que montre la page rechargée.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
       - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
-    - ⏳ **Relevé le 2026-12-22, non tranché** : un panneau du VOLET (`settings`, zone `panel`)
-      glissé sur une brique de la page n'arrive pas au lâcher commun (`settleDrop` jamais appelé,
-      trace du scénario) — le glisser d'une grille à l'autre ; non mesuré plus avant.
+    - ✅ **Du volet vers le centre, les mêmes gestes** (2026-12-23 ; relevé le 2026-12-22) : une brique du
+      volet lâchée sur le bord ou le titre d'une brique du centre se posait à la case la plus proche, la
+      cible ignorée. gridstack n'annonce pas `dragstop` quand un panneau change de grille, mais `dropped`
+      sur celle d'arrivée ; le lâcher commun (`endDrop`) l'écoute. Geste navigateur dans `centre_layout`
+      (`_across_gesture`).
+    - ⏳ **À trancher par Fabien — le VOLET n'a pas de cible de dépôt** (mesuré le 2026-12-23) : le cadre
+      des cibles s'arrête aux volets (`.wama-dock-frame`, `dropTarget` rend rien hors de lui). À la souris
+      comme au clavier, on n'y superpose ni n'imbrique par un lâcher ; on y réordonne, on y retaille, et
+      le menu du titre y imbrique. L'ouvrir tel quel ferait perdre le geste courant : déposée sur sa
+      voisine, une brique s'y imbriquerait au lieu de passer avant ou après elle. Proposition : la même
+      grammaire, plus une bande ENTRE deux briques d'une même colonne (la frontière horizontale) qui
+      insère entre les deux, au centre comme au volet.
     - ⏳ **Relevé le 2026-12-23, non corrigé** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :

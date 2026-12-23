@@ -3787,6 +3787,7 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
             _insert_gesture(page, app, queue, entry, verdict)
             page.click('.wama-layout-banner [data-page-layout="reset"]')
             page.wait_for_timeout(900)
+            _across_gesture(page, app, entry, verdict)
         _band_gesture(page, app, queue, lock, verdict)
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         page.wait_for_timeout(900)
@@ -3799,6 +3800,48 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         verdict(not s['grid'] and s['loose'] == order, f"{app} : figée puis rechargée, la page d'avant ({s})")
     except Exception as error:
         verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
+
+
+def _across_gesture(page, app, entry, verdict):
+    """Du VOLET vers le centre, les mêmes gestes (2026-12-23) : une brique du volet lâchée sur le bord
+    gauche de la card d'entrée s'y imbrique à gauche, sur son titre elle s'y met en onglet. gridstack seul
+    la pose à la case la plus proche, sans lire la cible. Dans l'autre sens, elle prend sa place dans la
+    colonne : le volet n'a pas de cible à lui (`WAMA_VOLETS §3-ter`, à trancher)."""
+    def drag(source, target, on_title):
+        page.evaluate("""id => window.WamaLayout.page().elementOf(id).querySelector('.wama-brick-head')
+                         .scrollIntoView({block: 'center'})""", source)
+        page.wait_for_timeout(200)
+        a, b = (page.evaluate("""([id, head]) => {
+            const el = window.WamaLayout.page().elementOf(id), r = (head ? el.querySelector('.wama-brick-head') : el)
+                .getBoundingClientRect();
+            return {x: r.left, y: r.top, w: r.width, h: r.height}; }""", [one, head])
+            for one, head in ((source, True), (target, on_title)))
+        x0, y0 = a['x'] + 40, a['y'] + a['h'] / 2
+        x1, y1 = b['x'] + b['w'] * (0.4 if on_title else 0.15), b['y'] + b['h'] / 2
+        page.mouse.move(x0, y0)
+        page.mouse.down()
+        for step in range(1, 16):
+            page.mouse.move(x0 + (x1 - x0) * step / 15, y0 + (y1 - y0) * step / 15)
+            page.wait_for_timeout(30)
+        page.mouse.up()
+        page.wait_for_timeout(700)
+        out = page.evaluate("""() => { const L = window.WamaLayout, d = L.page().describe();
+            return {centre: L.show(d.zones.centre), panel: L.show(d.zones.panel),
+                    dropping: !!document.querySelector('.is-dropping')}; }""")
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        page.wait_for_timeout(900)
+        return out
+
+    toolbar = entry.replace('entry_card', 'toolbar', 1)
+    nested = drag('settings', entry, False)
+    verdict(f'nest(columns(settings,{entry}))' in nested['centre'] and not nested['dropping'],
+            f"{app} : une brique du volet lâchée sur le bord d'une brique du centre s'y imbrique ({nested})")
+    tabbed = drag('settings', entry, True)
+    verdict(re.search(rf'tabs\((settings,{entry}|{entry},settings)\)', tabbed['centre']) and not tabbed['dropping'],
+            f"{app} : une brique du volet lâchée sur un titre du centre s'y met en onglet ({tabbed})")
+    back = drag(toolbar, 'settings', True)
+    verdict(toolbar in back['panel'] and toolbar not in back['centre'] and not back['dropping'],
+            f"{app} : une brique du centre lâchée dans le volet y prend place, le geste fini ({back})")
 
 
 def _assistant_gesture(page, url, app, verdict, arrange):

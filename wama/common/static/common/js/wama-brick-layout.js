@@ -1609,6 +1609,9 @@
         zones.forEach(function (g) {
             onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });
             onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });
+            // Passé d'une zone à l'autre, gridstack n'annonce pas `dragstop` mais `dropped`, sur la zone
+            // d'arrivée (mesuré le 2026-12-23) : sans lui, le bord ou le titre visé était ignoré.
+            onGesture(g, 'dropped', function () { setTimeout(pins.endDrop, 0); });
             if (global.WamaGestures) {
                 global.WamaGestures.track(g.el, {
                     touchAction: false, threshold: 0,
