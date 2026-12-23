@@ -309,6 +309,11 @@ def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
         # l'accepter le cède, la refuser passe au suivant (`card_transfer.answer_cession`).
         from wama.common.services.card_transfer import answer_cession
         return answer_cession(user, grant, accept)
+    if grant.level == getattr(ObjectGrant, 'LEVEL_REMOVE', 'remove'):
+        # Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, marche M2) : son destinataire, ou un
+        # administrateur en arbitrage, y consent ou non (`share_removal.answer_removal`).
+        from wama.common.services.share_removal import answer_removal
+        return answer_removal(user, grant, accept)
     with transaction.atomic():
         grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
         if not grant.offered or grant.state != ObjectGrant.STATE_OFFERED:
@@ -351,6 +356,20 @@ def _covered_lines(grant, obj):
     return list(same.filter(Q(object_type=lot._meta.label, object_id=lot.pk)))
 
 
+#: Ce que dit le refus de retirer un partage TRANSMIS (`transmitted`).
+TRANSMITTED_REFUSAL = ("partage transmis par l'ancien propriétaire : il ne se retire qu'avec l'accord "
+                       "de qui l'a reçu — « Retirer pour tous » le lui demande")
+
+
+def transmitted(grant, obj) -> bool:
+    """Ce droit à une PERSONNE a-t-il été TRANSMIS avec l'élément — accordé par un propriétaire
+    d'avant (`granted_by`), l'élément ayant depuis changé de main (`card_transfer`, cession gardant
+    les partages) ? Décision de Fabien du 2026-12-23 : l'héritier hérite d'une OBLIGATION, pas d'un
+    pouvoir — il ne voit pas qui l'a reçu, et ne le retire qu'avec son accord (`share_removal`)."""
+    return bool(grant.beneficiary_id and grant.granted_by_id
+                and grant.granted_by_id != owner_id_of(obj))
+
+
 def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
     """Le PROPRIÉTAIRE retire un droit accordé (E5, décision de Fabien 2026-10-03) : effet
     IMMÉDIAT sur les gestes suivants (les contrôles lisent les droits à chaque geste), un
@@ -367,6 +386,8 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
         return grant
     if grant.state != ObjectGrant.STATE_GRANTED:
         raise AccessRequestRefused("ce droit n'est pas en vigueur")
+    if transmitted(grant, obj):
+        raise AccessRequestRefused(TRANSMITTED_REFUSAL)
     now = timezone.now()
     covered = _covered_lines(grant, obj)
     with transaction.atomic():

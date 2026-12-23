@@ -139,8 +139,12 @@
                 + echapper(p.mode.label)
                 + (p.pending ? ' · en attente de sa réponse' : (since ? ' · depuis le ' + echapper(since) : ''))
                 + '</span>'
-                + '<button type="button" class="btn btn-link btn-sm p-0" style="color:#fca5a5;" '
-                + 'data-person-revoke="' + echapper(p.user_id) + '">retirer</button></div>';
+                // Un partage TRANSMIS (2026-12-23) ne se retire qu'avec l'accord de qui l'a reçu :
+                // « Retirer pour tous » le lui demande — pas de bouton direct.
+                + (p.transmitted ? ''
+                    : '<button type="button" class="btn btn-link btn-sm p-0" style="color:#fca5a5;" '
+                      + 'data-person-revoke="' + echapper(p.user_id) + '">retirer</button>')
+                + '</div>';
         }).join('');
     }
 

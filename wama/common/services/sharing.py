@@ -317,6 +317,17 @@ def pending_requests(user) -> tuple:
             continue
         row = {'id': grant.pk, 'level': grant.get_level_display(), 'label': _label(obj),
                'app': _family_label(obj), 'created_at': grant.created_at}
+        if grant.level == getattr(ObjectGrant, 'LEVEL_REMOVE', 'remove'):
+            # Un RETRAIT POUR TOUS (2026-12-23) : à son destinataire, ou en arbitrage aux administrateurs
+            # (`share_removal`) ; son auteur voit chaque partage en attente, sans le nom d'une personne
+            # dont le partage lui a été transmis (`party_label`).
+            from wama.common.services.share_removal import party_label
+            if grant.beneficiary_id == user.pk and grant.state == ObjectGrant.STATE_OFFERED:
+                incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
+                                 'verb': 'vous demande le retrait de'})
+            elif grant.granted_by_id == user.pk:
+                outgoing.append({**row, 'mine': f"Votre demande de retrait à {party_label(grant, obj, user)}"})
+            continue
         if grant.beneficiary_id == user.pk:
             incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
                              'verb': 'vous propose'})
@@ -661,6 +672,23 @@ def _record_scope_share(user, obj, visibility, unite, projet) -> None:
                                    answered_at=now)
 
 
+def _keep_transmitted_scope(obj, visibility, unit_id, project_id) -> None:
+    """Refuse de CHANGER une portée TRANSMISE avec l'élément — posée par un propriétaire d'avant, sa
+    ligne datée le dit (`granted_by`) : le niveau qui l'a reçue ne la perd qu'avec son accord
+    (décision de Fabien du 2026-12-23 ; « Retirer pour tous », `share_removal`). La reposer telle
+    quelle reste permis."""
+    from wama.common.models import ObjectGrant, owner_id_of
+    from wama.common.services.access_requests import TRANSMITTED_REFUSAL
+    line = (ObjectGrant.in_force()
+            .filter(object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=True,
+                    visibility=getattr(obj, 'visibility', ''))
+            .exclude(visibility=ScopedVisibility.VIS_PRIVATE).order_by('-created_at').first())
+    if line is None or line.granted_by_id in (None, owner_id_of(obj)):
+        return
+    if (visibility, unit_id, project_id) != (line.visibility, line.scope_org_unit_id, line.scope_project_id):
+        raise RefusDePartage(TRANSMITTED_REFUSAL.replace("de qui l'a reçu", "du niveau qui l'a reçu"))
+
+
 def scope_since(obj):
     """Depuis quand `obj` est partagé à sa portée COURANTE, ou None (privé, ou partagé avant que
     la date ne soit tenue — le 2026-10-06 : on ne l'invente pas)."""
@@ -714,6 +742,7 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
         raise RefusDePartage("seul le propriétaire peut partager")
 
     unite, projet = _verifier_cible(user, visibility, org_unit_id, project_id)
+    _keep_transmitted_scope(element, visibility, unite, projet)
     if (family is not None and getattr(family, 'share_main_unit_only', False)
             and visibility == ScopedVisibility.VIS_UNIT and unite not in main_unit_ids(user)):
         raise RefusDePartage(f"« {family.label} » ne se partage qu'à votre unité principale")
@@ -785,6 +814,7 @@ def partager_lot(user, lot, modele_element, visibility,
         raise RefusDePartage("seul le propriétaire peut partager")
 
     unite, projet = _verifier_cible(user, visibility, org_unit_id, project_id)
+    _keep_transmitted_scope(lot, visibility, unite, projet)
     from wama.common.utils.batch_common import batch_elements
     elements = list(batch_elements(lot, modele_element))
     # Le consentement se demande AVANT d'écrire quoi que ce soit : un lot à moitié partagé parce
@@ -987,9 +1017,12 @@ def unshare_person(user, target, beneficiary) -> int:
     lot reste couvert tant qu'un autre de ses éléments lui est encore partagé. Rend le nombre de
     lignes retirées."""
     from wama.common.models import ObjectGrant, owner_id_of
-    from wama.common.services.access_requests import revoke
+    from wama.common.services.access_requests import TRANSMITTED_REFUSAL, revoke, transmitted
     if owner_id_of(target) is None or owner_id_of(target) != getattr(user, 'id', None):
         raise RefusDePartage("seul le propriétaire retire un partage")
+    if any(transmitted(g, target) for g in ObjectGrant.in_force().filter(
+            object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary)):
+        raise RefusDePartage(TRANSMITTED_REFUSAL)
     lines = list(ObjectGrant.in_force().filter(
         object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary,
         level__in=ObjectGrant.VISIBLE_LEVELS))
@@ -1026,10 +1059,19 @@ def persons_of(obj) -> list:
                 or (granted == (kept.state == ObjectGrant.STATE_GRANTED)
                     and rank[g.level] > rank[kept.level])):
             best[g.beneficiary_id] = g
-    return [{'grant': g.pk, 'user_id': g.beneficiary_id, 'name': g.beneficiary.username,
-             'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
-             'pending': g.state == offered_state}
-            for g in best.values()]
+    # Un partage TRANSMIS avec l'élément (2026-12-23, `access_requests.transmitted`) : son nouveau
+    # propriétaire ne voit pas qui l'a reçu, et ne le retire qu'avec son accord (« Retirer pour
+    # tous ») — ni nom, ni identifiant.
+    from wama.common.services.access_requests import transmitted
+    rows = []
+    for g in best.values():
+        hidden = transmitted(g, obj)
+        rows.append({'grant': g.pk, 'user_id': None if hidden else g.beneficiary_id,
+                     'name': 'une personne (partage transmis)' if hidden else g.beneficiary.username,
+                     'transmitted': hidden,
+                     'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
+                     'pending': g.state == offered_state})
+    return rows
 
 
 def forget(element) -> int:

@@ -380,8 +380,11 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
 # son propriétaire ; la propriété passe à un HÉRITIER qui l'ACCEPTE — la cession ci-dessus, sa portée
 # et ses autres partages gardés (`keep_shares`). L'ordre : le NIVEAU d'abord quand l'élément est
 # partagé à un niveau (« c'est le niveau qui tient la priorité » : ses responsables — marche M3, à
-# construire —, d'ici là les administrateurs) ; puis les personnes que le niveau ne couvre pas, les
-# COLLABORATEURS avant les lecteurs, chacun dans l'ordre de partage ; enfin les administrateurs. Un
+# construire —, d'ici là les administrateurs) ; puis les personnes qui l'ont reçu personnellement,
+# membres du niveau compris (le niveau ne parle pas pour eux quand il refuse, précision de Fabien du
+# même soir), les COLLABORATEURS avant les lecteurs, chacun dans l'ordre de partage ; sans niveau,
+# les administrateurs ferment la marche. UN seul propriétaire : les partages se TRANSMETTENT tels
+# quels, l'héritier ne les recrée pas et ne peut les retirer qu'avec l'accord (`share_removal`). Un
 # refus, ou le silence au-delà du délai (`share_answer_days`, relance à `share_reminder_days`),
 # passe au suivant ; une personne déjà sollicitée par ce propriétaire ne l'est plus, ni un ancien
 # propriétaire. Personne → l'élément revient à son propriétaire, qui en est prévenu.
@@ -469,9 +472,11 @@ def _stages(owner, obj) -> list:
         if person.pk not in excluded and person.pk not in seen and person.is_active:
             seen.add(person.pk)
             persons.append(person)
+    # Le niveau couvre les siens, mais ne parle pas pour eux quand il REFUSE : celui qui l'a reçu
+    # personnellement reste un héritier, après le niveau (Fabien, 2026-12-23 — cas « reçu d'abord en
+    # personne, puis partagé à son laboratoire » : « le niveau est sollicité d'abord en suivant la
+    # cascade »). Jusque-là, un membre couvert n'était jamais sollicité.
     level_shared = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE
-    if level_shared:              # le niveau couvre les siens : seules les autres personnes suivent
-        persons = [p for p in persons if not _covered_by_level(obj, p)]
     asked_alone = {p.pk for p in persons}
     admins = [u for u in administrators() if u.pk not in excluded and u.pk not in asked_alone]
     stages = ([('level', admins)] if level_shared else []) + [('person', [p]) for p in persons]
@@ -539,6 +544,10 @@ def _relinquish(target, element_model) -> dict | None:
     objects = [target, *batch_elements(target, element_model)] if is_lot else [target]
     if not _shared_now(objects):
         return None
+    from wama.common.services.share_removal import removal_pending
+    if removal_pending(target):               # son retrait pour tous attend des réponses (M2)
+        return {'relinquished': True, 'already': True, 'heirs': [],
+                'message': "Son retrait pour tous attend encore des réponses : rien à refaire."}
     waiting = _cession_lines(target).filter(state=ObjectGrant.STATE_OFFERED)
     if waiting.exists():                      # déjà en cours : le geste ne se répète pas
         return {'relinquished': True, 'already': True,
@@ -636,6 +645,7 @@ def answer_cession(user, grant, accept: bool) -> dict:
                                           level__in=ObjectGrant.VISIBLE_LEVELS).update(
                 state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
             ReceivedEntry.objects.filter(mine, recipient=user).delete()
+            keepers = _persons_in_force(objects, exclude=user)
         else:
             close_request(grant, owner, ObjectGrant.STATE_REFUSED)
             if not _cession_lines(obj).filter(state=ObjectGrant.STATE_OFFERED).exists():
@@ -647,7 +657,34 @@ def answer_cession(user, grant, accept: bool) -> dict:
                       body=(f"{_family_label(obj)} : il est désormais à {user.username}, avec ses "
                             "fichiers ; ses autres partages restent."),
                       url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
+        if keepers:
+            # Ceux qui l'avaient reçu le GARDENT : un changement de main ne se fait pas dans leur dos
+            # (2026-12-23, proposition validée par Fabien).
+            notify_in_app(keepers, 'ownership_changed',
+                          f"« {_label(obj)} » a changé de propriétaire",
+                          body=(f"{_family_label(obj)} : {owner.username} s'en est dessaisi, "
+                                f"{user.username} l'a repris. Votre accès reste le même ; il ne peut "
+                                "vous être retiré qu'avec votre accord."),
+                          url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
     return {'state': grant.state, **report}
+
+
+def _persons_in_force(objects, exclude=None) -> list:
+    """Les personnes qui ont un droit de lecture EN VIGUEUR sur l'un des `objects`, une fois chacune,
+    dans l'ordre de partage — `exclude` écarté."""
+    from django.db.models import Q
+    from wama.common.models import ObjectGrant
+    q = Q(pk__in=[])
+    for o in objects:
+        q |= Q(object_type=o._meta.label, object_id=o.pk)
+    persons, seen = [], {getattr(exclude, 'pk', None)}
+    for g in (ObjectGrant.in_force().filter(q, beneficiary__isnull=False,
+                                            level__in=ObjectGrant.VISIBLE_LEVELS)
+              .select_related('beneficiary').order_by('created_at')):
+        if g.beneficiary_id not in seen:
+            seen.add(g.beneficiary_id)
+            persons.append(g.beneficiary)
+    return persons
 
 
 def answer_deadlines(now=None) -> dict:
@@ -696,4 +733,8 @@ def answer_deadlines(now=None) -> dict:
                          f"le propose. Sans réponse sous {left} jour(s), la proposition passe à la "
                          "personne suivante.", url, obj)
             done['reminded'] += 1
+    # Le même passage tient les délais des demandes de RETRAIT POUR TOUS (marche M2).
+    from wama.common.services.share_removal import removal_deadlines
+    for key, count in removal_deadlines(now).items():
+        done[key] = done.get(key, 0) + count
     return done

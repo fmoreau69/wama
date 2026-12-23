@@ -298,6 +298,31 @@ def element_declaration(work_model):
     return found
 
 
+def discard_entry(entry, work_model, *, on_delete=None) -> None:
+    """Retirer une ENTRÉE de file — un lot et ses éléments, ou un élément seul : chaque élément par
+    LE geste de retrait (`item_views.discard_element` : sa tâche, le nettoyage de l'app, sa
+    progression, ses fichiers libérés, la ligne), puis le lot s'il n'avait aucun élément (un lot vidé
+    part par le signal). `on_delete` : le nettoyage de l'app, sinon celui qu'elle DÉCLARE
+    (`element_declaration`). Le corps de la 🗑 d'un lot (`batch_delete`), sorti le 2026-12-23 pour
+    le retrait pour tous (`share_removal`), qui retire hors d'une requête."""
+    from wama.common.utils.batch_common import batch_elements, batch_model_for
+    from wama.common.utils.item_views import declaration_for, discard_element
+    declared = declaration_for(work_model)
+    if on_delete is None:
+        on_delete = (element_declaration(work_model) or {}).get('on_delete')
+    progress_key = ((getattr(declared, 'progress_key', '') or f'{declared.app_id}_progress_{{pk}}')
+                    if declared is not None else '')
+    if type(entry) is not batch_model_for(work_model):
+        discard_element(entry, progress_key=progress_key, on_delete=on_delete)
+        return
+    for item in batch_elements(entry, work_model):
+        discard_element(item, progress_key=progress_key, on_delete=on_delete)
+    lot_model = type(entry)
+    if lot_model._default_manager.filter(pk=entry.pk).exists() and not batch_elements(
+            lot_model._default_manager.get(pk=entry.pk), work_model):
+        lot_model._default_manager.filter(pk=entry.pk).delete()
+
+
 def settings_saved(item, touched) -> None:
     """Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
     celle de son lot, une étape du Studio) : ce qu'un réglage entraîne HORS de l'élément, que la
@@ -1269,14 +1294,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk, **relinquished})
         # Sa référence de réglages, son nom et ce qu'il laissait de côté partent avec lui
         # (`BatchMixin.delete`, quel que soit le déclencheur).
-        # Chaque élément par LE geste de retrait (`item_views.discard_element`, 2026-10-29) —
-        # celui de « tout effacer » : révoquer sa tâche en file, `on_delete`, libérer, la ligne.
-        from wama.common.utils.item_views import discard_element
-        for item in batch_elements(b, work_model):
-            discard_element(item, on_delete=on_delete)
-        # Le lot VIDÉ est purgé par le signal ; ne reste qu'un lot qui n'avait AUCUN élément —
-        # par requête, jamais par l'instance (son id est parti avec le dernier élément).
-        batch_model.objects.filter(pk=b.pk, **{f'{items_related}__isnull': True}).delete()
+        # Chaque élément par LE geste de retrait, puis le lot resté sans élément (`discard_entry`).
+        discard_entry(b, work_model, on_delete=on_delete)
         return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk})
 
     @require_POST

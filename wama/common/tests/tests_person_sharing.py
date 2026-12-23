@@ -509,14 +509,18 @@ class RelinquishingASharedElementTest(TestCase):
                                                     kind='ownership_returned').exists())
         self.assertEqual(self.owner.pk, _job_model().objects.get(pk=self.job.pk).user_id)
 
-    def test_a_level_share_asks_the_level_first_and_skips_the_persons_it_covers(self):
+    def test_a_level_share_asks_the_level_first_then_the_persons_who_received_it(self):
+        """Précision de Fabien du 2026-12-23 au soir : le niveau a la priorité, mais ne parle pas
+        pour ses membres quand il REFUSE — celui qui l'avait reçu personnellement suit (jusque-là,
+        un membre couvert par le niveau n'était jamais sollicité)."""
         from wama.common.services.card_transfer import _stages
         self.assertEqual([('person', [self.collaborator]), ('person', [self.reader]),
                           ('admins', [self.admin])], _stages(self.owner, self.batch))
         partager(self.owner, self.job, 'public')
         self.batch.refresh_from_db()
-        self.assertEqual([('level', [self.admin])], _stages(self.owner, self.batch),
-                         'the level holds the priority, and it covers both persons')
+        self.assertEqual([('level', [self.admin]), ('person', [self.collaborator]),
+                          ('person', [self.reader])], _stages(self.owner, self.batch),
+                         'the level holds the priority; the persons follow it, members included')
         from wama.common.services.access_requests import answer_any
         self._relinquish()
         answer_any(self.admin, self._offers(state=ObjectGrant.STATE_OFFERED).get(), True)
@@ -524,6 +528,48 @@ class RelinquishingASharedElementTest(TestCase):
         self.assertEqual((self.admin.pk, ScopedVisibility.VIS_PUBLIC),
                          (self.job.user_id, self.job.visibility),
                          'taken over, it keeps its level share: it lives on where it was shared')
+        self.assertEqual({self.reader.pk, self.collaborator.pk}, set(Notification.objects.filter(
+            kind='ownership_changed').values_list('recipient_id', flat=True)),
+            'those who keep it are told it changed hands')
+
+    def test_when_the_level_says_no_a_member_who_received_it_is_asked(self):
+        from wama.common.services.access_requests import answer_any
+        partager(self.owner, self.job, 'public')
+        self.batch.refresh_from_db()
+        self._relinquish()
+        answer_any(self.admin, self._offers(state=ObjectGrant.STATE_OFFERED).get(), False)
+        self.assertEqual(self.collaborator.pk,
+                         self._offers(state=ObjectGrant.STATE_OFFERED).get().beneficiary_id)
+
+    def test_the_heir_inherits_the_shares_but_neither_their_names_nor_the_power_to_withdraw_them(self):
+        """Décision de Fabien du 2026-12-23 : un seul propriétaire, les partages se TRANSMETTENT —
+        l'héritier ne voit pas qui les a reçus, et ne les retire qu'avec leur accord (M2)."""
+        from wama.common.services.access_requests import AccessRequestRefused, answer_any, revoke
+        partager(self.owner, self.job, 'public')
+        self.batch.refresh_from_db()
+        self._relinquish()
+        answer_any(self.admin, self._offers(state=ObjectGrant.STATE_OFFERED).get(), True)
+        self.batch.refresh_from_db()
+        self.job.refresh_from_db()
+        self.assertEqual(self.admin.pk, self.job.user_id)
+        rows = persons_of(self.job)
+        self.assertEqual({(True, None)}, {(r['transmitted'], r['user_id']) for r in rows})
+        self.assertNotIn('rq_reader', ' '.join(r['name'] for r in rows), 'their names stay hidden')
+        with self.assertRaisesRegex(RefusDePartage, 'transmis'):
+            unshare_person(self.admin, self.job, self.reader)
+        line = ObjectGrant.in_force().get(object_type=self.job._meta.label,
+                                          object_id=self.job.pk, beneficiary=self.reader)
+        with self.assertRaisesRegex(AccessRequestRefused, 'transmis'):
+            revoke(self.admin, line)
+        with self.assertRaisesRegex(RefusDePartage, 'transmis'):
+            partager(self.admin, self.job, 'private')
+        self.assertTrue(_sees(self.reader, self.job))
+        partager(self.admin, self.job, 'public')        # la reposer telle quelle reste permis
+        # Contre-épreuve : un partage que l'héritier fait LUI-MÊME se montre et se retire.
+        third = User.objects.create_user('rq_third', password='x')
+        share_with_person(self.admin, self.job, _job_model(), third, 'read')
+        self.assertIn('rq_third', [r['name'] for r in persons_of(self.job)])
+        self.assertEqual(1, unshare_person(self.admin, self.job, third))
 
     def test_silence_is_reminded_once_then_passes_to_the_next_never_an_agreement(self):
         from datetime import timedelta
@@ -535,7 +581,8 @@ class RelinquishingASharedElementTest(TestCase):
         self.assertEqual(1, answer_deadlines()['reminded'])
         self.assertEqual(0, answer_deadlines()['reminded'], 'reminded once')
         ObjectGrant.objects.filter(pk=offer.pk).update(created_at=timezone.now() - timedelta(days=31))
-        self.assertEqual({'reminded': 0, 'expired': 1, 'given_back': 0}, answer_deadlines())
+        self.assertEqual({'reminded': 0, 'expired': 1, 'given_back': 0, 'removal_reminded': 0,
+                          'removal_escalated': 0, 'removal_kept_by_level': 0}, answer_deadlines())
         self.assertEqual(ObjectGrant.STATE_REVOKED, self._offers().get(pk=offer.pk).state,
                          'the silence is never an agreement')
         self.assertEqual(self.reader.pk,
@@ -580,6 +627,203 @@ class RelinquishingASharedElementTest(TestCase):
         with self.assertRaises(RefusDePartage):
             self._relinquish()
         self.assertFalse(self._offers().exists())
+
+
+class RemovingASharedElementForAllTest(TestCase):
+    """RETIRER POUR TOUS un élément partagé (2026-12-23, marche M2 de `WAMA_COLLABORATION §4.8`) :
+    une demande par partage, chacun consent SÉPARÉMENT — le niveau par un administrateur (ses
+    responsables, marche M3), chaque personne hors du niveau elle-même ; un refus ou le silence d'une
+    personne passe à un administrateur, le niveau qui refuse ou se tait le garde. Plus rien
+    n'attend : supprimé s'il ne reste chez personne, sinon son propriétaire s'en dessaisit (M1)."""
+
+    def setUp(self):
+        from unittest import mock
+        self.owner = User.objects.create_user('rm_owner', password='x')
+        self.reader = User.objects.create_user('rm_reader', password='x')
+        self.collaborator = User.objects.create_user('rm_collab', password='x')
+        self.admin = User.objects.create_user('rm_admin', password='x', is_staff=True,
+                                              is_superuser=True)
+        patch = mock.patch('wama.accounts.permissions.administrators', return_value=[self.admin])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.batch = _batch(self.owner)
+        self.job = _job(self.owner, batch=self.batch)
+        share_with_person(self.owner, self.job, _job_model(), self.reader, 'read')
+        share_with_person(self.owner, self.job, _job_model(), self.collaborator, 'collaborate')
+
+    def _request(self):
+        from wama.common.services.share_removal import request_removal_of_element
+        return request_removal_of_element(self.job)
+
+    def _rows(self, **filters):
+        return ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_REMOVE, offered=True, **filters)
+
+    def _row_of(self, person):
+        return self._rows(beneficiary=person).get()
+
+    def _answer(self, user, person, accept):
+        from wama.common.services.access_requests import answer_any
+        return answer_any(user, self._row_of(person), accept)
+
+    def _exists(self) -> bool:
+        return _job_model().objects.filter(pk=self.job.pk).exists()
+
+    def test_each_person_is_asked_and_it_leaves_the_owners_queue_meanwhile(self):
+        report = self._request()
+        self.assertEqual(['rm_reader', 'rm_collab'], report['parties'])
+        self.assertEqual({self.reader.pk, self.collaborator.pk},
+                         set(self._rows(state=ObjectGrant.STATE_OFFERED)
+                             .values_list('beneficiary_id', flat=True)))
+        self.assertEqual(2, Notification.objects.filter(kind='removal_requested').count())
+        self.assertFalse(type(self.batch).objects.visible_to(self.owner).filter(
+            pk=self.batch.pk).exclude(pk__in=ObjectGrant.relinquished_ids(
+                self.owner, type(self.batch))).exists(), "it left its owner's queue")
+        self.assertTrue(_sees(self.reader, self.job), 'nothing is withdrawn before consent')
+        self.assertTrue(self._request().get('already'), 'the gesture does not repeat itself')
+        self.assertEqual(2, self._rows().count())
+
+    def test_when_every_share_consents_it_is_removed(self):
+        self._request()
+        self._answer(self.reader, self.reader, True)
+        self.assertTrue(self._exists(), 'one share still waits')
+        self.assertFalse(_sees(self.reader, self.job), 'withdrawn from the one who consented')
+        self._answer(self.collaborator, self.collaborator, True)
+        self.assertFalse(self._exists())
+        self.assertFalse(type(self.batch).objects.filter(pk=self.batch.pk).exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.owner, kind='removal_done').exists())
+
+    def test_a_person_who_says_no_goes_to_an_administrator_and_what_is_kept_is_relinquished(self):
+        from wama.common.services.access_requests import AccessRequestRefused
+        self._request()
+        self._answer(self.collaborator, self.collaborator, False)
+        self.assertEqual(ObjectGrant.STATE_REQUESTED, self._row_of(self.collaborator).state)
+        self.assertTrue(Notification.objects.filter(recipient=self.admin,
+                                                    kind='removal_arbitration').exists())
+        for intruder in (self.owner, self.collaborator, self.reader):
+            with self.assertRaises(AccessRequestRefused):
+                self._answer(intruder, self.collaborator, True)
+        self._answer(self.admin, self.collaborator, False)      # l'administrateur le lui laisse
+        self.assertEqual(ObjectGrant.STATE_REFUSED, self._row_of(self.collaborator).state)
+        self._answer(self.reader, self.reader, True)
+        self.assertTrue(self._exists(), 'kept by the collaborator')
+        self.assertTrue(_sees(self.collaborator, self.job))
+        self.assertFalse(_sees(self.reader, self.job))
+        cession = ObjectGrant.objects.get(level=ObjectGrant.LEVEL_OWN, state=ObjectGrant.STATE_OFFERED)
+        self.assertEqual(self.collaborator.pk, cession.beneficiary_id, 'its owner relinquishes it (M1)')
+        self.assertTrue(Notification.objects.filter(recipient=self.owner, kind='removal_kept').exists())
+
+    def test_an_administrator_who_grants_the_removal_withdraws_it_and_tells_the_person(self):
+        self._request()
+        self._answer(self.collaborator, self.collaborator, False)
+        self._answer(self.admin, self.collaborator, True)
+        self.assertFalse(_sees(self.collaborator, self.job))
+        self.assertTrue(Notification.objects.filter(recipient=self.collaborator,
+                                                    kind='access_revoked').exists())
+
+    def test_a_level_consents_for_its_members_and_its_scope_is_taken_back(self):
+        partager(self.owner, self.job, 'public')
+        report = self._request()
+        self.assertEqual(1, len(report['parties']), 'the level speaks for the members it covers')
+        self.assertEqual([self.admin.pk], list(self._rows().values_list('beneficiary_id', flat=True)))
+        self._answer(self.admin, self.admin, True)
+        self.assertFalse(self._exists(), 'nobody keeps it: removed')
+        self.assertFalse(ObjectGrant.in_force().filter(beneficiary=self.reader,
+                                                       level__in=ObjectGrant.VISIBLE_LEVELS).exists())
+
+    def test_a_level_that_says_no_keeps_it_and_the_level_is_offered_to_take_it_over(self):
+        partager(self.owner, self.job, 'public')
+        self._request()
+        self._answer(self.admin, self.admin, False)
+        self.assertEqual(ObjectGrant.STATE_REFUSED, self._row_of(self.admin).state)
+        self.job.refresh_from_db()
+        self.assertEqual(ScopedVisibility.VIS_PUBLIC, self.job.visibility)
+        self.assertTrue(_sees(self.reader, self.job))
+        self.assertEqual(self.admin.pk, ObjectGrant.objects.get(
+            level=ObjectGrant.LEVEL_OWN, state=ObjectGrant.STATE_OFFERED).beneficiary_id)
+
+    def test_silence_is_reminded_once_then_a_person_goes_to_arbitration_and_a_level_keeps_it(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.services.card_transfer import answer_deadlines
+        self._request()
+        rows = self._rows()
+        rows.update(created_at=timezone.now() - timedelta(days=16))
+        self.assertEqual(2, answer_deadlines()['removal_reminded'])
+        self.assertEqual(0, answer_deadlines()['removal_reminded'], 'reminded once')
+        rows.update(created_at=timezone.now() - timedelta(days=31))
+        self.assertEqual(2, answer_deadlines()['removal_escalated'])
+        self.assertEqual({ObjectGrant.STATE_REQUESTED}, set(self._rows().values_list('state', flat=True)),
+                         'the silence is never an agreement')
+        self.assertTrue(_sees(self.reader, self.job))
+        # Un niveau qui se tait garde l'élément.
+        other = _job(self.owner, name='level.png')
+        partager(self.owner, other, 'public')
+        from wama.common.services.share_removal import request_removal_of_element
+        request_removal_of_element(other)
+        ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_REMOVE, beneficiary=self.admin).update(
+            created_at=timezone.now() - timedelta(days=31))
+        self.assertEqual(1, answer_deadlines()['removal_kept_by_level'])
+        other.refresh_from_db()
+        self.assertEqual(ScopedVisibility.VIS_PUBLIC, other.visibility)
+
+    def test_nothing_is_asked_when_it_cannot_be(self):
+        from wama.common.services.share_removal import request_removal
+        with self.assertRaises(RefusDePartage):
+            request_removal(self.reader, self.batch, _job_model())        # pas le propriétaire
+        alone = _job(self.owner, name='alone.png')
+        with self.assertRaises(RefusDePartage):
+            request_removal(self.owner, alone, _job_model())               # partagé à personne
+        _job_model().objects.filter(pk=self.job.pk).update(status='RUNNING')
+        with self.assertRaises(RefusDePartage):
+            self._request()
+        self.assertFalse(self._rows().exists())
+
+    def test_the_route_of_the_shares_page_asks_it(self):
+        self.client.force_login(self.owner)
+        url = reverse('common:api_partage', args=['converter', 'lot', self.batch.pk])
+        answer = self.client.post(url, {'remove_for_all': '1'}).json()
+        self.assertTrue(answer['ok'] and answer['removal_requested'])
+        self.assertEqual(2, self._rows().count())
+        self.client.force_login(self.reader)
+        page = self.client.get(reverse('common:access_request', args=[self._row_of(self.reader).pk]))
+        self.assertContains(page, 'Retirer « ')
+        self.assertContains(page, 'data-request-answer="1"')
+
+    def test_the_bell_offers_the_answer_then_the_arbitration(self):
+        from wama.common.services.notification_panel import notification_actions as actions_for
+        self._request()
+        note = Notification.objects.get(recipient=self.reader, kind='removal_requested')
+        self.assertEqual(['Retrait accepté', 'Retrait refusé'],
+                         [a['done'] for a in actions_for(note, self.reader)])
+        self._answer(self.reader, self.reader, False)
+        arbitration = Notification.objects.get(recipient=self.admin, kind='removal_arbitration')
+        self.assertEqual(['Retrait accordé', 'Retrait refusé'],
+                         [a['done'] for a in actions_for(arbitration, self.admin)])
+        self.assertEqual([], actions_for(arbitration, self.reader), 'only an administrator decides')
+        page = reverse('common:access_request', args=[self._row_of(self.reader).pk])
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(page), 'data-request-answer="1"')
+        self.client.force_login(self.reader)
+        answer = self.client.get(page)
+        self.assertContains(answer, "attend la décision d'un administrateur")
+        self.assertNotContains(answer, 'data-request-answer="1"')
+
+    def test_the_retention_purge_relinquishes_a_shared_element_instead_of_erasing_it(self):
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        from wama.common.services.retention import purge_expired_media
+        alone = _job(self.owner, name='alone.png')
+        _job_model().objects.filter(pk__in=[self.job.pk, alone.pk]).update(
+            created_at=timezone.now() - timedelta(days=40))
+        with mock.patch('wama.common.services.retention._users_with_retention',
+                        return_value={self.owner.pk: 30}):
+            summary = purge_expired_media()
+        self.assertTrue(self._exists(), 'shared: it lives on for those who received it')
+        self.assertEqual(1, summary.get('relinquished'))
+        self.assertTrue(ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN,
+                                                   state=ObjectGrant.STATE_OFFERED).exists())
+        self.assertFalse(_job_model().objects.filter(pk=alone.pk).exists(), 'unshared: erased')
 
 
 class PeopleSuggestionTest(TestCase):

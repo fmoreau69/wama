@@ -908,9 +908,16 @@ class ObjectGrant(models.Model):
     #: différence des autres niveaux (`access_requests.request_promotion`). Accordée, elle ne fait
     #: rien voir à personne : l'élément devient système.
     LEVEL_SYSTEM = 'system'
+    #: Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, marche M2 de `WAMA_COLLABORATION
+    #: §4.8`) : son propriétaire (`granted_by`) DEMANDE à chaque partage d'y consentir — une ligne
+    #: par personne hors du niveau (`beneficiary`), et pour un partage à un NIVEAU une ligne par
+    #: administrateur, la portée recopiée (`visibility`). Proposée (`offered`) : son destinataire
+    #: répond ; refusée ou sans réponse, elle passe `requested` et un ADMINISTRATEUR tranche
+    #: (`share_removal`). Accordée, elle ne fait rien voir : elle retire.
+    LEVEL_REMOVE = 'remove'
     LEVEL_CHOICES = [(LEVEL_READ, 'Lecture seule'), (LEVEL_FORK, 'Modification'),
                      (LEVEL_COLLABORATE, 'Collaboration'), (LEVEL_OWN, 'Propriété'),
-                     (LEVEL_SYSTEM, 'Système')]
+                     (LEVEL_SYSTEM, 'Système'), (LEVEL_REMOVE, 'Retrait')]
     STATE_REQUESTED, STATE_GRANTED, STATE_REFUSED = 'requested', 'granted', 'refused'
     #: Un droit ACCORDÉ puis retiré par le propriétaire (E5, 2026-10-03) — effet immédiat sur les
     #: gestes suivants ; distinct d'un refus, qui répond à une demande.
@@ -986,9 +993,13 @@ class ObjectGrant(models.Model):
         `WAMA_COLLABORATION §4.8`) : une proposition de PROPRIÉTÉ qu'il a faite attend la réponse
         d'un héritier (`card_transfer.relinquish`). Supprimer un élément partagé ne retire que SON
         accès : la branche du propriétaire de `scoped_visible_q` les écarte, jusqu'à ce qu'un
-        héritier le reprenne — ou que personne ne le reprenne, et il lui revient."""
-        return cls.objects.filter(object_type=model._meta.label, granted_by=user, offered=True,
-                                  level=cls.LEVEL_OWN, state=cls.STATE_OFFERED).values('object_id')
+        héritier le reprenne — ou que personne ne le reprenne, et il lui revient. De même pendant
+        qu'il en demande le RETRAIT POUR TOUS (marche M2, `share_removal`), arbitrage compris."""
+        from django.db.models import Q
+        return cls.objects.filter(
+            Q(level=cls.LEVEL_OWN, state=cls.STATE_OFFERED)
+            | Q(level=cls.LEVEL_REMOVE, state__in=(cls.STATE_OFFERED, cls.STATE_REQUESTED)),
+            object_type=model._meta.label, granted_by=user, offered=True).values('object_id')
 
 
 class ReleasedFile(models.Model):

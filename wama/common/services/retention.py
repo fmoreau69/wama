@@ -159,6 +159,25 @@ def _notice_window(now, days_ahead, current, future):
     return since, now - timezone.timedelta(days=future) + timezone.timedelta(days=days_ahead)
 
 
+def _relinquished_instead(obj, summary) -> bool:
+    """L'élément est PARTAGÉ : son propriétaire s'en dessaisit au lieu de l'effacer
+    (`card_transfer.relinquish_element`, le geste de la 🗑) — ou il reste, quand il ne peut changer
+    de main. Vrai si la purge ne doit PAS l'effacer ; compté dans `summary['relinquished']` /
+    `summary['kept_shared']`."""
+    from wama.common.services.card_transfer import relinquish_element
+    from wama.common.services.sharing import RefusDePartage
+    try:
+        report = relinquish_element(obj)
+    except RefusDePartage as refusal:
+        logger.info("retention: %s #%s partagé, gardé (%s)", obj._meta.label, obj.pk, refusal)
+        summary['kept_shared'] = summary.get('kept_shared', 0) + 1
+        return True
+    if report is None:
+        return False
+    summary['relinquished'] = summary.get('relinquished', 0) + (0 if report.get('already') else 1)
+    return True
+
+
 def purge_expired_media(dry_run=False):
     """
     Purge les médias expirés de tous les modèles enregistrés, par utilisateur (selon sa rétention).
@@ -189,6 +208,13 @@ def purge_expired_media(dry_run=False):
                 continue
             for obj in list(qs):
                 try:
+                    # Un élément PARTAGÉ ne s'efface pas à l'échéance de son propriétaire (2026-12-23,
+                    # marche M2 de `WAMA_COLLABORATION §4.8` : « la purge de rétention suit la même
+                    # règle ») : il s'en DESSAISIT, comme par sa 🗑 — l'élément vit chez ceux qui l'ont
+                    # reçu. Ce qui ne peut changer de main (une personne qu'il porte, un traitement en
+                    # cours) reste, et se retentera à la passe suivante.
+                    if _relinquished_instead(obj, summary):
+                        continue
                     purge_element(obj)
                     count += 1
                 except Exception as e:  # pragma: no cover

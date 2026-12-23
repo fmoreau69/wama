@@ -85,8 +85,9 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
         {% if s.owner %}de <b>{{ s.owner }}</b> · <span class="share-pill">{{ s.mode.icon }} {{ s.mode.label }}</span>{% endif %}
         {% if s.scope %}<span class="share-pill">{{ s.scope }} · {{ scope_mode.icon }} {{ scope_mode.label }}{% if s.scope_since %} · depuis le {{ s.scope_since|date:'d/m/Y' }}{% endif %}</span>{% endif %}
         {% for p in s.persons %}<span class="share-pill" data-person="{{ p.grant }}" title="Depuis le {{ p.since|date:'d/m/Y H:i' }}">{{ p.mode.icon }} {{ p.name }} · {{ p.mode.label }}{% if p.pending %} · en attente de sa réponse{% else %} · depuis le {{ p.since|date:'d/m/Y' }}{% endif %}
-          <button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
-                  data-revoke="{{ p.grant }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="Retirer le partage avec {{ p.name }}">retirer</button></span>{% endfor %}
+          {# Un partage TRANSMIS ne se retire qu'avec l'accord de qui l'a reçu (2026-12-23) : « Retirer pour tous ». #}
+          {% if not p.transmitted %}<button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
+                  data-revoke="{{ p.grant }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="Retirer le partage avec {{ p.name }}">retirer</button>{% endif %}</span>{% endfor %}
       </div>
       {# La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
          le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage). #}
@@ -99,6 +100,10 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
           {% else %}
           <button type="button" class="btn btn-sm btn-outline-danger py-0" data-unshare
                   data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}">Retirer le partage</button>
+          {# Le RETRAIT POUR TOUS (2026-12-23, marche M2) : une demande d'accord à chaque partage. #}
+          <button type="button" class="btn btn-sm btn-outline-danger py-0" data-remove-for-all
+                  data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
+                  title="Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé">Supprimer pour tous…</button>
           {% endif %}
         {% endif %}
       </div>
@@ -138,12 +143,27 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
       else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
     });
   });
-  gesture('[data-unshare]', function (b) {
-    const url = '/common/api/partage/' + encodeURIComponent(b.dataset.surface) + '/'
+  function shareUrl(b) {
+    return '/common/api/partage/' + encodeURIComponent(b.dataset.surface) + '/'
       + encodeURIComponent(b.dataset.nature) + '/' + encodeURIComponent(b.dataset.pk) + '/';
-    post(url, { visibility: 'private', unshare_persons: '1' }).then(function (res) {
+  }
+  gesture('[data-unshare]', function (b) {
+    post(shareUrl(b), { visibility: 'private', unshare_persons: '1' }).then(function (res) {
       if (res && res.ok) { b.closest('.wama-cat-card').remove(); say('Partage retiré.', 'success'); }
       else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+    });
+  });
+  // SUPPRIMER POUR TOUS (2026-12-23, `share_removal`) : rien ne part sans l'accord de chaque partage.
+  gesture('[data-remove-for-all]', function (b) {
+    WamaApp.ask({ text: "Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé ? "
+                  + "Il quitte votre file dès maintenant ; il ne sera supprimé que si chaque partage "
+                  + "y consent (un niveau par un administrateur), sinon il restera chez ceux qui le gardent.",
+                  okLabel: 'Demander le retrait' }).then(function (answer) {
+      if (!answer.ok) return;
+      post(shareUrl(b), { remove_for_all: '1' }).then(function (res) {
+        if (res && res.ok) { b.closest('.wama-cat-card').remove(); say(res.message, 'success'); }
+        else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+      });
     });
   });
 })();

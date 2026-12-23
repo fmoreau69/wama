@@ -40,6 +40,14 @@ STYLE_BY_KIND = {
     'ownership_expired': ('fa-hourglass-end', 'warning'),
     'ownership_taken': ('fa-user-check', 'success'),
     'ownership_returned': ('fa-arrow-rotate-left', 'warning'),
+    'ownership_changed': ('fa-people-arrows', 'info'),
+    # Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`) : la demande à chaque
+    # partage, sa relance, l'arbitrage d'un administrateur ; puis, à son auteur, l'issue.
+    'removal_requested': ('fa-trash-can-arrow-up', 'info'),
+    'removal_reminder': ('fa-trash-can-arrow-up', 'warning'),
+    'removal_arbitration': ('fa-scale-balanced', 'warning'),
+    'removal_done': ('fa-trash-can', 'success'),
+    'removal_kept': ('fa-people-arrows', 'warning'),
     # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé, en tâche de fond
     # (`sharing.copy_in_background`, 2026-12-22) : faite, ou ce qui ne s'est pas copié.
     'connected_copy_done': ('fa-cloud-arrow-down', 'success'),
@@ -120,15 +128,40 @@ def _share_offer_actions(notification, user) -> list:
     if grant is None:
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
-    # La reprise d'un élément dont le propriétaire se dessaisit (niveau `own`, 2026-12-23).
-    accepted, refused = (('Reprise acceptée', 'Reprise refusée')
-                         if grant.level == ObjectGrant.LEVEL_OWN else
-                         ('Partage accepté', 'Partage refusé'))
+    # La reprise d'un élément dont le propriétaire se dessaisit (niveau `own`, 2026-12-23), et le
+    # consentement à son retrait pour tous (niveau `remove`).
+    accepted, refused = {ObjectGrant.LEVEL_OWN: ('Reprise acceptée', 'Reprise refusée'),
+                         ObjectGrant.LEVEL_REMOVE: ('Retrait accepté', 'Retrait refusé')}.get(
+        grant.level, ('Partage accepté', 'Partage refusé'))
     return [
         {'label': 'Accepter', 'icon': 'fa-check', 'tone': 'success',
          'post': url, 'data': {'accept': '1'}, 'done': accepted},
         {'label': 'Refuser', 'icon': 'fa-times', 'tone': 'danger',
          'post': url, 'data': {'accept': '0'}, 'done': refused},
+    ]
+
+
+def _removal_arbitration_actions(notification, user) -> list:
+    """« Retirer / Laisser » un retrait EN ARBITRAGE — à un autre administrateur que son auteur, tant
+    qu'il attend (`share_removal.answer_removal`)."""
+    match = _REQUEST_URL.match(notification.url or '')
+    if not match:
+        return []
+    from wama.accounts.permissions import is_admin_tier
+    from wama.common.models import ObjectGrant
+    if not is_admin_tier(user):
+        return []
+    grant = ObjectGrant.objects.filter(pk=int(match.group(1)), level=ObjectGrant.LEVEL_REMOVE,
+                                       state=ObjectGrant.STATE_REQUESTED).exclude(
+        granted_by=user).first()
+    if grant is None:
+        return []
+    url = reverse('common:access_request_answer', args=[grant.pk])
+    return [
+        {'label': 'Retirer', 'icon': 'fa-check', 'tone': 'success',
+         'post': url, 'data': {'accept': '1'}, 'done': 'Retrait accordé'},
+        {'label': 'Laisser', 'icon': 'fa-times', 'tone': 'danger',
+         'post': url, 'data': {'accept': '0'}, 'done': 'Retrait refusé'},
     ]
 
 
@@ -141,6 +174,9 @@ ACTIONS_BY_KIND = {
     'share_offered': _share_offer_actions,
     'ownership_offered': _share_offer_actions,
     'ownership_reminder': _share_offer_actions,
+    'removal_requested': _share_offer_actions,
+    'removal_reminder': _share_offer_actions,
+    'removal_arbitration': _removal_arbitration_actions,
 }
 
 

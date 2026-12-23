@@ -643,6 +643,112 @@ def check_relinquish_shared_card():
     return _bilan(verdicts)
 
 
+def check_remove_shared_for_all():
+    """SUPPRIMER POUR TOUS une card partagée (2026-12-23, marche M2 de `WAMA_COLLABORATION §4.8`).
+    (ok, detail)
+
+    Le geste RÉEL, à deux comptes de test déclarés : le propriétaire clique « Supprimer pour tous… »
+    sur la page « Partages », confirme — la tuile part, la page dit que la demande est envoyée, rien
+    n'est encore retiré ; celui qui l'a reçue ouvre la demande et clique « Accepter » — chaque
+    partage a consenti, la card est supprimée. Contre-épreuve : une seconde card, dont la demande est
+    REFUSÉE par qui l'a reçue, reste (elle passe à un administrateur)."""
+    from playwright.sync_api import sync_playwright
+    from wama.common.models import ObjectGrant
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user, get_test_user
+    from wama.common.services.sharing import share_with_person
+    from wama.converter.models import ConversionBatch, ConversionJob
+
+    from .ui_smoke import _in_plain_thread, accept_dialogs, open_session
+
+    owner, heir = get_test_user(), get_test_dev_user()
+    if owner is None or heir is None or owner.pk == heir.pk:
+        raise SkipScenario('il faut deux comptes de test distincts')
+    cards = []
+    for name in ('wama_probe_remove_all.png', 'wama_probe_remove_kept.png'):
+        lot = ConversionBatch.objects.create(user=owner, total=1)
+        job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
+        share_with_person(owner, job, ConversionJob, heir, 'read', surface='converter')
+        cards.append(job)
+    sessions = [open_session(owner), open_session(heir)]
+    verdicts = []
+
+    def request_of(card):
+        """La demande de retrait posée sur l'entrée de la card (son lot, ou elle) — None sinon."""
+        job = ConversionJob.objects.filter(pk=card.pk).select_related('batch').first()
+        if job is None:
+            return None
+        entries = [o for o in (job.batch, job) if o is not None]
+        for o in entries:
+            row = ObjectGrant.objects.filter(object_type=o._meta.label, object_id=o.pk,
+                                             level=ObjectGrant.LEVEL_REMOVE, beneficiary=heir).first()
+            if row is not None:
+                return row
+        return None
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                ctx.add_cookies(_cookie(sessions[0].session_key))
+                page = ctx.new_page()
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                accept_dialogs(page, delete_files=False)
+                page.goto(BASE_URL + '/common/shares/', wait_until='domcontentloaded')
+                for card in cards:
+                    lot_pk = card.batch_id
+                    button = (f'[data-remove-for-all][data-surface="converter"]'
+                              f':is([data-nature="lot"][data-pk="{lot_pk}"],'
+                              f'[data-nature="element"][data-pk="{card.pk}"])')
+                    page.wait_for_selector(button, state='attached', timeout=30000)
+                    page.locator(button).first.click(timeout=15000)
+                    page.wait_for_selector(button, state='detached', timeout=30000)
+                    if card is cards[0]:   # le toast se lit avant qu'il ne s'efface
+                        toast = page.locator('.wama-toast').all_inner_texts()
+                        verdicts.append((any('Demande de retrait' in t for t in toast),
+                                         f'la page dit la demande ({toast[:1]})'))
+                verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
+                rows = [_in_plain_thread(request_of, c) for c in cards]
+                verdicts.append((all(r is not None and r.state == ObjectGrant.STATE_OFFERED for r in rows),
+                                 'une demande de retrait attend la réponse de qui l’a reçue'))
+                still = _in_plain_thread(lambda: ConversionJob.objects.filter(pk=cards[0].pk).exists())
+                verdicts.append((still, 'rien n’est retiré avant son accord'))
+                if all(rows):
+                    heir_ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    heir_ctx.add_cookies(_cookie(sessions[1].session_key))
+                    heir_page = heir_ctx.new_page()
+                    heir_page.on('pageerror', lambda e: errors.append(str(e)))
+                    for row, answer in zip(rows, ('1', '0')):
+                        heir_page.goto(BASE_URL + f'/common/requests/{row.pk}/',
+                                       wait_until='domcontentloaded')
+                        with heir_page.expect_navigation(timeout=15000):
+                            heir_page.click(f'[data-request-answer="{answer}"]')
+                    verdicts.append((not errors, f'erreurs JS (destinataire) : {errors[:1]}'))
+            finally:
+                browser.close()
+        gone = _in_plain_thread(lambda: not ConversionJob.objects.filter(pk=cards[0].pk).exists())
+        verdicts.append((gone, 'accepté par chaque partage : la card est supprimée'))
+        kept = _in_plain_thread(request_of, cards[1])
+        verdicts.append((kept is not None and kept.state == ObjectGrant.STATE_REQUESTED
+                         and _in_plain_thread(lambda: ConversionJob.objects.filter(pk=cards[1].pk).exists()),
+                         'contre-épreuve : refusée, la card reste et passe à un administrateur'))
+    finally:
+        def cleanup():
+            for card in cards:
+                job = ConversionJob.objects.filter(pk=card.pk).first()
+                for obj in (job, job.batch if job is not None else None,
+                            ConversionBatch.objects.filter(pk=card.batch_id).first()):
+                    if obj is not None:
+                        ObjectGrant.objects.filter(object_type=obj._meta.label,
+                                                   object_id=obj.pk).delete()
+                        type(obj).objects.filter(pk=obj.pk).delete()
+            for s in sessions:
+                s.delete()
+        _in_plain_thread(cleanup)
+    return _bilan(verdicts)
+
+
 def check_library_filter_bar():
     """La BARRE COMMUNE de la médiathèque (2026-10-01, demande de Fabien) : recherche, origine,
     filtres d'attributs de l'onglet, tri — en mode `remote`, la page recharge sa grille. (ok, detail)
@@ -730,6 +836,10 @@ def register_voice_library_scenarios():
              description='supprimer une card partagée : son propriétaire s’en dessaisit, celui qui '
                          'l’a reçue accepte de la reprendre ; une card non partagée part',
              run=lambda ctx: check_relinquish_shared_card(), timeout_s=180)
+    register(id='converter.remove_shared_for_all', app='converter', stage='ui',
+             description='« Supprimer pour tous… » une card partagée : chaque partage y consent, '
+                         'elle est supprimée ; refusée, elle reste et passe à un administrateur',
+             run=lambda ctx: check_remove_shared_for_all(), timeout_s=180)
     register(id='media_library.filter_bar', app='media_library', stage='ui',
              description='la barre commune de la médiathèque : origine, filtres de l’onglet, tri, '
                          'recherche, compteur — la grille se recharge',

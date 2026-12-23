@@ -2585,6 +2585,10 @@ def api_partage(request, surface: str, nature: str, pk: int):
                 launch_connected_copy(request.user, surface, nature, cible.pk)
             return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons'],
                                  'copying': copying})
+        if request.POST.get('remove_for_all') == '1':
+            # RETIRER POUR TOUS (2026-12-23, marche M2) : une demande d'accord par partage.
+            from wama.common.services.share_removal import request_removal
+            return JsonResponse({'ok': True, **request_removal(request.user, cible, modele_element)})
         if request.POST.get('revoke_person'):
             who = get_object_or_404(get_user_model(), pk=request.POST.get('revoke_person'))
             removed = unshare_person(request.user, cible, who)
@@ -2598,6 +2602,8 @@ def api_partage(request, surface: str, nature: str, pk: int):
         # « Retirer le partage » de la page Partages : la portée ET les personnes.
         if request.POST.get('unshare_persons') == '1':
             for person in etat(cible)['persons']:
+                if person.get('transmitted'):     # transmis : seulement avec son accord (M2)
+                    continue
                 unshare_person(request.user, cible,
                                get_user_model().objects.get(pk=person['user_id']))
     except ConsentRequired as refus:
@@ -2834,14 +2840,24 @@ def access_request_page(request, pk: int):
         # Une PROPOSITION de partage (2026-12-01) : son destinataire la tranche, son auteur la
         # voit en attente — personne d'autre.
         decider = grant.beneficiary_id == request.user.pk
-        if not (decider or grant.granted_by_id == request.user.pk):
+        removal = grant.level == getattr(ObjectGrant, 'LEVEL_REMOVE', 'remove')
+        if removal and grant.state == ObjectGrant.STATE_REQUESTED:
+            # Un retrait en ARBITRAGE (2026-12-23, marche M2) : un autre administrateur que son
+            # auteur le tranche ; la personne concernée suit l'état.
+            decider = is_admin_tier(request.user) and request.user.pk != grant.granted_by_id
+            if not (decider or grant.beneficiary_id == request.user.pk
+                    or grant.granted_by_id == request.user.pk):
+                raise Http404
+        elif not (decider or grant.granted_by_id == request.user.pk):
             raise Http404
         from django.conf import settings
 
         from wama.accounts import limits
+        from wama.common.services.share_removal import party_label
         from wama.common.services.sharing import _family_label
         return render(request, 'common/access_request.html', {
-            'grant': grant, 'is_owner': decider, 'offer': True,
+            'grant': grant, 'is_owner': decider, 'offer': True, 'removal': removal,
+            'party': party_label(grant, obj, request.user) if removal else '',
             'element_label': _label(obj) if obj is not None else '(élément supprimé)',
             'element_app': _family_label(obj) if obj is not None else '',
             # Le délai d'une reprise (2026-12-23, `card_transfer.answer_deadlines`).

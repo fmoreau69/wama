@@ -8488,7 +8488,8 @@ def list_my_shares(user) -> dict:
 @tool_effect(WRITE, approval='Partager un élément',
              when=lambda args, user: bool(args.get('scope') or args.get('person')))
 def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
-               batch: bool = False, copy_connected: bool = False, consent: bool = False) -> dict:
+               batch: bool = False, copy_connected: bool = False, consent: bool = False,
+               remove_for_all: bool = False, confirm: bool = False) -> dict:
     """
     SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
     scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
@@ -8502,6 +8503,11 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     An item that shows a person needs their consent: on `consent_required`, show the `statement`
     to the user, and call again with `consent=true` only once they validated it.
 
+    `remove_for_all=true` asks EVERY share of the item to consent to its deletion (« Supprimer pour
+    tous… »): a level share answers through an administrator, each other person themselves; a refusal
+    or silence goes to an administrator. Nothing is deleted before every share agreed — what some
+    keep stays with them. Say so, get the user's agreement, then call with confirm=true.
+
     Args:
         app:            app id of the item (a domain key such as 'enhancer.audio' too).
         pk:             item id, or batch id with `batch=true`.
@@ -8511,9 +8517,12 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         batch:          share the whole batch `pk` (its items with it).
         copy_connected: copy into WAMA the files read in the user's connected folders.
         consent:        the user validated the consent statement of an item that shows a person.
+        remove_for_all: ask every share to consent to deleting the item (with confirm=true).
+        confirm:        the user agreed to `remove_for_all`.
 
     Returns:
         {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
+        {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
         {"app","id","batch","ok", "libelle", "copying": files being copied, "persons"?} once shared;
         {"error", "consent_required"?, "statement"?} otherwise.
     """
@@ -8523,6 +8532,14 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         return refusal
     nature = 'lot' if batch else 'element'
     head = {'app': app, 'id': pk, 'batch': bool(batch)}
+    if _truthy(remove_for_all):
+        # « Supprimer pour tous… » (2026-12-23, marche M2) : la même vue, une demande par partage.
+        if not _truthy(confirm):
+            return _unconfirmed(f"Demander à chaque partage de {app}#{pk} d'accepter sa suppression",
+                                app=app, id=pk)
+        failure, payload = _page_view(user, 'common:api_partage', 'Retrait pour tous',
+                                      args=[app, nature, pk], data={'remove_for_all': '1'})
+        return failure or {**head, **(payload or {})}
     if not (scope or person):
         failure, payload = _page_view(user, 'common:api_partage', 'Partage', args=[app, nature, pk],
                                       method='get')

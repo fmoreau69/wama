@@ -46,9 +46,16 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
     {% comment %}Une PROPOSITION de partage (2026-12-01) : l'auteur propose, le destinataire
     répond — `is_owner` désigne ici celui qui décide, le destinataire.{% endcomment %}
     <dl class="mb-3">
+      {% if removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
+      <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
+      <dt>Partage concerné</dt><dd>{{ party }}</dd>
+      <dt>Ce qui est demandé</dt><dd>Retirer « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %} pour tous</dd>
+      <dt>Pourquoi</dt><dd>{% if grant.state == 'requested' %}La personne concernée a refusé, ou n'a pas répondu sous {{ answer_days }} jours : un administrateur tranche. Accepter le lui retire ; refuser le lui laisse.{% elif grant.visibility %}Un administrateur répond au nom du niveau. Accepter le retire à tout le niveau, membres qui l'avaient reçu personnellement compris ; refuser, ou ne pas répondre sous {{ answer_days }} jours, le laisse au niveau.{% else %}Il ne vous sera retiré qu'avec votre accord. Accepter le retire de chez vous ; refuser, ou ne pas répondre sous {{ answer_days }} jours, passe la demande à un administrateur.{% endif %} Quand chacun a répondu, il est supprimé s'il ne reste chez personne ; sinon il reste chez ceux qui le gardent.</dd>
+      {% else %}
       <dt>Proposé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}</dd>
       <dt>À</dt><dd>{{ grant.beneficiary.get_full_name|default:grant.beneficiary.username }}</dd>
       <dt>Ce qui est proposé</dt><dd>{{ grant.get_level_display }} — « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}</dd>
+      {% endif %}
       {% if grant.level == 'own' %}{# La REPRISE d'un élément dont le propriétaire se dessaisit (2026-12-23, `card_transfer.relinquish`). #}
       <dt>Pourquoi</dt><dd>Son propriétaire s'en dessaisit : il reste chez ceux qui l'ont reçu. En l'acceptant, vous en devenez propriétaire — ses fichiers vous suivent, ses autres partages restent. Refusée, ou sans réponse sous {{ answer_days }} jours, la proposition passe à la personne suivante.</dd>
       {% endif %}
@@ -89,7 +96,9 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
     </div>
     <div class="small mt-2" data-request-message></div>
     {% elif not is_owner and grant.state == 'offered' %}
-    <p class="small text-body-secondary mb-0">Votre proposition attend la réponse de son destinataire.</p>
+    <p class="small text-body-secondary mb-0">{% if removal %}Votre demande de retrait attend la réponse de ce partage.{% else %}Votre proposition attend la réponse de son destinataire.{% endif %}</p>
+    {% elif not is_owner and removal and grant.state == 'requested' %}
+    <p class="small text-body-secondary mb-0">Ce retrait attend la décision d'un administrateur.</p>
     {% elif not is_owner and grant.state == 'requested' %}
     <p class="small text-body-secondary mb-0">Votre demande attend la réponse {% if promotion %}d'un administrateur{% elif app_grant %}{{ waiting|default:"du créateur de l'app ou d'un administrateur" }}{% else %}du propriétaire{% endif %}.</p>
     {% endif %}

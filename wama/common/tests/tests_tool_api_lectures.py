@@ -1415,6 +1415,23 @@ class VerbesDeCycleTest(TestCase):
                          (out.get('deleted'), out.get('relinquished'), out.get('heirs')), out)
         self.assertTrue(ImageGeneration.objects.filter(pk=item.pk).exists())
 
+    def test_removing_a_shared_item_for_all_is_confirmed_then_asked_of_each_share(self):
+        """« Supprimer pour tous… » par l'outil de partage (2026-12-23, marche M2) : un geste que la
+        page fait confirmer — sans `confirm`, rien n'est demandé ; avec, la vue pose une demande à
+        chaque partage, et l'élément reste tant qu'ils n'ont pas consenti."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import share_with_person
+        from wama.imager.models import ImageGeneration
+        item = _item(self.moi)
+        share_with_person(self.moi, item, ImageGeneration, self.autre, surface='imager')
+        waiting = T.share_item(self.moi, 'imager', item.pk, remove_for_all=True)
+        self.assertTrue(waiting.get('awaiting_confirmation'), waiting)
+        self.assertFalse(ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_REMOVE).exists())
+        out = T.share_item(self.moi, 'imager', item.pk, remove_for_all=True, confirm=True)
+        self.assertEqual((True, [self.autre.username]),
+                         (out.get('removal_requested'), out.get('parties')), out)
+        self.assertTrue(ImageGeneration.objects.filter(pk=item.pk).exists())
+
     def test_duplique_le_MIEN_et_rend_un_nouvel_element(self):
         from wama.imager.models import ImageGeneration
         item = _item(self.moi, 'à dupliquer')
