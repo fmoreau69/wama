@@ -1305,7 +1305,11 @@ avant ; seuls les passages qui disent leur σ font une ancre ; la part commune r
 (`4da52df3`, lecture seule) : la caméra AVANT, tenue à l'écart et devenue contrôle indépendant, voit sa
 dispersion entre les 7 passages ancrés passer de 1,19 m (sans correction) à 0,96 m (ancres actuelles, tirées
 d'elle-même) et 0,53 m (nouvelles). Les 6 passages sans σ, essayés aussi, en contredisaient trois de 2-5 m
-(9, 10, 21). La passe le redit en console (`trajectory_offset.correction_check`). Limite inchangée : un seul
+(9, 10, 21). La passe le redit en console (`trajectory_offset.correction_check`). *Jouée le 2026-12-23
+(10:36) par son ▶ sur `4da52df3`, bascule cochée* : mêmes chiffres (7 ancres, 1,19 → 0,53 m, part commune
+1,15 m non appliquée, déplacement moyen 1,47 m, au plus 3,25 m). ⏳ Le tracking 360° et les indicateurs
+(29/10) sont à relancer pour que TTC et PET lisent cette trajectoire — le panneau ne les marque pas
+périmés : la péremption suit la photo des RÉGLAGES (`recompute_stale`), pas le recalcul d'un amont. Limite inchangée : un seul
 carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle vaut aux
 carrefours, là où TTC et PET se calculent.
 
