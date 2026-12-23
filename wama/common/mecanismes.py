@@ -887,7 +887,9 @@ MECHANISMS = (
               'docs/construction/suivi/ROADMAP.md §16.4bis',
               annexes=('wama/common/tests/tests_document_text.py',)),
     Mechanism('model_quality', 'Indice de qualité a priori',
-              "Ordonne les modèles autrement que par la taille (params EFFECTIFS √(totaux×actifs), contexte, quantif.). "
+              "Ordonne les modèles autrement que par la taille (params totaux — un MoE vaut ses totaux, MESURÉ par "
+              "le calibrage sur les notes sourcées, `characteristics_calibration`, 2026-12-23 —, contexte, quantif.) ; "
+              "la FICHE STRUCTURELLE d'un modèle se lit par `structural_fiche`. "
               "DÉFAUTS MESURÉS (2026-10-28) : une mesure sans référence qui prend un modèle en défaut (même entrée, "
               "mêmes réglages qu'un autre modèle) le PROPOSE (`propose_defect`), un administrateur valide, le défaut vit "
               "sur la ligne du catalogue (manifeste `model`, `quality.defect`) — GRISÉ au select avec sa raison et sorti "

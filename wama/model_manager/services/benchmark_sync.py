@@ -497,6 +497,37 @@ def _choose_variant(local_name: str, candidates: list, key, direction: str = 'hi
     return max(candidates, key=rank)
 
 
+#: Le jeton des paramètres ACTIFS d'un MoE dans un nom (« 35b-a3b », « Qwen3.5 397B A17B ») — lu par
+#: l'identité d'appariement (`_identity`) et par la taille d'un nom (`name_params`).
+ACTIVE_PARAMS = re.compile(r'a(\d+(?:\.\d+)?)b')
+#: Un jeton de TAILLE totale, en milliards ou en millions (« 35b », « 0.6b », « 470m »).
+TOTAL_PARAMS = re.compile(r'(\d+(?:\.\d+)?)([bm])')
+
+
+def name_params(text: str) -> tuple:
+    """`(totaux, actifs)` en milliards que le NOM d'un modèle publie — « Qwen3-VL-235B-A22B » →
+    `(235.0, 22.0)`, « parakeet-tdt-0.6b-v2 » → `(0.6, None)`, « niagara-84m » → `(0.084, None)`,
+    `(None, None)` sans taille. Mêmes jetons que l'identité d'appariement (`_identity`, qui n'en
+    garde qu'une taille) ; le premier jeton de taille est le total. Un « actif » qui n'est pas sous
+    le total n'en est pas un. Lu par le calibrage des caractéristiques (`model_quality.
+    characteristics_calibration`) et par la fiche d'un modèle Ollama (le tag « 35b-a3b » DÉCLARE
+    ses actifs)."""
+    flat = re.sub(r'[\s_]+', '-', (text or '').strip().lower())
+    flat = re.sub(r'(?<=[a-z])\.(?=\d)', '-', flat)
+    total = active = None
+    for seg in (s for s in re.split(r'[:/()\[\],-]', flat) if s):
+        m = ACTIVE_PARAMS.fullmatch(seg)
+        if m:
+            active = active if active is not None else float(m.group(1))
+            continue
+        m = TOTAL_PARAMS.fullmatch(seg)
+        if m and total is None:
+            total = float(m.group(1)) / (1000.0 if m.group(2) == 'm' else 1.0)
+    if active is not None and (total is None or active >= total):
+        active = None
+    return total, active
+
+
 def _identity(text: str):
     """
     'qwen3.6:35b' / 'qwen3-6-35b-a3b' / 'Qwen3.6 35B A3B' / 'Gemma 4 31B' / 'veo-3.1'
@@ -546,7 +577,7 @@ def _identity(text: str):
             if t is not None:
                 size = t
             elif active is None:
-                m = re.fullmatch(r'a(\d+(?:\.\d+)?)b', seg)
+                m = ACTIVE_PARAMS.fullmatch(seg)
                 active = float(m.group(1)) if m else None
         i += 1
     if not fam or not ver:

@@ -6,6 +6,8 @@ synchro. Par famille (tâche, nature, langue) : les bancs reliés, à part et si
 l'indice, et avec `--stability` la stabilité mesurée aux seuils de recouvrement demandés
 (`unified_index.stability`) ; puis l'indice SERVI au tirage (`served_index`) : les familles
 servies, les écartées avec leur raison, et l'ancrage proposé d'une famille qui n'en a pas de figé.
+`--characteristics` (2026-12-23) : le calibrage des caractéristiques — paramètres et MoE — sur les
+mêmes notes (`model_quality.characteristics_calibration`).
 Décisions : `PROSPECTION_PIPELINE.md`, « Indice unifié » ; plan : `WAMA_QUALITE §10.13` M8.
 """
 from django.core.management.base import BaseCommand
@@ -20,6 +22,10 @@ class Command(BaseCommand):
         parser.add_argument('--stability', type=int, action='append', default=[], metavar='SEUIL',
                             help='Mesurer la stabilité à ce seuil de recouvrement (répétable).')
         parser.add_argument('--repeats', type=int, default=12)
+        parser.add_argument('--characteristics', action='store_true',
+                            help="Calibrer les caractéristiques (paramètres, MoE) sur les notes "
+                                 "sourcées, échelle par échelle (`model_quality.characteristics_"
+                                 "calibration`), au lieu du relevé de l'indice.")
 
     def handle(self, *args, **opts):
         from wama.model_manager.services import unified_index as ui
@@ -27,6 +33,8 @@ class Command(BaseCommand):
         obs = ui.index_observations(cache='read', missing=missing)
         if missing:
             self.stdout.write('sources ou catégories absentes du relevé : ' + ', '.join(missing))
+        if opts['characteristics']:
+            return self._characteristics(obs, opts['task'])
         for family, rows in sorted(ui.families(obs).items(), key=lambda kv: -len(kv[1])):
             if opts['task'] and family[0] != opts['task']:
                 continue
@@ -71,3 +79,23 @@ class Command(BaseCommand):
                 rows = [o for o in obs if ui.family_label(o['family']) == label]
                 self.stdout.write("      ancrage proposé (à figer dans une version nouvelle) : "
                                   + ', '.join(ui.family_index(rows)['fit']['anchor']))
+
+    def _characteristics(self, obs, task):
+        """Le calibrage des caractéristiques (2026-12-23) : par échelle, la pente de la note sur
+        log2 des paramètres totaux, et pour un MoE le R² de chaque exposant des actifs — ce qui a
+        fixé `model_quality.MOE_ACTIVE_EXPONENT`."""
+        from wama.model_manager.services import model_quality as mq
+        rows = mq.characteristics_calibration([o for o in obs if not task or o['family'][0] == task])
+        self.stdout.write(f"Calibrage des caractéristiques sur les notes sourcées (exposant retenu "
+                          f"des actifs d'un MoE : {mq.MOE_ACTIVE_EXPONENT}) :")
+        for r in rows:
+            pct = lambda v: '—' if v is None else f'{v:.2f}'  # noqa: E731
+            line = (f"   {r['family']} | {r['scale']} : {r['models']} modèles ({r['moe']} MoE), "
+                    f"pente {r['slope']:+.3f} par doublement, R² {pct(r['r2_total'])}")
+            if r['r2']:
+                line += ' ; R² ' + ', '.join(f'k={k:g} {pct(v)}' for k, v in r['r2'].items())
+            if r['free_exponent'] is not None:
+                line += f" ; exposant libre {r['free_exponent']:+.2f}"
+            self.stdout.write(line)
+        if not rows:
+            self.stdout.write('   aucune échelle assez peuplée de modèles dont le nom publie la taille')

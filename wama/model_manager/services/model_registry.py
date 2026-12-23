@@ -3682,6 +3682,14 @@ class ModelRegistry:
                             # (un MoE 8/256 ne vaut plus ses totaux — cf. model_quality.py).
                             actifs = _params_actifs(pb, fiche.get('experts_total'),
                                                     fiche.get('experts_actifs'))
+                            # Les actifs que le TAG publie (« 35b-a3b ») passent devant le ratio
+                            # d'experts, qui ignore les couches partagées (une borne basse) —
+                            # fiche structurelle, décision de Fabien du 2026-12-23.
+                            from .benchmark_sync import name_params as _name_params
+                            _declared_active = (_name_params(model_name)[1]
+                                                if actifs and pb and actifs < pb else None)
+                            if _declared_active and _declared_active < pb:
+                                actifs = _declared_active
                             qualite = _indice_qualite(
                                 params_b=pb,
                                 context_length=fiche.get('context_length'),
@@ -3787,6 +3795,18 @@ class ModelRegistry:
                                         fiche.get('parameters'), TOP_P)} if fiche else {}),
                                     **({'params_total_b': pb} if pb else {}),
                                     **({'params_active_b': actifs} if actifs else {}),
+                                    # La FICHE STRUCTURELLE entière (2026-12-23, décision de
+                                    # Fabien : « garde la fiche structurelle ») : les experts et
+                                    # l'architecture étaient lus ici puis perdus — l'indice a priori
+                                    # ne se vérifiait plus après la découverte
+                                    # (`model_quality.structural_fiche`).
+                                    **({'params_active_declared': True}
+                                       if _declared_active and actifs == _declared_active else {}),
+                                    **({'experts_total': int(fiche['experts_total'])}
+                                       if fiche.get('experts_total') else {}),
+                                    **({'experts_active': int(fiche['experts_actifs'])}
+                                       if fiche.get('experts_actifs') else {}),
+                                    **({'architecture': fiche['arch']} if fiche.get('arch') else {}),
                                 ),
                             )
                             models_found = True

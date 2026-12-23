@@ -4025,6 +4025,37 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     Fabien : garder la fiche structurelle de chaque modèle local ; CALIBRER les caractéristiques sur
     les notes sourcées (le poids des paramètres, de la quantification, du MoE mesuré sur les modèles
     qui ont les deux) au lieu de poids posés à la main ; les sources de notes des tâches sans note.
+    **Décidé par Fabien le 2026-12-23 (suite)** : *« oui, garde la fiche structurelle et calibre sur
+    les notes sourcées […] on ne restreint pas les comparaisons des caractéristiques par variantes
+    […] On conserve donc la comparaison plus générale »*, et *« tu pourras faire entrer les nouvelles
+    sources de benchmark dans wama »*. ✅ Livré le même jour :
+    ① **la fiche structurelle** — la découverte Ollama garde ce qu'elle lisait puis perdait : experts
+    (`experts_total`, `experts_active`), architecture, et les actifs que le TAG publie (« 35b-a3b »,
+    `params_active_declared`), qui passent devant le ratio d'experts ; clés déclarées au vocabulaire
+    (`model_capabilities`, avec `params_total_b` / `params_active_b`, écrits depuis le 2026-08-19 sans
+    y figurer). Une lecture, `model_quality.structural_fiche`, qui prend aussi les paramètres relevés
+    dans les en-têtes des poids du Hub (`extra_info['weights']`) : rien n'est recopié.
+    ② **le calibrage** — `model_quality.characteristics_calibration`, relevé par
+    `manage.py unified_index --characteristics` : par ÉCHELLE (jamais deux mélangées), la note brute
+    (logit) sur log2 des paramètres que le nom publie (`benchmark_sync.name_params`). Mesuré :
+    | échelle | modèles (MoE) | R² totaux | R² √ | R² actifs |
+    |---|---|---|---|---|
+    | `arena_elo_text` | 92 (21) | 0,40 | 0,23 | 0,05 |
+    | `arena_elo_vision` | 26 (6) | 0,21 | 0,07 | 0,01 |
+    | `aa_intelligence_index_v5` | 11 (3) | 0,08 | 0,01 | 0,02 |
+    | `linagora_wer_fr_7_datasets` | 19 (2) | 0,23 | 0,21 | 0,17 |
+    **Le MoE vaut ses paramètres TOTAUX** : partout les totaux prédisent le mieux, la √ moins bien, les
+    actifs le moins bien ; l'exposant libre sort négatif (−1,4 sur l'Arena texte), la génération récente
+    des MoE s'y mêlant — d'où zéro et non un bonus. `MOE_ACTIVE_EXPONENT = 0` révise la √ du 2026-08-19
+    (son cas, qwen3.6:35b contre qwen3.8, est classé par les notes sourcées). Mesuré avant : un seul MoE
+    local (`ollama:qwen4:latest`, a priori 44,17 → 69,18 à la prochaine synchro), considéré par 24
+    tirages, tous classés plus haut (indice unifié 22, mesure WAMA 2) — **aucun tirage ne change**.
+    Les paramètres, eux, prédisent FAIBLEMENT la note dans une échelle (R² de 0 à 0,46, pente positive
+    partout sauf AMI-Cleaned) : un signal réel mais faible, ce qui fonde « la taille en dernier recours,
+    arbitrée par le curseur ». ⏳ la quantification et le contexte ne se calibrent pas sur ces notes (les
+    bancs notent le modèle d'origine, sans contexte publié) : leurs poids restent déclarés. ⏳ les
+    sources de bancs des tâches sans note (③ de la proposition) : recherche des fichiers lisibles par
+    machine en cours, à faire entrer par `benchmark_sync`.
     ⚠ **Écart de session retiré le soir
     même** : `0f9c4327f` avait remplacé l'entrée par une MARQUE que la nuit plaçait en tête
     (`request_measure`, `entry_order`) — une variante de la décision du 19/12, relevée par Fabien

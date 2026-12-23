@@ -51,6 +51,48 @@ class TheSyncKeepsThePrecisionTest(TestCase):
         self.assertEqual('Q6_K', row.quantization)
         self.assertEqual('', AIModel(model_key='y').quantization, 'nothing said, nothing shown')
 
+    def _discover(self, listing, fiche):
+        from unittest import mock
+        from wama.model_manager.services import model_registry as mr
+        registry = mr.ModelRegistry()
+        saved = dict(registry._models)
+        registry._models.clear()
+        try:
+            with mock.patch.object(mr.subprocess, 'run',
+                                   return_value=mock.Mock(returncode=0, stdout=listing)), \
+                    mock.patch.object(mr.ModelRegistry, '_ollama_charges', return_value={}), \
+                    mock.patch.object(mr.ModelRegistry, '_ollama_capacites', return_value={}), \
+                    mock.patch.object(mr.ModelRegistry, '_ollama_fiche', return_value=fiche):
+                registry._discover_ollama_models()
+            return dict(registry._models)
+        finally:
+            registry._models.clear()
+            registry._models.update(saved)
+
+    def test_the_structural_fiche_read_by_the_sync_is_kept_on_the_row(self):
+        """2026-12-23 (Fabien: « garde la fiche structurelle »): the experts and the architecture
+        were read here, used once for the a-priori index, then lost. The actives the TAG publishes
+        (« 35b-a3b ») pass before the expert ratio, which ignores the shared layers."""
+        from wama.model_manager.services.model_quality import structural_fiche
+        listing = ("NAME              ID              SIZE      MODIFIED\n"
+                   "qwen3.6:35b-a3b   123456789abc    22 GB     1 day ago\n"
+                   "qwen3.6:latest    223456789abc    22 GB     1 day ago\n")
+        fiche = {'params_b': '36.0B', 'quantization': 'Q4_K_M', 'context_length': 262144,
+                 'experts_total': 256, 'experts_actifs': 8, 'arch': 'qwen3moe'}
+        found = self._discover(listing, fiche)
+        tagged = structural_fiche(AIModel(capabilities=found['ollama:qwen3.6:35b-a3b'].capabilities,
+                                          extra_info=found['ollama:qwen3.6:35b-a3b'].extra_info))
+        self.assertEqual({'params_total_b': 36.0, 'params_active_b': 3.0, 'params_active_declared': True,
+                          'experts_total': 256, 'experts_active': 8, 'architecture': 'qwen3moe',
+                          'context_length': 262144, 'quantization': 'Q4_K_M', 'source': 'ollama'},
+                         tagged)
+        # Counter-check: a tag that publishes no actives keeps the ratio estimate, said as such.
+        latest = found['ollama:qwen3.6:latest'].capabilities
+        self.assertEqual((1.12, None), (latest['params_active_b'], latest.get('params_active_declared')))
+        # The MoE is credited with its TOTALS on the quality axis (`MOE_ACTIVE_EXPONENT`).
+        self.assertEqual(found['ollama:qwen3.6:latest'].quality_index,
+                         found['ollama:qwen3.6:35b-a3b'].quality_index)
+
 
 class OllamaLanguagesTest(SimpleTestCase):
     """2026-12-22 (Fabien: « chaque card de modèle qui accepte des langues en a la connaissance »):

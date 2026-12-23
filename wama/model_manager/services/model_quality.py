@@ -42,6 +42,21 @@ RÉVISION 2026-08-19 (décision Fabien) — les paramètres ACTIFS entrent dans 
   (8/256), l'√ pénalise peut-être trop — c'est toujours de l'a priori, et la contrainte d'en
   tête reste entière : une mesure (interne, ou benchmark tiers confronté) devra PRIMER.
   Les actifs restent AUSSI exposés séparément (`params_active_b`) comme axe de COÛT.
+
+RÉVISION 2026-12-23 (décision de Fabien : « garde la fiche structurelle et calibre sur les notes
+  sourcées » ; sa question : « faut-il vraiment pénaliser les MoE ? ») — LA MESURE A TRANCHÉ, un MoE
+  vaut ses paramètres TOTAUX sur l'axe qualité. Calibrage (`characteristics_calibration`) sur les
+  notes brutes des bancs tiers dont les modèles publient leur taille au nom, une échelle à la fois :
+      arena_elo_text      92 modèles (21 MoE)   R² totaux 0,39 · √ 0,22 · actifs 0,04
+      arena_elo_vision    26 modèles (6 MoE)    R² totaux 0,21 · √ 0,07 · actifs 0,01
+      indice unifié LLM   12 modèles (4 MoE)    corrélation totaux 0,26 · √ −0,02 · actifs −0,27
+  Sur les trois, créditer les totaux prédit le mieux, la √ moins bien, les actifs le moins bien ;
+  l'exposant laissé libre sort même NÉGATIF (un MoE fait mieux que ses totaux ne le prédisent — la
+  génération récente des MoE s'y mêle, d'où le choix de zéro et non d'un bonus). Le cas du 2026-08-19
+  (qwen3.6:35b au-dessus de qwen3.8) se tranche désormais par les notes sourcées, qui classent les
+  LLM avant l'a priori (mesuré le 2026-12-23 : aucun tirage ne change, les 24 qui considèrent le seul
+  MoE local se classent à l'indice unifié ou à la mesure WAMA). L'exposant vit dans
+  `MOE_ACTIVE_EXPONENT` ; `manage.py unified_index --characteristics` le remesure.
 """
 from __future__ import annotations
 
@@ -58,6 +73,12 @@ QUANT_PENALTY = {
 
 #: Contexte de référence (tokens) au-delà duquel on accorde un bonus logarithmique.
 REFERENCE_CONTEXT = 8192
+
+#: L'exposant des paramètres ACTIFS dans l'équivalent dense d'un MoE : totaux^(1−k) × actifs^k.
+#: 0 = le MoE vaut ses totaux, 0,5 = la √ de la révision du 2026-08-19, 1 = ses actifs. MESURÉ le
+#: 2026-12-23 par `characteristics_calibration` : 0 prédit le mieux sur toutes les échelles qui
+#: comptent assez de MoE (en-tête, révision du 2026-12-23).
+MOE_ACTIVE_EXPONENT = 0.0
 
 
 def _quant_level(label: str) -> str:
@@ -81,8 +102,10 @@ def apriori_quality_index(*, params_b: float | None, context_length: int | None 
     Indice a priori, croissant avec la capacité. None si le signal principal manque.
 
     Composition (chaque terme est borné pour qu'aucun ne domine seul) :
-      • paramètres EFFECTIFS, en log2 — √(totaux × actifs) pour un MoE (révision 2026-08-19,
-        cf. en-tête), les totaux seuls pour un dense ; un 70B n'est pas 9× meilleur qu'un 8B ;
+      • paramètres EFFECTIFS, en log2 — totaux^(1−k) × actifs^k pour un MoE, k =
+        `MOE_ACTIVE_EXPONENT` (mesuré : 0, le MoE vaut ses totaux — révision du 2026-12-23, la √
+        de celle du 2026-08-19 prédisait moins bien), les totaux seuls pour un dense ; un 70B
+        n'est pas 9× meilleur qu'un 8B ;
       • fenêtre de contexte, en log2 du rapport à la référence ;
       • quantification, en pénalité additive.
 
@@ -95,7 +118,7 @@ def apriori_quality_index(*, params_b: float | None, context_length: int | None 
         return None
     effective = params_b
     if params_active_b and 0 < params_active_b < params_b:
-        effective = math.sqrt(params_b * params_active_b)
+        effective = params_b ** (1.0 - MOE_ACTIVE_EXPONENT) * params_active_b ** MOE_ACTIVE_EXPONENT
     score = 10.0 * math.log2(effective)
     if context_length and context_length > REFERENCE_CONTEXT:
         score += 2.0 * math.log2(context_length / REFERENCE_CONTEXT)
@@ -289,3 +312,106 @@ def active_params_b(params_b: float | None, total_experts, active_experts) -> fl
     if total <= 0 or active <= 0 or active >= total:
         return params_b
     return round(params_b * (active / total), 2)
+
+
+# ── LA FICHE STRUCTURELLE (2026-12-23, décision de Fabien : « garde la fiche structurelle ») ──────
+# Ce que WAMA sait de la STRUCTURE d'un modèle local, d'où qu'il le tienne — une lecture, deux
+# magasins déjà tenus par la découverte : la fiche d'Ollama (`/api/show`, écrite dans `capabilities`
+# par `model_registry`) et le relevé des en-têtes des poids du Hub (`extra_info['weights']
+# ['precision'][rôle]['params']`, `model_sync`). Rien n'est recopié : la fiche se LIT.
+
+#: Les clés structurelles de `capabilities` (déclarées au vocabulaire, `model_capabilities`).
+STRUCTURAL_CAPABILITIES = ('params_total_b', 'params_active_b', 'params_active_declared',
+                           'experts_total', 'experts_active', 'architecture', 'context_length')
+
+
+def structural_fiche(model) -> dict:
+    """La fiche structurelle d'un modèle : `{params_total_b, params_active_b, experts_total,
+    experts_active, architecture, context_length, quantization, source}`, les seules clés connues ;
+    `{}` quand rien n'est relevé. `source` dit d'où viennent les paramètres : `ollama` (sa fiche) ou
+    `weights` (les en-têtes des poids, somme des composants). `params_active_declared` : les actifs
+    sont ceux que le tag publie (« 35b-a3b ») ; absent, ils sont estimés par le ratio d'experts
+    (`active_params_b`, une borne basse)."""
+    caps = getattr(model, 'capabilities', None) or {}
+    info = getattr(model, 'extra_info', None) or {}
+    fiche = {k: caps[k] for k in STRUCTURAL_CAPABILITIES if caps.get(k) not in (None, '', 0)}
+    if fiche.get('params_total_b'):
+        fiche['source'] = 'ollama'
+    else:
+        roles = ((info.get('weights') or {}).get('precision') or {}).values()
+        total = sum(float((e or {}).get('params') or 0) for e in roles)
+        if total:
+            fiche['params_total_b'] = round(total / 1e9, 3)
+            fiche['source'] = 'weights'
+    if info.get('quantization'):
+        fiche['quantization'] = info['quantization']
+    return fiche
+
+
+# ── LE CALIBRAGE DES CARACTÉRISTIQUES (2026-12-23, même décision : « calibre sur les notes
+# sourcées ») — ce que valent vraiment les paramètres et le MoE, MESURÉ sur les notes tierces au
+# lieu d'être posé à la main. Une échelle à la fois (jamais deux mélangées), sur les notes brutes
+# ramenées au logit (`unified_index.index_observations`), des modèles dont le nom publie la taille
+# (`benchmark_sync.name_params`). Lu par `manage.py unified_index --characteristics` ; c'est lui qui a
+# fixé `MOE_ACTIVE_EXPONENT`.
+
+#: Le moins de modèles d'une échelle pour mesurer la pente des paramètres, et de MoE pour l'exposant.
+CALIBRATION_MIN_MODELS = 6
+CALIBRATION_MIN_MOE = 4
+#: Les exposants comparés (totaux, √, actifs) et la grille de l'exposant laissé libre.
+CALIBRATION_EXPONENTS = (0.0, 0.5, 1.0)
+_FREE_EXPONENT_GRID = tuple(round(-3.0 + 0.05 * i, 2) for i in range(101))
+
+
+def _sized_points(rows) -> list:
+    """`[(y, totaux, actifs|None)]` d'une échelle, une fois par modèle, ceux dont le nom publie la
+    taille."""
+    from .benchmark_sync import name_params
+    points, seen = [], set()
+    for o in rows:
+        if o['key'] in seen:
+            continue
+        total, active = name_params(o.get('name') or '')
+        if not total:
+            total, active = name_params(o['key'].split(':', 1)[-1])
+        if total:
+            seen.add(o['key'])
+            points.append((float(o['y']), total, active))
+    return points
+
+
+def _fit_exponent(points, k: float):
+    """`(pente, R²)` de la note sur log2 de l'équivalent dense totaux^(1−k) × actifs^k ; R² None
+    sans variation."""
+    from .unified_index import _line
+    xs = [math.log2(t) + k * math.log2((a or t) / t) for _y, t, a in points]
+    slope, _intercept, r = _line(xs, [p[0] for p in points])
+    return slope, (None if r is None else r * r)
+
+
+def characteristics_calibration(obs) -> list:
+    """Par (famille, échelle) assez peuplée : `{family, scale, models, moe, slope, r2: {k: R²},
+    free_exponent}` — la pente de la note sur log2 des paramètres totaux, le R² de chaque exposant
+    de `CALIBRATION_EXPONENTS`, et l'exposant qui maximise le R² (`free_exponent`, None sans assez
+    de MoE). Une échelle sans assez de modèles dimensionnés n'est pas rendue."""
+    from .unified_index import family_label
+    by_scale: dict = {}
+    for o in obs:
+        by_scale.setdefault((family_label(o['family']), o['scale']), []).append(o)
+    out = []
+    for (family, scale), rows in sorted(by_scale.items()):
+        points = _sized_points(rows)
+        if len(points) < CALIBRATION_MIN_MODELS:
+            continue
+        moe = sum(1 for p in points if p[2])
+        slope, _r2 = _fit_exponent(points, 0.0)
+        r2 = {k: _fit_exponent(points, k)[1] for k in CALIBRATION_EXPONENTS} if moe else {}
+        free = None
+        if moe >= CALIBRATION_MIN_MOE:
+            # Une pente négative (« plus gros = pire ») n'est pas un ajustement : écartée.
+            scored = [(r, k) for k in _FREE_EXPONENT_GRID
+                      for s, r in [_fit_exponent(points, k)] if r is not None and s > 0]
+            free = max(scored)[1] if scored else None
+        out.append({'family': family, 'scale': scale, 'models': len(points), 'moe': moe,
+                    'slope': slope, 'r2_total': _r2, 'r2': r2, 'free_exponent': free})
+    return out

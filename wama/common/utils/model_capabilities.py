@@ -90,6 +90,16 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     "tasks":               "list[str] — tous les métiers exercés (`task` = le principal)",
     "languages":           "list[str] — codes ISO gérés ; ['*'] = agnostique/toutes langues",
     "context_length":      "int — fenêtre de contexte (llm/vlm)",
+    #: La FICHE STRUCTURELLE d'un modèle (2026-12-23, décision de Fabien : « garde la fiche
+    #: structurelle ») — écrite par la découverte Ollama (`model_registry`, fiche `/api/show`), lue
+    #: par `model_quality.structural_fiche` (qui y ajoute les paramètres relevés dans les en-têtes des
+    #: poids du Hub). `params_*_b` étaient écrits depuis le 2026-08-19 sans figurer ici.
+    "params_total_b":      "float — paramètres totaux, en milliards (axe QUALITÉ de l'a priori)",
+    "params_active_b":     "float — paramètres actifs par jeton d'un MoE, en milliards (axe COÛT)",
+    "params_active_declared": "bool — actifs publiés par le tag (« 35b-a3b ») ; absent = estimés par le ratio d'experts",
+    "experts_total":       "int — nombre d'experts d'un MoE",
+    "experts_active":      "int — experts routés par jeton d'un MoE",
+    "architecture":        "str — architecture déclarée par les poids (`general.architecture` d'un GGUF)",
     # Capacités d'un LLM/VLM — un ENSEMBLE, pas une tâche unique (cf. models.py §ModelTask :
     # « qwen3.6:35b rend [completion, vision, tools, thinking] ; `tools`/`thinking` n'ont aucun
     # équivalent HF »). Écrites par la découverte Ollama (`_capacites_canoniques`) et lues par
