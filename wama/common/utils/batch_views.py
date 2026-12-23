@@ -1257,6 +1257,16 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
     @require_POST
     def batch_delete(request, pk):
         b = _batch(request, pk)
+        # Un lot PARTAGÉ ne part pas (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) : son
+        # propriétaire s'en dessaisit, lot et cards ensemble (`card_transfer.relinquish_lot`).
+        from wama.common.services.card_transfer import relinquish_lot
+        from wama.common.services.sharing import RefusDePartage
+        try:
+            relinquished = relinquish_lot(b, work_model)
+        except RefusDePartage as refusal:
+            return JsonResponse({'error': str(refusal)}, status=409)
+        if relinquished is not None:
+            return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk, **relinquished})
         # Sa référence de réglages, son nom et ce qu'il laissait de côté partent avec lui
         # (`BatchMixin.delete`, quel que soit le déclencheur).
         # Chaque élément par LE geste de retrait (`item_views.discard_element`, 2026-10-29) —

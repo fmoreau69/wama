@@ -757,6 +757,42 @@ class TransferringACardTest(TestCase):
         self.assertFalse(self._transfer(surface, mine.pk, account.username).json()['transferred'],
                          'on ne se transfère pas sa propre card')
 
+    def test_deleting_a_shared_card_relinquishes_it_in_every_app(self):
+        """SE DESSAISIR (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) — sur CHAQUE app, par sa
+        route de suppression : une card partagée ne part pas, elle quitte la file de son
+        propriétaire et sa propriété est proposée à qui l'a reçue ; la réponse le dit. Puis
+        l'héritier l'accepte par la route commune, et elle est à lui, partage de l'autre gardé."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.batch_common import batch_model_for
+        heir = User.objects.create_user('relinquish_heir', password='x')
+        other = User.objects.create_user('relinquish_other', password='x')
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                lot, (card,) = _lot_de(model, account, 1)
+                share_with_person(account, card, model, heir, 'collaborate', surface=surface)
+                share_with_person(account, card, model, other, 'read', surface=surface)
+                r = self.client.post(reverse(route, args=[card.pk]), data='{}',
+                                     content_type='application/json')
+                self.assertEqual(200, r.status_code, r.content[:300])
+                self.assertEqual((True, ['relinquish_heir']),
+                                 (r.json().get('relinquished'), r.json().get('heirs')), r.content[:300])
+                self.assertTrue(model.objects.filter(pk=card.pk).exists(), 'nothing is removed')
+                lot_model = batch_model_for(model)
+                self.assertFalse(lot_model.objects.visible_to(account).filter(pk=lot.pk).exists(),
+                                 "it left its owner's queue")
+                offer = ObjectGrant.objects.get(object_type=lot._meta.label, object_id=lot.pk,
+                                                level=ObjectGrant.LEVEL_OWN,
+                                                state=ObjectGrant.STATE_OFFERED)
+                self.client.force_login(heir)
+                answer = self.client.post(reverse('common:access_request_answer', args=[offer.pk]),
+                                          {'accept': '1'})
+                self.assertTrue(answer.json().get('done'), answer.content[:300])
+                card.refresh_from_db()
+                self.assertEqual(heir.pk, card.user_id)
+                self.assertTrue(model.objects.visible_to(other).filter(pk=card.pk).exists(),
+                                'the other share is kept')   # le compte suivant : `_fleet`
+
     def test_a_card_carrying_a_person_asks_for_consent(self):
         from wama.common.services.card_transfer import TransferConsentRequired, transfer_card
         from wama.media_library.models import UserAsset

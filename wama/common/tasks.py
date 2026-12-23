@@ -350,6 +350,18 @@ def forget_orphan_process_runs_task(dry_run=False):
     return summary
 
 
+@shared_task(name='common.share_answer_deadlines')
+def share_answer_deadlines_task():
+    """Chaque nuit : les propositions de REPRISE d'un élément dont le propriétaire se dessaisit,
+    relancées une fois, puis passées au suivant faute de réponse (`card_transfer.answer_deadlines`,
+    2026-12-23 — délais de la page « Seuils et limites »)."""
+    from wama.common.services.card_transfer import answer_deadlines
+    summary = answer_deadlines()
+    if any(summary.values()):
+        logger.info("[partage] délais des reprises : %s", summary)
+    return summary
+
+
 @shared_task(name='common.sync_docs_corpus')
 def sync_docs_corpus_task(dry_run=False):
     """Projection nocturne de la doc DÉCLARÉE vers le corpus système de l'assistant

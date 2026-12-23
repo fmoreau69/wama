@@ -1403,6 +1403,18 @@ class VerbesDeCycleTest(TestCase):
         self.assertNotIn('error', out)
         self.assertFalse(ImageGeneration.objects.filter(pk=item.pk).exists())
 
+    def test_a_shared_item_is_relinquished_and_the_tool_says_so(self):
+        """Un élément PARTAGÉ ne part pas (2026-12-23, marche M1) : l'outil rend ce que dit la vue —
+        `relinquished`, l'héritier, le message —, jamais « supprimé »."""
+        from wama.common.services.sharing import share_with_person
+        from wama.imager.models import ImageGeneration
+        item = _item(self.moi)
+        share_with_person(self.moi, item, ImageGeneration, self.autre, surface='imager')
+        out = T.delete_item(self.moi, 'imager', item.pk)
+        self.assertEqual((False, True, [self.autre.username]),
+                         (out.get('deleted'), out.get('relinquished'), out.get('heirs')), out)
+        self.assertTrue(ImageGeneration.objects.filter(pk=item.pk).exists())
+
     def test_duplique_le_MIEN_et_rend_un_nouvel_element(self):
         from wama.imager.models import ImageGeneration
         item = _item(self.moi, 'à dupliquer')

@@ -717,6 +717,8 @@ def scope_branches(user, owner_field='user', model=None) -> dict:
     branches = {'public': Q(visibility=ScopedVisibility.VIS_PUBLIC)}
     if getattr(user, 'is_authenticated', False):
         branches['owner'] = Q(**{owner_field: user})
+        if model is not None:     # ce dont il se dessaisit n'est plus à lui (`relinquished_ids`)
+            branches['owner'] &= ~Q(pk__in=ObjectGrant.relinquished_ids(user, model))
         ids = user_scope_org_ids(user)
         if ids:
             branches['unit'] = Q(visibility=ScopedVisibility.VIS_UNIT,
@@ -978,6 +980,16 @@ class ObjectGrant(models.Model):
                                       level__in=cls.VISIBLE_LEVELS)
                 .values('object_id'))
 
+    @classmethod
+    def relinquished_ids(cls, user, model):
+        """Les pk des `model` dont `user` se DESSAISIT (2026-12-23, marche M1 de
+        `WAMA_COLLABORATION §4.8`) : une proposition de PROPRIÉTÉ qu'il a faite attend la réponse
+        d'un héritier (`card_transfer.relinquish`). Supprimer un élément partagé ne retire que SON
+        accès : la branche du propriétaire de `scoped_visible_q` les écarte, jusqu'à ce qu'un
+        héritier le reprenne — ou que personne ne le reprenne, et il lui revient."""
+        return cls.objects.filter(object_type=model._meta.label, granted_by=user, offered=True,
+                                  level=cls.LEVEL_OWN, state=cls.STATE_OFFERED).values('object_id')
+
 
 class ReleasedFile(models.Model):
     """Un fichier que plus aucune card n'appelle — GARDÉ, l'utilisateur prévenu (2026-09-30).
@@ -1080,9 +1092,11 @@ class ScopedQuerySet(models.QuerySet):
         Le partage est en LECTURE SEULE par construction : les vues mutantes (start, delete,
         enregistrement des paramètres) passent par ici, les vues de liste par `visible_to`.
         L'écriture sur objet partagé viendra avec `ObjectGrant` (PROFILES_PERMISSIONS §7.3) ;
-        d'ici là, aucune vue ne peut accorder l'écriture par inadvertance.
+        d'ici là, aucune vue ne peut accorder l'écriture par inadvertance. Ce dont il se DESSAISIT
+        n'en est plus (`ObjectGrant.relinquished_ids`, 2026-12-23).
         """
-        return self.filter(**{owner_field or owner_field_of(self.model): user})
+        return (self.filter(**{owner_field or owner_field_of(self.model): user})
+                .exclude(pk__in=ObjectGrant.relinquished_ids(user, self.model)))
 
 
 class ScopedManager(models.Manager.from_queryset(ScopedQuerySet)):

@@ -1191,13 +1191,21 @@ def _test_session_key(app: str | None = None):
             set_landing_tab(account, 'queue')
     except Exception:
         pass
-    SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
-    s = SessionStore()
-    s['_auth_user_id'] = str(u.pk)
+    return open_session(u).session_key
+
+
+def open_session(user):
+    """Une session ouverte pour `user` (un compte de test déclaré) — sa `session_key` se pose en
+    cookie, `delete()` la referme. LA fabrique des sessions du harnais : le compte de test, le
+    niveau administrateur prêté (`ui_smoke_accounts._admin_session`), et un geste à DEUX comptes
+    (`ui_smoke_matching.check_relinquish_shared_card`)."""
+    from importlib import import_module
+    s = import_module(settings.SESSION_ENGINE).SessionStore()
+    s['_auth_user_id'] = str(user.pk)
     s['_auth_user_backend'] = 'django.contrib.auth.backends.ModelBackend'
-    s['_auth_user_hash'] = u.get_session_auth_hash()
+    s['_auth_user_hash'] = user.get_session_auth_hash()
     s.create()
-    return s.session_key
+    return s
 
 
 def _add_after_deposit(page, field) -> bool:

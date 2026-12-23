@@ -1102,6 +1102,13 @@ if ENABLE_CELERY:
             'schedule': crontab(hour=1, minute=50),
             'options': {'queue': 'default'},  # requêtes en base, aucun modèle
         },
+        # Reprise d'un élément dont le propriétaire se dessaisit (2026-12-23) : relance, puis la
+        # personne suivante faute de réponse — `card_transfer.answer_deadlines`.
+        'share-answer-deadlines': {
+            'task': 'common.share_answer_deadlines',
+            'schedule': crontab(hour=1, minute=52),
+            'options': {'queue': 'default'},  # requêtes en base, aucun modèle
+        },
         # Corpus système de l'assistant : la doc déclarée, reprojetée chaque nuit (lecture de
         # fichiers, aucun modèle — `common/memory/docs_corpus.py`).
         'docs-corpus-sync': {
@@ -1225,6 +1232,10 @@ if ENABLE_CELERY:
     WAMA_TASK_ETA_PERCENT = int(os.environ.get('WAMA_TASK_ETA_PERCENT', '400') or 0)
     WAMA_TASK_FLOOR_MINUTES = int(os.environ.get('WAMA_TASK_FLOOR_MINUTES', '15') or 1)
     WAMA_TASK_FALLBACK_MINUTES = int(os.environ.get('WAMA_TASK_FALLBACK_MINUTES', '60') or 1)
+    # Délai de réponse à une proposition de partage et sa relance (2026-12-23, décision de Fabien ;
+    # `accounts/limits.py` `share_answer_days` / `share_reminder_days`) : 30 jours, relance à 15.
+    WAMA_SHARE_ANSWER_DAYS = int(os.environ.get('WAMA_SHARE_ANSWER_DAYS', '30') or 30)
+    WAMA_SHARE_REMINDER_DAYS = int(os.environ.get('WAMA_SHARE_REMINDER_DAYS', '15') or 15)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

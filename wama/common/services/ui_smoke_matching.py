@@ -545,6 +545,104 @@ def check_share_consent(nature: str = 'voice'):
     return _bilan(verdicts)
 
 
+def check_relinquish_shared_card():
+    """SE DESSAISIR d'une card partagée (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`).
+    (ok, detail)
+
+    Le geste RÉEL, à deux comptes de test déclarés : le propriétaire clique 🗑 sur une card qu'il a
+    partagée — elle quitte SA file, la page dit qu'il s'en dessaisit, rien n'est retiré ; celui
+    qui l'a reçue ouvre la proposition (la page de la notification) et clique « Accepter » — la
+    card est à lui. Contre-épreuve : une card NON partagée du même propriétaire part vraiment.
+    """
+    from playwright.sync_api import sync_playwright
+    from wama.common.models import ObjectGrant
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user, get_test_user
+    from wama.common.services.sharing import share_with_person
+    from wama.converter.models import ConversionBatch, ConversionJob
+
+    from .ui_smoke import DEL_SEL, _in_plain_thread, accept_dialogs, open_session
+
+    owner, heir = get_test_user(), get_test_dev_user()
+    if owner is None or heir is None or owner.pk == heir.pk:
+        raise SkipScenario('il faut deux comptes de test distincts')
+    cards = []
+    for name in ('wama_probe_relinquish.png', 'wama_probe_plain.png'):
+        lot = ConversionBatch.objects.create(user=owner, total=1)
+        cards.append(ConversionJob.objects.create(user=owner, batch=lot, input_filename=name))
+    shared, plain = cards
+    share_with_person(owner, shared, ConversionJob, heir, 'read', surface='converter')
+    sessions = [open_session(owner), open_session(heir)]
+    verdicts = []
+
+    def offer_of(card):
+        """L'offre de reprise posée sur le lot de la card — None si la card est partie."""
+        job = ConversionJob.objects.filter(pk=card.pk).select_related('batch').first()
+        if job is None or job.batch is None:
+            return None
+        return ObjectGrant.objects.filter(object_type=job.batch._meta.label, object_id=job.batch.pk,
+                                          level=ObjectGrant.LEVEL_OWN, beneficiary=heir).first()
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                ctx.add_cookies(_cookie(sessions[0].session_key))
+                page = ctx.new_page()
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                accept_dialogs(page, delete_files=False)
+                # Pas `networkidle` : la file interroge sa progression sans fin.
+                page.goto(BASE_URL + '/converter/', wait_until='domcontentloaded')
+                page.wait_for_selector(f'.wama-card[data-id="{plain.pk}"]', state='attached',
+                                       timeout=30000)
+                for card in (shared, plain):
+                    gone = (f"!document.querySelector('.wama-card[data-id=\"{card.pk}\"]')")
+                    page.locator(f'.wama-card[data-id="{card.pk}"] :is({DEL_SEL})').first.click(
+                        timeout=15000)
+                    page.wait_for_function(f'() => {gone}', timeout=30000)
+                    if card is shared:     # le toast se lit avant qu'il ne s'efface
+                        toast = page.locator('.wama-toast').all_inner_texts()
+                        verdicts.append((any('dessaisi' in t for t in toast),
+                                         f'la page dit le dessaisissement ({toast[:1]})'))
+                verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
+                offer = _in_plain_thread(offer_of, shared)
+                verdicts.append((offer is not None and offer.state == ObjectGrant.STATE_OFFERED,
+                                 'la reprise est proposée à qui l’a reçue'))
+                if offer is not None:
+                    heir_ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    heir_ctx.add_cookies(_cookie(sessions[1].session_key))
+                    heir_page = heir_ctx.new_page()
+                    heir_page.on('pageerror', lambda e: errors.append(str(e)))
+                    heir_page.goto(BASE_URL + f'/common/requests/{offer.pk}/',
+                                   wait_until='domcontentloaded')
+                    with heir_page.expect_navigation(timeout=15000):
+                        heir_page.click('[data-request-answer="1"]')
+                    verdicts.append((not errors, f'erreurs JS (héritier) : {errors[:1]}'))
+            finally:
+                browser.close()
+        kept = _in_plain_thread(lambda: ConversionJob.objects.filter(pk=shared.pk)
+                                .values_list('user_id', flat=True).first())
+        verdicts.append((kept == heir.pk, f'acceptée : la card est à l’héritier ({kept})'))
+        left = _in_plain_thread(lambda: ConversionJob.objects.filter(pk=plain.pk).exists())
+        verdicts.append((not left, 'contre-épreuve : une card non partagée part vraiment'))
+    finally:
+        def cleanup():
+            # Les témoins du geste, et leurs lignes de partage — celles de CES deux objets seuls.
+            for card in cards:
+                job = ConversionJob.objects.filter(pk=card.pk).first()
+                lot = job.batch if job is not None else None
+                for obj in (job, lot):
+                    if obj is not None:
+                        ObjectGrant.objects.filter(object_type=obj._meta.label,
+                                                   object_id=obj.pk).delete()
+                        type(obj).objects.filter(pk=obj.pk).delete()
+            for s in sessions:
+                s.delete()
+        _in_plain_thread(cleanup)
+    return _bilan(verdicts)
+
+
 def check_library_filter_bar():
     """La BARRE COMMUNE de la médiathèque (2026-10-01, demande de Fabien) : recherche, origine,
     filtres d'attributs de l'onglet, tri — en mode `remote`, la page recharge sa grille. (ok, detail)
@@ -628,6 +726,10 @@ def register_voice_library_scenarios():
     register(id='media_library.share_consent', app='media_library', stage='ui',
              description='partager une voix demande le consentement ; le retrait non ; tout est tracé',
              run=lambda ctx: check_share_consent('voice'), timeout_s=180)
+    register(id='converter.relinquish_shared_card', app='converter', stage='ui',
+             description='supprimer une card partagée : son propriétaire s’en dessaisit, celui qui '
+                         'l’a reçue accepte de la reprendre ; une card non partagée part',
+             run=lambda ctx: check_relinquish_shared_card(), timeout_s=180)
     register(id='media_library.filter_bar', app='media_library', stage='ui',
              description='la barre commune de la médiathèque : origine, filtres de l’onglet, tri, '
                          'recherche, compteur — la grille se recharge',

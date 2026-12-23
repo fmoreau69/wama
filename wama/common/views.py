@@ -2836,11 +2836,17 @@ def access_request_page(request, pk: int):
         decider = grant.beneficiary_id == request.user.pk
         if not (decider or grant.granted_by_id == request.user.pk):
             raise Http404
+        from django.conf import settings
+
+        from wama.accounts import limits
         from wama.common.services.sharing import _family_label
         return render(request, 'common/access_request.html', {
             'grant': grant, 'is_owner': decider, 'offer': True,
             'element_label': _label(obj) if obj is not None else '(élément supprimé)',
             'element_app': _family_label(obj) if obj is not None else '',
+            # Le délai d'une reprise (2026-12-23, `card_transfer.answer_deadlines`).
+            'answer_days': (limits.general_rule(limits.SHARE_ANSWER_DAYS)
+                            or settings.WAMA_SHARE_ANSWER_DAYS),
             'volet': VOLET_AUCUN,
         })
     is_owner = obj is not None and getattr(obj, 'user_id', None) == request.user.pk

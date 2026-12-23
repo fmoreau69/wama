@@ -63,6 +63,7 @@ TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval
 DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
 TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
+SHARE_ANSWER_DAYS, SHARE_REMINDER_DAYS = 'share_answer_days', 'share_reminder_days'
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,19 @@ LIMITS = {limit.key: limit for limit in (
           "Une étape dont la durée n'a encore jamais été mesurée (premier passage d'un modèle) est "
           "jugée bloquée au-delà de ce temps de travail — un chargement jamais mesuré aussi.",
           setting='WAMA_TASK_FALLBACK_MINUTES', erases=False, minimum=1, maximum=7 * 24 * 60,
+          instance=True),
+    # 2026-12-23, décision de Fabien (`WAMA_COLLABORATION §4.8`, règle 3) : le délai de réponse à
+    # une proposition qui ne se tranche pas d'elle-même — reprendre un élément dont le propriétaire
+    # se dessaisit (`card_transfer.answer_deadlines`). 30 jours et une relance à 15 : le mois que le
+    # RGPD donne pour répondre à une demande (art. 12.3). Jamais « le silence vaut accord ».
+    Limit(SHARE_ANSWER_DAYS, "Partage : délai de réponse à une proposition", 'jours',
+          "Une proposition qui attend sa réponse — reprendre un élément partagé dont le propriétaire "
+          "se dessaisit — passe à la personne suivante au-delà de ce délai ; le silence ne vaut "
+          "jamais accord.", setting='WAMA_SHARE_ANSWER_DAYS', erases=False, minimum=1,
+          maximum=365, instance=True),
+    Limit(SHARE_REMINDER_DAYS, "Partage : relance d'une proposition sans réponse", 'jours',
+          "Après ce délai, la personne qui n'a pas encore répondu est relancée, une fois.",
+          setting='WAMA_SHARE_REMINDER_DAYS', erases=False, minimum=1, maximum=365,
           instance=True),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.

@@ -49,6 +49,9 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       <dt>Proposé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}</dd>
       <dt>À</dt><dd>{{ grant.beneficiary.get_full_name|default:grant.beneficiary.username }}</dd>
       <dt>Ce qui est proposé</dt><dd>{{ grant.get_level_display }} — « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}</dd>
+      {% if grant.level == 'own' %}{# La REPRISE d'un élément dont le propriétaire se dessaisit (2026-12-23, `card_transfer.relinquish`). #}
+      <dt>Pourquoi</dt><dd>Son propriétaire s'en dessaisit : il reste chez ceux qui l'ont reçu. En l'acceptant, vous en devenez propriétaire — ses fichiers vous suivent, ses autres partages restent. Refusée, ou sans réponse sous {{ answer_days }} jours, la proposition passe à la personne suivante.</dd>
+      {% endif %}
       <dt>Le</dt><dd>{{ grant.created_at|date:"d/m/Y H:i" }}</dd>
       <dt>État</dt><dd data-request-state>{{ grant.get_state_display }}{% if grant.answered_at %} le {{ grant.answered_at|date:"d/m/Y H:i" }}{% endif %}</dd>
     </dl>

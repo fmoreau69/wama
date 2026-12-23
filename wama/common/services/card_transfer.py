@@ -4,8 +4,9 @@ Décision de Fabien (`WAMA_COLLABORATION §3bis`, cadre du 2026-09-28 : « celui
 les droits — lecture seule, édition, changement de propriétaire ») ; construit le 2026-10-01 à sa
 demande (« on termine "Transférer à…" »). Ce n'est pas un mode de partage : après le geste, la
 card n'a plus qu'UN propriétaire, le nouveau — pour passer une card sur son autre compte, ou la
-confier à un collègue. Partager puis supprimer ne le fait pas (en lecture, le destinataire voit la
-MÊME card : la supprimer la lui retire aussi).
+confier à un collègue. Depuis le 2026-12-23, supprimer une card PARTAGÉE y mène aussi, mais par une
+PROPOSITION : son propriétaire s'en dessaisit, et un héritier qui l'accepte la reprend avec ses
+partages (§ « SE DESSAISIR », plus bas ; jusque-là, la supprimer la retirait aux destinataires).
 
 RÈGLE DES FICHIERS (accordée le même jour) : *après le geste, la card ne désigne plus que des
 fichiers de son nouveau propriétaire.*
@@ -27,6 +28,7 @@ import shutil
 from pathlib import Path
 
 from django.db import transaction
+from django.utils import timezone
 
 from wama.common.services.sharing import RefusDePartage, consent_subject
 
@@ -225,9 +227,11 @@ def _hand_over_inputs(obj, new_owner):
         row.save(update_fields=['file', 'user'])
 
 
-def _make_theirs(obj, new_owner, fields, lists=None):
+def _make_theirs(obj, new_owner, fields, lists=None, *, keep_shares: bool = False):
     """La ligne devient celle du nouveau propriétaire : ses chemins, lui, privée. Une liste de
-    chemins ne voit changer que les ENTRÉES copiées (`lists` : {champ: {ancien: nouveau}})."""
+    chemins ne voit changer que les ENTRÉES copiées (`lists` : {champ: {ancien: nouveau}}).
+    `keep_shares` (la reprise d'un élément dont le propriétaire se dessaisit, 2026-12-23) : sa
+    portée reste — l'élément continue de vivre chez ceux qui l'ont reçu."""
     from wama.common.utils.file_references import relocated_list
     obj.refresh_from_db()
     _hand_over_inputs(obj, new_owner)
@@ -237,7 +241,7 @@ def _make_theirs(obj, new_owner, fields, lists=None):
         setattr(obj, name, relocated_list(getattr(obj, name), mapping))
     obj.user = new_owner
     for name, value in (('visibility', 'private'), ('scope_org_unit', None), ('scope_project', None)):
-        if any(f.name == name for f in obj._meta.concrete_fields):
+        if not keep_shares and any(f.name == name for f in obj._meta.concrete_fields):
             setattr(obj, name, value)
     obj.save()
 
@@ -296,10 +300,12 @@ def _label(obj) -> str:
                getattr(obj, 'input_filename', '') or f'#{obj.pk}')
 
 
-def transfer_card(user, element, recipient, consent: bool = False) -> dict:
+def transfer_card(user, element, recipient, consent: bool = False, *,
+                  keep_shares: bool = False) -> dict:
     """Cède `element` (une card de `user`) à `recipient`. Rend un compte-rendu
     `{'to', 'moved', 'copied', 'lot'}` ; lève `RefusDePartage` (motif pour l'utilisateur) ou
-    `TransferConsentRequired` (le texte à valider)."""
+    `TransferConsentRequired` (le texte à valider). `keep_shares` : la REPRISE d'un élément dont
+    `user` se dessaisit (`answer_cession`) — ses partages restent, la reprise prévient elle-même."""
     from wama.common.utils.batch_common import leave_batch
     from wama.common.utils.notifications import notify_in_app
     _check_transferable(user, [element])
@@ -310,9 +316,13 @@ def transfer_card(user, element, recipient, consent: bool = False) -> dict:
         lot = leave_batch(element)
         handed = _hand_over_files([element], recipient)
         key = (element._meta.label, element.pk)
-        _make_theirs(element, recipient, handed['fields'].get(key), handed['lists'].get(key))
+        _make_theirs(element, recipient, handed['fields'].get(key), handed['lists'].get(key),
+                     keep_shares=keep_shares)
         _record_consents(user, subjects, recipient)
 
+    if keep_shares:
+        return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],
+                'lot': lot.pk if lot is not None else None}
     notify_in_app([recipient], 'card_transferred',
                   f"{user.username} vous a transféré une card",
                   body=(f"« {_label(element)} » ({element._meta.app_label}) est désormais à vous, "
@@ -324,12 +334,14 @@ def transfer_card(user, element, recipient, consent: bool = False) -> dict:
             'lot': lot.pk if lot is not None else None}
 
 
-def transfer_lot(user, lot, element_model, recipient, consent: bool = False) -> dict:
+def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
+                 keep_shares: bool = False) -> dict:
     """Cède un LOT ENTIER (2026-10-01, demande de Fabien : « un trou important ; le fonctionnement
     d'un batch est proche de celui d'une card ») : le lot ET toutes ses cards changent de
     propriétaire d'un bloc. Rien ne sort du lot — c'est le lot qui part, rangé tel quel chez le
     nouveau. Mêmes gardes que la card (propriétaire, rien en cours, consentement si une card porte
-    une personne) ; règle des fichiers jugée sur l'ENSEMBLE (`_hand_over_files`)."""
+    une personne) ; règle des fichiers jugée sur l'ENSEMBLE (`_hand_over_files`). `keep_shares` :
+    comme pour une card (`transfer_card`)."""
     from wama.common.utils.batch_common import batch_elements
     from wama.common.utils.notifications import notify_in_app
     elements = list(batch_elements(lot, element_model))
@@ -342,9 +354,13 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False) -> 
         handed = _hand_over_files(objects, recipient)
         for obj in objects:
             key = (obj._meta.label, obj.pk)
-            _make_theirs(obj, recipient, handed['fields'].get(key), handed['lists'].get(key))
+            _make_theirs(obj, recipient, handed['fields'].get(key), handed['lists'].get(key),
+                         keep_shares=keep_shares)
         _record_consents(user, subjects, recipient)
 
+    if keep_shares:
+        return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],
+                'cards': len(elements)}
     app = element_model._meta.app_label
     notify_in_app([recipient], 'card_transferred',
                   f"{user.username} vous a transféré un lot de {len(elements)} card(s)",
@@ -356,3 +372,328 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False) -> 
                 handed['moved'], handed['copied'])
     return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],
             'cards': len(elements)}
+
+
+# ── SE DESSAISIR d'un élément PARTAGÉ (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) ───────
+# Décisions de Fabien : *« un élément partagé, supprimé par l'utilisateur qui l'a partagé, doit
+# continuer à vivre chez l'utilisateur qui a reçu le partage »* ; supprimer ne retire que l'accès de
+# son propriétaire ; la propriété passe à un HÉRITIER qui l'ACCEPTE — la cession ci-dessus, sa portée
+# et ses autres partages gardés (`keep_shares`). L'ordre : le NIVEAU d'abord quand l'élément est
+# partagé à un niveau (« c'est le niveau qui tient la priorité » : ses responsables — marche M3, à
+# construire —, d'ici là les administrateurs) ; puis les personnes que le niveau ne couvre pas, les
+# COLLABORATEURS avant les lecteurs, chacun dans l'ordre de partage ; enfin les administrateurs. Un
+# refus, ou le silence au-delà du délai (`share_answer_days`, relance à `share_reminder_days`),
+# passe au suivant ; une personne déjà sollicitée par ce propriétaire ne l'est plus, ni un ancien
+# propriétaire. Personne → l'élément revient à son propriétaire, qui en est prévenu.
+#
+# La proposition est une ligne `ObjectGrant` `offered`, niveau `own`, posée sur l'ENTRÉE de file
+# (le lot, ou la card seule dans son lot) : la même table, la même page, la même réponse
+# (`access_requests.answer_offer`) qu'une proposition de partage. Tant qu'elle attend, l'élément
+# n'est plus dans la file de son propriétaire (`ObjectGrant.relinquished_ids`).
+
+CESSION_KIND, REMINDER_KIND = 'ownership_offered', 'ownership_reminder'
+
+
+def _cession_lines(obj):
+    """Les propositions de PROPRIÉTÉ posées sur `obj`, quel qu'en soit l'état."""
+    from wama.common.models import ObjectGrant
+    return ObjectGrant.objects.filter(object_type=obj._meta.label, object_id=obj.pk, offered=True,
+                                      level=ObjectGrant.LEVEL_OWN)
+
+
+def _entry_to_cede(element):
+    """Ce que cède le retrait de `element` : son LOT quand il en est la seule card (la file range une
+    card seule dans un lot d'une card), sinon la card — qui sort alors de son lot."""
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    lot = batch_of(element)
+    if lot is not None and [e.pk for e in batch_elements(lot, type(element))] == [element.pk]:
+        return lot
+    return element
+
+
+def _shared_now(objects) -> bool:
+    """Un des `objects` est-il partagé EN CE MOMENT — une portée, ou une personne qui l'a ACCEPTÉ ?
+    Une proposition de partage encore sans réponse ne compte pas : rien n'est vu avant l'accord."""
+    from django.db.models import Q
+    from wama.common.models import ObjectGrant, ScopedVisibility
+    if any(getattr(o, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE
+           for o in objects):
+        return True
+    q = Q()
+    for o in objects:
+        q |= Q(object_type=o._meta.label, object_id=o.pk)
+    return ObjectGrant.in_force().filter(q, beneficiary__isnull=False,
+                                         level__in=ObjectGrant.VISIBLE_LEVELS).exists()
+
+
+def _covered_by_level(obj, person) -> bool:
+    """La portée de `obj` (unité, projet, public) couvre-t-elle `person` ? Lu par le filtre commun
+    (`scope_branches`), sans la branche du propriétaire ni celle des personnes."""
+    from django.db.models import Q
+    from wama.common.models import owner_field_of, scope_branches
+    model = type(obj)
+    branches = scope_branches(person, owner_field=owner_field_of(model), model=model)
+    q = Q(pk__in=[])
+    for level in ('public', 'unit', 'project'):
+        if level in branches:
+            q |= branches[level]
+    return model._default_manager.filter(q, pk=obj.pk).exists()
+
+
+#: Ce que l'héritier lit, selon l'étape qui le sollicite (`_stages`).
+STAGE_REASONS = {
+    'level': ("Il est partagé à un niveau : c'est le niveau qui le reprend — ses responsables, d'ici "
+              "là un administrateur. "),
+    'person': '',
+    'admins': "Personne d'autre ne l'a repris : un administrateur le reprend. ",
+}
+
+
+def _stages(owner, obj) -> list:
+    """Les héritiers de `obj`, par ÉTAPES (une étape = ceux qu'on sollicite ensemble) — l'ordre
+    décidé le 2026-12-23 (en-tête de section). Rend `[(raison, [User, …]), …]`, raison clé de
+    `STAGE_REASONS`, sans étape vide."""
+    from wama.accounts.permissions import administrators
+    from wama.common.models import ObjectGrant, ScopedVisibility
+    lines = _cession_lines(obj)
+    excluded = ({owner.pk} | set(lines.values_list('beneficiary_id', flat=True))
+                | set(lines.filter(state=ObjectGrant.STATE_GRANTED)
+                      .values_list('granted_by_id', flat=True)))
+    persons, seen = [], set()
+    shares = (ObjectGrant.in_force()
+              .filter(object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=False,
+                      level__in=ObjectGrant.VISIBLE_LEVELS)
+              .select_related('beneficiary').order_by('created_at'))
+    for share in sorted(shares, key=lambda g: g.level != ObjectGrant.LEVEL_COLLABORATE):
+        person = share.beneficiary
+        if person.pk not in excluded and person.pk not in seen and person.is_active:
+            seen.add(person.pk)
+            persons.append(person)
+    level_shared = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE
+    if level_shared:              # le niveau couvre les siens : seules les autres personnes suivent
+        persons = [p for p in persons if not _covered_by_level(obj, p)]
+    asked_alone = {p.pk for p in persons}
+    admins = [u for u in administrators() if u.pk not in excluded and u.pk not in asked_alone]
+    stages = ([('level', admins)] if level_shared else []) + [('person', [p]) for p in persons]
+    if not level_shared:
+        stages.append(('admins', admins))
+    return [(reason, heirs) for reason, heirs in stages if heirs]
+
+
+def _offer_next(owner, obj, surface: str) -> list:
+    """Propose la propriété de `obj` à l'étape suivante (`_stages`) et la prévient. Rend les
+    héritiers sollicités — vide quand il n'y a plus personne."""
+    from django.conf import settings
+
+    from wama.accounts import limits
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import _label, request_page_url
+    from wama.common.services.sharing import _family_label, _tell_person
+    stages = _stages(owner, obj)
+    if not stages:
+        return []
+    reason, heirs = stages[0]
+    days = limits.general_rule(limits.SHARE_ANSWER_DAYS) or settings.WAMA_SHARE_ANSWER_DAYS
+    for heir in heirs:
+        offer = ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
+                                           surface=surface, beneficiary=heir,
+                                           level=ObjectGrant.LEVEL_OWN, offered=True,
+                                           state=ObjectGrant.STATE_OFFERED, granted_by=owner)
+        _tell_person(heir, CESSION_KIND,
+                     f"{owner.username} se dessaisit de « {_label(obj)} » : le reprendre ?",
+                     f"{_family_label(obj)}. {STAGE_REASONS[reason]}Acceptez pour en devenir propriétaire — ses "
+                     f"fichiers vous suivent, ses autres partages restent ; refusez, et la "
+                     f"proposition passe à la personne suivante. Sans réponse sous {days} jours, "
+                     f"elle passe aussi.", request_page_url(offer), obj)
+    return heirs
+
+
+def _give_back(owner, obj) -> None:
+    """Personne n'a repris `obj` : il revient à son propriétaire (plus aucune proposition n'attend,
+    `relinquished_ids` ne l'écarte plus), qui en est prévenu."""
+    from wama.common.services.access_requests import _label
+    from wama.common.services.sharing import _family_label, instance_page
+    from wama.common.utils.notifications import notify_in_app
+    notify_in_app([owner], 'ownership_returned',
+                  f"Personne n'a repris « {_label(obj)} » : il vous revient",
+                  body=(f"{_family_label(obj)} : vous vous en étiez dessaisi, et personne ne l'a "
+                        "accepté. Il est de nouveau dans votre file ; pour le supprimer, retirez "
+                        "d'abord ses partages."),
+                  url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
+
+
+def _relinquish(target, element_model) -> dict | None:
+    """Le propriétaire de `target` (une card, ou un lot de `element_model`) s'en DESSAISIT. None
+    quand rien n'est partagé : le retrait ordinaire suit. Sinon un compte-rendu
+    `{'relinquished': True, 'heirs': [...], 'message'}` ; lève `RefusDePartage` en disant pourquoi
+    l'élément ne peut changer de propriétaire (une personne qu'il porte, personne pour le reprendre) —
+    rien n'est alors retiré."""
+    from django.contrib.auth import get_user_model
+    from wama.common.models import ObjectGrant, owner_id_of
+    from wama.common.utils.batch_common import batch_elements, batch_model_for, leave_batch
+    from wama.common.utils.preview_registry import PreviewRegistry
+    owner = get_user_model().objects.filter(pk=owner_id_of(target)).first()
+    if owner is None:
+        return None
+    is_lot = element_model is not None and type(target) is batch_model_for(element_model)
+    objects = [target, *batch_elements(target, element_model)] if is_lot else [target]
+    if not _shared_now(objects):
+        return None
+    waiting = _cession_lines(target).filter(state=ObjectGrant.STATE_OFFERED)
+    if waiting.exists():                      # déjà en cours : le geste ne se répète pas
+        return {'relinquished': True, 'already': True,
+                'heirs': [g.beneficiary.username for g in waiting.select_related('beneficiary')],
+                'message': "Vous vous en êtes déjà dessaisi : sa reprise attend une réponse."}
+    from wama.common.services.process_runs import OPEN_STATES
+    if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
+        # La reprise le TRANSFÈRE (`_check_transferable`) : un traitement en cours ne change pas de
+        # main — l'arrêter d'abord, comme on le ferait avant « Transférer à… ».
+        raise RefusDePartage("traitement en cours : arrêtez-le d'abord — partagé, il ne se retire "
+                             "pas, il change de propriétaire")
+    subject = next((s for s in (consent_subject(o) for o in objects) if s), '')
+    if subject:
+        raise RefusDePartage(f"cet élément partagé contient {subject} : il ne change pas de "
+                             "propriétaire sans votre consentement — cédez-le par « Transférer à… », "
+                             "ou retirez d'abord ses partages pour le supprimer")
+    surface = PreviewRegistry.key_of(element_model) if element_model is not None else ''
+    with transaction.atomic():
+        if not is_lot:
+            leave_batch(target)               # une card d'un lot de plusieurs : elle seule part
+        heirs = _offer_next(owner, target, surface)
+        if not heirs:
+            raise RefusDePartage("personne d'autre ne peut le reprendre : retirez d'abord ses "
+                                 "partages pour le supprimer")
+    names = ', '.join(h.username for h in heirs[:3]) + (' …' if len(heirs) > 3 else '')
+    logger.info('[relinquish] %s#%s : %s se dessaisit, proposé à %s', target._meta.label,
+                target.pk, owner.username, names)
+    return {'relinquished': True, 'heirs': [h.username for h in heirs],
+            'message': (f"Partagé : vous vous en dessaisissez. Il reste chez ceux qui l'ont reçu ; "
+                        f"{names} peut le reprendre (proposition envoyée).")}
+
+
+def relinquish_element(element) -> dict | None:
+    """Le retrait d'une card PARTAGÉE (`item_views.discard_element`) : son propriétaire s'en
+    dessaisit — avec son lot quand elle en est la seule card. None si rien n'est partagé."""
+    return _relinquish(_entry_to_cede(element), type(element))
+
+
+def relinquish_lot(lot, element_model) -> dict | None:
+    """Le retrait d'un LOT partagé (`batch_views.batch_delete`) : lot et cards ensemble."""
+    return _relinquish(lot, element_model)
+
+
+def relinquished_element_ids(user, element_model) -> set:
+    """Les cards de `element_model` dont `user` se dessaisit — elles-mêmes, ou par leur lot. Lu par
+    ce que sa file lance ou retire (`ItemStart.queue`) et par l'enveloppe des cards hors lot
+    (`batch_common.auto_wrap_orphans`) : une card sortie de son lot ne s'y range plus chez lui."""
+    from wama.common.models import ObjectGrant
+    from wama.common.utils.batch_common import batch_elements, batch_model_for
+    ids = set(ObjectGrant.relinquished_ids(user, element_model).values_list('object_id', flat=True))
+    lot_model = batch_model_for(element_model)
+    if lot_model is not None:
+        lot_ids = ObjectGrant.relinquished_ids(user, lot_model).values_list('object_id', flat=True)
+        for lot in lot_model._default_manager.filter(pk__in=list(lot_ids)):
+            ids.update(e.pk for e in batch_elements(lot, element_model))
+    return ids
+
+
+def answer_cession(user, grant, accept: bool) -> dict:
+    """L'HÉRITIER accepte ou refuse de reprendre un élément dont le propriétaire se dessaisit
+    (`access_requests.answer_offer` l'y renvoie pour une proposition de PROPRIÉTÉ). Accepter cède
+    l'élément (`transfer_card` / `transfer_lot`, ses partages gardés), clôt ses propres droits de
+    lecture sur lui (il en est propriétaire) et retire les propositions faites en même temps ;
+    refuser passe à l'étape suivante quand plus personne de la sienne n'attend."""
+    from wama.common.models import ObjectGrant, ReceivedEntry, owner_id_of
+    from wama.common.services.access_requests import (AccessRequestRefused, _label, close_request,
+                                                      target, withdraw_offers)
+    from wama.common.services.sharing import _family_label, instance_page
+    from wama.common.utils.batch_common import batch_elements, batch_model_for
+    from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.preview_registry import PreviewRegistry
+    report = {}
+    with transaction.atomic():
+        grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
+        if grant.state != ObjectGrant.STATE_OFFERED:
+            raise AccessRequestRefused('cette proposition a déjà reçu une réponse')
+        if grant.beneficiary_id != getattr(user, 'pk', None):
+            raise AccessRequestRefused('seul son destinataire répond à une proposition')
+        obj, owner = target(grant), grant.granted_by
+        if obj is None or owner is None or owner_id_of(obj) != owner.pk:
+            raise AccessRequestRefused("l'élément proposé n'est plus à reprendre")
+        if accept:
+            element_model = PreviewRegistry.get_model(grant.surface) if grant.surface else None
+            is_lot = element_model is not None and type(obj) is batch_model_for(element_model)
+            objects = [obj, *batch_elements(obj, element_model)] if is_lot else [obj]
+            report = (transfer_lot(owner, obj, element_model, user, keep_shares=True) if is_lot
+                      else transfer_card(owner, obj, user, keep_shares=True))
+            close_request(grant, owner, ObjectGrant.STATE_GRANTED)
+            withdraw_offers(_cession_lines(obj).exclude(pk=grant.pk))
+            from django.db.models import Q
+            mine = Q()
+            for o in objects:
+                mine |= Q(object_type=o._meta.label, object_id=o.pk)
+            ObjectGrant.in_force().filter(mine, beneficiary=user,
+                                          level__in=ObjectGrant.VISIBLE_LEVELS).update(
+                state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
+            ReceivedEntry.objects.filter(mine, recipient=user).delete()
+        else:
+            close_request(grant, owner, ObjectGrant.STATE_REFUSED)
+            if not _cession_lines(obj).filter(state=ObjectGrant.STATE_OFFERED).exists():
+                if not _offer_next(owner, obj, grant.surface):
+                    _give_back(owner, obj)
+    if accept:
+        notify_in_app([owner], 'ownership_taken',
+                      f"{user.username} a repris « {_label(obj)} »",
+                      body=(f"{_family_label(obj)} : il est désormais à {user.username}, avec ses "
+                            "fichiers ; ses autres partages restent."),
+                      url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
+    return {'state': grant.state, **report}
+
+
+def answer_deadlines(now=None) -> dict:
+    """Chaque nuit (`common.share_answer_deadlines`) : une proposition de PROPRIÉTÉ sans réponse
+    est relancée une fois après `share_reminder_days`, et passe au suivant après
+    `share_answer_days` — close « retirée », jamais acceptée par le silence. Rend les comptes."""
+    from datetime import timedelta
+
+    from django.conf import settings
+
+    from wama.accounts import limits
+    from wama.common.models import Notification, ObjectGrant
+    from wama.common.services.access_requests import _label, close_request, request_page_url, target
+    from wama.common.services.sharing import _tell_person
+    from wama.common.utils.notifications import notify_in_app
+    now = now or timezone.now()
+    days = limits.general_rule(limits.SHARE_ANSWER_DAYS) or settings.WAMA_SHARE_ANSWER_DAYS
+    remind = limits.general_rule(limits.SHARE_REMINDER_DAYS) or settings.WAMA_SHARE_REMINDER_DAYS
+    done = {'reminded': 0, 'expired': 0, 'given_back': 0}
+    waiting = (ObjectGrant.objects.filter(offered=True, level=ObjectGrant.LEVEL_OWN,
+                                          state=ObjectGrant.STATE_OFFERED)
+               .select_related('beneficiary', 'granted_by').order_by('created_at'))
+    for grant in waiting:
+        obj, url = target(grant), request_page_url(grant)
+        if obj is None:
+            continue                          # l'élément a disparu : `forget_orphans` la clôt
+        if now - grant.created_at >= timedelta(days=days):
+            with transaction.atomic():
+                close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
+                notify_in_app([grant.beneficiary], 'ownership_expired',
+                              f"Délai dépassé pour reprendre « {_label(obj)} »",
+                              body="Sans réponse, la proposition est passée à la personne suivante.",
+                              url=url)
+                done['expired'] += 1
+                if (grant.granted_by is not None and not _cession_lines(obj)
+                        .filter(state=ObjectGrant.STATE_OFFERED).exists()):
+                    if not _offer_next(grant.granted_by, obj, grant.surface):
+                        _give_back(grant.granted_by, obj)
+                        done['given_back'] += 1
+        elif (now - grant.created_at >= timedelta(days=remind) and not Notification.objects.filter(
+                recipient=grant.beneficiary, kind=REMINDER_KIND, url=url).exists()):
+            left = days - (now - grant.created_at).days
+            _tell_person(grant.beneficiary, REMINDER_KIND,
+                         f"Rappel : reprendre « {_label(obj)} » ?",
+                         f"{getattr(grant.granted_by, 'username', '?')} s'en est dessaisi et vous "
+                         f"le propose. Sans réponse sous {left} jour(s), la proposition passe à la "
+                         "personne suivante.", url, obj)
+            done['reminded'] += 1
+    return done

@@ -304,6 +304,11 @@ def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
     toute réponse (`close_request`), son auteur gardé comme `granted_by` : c'est lui qui accorde."""
     from wama.common.services.sharing import _family_label, instance_page
     from wama.common.utils.notifications import notify_in_app
+    if grant.level == ObjectGrant.LEVEL_OWN:
+        # La PROPRIÉTÉ d'un élément dont le propriétaire se dessaisit (2026-12-23, marche M1) :
+        # l'accepter le cède, la refuser passe au suivant (`card_transfer.answer_cession`).
+        from wama.common.services.card_transfer import answer_cession
+        return answer_cession(user, grant, accept)
     with transaction.atomic():
         grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
         if not grant.offered or grant.state != ObjectGrant.STATE_OFFERED:

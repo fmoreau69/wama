@@ -284,9 +284,15 @@ def auto_wrap_orphans(user, *, work_model, batch_model, item_model=None, fk_name
     éphémères d'une conversion rapide, qui n'entrent jamais dans un lot).
 
     Silencieux par item (un orphelin cassé ne bloque pas la page — comportement historique).
+    Une card dont `user` se DESSAISIT (2026-12-23) est sortie de son lot et n'est plus dans sa file :
+    elle ne s'y range pas (`card_transfer.relinquished_element_ids`).
     Returns: liste des batchs créés (vide si aucun orphelin).
     """
+    from wama.common.services.card_transfer import relinquished_element_ids
     mine = work_model.objects.filter(user=user, **(scope or {}))
+    gone = relinquished_element_ids(user, work_model)
+    if gone:
+        mine = mine.exclude(pk__in=gone)
     if item_model is None:
         mine = mine.filter(batch__isnull=True)
     else:

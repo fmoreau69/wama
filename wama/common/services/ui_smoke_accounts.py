@@ -23,7 +23,8 @@ rendu dans le `finally` — jamais une session forgée sur un compte réel (skil
 réservée aux admins). Il prêtait le groupe `admin`, qui ne fait plus d'administrateur depuis le
 2026-10-21 (le niveau du profil est la seule définition).
 """
-from .ui_smoke import BASE_URL, _drop_new_sessions, _exiger_la_page, _in_plain_thread, _session_keys
+from .ui_smoke import (BASE_URL, _drop_new_sessions, _exiger_la_page, _in_plain_thread, _session_keys,
+                       open_session)
 from .ui_smoke_matching import _cookie
 
 ACCOUNT = 'wama_pw_smoke'
@@ -55,10 +56,8 @@ JS_PANEL = """() => ({
 
 
 def _admin_session():
-    """(user, previous_tier, session) — la session du compte de test, le niveau administrateur prêté."""
-    from importlib import import_module
-
-    from django.conf import settings
+    """(user, previous_tier, session) — la session du compte de test, le niveau
+    administrateur prêté."""
     from django.contrib.auth import get_user_model
 
     from wama.accounts.permissions import set_account_tier, user_tier
@@ -68,12 +67,7 @@ def _admin_session():
         return None
     previous_tier = user_tier(user)
     set_account_tier(user, 'admin')
-    session = import_module(settings.SESSION_ENGINE).SessionStore()
-    session['_auth_user_id'] = str(user.pk)
-    session['_auth_user_backend'] = 'django.contrib.auth.backends.ModelBackend'
-    session['_auth_user_hash'] = user.get_session_auth_hash()
-    session.create()
-    return user, previous_tier, session
+    return user, previous_tier, open_session(user)
 
 
 def check_constellation():

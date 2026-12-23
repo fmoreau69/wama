@@ -5972,15 +5972,29 @@ def delete_item(user, app: str, pk: int) -> dict:
     the item alone used stay on disk as unused files: preview_freed_files names them beforehand, and
     manage_unused_files deletes them if the user wants them gone too.
 
+    A SHARED item is not removed: its owner relinquishes it — it leaves their queue, lives on for
+    those who received it, and one of them is offered to take it over (`relinquished`, `heirs`,
+    `message`: say so to the user, never « deleted »).
+
     Args:
         app: app id the item belongs to.
         pk:  item id.
 
     Returns:
-        {"deleted": true, "app", "id"} or {"error"}
+        {"deleted": true, "app", "id"}, {"deleted": false, "relinquished": true, "heirs",
+        "message", "app", "id"} or {"error"}
     """
-    failure, _payload = _card_gesture(user, app, 'delete', pk, 'Suppression', 'de suppression')
-    return failure or {'deleted': True, 'app': app, 'id': pk}
+    failure, payload = _card_gesture(user, app, 'delete', pk, 'Suppression', 'de suppression')
+    return failure or {'deleted': True, 'app': app, 'id': pk, **_relinquished_answer(payload)}
+
+
+def _relinquished_answer(payload) -> dict:
+    """Ce que dit la vue d'un retrait quand l'élément était PARTAGÉ (2026-12-23, marche M1 de
+    `WAMA_COLLABORATION §4.8`) : rien n'est retiré, son propriétaire s'en dessaisit."""
+    if not (payload or {}).get('relinquished'):
+        return {}
+    return {'deleted': False, 'relinquished': True, 'heirs': payload.get('heirs') or [],
+            'message': payload.get('message', '')}
 
 
 @tool_effect(WRITE)
@@ -6483,8 +6497,11 @@ def delete_batch(user, app: str, batch_id: int, confirm: bool = False) -> dict:
     many items will go (`get_batch_state`), get the user's explicit agreement, then call again
     with confirm=true.
 
+    A SHARED batch is not removed: its owner relinquishes it, like a shared item (`delete_item`).
+
     Returns:
-        {"deleted": true, "app", "batch_id"} or {"error"}
+        {"deleted": true, "app", "batch_id"}, {"deleted": false, "relinquished": true, "heirs",
+        "message", …} or {"error"}
     """
     if not _truthy(confirm):
         return (_signed_in_refusal(user, "Écriture")
@@ -6492,8 +6509,9 @@ def delete_batch(user, app: str, batch_id: int, confirm: bool = False) -> dict:
                                 app=app, batch_id=batch_id))
     if refusal := _batch_write_refusal(user, app):
         return refusal
-    failure, _payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression')
-    return failure or {'deleted': True, 'app': app, 'batch_id': batch_id}
+    failure, payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression')
+    return failure or {'deleted': True, 'app': app, 'batch_id': batch_id,
+                       **_relinquished_answer(payload)}
 
 
 # Les gestes de la FILE et du RÉSULTAT d'une card (2026-12-01, `WAMA_HARNESS §9` T2 — décision de

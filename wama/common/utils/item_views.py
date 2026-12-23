@@ -117,10 +117,14 @@ class ItemStart:
         return self.task_for(item) if self.task_for is not None else self.task
 
     def queue(self, user):
-        """La FILE de `user` : ce que montre sa barre (`queryset`), sinon ses éléments."""
-        if self.queryset is not None:
-            return self.queryset(user)
-        return self.work_model.objects.filter(user=user)
+        """La FILE de `user` : ce que montre sa barre (`queryset`), sinon ses éléments — sans ceux
+        dont il se DESSAISIT (2026-12-23, `card_transfer.relinquished_element_ids`) : ils ne sont
+        plus dans sa file, « tout lancer » et « tout effacer » ne les touchent pas."""
+        from wama.common.services.card_transfer import relinquished_element_ids
+        found = (self.queryset(user) if self.queryset is not None
+                 else self.work_model.objects.filter(user=user))
+        gone = relinquished_element_ids(user, self.work_model)
+        return found.exclude(pk__in=gone) if gone else found
 
     def to_start(self, user, scope: str = ''):
         """Ce que lance « tout lancer » : la file, bornée par `pending` / `pending_exclude` — ou par
@@ -336,9 +340,18 @@ def discard_element(item, *, progress_key='', on_delete=None):
     """Retirer UN élément de la file : révoquer sa tâche en file, ce que l'app sait de lui
     (`on_delete`), son cache de progression, LIBÉRER ses fichiers, puis la ligne — le geste de
     `batch_delete`, et celui de « tout effacer ». Son accord de libération part avec elle
-    (`process_control.withdraw_release_grant`)."""
+    (`process_control.withdraw_release_grant`).
+
+    Un élément PARTAGÉ ne part pas (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) : son
+    propriétaire s'en DESSAISIT (`card_transfer.relinquish_element`) — il quitte sa file et continue
+    de vivre chez ceux qui l'ont reçu, un héritier pouvant le reprendre. Rend alors ce compte-rendu
+    (None quand l'élément est retiré) ; lève `RefusDePartage` quand il ne peut changer de main."""
+    from wama.common.services.card_transfer import relinquish_element
     from wama.common.utils.process_control import withdraw_release_grant
     from wama.common.utils.queue_duplication import release_card_files
+    relinquished = relinquish_element(item)
+    if relinquished is not None:
+        return relinquished
     withdraw_release_grant(item)
     task_id = getattr(item, 'task_id', '') or ''
     if task_id:
@@ -511,10 +524,17 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             return JsonResponse({'error': str(refusal)}, status=400)
         key = progress_key or f'{app_id}_progress_{{pk}}'
         cleanup = _cleanup()
-        removed = 0
+        from wama.common.services.sharing import RefusDePartage
+        removed = relinquished = 0
         for item in list(declaration.to_clear(user, scope)):
-            discard_element(item, progress_key=key, on_delete=cleanup)
-            removed += 1
+            try:
+                report = discard_element(item, progress_key=key, on_delete=cleanup)
+            except RefusDePartage:          # partagé et sans héritier possible : il reste
+                continue
+            if report is None:
+                removed += 1
+            elif not report.get('already'):
+                relinquished += 1
         if batch_model is not None:
             # Les lots VIDÉS par ce retrait sont purgés par le signal du lot ; restent ceux qui
             # n'avaient aucun élément — retirés comme `batch_delete` retire un lot, fichier compris.
@@ -523,7 +543,10 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             for empty in batch_model.objects.filter(user=user, **{f'{items_related}__isnull': True}):
                 release_card_files(empty)
                 empty.delete()
-        return JsonResponse({'success': True, 'deleted': removed})
+        return JsonResponse({'success': True, 'deleted': removed, 'relinquished': relinquished,
+                             **({'message': f"{relinquished} élément(s) partagé(s) : vous vous en "
+                                            "dessaisissez, ils restent chez ceux qui les ont reçus."}
+                                if relinquished else {})})
 
     def _element():
         """La déclaration d'élément du modèle — lue à la requête : la fabrique de lot de l'app
@@ -563,15 +586,21 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         item = get_object_or_404(work_model, pk=pk, user=get_user(request))   # son propriétaire
         snapshot = batch_snapshot(item)               # avant : la liaison part avec l'élément
         survivor = _lot_waits_on(item)
-        discard_element(item, progress_key=progress_key or f'{app_id}_progress_{{pk}}',
-                        on_delete=_cleanup())
+        from wama.common.services.sharing import RefusDePartage
+        try:
+            # PARTAGÉ (2026-12-23) : il quitte la file de son propriétaire sans être retiré, et le
+            # compte-rendu du dessaisissement accompagne la réponse (`discard_element`).
+            relinquished = discard_element(
+                item, progress_key=progress_key or f'{app_id}_progress_{{pk}}', on_delete=_cleanup())
+        except RefusDePartage as refusal:
+            return JsonResponse({'error': str(refusal)}, status=409)
         if survivor is not None:
             # Le lot attendait peut-être cette card (un passage suivant, une cession) : son issue se
             # dit sur une card qui reste, comme une fin (`batch_plan.card_left`).
             from wama.common.services.batch_plan import card_left
             card_left(survivor)
         return JsonResponse({'success': True, 'deleted': pk, 'id': pk,
-                             'batch': batch_state(snapshot, work_model)})
+                             'batch': batch_state(snapshot, work_model), **(relinquished or {})})
 
     @require_POST
     def duplicate(request, pk):

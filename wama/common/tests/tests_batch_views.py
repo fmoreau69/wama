@@ -168,6 +168,22 @@ class DirectFormBatchViewsTest(TestCase):
         self.assertFalse(ConversionBatch.objects.filter(pk=self.lot.pk).exists(),
                          'le lot vidé est purgé (signal ou requête), jamais laissé')
 
+    def test_batch_delete_of_a_shared_lot_relinquishes_it_instead(self):
+        """Un lot PARTAGÉ ne part pas (2026-12-23, marche M1) : son propriétaire s'en dessaisit,
+        lot et cards gardés, la propriété proposée à qui l'a reçu (`card_transfer.relinquish_lot`)."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import share_with_person
+        from wama.converter.models import ConversionBatch, ConversionJob
+        heir = User.objects.create_user('bv_heir', password='x')
+        share_with_person(self.u, self.lot, ConversionJob, heir, nature='lot')
+        payload = json.loads(self._post('batch_delete', self.lot.pk).content)
+        self.assertEqual((True, ['bv_heir']), (payload['relinquished'], payload['heirs']))
+        self.assertEqual(2, ConversionJob.objects.filter(pk__in=[self.a.pk, self.b.pk]).count())
+        self.assertFalse(ConversionBatch.objects.visible_to(self.u).filter(pk=self.lot.pk).exists())
+        self.assertTrue(ObjectGrant.objects.filter(object_id=self.lot.pk, beneficiary=heir,
+                                                   level=ObjectGrant.LEVEL_OWN,
+                                                   state=ObjectGrant.STATE_OFFERED).exists())
+
     def test_batch_delete_purges_an_empty_batch_by_query(self):
         from wama.converter.models import ConversionBatch
         vide = ConversionBatch.objects.create(user=self.u, total=0)

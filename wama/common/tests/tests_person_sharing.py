@@ -425,6 +425,163 @@ class CatalogueRowsShareLikeCardsTest(TestCase):
         self.assertNotIn('data-role="scope"', page, 'no list of scopes beside the modal')
 
 
+class RelinquishingASharedElementTest(TestCase):
+    """SE DESSAISIR d'un élément partagé (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) —
+    *« un élément partagé, supprimé par l'utilisateur qui l'a partagé, doit continuer à vivre chez
+    l'utilisateur qui a reçu le partage »* (Fabien). Supprimer ne retire que l'accès du
+    propriétaire ; la propriété est PROPOSÉE à un héritier, dans l'ordre décidé (collaborateurs
+    avant lecteurs, puis l'ordre de partage ; le niveau d'abord quand l'élément est partagé à un
+    niveau ; les administrateurs en dernier), qui l'accepte ou la refuse ; le silence passe au
+    suivant après le délai, jamais un accord. Personne → l'élément revient à son propriétaire."""
+
+    def setUp(self):
+        from unittest import mock
+        self.owner = User.objects.create_user('rq_owner', password='x')
+        self.reader = User.objects.create_user('rq_reader', password='x')
+        self.collaborator = User.objects.create_user('rq_collab', password='x')
+        self.admin = User.objects.create_user('rq_admin', password='x')
+        # Les administrateurs de la base de test ne sont pas ceux du témoin : la cascade lit LA
+        # liste commune (`accounts.permissions.administrators`), réduite ici à un compte connu.
+        patch = mock.patch('wama.accounts.permissions.administrators', return_value=[self.admin])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.batch = _batch(self.owner)
+        self.job = _job(self.owner, batch=self.batch)
+        share_with_person(self.owner, self.job, _job_model(), self.reader, 'read')
+        share_with_person(self.owner, self.job, _job_model(), self.collaborator, 'collaborate')
+
+    def _offers(self, **filters):
+        return ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN, offered=True, **filters)
+
+    def _relinquish(self):
+        from wama.common.utils.item_views import discard_element
+        return discard_element(self.job)
+
+    def _owner_lists_it(self) -> bool:
+        return type(self.batch).objects.visible_to(self.owner).filter(pk=self.batch.pk).exists()
+
+    def test_deleting_a_shared_card_leaves_it_to_those_who_received_it(self):
+        report = self._relinquish()
+        self.assertTrue(report['relinquished'])
+        self.assertEqual(['rq_collab'], report['heirs'], 'the collaborator comes before the reader')
+        self.assertTrue(_job_model().objects.filter(pk=self.job.pk).exists(), 'nothing is removed')
+        self.assertFalse(self._owner_lists_it(), "it left its owner's queue")
+        self.assertTrue(_sees(self.reader, self.job), 'it lives on for those who received it')
+        (offer,) = self._offers(state=ObjectGrant.STATE_OFFERED)
+        self.assertEqual((self.batch._meta.label, self.collaborator.pk),
+                         (offer.object_type, offer.beneficiary_id),
+                         'a card alone in its lot is offered with its lot, the entry of the queue')
+        note = Notification.objects.get(recipient=self.collaborator, kind='ownership_offered')
+        self.assertIn('rq_owner se dessaisit', note.title)
+        again = self._relinquish()
+        self.assertTrue(again.get('already'), 'the gesture does not repeat itself')
+        self.assertEqual(1, self._offers().count())
+
+    def test_the_heir_who_accepts_becomes_the_owner_and_the_other_shares_stay(self):
+        from wama.common.services.access_requests import answer_any
+        self._relinquish()
+        offer = self._offers(state=ObjectGrant.STATE_OFFERED).get()
+        answer_any(self.collaborator, offer, True)
+        self.job.refresh_from_db()
+        self.batch.refresh_from_db()
+        self.assertEqual((self.collaborator.pk, self.collaborator.pk),
+                         (self.batch.user_id, self.job.user_id))
+        self.assertTrue(_sees(self.reader, self.job), 'the other shares are kept')
+        self.assertFalse(_sees(self.owner, self.job), 'the former owner no longer sees it')
+        self.assertFalse(ObjectGrant.in_force().filter(
+            beneficiary=self.collaborator, level__in=ObjectGrant.VISIBLE_LEVELS).exists(),
+            'the heir owns it: his own share is closed')
+        self.assertTrue(Notification.objects.filter(recipient=self.owner,
+                                                    kind='ownership_taken').exists())
+        self.assertEqual(ObjectGrant.STATE_GRANTED,
+                         self._offers().get(pk=offer.pk).state, 'the trace of the cession stays')
+
+    def test_each_refusal_passes_to_the_next_and_at_the_end_it_comes_back(self):
+        from wama.common.services.access_requests import answer_any
+        self._relinquish()
+        for heir in (self.collaborator, self.reader, self.admin):
+            offer = self._offers(state=ObjectGrant.STATE_OFFERED).get()
+            self.assertEqual(heir.pk, offer.beneficiary_id)
+            answer_any(heir, offer, False)
+        self.assertFalse(self._offers(state=ObjectGrant.STATE_OFFERED).exists())
+        self.assertTrue(self._owner_lists_it(), 'nobody took it: it is back in its queue')
+        self.assertTrue(Notification.objects.filter(recipient=self.owner,
+                                                    kind='ownership_returned').exists())
+        self.assertEqual(self.owner.pk, _job_model().objects.get(pk=self.job.pk).user_id)
+
+    def test_a_level_share_asks_the_level_first_and_skips_the_persons_it_covers(self):
+        from wama.common.services.card_transfer import _stages
+        self.assertEqual([('person', [self.collaborator]), ('person', [self.reader]),
+                          ('admins', [self.admin])], _stages(self.owner, self.batch))
+        partager(self.owner, self.job, 'public')
+        self.batch.refresh_from_db()
+        self.assertEqual([('level', [self.admin])], _stages(self.owner, self.batch),
+                         'the level holds the priority, and it covers both persons')
+        from wama.common.services.access_requests import answer_any
+        self._relinquish()
+        answer_any(self.admin, self._offers(state=ObjectGrant.STATE_OFFERED).get(), True)
+        self.job.refresh_from_db()
+        self.assertEqual((self.admin.pk, ScopedVisibility.VIS_PUBLIC),
+                         (self.job.user_id, self.job.visibility),
+                         'taken over, it keeps its level share: it lives on where it was shared')
+
+    def test_silence_is_reminded_once_then_passes_to_the_next_never_an_agreement(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.services.card_transfer import answer_deadlines
+        self._relinquish()
+        offer = self._offers(state=ObjectGrant.STATE_OFFERED).get()
+        ObjectGrant.objects.filter(pk=offer.pk).update(created_at=timezone.now() - timedelta(days=16))
+        self.assertEqual(1, answer_deadlines()['reminded'])
+        self.assertEqual(0, answer_deadlines()['reminded'], 'reminded once')
+        ObjectGrant.objects.filter(pk=offer.pk).update(created_at=timezone.now() - timedelta(days=31))
+        self.assertEqual({'reminded': 0, 'expired': 1, 'given_back': 0}, answer_deadlines())
+        self.assertEqual(ObjectGrant.STATE_REVOKED, self._offers().get(pk=offer.pk).state,
+                         'the silence is never an agreement')
+        self.assertEqual(self.reader.pk,
+                         self._offers(state=ObjectGrant.STATE_OFFERED).get().beneficiary_id)
+        self.assertEqual(self.owner.pk, _job_model().objects.get(pk=self.job.pk).user_id)
+
+    def test_a_card_carrying_a_person_does_not_change_hands_silently(self):
+        from unittest import mock
+        with mock.patch('wama.common.services.card_transfer.consent_subject',
+                        return_value='une voix'), self.assertRaises(RefusDePartage):
+            self._relinquish()
+        self.assertFalse(self._offers().exists())
+        self.assertTrue(self._owner_lists_it(), 'refused: nothing moved')
+
+    def test_an_unshared_card_is_removed_as_before(self):
+        from wama.common.utils.item_views import discard_element
+        job = _job(self.owner)
+        self.assertIsNone(discard_element(job))
+        self.assertFalse(_job_model().objects.filter(pk=job.pk).exists())
+
+    def test_a_card_of_a_lot_of_several_leaves_its_lot_and_the_owners_queue(self):
+        from wama.common.services.card_transfer import relinquished_element_ids
+        from wama.common.utils.batch_common import batch_of
+        sister = _job(self.owner, batch=self.batch, name='sister.png')
+        report = self._relinquish()
+        self.job.refresh_from_db()
+        self.assertTrue(report['relinquished'])
+        self.assertIsNone(batch_of(self.job), 'the card alone is offered, out of its lot')
+        self.assertEqual(self.batch.pk, batch_of(sister).pk)
+        self.assertEqual({self.job.pk}, relinquished_element_ids(self.owner, _job_model()))
+        from wama.common.utils.batch_common import auto_wrap_orphans
+        from wama.common.utils.item_views import ItemStart
+        self.assertEqual([], auto_wrap_orphans(self.owner, work_model=_job_model(),
+                                               batch_model=type(self.batch)),
+                         'an orphan it relinquished is not wrapped back into its queue')
+        self.assertEqual({sister.pk}, set(ItemStart(_job_model(), 'converter').queue(self.owner)
+                                          .values_list('pk', flat=True)),
+                         '« start all » and « clear all » no longer reach it')
+
+    def test_a_running_shared_card_does_not_change_hands(self):
+        _job_model().objects.filter(pk=self.job.pk).update(status='RUNNING')
+        with self.assertRaises(RefusDePartage):
+            self._relinquish()
+        self.assertFalse(self._offers().exists())
+
+
 class PeopleSuggestionTest(TestCase):
     """La COMPLÉTION des personnes (2026-10-07) : nom et identifiant, JAMAIS l'adresse e-mail
     (décision de Fabien) ; des personnes seulement ; sans saisie, les personnes proches."""

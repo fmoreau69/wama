@@ -32,6 +32,14 @@ STYLE_BY_KIND = {
     'share_offered': ('fa-share-alt', 'info'),
     'share_accepted': ('fa-user-check', 'success'),
     'share_declined': ('fa-user-times', 'warning'),
+    # Un propriétaire se DESSAISIT d'un élément partagé (2026-12-23, `card_transfer.relinquish`) :
+    # la proposition de le reprendre, sa relance, son délai dépassé ; puis, à l'ancien propriétaire,
+    # sa reprise ou son retour faute d'héritier.
+    'ownership_offered': ('fa-hand-holding', 'info'),
+    'ownership_reminder': ('fa-hand-holding', 'warning'),
+    'ownership_expired': ('fa-hourglass-end', 'warning'),
+    'ownership_taken': ('fa-user-check', 'success'),
+    'ownership_returned': ('fa-arrow-rotate-left', 'warning'),
     # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé, en tâche de fond
     # (`sharing.copy_in_background`, 2026-12-22) : faite, ou ce qui ne s'est pas copié.
     'connected_copy_done': ('fa-cloud-arrow-down', 'success'),
@@ -112,11 +120,15 @@ def _share_offer_actions(notification, user) -> list:
     if grant is None:
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
+    # La reprise d'un élément dont le propriétaire se dessaisit (niveau `own`, 2026-12-23).
+    accepted, refused = (('Reprise acceptée', 'Reprise refusée')
+                         if grant.level == ObjectGrant.LEVEL_OWN else
+                         ('Partage accepté', 'Partage refusé'))
     return [
         {'label': 'Accepter', 'icon': 'fa-check', 'tone': 'success',
-         'post': url, 'data': {'accept': '1'}, 'done': 'Partage accepté'},
+         'post': url, 'data': {'accept': '1'}, 'done': accepted},
         {'label': 'Refuser', 'icon': 'fa-times', 'tone': 'danger',
-         'post': url, 'data': {'accept': '0'}, 'done': 'Partage refusé'},
+         'post': url, 'data': {'accept': '0'}, 'done': refused},
     ]
 
 
@@ -127,6 +139,8 @@ ACTIONS_BY_KIND = {
     'access_request': _access_request_actions,
     'promotion_requested': _promotion_request_actions,
     'share_offered': _share_offer_actions,
+    'ownership_offered': _share_offer_actions,
+    'ownership_reminder': _share_offer_actions,
 }
 
 

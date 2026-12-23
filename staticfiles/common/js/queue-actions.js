@@ -535,6 +535,11 @@
               // La décision sur les fichiers AVANT la mise à jour de la file : celle-ci émet
               // `media:deleted`, que `released-files.js` écoute — sans cet ordre, il annoncerait
               // des fichiers sur lesquels l'utilisateur vient de répondre.
+              // PARTAGÉE (2026-12-23) : rien n'est retiré, son propriétaire s'en dessaisit — la
+              // card quitte sa file comme une suppression, et la réponse dit qui peut la reprendre.
+              if (data.relinquished && data.message && window.WamaApp && WamaApp.toast) {
+                  WamaApp.toast(data.message, 'info');
+              }
               return settleFreedFiles(answer).then(function () {
                 const id = btn.dataset.id;
                 // Sans rechargement de la page, lot compris : `data.batch` dit ce qu'il devient.
@@ -698,6 +703,9 @@
                         return (r && typeof r === 'object') ? '#' + r.id + ' : ' + r.error : String(r);
                     }).join('\n'));
                 }
+                // Un lot PARTAGÉ ne se retire pas, son propriétaire s'en dessaisit (2026-12-23) :
+                // dit, lui aussi, avant le rechargement.
+                if (data.relinquished && data.message) alert(data.message);
                 // Suite DÉCLARÉE (▶ seulement) : si l'app la fournit, elle remplace le
                 // rechargement — voir pourquoi juste au-dessus de `onBatchStarted`.
                 if (options.followUp) {
