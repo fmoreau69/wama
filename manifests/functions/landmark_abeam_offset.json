@@ -35,7 +35,7 @@
           "segmentation",
           "orthophoto"
         ],
-        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière) ; σ de la médiane par rééchantillonnage des blocs d'images, σ de la part restante de la caméra (borne / √3), σ composé et intervalle à 95 %. Pentes par caméra dans `meta['slopes']`.",
+        "description": "Une ligne par passage : erreur de pose le long de la route (m, > 0 : la plateforme est dessinée en arrière) ; σ de la médiane par rééchantillonnage des blocs d'images, σ de la part restante de la caméra (borne / √3), σ composé et intervalle à 95 % ; instant médian des images au niveau du repère (`t_p50`, avec la colonne `t`). Pentes par caméra dans `meta['slopes']`.",
         "estimate_field": "offset_m",
         "estimates": "offset",
         "key": "passes",
@@ -50,6 +50,7 @@
           "sigma_m",
           "ci95_m",
           "abs_m_p50",
+          "t_p50",
           "cameras"
         ],
         "required_fields": [],

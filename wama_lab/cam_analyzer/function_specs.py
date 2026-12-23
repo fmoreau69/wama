@@ -528,8 +528,9 @@ _spec('marking_control', 'Contrôle des caméras (passages piétons IGN)',
       "la NAVETTE le long de la route — les bandes vues à moins de 15 m glissées le long de la route "
       "jusqu'à tomber dans les passages de l'orthophoto ; par fenêtre, la médiane des glissements des "
       "images prises au niveau du passage (la part de la caméra s'y annule), son intervalle à 95 % et sa "
-      "pente par caméra (brique pure `geometry.landmark_abeam_offset`). Mesure seule : rien ne la lit "
-      "dans la chaîne.",
+      "pente par caméra (brique pure `geometry.landmark_abeam_offset`). Une mesure, que seule la "
+      "correction ortho lit, sous ⚑ abeam_anchors (2026-12-23) : ses passages au niveau d'un passage "
+      "piéton y deviennent les ancres.",
       FC.INDICATOR, 'cam_analyzer.tasks:compute_marking_control_task',
       ['geo', 'placement-quality', 'ab-metric', 'ground-truth'],
       inputs=[PortSpec('markings', DT.DETECTIONS, required_fields=['label', 'polygon'],
@@ -555,12 +556,21 @@ _spec('ortho_correction', 'Correction de trajectoire (ortho)',
       "et n'est PAS appliquée ; le reste de chaque passage, rapporté à son cap, corrige le GPS — "
       "seulement si des passages de sens opposés le rendent séparable. Ancres datées en temps GPS, "
       "de portée limitée (±60 s), atténuées là où le ciel est dégagé (masquage satellite BD TOPO). "
+      "Sous ⚑ abeam_anchors (2026-12-23) : les ancres viennent des passages de la navette AU NIVEAU du "
+      "passage piéton (`marking_control`, caméras latérales), à poids entier, seulement ceux qui disent "
+      "leur incertitude ; la caméra avant devient le contrôle indépendant (dispersion de son écart, sans "
+      "puis avec la correction). "
       "Séparée de la mesure : recalibrer ne relance pas la segmentation SAM3 des tuiles ortho.",
       FC.TRANSFORM, 'cam_analyzer.tasks:compute_ortho_correction_task', ['geo', 'gnss'],
       inputs=[PortSpec('recalage', DT.SCALAR, required_fields=['de_m', 'dn_m'],
                        description="Passages piétons segmentés sur l'orthophoto par `ortho_recalage` "
                                    "(`ortho_markings`), confrontés aux marquages SAM3 de la caméra "
-                                   "avant, frame par frame.")],
+                                   "avant, frame par frame."),
+              PortSpec('marking_control', DT.TABLE, required_fields=['pose_along'], optional=True,
+                       group='reference',
+                       description="Sous ⚑ abeam_anchors : la position de la navette le long de la route "
+                                   "au niveau de chaque passage piéton (`pose_along`, σ et instant par "
+                                   "passage), mesurée par la passe « Contrôle des caméras ».")],
       outputs=[PortSpec('ortho_correction', DT.TABLE,
                         produced_fields=['anchors', 'camera_bias', 'passes', 'measure',
                                          'sky_mask_deg', 'report'],

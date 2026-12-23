@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-23
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **⚑ `abeam_anchors` (défaut OFF) : la correction de trajectoire ortho prend ses ancres là où la navette est AU NIVEAU d'un passage piéton** — sous la bascule, `compute_ortho_correction_task` lit les passages de `marking_control` (`pose_along`, pose recalée par la voie quand ⚑ lane_map_recalage la sert) par `ortho_markings.abeam_correction_passes` au lieu du bord proche vu par la caméra avant (`measure_passes`) ; seuls les passages qui disent leur incertitude (`sigma_m`, ≥ 3 s d'images au niveau du passage) font une ancre, à l'instant de ces images (`landmark_alignment.abeam_offsets` rend désormais `t_p50`, manifeste réexporté) et à poids ENTIER (aucun masque de ciel) ; la part commune à tous les passages (antenne, montage, latence) reste NON appliquée (`decompose_passes`, inchangé). La caméra avant devient le contrôle INDÉPENDANT : son écart par passage, sans puis avec la correction (`measure_passes(anchors=…)`, `trajectory_offset.correction_check`), dit en console. La passe « Contrôle des caméras » est déclarée AVANT la correction (le ▶ Calculs joue la mesure d'abord), sans dépendance déclarée. | Fabien, 2026-12-23 : « Oui pour la bascule de correction » (proposition du 2026-12-22, `CHAINE` « Pourquoi la navette est mal placée… ») — la correction existante ancrait sur la seule caméra avant, dont l'erreur de distance ne s'annule pas, et n'en appliquait que ~la moitié. | A/B en lecture seule sur `4da52df3` (pose recalée par la voie, 7 passages ancrés) : dispersion de l'écart de la caméra avant entre passages **1,19 m sans correction, 0,96 m avec les ancres actuelles (tirées de cette même caméra), 0,53 m avec les nouvelles** ; part commune non appliquée +1,15 m. Prendre aussi les 6 passages sans incertitude ramenait 3 contradictions de 2-5 m (passages 9, 10, 21) : d'où la règle. Tests : `tests_ortho_correction.AbeamAnchorsTest` (+3), `tests_trajectory_offset` (+1), message et ordre des passes étendus (`tests_calibration_reference`, `tests_pass_registry`), `t_p50` (`tests_landmark_alignment`, `tests_pass_lines`). Annulation : bascule OFF = ancres de la caméra avant, comportement historique. Pour l'essayer : relancer les workers, rejouer « Contrôle des caméras », cocher la bascule, rejouer « Correction de trajectoire ortho » (⚑ Recalage GPS par marquages ortho ON). |
+
 ## 2026-12-22
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

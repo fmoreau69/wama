@@ -108,11 +108,6 @@
         "to_port": null
       },
       {
-        "from": "ortho_recalage",
-        "to": "ortho_correction",
-        "to_port": null
-      },
-      {
         "from": "sam3_markings",
         "to": "marking_control",
         "to_port": null
@@ -125,6 +120,11 @@
       {
         "from": "lane_map_recalage",
         "to": "marking_control",
+        "to_port": null
+      },
+      {
+        "from": "ortho_recalage",
+        "to": "ortho_correction",
         "to_port": null
       },
       {
@@ -443,20 +443,6 @@
       },
       {
         "app": null,
-        "function": "cam_analyzer.ortho_correction",
-        "id": "ortho_correction",
-        "kind": "function",
-        "params": {},
-        "process": {
-          "gpu": false,
-          "per_camera": false,
-          "stage": "calcul",
-          "task": "compute_ortho_correction_task",
-          "watched": []
-        }
-      },
-      {
-        "app": null,
         "function": "cam_analyzer.marking_control",
         "id": "marking_control",
         "kind": "function",
@@ -466,6 +452,20 @@
           "per_camera": false,
           "stage": "calcul",
           "task": "compute_marking_control_task",
+          "watched": []
+        }
+      },
+      {
+        "app": null,
+        "function": "cam_analyzer.ortho_correction",
+        "id": "ortho_correction",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "gpu": false,
+          "per_camera": false,
+          "stage": "calcul",
+          "task": "compute_ortho_correction_task",
           "watched": []
         }
       },

@@ -410,9 +410,12 @@ class PassLinesTest(TestCase):
             along = control['pose_along'][track_name]
             # trois images à une seconde d'intervalle = trois blocs (le temps de l'image les forme, « a + b »
             # du 2026-12-22) ; la bande vue à m = 0 ne laisse aucune part à la caméra
+            # `t_p50` : l'instant (temps GPS) de l'image du milieu — l'ancre d'une correction de la pose
+            # (⚑ abeam_anchors, 2026-12-23)
             self.assertEqual(along['passes'], [{'pass': '0', 'frames': 3, 'blocks': 3, 'offset_m': 1.0,
                                                 'sigma_frames_m': 0.0, 'sigma_camera_m': 0.0, 'sigma_m': 0.0,
-                                                'ci95_m': [1.0, 1.0], 'abs_m_p50': 0.0, 'cameras': ['right']}])
+                                                'ci95_m': [1.0, 1.0], 'abs_m_p50': 0.0,
+                                                't_p50': along['observations'][1][2], 'cameras': ['right']}])
             self.assertEqual(along['rejected'], {'no_match': 0, 'ambiguous': 0, 'at_search_edge': 0,
                                                  'wide_plateau': 3},
                              "l'avant : une bande trop courte pour dire où — comptée sous SA cause")

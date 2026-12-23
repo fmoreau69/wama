@@ -80,6 +80,16 @@ class OrthoCorrectionMessageTest(SimpleTestCase):
         msg = ortho_correction_message(dec, rep, 0, 2, 14)
         self.assertIn('2/14 passages mesurés', msg)
         self.assertIn('le long de la marche', msg)
+        self.assertIn('atténuation moyenne', msg)
+        # ⚑ abeam_anchors (2026-12-23) : la part commune est celle de la navette, les ancres pèsent
+        # entier, et le contrôle indépendant par la caméra avant est dit
+        rep.update(source='abeam', front_check={'passes': 7, 'sd_before_m': 1.19, 'sd_after_m': 0.53})
+        msg = ortho_correction_message(dec, rep, 0, 2, 14)
+        self.assertIn('navette au niveau du passage piéton', msg)
+        self.assertIn('part commune à tous les passages (antenne, montage des caméras, latence)', msg)
+        self.assertIn('à poids entier', msg)
+        self.assertNotIn('atténuation', msg)
+        self.assertIn('sur 7 passages ancrés : dispersion 1.19 m sans correction → 0.53 m avec', msg)
 
     def test_without_anchor_or_separability_it_still_speaks(self):
         from wama_lab.cam_analyzer.tasks import ortho_correction_message

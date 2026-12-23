@@ -190,11 +190,13 @@ def abeam_offsets(observations, *, abeam_m=ABEAM_M, min_frames=1, block_s=BLOCK_
 
     `observations` = [(passage, caméra, glissement (m), m (m)[, temps (s)])] — `m` = milieu des repères
     vus le long de la route, relatif à la caméra. Rend [{'pass', 'frames', 'blocks', 'offset_m',
-    'sigma_frames_m', 'abs_m_p50', 'cameras'}] trié par passage : `offset_m` > 0 = la plateforme est
-    dessinée en ARRIÈRE de sa vraie position ; `blocks` = tranches de `block_s` secondes qui portent ces
-    images ; `sigma_frames_m` = écart-type de la MÉDIANE par rééchantillonnage des blocs (None sous
+    'sigma_frames_m', 'abs_m_p50', 't_p50', 'cameras'}] trié par passage : `offset_m` > 0 = la plateforme
+    est dessinée en ARRIÈRE de sa vraie position ; `blocks` = tranches de `block_s` secondes qui portent
+    ces images ; `sigma_frames_m` = écart-type de la MÉDIANE par rééchantillonnage des blocs (None sous
     `min_blocks` blocs : ils ne montrent pas leur dispersion) ; `abs_m_p50` = distance médiane du repère à
-    la caméra, le long de la route. La part de la caméra s'ajoute par `with_camera_part`."""
+    la caméra, le long de la route ; `t_p50` = instant médian de ces images (None sans temps) — l'instant
+    où l'erreur vaut `offset_m`, qui sert d'ancre à une correction de la pose. La part de la caméra
+    s'ajoute par `with_camera_part`."""
     by_pass = {}
     for key, camera, shift, m, t in _rows(observations):
         if shift is None or m is None or abs(m) > abeam_m:
@@ -206,10 +208,13 @@ def abeam_offsets(observations, *, abeam_m=ABEAM_M, min_frames=1, block_s=BLOCK_
         if len(rows) < min_frames:
             continue
         shifts = [r[1] for r in rows]
-        blocks = time_blocks([r[3] for r in rows], block_s=block_s)
+        times = [r[3] for r in rows]
+        blocks = time_blocks(times, block_s=block_s)
         line = {'pass': key, 'frames': len(rows), 'blocks': len(set(blocks)),
                 'offset_m': round(float(np.median(shifts)), 2), 'sigma_frames_m': None,
                 'abs_m_p50': round(float(np.median([abs(r[2]) for r in rows])), 2),
+                't_p50': (None if any(t is None for t in times)
+                          else round(float(np.median([float(t) for t in times])), 2)),
                 'cameras': sorted({r[0] for r in rows})}
         if line['blocks'] >= min_blocks:
             line['sigma_frames_m'] = round(_block_bootstrap_median_sd(shifts, blocks, n_boot=n_boot, seed=seed), 2)
@@ -336,11 +341,12 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
     outputs=[
         PortSpec('passes', DataType.TABLE,
                  produced_fields=['pass', 'frames', 'blocks', 'offset_m', 'sigma_frames_m', 'sigma_camera_m',
-                                  'sigma_m', 'ci95_m', 'abs_m_p50', 'cameras'],
+                                  'sigma_m', 'ci95_m', 'abs_m_p50', 't_p50', 'cameras'],
                  description="Une ligne par passage : erreur de pose le long de la route (m, > 0 : la "
                              "plateforme est dessinée en arrière) ; σ de la médiane par rééchantillonnage "
                              "des blocs d'images, σ de la part restante de la caméra (borne / √3), σ "
-                             "composé et intervalle à 95 %. Pentes par caméra dans `meta['slopes']`.",
+                             "composé et intervalle à 95 % ; instant médian des images au niveau du repère "
+                             "(`t_p50`, avec la colonne `t`). Pentes par caméra dans `meta['slopes']`.",
                  estimates='offset', estimate_field='offset_m',
                  uncertainty={'field': 'sigma_m'},
                  derived_from=['gps', 'image', 'segmentation', 'orthophoto']),

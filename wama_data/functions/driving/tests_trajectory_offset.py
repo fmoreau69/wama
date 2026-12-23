@@ -304,6 +304,19 @@ class AnchorReachTest(unittest.TestCase):
         self.assertAlmostEqual(oa.offset_at(old, 250.0)[1], 1.0)
         self.assertEqual(oa.offset_at(old, 0.0), (0.0, 4.0))
 
+    def test_an_independent_measure_checks_the_correction_by_its_spread(self):
+        """`correction_check` (2026-12-23) : the same per-pass measure before and after the correction,
+        on the passes measured on both sides. What stays common to every pass (the error of the checking
+        instrument, here −1 m) does not count — only the spread does."""
+        before = {'1': -3.0, '2': 1.0, '5': -1.0, '9': 0.5}
+        after = {'1': -1.2, '2': -0.8, '5': -1.0}
+        check = oa.correction_check(before, after)
+        self.assertEqual(check['passes'], 3, "pass 9 is not measured after: left out")
+        self.assertGreater(check['sd_before_m'], check['sd_after_m'])
+        self.assertEqual(check['sd_after_m'], 0.2)
+        self.assertEqual(oa.correction_check({'1': 1.0}, {'1': 0.0}),
+                         {'passes': 1, 'sd_before_m': None, 'sd_after_m': None})
+
     def test_the_display_mirror_computes_the_same_offsets(self):
         """`_orthoOffsetAt` (index.js) est un miroir : on l'exécute (V8) sur les mêmes ancres."""
         import re

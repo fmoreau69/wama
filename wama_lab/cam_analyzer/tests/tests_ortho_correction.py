@@ -59,6 +59,47 @@ class SelfCorrectionTest(SimpleTestCase):
         self.assertIn("mark_completed(session, 'ortho_correction'", src)
 
 
+class AbeamAnchorsTest(SimpleTestCase):
+    """⚑ abeam_anchors (2026-12-23, accord de Fabien) : la correction prend ses ancres là où la navette est
+    AU NIVEAU d'un passage piéton (`marking_control`, `pose_along`) — un passage par ancre, à l'instant de
+    ses images au niveau du passage, au cap de la pose à cet instant ; seulement les passages qui disent
+    leur incertitude (mesuré sur ENA_CASA : ceux qui ne la disaient pas contredisaient la caméra avant)."""
+
+    @staticmethod
+    def _session(lines):
+        return SimpleNamespace(gps_track=GPS, config={'features': {'shuttle_filter': False,
+                                                                   'lane_map_recalage': False}},
+                               results_summary={'marking_control': {'windows_with_ortho': 2, 'pose_along': {
+                                   'gps': {'passes': lines}, 'lane': {'passes': []}}}})
+
+    def test_each_pass_that_says_its_uncertainty_becomes_an_anchor_in_the_shape_the_correction_reads(self):
+        from wama_data.functions.driving.trajectory_offset import decompose_passes
+        from wama_lab.cam_analyzer.utils.ortho_markings import abeam_correction_passes
+        lines = [{'pass': '0', 'frames': 5, 'offset_m': 2.0, 'sigma_m': 0.4, 't_p50': 20.0},
+                 {'pass': '1', 'frames': 2, 'offset_m': -1.0, 'sigma_m': None, 't_p50': 25.0}]
+        passes, report = abeam_correction_passes(self._session(lines))
+        self.assertEqual(passes, [{'key': '0', 'ts': 20.0, 'heading_deg': 0.0, 'along_m': 2.0, 'n': 5,
+                                   'sigma_m': 0.4}])
+        self.assertEqual((report['source'], report['track'], report['windows'], report['measured'],
+                          report['skipped']), ('abeam', 'gps', 2, 1, {'1': 'sans incertitude'}),
+                         "the lane-corrected pose is the one measured only when ⚑ lane_map_recalage serves it")
+        # le contrat de `decompose_passes` est tenu : la forme se lit telle quelle
+        self.assertEqual(decompose_passes(passes)['camera']['n_passes'], 1)
+
+    def test_without_the_camera_control_it_says_what_to_run(self):
+        from wama_lab.cam_analyzer.utils.ortho_markings import abeam_correction_passes
+        passes, report = abeam_correction_passes(self._session([]))
+        self.assertEqual(passes, [])
+        self.assertIn('Contrôle des caméras', report['reason'])
+
+    def test_the_task_reads_the_abeam_passes_under_the_toggle_and_checks_them_with_the_front_camera(self):
+        from wama_lab.cam_analyzer import tasks
+        src = inspect.getsource(tasks.compute_ortho_correction_task)
+        self.assertIn("enabled(session, 'abeam_anchors')", src)
+        self.assertIn('abeam_correction_passes(session)', src)
+        self.assertIn('measure_passes(session, anchors=anchors)', src)
+
+
 class JsMirrorTest(SimpleTestCase):
     def test_the_display_applies_exactly_what_the_server_applies(self):
         try:

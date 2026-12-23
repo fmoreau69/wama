@@ -268,6 +268,21 @@ def correction_report(anchors, corrected_track=None):
     return rep
 
 
+def correction_check(before, after):
+    """Contrôle d'une correction par une mesure INDÉPENDANTE de ses ancres (2026-12-23) : la même mesure
+    par passage (`{clé: écart le long de la marche}`), avant et après la correction. Une correction qui
+    retire l'erreur du GPS rend les passages semblables — leur dispersion baisse ; ce qui leur reste
+    commun (l'erreur propre à l'instrument du contrôle) ne compte pas. Rend {'passes', 'sd_before_m',
+    'sd_after_m'} sur les passages mesurés des deux côtés, écarts-types None sous deux passages."""
+    import statistics
+    keys = sorted(set(before or {}) & set(after or {}), key=str)
+    out = {'passes': len(keys), 'sd_before_m': None, 'sd_after_m': None}
+    if len(keys) >= 2:
+        out['sd_before_m'] = round(statistics.stdev(float(before[k]) for k in keys), 2)
+        out['sd_after_m'] = round(statistics.stdev(float(after[k]) for k in keys), 2)
+    return out
+
+
 # ── Manifeste ─────────────────────────────────────────────────────────────────────────
 from wama.common.catalog.function_catalog import (  # noqa: E402
     FunctionCategory, FunctionSpec, ParamSpec, PortSpec, register)

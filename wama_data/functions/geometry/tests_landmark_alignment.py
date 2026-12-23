@@ -73,15 +73,16 @@ class AbeamOffsetsTest(SimpleTestCase):
     def test_frames_close_in_time_are_drawn_together_as_one_block(self):
         """Six images d'un même passage, deux par demi-seconde : trois blocs d'une seconde, pas six images
         indépendantes. Les mêmes six images prises dans une seule seconde ne forment qu'un bloc et ne
-        disent pas leur dispersion (décision « a » du 2026-12-22)."""
+        disent pas leur dispersion (décision « a » du 2026-12-22). L'instant médian de ces images est
+        l'ancre d'une correction de la pose (⚑ abeam_anchors, 2026-12-23) ; sans le temps, il n'y en a pas."""
         shifts = (0.0, 0.1, 1.0, 1.1, 2.0, 2.1)
         spread = abeam_offsets([('A', 'left', s, 0.0, t) for s, t in zip(shifts, (0.0, 0.5, 1.0, 1.5, 2.0, 2.5))])[0]
-        self.assertEqual((spread['frames'], spread['blocks']), (6, 3))
+        self.assertEqual((spread['frames'], spread['blocks'], spread['t_p50']), (6, 3, 1.25))
         self.assertGreater(spread['sigma_frames_m'], 0)
         packed = abeam_offsets([('A', 'left', s, 0.0, 0.1 * i) for i, s in enumerate(shifts)])[0]
         self.assertEqual((packed['blocks'], packed['sigma_frames_m']), (1, None))
         alone = abeam_offsets([('A', 'left', s, 0.0) for s in shifts])[0]
-        self.assertEqual(alone['blocks'], 6, "sans le temps, chaque image est son propre bloc")
+        self.assertEqual((alone['blocks'], alone['t_p50']), (6, None), "sans le temps, chaque image est son propre bloc")
 
     def test_numbered_passes_come_in_their_number_order(self):
         obs = [(key, 'left', 0.0, 0.0) for key in ('10', '2', '1')]

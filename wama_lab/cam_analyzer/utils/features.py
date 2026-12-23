@@ -108,6 +108,20 @@ FEATURES = [
             default=False, scope='hybrid',
             processes=tuple(p for p in PLACEMENT_READERS if not p.startswith('ortho_')
                             and p not in UNCORRECTED_TRACK_READERS) + SHUTTLE_TRACK_READERS),
+    Feature('abeam_anchors', 'Correction ortho : navette au niveau du passage piéton',
+            "La correction de trajectoire ortho prend ses ancres là où la navette est AU NIVEAU d'un "
+            "passage piéton, vu par les caméras latérales (passe « Contrôle des caméras ») : l'erreur de "
+            "distance des caméras s'y annule, et chaque passage dit son incertitude. Seuls les passages "
+            "qui la disent (au moins trois secondes d'images au niveau du passage) font une ancre, à "
+            "poids entier sur ±60 s. Comme avant, la part commune à tous les passages (antenne, montage, "
+            "latence) n'est PAS appliquée : seul l'écart propre à chaque passage corrige le GPS. Mesuré le "
+            "2026-12-23 sur ENA_CASA (7 passages) : l'écart de la caméra AVANT, contrôle indépendant, se "
+            "disperse de 1,19 m sans correction, 0,96 m avec les ancres de la caméra avant, 0,53 m avec "
+            "celles-ci. OFF = ancres tirées du bord proche vu par la caméra avant, atténuées par le "
+            "masque de ciel (comportement historique). Lancer « Contrôle des caméras » puis « Correction "
+            "de trajectoire ortho » ; s'applique sous ⚑ Recalage GPS par marquages ortho.",
+            default=False, scope='compute',
+            processes=('ortho_correction',)),
     Feature('marking_axis_snap', 'Passages piétons calés sur le corridor',
             "Un passage piéton agrégé en monde (SAM3, toutes caméras, tous passages) prend "
             "l'orientation la plus proche de la rue de la navette ou de sa perpendiculaire, et une "
@@ -497,7 +511,10 @@ FEATURES = [
             "distances géométriques de l'ANALYSE (profil `geometry_enabled`) ne suivent qu'une "
             "nouvelle détection : la bascule ne périme pas la détection YOLO (des heures de GPU).",
             default=True, scope='compute',
-            processes=('ortho_recalage', 'ortho_correction', 'marking_control', 'global_tracking')),
+            # le contrôle des caméras projette comme le tracking 360° depuis le 2026-12-21
+            # (`session_ground_projectors`), sans l'homographie : il ne la lit plus (garde
+            # `tests_feature_scopes`, rouge depuis ce jour, vue le 2026-12-23)
+            processes=('ortho_recalage', 'ortho_correction', 'global_tracking')),
     Feature('display_ema', "Lissage EMA d'affichage (repli par frame)",
             "En repli ③ (détection sans ancre ni world_en : frames postérieures au dernier calcul, "
             "ou véhicule non qualifié stationné), la distance et le latéral affichés sont lissés "
@@ -599,7 +616,8 @@ FEATURES = [
 FEATURE_FAMILIES = (
     FeatureFamily('shuttle_pose', 'Pose de la navette (GPS)',
                   ('antenna_lever', 'gps_latency', 'shuttle_filter', 'imu_command',
-                   'lane_map_recalage', 'gps_bias_kalman', 'ortho_correction', 'visual_heading'),
+                   'lane_map_recalage', 'gps_bias_kalman', 'ortho_correction', 'abeam_anchors',
+                   'visual_heading'),
                   "Où est la navette et vers où elle regarde : la trace GPS corrigée, recalée, lissée."),
     FeatureFamily('camera_geometry', 'Géométrie des caméras',
                   ('fov_dist_correction', 'mount_lever_arm', 'measured_camera_fov',

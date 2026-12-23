@@ -102,7 +102,8 @@ READER = {
     'visual_yaw': "Mesure la rotation de la navette dans la vidéo avant : une seconde source de cap, "
                   "indépendante du GPS.",
     'ortho_correction': "Transforme l'écart mesuré sur les passages piétons en corrections de la trace GPS, "
-                        "passage par passage.",
+                        "passage par passage : par défaut l'écart vu par la caméra avant ; bascule cochée, "
+                        "celui de la navette au niveau du passage, la caméra avant servant alors de contrôle.",
     'global_tracking': "Relie les identifiants d'une caméra à l'autre (un véhicule, un identifiant), place "
                        "chaque usager au sol, reconnaît les véhicules garés et lisse les trajectoires.",
     'indicators': "Prédit la trajectoire de chaque usager et de la navette, et en tire le temps à collision "
@@ -115,7 +116,9 @@ READER = {
                          "quand il est loin.",
     'marking_control': "Vérifie chaque caméra et la position de la navette contre les passages piétons de "
                        "l'orthophoto IGN : écart des passages vus, et erreur de la navette le long de la route "
-                       "au niveau d'un passage. Une mesure : rien ne la lit dans la chaîne.",
+                       "au niveau d'un passage. Une mesure, que seule la correction de trajectoire lit, "
+                       "quand la bascule « Correction ortho : navette au niveau du passage piéton » est "
+                       "cochée (ses passages en deviennent les ancres).",
 }
 unwritten = [p.key for p in PASSES if p.key not in READER]
 if unwritten:

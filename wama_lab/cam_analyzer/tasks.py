@@ -3213,18 +3213,30 @@ def ortho_correction_message(dec, rep, n_masks, n_passes, n_windows):
     """Ligne de console de la correction ortho PAR PASSAGE. Le biais caméra est LE LONG DE LA
     MARCHE (`along_m`) ; sans ancre, le rapport n'a ni `mean_alpha` ni décalage — la ligne le dit
     au lieu de tomber (2026-10-01 : un `de_m` de l'ancien format avait fait échouer la passe APRÈS
-    l'enregistrement de ses ancres)."""
+    l'enregistrement de ses ancres). Sous ⚑ abeam_anchors (`rep['source'] == 'abeam'`), la part commune
+    est celle de la NAVETTE (antenne, montage, latence), les ancres pèsent entier, et le contrôle par
+    la caméra avant est dit."""
     cam = dec.get('camera') or {}
-    head = (f"Correction de trajectoire : {n_passes}/{n_windows} passages mesurés ; biais caméra "
-            f"{float(cam.get('along_m') or 0.0):+.2f} m le long de la marche (projection, non appliqué)")
+    abeam = rep.get('source') == 'abeam'
+    common = ("part commune à tous les passages (antenne, montage des caméras, latence)" if abeam
+              else "biais caméra")
+    head = (f"Correction de trajectoire{' (navette au niveau du passage piéton)' if abeam else ''} : "
+            f"{n_passes}/{n_windows} passages mesurés ; {common} "
+            f"{float(cam.get('along_m') or 0.0):+.2f} m le long de la marche (non appliquée)")
     if not cam.get('separable'):
-        return head + (" — passages d'un seul sens : biais caméra et erreur GPS indiscernables, "
+        return head + (f" — passages d'un seul sens : {common} et erreur GPS indiscernables, "
                        "aucune correction appliquée.")
     if not rep.get('n_anchors'):
         return head + " — aucune ancre."
+    weight = ("à poids entier" if abeam else
+              f"atténuation moyenne ×{rep.get('mean_alpha', 1.0):.2f} ({n_masks} masques satellite)")
+    check = rep.get('front_check') or {}
+    control = (f" Contrôle indépendant, écart de la caméra avant sur {check['passes']} passages ancrés : "
+               f"dispersion {check['sd_before_m']} m sans correction → {check['sd_after_m']} m avec "
+               f"(plus bas = meilleur)." if check.get('sd_after_m') is not None else '')
     return (head + f" ; correction GPS sur {rep['n_anchors']} passages — moy {rep['mean_shift_m']:.1f} m, "
-            f"max {rep['max_shift_m']:.1f} m, atténuation moyenne ×{rep.get('mean_alpha', 1.0):.2f} "
-            f"({n_masks} masques satellite) — appliquée si ⚑ Recalage GPS par marquages ortho est ON.")
+            f"max {rep['max_shift_m']:.1f} m, {weight} — appliquée si ⚑ Recalage GPS par marquages ortho "
+            f"est ON." + control)
 
 
 @shared_task(bind=True)
@@ -3248,9 +3260,10 @@ def compute_ortho_correction_task(self, session_id: str):
     from .models import AnalysisSession
     from .utils.pass_tracking import mark_started, mark_completed, mark_failed
     from wama_data.functions.driving.trajectory_offset import (
-        decompose_passes, build_anchors, correction_report, PASS_REACH_S)
+        decompose_passes, build_anchors, correction_report, correction_check, PASS_REACH_S)
     from wama_data.functions.geo.ign_vector import sky_mask_at
-    from .utils.ortho_markings import measure_passes
+    from .utils.features import enabled
+    from .utils.ortho_markings import abeam_correction_passes, measure_passes
 
     session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
     uid = session.user_id
@@ -3262,14 +3275,26 @@ def compute_ortho_correction_task(self, session_id: str):
                           "(lancer d'abord la passe « Recalage ortho »).")
             return {'session_id': session_id, 'applied': False, 'reason': 'no_recalage'}
 
-        # PAR PASSAGE (2026-10-01) : chaque traversée d'un passage piéton est une mesure datée.
-        # L'agrégation par lieu de `match_recalage` faisait de 14 traversées du même carrefour une
-        # seule mesure, entièrement classée en biais caméra — correction nulle partout.
-        passes, measure = measure_passes(session)
+        # ⚑ abeam_anchors (2026-12-23) : les ancres viennent des passages AU NIVEAU du passage piéton
+        # (caméras latérales, passe « Contrôle des caméras »), où l'erreur de distance des caméras
+        # s'annule et où chaque passage dit son incertitude — à poids entier (aucun masque de ciel :
+        # l'atténuation compensait le bruit d'une mesure à distance, que celle-ci n'a pas).
+        abeam = enabled(session, 'abeam_anchors')
+        if abeam:
+            passes, measure = abeam_correction_passes(session)
+            if measure.get('reason'):
+                mark_failed(session, 'ortho_correction', measure['reason'])
+                _console(uid, f"Correction de trajectoire : {measure['reason']}.")
+                return {'session_id': session_id, 'applied': False, 'reason': 'no_abeam_passes'}
+        else:
+            # PAR PASSAGE (2026-10-01) : chaque traversée d'un passage piéton est une mesure datée.
+            # L'agrégation par lieu de `match_recalage` faisait de 14 traversées du même carrefour une
+            # seule mesure, entièrement classée en biais caméra — correction nulle partout.
+            passes, measure = measure_passes(session)
         dec = decompose_passes(passes)
         wins = session.intersection_windows or []
         masks = {}
-        for wi in (dec.get('gps_local') or {}):
+        for wi in ((dec.get('gps_local') or {}) if not abeam else ()):
             try:
                 w = wins[int(wi)]
                 sm = sky_mask_at(w['lat'], w['lon'], radius_m=300.0)
@@ -3281,7 +3306,16 @@ def compute_ortho_correction_task(self, session_id: str):
         anchors = build_anchors(wins, dec, masks or None, reach_s=PASS_REACH_S)
         rep = correction_report(anchors)
         rep.update(passes_measured=len(passes), windows_with_ortho=measure.get('windows', 0),
-                   separable=dec['camera']['separable'], camera_along_m=dec['camera']['along_m'])
+                   separable=dec['camera']['separable'], camera_along_m=dec['camera']['along_m'],
+                   source='abeam' if abeam else 'front')
+        if abeam and anchors:
+            # contrôle INDÉPENDANT des ancres : l'écart de la caméra AVANT (bord proche), sous la pose
+            # sans puis avec la correction, sur les passages ancrés — sa dispersion doit baisser
+            keys = {p['key'] for p in passes}
+            before = {p['key']: p['along_m'] for p in measure_passes(session)[0] if p['key'] in keys}
+            after = {p['key']: p['along_m'] for p in measure_passes(session, anchors=anchors)[0]
+                     if p['key'] in keys}
+            rep['front_check'] = correction_check(before, after)
         rs = session.results_summary or {}
         rs['ortho_correction'] = {
             'anchors': anchors,
@@ -3312,8 +3346,9 @@ def compute_ortho_correction_task(self, session_id: str):
 def compute_marking_control_task(self, session_id: str):
     """Passe « Contrôle des caméras (passages piétons IGN) » (2026-12-20, CALCUL, CPU) : chaque
     caméra qui porte des passages SAM3 confrontée aux passages de l'orthophoto, par portée et sous
-    deux poses de la navette (`ortho_markings.camera_marking_control`, métrique #8). Une MESURE :
-    rien ne la lit dans la chaîne. Produit `results_summary['marking_control']`."""
+    deux poses de la navette (`ortho_markings.camera_marking_control`, métrique #8). Une MESURE, que
+    seule la correction ortho lit, sous ⚑ abeam_anchors (ses passages au niveau d'un passage piéton,
+    2026-12-23). Produit `results_summary['marking_control']`."""
     close_old_connections()
     from .models import AnalysisSession
     from .utils.pass_tracking import mark_started, mark_completed, mark_failed

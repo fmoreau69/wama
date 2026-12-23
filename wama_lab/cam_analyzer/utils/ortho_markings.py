@@ -381,9 +381,58 @@ def control_lines(control) -> list:
     return lines
 
 
-def measure_passes(session):
+def abeam_correction_passes(session):
+    """Les passages de la navette AU NIVEAU d'un passage piéton (passe « Contrôle des caméras »,
+    `pose_along`), mis dans la forme que lit la correction ortho (`trajectory_offset.decompose_passes`) —
+    ⚑ abeam_anchors (2026-12-23, accord de Fabien du même jour).
+
+    La pose mesurée est celle que la correction corrige : recalée par la voie quand ⚑ lane_map_recalage
+    la sert (`effective_gps_track` applique l'ortho APRÈS la voie), sinon le GPS. Un passage ne fait une
+    ancre que s'il dit son incertitude (`sigma_m`, au moins `MIN_BLOCKS` secondes d'images au niveau du
+    passage) : mesuré le 2026-12-23 sur ENA_CASA, les trois passages qui contredisaient le contrôle
+    indépendant de la caméra avant étaient parmi ceux qui ne la disaient pas. L'instant de l'ancre est
+    celui des images au niveau du passage (`t_p50`, temps GPS), le cap celui de la pose à cet instant.
+
+    Rend (passes, rapport) comme `measure_passes` : passes = [{'key', 'ts', 'heading_deg', 'along_m',
+    'n', 'sigma_m'}] (`along_m` > 0 : dessinée en arrière, même signe)."""
+    from .ego_pose import effective_gps_track
+    from .features import enabled
+    from .prediction_adapter import make_local_frame, shuttle_trajectory, antenna_offset, _shuttle_pose_at
+    rs = session.results_summary or {}
+    control = rs.get('marking_control') or {}
+    along = control.get('pose_along') or {}
+    lane = enabled(session, 'lane_map_recalage') and bool(
+        (rs.get('lane_map_recalage') or {}).get('track'))
+    track = 'lane' if lane else 'gps'
+    report = {'source': 'abeam', 'track': track, 'windows': control.get('windows_with_ortho', 0),
+              'measured': 0, 'skipped': {}}
+    lines = (along.get(track) or {}).get('passes') or []
+    if not lines:
+        report['reason'] = ("aucun passage au niveau d'un passage piéton (lancer « Contrôle des caméras » "
+                            "avec le code du 2026-12-23)")
+        return [], report
+    gt = effective_gps_track(session, lane_map=lane, ortho=False)
+    traj = shuttle_trajectory(gt, make_local_frame(gt), antenna=antenna_offset(session))
+    passes = []
+    for line in lines:
+        if line.get('sigma_m') is None or line.get('t_p50') is None:
+            report['skipped'][str(line['pass'])] = ('sans instant' if line.get('t_p50') is None
+                                                    else 'sans incertitude')
+            continue
+        _e, _n, heading = _shuttle_pose_at(traj, float(line['t_p50']))
+        passes.append({'key': str(line['pass']), 'ts': float(line['t_p50']),
+                       'heading_deg': round(float(heading) % 360.0, 1), 'along_m': float(line['offset_m']),
+                       'n': int(line['frames']), 'sigma_m': line['sigma_m']})
+    report['measured'] = len(passes)
+    return passes, report
+
+
+def measure_passes(session, anchors=None):
     """Écart LE LONG DE LA MARCHE, passage par passage, entre un passage piéton vu par la caméra
     avant et le même passage sur l'orthophoto (2026-10-01).
+
+    `anchors` (2026-12-23) : mesurer sous la pose corrigée par ces ancres — le contrôle indépendant de
+    ⚑ abeam_anchors, dont les ancres viennent des caméras latérales.
 
     Pourquoi par passage : `match_recalage` compare des marquages agrégés PAR LIEU (tous passages
     confondus). Sur ENA_CASA les 14 fenêtres appariées sont 14 traversées du MÊME carrefour : une
@@ -415,8 +464,12 @@ def measure_passes(session):
     if gp is None:
         report['reason'] = 'caméra avant sans calibration sol (lancer « Tracking 360° »)'
         return [], report
-    # la mesure ne lit JAMAIS sa propre correction (même règle que `marking_world`)
+    # la mesure ne lit JAMAIS sa propre correction (même règle que `marking_world`) ; des ancres
+    # données sont celles d'une AUTRE source, qu'elle contrôle
     gt = effective_gps_track(session, ortho=False)
+    if anchors:
+        from .ego_pose import apply_ortho_correction
+        gt = apply_ortho_correction(gt, anchors)
     to_local = make_local_frame(gt)
     sh_traj = shuttle_trajectory(gt, to_local, antenna=antenna_offset(session))
     yaw, mnt = math.radians(geo['yaw']), geo.get('mount') or (0.0, 0.0)

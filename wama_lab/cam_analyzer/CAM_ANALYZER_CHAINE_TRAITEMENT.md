@@ -1072,7 +1072,9 @@ le même jour, SAM3 lancé sur toutes celles qui ne l'avaient pas), la mesure ci
 poses — `ortho_markings.camera_marking_control`, sur la brique pure WAMA Data
 `geometry.reference_gap_by_range` (métrique #8, la seule à vérité indépendante des caméras). Résultat
 dans `results_summary['marking_control']`, lignes lisibles à la console et dans l'info-bulle de la
-passe au panneau. Une MESURE : rien ne la lit dans la chaîne.
+passe au panneau. Une MESURE : rien ne la lit dans la chaîne — *sauf, depuis le 2026-12-23, la correction
+ortho sous ⚑ `abeam_anchors`* (ses passages au niveau d'un passage piéton en deviennent les ancres ; la passe
+est déclarée avant la correction, cf. « Pourquoi la navette est mal placée… »).
 ✅ *Jouée le 2026-12-20 par son ▶ (route `launch_session_passes`) sur `4da52df3` et `cf6bea64`*, SAM3
 fait sur les quatre caméras des deux : résultats IDENTIQUES entre l'original et la copie (mêmes vidéos,
 mêmes détections SAM3 — 740 / 294 / 619 / 385 sur gauche / arrière / avant / droite, comme les contours
@@ -1296,12 +1298,45 @@ Mesuré sur les observations rangées de `4da52df3` (sondes en lecture seule) :
   ancre la pose sur le bord proche du passage vu par la seule caméra AVANT (`measure_passes`), dont l'erreur
   ne s'annule pas à distance, et n'applique qu'environ la moitié (alpha 0,52) ; ses ancres s'écartent de la
   mesure au niveau du repère jusqu'à 8,5 m (passage 18 : −2,45 contre +6,05).
-⏳ *Proposition, à valider par Fabien* : une bascule ⚑ (défaut OFF) qui nourrit les ancres de
-`ortho_correction` par les décalages AU NIVEAU du repère (part de la caméra annulée, poids entier dans la
-fenêtre, effacée sur ± la portée), au lieu du bord proche de la caméra avant. A/B : décalages résiduels au
-niveau du repère, caméras tenues à l'écart, écarts par tranche de distance du contrôle des caméras. Limite :
-un seul carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle
-vaut aux carrefours, là où TTC et PET se calculent.
+✅ *Livré le 2026-12-23 (« Oui pour la bascule de correction ») : ⚑ `abeam_anchors`* (défaut OFF) — les
+ancres de `ortho_correction` viennent des décalages AU NIVEAU du repère (`ortho_markings.abeam_correction_passes`,
+instant `t_p50` des images au niveau du repère, poids entier, ±60 s), au lieu du bord proche de la caméra
+avant ; seuls les passages qui disent leur σ font une ancre ; la part commune reste non appliquée. A/B
+(`4da52df3`, lecture seule) : la caméra AVANT, tenue à l'écart et devenue contrôle indépendant, voit sa
+dispersion entre les 7 passages ancrés passer de 1,19 m (sans correction) à 0,96 m (ancres actuelles, tirées
+d'elle-même) et 0,53 m (nouvelles). Les 6 passages sans σ, essayés aussi, en contredisaient trois de 2-5 m
+(9, 10, 21). La passe le redit en console (`trajectory_offset.correction_check`). Limite inchangée : un seul
+carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle vaut aux
+carrefours, là où TTC et PET se calculent.
+
+**Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
+des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».
+Ce que le code suppose (`prediction_adapter`) : origine au centre arrière, antenne au coin arrière droit
+`GPS_ANTENNA = (1,0 ; 0,0)` (surchargeable par session, `config['gps_antenna']`, panneau Calibration),
+caméras avant (0 ; 4,5), latérales (±1,0 ; 3,4) (`CAMERA_MOUNT`, `config['camera_mount']`, sans interface),
+hauteur 2,4 m estimée (`CAMERA_HEIGHT_M`), navette ≈ 4,75 × 2,11 m. Ce qu'en dit la mesure au niveau du repère :
+· *Seule compte la distance LONGITUDINALE antenne → caméra latérale* (3,4 m supposés) ; une erreur δ y entre
+  telle quelle, de même signe dans les deux sens de marche (repère de la navette) — elle va dans la PART
+  COMMUNE, jamais dans la part liée au sens.
+· *La part commune mesurée est +2,0 m [+0,7 ; +3,4]* (moyenne des deux sens, rééchantillonnage des
+  passages ; +1,6 m par les médianes), APRÈS la latence GPS déjà compensée (⚑ gps_latency, 0,55 s). Une
+  antenne 50 cm plus vers l'avant que supposé la ferait CROÎTRE de 0,5 m (la navette serait dessinée 0,5 m
+  plus en arrière encore) ; pour l'expliquer par la géométrie, les latérales devraient être ~5,4 m devant
+  l'antenne, plus long que la navette. Elle ressemble plutôt à un reste de latence (~0,8 s à 2,4 m/s) —
+  non établi (corrélation à la vitesse −0,26, vitesses trop proches pour trancher).
+· *La part liée au sens, ±1,0 m [−0,4 ; +2,3], n'est pas établie* (l'intervalle contient 0) ; l'écart entre
+  passages d'un même sens (écart-type 2,7 m) domine tout — c'est l'erreur du GPS, que corrige ⚑ abeam_anchors.
+· *L'erreur LATÉRALE de l'antenne (0,5 m vers le centre) change de côté avec le sens* dans la vue de dessus :
+  c'est là qu'elle se voit ; ⚑ lane_map_recalage la corrige par la voie vue, sans la nommer.
+· La correction n'applique jamais la part commune (`decompose_passes`) : une géométrie fausse n'est pas
+  compensée par la pose (règle de Fabien, « ne pas corriger un paramètre qui compenserait l'erreur d'un
+  autre »). Mais la pose corrigée est juste AU NIVEAU de la caméra latérale : une erreur sur la position
+  RELATIVE des caméras (avant 4,5 m, latérales 3,4 m) se reporte sur les autres.
+⏳ *À mesurer sur la navette Navya (Fabien, à l'expérimentation)* : position de l'antenne (longitudinale,
+latérale, hauteur) depuis le centre arrière ; position et hauteur du centre optique de chaque caméra ; si
+possible leur orientation. Saisie : `gps_antenna` a son champ ; `camera_mount` et `camera_height` n'en ont pas —
+ils entreront avec tout le profil dans le module de paramètres (marche R3, après le portage, décision du
+2026-12-23).
 
 **La pente du SOL et l'élévation IGN (2026-12-22, question de Fabien — ⏳ plan, rien d'écrit)** — la
 « pente » des sections ci-dessus est celle de la régression glissement ↔ distance d'une caméra, pas celle
@@ -1359,7 +1394,7 @@ l'essai d'une image ne se lance que depuis la page. Les deux attendent le portag
 dérivé d'`AnalysisProfile`, modale au cycle commun `settingsModal`) — faire passer ce SEUL champ par un
 schéma créerait une modale mixte, un second chemin ; (b) Fabien : « compléter l'assistant, seulement si on
 n'aura pas à y revenir après le portage, sinon on attend » — le cam_analyzer n'a encore AUCUN outil
-(`tool_api` ne le cite pas), on attend donc le portage.
+(`tool_api` ne le cite pas), on attend donc le portage. *Le 2026-12-23*, Fabien : « R3 après le portage ».
 Corrigé dans la même passe : le compte des arbitrages SAM3 (`output_summary['arbitrated']`) était CUMULÉ
 d'une caméra à l'autre — il est désormais celui de chaque caméra.
 
