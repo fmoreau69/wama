@@ -34628,3 +34628,13 @@ réel ; le raccourcir passerait par le plancher de l'estimateur, au prix d'un te
 
 **Restes nommés** — aucun du chantier. Hérités, à d'autres : la jumelle `imager_01` (écart de
 convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
+
+**Suite du 2026-12-23, fin de matinée — relance VÉRIFIÉE** (même chantier, bloc ci-dessus) :
+- Fabien a relancé WAMA vers 10:30. `process_supervision.overview` : aucun des 9 services déclarés
+  (web, workers default / gpu / studio / nightly, beat, passerelle Discord, deux serveurs MCP) ne
+  sert un code plus ancien que le disque ; les services voix, vecteurs et privacy ont démarré à
+  10:30-10:31, après mes derniers fichiers (03:55). Aucun échec, rien en cours.
+- Retesté sur l'arbre servi : 504 + 26 tests, un seul rouge, déjà listé et pas à moi
+  (`transcriber_01`, fusion).
+- Reste du 🔚 : remesurer « Libérer la carte » et lire le rapport de la nuit ; pousser les 16
+  commits listés ci-dessus et celui de ce paragraphe.
