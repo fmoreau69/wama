@@ -1307,9 +1307,12 @@ dispersion entre les 7 passages ancrés passer de 1,19 m (sans correction) à 0,
 d'elle-même) et 0,53 m (nouvelles). Les 6 passages sans σ, essayés aussi, en contredisaient trois de 2-5 m
 (9, 10, 21). La passe le redit en console (`trajectory_offset.correction_check`). *Jouée le 2026-12-23
 (10:36) par son ▶ sur `4da52df3`, bascule cochée* : mêmes chiffres (7 ancres, 1,19 → 0,53 m, part commune
-1,15 m non appliquée, déplacement moyen 1,47 m, au plus 3,25 m). ⏳ Le tracking 360° et les indicateurs
-(29/10) sont à relancer pour que TTC et PET lisent cette trajectoire — le panneau ne les marque pas
-périmés : la péremption suit la photo des RÉGLAGES (`recompute_stale`), pas le recalcul d'un amont. Limite inchangée : un seul
+1,15 m non appliquée, déplacement moyen 1,47 m, au plus 3,25 m). Le panneau ne marquait pas l'aval périmé :
+la péremption suit la photo des RÉGLAGES (`recompute_stale`), pas le recalcul d'un amont. ✅ Tracking 360° et
+indicateurs relancés le même jour (11:04, demande de Fabien) : 7 596 tracks globaux, 133 interactions
+annotées (TTC 89, PET 133, médianes 2,0 s et 0,2 s), écart entre caméras 5,9 m sur 3 991 paires — aucune
+photo des valeurs d'avant n'avait été prise, pas de comparaison. ⏳ Conflits (13/10) et tableaux par
+véhicule (03/11) n'ont pas encore vu cette trajectoire. Limite inchangée : un seul
 carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle vaut aux
 carrefours, là où TTC et PET se calculent.
 
