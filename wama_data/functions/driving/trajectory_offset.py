@@ -283,6 +283,22 @@ def correction_check(before, after):
     return out
 
 
+def fill_unreached(anchors, fallback):
+    """Complète des ancres par celles d'une AUTRE source, là seulement où aucune des premières n'atteint
+    (2026-12-23, ⚑ abeam_front_fallback de cam_analyzer) : une ancre de repli n'entre que si son instant
+    est hors de portée (`reach_s`) de chaque ancre principale — elle ne se mélange donc jamais à une
+    ancre principale en son instant. Une ancre principale sans portée (interpolation historique) atteint
+    tout : rien n'entre. Rend (ancres triées par temps, ancres de repli retenues)."""
+    primary = list(anchors or [])
+
+    def reached(ts):
+        return any(not a.get('reach_s') or abs(float(ts) - float(a['ts'])) < float(a['reach_s'])
+                   for a in primary)
+
+    kept = [f for f in (fallback or []) if not reached(f['ts'])]
+    return sorted(primary + kept, key=lambda a: a['ts']), kept
+
+
 # ── Manifeste ─────────────────────────────────────────────────────────────────────────
 from wama.common.catalog.function_catalog import (  # noqa: E402
     FunctionCategory, FunctionSpec, ParamSpec, PortSpec, register)

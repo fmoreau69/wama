@@ -122,6 +122,17 @@ FEATURES = [
             "de trajectoire ortho » ; s'applique sous ⚑ Recalage GPS par marquages ortho.",
             default=False, scope='compute',
             processes=('ortho_correction',)),
+    Feature('abeam_front_fallback', 'Correction ortho : caméra avant là où aucun passage au niveau',
+            "Sous ⚑ Correction ortho : navette au niveau du passage piéton, les passages qu'aucune de ses "
+            "ancres n'atteint (à plus de 60 s de chacune) reprennent l'ancre tirée de la caméra AVANT, "
+            "comme sans cette bascule : écart propre au passage, atténué par le masque de ciel. Mesuré le "
+            "2026-12-23 sur ENA_CASA : 7 passages sur 14 (fenêtres 9, 10, 14, 18, 21, 25, 26) n'ont aucune "
+            "ancre au niveau et perdaient leur correction (0,3 à 1,5 m) ; rendue, elle change 8 insertions "
+            "sur 151, toutes dans ces fenêtres, sans gain ni perte mesurable ailleurs. Le contrôle par la caméra avant "
+            "reste fait sur les seules ancres au niveau, qu'il est seul à pouvoir juger. OFF = ces passages "
+            "sans correction. Sans effet si la bascule « navette au niveau » est éteinte.",
+            default=False, scope='compute',
+            processes=('ortho_correction',)),
     Feature('marking_axis_snap', 'Passages piétons calés sur le corridor',
             "Un passage piéton agrégé en monde (SAM3, toutes caméras, tous passages) prend "
             "l'orientation la plus proche de la rue de la navette ou de sa perpendiculaire, et une "
@@ -617,7 +628,7 @@ FEATURE_FAMILIES = (
     FeatureFamily('shuttle_pose', 'Pose de la navette (GPS)',
                   ('antenna_lever', 'gps_latency', 'shuttle_filter', 'imu_command',
                    'lane_map_recalage', 'gps_bias_kalman', 'ortho_correction', 'abeam_anchors',
-                   'visual_heading'),
+                   'abeam_front_fallback', 'visual_heading'),
                   "Où est la navette et vers où elle regarde : la trace GPS corrigée, recalée, lissée."),
     FeatureFamily('camera_geometry', 'Géométrie des caméras',
                   ('fov_dist_correction', 'mount_lever_arm', 'measured_camera_fov',

@@ -97,7 +97,11 @@ class AbeamAnchorsTest(SimpleTestCase):
         src = inspect.getsource(tasks.compute_ortho_correction_task)
         self.assertIn("enabled(session, 'abeam_anchors')", src)
         self.assertIn('abeam_correction_passes(session)', src)
-        self.assertIn('measure_passes(session, anchors=anchors)', src)
+        self.assertIn('measure_passes(session, anchors=abeam_anchors)', src)
+        # ⚑ abeam_front_fallback (2026-12-23): the front-camera anchors fill only what no abeam anchor
+        # reaches, and the independent check stays on the abeam anchors alone
+        self.assertIn("abeam and enabled(session, 'abeam_front_fallback')", src)
+        self.assertIn('fill_unreached(anchors, front)', src)
 
 
 class JsMirrorTest(SimpleTestCase):

@@ -559,7 +559,10 @@ _spec('ortho_correction', 'Correction de trajectoire (ortho)',
       "Sous ⚑ abeam_anchors (2026-12-23) : les ancres viennent des passages de la navette AU NIVEAU du "
       "passage piéton (`marking_control`, caméras latérales), à poids entier, seulement ceux qui disent "
       "leur incertitude ; la caméra avant devient le contrôle indépendant (dispersion de son écart, sans "
-      "puis avec la correction). "
+      "puis avec la correction). Sous ⚑ abeam_front_fallback en plus (2026-12-23) : les passages "
+      "qu'aucune de ces ancres n'atteint reprennent l'ancre de la caméra avant, calculée comme sans "
+      "⚑ abeam_anchors (`trajectory_offset.fill_unreached`) ; le contrôle reste sur les seules ancres au "
+      "niveau. "
       "Séparée de la mesure : recalibrer ne relance pas la segmentation SAM3 des tuiles ortho.",
       FC.TRANSFORM, 'cam_analyzer.tasks:compute_ortho_correction_task', ['geo', 'gnss'],
       inputs=[PortSpec('recalage', DT.SCALAR, required_fields=['de_m', 'dn_m'],

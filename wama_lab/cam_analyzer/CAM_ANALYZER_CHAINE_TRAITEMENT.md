@@ -1324,9 +1324,18 @@ insertions 145 → 151 (140 appariées, 5 « inséré » changés), dépassement
 14 fenêtres de Roumanille-ZA (pose immobile ou déplacée de moins de 0,4 m) gardent leurs nombres
 d'insertions et d'insérés : les écarts sont tous à Roumanille-Poincaré, là où la pose diffère. Aucune régression mesurée, aucun gain
 mesurable par ces grandeurs non plus (la correction est une translation locale à 7 passages ; l'écart
-entre caméras compare deux caméras sous la MÊME pose, il n'en dépend presque pas). ⚠ Sous la bascule, 9
-fenêtres (9, 10, 14, 18, 21, 22, 25, 26, 27) perdent la correction de la caméra avant (0,3 à 1,3 m) sans
-en recevoir d'autre — ⏳ Fabien : garder, ou prendre la caméra avant là où aucun passage ne dit son σ.
+entre caméras compare deux caméras sous la MÊME pose, il n'en dépend presque pas). ⚠ Sous la bascule, 7
+passages (fenêtres 9, 10, 14, 18, 21, 25, 26 ; mesuré le soir même, rectifie « 9 fenêtres » écrit le
+matin : la 22 porte une ancre au niveau, nulle, et la 27 n'avait pas d'ancre propre) perdent la correction
+de la caméra avant (0,3 à 1,5 m) sans en recevoir d'autre. ✅ **⚑ `abeam_front_fallback`** (défaut OFF,
+demande de Fabien le même jour) la leur rend : ancres de la caméra avant calculées comme sans
+⚑ abeam_anchors, gardées seulement à plus de 60 s de chaque ancre au niveau
+(`trajectory_offset.fill_unreached`) ; le contrôle par la caméra avant reste sur les seules ancres au
+niveau. A/B à entrées figées (rejeux annulés) : bascule éteinte = la base et le code d'avant À
+L'IDENTIQUE (ancres, rapport, chaîne entière) ; cochée, les 20 fenêtres où la pose ne bouge pas gardent
+leurs nombres, et les 8 insertions et 3 « inséré » qui changent sont tous dans les 7 fenêtres reprises ;
+écart entre caméras 7,90 → 8,01 m, garés appariés 1,104 → 1,113 m, TTC 106 → 98 — ni gain ni perte
+établis, faute de vérité terrain sur ces passages. ⏳ Fabien : la cocher ou non sur `4da52df3`.
 ⚠ **Le tracking relit sa propre sortie** : chaque calcul mesure l'inclinaison des caméras par
 l'écartement des garés et l'enregistre (`tasks.py`, `_cfg['offset_pitch']`), le suivant l'applique
 (`multicam_tracker`, ⚑ offset_pitch_calib). Mesuré : 10:50 a appliqué arrière 16,25° / avant 13,05°

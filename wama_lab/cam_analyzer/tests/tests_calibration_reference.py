@@ -90,6 +90,19 @@ class OrthoCorrectionMessageTest(SimpleTestCase):
         self.assertIn('à poids entier', msg)
         self.assertNotIn('atténuation', msg)
         self.assertIn('sur 7 passages ancrés : dispersion 1.19 m sans correction → 0.53 m avec', msg)
+        self.assertNotIn('caméra avant (fenêtres', msg, "no fallback said without ⚑ abeam_front_fallback")
+        # ⚑ abeam_front_fallback (2026-12-23) : les passages repris par la caméra avant sont nommés, et
+        # leur atténuation dite — même quand aucun n'en avait besoin
+        rep['fallback'] = {'anchors': 2, 'windows': ['9', '25'], 'camera_along_m': 0.19}
+        msg = ortho_correction_message(dec, rep, 2, 2, 14)
+        self.assertIn('dont 2 passages sans ancre au niveau, corrigés par la caméra avant (fenêtres 9, 25, '
+                      'atténués par le masque de ciel, 2 masques satellite)', msg)
+        rep['fallback'] = {'anchors': 0, 'windows': [], 'camera_along_m': 0.19}
+        self.assertIn('aucun passage laissé sans ancre au niveau', ortho_correction_message(dec, rep, 0, 2, 14))
+        # passages au niveau d'un seul sens : la correction de repli est dite, pas « aucune correction »
+        one_way = self._dec(separable=False)
+        rep['fallback'] = {'anchors': 2, 'windows': ['9', '25'], 'camera_along_m': 0.19}
+        self.assertNotIn('indiscernables', ortho_correction_message(one_way, rep, 2, 2, 14))
 
     def test_without_anchor_or_separability_it_still_speaks(self):
         from wama_lab.cam_analyzer.tasks import ortho_correction_message

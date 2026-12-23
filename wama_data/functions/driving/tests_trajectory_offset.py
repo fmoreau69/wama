@@ -317,6 +317,22 @@ class AnchorReachTest(unittest.TestCase):
         self.assertEqual(oa.correction_check({'1': 1.0}, {'1': 0.0}),
                          {'passes': 1, 'sd_before_m': None, 'sd_after_m': None})
 
+    def test_fallback_anchors_enter_only_where_no_primary_anchor_reaches(self):
+        """`fill_unreached` (2026-12-23): an anchor of another source enters only out of reach of every
+        primary anchor — so it never blends with a primary anchor at its instant."""
+        primary = [{'ts': 100.0, 'de_m': 0.0, 'dn_m': 2.0, 'n': 5, 'alpha': 1.0, 'reach_s': 60.0}]
+        fallback = [{'ts': 130.0, 'de_m': 0.0, 'dn_m': -1.0, 'n': 9, 'alpha': 0.5, 'reach_s': 60.0},
+                    {'ts': 300.0, 'de_m': 1.0, 'dn_m': 0.0, 'n': 9, 'alpha': 0.5, 'reach_s': 60.0},
+                    {'ts': 40.0, 'de_m': 1.0, 'dn_m': 0.0, 'n': 9, 'alpha': 0.5, 'reach_s': 60.0}]
+        anchors, kept = oa.fill_unreached(primary, fallback)
+        self.assertEqual([a['ts'] for a in kept], [300.0, 40.0], "130 s is within 60 s of the primary anchor")
+        self.assertEqual([a['ts'] for a in anchors], [40.0, 100.0, 300.0])
+        self.assertEqual(oa.offset_at(anchors, 100.0), (0.0, 2.0), "the primary anchor alone at its instant")
+        self.assertEqual(oa.offset_at(anchors, 300.0), (1.0, 0.0))
+        # a primary anchor without reach (historic interpolation) reaches everything: nothing enters
+        self.assertEqual(oa.fill_unreached([{'ts': 100.0, 'de_m': 0.0, 'dn_m': 0.0, 'n': 1}], fallback)[1], [])
+        self.assertEqual(oa.fill_unreached([], fallback)[1], fallback)
+
     def test_the_display_mirror_computes_the_same_offsets(self):
         """`_orthoOffsetAt` (index.js) est un miroir : on l'exécute (V8) sur les mêmes ancres."""
         import re
