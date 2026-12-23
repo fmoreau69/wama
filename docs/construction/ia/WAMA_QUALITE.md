@@ -3949,6 +3949,32 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     paramètres sont relevés, ou ne lire taille et paramètres qu'entre variantes d'un même modèle
     (`base_model` + `base_model_relation`, déjà déclarés). Le remède de fond reste une NOTE sur ces
     tâches (mesure par tâche, bancs tiers), comme pour Qwen4. Sur la priorité : voir ③ ci-dessous.
+    **Décidé par Fabien le 2026-12-23** : *« variantes d'un même modèle et notes […] Pour la vram,
+    ok ça départage mal, mais c'est le curseur rapide/qualité qui tranche. Donc les 2 ensemble »* —
+    la taille reste le dernier recours (le curseur arbitre, avec l'ETA mesurée quand elle existe),
+    et la taille / les paramètres se lisent entre variantes d'un même modèle. Et le VOCABULAIRE :
+    *« ce que j'appelle note à priori est tout ce qui donne une indication via les benchmarks,
+    indices, positions, notations, centiles, caractéristiques […] tout ce qui vient d'informations
+    sourcées avant la mesure interne dans wama. Ce n'est pas qu'un niveau de la cascade »* — la
+    « note a priori » couvre donc les étages 2 à 8 et la taille ; l'« a priori structurel » du §0
+    (paramètres, contexte, quantification, MoE) n'en est qu'une part. Amélioration voulue : d'autres
+    sources de notes sur le web, et la mesure interne. Mesuré le même jour (lecture seule, compte
+    système, 95 lots) : ① variantes DÉCLARÉES côte à côte dans un lot : Kokoro / Kokoro ONNX
+    (`quantized`), LTX bf16 / fp8 et les cinq tailles YOLO de plaques (même `platform_ref`), ACE-Step
+    1.5 / sft / xl-sft (`finetune` : un dérivé, pas le même modèle), FLUX / sa LoRA de logo (dorsale,
+    pas une variante) — dans AUCUN de ces lots une variante n'est notée et l'autre non, donc la règle
+    des variantes ne changerait aucun tirage aujourd'hui ; les notes de banc passent déjà d'un modèle
+    à sa quantification (`benchmark_sync.py:646`). ② l'a priori structurel ne classe aucun lot de LLM
+    (l'étage `prior` ne classe que la musique, par `DECLARED_PRIORS`, et la traduction, un seul
+    modèle). ③ la réduction MoE : paramètres effectifs √(totaux × actifs), les actifs ESTIMÉS par
+    totaux × experts actifs / experts totaux (`model_quality.active_params_b`, qui se dit « borne
+    basse » : les couches partagées, toujours actives, n'y sont pas) — double réduction ; sur
+    l'exemple de l'en-tête (`qwen3.6:35b`, 8/256), 1,1 Md d'actifs estimés pour ~3 annoncés, l'indice
+    d'un dense de 6 Md. La fiche (experts, actifs) n'est pas gardée au catalogue : aucune clé
+    `expert` dans `extra_info`, la réduction ne se vérifie plus après la découverte. ⏳ Proposé à
+    Fabien : garder la fiche structurelle de chaque modèle local ; CALIBRER les caractéristiques sur
+    les notes sourcées (le poids des paramètres, de la quantification, du MoE mesuré sur les modèles
+    qui ont les deux) au lieu de poids posés à la main ; les sources de notes des tâches sans note.
     ⚠ **Écart de session retiré le soir
     même** : `0f9c4327f` avait remplacé l'entrée par une MARQUE que la nuit plaçait en tête
     (`request_measure`, `entry_order`) — une variante de la décision du 19/12, relevée par Fabien
