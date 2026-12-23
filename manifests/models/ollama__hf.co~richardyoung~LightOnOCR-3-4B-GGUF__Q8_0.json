@@ -7,6 +7,7 @@
         "tools",
         "vision"
       ],
+      "architecture": "qwen35",
       "audio": false,
       "completion": true,
       "context_length": 262144,
@@ -24,7 +25,6 @@
       "params_total_b": 4.21,
       "recommended_temperature": null,
       "recommended_top_p": null,
-      "specialisation": "",
       "task": "ocr",
       "tasks": [
         "ocr"
@@ -53,13 +53,17 @@
       "format": "gguf"
     },
     "identity": {
-      "author": null,
+      "author": "richardyoung",
       "base_model": "lightonai/LightOnOCR-3-4B",
       "base_model_relation": "quantized",
       "description_short": "Ollama LLM (5.2 GB)",
-      "license": null,
+      "gated": "no",
+      "license": "apache-2.0",
       "model_type": "ocr",
       "platform_ref": "huggingface:richardyoung/LightOnOCR-3-4B-GGUF",
+      "publications": [
+        "2510.18892"
+      ],
       "source": "ollama"
     },
     "prompts": {

@@ -226,13 +226,9 @@ class TranslatorService:
         r['applied'] = r.get('ok', False)
         return r
 
-    def translate_output(self, routing, text, output_lang, **kw):
-        """Traduit la sortie APRÈS le run si la décision l'exige ([[lang_routing]])."""
-        if not routing.get('output_translate'):
-            return {'ok': True, 'text': text, 'cached': False, 'applied': False}
-        r = self.translate(text, routing['output_source'], output_lang, **kw)
-        r['applied'] = r.get('ok', False)
-        return r
+    # `translate_output` RETIRÉ le 2026-12-23 (`REMOVAL_LEDGER`, accord de Fabien) : aucun appelant
+    # depuis sa naissance ; la sortie se traduit par le process commun « Traduction »
+    # (`translation_process`), qui décide par la langue MESURÉE du texte rédigé.
 
     # ── interne ──────────────────────────────────────────────────────────────
     def _translate_chunk(self, text, source_lang, target_lang, glossary, timeout):

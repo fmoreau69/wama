@@ -5,6 +5,7 @@
         "completion",
         "vision"
       ],
+      "architecture": "paddleocr",
       "audio": false,
       "completion": true,
       "context_length": 131072,
@@ -12,6 +13,9 @@
       "inputs_optional": [],
       "inputs_required": [
         "work_file"
+      ],
+      "languages": [
+        "*"
       ],
       "modalities": [
         "image",
@@ -22,7 +26,6 @@
       "params_total_b": 0.467,
       "recommended_temperature": null,
       "recommended_top_p": null,
-      "specialisation": "",
       "task": "ocr",
       "tasks": [
         "ocr"
@@ -55,9 +58,13 @@
       "base_model": "PaddlePaddle/PaddleOCR-VL-1.6",
       "base_model_relation": "quantized",
       "description_short": "Ollama LLM (1.8 GB)",
+      "gated": "no",
       "license": "apache-2.0",
       "model_type": "ocr",
       "platform_ref": "huggingface:PaddlePaddle/PaddleOCR-VL-1.6-GGUF",
+      "publications": [
+        "2606.03264"
+      ],
       "source": "ollama"
     },
     "prompts": {

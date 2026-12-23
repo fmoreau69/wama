@@ -177,7 +177,10 @@ def card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str = '
             data = card_data.to_dict() if hasattr(card_data, 'to_dict') else dict(card_data)
         except Exception:
             data = {}
-    languages = declared_languages(data.get('language'))
+    # `languages` (au pluriel) : la clé qu'une carte écrit parfois à la place de `language` — mesuré
+    # le 2026-12-23 sur Salesforce/blip-image-captioning-large (`languages: [en]`) : l'éditeur la
+    # déclare, la lecture la perdait.
+    languages = declared_languages(data.get('language') or data.get('languages'))
     if languages:
         caps['languages'] = languages
     engine = (library_name or '').strip().lower()
@@ -191,19 +194,19 @@ def declared_languages(language) -> list:
     `capabilities['languages']` que `lang_routing` lit ; `[]` quand il ne dit rien.
 
     Un code, ou une liste de codes. « multilingual » → `['*']`. Code COURT (`fr-FR` → `fr`,
-    2026-10-01) : `lang_routing._handles` compare des codes exacts, une langue régionale ne s'y
-    apparierait jamais. Doublons retirés, ordre gardé. Une ÉTIQUETTE n'est pas une langue (`code`,
-    que portent les modèles de programmation) : la forme du vocabulaire, celle que le validateur
+    2026-10-01), par la règle commune `model_capabilities.language_base` (2026-12-23 ; la
+    comparaison de `lang_routing` passe aussi par la langue de base depuis ce jour). Doublons
+    retirés, ordre gardé. Une ÉTIQUETTE n'est pas une langue (`code`, que portent les modèles de
+    programmation) : la forme du vocabulaire, celle que le validateur
     du manifeste exige (2026-11-06)."""
     if isinstance(language, str):
         language = [language]
     if not isinstance(language, (list, tuple)):
         return []
-    codes = list(dict.fromkeys(str(x).strip().lower().replace('_', '-').split('-')[0]
-                               for x in language if x and str(x).strip()))
+    from wama.common.utils.model_capabilities import is_language_tag, language_base
+    codes = list(dict.fromkeys(language_base(x) for x in language if x and str(x).strip()))
     if any(c in ('multilingual', 'multi') for c in codes):
         return ['*']
-    from wama.common.utils.model_capabilities import is_language_tag
     return [c for c in codes if is_language_tag(c)]
 
 

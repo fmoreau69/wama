@@ -119,7 +119,7 @@
    n'est pas perdue : elle est HÉRITÉE d'`OrgUnit` + `ScopedVisibility` (`WAMA_MEMORY.md`, qui
    déplace la prudence sur l'USAGE — et y suit l'état de l'arbre `OrgUnit`). *(Phrase retirée
    le 2026-09-10 avec le constat voisin, restaurée le 2026-09-14.)*
-2. Traduction de sortie (`translate_output` existe mais n'est appelé nulle part) + i18n statique.
+2. Traduction de sortie (`translate_output` existe mais n'est appelé nulle part) + i18n statique. *(🔄 2026-12-23 : la sortie passe par le process commun « Traduction » ; `translate_output` retiré, R318 — l'i18n statique reste ⏳.)*
 3. Manifeste formel 🔄 — socle LIVRÉ et en avance sur ce fichier : enveloppe + 6 kinds (**7** depuis
    `library`, 2026-08-02) + ingest
    idempotent + 1ʳᵉ projection write-back réelle (access → AppAccessPolicy, 2026-07-23) ; docs de
@@ -3315,7 +3315,7 @@ formulation précédente, cf. [[feedback_un_releve_par_motif_ne_conclut_pas]] §
 |---|---|---|
 | 1 | **Langue de l'INTERFACE** (libellés de gabarits, boutons, en-têtes) | ⏳ **rien** — c'est le §10.A, le « mélange » visible à l'écran. Ni `.po`, ni middleware de locale |
 | 2 | **Traduction IN** (consigne utilisateur → langue du modèle) | ✅ **EN PLACE** — `prompt_pipeline.py:159` appelle `TranslatorService.translate_input()` sur la décision de `lang_routing` ; la langue source vient de `preferred_language` |
-| 3 | **Traduction OUT** (sortie du modèle → langue de l'utilisateur, avec surcharge possible) | ⏳ **MANQUANT** — `TranslatorService.translate_output()` **existe** (`common/utils/translator.py:103`) mais **aucun appelant** (vérifié : 0 consommateur hors du fichier lui-même). Voir §10.B |
+| 3 | **Traduction OUT** (sortie du modèle → langue de l'utilisateur, avec surcharge possible) | ⏳ **MANQUANT** — `TranslatorService.translate_output()` **existe** (`common/utils/translator.py:103`) mais **aucun appelant** (vérifié : 0 consommateur hors du fichier lui-même). Voir §10.B → 🔄 *2026-12-23 : le process commun « Traduction » traduit la sortie (Describer, premier adopteur le 2026-12-21) ; `translate_output()` est retiré (R318)* |
 
 **Placement décidé par Fabien (2026-08-30) : la traduction OUT part avec le chantier de génération
 de l'app Translator (§10.B), qui vient APRÈS la fin du portage par auto-génération.** Elle applique
@@ -3436,9 +3436,9 @@ produire le prompt optimisé directement dans la langue/format du modèle cible)
 
 | pièce | état |
 |---|---|
-| `TranslatorService` (`common/utils/translator.py`) | ✅ existe — `translate()`, `translate_input()`, `translate_output()`, cache Redis 30 j, chunking, glossaire |
+| `TranslatorService` (`common/utils/translator.py`) | ✅ existe — `translate()`, `translate_input()`, `translate_output()` (retiré le 2026-12-23, R318), cache Redis 30 j, chunking, glossaire |
 | **IN** — `translate_input()` | ✅ **branché** : `common/utils/prompt_pipeline.py:159`, sur décision de `lang_routing`. C'est l'auto-traduction des consignes, en place |
-| **OUT** — `translate_output()` | ⏳ **écrit mais JAMAIS appelé** — `grep` natif : 0 consommateur hors du fichier. C'est LE trou de §10.B |
+| **OUT** — `translate_output()` | ⏳ **écrit mais JAMAIS appelé** — `grep` natif : 0 consommateur hors du fichier. C'est LE trou de §10.B → ✅ *la sortie passe par le process commun « Traduction » depuis le 2026-12-21 (`translation_process`, langue MESURÉE du texte) ; `translate_output()` retiré le 2026-12-23 (`REMOVAL_LEDGER R318`)* |
 | Exposition assistant | ✅ `tool_api.py:1844 translate_text(...)` (appel manuel, pas la chaîne automatique) |
 
 > **Ordre décidé (Fabien, 2026-08-30)** : la traduction OUT se fait **avec la génération de l'app
@@ -3455,7 +3455,7 @@ produire le prompt optimisé directement dans la langue/format du modèle cible)
 > ✅ service `TranslatorService` (`common/utils/translator.py`), glossaire, cache (clé versionnée),
 > carte langue par modèle + hook pré-génération (`prompt_pipeline`, `PROMPT_TARGETS`), outil
 > `translate_text` ; 🔄 l'app est née au bac à sable (`translator_01`, `d82cd006`), promotion ⏳ ;
-> ⏳ `enrich_prompt` en outil, brancher `translate_output()`, réglage de langue de sortie.
+> ⏳ `enrich_prompt` en outil, brancher `translate_output()`, réglage de langue de sortie. *(2026-12-23 : la sortie passe par le process « Traduction », `translate_output()` est retiré — R318.)*
 > ✅ *(2026-12-20)* le MODÈLE du traducteur n'est plus figé : la traduction est une tâche mesurée
 > (chrF sur FLORES+, `bench --task translation`), et le traducteur commun la TIRE pour le compte
 > (`drawn_translator`) — `WAMA_LLM §2bis`, `WAMA_QUALITE §10.13`. ⏳ paires au-delà de fr↔en.
@@ -3467,7 +3467,7 @@ produire le prompt optimisé directement dans la langue/format du modèle cible)
 | Glossaire « do-not-translate » + masquage placeholders | 1 j | terminologie Lescot configurable |
 | Carte langue-cible par modèle + hook pré-génération (imager/composer/anonymizer SAM3…) | 1-2 j | point d'injection unique par app |
 | Cache traductions/enrichissements (Redis) | 0.5 j | clé `(hash, lang, model)` |
-| **Brancher `translate_output()` aux sorties textuelles** (le trou mesuré ci-dessus) | 1-2 j | point d'injection unique, comme `prompt_pipeline` l'est pour l'entrée |
+| **Brancher `translate_output()` aux sorties textuelles** (le trou mesuré ci-dessus) — *🔄 fait autrement : process commun « Traduction » (2026-12-21), `translate_output()` retiré (R318, 2026-12-23) ; reste l'adoption par les autres apps* | 1-2 j | point d'injection unique, comme `prompt_pipeline` l'est pour l'entrée |
 | Réglage utilisateur « langue de sortie / langue d'origine » | 0.5 j | `UserProfile` (étend `preferred_language`) — défaut = profil, surcharge par run |
 
 #### Décisions actées

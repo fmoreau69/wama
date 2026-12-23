@@ -6,6 +6,16 @@
       "inputs_required": [
         "prompt"
       ],
+      "languages": [
+        "en",
+        "de",
+        "fr",
+        "it",
+        "pt",
+        "hi",
+        "es",
+        "th"
+      ],
       "modalities": [
         "text"
       ],

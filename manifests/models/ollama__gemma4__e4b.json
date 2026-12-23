@@ -8,6 +8,7 @@
         "tools",
         "vision"
       ],
+      "architecture": "gemma4",
       "audio": true,
       "completion": true,
       "context_length": 131072,
@@ -18,6 +19,9 @@
       ],
       "inputs_required": [
         "prompt"
+      ],
+      "languages": [
+        "*"
       ],
       "modalities": [
         "text",

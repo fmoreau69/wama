@@ -32,7 +32,9 @@ def model_languages(capabilities, model_type=None):
 
 
 def _handles(langs, lang):
-    return '*' in langs or lang in langs
+    """Par la LANGUE de base (`zh-cn` = `zh`) — la règle commune, `model_capabilities.speaks_language`."""
+    from wama.common.utils.model_capabilities import speaks_language
+    return speaks_language(langs, lang)
 
 
 def pivot_language(langs):

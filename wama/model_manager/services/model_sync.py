@@ -506,10 +506,24 @@ class ModelSyncService:
         # Ollama écrits vrais OU faux (`_capacites_canoniques`), pour qu'une capacité perdue ne
         # survive pas par absence.
         _caps = normalize_capabilities(getattr(model_info, 'capabilities', None) or {})
+        _prior, _prior_ref = (AIModel.objects.filter(model_key=model_key)
+                              .values_list('capabilities', 'platform_ref').first()) or ({}, '')
+        _prior = _prior or {}
         if _caps:
-            _prior = (AIModel.objects.filter(model_key=model_key)
-                      .values_list('capabilities', flat=True).first()) or {}
             defaults['capabilities'] = {**_prior, **_caps}
+        # Les LANGUES PUBLIÉES par l'éditeur de la famille (`provenance.PUBLISHED_LANGUAGES`,
+        # 2026-12-23, accord de Fabien) : l'étage le plus bas, posé seulement sur une ligne qui n'en
+        # porte aucune et qui n'a PAS de carte du Hub à lire (ILaaS, Claude, Ollama) — celle d'une
+        # ligne qui en nomme une se lit d'abord, la déclaration de famille venant là où elle se tait
+        # (`served_card_capabilities`, `backfill_platform_refs`, l'installation).
+        _now = defaults.get('capabilities', _prior)
+        _ref = model_info.platform_ref or _prior_ref or ''
+        if not _now.get('languages'):
+            from wama.common.external_sources import hf_repo
+            from .provenance import published_languages
+            _published = [] if hf_repo(_ref) else published_languages(model_key, _ref)
+            if _published:
+                defaults['capabilities'] = {**_now, 'languages': _published}
         # `composition` : MÊME RÈGLE, et pour la même raison (2026-09-01). La découverte sait
         # désormais dire le moteur d'exécution d'un modèle déclaré par une app
         # (`SYNTHESIZER_MODELS[*]['engine']` → `runtime.engine`), mais elle n'en sait toujours

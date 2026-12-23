@@ -117,18 +117,22 @@ class DecouverteTest(TestCase):
         self.assertTrue(m.capabilities.get('vision'))
 
     def test_a_served_hub_repo_gives_its_card_languages_to_the_row(self):
-        """No provider publishes a model's languages through its API (measured 2026-12-22); the
-        card of the Hub repo it SERVES does. Read for a row that has none, by the provenance — and
-        a row that already carries languages is not read again (one Hub request per card)."""
+        """No provider publishes a model's languages through its API (measured 2026-12-22 and
+        2026-12-23); the card of the Hub repo it SERVES does. Read for a row that has none, by the
+        provenance — before the languages its family's publisher states (`PUBLISHED_LANGUAGES`),
+        which the synchronisation does NOT pose on a row naming a repository: the card comes first
+        (`identity_languages` falls back to the family where it is silent). A row that already
+        carries languages is not read again (one Hub request per card)."""
         cards = {'google/gemma-4-31B-it': ['fr', 'en', 'de'], 'BAAI/bge-m3': ['*']}
         with mock.patch('wama.model_manager.services.provenance.card_languages',
                         side_effect=lambda repo: cards.get(repo, [])) as read:
             self._relire(ALBERT_MODELS)
             self.assertEqual(['fr', 'en', 'de'], AIModel.objects.get(
-                model_key='albert:gemma-4-31b-it').capabilities.get('languages'))
+                model_key='albert:gemma-4-31b-it').capabilities.get('languages'),
+                "the card, not the family's ['*']")
             self.assertEqual(['*'], AIModel.objects.get(
                 model_key='albert:bge-m3').capabilities.get('languages'))
-            # No repo named, no card: nothing is invented.
+            # No repo named, no card, no family declared: nothing is invented.
             self.assertNotIn('languages', AIModel.objects.get(
                 model_key='albert:whisper-large-v3').capabilities)
             first = read.call_count
@@ -136,16 +140,46 @@ class DecouverteTest(TestCase):
         self.assertEqual(first, read.call_count)
 
     def test_a_family_whose_publisher_states_its_languages_carries_them(self):
-        """Claude: « Multilingual support is available on every model » (Anthropic docs) —
-        declared once for the family (`FAMILLES_DISTANTES`), never guessed from a name ; a family
-        that declares nothing writes nothing."""
+        """2026-12-23 (Fabien) : a family's languages are declared ONCE, whoever serves it — by the
+        catalogue key (ILaaS, Claude and Ollama name no repository) or by the repository served —
+        with their dated source (`provenance.PUBLISHED_LANGUAGES`). The common synchronisation
+        poses them on a row that has none and names NO Hub repository ; a row that names one
+        reads its card first (`identity_languages`, which falls back to the family). A family
+        whose publisher states nothing writes nothing (gpt-oss: « a mostly English dataset » is
+        no declaration)."""
+        from wama.model_manager.services.model_registry import ModelInfo, ModelSource, ModelType
+        from wama.model_manager.services.model_sync import ModelSyncService
         anthropic = external_sources.get('anthropic').default_remote_type
-        claude = cloud_models.model_info_for(
-            'anthropic', {'id': 'claude-opus-9-9', 'type': anthropic, 'aliases': []})
-        self.assertEqual(['*'], claude.capabilities.get('languages'))
-        other = cloud_models.model_info_for(
-            'albert', {'id': 'gpt-oss-120b', 'type': 'text-generation', 'aliases': []})
-        self.assertNotIn('languages', other.capabilities)
+        rows = {'anthropic:claude-opus-9-9': cloud_models.model_info_for(
+                    'anthropic', {'id': 'claude-opus-9-9', 'type': anthropic, 'aliases': []}),
+                'ilaas:llama-3.1-8b': cloud_models.model_info_for(
+                    'ilaas', {'id': 'llama-3.1-8b', 'type': 'text-generation', 'aliases': []}),
+                'albert:gpt-oss-120b': cloud_models.model_info_for(
+                    'albert', {'id': 'gpt-oss-120b', 'type': 'text-generation',
+                               'aliases': ['openai/gpt-oss-120b']})}
+        for key, ref, source in (('ollama:gemma4:e4b', 'ollama:gemma4:e4b', 'ollama'),
+                                 ('huggingface:google/gemma-4-12B-it',
+                                  'huggingface:google/gemma-4-12B-it', 'huggingface')):
+            rows[key] = ModelInfo(id=key, name=key, model_type=ModelType('llm'),
+                                  source=ModelSource(source), description='', platform_ref=ref,
+                                  capabilities={'task': 'text-generation'})
+        for key, info in rows.items():
+            self.assertNotIn('languages', info.capabilities, 'the discovery states none')
+            ModelSyncService()._sync_model(key, info)
+        found = {k: AIModel.objects.get(model_key=k).capabilities.get('languages') for k in rows}
+        self.assertEqual(['*'], found['anthropic:claude-opus-9-9'])
+        self.assertEqual(['en', 'de', 'fr', 'it', 'pt', 'hi', 'es', 'th'], found['ilaas:llama-3.1-8b'])
+        self.assertEqual(['*'], found['ollama:gemma4:e4b'])
+        self.assertIsNone(found['huggingface:google/gemma-4-12B-it'], 'its card is read first')
+        self.assertIsNone(found['albert:gpt-oss-120b'])
+
+    def test_every_published_family_cites_its_source_and_speaks_the_vocabulary(self):
+        from wama.common.utils.model_capabilities import is_language_tag
+        from wama.model_manager.services.provenance import PUBLISHED_LANGUAGES
+        for prefixes, languages, source in PUBLISHED_LANGUAGES:
+            self.assertTrue(languages and all(is_language_tag(code) for code in languages), prefixes)
+            self.assertRegex(source, r'20\d\d-\d\d-\d\d', f'{prefixes}: a dated source')
+            self.assertTrue(all(p == p.lower() for p in prefixes), prefixes)
 
     def test_remote_embedding_carries_embedding_flag_and_repo(self):
         """`requires=['embedding']` doit voir `albert:bge-m3` comme il voit `ollama:bge-m3`

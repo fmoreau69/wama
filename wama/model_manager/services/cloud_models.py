@@ -70,19 +70,14 @@ def abilities_for(task: str, remote_type: str = '') -> dict:
 #: `image` (et le corpus l'aurait figé). Une famille n'est déclarée voir qu'après un tel essai.
 #: (Elles étaient déclarées le matin même dans une seconde table, `REMOTE_VISION_FAMILIES`, à côté
 #: de celle-ci : ramenées ici à la revérification — une famille se déclare UNE fois.)
-#: `languages` (2026-12-22, décision de Fabien : « chaque card de modèle qui accepte des langues en
-#: a la connaissance », tous fournisseurs) : celles que l'ÉDITEUR publie pour la famille, quand ni
-#: la liste du fournisseur ni une carte du Hub ne les donnent. Claude : « Multilingual support is
-#: available on every model » et « Claude processes input and generates output in most world
-#: languages » (docs Anthropic, Build with Claude › Multilingual support, lu le 2026-12-22) — d'où
-#: `['*']`, le même pour l'abonnement Claude Code, qui sert les mêmes modèles.
+#: Les LANGUES qu'un éditeur publie ne se déclarent plus ici (2026-12-22 → 2026-12-23) : une famille
+#: est servie par plusieurs fournisseurs (Gemma 4 chez Albert, ILaaS, Ollama, OpenRouter) et se
+#: déclare UNE fois, toutes sources confondues — `provenance.PUBLISHED_LANGUAGES` (Claude y compris).
 FAMILLES_DISTANTES = {
     'albert:lightonocr': {'task': 'ocr'},
     'albert:gemma-4': {'vision': True},
     'albert:ministral-3': {'vision': True},
     'albert:mistral-small-3': {'vision': True},
-    'anthropic:claude': {'languages': ['*']},
-    'claude_code:': {'languages': ['*']},
 }
 
 
@@ -401,10 +396,8 @@ def model_info_for(source: str, item: dict):
     if item.get('context_length'):
         # La clé canonique (`model_capabilities`), celle qu'Ollama remplit depuis `/api/show`.
         caps['context_length'] = int(item['context_length'])
-    # Les langues que l'éditeur publie pour la FAMILLE (`FAMILLES_DISTANTES`, 2026-12-22) ; celles
-    # d'une carte du Hub entrent par la provenance (`served_card_capabilities`).
-    if declaration.get('languages'):
-        caps['languages'] = list(declaration['languages'])
+    # Les langues : celles d'une carte du Hub entrent par la provenance (`served_card_capabilities`),
+    # celles qu'un éditeur publie pour sa famille par la synchronisation (`PUBLISHED_LANGUAGES`).
     return ModelInfo(
         id=item['id'], name=item.get('name') or item['id'],
         model_type=ModelType(model_type), source=ModelSource(source),
@@ -739,6 +732,7 @@ def served_card_capabilities(key: str, identity: dict) -> dict:
     caps = AIModel.objects.filter(model_key=key).values_list('capabilities', flat=True).first() or {}
     if caps.get('languages'):
         return {}
+    # Une carte muette rend les langues de sa base ou de sa famille (`identity_languages`, 2026-12-23).
     languages = card_languages(repo)
     return {'languages': languages} if languages else {}
 

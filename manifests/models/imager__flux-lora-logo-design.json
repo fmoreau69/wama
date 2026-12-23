@@ -6,6 +6,9 @@
       "inputs_required": [
         "prompt"
       ],
+      "languages": [
+        "en"
+      ],
       "max_resolution": 768,
       "min_resolution": 512,
       "modalities": [

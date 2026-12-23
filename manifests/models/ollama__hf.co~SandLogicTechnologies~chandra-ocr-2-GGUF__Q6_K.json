@@ -7,6 +7,7 @@
         "tools",
         "vision"
       ],
+      "architecture": "qwen35",
       "audio": false,
       "completion": true,
       "context_length": 262144,
@@ -14,6 +15,9 @@
       "inputs_optional": [],
       "inputs_required": [
         "work_file"
+      ],
+      "languages": [
+        "*"
       ],
       "modalities": [
         "image",
@@ -26,7 +30,6 @@
       "params_total_b": 4.96,
       "recommended_temperature": null,
       "recommended_top_p": null,
-      "specialisation": "",
       "task": "ocr",
       "tasks": [
         "ocr"
@@ -69,6 +72,7 @@
       "base_model": "datalab-to/chandra-ocr-2",
       "base_model_relation": "quantized",
       "description_short": "Chandra-OCR-2 is a multimodal vision-language model for document understanding, text extraction, and layout analysis optimized for local inference.",
+      "gated": "no",
       "license": "apache-2.0",
       "model_type": "ocr",
       "platform_ref": "huggingface:SandLogicTechnologies/chandra-ocr-2-GGUF",

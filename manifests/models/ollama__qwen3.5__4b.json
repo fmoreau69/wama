@@ -7,6 +7,7 @@
         "tools",
         "vision"
       ],
+      "architecture": "qwen35",
       "audio": false,
       "completion": true,
       "context_length": 262144,
@@ -16,6 +17,9 @@
       ],
       "inputs_required": [
         "prompt"
+      ],
+      "languages": [
+        "*"
       ],
       "modalities": [
         "text",
@@ -59,16 +63,16 @@
       },
       "quantization": "Q4_K_M",
       "vram_measured": {
-        "at": "2026-12-20T03:32:42+00:00",
-        "last_gb": 6.08,
+        "at": "2026-12-23T03:40:25+00:00",
+        "last_gb": 5.62,
         "max_gb": 6.35,
-        "n": 266,
+        "n": 267,
         "recent": [
-          6.35,
           4.15,
           6.35,
           4.15,
-          6.08
+          6.08,
+          5.62
         ]
       },
       "vram_provenance": "heuristic"

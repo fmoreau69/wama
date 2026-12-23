@@ -4349,6 +4349,58 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (ILaaS, ≈ 333 d'OpenRouter sans dépôt nommé) et, mesuré ce jour-là, les gemma4 / qwen d'Ollama
      installés, dont ni le GGUF ni le dépôt de base ne déclarent de langues — une déclaration par
      famille, d'après la doc de l'éditeur, est la décision attendue.
+     ✅ **Complété le 2026-12-23, OpenRouter laissé de côté** (Fabien : « on complète en laissant de
+     côté OpenRouter pour le moment »). Mesuré d'abord, en lecture seule : **357** modèles sans
+     langue, dont 326 d'OpenRouter ; hors OpenRouter, Ollama 11, ILaaS 5, Albert 5, locaux 10. Les
+     API souveraines relues ce jour : ILaaS ne rend que `id`, `object`, `owned_by` (sa fiche
+     `/models/<id>` aussi) ; Albert nomme le dépôt du Hub de ses 8 modèles, mais 5 cartes se taisent
+     sur les langues. Les déclarations des ÉDITEURS relevées une à une (citation et adresse), puis,
+     par décision de Fabien :
+     - **une famille se déclare UNE fois**, tous fournisseurs confondus, avec sa source datée —
+       `provenance.PUBLISHED_LANGUAGES` (désignée par la clé de catalogue ou le dépôt), l'étage le
+       plus bas comme `model_quality.DECLARED_PRIORS` : la carte d'abord, la famille là où elle se
+       tait (`identity_languages` — installation, dépôt servi, GGUF, rattrapage), et la
+       synchronisation (`model_sync._sync_model`) la pose sur une ligne SANS langue qui ne nomme
+       aucun dépôt du Hub (ILaaS, Claude, Ollama). Claude y a quitté `FAMILLES_DISTANTES` ;
+     - la règle : une LISTE publiée → la liste (Llama 3.1 : 8 ; Mistral Small 4 : 24 ; GLM-OCR : 8 ;
+       Qwen3-TTS : 10 ; TranslateGemma : les 55 paires évaluées ; SD 1.5 : anglais) ; « plus de N
+       langues » sans liste → `['*']` (Gemma 4, bge-m3, Qwen3.5, Qwen3-Embedding) ; RIEN de publié →
+       rien (DeepSeek V4, Qwen3.8, Qwen4, SDXL, LightOnOCR-3, Muse-Glimmer ; gpt-oss, « surtout
+       anglais » ; docTR, un jeu de caractères ; ACE-Step 1.5, liste des PAROLES et non de la
+       consigne de style) ;
+     - **une carte muette qui nomme UN modèle de base** prend les langues de sa carte
+       (`provenance.identity_languages`, la règle des GGUF d'Ollama étendue au Hub : le LoRA logo →
+       FLUX.1-dev, FastWan → Wan 2.2 quand sa carte le nomme) ; la clé `languages` (au pluriel) d'une
+       carte se lit aussi (BLIP) ;
+     - **deux codes d'une même langue se comparent par leur base** (`model_capabilities.language_base`,
+       `speaks_language`) : le `zh-cn` des selects et le `zh` des cartes ne font plus traduire à
+       tort, et le registre les range sous une seule fiche. Les codes enregistrés ne changent pas.
+     ⚠ La même déclaration de famille couvre les lignes d'OpenRouter qui nomment un de ces dépôts
+     (Gemma 4) : c'est le même modèle. ⏳ ILaaS `mistral-medium-latest` et `qwen-3.8-27b` restent sans
+     langue (version servie inconnue ; Qwen3.8 sans déclaration) ; `huggingface:depth-anything/…`
+     compté « sans langue » parce que rangé en tâche `vision` — une erreur de taxonomie, pas un
+     manque de langue. Gardes : `tests_cloud_models` (famille déclarée une fois, carte lue d'abord,
+     source datée), `FaitsDeLaCarteTest` (base nommée, clé au pluriel), `PivotLanguageTest` (code de
+     base), `LanguagesRegistryTest`.
+     ✅ **Appliqué le 2026-12-23** (`sync_models` puis `backfill_platform_refs --licenses --ecrire`,
+     photo AVANT/APRÈS des 602 modèles disponibles) : **357 → 324** sans langue ; hors OpenRouter,
+     **31 → 15**, exactement ceux dont l'éditeur ne publie rien (plus Depth-Anything, mal rangé, et
+     FastWan, dont la carte ne nomme pas sa base). 78 décisions de traduction changent : ~60 par la
+     comparaison des codes de base (un modèle qui déclare `zh` ne fait plus traduire `zh-cn`, et
+     l'inverse pour les voix), les autres là où une liste remplace l'ancien « toutes » implicite. Les
+     mécanismes communs ont aussi touché 5 lignes d'OpenRouter qui nomment un dépôt (famille Llama 3.1,
+     carte de base pour dolphin-mistral, UI-TARS, Command R, GLM-5.4). La même passe a montré un
+     défaut, corrigé avant commit : la marche vers la base donnait à deux DÉTECTEURS les langues de la
+     documentation d'Ultralytics et de RT-DETR — rien ne s'hérite plus pour une tâche où la langue ne
+     compte pas (`handles_language`), et ces deux lignes ont été remises à leur état d'avant.
+     ⚠ Restent périmés au corpus, sans être à cette passe : `ollama:qwen3-embedding:4b` (le régénérer
+     perdrait une mesure de VRAM, `vram_measured.recent`) et une centaine d'autres manifestes.
+     ⏳ **Le banc FLORES+ au-delà de fr↔en** (accord de Fabien le 2026-12-23 : l'anglais en pivot,
+     L→en et en→L pour les 13 langues à mesurer — ar, cs, de, es, it, ja, ko, nl, pl, pt, ru, tr,
+     zh, soit 26 paires) : les 13 fichiers sont présents dans la révision acquise
+     (`sources/flores_plus/678db6d4/devtest/`, mesuré ce jour — `arb_Arab`, `cmn_Hans`…) ; c'est
+     une référence de plus (`pairs`, `files`), pas du code. Son passage coûte du GPU ou des appels
+     distants : lancé sur décision.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

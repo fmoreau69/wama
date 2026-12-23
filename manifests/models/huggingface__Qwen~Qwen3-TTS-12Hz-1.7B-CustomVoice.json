@@ -4,6 +4,18 @@
       "inputs_required": [
         "work_text"
       ],
+      "languages": [
+        "zh",
+        "en",
+        "ja",
+        "ko",
+        "de",
+        "fr",
+        "ru",
+        "pt",
+        "es",
+        "it"
+      ],
       "modalities": [
         "audio"
       ],

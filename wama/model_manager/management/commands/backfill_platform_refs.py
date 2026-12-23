@@ -320,7 +320,9 @@ class Command(BaseCommand):
             # apparie un GGUF — sans lui, la ligne restait sans note.
             # Les LANGUES de la carte (2026-12-22) : la même requête les rendait, la passe les
             # jetait — `set_identity` ne les pose que sur une ligne qui n'en a pas.
-            languages = ((ident.get('declared') or {}).get('capabilities') or {}).get('languages')
+            # Celles de la carte, ou de la carte du modèle de base qu'elle nomme (2026-12-23).
+            from wama.model_manager.services.provenance import identity_languages
+            languages = identity_languages(ident, _seen=(m.hf_repo.lower(),))
             res = set_identity(m.model_key, {k: ident.get(k) for k in
                                              ('license', 'author', 'gated', 'publications',
                                               'base_model', 'base_model_relation')},

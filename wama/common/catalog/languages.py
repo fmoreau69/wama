@@ -30,11 +30,13 @@ from collections import Counter, defaultdict
 
 
 def _codes(value) -> list:
-    """Les codes de langue d'une déclaration (liste, ou texte séparé par des virgules), en
-    minuscules — `*` (toutes) est gardé tel quel."""
+    """Les LANGUES d'une déclaration (liste, ou texte séparé par des virgules), par leur code de base
+    (`model_capabilities.language_base` : `zh-cn` → `zh`, 2026-12-23) — `*` (toutes) est gardé tel
+    quel."""
+    from wama.common.utils.model_capabilities import language_base
     if isinstance(value, str):
         value = value.split(',')
-    return [str(code).strip().lower() for code in value or () if str(code).strip()]
+    return list(dict.fromkeys(language_base(code) for code in value or () if str(code).strip()))
 
 
 #: Les entrées qui portent du TEXTE : une consigne, un contenu à dire ou à traduire
@@ -101,10 +103,12 @@ def _choice_value(choice) -> str:
 
 def _settings() -> dict:
     """`{langue: [<app>.<réglage>]}` : les selects de LANGUE des schémas d'app (un réglage dont le
-    nom finit par `language`, à choix fixes) — « auto » n'est pas une langue. Les codes sont gardés
-    tels que déclarés (`zh-cn` d'un select n'est pas fondu dans `zh` du catalogue : un écart de
-    déclaration se montre, il ne s'interprète pas)."""
+    nom finit par `language`, à choix fixes) — « auto » n'est pas une langue. Rangés par LANGUE de
+    base (`model_capabilities.language_base`, 2026-12-23, accord de Fabien) : le `zh-cn` des selects
+    et le `zh` des cartes sont la même langue, comme `lang_routing` les compare désormais — ils
+    étaient deux fiches, et la seconde passait « à mesurer » quand la première était notée."""
     from wama.common.app_registry import APP_CATALOG
+    from wama.common.utils.model_capabilities import language_base
     from wama.common.utils.param_schema import schema_for_app
     out = defaultdict(list)
     for app in APP_CATALOG:
@@ -118,9 +122,9 @@ def _settings() -> dict:
             # choix (« multi », « single », mesuré le jour de l'écriture) ne sont pas des langues.
             if not name.endswith('language') or not param.get('choices'):
                 continue
-            for code in {_choice_value(c) for c in param['choices']} - {'', 'auto'}:
+            for code in {language_base(_choice_value(c)) for c in param['choices']} - {'', 'auto'}:
                 out[code].append(f'{app}.{name}')
-    return {code: sorted(where) for code, where in out.items()}
+    return {code: sorted(set(where)) for code, where in out.items()}
 
 
 def measured_pairs() -> dict:

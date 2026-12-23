@@ -36,6 +36,29 @@ class IdentitySetsTheAccessRegimeTest(TestCase):
                                             ['huggingface:org/closed'])
         self.assertEqual('manual', AIModel.objects.get(model_key='huggingface:org/closed').gated)
 
+    def test_an_installation_of_a_silent_card_reads_its_base_then_its_family(self):
+        """2026-12-23 (Fabien) : the installation reads languages as every other card reader does
+        (`identity_languages`) — the card, else its one base model, else what the family's
+        publisher states. Before, it took the card's own declaration only."""
+        cards = {
+            'org/lora': {'platform_ref': 'huggingface:org/lora',
+                         'declared': {'capabilities': {}, 'engine': '', 'base_models': ['bfl/flux']}},
+            'bfl/flux': {'platform_ref': 'huggingface:bfl/flux',
+                         'declared': {'capabilities': {'languages': ['en']}, 'base_models': []}},
+            'Qwen/Qwen3-TTS-12Hz-1.7B-Base': {
+                'platform_ref': 'huggingface:Qwen/Qwen3-TTS-12Hz-1.7B-Base',
+                'declared': {'capabilities': {}, 'engine': '', 'base_models': []}}}
+        for repo in ('org/lora', 'Qwen/Qwen3-TTS-12Hz-1.7B-Base'):
+            _row(f'huggingface:{repo}', platform_ref=f'huggingface:{repo}')
+            with mock.patch.object(provenance, 'huggingface_identity',
+                                   side_effect=lambda r: {**cards[r], 'declared': dict(cards[r]['declared'])}):
+                provenance.record_after_install({'kind': 'hf', 'ref': repo}, [f'huggingface:{repo}'])
+        self.assertEqual(['en'], AIModel.objects.get(
+            model_key='huggingface:org/lora').capabilities.get('languages'))
+        self.assertEqual(provenance.published_languages('', 'huggingface:qwen/qwen3-tts-'),
+                         AIModel.objects.get(model_key='huggingface:Qwen/Qwen3-TTS-12Hz-1.7B-Base')
+                         .capabilities.get('languages'))
+
     def test_an_unknown_regime_is_never_written(self):
         _row('huggingface:org/known', platform_ref='huggingface:org/known', gated='auto')
         for unknown in ('', None, False, 'oui'):

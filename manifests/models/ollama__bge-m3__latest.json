@@ -4,6 +4,7 @@
       "abilities": [
         "embedding"
       ],
+      "architecture": "bert",
       "audio": false,
       "completion": false,
       "context_length": 8192,
@@ -11,6 +12,9 @@
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
+      ],
+      "languages": [
+        "*"
       ],
       "modalities": [
         "text"

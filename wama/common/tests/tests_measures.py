@@ -485,8 +485,11 @@ class LanguagesRegistryTest(TestCase):
         are not languages."""
         from wama.common.catalog import languages
         self.settings.stop()
-        params = [{'name': 'output_language', 'choices': [('fr', 'Français'), ('auto', 'Auto')]},
+        params = [{'name': 'output_language', 'choices': [('fr', 'Français'), ('auto', 'Auto'),
+                                                          ('zh-cn', '中文')]},
                   {'name': 'language_mode', 'choices': [('multi', 'Multi')]}]
         with mock.patch('wama.common.app_registry.APP_CATALOG', {'app': {}}), \
                 mock.patch('wama.common.utils.param_schema.schema_for_app', return_value=params):
-            self.assertEqual({'fr': ['app.output_language']}, languages._settings())
+            # `zh-cn` is filed under its base language, where the cards' `zh` is (2026-12-23).
+            self.assertEqual({'fr': ['app.output_language'], 'zh': ['app.output_language']},
+                             languages._settings())

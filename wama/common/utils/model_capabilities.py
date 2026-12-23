@@ -42,6 +42,22 @@ def is_language_tag(value) -> bool:
     return value == ANY_LANGUAGE or (isinstance(value, str) and bool(_LANGUAGE_TAG.fullmatch(value)))
 
 
+def language_base(code) -> str:
+    """La LANGUE d'un code, sans ses sous-étiquettes (`zh-cn` → `zh`, `fr_FR` → `fr`), en minuscules ;
+    `*` reste `*`. La règle de COMPARAISON de deux codes (2026-12-23, accord de Fabien) : les selects
+    de WAMA disent `zh-cn`, les cartes des modèles `zh` — comparés à la lettre, un profil chinois
+    faisait traduire inutilement vers un modèle qui déclare `zh`. Les codes ENREGISTRÉS ne changent
+    pas : les moteurs de voix attendent `zh-cn`."""
+    return str(code or '').strip().lower().replace('_', '-').split('-')[0]
+
+
+def speaks_language(languages, code) -> bool:
+    """Vrai quand la liste `languages` (déclaration d'un modèle) couvre la langue `code` : `*`, ou la
+    même langue de base (`language_base`)."""
+    langs = list(languages or ())
+    return ANY_LANGUAGE in langs or language_base(code) in {language_base(l) for l in langs}
+
+
 def languages_outside_vocabulary(caps) -> Dict[str, list]:
     """`{clé: valeurs refusées}` des clés de langue de `caps` — une valeur qui n'est pas une liste
     est refusée entière. Lue par le validateur du manifeste `model` et par `check_model_taxonomy`."""
@@ -530,7 +546,7 @@ def supports_timestamps_for(caps: Dict[str, Any], lang: str) -> bool:
     bornes = (caps or {}).get("timestamp_languages")
     if not isinstance(bornes, (list, tuple)) or not bornes:
         return True
-    return ANY_LANGUAGE in bornes or (lang or "") in bornes
+    return speaks_language(bornes, lang or "")
 
 
 # ── AUTORITÉ du moteur sur les flags qu'il DÉCLARE ─────────────────────────────────────────

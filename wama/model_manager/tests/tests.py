@@ -1323,6 +1323,42 @@ class FaitsDeLaCarteTest(TestCase):
             'text-generation', [], {'language': ['en', 'code']})['capabilities']['languages'])
         self.assertNotIn('languages', card_facts(
             'text-generation', [], {'language': ['code']})['capabilities'])
+        # The plural key some cards write (2026-12-23, Salesforce/blip-image-captioning-large).
+        self.assertEqual(['en'], card_facts(
+            'image-to-text', [], {'languages': ['en']})['capabilities']['languages'])
+
+    def test_a_silent_card_takes_the_languages_of_the_one_base_model_it_names(self):
+        """2026-12-23 (Fabien) : the rule of Ollama's GGUF (`ollama_languages`) for Hub cards — a
+        LoRA on FLUX.1-dev states nothing, FLUX.1-dev states English. One base only (a merge names
+        several: none is chosen), and the walk stops on a loop."""
+        from ..services import provenance as pv
+        cards = {'org/lora': {'declared': {'capabilities': {}, 'base_models': ['bfl/flux']}},
+                 'bfl/flux': {'declared': {'capabilities': {'languages': ['en']}, 'base_models': []}},
+                 'org/merge': {'declared': {'capabilities': {}, 'base_models': ['bfl/flux', 'x/y']}},
+                 'org/a': {'declared': {'capabilities': {}, 'base_models': ['org/b']}},
+                 'org/b': {'declared': {'capabilities': {}, 'base_models': ['org/a']}}}
+        with patch.object(pv, 'huggingface_identity', side_effect=lambda repo: cards.get(repo)):
+            self.assertEqual(['en'], pv.identity_languages(cards['org/lora'], _seen=('org/lora',)))
+            self.assertEqual([], pv.identity_languages(cards['org/merge'], _seen=('org/merge',)))
+            self.assertEqual([], pv.identity_languages(cards['org/a'], _seen=('org/a',)))
+        # Card and base silent: what the family's publisher states (`PUBLISHED_LANGUAGES`).
+        silent = {'platform_ref': 'huggingface:Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice',
+                  'declared': {'capabilities': {}, 'base_models': []}}
+        self.assertEqual(pv.published_languages('', silent['platform_ref']),
+                         pv.identity_languages(silent))
+        self.assertIn('fr', pv.identity_languages(silent))
+        speaking = {**silent, 'declared': {'capabilities': {'languages': ['ja']}, 'base_models': []}}
+        self.assertEqual(['ja'], pv.identity_languages(speaking), 'the card comes first')
+        # Nothing is INHERITED where language does not matter (measured 2026-12-23: a YOLO detector
+        # took the eleven languages of Ultralytics' documentation).
+        detector = {'platform_ref': 'huggingface:org/detector',
+                    'declared': {'capabilities': {'task': 'detect'}, 'base_models': ['bfl/flux']}}
+        with patch.object(pv, 'huggingface_identity', side_effect=lambda repo: cards.get(repo)):
+            self.assertEqual([], pv.identity_languages(detector, _seen=('org/detector',)))
+        info = self._card(pipeline_tag='text-to-image', card={'base_model': 'bfl/flux'})
+        with patch('huggingface_hub.HfApi') as api:
+            api.return_value.model_info.return_value = info
+            self.assertEqual(['bfl/flux'], pv.huggingface_identity('org/lora')['declared']['base_models'])
 
     def _card(self, **attrs):
         class _Card:
@@ -1352,7 +1388,7 @@ class FaitsDeLaCarteTest(TestCase):
         from ..models import default_inputs_for
         self.assertEqual({'capabilities': {**default_inputs_for('text-to-music'),
                                            'task': 'text-to-music', 'languages': ['en']},
-                          'engine': 'transformers'}, ident['declared'])
+                          'engine': 'transformers', 'base_models': []}, ident['declared'])
 
     def test_l_installation_pose_les_faits_de_la_carte_sans_ecraser_ni_le_spec_ni_l_existant(self):
         from ..services import provenance as pv

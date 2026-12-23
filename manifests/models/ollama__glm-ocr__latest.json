@@ -6,6 +6,7 @@
         "tools",
         "vision"
       ],
+      "architecture": "glm4",
       "audio": false,
       "completion": true,
       "context_length": 131072,
@@ -13,6 +14,16 @@
       "inputs_optional": [],
       "inputs_required": [
         "work_file"
+      ],
+      "languages": [
+        "zh",
+        "en",
+        "fr",
+        "es",
+        "ru",
+        "de",
+        "ja",
+        "ko"
       ],
       "modalities": [
         "image",
@@ -25,7 +36,6 @@
       "params_total_b": 1.1,
       "recommended_temperature": 0.0,
       "recommended_top_p": null,
-      "specialisation": "",
       "task": "ocr",
       "tasks": [
         "ocr"

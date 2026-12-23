@@ -452,6 +452,22 @@ class PivotLanguageTest(TestCase):
         self.assertEqual('zh', pivot_language(['zh', 'ja']))
         self.assertEqual('zh', resolve_language_routing(['zh', 'ja'], input_lang='fr')['input_pivot'])
 
+    def test_two_codes_of_one_language_are_compared_by_their_base(self):
+        """2026-12-23 (Fabien) : WAMA's selects say `zh-cn`, model cards say `zh` — compared
+        letter by letter, a Chinese profile was translated for a model that declares `zh`. The
+        comparison goes by the base language (`model_capabilities.language_base`) ; the stored
+        codes do not change."""
+        from wama.common.utils.lang_routing import resolve_language_routing
+        from wama.common.utils.model_capabilities import language_base, supports_timestamps_for
+        self.assertEqual('zh', language_base('zh-CN'))
+        self.assertEqual('fr', language_base('fr_FR'))
+        self.assertFalse(resolve_language_routing(['zh', 'en'], input_lang='zh-cn')['input_translate'])
+        self.assertFalse(resolve_language_routing(['zh-cn'], input_lang='zh')['input_translate'])
+        self.assertTrue(resolve_language_routing(['zh', 'en'], input_lang='ja')['input_translate'])
+        caps = {'supports_timestamps': True, 'timestamp_languages': ['zh-cn']}
+        self.assertTrue(supports_timestamps_for(caps, 'zh'))
+        self.assertFalse(supports_timestamps_for(caps, 'ja'))
+
     def test_the_lyrics_language_falls_back_on_the_same_pivot(self):
         from types import SimpleNamespace
         from wama.common.utils.app_metadata import lyrics_language

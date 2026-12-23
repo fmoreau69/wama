@@ -94,8 +94,23 @@ def huggingface_identity(repo_id: str) -> Optional[dict]:
         'publications': arxiv_ids(getattr(info, 'tags', None) or ()),
         # Le modèle dont ce dépôt est une QUANTIFICATION (2026-10-29) — même requête.
         **quantized_base_identity(getattr(info, 'tags', None) or (), repo_id),
-        'declared': {'capabilities': facts['capabilities'], 'engine': facts['engine']},
+        'declared': {'capabilities': facts['capabilities'], 'engine': facts['engine'],
+                     # Le modèle dont la carte se DIT dériver (`base_model`, toute relation :
+                     # affinage, adaptateur, quantification) — lu par `identity_languages` quand
+                     # la carte ne dit pas ses langues (2026-12-23).
+                     'base_models': _card_base_models(card)},
     }
+
+
+def _card_base_models(card) -> list:
+    """Les dépôts que la carte nomme sous `base_model` (un nom ou une liste), `[]` sinon."""
+    try:
+        value = (card.to_dict() if card else {}).get('base_model')
+    except Exception:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    return [str(v).strip() for v in value or () if isinstance(v, str) and '/' in v]
 
 
 #: Durée pendant laquelle les langues lues sur une carte du Hub se gardent (`card_languages`) : une
@@ -128,9 +143,116 @@ def card_languages(repo_id: str) -> list:
     if ident is None:
         cache.set(key, [], CARD_UNREACHABLE_TTL_S)
         return []
-    languages = list(((ident.get('declared') or {}).get('capabilities') or {}).get('languages') or [])
+    languages = identity_languages(ident, _seen=(repo_id.lower(),))
     cache.set(key, languages, CARD_LANGUAGES_TTL_S)
     return languages
+
+
+#: Combien de modèles de base une lecture de langues remonte au plus (une LoRA sur un affinage…).
+BASE_MODEL_DEPTH = 2
+
+
+def identity_languages(ident: dict, _seen: tuple = ()) -> list:
+    """Les langues d'une identité lue sur le Hub (`huggingface_identity`) : celles que sa carte
+    déclare, sinon — sa carte se taisant et nommant UN modèle de base — celles de la carte de cette
+    base (2026-12-23, accord de Fabien : la règle des GGUF d'Ollama, `model_registry.ollama_languages`,
+    étendue aux cartes du Hub). Mesuré ce jour : le LoRA logo de Shakker nomme FLUX.1-dev, dont la
+    carte déclare l'anglais. Plusieurs bases (une fusion) : aucune n'est choisie, comme pour la
+    quantification (`quantized_base_identity`).
+
+    Et quand ni la carte ni sa base ne disent rien : ce que l'éditeur de la famille du dépôt PUBLIE
+    (`published_languages`, 2026-12-23) — l'étage le plus bas, lu là où la carte se tait (Qwen3-TTS,
+    SD 1.5, une carte de Gemma 4 sans `language:`).
+
+    Rien n'est HÉRITÉ pour une tâche où la langue ne compte pas (`catalog.languages.handles_language`,
+    la règle du registre des langues) : mesuré le 2026-12-23, un détecteur YOLO prenait les onze
+    langues de la DOCUMENTATION d'Ultralytics, qu'aucune entrée ne lit."""
+    declared = (ident or {}).get('declared') or {}
+    caps = declared.get('capabilities') or {}
+    languages = list(caps.get('languages') or [])
+    if languages:
+        return languages
+    from wama.common.catalog.languages import handles_language
+    task = str(caps.get('task') or '')
+    if task and not handles_language(caps, task):
+        return []
+    bases = declared.get('base_models') or []
+    if len(bases) == 1 and len(_seen) <= BASE_MODEL_DEPTH and bases[0].lower() not in _seen:
+        parent = huggingface_identity(bases[0])
+        if parent:
+            languages = identity_languages(parent, _seen=(*_seen, bases[0].lower()))
+    return languages or published_languages('', (ident or {}).get('platform_ref') or '')
+
+
+# ── LANGUES PUBLIÉES par l'éditeur d'une famille (2026-12-23, accord de Fabien) ─────────────────
+# Quand ni la liste du fournisseur (aucun ne publie de langues : OpenRouter, Anthropic, Albert,
+# ILaaS — mesuré le 2026-12-21 et le 2026-12-23), ni la carte du dépôt, ni le GGUF ne les disent,
+# l'éditeur les a parfois ÉCRITES dans sa documentation. Une famille se déclare UNE fois, quel que
+# soit le fournisseur qui la sert (Gemma 4 : Albert, ILaaS, Ollama, OpenRouter), avec sa source
+# DATÉE — l'étage le plus bas, comme les a priori déclarés (`model_quality.DECLARED_PRIORS`) :
+# lue là où la carte se tait (`identity_languages` : installation, dépôt servi, GGUF, rattrapage),
+# et posée par la synchronisation (`model_sync._sync_model`) sur une ligne SANS langue qui ne
+# nomme aucun dépôt du Hub (ILaaS, Claude, Ollama).
+# La règle (Fabien, 2026-12-23) : une LISTE publiée → la liste ; « plus de N langues » sans liste
+# → `['*']` (toutes, comme Claude) ; RIEN de publié → rien (DeepSeek V4, Qwen3.8, Qwen4, SDXL,
+# LightOnOCR-3, Muse-Glimmer, gpt-oss — « surtout anglais » n'est pas une déclaration —, docTR —
+# un jeu de caractères n'en est pas une non plus — et ACE-Step 1.5, dont la liste est celle des
+# PAROLES, pas de la consigne de style que `languages` gouverne aussi).
+# Clé de chaque entrée : les PRÉFIXES de clé de catalogue ou de `platform_ref` qui la désignent,
+# en minuscules — un nom de fournisseur sans dépôt (ILaaS, Ollama) se désigne par sa clé.
+_MISTRAL_24 = ['en', 'fr', 'de', 'es', 'pt', 'it', 'ja', 'ko', 'ru', 'zh', 'ar', 'fa', 'id', 'ms',
+               'ne', 'pl', 'ro', 'sr', 'sv', 'tr', 'uk', 'vi', 'hi', 'bn']
+PUBLISHED_LANGUAGES = (
+    (('anthropic:claude', 'claude_code:'), ['*'],
+     "Anthropic, Build with Claude › Multilingual support (lu le 2026-12-22) : « Multilingual "
+     "support is available on every model » — l'abonnement Claude Code sert les mêmes modèles"),
+    (('huggingface:google/gemma-4-', 'ilaas:gemma-4', 'ollama:gemma4:'), ['*'],
+     "Google, cartes google/gemma-4-31B-it, -E4B-it, -12B-it (lues le 2026-12-23) : « Out-of-the-box "
+     "support for 35+ languages, pre-trained on 140+ languages » — aucune liste"),
+    (('huggingface:google/translategemma', 'ollama:translategemma:'),
+     ['en', 'ar', 'bg', 'bn', 'ca', 'cs', 'da', 'de', 'el', 'es', 'et', 'fa', 'fi', 'fil', 'fr', 'gu',
+      'he', 'hi', 'hr', 'hu', 'id', 'is', 'it', 'ja', 'kn', 'ko', 'lt', 'lv', 'ml', 'mr', 'nl', 'no',
+      'pa', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sr', 'sv', 'sw', 'ta', 'te', 'th', 'tr', 'uk', 'ur',
+      'vi', 'zh', 'zu'],
+     "Google, rapport TranslateGemma (arXiv 2601.09012, lu le 2026-12-23) : les 55 paires évaluées "
+     "sur WMT24++, toutes depuis l'anglais — les ~500 paires entraînées sans mesure n'y entrent pas"),
+    (('huggingface:baai/bge-m3', 'ollama:bge-m3:'), ['*'],
+     "BAAI, carte BAAI/bge-m3 (lue le 2026-12-23) : « It can support more than 100 working "
+     "languages »"),
+    (('huggingface:meta-llama/llama-3.1-', 'huggingface:meta-llama/meta-llama-3.1-', 'ilaas:llama-3.1',
+      'ollama:llama3.1:'), ['en', 'de', 'fr', 'it', 'pt', 'hi', 'es', 'th'],
+     "Meta, MODEL_CARD.md de Llama 3.1 (meta-llama/llama-models, lu le 2026-12-23) : « Supported "
+     "languages: English, German, French, Italian, Portuguese, Hindi, Spanish, and Thai »"),
+    (('huggingface:mistralai/mistral-small-4-', 'ilaas:mistral-small-4'), _MISTRAL_24,
+     "Mistral AI, carte mistralai/Mistral-Small-4-119B-2603 (`language:`, lue le 2026-12-23) — "
+     "le texte cite aussi le néerlandais, absent de la liste"),
+    (('huggingface:qwen/qwen3.5-', 'ollama:qwen3.5:'), ['*'],
+     "Qwen, carte Qwen/Qwen3.5-4B (lue le 2026-12-23) : « Expanded support to 201 languages and "
+     "dialects » — aucune liste"),
+    (('huggingface:qwen/qwen3-embedding-', 'ollama:qwen3-embedding:'), ['*'],
+     "Qwen, carte Qwen/Qwen3-Embedding-4B (lue le 2026-12-23) : « Supported Languages: 100+ "
+     "Languages »"),
+    (('huggingface:zai-org/glm-ocr', 'ollama:glm-ocr:'), ['zh', 'en', 'fr', 'es', 'ru', 'de', 'ja', 'ko'],
+     "Z.ai, carte zai-org/GLM-OCR (`language:`, lue le 2026-12-23) — servi par Ollama sans dépôt nommé"),
+    (('huggingface:qwen/qwen3-tts-',), ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'ru', 'pt', 'es', 'it'],
+     "Qwen, carte Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice (lue le 2026-12-23) : « Qwen3-TTS covers 10 "
+     "major languages (Chinese, English, Japanese, Korean, German, French, Russian, Portuguese, "
+     "Spanish, and Italian) »"),
+    (('huggingface:stable-diffusion-v1-5/stable-diffusion-v1-5', 'huggingface:runwayml/stable-diffusion-v1-5'),
+     ['en'],
+     "Carte stable-diffusion-v1-5 (lue le 2026-12-23) : « Language(s): English » — « trained mainly "
+     "with English captions »"),
+)
+
+
+def published_languages(model_key: str, platform_ref: str = '') -> list:
+    """Les langues que l'éditeur de la famille du modèle PUBLIE (`PUBLISHED_LANGUAGES`), `[]` hors de
+    toute famille déclarée. Désignée par la clé de catalogue ou par le dépôt (`platform_ref`)."""
+    names = [str(v).strip().lower() for v in (model_key, platform_ref) if v]
+    for prefixes, languages, _source in PUBLISHED_LANGUAGES:
+        if any(name.startswith(prefix) for name in names for prefix in prefixes):
+            return list(languages)
+    return []
 
 
 #: Étiquette que le Hub pose sur un dépôt dont la carte déclare `base_model` avec la relation
@@ -532,6 +654,15 @@ def record_after_install(spec: dict, appeared_keys, owner=None) -> dict:
     # l'installation) priment sur la carte et sur les défauts de la tâche — la tâche du spec,
     # elle, reste celle qui vient d'être posée.
     declared.update({k: v for k, v in (spec.get('capabilities') or {}).items() if k != 'task'})
+    # Les langues d'une carte MUETTE (2026-12-23) : celles de son unique modèle de base, sinon celles
+    # que l'éditeur de sa famille publie — la même lecture que pour un dépôt servi ailleurs
+    # (`identity_languages`).
+    if not declared.get('languages') and identity.get('platform_ref'):
+        from wama.common import external_sources
+        repo = (external_sources.hf_repo(identity.get('platform_ref')) or '').lower()
+        languages = identity_languages({**identity, 'declared': card}, _seen=(repo,))
+        if languages:
+            declared['languages'] = languages
     # Le moteur de la carte ne vaut qu'à défaut de celui qu'un rôle a JUGÉ sur le candidat — et
     # jamais quand le snapshot installé le RÉFUTE (2026-11-06, `refuted_engine`) : `library_name:
     # transformers` d'ACE-Step, code distant qu'aucun backend `transformers` ne sert.
