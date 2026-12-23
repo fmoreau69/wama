@@ -1041,10 +1041,41 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   ligne / liseré haut en mosaïque), survol-famille en trait PLEIN cyan (pointillés réservés à la
   card d'entrée). **Pile × mosaïque : OUVERT** (v3.4 atténuation/scale REJETÉE — à re-imaginer ;
   la pile ne s'applique qu'à la file pour l'instant).
-- **Raccord mère↔filles en mosaïque insuffisant** (surtout mère en bout de ligne). Pistes :
+- ~~**Raccord mère↔filles en mosaïque insuffisant** (surtout mère en bout de ligne). Pistes :
   survol/sélection de la mère → surbrillance des filles (cohérent « une pile ouverte à la
   fois ») ; chip 📦 lot-#id sur les filles ; couleur d'identité par lot (⚠ collision avec les
-  codes d'état — prudence).
+  codes d'état — prudence).~~ *Réglé le 2026-12-10 pour un lot PLAT : la ligne de continuité (§4,
+  « Le LOT en mosaïque, DANS LA CONTINUITÉ »). Constat corrigé le 2026-12-23 : ce point resté
+  ouvert a fait dire à tort que l'imbrication disparaît en mosaïque.*
+  ⏳ **Reste mesuré le 2026-12-23 : la PROFONDEUR.** En ligne, un lot rangé sous une card
+  (`.wama-derived`, `common/_queue_entry.html` l.104) est indenté par un liseret gauche, cumulatif
+  à chaque niveau. En mosaïque, `.wama-queue-grid .wama-derived { display: contents; }`
+  (`wama-inspector.css` l.48) efface ce liseret : chaque lot garde sa ligne de continuité, toutes
+  au même niveau et de même couleur — ni la profondeur (lot rangé sous une fille d'un lot) ni le
+  lien source → mère du lot rangé ne se dessinent. Ni `mosaic_lot_checks` (le premier lot ouvert
+  seul) ni `ui_smoke_family` (affichage en ligne seul) ne le jouent. Soumis au concile le
+  2026-12-23 ; décision de Fabien attendue.
+  **Avis du concile du 2026-12-23** (six chapeaux, compte de Fabien ; quatre avis Albert/ILaaS et un
+  local, arbitre ILaaS qwen-3.8-27b ; dossier commun aux quatre chantiers, Q1-Q3 consignées à
+  `WAMA_QUALITE §10.12.1`) — la question où les avis divergent le plus : un numéro de lot (vert),
+  décalage et couleur par niveau (blanc), couleur ou épaisseur et vue centrée (rouge), une petite
+  marque en pseudo-élément (noir). L'arbitre retient le chapeau jaune : le niveau porté PAR la
+  ligne de continuité (couleur ou épaisseur, sans boîte de plus — le DOM garde l'imbrication, un
+  sélecteur la lit même sous `display: contents`), le lien source → mère du lot rangé (l'ajout jugé
+  le plus utile), et une vue centrée avec fil d'Ariane au-delà de 2 niveaux (le blanc disait 3) ;
+  tests : `mosaic_lot_checks` sur TOUS les lots ouverts, un scénario mosaïque des familles
+  imbriquées qui vérifie le marqueur de niveau. ⏳ Décision de Fabien attendue.
+  **Card unique, même concile** : En-tête/Corps/Pied et les quatre densités (quatre états de repli
+  d'UNE card, pas quatre gabarits) soutenus par quatre chapeaux ; le vert proposait de retirer le
+  pied (le lot est une relation entre cards, pas une zone). Repli de la card et réduction de bande :
+  DISTINCTS, à l'unanimité, avec une règle de précédence — l'agencement peut replier l'affichage,
+  jamais effacer l'état choisi. Ordre : l'arbitre met les maquettes avant les briques (le blanc et le
+  noir, les briques d'abord) ; l'ordre déjà fixé par Fabien à la session des briques (les trois
+  préalables, le volet comme cible de dépôt, 4.3-4.5, puis la refonte en session dédiée) n'empêche
+  pas des maquettes statiques en parallèle. Manque : la persistance de l'état de repli (par card ou
+  par page) et le périmètre du Compact une ligne (file du volet seule ?). Classeur qui range / lot
+  qui traite : le partage tient pour tous les chapeaux (une card dans un seul lot, le classeur en
+  appartenance multiple, sans réglages ni étapes) — à traiter en dernier, comme Fabien l'a voulu.
 - **Card d'entrée : NE PAS TOUCHER à l'existant** (elles vivent hors file volontairement ;
   réintégration en 1re card = chantier ultérieur). La maquette garde la proposition « card v3
   brouillon + mini-onglets de modalité » à titre d'étude ; en mosaïque elle devra avoir la MÊME

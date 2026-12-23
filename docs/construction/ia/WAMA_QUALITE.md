@@ -3402,6 +3402,41 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     plaques des caméras du labo rangée par sa recette ; puis la conversion de ces lots (décision (3)
 >     du 2026-12-08). Rien n'est changé au tirage tant que la mesure par lot ne retrouve pas celle du
 >     banc.
+>   - 🧭 **Décisions de Fabien du 2026-12-23, puis avis du concile du même jour** (six chapeaux, sous
+>     son compte, 412 s : blanc Albert gemma-4-31b, rouge ILaaS gemma-4-31b, jaune Albert
+>     deepseek-v4-flash, noir Albert gpt-oss-120b, vert local qwen3.8 ; arbitre ILaaS qwen-3.8-27b, qui
+>     n'a pas siégé ; dossier et sortie au scratchpad de la session, rien d'autre de rangé).
+>     - **Anonymizer — DÉCIDÉ** : aligné sur la cascade commune, la classe comme famille ; défaut
+>       « Auto (un modèle) » par classe, « Auto (plusieurs modèles) » sur demande, à condition de ne
+>       rien régresser ailleurs (photo `draw_snapshot` avant/après). Un seul chemin, confirmé par la
+>       session de notation : la mesure de l'Anonymizer range ses items par classe dans
+>       `detail['families']` avec les comptes par item (`internal_quality.py:47`, écrivains à imiter
+>       `bench.py:1300` et `code_bench.py:652-666`), au lieu de coder la classe dans le NOM de la
+>       métrique (`miss_metric(cls)`) ; l'étage des notes tierces par famille
+>       (`model_selector._family_score`) ne note personne pour une classe, sans effet. Concile :
+>       alignement soutenu par quatre chapeaux sur cinq ; le noir voulait garder l'existant en défaut
+>       par crainte qu'aucun modèle ne soit tiré — infondé, la cascade finit par la taille ;
+>       vérification proposée : rappel par classe non décroissant et nombre de modèles par classe à
+>       curseur max non décroissant (l'auto actuel monte à 3 par classe sans qu'on le demande, ⚠ c'est
+>       la différence que la photo dira).
+>     - **Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter** : sur les modèles
+>       qui ont À LA FOIS une mesure interne et des notes a priori, vérifier que les étages a priori
+>       les classent dans le même ordre que la mesure ; là seulement, placer le neuf par ses notes a
+>       priori et l'admettre au banc d'un lot. Des rangs, jamais des valeurs : pas de mélange
+>       d'échelles (§0). Rappel du constat : dès que deux modèles sont mesurés, le neuf ne gagne l'auto
+>       que par le coût (`model_selector.py:671`, `unrated_verdicts`), le temps de sa mesure. Concile
+>       (arbitre) : cette piste, « sans inversion » sur au moins 3 modèles portant les deux notes, PAR
+>       TÂCHE (famille en repli) et PAR ÉTAGE, admission au BANC d'un lot d'évaluation seulement, pas
+>       au tirage auto, chaque admission journalisée ; le noir préférait ne rien ajouter, le vert
+>       proposait que le lot d'évaluation SOIT la mesure du neuf (aucun seuil). Manque : des données
+>       de concordance réelles — à mesurer avant de fixer le seuil.
+>     - **Tirage universel d'un lot de comparaison/évaluation — ⏳** (règles de Fabien : évaluation
+>       manuelle sans mesure → les meilleurs a priori ; nuit → tous ; tout mesuré → auto sur la
+>       qualité ; l'utilisateur choisit toujours ; même forme qu'un lot multi-modèles). Concile : une
+>       seule fonction, `draw_several` étendue d'un mode « les N meilleurs a priori parmi les
+>       non-mesurés » (`missing_cells`) ; le message « Mise en concurrence des modèles : nombre et
+>       liste » quand la composition n'est pas triviale ; le sous-menu du nombre, défaut « selon le
+>       curseur ». Manque : la répartition de N quand mesurés et non-mesurés cohabitent.
 
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.
