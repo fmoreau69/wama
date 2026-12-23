@@ -469,23 +469,26 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     Et les PISTES de ses réglages (`SettingTrack`, 2026-12-06) : même adressage, même raison. Et son
     HISTORIQUE (`CardGesture`, 2026-12-09), une fois sa table en base (`card_history.ready`).
 
-    Et ses PARTAGES (`ObjectGrant`, `ReceivedEntry`, 2026-12-23 — décision de Fabien : mesuré la
-    veille, 725 accords sur 756 visaient un élément disparu) : adressés par l'ÉTIQUETTE du modèle
-    (`app.Modèle`), ils partent au retrait (`sharing.forget`) ; le balayage tient ce qu'une
-    cascade ou un lot vidé en masse laisse. Un modèle introuvable garde les siens : jamais deviné.
-    Le CONSENTEMENT (`ShareConsent`) n'y entre pas : c'est une preuve, en ajout seul."""
+    Et ses PARTAGES (2026-12-23, adressés par l'ÉTIQUETTE du modèle, `app.Modèle`), qu'une cascade
+    ou un lot vidé en masse laisse : le rangement chez les destinataires (`ReceivedEntry`) part ;
+    les accords (`ObjectGrant`) ne partent JAMAIS, ils se CLOSENT et restent comme trace
+    (`access_requests.close_lines` — décision de Fabien et avis du concile du même jour : un litige
+    ou une demande RGPD se lit sur eux), comptés à part (`closed`). Un modèle introuvable garde les
+    siens : jamais deviné. Le CONSENTEMENT (`ShareConsent`) n'y entre pas : c'est une preuve."""
     from wama.common.models import (CardGesture, ElementInput, ItemRevision, ObjectGrant,
                                     PipelineExtension, ProcessRun, ReceivedEntry, SettingTrack)
-    from wama.common.services import card_history
-    total = {'orphans': 0, 'deleted': 0, 'by_type': {}}
+    from wama.common.services import access_requests, card_history
+    total = {'orphans': 0, 'deleted': 0, 'closed': 0, 'by_type': {}}
     swept = (ProcessRun, PipelineExtension, ElementInput, ItemRevision, SettingTrack)
-    labelled = (ObjectGrant, ReceivedEntry)
-    for model in swept + ((CardGesture,) if card_history.ready() else ()) + labelled:
-        found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk,
-                                   unknown_goes=model not in (ItemRevision,) + labelled,
-                                   labelled=model in labelled)
-        total['orphans'] += found['orphans']
-        total['deleted'] += found['deleted']
+    passes = [(model, {'unknown_goes': model is not ItemRevision})
+              for model in swept + ((CardGesture,) if card_history.ready() else ())]
+    passes += [(ReceivedEntry, {'unknown_goes': False, 'labelled': True}),
+               (ObjectGrant, {'unknown_goes': False, 'labelled': True,
+                              'narrow': access_requests.open_lines, 'close': access_requests.close_lines})]
+    for model, how in passes:
+        found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk, **how)
+        for count in ('orphans', 'deleted', 'closed'):
+            total[count] += found.get(count, 0)
         for key, n in found['by_type'].items():
             total['by_type'][key] = total['by_type'].get(key, 0) + n
     return total
@@ -506,10 +509,12 @@ def _element_model(app: str, object_type: str):
 
 
 def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool = True,
-                       labelled: bool = False) -> dict:
+                       labelled: bool = False, narrow=None, close=None) -> dict:
     """Le balayage de `forget_orphans` sur UNE table adressée comme `ProcessRun` — ou, `labelled`,
     par l'étiquette `app.Modèle` seule (`ObjectGrant`, `ReceivedEntry`). `unknown_goes` : les
-    lignes d'un modèle introuvable partent (sauf celles d'une jumelle au registre)."""
+    lignes d'un modèle introuvable partent (sauf celles d'une jumelle au registre). `close` : les
+    orphelines ne partent pas, elles se CLOSENT par cette fonction (lignes → nombre clos), et
+    `narrow` ne regarde que celles qui restent à clore — une ligne close ne se relit pas chaque nuit."""
     from datetime import timedelta
 
     from django.apps import apps as django_apps
@@ -522,6 +527,8 @@ def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool =
         else 'created_at'
     old = table.objects.filter(
         **{f'{stamp}__lt': timezone.now() - timedelta(seconds=ORPHAN_GRACE_SECONDS)})
+    if narrow is not None:
+        old = narrow(old)
     twins = set(sandbox_labels())
     by_type, doomed = {}, []
     if labelled:
@@ -557,11 +564,15 @@ def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool =
         if ids:
             by_type[key] = len(ids)
             doomed += ids
-    deleted = 0
+    deleted = closed = 0
     if not dry_run:
         for start in range(0, len(doomed), chunk):
-            deleted += table.objects.filter(pk__in=doomed[start:start + chunk]).delete()[0]
-    return {'orphans': len(doomed), 'deleted': deleted, 'by_type': by_type}
+            rows = table.objects.filter(pk__in=doomed[start:start + chunk])
+            if close is not None:
+                closed += close(rows)
+            else:
+                deleted += rows.delete()[0]
+    return {'orphans': len(doomed), 'deleted': deleted, 'closed': closed, 'by_type': by_type}
 
 
 def safely(writer, *args, **kwargs):

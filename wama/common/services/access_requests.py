@@ -239,33 +239,55 @@ def withdraw_offers(lines) -> int:
         state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
 
 
-def close_all(obj, by) -> int:
+def _shares_in_force(lines):
+    """Parmi `lines`, les droits de LECTURE en vigueur, comme toute lecture des partages
+    (`VISIBLE_LEVELS`) : une promotion ACCORDÉE (`level='system'`, à l'auteur) est la trace d'une
+    décision, pas un partage — la réécrire « revoked » la perdrait, et préviendrait son auteur à tort
+    (relecteur neuf)."""
+    return lines.filter(pk__in=ObjectGrant.in_force().values('pk'), level__in=ObjectGrant.VISIBLE_LEVELS)
+
+
+def open_lines(lines):
+    """Parmi `lines` (`ObjectGrant`), celles qu'un élément qui disparaît doit CLORE (`close_lines`) :
+    les partages en vigueur, les propositions et les demandes encore sans réponse."""
+    from django.db.models import Q
+    return lines.filter(Q(pk__in=_shares_in_force(lines).values('pk'))
+                        | Q(state__in=(ObjectGrant.STATE_REQUESTED, ObjectGrant.STATE_OFFERED)))
+
+
+def close_lines(lines, by=None) -> int:
+    """CLÔT les lignes d'un élément qui disparaît : partages en vigueur, propositions et demandes
+    sans réponse passent « retirées » — et RESTENT : un litige ou une demande RGPD se lit sur elles
+    (décision de Fabien et avis du concile du 2026-12-23, `WAMA_COLLABORATION §4.8`). Ne prévient
+    personne : `close_all` le fait quand l'élément se lit encore ; le balayage de nuit
+    (`process_runs.forget_orphans`), quand il ne se lit plus. Rend le nombre de lignes closes."""
+    now = timezone.now()
+    closed = _shares_in_force(lines).update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
+    closed += withdraw_offers(lines)
+    closed += lines.filter(state=ObjectGrant.STATE_REQUESTED).update(
+        state=ObjectGrant.STATE_REVOKED, granted_by=by, answered_at=now)
+    return closed
+
+
+def close_all(obj, by=None) -> int:
     """L'élément DISPARAÎT (son auteur ou un administrateur le retire) : tout ce qui le visait se
     clôt — les droits et portées en vigueur sont retirés, les propositions et les demandes encore
-    sans réponse (accès, promotion) aussi — et chaque personne qui y avait un droit est prévenue
-    (écart 6 de `WAMA_COLLABORATION §4.8`, 2026-12-07 : le retrait d'une ligne laissait ses
-    partages en vigueur, et le RAG les retirait sans prévenir). Appelé AVANT que la ligne parte :
-    son nom et sa famille se lisent encore. Rend le nombre de lignes closes."""
+    sans réponse (accès, promotion) aussi (`close_lines`) — et chaque personne qui y avait un droit
+    est prévenue (écart 6 de `WAMA_COLLABORATION §4.8`, 2026-12-07 : le retrait d'une ligne laissait
+    ses partages en vigueur, et le RAG les retirait sans prévenir). Appelé AVANT que la ligne parte :
+    son nom et sa famille se lisent encore. `by` vide (2026-12-23) : le retrait d'une card ou d'un lot
+    (`sharing.forget`), où l'auteur du geste n'est pas connu. Rend le nombre de lignes closes."""
     from wama.common.services.sharing import _family_label, instance_page
     from wama.common.utils.notifications import notify_in_app
     object_type, object_id = target_of(obj)
     lines = ObjectGrant.objects.filter(object_type=object_type, object_id=object_id)
-    # Les droits de LECTURE seuls, comme toute lecture des partages (`VISIBLE_LEVELS`) : une
-    # promotion ACCORDÉE (`level='system'`, à l'auteur) est la trace d'une décision, pas un partage
-    # — la réécrire « revoked » la perdrait, et préviendrait son auteur à tort (relecteur neuf).
-    in_force = lines.filter(pk__in=ObjectGrant.in_force().values('pk'),
-                            level__in=ObjectGrant.VISIBLE_LEVELS)
-    persons = [g.beneficiary for g in in_force.select_related('beneficiary')
+    persons = [g.beneficiary for g in _shares_in_force(lines).select_related('beneficiary')
                if g.beneficiary_id and g.beneficiary_id != getattr(by, 'pk', None)]
     label, family, page = _label(obj), _family_label(obj), instance_page(obj)
-    now = timezone.now()
-    closed = in_force.update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
-    closed += withdraw_offers(lines)
-    closed += lines.filter(state=ObjectGrant.STATE_REQUESTED).update(
-        state=ObjectGrant.STATE_REVOKED, granted_by=by, answered_at=now)
+    closed = close_lines(lines, by)
     if persons:
         notify_in_app(persons, 'access_revoked',
-                      f"{by.get_username()} a retiré « {label} »",
+                      f"{by.get_username()} a retiré « {label} »" if by else f"« {label} » a été retiré",
                       body=f"{family} : il n'existe plus, il n'est donc plus partagé avec vous.",
                       url=page)
     return closed

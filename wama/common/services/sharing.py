@@ -1033,18 +1033,22 @@ def persons_of(obj) -> list:
 
 
 def forget(element) -> int:
-    """Ses PARTAGES partent avec l'élément qu'on SUPPRIME — les accords et demandes (`ObjectGrant`)
-    et le rangement chez ses destinataires (`ReceivedEntry`) : une ligne qui vise un élément
-    disparu ne se relit jamais (décision de Fabien du 2026-12-23, 725 accords orphelins mesurés la
-    veille). Appelé par le retrait d'une card (`queue_duplication.forget_traces`) et d'un lot
-    (`BatchMixin.forget_states`) ; `process_runs.forget_orphans` balaie ce qu'une cascade laisse.
-    Le consentement (`ShareConsent`) reste : c'est une preuve. Rend le nombre de lignes retirées."""
-    from wama.common.models import ObjectGrant, ReceivedEntry
+    """Ses PARTAGES se CLOSENT quand on SUPPRIME l'élément : les accords, propositions et demandes
+    (`ObjectGrant`) passent « retirés » et RESTENT comme trace — un litige ou une demande RGPD se lit
+    sur eux —, chaque personne qui y avait un droit est prévenue (`access_requests.close_all`) ; seul
+    le rangement chez ses destinataires (`ReceivedEntry`) part, il ne range plus rien. Décision de
+    Fabien et avis du concile du 2026-12-23 (`WAMA_COLLABORATION §4.8`) — la veille au soir, ces lignes
+    s'effaçaient. Appelé AVANT que la ligne parte, par le retrait d'une card
+    (`queue_duplication.forget_traces`) et d'un lot (`BatchMixin.forget_states`) ;
+    `process_runs.forget_orphans` clôt ce qu'une cascade laisse. Le consentement (`ShareConsent`)
+    reste. Rend le nombre de lignes closes ou retirées."""
+    from wama.common.models import ReceivedEntry
+    from wama.common.services.access_requests import close_all
     if getattr(element, 'pk', None) is None:
         return 0
-    address = {'object_type': element._meta.label, 'object_id': element.pk}
-    return (ObjectGrant.objects.filter(**address).delete()[0]
-            + ReceivedEntry.objects.filter(**address).delete()[0])
+    return (close_all(element)
+            + ReceivedEntry.objects.filter(object_type=element._meta.label,
+                                           object_id=element.pk).delete()[0])
 
 
 def is_shared(element) -> bool:
