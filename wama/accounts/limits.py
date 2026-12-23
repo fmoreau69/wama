@@ -181,8 +181,9 @@ LIMITS = {limit.key: limit for limit in (
     # (`resource_governor.TaskTimeRule`, gardée étape par étape par `task_skeleton._time_guard`).
     Limit(TASK_ETA_FACTOR, "Traitements : durée max, en multiple de la durée prévue", '×',
           "Une étape d'un traitement est arrêtée comme bloquée quand son travail dépasse ce multiple "
-          "de ce qu'elle devait durer (sa dernière durée sur la card, sinon ce que WAMA a appris du "
-          "modèle) ; le chargement du modèle n'est pas compté. 0 = aucune durée max.",
+          "(un nombre entier) de ce qu'elle devait durer — sa dernière durée sur la card, sinon ce "
+          "que WAMA a mesuré du modèle. Le chargement du modèle n'est pas compté : il est jugé à "
+          "part, sur la même règle appliquée à sa durée de chargement mesurée. 0 = aucune durée max.",
           setting='WAMA_TASK_ETA_FACTOR', erases=False, maximum=100, instance=True),
     Limit(TASK_FLOOR_MINUTES, "Traitements : durée max, jamais moins de", 'minutes',
           "Une étape courte a au moins ce temps avant d'être jugée bloquée.",
@@ -190,8 +191,8 @@ LIMITS = {limit.key: limit for limit in (
           instance=True),
     Limit(TASK_FALLBACK_MINUTES, "Traitements : durée max quand la durée prévue est inconnue",
           'minutes',
-          "Une étape dont WAMA ne sait pas encore estimer la durée (premier passage d'un modèle) "
-          "est jugée bloquée au-delà de ce temps de travail.",
+          "Une étape dont la durée n'a encore jamais été mesurée (premier passage d'un modèle) est "
+          "jugée bloquée au-delà de ce temps de travail — un chargement jamais mesuré aussi.",
           setting='WAMA_TASK_FALLBACK_MINUTES', erases=False, minimum=1, maximum=7 * 24 * 60,
           instance=True),
 )}

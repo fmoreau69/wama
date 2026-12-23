@@ -157,6 +157,24 @@ class DeadOwnerTest(_AvecRegistre):
             'ttl': 3 * 3600, 'pid_space': 'boot-b/pid:[2]'}))
         self.assertEqual([ghost], [t['token'] for t in gov.running_tasks()])
 
+    def test_a_task_without_a_max_duration_lives_as_long_as_its_worker(self):
+        """`max_s=0` (factor 0 on the page « Seuils et limites ») : no expiry by time, and a load
+        does not give it one ; its death still purges it (revérification 2026-12-23)."""
+        token = gov.task_started('transcriber', 7, 4.0, max_s=0)
+        self.assertTrue(gov.task_extend(token, 30.0))
+        self.assertEqual(0.0, gov._hash_json(gov._TASKS_KEY)[token]['ttl'])
+        self.t += 30 * 24 * 3600
+        self.assertEqual([token], [t['token'] for t in gov.running_tasks()])
+        with mock.patch('wama.common.utils.process_control._pid_alive', return_value=False):
+            self.assertEqual([], gov.running_tasks())
+
+    def test_without_its_pid_space_a_task_without_max_duration_keeps_the_default_ttl(self):
+        """Counter-proof : a death that cannot be seen leaves the time as the only judge."""
+        with mock.patch.object(gov, '_pid_space', return_value=None):
+            token = gov.task_started('transcriber', 7, 4.0, max_s=0)
+        self.assertEqual(float(gov.TASK_DEFAULT_MAX_S),
+                         gov._hash_json(gov._TASKS_KEY)[token]['ttl'])
+
     def test_owner_pid_reads_both_published_forms(self):
         self.assertEqual(42, gov.owner_pid('m.C:42#@large-v3'))
         self.assertEqual(7, gov.owner_pid('composer.audiocpp:7'))
@@ -456,6 +474,32 @@ class EnveloppeTest(_AvecRegistre):
         self.assertEqual(len(loads), 2)
         self.assertNotEqual(loads[0], loads[1])
         self.assertEqual(unloads, [loads[1]])     # le modèle TENU, lu avant que `unload` l'oublie
+
+    def test_a_load_or_an_unload_stops_the_clocks_of_the_process_while_it_lasts(self):
+        """The max duration of a step does not count the load (decision of 2026-12-22) : the
+        common wrapper suspends the clocks of the process (`model_loads.loading`) — for the unload
+        too — and a REAL load reaches what relays it out of the process (`note(paused=True)`)."""
+        from wama.common.utils import model_loads
+        events = []
+
+        class Clock:
+            def pause(self):
+                events.append('pause')
+
+            def resume(self, elapsed, aborted=False):
+                events.append('resume')
+
+            def extend(self, seconds):
+                events.append('extend')
+        patches, loads, unloads = self._switch_learning()
+        with patches[0], patches[1], patches[2], model_loads.clock(Clock()), \
+                mock.patch.object(model_loads, 'note', wraps=model_loads.note) as noted:
+            self._charger(0, 8.0, model='a')
+            self._charger(0, 0.0, model='a')      # idempotent : suspendu, pas un chargement
+            self.b.unload()
+        self.assertEqual(['pause', 'resume'] * 3, events)
+        self.assertEqual(1, noted.call_count)
+        self.assertEqual({'paused': True}, noted.call_args.kwargs)
 
     def test_an_idempotent_reload_a_refused_load_or_an_empty_unload_teach_nothing(self):
         patches, loads, unloads = self._switch_learning()

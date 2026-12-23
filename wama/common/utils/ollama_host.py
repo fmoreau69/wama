@@ -123,8 +123,8 @@ def learn_load(name: str, reply) -> None:
         record_load(f'ollama:{full_tag(name)}', float(nanoseconds) / 1e9)
         # Ni dans la durée max de l'étape en cours (2026-12-22) : crédité à la FIN de la réponse,
         # seul moment où Ollama dit combien son chargement a pris.
-        from wama.common.utils.task_skeleton import note_model_load
-        note_model_load(float(nanoseconds) / 1e9)
+        from wama.common.utils import model_loads
+        model_loads.note(float(nanoseconds) / 1e9)
     except Exception:
         pass
 

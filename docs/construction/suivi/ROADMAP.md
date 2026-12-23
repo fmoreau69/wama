@@ -886,8 +886,10 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
     qui a ce bouton. *Le geste qui pouvait couper la voix de l'assistant à un collègue disparaît.*
     - **B1 — le socle (✅ LIVRÉ le 20/09 pour le commun — détail `PROJECT_STATUS §PALIER 2026-09-20
       « GOUVERNEUR B1 »` ; reste l'ADOPTION : ~~`vram_needed` imager vidéo/composer~~ ✅ dérivé
-      (`5cc7ab57`), `app`/`pk` à l'include de card, champ « durée max » du PROFIL (la durée par
-      MODÈLE existe au model manager) ; angles morts Kokoro-gunicorn et
+      (`5cc7ab57`), `app`/`pk` à l'include de card, ~~champ « durée max » du PROFIL (la durée par
+      MODÈLE existe au model manager)~~ *sans objet depuis le 2026-12-23 : la durée max d'un
+      traitement est CALCULÉE et se règle sur la page « Seuils et limites », la durée par modèle
+      est retirée (`REMOVAL_LEDGER R315`)* ; angles morts Kokoro-gunicorn et
       `_VRAM_UNLOADERS`)** : registre COMPLET (angles morts + ligne « tâche en cours »
       posée par le squelette) ; canal de requête inter-process sur Redis, lu dans le battement déjà
       commun (`start_reservation_heartbeat`, TTS + workers) — un tenant se DÉCLARE en montant le

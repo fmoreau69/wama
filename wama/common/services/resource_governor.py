@@ -1463,9 +1463,10 @@ BUSY_WINDOW_S = 60
 REQUEST_TTL_S = 15 * 60
 #: Un accord explicite de l'utilisateur vaut pour l'item, un jour — pas pour toujours.
 GRANT_TTL_S = 24 * 3600
-#: Le TTL d'une ligne « tâche en cours » posée SANS durée max (`task_started(max_s=None)`). Le
+#: Le TTL d'une ligne « tâche en cours » posée sans durée (`task_started(max_s=None)`). Le
 #: squelette pose celle de l'étape et la prolonge de chaque chargement (`task_extend`, 2026-12-22) :
-#: la ligne expire avec l'étape au lieu d'un jour entier.
+#: la ligne expire avec l'étape au lieu d'un jour entier ; sans durée max (`max_s=0`), elle vit
+#: autant que son worker.
 TASK_DEFAULT_MAX_S = 30 * 60
 
 
@@ -1628,18 +1629,23 @@ def task_started(app_id: str, item_id, needed_gb: float = 0.0, *,
     conversion du converter ou le floutage de l'anonymizer ne sont plus « une tâche GPU »."""
     tenant = tenant_id()
     token = f"{app_id}:{item_id}:{tenant}"
-    line = {
-        'app': app_id, 'item': item_id, 'gb': round(float(needed_gb or 0.0), 3),
-        'tenant': tenant, 'ts': _now(),
-        'ttl': float(max_s if max_s is not None else TASK_DEFAULT_MAX_S),
-    }
-    if process:
-        line['process'] = process
     # Où vit le pid du `tenant` : un lecteur du même espace constate sa MORT sans attendre `ttl`
     # (jumeau de `_dead_owners`, 2026-09-29). Posé seulement quand le tenant EST le pid de
     # l'écrivain — même règle que `reserve_vram` : on n'atteste que ce qu'on sait de soi.
-    if tenant == str(os.getpid()):
-        line['pid_space'] = _pid_space()
+    pid_space = _pid_space() if tenant == str(os.getpid()) else None
+    ttl = float(max_s if max_s is not None else TASK_DEFAULT_MAX_S)
+    if ttl <= 0 and not pid_space:
+        # `max_s=0` : aucune durée max (la règle de la page « Seuils et limites » le permet) — la
+        # ligne vit alors autant que son worker, ce qui ne se constate qu'avec son espace de pid.
+        ttl = TASK_DEFAULT_MAX_S
+    line = {
+        'app': app_id, 'item': item_id, 'gb': round(float(needed_gb or 0.0), 3),
+        'tenant': tenant, 'ts': _now(), 'ttl': max(ttl, 0.0),
+    }
+    if process:
+        line['process'] = process
+    if pid_space:
+        line['pid_space'] = pid_space
     _hset_json(_TASKS_KEY, token, line)
     return token
 
@@ -1656,8 +1662,16 @@ def task_extend(token: str, seconds: float) -> bool:
     line = _hash_json(_TASKS_KEY).get(token)
     if not line:
         return False
-    line['ttl'] = float(line.get('ttl') or TASK_DEFAULT_MAX_S) + max(0.0, float(seconds or 0))
+    if _line_ttl(line) <= 0:
+        return True                   # une ligne sans durée max vit autant que son worker
+    line['ttl'] = _line_ttl(line) + max(0.0, float(seconds or 0))
     return _hset_json(_TASKS_KEY, token, line)
+
+
+def _line_ttl(line: dict) -> float:
+    """La durée de vie d'une ligne « tâche en cours » : 0 = autant que son worker (`task_started`)."""
+    ttl = line.get('ttl')
+    return float(ttl) if ttl is not None else float(TASK_DEFAULT_MAX_S)
 
 
 def release_cached_vram() -> bool:
@@ -1709,7 +1723,8 @@ def running_tasks() -> list[dict]:
     now, alive, stale = _now(), [], []
     for token, line in _hash_json(_TASKS_KEY).items():
         try:
-            if now - float(line.get('ts', 0)) > float(line.get('ttl') or TASK_DEFAULT_MAX_S):
+            ttl = _line_ttl(line)
+            if ttl > 0 and now - float(line.get('ts', 0)) > ttl:
                 stale.append(token)
                 continue
         except (TypeError, ValueError):

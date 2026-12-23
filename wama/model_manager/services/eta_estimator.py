@@ -510,14 +510,16 @@ def _learned_switch(model_key: str) -> Tuple[Optional[float], Optional[float]]:
     return None, None
 
 
-def switch_seconds(model_key: str, unit: str = 'item') -> Tuple[float, float]:
+def switch_seconds(model_key: str, unit: str = 'item',
+                   measured_only: bool = False) -> Tuple[float, float]:
     """(chargement, déchargement) de `model_key`, en secondes — ce que coûte de l'amener, puis de le
     rendre. Appris d'abord ; à défaut, le chargement a priori (`_apriori` : catalogue, puis domaine
-    de `unit`) et un déchargement nul. Un modèle distant ne coûte rien : (0, 0)."""
+    de `unit`) et un déchargement nul — sauf `measured_only` (2026-12-23, la durée max d'une étape) :
+    0 pour ce qui n'a jamais été mesuré. Un modèle distant ne coûte rien : (0, 0)."""
     if not model_key or _remote_source(model_key):
         return 0.0, 0.0
     load, unload = _learned_switch(model_key)
-    if load is None:
+    if load is None and not measured_only:
         load, _ = _apriori(model_key, unit)
     return float(load or 0.0), float(unload or 0.0)
 

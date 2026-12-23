@@ -362,14 +362,15 @@ def _learn_switch_time(instance, kind: str, seconds: float, held_before: Optiona
             owner = _governor_owner(instance)
             if held_before == owner:
                 return
+            # Un VRAI chargement : ce qui le relaie hors de ce processus le compte (le travail d'un
+            # service, sa réponse) — l'horloge d'ici était suspendue pendant (`_wrap_load`). Avant
+            # les clés : un service sans Django n'irait pas plus loin.
+            from wama.common.utils import model_loads
+            model_loads.note(seconds, paused=True)
             # Les clés du modèle CHARGÉ — pas `_catalog_keys_of_instance`, qui lit encore la clé
             # publiée du modèle PRÉCÉDENT tant que le gouverneur n'a pas reçu la nouvelle.
             from wama.common.backends.manager import catalog_keys_for_owner
             keys = catalog_keys_for_owner(owner)
-            # Le chargement ne compte pas dans la durée max de l'étape en cours (2026-12-22) : le
-            # garde-temps du squelette recule d'autant — une fois par chargement, pas par clé.
-            from wama.common.utils.task_skeleton import note_model_load
-            note_model_load(seconds)
         from wama.model_manager.services.eta_estimator import record_load, record_unload
         learn = record_load if kind == 'load' else record_unload
         for key in dict.fromkeys(keys or ()):
@@ -396,7 +397,12 @@ def _wrap_load(func):
         free_before = None if before is None else _context_free_bytes()
         held_before = None if no_local else _held_model(self)
         started = time.monotonic()
-        result = func(self, *args, **kwargs)
+        # Le chargement ne compte pas dans la durée max de l'étape en cours (décision de Fabien du
+        # 2026-12-22) : son garde-temps est suspendu pendant, et juge le chargement sur SA durée
+        # apprise (`model_loads.loading`, `task_skeleton._time_guard`).
+        from wama.common.utils import model_loads
+        with model_loads.loading():
+            result = func(self, *args, **kwargs)
         if result is not False and not no_local:
             _learn_switch_time(self, 'load', time.monotonic() - started, held_before)
         try:
@@ -458,7 +464,10 @@ def _wrap_unload(func):
         held_keys = (_catalog_keys_of_instance(self)
                      if not _holds_no_local_vram(self) and _still_loaded(self) else [])
         started = time.monotonic()
-        result = func(self, *args, **kwargs)
+        # Le déchargement non plus ne compte pas dans la durée max de l'étape (2026-12-23).
+        from wama.common.utils import model_loads
+        with model_loads.loading():
+            result = func(self, *args, **kwargs)
         if held_keys:
             _learn_switch_time(self, 'unload', time.monotonic() - started, keys=held_keys)
         try:

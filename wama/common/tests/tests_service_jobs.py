@@ -72,18 +72,18 @@ class LongJobContractTest(SimpleTestCase):
     def test_a_model_loaded_in_the_service_reaches_the_worker(self):
         """2026-12-22 : a load in the service does not count in the max duration of the step
         either — each one reaches the worker once (`loaded`), as the difference of the total."""
-        from wama.common.utils.task_skeleton import listening_to_model_loads, note_model_load
+        from wama.common.utils import model_loads
         steps = {10: threading.Event(), 20: threading.Event()}
 
         def generate(payload, job):
             def count(seconds):
                 job.load_s += seconds
-            with listening_to_model_loads(count):
-                note_model_load(3.0)
+            with model_loads.counting(count):
+                model_loads.note(3.0)
                 job.progress(10)
                 steps[10].wait(5)
-                note_model_load(2.0)
-                note_model_load(0.2)      # sous le plancher : pas un chargement
+                model_loads.note(2.0)
+                model_loads.note(0.2)     # sous le plancher : pas un chargement
                 job.progress(20)
                 steps[20].wait(5)
             return 'fini'

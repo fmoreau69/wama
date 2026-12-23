@@ -646,7 +646,7 @@ def process_eta(spec, item):
             triplet[4] if len(triplet) > 4 else None)
 
 
-def step_eta_seconds(spec, item, row, model_loaded=None) -> float | None:
+def step_eta_seconds(spec, item, row, model_loaded=None, measured_only: bool = False) -> float | None:
     """Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
     sur cet élément, mise à l'échelle, sinon l'appris), puis — démarrage à froid — l'a priori :
     celui de l'app quand elle le déclare, sinon celui du service commun (par modèle puis par
@@ -654,7 +654,10 @@ def step_eta_seconds(spec, item, row, model_loaded=None) -> float | None:
     dernière durée connue. `model_loaded` (2026-12-14) : force ce que l'app dit de la résidence du
     modèle — `True` pour le TRAVAIL seul, sans chargement : l'ordonnanceur de lot compte les
     changements de modèle à part (`batch_plan.switch_cost`), il ne les paie pas deux fois. ⚠ La
-    dernière durée réelle d'une étape (`last_duration`) comprend le chargement qu'elle a fait."""
+    dernière durée réelle d'une étape (`last_duration`) comprend le chargement qu'elle a fait.
+    `measured_only` (2026-12-23) : rien que du MESURÉ — None plutôt qu'un a priori, dont l'ordre de
+    grandeur est faux ici (6 s par seconde de vidéo quand FastWan en a pris 300) : c'est ce que lit
+    la durée max d'une étape (`task_skeleton`), qui a sa durée de repli pour l'inconnu."""
     last, last_size = last_duration(row)
     eta = process_eta(spec, item)
     if eta is None:
@@ -665,10 +668,22 @@ def step_eta_seconds(spec, item, row, model_loaded=None) -> float | None:
     from wama.model_manager.services.eta_estimator import estimate
     learned = estimate(key, size=size, unit=unit, model_loaded=loaded, fallback_seconds=0.0)
     seconds = row_eta_seconds(size, last, last_size, learned)
-    if seconds is None:
+    if seconds is None and not measured_only:
         seconds = estimate(key, size=size, unit=unit, model_loaded=loaded,
                            fallback_seconds=prior) or None
     return seconds
+
+
+def step_load_seconds(spec, item) -> float | None:
+    """Ce que dure, APPRIS, un chargement du modèle d'un process (`eta_estimator.switch_seconds`,
+    mesuré par l'enveloppe des backends), ou None — jamais mesuré, ou process sans ETA déclarée. Le
+    garde-temps du squelette en juge un chargement qui ne finirait pas (2026-12-23)."""
+    eta = process_eta(spec, item)
+    if eta is None:
+        return None
+    key, _size, unit = eta[:3]
+    from wama.model_manager.services.eta_estimator import switch_seconds
+    return switch_seconds(key, unit, measured_only=True)[0] or None
 
 
 def launch_steps(pipeline, item, rows) -> list:

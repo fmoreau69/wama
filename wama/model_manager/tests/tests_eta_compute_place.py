@@ -151,13 +151,26 @@ class ModelSwitchCostTest(TestCase):
         self.assertEqual(seconds, 40.0 + _DEFAULT_PER_UNIT['item'])
 
     def test_ollama_reports_its_own_load_and_it_is_learned_under_the_catalogue_key(self):
+        from wama.common.utils import model_loads
         from wama.common.utils.ollama_host import learn_load
-        with _on_this_machine():
+        with _on_this_machine(), mock.patch.object(model_loads, 'note') as noted:
             learn_load('eta-guard-llm', {'load_duration': 6_500_000_000})
             learn_load('eta-guard-llm', {'load_duration': 9_000_000})    # résident : 9 ms
             learn_load('eta-guard-llm', {'message': {'content': 'sans durée'}})
             self.assertEqual(eta_estimator.switch_seconds('ollama:eta-guard-llm:latest'),
                              (6.5, 0.0))
+        # Ni dans la durée max de l'étape en cours (2026-12-22) : la note commune la recule
+        # (le plancher, c'est elle qui l'applique).
+        self.assertEqual([6.5, 0.009], [call.args[0] for call in noted.call_args_list])
+
+    def test_the_max_duration_of_a_step_reads_only_a_measured_load(self):
+        """`measured_only` (revérification 2026-12-23): no a priori for the guard of a step."""
+        with _on_this_machine():
+            self.assertEqual(eta_estimator.switch_seconds('eta-guard:never', 'audio_sec',
+                                                          measured_only=True), (0.0, 0.0))
+            eta_estimator.record_load('eta-guard:switch', 12.0)
+            self.assertEqual(eta_estimator.switch_seconds('eta-guard:switch', 'audio_sec',
+                                                          measured_only=True)[0], 12.0)
 
 
 class WarmModelsPayNoLoadTest(TestCase):

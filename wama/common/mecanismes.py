@@ -189,9 +189,17 @@ MECHANISMS = (
               "surveillés (`AppPipeline.model_settings`) désignent un distant quitte la file GPU "
               "(`_plays_remote`). 2026-12-13 : un tirage retenu par lancement (`launch_fact`), et "
               "la mémoire du lancement lue par `launch_facts`, modifiée par `change_launch` — une "
-              "modification à la fois par card : l'ordonnanceur de lot y écrit aussi",
+              "modification à la fois par card : l'ordonnanceur de lot y écrit aussi. "
+              "2026-12-23 : la DURÉE MAX d'une étape est CALCULÉE (décision de Fabien du "
+              "2026-12-22, un détecteur de tâche morte) — le travail MESURÉ de l'étape, modèle "
+              "chargé, fois le facteur de la page « Seuils et limites » (`TaskTimeRule`), jamais "
+              "sous le plancher, la durée de repli pour l'inconnu ; le chargement n'est pas "
+              "compté : fait ICI il suspend l'horloge et se juge sur SA durée apprise, fait "
+              "AILLEURS (Ollama, un service, un environnement) il recule l'échéance une fois "
+              "mesuré (`model_loads`)",
               'wama/common/utils/task_skeleton.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
-              annexes=('wama/common/tests/tests_process_governance.py',),
+              annexes=('wama/common/tests/tests_process_governance.py',
+                       'wama/common/utils/model_loads.py'),
               depends_on=('process_runs', 'resource_governor', 'model_readiness')),
     # Ajouté le 2026-10-02 (pipeline porté par la card, marche P3 — route §10.6 points 4.1 à 4.4).
     # Généralise le suivi de passes du cam_analyzer (`AnalysisPass`, `pass_tracking`) : c'est la
@@ -768,7 +776,8 @@ MECHANISMS = (
               "2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus "
               "(`model_environment`), le squelette des tâches "
               "garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, "
-              "lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le "
+              "lignes, re-livraison, durée max — un chargement fait là-bas lui est relayé, "
+              "`Job.load_s`) et envoie seulement la GLU du process qui emploie le "
               "modèle de la card au service de cet environnement (`run_glue`, par le contrat long), "
               "avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est "
               "rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de "

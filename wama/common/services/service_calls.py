@@ -109,6 +109,19 @@ def _detail(response) -> tuple[str, str]:
     return '', str(detail)[:200]
 
 
+def _relay_model_loads(response) -> None:
+    """Le service a chargé un modèle pour cette réponse (`service_app.relay_model_loads`) : ce
+    temps-là ne compte pas dans la durée max de l'étape qui l'a demandé (décision de Fabien du
+    2026-12-22). Une réponse simulée sans en-têtes n'a rien à dire."""
+    try:
+        from wama.common.utils import model_loads
+        seconds = (getattr(response, 'headers', None) or {}).get(model_loads.LOAD_HEADER)
+    except Exception:
+        return
+    if isinstance(seconds, str) and seconds:
+        model_loads.note(seconds)
+
+
 def call_service(service: str, path: str, *, timeout: float, method: str = 'post',
                  connect_timeout: float = CONNECT_TIMEOUT_S, ask: bool = True, check: bool = True,
                  **kwargs):
@@ -142,6 +155,7 @@ def call_service(service: str, path: str, *, timeout: float, method: str = 'post
                             + (' : lancement demandé' if asked else ''), asked=asked) from None
     except requests.Timeout:
         raise ServiceTimeout(service, f'service « {service} » : délai dépassé ({timeout} s)') from None
+    _relay_model_loads(response)
     if not check or response.status_code < 400:
         return response
     status, message = _detail(response)

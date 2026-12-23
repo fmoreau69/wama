@@ -102,7 +102,6 @@ du moteur commun de pipeline, 4.5.)
 import functools
 import logging
 import time
-from contextlib import contextmanager
 
 from django.core.cache import cache
 from django.db import close_old_connections
@@ -596,25 +595,38 @@ DIFFEREMENT_DELAI_S = 45
 WAIT_RETRIES_UNLIMITED = 10 ** 9
 
 
-class TaskTimeLimitExceeded(Exception):
+class TaskTimeLimitExceeded(BaseException):
     """Une étape a dépassé sa durée max (`resource_governor.TaskTimeRule`) : elle semble bloquée.
-    `limit_s` : le travail qu'on lui a laissé (chargements de modèle non comptés) ; `expected_s` :
-    ce qu'elle devait durer, ou None quand sa durée n'était pas encore connue."""
+    `limit_s` : le temps qu'on lui a laissé (chargements de modèle non comptés) ; `expected_s` : ce
+    qu'elle devait durer, ou None quand sa durée n'avait encore jamais été mesurée ; `loading` : c'est
+    un CHARGEMENT de modèle qui ne finissait pas (jugé sur la durée apprise de ce chargement).
 
-    def __init__(self, limit_s: float, expected_s: float | None = None):
+    Une `BaseException` (revérification du 2026-12-23) : c'est un ARRÊT, comme une interruption — un
+    `except Exception` de passage (une glu, une écriture protégée, un relais) l'aurait avalé, et
+    l'étape aurait continué sans garde jusqu'à la suivante. Le squelette l'attrape par son nom."""
+
+    def __init__(self, limit_s: float, expected_s: float | None = None, loading: bool = False):
         super().__init__(limit_s)
         self.limit_s = float(limit_s or 0)
         self.expected_s = float(expected_s) if expected_s else None
+        self.loading = bool(loading)
 
     def message(self) -> str:
         """Ce que la card dit de l'arrêt : pourquoi on l'a jugée bloquée, et quoi faire."""
         from wama.common.utils.durations import format_elapsed
         waited = format_elapsed(self.limit_s)
-        if self.expected_s:
-            why = (f"toujours en cours après {waited} de travail, pour "
-                   f"{format_elapsed(self.expected_s) or '1 s'} prévues")
+        expected = format_elapsed(self.expected_s) or '1 s' if self.expected_s else None
+        if self.loading:
+            why = (f"le chargement du modèle durait encore après {waited}, pour {expected} d'habitude"
+                   if expected else
+                   f"le chargement du modèle durait encore après {waited} (jamais mesuré)")
+            return (f"Traitement arrêté, il semblait bloqué : {why}. "
+                    f"Relancer ; la règle se règle sur la page « Seuils et limites ».")
+        if expected:
+            why = f"toujours en cours après {waited} de travail, pour {expected} prévues"
         else:
-            why = f"toujours en cours après {waited} de travail (durée de ce traitement encore inconnue)"
+            why = (f"toujours en cours après {waited} de travail (durée de ce traitement encore "
+                   f"jamais mesurée)")
         return (f"Traitement arrêté, il semblait bloqué : {why}, chargement du modèle non compté. "
                 f"Relancer ; la règle se règle sur la page « Seuils et limites ».")
 
@@ -1157,51 +1169,18 @@ def _deliveries_so_far(task) -> int:
     return int(getattr(getattr(task, 'request', None), 'retries', 0) or 0)
 
 
-#: Ce qu'un CHARGEMENT de modèle dans ce processus doit apprendre — le garde-temps en cours, le
-#: travail d'un service d'environnement qui le relaie au worker (`note_model_load`).
-_LOAD_LISTENERS: list = []
-
-
-def note_model_load(seconds) -> None:
-    """Un modèle vient de se charger dans CE processus en `seconds` : ce temps-là ne compte pas
-    dans la durée max d'un traitement (décision de Fabien du 2026-12-22, « hors temps de chargement
-    du modèle »). Appelé là où un chargement se MESURE : l'enveloppe commune des backends
-    (`backends/base._learn_switch_time`), la réponse d'Ollama (`ollama_host.learn_load`), et le
-    relais d'un service d'environnement (`environment_runner.run_glue`). Sous le plancher de
-    l'estimateur, ce n'est pas un chargement (`eta_estimator.COLD_LOAD_FLOOR_S`). Ne lève jamais."""
-    try:
-        seconds = float(seconds or 0)
-        from wama.model_manager.services.eta_estimator import COLD_LOAD_FLOOR_S
-    except Exception:
-        return
-    if seconds < COLD_LOAD_FLOOR_S:
-        return
-    for listener in list(_LOAD_LISTENERS):
-        try:
-            listener(seconds)
-        except Exception:
-            logger.debug("Chargement de %.1f s non relayé", seconds, exc_info=True)
-
-
-@contextmanager
-def listening_to_model_loads(listener):
-    """Pendant le bloc, `listener(secondes)` reçoit chaque chargement de modèle de ce processus
-    (`note_model_load`) — le service d'un environnement y compte ceux de la glu qu'il exécute."""
-    _LOAD_LISTENERS.append(listener)
-    try:
-        yield
-    finally:
-        if listener in _LOAD_LISTENERS:
-            _LOAD_LISTENERS.remove(listener)
-
-
 class _time_guard:
     """Garde-temps des étapes d'un lancement — un DÉTECTEUR de tâche morte, pas un quota
     (décision de Fabien du 2026-12-22 : « une durée max calculée et non fixe, proportionnelle à
     l'ETA et hors temps de chargement du modèle ; une génération de vidéo peut prendre des heures »).
-    Chaque étape le RÉARME avec sa propre durée max (`rearm`, `resource_governor.TaskTimeRule`) ;
-    chaque chargement de modèle mesuré pendant qu'il court le RECULE d'autant (`extend`, branché sur
-    `note_model_load`), et la ligne « tâche en cours » du gouverneur avec lui (`on_extend`).
+    Chaque étape le RÉARME avec sa propre durée max (`rearm`, `resource_governor.TaskTimeRule`), et
+    il revient au plancher entre deux étapes. C'est une horloge de `model_loads` :
+      • un chargement fait ICI la SUSPEND (`pause` / `resume`, l'enveloppe des backends) — pendant
+        ce temps, c'est le chargement qui est jugé, sur SA durée apprise (`load_expected_s`) : un
+        chargement qui ne finit pas est une tâche morte aussi ;
+      • un chargement fait AILLEURS (Ollama, un service) la RECULE de sa durée, une fois mesurée
+        (`extend`).
+    La ligne « tâche en cours » du gouverneur suit (`on_extend`) : elle expire avec l'échéance.
 
     Mesuré le 20/09 : `--pool=solo` n'honore AUCUNE limite Celery (`concurrency/solo.py:29`). La
     tâche du worker gpu tourne dans le THREAD PRINCIPAL du process : un `SIGALRM` y lève
@@ -1210,14 +1189,22 @@ class _time_guard:
     effet, à dessein. Arrêt PROPRE : l'exception remonte dans le squelette, qui pose l'échec
     relançable, rend la ligne « tâche en cours » et notifie. Une durée max de 0 : rien n'est armé."""
 
-    def __init__(self, limit_s: float, expected_s: float | None = None):
+    def __init__(self, limit_s: float, expected_s: float | None = None, rule=None):
         self.limit_s = float(limit_s or 0)
         self.expected_s = expected_s
+        #: La règle en vigueur : elle borne aussi un chargement (`pause`).
+        self.rule = rule
+        #: La durée APPRISE d'un chargement du modèle de l'étape, ou None (jamais mesurée).
+        self.load_expected_s = None
         #: Appelé avec les secondes d'un chargement qui a reculé l'échéance (le squelette y prolonge
         #: la ligne « tâche en cours » de l'étape).
         self.on_extend = None
         self._previous = None
         self._capable = False
+        self._clock = None
+        self._paused_depth = 0
+        self._remaining = 0.0
+        self._judging_load = False
 
     def __enter__(self):
         import signal
@@ -1226,31 +1213,77 @@ class _time_guard:
             return self
 
         def _expire(signum, frame):
+            if self._judging_load:
+                raise TaskTimeLimitExceeded(self._load_limit(), self.load_expected_s, loading=True)
             raise TaskTimeLimitExceeded(self.limit_s, self.expected_s)
 
         self._previous = signal.signal(signal.SIGALRM, _expire)
         self._capable = True
         signal.setitimer(signal.ITIMER_REAL, max(self.limit_s, 0.0))
-        _LOAD_LISTENERS.append(self.extend)
+        from wama.common.utils import model_loads
+        self._clock = model_loads.clock(self)
+        self._clock.__enter__()
         return self
 
-    def rearm(self, limit_s: float, expected_s: float | None = None) -> None:
-        """Une étape commence : SA durée max court désormais, depuis maintenant."""
+    @property
+    def _armed(self) -> bool:
+        return self._capable and self.limit_s > 0
+
+    def _load_limit(self) -> float:
+        return self.rule.limit_s(self.load_expected_s) if self.rule is not None else 0.0
+
+    def rearm(self, limit_s: float, expected_s: float | None = None,
+              load_expected_s: float | None = None) -> None:
+        """Une étape commence (ou deux étapes se suivent) : SA durée max court désormais, depuis
+        maintenant ; `load_expected_s` borne un chargement de son modèle."""
         self.limit_s = float(limit_s or 0)
         self.expected_s = expected_s
-        if self._capable:
+        self.load_expected_s = load_expected_s
+        if self._capable and not self._paused_depth:
             import signal
             signal.setitimer(signal.ITIMER_REAL, max(self.limit_s, 0.0))
 
-    def extend(self, seconds: float) -> None:
-        """Un modèle s'est chargé en `seconds` pendant l'étape : l'échéance recule d'autant."""
-        if not self._capable or self.limit_s <= 0:
+    def pause(self) -> None:
+        """Un modèle se charge ICI : le temps du travail s'arrête, celui du chargement court."""
+        if not self._armed:
+            return
+        self._paused_depth += 1
+        if self._paused_depth > 1:
             return
         import signal
-        remaining = signal.getitimer(signal.ITIMER_REAL)[0]
-        if remaining <= 0:
-            return                    # l'échéance est déjà tombée : le chargement n'y change rien
-        signal.setitimer(signal.ITIMER_REAL, remaining + float(seconds))
+        self._remaining = signal.getitimer(signal.ITIMER_REAL)[0]
+        self._judging_load = True
+        signal.setitimer(signal.ITIMER_REAL, max(self._load_limit(), 0.0))
+
+    def resume(self, elapsed: float, aborted: bool = False) -> None:
+        """Le chargement est fini : le travail reprend avec le temps qui lui restait."""
+        if not self._paused_depth:
+            return
+        self._paused_depth -= 1
+        if self._paused_depth:
+            return
+        import signal
+        self._judging_load = False
+        if aborted:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            return
+        signal.setitimer(signal.ITIMER_REAL, max(self._remaining, 0.001))
+        from wama.common.utils import model_loads
+        if self.on_extend is not None and model_loads.is_load(elapsed):
+            self.on_extend(float(elapsed))
+
+    def extend(self, seconds: float) -> None:
+        """Un modèle s'est chargé AILLEURS en `seconds` pendant l'étape : l'échéance recule d'autant."""
+        if not self._armed:
+            return
+        if self._paused_depth:
+            self._remaining += float(seconds)
+        else:
+            import signal
+            remaining = signal.getitimer(signal.ITIMER_REAL)[0]
+            if remaining <= 0:
+                return                # l'échéance est déjà tombée : le chargement n'y change rien
+            signal.setitimer(signal.ITIMER_REAL, remaining + float(seconds))
         if self.on_extend is not None:
             self.on_extend(float(seconds))
 
@@ -1259,9 +1292,10 @@ class _time_guard:
             import signal
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, self._previous or signal.SIG_DFL)
-            if self.extend in _LOAD_LISTENERS:
-                _LOAD_LISTENERS.remove(self.extend)
+            if self._clock is not None:
+                self._clock.__exit__(None, None, None)
         return False
+
 
 
 def _measure_against_reference(app_id: str, model, item_id: int, ctx) -> dict:
@@ -1622,7 +1656,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # Avant la première étape et entre deux étapes, le plancher ; chaque étape réarme le garde
         # avec SA durée max (ci-dessous). Un chargement de modèle recule l'échéance, et la ligne
         # « tâche en cours » de l'étape avec elle.
-        with _time_guard(time_rule.between_s) as guard:
+        with _time_guard(time_rule.between_s, rule=time_rule) as guard:
             guard.on_extend = lambda seconds: token and gov.task_extend(token, seconds)
             # Un PASSAGE d'une répétition refait TOUT : ne rejouer que ce qui n'était plus à jour (un
             # résumé échoué) mesurerait deux fois le même résultat. Re-livrée, la tâche poursuit SON plan.
@@ -1686,18 +1720,22 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             card_remote = is_cloud_key(resolved_key)
             for index, (node, process_key, glue, spec) in enumerate(steps):
                 # La durée max de CETTE étape : ce que son TRAVAIL doit durer, modèle supposé
-                # chargé (`step_eta_seconds(model_loaded=True)` — sa dernière durée sur cette card,
-                # sinon l'appris), multiplié par le facteur de la règle, jamais sous le plancher ;
-                # sans durée connue, la durée de repli. Le chargement recule l'échéance (`extend`).
+                # chargé, MESURÉ seulement (`step_eta_seconds(model_loaded=True, measured_only=True)`
+                # — sa dernière durée sur cette card, sinon l'appris), multiplié par le facteur de
+                # la règle, jamais sous le plancher ; jamais mesurée, la durée de repli : un a priori
+                # n'a pas l'ordre de grandeur d'une vidéo (revérification du 2026-12-23). Un
+                # chargement de son modèle se juge sur SA durée apprise (`step_load_seconds`).
                 try:
-                    expected = (process_runs.step_eta_seconds(spec, item, rows_before.get(spec.key),
-                                                              model_loaded=True)
-                                if spec is not None else None)
+                    expected = load_expected = None
+                    if spec is not None:
+                        expected = process_runs.step_eta_seconds(
+                            spec, item, rows_before.get(spec.key), model_loaded=True,
+                            measured_only=True)
+                        load_expected = process_runs.step_load_seconds(spec, item)
                 except Exception:             # une estimation ne casse pas un traitement
                     logger.warning("[%s] durée prévue de « %s » illisible", app_id, process_key,
                                    exc_info=True)
-                    expected = None
-                guard.rearm(time_rule.limit_s(expected), expected)
+                guard.rearm(time_rule.limit_s(expected), expected, load_expected)
                 ctx.check_current(force=True)     # arrêté ou relancé entre deux process
                 # À la FRONTIÈRE de deux étapes — et avant la première, à la première livraison —,
                 # la card CÈDE quand cette étape appartient à un cycle de lot dont le tour n'est pas
@@ -1753,9 +1791,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                         return
                 if gpu:
                     # La ligne expire avec la durée max de l'étape (prolongée à chaque chargement,
-                    # `guard.on_extend`) ; sans durée max, le défaut du gouverneur.
+                    # `guard.on_extend`) ; sans durée max (facteur 0), elle vit autant que son worker.
                     token = gov.task_started(app_id, item_id, need or 0.0,
-                                             max_s=guard.limit_s or None,
+                                             max_s=guard.limit_s,
                                              process=spec.key if spec is not None else '')
                 if spec is not None:
                     ctx.enter_step(spec.key, 100.0 * done_share / total_share,
@@ -1814,6 +1852,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     if token:
                         gov.task_finished(token)
                         token = None
+                # Entre deux étapes, le plancher : ce qui suit (écritures, ligne, ETA) ne court pas
+                # sur le reste de l'étape finie (revérification du 2026-12-23).
+                guard.rearm(time_rule.between_s)
                 used += [k for k in _step_models(res, ctx, spec, pipeline) if k and k not in used]
                 written.update(res.get('fields') or {})
                 if res.get('output_fingerprint'):

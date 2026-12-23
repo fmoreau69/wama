@@ -932,6 +932,12 @@ def _glue_stamping_a_date(element, ctx):
     return {'fields': {_date_field(type(element)): STAMP}, 'label': 'daté ailleurs'}
 
 
+def _glue_loading_a_model(element, ctx):
+    from wama.common.utils import model_loads
+    model_loads.note(3.0)
+    return {}
+
+
 def _in_another_environment():
     """The card's model lives in environment `flux`: the service of that environment is played in
     THIS process, by the same handler (`glue_handler`) on a JSON copy of what crosses — the HTTP
@@ -942,7 +948,7 @@ def _in_another_environment():
     from wama.common.services import environment_runner
     from wama.common.services.service_jobs import Job, JobCancelled, JobFailed
 
-    def through_the_service(service, kind, payload, *, heartbeat=None, **_options):
+    def through_the_service(service, kind, payload, *, heartbeat=None, loaded=None, **_options):
         job = Job(kind, payload)
         announced = job.progress
 
@@ -964,6 +970,8 @@ def _in_another_environment():
             raise JobFailed(f'{type(exc).__name__}: {exc}') from None
         finally:
             environment_runner._THERE = False
+            # What the worker is relayed of the loads made over there (`Job.load_s`, `loaded`).
+            SEEN_THERE['relay'] = (loaded, job.load_s)
 
     @contextlib.contextmanager
     def context():
@@ -1011,6 +1019,17 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
                 self.assertEqual(item.pk, SEEN_THERE['item'])
                 self.assertIn((50.0, 'à mi-chemin'), written, 'the progress did not reach the card')
                 self.assertEqual('SUCCESS', item.status)
+
+    def test_a_model_loaded_over_there_reaches_the_worker(self):
+        """The max duration of a step does not count the load (decision of 2026-12-22), wherever
+        the glue runs: each load over there is counted in the job, and the worker is relayed it
+        by the common note."""
+        from wama.common.utils import model_loads
+        app, model = _adopters()[0]
+        SEEN_THERE.clear()
+        item = self._run(app, model, _glue_loading_a_model)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual((model_loads.note, 3.0), SEEN_THERE['relay'])
 
     def test_a_stop_seen_over_there_withdraws_the_task_without_writing(self):
         app, model = _adopters()[0]

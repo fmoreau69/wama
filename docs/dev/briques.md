@@ -117,7 +117,7 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
   - `record_run(model_key: str, size: float, unit: str='item', process_seconds: float=0.0, load_seconds: Optional[float]=None, user=None, catalogue_key: Optional[st…` — Enregistre une exécution RÉELLE pour affiner l'estimation (EMA, par hardware).
   - `record_load(model_key: str, seconds: Optional[float]) -> None` — Un chargement RÉEL de `model_key` qui a pris `seconds` — ignoré sous `COLD_LOAD_FLOOR_S`.
   - `record_unload(model_key: str, seconds: Optional[float]) -> None` — Un déchargement de `model_key` qui a pris `seconds` (rendre la mémoire, vider le cache).
-  - `switch_seconds(model_key: str, unit: str='item') -> Tuple[float, float]` — (chargement, déchargement) de `model_key`, en secondes — ce que coûte de l'amener, puis de le
+  - `switch_seconds(model_key: str, unit: str='item', measured_only: bool=False) -> Tuple[float, float]` — (chargement, déchargement) de `model_key`, en secondes — ce que coûte de l'amener, puis de le
   - `relearn_lines_from_runs(apply: bool=False) -> dict` — Amorce la droite (`_line`) des clés de PROCESS qui n'en ont pas encore, depuis les lignes
 
 ### Gardes de process
@@ -296,7 +296,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
 
 - **Domicile** : `wama/common/services/process_runs.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Lignes d'exécution des process — la pièce du MOTEUR COMMUN de pipeline qui dit « tel process, pour telle card, dans tel état ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 4.1 à 4.5 (marche P3).
-- **API publique** (32) :
+- **API publique** (33) :
   - `address(item) -> dict` — Adresse d'un élément : `{app, object_type, object_id}` — dérivée de l'élément SEUL, pour
   - `lines(item)` — Les lignes d'exécution d'un élément (une requête, ordonnée par nœud).
   - `lines_by_item(items) -> dict` — `{pk (texte): [lignes]}` des éléments d'UN même modèle — UNE requête pour toute une page
@@ -323,7 +323,8 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `row_eta_seconds(size, last_duration, last_size, learned_seconds)` — Durée estimée d'un process : sa DERNIÈRE durée sur cet élément (le meilleur prédicteur
   - `last_duration(row) -> tuple` — `(durée, taille)` de la dernière exécution connue d'une ligne : sa durée mesurée, sinon
   - `process_eta(spec, item)` — L'ETA DÉCLARÉE d'un process pour cet élément (`ProcessSpec.eta`) : `(clé, taille, unité,
-  - `step_eta_seconds(spec, item, row, model_loaded=None) -> float | None` — Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
+  - `step_eta_seconds(spec, item, row, model_loaded=None, measured_only: bool=False) -> float | None` — Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
+  - `step_load_seconds(spec, item) -> float | None` — Ce que dure, APPRIS, un chargement du modèle d'un process (`eta_estimator.switch_seconds`,
   - `launch_steps(pipeline, item, rows) -> list` — Les process que joue le lancement EN COURS d'une card, dans l'ordre : ceux que `plan` a
   - `launch_eta(item) -> float | None` — Durée TOTALE estimée du lancement d'une card à process : la somme de ses process — ceux
   - `stale_nodes(states: dict, depends_on: dict, snapshots: dict | None=None, current: dict | None=None) -> set` — Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
@@ -436,15 +437,15 @@ Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnair
 
 ### Squelette de tâche
 
-Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA. Depuis le 2026-10-14 le gouverneur y est au grain du PROCESS : avant chaque process GPU (`ProcessSpec.gpu`), attente de VRAM (besoin déclaré, sinon celui du modèle de la card, moins ce que le worker tient) et déclaration « en cours » ; chaque process se joue sur SA file (GPU ou par défaut), la tâche se re-livrant à l'autre entre deux process (`queue_of`, barre et durées du lancement reportées). 2026-10-21 : la MÉMOIRE DU LANCEMENT (`ctx.remember`/`recall`, le modèle retenu gardé d'une livraison à l'autre) et la PLACE d'un fichier de sortie (`ctx.output_place` : dossier de sortie de l'app au domicile de l'utilisateur, nom commun) ; 2026-10-22 : adoptée par toutes les glues (sous-dossier par nature, série, famille FICHIER sans identifiant), l'arrêt COOPÉRATIF d'un lancement remplacé. 2026-12-12 : le modèle d'un select se tire AVANT la file (`ctx.setting_model`, `auto_model.launch_key`, une fois par lancement) et un process dont tous les selects surveillés (`AppPipeline.model_settings`) désignent un distant quitte la file GPU (`_plays_remote`). 2026-12-13 : un tirage retenu par lancement (`launch_fact`), et la mémoire du lancement lue par `launch_facts`, modifiée par `change_launch` — une modification à la fois par card : l'ordonnanceur de lot y écrit aussi
+Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA. Depuis le 2026-10-14 le gouverneur y est au grain du PROCESS : avant chaque process GPU (`ProcessSpec.gpu`), attente de VRAM (besoin déclaré, sinon celui du modèle de la card, moins ce que le worker tient) et déclaration « en cours » ; chaque process se joue sur SA file (GPU ou par défaut), la tâche se re-livrant à l'autre entre deux process (`queue_of`, barre et durées du lancement reportées). 2026-10-21 : la MÉMOIRE DU LANCEMENT (`ctx.remember`/`recall`, le modèle retenu gardé d'une livraison à l'autre) et la PLACE d'un fichier de sortie (`ctx.output_place` : dossier de sortie de l'app au domicile de l'utilisateur, nom commun) ; 2026-10-22 : adoptée par toutes les glues (sous-dossier par nature, série, famille FICHIER sans identifiant), l'arrêt COOPÉRATIF d'un lancement remplacé. 2026-12-12 : le modèle d'un select se tire AVANT la file (`ctx.setting_model`, `auto_model.launch_key`, une fois par lancement) et un process dont tous les selects surveillés (`AppPipeline.model_settings`) désignent un distant quitte la file GPU (`_plays_remote`). 2026-12-13 : un tirage retenu par lancement (`launch_fact`), et la mémoire du lancement lue par `launch_facts`, modifiée par `change_launch` — une modification à la fois par card : l'ordonnanceur de lot y écrit aussi. 2026-12-23 : la DURÉE MAX d'une étape est CALCULÉE (décision de Fabien du 2026-12-22, un détecteur de tâche morte) — le travail MESURÉ de l'étape, modèle chargé, fois le facteur de la page « Seuils et limites » (`TaskTimeRule`), jamais sous le plancher, la durée de repli pour l'inconnu ; le chargement n'est pas compté : fait ICI il suspend l'horloge et se juge sur SA durée apprise, fait AILLEURS (Ollama, un service, un environnement) il recule l'échéance une fois mesuré (`model_loads`)
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (17) :
+- **API publique** (15) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
-  - `class TaskTimeLimitExceeded(Exception)` — Une étape a dépassé sa durée max (`resource_governor.TaskTimeRule`) : elle semble bloquée.
+  - `class TaskTimeLimitExceeded(BaseException)` — Une étape a dépassé sa durée max (`resource_governor.TaskTimeRule`) : elle semble bloquée.
   - `class ServiceNotReady(Exception)` — Ce dont le traitement DÉPEND n'est pas encore prêt — un service qui charge (le service TTS
   - `redeliver_later(task, wait: ServiceNotReady)` — HORS squelette (une tâche Celery qui n'est pas celle d'une card : nœud du studio, analyse du
   - `launch_facts(app_id: str, item_id, launch: str) -> dict` — Les faits que le lancement `launch` (l'id de sa tâche) d'un élément a gardés — {} sans
@@ -455,8 +456,6 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
   - `launch_fact(app_id: str, card, name: str, draw, launch: str=None)` — Ce que le lancement OUVERT de `card` a retenu sous `name` ; sinon `draw()`, retenu pour lui
   - `queue_of(spec, gpu: bool=None) -> str | None` — La FILE Celery où se joue ce process : la file GPU pour un process qui sollicite la carte
   - `model_vram_need(model_key)` — Le besoin VRAM que le squelette retiendra pour `model_key` (`_vram_need`, sans élément ni
-  - `note_model_load(seconds) -> None` — Un modèle vient de se charger dans CE processus en `seconds` : ce temps-là ne compte pas
-  - `listening_to_model_loads(listener)` — Pendant le bloc, `listener(secondes)` reçoit chaque chargement de modèle de ce processus
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
 ### Tests nocturnes
@@ -1188,9 +1187,10 @@ Demande de Fabien, 2026-12-19 : « que tous les services aient un fonctionnement
 
 - **Domicile** : `wama/common/services/service_app.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Le SQUELETTE commun d'un service WAMA (FastAPI sous uvicorn, boucle locale, `--workers 1`).
-- **API publique** (3) :
+- **API publique** (4) :
   - `service_logger(tag: str, name: str) -> logging.Logger` — Le journal d'un service : `<date> [TAG] NIVEAU message`, la forme que lisent les journaux de
   - `setup_django(**environ) -> None` — Initialise Django sur les réglages de WAMA (même base, même Redis, même gouverneur), après les
+  - `relay_model_loads(app) -> None` — Chaque réponse du service dit les secondes de chargement de modèle faites POUR elle
   - `class ServiceState` — L'état d'un service — prêt, en préchauffage, au travail — et ce qu'il en DIT : à `/health`, par
 
 ### Sonde vision

@@ -74,7 +74,7 @@ class Job:
         self.result = None
         self.error = ''
         self.finished_at = None
-        #: Secondes de chargement de modèle cumulées pendant le travail (`task_skeleton.note_model_load`) :
+        #: Secondes de chargement de modèle cumulées pendant le travail (`model_loads.counting`) :
         #: le worker les sonde et en recule la durée max de son étape (2026-12-22).
         self.load_s = 0.0
         self._stop = threading.Event()

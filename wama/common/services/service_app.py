@@ -54,6 +54,24 @@ def setup_django(**environ) -> None:
     django.setup()
 
 
+def relay_model_loads(app) -> None:
+    """Chaque réponse du service dit les secondes de chargement de modèle faites POUR elle
+    (`model_loads.LOAD_HEADER`) : l'appel commun les relaie au worker (`service_calls`), dont la durée
+    max de l'étape ne les compte pas (décision de Fabien du 2026-12-22, « hors temps de chargement du
+    modèle »). Le compte suit le CONTEXTE de la requête (`model_loads.counting`), que Starlette recopie
+    dans le fil qui la sert. Posé par `ServiceState.start` : tous les services du squelette."""
+    from wama.common.utils import model_loads
+
+    @app.middleware('http')
+    async def count_model_loads(request, call_next):
+        loads = []
+        with model_loads.counting(loads.append):
+            response = await call_next(request)
+        if loads:
+            response.headers[model_loads.LOAD_HEADER] = f'{sum(loads):.3f}'
+        return response
+
+
 class ServiceState:
     """L'état d'un service — prêt, en préchauffage, au travail — et ce qu'il en DIT : à `/health`, par
     un 503 tant qu'il n'est pas prêt, et au gouverneur (« occupé », `mark_busy`)."""
@@ -153,6 +171,7 @@ class ServiceState:
         if warm_up is None:
             self.ready.set()
         app.on_event('startup')(self.startup)
+        relay_model_loads(app)
 
     def startup(self) -> None:
         if self._on_startup is not None:

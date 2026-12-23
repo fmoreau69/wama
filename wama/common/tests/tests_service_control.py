@@ -359,6 +359,38 @@ class TheDeclarationsHoldTogetherTest(SimpleTestCase):
         bare.start(FastAPI())
         self.assertEqual('ok', bare.status())
 
+    def test_a_model_loaded_by_a_service_reaches_the_worker_that_called_it(self):
+        """The max duration of a step does not count the load (decision of 2026-12-22), even
+        made in a service: every service of the skeleton says it in its answer, and the common
+        call relays it (revérification 2026-12-23)."""
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from wama.common.services import service_calls as calls
+        from wama.common.services.service_app import ServiceState
+        from wama.common.utils import model_loads
+        app = FastAPI()
+        ServiceState('z_service').start(app)
+
+        @app.post('/work')
+        def work():
+            model_loads.note(4.0)
+            model_loads.note(0.2)         # sous le plancher : pas un chargement
+            return {}
+
+        @app.post('/idle')
+        def idle():
+            return {}
+        client = TestClient(app)
+        loaded, untouched = client.post('/work'), client.post('/idle')
+        self.assertEqual('4.000', loaded.headers.get(model_loads.LOAD_HEADER))
+        self.assertNotIn(model_loads.LOAD_HEADER, untouched.headers)
+        for answer, relayed in ((loaded, [4.0]), (untouched, [])):
+            with calls.simulated_services(), mock.patch('requests.post', return_value=answer), \
+                    mock.patch.object(model_loads, 'note') as noted:
+                calls.call_service('tts_service', '/work', timeout=1)
+            self.assertEqual(relayed, [float(call.args[0]) for call in noted.call_args_list])
+
     def test_a_service_whose_weights_are_at_the_ollama_host_holds_no_tenant(self):
         """La règle des modèles hébergés par Ollama : le gouverneur décharge l'Ollama hôte lui-même
         (`resource_governor.release_ollama_host`) ; un tenant dans le service en serait un second

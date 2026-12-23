@@ -2271,15 +2271,27 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_FAILURE}, self._states(item))
         self.assertIn('semblait bloqué', process_runs.line(item, 'render').error_message)
 
-    def _timed(self, item, expected, **glues):
+    def _timed(self, item, expected, loads=None, **glues):
         """A launch under a short rule (factor 2, floor 1 s) where each process is expected to
-        last `expected[key]` seconds of work."""
+        last `expected[key]` seconds of work, and a load of its model `loads[key]` seconds."""
         from wama.common.services import resource_governor as gov
         rule = gov.TaskTimeRule(factor=2, floor_s=1.0, fallback_s=60.0)
+        asked = []
+
+        def measured(spec, element, row, model_loaded=None, measured_only=False):
+            asked.append((model_loaded, measured_only))
+            return expected.get(spec.key)
         with mock.patch.object(gov, 'task_time_rule', return_value=rule), \
-                mock.patch.object(process_runs, 'step_eta_seconds',
-                                  side_effect=lambda spec, *args, **kw: expected.get(spec.key)):
-            return self._run(item, **glues)
+                mock.patch.object(process_runs, 'step_eta_seconds', side_effect=measured), \
+                mock.patch.object(process_runs, 'step_load_seconds',
+                                  side_effect=lambda spec, element: (loads or {}).get(spec.key)):
+            item = self._run(item, **glues)
+        # The guard reads only what was MEASURED, model loaded (revérification 2026-12-23): an a
+        # priori has not the order of magnitude of a video. Asserted here: the skeleton reads the
+        # estimate under a `try` that would swallow an assertion raised inside.
+        self.assertTrue(asked)
+        self.assertEqual({(True, True)}, set(asked))
+        return item
 
     def test_each_process_is_stopped_against_what_its_work_should_last(self):
         """2026-12-22 (Fabien: « a max duration computed, not fixed, proportional to the ETA —
@@ -2304,21 +2316,75 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertIn('prévues', said)
 
     def test_a_model_load_does_not_count_in_the_duration_of_the_process(self):
-        """« hors temps de chargement du modèle » : a load measured during the process
-        (`note_model_load`, the common wrapper of the backends) pushes the deadline back."""
+        """« hors temps de chargement du modèle » : a load made ELSEWHERE (Ollama, a service),
+        known once measured (`model_loads.note`), pushes the deadline back."""
         import signal
         if not hasattr(signal, 'SIGALRM'):
             self.skipTest('SIGALRM absent (Windows)')
-        from wama.common.utils.task_skeleton import note_model_load
+        from wama.common.utils import model_loads
 
         def loads_then_works(element, ctx):
             time.sleep(0.7)
-            note_model_load(2.0)
+            model_loads.note(2.0)
             time.sleep(0.8)
             return {}
         item = self._timed(self._element('limit_load'), {'plan': 0.1, 'render': 0.1},
                            plan=loads_then_works)
         self.assertEqual('SUCCESS', item.status)
+
+    def test_a_model_loading_here_stops_the_clock_and_is_judged_on_its_own_duration(self):
+        """A load made HERE (the wrapper of the backends, `model_loads.loading`) stops the clock
+        of the work while it lasts — the deadline could fall during a long load otherwise — and is
+        itself stopped when it outlasts what loading this model learned to take: a load that never
+        ends is a dead task too (revérification 2026-12-23)."""
+        import signal
+        if not hasattr(signal, 'SIGALRM'):
+            self.skipTest('SIGALRM absent (Windows)')
+        from wama.common.utils import model_loads
+
+        def works_loads_works(element, ctx):
+            time.sleep(0.4)
+            with model_loads.loading():
+                time.sleep(1.5)
+            time.sleep(0.4)
+            return {}
+        work = {'plan': 0.1, 'render': 0.1}      # floor: 1 s of work each
+        item = self._timed(self._element('limit_loading'), work, loads={'plan': 1.0},
+                           plan=works_loads_works)
+        self.assertEqual('SUCCESS', item.status)  # 0.8 s of work, a load within 2 × 1 s
+        item = self._timed(self._element('limit_hung_load'), work, loads={'plan': 0.2},
+                           plan=works_loads_works)
+        self.assertEqual('FAILURE', item.status)  # a load over its floor of 1 s
+        said = process_runs.line(item, 'plan').error_message
+        self.assertIn('chargement du modèle durait encore', said)
+
+    def test_between_two_processes_the_clock_falls_back_to_the_floor(self):
+        """After each process, the writes of its end do not run on what the process had left
+        (revérification 2026-12-23): the guard is re-armed to the floor of the rule."""
+        from wama.common.utils import task_skeleton
+        armed, real = [], task_skeleton._time_guard.rearm
+
+        def spy(guard, limit_s, *args):
+            armed.append(limit_s)
+            return real(guard, limit_s, *args)
+        with mock.patch.object(task_skeleton._time_guard, 'rearm', spy):
+            self._timed(self._element('limit_between'), {'plan': 3.0, 'render': 4.0})
+        self.assertEqual([6.0, 1.0, 8.0, 1.0], armed)
+
+    def test_the_stop_of_a_step_is_not_swallowed_by_a_protected_write(self):
+        """The stop is not an `Exception` (revérification 2026-12-23): an `except Exception` on
+        its way — a glue, `process_runs.safely`, a relay — would have let the step run on without
+        any guard."""
+        from wama.common.utils.task_skeleton import TaskTimeLimitExceeded
+        self.assertFalse(issubclass(TaskTimeLimitExceeded, Exception))
+
+        def swallows(element, ctx):
+            try:
+                raise TaskTimeLimitExceeded(60)
+            except Exception:
+                return {}
+        item = self._run(self._element('limit_swallowed'), render=swallows)
+        self.assertEqual('FAILURE', item.status)
 
     def test_the_wait_for_the_graphics_card_is_decided_at_the_gpu_process_on_its_line(self):
         """2026-10-14 (Fabien: the governor at the grain of the PROCESS): a process that does not

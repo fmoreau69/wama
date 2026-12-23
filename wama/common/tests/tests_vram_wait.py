@@ -611,9 +611,10 @@ class OffloadDeclarationTwinTest(TestCase):
 
 class TaskLineAndTimeGuardTest(_Base):
 
-    def _run(self, glu, limit_s=None):
+    def _run(self, glu, limit_s=None, factor=4):
         # Sans pipeline, l'étape n'a pas de durée prévue : la durée de repli vaut.
-        rule = gov.TaskTimeRule(factor=4, floor_s=limit_s or 1800, fallback_s=limit_s or 1800)
+        rule = gov.TaskTimeRule(factor=factor, floor_s=limit_s or 1800,
+                                fallback_s=limit_s or 1800)
         with mock.patch.object(gov, 'task_time_rule', return_value=rule):
             run_item_task(_task(), app_id='synthesizer', model=self.model,
                           item_id=self.item.pk, process=glu)
@@ -655,7 +656,7 @@ class TaskLineAndTimeGuardTest(_Base):
         self.assertLess(time.monotonic() - t0, 5)
         self.assertEqual(self._status(), 'FAILURE')
         self.assertIn('semblait bloqué', self.item.error_message)
-        self.assertIn('durée de ce traitement encore inconnue', self.item.error_message)
+        self.assertIn('durée de ce traitement encore jamais mesurée', self.item.error_message)
         self.assertEqual(gov.running_tasks(), [])
 
     def test_a_model_load_extends_the_running_task_line_with_the_deadline(self):
@@ -664,19 +665,38 @@ class TaskLineAndTimeGuardTest(_Base):
         import signal
         if not hasattr(signal, 'SIGALRM'):
             self.skipTest('SIGALRM absent (Windows)')
-        from wama.common.utils.task_skeleton import note_model_load
+        from wama.common.utils import model_loads
         seen = []
 
         def glu(item, ctx):
             ttl = lambda: next(iter(gov._hash_json(gov._TASKS_KEY).values()))['ttl']
             seen.append(ttl())
-            note_model_load(42.0)
-            note_model_load(0.2)      # sous le plancher : pas un chargement
+            model_loads.note(42.0)            # chargé AILLEURS (Ollama, un service)
+            model_loads.note(0.2)             # sous le plancher : pas un chargement
+            with mock.patch('time.monotonic', side_effect=[0.0, 30.0]):
+                with model_loads.loading():   # chargé ICI, horloge suspendue
+                    pass
             seen.append(ttl())
             return {}
 
         self._run(glu, limit_s=600)
-        self.assertEqual([600.0, 642.0], seen)
+        self.assertEqual([600.0, 672.0], seen)
+        self.assertEqual(self._status(), 'SUCCESS')
+
+    def test_without_a_max_duration_the_line_lives_as_long_as_its_worker(self):
+        """Factor 0 on the page « Seuils et limites » = no max duration (revérification
+        2026-12-23): the line no longer falls back to the default TTL of the governor, which would
+        have shown the card free under a living task after 30 minutes."""
+        seen = []
+
+        def glu(item, ctx):
+            [line] = gov._hash_json(gov._TASKS_KEY).values()
+            seen.append(line['ttl'])
+            return {}
+
+        with mock.patch.object(gov, '_pid_space', return_value='boot-a/pid:[1]'):
+            self._run(glu, limit_s=600, factor=0)
+        self.assertEqual([0.0], seen)
         self.assertEqual(self._status(), 'SUCCESS')
 
 

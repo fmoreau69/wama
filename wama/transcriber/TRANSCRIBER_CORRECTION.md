@@ -203,7 +203,8 @@ chaque étape (diarisation, résumé, cohérence) se relance seule au lieu de to
     `.nemo` que NeMo 3.0 charge (famille de Parakeet) — le rôle n'a pas confronté la classe à la
     version installée. « Valider » ne corrige rien (il comble les vides) : à rejeter tel quel.
 - **Tâche d'item et résidence du modèle** (2026-09-25) : la transcription passe par le squelette
-  commun `run_item_task` (statuts, durée max 180 min, notifications, signal d'exécution) et le
+  commun `run_item_task` (statuts, durée max — 180 min jusqu'au 2026-12-23, CALCULÉE depuis sur le
+  travail prévu de chaque étape, `PROFILES_PERMISSIONS §3` —, notifications, signal d'exécution) et le
   moteur ASR **reste chargé** après une card — la libération relève du gouverneur commun, pas de
   l'app (un lot sur un même moteur ne recharge plus Whisper, 12-16 s mesurées par card).
 

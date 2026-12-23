@@ -195,7 +195,7 @@ def _release_backend(generation_id) -> None:
 
 # ── Tirage « auto » AU LANCEMENT ─────────────────────────────────────────────────────────────
 # Résolu UNE fois par lancement et mémorisé sur l'instance : le squelette demande la clé du
-# modèle (`model_key` : annonce du téléchargement des poids, durée max réglée par modèle) AVANT
+# modèle (`model_key` : annonce du téléchargement des poids, durée prévue de chaque étape) AVANT
 # la glu, qui doit parler du même modèle. L'élément GARDE son « auto » : une relance ré-arbitre
 # avec la VRAM du moment et le curseur reste visible. Le modèle retenu vit dans la console,
 # l'ETA, le résultat (`models`) et la ligne d'exécution de chaque process.
