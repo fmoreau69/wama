@@ -187,6 +187,11 @@ CATEGORIES = {
     # jeux ; la tâche `pii-detection` n'avait aucune note. Langues mêlées (anglais, européennes,
     # juridique) : pas de `language`, l'échelle est celle des six jeux ensemble.
     'pii-detection': {'piimb': True},
+    # 2026-12-23 : la SÉPARATION DE PISTES, notée par MVSep (`MVSEP_BENCHES`) — deux jeux, deux
+    # échelles : le mélange en quatre pistes, et la batterie pièce par pièce (un modèle de batterie
+    # attend une piste de batterie seule : il ne se compare jamais sur le mélange).
+    'source-separation-multisong': {'mvsep': True},
+    'source-separation-drums': {'mvsep': True},
 }
 
 #: Tâche canonique du catalogue (`capabilities.task` / `ModelTask`) → catégorie(s) de
@@ -218,6 +223,9 @@ TASK_TO_BENCH_CATEGORY = {
     'obb': 'obb-dota',
     # 2026-12-23 : la détection de données personnelles, notée par le PII Masking Benchmark.
     'pii-detection': 'pii-detection',
+    # 2026-12-23 : la séparation de pistes, notée par MVSep — chaque modèle n'est apparié que sur la
+    # ligne que `MVSEP_ROWS` lui déclare, donc sur le seul jeu qu'il sait traiter.
+    'audio-source-separation': ('source-separation-multisong', 'source-separation-drums'),
 }
 
 #: Équivalences CONFIRMÉES À LA MAIN : model_key local → slug/nom EXACT chez le tiers.
@@ -1110,6 +1118,107 @@ def load_piimb():
     return {'pii-detection': sorted(best.values(), key=lambda e: -e['value'])}, {}
 
 
+#: MVSep (2026-12-23, `external_sources` « mvsep ») : les jeux LUS, un par catégorie. `dataset_type`
+#: est le numéro du jeu dans l'API ; `stems`, les pistes dont le SDR (dB) est moyenné — un modèle à
+#: qui il en manque une n'est pas noté, jamais moyenné sur moins (règle du PII Masking Benchmark).
+#: Le mélange se note sur les quatre pistes du standard MUSDB ; la batterie sur ses cinq pièces
+#: (charley et cymbales séparés : la colonne qui les fusionne est une autre épreuve).
+MVSEP_BENCHES = {
+    'source-separation-multisong': {'dataset_type': 1, 'stems': ('vocals', 'drums', 'bass', 'other'),
+                                    'scale': 'mvsep_multisong_sdr_4_stems'},
+    'source-separation-drums': {'dataset_type': 10,
+                                'stems': ('kick', 'snare', 'toms', 'hh', 'cymbals'),
+                                'scale': 'mvsep_drumsep_sdr_5_stems'},
+}
+#: Une page de l'API : elle n'en rend jamais plus (mesuré le 2026-12-23 : `limit=50` rend 20).
+MVSEP_PAGE = 20
+#: Garde-fou de la pagination : 1 552 lignes au plus gros jeu le jour de l'écriture.
+MVSEP_MAX_PAGES = 400
+
+#: Lignes CONFIRMÉES À LA MAIN, comme les `rows` d'un tableau publié : numéro de ligne MVSep → (nom
+#: EXACT de la ligne, dépôt que `_local_repos` rend pour notre modèle). MVSep ne publie aucun dépôt ;
+#: une ligne ne note un modèle que si elle est déclarée ici, et le nom relu doit être le même — une
+#: ligne renommée ne note plus rien. Chaque ligne dit sur quoi elle se fonde.
+MVSEP_ROWS = {
+    # Les deux Demucs du catalogue : la ligne de référence du site pour chaque poids, aux réglages
+    # par défaut de la librairie — ceux de notre moteur (`demucs_backend`, `shifts=1`,
+    # `overlap=0.25`). Les lignes à décalages multiples notent d'autres réglages que les nôtres.
+    262: ('Demucs4 HT (htdemucs_ft)', 'facebookresearch/demucs/htdemucs_ft'),
+    296: ('Demucs4 HT (htdemucs_6s)', 'facebookresearch/demucs/htdemucs_6s'),
+    # Le GGUF installé le 2026-12-23 : sa carte dit « aufr33 and jarredou's six-stem drum separation
+    # model (MDX23C, ep_141) », converti en F32 (aucune quantification : mêmes poids).
+    8195: ('DrumSep model by aufr33 and jarredou (MDX23C, 6 stems)',
+           'thepatch/mdx23c-drumsep-gguf'),
+}
+
+
+def _mvsep_rows(dataset_type: int) -> list:
+    """Toutes les lignes d'un jeu de MVSep, pages suivies. Une page illisible rend le jeu ENTIER
+    illisible (`SourceUnavailable`) : un rang centile ne se calcule jamais sur une population
+    tronquée (leçon du PII Masking Benchmark, le même jour)."""
+    import requests
+    url = f"{_base_url_of('mvsep')}/api/quality_checker/leaderboard"
+    rows, seen = [], set()
+    for page in range(MVSEP_MAX_PAGES):
+        try:
+            r = requests.get(url, params={'dataset_type': dataset_type, 'start': page * MVSEP_PAGE,
+                                          'limit': MVSEP_PAGE},
+                             proxies=_proxies_for('mvsep'), timeout=45)
+            r.raise_for_status()
+            data = r.json().get('data') or []
+        except Exception as e:
+            raise SourceUnavailable(f'MVSep, jeu {dataset_type} : page {page} illisible ({e})')
+        # Une ligne soumise pendant la lecture décale les pages : elle se lit deux fois, une seule
+        # compte.
+        rows += [row for row in data if row.get('id') not in seen]
+        seen.update(row.get('id') for row in data)
+        if len(data) < MVSEP_PAGE:
+            return rows
+    raise SourceUnavailable(f'MVSep, jeu {dataset_type} : plus de {MVSEP_MAX_PAGES} pages')
+
+
+def load_mvsep():
+    """{catégorie: [entrées]} des jeux de `MVSEP_BENCHES`. La population d'une échelle : les lignes
+    d'UN algorithme (un ensemble de plusieurs modèles n'est pas un modèle qu'on installe) qui ont un
+    SDR pour chaque piste du jeu ; la valeur, leur moyenne, et chaque piste dans `family_scores` (un
+    appelant qui ne veut que la batterie lit la sienne). Une ligne de `MVSEP_ROWS` porte notre dépôt ;
+    les autres, aucun. Le site calcule le SDR lui-même, sur les mêmes fichiers pour tous :
+    indépendant."""
+    by_category, reasons = {}, {}
+    for cat, spec in MVSEP_BENCHES.items():
+        try:
+            rows = _mvsep_rows(spec['dataset_type'])
+        except SourceUnavailable as e:
+            reasons[cat] = str(e)
+            continue
+        out = []
+        for row in rows:
+            if row.get('is_ensemble'):
+                continue
+            stems = {s: row.get(f'sdr_{s}') for s in spec['stems']}
+            # -1000 : le site n'a pas cette piste pour la ligne (mesuré : sa valeur d'absence).
+            if not all(isinstance(v, (int, float)) and v > -999 for v in stems.values()):
+                continue
+            name = ' '.join(str(row.get('algo_name') or '').split())
+            declared = MVSEP_ROWS.get(row.get('id'))
+            repo = declared[1] if declared and declared[0] == name else ''
+            out.append({'name': name, 'slug': name, 'repo': repo, 'identity': None,
+                        'value': round(sum(stems.values()) / len(stems), 2),
+                        'family_scores': {s: round(v, 2) for s, v in stems.items()},
+                        'row': row.get('id'), 'scale': spec['scale'],
+                        'provenance': PROVENANCE_INDEPENDENT})
+        renamed = sorted({e['row'] for e in out if e['row'] in MVSEP_ROWS and not e['repo']})
+        if renamed:
+            reasons[cat] = f'lignes déclarées renommées sur MVSep : {renamed}'
+        if out:
+            by_category[cat] = sorted(out, key=lambda e: -e['value'])
+        else:
+            reasons[cat] = f"MVSep, jeu {spec['dataset_type']} : aucune ligne avec toutes ses pistes"
+    if not by_category:
+        raise SourceUnavailable('MVSep : ' + ' ; '.join(f'{k}: {m}' for k, m in reasons.items()))
+    return by_category, reasons
+
+
 #: Les tableaux PUBLIÉS, déclarés un par un — l'adresse (hôte du registre `external_sources` +
 #: chemin figé à un commit), où commence le tableau (`after`), la colonne lue (`column`, un
 #: fragment de son en-tête), la catégorie, l'échelle, le sens et la provenance. Une ligne se
@@ -1812,6 +1921,12 @@ def _meta_piimb(chosen, candidates):
             'piimb_datasets': chosen.get('datasets') or {}, 'piimb_run': chosen.get('run', '')}
 
 
+def _meta_mvsep(chosen, candidates):
+    # `family_scores` : le SDR de chaque piste, lu par `select_model(benchmark_family=<piste>)`.
+    return {'mvsep_name': chosen['name'], 'mvsep_sdr': chosen['value'],
+            'mvsep_row': chosen['row'], 'family_scores': chosen['family_scores']}
+
+
 def _meta_published(chosen, candidates):
     return {'published_name': chosen['name'], 'published_value': chosen['value'],
             'published_table': chosen.get('source_name') or '',
@@ -1885,7 +2000,11 @@ NATURE_LABELS = {NATURE_CAPACITY: 'capacité', NATURE_PREFERENCE: 'préférence 
 #: la déclaration : capacités de 0,9 à 95,6, Elo de 743 à 1 595.
 UNIT_PERCENT = 'percent'
 UNIT_ELO = 'elo'
-UNITS = (UNIT_PERCENT, UNIT_ELO)
+#: Un rapport signal sur distorsion en décibels (2026-12-23, MVSep) : sans borne, ni pourcentage ni
+#: Elo — l'indice unifié ne sait pas le ramener à son échelle (`unified_index.to_logit` rend None) et
+#: le dit ; la note sert les étages de la cascade qui comparent sur une même échelle.
+UNIT_DECIBEL = 'decibel'
+UNITS = (UNIT_PERCENT, UNIT_ELO, UNIT_DECIBEL)
 
 SOURCES = (
     {'key': 'aa', 'label': 'Artificial Analysis', 'priority': 1,
@@ -1961,6 +2080,16 @@ SOURCES = (
      'scale': lambda e, cat: 'piimb_f2_6_datasets',
      'nature': NATURE_CAPACITY, 'unit': UNIT_PERCENT,
      'meta': _meta_piimb},
+    # 2026-12-23 : la séparation de pistes. Un SDR en décibels (`UNIT_DECIBEL`) : hors de l'indice
+    # unifié, qui le dit. Aucune découverte : MVSep ne nomme aucun dépôt, les seuls qu'il porte sont
+    # ceux qu'on lui déclare.
+    {'key': 'mvsep', 'label': 'MVSep (Quality Checker)', 'priority': 9,
+     'provenance': PROVENANCE_INDEPENDENT, 'discovery': False,
+     'source_name': 'mvsep', 'loader': lambda: load_mvsep(),
+     'value': lambda e: e.get('value'),
+     'scale': lambda e, cat: e.get('scale'),
+     'nature': NATURE_CAPACITY, 'unit': UNIT_DECIBEL,
+     'meta': _meta_mvsep},
 )
 
 #: Ordre de consultation — figé une fois, pas retrié à chaque modèle.

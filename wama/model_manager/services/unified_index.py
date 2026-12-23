@@ -236,8 +236,8 @@ def family_label(family: tuple) -> str:
 
 def to_logit(value: float, direction: str, unit: str) -> Optional[float]:
     """Une note brute ramenée à l'échelle logit, plus haut = meilleur, par son UNITÉ déclarée
-    (`benchmark_sync.UNITS`) ; None si elle ne s'y ramène pas (pourcentage hors de 0-100, unité
-    inconnue)."""
+    (`benchmark_sync.UNITS`) ; None si elle ne s'y ramène pas (pourcentage hors de 0-100, décibels
+    sans borne, unité inconnue)."""
     from .benchmark_sync import UNIT_ELO, UNIT_PERCENT
     v = float(value)
     if unit == UNIT_ELO:

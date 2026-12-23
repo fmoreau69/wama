@@ -7891,9 +7891,98 @@ annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.
 - Tests : `tests_published_tables.LoadPiimbTest` (moyenne, précision, jeu incomplet, téléchargement
   incomplet, appariement exact, contre-épreuve de la v3) et la découverte ; contre-épreuves rouges
   (tâche déliée, source retirée).
-- ⏳ **MVSep** (séparation de pistes — `htdemucs_ft`, `htdemucs_6s` installés y sont notés) : une API
-  JSON sans clé (veille du 2026-12-13), noms libres sans dépôt, **licence non écrite** — question
-  posée à Fabien avant d'écrire un lecteur. **Aucune source** lisible par machine qui note les modèles
+- ✅ **MVSep** (séparation de pistes) : branché le soir même, « oui, branche MVSep » (section
+  suivante). **Aucune source** lisible par machine qui note les modèles
   installés de la synchro labiale, de l'agrandissement, de l'analyse de visage ni de la détection
   de visages ou de plaques (recherche du jour) ; VBench reste privé, et l'archive figée de Papers
   with Code n'offre que des valeurs d'auteurs (DeepFilterNet 3, HT Demucs).
+
+## Session du 2026-12-23 (suite) — MVSep, 9ᵉ source : la séparation de pistes notée ; la DrumSep du Composer
+
+> Fabien, le 2026-12-23 au soir : « oui, branche MVSep et consigne le besoin en ⏳ et regarde ce
+> qu'on peut faire de tout ça » (un rapport de veille sur MVSep et DeFormer, collé dans la
+> conversation), « On installe d'abord le plus utile par la route » — et, pour la DrumSep
+> installée depuis l'assistant (`thepatch/mdx23c-drumsep-GGUF`) : « A terminer ».
+
+### MVSep, lu par `benchmark_sync.load_mvsep`
+
+- **La source** : `external_sources` « mvsep » (`kind='banc'`), l'API JSON du Quality Checker
+  (`/api/quality_checker/leaderboard`, sans clé, vingt lignes par page — mesuré : `limit=50` en rend
+  20). Douze jeux ; deux sont lus (`MVSEP_BENCHES`) : le **mélange en quatre pistes** (jeu 1, SDR moyen
+  de voix, batterie, basse, autre — le standard MUSDB) et la **batterie pièce par pièce** (jeu 10 :
+  grosse caisse, caisse claire, toms, charley, cymbales). Le site calcule lui-même le SDR des pistes
+  qu'on lui soumet, sur les mêmes fichiers pour tous : provenance INDÉPENDANTE. La licence des
+  données n'est écrite nulle part ; Fabien a choisi de brancher quand même.
+- **La population d'une échelle** : les lignes d'UN algorithme (un ensemble n'est pas un modèle qu'on
+  installe) qui ont un SDR pour chaque piste du jeu — `-1000` est la valeur d'absence du site. Mesuré :
+  301 lignes sur 1 552 pour le mélange, 16 sur 29 pour la batterie. Chaque piste est gardée dans
+  `family_scores` (lu par `select_model(benchmark_family=<piste>)`).
+- **L'identité** : MVSep nomme les algorithmes librement, sans dépôt. Une ligne ne note un de nos
+  modèles que si `MVSEP_ROWS` la DÉCLARE (numéro de ligne → nom exact, dépôt rendu par
+  `_local_repos`), comme les `rows` d'un tableau publié ; une ligne renommée sur le site ne note plus
+  rien, et la raison le dit. Déclarées : les deux Demucs (lignes de référence du site aux réglages
+  par défaut, ceux de notre moteur : `shifts=1`, `overlap=0.25`) et la DrumSep installée (sa carte
+  nomme le poids : MDX23C 6 pistes d'aufr33 et jarredou, `ep_141`, converti en F32).
+- **L'unité** : un SDR en décibels n'a pas de borne — `UNIT_DECIBEL`, déclarée pour que la garde des
+  unités tienne ; l'indice unifié ne la ramène pas à son échelle (`to_logit` rend None) et le dit.
+  Aucune découverte : MVSep ne publie aucun dépôt.
+- **Mesuré à blanc** (`sync_benchmarks --dry-run`) : `htdemucs_ft` 9,34 dB (48ᵉ centile sur 301),
+  `htdemucs_6s` 8,21 dB (25ᵉ — sa piste « autre » perd guitare et piano, 2,64 dB : le mélange à
+  quatre pistes le pénalise par construction, sa batterie reste à 10,59 contre 11,24), la DrumSep
+  8,85 dB (37ᵉ sur 16). `facebook/sam-audio-small` n'est pas noté (le site ne note que le Large,
+  sans piste « autre »).
+- **Tirages** (`draw_snapshot`, notes posées dans une transaction ANNULÉE, rien d'écrit) :
+  120 tirages changent sur 5 472 (familles app, tâche, service), TOUS de la séparation de pistes
+  (`composer.separation_model` 60, tâche `audio-source-separation` 60). 64 gardent leur modèle,
+  désormais tiré « banc tiers » au lieu de « taille seule, aucune note ». 56 changent de modèle :
+  `sam-audio-small` → `htdemucs_ft` au curseur 85 et 100 (et 50 dans quatre états de la machine),
+  où la taille seule faisait gagner le plus gros. Le changement est fondé : SAM Audio, sans note,
+  est borné par l'étendue de l'échelle et ne gagne pas « même au pire » (règle Q10) ; et MVSep note
+  le SAM Audio LARGE à 2,10 / 6,47 / 7,26 dB (voix, batterie, basse) contre 8,33 / 11,24 / 12,05
+  pour `htdemucs_ft`.
+- Tests : `tests_published_tables.LoadMvsepTest` (moyenne et pistes, pages suivies, ensemble écarté,
+  piste manquante, page illisible = jeu indisponible, ligne renommée, appariement par jeu et
+  contre-épreuve du 6 pistes) ; `tests_unified_index` (le décibel hors de l'indice, l'unité
+  déclarée). Contre-épreuves rouges : tâche déliée, nom relu non confronté, unité retirée.
+
+### Ce qu'on peut faire du rapport MVSep / DeFormer — et la DrumSep à terminer
+
+**Mesuré** (lecture seule, le 2026-12-23) :
+- La DrumSep installée par l'assistant est le **même poids** que la ligne MVSep 8195 (MDX23C 6 pistes,
+  8,85 dB). Son moteur, `stems.cpp`, est un programme C++/ggml à compiler (CMake) : hors de la route
+  `library` (PyPI par son nom, ou origine figée pour pip). C'est pourquoi le rôle `librarian` a
+  échoué — et son message (« réseau/proxy ? ») attribuait mal la cause : ⏳ défaut de la route à
+  corriger (dire « le moteur n'est pas une distribution Python »).
+- **Le même poids existe en PyTorch** (`MDX23C-DrumSep-aufr33-jarredou.ckpt` + `config_drumsep_mdx23c.yaml`),
+  publié dans la version `model-configs` du dépôt GitHub `nomadkaraoke/python-audio-separator`, et
+  son empreinte SHA-256 est publiée par la librairie elle-même (`model-checksums.json` de la roue :
+  `d2a4aa53…`, `17d1649a…`) — une origine que le pilote `files` sait déjà épingler
+  (`{'source': 'github', 'release': 'owner/repo:tag', 'file': …}`). Miroirs sur le Hub (Politrees,
+  Eddycrack864, lainlives… : dépôts multi-modèles).
+- **`audio-separator` 0.49.1** (PyPI, MIT, roue pure Python) fait tourner MDX23C, BS- et
+  Mel-RoFormer, SCNet, Demucs et VR : un SEUL moteur ouvre l'essentiel du catalogue de MVSep (point 1
+  du rapport). onnxruntime n'y est qu'une option (`[gpu]`, `[cpu]`) : pas de version processeur
+  imposée (le piège du patch n°10). Dépendances à simuler : `beartype<0.19`, `samplerate==0.1.0`,
+  `onnx-weekly`, `onnx2torch-py313`, `diffq`, `rotary-embedding-torch<0.7`, `numpy>=2`, `scipy<2`.
+- **Mieux classés sur MVSep, mais sans poids publics à origine figée** : la MDX23C 5 pistes de
+  jarredou (10,18 dB ; dépôt GitHub d'origine disparu, seule une conversion ONNX sous licence
+  « other ») et la BS-RoFormer DrumSep « small » de jarredou (11,16 dB ; aucun poids trouvé).
+
+**La route proposée** (⏳ décision de Fabien sur l'entrée au catalogue) :
+1. une ligne de catalogue pour la DrumSep PyTorch, ses deux fichiers DÉCLARÉS (origine : la version
+   GitHub de la librairie, empreintes publiées) — ⏳ par où elle entre : (a) la découverte du
+   registre (`model_registry._discover_source_separation_models`, le précédent de Demucs le
+   2026-11-12), ou (b) la route comblée : proposer au catalogue les modèles qu'une LIBRAIRIE de
+   moteur publie avec leurs empreintes (`models.json` + `model-checksums.json` d'audio-separator),
+   ce qui ferait entrer d'un geste les RoFormer de voix, de dé-réverbération, de débruitage… ;
+2. la librairie `audio-separator` : rôle `librarian`, puis `install_library` SIMULÉ d'abord ;
+3. le backend (contrat `SourceSeparationBackend`, pistes dans `capabilities.stems`) : rôle `backend`,
+   un administrateur valide ;
+4. la recette à deux étages du Composer (mélange → batterie Demucs → DrumSep), une DrumSep attendant
+   une piste de batterie seule ;
+5. la ligne GGUF : même poids, moteur que la route n'installe pas — à retirer quand la ligne PyTorch
+   sert (`REMOVAL_LEDGER`), ⏳ décision.
+
+Les questions du rapport restent à Fabien : des poids sans licence déclarée en usage interne de
+recherche (la DrumSep : « Do not assume any license ») ; les modèles non commerciaux (DeFormer,
+ADTOF, LarsNet) ; qui valide à l'UGE la GPL-3.0 et la CC BY-SA appliquées à des poids.

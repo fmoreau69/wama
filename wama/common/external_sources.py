@@ -841,6 +841,16 @@ SOURCES: tuple[ExternalSource, ...] = (
         "F2 de détection de données personnelles, six jeux, un harnais — JSON publiés sur le Hub",
         kind='banc', attribution='PII Masking Benchmark (piimb/pii-masking-benchmark-results, MIT)',
         doc='wama/model_manager/PROSPECTION_PIPELINE.md'),
+    # 2026-12-23 (Fabien : « oui, branche MVSep », la licence des données n'étant écrite nulle
+    # part) — 9ᵉ banc : la SÉPARATION DE PISTES. Le site calcule lui-même le SDR des pistes qu'on lui
+    # soumet, sur ses jeux fixes (mélange en quatre pistes, batterie pièce par pièce…) ; une API
+    # JSON sans clé, paginée par vingt. Il nomme les algorithmes librement, sans dépôt : une ligne
+    # ne note un de nos modèles que si `benchmark_sync.MVSEP_ROWS` la déclare.
+    ExternalSource(
+        'mvsep', 'MVSep — classement de qualité', 'https://mvsep.com',
+        "SDR par piste, calculé par le site sur ses jeux fixes — API JSON sans clé",
+        kind='banc', attribution='MVSep.com, Quality Checker (licence des données non écrite)',
+        doc='wama/model_manager/PROSPECTION_PIPELINE.md'),
     # 7ᵉ banc : les TABLEAUX publiés par l'auteur d'un modèle ou le mainteneur d'un banc
     # (`benchmark_sync.PUBLISHED_TABLES` : docs d'Ultralytics, fiche d'olmOCR-2…), chacun figé à
     # un commit. Valeurs d'auteur : jamais de rang centile.

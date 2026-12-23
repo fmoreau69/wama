@@ -228,6 +228,82 @@ class LoadPiimbTest(SimpleTestCase):
         self.assertIsNone(b._benchmark_for_category(v3, 'pii-detection', None, sources)[0])
 
 
+class LoadMvsepTest(SimpleTestCase):
+    """MVSep (2026-12-23, Fabien: « oui, branche MVSep »): stem separation had no score. The site
+    computes the SDR itself on fixed sets; it names algorithms freely, with no repository — a row
+    scores one of our models only when `MVSEP_ROWS` declares it, under its exact name."""
+
+    def _pages(self, by_type, fail_at=None):
+        """A fake API, paginated by `MVSEP_PAGE` like the real one."""
+        def get(url, params=None, **kw):
+            if fail_at is not None and params['start'] == fail_at:
+                raise OSError('timeout')
+            rows = by_type.get(params['dataset_type'], [])
+            page = rows[params['start']:params['start'] + params['limit']]
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {'data': page})
+        return mock.patch('requests.get', side_effect=get)
+
+    @staticmethod
+    def _row(row_id, name, combined=0, **sdr):
+        return {'id': row_id, 'algo_name': name, 'is_ensemble': combined,
+                **{f'sdr_{k}': v for k, v in sdr.items()}}
+
+    def test_the_mean_sdr_of_the_bench_stems_per_stem_scores_and_never_fewer(self):
+        four = dict(vocals=8.0, drums=11.0, bass=12.0, other=5.0)
+        multisong = [self._row(262, 'Demucs4 HT (htdemucs_ft)', **four),
+                     self._row(1, 'Some ensemble', combined=1, **four),
+                     self._row(2, 'Vocals only', vocals=10.0, drums=-1000, bass=-1000, other=-1000)]
+        # More rows than a page: the reader follows the pages and reads each row once.
+        multisong += [self._row(100 + i, f'other {i}', **four) for i in range(b.MVSEP_PAGE)]
+        with self._pages({1: multisong, 10: []}):
+            loaded, reasons = b.load_mvsep()
+        entries = {e['row']: e for e in loaded['source-separation-multisong']}
+        demucs = entries[262]
+        self.assertEqual((9.0, 'facebookresearch/demucs/htdemucs_ft', 'mvsep_multisong_sdr_4_stems'),
+                         (demucs['value'], demucs['repo'], demucs['scale']))
+        self.assertEqual(four, demucs['family_scores'], 'each stem kept for a per-stem draw')
+        self.assertNotIn(1, entries, 'an ensemble is not a model one installs')
+        self.assertNotIn(2, entries, 'without every stem of the set: no score')
+        self.assertEqual(1 + b.MVSEP_PAGE, len(entries))
+        self.assertIn('source-separation-drums', reasons, 'an empty set says so')
+
+    def test_an_unreadable_page_is_an_unavailable_set_never_a_partial_population(self):
+        rows = [self._row(i, f'm{i}', vocals=1.0, drums=1.0, bass=1.0, other=1.0)
+                for i in range(b.MVSEP_PAGE * 2)]
+        with self._pages({1: rows, 10: rows}, fail_at=b.MVSEP_PAGE), \
+                self.assertRaises(b.SourceUnavailable):
+            b.load_mvsep()
+
+    def test_a_declared_row_renamed_on_the_site_scores_nothing(self):
+        five = dict(kick=14.0, snare=10.0, toms=10.0, hh=3.0, cymbals=6.0)
+        drums = [self._row(8195, 'DrumSep by someone else', **five)]
+        with self._pages({1: [], 10: drums}):
+            loaded, reasons = b.load_mvsep()
+        self.assertEqual('', loaded['source-separation-drums'][0]['repo'])
+        self.assertIn('8195', reasons['source-separation-drums'])
+
+    def test_a_demucs_model_reads_the_mix_bench_and_a_drum_model_the_drum_bench(self):
+        entry = {'name': 'Demucs4 HT (htdemucs_ft)', 'slug': 'Demucs4 HT (htdemucs_ft)',
+                 'repo': 'facebookresearch/demucs/htdemucs_ft', 'identity': None, 'value': 9.34,
+                 'family_scores': {'drums': 11.24}, 'row': 262,
+                 'scale': 'mvsep_multisong_sdr_4_stems', 'provenance': b.PROVENANCE_INDEPENDENT}
+        sources = {'mvsep': {'source-separation-multisong': [entry]}}
+        demucs = AIModel(model_key='demucs:htdemucs_ft', name='Demucs v4 — 4 stems (fine-tuned)',
+                         platform_ref='github:facebookresearch/demucs',
+                         capabilities={'task': 'audio-source-separation'})
+        self.assertEqual(['source-separation-multisong', 'source-separation-drums'],
+                         b._local_categories(demucs))
+        bench, _ = b._benchmark_for_category(demucs, 'source-separation-multisong', None, sources)
+        self.assertEqual((9.34, 'repo', {'drums': 11.24}),
+                         (bench['value'], bench['matched_by'], bench['family_scores']))
+        # Counter-check: the 6-stem weights are another model — the 4-stem row is not theirs.
+        six = AIModel(model_key='demucs:htdemucs_6s', name='Demucs v4 — 6 stems',
+                      platform_ref='github:facebookresearch/demucs',
+                      capabilities={'task': 'audio-source-separation'})
+        self.assertIsNone(b._benchmark_for_category(six, 'source-separation-multisong', None,
+                                                    sources)[0])
+
+
 class MatchingTest(SimpleTestCase):
 
     def test_a_yolo_row_gets_its_author_s_value_and_a_face_fine_tune_does_not(self):
@@ -258,3 +334,4 @@ class MatchingTest(SimpleTestCase):
         self.assertNotIn('published_tables', loaded)
         self.assertIn('linagora_asr', loaded, 'a single-harness leaderboard does rank a population')
         self.assertIn('piimb', loaded, 'so does the PII Masking Benchmark')
+        self.assertNotIn('mvsep', loaded, 'MVSep names no repository: nothing to propose')

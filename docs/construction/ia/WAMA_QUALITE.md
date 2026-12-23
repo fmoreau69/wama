@@ -4091,9 +4091,20 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     bancs notent le modèle d'origine, sans contexte publié) : leurs poids restent déclarés. 🔄 les
     sources de bancs des tâches sans note (③ de la proposition ; « tu pourras faire entrer les
     nouvelles sources de benchmark dans wama ») : ✅ le PII Masking Benchmark, 8ᵉ source
-    (`benchmark_sync.load_piimb`, détail `PROSPECTION_PIPELINE`, session du 2026-12-23) ; ⏳ MVSep
-    (séparation de pistes : licence non écrite, question posée à Fabien) ; rien de lisible pour la
-    synchro labiale, l'agrandissement, l'analyse et la détection de visages ou de plaques.
+    (`benchmark_sync.load_piimb`, détail `PROSPECTION_PIPELINE`, session du 2026-12-23) ; ✅ MVSep,
+    9ᵉ source (séparation de pistes, `benchmark_sync.load_mvsep` — « oui, branche MVSep », Fabien le
+    2026-12-23, licence des données non écrite : le mélange en quatre pistes et la batterie pièce par
+    pièce, chaque ligne rattachée à un modèle par `MVSEP_ROWS`, jamais par ressemblance) ; rien de
+    lisible pour la synchro labiale, l'agrandissement, l'analyse et la détection de visages ou de
+    plaques.
+    ⏳ **Dire à l'utilisateur quels modèles sont les meilleurs pour SON usage, sans surcharger
+    l'interface** (besoin noté par Fabien le 2026-12-23, transmis par la session « Lots d'évaluation
+    du Transcriber » ; « consigne le besoin en ⏳ »). Rien n'est décidé : ni la surface (volet du
+    modèle, réglages d'une card, assistant), ni la forme. Ce qui existe déjà et qu'une réponse
+    lirait sans rien recalculer : la fiche de qualité d'un modèle (`quality_facts`), les notes par
+    famille (`detail['families']`, `benchmark_meta['family_scores']` — par piste pour MVSep, par
+    domaine pour AA), l'usage d'un compte (`USAGE_PROFILES`) et le tirage lui-même
+    (`select_model(report=…)`, qui dit déjà ce qu'il a écarté et pourquoi).
     ⚠ **Écart de session retiré le soir
     même** : `0f9c4327f` avait remplacé l'entrée par une MARQUE que la nuit plaçait en tête
     (`request_measure`, `entry_order`) — une variante de la décision du 19/12, relevée par Fabien

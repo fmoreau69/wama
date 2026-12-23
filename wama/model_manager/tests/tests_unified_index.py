@@ -35,7 +35,9 @@ def _synthetic(models=30, seed=1):
 class UnifiedIndexTest(SimpleTestCase):
 
     def test_a_note_goes_to_the_logit_scale_by_its_declared_unit(self):
-        from wama.model_manager.services.benchmark_sync import UNIT_ELO, UNIT_PERCENT
+        from wama.model_manager.services.benchmark_sync import UNIT_DECIBEL, UNIT_ELO, UNIT_PERCENT
+        self.assertIsNone(ui.to_logit(9.3, 'higher', UNIT_DECIBEL),
+                          'an unbounded SDR (MVSep) stays out of the index, it is not a percentage')
         self.assertAlmostEqual(math.log(10), ui.to_logit(1400, 'higher', UNIT_ELO)
                                - ui.to_logit(1000, 'higher', UNIT_ELO))
         self.assertAlmostEqual(ui.to_logit(90, 'higher', UNIT_PERCENT),
