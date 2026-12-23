@@ -4305,6 +4305,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      synchro de chaque source (après relance) ; reste sans source lisible par la machine : ILaaS
      (5) et les modèles d'OpenRouter qui ne nomment aucun dépôt (≈ 209 : OpenAI, Gemini, x.ai…) —
      une déclaration par famille, d'après la doc de l'éditeur, à décider.
+     ✅ **Rattrapage joué le 2026-12-22, après la relance** (`backfill_platform_refs --licenses` et la
+     synchro des sources) : modèles qui lisent ou écrivent du texte sans langue, **440 → 364**
+     (`languages.undeclared()`). Restent sans source lisible par la machine : les mêmes familles
+     (ILaaS, ≈ 333 d'OpenRouter sans dépôt nommé) et, mesuré ce jour-là, les gemma4 / qwen d'Ollama
+     installés, dont ni le GGUF ni le dépôt de base ne déclarent de langues — une déclaration par
+     famille, d'après la doc de l'éditeur, est la décision attendue.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

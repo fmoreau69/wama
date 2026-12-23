@@ -329,7 +329,8 @@ class VideoCardRunTest(_Cards):
                                   return_value=answer) as run:
             card = self._run(self._video(output_language='fr'))
         self.assertEqual(JOB_SUCCESS, self._states(card)['translate'])
-        self.assertEqual([{'model': key, 'user': self.user, 'designated': False}],
+        # Drawn for a card in « auto » : it may hand over (`relay`, 2026-12-23).
+        self.assertEqual([{'model': key, 'user': self.user, 'relay': True}],
                          [c.kwargs for c in built.call_args_list])
         self.assertIn(key, [c.args[0] for c in route.call_args_list])
         self.assertEqual(('en', 'fr'), run.call_args.args[1:])
@@ -352,9 +353,9 @@ class VideoCardRunTest(_Cards):
         """2026-12-21 (Fabien : « il faut aligner ») : the translator is declared like every model
         of a step — its select (`translation_model`, task `translation`) is watched by the
         « Traduction » step, never by `describe`: changing it replays the translation alone. A
-        designated key goes to the route (`ctx.ensure_model`) and to the service, never replaced in
-        silence. A draft already in the output language is kept as is: nothing translated, nothing
-        installed."""
+        designated key goes to the route (`ctx.ensure_model`) and to the service (which hands over
+        to the next translator if it does not answer, and says so — 2026-12-22). A draft already in
+        the output language is kept as is: nothing translated, nothing installed."""
         from wama.common.utils import translator
         key = 'ollama:translategemma:12b'
         self.assertIn('translation_model', PIPELINE.model_settings(PIPELINE.spec('translate')))
@@ -369,8 +370,6 @@ class VideoCardRunTest(_Cards):
                     mock.patch('wama.common.utils.model_readiness.ensure_installed') as route:
                 card = self._run(self._video(output_language='fr', translation_model=key))
                 self.assertEqual(expected, [c.kwargs.get('model') for c in built.call_args_list])
-                self.assertEqual([True] * len(expected),
-                                 [c.kwargs.get('designated') for c in built.call_args_list])
                 self.assertEqual(expected, [c.args[0] for c in route.call_args_list
                                             if c.args[0] == key])
                 self.assertEqual(JOB_SUCCESS, self._states(card)['translate'])

@@ -105,19 +105,23 @@ def _translator(item, ctx, used: list, raised: list):
     la pipeline décide qu'une traduction est due. Installé par la route, nommé à la ligne.
     La pipeline de prompts avale ses erreurs (elle sert aussi hors du squelette) : ce que le tirage
     lève est gardé dans `raised`, que `process_instruction` relève après elle — l'attente d'une
-    installation (`ServiceNotReady`) remonte au squelette, le reste se DIT sur la face."""
+    installation (`ServiceNotReady`) remonte au squelette, le reste se DIT sur la face.
+    `relay` : le traducteur tiré passe au suivant s'il ne répond pas, celui que la card désigne non
+    (`translation_process.translator_chosen`). `used` ne reçoit que celui qui a RÉPONDU
+    (`process_instruction`) : le tiré qui a échoué se dit parmi les relais, pas comme traducteur."""
+    from wama.common.services.translation_process import translator_chosen
+    field = TRANSLATOR_FIELD if hasattr(item, TRANSLATOR_FIELD) else ''
+
     def draw():
         from wama.common.services.translation_process import translator_for
         try:
-            field = TRANSLATOR_FIELD if hasattr(item, TRANSLATOR_FIELD) else ''
-            key, designated = translator_for(item, ctx, field)
+            key = translator_for(item, ctx, field)
             ctx.ensure_model(key, room=False)   # servi hors du worker : Ollama hôte ou distant
         except Exception as exc:
             raised.append(exc)
             raise
-        if key not in used:
-            used.append(key)
-        return key, designated
+        return key
+    draw.relay = not translator_chosen(item, field)
     return draw
 
 
@@ -144,6 +148,9 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
         waiting = next((exc for exc in raised if isinstance(exc, ServiceNotReady)), None)
         if waiting is not None:
             raise waiting                       # le traducteur s'installe : la tâche attend
+        # Le traducteur qui a RÉPONDU — seul nommé : ceux qui n'ont pas répondu sont ses relais.
+        if res.get('translator') and res['translator'] not in used:
+            used.append(res['translator'])
         routing = res.get('routing') or {}
         reason = res.get('reason') or ''
         # Ce qui a empêché la pipeline d'aller au bout se dit — jamais « envoyée telle quelle ».
@@ -161,7 +168,9 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
                       'reason': reason,
                       'error': error,
                       'model': model or '',
-                      'translator': res.get('translator') or ''}
+                      'translator': res.get('translator') or '',
+                      # Les traducteurs passés avant celui qui a répondu (2026-12-22, la bascule).
+                      'relays': [one['model'] for one in res.get('translation_relays') or []]}
     return out, used
 
 
@@ -241,7 +250,9 @@ def instruction_result(item):
             continue
         if entry.get('translated'):
             how = (f"traduite {entry.get('from') or '?'} → {entry.get('to') or '?'}"
-                   + (f" par `{entry['translator']}`" if entry.get('translator') else ''))
+                   + (f" par `{entry['translator']}`" if entry.get('translator') else '')
+                   + (" (après " + ', '.join(f'`{key}`' for key in entry['relays'])
+                      + ", qui n'ont pas répondu)" if entry.get('relays') else ''))
         elif entry.get('error'):
             how = f"non traduite — traduction impossible ({entry['error']})"
         else:

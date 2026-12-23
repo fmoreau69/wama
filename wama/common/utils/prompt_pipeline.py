@@ -139,9 +139,12 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
     pas sûre (texte court, verdict faible). Mesuré avant d'écrire, sur les 146 consignes réelles des
     trois apps : 52 étaient tapées en anglais par un profil français, donc « traduites » vers
     l'anglais pour rien ; un seul verdict douteux (« piano ambiant, passe smoke handoff » → `it`).
-    `translator` : le traducteur, quand l'appelant en tient un — `(clé, désigné)` ou une fonction
-    qui les rend, appelée seulement si une traduction est due (le process « Consigne » le tire
-    alors, et le nomme à sa ligne) ; None = le tirage du service pour le compte, comme avant.
+    `translator` : le traducteur, quand l'appelant en tient un — sa clé de catalogue ou une fonction
+    qui la rend, appelée seulement si une traduction est due (le process « Préparation de la
+    consigne » le tire alors, et le nomme à sa ligne) ; None = le tirage du service pour le compte.
+    Tiré, il passe au suivant s'il ne répond pas ; une clé passée telle quelle est un CHOIX, qui
+    échoue en le disant — une fonction dit le sien par son attribut `relay`
+    (`instruction_process._translator`), `TranslatorService.relay`.
 
     Retourne {'prompt': traité, 'original': prompt, 'translated': bool, 'enriched': bool,
               'reference_context': bool, 'rag': bool, 'rag_sources': list,
@@ -190,12 +193,9 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
         if routing.get('input_translate') and parts:
             # Le compte : le traducteur se tire pour lui (distants que son profil ouvre, sa garde) —
             # sauf quand l'appelant tient le sien (le select de la card, process « Consigne »).
-            chosen = translator() if callable(translator) else translator
-            if chosen:
-                key, designated = chosen
-                service = TranslatorService(model=key, user=user, designated=designated)
-            else:
-                service = TranslatorService(user=user)
+            key = translator() if callable(translator) else translator
+            service = TranslatorService(model=key or '', user=user,
+                                        relay=getattr(translator, 'relay', None))
             done = [one if len(parts) > 1 and already_english(one) else
                     service.translate_input(routing, one, lang, glossary=glossary, timeout=timeout) for one in parts]
             said = [one if isinstance(one, str) else (one.get('text') if one.get('ok') else '') for one in done]
@@ -203,6 +203,12 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                 result['prompt'] = ', '.join(said)
                 result['translated'] = True
                 result['translator'] = service.model
+                # Les traducteurs qui n'ont pas répondu avant celui-ci (la bascule du service).
+                result['translation_relays'] = list(service.relays)
+                if console and service.relays:
+                    console("↪ Traduction : " + ' ; '.join(
+                        f"{one['model']} n'a pas répondu ({one['error']})" for one in service.relays)
+                        + f" — traduite par {service.model}.")
                 if console:
                     pivot = routing['input_pivot']
                     why = ("ce modèle attend des concepts en anglais" if kind == 'concept'
@@ -210,9 +216,10 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                     console(f"🌐 Prompt traduit {lang}→{pivot} ({why}) — "
                             f"la génération utilise la version traduite.")
             else:
-                # Le traducteur a refusé ou n'a rien rendu : la consigne part telle quelle (comme
-                # avant), mais on le DIT — la face de la Consigne ne doit pas laisser croire qu'il
-                # n'y avait rien à traduire.
+                # AUCUN traducteur n'a répondu — tiré, le service a déjà basculé de modèle en modèle
+                # (`TranslatorService.translate`, 2026-12-22) ; choisi, il l'a dit : la consigne part
+                # telle quelle, mais on le DIT — la face de la Consigne ne doit pas laisser croire
+                # qu'il n'y avait rien à traduire.
                 failed = next((one.get('error') for one in done
                                if isinstance(one, dict) and not one.get('ok')), '') or 'réponse vide'
                 result['translation_error'] = f"{service.model} : {failed}"

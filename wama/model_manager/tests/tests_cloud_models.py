@@ -346,10 +346,15 @@ class AbonnementPersonnelTest(TestCase):
         UserApiKey.objects.create(user=self.dev, source='claude_code', api_key='sk-ant-oat01-jeton-perso')
         self.dev.profile.cloud_policy = 'local_only'
         self.dev.profile.save()
-        with mock.patch('subprocess.run') as run:
+        # L'espion ne vise que le CLI (le `subprocess` de `claude_code`) : la porte de confidentialité
+        # importe presidio au premier appel du processus, dont `platform.processor()` lance `uname`
+        # — un `subprocess.run` global le comptait pour un lancement du CLI (2026-12-22).
+        import subprocess
+        with mock.patch.object(claude_code, 'subprocess',
+                               mock.Mock(TimeoutExpired=subprocess.TimeoutExpired)) as cli:
             res = claude_code.demander('bonjour', user=self.dev)
         self.assertIn('100 % local', res['error'])
-        run.assert_not_called()
+        cli.run.assert_not_called()
 
     OPTIONS = '/model-manager/api/models/options/?model_type=llm,vlm&cloud=1'
 

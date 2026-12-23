@@ -213,6 +213,16 @@ class RemoteCallForTheUserTest(SimpleTestCase):
             # Revérification du 2026-12-20 : the « cloud when WAMA is saturated » level is honoured —
             # no select declares it here, so the draw receives it from the profile.
             self.assertEqual({'albert:relief'}, set(draw.call_args.kwargs['saturation_keys']))
+            self.assertNotIn('exclude', draw.call_args.kwargs)
+        # 2026-12-22 (Fabien : « il n'y a pas à avoir de refus ») : the RELAY of a service that hands
+        # over — the keys already tried go to the selector, which sets them aside (`select_model`).
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \
+                patch('wama.model_manager.services.cloud_models.saturation_cloud_keys',
+                      return_value=set()), \
+                patch('wama.common.utils.auto_model.resolve_model_choice',
+                      return_value='albert:other') as draw:
+            llm_utils.drawn_llm(_User(), task='translation', exclude={'ilaas:gemma-4-31b'})
+        self.assertEqual(['ilaas:gemma-4-31b'], draw.call_args.kwargs['exclude'])
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \
                 patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
             self.assertEqual('', llm_utils.drawn_llm(_User(), task='translation'))

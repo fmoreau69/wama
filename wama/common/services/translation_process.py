@@ -57,20 +57,28 @@ def translation_eta(item):
     return f'{item._meta.app_label}:{TRANSLATION_KEY}', 1.0, 'item', None, 0.0
 
 
-def translator_for(item, ctx, model_field: str) -> tuple:
-    """`(clé, désigné)` du traducteur de CE lancement : la clé que la card désigne, ou sous « auto »
-    celle que le lancement a tirée pour le select (`launch_model_choice`), à défaut le tirage commun
-    de la tâche pour le compte. `désigné` : un modèle choisi par l'utilisateur ne se remplace jamais
-    en silence ; un modèle tiré garde le repli local du service."""
+def translator_for(item, ctx, model_field: str) -> str:
+    """La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » celle que
+    le lancement a tirée pour le select (`launch_model_choice`), à défaut le tirage commun de la
+    tâche pour le compte. Tiré, il passe au suivant s'il ne répond pas ; désigné, il échoue en le
+    disant (`translator_chosen`, `TranslatorService.relay` — la règle de tout modèle choisi) ; la
+    ligne nomme celui qui a répondu."""
     from wama.common.utils.auto_model import is_auto, launch_model_choice
     from wama.common.utils.translator import drawn_translator
     requested = (getattr(item, model_field, '') or 'auto') if model_field else 'auto'
-    designated = not is_auto(requested)
     key = (launch_model_choice(requested, app_id=ctx.app_id, field=model_field, item=item,
                                ctx=ctx, fallback='') if model_field else '')
     if not key or is_auto(key):
         key = drawn_translator(getattr(item, 'user', None))
-    return key, designated
+    return key
+
+
+def translator_chosen(item, model_field: str) -> bool:
+    """La card DÉSIGNE-t-elle son traducteur (un modèle, pas « auto ») ? Ce que lit
+    `TranslatorService(relay=…)` : un traducteur choisi ne passe pas seul au suivant."""
+    from wama.common.utils.auto_model import is_auto
+    value = (getattr(item, model_field, '') or '') if model_field else ''
+    return bool(value) and not is_auto(value)
 
 
 def translate_step(source_field: str, output_field: str, *, language_field: str = 'output_language',
@@ -97,19 +105,21 @@ def translate_step(source_field: str, output_field: str, *, language_field: str 
             return {'fields': {output_field: source},
                     'label': f"déjà en {found or target}" if (found or target) else 'langue gardée',
                     'output_fingerprint': text_fingerprint(source)}
-        key, designated = translator_for(item, ctx, model_field)
+        key = translator_for(item, ctx, model_field)
         ctx.ensure_model(key, room=False)   # servi hors du worker : Ollama hôte ou distant
         ctx.console(f"Traduction {found or 'langue détectée par le modèle'} → {target} : {key}")
         ctx.progress(10)
         from wama.common.utils.preview_utils import publish_partial_text
         from wama.common.utils.translator import TranslatorService
         result = TranslatorService(model=key, user=getattr(item, 'user', None),
-                                   designated=designated).translate(
+                                   relay=not translator_chosen(item, model_field)).translate(
             source, found or 'auto', target,
             on_chunk=lambda text: publish_partial_text(ctx.app_id, item.pk, text))
         if not result.get('ok'):
             raise RuntimeError(f"Traduction impossible : {result.get('error') or 'réponse vide'}")
         used = result.get('model') or key
+        for one in result.get('relays') or []:
+            ctx.console(f"↪ {one['model']} n'a pas répondu ({one['error']}) — traduit par {used}")
         ctx.progress(100, 'Terminé')
         return {'fields': {output_field: result['text']}, 'models': [used],
                 'label': f"{found or '?'} → {target}",

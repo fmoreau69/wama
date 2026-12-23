@@ -1738,9 +1738,10 @@ retient pour SON select (`TaskContext.setting_model(model_field)`), plus la clé
 toute cible ; (3) gardes au COMMUN : `tests_translator.InstructionBrickTest` (attente, erreur dite,
 select de la cible, texte gardé réservé à son modèle, trace préservée) et
 `AProcessSplitFromItsDownstreamTest` (un réglage ajouté avec le détachement ne défait pas l'ancienne
-ligne) — cinq contre-épreuves rouges. ⏳ Restent : un refus de traduction envoie la consigne telle
+ligne) — cinq contre-épreuves rouges. ⏳ Restent : ~~un refus de traduction envoie la consigne telle
 quelle et la Consigne reste réussie (la Traduction, elle, échoue) — garder l'image plutôt que de
-bloquer la génération est à TRANCHER (Fabien) ; sur une card rendue AVANT la Consigne, changer le
+bloquer la génération est à TRANCHER (Fabien)~~ *(tranché le 2026-12-22 : il n'y a pas de refus, le
+traducteur bascule jusqu'à un modèle qui répond — ci-dessous)* ; sur une card rendue AVANT la Consigne, changer le
 traducteur ne change rien tant que la génération ne se rejoue pas (sa photo ne le porte pas) ; au
 portage de l'anonymizer, `keep_processed_prompt` (concepts) et `keep_sent` écrivent la même entrée
 de `prompt_trace` — le premier la remplace entière : les réunir alors. ⏳ L'assistant : la même pipeline, aujourd'hui appelée pour un modèle LOCAL seul
@@ -1764,11 +1765,36 @@ langues des modèles », le routage par modèle pour le concile) :
   qui ne déclare aucune langue ; les langues des modèles distants entrent au catalogue le même jour
   (`WAMA_QUALITE §10.13`). Garde : `tests_cloud_failover` (relais vers le local, relais qui repart
   de la demande tapée).
-- ⏳ le refus d'un traducteur (`translator._translate_chunk` : erreur ou réponse vide du
-  fournisseur — indisponible, limite de débit, délai, clé refusée, profil « 100 % local » — ou du
-  service local) : décision de Fabien attendue entre garder l'image (consigne non traduite, dit) et
-  attendre/échouer. ⚠ Un traducteur qui répond par une PHRASE de refus (« je ne peux pas… ») est
-  aujourd'hui pris pour une traduction réussie : aucun contrôle ne le voit.
+- ✅ **AUCUN REFUS DE TRADUCTION — le traducteur bascule comme l'assistant** (décision de Fabien,
+  même jour : *« il n'y a pas à avoir de refus. De la même façon que l'assistant switch les modèles
+  et fournisseurs jusqu'à en trouver un qui répond, il faut reprendre ce fonctionnement pour la
+  traduction »*). `TranslatorService.translate` : un traducteur TIRÉ qui échoue (indisponible, limite de
+  débit, délai, clé refusée, profil « 100 % local », réponse vide) est ÉCARTÉ, et le tirage COMMUN
+  de la tâche `translation` se rejoue sans lui (`drawn_translator(exclude=)` →
+  `llm_utils.drawn_llm(exclude=)` → `select_model(exclude=)`, l'écart que le sélecteur offrait déjà),
+  le local compris, jusqu'à ce qu'un modèle réponde (avant : un tiré ne retombait que sur le local).
+  La note de panne que pose l'appel (`note_provider_failure`, la même que pour l'assistant) l'écarte
+  aussi des tirages suivants le temps de la note. Un texte ne mêle pas deux traducteurs : la bascule
+  le reprend du début. Une réponse qui REFUSE au lieu de traduire compte comme un échec
+  (`refusal_reply` : une ouverture d'excuse ET la tâche nommée — « I'm sorry, I can't translate… »),
+  et un refus que le cache gardait d'avant sa détection se retraduit. Le résultat nomme le
+  traducteur qui a répondu et ceux passés avant (`relays`) : console de la tâche, face et résultat
+  de la Préparation de la consigne — seul celui qui a répondu est nommé traducteur. La consigne ne
+  part non traduite que si aucun traducteur n'a répondu — dit comme avant.
+  **Corrigé le 2026-12-23 au relecteur neuf de `/reverif`** — trois écarts de la version du 22 :
+  (1) la bascule prenait aussi un traducteur DÉSIGNÉ, contre la règle écrite de l'assistant
+  (`assistant_engine` : « le choix manuel est un consentement explicite », le relais y est PROPOSÉ)
+  et de tout process (`auto_model.play_drawn_model` : « jamais pour un modèle que l'utilisateur a
+  choisi ») — et le banc FLORES+, qui mesure SON modèle (`bench.py`, `model=entry.model_key`), aurait
+  noté A sur les traductions de B. Un traducteur choisi échoue désormais en le disant
+  (`TranslatorService.relay`, `translation_process.translator_chosen`) ; (2) la boucle et sa borne
+  étaient recopiées (`MAX_TRANSLATORS` 8) : c'est `play_drawn_model` et `MAX_DRAWN_MODELS` ;
+  (3) l'ouverture seule faisait un refus, dans deux langues qui ne listaient pas les mêmes formules :
+  « Sorry for the delay » → « Désolé pour le retard » était un refus, et tous les traducteurs
+  tombaient l'un après l'autre. Gardes : `tests_translator.DefaultTranslatorTest` (un choisi ne
+  bascule pas, un tiré bascule, borne commune, refus dans les deux sens, cache),
+  `PromptLanguageIsDetectedTest` (la ligne dit qui a traduit), `tests_llm_adoption` (l'exclusion
+  arrive au sélecteur).
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 
@@ -2314,6 +2340,14 @@ gemma4 et qwen3.5) — trois règles pour une même notion, et le distant suivai
 `llm_chat` / `ollama_chat` / `chat_with_source` / `chat_with_catalog_model` dans `wama/`,
 `wama_lab/`, `wama_data/` NOMME sa température (ou relaie `**kwargs`). Le défaut a bougé : un appel
 muet aurait changé de température sans erreur, en rendant un texte plausible.
+⚠ **Relevé le 2026-12-23, pas corrigé ici** (revérification du traducteur, rouges hors de son
+périmètre) : `tests_temperature` est ROUGE depuis `c8889337c` (2026-12-10), qui a fait passer les
+aides de haut niveau par `chat_for_user` — la garde ne compte pas ce nom parmi les appels de base
+(`BASE_CALLS`, 7 appels trouvés dans `llm_utils` pour 10 attendus), `generate_structured_summary`
+n'appelle plus `llm_chat` que le test simule (`KeyError: 'temperature'`), et la cohérence du
+describer passe par `card_llm_choice`, que le test ne simule pas (`split_key` sur un `Mock`). Le
+contrat tient peut-être encore (les appels nomment leur température) ; c'est la garde qui ne le
+mesure plus. À réaligner par la session des modèles distants pour le compte.
 
 **Les VOIX (même jour, 2e vague)** : un moteur DÉCLARE sa température dans son corps
 (`BaseModelBackend.default_temperature`), comme il déclare le clonage — `apply_engine_flags` en tire

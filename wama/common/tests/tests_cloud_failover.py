@@ -255,6 +255,8 @@ function element() {
            addEventListener: function (type, fn) { this['on' + type] = fn; } };
 }
 var document = { readyState: 'complete', querySelectorAll: function () { return []; },
+                 // L'onglet montré d'une page d'app (`bc07830d6`, 2026-12-16) : aucun ici.
+                 querySelector: function () { return null; },
                  cookie: '', createElement: element };
 var bodies = [];
 function fetch(url, options) { bodies.push(options.body); return new Promise(function () {}); }

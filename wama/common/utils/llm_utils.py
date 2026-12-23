@@ -173,7 +173,7 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
 
 
 def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
-              task: str = '', report: dict = None) -> str:
+              task: str = '', report: dict = None, exclude=()) -> str:
     """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
     tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision) ; un distant quand
     son profil ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
@@ -208,7 +208,10 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     (`model_selector._secondary_task_readings`). Il rend le modèle retenu LOCAL compris — aucun
     funnel local ne décide d'une tâche —, '' quand le catalogue n'en propose aucun. `report` (le
     tirage d'une tâche) : rempli par le sélecteur — étage, phrase, modèles considérés —, ce que la
-    photo des tirages lit (`draw_snapshot`, famille `service`) ; un tirage qui lève y laisse `error`."""
+    photo des tirages lit (`draw_snapshot`, famille `service`) ; un tirage qui lève y laisse `error`.
+    `exclude` (2026-12-22, tirage d'une tâche) : les clés déjà essayées, que le sélecteur écarte
+    (`select_model(exclude=)`) — le RELAIS d'un service qui bascule jusqu'à un modèle qui répond,
+    comme celui de l'assistant (`assistant_engine._failover_target`)."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
@@ -228,7 +231,8 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
             key = resolve_model_choice(AUTO, spec={'task': task}, cloud_keys=list(cloud or []),
                                        saturation_keys=saturation_cloud_keys(user),
                                        user=user, fallback='',
-                                       **({'report': report} if report is not None else {}))
+                                       **({'report': report} if report is not None else {}),
+                                       **({'exclude': list(exclude)} if exclude else {}))
             return '' if is_auto(key) else str(key or '')
         if not cloud:
             return ''

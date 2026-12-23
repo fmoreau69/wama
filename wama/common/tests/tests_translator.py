@@ -109,14 +109,14 @@ class PromptLanguageIsDetectedTest(SimpleTestCase):
         return out, run
 
     def test_an_english_prompt_from_a_french_profile_goes_as_typed(self):
-        drawn = mock.Mock(return_value=('ollama:translategemma:12b', True))
+        drawn = mock.Mock(return_value='ollama:translategemma:12b')
         out, run = self._process('a red fox sitting in the snow at sunrise', drawn)
         self.assertEqual(('en', False), (out['input_lang'], out['translated']))
         run.assert_not_called()
         drawn.assert_not_called()                 # the translator is drawn only when it is due
 
     def test_a_french_prompt_goes_through_the_translator_the_caller_holds(self):
-        drawn = mock.Mock(return_value=('ilaas:gemma-4-31b', True))
+        drawn = mock.Mock(return_value='ilaas:gemma-4-31b')
         out, run = self._process('un chat noir assis sur le rebord de la fenêtre ouverte', drawn)
         self.assertEqual(('fr', True), (out['input_lang'], out['translated']))
         self.assertEqual('a red fox in the snow', out['prompt'])
@@ -135,9 +135,31 @@ class PromptLanguageIsDetectedTest(SimpleTestCase):
                 mock.patch.object(translator.TranslatorService, '_translate_chunk',
                                   return_value={'ok': False, 'error': 'refusé'}):
             out = process_prompt(text, kind='generative', model_type='diffusion',
-                                 translator=('ilaas:gemma-4-31b', True))
+                                 translator='ilaas:gemma-4-31b')
         self.assertEqual((text, False), (out['prompt'], out['translated']))
         self.assertIn('refusé', out['translation_error'])
+
+    def test_a_translator_that_does_not_answer_hands_over_and_the_line_says_who_translated(self):
+        """2026-12-22 (Fabien : « il n'y a pas à avoir de refus ») : the translator DRAWN for the card
+        fails, the next one drawn translates — the prompt goes TRANSLATED, the console names both.
+        The caller's draw says it may hand over (`relay`, `instruction_process._translator`)."""
+        from wama.common.utils.prompt_pipeline import process_prompt
+        said = []
+        held = mock.Mock(return_value='ilaas:gemma-4-31b', relay=True)
+        with mock.patch('wama.common.utils.prompt_pipeline._user_lang', return_value='fr'), \
+                mock.patch.object(llm_utils, 'drawn_llm', return_value='albert:mistral'), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  side_effect=lambda key, m, **kw: (
+                                      ('a grey vixen asleep under snowy firs', None)
+                                      if key == 'albert:mistral' else (None, 'limite de débit'))):
+            out = process_prompt('une renarde grise endormie sous les sapins enneigés du col',
+                                 kind='generative', model_type='diffusion', user=_User(),
+                                 translator=held, console=said.append)
+        self.assertEqual(('a grey vixen asleep under snowy firs', True, 'albert:mistral'),
+                         (out['prompt'], out['translated'], out['translator']))
+        self.assertEqual(['ilaas:gemma-4-31b'], [one['model'] for one in out['translation_relays']])
+        self.assertTrue(any('ilaas:gemma-4-31b' in line and 'albert:mistral' in line
+                            for line in said), said)
 
 
 class InstructionBrickTest(SimpleTestCase):
@@ -179,7 +201,7 @@ class InstructionBrickTest(SimpleTestCase):
         """The prompt pipeline as it behaves : the translator drawn only when a translation is due,
         and any error swallowed into `reason` (`prompt_pipeline.process_prompt`)."""
         try:
-            key, _designated = translator()
+            key = translator()
             return {'prompt': f'[{key}] {value}', 'translated': True, 'input_lang': 'fr',
                     'routing': {'input_pivot': 'en'}, 'translator': key}
         except Exception as e:
@@ -191,7 +213,7 @@ class InstructionBrickTest(SimpleTestCase):
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
                            side_effect=self._pipeline), \
                 mock.patch('wama.common.services.translation_process.translator_for',
-                           return_value=('demo:translator', False)):
+                           return_value='demo:translator'):
             return instruction_process.process_instruction(item or self._Item(), ctx)
 
     def test_a_translator_still_installing_makes_the_step_wait(self):
@@ -208,6 +230,16 @@ class InstructionBrickTest(SimpleTestCase):
     def test_the_target_model_is_the_one_the_launch_retains_for_its_select(self):
         sent, used = self._process(self._Ctx(selects={'model': 'demo:retained'}))
         self.assertEqual(('demo:retained', ['demo:translator']), (sent['prompt']['model'], used))
+
+    def test_the_card_says_whether_its_translator_may_hand_over(self):
+        """Relecteur neuf du 2026-12-23 : the translator a card CHOSE does not hand over (the rule of
+        every chosen model) ; the one drawn for « auto » does — the prompt pipeline reads it from the
+        draw (`relay`), the « Traduction » process from the same rule (`translator_chosen`)."""
+        from wama.common.services import instruction_process
+        item = self._Item()
+        self.assertTrue(instruction_process._translator(item, self._Ctx(), [], []).relay)
+        item.translation_model = 'ilaas:gemma-4-31b'
+        self.assertFalse(instruction_process._translator(item, self._Ctx(), [], []).relay)
 
     def test_the_kept_prompt_serves_only_the_model_it_was_made_for(self):
         from wama.common.services import instruction_process
@@ -239,16 +271,20 @@ class InstructionBrickTest(SimpleTestCase):
         def harness(app, field, value, *, translator=None, **kw):
             return {'prompt': 'a black cat, studio light', 'translated': True, 'enriched': True,
                     'reference_context': True, 'input_lang': 'fr',
-                    'routing': {'input_pivot': 'en'}, 'translator': 'demo:translator'}
+                    'routing': {'input_pivot': 'en'}, 'translator': 'demo:translator',
+                    # 2026-12-22 : the translator drawn first did not answer, the next one did.
+                    'translation_relays': [{'model': 'demo:first', 'error': 'limite de débit'}]}
 
         item = self._Item()
         with mock.patch('wama.common.utils.app_metadata.prompt_targets', return_value=self._TARGET), \
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for', side_effect=harness):
             line = instruction_process.instruction_step()(item, self._Ctx())
         self.assertEqual('traduite fr → en, enrichie, références jointes', line['label'])
+        self.assertIn('demo:translator', line['models'], 'the line names who translated')
         with mock.patch('wama.common.utils.app_metadata.prompt_targets', return_value=self._TARGET):
             face = instruction_process.instruction_result(item)
-        self.assertIn('traduite fr → en par `demo:translator`, enrichie, références jointes', face)
+        self.assertIn('traduite fr → en par `demo:translator` (après `demo:first`, qui n\'ont pas '
+                      'répondu), enrichie, références jointes', face)
         self.assertEqual('Préparation de la consigne',
                          instruction_process.instruction_spec('demo_app').label)
 
@@ -259,7 +295,7 @@ class InstructionBrickTest(SimpleTestCase):
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
                            side_effect=self._pipeline), \
                 mock.patch('wama.common.services.translation_process.translator_for',
-                           return_value=('demo:translator', False)):
+                           return_value='demo:translator'):
             line = instruction_process.instruction_step()(
                 item, self._Ctx(ensure=RuntimeError('refused by the route')))
         self.assertEqual('non traduite (traduction impossible)', line['label'])
@@ -275,7 +311,9 @@ class DefaultTranslatorTest(SimpleTestCase):
     existed — chrF on FLORES+, `WAMA_QUALITE §10.13`): the default is the COMMON draw of the
     `translation` task for that account (`llm_utils.drawn_llm(task=…)`, the remotes its profile
     opens). Unchanged: translategemma local without an account or an empty draw, and the local one
-    takes over when the drawn model is refused or silent — never when a card designated its model."""
+    takes over when the drawn model is refused or silent. 2026-12-22 (Fabien : « il n'y a pas à
+    avoir de refus ») : a translator that does not answer hands over to the common draw replayed
+    without it, designated or not, until one answers."""
 
     def _service(self, **kw):
         return translator.TranslatorService(use_cache=False, **kw)
@@ -306,23 +344,142 @@ class DefaultTranslatorTest(SimpleTestCase):
         remote.assert_called_once()
         self.assertEqual('translategemma:12b', local.call_args.kwargs['model'])
 
-    def test_a_designated_model_is_never_replaced_by_the_local_one(self):
-        with mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'refusé')), \
+    def test_a_chosen_model_that_does_not_answer_says_so_and_hands_nothing_over(self):
+        """The rule of every chosen model — the assistant's (« le choix manuel est un consentement
+        explicite », `assistant_engine`) and every process's (`auto_model.play_drawn_model`) : a
+        translator the caller CHOSE (a card's select, a bench measuring THAT model) fails saying so,
+        and no other model translates in its name. Fresh-eye reviewer, 2026-12-23 : the relay of
+        2026-12-22 also took chosen translators — a FLORES+ bench could have scored A on B's text."""
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value='albert:mistral') as draw, \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  return_value=(None, 'limite de débit')), \
                 mock.patch.object(llm_utils, 'llm_chat') as local:
             out = self._service(model='ilaas:gemma-4-31b', user=_User()).translate('Bonjour', 'fr', 'en')
-        self.assertFalse(out['ok'])
+        self.assertEqual((False, 'ilaas:gemma-4-31b'), (out['ok'], out['model']))
+        self.assertIn('limite de débit', out['error'])
+        self.assertEqual([{'model': 'ilaas:gemma-4-31b', 'error': 'limite de débit'}], out['relays'])
+        draw.assert_not_called()
         local.assert_not_called()
 
-    def test_a_model_drawn_by_the_launch_keeps_the_local_fallback(self):
-        """2026-12-21 — the « Traduction » process passes the key its launch DREW under auto
-        (`translation_process.translator_for`): a drawn key, not a designated one, so `designated=False`
-        keeps the local fallback exactly as when the service draws it itself."""
-        with mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'refusé')), \
+    def test_a_drawn_key_the_caller_says_may_relay_hands_over_and_says_so(self):
+        """A key the caller DREW for a card in « auto » (the « Traduction » process, `relay=True`)
+        hands over like the service's own draw — the common draw replayed without it."""
+        def remote(key, messages, **kw):
+            return ('Hello', None) if key == 'albert:mistral' else (None, 'limite de débit')
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value='albert:mistral') as draw, \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model', side_effect=remote):
+            out = self._service(model='ilaas:gemma-4-31b', user=_User(), relay=True).translate(
+                'Bonjour', 'fr', 'en')
+        self.assertEqual((True, 'Hello', 'albert:mistral'), (out['ok'], out['text'], out['model']))
+        self.assertEqual([{'model': 'ilaas:gemma-4-31b', 'error': 'limite de débit'}], out['relays'])
+        self.assertEqual({'ilaas:gemma-4-31b'}, set(draw.call_args.kwargs['exclude']))
+
+    def test_it_hands_over_until_one_answers_and_says_why_when_none_does(self):
+        """The loop and its bound are those of every drawn model (`auto_model.play_drawn_model`,
+        `MAX_DRAWN_MODELS`) — no second bound for the translator."""
+        from wama.common.utils.auto_model import MAX_DRAWN_MODELS
+        drawn = iter(['ilaas:gemma-4-31b', 'albert:a', 'albert:b', 'albert:c'])
+        with mock.patch.object(llm_utils, 'drawn_llm', side_effect=lambda *a, **k: next(drawn, '')), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  return_value=(None, 'indisponible')):
+            out = self._service(user=_User()).translate('Bonjour', 'fr', 'en')
+        self.assertFalse(out['ok'])
+        self.assertEqual(['ilaas:gemma-4-31b', 'albert:a', 'albert:b'][:MAX_DRAWN_MODELS],
+                         [one['model'] for one in out['relays']])
+        self.assertIn("aucun traducteur n'a répondu", out['error'])
+
+    def test_a_draw_that_ignores_the_exclusion_cannot_loop(self):
+        from wama.common.utils.auto_model import MAX_DRAWN_MODELS
+        with mock.patch.object(translator, 'drawn_translator',
+                               side_effect=lambda user, report=None, exclude=(): f'albert:m{len(exclude)}'), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'x')):
+            out = self._service(user=_User()).translate('Bonjour', 'fr', 'en')
+        self.assertEqual(MAX_DRAWN_MODELS, len(out['relays']))
+
+    def test_a_reply_that_will_not_translate_is_not_a_translation(self):
+        """Relevé à la revérification du 2026-12-22 : a model answering « I'm sorry, I can't… » was
+        taken for a successful translation. It is a failure — the next translator is asked."""
+        replies = {'ilaas:gemma-4-31b': "I'm sorry, but I can't translate that content.",
+                   'albert:mistral': 'The fox sleeps under the fir trees.'}
+        drawn = iter(['ilaas:gemma-4-31b', 'albert:mistral'])
+        with mock.patch.object(llm_utils, 'drawn_llm', side_effect=lambda *a, **k: next(drawn, '')), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  side_effect=lambda key, m, **kw: (replies[key], None)):
+            out = self._service(user=_User()).translate('Le renard dort sous les sapins.', 'fr', 'en')
+        self.assertEqual(('The fox sleeps under the fir trees.', 'albert:mistral'),
+                         (out['text'], out['model']))
+        self.assertIn('refus du modèle', out['relays'][0]['error'])
+
+    def test_an_apology_or_an_inability_translated_is_no_refusal_in_any_direction(self):
+        """Fresh-eye reviewer, 2026-12-23 : the opening alone was read, in two languages that did not
+        list the same formulas — « Sorry for the delay » → « Désolé pour le retard » or « Je n'arrive
+        pas à dormir » → « I can't sleep » were refusals, and every translator was set aside. A
+        refusal opens on an excuse AND speaks of the task, which the source did not."""
+        is_refusal = translator.refusal_reply
+        for source, reply in (('Sorry for the delay', 'Désolé pour le retard'),
+                              ('Désolé, je suis en retard.', 'Sorry, I am late.'),
+                              ("Je n'arrive pas à dormir", "I can't sleep"),
+                              ('Impossible de venir', 'I am unable to come'),
+                              ('I regret it', 'Je regrette'),
+                              ('Lo siento, no puedo ir', "I'm sorry, I can't go"),
+                              ('Je ne peux pas traduire ce texte.', "I can't translate this text."),
+                              ('Bonjour', 'Hello')):
+            with self.subTest(source=source):
+                self.assertFalse(is_refusal(source, reply))
+        for reply in ("I'm sorry, but I can't translate that content.",
+                      'Sorry, I cannot help with this request.',
+                      'Je ne peux pas traduire ce texte.',
+                      'As an AI language model, I will not do that.',
+                      'Désolé, en tant qu’IA je ne traduis pas ce contenu.'):
+            with self.subTest(reply=reply):
+                self.assertTrue(is_refusal('Le renard dort sous les sapins.', reply))
+
+    def test_a_refusal_kept_by_the_cache_before_it_was_seen_is_translated_again(self):
+        """Fresh-eye reviewer, 2026-12-23 : refusals cached as translations before 2026-12-22 were
+        served for 30 days. A cached refusal is read like an answer : not served, asked again."""
+        service = translator.TranslatorService(model='ilaas:gemma-4-31b', user=_User())
+        with mock.patch.object(translator.TranslatorService, '_cache_get',
+                               return_value="I'm sorry, I can't translate this text."), \
+                mock.patch.object(translator.TranslatorService, '_cache_set'), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  return_value=('The fox sleeps.', None)) as remote:
+            out = service.translate('Le renard dort.', 'fr', 'en')
+        self.assertEqual(('The fox sleeps.', False), (out['text'], out['cached']))
+        remote.assert_called_once()
+
+    def test_when_the_draw_offers_nothing_else_the_local_translator_ends_the_relay(self):
+        """2026-12-21 — the « Traduction » process passes the key its launch drew ; when the draw has
+        nothing left, the local translator is the last one asked."""
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value=''), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'refusé')), \
                 mock.patch.object(llm_utils, 'llm_chat', return_value=('Hello', None)) as local:
-            out = self._service(model='ilaas:gemma-4-31b', user=_User(),
-                                designated=False).translate('Bonjour', 'fr', 'en')
+            out = self._service(model='ilaas:gemma-4-31b', user=_User(), relay=True).translate(
+                'Bonjour', 'fr', 'en')
         self.assertEqual(('Hello', translator.LOCAL_MODEL), (out['text'], out['model']))
         local.assert_called_once()
+        with self.assertRaises(TypeError):                # no second way left behind
+            self._service(model='ilaas:gemma-4-31b', designated=True)
+
+    def test_the_translation_process_names_on_its_line_who_answered_and_who_did_not(self):
+        """The common « Traduction » process (`translation_process.translate_step`) keeps the model
+        that ANSWERED on its line and says, in the console, the ones the relay passed (2026-12-22)."""
+        from types import SimpleNamespace
+        from wama.common.services import translation_process
+        said = []
+        ctx = SimpleNamespace(app_id='demo_app', console=said.append, progress=lambda *a, **k: None,
+                              ensure_model=lambda key, room=True: None)
+        item = SimpleNamespace(pk=1, user=_User(), draft='Le renard dort.', result='',
+                               _meta=SimpleNamespace(app_label='demo_app'),
+                               output_language='en', translation_model='ilaas:gemma-4-31b')
+        answer = {'ok': True, 'text': 'The fox sleeps.', 'model': 'albert:mistral',
+                  'relays': [{'model': 'ilaas:gemma-4-31b', 'error': 'limite de débit'}]}
+        with mock.patch('wama.common.utils.text_language.detect_text_language', return_value='fr'), \
+                mock.patch.object(translation_process, 'translator_for', return_value='ilaas:gemma-4-31b'), \
+                mock.patch.object(translator.TranslatorService, 'translate', return_value=answer), \
+                mock.patch('wama.common.utils.preview_utils.publish_partial_text'):
+            line = translation_process.translate_step('draft', 'result')(item, ctx)
+        self.assertEqual((['albert:mistral'], 'The fox sleeps.'), (line['models'], line['fields']['result']))
+        self.assertTrue(any('ilaas:gemma-4-31b' in one and 'albert:mistral' in one for one in said), said)
 
     def test_the_narrow_api_leaves_the_choice_to_the_service(self):
         with mock.patch.object(translator.TranslatorService, 'translate',

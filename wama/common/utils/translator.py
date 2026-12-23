@@ -55,24 +55,53 @@ _STEADY = object()
 #: Version de la consigne de `_translate_chunk`, inscrite dans la clé de cache : la changer à
 #: chaque réécriture de la consigne. 2 = langues nommées par code ISO 639-1, source détectée.
 PROMPT_VERSION = 2
+#: Une RÉPONSE qui refuse au lieu de traduire (2026-12-22, relevé à la revérification : un modèle
+#: qui répondait « je ne peux pas… » passait pour une traduction réussie). Deux marques ENSEMBLE :
+#: une ouverture d'excuse ou d'empêchement (`_REFUSAL_OPENING`) ET la tâche ou le modèle nommés
+#: (`_REFUSAL_SUBJECT` : traduire, ce texte, « en tant qu'IA »…). L'ouverture seule ne suffit pas —
+#: elle se TRADUIT (relecteur neuf du 2026-12-23 : « Sorry for the delay » → « Désolé pour le
+#: retard », « Je n'arrive pas à dormir » → « I can't sleep » passaient pour des refus, et tous les
+#: traducteurs étaient écartés l'un après l'autre).
+_REFUSAL_OPENING = re.compile(
+    r"^\W*(?:i[' ’]?m sorry|i am sorry|sorry|i can(?:no|[' ’])t|i can not|i[' ’]?m unable|"
+    r"i am unable|i won[' ’]t|unfortunately|as an ai|désolée?|je suis désolée?|je ne peux pas|"
+    r"je ne suis pas en mesure|je regrette|malheureusement|en tant qu[' ’]ia)(?!\w)", re.IGNORECASE)
+_REFUSAL_SUBJECT = re.compile(
+    r"translat|tradui|traduct|übersetz|\bas an ai\b|en tant qu[' ’]ia|language model|"
+    r"modèle de langage|this (?:text|content|request)|ce (?:texte|contenu)|cette demande",
+    re.IGNORECASE)
+
+
+def refusal_reply(source: str, reply: str) -> bool:
+    """`reply` REFUSE-t-il de traduire `source` ? Vrai quand la réponse s'ouvre sur une excuse ou un
+    empêchement ET parle de la tâche (traduire, ce texte, le modèle) — ce que le texte source ne
+    faisait pas : traduire « Je ne peux pas traduire ce texte » n'est pas un refus."""
+    reply = reply or ''
+    return (bool(_REFUSAL_OPENING.match(reply)) and bool(_REFUSAL_SUBJECT.search(reply))
+            and not _REFUSAL_SUBJECT.search(source or ''))
 
 
 def _known(user) -> bool:
     return user is not None and bool(getattr(user, 'is_authenticated', False))
 
 
-def drawn_translator(user, report: dict = None) -> str:
+def drawn_translator(user, report: dict = None, exclude=()) -> str:
     """Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
     la tâche `translation` (`llm_utils.drawn_llm`, distants que son profil ouvre au tirage
     automatique) ; `LOCAL_MODEL` sans compte ou quand le tirage ne rend rien. Mesuré à l'écriture
     (2026-12-20, 22 comptes actifs) : il rend à chacun le modèle qui le servait déjà — le distant
     figé pour les 4 comptes que la garde acceptait, le local pour les 18 en « 100 % local », qui
     n'essaient plus d'abord un distant refusé. `report` : celui du tirage (la photo des tirages,
-    famille `service`)."""
-    if not _known(user):
-        return LOCAL_MODEL
-    from wama.common.utils.llm_utils import drawn_llm
-    return drawn_llm(user, task=TRANSLATION_TASK, report=report) or LOCAL_MODEL
+    famille `service`). `exclude` : les traducteurs déjà essayés pour ce texte (la bascule,
+    `TranslatorService.translate`) — le local n'est rendu que s'il n'y est pas, '' sinon."""
+    exclude = set(exclude or ())
+    drawn = ''
+    if _known(user):
+        from wama.common.utils.llm_utils import drawn_llm
+        drawn = drawn_llm(user, task=TRANSLATION_TASK, report=report, exclude=exclude)
+    if drawn and drawn not in exclude:
+        return drawn
+    return LOCAL_MODEL if LOCAL_MODEL not in exclude else ''
 
 
 def local_chat(prompt: str, *, temperature, timeout) -> tuple:
@@ -92,14 +121,17 @@ def local_chat(prompt: str, *, temperature, timeout) -> tuple:
 
 class TranslatorService:
     def __init__(self, model: str = '', glossary=None, use_cache: bool = True,
-                 user=None, temperature=_STEADY, designated=None):
+                 user=None, temperature=_STEADY, relay=None):
         from wama.common.utils.model_keys import catalog_key
         chosen = (model or '').strip()
-        #: Un modèle DÉSIGNÉ (la card d'une app) se garde, même refusé : l'écran l'annonce. Le
-        #: modèle tiré seul se replie sur le local. `designated=False` (2026-12-21, le process
-        #: commun « Traduction ») : une clé TIRÉE au lancement, passée pour être nommée à la ligne,
-        #: garde le repli ; None = désigné dès qu'une clé est passée, comme avant.
-        self.chosen = bool(chosen) if designated is None else bool(designated and chosen)
+        #: `relay` : le traducteur passe-t-il au SUIVANT s'il ne répond pas (`translate`) ? Vrai pour
+        #: un traducteur TIRÉ — sans `model`, ou une clé que l'appelant a tirée pour une card en
+        #: « auto » (il le dit : `relay=True`) ; faux pour un modèle CHOISI, qui échoue en le disant —
+        #: la règle de l'assistant (`assistant_engine`, « le choix manuel est un consentement
+        #: explicite ») et de tout process (`auto_model.play_drawn_model`). Un banc mesure SON modèle.
+        self.relay = (not chosen) if relay is None else bool(relay)
+        #: Les traducteurs qui n'ont pas servi : `[{'model', 'error'}]`, dans l'ordre.
+        self.relays = []
         if not chosen:
             chosen = drawn_translator(user)
         # Un nom Ollama nu (`translategemma:12b`, la forme d'avant) reste accepté.
@@ -114,43 +146,72 @@ class TranslatorService:
     # ── public ───────────────────────────────────────────────────────────────
     def translate(self, text: str, source_lang: str, target_lang: str, glossary=None,
                   timeout: int = 120, on_chunk=None):
-        """Traduit `text` de source_lang → target_lang. Retourne {'ok', 'text'|'error', 'cached'}."""
+        """Traduit `text` de source_lang → target_lang. Retourne {'ok', 'text'|'error', 'cached',
+        'model', 'relays'}.
+
+        AUCUN REFUS (2026-12-22, décision de Fabien : « de la même façon que l'assistant switch les
+        modèles et fournisseurs jusqu'à en trouver un qui répond, il faut reprendre ce fonctionnement
+        pour la traduction ») : un traducteur TIRÉ qui échoue (panne, limite de débit, délai, réponse
+        vide ou qui refuse — `refusal_reply`) est écarté, et le tirage COMMUN de la tâche se rejoue
+        sans lui — local compris, la note de panne posée par l'appel l'écarte aussi des autres
+        tirages, comme pour l'assistant. La boucle et sa borne sont celles de tout modèle tiré
+        (`auto_model.play_drawn_model`, `MAX_DRAWN_MODELS`) ; un modèle CHOISI échoue en le disant,
+        comme le modèle choisi de l'assistant (`relay`). Un texte ne mêle pas deux traducteurs : la
+        bascule le reprend du début. `ok` faux quand aucun n'a répondu."""
         text = text or ''
         if not text.strip() or not target_lang or source_lang == target_lang:
             return {'ok': True, 'text': text, 'cached': False}  # passthrough
 
         gloss = list(self.glossary) + list(glossary or [])
+        relays = []
+
+        def play(key):
+            self.model = key
+            res = self._translate_with(key, text, source_lang, target_lang, gloss, timeout, on_chunk)
+            if res['ok']:
+                return {**res, 'relays': relays}
+            relays.append({'model': key, 'error': res.get('error') or 'réponse vide'})
+            self.relays.append(relays[-1])
+            raise RuntimeError(relays[-1]['error'])
+
+        first = self.model
+        try:
+            if not self.relay:
+                return play(first)
+            from wama.common.utils.auto_model import play_drawn_model
+            return play_drawn_model(
+                lambda failed: drawn_translator(self.user, exclude=failed) if failed else first, play)
+        except RuntimeError:
+            if not relays:          # pas un traducteur qui n'a pas répondu : une panne d'ailleurs
+                raise
+            said = ' ; '.join(f"{one['model']} : {one['error']}" for one in relays)
+            return {'ok': False, 'error': (f"aucun traducteur n'a répondu ({said})" if self.relay
+                                           else said),
+                    'cached': False, 'model': self.model, 'relays': relays}
+
+    def _translate_with(self, model, text, source_lang, target_lang, gloss, timeout, on_chunk):
+        """`text` traduit par le seul traducteur `model` (cache compris), morceau par morceau. Un refus
+        mis en cache avant sa détection (2026-12-22) ne se ressert pas : il se retraduit."""
         ckey = self._cache_key(text, source_lang, target_lang, gloss, self._tagged())
         if self.use_cache:
             cached = self._cache_get(ckey)
-            if cached is not None:
-                return {'ok': True, 'text': cached, 'cached': True, 'model': self.model}
-
-        chunks = self._chunk(text)
+            if cached is not None and not refusal_reply(text, cached):
+                return {'ok': True, 'text': cached, 'cached': True, 'model': model}
         out = []
-        for ch in chunks:
+        for ch in self._chunk(text):
             res = self._translate_chunk(ch, source_lang, target_lang, gloss, timeout)
-            if not res['ok'] and not self.chosen and self.model != LOCAL_MODEL:
-                # Le défaut distant refusé ou muet : le traducteur local, pour la suite du texte
-                # aussi (un texte ne mêle pas deux traducteurs).
-                logger.warning('[translator] %s : %s — repli sur %s', self.model, res.get('error'),
-                               LOCAL_MODEL)
-                self.model = LOCAL_MODEL
-                out = []
-                res = None
-                break
+            if res['ok'] and refusal_reply(ch, res['text']):
+                res = {'ok': False, 'cached': False,
+                       'error': f"refus du modèle : « {res['text'][:80]} »"}
             if not res['ok']:
                 return res
             out.append(res['text'])
             if on_chunk is not None:
                 on_chunk('\n\n'.join(out))
-        if res is None:
-            return self.translate(text, source_lang, target_lang, glossary=glossary,
-                                  timeout=timeout, on_chunk=on_chunk)
         translated = '\n\n'.join(out)
         if self.use_cache:
             self._cache_set(ckey, translated)
-        return {'ok': True, 'text': translated, 'cached': False, 'model': self.model}
+        return {'ok': True, 'text': translated, 'cached': False, 'model': model}
 
     def _tagged(self) -> str:
         # Une température RÉGLÉE entre dans la clé (deux températures ne rendent pas la même
