@@ -1104,7 +1104,7 @@
         }
         // px : une cible saisie sur un titre de la page le RESTE tant que le pointeur ne s'en
         // éloigne pas davantage — le moteur déplace le panneau visé pendant qu'on le survole.
-        var STACK_HOLD = 24;
+        var TARGET_HOLD = 24;
         function showDrop(x, y) {
             var t = dropping.target;
             Object.keys(dropZones).forEach(function (edge) {
@@ -1175,7 +1175,7 @@
                 // moteur l'aura poussée pendant le survol.
                 t.place = dropping.places[t.other] || host.placeOf(t.other);
                 dropping.lock = { x: x, y: y, target: t };
-            } else if (!t && lock && Math.hypot(x - lock.x, y - lock.y) <= STACK_HOLD) {
+            } else if (!t && lock && Math.hypot(x - lock.x, y - lock.y) <= TARGET_HOLD) {
                 t = lock.target;
             } else {
                 dropping.lock = null;
@@ -1967,7 +1967,7 @@
      *                            se montre pas) — sans lui, une part ne se retaille pas ;
      *    grows(head)             le panneau de cette composition suit-il ses briques ? — facultatif ;
      *    reshared(head)          la part de chacune a changé, rien d'autre ;
-     *    restacked()             les compositions ont changé : garder, outils, bords.
+     *    renested()             les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
      *  pareil dans les deux, `placing.settle` fait suivre l'onglet.
      *  Rend `{groupOf, treeOf, can, nest, join, move, detach, resize, dissolveAll}`. */
@@ -1993,7 +1993,7 @@
         function restack(fn) {
             if (!panels.open()) return;
             host.quietly(fn);
-            host.restacked();
+            host.renested();
         }
         /** Les colonnes libres du côté `side` du panneau `own` (à la place `at` quand on la donne), où
          *  `other` viendrait : lues AVANT de retirer l'un ou l'autre — un moteur qui tasse ses panneaux

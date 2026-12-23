@@ -374,7 +374,7 @@ def check_surface_layout(page_hook=None):
     return _on_layout_witness(_layout_gestures, page_hook)
 
 
-def check_surface_stack(page_hook=None):
+def check_surface_nests(page_hook=None):
     """EMPILER et ÉPINGLER (2026-10-26, demande de Fabien : « empiler des briques pour les
     compacter en une seule, uniquement en affichage », et les garder à un bord) — (ok, détail).
 
@@ -393,7 +393,7 @@ def check_surface_stack(page_hook=None):
     et deux gestes de plus : lâchée sur le bord droit d'une brique de la PAGE, une brique s'y
     imbrique côte à côte ; lâchée en son centre, dessous. Mêmes garanties de sortie que
     `check_surface_layout`."""
-    return _on_layout_witness(_stack_gestures, page_hook)
+    return _on_layout_witness(_nest_gestures, page_hook)
 
 
 def check_surface_palette(page_hook=None):
@@ -537,7 +537,7 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
         page.wait_for_timeout(900)
     try:
         page.locator(f'.grid-stack-item[data-panel="{slot_id}"] '
-                     '.wama-brick-stack-tools button[title^="Retirer"]').first.click()
+                     '.wama-brick-layout-tools button[title^="Retirer"]').first.click()
     except Exception as exc:
         verdict(False, f"« {key} » : aucune croix pour la retirer ({exc})")
         return
@@ -680,7 +680,7 @@ def _added_head_gestures(page, item, slot_id, target, surface, kept, reset, verd
     place = (at.get('slots') or {}).get(target) or {}
     page.reload(wait_until='load')
     page.wait_for_timeout(1500)
-    shown = (page.evaluate(_STACK_STATE_JS)['panels'].get(target) or {}).get('sections')
+    shown = (page.evaluate(_NEST_STATE_JS)['panels'].get(target) or {}).get('sections')
     live = page.evaluate('() => window.WamaLayout.page().places()').get(target) or {}
     verdict(done == [True] * 3 and list(before.get('nests') or {}) == [slot_id] and not at.get('added')
             and {k: nest_ids(v) for k, v in (at.get('nests') or {}).items()} == {target: [target, other]}
@@ -863,7 +863,7 @@ def _fold_gestures(page, target, slot_id, other, kept, verdict):
 _FOLD_SHORT_TITLES_JS = """() => {
     const host = document.createElement('div');
     host.style.cssText = 'position:absolute;left:-10000px;top:0;width:600px;height:400px;display:flex';
-    host.className = 'grid-stack-item wama-brick-stack-shell';
+    host.className = 'grid-stack-item wama-brick-shell';
     const brick = (id, reduced, weight) => '<div class="wama-brick-section' + (reduced ? ' is-reduced' : '')
         + '" data-probe="' + id + '" style="--wama-nest-weight:' + weight + '"><div class="wama-brick-head">'
         + '<span class="wama-brick-title">' + id + '</span></div><div class="wama-brick-body">x</div></div>';
@@ -1088,7 +1088,7 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
 #: Ce que la page dit de ses PANNEAUX (2026-10-26) : les briques de chacun (une pile en a
 #: plusieurs), son bord épinglé, sa boîte à l'écran ; l'en-tête, le pied, la marge des volets et
 #: celle que la page laisse aux bords épinglés.
-_STACK_STATE_JS = """() => {
+_NEST_STATE_JS = """() => {
     const panels = {};
     // Par `data-panel` : un panneau ÉPINGLÉ a quitté la grille pour la région de son bord, il n'a
     // plus de nœud gridstack.
@@ -1207,7 +1207,7 @@ _MARK_SECTION_JS = """(id) => {
 _TOOLS_SHOWN_JS = """(id) => {
     const head = document.querySelector('.wama-brick-section[data-slot="' + id + '"] > .wama-brick-head');
     const shown = el => !!(el && el.offsetParent !== null && !el.hidden);
-    return head ? {stack: shown(head.querySelector('.wama-brick-stack-tools')),
+    return head ? {tools: shown(head.querySelector('.wama-brick-layout-tools')),
                    pin: shown(head.querySelector('.wama-brick-dock'))} : null; }"""
 
 #: Une brique COMPOSÉE à l'écran (marche 4, 2026-12-21) : le sens de sa racine (`.wama-brick-nest`,
@@ -1243,7 +1243,7 @@ _ROOM_JS = """([own, moved]) => {
 #: Les sections marquées sont-elles toutes dans un panneau composé ?
 _IN_SHELL_JS = """(ids) => ids.every(id => {
     const s = document.querySelector('[data-smoke-kept="' + id + '"]');
-    return !!(s && s.closest('.wama-brick-stack-shell')); })"""
+    return !!(s && s.closest('.wama-brick-shell')); })"""
 
 
 #: L'onglet `id` : son nom montré, et le nom de chaque brique qu'il porte.
@@ -1998,8 +1998,8 @@ def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
             f"({shown}, {said(kept)})")
 
 
-def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
-    """Les gestes de `check_surface_stack`, dans l'ordre ; un geste impossible est un verdict
+def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
+    """Les gestes de `check_surface_nests`, dans l'ordre ; un geste impossible est un verdict
     rouge. Les panneaux se pilotent par leurs BOUTONS et le menu commun — ce que fait la main."""
     from wama.common.surfaces import nest_ids
     first, second = [s.id for s in surface.slots if s.zone == 'grid'][:2]
@@ -2011,7 +2011,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         return nest_ids(tree) if tree else []
 
     def state():
-        return page.evaluate(_STACK_STATE_JS)
+        return page.evaluate(_NEST_STATE_JS)
 
     def guard(after):
         """La garde PERMANENTE, après CHAQUE geste et chaque ouverture — pas seulement après le
@@ -2192,7 +2192,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         kept, now = settle(), state()
         head, other = page.evaluate(_TOOLS_SHOWN_JS, first), page.evaluate(_TOOLS_SHOWN_JS, third)
         verdict(now['panels'][first]['fixed'] and now['panels'][first]['sections'] == [first, second]
-                and head == {'stack': False, 'pin': True} and other and not other['pin']
+                and head == {'tools': False, 'pin': True} and other and not other['pin']
                 and kept.get('frozen') is True and kept.get('docked') == {'bottom': [[first]]},
                 f"figée : la brique composée reste épinglée, ses outils masqués, épingle au seul panneau "
                 f"épinglé ({head}, {third} : {other}, {kept.get('docked')})")
@@ -2686,7 +2686,7 @@ def _remove_gestures(page, open_page, state, stored, verdict):
 
     def remove():
         cross = page.locator(f'.grid-stack-item[data-panel="{target}"] '
-                             '.wama-brick-stack-tools button[title^="Retirer"]').first
+                             '.wama-brick-layout-tools button[title^="Retirer"]').first
         try:
             cross.click()
         except Exception as exc:             # pas de croix : le geste est impossible, c'est rouge
@@ -4798,7 +4798,7 @@ def register_surface_scenarios():
                      "côte) et en son centre (dessous) —, chacun annoncé avant le lâcher ; les mêmes "
                      "places AU CLAVIER, d'une flèche à l'autre ; tout le centre en une brique composée, "
                      "seul son cadre défile"),
-        run=lambda ctx: check_surface_stack(),
+        run=lambda ctx: check_surface_nests(),
         timeout_s=300, vram_gb=0.0,
     )
     register(

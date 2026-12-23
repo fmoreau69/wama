@@ -52,8 +52,8 @@
 .wama-brick-section.is-reduced > .wama-brick-body { display: none; }
 /* Ses outils À ELLE agissent sur ce corps masqué : ils se retirent avec lui (comme dans la largeur, plus
    bas). Ils faisaient passer le titre sur plusieurs lignes : 110 px, de quoi écraser sa sœur (2026-12-23). */
-.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-stack-tools):not(.wama-brick-dock) { display: none; }
-.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
+.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-layout-tools):not(.wama-brick-dock) { display: none; }
+.wama-brick-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
 /* … et une SOUS-COMPOSITION dont toutes les briques le sont se replie à leurs titres, toujours visibles
    (décision de Fabien du 2026-12-22, `WamaLayout.collapsedOf`). Côte à côte, une brique réduite en
    hauteur garde sa part de la LARGEUR : sa place ne se rend que dans le sens où elle est réduite. */
@@ -73,9 +73,9 @@
   flex: 1 1 auto; writing-mode: vertical-rl; min-height: 0; padding: .5rem .2rem; border-bottom: none;
   justify-content: flex-start; overflow: hidden;
 }
-.wama-brick-section.is-narrow > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-stack-tools),
-.wama-brick-section.is-narrow .wama-brick-stack-tools > :not(.wama-brick-remove) { display: none; }
-.wama-brick-section.is-narrow .wama-brick-stack-tools { margin-top: auto; }
+.wama-brick-section.is-narrow > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-layout-tools),
+.wama-brick-section.is-narrow .wama-brick-layout-tools > :not(.wama-brick-remove) { display: none; }
+.wama-brick-section.is-narrow .wama-brick-layout-tools { margin-top: auto; }
 .wama-brick-section.is-narrow > .wama-brick-head > .wama-brick-title { margin: 0; white-space: nowrap; }
 .wama-surface-page.is-frozen .wama-brick-section.is-narrow > .wama-brick-head,
 .wama-centre-grid.is-frozen .wama-brick-section.is-narrow > .wama-brick-head,
@@ -187,7 +187,7 @@
    `is-columns` : côte à côte), sans limite de niveaux. Les outils d'imbrication sont des gestes de
    disposition : absents d'une disposition figée. */
 .wama-brick-section { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.wama-brick-stack-shell .wama-brick-section { flex-basis: 0; }
+.wama-brick-shell .wama-brick-section { flex-basis: 0; }
 .wama-brick-nest { display: flex; min-width: 0; min-height: 0; }
 .wama-brick-nest.is-rows { flex-direction: column; }
 .wama-brick-nest.is-columns { flex-direction: row; }
@@ -223,10 +223,10 @@
 /* Un onglet qui porte une COMPOSITION (2026-12-22) : elle prend toute la place sous la barre, et
    chacune de ses briques garde son nom — l'onglet les dit toutes. */
 .wama-brick-tabs > .grid-stack-item-content > .wama-brick-nest { flex: 1 1 0; }
-.wama-brick-stack-tools { display: inline-flex; align-items: center; gap: .15rem; }
-.wama-brick-stack-tools:empty { display: none; }
-.wama-surface-page.is-frozen .wama-brick-stack-tools, .wama-centre-grid.is-frozen .wama-brick-stack-tools,
-.wama-surface-panel.is-frozen .wama-brick-stack-tools { display: none; }
+.wama-brick-layout-tools { display: inline-flex; align-items: center; gap: .15rem; }
+.wama-brick-layout-tools:empty { display: none; }
+.wama-surface-page.is-frozen .wama-brick-layout-tools, .wama-centre-grid.is-frozen .wama-brick-layout-tools,
+.wama-surface-panel.is-frozen .wama-brick-layout-tools { display: none; }
 /* Une brique dont le contenu s'est RETIRÉ (`setShown`, 2026-10-28) : seule dans sa brique composée, ou son
    panneau épinglé dans sa ligne — une ligne sans panneau montré disparaît. */
 .wama-brick-section[hidden], .wama-dock-row > .grid-stack-item[hidden] { display: none; }
@@ -243,7 +243,7 @@ body.wama-panel-window > .grid-stack-item {
   position: relative !important; inset: auto !important; transform: none !important;
   width: auto !important; height: auto !important; flex: 1 1 auto; min-height: 0; }
 body.wama-panel-window > .grid-stack-item > .grid-stack-item-content { position: absolute; inset: 0; border-radius: 0; }
-body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-stack-tools { display: none; }
+body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-layout-tools { display: none; }
 
 /* Le VOLET d'une page en briques (2026-10-28, `wama-panel-layout.js`) : chaque section, déplacée
    telle quelle, dans un panneau de la colonne. Figée, la colonne garde l'allure du volet d'avant

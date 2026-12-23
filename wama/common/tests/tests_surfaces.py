@@ -1004,11 +1004,11 @@ class SurfaceLayoutTest(TestCase):
         # (2026-12-22), what may enter being the interface's rule (`can`) — and says which sections a
         # panel may nest into : those SHOWN
         self.assertIn('nest: function (own, other, at, target, side) {\n'
-                      '                stacking.nest(own, other, target == null ? null : target, side, at);', engine)
+                      '                nesting.nest(own, other, target == null ? null : target, side, at);', engine)
         self.assertIn('bricksIn(shownOfPanel(other)).forEach(function (id) {', engine)
         self.assertIn('            sections: pageSections, room: room,', engine)
         # the free room beside a panel, for the composed brick (side by side, each keeps its width)
-        self.assertIn('maxRows: MAX_ROWS, room: room, widthIn: widthIn, rowsOf: rowsOf, restacked: rearranged,', engine)
+        self.assertIn('maxRows: MAX_ROWS, room: room, widthIn: widthIn, rowsOf: rowsOf, renested: rearranged,', engine)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
@@ -1024,7 +1024,7 @@ class SurfaceLayoutTest(TestCase):
         # drop ; the grid leaves it alone, the head's title still moves the whole panel
         self.assertIn("draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },", engine)
         self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || id !== head));", engine)
-        self.assertIn('function () { stacking.detach(ids); return true; });',
+        self.assertIn('function () { nesting.detach(ids); return true; });',
                       engine.split('function pullPart(ids)', 1)[1].split('\n        }\n', 1)[0])
         self.assertIn('[root, panelRoot, dockFrame].filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });', engine)
         self.assertIn("if (head && head.classList.contains('is-member')) return false;", common)
@@ -1547,7 +1547,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                     put(window.WamaLayout.nestIds(tree)[0], at, grid);
                 },
                 quietly: function (fn) { fn(); },
-                restacked: function () { kept += 1; },
+                renested: function () { kept += 1; },
             });
             function state() {
                 return JSON.parse(JSON.stringify({nests: layout.nests, docked: layout.docked, said: said, kept: kept}));
@@ -1661,7 +1661,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                     spanOf: function (ids) { return spans[ids.join("+")] || {w: 0, h: 0}; },
                     rowsOf: function (ids) { return (spans[ids.join("+")] || {}).alone || 0; },
                     grows: function () { return grows; }, reshared: function (head) { said.push("share " + head); },
-                    quietly: function (fn) { fn(); }, restacked: function () {},
+                    quietly: function (fn) { fn(); }, renested: function () {},
                 });
                 return {nests: nests, layout: layout, said: said};
             }
@@ -1747,7 +1747,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                     solo: put, nest: function (tree, at, grid) { put(L.nestIds(tree)[0], at, grid); },
                     tabs: function (group, at, grid) { put(group.ids[0], at, grid); },
                     shown: function () {}, quietly: function (fn) { fn(); },
-                    retabbed: function () {}, restacked: function () {},
+                    retabbed: function () {}, renested: function () {},
                 }, more);
                 return {places: places, layout: layout, nests: L.nests(host), tabs: L.superposing(host)};
             }
@@ -1888,7 +1888,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                 solo: put, nest: function (tree, at, grid) { put(L.nestIds(tree)[0], at, grid); },
                 tabs: function (group, at, grid) { put(group.ids[0], at, grid); },
                 shown: function () {}, quietly: function (fn) { fn(); },
-                retabbed: function () {}, restacked: function () {},
+                retabbed: function () {}, renested: function () {},
             };
             var tabs = L.superposing(host), stack = L.nests(host);
             function step(name) {
@@ -2146,7 +2146,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                       # the « Imbriquer » menu and the drop inside a section offer only panels that
                       # let themselves be nested, and a brick that cannot move has no tool to move
                       # among its sisters or leave its composition
-                      "shownOf(k) && lets(k, 'nest') && stacking.can(key, k)",
+                      "shownOf(k) && lets(k, 'nest') && nesting.can(key, k)",
                       "if (!key || (layout.tabs[key] && !part) || !lets(key, 'nest')) return out;",
                       "|| !lets(other, 'nest')) return;",
                       "if (sib && movable && sib.index > 0)", "if (sib && movable && sib.index < sib.count - 1)",
@@ -2201,7 +2201,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         (`fitLimit` bounds it). The engine asks the interface and owns none of it. A first writing
         made every centre `content` brick follow : the Actions brick of a surface, 4 rows instead of
         its declared 5, then gave its height to a pinned row and squashed the pile beside it to
-        48 px (`check_surface_stack`, measured) — not the way Fabien validated.
+        48 px (`check_surface_nests`, measured) — not the way Fabien validated.
 
         2026-12-20 (Fabien : « ok pour le plancher du transport ») : the height the page declares to
         a `content` brick in the centre is a FLOOR, not a height that holds — measured, the transport
@@ -2259,7 +2259,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         composed brick (a pile before 2026-12-21) each brick is judged on the share of the height its
         weight WOULD get, never on its current size, which the reduction changes : a pile beside a
         low pinned panel kept 16 px of unreadable body (48 px
-        measured, `check_surface_stack`). Since 2026-12-23 (4.2b) that share follows the natures
+        measured, `check_surface_nests`). Since 2026-12-23 (4.2b) that share follows the natures
         (`sharesOf`) : a brick that receives all it ASKS is never reduced, whatever its weight — the
         third argument became what the engine measures. The engine asks the interface, watches every panel's size,
         and hides the body by CSS — the title stays shown on a frozen page. The minimum is a size in
@@ -2314,8 +2314,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-body { display: none; }', css)
         # … and the tools the brick itself put in its title, which act on that hidden body
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title)'
-                      ':not(.wama-brick-stack-tools):not(.wama-brick-dock) { display: none; }', css)
-        self.assertIn('.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
+                      ':not(.wama-brick-layout-tools):not(.wama-brick-dock) { display: none; }', css)
+        self.assertIn('.wama-brick-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
         # a sub-composition all reduced folds to its titles; side by side, a brick reduced in height
         # keeps its share of the WIDTH (decision of 2026-12-22)
         self.assertIn("Layout.collapsedOf(layout.nests[key], Object.keys(reduced))", layout)
@@ -2432,7 +2432,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertIn('.wama-brick-section.is-narrow > .wama-brick-body { display: none; }', css)
         self.assertIn('flex: 1 1 auto; writing-mode: vertical-rl;', css)
         # Its title tools go, but the CROSS, to close the tab (Fabien, 2026-12-20).
-        self.assertIn('.wama-brick-section.is-narrow .wama-brick-stack-tools > :not(.wama-brick-remove) { display: none; }', css)
+        self.assertIn('.wama-brick-section.is-narrow .wama-brick-layout-tools > :not(.wama-brick-remove) { display: none; }', css)
         self.assertIn(".classList.add('wama-brick-remove');", layout)
         self.assertIn('.wama-surface-page.is-frozen .wama-brick-section.is-reduced > .wama-brick-head:not(.has-tools)', css)
 
@@ -2652,12 +2652,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
         for gesture, inner in (('moveGesture', 'moveTo(key'),
-                               ('nestGesture', "stacking.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom')"),
+                               ('nestGesture', "nesting.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom')"),
                                ('resizeGesture', 'pulledTo(placesNow(), key,'), ('resizeGesture', 'pins.resize(key, cells)'),
                                ('resizeGesture', "if (how.h === 'content') return releaseHeight(key);"),
-                               ('resizePartGesture', 'stacking.resize(id, how || {})'),
-                               ('unnestGesture', 'stacking.detach(id);'),
-                               ('insertGesture', 'insertAt(key, seam.plan)'), ('shiftGesture', 'stacking.move(id, delta)'),
+                               ('resizePartGesture', 'nesting.resize(id, how || {})'),
+                               ('unnestGesture', 'nesting.detach(id);'),
+                               ('insertGesture', 'insertAt(key, seam.plan)'), ('shiftGesture', 'nesting.move(id, delta)'),
                                ('reorderTabGesture', 'tabbing.reorder(id, index)'),
                                ('openWindowGesture', 'windows.open(key)'), ('closeWindowGesture', 'windows.close(key)'),
                                ('unnestGesture', 'detach(id)'), ('unnestGesture', 'tabbing.leave(id)'),

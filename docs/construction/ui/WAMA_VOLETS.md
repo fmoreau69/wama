@@ -489,7 +489,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   empile dans la page, à la place qu'avait la cible au début du geste ; la pile s'épingle ensuite
   d'un seul geste (vers un bord). Le TITRE et non le corps : la grille écarte le panneau qu'on
   survole. La cible se trouve là où est le titre OU là où il était au début du geste, et reste
-  saisie à quelques pixels près (`pageTitleUnder`, `STACK_HOLD`). Ailleurs, la grille garde son
+  saisie à quelques pixels près (`pageTitleUnder`, `TARGET_HOLD`). Ailleurs, la grille garde son
   magnétisme et ses espaces (la limite « à côté seulement dans une bande » est un comportement
   voulu, décision du même jour). Gardes : assertions du noyau (`tests_surfaces`) ;
   `common.surface_stack` **22/22**, cinq passages verts d'affilée ; contre-épreuve rouge (titre
@@ -2358,10 +2358,10 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | A24 | Une brique peut refuser l'épingle (`dockable:false`) ou ne proposer que certains bords (`dockEdges`) | BL:519-527, BL:572-581 ; `brick-media-transport.js:249` | déclarée | aucune relevée | non | non |
 | A25 | Bords latéraux grisés quand l'écran est étroit | BL:589-621 | — | `common.surface_stack` (téléphone) | partiel | non |
 | A26 | Glisser un panneau vers un bord : zones de dépôt (`EDGE_ZONE` 56, `EDGE_FIRST` 16), repère, puce de bord — retiré par la marche 3 puis **RÉTABLI le soir même** (2026-12-21, Fabien : « il faut garder les zones et les afficher comme c'était déjà le cas » ; placer dans la zone d'un bord = imbriquer de ce côté, à l'intérieur de la zone centrale) ; le centre d'un panneau épinglé l'IMBRIQUE | BL:1008-1023, BL:1113-1179, BL:1262-1274 ; CSS:118-133 | compte | TS `test_dragging_a_panel_goes_through_the_common_gestures` (ex-`…_to_an_edge_…`) ; `_DROP_SHOWN_JS` ; `common.surface_stack` (vers le bord du haut) | oui (`dragstart` / `dragstop`, classe `ui-draggable-dragging` en BL:1088, pointeur suivi par `WamaGestures.track`) | partiel : repères natifs de dockview, mais pas les bords de la PAGE |
-| A27 | Cible de dépôt calculée : bord, rester, empiler, à côté, et empiler sur un titre de la page (`STACK_HOLD` 24) — **changé le 2026-12-21** : superposer sur un titre ou un onglet (trait d'insertion), frontière jointe, à côté ; le centre ne fait rien, un bord de la page n'épingle plus (`WamaLayout.edges`, `dropTarget`) | BL:1033-1112 | compte | `common.surface_stack` (superposer par le titre, ouvrir un onglet, sortir, bord de la page, centre) | oui | partiel : glisser au centre d'un groupe = superposer en onglets |
+| A27 | Cible de dépôt calculée : bord, rester, empiler, à côté, et empiler sur un titre de la page (`TARGET_HOLD` 24) — **changé le 2026-12-21** : superposer sur un titre ou un onglet (trait d'insertion), frontière jointe, à côté ; le centre ne fait rien, un bord de la page n'épingle plus (`WamaLayout.edges`, `dropTarget`) | BL:1033-1112 | compte | `common.surface_stack` (superposer par le titre, ouvrir un onglet, sortir, bord de la page, centre) | oui | partiel : glisser au centre d'un groupe = superposer en onglets |
 | A28 | Glisser un panneau épinglé par son titre pour le ramener dans la page | BL:1276-1295 | compte | `common.surface_stack` (« vers la page ») | partiel | non |
 | A29 | « Dans la page » : désépingler un panneau, ou tous (`undock`, `undockAll`) | BL:929-942 | compte | `common.surface_stack` (« Dans la page ») | oui (`makeWidget`) | non |
-| A30 | Empiler : plusieurs briques dans UN panneau, l'une SOUS l'autre, qui se partagent sa hauteur (par le menu) | BL:346-448, BL:623-630 ; S:1394-1432 | compte (`stacks {tête: [{id, h}]}`) | TS `test_stacked_panels_are_kept_as_one_panel` (878) ; `_STACK_STATE_JS` ; `common.surface_stack` (empiler par le menu) | partiel (le panneau est un élément de gridstack ; `getRow()` lu par UIS) | partiel : la pile devient des ONGLETS (DL:180-222), ce qui change le comportement |
+| A30 | Empiler : plusieurs briques dans UN panneau, l'une SOUS l'autre, qui se partagent sa hauteur (par le menu) | BL:346-448, BL:623-630 ; S:1394-1432 | compte (`stacks {tête: [{id, h}]}`) | TS `test_stacked_panels_are_kept_as_one_panel` (878) ; `_NEST_STATE_JS` ; `common.surface_stack` (empiler par le menu) | partiel (le panneau est un élément de gridstack ; `getRow()` lu par UIS) | partiel : la pile devient des ONGLETS (DL:180-222), ce qui change le comportement |
 | A31 | La part de chaque brique dans une pile suit la hauteur du panneau (`scaleWeights`) | BL:87-92 | compte (`h` de chaque entrée) | TS `test_the_weights_of_a_stack_follow_the_height_of_its_panel` (899) | partiel | non : rien ne correspond dans des onglets |
 | A32 | Monter ou descendre une brique dans la pile, l'en détacher, défaire toutes les piles | BL:452-509 | compte | `common.surface_stack` (descendre la tête, détacher, pile figée, pile épinglée retouchée, « Par défaut » garde l'épingle) | partiel | non |
 | A33 | Boutons de titre (monter, descendre, détacher, empiler, épingler, croix) ; `is-optional` caché une fois figé ; `has-tools` | BL:556-581, BL:780-812 ; SURF:788-800 ; CSS:138-141 | — | `_TOOLS_SHOWN_JS` dans `common.surface_stack` ; TS 933 | partiel | partiel : seule la croix d'onglet de dockview existe |
@@ -3059,7 +3059,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   (« on garde l'ordre prévu, déroule la bande »), la hauteur d'abord comme prévu ci-dessus.
   - **Mesuré d'abord** : sur les 8 surfaces témoins, ouvertes et figées, aucune brique déclarée
     n'a moins d'un corps de rangée (le transport, à deux rangées : 46 px de corps, le plus bas).
-    Dans `check_surface_stack`, la pile posée à côté d'un panneau épinglé bas gardait 16 à 28 px de
+    Dans `check_surface_nests`, la pile posée à côté d'un panneau épinglé bas gardait 16 à 28 px de
     corps illisible (48 et 61 px de brique).
   - **La règle** vit dans l'interface, pure : `WamaLayout.reduces(hauteur, rangée, suit)` et
     `bandsOf(pile, hauteur, rangée, suit)`. Le minimum (`BAND_BELOW`, une rangée et demie) passe
@@ -3811,10 +3811,14 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       quatre en processus et onze dans la page. ⚠ `centre_layout` saute « la recherche filtre la file »
       quand la file du compte témoin est vide (le cas ce jour-là, d'où 52 et non 53) : le geste n'est
       alors pas joué, et le scénario ne le dit pas.
+    - ✅ **Les noms d'avant ont suivi** (2026-12-23, `/renommage-api`, accord de Fabien) : `stacking` →
+      `nesting`, `restacked` → `renested`, `openStackMenu` → `openNestMenu`, `.wama-brick-stack-shell` →
+      `.wama-brick-shell` (elle porte aussi les onglets), `.wama-brick-stack-tools` →
+      `.wama-brick-layout-tools`, `check_surface_stack` → `check_surface_nests`. Restent, voulus : l'id
+      `common.surface_stack` (écrit dans les rapports nocturnes : une DONNÉE, son historique le suit), la
+      forme gardée `stacks` (relue des anciennes dispositions), `stackCentre` (il empile vraiment).
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
-      - les noms d'avant (`stacking`, `restacked`, `openStackMenu`, `.wama-brick-stack-shell`,
-        `check_surface_stack`) : une passe `/renommage-api` (accord de Fabien) ; les outils de
-        l'assistant pour les gestes (accord) ;
+      - les outils de l'assistant pour les gestes (accord) ;
       - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
     - ⏳ **Relevé le 2026-12-22, non tranché** : un panneau du VOLET (`settings`, zone `panel`)
       glissé sur une brique de la page n'arrive pas au lâcher commun (`settleDrop` jamais appelé,

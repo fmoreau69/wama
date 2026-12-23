@@ -183,7 +183,7 @@ le RENDU RÉEL, pas la structure du code.
   intermittents, à trois gestes différents, en dix passages — la page montrait le bon état, la base
   pas encore (serveur chargé). ✅ Compter les requêtes de la route d'enregistrement par
   `page.on('request' / 'requestfinished' / 'requestfailed')` et attendre zéro avant de lire
-  (`ui_smoke_surfaces._stack_gestures.settle`). Un rouge qui change de geste d'un passage à l'autre
+  (`ui_smoke_surfaces._nest_gestures.settle`). Un rouge qui change de geste d'un passage à l'autre
   est l'INSTRUMENT, pas le code : le rejouer N fois avant de corriger quoi que ce soit.
 
 
