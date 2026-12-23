@@ -915,9 +915,16 @@ class ObjectGrant(models.Model):
     #: répond ; refusée ou sans réponse, elle passe `requested` et un ADMINISTRATEUR tranche
     #: (`share_removal`). Accordée, elle ne fait rien voir : elle retire.
     LEVEL_REMOVE = 'remove'
+    #: Le RETRAIT D'UN PARTAGE (2026-12-23, décision de Fabien : « l'accord aussi pour Retirer le
+    #: partage ») : les mêmes lignes et la même règle de consentement que `remove`, pour UN partage —
+    #: accordée, elle retire ce partage-là ; l'élément reste à son propriétaire.
+    LEVEL_UNSHARE = 'unshare'
     LEVEL_CHOICES = [(LEVEL_READ, 'Lecture seule'), (LEVEL_FORK, 'Modification'),
                      (LEVEL_COLLABORATE, 'Collaboration'), (LEVEL_OWN, 'Propriété'),
-                     (LEVEL_SYSTEM, 'Système'), (LEVEL_REMOVE, 'Retrait')]
+                     (LEVEL_SYSTEM, 'Système'), (LEVEL_REMOVE, 'Retrait'),
+                     (LEVEL_UNSHARE, 'Retrait du partage')]
+    #: Les demandes de retrait qui attendent un ACCORD (`share_removal`).
+    REMOVAL_LEVELS = (LEVEL_REMOVE, LEVEL_UNSHARE)
     STATE_REQUESTED, STATE_GRANTED, STATE_REFUSED = 'requested', 'granted', 'refused'
     #: Un droit ACCORDÉ puis retiré par le propriétaire (E5, 2026-10-03) — effet immédiat sur les
     #: gestes suivants ; distinct d'un refus, qui répond à une demande.

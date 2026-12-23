@@ -1249,6 +1249,12 @@ class RagSharingTest(TestCase):
                              if d['source_id'] == 'doc:share:1'][0]['persons'])
         r = self.client.post(self._url(), {'revoke_person': self.outsider.pk})
         self.assertEqual(200, r.status_code, r.content)
+        # Withdrawn with its recipient's consent (2026-12-23 au soir) : recalled until then.
+        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer_any
+        answer_any(self.outsider, ObjectGrant.objects.get(level=ObjectGrant.LEVEL_UNSHARE,
+                                                          beneficiary=self.outsider), True)
         self.assertEqual(set(), self._recalled(self.outsider))
 
     def test_removing_a_document_takes_its_anchor_and_its_shares_with_it(self):

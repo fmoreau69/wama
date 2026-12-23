@@ -230,9 +230,19 @@ def shares_overview(user, limit: int = 200) -> dict:
             # Les PERSONNES (partage nominatif, ou collaboration accordée sur demande) : une
             # par personne, son mode, depuis quand — et de quoi la retirer (E5).
             row['persons'] = persons_of(entry)
+            # Ce qui attend sur lui — un retrait, un dessaisissement (2026-12-23, `share_removal`).
+            from wama.common.services.share_removal import pending_state
+            row['pending'] = pending_state(entry)
         else:
             row['owner'] = owner_label(entry)
             row['mode'] = share_mode('collaborate' if collaboration_grant(user, entry) else 'read')
+            # QUI le lui a partagé, quand ce n'est plus son propriétaire (un partage TRANSMIS avec
+            # l'élément, 2026-12-23 — Fabien : « donner l'information de qui partage »).
+            from wama.common.models import owner_id_of
+            given = (ObjectGrant.in_force().filter(object_type=entry._meta.label, object_id=entry.pk,
+                                                   beneficiary=user, granted_by__isnull=False)
+                     .exclude(granted_by_id=owner_id_of(entry)).select_related('granted_by').first())
+            row['shared_by'] = given.granted_by.username if given is not None else ''
         return row
 
     shared, received, seen = [], [], set()
@@ -294,7 +304,10 @@ def pending_requests(user) -> tuple:
     from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.access_requests import _label, target
     incoming, outgoing = [], []
-    for grant in ObjectGrant.objects.filter(state=ObjectGrant.STATE_REQUESTED).select_related(
+    # Une PROPOSITION passée en arbitrage (un retrait, `share_removal`) n'est pas une demande d'accès :
+    # elle se lit plus bas, avec les propositions (revérification du 2026-12-23 — son propriétaire la
+    # voyait « en attente de votre réponse », sans pouvoir y répondre).
+    for grant in ObjectGrant.objects.filter(state=ObjectGrant.STATE_REQUESTED, offered=False).select_related(
             'beneficiary'):
         obj = target(grant)
         if obj is None:
@@ -309,7 +322,10 @@ def pending_requests(user) -> tuple:
     # Les PROPOSITIONS de partage qui attendent la réponse de leur destinataire (2026-12-01) : à
     # lui de répondre, à leur auteur de les voir en attente — la même liste que les demandes.
     # `getattr` : l'état neuf, lu par un worker qui a pu charger les modèles avant lui.
-    for grant in (ObjectGrant.objects.filter(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered'))
+    removal_levels = getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',))
+    for grant in (ObjectGrant.objects.filter(
+                      Q(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered'))
+                      | Q(state=ObjectGrant.STATE_REQUESTED, offered=True, level__in=removal_levels))
                   .filter(Q(beneficiary=user) | Q(granted_by=user))
                   .select_related('beneficiary', 'granted_by')):
         obj = target(grant)
@@ -317,16 +333,18 @@ def pending_requests(user) -> tuple:
             continue
         row = {'id': grant.pk, 'level': grant.get_level_display(), 'label': _label(obj),
                'app': _family_label(obj), 'created_at': grant.created_at}
-        if grant.level == getattr(ObjectGrant, 'LEVEL_REMOVE', 'remove'):
-            # Un RETRAIT POUR TOUS (2026-12-23) : à son destinataire, ou en arbitrage aux administrateurs
-            # (`share_removal`) ; son auteur voit chaque partage en attente, sans le nom d'une personne
-            # dont le partage lui a été transmis (`party_label`).
+        if grant.level in removal_levels:
+            # Un RETRAIT — pour tous, ou d'un partage (2026-12-23, `share_removal`) : à son destinataire,
+            # ou en arbitrage aux administrateurs ; son auteur voit chaque partage en attente, sans le
+            # nom d'une personne dont le partage lui a été transmis (`party_label`).
             from wama.common.services.share_removal import party_label
-            if grant.beneficiary_id == user.pk and grant.state == ObjectGrant.STATE_OFFERED:
+            arbitrated = grant.state == ObjectGrant.STATE_REQUESTED
+            if grant.beneficiary_id == user.pk and not arbitrated:
                 incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
                                  'verb': 'vous demande le retrait de'})
             elif grant.granted_by_id == user.pk:
-                outgoing.append({**row, 'mine': f"Votre demande de retrait à {party_label(grant, obj, user)}"})
+                outgoing.append({**row, 'mine': f"Votre demande de retrait à {party_label(grant, obj, user)}"
+                                 + (" — en arbitrage" if arbitrated else '')})
             continue
         if grant.beneficiary_id == user.pk:
             incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
@@ -1011,32 +1029,6 @@ def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
     return report
 
 
-def unshare_person(user, target, beneficiary) -> int:
-    """Retire à `beneficiary` tout partage EN PERSONNE sur `target` (et ce qu'il couvre, par
-    `access_requests.revoke`), quel qu'en soit le mode — effet immédiat, il est prévenu (E5). Un
-    lot reste couvert tant qu'un autre de ses éléments lui est encore partagé. Rend le nombre de
-    lignes retirées."""
-    from wama.common.models import ObjectGrant, owner_id_of
-    from wama.common.services.access_requests import TRANSMITTED_REFUSAL, revoke, transmitted
-    if owner_id_of(target) is None or owner_id_of(target) != getattr(user, 'id', None):
-        raise RefusDePartage("seul le propriétaire retire un partage")
-    if any(transmitted(g, target) for g in ObjectGrant.in_force().filter(
-            object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary)):
-        raise RefusDePartage(TRANSMITTED_REFUSAL)
-    lines = list(ObjectGrant.in_force().filter(
-        object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary,
-        level__in=ObjectGrant.VISIBLE_LEVELS))
-    # Prévenir UNE fois, après le dernier retrait : la notification dit alors s'il voit encore
-    # l'élément (par une portée) ou plus du tout.
-    for i, line in enumerate(lines):
-        revoke(user, line, notify=(i == len(lines) - 1))
-    # Une PROPOSITION encore en attente se retire aussi : elle ne se répond plus.
-    from wama.common.services.access_requests import withdraw_offers
-    withdrawn = withdraw_offers(ObjectGrant.objects.filter(
-        object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary))
-    return len(lines) + withdrawn
-
-
 def persons_of(obj) -> list:
     """Les personnes à qui `obj` est partagé EN PERSONNE : `[{grant, user_id, name, mode, since,
     pending}]`, une par personne (son mode le plus large) — ce que montrent la modale et « Mes
@@ -1060,9 +1052,12 @@ def persons_of(obj) -> list:
                     and rank[g.level] > rank[kept.level])):
             best[g.beneficiary_id] = g
     # Un partage TRANSMIS avec l'élément (2026-12-23, `access_requests.transmitted`) : son nouveau
-    # propriétaire ne voit pas qui l'a reçu, et ne le retire qu'avec son accord (« Retirer pour
-    # tous ») — ni nom, ni identifiant.
+    # propriétaire ne voit pas qui l'a reçu — ni nom, ni identifiant ; il en demande le retrait par
+    # la ligne (`grant`), comme pour tout partage en vigueur. `unshare_pending` : un retrait de ce
+    # partage attend son accord (`share_removal.request_unshare`).
     from wama.common.services.access_requests import transmitted
+    from wama.common.services.share_removal import unshare_pending
+    asked = {g.beneficiary_id for g in unshare_pending(obj) if not g.visibility}
     rows = []
     for g in best.values():
         hidden = transmitted(g, obj)
@@ -1070,7 +1065,8 @@ def persons_of(obj) -> list:
                      'name': 'une personne (partage transmis)' if hidden else g.beneficiary.username,
                      'transmitted': hidden,
                      'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
-                     'pending': g.state == offered_state})
+                     'pending': g.state == offered_state,
+                     'unshare_pending': g.beneficiary_id in asked})
     return rows
 
 

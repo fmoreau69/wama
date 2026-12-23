@@ -260,6 +260,18 @@ class UserProfile(models.Model):
         verbose_name="Données d'annuaire : dernier choix",
         help_text="Vide tant que la personne n'a pas répondu au panneau d'accueil.")
 
+    # RESPONSABLE DE NIVEAU (marche M3 de `WAMA_COLLABORATION §4.8`, décisions de Fabien du
+    # 2026-12-08 — « un ou plusieurs par niveau (unité, équipe, projet…), un attribut du COMPTE » — et
+    # du 2026-12-23) : les unités dont ce compte répond, par CODE comme son unité principale. Il reçoit
+    # les demandes faites au niveau (reprise d'un élément, retrait) à la place d'un administrateur
+    # (`permissions.level_managers`). Codes QUALIFIÉS (`OrgUnit.qualified_code`), posés par un
+    # administrateur (`views.user_edit`). Le responsable d'un PROJET se lit au projet (`Project.lead`,
+    # rôle `lead`), qui le porte déjà. `null` : le code en service avant la migration écrit sans elle.
+    managed_unit_codes = models.JSONField(
+        default=list, blank=True, null=True,
+        verbose_name="Responsable des unités",
+        help_text="Codes des unités (laboratoire, équipe…) dont ce compte est responsable.")
+
     def org_entity_label(self):
         """L'unité principale telle qu'on la MONTRE : son nom, à défaut son code, sinon ''."""
         return self.org_entity_name or self.org_entity_code or ''

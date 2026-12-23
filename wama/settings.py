@@ -1236,6 +1236,9 @@ if ENABLE_CELERY:
     # `accounts/limits.py` `share_answer_days` / `share_reminder_days`) : 30 jours, relance à 15.
     WAMA_SHARE_ANSWER_DAYS = int(os.environ.get('WAMA_SHARE_ANSWER_DAYS', '30') or 30)
     WAMA_SHARE_REMINDER_DAYS = int(os.environ.get('WAMA_SHARE_REMINDER_DAYS', '15') or 15)
+    # Le délai d'un ARBITRAGE (2026-12-23, décision de Fabien : 30 jours, réglable) : un retrait que
+    # personne n'a consenti et qu'aucun administrateur n'a tranché à temps est REFUSÉ — l'accès reste.
+    WAMA_SHARE_ARBITRATION_DAYS = int(os.environ.get('WAMA_SHARE_ARBITRATION_DAYS', '30') or 30)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

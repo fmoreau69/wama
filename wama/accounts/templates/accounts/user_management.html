@@ -234,6 +234,7 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
                                                     data-last-name="{{ item.user.last_name }}"
                                                     data-email="{{ item.user.email }}"
                                                     data-local-password="{% if item.user.has_usable_password %}1{% endif %}"
+                                                    data-managed-units="{{ item.managed_units|join:',' }}"
                                                     title="Modifier les informations">
                                                 <i class="fas fa-pen"></i>
                                             </button>
@@ -394,10 +395,23 @@ modale est remplie depuis les `data-*` du bouton stylo de la ligne, aucune lectu
                                name="password" placeholder="Laisser vide pour ne pas le changer"
                                autocomplete="new-password">
                     </div>
-                    <p class="small text-muted mb-0" id="editUserNoPassword">
+                    <p class="small text-muted mb-3" id="editUserNoPassword">
                         Ce compte n'a pas de mot de passe local : son mot de passe ne se change pas ici.
                         S'il vient de l'annuaire, prénom, nom et email y sont relus à chaque connexion.
                     </p>
+                    {% comment %}RESPONSABLE DES UNITÉS (marche M3, 2026-12-23) : il répond au nom de
+                    ces unités — et de leurs sous-unités sans responsable — aux demandes faites au
+                    niveau (reprise, retrait d'un partage), à la place d'un administrateur.{% endcomment %}
+                    <div class="mb-0">
+                        <input type="hidden" name="managed_units_shown" value="1">
+                        <label class="form-label">Responsable des unités</label>
+                        <select multiple size="6" name="managed_units" data-managed-units-select
+                                class="form-select bg-body text-body-emphasis border-secondary">
+                            {% for code, name in org_units %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+                        </select>
+                        <div class="form-text">Il répond au nom de ces unités (et de leurs sous-unités sans
+                            responsable) aux demandes de reprise et de retrait d'un partage.</div>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer border-secondary">
@@ -728,6 +742,10 @@ document.addEventListener('DOMContentLoaded', function() {
             const localPassword = this.dataset.localPassword === '1';
             document.getElementById('editUserPassword').style.display = localPassword ? '' : 'none';
             document.getElementById('editUserNoPassword').style.display = localPassword ? 'none' : '';
+            const managed = (this.dataset.managedUnits || '').split(',').filter(Boolean);
+            editForm.querySelectorAll('[data-managed-units-select] option').forEach(option => {
+                option.selected = managed.includes(option.value);
+            });
             bootstrap.Modal.getOrCreateInstance(editModalEl).show();
         });
     });

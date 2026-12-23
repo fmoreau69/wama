@@ -570,6 +570,9 @@ class AConnectedFileIsPointedTest(LightInputCase):
                                      (f'project:{project.pk}', 'scope_project_id', project.pk)):
             with self.subTest(scope=scope):
                 self.assertIn(scope, offered)
+                # Narrowing a level asks it first (2026-12-23 au soir) : this reads how the scope value
+                # is parsed, from a private card.
+                self.model.objects.filter(pk=card.pk).update(visibility='private')
                 self.assertTrue(tool_api.share_item(self.user, 'composer', card.pk, scope=scope).get('ok'))
                 card.refresh_from_db()
                 self.assertEqual((scope.split(':')[0], target), (card.visibility, getattr(card, field)))
@@ -758,7 +761,10 @@ class AConnectedFileIsPointedTest(LightInputCase):
     def test_another_account_reads_the_pointed_file_only_while_it_is_shared(self):
         """Revérification du 2026-12-22 — `/media/<link>` is judged on the card's address: a stranger is
         refused, a person the card is shared with reads it, and is refused again once it is withdrawn."""
-        from wama.common.services.sharing import share_with_person, unshare_person
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import request_unshare
+        from wama.common.services.sharing import share_with_person
         card, rel, _link = self._pointed()
         reader = User.objects.create_user('pointed_reader', password='x')
         self.client.force_login(reader, backend=BACKEND)
@@ -767,7 +773,9 @@ class AConnectedFileIsPointedTest(LightInputCase):
                           consent=True)
         served = self.client.get(f'/media/{rel}')
         self.assertEqual((200, self.SOUND), (served.status_code, b''.join(served.streaming_content)))
-        unshare_person(self.user, card, reader)
+        request_unshare(self.user, card, self.model, persons=[reader])     # with its consent
+        answer_any(reader, ObjectGrant.objects.get(level=ObjectGrant.LEVEL_UNSHARE, beneficiary=reader),
+                   True)
         self.assertEqual(403, self.client.get(f'/media/{rel}').status_code)
 
     def test_the_media_library_copies_it_never_moves_it(self):

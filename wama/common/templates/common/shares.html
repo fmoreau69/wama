@@ -82,12 +82,14 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
          {% if s.preview_url %}data-preview-url="{{ s.preview_url }}"{% endif %}>
       <h4>{{ s.label }} <span class="wama-cat-badge">{{ s.app_label }}</span></h4>
       <div class="wama-cat-meta">
-        {% if s.owner %}de <b>{{ s.owner }}</b> · <span class="share-pill">{{ s.mode.icon }} {{ s.mode.label }}</span>{% endif %}
+        {% if s.owner %}de <b>{{ s.owner }}</b>{% if s.shared_by %} · transmis par {{ s.shared_by }}{% endif %} · <span class="share-pill">{{ s.mode.icon }} {{ s.mode.label }}</span>{% endif %}
         {% if s.scope %}<span class="share-pill">{{ s.scope }} · {{ scope_mode.icon }} {{ scope_mode.label }}{% if s.scope_since %} · depuis le {{ s.scope_since|date:'d/m/Y' }}{% endif %}</span>{% endif %}
+        {% comment %}Retirer un partage en vigueur se DEMANDE à qui l'a reçu, partage transmis compris
+           (2026-12-23) ; une proposition sans réponse se retire aussitôt.{% endcomment %}
         {% for p in s.persons %}<span class="share-pill" data-person="{{ p.grant }}" title="Depuis le {{ p.since|date:'d/m/Y H:i' }}">{{ p.mode.icon }} {{ p.name }} · {{ p.mode.label }}{% if p.pending %} · en attente de sa réponse{% else %} · depuis le {{ p.since|date:'d/m/Y' }}{% endif %}
-          {# Un partage TRANSMIS ne se retire qu'avec l'accord de qui l'a reçu (2026-12-23) : « Retirer pour tous ». #}
-          {% if not p.transmitted %}<button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
-                  data-revoke="{{ p.grant }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="Retirer le partage avec {{ p.name }}">retirer</button>{% endif %}</span>{% endfor %}
+          {% if p.unshare_pending %}<span data-unshare-pending> · retrait demandé</span>{% else %}<button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
+                  data-revoke="{{ p.grant }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="{% if p.pending %}Retirer la proposition faite à {{ p.name }}{% else %}Demander à {{ p.name }} d'accepter le retrait de ce partage{% endif %}">retirer</button>{% endif %}</span>{% endfor %}
+        {% if s.pending.label %}<span class="share-pill" data-pending-state>⏳ {{ s.pending.label }}</span>{% endif %}
       </div>
       {# La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
          le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage). #}
@@ -100,10 +102,12 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
           {% else %}
           <button type="button" class="btn btn-sm btn-outline-danger py-0" data-unshare
                   data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}">Retirer le partage</button>
-          {# Le RETRAIT POUR TOUS (2026-12-23, marche M2) : une demande d'accord à chaque partage. #}
-          <button type="button" class="btn btn-sm btn-outline-danger py-0" data-remove-for-all
+          {% comment %}Le RETRAIT POUR TOUS (2026-12-23, marche M2) : une demande d'accord à chaque
+             partage — pas de second bouton tant que la première demande attend (son état est sur la
+             tuile).{% endcomment %}
+          {% if not s.pending.removal %}<button type="button" class="btn btn-sm btn-outline-danger py-0" data-remove-for-all
                   data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
-                  title="Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé">Supprimer pour tous…</button>
+                  title="Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé">Supprimer pour tous…</button>{% endif %}
           {% endif %}
         {% endif %}
       </div>
@@ -130,34 +134,45 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
       b.addEventListener('click', function (ev) { ev.stopPropagation(); run(b); });
     });
   }
+  // RETIRER un partage (2026-12-23, `share_removal.request_unshare`) : une proposition sans réponse
+  // part aussitôt ; un partage en vigueur reçoit une demande d'accord, et reste en place en attendant.
+  function marked(b) {
+    const mark = document.createElement('span');
+    mark.setAttribute('data-unshare-pending', '');
+    mark.textContent = ' · retrait demandé';
+    b.replaceWith(mark);
+  }
   gesture('[data-revoke]', function (b) {
     post(b.dataset.revokeUrl || ('/common/api/grants/' + b.dataset.revoke + '/revoke/')).then(function (res) {
-      if (res && res.done) { b.closest('[data-person]').remove(); say('Partage retiré pour cette personne.', 'success'); }
+      if (res && res.requested) { marked(b); say(res.message, 'info'); }
+      else if (res && res.done) { b.closest('[data-person]').remove(); say('Partage retiré pour cette personne.', 'success'); }
       else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
     });
   });
+  function unshared(b, res) {
+    if (!(res && res.ok)) { say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error'); return; }
+    if (res.unshare_requested) {
+      const tile = b.closest('.wama-cat-card');
+      tile.querySelectorAll('[data-revoke]').forEach(marked);
+      say(res.message, 'info');
+    } else { b.closest('.wama-cat-card').remove(); say(res.message || 'Partage retiré.', 'success'); }
+  }
   gesture('[data-unshare-catalogue]', function (b) {
     post(document.getElementById('sharesGrid').dataset.unshareCatalogueUrl,
-         { registry: b.dataset.registry, pk: b.dataset.pk }).then(function (res) {
-      if (res && res.ok) { b.closest('.wama-cat-card').remove(); say('Partage retiré.', 'success'); }
-      else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
-    });
+         { registry: b.dataset.registry, pk: b.dataset.pk }).then(function (res) { unshared(b, res); });
   });
   function shareUrl(b) {
     return '/common/api/partage/' + encodeURIComponent(b.dataset.surface) + '/'
       + encodeURIComponent(b.dataset.nature) + '/' + encodeURIComponent(b.dataset.pk) + '/';
   }
   gesture('[data-unshare]', function (b) {
-    post(shareUrl(b), { visibility: 'private', unshare_persons: '1' }).then(function (res) {
-      if (res && res.ok) { b.closest('.wama-cat-card').remove(); say('Partage retiré.', 'success'); }
-      else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
-    });
+    post(shareUrl(b), { visibility: 'private', unshare_persons: '1' }).then(function (res) { unshared(b, res); });
   });
   // SUPPRIMER POUR TOUS (2026-12-23, `share_removal`) : rien ne part sans l'accord de chaque partage.
   gesture('[data-remove-for-all]', function (b) {
     WamaApp.ask({ text: "Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé ? "
                   + "Il quitte votre file dès maintenant ; il ne sera supprimé que si chaque partage "
-                  + "y consent (un niveau par un administrateur), sinon il restera chez ceux qui le gardent.",
+                  + "y consent (un niveau par ses responsables), sinon il restera chez ceux qui le gardent.",
                   okLabel: 'Demander le retrait' }).then(function (answer) {
       if (!answer.ok) return;
       post(shareUrl(b), { remove_for_all: '1' }).then(function (res) {

@@ -309,9 +309,10 @@ def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
         # l'accepter le cède, la refuser passe au suivant (`card_transfer.answer_cession`).
         from wama.common.services.card_transfer import answer_cession
         return answer_cession(user, grant, accept)
-    if grant.level == getattr(ObjectGrant, 'LEVEL_REMOVE', 'remove'):
-        # Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, marche M2) : son destinataire, ou un
-        # administrateur en arbitrage, y consent ou non (`share_removal.answer_removal`).
+    if grant.level in getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',)):
+        # Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, marche M2), et le RETRAIT D'UN PARTAGE
+        # (`unshare`, le même soir) : son destinataire, ou un administrateur en arbitrage, y consent ou
+        # non (`share_removal.answer_removal`).
         from wama.common.services.share_removal import answer_removal
         return answer_removal(user, grant, accept)
     with transaction.atomic():
@@ -370,11 +371,17 @@ def transmitted(grant, obj) -> bool:
                 and grant.granted_by_id != owner_id_of(obj))
 
 
-def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
-    """Le PROPRIÉTAIRE retire un droit accordé (E5, décision de Fabien 2026-10-03) : effet
-    IMMÉDIAT sur les gestes suivants (les contrôles lisent les droits à chaque geste), un
-    traitement déjà lancé va à son terme, le bénéficiaire est prévenu (`notify`).
-    Les lignes que le droit couvrait au lot ou à ses éléments partent avec lui (`_covered_lines`)."""
+def revoke(owner, grant: ObjectGrant, *, notify: bool = True, consented: bool = False) -> ObjectGrant:
+    """Le PROPRIÉTAIRE retire un droit (E5, décision de Fabien 2026-10-03) : effet IMMÉDIAT sur les
+    gestes suivants (les contrôles lisent les droits à chaque geste), un traitement déjà lancé va à
+    son terme, le bénéficiaire est prévenu (`notify`). Les lignes que le droit couvrait au lot ou à
+    ses éléments partent avec lui (`_covered_lines`).
+
+    Depuis le 2026-12-23 (décision de Fabien : « l'accord aussi pour Retirer le partage »), un droit
+    EN VIGUEUR ne se retire plus d'un geste du propriétaire : celui-ci DEMANDE son retrait
+    (`share_removal.request_unshare`), et c'est cette fonction qui l'applique une fois l'accord donné
+    (`consented`) — un droit transmis compris. Seule une proposition sans réponse se retire sans
+    accord."""
     from wama.common.utils.notifications import _job_url, notify_in_app
     obj = target(grant)
     if obj is None or owner_id_of(obj) != owner.pk:
@@ -386,7 +393,7 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
         return grant
     if grant.state != ObjectGrant.STATE_GRANTED:
         raise AccessRequestRefused("ce droit n'est pas en vigueur")
-    if transmitted(grant, obj):
+    if transmitted(grant, obj) and not consented:
         raise AccessRequestRefused(TRANSMITTED_REFUSAL)
     now = timezone.now()
     covered = _covered_lines(grant, obj)

@@ -139,11 +139,12 @@
                 + echapper(p.mode.label)
                 + (p.pending ? ' · en attente de sa réponse' : (since ? ' · depuis le ' + echapper(since) : ''))
                 + '</span>'
-                // Un partage TRANSMIS (2026-12-23) ne se retire qu'avec l'accord de qui l'a reçu :
-                // « Retirer pour tous » le lui demande — pas de bouton direct.
-                + (p.transmitted ? ''
+                // Retirer un partage en vigueur se DEMANDE à qui l'a reçu (2026-12-23), partage
+                // TRANSMIS compris — désigné par sa ligne, son nom restant caché.
+                + (p.unshare_pending ? '<span class="text-body-secondary" data-unshare-pending>retrait demandé</span>'
                     : '<button type="button" class="btn btn-link btn-sm p-0" style="color:#fca5a5;" '
-                      + 'data-person-revoke="' + echapper(p.user_id) + '">retirer</button>')
+                      + (p.transmitted ? 'data-grant-revoke="' + echapper(p.grant) + '"'
+                         : 'data-person-revoke="' + echapper(p.user_id) + '"') + '>retirer</button>')
                 + '</div>';
         }).join('');
     }
@@ -341,6 +342,12 @@
                             return;
                         }
                         modale.hide();
+                        // Une portée qui se RESSERRE retire le partage au niveau actuel : il se
+                        // DEMANDE à ses responsables (2026-12-23, `share_removal.request_unshare`).
+                        if (res.libelle === undefined && res.message) {
+                            dire(res.message, res.unshare_requested ? 'info' : 'success');
+                            return;
+                        }
                         // Le compte-rendu DIT ce qui a été touché : on n'annonce pas plus large
                         // que le serveur n'a fait. Le lot compte — une card partagée sans son
                         // lot n'apparaît PAS chez le destinataire (§7.4bis).
@@ -454,6 +461,20 @@
             if (ev.key === 'Enter') { ev.preventDefault(); share(false); }
         });
         list.addEventListener('click', function (ev) {
+            var g = ev.target.closest('[data-grant-revoke]');
+            if (g) {
+                // Un partage TRANSMIS : par sa ligne (`api_grant_revoke`), le même service.
+                var fd = new FormData();
+                fetch('/common/api/grants/' + encodeURIComponent(g.dataset.grantRevoke) + '/revoke/', {
+                    method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd, credentials: 'same-origin',
+                }).then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (res) {
+                    if (res && (res.requested || res.done)) {
+                        g.outerHTML = '<span class="text-body-secondary" data-unshare-pending>retrait demandé</span>';
+                        dire(res.message || 'Retrait demandé', 'info');
+                    } else dire('Retrait impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+                });
+                return;
+            }
             var b = ev.target.closest('[data-person-revoke]');
             if (!b) return;
             postShare(surface, pk, nature, { revoke_person: b.dataset.personRevoke }).then(function (res) {
@@ -462,7 +483,9 @@
                     return;
                 }
                 redraw(res.persons);
-                dire('Partage retiré pour cette personne', 'success');
+                // Une proposition sans réponse part aussitôt ; un partage en vigueur se DEMANDE.
+                dire(res.message || 'Partage retiré pour cette personne',
+                     res.unshare_requested ? 'info' : 'success');
             });
         });
     }

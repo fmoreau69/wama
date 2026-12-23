@@ -1460,7 +1460,10 @@ ACCOUNT_SECTIONS = {
     'mine': {'label': 'Mon espace', 'order': 1, 'submenu': False, 'icon': 'fa-user'},
     'workshop': {'label': 'Mon atelier', 'order': 2, 'submenu': True, 'icon': 'fa-screwdriver-wrench'},
     'wama': {'label': 'WAMA', 'order': 3, 'submenu': True, 'icon': 'fa-cubes'},
-    'admin': {'label': 'Admin', 'order': 4, 'submenu': True, 'icon': 'fa-shield-halved'},
+    # `tone` : la teinte des icônes de la section, quand une page n'en déclare pas (2026-12-23, relevé
+    # par Fabien : « Seuils et limites » montrait la seule icône sans couleur du sous-menu Admin).
+    'admin': {'label': 'Admin', 'order': 4, 'submenu': True, 'icon': 'fa-shield-halved',
+              'tone': 'warning'},
 }
 
 #: Ce que la VUE de la page exige, et rien d'autre — la même chose que son décorateur :
@@ -1494,6 +1497,8 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
                          f"(attendu : {', '.join(ACCOUNT_PAGE_ACCESS)})")
     if bool(url_name) == bool(surface):
         raise ValueError(f"{key!r} : déclarer `url_name` OU `surface`, l'un des deux")
+    if not (tone or color):
+        tone = ACCOUNT_SECTIONS[section].get('tone', '')     # la teinte de sa section
     _ACCOUNT_PAGES[key] = {'key': key, 'section': section, 'label': label, 'icon': icon,
                            'access': access, 'url_name': url_name, 'surface': surface,
                            'tone': tone, 'color': color, 'order': order, 'menu': menu,

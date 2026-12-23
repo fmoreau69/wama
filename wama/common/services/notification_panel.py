@@ -48,6 +48,9 @@ STYLE_BY_KIND = {
     'removal_arbitration': ('fa-scale-balanced', 'warning'),
     'removal_done': ('fa-trash-can', 'success'),
     'removal_kept': ('fa-people-arrows', 'warning'),
+    # La réponse à une demande de retrait — d'un partage (« Retirer le partage », niveau `unshare`)
+    # ou pour tous —, à son auteur : QUI a répondu, ou tranché (2026-12-23, demande de Fabien).
+    'removal_answered': ('fa-reply', 'info'),
     # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé, en tâche de fond
     # (`sharing.copy_in_background`, 2026-12-22) : faite, ou ce qui ne s'est pas copié.
     'connected_copy_done': ('fa-cloud-arrow-down', 'success'),
@@ -129,9 +132,10 @@ def _share_offer_actions(notification, user) -> list:
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
     # La reprise d'un élément dont le propriétaire se dessaisit (niveau `own`, 2026-12-23), et le
-    # consentement à son retrait pour tous (niveau `remove`).
+    # consentement à son retrait pour tous (niveau `remove`) ou au retrait d'un partage (`unshare`).
     accepted, refused = {ObjectGrant.LEVEL_OWN: ('Reprise acceptée', 'Reprise refusée'),
-                         ObjectGrant.LEVEL_REMOVE: ('Retrait accepté', 'Retrait refusé')}.get(
+                         ObjectGrant.LEVEL_REMOVE: ('Retrait accepté', 'Retrait refusé'),
+                         ObjectGrant.LEVEL_UNSHARE: ('Retrait accepté', 'Retrait refusé')}.get(
         grant.level, ('Partage accepté', 'Partage refusé'))
     return [
         {'label': 'Accepter', 'icon': 'fa-check', 'tone': 'success',
@@ -151,7 +155,7 @@ def _removal_arbitration_actions(notification, user) -> list:
     from wama.common.models import ObjectGrant
     if not is_admin_tier(user):
         return []
-    grant = ObjectGrant.objects.filter(pk=int(match.group(1)), level=ObjectGrant.LEVEL_REMOVE,
+    grant = ObjectGrant.objects.filter(pk=int(match.group(1)), level__in=ObjectGrant.REMOVAL_LEVELS,
                                        state=ObjectGrant.STATE_REQUESTED).exclude(
         granted_by=user).first()
     if grant is None:

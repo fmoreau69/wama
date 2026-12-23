@@ -122,6 +122,9 @@ class AccountMenuTest(TestCase):
         self.assertEqual({'Users', 'Seuils et limites', 'Exploitation'},
                          {p['label'] for p in menu[3]['pages']})
         self.assertTrue(all(s['icon'] for s in menu if s['submenu']))
+        # 2026-12-23 (Fabien) : « Seuils et limites » had the only uncoloured icon of the Admin
+        # sub-menu — a page that declares no tint takes its section's.
+        self.assertEqual({'warning'}, {p['tone'] for p in menu[3]['pages']})
 
     def test_a_member_sees_no_empty_section(self):
         # Counter-check: a section whose pages are all closed to the account is not rendered.

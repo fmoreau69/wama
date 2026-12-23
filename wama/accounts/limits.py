@@ -64,6 +64,7 @@ DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
 TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
 SHARE_ANSWER_DAYS, SHARE_REMINDER_DAYS = 'share_answer_days', 'share_reminder_days'
+SHARE_ARBITRATION_DAYS = 'share_arbitration_days'
 
 
 @dataclass(frozen=True)
@@ -215,6 +216,13 @@ LIMITS = {limit.key: limit for limit in (
     Limit(SHARE_REMINDER_DAYS, "Partage : relance d'une proposition sans réponse", 'jours',
           "Après ce délai, la personne qui n'a pas encore répondu est relancée, une fois.",
           setting='WAMA_SHARE_REMINDER_DAYS', erases=False, minimum=1, maximum=365,
+          instance=True),
+    # 2026-12-23, décision de Fabien : un ARBITRAGE (`share_removal`) a lui aussi son délai.
+    Limit(SHARE_ARBITRATION_DAYS, "Partage : délai d'un arbitrage", 'jours',
+          "Un retrait qu'une personne a refusé, ou laissé sans réponse, attend qu'un administrateur le "
+          "tranche ; au-delà de ce délai sans décision, il est refusé et l'accès reste. Les "
+          "administrateurs sont relancés une fois, au délai de relance.",
+          setting='WAMA_SHARE_ARBITRATION_DAYS', erases=False, minimum=1, maximum=365,
           instance=True),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.

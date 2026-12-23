@@ -1042,6 +1042,8 @@ def user_management(request):
             'place': ' · '.join(v for v in (profile.site, profile.building, profile.office) if v)
             if profile else '',
             'role': get_user_role(user),
+            # Les unités dont il est RESPONSABLE (marche M3) : la modale « Modifier » les pose.
+            'managed_units': (getattr(profile, 'managed_unit_codes', None) or []) if profile else [],
             'groups': [g.name for g in user.groups.all()],
             'metier_cells': [{'key': k, 'label': label, 'active': k in active_metier,
                               'requested': requested.get(user.pk, {}).get(k)}
@@ -1069,6 +1071,8 @@ def user_management(request):
         'sorts': [('username:asc', 'Nom'), ('joined:desc', 'Inscription récente'),
                   ('login:desc', 'Dernière connexion')],
         'groups': groups,
+        # Les unités qu'un compte peut avoir en RESPONSABILITÉ (marche M3, 2026-12-23).
+        'org_units': _managed_unit_choices(),
         'available_roles': ['admin', 'dev', 'user'],
         # Catalogue des métiers pour l'en-tête de colonnes (tooltip = description).
         'metier_roles': [(k, label, ROLE_DESCRIPTIONS.get(k, '')) for k, label in ROLES.items()],
@@ -1077,6 +1081,14 @@ def user_management(request):
         'volet': volet(tete=True, medias=False, parametres=False, actions=False),
     }
     return render(request, 'accounts/user_management.html', context)
+
+
+def _managed_unit_choices() -> list:
+    """`[(code qualifié, nom)]` des unités qu'un compte peut avoir en responsabilité — celles de cette
+    instance d'abord, puis celles d'un autre établissement, par nom."""
+    from wama.common.models import OrgUnit
+    return [(u.qualified_code, u.name + (f' ({u.authority})' if u.authority else ''))
+            for u in OrgUnit.objects.order_by('authority', 'name')]
 
 
 @admin_required
@@ -1438,7 +1450,19 @@ def user_edit(request, user_id):
             return JsonResponse({'success': False, 'error': refusal}, status=400)
         user.set_password(password)
         fields.append('password')
+    # RESPONSABLE DES UNITÉS (marche M3, 2026-12-23) : posé ici, avec le reste du compte — le
+    # formulaire le dit par `managed_units_shown`, un appel qui ne l'envoie pas n'y touche pas.
+    managed = request.POST.getlist('managed_units')
+    if request.POST.get('managed_units_shown') == '1':
+        from wama.common.models import OrgUnit
+        unknown = [v for v in managed if OrgUnit.resolve_qualified(v) is None]
+        if unknown:
+            return JsonResponse({'success': False, 'error': f"Unité inconnue : {unknown[0]}"},
+                                status=400)
     user.save(update_fields=fields)
+    if request.POST.get('managed_units_shown') == '1':
+        from .permissions import set_managed_units
+        set_managed_units(user, managed)
     if password and user == request.user:
         update_session_auth_hash(request, user)     # l'administrateur reste connecté
     return JsonResponse({'success': True, 'message': f'Compte {user.username} mis à jour'})

@@ -445,8 +445,8 @@ def _covered_by_level(obj, person) -> bool:
 
 #: Ce que l'héritier lit, selon l'étape qui le sollicite (`_stages`).
 STAGE_REASONS = {
-    'level': ("Il est partagé à un niveau : c'est le niveau qui le reprend — ses responsables, d'ici "
-              "là un administrateur. "),
+    'level': ("Il est partagé à un niveau : c'est le niveau qui le reprend — vous, comme responsable "
+              "du niveau ou, à défaut de responsable, administrateur. "),
     'person': '',
     'admins': "Personne d'autre ne l'a repris : un administrateur le reprend. ",
 }
@@ -456,7 +456,7 @@ def _stages(owner, obj) -> list:
     """Les héritiers de `obj`, par ÉTAPES (une étape = ceux qu'on sollicite ensemble) — l'ordre
     décidé le 2026-12-23 (en-tête de section). Rend `[(raison, [User, …]), …]`, raison clé de
     `STAGE_REASONS`, sans étape vide."""
-    from wama.accounts.permissions import administrators
+    from wama.accounts.permissions import administrators, level_managers
     from wama.common.models import ObjectGrant, ScopedVisibility
     lines = _cession_lines(obj)
     excluded = ({owner.pk} | set(lines.values_list('beneficiary_id', flat=True))
@@ -478,8 +478,15 @@ def _stages(owner, obj) -> list:
     # cascade »). Jusque-là, un membre couvert n'était jamais sollicité.
     level_shared = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE
     asked_alone = {p.pk for p in persons}
-    admins = [u for u in administrators() if u.pk not in excluded and u.pk not in asked_alone]
-    stages = ([('level', admins)] if level_shared else []) + [('person', [p]) for p in persons]
+
+    def eligible(users):
+        return [u for u in users if u.pk not in excluded and u.pk not in asked_alone]
+
+    admins = eligible(administrators())
+    # Le niveau répond par ses RESPONSABLES (marche M3, `permissions.level_managers`), à défaut par
+    # les administrateurs.
+    level_heirs = (eligible(level_managers(obj)[0]) or admins) if level_shared else []
+    stages = ([('level', level_heirs)] if level_shared else []) + [('person', [p]) for p in persons]
     if not level_shared:
         stages.append(('admins', admins))
     return [(reason, heirs) for reason, heirs in stages if heirs]
@@ -498,7 +505,7 @@ def _offer_next(owner, obj, surface: str) -> list:
     if not stages:
         return []
     reason, heirs = stages[0]
-    days = limits.general_rule(limits.SHARE_ANSWER_DAYS) or settings.WAMA_SHARE_ANSWER_DAYS
+    days = limits.general_rule(limits.SHARE_ANSWER_DAYS)
     for heir in heirs:
         offer = ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
                                            surface=surface, beneficiary=heir,
@@ -701,8 +708,8 @@ def answer_deadlines(now=None) -> dict:
     from wama.common.services.sharing import _tell_person
     from wama.common.utils.notifications import notify_in_app
     now = now or timezone.now()
-    days = limits.general_rule(limits.SHARE_ANSWER_DAYS) or settings.WAMA_SHARE_ANSWER_DAYS
-    remind = limits.general_rule(limits.SHARE_REMINDER_DAYS) or settings.WAMA_SHARE_REMINDER_DAYS
+    days = limits.general_rule(limits.SHARE_ANSWER_DAYS)
+    remind = limits.general_rule(limits.SHARE_REMINDER_DAYS)
     done = {'reminded': 0, 'expired': 0, 'given_back': 0}
     waiting = (ObjectGrant.objects.filter(offered=True, level=ObjectGrant.LEVEL_OWN,
                                           state=ObjectGrant.STATE_OFFERED)

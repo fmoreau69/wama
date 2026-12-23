@@ -2566,7 +2566,7 @@ def api_partage(request, surface: str, nature: str, pk: int):
     from django.contrib.auth import get_user_model
     from wama.common.services.card_transfer import find_recipient
     from wama.common.services.sharing import (check_connected_copy, launch_connected_copy,
-                                              share_with_person, unshare_person)
+                                              share_with_person)
     copying = 0
     try:
         # La personne se trouve d'abord : une saisie fausse ne copie rien.
@@ -2589,23 +2589,25 @@ def api_partage(request, surface: str, nature: str, pk: int):
             # RETIRER POUR TOUS (2026-12-23, marche M2) : une demande d'accord par partage.
             from wama.common.services.share_removal import request_removal
             return JsonResponse({'ok': True, **request_removal(request.user, cible, modele_element)})
+        # RETIRER UN PARTAGE (2026-12-23, décision de Fabien : « l'accord aussi pour Retirer le
+        # partage ») : une proposition sans réponse se retire aussitôt, un partage en vigueur reçoit
+        # une demande d'accord — d'une personne, ou du niveau quand la portée se resserre.
+        from wama.common.services.share_removal import drops_level, request_unshare
         if request.POST.get('revoke_person'):
             who = get_object_or_404(get_user_model(), pk=request.POST.get('revoke_person'))
-            removed = unshare_person(request.user, cible, who)
-            return JsonResponse({'ok': True, 'removed': removed,
+            report = request_unshare(request.user, cible, modele_element, persons=[who])
+            return JsonResponse({'ok': True, 'removed': report['withdrawn'], **report,
                                  'persons': etat(cible)['persons']})
+        everyone = request.POST.get('unshare_persons') == '1'      # « Retirer le partage »
+        if everyone or drops_level(cible, visibility, unite, projet):
+            report = request_unshare(request.user, cible, modele_element,
+                                     persons=None if everyone else [], level=True)
+            return JsonResponse({'ok': True, **report, 'etat': etat(cible)})
         if nature == 'lot':
             compte_rendu = partager_lot(request.user, cible, modele_element,
                                         visibility, unite, projet, consent=consent)
         else:
             compte_rendu = partager(request.user, cible, visibility, unite, projet, consent=consent)
-        # « Retirer le partage » de la page Partages : la portée ET les personnes.
-        if request.POST.get('unshare_persons') == '1':
-            for person in etat(cible)['persons']:
-                if person.get('transmitted'):     # transmis : seulement avec son accord (M2)
-                    continue
-                unshare_person(request.user, cible,
-                               get_user_model().objects.get(pk=person['user_id']))
     except ConsentRequired as refus:
         # 409 et le TEXTE à valider : la modale le montre au lieu d'un refus sec.
         return JsonResponse({'ok': False, 'consent_required': True, 'reason': str(refus),
@@ -2840,7 +2842,9 @@ def access_request_page(request, pk: int):
         # Une PROPOSITION de partage (2026-12-01) : son destinataire la tranche, son auteur la
         # voit en attente — personne d'autre.
         decider = grant.beneficiary_id == request.user.pk
-        removal = grant.level == getattr(ObjectGrant, 'LEVEL_REMOVE', 'remove')
+        # Un RETRAIT : pour tous (M2) ou d'un partage (`unshare`, le même soir) — même page, le
+        # gabarit dit lequel (`unshare`).
+        removal = grant.level in getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',))
         if removal and grant.state == ObjectGrant.STATE_REQUESTED:
             # Un retrait en ARBITRAGE (2026-12-23, marche M2) : un autre administrateur que son
             # auteur le tranche ; la personne concernée suit l'état.
@@ -2850,19 +2854,18 @@ def access_request_page(request, pk: int):
                 raise Http404
         elif not (decider or grant.granted_by_id == request.user.pk):
             raise Http404
-        from django.conf import settings
-
         from wama.accounts import limits
         from wama.common.services.share_removal import party_label
         from wama.common.services.sharing import _family_label
         return render(request, 'common/access_request.html', {
             'grant': grant, 'is_owner': decider, 'offer': True, 'removal': removal,
+            'unshare': grant.level == getattr(ObjectGrant, 'LEVEL_UNSHARE', 'unshare'),
             'party': party_label(grant, obj, request.user) if removal else '',
             'element_label': _label(obj) if obj is not None else '(élément supprimé)',
             'element_app': _family_label(obj) if obj is not None else '',
-            # Le délai d'une reprise (2026-12-23, `card_transfer.answer_deadlines`).
-            'answer_days': (limits.general_rule(limits.SHARE_ANSWER_DAYS)
-                            or settings.WAMA_SHARE_ANSWER_DAYS),
+            # Les délais d'une reprise et d'un retrait (2026-12-23, `card_transfer.answer_deadlines`).
+            'answer_days': limits.general_rule(limits.SHARE_ANSWER_DAYS),
+            'arbitration_days': limits.general_rule(limits.SHARE_ARBITRATION_DAYS),
             'volet': VOLET_AUCUN,
         })
     is_owner = obj is not None and getattr(obj, 'user_id', None) == request.user.pk
@@ -3164,11 +3167,12 @@ def api_promotion_request(request):
 @require_POST
 def api_catalogue_unshare(request):
     """POST `registry`, `pk` — « Retirer le partage » d'un élément de CATALOGUE depuis la page
-    « Partages » (skill de prompt, thème de charte…, `ROADMAP §29`) : il redevient privé, par le
-    service commun. La famille se lit au registre (`sharing.catalogue_owned_rows`) ; seule une
-    ligne de son auteur est trouvée, un pk étranger rend 404."""
+    « Partages » (skill de prompt, thème de charte…, `ROADMAP §29`) : il redevient privé quand le
+    niveau qui l'a reçu y consent (`share_removal.request_unshare`). La famille se lit au registre
+    (`sharing.catalogue_owned_rows`) ; seule une ligne de son auteur est trouvée, un pk étranger rend
+    404."""
     from wama.common.registries import family_rows
-    from wama.common.services.sharing import RefusDePartage, catalogue_owned_rows, share_scope
+    from wama.common.services.sharing import RefusDePartage, catalogue_owned_rows
     registry = next((r for r, _m in catalogue_owned_rows() if r.key == request.POST.get('registry')),
                     None)
     pk = request.POST.get('pk') or ''
@@ -3176,28 +3180,35 @@ def api_catalogue_unshare(request):
         if registry is not None and pk.isdigit() else None
     if row is None:
         return JsonResponse({'ok': False, 'reason': 'élément introuvable'}, status=404)
+    # Sur l'accord du niveau et des personnes qui l'ont reçu, comme une card (2026-12-23, décision de
+    # Fabien : « l'accord aussi pour Retirer le partage »).
+    from wama.common.services.share_removal import request_unshare
     try:
-        share_scope(request.user, row, 'private')
+        report = request_unshare(request.user, row, None, persons=None, level=True)
     except RefusDePartage as exc:
         return JsonResponse({'ok': False, 'reason': str(exc)}, status=400)
-    return JsonResponse({'ok': True})
+    return JsonResponse({'ok': True, **report})
 
 
 @login_required
 @require_POST
 def api_grant_revoke(request, pk: int):
-    """POST — le PROPRIÉTAIRE retire un droit accordé (E5 : effet immédiat, tâche en cours finie,
-    bénéficiaire prévenu)."""
+    """POST — le PROPRIÉTAIRE retire un droit : une proposition sans réponse aussitôt, un droit en
+    vigueur sur l'accord de qui l'a reçu (2026-12-23, `share_removal.request_unshare` ; E5 en était
+    l'effet immédiat). `done` : retiré à l'instant ; `requested` : la demande est partie."""
     from wama.common.models import ObjectGrant
-    from wama.common.services.access_requests import AccessRequestRefused, revoke
+    from wama.common.services.access_requests import AccessRequestRefused
+    from wama.common.services.share_removal import request_unshare_of_grant
+    from wama.common.services.sharing import RefusDePartage
     grant = ObjectGrant.objects.filter(pk=pk).first()
     if grant is None:
         return JsonResponse({'done': False, 'reason': 'droit introuvable'}, status=404)
     try:
-        revoke(request.user, grant)
-    except AccessRequestRefused as exc:
+        report = request_unshare_of_grant(request.user, grant)
+    except (AccessRequestRefused, RefusDePartage) as exc:
         return JsonResponse({'done': False, 'reason': str(exc)})
-    return JsonResponse({'done': True})
+    return JsonResponse({'done': bool(report['withdrawn']), 'requested': report['unshare_requested'],
+                         'message': report['message']})
 
 
 @login_required

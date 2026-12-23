@@ -7144,6 +7144,36 @@ def preregister_accounts(user, unit: str = '', usernames: list = None,
             'missing': report['missing'], **_accounts_page()}
 
 
+@tool_effect(WRITE, approval='Désigner un responsable')
+def set_account_managed_units(user, username: str, units: list = None) -> dict:
+    """
+    Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
+    and its sub-units without a manager of their own, the requests made to that level — taking over
+    an item whose owner lets it go, withdrawing a share — instead of an administrator. The list
+    replaces the previous one; an empty list removes them all. Reserved to administrators, as the
+    « Modifier » window of the accounts page.
+
+    Args:
+        username: the account.
+        units:    unit codes (as `list_directory_accounts` gives them), qualified or not.
+
+    Returns:
+        {"username", "managed_units": [codes], "page", "link"} or {"error"}
+    """
+    if refusal := _account_admin_refusal(user, "La désignation d'un responsable"):
+        return refusal
+    from django.contrib.auth import get_user_model
+    from wama.accounts.permissions import set_managed_units
+    account = get_user_model().objects.filter(username=username).first()
+    if account is None:
+        return {'error': f"Aucun compte « {username} »."}
+    try:
+        codes = set_managed_units(account, [str(u) for u in (units or [])])
+    except ValueError as exc:
+        return {'error': f"{exc}."}
+    return {'username': account.username, 'managed_units': codes, **_accounts_page()}
+
+
 @tool_effect(WRITE, approval=True)
 def activate_accounts(user, usernames: list, confirm: bool = False) -> dict:
     """
@@ -8488,10 +8518,11 @@ def list_my_shares(user) -> dict:
 
 
 @tool_effect(WRITE, approval='Partager un élément',
-             when=lambda args, user: bool(args.get('scope') or args.get('person')))
+             when=lambda args, user: bool(args.get('scope') or args.get('person')
+                                          or args.get('unshare')))
 def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
                batch: bool = False, copy_connected: bool = False, consent: bool = False,
-               remove_for_all: bool = False, confirm: bool = False) -> dict:
+               remove_for_all: bool = False, confirm: bool = False, unshare: str = '') -> dict:
     """
     SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
     scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
@@ -8510,6 +8541,12 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     or silence goes to an administrator. Nothing is deleted before every share agreed — what some
     keep stays with them. Say so, get the user's agreement, then call with confirm=true.
 
+    Taking a share BACK is asked too (« Retirer le partage », 2026-12-23): `unshare='all'` asks every
+    share, `unshare='<username>'` one person, and a `scope` that narrows the current one (back to
+    'private', or another unit or project) asks the level that received it. An offer not yet accepted
+    is withdrawn at once; a share in force stays until its holder agrees — the level through its
+    managers, else an administrator; a person's refusal goes to an administrator. Tell the user so.
+
     Args:
         app:            app id of the item (a domain key such as 'enhancer.audio' too).
         pk:             item id, or batch id with `batch=true`.
@@ -8521,10 +8558,13 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         consent:        the user validated the consent statement of an item that shows a person.
         remove_for_all: ask every share to consent to deleting the item (with confirm=true).
         confirm:        the user agreed to `remove_for_all`.
+        unshare:        take shares back: 'all', or the username of ONE person it is shared with.
 
     Returns:
         {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
         {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
+        {"app","id","batch","ok","withdrawn","unshare_requested","parties","message"} for `unshare`
+        or a narrowing `scope`;
         {"app","id","batch","ok", "libelle", "copying": files being copied, "persons"?} once shared;
         {"error", "consent_required"?, "statement"?} otherwise.
     """
@@ -8542,6 +8582,21 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         failure, payload = _page_view(user, 'common:api_partage', 'Retrait pour tous',
                                       args=[app, nature, pk], data={'remove_for_all': '1'})
         return failure or {**head, **(payload or {})}
+    if unshare:
+        # « Retirer le partage » (2026-12-23) : la même vue, une demande d'accord par partage en vigueur.
+        if unshare.strip().lower() == 'all':
+            data = {'visibility': 'private', 'unshare_persons': '1'}
+        else:
+            from wama.common.services.card_transfer import find_recipient
+            from wama.common.services.sharing import RefusDePartage
+            try:
+                who = find_recipient(unshare, user)
+            except RefusDePartage as exc:
+                return {'error': str(exc)}
+            data = {'revoke_person': str(who.pk)}
+        failure, payload = _page_view(user, 'common:api_partage', 'Retrait du partage',
+                                      args=[app, nature, pk], data=data)
+        return failure or {**head, **{k: v for k, v in (payload or {}).items() if k != 'etat'}}
     if not (scope or person):
         failure, payload = _page_view(user, 'common:api_partage', 'Partage', args=[app, nature, pk],
                                       method='get')
@@ -8893,6 +8948,8 @@ TOOL_REGISTRY = {
     'preregister_accounts':    preregister_accounts,
     'activate_accounts':       activate_accounts,
     'get_account_details':     get_account_details,
+    # Les responsables des unités (2026-12-23, marche M3 de `WAMA_COLLABORATION §4.8`).
+    'set_account_managed_units': set_account_managed_units,
     # Les limites d'un compte (2026-12-02, `accounts.limits`) : la sienne, ou celle qu'un
     # administrateur impose — garde dans le corps.
     'list_usage_limits':       list_usage_limits,
@@ -11468,6 +11525,9 @@ ROUTE_TOOLS = {
     'common:api_card_versions_compare': 'compare_item_versions',
     # « Partager… » of an item or a batch (2026-12-22) : the tool posts the modal's view.
     'common:api_partage': 'share_item',
+    # « retirer » ONE share from the shares page (2026-12-23) : both sides ask the recipient's consent
+    # through `share_removal.request_unshare` (`share_item(unshare=<person>)`).
+    'common:api_grant_revoke': 'share_item',
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
     'common:api_card_versions_switch': 'set_item_versions',     # both : `revisions.set_versions`
     'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`

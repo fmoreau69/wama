@@ -321,8 +321,16 @@ class PageAndCallersTest(_Accounts):
         self.assertEqual(404, self.client.post(unshare, {'visibility': 'private',
                                                          'unshare_persons': '1'}).status_code)
         self.client.force_login(self.author)
-        self.assertTrue(self.client.post(unshare, {'visibility': 'private',
-                                                   'unshare_persons': '1'}).json()['ok'])
+        answer = self.client.post(unshare, {'visibility': 'private', 'unshare_persons': '1'}).json()
+        self.assertTrue(answer['ok'] and answer['unshare_requested'])
+        # Since 2026-12-23 (Fabien : « l'accord aussi pour Retirer le partage ») the level consents
+        # first — its manager, or an administrator ; one answer speaks for it.
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer_any
+        asked = ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_UNSHARE, offered=True,
+                                           state=ObjectGrant.STATE_OFFERED).first()
+        self.assertEqual('public', PromptSkill.objects.get(pk=row.pk).visibility)
+        answer_any(asked.beneficiary, asked, True)
         self.assertEqual('private', PromptSkill.objects.get(pk=row.pk).visibility)
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(reverse('common:shares')), FRESH)

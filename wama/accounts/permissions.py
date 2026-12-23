@@ -520,6 +520,71 @@ def administrators() -> list:
             if is_admin_tier(u)]
 
 
+def unit_managers(unit) -> list:
+    """Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
+    (`UserProfile.managed_unit_codes`), sinon ceux de l'unité parente la plus proche : un laboratoire
+    répond pour une équipe qui n'a pas de responsable."""
+    from django.contrib.auth import get_user_model
+    for node in reversed(unit.ancestors(include_self=True)):
+        found = list(get_user_model().objects.filter(
+            is_active=True, profile__managed_unit_codes__contains=[node.qualified_code])
+            .order_by('username'))
+        if found:
+            return found
+    return []
+
+
+def set_managed_units(account, values) -> list:
+    """Pose les unités dont `account` est RESPONSABLE (marche M3) : `values`, des codes qualifiés ou
+    nus (`OrgUnit.resolve_qualified`). Rend les codes qualifiés posés ; lève `ValueError` sur une unité
+    inconnue, sans rien écrire. LE seul écrivain : la modale de la gestion des comptes
+    (`views.user_edit`) et l'outil de l'assistant (`tool_api.set_account_managed_units`)."""
+    from wama.common.models import OrgUnit
+    from .models import UserProfile
+    codes = []
+    for value in values or []:
+        unit = OrgUnit.resolve_qualified(str(value).strip())
+        if unit is None:
+            raise ValueError(f"unité inconnue : {value}")
+        if unit.qualified_code not in codes:
+            codes.append(unit.qualified_code)
+    profile, _created = UserProfile.objects.get_or_create(user=account)
+    profile.managed_unit_codes = codes
+    profile.save(update_fields=['managed_unit_codes'])
+    return codes
+
+
+def project_managers(project) -> list:
+    """Les responsables ACTIFS d'un projet : son responsable (`Project.lead`) et ses membres de rôle
+    `lead` (`ProjectMembership`) — ce que le projet porte déjà."""
+    people = ([project.lead] if project.lead_id else []) + [
+        m.user for m in project.memberships.filter(role='lead').select_related('user')]
+    seen, out = set(), []
+    for person in people:
+        if person.is_active and person.pk not in seen:
+            seen.add(person.pk)
+            out.append(person)
+    return out
+
+
+def level_managers(obj) -> tuple[list, bool]:
+    """Ceux qui répondent AU NOM DU NIVEAU auquel `obj` est partagé (marche M3, 2026-12-23) : ses
+    responsables — d'une unité (et, à défaut, de ses parentes), d'un projet —, sinon les
+    administrateurs (un partage public n'a pas d'autre responsable). Rend `(comptes, responsables)`,
+    le booléen vrai quand ce sont des responsables du niveau."""
+    from wama.common.models import OrgUnit, Project, ScopedVisibility, scope_ids
+    visibility = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE)
+    unit_id, project_id = scope_ids(obj)
+    managers = []
+    if visibility == ScopedVisibility.VIS_UNIT and unit_id:
+        unit = OrgUnit.objects.filter(pk=unit_id).first()
+        managers = unit_managers(unit) if unit is not None else []
+    elif visibility == ScopedVisibility.VIS_PROJECT and project_id:
+        project = Project.objects.filter(pk=project_id).first()
+        managers = project_managers(project) if project is not None else []
+    return (managers, True) if managers else (administrators(), False)
+
+
 def set_account_tier(user, tier: str):
     """Le SEUL écrivain du niveau d'un compte, drapeaux Django compris ; rend le niveau posé.
 

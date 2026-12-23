@@ -1,28 +1,40 @@
-"""Le RETRAIT POUR TOUS d'un élément partagé — marche M2 de `WAMA_COLLABORATION §4.8` (2026-12-23).
+"""Le RETRAIT d'un partage, ou d'un élément pour tous ceux qui l'ont reçu — marche M2 de
+`WAMA_COLLABORATION §4.8` (2026-12-23), et le retrait d'UN partage, sur accord lui aussi.
 
 Décisions de Fabien du 2026-12-23 : *supprimer, pour le propriétaire, ne retire que SON accès*
 (marche M1, `card_transfer` § « SE DESSAISIR ») ; retirer l'élément AUSSI chez ceux qui l'ont reçu
-est un geste EXPLICITE, une DEMANDE à laquelle chaque partage consent, pris séparément (jamais leur
-union) :
-  • un partage à un NIVEAU (portée unité, projet, public) consent par ses responsables — marche M3,
-    à construire —, d'ici là par un administrateur ; il parle pour les membres du niveau, y compris
-    ceux qui l'avaient reçu personnellement (« le niveau tient la priorité ») ;
+(« Supprimer pour tous… », niveau `remove`) est un geste EXPLICITE, une DEMANDE à laquelle chaque
+partage consent, pris séparément (jamais leur union). Le soir même : *« l'accord aussi pour Retirer le
+partage »* — retirer un partage en vigueur (le « retirer » d'une personne, « Retirer le partage », une
+portée qu'on resserre) est la même demande (niveau `unshare`) ; accordée, elle retire ce partage-là et
+l'élément reste à son propriétaire. Une proposition encore sans réponse se retire toujours aussitôt :
+rien n'était vu.
+  • un partage à un NIVEAU (portée unité, projet, public) consent par ses RESPONSABLES (marche M3,
+    `accounts.permissions.level_managers` : ceux de l'unité ou de sa parente la plus proche, le
+    responsable du projet), à défaut par un administrateur. Pour un retrait pour tous, il parle pour
+    les membres du niveau, y compris ceux qui l'avaient reçu personnellement (« le niveau tient la
+    priorité ») ; le retrait d'un partage ne retire que la portée. Le propriétaire qui est lui-même
+    responsable du niveau en est la voix : il n'a pas à se demander son propre accord ;
   • chaque personne hors du niveau consent elle-même.
 Un REFUS, ou le silence au-delà du délai (`share_answer_days`, relance à `share_reminder_days`), fait
 d'une demande à une personne un LITIGE : un administrateur tranche (« le retrait non consenti passe à
-un administrateur » ; jamais « le silence vaut accord », écarté par le concile). Le niveau qui refuse
-ou se tait garde l'élément.
+un administrateur » ; jamais « le silence vaut accord », écarté par le concile). L'arbitrage a son
+délai (`share_arbitration_days`, 30 jours, relance des administrateurs à `share_reminder_days`) : sans
+décision, le retrait est REFUSÉ et l'accès reste. Le niveau qui refuse ou se tait garde l'élément.
+Chaque réponse est dite à l'auteur de la demande, avec le NOM de qui a répondu ou tranché.
 
-Quand plus rien n'attend : retiré chez tous → l'élément est SUPPRIMÉ, par le geste de retrait de sa
-file (`batch_views.discard_entry`) ; gardé par certains → son propriétaire s'en DESSAISIT (M1), la
-reprise leur est proposée.
+Retrait pour tous, quand plus rien n'attend : retiré chez tous → l'élément est SUPPRIMÉ, par le geste
+de retrait de sa file (`batch_views.discard_entry`) ; gardé par certains → son propriétaire s'en
+DESSAISIT (M1), la reprise leur est proposée.
 
-La demande est une ligne `ObjectGrant` (niveau `remove`, `offered`, son auteur en `granted_by`) posée
-sur l'ENTRÉE de file, comme la cession de M1 : la même page, la même réponse
-(`access_requests.answer_offer`), la même cloche. Tant qu'elle attend, l'élément n'est plus dans la
-file de son propriétaire (`ObjectGrant.relinquished_ids`).
+La demande est une ligne `ObjectGrant` (`offered`, son auteur en `granted_by`) posée sur l'ENTRÉE
+visée, comme la cession de M1 : la même page, la même réponse (`access_requests.answer_offer`), la même
+cloche. Un retrait pour tous sort l'élément de la file de son propriétaire tant qu'il attend
+(`ObjectGrant.relinquished_ids`) ; le retrait d'un partage, non. `answered_at` d'une ligne passée en
+arbitrage date ce passage, d'où part le délai de l'arbitre.
 """
 import logging
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -30,14 +42,20 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 REQUEST_KIND, REMINDER_KIND = 'removal_requested', 'removal_reminder'
-ARBITRATION_KIND = 'removal_arbitration'
+ARBITRATION_KIND, ANSWERED_KIND = 'removal_arbitration', 'removal_answered'
 
 
-def _lines(obj):
-    """Les demandes de retrait posées sur `obj`, quel qu'en soit l'état."""
+def _remove():
+    from wama.common.models import ObjectGrant
+    return ObjectGrant.LEVEL_REMOVE
+
+
+def _lines(obj, level=None):
+    """Les demandes de retrait (`level` : `remove` par défaut) posées sur `obj`, quel qu'en soit
+    l'état."""
     from wama.common.models import ObjectGrant
     return ObjectGrant.objects.filter(object_type=obj._meta.label, object_id=obj.pk, offered=True,
-                                      level=ObjectGrant.LEVEL_REMOVE)
+                                      level=level or ObjectGrant.LEVEL_REMOVE)
 
 
 def _open(lines):
@@ -50,6 +68,43 @@ def removal_pending(obj) -> bool:
     return _open(_lines(obj)).exists()
 
 
+def unshare_pending(obj) -> list:
+    """Les demandes de retrait d'un PARTAGE de `obj` qui attendent encore (d'un partage ou d'un
+    arbitre)."""
+    from wama.common.models import ObjectGrant
+    return list(_open(_lines(obj, ObjectGrant.LEVEL_UNSHARE)).select_related('beneficiary'))
+
+
+def pending_state(entry) -> dict:
+    """Ce qui ATTEND sur `entry`, pour sa tuile de la page Partages (2026-12-23, Fabien : « page
+    Partages : élément en retrait ») : `{'label': phrase ou '', 'removal': un retrait pour tous
+    attend}` — un retrait pour tous (réponses reçues / attendues, arbitrage), un dessaisissement (M1,
+    reprise proposée à qui), un retrait de la portée demandé au niveau."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.card_transfer import _cession_lines
+    removal = list(_lines(entry))
+    if removal:
+        opened = [g for g in removal if g.state in (ObjectGrant.STATE_OFFERED,
+                                                    ObjectGrant.STATE_REQUESTED)]
+        if opened:
+            # Une ligne par personne sollicitée : un niveau compte pour UNE réponse.
+            parties = {(g.visibility or g.beneficiary_id) for g in removal}
+            waiting = {(g.visibility or g.beneficiary_id) for g in opened}
+            label = (f"Retrait pour tous en attente — {len(parties) - len(waiting)}/{len(parties)} "
+                     "réponse(s)")
+            if any(g.state == ObjectGrant.STATE_REQUESTED for g in opened):
+                label += " · en arbitrage"
+            return {'label': label, 'removal': True}
+    cession = _cession_lines(entry).filter(state=ObjectGrant.STATE_OFFERED).select_related(
+        'beneficiary').first()
+    if cession is not None:
+        return {'label': f"Vous vous en dessaisissez — reprise proposée à {_who(cession.beneficiary)}",
+                'removal': False}
+    if any(g.visibility for g in unshare_pending(entry)):
+        return {'label': "Retrait du partage au niveau demandé", 'removal': False}
+    return {'label': '', 'removal': False}
+
+
 def _objects(entry, element_model) -> list:
     """L'entrée et, pour un LOT, ses éléments — ce que le retrait touche ensemble."""
     from wama.common.utils.batch_common import batch_elements, batch_model_for
@@ -58,49 +113,133 @@ def _objects(entry, element_model) -> list:
     return [entry]
 
 
+def _scope_objects(entry, element_model) -> list:
+    """Ce qui porte la PORTÉE de `entry` : un lot et ses éléments, ou une card et son lot — les deux
+    écritures de `sharing.partager` / `partager_lot`."""
+    from wama.common.utils.batch_common import batch_of
+    objects = _objects(entry, element_model)
+    if len(objects) == 1:
+        lot = batch_of(entry)
+        if lot is not None:
+            objects.append(lot)
+    return objects
+
+
 def _element_model(grant):
     from wama.common.utils.preview_registry import PreviewRegistry
     return PreviewRegistry.get_model(grant.surface) if grant.surface else None
 
 
+def _level_voice(owner, entry) -> tuple[bool, list, bool]:
+    """Qui répond AU NOM DU NIVEAU de `entry` : `(le propriétaire en est la voix, à qui demander,
+    ce sont ses responsables)`. Un propriétaire responsable du niveau n'a pas à se demander son
+    accord ; un administrateur ne tranche jamais sa propre demande (`permissions.level_managers`)."""
+    from wama.accounts.permissions import level_managers
+    users, managers = level_managers(entry)
+    if managers and any(u.pk == owner.pk for u in users):
+        return True, [], True
+    return False, [u for u in users if u.pk != owner.pk], managers
+
+
+def _level_answerer(managers: bool) -> str:
+    return "ses responsables répondent" if managers else "un administrateur répond (le niveau n'a pas de responsable)"
+
+
 def _parties(owner, entry, objects) -> list:
-    """Les PARTAGES qui doivent consentir, chacun séparément : `[(portée ou '', [User, …])]` — le
-    niveau (ses administrateurs, l'auteur écarté) quand l'élément a une portée, puis chaque personne
-    que cette portée ne couvre pas, dans l'ordre de partage."""
-    from wama.accounts.permissions import administrators
+    """Les PARTAGES qui doivent consentir à un retrait pour tous, chacun séparément :
+    `[(portée ou '', [User, …], responsables)]` — le niveau quand l'élément a une portée (ses
+    responsables, à défaut les administrateurs ; vide si le propriétaire en est la voix), puis chaque
+    personne que cette portée ne couvre pas, dans l'ordre de partage."""
     from wama.common.models import ScopedVisibility
     from wama.common.services.card_transfer import _covered_by_level, _persons_in_force
     persons = _persons_in_force(objects, exclude=owner)
     scope = getattr(entry, 'visibility', ScopedVisibility.VIS_PRIVATE)
     parties = []
     if scope != ScopedVisibility.VIS_PRIVATE:
-        parties.append((scope, [u for u in administrators() if u.pk != owner.pk]))
+        speaks, users, managers = _level_voice(owner, entry)
+        parties.append((scope, None if speaks else users, managers))
         persons = [p for p in persons if not _covered_by_level(entry, p)]
-    return parties + [('', [p]) for p in persons]
+    return parties + [('', [p], False) for p in persons]
 
 
-def _days():
-    from django.conf import settings
-
+def _days(key=None):
     from wama.accounts import limits
-    return limits.general_rule(limits.SHARE_ANSWER_DAYS) or settings.WAMA_SHARE_ANSWER_DAYS
+    return limits.general_rule(key or limits.SHARE_ANSWER_DAYS)
 
 
-def _tell_arbiters(grant, obj, why: str) -> None:
+def _what(grant) -> str:
+    """Ce que demande la ligne, dans une phrase : « le retrait pour tous » ou « le retrait de son
+    partage »."""
+    return "le retrait pour tous" if grant.level == _remove() else "le retrait de son partage"
+
+
+def _who(user) -> str:
+    return (user.get_full_name() or user.username) if user is not None else '?'
+
+
+def _tell_arbiters(grant, obj, why: str, *, reminder: bool = False) -> int:
     """Un retrait non consenti passe à un administrateur : TOUS sont prévenus, sauf l'auteur de la
-    demande et la personne concernée — on ne tranche pas son propre litige."""
+    demande et la personne concernée — on ne tranche pas son propre litige. Rend combien."""
     from wama.accounts.permissions import administrators
     from wama.common.services.access_requests import _label, request_page_url
     from wama.common.services.sharing import _family_label, _tell_person
     excluded = {grant.granted_by_id, grant.beneficiary_id}
+    days = _days(_arbitration_key())
+    told = 0
     for admin in administrators():
         if admin.pk not in excluded:
             _tell_person(admin, ARBITRATION_KIND,
-                         f"Retrait de « {_label(obj)} » à trancher",
-                         f"{_family_label(obj)}. {getattr(grant.granted_by, 'username', '?')} en a "
-                         f"demandé le retrait pour tous ; une personne qui l'a reçu {why}. "
-                         "Accepter le lui retire ; refuser le lui laisse.",
+                         ("Rappel : " if reminder else "")
+                         + f"Retrait de « {_label(obj)} » à trancher",
+                         f"{_family_label(obj)}. {_who(grant.granted_by)} en a demandé "
+                         f"{_what(grant)} à {_who(grant.beneficiary)}, qui {why}. Accepter le lui "
+                         f"retire ; refuser le lui laisse. Sans décision sous {days} jours, le "
+                         "retrait est refusé.",
                          request_page_url(grant), obj)
+            told += 1
+    return told
+
+
+def _arbitration_key():
+    from wama.accounts import limits
+    return limits.SHARE_ARBITRATION_DAYS
+
+
+def _escalate(grant, obj, why: str) -> None:
+    """Une demande à une personne passe à l'ARBITRAGE : son passage est daté (`answered_at`), d'où
+    part le délai de l'arbitre, et les administrateurs sont prévenus."""
+    from wama.common.models import ObjectGrant
+    grant.state, grant.answered_at = ObjectGrant.STATE_REQUESTED, timezone.now()
+    grant.save(update_fields=['state', 'answered_at'])
+    _tell_arbiters(grant, obj, why)
+
+
+def _ask(user, entry, surface, level, persons, scope, request_text) -> list:
+    """Pose une demande (`level` : `remove` ou `unshare`) à chacun de `persons` — au nom du niveau
+    `scope`, ou en son nom propre — et les prévient. Rend les lignes."""
+    from wama.common.models import ObjectGrant, scope_ids
+    from wama.common.services.access_requests import request_page_url
+    from wama.common.services.sharing import _tell_person
+    unit_id, project_id = scope_ids(entry)
+    rows = []
+    for person in persons:
+        # Un compte désactivé ne peut répondre : sa demande va d'emblée à l'arbitrage.
+        waiting = scope or person.is_active
+        row = ObjectGrant.objects.create(
+            object_type=entry._meta.label, object_id=entry.pk, surface=surface,
+            beneficiary=person, level=level, offered=True,
+            state=ObjectGrant.STATE_OFFERED if waiting else ObjectGrant.STATE_REQUESTED,
+            answered_at=None if waiting else timezone.now(),
+            granted_by=user, visibility=scope,
+            scope_org_unit_id=unit_id if scope else None,
+            scope_project_id=project_id if scope else None)
+        if not waiting:
+            _tell_arbiters(row, entry, "a un compte désactivé")
+        else:
+            title, body = request_text
+            _tell_person(person, REQUEST_KIND, title, body, request_page_url(row), entry)
+        rows.append(row)
+    return rows
 
 
 def request_removal(user, entry, element_model) -> dict:
@@ -108,12 +247,11 @@ def request_removal(user, entry, element_model) -> dict:
     RETRAIT POUR TOUS : une demande par partage (`_parties`), chacun prévenu. Rend
     `{'removal_requested': True, 'parties', 'message'}` ; lève `RefusDePartage` en disant pourquoi
     rien n'est demandé. Une cession en attente (M1) est retirée : ce geste la remplace."""
-    from wama.common.models import ObjectGrant, owner_id_of, scope_ids
-    from wama.common.services.access_requests import (_label, request_page_url,
-                                                      withdraw_offers)
+    from wama.common.models import ObjectGrant, owner_id_of
+    from wama.common.services.access_requests import _label, withdraw_offers
     from wama.common.services.card_transfer import _cession_lines, _shared_now
     from wama.common.services.process_runs import OPEN_STATES
-    from wama.common.services.sharing import RefusDePartage, _family_label, _tell_person, scope_label
+    from wama.common.services.sharing import RefusDePartage, _family_label, scope_label
     from wama.common.utils.batch_common import batch_model_for, leave_batch
     from wama.common.utils.preview_registry import PreviewRegistry
     if owner_id_of(entry) is None or owner_id_of(entry) != getattr(user, 'pk', None):
@@ -127,53 +265,166 @@ def request_removal(user, entry, element_model) -> dict:
     if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
         raise RefusDePartage("traitement en cours : arrêtez-le d'abord")
     parties = _parties(user, entry, objects)
-    if any(scope and not users for scope, users in parties):
-        raise RefusDePartage("aucun administrateur ne peut répondre au nom du niveau qui l'a reçu")
+    if any(scope and users == [] for scope, users, _m in parties):
+        raise RefusDePartage("personne d'autre que vous ne peut répondre au nom du niveau qui l'a "
+                             "reçu (ni responsable, ni autre administrateur)")
     surface = PreviewRegistry.key_of(element_model) if element_model is not None else ''
-    unit_id, project_id = scope_ids(entry)
     label, family, days = _label(entry), _family_label(entry), _days()
     names = []
     with transaction.atomic():
         withdraw_offers(_cession_lines(entry))
         if element_model is not None and type(entry) is not batch_model_for(element_model):
             leave_batch(entry)                # une card d'un lot de plusieurs : elle seule part
-        for scope, users in parties:
+        for scope, users, managers in parties:
+            if scope and users is None:
+                # Le propriétaire est responsable du niveau : il en est la voix, son geste suffit.
+                _withdraw_level(entry, objects, user)
+                names.append(f"{scope_label(entry)} (vous en êtes responsable)")
+                continue
             names.append(scope_label(entry) if scope else users[0].username)
-            for person in users:
-                # Un compte désactivé ne peut répondre : sa demande va d'emblée à l'arbitrage.
-                waiting = scope or person.is_active
-                row = ObjectGrant.objects.create(
-                    object_type=entry._meta.label, object_id=entry.pk, surface=surface,
-                    beneficiary=person, level=ObjectGrant.LEVEL_REMOVE, offered=True,
-                    state=ObjectGrant.STATE_OFFERED if waiting else ObjectGrant.STATE_REQUESTED,
-                    granted_by=user, visibility=scope,
-                    scope_org_unit_id=unit_id if scope else None,
-                    scope_project_id=project_id if scope else None)
-                if not waiting:
-                    _tell_arbiters(row, entry, "a un compte désactivé")
-                elif scope:
-                    _tell_person(person, REQUEST_KIND,
-                                 f"{user.username} demande à retirer « {label} » du niveau",
-                                 f"{family}. Il est partagé à « {scope_label(entry)} » : un "
-                                 "administrateur répond au nom du niveau (ses responsables, quand ils "
-                                 "existeront). Accepter le retire à tout le niveau, membres qui "
-                                 "l'avaient reçu personnellement compris ; refuser le laisse au "
-                                 f"niveau. Sans réponse sous {days} jours, le niveau le garde.",
-                                 request_page_url(row), entry)
-                else:
-                    _tell_person(person, REQUEST_KIND,
-                                 f"{user.username} demande à retirer « {label} » pour tous",
-                                 f"{family}. Il vous est partagé, et ne vous sera retiré qu'avec "
-                                 "votre accord. Acceptez pour le retirer de chez vous ; refusez, et "
-                                 "un administrateur tranchera. Sans réponse sous "
-                                 f"{days} jours, la demande passe aussi à un administrateur.",
-                                 request_page_url(row), entry)
+            if scope:
+                text = (f"{_who(user)} demande à retirer « {label} » du niveau",
+                        f"{family}. Il est partagé à « {scope_label(entry)} » : "
+                        f"{_level_answerer(managers)} au nom du niveau. Accepter le retire à tout le "
+                        "niveau, membres qui l'avaient reçu personnellement compris ; refuser le "
+                        f"laisse au niveau. Sans réponse sous {days} jours, le niveau le garde.")
+            else:
+                text = (f"{_who(user)} demande à retirer « {label} » pour tous",
+                        f"{family}. Il vous est partagé, et ne vous sera retiré qu'avec votre "
+                        "accord. Acceptez pour le retirer de chez vous ; refusez, et un "
+                        f"administrateur tranchera. Sans réponse sous {days} jours, la demande "
+                        "passe aussi à un administrateur.")
+            _ask(user, entry, surface, ObjectGrant.LEVEL_REMOVE, users, scope, text)
     logger.info('[removal] %s#%s : %s demande le retrait pour tous (%s)', entry._meta.label,
                 entry.pk, user.username, ', '.join(names))
+    settle = not removal_pending(entry)
+    if settle:                                # seul le niveau, dont il est la voix, l'avait reçu
+        _settle(user, entry, element_model)
     return {'removal_requested': True, 'parties': names,
             'message': (f"Demande de retrait envoyée à {len(names)} partage(s). Il quitte votre "
                         "file ; il sera supprimé quand chacun aura consenti — sinon il restera chez "
-                        "ceux qui le gardent.")}
+                        "ceux qui le gardent.") if not settle else
+                       "Vous êtes responsable du niveau qui l'avait reçu : il est retiré pour tous."}
+
+
+def drops_level(entry, visibility, unit_id=None, project_id=None) -> bool:
+    """Poser la portée `visibility` sur `entry` RETIRE-t-il le partage de son niveau actuel ? Non
+    pour la même portée, pour public (qui couvre tout), ni pour une unité parente de l'actuelle (qui
+    la couvre) ; oui pour revenir au privé ou pour une autre portée — le niveau qui l'a reçu y
+    consent d'abord (2026-12-23)."""
+    from wama.common.models import OrgUnit, ScopedVisibility, scope_ids
+    current = getattr(entry, 'visibility', ScopedVisibility.VIS_PRIVATE)
+    visibility = visibility or ScopedVisibility.VIS_PRIVATE
+    if current == ScopedVisibility.VIS_PRIVATE or visibility == ScopedVisibility.VIS_PUBLIC:
+        return False
+    cur_unit, cur_project = scope_ids(entry)
+    if visibility != current:
+        return True
+    if visibility == ScopedVisibility.VIS_UNIT:
+        unit = OrgUnit.objects.filter(pk=cur_unit).first() if cur_unit else None
+        return not (unit is not None and str(unit_id or '').isdigit()
+                    and int(unit_id) in unit.self_and_ancestor_ids())
+    if visibility == ScopedVisibility.VIS_PROJECT:
+        return str(project_id or '') != str(cur_project or '')
+    return False
+
+
+def request_unshare(user, entry, element_model, *, persons=None, level=False) -> dict:
+    """Le propriétaire de `entry` (une card, ou un lot de `element_model`) RETIRE des partages
+    (2026-12-23, décision de Fabien : « l'accord aussi pour Retirer le partage ») : `persons` (des
+    comptes ; None = tous ceux qui l'ont reçu) et, avec `level`, sa portée. Une proposition encore
+    sans réponse se retire aussitôt ; un partage en vigueur reçoit une demande d'accord (niveau
+    `unshare`) ; le niveau dont le propriétaire est responsable se retire aussitôt. Rend
+    `{'withdrawn': n retirés aussitôt, 'unshare_requested': bool, 'parties': [noms], 'message'}` ;
+    lève `RefusDePartage` en disant pourquoi rien ne se fait."""
+    from django.db.models import Q
+    from wama.common.models import ObjectGrant, ScopedVisibility, owner_id_of
+    from wama.common.services.access_requests import _label, withdraw_offers
+    from wama.common.services.card_transfer import _persons_in_force
+    from wama.common.services.sharing import RefusDePartage, _family_label, scope_label
+    from wama.common.utils.preview_registry import PreviewRegistry
+    if owner_id_of(entry) is None or owner_id_of(entry) != getattr(user, 'pk', None):
+        raise RefusDePartage("seul le propriétaire retire un partage")
+    if removal_pending(entry):
+        raise RefusDePartage("son retrait pour tous attend déjà des réponses")
+    # Les droits d'une PERSONNE se lisent sur l'entrée (et les éléments d'un lot) : celui du lot d'une
+    # card part avec elle quand plus rien d'autre ne lui est partagé (`access_requests.revoke`). La
+    # PORTÉE, elle, se pose sur la card ET son lot.
+    objects = _objects(entry, element_model)
+    q = Q(pk__in=[])
+    for o in objects:
+        q |= Q(object_type=o._meta.label, object_id=o.pk)
+    if persons is None:
+        persons = _persons_in_force(objects, exclude=user)
+        offered = ObjectGrant.objects.filter(q, beneficiary__isnull=False,
+                                             state=ObjectGrant.STATE_OFFERED,
+                                             level__in=ObjectGrant.VISIBLE_LEVELS)
+    else:
+        offered = ObjectGrant.objects.filter(q, beneficiary__in=persons,
+                                             state=ObjectGrant.STATE_OFFERED,
+                                             level__in=ObjectGrant.VISIBLE_LEVELS)
+    surface = PreviewRegistry.key_of(element_model) if element_model is not None else ''
+    label, family, days = _label(entry), _family_label(entry), _days()
+    pending = unshare_pending(entry)
+    asked = {(g.beneficiary_id, bool(g.visibility)) for g in pending}
+    names, withdrawn = [], 0
+    with transaction.atomic():
+        withdrawn += withdraw_offers(offered)       # rien n'était vu : retirées aussitôt
+        scope = getattr(entry, 'visibility', ScopedVisibility.VIS_PRIVATE)
+        if level and scope != ScopedVisibility.VIS_PRIVATE and not any(v for _b, v in asked):
+            speaks, users, managers = _level_voice(user, entry)
+            if speaks:
+                _withdraw_scope(_scope_objects(entry, element_model), user)
+                withdrawn += 1
+                names.append(f"{scope_label(entry)} (vous en êtes responsable)")
+            elif not users:
+                raise RefusDePartage("personne d'autre que vous ne peut répondre au nom du niveau "
+                                     "qui l'a reçu (ni responsable, ni autre administrateur)")
+            else:
+                names.append(scope_label(entry))
+                _ask(user, entry, surface, ObjectGrant.LEVEL_UNSHARE, users, scope,
+                     (f"{_who(user)} demande à retirer « {label} » du partage au niveau",
+                      f"{family}. Il est partagé à « {scope_label(entry)} » : "
+                      f"{_level_answerer(managers)} au nom du niveau. Accepter retire ce partage "
+                      "(l'élément reste à son propriétaire, et à qui l'a reçu personnellement) ; "
+                      f"refuser le laisse au niveau. Sans réponse sous {days} jours, le niveau le "
+                      "garde."))
+        for person in persons:
+            if (person.pk, False) in asked or person.pk == user.pk:
+                continue
+            if not ObjectGrant.in_force().filter(q, beneficiary=person,
+                                                 level__in=ObjectGrant.VISIBLE_LEVELS).exists():
+                continue                            # rien en vigueur : la proposition est retirée
+            names.append(_who(person))
+            _ask(user, entry, surface, ObjectGrant.LEVEL_UNSHARE, [person], '',
+                 (f"{_who(user)} demande à vous retirer « {label} »",
+                  f"{family}. Il vous est partagé, et ne vous sera retiré qu'avec votre accord. "
+                  "Acceptez, et il vous est retiré ; refusez, et un administrateur tranchera. "
+                  f"Sans réponse sous {days} jours, la demande passe aussi à un administrateur."))
+    logger.info('[unshare] %s#%s : %s retire %s (aussitôt : %s)', entry._meta.label, entry.pk,
+                user.username, ', '.join(names) or '—', withdrawn)
+    requested = [n for n in names if not n.endswith('(vous en êtes responsable)')]
+    if requested:
+        message = (f"Demande de retrait envoyée à {', '.join(requested)} : le partage reste en place "
+                   "jusqu'à son accord.")
+    elif withdrawn:
+        message = "Partage retiré."
+    elif pending:
+        message = "Ce retrait attend déjà une réponse."
+    else:
+        message = "Rien à retirer."
+    return {'withdrawn': withdrawn, 'unshare_requested': bool(requested), 'parties': names,
+            'message': message}
+
+
+def request_unshare_of_grant(user, grant) -> dict:
+    """« Retirer » UN droit d'une personne (la page Partages, `api_grant_revoke`) : le même geste que
+    `request_unshare` sur l'élément qu'il vise."""
+    from wama.common.services.access_requests import AccessRequestRefused, target
+    obj = target(grant)
+    if obj is None or grant.beneficiary_id is None:
+        raise AccessRequestRefused("ce droit ne vise plus d'élément à retirer")
+    return request_unshare(user, obj, _element_model(grant), persons=[grant.beneficiary])
 
 
 def party_label(grant, obj, viewer) -> str:
@@ -190,7 +441,7 @@ def party_label(grant, obj, viewer) -> str:
         .exclude(granted_by__isnull=True).exists())
     if hidden:
         return "une personne qui l'a reçu"
-    return grant.beneficiary.get_full_name() or grant.beneficiary.username
+    return _who(grant.beneficiary)
 
 
 def request_removal_of_element(element) -> dict:
@@ -203,46 +454,89 @@ def request_removal_of_element(element) -> dict:
     return request_removal(owner, _entry_to_cede(element), type(element))
 
 
-def _withdraw_person(objects, person, *, by=None) -> None:
+def _withdraw_person(objects, person, owner, *, by=None, why='') -> None:
     """Retire à `person` ses droits de lecture sur `objects` et son rangement ; prévenue quand
-    c'est un arbitre qui a tranché (`by`), pas quand elle a consenti elle-même."""
+    c'est un arbitre qui a tranché (`by`, nommé), pas quand elle a consenti elle-même. Les lignes
+    que ses droits couvraient au lot ou à ses éléments partent avec eux (`access_requests.revoke`,
+    accord donné)."""
     from django.db.models import Q
     from wama.common.models import ObjectGrant, ReceivedEntry
-    from wama.common.services.access_requests import _label
+    from wama.common.services.access_requests import _label, revoke
     from wama.common.utils.notifications import notify_in_app
     q = Q(pk__in=[])
     for o in objects:
         q |= Q(object_type=o._meta.label, object_id=o.pk)
-    ObjectGrant.in_force().filter(q, beneficiary=person, level__in=ObjectGrant.VISIBLE_LEVELS).update(
-        state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
+    for line in ObjectGrant.in_force().filter(q, beneficiary=person,
+                                              level__in=ObjectGrant.VISIBLE_LEVELS):
+        line.refresh_from_db(fields=['state'])
+        if line.state == ObjectGrant.STATE_GRANTED:
+            revoke(owner, line, notify=False, consented=True)
     ReceivedEntry.objects.filter(q, recipient=person).delete()
     if by is not None and by.pk != person.pk:
         notify_in_app([person], 'access_revoked',
                       f"« {_label(objects[0])} » vous a été retiré",
-                      body=(f"Son propriétaire en avait demandé le retrait pour tous ; "
-                            f"{by.username}, administrateur, l'a tranché."), url='')
+                      body=(f"{_who(owner)} {why} ; {_who(by)}, administrateur, l'a tranché."),
+                      url='')
 
 
-def _withdraw_level(entry, objects, owner) -> None:
-    """Le NIVEAU consent : sa portée est retirée (l'élément redevient privé, lot et cards), et les
-    membres qu'il couvrait perdent aussi ce qu'ils avaient reçu personnellement — il parlait pour
-    eux. Lus AVANT de retirer la portée, qui les désigne."""
+def _withdraw_scope(objects, owner) -> None:
+    """La PORTÉE retirée : chacun de `objects` qui la porte redevient privé."""
     from wama.common.models import ScopedVisibility
-    from wama.common.services.card_transfer import _covered_by_level, _persons_in_force
     from wama.common.services.sharing import _porte_la_visibilite, _poser
-    covered = [p for p in _persons_in_force(objects, exclude=owner) if _covered_by_level(entry, p)]
-    for person in covered:
-        _withdraw_person(objects, person)
     for o in objects:
         if _porte_la_visibilite(o) and getattr(o, 'visibility', '') != ScopedVisibility.VIS_PRIVATE:
             _poser(o, ScopedVisibility.VIS_PRIVATE, None, None, owner)
+
+
+def _withdraw_level(entry, objects, owner) -> None:
+    """Le NIVEAU consent au retrait pour tous : sa portée est retirée (l'élément redevient privé, lot
+    et cards), et les membres qu'il couvrait perdent aussi ce qu'ils avaient reçu personnellement — il
+    parlait pour eux. Lus AVANT de retirer la portée, qui les désigne."""
+    from wama.common.services.card_transfer import _covered_by_level, _persons_in_force
+    covered = [p for p in _persons_in_force(objects, exclude=owner) if _covered_by_level(entry, p)]
+    for person in covered:
+        _withdraw_person(objects, person, owner)
+    _withdraw_scope(objects, owner)
+
+
+def _tell_requester(grant, obj, by, accept: bool, arbitrated: bool, kept: bool) -> None:
+    """Dire à l'auteur de la demande QUI a répondu, et ce qu'il en reste (2026-12-23, Fabien :
+    « donner l'information de qui partage, retire un partage, transfère la propriété »)."""
+    from wama.common.services.access_requests import _label
+    from wama.common.services.sharing import _family_label, instance_page
+    from wama.common.utils.notifications import notify_in_app
+    owner = grant.granted_by
+    if owner is None:
+        return
+    party = party_label(grant, obj, owner)
+    # Le libellé d'un NIVEAU commence une phrase ; un identifiant de personne garde sa casse.
+    if grant.visibility:
+        party = party[:1].upper() + party[1:]
+    what = "son retrait pour tous" if grant.level == _remove() else "le retrait de ce partage"
+    if arbitrated:
+        title = (f"{_who(by)}, administrateur, a {'accordé' if accept else 'refusé'} {what} "
+                 f"de « {_label(obj)} »")
+    elif accept:
+        title = f"{party} a accepté {what} de « {_label(obj)} »"
+    elif kept:
+        title = f"{party} garde « {_label(obj)} »"
+    else:
+        title = f"{party} a refusé {what} de « {_label(obj)} »"
+    if grant.visibility and not arbitrated:
+        title += f" — répondu par {_who(by)}" if by is not None else f" — sans réponse sous {_days()} jours"
+    body = f"{_family_label(obj)}. " + (
+        "Ce partage est retiré." if accept else
+        "Un administrateur tranchera." if not (kept or arbitrated) else "Le partage reste en place.")
+    notify_in_app([owner], ANSWERED_KIND, title, body=body,
+                  url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
 
 
 def answer_removal(user, grant, accept: bool) -> dict:
     """Répondre à une demande de retrait (`access_requests.answer_offer` l'y renvoie) : son
     DESTINATAIRE tant qu'elle est proposée, un ADMINISTRATEUR une fois en arbitrage. Accepter retire
     le partage qu'elle vise ; une personne qui refuse passe à l'arbitrage, un niveau qui refuse le
-    garde. Quand plus rien n'attend, l'élément se règle (`_settle`)."""
+    garde. L'auteur est prévenu de QUI a répondu. Un retrait pour tous, quand plus rien n'attend, se
+    règle (`_settle`)."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.access_requests import (AccessRequestRefused, close_request, target,
@@ -261,28 +555,36 @@ def answer_removal(user, grant, accept: bool) -> dict:
         if obj is None or owner is None or owner_id_of(obj) != owner.pk:
             raise AccessRequestRefused("l'élément n'est plus à retirer")
         element_model = _element_model(grant)
-        objects = _objects(obj, element_model)
+        for_all = grant.level == ObjectGrant.LEVEL_REMOVE
         level = bool(grant.visibility)
+        # Le retrait d'une PORTÉE se pose sur la card ET son lot ; tout le reste se lit sur l'entrée
+        # (`request_unshare`).
+        objects = (_scope_objects(obj, element_model) if level and not for_all
+                   else _objects(obj, element_model))
         arbitrated = grant.state == ObjectGrant.STATE_REQUESTED
+        why = "en avait demandé " + _what(grant)
         # `granted_by` reste l'AUTEUR de la demande (la file de son propriétaire la lit) : qui a
         # répondu se dit au journal et dans les notifications.
         if accept:
-            if level:
+            if level and for_all:
                 _withdraw_level(obj, objects, owner)
+            elif level:
+                _withdraw_scope(objects, owner)
             else:
-                _withdraw_person(objects, grant.beneficiary, by=user if arbitrated else None)
+                _withdraw_person(objects, grant.beneficiary, owner,
+                                 by=user if arbitrated else None, why=why)
             close_request(grant, owner, ObjectGrant.STATE_GRANTED)
         elif level or arbitrated:
             close_request(grant, owner, ObjectGrant.STATE_REFUSED)
         else:
-            grant.state = ObjectGrant.STATE_REQUESTED          # un LITIGE : un administrateur tranche
-            grant.save(update_fields=['state'])
-            _tell_arbiters(grant, obj, "a refusé")
-        if level:                                              # un administrateur a parlé pour le niveau
-            withdraw_offers(_lines(obj).filter(visibility=grant.visibility).exclude(pk=grant.pk))
-        settle = not removal_pending(obj)
-    logger.info('[removal] %s#%s : %s %s (%s)', obj._meta.label, obj.pk, user.username,
-                'accepte' if accept else 'refuse', 'niveau' if level else 'personne')
+            _escalate(grant, obj, "a refusé")                  # un LITIGE : un administrateur tranche
+        if level:                                              # un responsable a parlé pour le niveau
+            withdraw_offers(_lines(obj, grant.level).filter(visibility=grant.visibility)
+                            .exclude(pk=grant.pk))
+        settle = for_all and not removal_pending(obj)
+    _tell_requester(grant, obj, user, accept, arbitrated, kept=level and not accept)
+    logger.info('[removal] %s#%s : %s %s %s (%s)', obj._meta.label, obj.pk, user.username,
+                'accepte' if accept else 'refuse', grant.level, 'niveau' if level else 'personne')
     if settle:
         _settle(owner, obj, element_model)
     return {'state': grant.state}
@@ -318,25 +620,25 @@ def _settle(owner, entry, element_model) -> None:
 
 
 def removal_deadlines(now=None) -> dict:
-    """Le passage de nuit (`card_transfer.answer_deadlines`) : une demande de retrait sans réponse
-    est relancée une fois après `share_reminder_days` ; après `share_answer_days`, celle d'une
-    PERSONNE passe à l'arbitrage, celle d'un NIVEAU se clôt (le niveau garde l'élément). Rend les
-    comptes."""
-    from datetime import timedelta
-
-    from django.conf import settings
-
+    """Le passage de nuit (`card_transfer.answer_deadlines`), pour les deux demandes de retrait :
+    une demande sans réponse est relancée une fois après `share_reminder_days` ; après
+    `share_answer_days`, celle d'une PERSONNE passe à l'arbitrage, celle d'un NIVEAU se clôt (le
+    niveau garde le partage). Un ARBITRAGE sans décision relance les administrateurs une fois après
+    `share_reminder_days` et, après `share_arbitration_days`, le retrait est REFUSÉ : l'accès reste,
+    l'auteur et la personne sont prévenus. Rend les comptes."""
     from wama.accounts import limits
     from wama.common.models import Notification, ObjectGrant
     from wama.common.services.access_requests import (_label, close_request, request_page_url,
                                                       target, withdraw_offers)
     from wama.common.services.sharing import _tell_person
+    from wama.common.utils.notifications import notify_in_app
     now = now or timezone.now()
-    days = _days()
-    remind = limits.general_rule(limits.SHARE_REMINDER_DAYS) or settings.WAMA_SHARE_REMINDER_DAYS
-    done = {'removal_reminded': 0, 'removal_escalated': 0, 'removal_kept_by_level': 0}
+    days, arbitration = _days(), _days(limits.SHARE_ARBITRATION_DAYS)
+    remind = limits.general_rule(limits.SHARE_REMINDER_DAYS)
+    done = {'removal_reminded': 0, 'removal_escalated': 0, 'removal_kept_by_level': 0,
+            'arbitration_reminded': 0, 'arbitration_expired': 0}
     to_settle = {}
-    waiting = (ObjectGrant.objects.filter(offered=True, level=ObjectGrant.LEVEL_REMOVE,
+    waiting = (ObjectGrant.objects.filter(offered=True, level__in=ObjectGrant.REMOVAL_LEVELS,
                                           state=ObjectGrant.STATE_OFFERED)
                .select_related('beneficiary', 'granted_by').order_by('created_at'))
     for grant in waiting:
@@ -350,25 +652,51 @@ def removal_deadlines(now=None) -> dict:
             with transaction.atomic():
                 if grant.visibility:
                     close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
-                    withdraw_offers(_lines(obj).filter(visibility=grant.visibility))
+                    withdraw_offers(_lines(obj, grant.level).filter(visibility=grant.visibility))
                     done['removal_kept_by_level'] += 1
                 else:
-                    grant.state = ObjectGrant.STATE_REQUESTED
-                    grant.save(update_fields=['state'])
-                    _tell_arbiters(grant, obj, f"n'a pas répondu sous {days} jours")
+                    _escalate(grant, obj, f"n'a pas répondu sous {days} jours")
                     done['removal_escalated'] += 1
+            if grant.visibility:
+                _tell_requester(grant, obj, None, False, False, kept=True)
             to_settle[(obj._meta.label, obj.pk)] = (grant, obj)
         elif (now - grant.created_at >= timedelta(days=remind) and not Notification.objects.filter(
                 recipient=grant.beneficiary, kind=REMINDER_KIND, url=url).exists()):
             left = days - (now - grant.created_at).days
             _tell_person(grant.beneficiary, REMINDER_KIND,
                          f"Rappel : retirer « {_label(obj)} » ?",
-                         f"{getattr(grant.granted_by, 'username', '?')} en demande le retrait pour "
-                         f"tous. Sans réponse sous {left} jour(s), "
+                         f"{_who(grant.granted_by)} en demande {_what(grant)}. Sans réponse sous "
+                         f"{left} jour(s), "
                          + ("le niveau le garde." if grant.visibility
                             else "un administrateur tranchera."), url, obj)
             done['removal_reminded'] += 1
+    # Les ARBITRAGES : leur délai part de leur passage à l'arbitre (`answered_at`).
+    disputed = (ObjectGrant.objects.filter(offered=True, level__in=ObjectGrant.REMOVAL_LEVELS,
+                                           state=ObjectGrant.STATE_REQUESTED)
+                .select_related('beneficiary', 'granted_by').order_by('created_at'))
+    for grant in disputed:
+        obj, url = target(grant), request_page_url(grant)
+        if obj is None:
+            continue
+        since = grant.answered_at or grant.created_at
+        if now - since >= timedelta(days=arbitration):
+            close_request(grant, grant.granted_by, ObjectGrant.STATE_REFUSED)
+            title = (f"Retrait de « {_label(obj)} » refusé : aucun administrateur ne l'a tranché "
+                     f"sous {arbitration} jours")
+            notify_in_app([p for p in (grant.granted_by, grant.beneficiary) if p is not None],
+                          ANSWERED_KIND, title,
+                          body=(f"{_who(grant.beneficiary)} garde son accès ; le silence ne vaut "
+                                "jamais accord."), url='')
+            done['arbitration_expired'] += 1
+            if grant.level == ObjectGrant.LEVEL_REMOVE:
+                to_settle[(obj._meta.label, obj.pk)] = (grant, obj)
+        elif now - since >= timedelta(days=remind):
+            told = Notification.objects.filter(kind=ARBITRATION_KIND, url=url)
+            if not told.filter(title__startswith='Rappel').exists():
+                done['arbitration_reminded'] += bool(_tell_arbiters(
+                    grant, obj, "n'a pas consenti", reminder=True))
     for grant, obj in to_settle.values():
-        if not removal_pending(obj) and grant.granted_by is not None:
+        if (grant.level == ObjectGrant.LEVEL_REMOVE and not removal_pending(obj)
+                and grant.granted_by is not None):
             _settle(grant.granted_by, obj, _element_model(grant))
     return done
