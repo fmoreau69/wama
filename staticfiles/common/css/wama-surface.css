@@ -235,6 +235,16 @@
 /* Un onglet qui porte une COMPOSITION (2026-12-22) : elle prend toute la place sous la barre, et
    chacune de ses briques garde son nom — l'onglet les dit toutes. */
 .wama-brick-tabs > .grid-stack-item-content > .wama-brick-nest { flex: 1 1 0; }
+/* Une composition DÉCLARÉE, rendue sans moteur de grille (2026-12-23, `WamaLayout.composed`) — une card :
+   chaque part à la hauteur de son contenu, la page défile. Côte à côte, des parts trop étroites passent à
+   la ligne : c'est la largeur de la BRIQUE qui décide, au centre comme dans le volet. */
+.wama-brick-composition { min-width: 0; }
+.wama-brick-composition .wama-brick-nest.is-rows > *, .wama-brick-composition .wama-brick-nest.is-tabs > * { flex: 0 0 auto; }
+.wama-brick-composition .wama-brick-nest.is-columns { flex-wrap: wrap; }
+.wama-brick-composition .wama-brick-nest.is-columns > * { flex: var(--wama-nest-weight, 1) 1 min(100%, 14rem); }
+.wama-brick-composition .wama-brick-body { overflow: visible; }
+.wama-brick-composition .wama-brick-head { cursor: default; }
+.wama-brick-composition .wama-nest-grip, .wama-brick-composition .wama-brick-nest[hidden] { display: none; }
 .wama-brick-layout-tools { display: inline-flex; align-items: center; gap: .15rem; }
 .wama-brick-layout-tools:empty { display: none; }
 .wama-surface-page.is-frozen .wama-brick-layout-tools, .wama-centre-grid.is-frozen .wama-brick-layout-tools,

@@ -1051,7 +1051,7 @@
                     // Ses briques, celles qu'elle ne montre pas comprises (retirées, vides), sauf
                     // celle qu'on en tire : elle se retrouve par elles si la composition change
                     // avant le lâcher (une brique fille qu'on en sort, `nestFind`).
-                    ids: Array.prototype.map.call(n.querySelectorAll('.wama-brick-section'), function (o) {
+                    ids: ownAll(n, '.wama-brick-section').map(function (o) {
                         return o.dataset.slot;
                     }).filter(function (id) { return dropping.mine.indexOf(id) < 0; }),
                     rect: n.getBoundingClientRect(),
@@ -1069,7 +1069,7 @@
                     at = edge;
                     return near;
                 }
-                var found = [], group = item && item.querySelector('.wama-brick-tabbar:not(.is-member)');
+                var found = [], group = item && ownAll(item, '.wama-brick-tabbar:not(.is-member)')[0];
                 // Son bord est-il celui de son panneau (la bande extérieure de la ligne d'un épinglé) ?
                 out.outer[side] = !!ir && Math.abs(ir[side] - r[side]) <= 3;
                 for (var n = el.parentElement; n && !n.dataset.panel; n = n.parentElement) {
@@ -2048,6 +2048,180 @@
         bar.style.display = some ? '' : 'none';
         el.querySelectorAll(':scope > [data-tab-content], :scope > [data-nest-tab]').forEach(function (body) {
             body.classList.toggle('is-tab-hidden', (body.dataset.tabContent || body.dataset.nestTab) !== front);
+        });
+    }
+
+    // ── Le TITRE d'une brique, le même posé par un moteur ou dans une composition sans moteur (`composed`).
+    /** Un bouton de titre. */
+    function headButton(icon, title, fn) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-xs';
+        b.title = title;
+        b.setAttribute('aria-label', title);
+        b.innerHTML = '<i class="fas ' + icon + '"></i>';
+        b.addEventListener('click', function (e) { e.stopPropagation(); fn(b); });
+        return b;
+    }
+    /** La SECTION d'une brique : `{section, head, body}` — son titre et son corps. */
+    function brickSection(name) {
+        var out = { section: document.createElement('div'), head: document.createElement('div'),
+                    body: document.createElement('div') };
+        var title = document.createElement('span');
+        out.section.className = 'wama-brick-section';
+        out.head.className = 'wama-brick-head';
+        out.body.className = 'wama-brick-body';
+        title.className = 'wama-brick-title';
+        title.textContent = name;
+        out.head.appendChild(title);
+        out.section.appendChild(out.head);
+        out.section.appendChild(out.body);
+        return out;
+    }
+    /** Le TRIANGLE qui replie une brique, juste après son nom — « Monter » et « Descendre » ont les
+     *  chevrons. Pas devant lui : on y saisit la brique pour la glisser (`centre_layout`, 2026-12-23). */
+    function foldButton(head, fn) {
+        var btn = headButton('fa-caret-down', '', fn);
+        btn.classList.add('wama-brick-fold');
+        head.insertBefore(btn, head.firstChild.nextSibling);
+        return btn;
+    }
+    /** … et ce qu'il dit : `on`, la brique `name` est repliée. */
+    function paintFold(btn, name, on) {
+        btn.title = on ? 'Déplier' : 'Replier au titre';
+        btn.setAttribute('aria-label', btn.title + ' « ' + name + ' »');
+        btn.setAttribute('aria-expanded', on ? 'false' : 'true');
+        btn.firstElementChild.className = 'fas ' + (on ? 'fa-caret-right' : 'fa-caret-down');
+    }
+
+    /** Les onglets ouverts d'une composition : la tête de celui de chaque groupe, du plus extérieur au plus
+     *  intérieur. Pure. */
+    function openTabs(node) {
+        if (!node || node.brick !== undefined) return [];
+        return [].concat.apply(node.tabs ? [node.active] : [], node[nestDir(node)].map(openTabs));
+    }
+    /** `node` dont les onglets `ids` (de `openTabs`) sont ouverts : les groupes intérieurs d'abord, l'extérieur
+     *  a le dernier mot — ouvrir une brique ouvre tout ce qui la porte. Une brique partie s'oublie. Pure. */
+    function reopenTabs(node, ids) {
+        return (ids || []).slice().reverse().reduce(function (tree, id) {
+            var path = tree && nestPathOf(tree, [id]);
+            return path ? nestOpen(tree, path) : tree;
+        }, node);
+    }
+
+    /** Une composition DÉCLARÉE, rendue sans moteur de grille (2026-12-23, `WAMA_VOLETS §3-ter`, préalable de la
+     *  card universelle) : une brique faite de briques dont la page ne range pas les parts — une card dans une
+     *  file, le contenu d'une fenêtre. Le même arbre (`nests`), les mêmes titres, les mêmes onglets, le même
+     *  repli ; seule la hauteur diffère : celle du contenu, que rien ne borne — c'est la page qui défile. Côte
+     *  à côte, des parts trop étroites passent à la ligne, d'après la largeur de la brique.
+     *    spec.tree        l'arbre déclaré (`UIBrick.composition`) ; une feuille peut dire `collapsed` ;
+     *    spec.parts       `{id: {title, el | mount(body)}}` — `el`, un élément de la page, posé tout de suite ;
+     *                     `mount`, appelé la première fois que la part se montre (une file a mille cards) ;
+     *                     une part absente ne se pose pas ;
+     *    spec.state       ce que l'utilisateur avait choisi (`state()`) ;
+     *    spec.onState     appelé à chaque choix, avec ce qu'il y a à garder.
+     *  Rend `{el, collapse(ids), expand(ids), showTab(id), setShown(id, on), state(), reset(), bricks()}` ;
+     *  `state()` ne dit que ce qui s'écarte de la déclaration : `{collapsed: {id: bool}, active: [id]}`. */
+    function composed(host, spec) {
+        var parts = spec.parts || {}, recs = {}, hidden = {}, declared = {};
+        (function read(node) {
+            if (!node) return;
+            if (node.brick !== undefined) declared[node.brick] = { collapsed: node.collapsed };
+            else node[nestDir(node)].forEach(read);
+        })(spec.tree);
+        var home = nestRoot(spec.tree, function (id) { return !!parts[id]; });
+        var said = spec.state || {}, tree = reopenTabs(home, said.active);
+        var layout = { collapsed: Object.assign({}, said.collapsed) };
+        var fold = folds(layout, function (id) { return parts[id] && declared[id]; });
+        var root = document.createElement('div'), content = document.createElement('div');
+        root.className = 'wama-brick-composition';
+        root.appendChild(content);
+        function shown(id) { return !hidden[id]; }
+        function nameOf(id) { return parts[id].title || id; }
+        function sectionOf(id) {
+            var rec = recs[id] = brickSection(nameOf(id));
+            rec.section.dataset.part = id;
+            // Sa barre porte un outil : elle se montre aussi dans une page figée ; et elle n'est pas la
+            // poignée du panneau qui la contient.
+            rec.head.classList.add('has-tools', 'is-member');
+            rec.btn = foldButton(rec.head, function () { refold([id], !fold.has(id)); });
+            if (parts[id].el) rec.body.appendChild(parts[id].el);
+            rec.waits = !parts[id].el && !!parts[id].mount;
+            return rec.section;
+        }
+        function paint() {
+            if (!tree) return;
+            Object.keys(recs).forEach(function (id) {
+                var on = fold.has(id), rec = recs[id];
+                rec.section.hidden = !shown(id);
+                rec.section.classList.toggle('is-collapsed', on);
+                rec.section.classList.toggle('is-reduced', on);
+                paintFold(rec.btn, nameOf(id), on);
+            });
+            var closed = collapsedOf(tree, Object.keys(recs).filter(fold.has));
+            root.querySelectorAll('.wama-brick-nest').forEach(function (n) {
+                if (n.closest('.wama-brick-composition') !== root) return;       // une brique composée d'une part
+                var node = nestPartAt(tree, n.dataset.nestPath ? n.dataset.nestPath.split('.').map(Number) : []);
+                n.hidden = !nestIds(node).some(shown);
+                n.classList.toggle('is-reduced', closed.indexOf(n.dataset.nestPath) >= 0);
+                if (node.tabs) paintTabs(n, node, shown, function (ids) { return ids.filter(shown).map(nameOf).join(' + '); });
+            });
+            visibleIds(tree, shown).forEach(function (id) {
+                if (!recs[id].waits || fold.has(id)) return;
+                recs[id].waits = false;
+                parts[id].mount(recs[id].body);
+            });
+        }
+        function state() {
+            var active = openTabs(tree);
+            return { collapsed: Object.assign({}, layout.collapsed),
+                     active: JSON.stringify(active) === JSON.stringify(openTabs(home)) ? [] : active };
+        }
+        function chosen() {
+            paint();
+            if (spec.onState) spec.onState(state());
+            return true;
+        }
+        function refold(ids, on) { return fold.set([].concat(ids), on) && chosen(); }
+        function showTab(id) {
+            var next = reopenTabs(tree, [id]);
+            if (JSON.stringify(next) === JSON.stringify(tree)) return false;
+            tree = next;
+            return chosen();
+        }
+        if (tree && tree.brick !== undefined) content.appendChild(sectionOf(tree.brick));
+        else if (tree) {
+            fillNest(content, tree, sectionOf, function (bar) {
+                bar.addEventListener('click', function (ev) {
+                    var tab = ev.target.closest('.wama-brick-tab');
+                    if (tab) showTab(tab.dataset.tab);
+                });
+            });
+        }
+        host.appendChild(root);
+        paint();
+        return {
+            el: root,
+            collapse: function (ids) { return refold(ids, true); },
+            expand: function (ids) { return refold(ids, false); },
+            showTab: showTab,
+            /** Une part sans contenu se retire (une card sans sortie) ; ce n'est pas un choix à garder. */
+            setShown: function (id, on) { hidden[id] = !on; paint(); },
+            state: state,
+            reset: function () { fold.clear(); tree = home; return chosen(); },
+            bricks: function () {
+                return tree ? nestIds(tree).map(function (id) {
+                    return { id: id, title: nameOf(id), collapsed: fold.has(id), shown: shown(id) };
+                }) : [];
+            },
+        };
+    }
+    /** Les éléments `selector` de `el`, sans ceux d'une composition rendue DANS une brique (`composed`) : la
+     *  page range ses briques, pas ce que l'une contient. */
+    function ownAll(el, selector) {
+        return Array.prototype.filter.call(el.querySelectorAll(selector), function (n) {
+            var inner = n.closest('.wama-brick-composition');
+            return !inner || inner.contains(el);
         });
     }
 
@@ -3294,6 +3468,8 @@
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace,
         askOf: askOf, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
+        composed: composed, openTabs: openTabs, reopenTabs: reopenTabs, ownAll: ownAll,
+        headButton: headButton, brickSection: brickSection, foldButton: foldButton, paintFold: paintFold,
         arranging: arranging, folds: folds, widthIn: widthIn, freeColumns: freeColumns,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,

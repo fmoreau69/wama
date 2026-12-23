@@ -2252,6 +2252,143 @@ def _collapse_gestures(page, state, settle, press, drag, open_page, verdict):
             f"({kept.get('collapsed')}, { {k: (places[k], now.get(k)) for k in places if now.get(k) != places[k]} })")
 
 
+#: Une composition DÉCLARÉE, montée par `WamaLayout.composed` dans le corps d'une brique de la page (ou
+#: remontée, avec ce que l'utilisateur avait choisi) : cinq parts, dont une repliée au départ, un groupe
+#: d'onglets et deux côte à côte. `window.__composed` la tient, avec les montages et les choix entendus.
+_COMPOSED_MOUNT_JS = """([slot, state]) => {
+    const old = document.getElementById('composedWitness');
+    if (old) old.remove();
+    const host = document.createElement('div');
+    host.id = 'composedWitness';
+    window.WamaLayout.page().elementOf(slot).querySelector(`.wama-brick-section[data-slot="${slot}"] > .wama-brick-body`).prepend(host);
+    const heard = [], mounted = [];
+    const part = (title, px) => ({title, mount: body => {
+        mounted.push(title);
+        body.innerHTML = '<div style="height:' + px + 'px">' + title + '</div>'; }});
+    const card = window.WamaLayout.composed(host, {
+        tree: {rows: [{brick: 'entry', collapsed: true},
+                      {tabs: [{brick: 'inputs'}, {brick: 'preview'}]},
+                      {columns: [{brick: 'settings', size: 2}, {brick: 'actions'}, {brick: 'gone'}]}]},
+        parts: {entry: part('Entrée', 40), inputs: part("Éléments d'entrée", 60), preview: part('Prévisualisation', 150),
+                settings: part('Réglages', 80), actions: part('Actions', 50)},
+        state, onState: s => heard.push(s)});
+    window.__composed = {card, heard, mounted}; }"""
+
+#: Ce que la composition montre : chaque part (son titre, son corps, sa place), ses onglets, sa hauteur.
+_COMPOSED_LOOK_JS = """() => {
+    const host = document.getElementById('composedWitness'), parts = {};
+    host.querySelectorAll('[data-part]').forEach(s => {
+        const r = s.getBoundingClientRect(), tall = c => s.querySelector(':scope > ' + c).offsetHeight;
+        parts[s.dataset.part] = {head: tall('.wama-brick-head'), body: tall('.wama-brick-body'),
+                                 x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width)}; });
+    const bodies = [...host.querySelectorAll('.wama-brick-body')];
+    return {parts, tabs: [...host.querySelectorAll('.wama-brick-tab')].filter(t => t.offsetHeight).map(t => t.textContent),
+            open: [...host.querySelectorAll('.wama-brick-tab.is-active')].map(t => t.dataset.tab),
+            height: host.offsetHeight, scrolls: bodies.some(b => b.scrollHeight > b.clientHeight + 1 && b.offsetHeight),
+            mounted: window.__composed.mounted, heard: window.__composed.heard, state: window.__composed.card.state()}; }"""
+
+
+def _composed_brick_gestures(page, state, settle, press, drag, open_page, verdict):
+    """Une composition DÉCLARÉE, sans moteur de grille (2026-12-23, `WamaLayout.composed`, dernier préalable
+    de la card universelle) : les mêmes titres, onglets et triangles que la page, chaque part à la hauteur
+    de son contenu ; ce qui ne se montre pas ne se monte pas ; le choix se dit et se reprend ; côte à côte
+    ou l'une sous l'autre selon la LARGEUR de la brique ; et la page, qui range la brique qui la porte, ne
+    range pas ses parts. Montée dans une FILLE d'une composition de la page : le cas le plus imbriqué."""
+    a, b = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')][:2]
+    look = lambda: page.evaluate(_COMPOSED_LOOK_JS)                                          # noqa: E731
+    fold = lambda part: page.locator(f'#composedWitness [data-part="{part}"] .wama-brick-fold')   # noqa: E731
+    mount = lambda kept=None: page.evaluate(_COMPOSED_MOUNT_JS, [b, kept])                   # noqa: E731
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate("([a, b]) => window.WamaLayout.page().nest(b, a, 'bottom')", [a, b])
+    settle('une brique fille pour la porter')
+    mount()
+    settle('monter une composition déclarée')
+    was, p = look(), look()['parts']
+    verdict(p['entry']['body'] == 0 and p['entry']['head'] > 0 and p['inputs']['body'] == 60 and p['preview']['head'] == 0
+            and p['settings']['body'] >= 80 and p['actions']['body'] >= 50 and not was['scrolls']
+            and p['settings']['y'] == p['actions']['y'] and p['settings']['w'] > p['actions']['w']
+            and 'gone' not in p and was['tabs'] == ["Éléments d'entrée", 'Prévisualisation'],
+            f"une composition déclarée se rend telle quelle, chaque part à la hauteur de son contenu ({was})")
+    verdict(was['mounted'] == ["Éléments d'entrée", 'Réglages', 'Actions'] and was['heard'] == []
+            and was['state'] == {'collapsed': {}, 'active': []},
+            f"ce qui ne se montre pas ne se monte pas, et rien n'est à garder ({was['mounted']}, {was['state']})")
+
+    page.click('#composedWitness .wama-brick-tab[data-tab="preview"]')
+    fold('entry').click()
+    fold('settings').focus()
+    page.keyboard.press('Enter')
+    page.wait_for_timeout(200)
+    now, p = look(), look()['parts']
+    chosen = {'collapsed': {'entry': False, 'settings': True}, 'active': ['preview']}
+    verdict(p['preview']['body'] == 150 and p['inputs']['head'] == 0 and p['entry']['body'] == 40
+            and p['settings']['body'] == 0 and p['settings']['head'] > 0 and p['actions']['body'] >= 50
+            and now['mounted'].count('Prévisualisation') == 1 and now['heard'][-1:] == [chosen],
+            f"un onglet, un triangle à la souris, un autre au clavier : montrés, montés une fois, dits "
+            f"({now['mounted']}, {now['heard'][-1:]}, {p})")
+    mount(now['state'])
+    again = look()
+    verdict(again['parts'] == p and again['open'] == ['preview'] and again['state'] == chosen,
+            f"remontée avec ce qu'on avait choisi, elle est la même ({again['state']}, {again['open']})")
+    page.evaluate('() => window.__composed.card.reset()')
+    back = look()
+    verdict(back['open'] == ['inputs'] and back['parts']['entry']['body'] == 0 and back['parts']['settings']['body'] >= 80
+            and back['state'] == {'collapsed': {}, 'active': []},
+            f"rendue à sa déclaration ({back['state']}, {back['open']})")
+
+    page.evaluate("() => { document.getElementById('composedWitness').style.width = '260px'; }")
+    thin = look()['parts']
+    page.evaluate("() => { document.getElementById('composedWitness').style.width = ''; }")
+    verdict(thin['actions']['y'] > thin['settings']['y'] and thin['actions']['x'] == thin['settings']['x']
+            and min(thin['actions']['w'], thin['settings']['w']) >= 250,
+            f"étroite, les parts côte à côte passent l'une sous l'autre, à toute la largeur ({thin})")
+    page.evaluate("""() => { const c = window.__composed.card;
+        c.setShown('settings', false); c.setShown('actions', false); c.setShown('inputs', false); }""")
+    less = look()
+    verdict(less['tabs'] == ['Prévisualisation'] and less['open'] == ['preview'] and less['parts']['settings']['head'] == 0
+            and less['state'] == {'collapsed': {}, 'active': []},
+            f"une part sans contenu se retire, sans être un choix à garder ({less})")
+
+    # La PAGE range la brique qui la porte, jamais ses parts. Son panneau est refait APRÈS le montage :
+    # la grille relève les titres qui la tirent à ce moment-là (contre-épreuve du 2026-12-23).
+    mount()
+    page.evaluate("([a, b]) => { const lay = window.WamaLayout.page(); lay.unnest(b); lay.nest(b, a, 'bottom'); }", [a, b])
+    settle('refaire le panneau qui la porte')
+    before = page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.centre)')
+    page.evaluate("() => document.getElementById('composedWitness').scrollIntoView({block: 'center'})")
+    grabbed = []
+    for selector in ('[data-part="actions"] .wama-brick-title', '.wama-brick-tab[data-tab="inputs"]'):
+        box = page.locator(f'#composedWitness {selector}').first.bounding_box()
+        page.mouse.move(box['x'] + 6, box['y'] + box['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(box['x'] + 90, box['y'] + 130, steps=10)
+        grabbed.append(page.evaluate(_DROP_SHOWN_JS).get('dropping'))
+        page.mouse.up()
+    tab = page.locator('#composedWitness .wama-brick-tab[data-tab="preview"]').bounding_box()
+    other = next(k for k, v in state()['panels'].items() if k not in (a, b) and not v['fixed'])
+    aimed = drag(other, (tab['x'] + tab['width'] / 2, tab['y'] + tab['height'] / 2))
+    settle('viser un onglet de la composition déclarée')
+    seen = page.evaluate("([k, b]) => window.WamaLayout.bricksOf(window.WamaLayout.page().describe().zones.centre).filter(i => i === k || i === b)",
+                         [other, b])
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    settle('défaire')
+    verdict(not any(grabbed) and 'Prévisualisation' not in aimed.get('chip', '') and 'Imbriquer' in aimed.get('chip', '')
+            and sorted(seen) == sorted([other, b]),
+            f"la page ne prend ni ne vise ses parts, mais la brique qui la porte ({grabbed}, {aimed}, {seen}, {before})")
+    page.click('#wamaLayoutToggle')                                    # figer
+    settle('figer, une composition déclarée')
+    frozen = look()
+    page.click('#composedWitness .wama-brick-tab[data-tab="preview"]')
+    fold('actions').click()
+    read = look()
+    page.click('#wamaLayoutToggle')
+    settle('rouvrir')
+    verdict(all(frozen['parts'][k]['head'] > 0 for k in ('entry', 'inputs', 'settings', 'actions'))
+            and read['open'] == ['preview'] and read['parts']['actions']['body'] == 0,
+            f"page figée, ses titres, ses onglets et ses triangles restent ({frozen['parts']}, {read['state']})")
+    page.evaluate("() => document.getElementById('composedWitness').remove()")
+
+
 def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_nests`, dans l'ordre ; un geste impossible est un verdict
     rouge. Les panneaux se pilotent par leurs BOUTONS et le menu commun — ce que fait la main."""
@@ -2722,6 +2859,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
         _inner_tab_gestures(page, state, settle, press, drag, open_page, verdict)
         _collapse_gestures(page, state, settle, press, drag, open_page, verdict)
+        _composed_brick_gestures(page, state, settle, press, drag, open_page, verdict)
         _interface_gestures(page, state, settle, press, drag, open_page, verdict)
         _part_gestures(page, surface, state, settle, open_page, verdict)
         _keyboard_gestures(page, state, settle, open_page, verdict)

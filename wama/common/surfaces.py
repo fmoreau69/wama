@@ -656,6 +656,12 @@ class UIBrick:
     #: `contained` les parcourent en profondeur, sans doublon ni cycle. Ce que la composée en tire :
     #: leurs raccourcis (`keys_of`) ; leurs scripts (à venir, étape 2 de la zone temporelle).
     contains: tuple = ()
+    #: … et COMMENT elle les range, quand elle ne les dessine pas elle-même (2026-12-23, `WAMA_VOLETS
+    #: §3-ter`, préalable de la card universelle) : l'arbre des briques composées de la disposition
+    #: (`{'rows'|'columns'|'tabs': [part, …]}`, une part `{'brick': clé, 'size'?}`), rendu sans moteur de
+    #: grille par `WamaLayout.composed`. Une feuille peut naître repliée à son titre (`'collapsed': True`).
+    #: Les mêmes clés que `contains`, dans le même ordre (`register_brick` le vérifie).
+    composition: dict = field(default_factory=dict, hash=False, compare=False)
     #: Le PRÉRÉGLAGE de touches que la composée donne à une brique qu'elle contient, `{brique:
     #: {action: [touches]}}` — la forme du préréglage d'une page (`KEYS_OPTION`) : la visionneuse
     #: garde un saut sur ←/→ pendant la lecture. Le réglage d'un compte passe encore par-dessus.
@@ -778,7 +784,7 @@ class UIBrick:
                 'mount': self.mount, 'declarations': list(self.declarations),
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
                 'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
-                'contains': list(self.contains),
+                'contains': list(self.contains), 'composition': self.composition,
                 'removable': self.removable, 'movable': self.movable, 'height': self.height,
                 # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
                 'shortcuts': [s.to_dict() for s in keys_of(self)]}
@@ -1856,9 +1862,31 @@ SURFACE_SCRIPT = 'common/js/surfaces/wama-surface.js'
 SURFACES: dict = {}
 
 
+def _composition_ids(node) -> list:
+    """Les briques d'une composition DÉCLARÉE (`UIBrick.composition`), dans l'ordre. Une déclaration se
+    refuse là où une disposition gardée se répare : une clé inconnue y est une faute de frappe."""
+    if not isinstance(node, dict):
+        raise ValueError('composition illisible')
+    inner = next((d for d in NEST_DIRECTIONS if d in node), '')
+    unknown = set(node) - ({inner, 'size', 'active'} if inner == 'tabs' else {inner, 'size'} if inner
+                           else {'brick', 'size', 'collapsed'})
+    if unknown or not isinstance(node.get('collapsed', False), bool) \
+            or not (isinstance(node[inner], list) if inner else isinstance(node.get('brick'), str)):
+        raise ValueError(f'composition illisible : {sorted(unknown) or node}')
+    return [i for part in node[inner] for i in _composition_ids(part)] if inner else [node['brick']]
+
+
 def register_brick(brick: UIBrick) -> UIBrick:
     if brick.height not in BRICK_HEIGHTS:
         raise ValueError(f"brique {brick.key} : hauteur « {brick.height} » — une de {BRICK_HEIGHTS}")
+    if brick.composition:
+        try:
+            arranged = _composition_ids(brick.composition)
+            _clean_nest_node(brick.composition, set(arranged), set())
+        except ValueError as problem:
+            raise ValueError(f"brique {brick.key} : {problem}")
+        if arranged != list(brick.contains):
+            raise ValueError(f"brique {brick.key} : elle contient {list(brick.contains)} et range {arranged}")
     BRICKS[brick.key] = brick
     return brick
 

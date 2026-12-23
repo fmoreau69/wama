@@ -3606,8 +3606,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **Restes de la marche 4** :
     - ✅ **4.2b** la NATURE d'une brique composée — livrée le 2026-12-23, bloc « La hauteur par
       nature DANS une composition » plus bas ;
-    - ⏳ la composée par DÉCLARATION (`UIBrick.contains` : `item_preview`, `media_viewer`) reste à part
-      — une seule brique composée est la cible, la forme gardée est prête à la recevoir ;
+    - 🔄 la composée par DÉCLARATION (`UIBrick.contains` : `item_preview`, `media_viewer`) : son rendu
+      existe depuis le 2026-12-23 (`UIBrick.composition`, « Une composition DÉCLARÉE » plus bas), ces
+      deux-là dessinent encore le leur ;
     - ⏳ **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
@@ -3880,6 +3881,29 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       (chaque page), `tests_codegen_agreement` (l'emplacement généré) ; au navigateur,
       `common.surface_stack` (`_collapse_gestures`, douze verdicts). Aucune page ne déclare encore
       `collapsed` : rien ne change à l'ouverture, figée.
+    - ✅ **Une composition DÉCLARÉE se rend sans moteur de grille** (2026-12-23 ; dernier des trois
+      préalables de la card universelle) — `WamaLayout.composed(host, {tree, parts, state, onState})` :
+      une brique faite de briques dont la page ne range pas les parts (une card dans une file, le contenu
+      d'une fenêtre) :
+      - **le même arbre, les mêmes titres, onglets et triangles** que la page, par les mêmes fonctions
+        (`fillNest`, `paintTabs`, `folds`, et `brickSection`, `headButton`, `foldButton`, `paintFold`,
+        sorties de la grille pour servir aux deux) ;
+      - **la hauteur est celle du contenu**, jamais bornée : la page défile, pas la card. Côte à côte, des
+        parts trop étroites passent l'une sous l'autre, d'après la largeur de la BRIQUE — au centre comme
+        dans le volet, aucune zone n'est nommée ;
+      - **déclaré** : `UIBrick.composition`, l'arbre du format gardé (`nests`), une feuille pouvant naître
+        repliée (`collapsed`). `register_brick` le refuse s'il ne range pas exactement `contains` ;
+      - **gardé par l'appelant** : `state()` ne dit que ce qui s'écarte de la déclaration
+        (`{collapsed, active}`), `onState` à chaque choix ; une part retirée faute de contenu
+        (`setShown`) n'en est pas un ;
+      - ce qui ne se montre pas ne se MONTE pas (repliée, onglet fermé) : une file a mille cards ;
+      - la page range la brique qui la porte, jamais ses parts (`ownAll`, `is-member`).
+      Aucune brique ne déclare encore de `composition` : rien ne change à l'écran. Pour la session de la
+      card : seules `item_preview` et `media_viewer` portent `contains` (le transport), aucune card ne le
+      porte encore ; le repli de la card d'entrée est un `collapse` de Bootstrap (`wama-new-item-card.js`), qui s'ouvre aussi au
+      focus et au survol d'un fichier — à reprendre, pas à doubler.
+      Gardes : `BrickCompositionTest`, `LayoutInterfaceTest` ; au navigateur, `common.surface_stack`
+      (`_composed_brick_gestures`, neuf verdicts), montée dans une brique FILLE de la page témoin.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
       - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
     - ✅ **Du volet vers le centre, les mêmes gestes** (2026-12-23 ; relevé le 2026-12-22) : une brique du

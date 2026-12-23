@@ -206,21 +206,10 @@
             content.className = 'grid-stack-item-content';
             el.appendChild(content);
             var def = opts.defOf ? opts.defOf(slot) || {} : {};
-            var section = document.createElement('div');
-            section.className = 'wama-brick-section';
-            section.dataset.slot = slot.id;
-            var head = document.createElement('div');
-            head.className = 'wama-brick-head';
-            var title = document.createElement('span');
-            title.className = 'wama-brick-title';
-            title.textContent = opts.titleOf ? opts.titleOf(slot, def) : (def.title || slot.id);
-            head.appendChild(title);
-            var body = document.createElement('div');
-            body.className = 'wama-brick-body';
-            section.appendChild(head);
-            section.appendChild(body);
-            content.appendChild(section);
-            var rec = { slot: slot, def: def, el: el, section: section, head: head, body: body,
+            var made = Layout.brickSection(opts.titleOf ? opts.titleOf(slot, def) : (def.title || slot.id));
+            made.section.dataset.slot = slot.id;
+            content.appendChild(made.section);
+            var rec = { slot: slot, def: def, el: el, section: made.section, head: made.head, body: made.body,
                         brick: {}, zone: zone, place: placeIn(zone, place) };
             frames[slot.id] = rec;
             watchBand(el);
@@ -415,10 +404,7 @@
         function paintFoldBtn(rec, on) {
             var btn = rec.foldBtn, id = rec.slot.id;
             if (!btn) return;
-            btn.title = on ? 'Déplier' : 'Replier au titre';
-            btn.setAttribute('aria-label', btn.title + ' « ' + titleOf(id) + ' »');
-            btn.setAttribute('aria-expanded', on ? 'false' : 'true');
-            btn.firstElementChild.className = 'fas ' + (on ? 'fa-caret-right' : 'fa-caret-down');
+            Layout.paintFold(btn, titleOf(id), on);
             btn.classList.toggle('is-optional', !on && !folds.declares(id));
         }
         /** Les briques `ids` viennent de se replier ou de se déplier : leurs panneaux suivent, et ça se garde. */
@@ -501,7 +487,7 @@
                     return asks[id];
                 },
                 px: function (rows) { return rows * CELL_HEIGHT - chrome; },
-                bar: Array.prototype.reduce.call(shell ? shell.querySelectorAll('.wama-brick-tabbar.is-member') : [],
+                bar: Array.prototype.reduce.call(shell ? Layout.ownAll(shell, '.wama-brick-tabbar.is-member') : [],
                                                  function (most, bar) { return Math.max(most, bar.offsetHeight); }, 0),
                 limit: dockFrame.clientHeight || global.innerHeight,
             };
@@ -653,7 +639,7 @@
                 var shell = shells[panelOf(key)], folded = {};
                 if (!shell) return;
                 Layout.collapsedOf(layout.nests[key], Object.keys(reduced)).forEach(function (path) { folded[path] = true; });
-                shell.querySelectorAll('.wama-brick-nest').forEach(function (n) {
+                Layout.ownAll(shell, '.wama-brick-nest').forEach(function (n) {
                     // (Un groupe d'onglets porte plusieurs compositions : chacune les siennes.)
                     var tab = n.closest('[data-tab-content]');
                     if (tab && tab.dataset.tabContent !== key) return;
@@ -841,7 +827,7 @@
             if (!el) return;
             if (layout.tabs[key]) Layout.paintTabs(el.querySelector('.grid-stack-item-content'), nesting.whole(key), isShown, namesOf);
             contentsOf(key).forEach(function (head) {
-                if (layout.nests[head]) nestEl(head).querySelectorAll('.wama-brick-nest.is-tabs').forEach(function (n) {
+                if (layout.nests[head]) Layout.ownAll(nestEl(head), '.wama-brick-nest.is-tabs').forEach(function (n) {
                     var path = n.dataset.nestPath.split('.').map(Number);
                     Layout.paintTabs(n, Layout.nestPartAt(layout.nests[head], path), isShown, namesOf);
                 });
@@ -881,7 +867,7 @@
             var shell = shells[panelOf(id)], mine = JSON.stringify(mineOf(id)), tab = pulled.as === 'tab';
             // Un groupe d'onglets se tire par sa barre, une brique par son titre.
             var el = shell && Array.prototype.filter.call(
-                shell.querySelectorAll(tab ? '.wama-brick-tab' : '.wama-brick-tabbar.is-member'),
+                Layout.ownAll(shell, tab ? '.wama-brick-tab' : '.wama-brick-tabbar.is-member'),
                 function (n) { return (tab ? n.dataset.tabIds : n.dataset.nestIds) === mine; })[0];
             var one = !tab && !el && mineOf(id).filter(isShown)[0];
             if (one) el = frames[one].head;
@@ -1253,24 +1239,15 @@
         /** Un bouton de titre. `pulls` : il se TIRE aussi (le geste commun lit l'appui, qu'il laisse donc
          *  passer ; la grille, elle, ne part jamais d'un bouton). */
         function toolButton(icon, title, fn, pulls) {
-            var b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'btn btn-xs';
-            b.title = title;
-            b.setAttribute('aria-label', title);
-            b.innerHTML = '<i class="fas ' + icon + '"></i>';
+            var b = Layout.headButton(icon, title, function () { if (!pulls || !justPulled) fn(b); });
             if (!pulls) b.addEventListener('mousedown', function (e) { e.stopPropagation(); });
-            b.addEventListener('click', function (e) { e.stopPropagation(); if (!pulls || !justPulled) fn(b); });
             return b;
         }
         function layoutTools(rec) {
-            // Le chevron, juste après le nom — un TRIANGLE : « Monter » et « Descendre » ont les chevrons. Pas
-            // devant lui : on y saisit la brique pour la glisser (`centre_layout`, 2026-12-23).
-            rec.foldBtn = toolButton('fa-caret-down', '', function () {
+            rec.foldBtn = Layout.foldButton(rec.head, function () {
                 arranging[folds.has(rec.slot.id) ? 'expand' : 'collapse'](rec.slot.id);
             });
-            rec.foldBtn.classList.add('wama-brick-fold');
-            rec.head.insertBefore(rec.foldBtn, rec.head.firstChild.nextSibling);
+            rec.foldBtn.addEventListener('mousedown', function (e) { e.stopPropagation(); });
             paintFoldBtn(rec, folds.has(rec.slot.id));
             var box = document.createElement('span');
             box.className = 'wama-brick-layout-tools';
@@ -1600,7 +1577,7 @@
                 if ((other === key && !part) || hiddenPlaces[other] || el.hidden
                     || !shownOf(other) || el.classList.contains('ui-draggable-dragging')
                     || !lets(other, 'superpose')) return;
-                el.querySelectorAll('.wama-brick-tabbar').forEach(function (bar) {
+                Layout.ownAll(el, '.wama-brick-tabbar').forEach(function (bar) {
                     var into = bar.dataset.nestIds ? JSON.parse(bar.dataset.nestIds).filter(stays) : null;
                     Array.prototype.forEach.call(bar.children, function (tab, index) {
                         var ids = JSON.parse(tab.dataset.tabIds);

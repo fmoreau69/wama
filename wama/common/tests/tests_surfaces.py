@@ -2581,6 +2581,21 @@ class LayoutInterfaceTest(SimpleTestCase):
                       'width = Math.max(width, node.w * node.grid.cellWidth() - el.clientWidth + width);'):
             self.assertIn(shown, layout)
 
+    def test_the_open_tabs_of_a_composition_are_said_and_taken_back(self):
+        """2026-12-23 (`WamaLayout.composed`) : a declared composition keeps the head of each open tab, outermost
+        first ; taken back, the outermost group has the last word, and a brick gone since is forgotten."""
+        out = self._call(self._v8(), '''(function () {
+            var L = window.WamaLayout;
+            var tree = L.nestRoot({rows: [{brick: 'a'}, {tabs: [{brick: 'b'},
+                {rows: [{brick: 'c'}, {tabs: [{brick: 'd'}, {brick: 'e'}]}]}]}]});
+            var deep = L.reopenTabs(tree, ['e']), front = L.reopenTabs(tree, ['b', 'e']);
+            return {home: L.openTabs(tree), deep: L.openTabs(deep), front: L.openTabs(front),
+                    round: JSON.stringify(L.reopenTabs(tree, L.openTabs(front))) === JSON.stringify(front),
+                    gone: L.openTabs(L.reopenTabs(tree, ['gone'])), alone: L.openTabs({brick: 'a'}), none: L.openTabs(null)};
+        })()''')
+        self.assertEqual({'home': ['b', 'd'], 'deep': ['c', 'e'], 'front': ['b', 'e'], 'round': True,
+                          'gone': ['b', 'd'], 'alone': [], 'none': []}, out)
+
     def test_a_folded_brick_asks_its_title_only_and_its_sisters_take_the_room(self):
         """FOLDED BY CHOICE (2026-12-23, `WamaLayout.folds`) — in a composition too, by the same
         chevron : it asks its title, whatever its nature ; a height set by hand WAITS for it, and
@@ -7928,6 +7943,34 @@ class BrickCompositionTest(SimpleTestCase):
                 self.assertNotIn(key, brick.contained())
                 self.assertEqual(sorted(brick.contained()), sorted(set(brick.contained())))
                 self.assertEqual(list(brick.contains), brick.to_dict()['contains'])
+
+    def test_a_declared_composition_arranges_exactly_the_bricks_it_contains(self):
+        """2026-12-23 (prerequisite of the universal card) : HOW a composed brick arranges what it
+        contains is declared with the tree of the kept compositions, and refused at registration when it
+        says anything else than `contains` — a declaration is not repaired like a kept layout."""
+        from unittest import mock
+
+        from wama.common.surfaces import BRICKS, UIBrick, nest_ids, register_brick
+        for key, brick in self._bricks().items():
+            with self.subTest(brick=key):
+                self.assertEqual(list(brick.contains) if brick.composition else [],
+                                 nest_ids(brick.composition) if brick.composition else [])
+        tree = {'rows': [{'brick': 'entry', 'collapsed': True},
+                         {'tabs': [{'brick': 'inputs'}, {'brick': 'preview'}], 'active': 'preview'},
+                         {'columns': [{'brick': 'settings', 'size': 2}, {'brick': 'actions'}]}]}
+        parts = ('entry', 'inputs', 'preview', 'settings', 'actions')
+
+        def card(contains=parts, composition=tree):
+            return UIBrick(key='card', name='card', description='', contains=contains, composition=composition)
+        with mock.patch.dict(BRICKS):
+            self.assertEqual(tree, register_brick(card()).to_dict()['composition'])
+            for wrong in (card(contains=parts[::-1]), card(contains=parts[:-1]),
+                          card(composition={'rows': [{'brick': 'entry', 'folded': True}]}, contains=('entry',)),
+                          card(composition={'rows': [{'brick': 'entry', 'collapsed': 'yes'}]}, contains=('entry',)),
+                          card(composition={'rows': [], 'columns': []}, contains=()),
+                          card(composition={'rows': [{'brick': 'entry'}, {'brick': 'entry'}]}, contains=('entry', 'entry'))):
+                with self.subTest(wrong=wrong.composition, contains=wrong.contains), self.assertRaises(ValueError):
+                    register_brick(wrong)
 
     def test_the_walk_is_ordered_deep_without_duplicate_nor_cycle(self):
         from unittest import mock
