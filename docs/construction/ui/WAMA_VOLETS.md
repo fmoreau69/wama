@@ -3358,6 +3358,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     marche 2 : la règle proposée (la composée prend la nature de ses briques — toutes `content` : la
     somme ; une `fill` : elle remplit ; sinon `scroll` ; un seul seuil, celui du premier contenant borné)
     est ACCEPTÉE pour la brique composée, à la marche 4. On ne retouche pas l'ancienne pile.
+    → *Précisé le 2026-12-23 : « une `fill` : elle remplit » vaut dans un contenant BORNÉ (une rangée
+    épinglée, une hauteur réglée). Au centre et au volet, qui défilent d'un seul tenant, il n'y a rien à
+    remplir : la composition grandit (« QUI DÉFILE », marche 4).*
   - **2. Des rangées plus fines**, comme la largeur (« il faut affiner comme on a fait pour la largeur »)
     — la rangée de 46 px laisse jusqu'à 45 px vides sous une brique qui suit son contenu (bloc
     « Relu le 2026-12-21 » ci-dessus). Dernier livrable de la marche 2.
@@ -3607,6 +3610,22 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       — une seule brique composée est la cible, la forme gardée est prête à la recevoir ;
     - ⏳ **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES ;
       **4.6** le principe LEGO dans la vision ;
+    - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
+      page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
+      composée, il faut qu'elle défile ») — une seule règle, sans rien à écrire par app : **le
+      défilement appartient à la brique mère RACINE** (la zone centrale, chaque volet), la seule que la
+      fenêtre borne, entre l'en-tête et le pied, qui ne défilent jamais. Une composition posée DEDANS
+      grandit avec ses briques ; un contenu ne défile en lui-même que sous une hauteur CHOISIE (réglée
+      à la main, déclarée par la page, une rangée épinglée). « La mère ne défile jamais », écrit plus
+      bas, vaut donc pour une composition dans la page, pas pour la racine. Mesuré sur `composer.score`
+      (fenêtre de 1 000 px) : tel quel, le cadre du centre défile (910 px visibles sur 1 771) ; tout le
+      centre en UNE brique composée, lui seul encore (910 sur 1 736).
+      **Un trou trouvé en écrivant la garde, comblé le jour même** : une composition qui contient une
+      brique `fill` (une scène, une image) gardait sa hauteur, et le contenu long de ses SŒURS défilait
+      en elles. Une `fill` y demande désormais la hauteur choisie pour elle, sinon sa taille utile
+      (`askOf`), la composition grandit comme les autres (`nestFollows`), et avec assez de place chacune
+      a d'abord son contenu entier (`sharesOf`). Garde : le geste « tout le centre en une brique
+      composée » de `common.surface_stack`, sur la surface témoin, aucune app nommée ;
     - ⏳ le moteur dockview (maquette en attente) lit `nests` mais n'en dessine pas l'arbre : une
       brique composée y devient un groupe à onglets (`wama-dock-layout.js:352-354`, comme la pile
       avant elle) ;
@@ -3742,15 +3761,16 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       ✅ **Décidé par Fabien le 2026-12-23** (« ce qu'on peut faire sur des briques UI hors
       composition, on peut aussi le faire dans une composition ») et livré le jour même : retailler deux
       SŒURS par leur frontière, tirer d'un bloc une sous-composition INTÉRIEURE (bloc suivant).
-      ⏳ Un chemin au CLAVIER pour superposer, insérer et replacer un onglet : proposition demandée par
-      Fabien, écrite plus bas, décision attendue. ⏳ Non vérifié à l'écran : le titre d'un groupe d'onglets
-      réduit à une bande verticale (`is-narrow`).
+      ✅ Un chemin au CLAVIER pour les mêmes gestes : livré le 2026-12-23, plus bas.
+      ⏳ Non vérifié à l'écran : le titre d'un groupe d'onglets réduit à une bande verticale
+      (`is-narrow`).
     - ✅ **La hauteur par nature DANS une composition (4.2b), et les mêmes gestes dedans que dehors**
       — livré le 2026-12-23 :
-      - **la règle** (`natureOf`, `nestNature`, `nestAsk`, `sharesOf` de `wama-layout.js`, pures) : une
-        composition toute `content` prend la hauteur de ses briques ; bornée, elle sert d'abord les
+      - **la règle** (`natureOf`, `askOf`, `nestAsk`, `sharesOf` de `wama-layout.js`, pures) : une
+        composition prend la hauteur de ses briques (d'abord les seules toutes `content` ; toutes, une
+        `fill` comprise, depuis « QUI DÉFILE » plus haut) ; bornée, elle sert d'abord les
         contenus courts, entiers, et seul le contenu long défile, EN LUI-MÊME ; côte à côte, la rangée
-        a la hauteur du plus long. La mère ne défile jamais. Le minimum d'une brique tient compte de la
+        a la hauteur du plus long. Dans la page, la mère ne défile jamais. Le minimum d'une brique tient compte de la
         hauteur réelle de son titre (`reduces(…, head)`) ;
       - **la frontière de deux sœurs se tire** (`dragBorders`, `resizePart`) : l'une sous l'autre, la
         brique du dessus prend la hauteur tirée, gardée par compte (`h` d'une part, en rangées,
@@ -3765,13 +3785,32 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       `panel_layout` 25/25, `centre_layout` 53/53, `brick_keys` 7/7 ; contre-épreuves toutes rouges, six
       en processus et six dans la page. ⚠ `panel_fit` a rougi UNE fois sur `reader.text` (hauteurs
       instables), verte aux deux passages suivants, même code : cause non établie.
-    - ⏳ **Proposition pour le CLAVIER** (demandée par Fabien le 2026-12-23, pas écrite) — aucun
-      raccourci de page de plus : chaque titre, disposition modifiable, reçoit un bouton « Placer… »
-      atteint par Tab. Entrée le prend ; tant qu'il est pris, une COUCHE du clavier commun
-      (`layer`, comme les menus) donne : flèches = passer d'une cible à la suivante (les mêmes que la
-      souris : à gauche, à droite, au-dessus, en dessous, dedans, sur le titre, entre deux), la
-      pastille les nomme ; Entrée = poser ; Échap = annuler. Un onglet se prend de même. Les touches
-      déjà réglées ne changent pas, puisque la couche ne vit que le temps du geste.
+    - ✅ **PLACER AU CLAVIER** (proposition acceptée par Fabien, livrée le 2026-12-23) — aucun raccourci
+      de page de plus : disposition modifiable, chaque titre porte un bouton « Placer au clavier »
+      atteint par Tab. Entrée prend la brique ; quand le titre porte plusieurs choses, un menu demande
+      laquelle (la brique, son bloc, l'onglet, le panneau entier). Les flèches sautent d'une cible à la
+      suivante, la pastille les nomme ; Entrée pose, Échap annule, comme le focus parti ailleurs.
+      - **aucune seconde grammaire** : une cible est un point de l'écran que le lâcher commun a nommé
+        (`dropTarget`), et une flèche y mène le MÊME glisser (`place`, `aims`, `aimOn` de
+        `wama-layout.js`). La souris et le clavier prennent une part par les deux mêmes fonctions
+        (`pullTab`, `pullPart`) ;
+      - **la règle d'une flèche** (`nextAim`, pure) : la cible la plus proche de ce côté, un écart de
+        travers comptant double ; haut et bas restent dans leur colonne (le centre, un volet) et la font
+        défiler quand il ne reste rien à l'écran ; gauche et droite en changent. Mesuré : toutes les
+        cibles à l'écran sont atteignables depuis chaque titre (21 à 35 selon la disposition) ;
+      - **une COUCHE du clavier commun** (`layout_placing` au registre) tient seule les frappes le temps du
+        geste : aucune touche de page ni de compte ne change ;
+      - un onglet se prend par le titre de sa brique de tête quand il est ouvert, pas par la barre
+        d'onglets (un bouton dans un onglet n'est pas un HTML valide) ;
+      - les outils d'un titre, refaits après chaque geste, rendent le focus à celui qui l'avait
+        (`syncLayoutTools`) : une flèche « Monter » se presse deux fois de suite.
+      Prouvé, avec « QUI DÉFILE » : `LayoutInterfaceTest` 21, `SurfaceLayoutTest` 24 ; au navigateur
+      `common.surface_stack` **71/71** (huit gestes neufs), `surface_palette` 25/25 (un neuf : une brique
+      `fill` ajoutée demande la hauteur qu'elle aurait seule), `surface_layout` 10/10, `panel_fit` 8/8,
+      `panel_layout` 25/25, `centre_layout` 52/52, `brick_keys` 7/7 ; contre-épreuves toutes rouges,
+      quatre en processus et onze dans la page. ⚠ `centre_layout` saute « la recherche filtre la file »
+      quand la file du compte témoin est vide (le cas ce jour-là, d'où 52 et non 53) : le geste n'est
+      alors pas joué, et le scénario ne le dit pas.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
       - les noms d'avant (`stacking`, `restacked`, `openStackMenu`, `.wama-brick-stack-shell`,
         `check_surface_stack`) : une passe `/renommage-api` (accord de Fabien) ; les outils de

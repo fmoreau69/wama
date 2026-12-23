@@ -561,7 +561,7 @@
      *    resized()               les bords ont changé de taille.
      *  Rend `{frame, regions, apply, release, releaseAll, docked(key), places(), forget(key),
      *  pin(docked), resize(key, cases), menu(key, btn), allowed(edge), said(edge), margins, startDrop,
-     *  moveDrop, endDrop, dragIn, dropping}`. */
+     *  moveDrop, endDrop, dragIn, dragPanel, place, dropping}`. */
     function edges(host) {
         var layout = host.layout;
         var choices = EDGE_CHOICES.filter(function (c) {
@@ -858,6 +858,8 @@
         dropHint.className = 'wama-dock-hint';
         var dropChip = document.createElement('div');
         dropChip.className = 'wama-dock-chip';
+        dropChip.tabIndex = -1;                             // elle prend le focus d'un placement au clavier
+        dropChip.setAttribute('role', 'status');            // ce que fera le lâcher se dit aussi
         frame.appendChild(dropHint);
         frame.appendChild(dropChip);
         var dropping = null;                // {key, fromDock, target, led}
@@ -995,7 +997,7 @@
                     var dim = isSide(side) ? r.width : r.height, levels = levelsOf(s, side, dist);
                     var at = levelAt(d[side], dim, levels.length);
                     if (at < 0) return;
-                    var band = Math.min(dim / 2, Math.max(NEST_BORDER * dim, LEVEL_STRIP * levels.length));
+                    var band = borderBand(dim, levels.length);
                     if (!best || d[side] / band < best.ratio) best = { side: side, level: levels[at], ratio: d[side] / band };
                 });
                 var lv = best && best.level;
@@ -1131,11 +1133,19 @@
         }
         function startDrop(key, fromDock, size) {
             if (layout.frozen || !key) return;
-            dropping = { key: key, fromDock: fromDock, target: null, titles: host.titles(key),
-                         size: size || host.placeOf(key), home: host.homeOf ? host.homeOf(key) : null,
+            dropping = { key: key, fromDock: fromDock, target: null, size: size || host.placeOf(key),
                          pins: !host.mayPin || host.mayPin(key),
-                         mine: host.mineOf ? host.mineOf(key) : [key],
-                         sections: host.sections ? host.sections(key) : [], places: {}, seams: [], rooms: {} };
+                         mine: host.mineOf ? host.mineOf(key) : [key], places: {}, rooms: {} };
+            readTargets();
+            frame.classList.add('is-dropping');
+        }
+        /** Ce que le geste peut viser, là où c'est à l'écran : au début du geste — et de nouveau quand la
+         *  page a défilé sous un placement au clavier (`place`). */
+        function readTargets() {
+            var key = dropping.key;
+            dropping.titles = host.titles(key);
+            dropping.home = host.homeOf ? host.homeOf(key) : null;
+            dropping.sections = host.sections ? host.sections(key) : [];
             // Les briques mères qui partagent un bord avec chaque section (2026-12-22).
             dropping.sections.forEach(function (s) {
                 s.levels = s.el ? nestLevels(s.el, s.rect, dropping.sections) : {};
@@ -1145,10 +1155,17 @@
             dropping.titles.concat(dropping.sections).forEach(function (t) {
                 if (!dropping.places[t.key]) dropping.places[t.key] = host.placeOf(t.key);
             });
-            frame.classList.add('is-dropping');
             // Les frontières jointes, d'après les places du DÉBUT (`own` : la place du panneau glissé,
-            // ou celle qu'aura la brique de la palette — `dragIn` les relit).
-            if (host.seams) dropping.seams = host.seams(key, dropping.size) || [];
+            // ou celle qu'aura la brique de la palette).
+            dropping.seams = (host.seams && host.seams(key, dropping.size)) || [];
+        }
+        /** Dans le vide de la page, la CASE visée : pour tout ce que le moteur ne mène pas lui-même.
+         *  (Sur une colonne, il n'y a pas de case : un panneau épinglé reprend sa place.) */
+        function cellUnder(x, y) {
+            if (!(dropping.fromDock || dropping.led) || !dropping.size || !host.wide()) return null;
+            var t = host.cellAt(x, y, dropping.size);
+            if (t && dropping.fromDock) t.said = 'Remettre dans la page, ici';
+            return t;
         }
         function moveDrop(x, y) {
             if (!dropping) return;
@@ -1163,13 +1180,7 @@
             } else {
                 dropping.lock = null;
             }
-            // Dans le vide de la page, la CASE visée : pour tout ce que le moteur ne mène pas lui-même.
-            // (Sur une colonne, il n'y a pas de case : un panneau épinglé reprend sa place.)
-            if (!t && (dropping.fromDock || dropping.led) && dropping.size && host.wide()) {
-                t = host.cellAt(x, y, dropping.size);
-                if (t && dropping.fromDock) t.said = 'Remettre dans la page, ici';
-            }
-            dropping.target = t;
+            dropping.target = t || cellUnder(x, y);
             showDrop(x, y);
         }
         function cancelDrop() { dropping = null; frame.classList.remove('is-dropping'); }
@@ -1236,6 +1247,158 @@
                 cancel: cancelDrop,
             };
         }
+        /** Le glisser d'un PANNEAU entier, de la page ou épinglé, que son appelant mène — au même contrat
+         *  que `dragIn`. Sans cible, il reste où il est. */
+        function dragPanel(key) {
+            if (layout.frozen || !host.wide()) return null;
+            startDrop(key, !!Docks.edgeOf(layout.docked, key));
+            if (!dropping) return null;
+            dropping.label = host.labelOf(key);
+            dropping.led = true;
+            return {
+                move: moveDrop,
+                end: function () {
+                    var d = dropping;
+                    cancelDrop();
+                    if (!d || !d.target || d.target.kind === 'stay') return false;
+                    settleDrop(d);
+                    return true;
+                },
+                cancel: cancelDrop,
+            };
+        }
+
+        // ── PLACER AU CLAVIER (proposition acceptée par Fabien le 2026-12-23) : le bouton « Placer… »
+        // d'un titre prend ce que son titre tirerait ; une flèche saute à la cible la plus proche de ce
+        // côté, Entrée pose, Échap annule. Aucune seconde grammaire : une cible est un POINT de l'écran
+        // que `dropTarget` a nommé, et sauter, c'est y mener le même glisser (`moveDrop`). Le temps du
+        // geste, une COUCHE du clavier commun a seule les frappes : aucune touche de la page ne change.
+        var PLACING_KEYS = {
+            'ArrowLeft': 'aim_left', 'ArrowRight': 'aim_right', 'ArrowUp': 'aim_up', 'ArrowDown': 'aim_down',
+            'Enter': 'place', 'Escape': 'cancel',
+        };
+        var AIM = { aim_left: 'left', aim_right: 'right', aim_up: 'top', aim_down: 'bottom' };
+        var AIM_STEP = 8;                   // px : le pas du relevé des bandes d'un bord
+        var AIM_GAP = 14;                   // px : hors d'un panneau, dans le vide qui le borde
+        var placing = null;                 // {drag, x, y, column, near, done}
+        /** La colonne du point `x` : le volet de gauche, le centre ou le volet de droite. */
+        function columnOf(x) {
+            var f = frame.getBoundingClientRect();
+            return x < f.left ? -1 : x > f.right ? 1 : 0;
+        }
+        /** Les cibles à l'écran : `[{x, y, near, edge, column}]`, une par lâcher possible — au milieu des
+         *  points qui y mènent ; `near`, le panneau où elle est ; `edge`, un bord de la page. */
+        function aims() {
+            var f = frame.getBoundingClientRect(), found = {}, key = dropping.key;
+            function probe(x, y, near, empty) {
+                if (y < f.top || y > f.bottom) return;
+                var t = dropTarget(x, y, key) || (empty ? cellUnder(x, y) : null);
+                if (!t || t.kind === 'stay' || t.kind === 'edge') return;
+                var r = t.rect, id = [t.kind, t.said].concat(r ? [r.left, r.top, r.width, r.height].map(Math.round) : []).join('|');
+                (found[id] = found[id] || []).push({ x: x, y: y, near: near });
+            }
+            dropping.titles.forEach(function (t) {
+                [0.25, 0.75].forEach(function (part) {
+                    probe(t.rect.left + part * t.rect.width, t.rect.top + t.rect.height / 2, t.key);
+                });
+            });
+            dropping.sections.forEach(function (s) {
+                var r = s.rect, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                probe(cx, cy, s.key);
+                EDGES.forEach(function (side) {
+                    var dim = isSide(side) ? r.width : r.height;
+                    for (var d = AIM_STEP / 2; d < dim / 2; d += AIM_STEP) {
+                        probe(side === 'left' ? r.left + d : side === 'right' ? r.right - d : cx,
+                              side === 'top' ? r.top + d : side === 'bottom' ? r.bottom - d : cy, s.key);
+                    }
+                });
+            });
+            dropping.seams.forEach(function (s) { probe(s.at.left, s.at.top + s.at.height / 2, s.left); });
+            // Le vide qui borde un panneau — et, dans une colonne, la place avant lui.
+            host.panels().forEach(function (other) {
+                if (Docks.edgeOf(layout.docked, other) || !host.shownOf(other)) return;
+                var r = host.elementOf(other).getBoundingClientRect();
+                if (!r.width) return;
+                probe(r.left + AIM_GAP, r.bottom + AIM_GAP, other, true);
+                if (other === key) return;
+                probe(r.right + AIM_GAP, r.top + AIM_GAP, other, true);
+                probe(r.left + AIM_GAP, r.top + AIM_GAP, other, true);
+            });
+            var out = Object.keys(found).map(function (id) { return found[id][Math.floor(found[id].length / 2)]; });
+            Object.keys(regions).filter(offered).forEach(function (edge) {
+                var inset = EDGE_FIRST / 2;
+                out.push({ edge: edge,
+                           x: edge === 'left' ? f.left + inset : edge === 'right' ? f.right - inset : f.left + f.width / 2,
+                           y: edge === 'top' ? f.top + inset : edge === 'bottom' ? f.bottom - inset : f.top + f.height / 2 });
+            });
+            out.forEach(function (a) { a.column = columnOf(a.x); });
+            return out;
+        }
+        /** Fait défiler ce qui porte la dernière cible, de plus d'une demi-fenêtre : rend de combien. */
+        function scrollOn(side) {
+            var key = placing.near && !Docks.edgeOf(layout.docked, placing.near) ? placing.near
+                : host.panels().filter(function (k) { return !Docks.edgeOf(layout.docked, k) && host.shownOf(k); })[0];
+            var box = key ? host.elementOf(key).parentElement : null;
+            while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) {
+                box = box.parentElement;
+            }
+            box = box || document.scrollingElement;
+            var before = box.scrollTop, step = Math.min(box.clientHeight, frame.clientHeight) * 0.6;
+            box.scrollTo({ top: before + (side === 'top' ? -step : step), behavior: 'instant' });
+            return box.scrollTop - before;
+        }
+        /** Une flèche : la cible suivante de ce côté (`nextAim`) ; à court de cibles, la page défile
+         *  d'abord. */
+        function aimOn(side) {
+            readTargets();                  // la page a pu défiler, à la molette aussi
+            var list = aims(), next = nextAim(list, placing, side, true);
+            for (var moved; !next && !isSide(side) && (moved = scrollOn(side));) {
+                placing.y -= moved;
+                readTargets();
+                list = aims();
+                next = nextAim(list, placing, side, true);
+            }
+            next = next || nextAim(list, placing, side);
+            if (!next) return;
+            placing.x = next.x;
+            placing.y = next.y;
+            placing.column = next.column;
+            placing.near = next.near || placing.near;
+            dropping.lock = null;           // un saut : la cible d'avant ne retient pas
+            placing.drag.move(next.x, next.y);
+        }
+        function endPlacing(put) {
+            var p = placing;
+            if (!p) return;
+            placing = null;
+            var placed = !!put && p.drag.end();
+            if (!put) p.drag.cancel();
+            p.done(placed);
+        }
+        /** Mène `drag` (ce que rendent `dragIn` et `dragPanel`) au clavier, depuis le rectangle `from` ;
+         *  `done(posé)` à la fin. Le focus parti ailleurs, rien ne se pose. */
+        function place(drag, from, done) {
+            if (!drag || !dropping || placing) return false;
+            placing = { drag: drag, x: from.left + from.width / 2, y: from.top + from.height / 2,
+                        column: columnOf(from.left + from.width / 2), near: host.keyOf(dropping.key), done: done };
+            showDrop(placing.x, placing.y);
+            dropChip.focus({ preventScroll: true });
+            return true;
+        }
+        dropChip.addEventListener('focusout', function () {
+            if (!placing) return;
+            setTimeout(function () { if (placing && document.activeElement !== dropChip) endPlacing(false); }, 0);
+        });
+        if (global.WamaKeys) {
+            global.WamaKeys.register({ owner: 'layout_placing', scope: 'layer', open: function () { return !!placing; },
+                                       handle: function (e) {
+                var act = global.WamaKeys.action(e, 'layout_placing', PLACING_KEYS);
+                if (AIM[act]) aimOn(AIM[act]);
+                else if (act === 'place' || act === 'cancel') endPlacing(act === 'place');
+                else return false;
+                return true;
+            } });
+        }
         // Un panneau ÉPINGLÉ : par son titre (ni ses boutons ni ses champs), au geste commun.
         if (global.WamaGestures) {
             global.WamaGestures.track(frame, {
@@ -1263,7 +1426,8 @@
         return {
             frame: frame, regions: regions, apply: apply, release: release, releaseAll: releaseAll,
             margins: margins, pin: pin, resize: resize, menu: menu, allowed: allowed,
-            startDrop: startDrop, moveDrop: moveDrop, endDrop: endDrop, dragIn: dragIn,
+            startDrop: startDrop, moveDrop: moveDrop, endDrop: endDrop, dragIn: dragIn, dragPanel: dragPanel,
+            place: place,
             /** Un glisser de panneau de la PAGE est-il en cours ? */
             // Un glisser que le MOTEUR mène (ni un panneau épinglé, ni `dragIn` : le suivre aussi ici
             // effaçait la case visée — un onglet ou une brique fille lâchés dans le vide de la page n'y
@@ -1528,6 +1692,8 @@
     var NEST_BORDER = 0.25;
     /** px : le moins qu'un niveau reçoive de la bande d'un bord partagé. */
     var LEVEL_STRIP = 16;
+    /** px : la bande d'un bord où `count` niveaux se rejoignent, dans une brique de `dim` px. Pure. */
+    function borderBand(dim, count) { return Math.min(dim / 2, Math.max(NEST_BORDER * dim, LEVEL_STRIP * count)); }
     /** Sur un bord où `count` niveaux se rejoignent — le cadre, une brique mère, …, la brique
      *  sous le pointeur —, lequel reçoit le lâcher, à `d` px de ce bord dans une brique large (ou
      *  haute) de `dim` px ? La bande est le quart de la brique, au moins `LEVEL_STRIP` px par
@@ -1536,9 +1702,38 @@
      *  dépôt de la mère, scindée en deux »). Rend l'index du niveau (0, le plus extérieur), ou -1
      *  hors de la bande. Pure. */
     function levelAt(d, dim, count) {
-        var band = Math.min(dim / 2, Math.max(NEST_BORDER * dim, LEVEL_STRIP * count));
+        var band = borderBand(dim, count);
         if (!(count > 0) || !(d >= 0) || d >= band) return -1;
         return Math.min(count - 1, Math.floor(d / (band / count)));
+    }
+    var AIM_ASIDE = 14;                     // px : ce qu'une cible toute proche peut être de travers
+    /** La cible qu'une flèche vise, de `list` (`[{x, y, column?, edge?}]`), depuis le point `at`, du côté
+     *  `side` : la plus proche de ce côté, un écart de travers comptant double ; à défaut, si loin de
+     *  travers soit-elle. Haut et bas restent dans la COLONNE (`column` : un volet, le centre), qui
+     *  défile pour elle-même ; gauche et droite en changent. Le BORD de la page de ce côté (`edge`) se
+     *  vise avant ce qui est au-delà de lui (le volet), et quand il ne reste rien d'autre. `straight` :
+     *  ce qui est à peu près droit devant, sans le haut ni le bas de la fenêtre (la page peut encore
+     *  défiler). Pure. */
+    function nextAim(list, at, side, straight) {
+        if (!isSide(side)) list = list.filter(function (a) { return a.column === at.column; });
+        function ahead(a) {
+            var dx = a.x - at.x, dy = a.y - at.y;
+            return side === 'left' ? -dx : side === 'right' ? dx : side === 'top' ? -dy : dy;
+        }
+        function nearest(wide) {
+            var best = null, least = Infinity;
+            list.forEach(function (a) {
+                var go = ahead(a), aside = Math.abs(isSide(side) ? a.y - at.y : a.x - at.x);
+                if (a.edge || go <= 1 || (!wide && aside > 2 * go + AIM_ASIDE)) return;
+                if (go + 2 * aside < least) { least = go + 2 * aside; best = a; }
+            });
+            return best;
+        }
+        var border = list.filter(function (a) { return a.edge === side && ahead(a) > 1; })[0] || null;
+        var best = nearest(false);
+        if (straight && (best || !isSide(side))) return best && border && ahead(border) < ahead(best) ? border : best;
+        best = best || nearest(true);
+        return best && !(border && ahead(border) < ahead(best)) ? best : border;
     }
     /** Monte (`delta` -1) ou descend (+1) la brique `id` parmi ses sœurs. Pure. */
     function nestMove(node, id, delta) {
@@ -2400,15 +2595,19 @@
     /** Ce que demande, en px, la brique d'emplacement `slot` posée dans `zone`, dont le contenu mesure
      *  `natural` px avec son titre — la hauteur qu'elle aurait SEULE (`follows`, `fitLimit`,
      *  `floorOf`) : au volet, son contenu, borné par sa nature ; au centre, la hauteur que la page lui
-     *  déclare (`declared`, en px) tient, plancher d'une `content` ; sans elle, son contenu. Pure. */
+     *  déclare (`declared`, en px) tient, plancher d'une `content` ; sans elle, son contenu — sa taille
+     *  utile pour une `fill`, dont le contenu n'a pas de hauteur à lui. Pure. */
     function askOf(slot, zone, natural, declared, viewport) {
         if (zone === 'panel') return Math.min(natural, fitLimit(slot, zone, viewport));
         if (heightOf(slot) === 'content' || (slot && slot.fit)) return Math.max(natural, declared || 0);
-        return declared || natural;
+        return declared || (heightOf(slot) === 'fill' ? (viewport || 800) * USEFUL_SHARE : natural);
     }
     function isShownPart(part, view) {
         return nestIds(part).some(function (id) { return !!view.look(id); });
     }
+    /** La NATURE d'une part de composition, celle de ses briques : une `fill` et elle remplit la place
+     *  qu'on lui laisse, toutes `content` et elle est leur contenu, sinon elle défile (règle du
+     *  2026-12-21). `chosen` : une part dont la hauteur est choisie à la main ne remplit plus. Pure. */
     function natureOf(part, view, chosen) {
         var kinds = [];
         (function walk(node) {
@@ -2420,10 +2619,6 @@
         if (kinds.indexOf('fill') >= 0) return 'fill';
         return kinds.indexOf('scroll') >= 0 ? 'scroll' : 'content';
     }
-    /** La NATURE d'une composition, celle de ses briques : une `fill` et elle remplit sa place, toutes
-     *  `content` et elle est leur contenu, sinon elle défile (règle du 2026-12-21). Une part dont la
-     *  hauteur est choisie à la main ne remplit plus : elle demande cette hauteur. Pure. */
-    function nestNature(tree, view) { return natureOf(tree, viewed(view), true); }
     /** La hauteur, en px, que demande la composition `tree` ; 0 si elle ne demande rien. Pure. */
     function nestAsk(tree, view) {
         view = viewed(view);
@@ -2491,8 +2686,17 @@
                 var free = asks.filter(function (a) { return a.ask === Infinity; });
                 var mean = free.reduce(function (s, a) { return s + a.weight; }, 0) / (free.length || 1);
                 free.forEach(function (a) { a.weight /= mean; });
-                var got = pour(asks, room);
-                rest.forEach(function (i, n) { px[i] = got.px[n]; });
+                // Assez de place pour tout ce qui se demande : chacune son contenu entier, puis celles qui
+                // remplissent se partagent le reste ; à l'étroit, une longue le leur dispute.
+                var need = rest.reduce(function (s, i) { return s + nestAsk(kids[i], view); }, 0), whole = room + 1 >= need;
+                rest.forEach(function (i, n) {
+                    if (!whole || asks[n].ask === Infinity) return;
+                    px[i] = asks[n].ask;
+                    room -= px[i];
+                });
+                var wait = rest.filter(function (_, n) { return !whole || asks[n].ask === Infinity; });
+                var got = pour(asks.filter(function (a) { return !whole || a.ask === Infinity; }), room);
+                wait.forEach(function (i, n) { px[i] = got.px[n]; });
                 var mayTake = rest.length ? rest : on;
                 var takers = mayTake.filter(function (i) { return natureOf(kids[i], view, false) !== 'content'; });
                 if (!takers.length) takers = mayTake.slice(-1);
@@ -2733,10 +2937,10 @@
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
-        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt,
+        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt, nextAim: nextAim,
         nestPathOf: nestPathOf, nestPartAt: nestPartAt, nestBlocks: nestBlocks, nestHeld: nestHeld, nestSplit: nestSplit,
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace,
-        askOf: askOf, nestNature: nestNature, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
+        askOf: askOf, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,

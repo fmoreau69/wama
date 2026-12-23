@@ -250,7 +250,8 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "voisin qui le touche suit, sauf si vous tenez Maj ; dans un panneau, tirez la frontière "
                "de deux briques. Un double-clic sur ce bord ou cette frontière rend la hauteur du "
                "contenu. L’épingle de son titre fait de même par un menu, même "
-               "figée, ou l’ouvre dans une autre fenêtre.")
+               "figée, ou l’ouvre dans une autre fenêtre. Sans souris, le bouton « Placer au clavier » "
+               "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
                    "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "
@@ -2531,6 +2532,25 @@ register_brick(UIBrick(
                         handled_by=CARD_MENU_SCRIPT, names=('leave',)),
                Shortcut(('PageUp', 'PageDown'), 'refermer le menu ; la page défile', 'layer',
                         handled_by=CARD_MENU_SCRIPT, names=('scroll_away', 'scroll_away')))))
+
+# 2026-12-23 (proposition acceptée par Fabien) — la disposition SANS souris : une couche, donc aucune
+# touche de plus sur la page. Le module commun (`WamaLayout.edges`) l'inscrit pour tout moteur.
+LAYOUT_SCRIPT = 'common/js/wama-layout.js'
+PLACE_BUTTON = '.wama-brick-place'
+register_brick(UIBrick(
+    key='layout_placing', name='Placer une brique au clavier',
+    description="Disposition modifiable, le bouton « Placer au clavier » d'un titre prend sa brique, son "
+                "bloc, son onglet ou son panneau : les flèches sautent d'une place à la suivante — celles "
+                "qu'offre la souris, la pastille les nomme. Une COUCHE du clavier commun, le temps du geste.",
+    mount=LAYOUT_SCRIPT, declarations=('app',),
+    shortcuts=(Shortcut(('ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'),
+                        'viser la place suivante de ce côté (la page défile au besoin)', 'layer',
+                        handled_by=LAYOUT_SCRIPT, targets=(PLACE_BUTTON,) * 4,
+                        names=('aim_left', 'aim_right', 'aim_up', 'aim_down')),
+               Shortcut(('Enter',), 'poser ce qu’on a pris', 'layer',
+                        handled_by=LAYOUT_SCRIPT, targets=(PLACE_BUTTON,), names=('place',)),
+               Shortcut(('Escape',), 'annuler : rien ne bouge', 'layer',
+                        handled_by=LAYOUT_SCRIPT, targets=(PLACE_BUTTON,), names=('cancel',)))))
 
 register_brick(UIBrick(
     key='constellation', name='Constellation',

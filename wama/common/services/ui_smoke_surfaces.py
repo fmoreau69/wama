@@ -711,6 +711,11 @@ def _shared_band_gestures(page, target, slot_id, surface, kept, verdict, drag_fr
             box = page.evaluate(_SECTION_BOX_JS, target)
             drag_from_palette((box['x'] + box['w'] * 0.85, box['y'] + box['h'] * 0.5))
             kept()
+            # Chacune demande la hauteur qu'elle aurait seule (2026-12-23) : l'ajoutée, moins haute, ne
+            # fait pas grandir le panneau qui la reçoit.
+            grown = page.evaluate(_SECTION_BOX_JS, target)['h'] - box['h']
+            verdict(abs(grown) <= 12, f"une brique de la palette posée à côté ne change pas la hauteur du "
+                                      f"panneau qui la reçoit ({box['h']} px, {grown:+} px)")
         box = page.evaluate(_SECTION_BOX_JS, slot_id)
         band = min(box['h'] / 2, max(0.25 * box['h'], 16 * 2))
         title = page.locator(f'.wama-brick-section[data-slot="{other}"] > .wama-brick-head '
@@ -828,10 +833,10 @@ def _fold_gestures(page, target, slot_id, other, kept, verdict):
     if [nest_ids(part) for part in parts] != [[target, slot_id], [other]] or len(sizes) != 2 or not all(sizes):
         verdict(False, f"repli : la brique composée à replier ne s'est pas formée ({at.get('nests')})")
         return
-    # La part côte à côte à ~50 px (sous le minimum de 69 px, au-dessus d'un titre) : la hauteur du
-    # panneau qui la lui donne, en rangées de la grille.
+    # `other` a une hauteur choisie, servie d'abord : la part côte à côte n'a plus que celle d'un titre
+    # (46 px, sous le minimum de 69 px), `other` a le reste — la hauteur du panneau, en rangées.
     row = page.evaluate('() => window.WamaLayout.ROW_HEIGHT') or 11.5
-    rows = max(4, round(50 * sum(sizes) / sizes[0] / row))
+    rows = round(200 / row)
     page.evaluate(_NAMED_GESTURE_JS, ['move', target, {'h': rows}])
     kept()
     got = page.evaluate(_FOLD_STATE_JS, [target, [target, slot_id, other]]) or {}
@@ -1662,6 +1667,209 @@ def _part_gestures(page, surface, state, settle, open_page, verdict):
             f"figée, une part ne se retaille ni ne se tire (montrées {gone}, gestes {refused})")
 
 
+#: Le focus, pendant un placement au clavier : sur la pastille ; après, sur le bouton de sa brique.
+_FOCUS_JS = """() => { const el = document.activeElement, s = el && el.closest('.wama-brick-section');
+    return el && el.classList.contains('wama-dock-chip') ? 'chip'
+        : el && el.classList.contains('wama-brick-place') && s ? s.dataset.slot : ''; }"""
+
+
+def _keyboard_gestures(page, state, settle, open_page, verdict):
+    """PLACER AU CLAVIER (proposition acceptée par Fabien le 2026-12-23) : le bouton « Placer » d'un titre
+    prend ce que la souris en tirerait, les flèches sautent d'une cible à la suivante, Entrée pose, Échap
+    annule — les mêmes cibles, donc la même disposition gardée que par le geste nommé ; la page défile
+    vers ce qui n'est pas à l'écran ; le temps du geste, les touches de la page se taisent."""
+    from wama.common.surfaces import nest_ids
+    call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])
+    chip = lambda: page.evaluate(_DROP_SHOWN_JS)
+    button = lambda id_: f'.wama-brick-section[data-slot="{id_}"] > .wama-brick-head .wama-brick-place'
+    for key in state()['panels']:
+        call('pin', key, '')
+
+    def reset():
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        return settle('disposition par défaut')
+
+    def take(id_, what=''):
+        """Prend la brique `id_` par son bouton, au clavier ; `what`, l'entrée du menu à choisir."""
+        page.focus(button(id_))
+        page.keyboard.press('Enter')
+        page.wait_for_timeout(120)
+        entries = page.locator('.wama-card-menu button.wama-cm-item').all_inner_texts()
+        if what:
+            page.locator('.wama-card-menu button.wama-cm-item', has_text=what).first.press('Enter')
+            page.wait_for_timeout(120)
+        return entries
+
+    def aim(key, wanted, most=40):
+        """Presse la flèche `key` jusqu'à ce que `wanted(ce qui est montré)` ; rend ce qui l'est."""
+        for _ in range(most):
+            page.keyboard.press(key)
+            shown = chip()
+            if wanted(shown):
+                return shown
+        return dict(chip(), missed=True)
+
+    reset()
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    if len(free) < 3:
+        verdict(False, f"placer au clavier : moins de trois panneaux libres sur la surface témoin ({free})")
+        return
+    a, b, c = free[:3]
+    names = {i: page.evaluate(_MARK_SECTION_JS, i) for i in (a, b, c)}
+    says = lambda verb, id_: (lambda shown: verb in shown['chip'] and f'« {names[id_]} »' in shown['chip'])
+
+    def two_rows():
+        reset()
+        call('move', a, {'zone': 'grid', 'x': 0, 'y': 0, 'w': 24, 'h': 20})
+        call('move', b, {'zone': 'grid', 'x': 24, 'y': 0, 'w': 24, 'h': 20})
+        call('move', c, {'zone': 'grid', 'x': 0, 'y': 20, 'w': 24, 'h': 20})
+        return settle('trois panneaux')
+
+    # IMBRIQUER : la même disposition gardée que par le geste nommé ; le focus revient au bouton.
+    two_rows()
+    call('nest', c, a, 'bottom')
+    named = settle('imbriquer, nommé').get('nests')
+    before = two_rows()
+    take(c)
+    held = [page.evaluate(_FOCUS_JS), chip()['dropping']]
+    page.keyboard.press('?')                         # une touche de la page : muette, une couche la tient
+    page.wait_for_timeout(300)
+    held.append(page.locator('.wama-page-help.show').count())
+    shown = aim('ArrowUp', says('en dessous', a))
+    page.keyboard.press('Enter')
+    kept, focus = settle('imbriquer au clavier'), page.evaluate(_FOCUS_JS)
+    verdict(held == ['chip', True, 0] and shown['hint'] and kept.get('nests') == named and named and focus == c,
+            f"placer au clavier : flèche haut puis Entrée imbrique comme le geste nommé, les touches de la page "
+            f"se taisent, le focus revient au bouton ({held}, {shown}, {kept.get('nests')} / {named}, « {focus} »)")
+
+    # ÉCHAP, et le focus parti ailleurs : rien ne bouge.
+    ended = []
+    for leave in (lambda: page.keyboard.press('Escape'), lambda: page.focus('#wamaLayoutToggle')):
+        before = two_rows()
+        take(c)
+        aim('ArrowUp', says('en dessous', a))
+        leave()
+        page.wait_for_timeout(150)
+        ended.append((chip()['dropping'], settle('annuler') == before))
+    verdict(ended == [(False, True)] * 2, f"Échap, comme le focus parti ailleurs, annule : rien ne bouge ({ended})")
+
+    # Une brique FILLE : le menu dit ce qui se prend ; sortie seule, elle devient un onglet.
+    two_rows()
+    call('nest', c, a, 'bottom')
+    call('nest', b, c, 'right')
+    settle('une composition à deux niveaux')
+    offers = [take(c), None]
+    page.keyboard.press('Escape')
+    offers[1] = take(a, 'La brique')
+    page.keyboard.press('Escape')
+    call('unnest', b)
+    settle('sortir')
+    take(c)                                          # une seule chose à prendre : aucun menu
+    shown = aim('ArrowDown', says('Superposer', b))  # `b`, sortie, est revenue sous le panneau
+    page.keyboard.press('Enter')
+    kept = settle('superposer au clavier')
+    groups = sorted(sorted(v['ids']) for v in (kept.get('tabs') or {}).values())
+    verdict([len(o) for o in offers] == [2, 2] and 'bloc' in offers[0][1] and 'panneau' in offers[1][1]
+            and groups == [sorted([b, c])] and not kept.get('nests'),
+            f"d'une composition, le menu offre la brique, son bloc, le panneau ; la brique seule devient un "
+            f"onglet ({offers}, {shown}, {groups}, {kept.get('nests')})")
+
+    # Le BLOC, d'un seul tenant.
+    two_rows()
+    call('nest', c, a, 'bottom')
+    call('nest', b, c, 'right')
+    settle('une sous-composition')
+    take(c, 'Le bloc')
+    shown = aim('ArrowDown', lambda s: 'Poser ici' in s['chip'])
+    page.keyboard.press('Enter')
+    kept = settle('le bloc au clavier')
+    verdict([sorted(nest_ids(v)) for v in (kept.get('nests') or {}).values()] == [sorted([b, c])],
+            f"un bloc se pose d'un seul tenant dans la page ({shown}, {kept.get('nests')})")
+
+    # Un BORD, puis le panneau épinglé remis dans la page.
+    two_rows()
+    take(a)
+    shown = [aim('ArrowLeft', lambda s: s['zone'] == 'left')]
+    page.keyboard.press('Enter')
+    docked = settle('épingler au clavier').get('docked')
+    take(a)
+    shown.append(aim('ArrowRight', lambda s: 'Remettre' in s['chip'] or 'Imbriquer' in s['chip']))
+    page.keyboard.press('Enter')
+    kept = settle('remettre au clavier')
+    verdict(docked == {'left': [[a]]} and not kept.get('docked') and shown[1]['hint'],
+            f"un bord de la page, puis le retour, au clavier ({shown}, {docked} → {kept.get('docked')})")
+
+    # Ce qui n'est pas à l'écran : la page défile jusqu'à lui.
+    two_rows()
+    call('move', a, {'zone': 'grid', 'x': 0, 'y': 0, 'w': 48, 'h': 80})       # toute la fenêtre à lui
+    settle('un panneau plus haut que la fenêtre')
+    page.set_viewport_size({'width': 1500, 'height': 700})
+    page.wait_for_timeout(600)
+    page.evaluate(_SCROLL_CENTRE_JS, 0)
+    take(a)
+    shown = aim('ArrowDown', lambda s: says('', b)(s) or says('', c)(s))
+    top = page.evaluate(_SCROLL_CENTRE_JS, None)
+    page.keyboard.press('Escape')
+    verdict(shown['hint'] and not shown.get('missed') and top > 0,
+            f"une place hors de l'écran : les flèches y font défiler la page ({shown}, défilé de {top} px)")
+
+    # Figée, ou sur une colonne : aucun bouton.
+    offered = [page.locator('.wama-brick-place:visible').count()]
+    page.set_viewport_size({'width': 600, 'height': 900})
+    page.wait_for_timeout(900)
+    offered.append(page.locator('.wama-brick-place').count())
+    page.set_viewport_size({'width': 1500, 'height': 2600})
+    page.wait_for_timeout(900)
+    page.click('#wamaLayoutToggle')
+    settle('figer')
+    offered.append(page.locator('.wama-brick-place:visible').count())
+    page.click('#wamaLayoutToggle')
+    settle('modifiable')
+    verdict(offered[0] >= 3 and offered[1:] == [0, 0], f"figée ou sur une colonne, rien à placer ({offered})")
+
+
+#: Règle le défilement du cadre qui porte la grille du centre (`null` : le lit seulement) ; le rend.
+_SCROLL_CENTRE_JS = """(top) => { let el = document.querySelector('.wama-surface-grid');
+    while ((el = el.parentElement) && !/auto|scroll/.test(getComputedStyle(el).overflowY));
+    el = el || document.scrollingElement; if (top !== null) el.scrollTop = top; return el.scrollTop; }"""
+
+#: Ce qui DÉFILE en hauteur dans le centre : les cadres au-dessus de sa grille, puis les corps des briques `ids`.
+_CENTRE_SCROLLERS_JS = """(ids) => {
+    const scrolls = el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 2;
+    const above = []; let el = document.querySelector('.wama-surface-grid');
+    while ((el = el.parentElement)) if (scrolls(el)) above.push(el.tagName + '.' + el.className);
+    const inside = {}; ids.forEach(id => {
+        let one = document.querySelector('.wama-brick-section[data-slot="' + id + '"] > .wama-brick-body');
+        inside[id] = one.scrollHeight - one.clientHeight;
+        for (one = one.parentElement; one && !one.classList.contains('wama-surface-grid'); one = one.parentElement)
+            if (scrolls(one)) above.push('DANS ' + one.className); });
+    return {above: above, inside: inside, page: document.scrollingElement.scrollHeight - innerHeight}; }"""
+
+
+def _whole_centre_gesture(page, surface, state, settle, verdict):
+    """QUI DÉFILE quand le centre entier est UNE brique composée (question de Fabien, 2026-12-23, sur la page
+    d'édition du Composer) : le cadre du centre, seul, comme avant — la composition grandit avec ses
+    briques, même quand l'une d'elles remplit sa place ; aucune ne défile en elle-même ni n'est coupée."""
+    call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    settle('disposition par défaut')
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.wama-surface-grid > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    page.set_viewport_size({'width': 1500, 'height': 1000})
+    done = [call('nest', other, free[0], 'bottom') for other in free[1:]]
+    settle('tout le centre composé')
+    # Un long contenu dans celles dont la hauteur est leur contenu ; les autres gardent la leur.
+    long = [s.id for s in surface.slots if s.id in free and s.to_dict()['height'] == 'content']
+    page.evaluate(_FILL_BODIES_JS, [[id_, 1800] for id_ in long])   # plus que la hauteur de toutes
+    settle('un long contenu')
+    seen = page.evaluate(_CENTRE_SCROLLERS_JS, free)
+    verdict(len(free) > 1 and long and all(done) and len(seen['above']) == 1 and seen['page'] <= 0
+            and all(hidden <= 1 for hidden in seen['inside'].values()),
+            f"tout le centre en une brique composée : seul le cadre du centre défile, aucune brique coupée "
+            f"({free}, long : {long}, {seen})")
+
+
 def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict):
     """Un ONGLET porte une COMPOSITION (décision de Fabien du 2026-12-22 : « une brique d'onglet doit
     pouvoir comporter des sous-briques, sinon ça ne sert à rien »), par la grammaire de tout lâcher :
@@ -2260,6 +2468,8 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
         _interface_gestures(page, state, settle, press, drag, open_page, verdict)
         _part_gestures(page, surface, state, settle, open_page, verdict)
+        _keyboard_gestures(page, state, settle, open_page, verdict)
+        _whole_centre_gesture(page, surface, state, settle, verdict)
     except Exception as error:
         verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
     verdict(len(guarded) >= 15,f"garde permanente : zone sûre mesurée après {len(guarded)} gestes "
@@ -4585,9 +4795,11 @@ def register_surface_scenarios():
                      "pied ou un volet, aucune brique écrasée — une brique composée épinglée retouchée garde "
                      "sa bande ; « à côté » sur une ligne ; GLISSER à la souris : au bord, à côté, "
                      "rendu à la page, imbriqué — sur le bord droit d'une brique de la page (côte à "
-                     "côte) et en son centre (dessous) —, chacun annoncé avant le lâcher"),
+                     "côte) et en son centre (dessous) —, chacun annoncé avant le lâcher ; les mêmes "
+                     "places AU CLAVIER, d'une flèche à l'autre ; tout le centre en une brique composée, "
+                     "seul son cadre défile"),
         run=lambda ctx: check_surface_stack(),
-        timeout_s=240, vram_gb=0.0,
+        timeout_s=300, vram_gb=0.0,
     )
     register(
         id='common.surface_palette', app='common', stage='ui',

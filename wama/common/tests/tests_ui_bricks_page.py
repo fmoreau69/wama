@@ -162,7 +162,9 @@ class PageBrickTest(TestCase):
                    # 2026-10-29 : les sections du volet, chacune sa brique (`volet.PANEL_SLOTS`).
                    'item_preview', 'item_details', 'settings_panel', 'assistant_panel',
                    # 2026-12-08 : le menu de card, chargé par la page de base (clavier déclaré).
-                   'card_menu')
+                   'card_menu',
+                   # 2026-12-23 : placer une brique sans souris, par le module commun des dispositions.
+                   'layout_placing')
 
     def setUp(self):
         self.client.force_login(get_user_model().objects.create_user('ui-page', password='x'))

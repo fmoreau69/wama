@@ -965,6 +965,8 @@ class SurfaceLayoutTest(TestCase):
         # palette alike.
         self.assertIn('settleDrop(d);', common.split('function endDrop()', 1)[1].split('\n        }\n', 1)[0])
         self.assertIn('settleDrop(d);', common.split('function dragIn(', 1)[1].split('\n        }\n', 1)[0])
+        # …and for a whole panel led by its caller, the keyboard (2026-12-23)
+        self.assertIn('settleDrop(d);', common.split('function dragPanel(', 1)[1].split('\n        }\n', 1)[0])
         drop = common.split('function settleDrop(d)', 1)[1].split('\n        }\n', 1)[0]
         for gesture in ('host.superpose(t.other, d.key, t.index, t.place)', 'host.moveTo(d.key, t)',
                         'host.insert(d.key, t.plan)', 'host.nest(t.other, d.key, t.place, t.target, t.side)',
@@ -989,7 +991,7 @@ class SurfaceLayoutTest(TestCase):
                      "if (side && !fitsBeside(s, lv, side, whole.width)) side = '';",
                      "return { kind: 'nest', other: s.key, target: target, side: side || 'bottom', page: !s.docked,"):
             self.assertIn(rule, inside)
-        self.assertIn('sections: host.sections ? host.sections(key) : [], places: {}, seams: [], rooms: {} };', common)
+        self.assertIn('dropping.sections = host.sections ? host.sections(key) : [];', common)
         self.assertIn('s.levels = s.el ? nestLevels(s.el, s.rect, dropping.sections) : {};', common)
         # the old word for a nest is gone ; the centre is no longer a no-op
         for gone in ("kind: 'stack'", 'Empiler', "kind: 'none'"):
@@ -1022,7 +1024,8 @@ class SurfaceLayoutTest(TestCase):
         # drop ; the grid leaves it alone, the head's title still moves the whole panel
         self.assertIn("draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },", engine)
         self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || id !== head));", engine)
-        self.assertIn('c.drag.end(function () { stacking.detach(c.ids); return true; });', engine)
+        self.assertIn('function () { stacking.detach(ids); return true; });',
+                      engine.split('function pullPart(ids)', 1)[1].split('\n        }\n', 1)[0])
         self.assertIn('[root, panelRoot, dockFrame].filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });', engine)
         self.assertIn("if (head && head.classList.contains('is-member')) return false;", common)
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
@@ -1042,7 +1045,8 @@ class SurfaceLayoutTest(TestCase):
         # (2026-12-22 : its whole panel went with it) ; the pinned panel dropped in the page goes to
         # the cell aimed at, a part let go where it was taken stays.
         self.assertIn('dragIn: dragFromPalette,', engine)
-        self.assertIn('if (!t && (dropping.fromDock || dropping.led) && dropping.size && host.wide()) {', common)
+        self.assertIn('if (!(dropping.fromDock || dropping.led) || !dropping.size || !host.wide()) return null;', common)
+        self.assertIn('dropping.target = t || cellUnder(x, y);', common)
         self.assertIn("return { kind: 'stay', said: dropping.label || host.labelOf(key) };", target)
         self.assertEqual(2, engine.count('            unpinned(key);\n            var el = containerEl(key)'),
                          'placed or inserted, a pinned panel first goes back to its zone')
@@ -1587,6 +1591,46 @@ class LayoutInterfaceTest(SimpleTestCase):
                          'dropped in a brick alone : the panel takes both heights, as join')
         self.assertEqual({'rows': [{'brick': 'v', 'size': 3}, {'brick': 'w', 'size': 2}, {'brick': 'z', 'size': 4}]},
                          missing['nests']['v'], 'an unknown target : under the whole panel, nothing lost')
+
+    def test_the_keyboard_leads_the_same_drop_from_one_target_to_the_next(self):
+        """Fabien accepted it on 2026-12-23 : a title's « Placer » button takes what the mouse would
+        pull from it, the arrows go from a target to the next, Enter puts, Escape cancels. The rule of
+        an arrow (`nextAim`, pure) : the nearest target on that side, being aside counting double ;
+        the page's own edge before what lies beyond it ; nothing nearly ahead, the caller scrolls
+        first (`straight`) ; up and down stay in the column, left and right leave it. And never a
+        second grammar : a target is a point the common drop names."""
+        got = json.loads(self._v8().eval('''JSON.stringify((function () {
+            var N = window.WamaLayout.nextAim, at = {x: 100, y: 100};
+            var near = {x: 100, y: 140, n: "near"}, far = {x: 100, y: 300, n: "far"}, aside = {x: 180, y: 130, n: "aside"};
+            var left = {x: 20, y: 100, n: "left"}, volet = {x: 900, y: 100, n: "volet"}, askew = {x: 160, y: 700, n: "askew"};
+            var edges = [{x: 700, y: 400, edge: "right", n: "e-right"}, {x: 350, y: 790, edge: "bottom", n: "e-bottom"}];
+            function n(list, side, straight, from) { var a = N(list, from || at, side, straight); return a ? a.n : null; }
+            return {
+                down: n([far, near, aside, left], "bottom", true),
+                thenFar: n([far, near, aside, left], "bottom", true, near),
+                left: n([near, left], "left", true),
+                edgeFirst: n([volet].concat(edges), "right", true),
+                beyond: n([volet].concat(edges), "right", true, edges[0]),
+                scrollFirst: [n(edges, "bottom", true), n(edges, "bottom")],
+                crooked: [n([{x: 600, y: 140, n: "crooked"}], "bottom", true), n([{x: 600, y: 140, n: "crooked"}], "bottom")],
+                askew: n([askew], "bottom", true),
+                nothing: n([near], "top"),
+                notBack: n(edges, "left"),
+                column: [n([{x: 110, y: 120, column: 1, n: "panel"}, far], "bottom"), n([{x: 110, y: 120, column: 1, n: "panel"}], "right")],
+            };
+        })())'''))
+        self.assertEqual({'down': 'near', 'thenFar': 'far', 'left': 'left', 'edgeFirst': 'e-right', 'beyond': 'volet',
+                          'scrollFirst': [None, 'e-bottom'], 'crooked': [None, 'crooked'], 'askew': 'askew',
+                          'nothing': None, 'notBack': None, 'column': ['far', 'panel']}, got)
+        common, engine = _js(INTERFACE_JS), _js(LAYOUT_JS)
+        body = lambda text, name: text.split(f'function {name}(', 1)[1].split('\n        }\n', 1)[0]
+        self.assertIn('var t = dropTarget(x, y, key) || (empty ? cellUnder(x, y) : null);', body(common, 'aims'))
+        self.assertIn('placing.drag.move(next.x, next.y);', body(common, 'aimOn'))
+        # the mouse and the keyboard pull a part by the same two functions
+        for part in ('pullTab', 'pullPart'):
+            self.assertEqual(1, engine.count(f'c.drag = c.drag || {part}('), part)
+            self.assertIn(f'return {part}(', body(engine, 'takeable'))
+        self.assertIn('return pins.dragPanel(key);', body(engine, 'takeable'))
 
     def test_a_part_of_a_composed_brick_is_resized_and_pulled_out_as_a_panel_is(self):
         """Fabien, 2026-12-23 : « what one can do on UI bricks outside a composition, one can do inside
@@ -2286,8 +2330,11 @@ class LayoutInterfaceTest(SimpleTestCase):
         (`askOf`) ; one under the other the asks add up, side by side the greatest wins, bounded by
         the window (`nestAsk`). When the place is short the smallest asks are served first and the
         long ones share the rest (`sharesOf`) — the mother never scrolls a daughter out of view. The
-        composition has the nature of its bricks (`nestNature`). A height set by hand (`h`, in rows)
-        is an ask that holds. Before : each brick got the share of its weight, whatever it had to
+        composition GROWS with its bricks wherever the container scrolls as one, the centre and the
+        panel alike — even with a brick that fills (`fill`), which asks its chosen height (2026-12-23,
+        Fabien on the Composer's editing page : « the centre must scroll » ; before, the others then
+        scrolled in themselves). A height set by hand (`h`, in rows) is an ask that holds.
+        Before : each brick got the share of its weight, whatever it had to
         show, and the panel kept the sum of the heights it was made of."""
         engine = self._v8()
         out = self._call(engine, '''(function () {
@@ -2304,9 +2351,9 @@ class LayoutInterfaceTest(SimpleTestCase):
             return {
                 ask: [L.askOf({height: 'content'}, 'grid', 120, 200, 1000), L.askOf({height: 'content'}, 'grid', 300, 200, 1000),
                       L.askOf({height: 'scroll'}, 'grid', 900, 200, 1000), L.askOf({height: 'scroll'}, 'grid', 900, 0, 1000),
-                      L.askOf({height: 'scroll'}, 'panel', 900, 0, 1000), L.askOf({height: 'content'}, 'panel', 900, 0, 1000)],
-                nature: [L.nestNature(rows('s', 'l'), v), L.nestNature(rows('s', 'q'), v), L.nestNature(rows('s', 'q', 'f'), v),
-                         L.nestNature(rows('s', {brick: 'f', h: 30}), v), L.nestNature(rows('s', 'n'), v)],
+                      L.askOf({height: 'scroll'}, 'panel', 900, 0, 1000), L.askOf({height: 'content'}, 'panel', 900, 0, 1000),
+                      L.askOf({height: 'fill'}, 'grid', 900, 300, 1000), L.askOf({height: 'fill'}, 'grid', 900, 0, 1000)],
+                filled: [L.nestAsk(rows('l', 'f'), v), L.sharesOf(rows('l', 'f'), 1201, v)],
                 sum: L.nestAsk(rows('s', 'l'), v), across: L.nestAsk(columns('s', 'l'), v),
                 hand: L.nestAsk(rows('s', {brick: 'l', h: 20}), v),
                 tall: L.nestAsk(columns('s', {brick: 'l', h: 80}), v),
@@ -2325,8 +2372,8 @@ class LayoutInterfaceTest(SimpleTestCase):
                 chosenTooTall: L.sharesOf(rows({brick: 'l', h: 90}, 's'), 401, v),
             };
         })()''')
-        self.assertEqual([200, 300, 200, 900, 500, 900], out['ask'])
-        self.assertEqual(['content', 'scroll', 'fill', 'content', 'content'], out['nature'])
+        self.assertEqual([200, 300, 200, 900, 500, 900, 300, 500], out['ask'])
+        self.assertEqual([1201, {'': 1201, '0': 900, '1': 300}], out['filled'], 'one that fills : the page scrolls')
         self.assertEqual([1001, 600, 301, 800, 100],
                          [out[k] for k in ('sum', 'across', 'hand', 'tall', 'hidden')])
         self.assertEqual({'': 501, '0': 100, '1': 400}, out['squeezed'])
@@ -2341,7 +2388,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         for shown in ('if (head) { refitNest(head); return; }',
                       'Layout.shareNest(nestEl(one), tree, Layout.sharesOf(tree, height, view));',
                       'ask = Layout.nestAsk(layout.nests[head], view);',
-                      'Object.keys(layout.nests).forEach(refitNest);'):
+                      'Object.keys(layout.nests).forEach(refitNest);',
+                      'return !handSized(panelOf(head));',
+                      # one that fills asks the height it would have alone, added from the palette too
+                      "var own = declaredHere(rec, zone) || (zone === 'grid' && Layout.heightOf(rec.slot) === 'fill');",
+                      # judged on the width the grid gives, not on the one it is still animating
+                      'width = Math.max(width, node.w * node.grid.cellWidth() - el.clientWidth + width);'):
             self.assertIn(shown, layout)
 
     def test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content(self):
@@ -2480,7 +2532,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # The drop target is the interface's (taken at the START of the gesture, the engine moving
         # bricks while one hovers) ; the engine gives the borders in pixels and applies the plan.
         common = _js('common/js/wama-layout.js')
-        self.assertIn("if (host.seams) dropping.seams = host.seams(key, dropping.size) || [];", common)
+        self.assertIn("dropping.seams = (host.seams && host.seams(key, dropping.size)) || [];", common)
         self.assertIn("else if (t.kind === 'seam') host.insert(d.key, t.plan);", common)
         self.assertIn("var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });", layout)
         self.assertIn("seams: seamTargets, insert: insertAt,", layout)

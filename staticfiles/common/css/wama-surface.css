@@ -168,6 +168,8 @@
 .wama-dock-hint.is-line { background: var(--wama-accent); border: none; border-radius: 2px; }
 .wama-dock-chip { z-index: 4; padding: .15rem .55rem; font-size: .75rem;
   white-space: nowrap; border-radius: 1rem; background: var(--wama-accent); color: var(--wama-text-on-bright); }
+/* Un placement AU CLAVIER : la pastille a le focus, et le montre. */
+.wama-dock-chip:focus { outline: 2px solid var(--wama-text-on-bright); outline-offset: -4px; }
 .wama-dock-row > .grid-stack-item.is-dragging { opacity: .55; }
 .wama-surface-page { padding-top: calc(.5rem + var(--wama-dock-top, 0px));
   padding-bottom: calc(2rem + var(--wama-dock-bottom, 0px));
