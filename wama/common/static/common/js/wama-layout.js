@@ -204,8 +204,9 @@
     // ── Le FORMAT GARDÉ (2026-12-15) ─────────────────────────────────────────────────────────────
     // La disposition d'un compte se garde au serveur sous UNE forme, validée par `surfaces
     // .clean_layout` et lue par tout WAMA (agencements, « Par défaut », pages disposées) :
-    //   { slots: {id: {x, y, w, h, zone, sized?}} | null, frozen, docked: {bord: [[id…]…]},
-    //     nests: {tête: composition}, tabs: {tête: {ids: [id…], active}}, removed: [id…], added: [clé…] }
+    //   { slots: {id: {x, y, w, h, zone, sized?, open?}} | null, frozen, docked: {bord: [[id…]…]},
+    //     nests: {tête: composition}, tabs: {tête: {ids: [id…], active}}, removed: [id…], added: [clé…],
+    //     collapsed: {id: bool} }                          (`open`, `collapsed` : `folds`, 2026-12-23)
     // (`nests` le 2026-12-21, à la place des piles `stacks: {tête: [{id, h}…]}`, relues en `rows`).
     // Des places sur une grille de 48 colonnes (la colonne du volet : une seule) : la forme de
     // WAMA, pas l'intérieur d'une librairie — gridstack la lit telle quelle. Les deux fonctions
@@ -261,6 +262,7 @@
             var p = slots[id] || {}, q = {};
             Object.keys(p).forEach(function (f) { q[f] = p[f]; });
             q.y = p.y * k; q.h = p.h * k;
+            if (p.open) q.open = p.open * k;
             out[id] = q;
         });
         return out;
@@ -421,7 +423,8 @@
         });
         return {
             layout: { slots: places, columns: columns, frozen: !!desc.frozen, docked: docked, nests: nested,
-                      row_height: ROW_HEIGHT, tabs: tabs, removed: removed },
+                      row_height: ROW_HEIGHT, tabs: tabs, removed: removed,
+                      collapsed: previous.collapsed || {} },
             flattened: flattened,
         };
     }
@@ -562,6 +565,8 @@
      *    quietly(fn)             `fn` n'est pas un geste : rien de ce qu'elle bouge ne se garde ;
      *    pinned()                un panneau a changé de bord : la disposition se garde ;
      *    keep()                  une ligne a été retaillée : les places et la disposition se gardent ;
+     *    reopen(key, px)         une bande qu'on retaille à `px` rouvre le panneau REPLIÉ qui la commande
+     *                            (`folds`) ; faux s'il reste replié (trop bas) — facultatif ;
      *    resized()               les bords ont changé de taille.
      *  Rend `{frame, regions, apply, release, releaseAll, docked(key), places(), forget(key),
      *  pin(docked), resize(key, cases), menu(key, btn), allowed(edge), said(edge), margins, startDrop,
@@ -729,6 +734,7 @@
             var side = isSide(Docks.edgeOf(layout.docked, head)), s = host.span(place, side);
             // Une bande garde au moins la hauteur d'un titre (une rangée d'avant, 46 px).
             var least = side ? 1 : Math.ceil(LEGACY_ROW_HEIGHT / s.unit);
+            if (!side && host.reopen && !host.reopen(head, cells * s.unit)) { apply(); return false; }
             place[s.field] = Math.max(least, Math.min(s.max, Math.round(cells)));
             host.keep();
             apply();
@@ -2162,6 +2168,7 @@
      *    spanOf(ids)             la place qu'elle OCCUPE, `{w, h}` en colonnes et en rangées (0, elle ne
      *                            se montre pas) — sans lui, une part ne se retaille pas ;
      *    grows(head)             le panneau de cette composition suit-il ses briques ? — facultatif ;
+     *    folds                   les briques repliées à leur titre (`WamaLayout.folds`) — facultatif ;
      *    reshared(head)          la part de chacune a changé, rien d'autre ;
      *    renested()              les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
@@ -2306,7 +2313,11 @@
                                                         span(kids[index]).h));
                 }
                 var h = Math.max(least, Math.min(most, Math.round(how.h)));
-                if (h !== held) next = nestHeld(tree, path, h);
+                // Repliée à son titre, on l'agrandit, elle se rouvre — comme celle que sa taille réduit.
+                var closed = !!host.folds && nestIds(kids[index]).every(host.folds.has);
+                if (closed && h * ROW_HEIGHT < MIN_SIZE) return false;
+                if (closed) host.folds.set(nestIds(kids[index]), false);
+                if (h !== held || closed) next = nestHeld(tree, path, h);
             } else if (mother.columns && how.w > 0) {
                 var other = how.edge === 'w' ? beside(-1) : how.edge === 'e' ? beside(1)
                     : beside(1) >= 0 ? beside(1) : beside(-1);
@@ -2458,10 +2469,18 @@
      *  ranger parmi ses sœurs, superposer, et les onglets. Écrits dans le moteur gridstack jusque-là ;
      *  le moteur sans écran (`wama-layout-headless.js`, l'assistant) joue les mêmes. `host` :
      *  `{layout, nesting, tabbing (les deux briques ci-dessus), keyOf(id) — le panneau de la brique,
-     *  null si la page ne la porte pas —, canArrange(key)}`. Chacun rend vrai s'il a eu lieu. */
+     *  null si la page ne la porte pas —, canArrange(key), folds (`WamaLayout.folds`), refolded(ids) —
+     *  ces briques viennent de se replier ou de se déplier —, mayFold(id), facultatif}`. Chacun rend vrai
+     *  s'il a eu lieu. */
     function arranging(host) {
         var layout = host.layout, nesting = host.nesting, tabbing = host.tabbing;
         var keyOf = host.keyOf, canArrange = host.canArrange, nestHead = nesting.groupOf;
+        function refold(id, on) {
+            var ids = [].concat(id).filter(function (one) { return !!keyOf(one) && (!host.mayFold || host.mayFold(one)); });
+            if (!host.folds.set(ids, on)) return false;
+            host.refolded(ids);
+            return true;
+        }
         return {
             /** Imbriquer : le panneau de `id` entre DANS la brique `into` — du côté `side` (`top`,
              *  `bottom`, `left`, `right`) quand on le donne, sous elle sinon (le lâcher au centre : « la
@@ -2516,6 +2535,40 @@
             reorderTab: function (id, index) { return canArrange(keyOf([].concat(id)[0])) && tabbing.reorder(id, index); },
             /** L'onglet `id` au premier plan de son groupe — figée aussi : c'est une lecture. */
             showTab: function (id) { return !!keyOf([].concat(id)[0]) && tabbing.show(id); },
+            /** REPLIER la brique `id` à son titre (le chevron) — une LISTE : toutes, leurs titres restant
+             *  visibles (« il faut toujours laisser les onglets de ses filles repliées visibles », Fabien,
+             *  2026-12-22). Une lecture, comme l'onglet ouvert : figée aussi, là où la page le permet. */
+            collapse: function (id) { return refold(id, true); },
+            /** … et la DÉPLIER, à la hauteur qu'elle avait. */
+            expand: function (id) { return refold(id, false); },
+        };
+    }
+
+    /** Les briques REPLIÉES à leur titre (2026-12-23, `WAMA_VOLETS §3-ter`), pour tout moteur. `layout
+     *  .collapsed` (`{id: bool}`, gardé avec la disposition) ne dit que ce qui s'écarte de l'emplacement :
+     *  `slot.collapsed` vrai, la page la déclare repliée au départ ; faux, dépliée ; absent, elle n'en dit
+     *  rien. À ne pas confondre avec la brique que sa TAILLE réduit (`reduces`) : celle-là se lit de sa
+     *  place, celle-ci est un choix. `slotOf(id)` : l'emplacement, ou rien.
+     *  Rend `{has(id), declares(id), set(ids, on) — vrai si l'une a changé —, clear()}`. */
+    function folds(layout, slotOf) {
+        layout.collapsed = layout.collapsed || {};
+        function byPage(id) { return (slotOf(id) || {}).collapsed === true; }
+        function has(id) {
+            var said = layout.collapsed[id];
+            return said === undefined ? byPage(id) : said;
+        }
+        return {
+            has: has,
+            declares: function (id) { return typeof (slotOf(id) || {}).collapsed === 'boolean'; },
+            set: function (ids, on) {
+                var changed = ids.filter(function (id) { return !!slotOf(id) && has(id) !== on; });
+                changed.forEach(function (id) {
+                    if (on === byPage(id)) delete layout.collapsed[id];
+                    else layout.collapsed[id] = on;
+                });
+                return changed.length > 0;
+            },
+            clear: function () { layout.collapsed = {}; },
         };
     }
 
@@ -2753,6 +2806,8 @@
      *    leaveTab(id)                      sortir de son groupe l'onglet qui porte `id`, ENTIER —
      *                                      avec sa composition (2026-12-22) ;
      *    pin(id, bord, à côté de?, avant?) épingler à un bord ('' : revenir dans la page) ;
+     *    collapse(id) / expand(id)         replier la brique à son titre, la déplier (2026-12-23) ;
+     *                                      une LISTE : toutes ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
      *    openWindow(id) / closeWindow(id)  une autre fenêtre.
      *  Un geste vaut pour le PANNEAU de la brique. Tirer une PART — un onglet, une fille — se dit en
@@ -2761,7 +2816,7 @@
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
                     'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab',
-                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab'];
+                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -2853,9 +2908,10 @@
     // le reste (`pour`) — la mère ne fait jamais défiler le contenu d'une fille hors de vue.
     //
     // `view`, ce que le moteur mesure, le même objet pour toutes :
-    //    look(id)    `{height, ask, head}` : la nature de la brique, ce qu'elle demande et la hauteur de
-    //                son titre, en px ; null, elle ne montre rien ; `ask` null, elle ne demande rien
-    //                (réduite dans la largeur) ;
+    //    look(id)    `{height, ask, head, collapsed}` : la nature de la brique, ce qu'elle demande et la
+    //                hauteur de son titre, en px ; null, elle ne montre rien ; `ask` null, elle ne demande
+    //                rien (réduite dans la largeur) ; `collapsed`, REPLIÉE : elle demande son titre, une
+    //                hauteur réglée à la main l'attend ;
     //    px(rows)    la hauteur en px de `rows` rangées ;
     //    bar         la hauteur, en px, de la barre d'un groupe d'onglets ;
     //    limit       la hauteur de la fenêtre, en px.
@@ -2878,6 +2934,13 @@
     function isShownPart(part, view) {
         return nestIds(part).some(function (id) { return !!view.look(id); });
     }
+    /** La part est-elle REPLIÉE — toutes les briques qu'elle montre à leur titre (`folds`) ? Pure. */
+    function isCollapsedPart(part, view) {
+        var ids = visibleIds(part, function (id) { return !!view.look(id); });
+        return ids.length > 0 && ids.every(function (id) { return !!view.look(id).collapsed; });
+    }
+    /** La hauteur, en rangées, réglée À LA MAIN d'une part ; 0 sans elle, ou tant qu'elle est repliée. */
+    function heldRows(part, view) { return part.h > 0 && !isCollapsedPart(part, view) ? part.h : 0; }
     /** L'onglet montré du groupe `part`, d'après ce que le moteur montre. */
     function frontOf(part, view) { return frontTab(part, function (id) { return !!view.look(id); }); }
     /** La NATURE d'une part de composition, celle de ses briques — l'onglet montré d'un groupe : une
@@ -2887,7 +2950,7 @@
         var kinds = [];
         (function walk(node) {
             if (!isShownPart(node, view)) return;
-            if (chosen && node.h > 0) kinds.push('content');
+            if (chosen && heldRows(node, view)) kinds.push('content');
             else if (node.tabs) walk(frontOf(node, view));
             else if (node.brick === undefined) node[nestDir(node)].forEach(walk);
             else if (view.look(node.brick).ask !== null) kinds.push(view.look(node.brick).height);
@@ -2900,7 +2963,7 @@
         view = viewed(view);
         return (function ask(part) {
             if (!isShownPart(part, view)) return 0;
-            if (part.h > 0) return view.px(part.h);
+            if (heldRows(part, view)) return view.px(part.h);
             if (part.brick !== undefined) return view.look(part.brick).ask || 0;
             // En onglets : celle de l'onglet montré, sous leur barre.
             if (part.tabs) return view.bar + ask(frontOf(part, view));
@@ -2912,7 +2975,7 @@
             }
             // Côte à côte : la plus haute, bornée à la fenêtre — sauf une hauteur choisie à la main.
             return part.columns.reduce(function (most, kid) {
-                return Math.max(most, kid.h > 0 ? ask(kid) : Math.min(view.limit, ask(kid)));
+                return Math.max(most, heldRows(kid, view) ? ask(kid) : Math.min(view.limit, ask(kid)));
             }, 0);
         })(tree);
     }
@@ -2957,7 +3020,7 @@
                 var on = kids.map(function (_, i) { return i; }).filter(function (i) { return shown[i]; });
                 var room = mine - Math.max(0, on.length - 1);
                 // Une hauteur choisie à la main passe d'abord, tant que chaque autre garde son titre.
-                var chosen = on.filter(function (i) { return kids[i].h > 0; });
+                var chosen = on.filter(function (i) { return heldRows(kids[i], view) > 0; });
                 var rest = on.filter(function (i) { return chosen.indexOf(i) < 0; });
                 var first = pour(chosen.map(function (i) { return { ask: nestAsk(kids[i], view), weight: 1 }; }),
                                  room - rest.length * LEGACY_ROW_HEIGHT);
@@ -2981,7 +3044,9 @@
                 var wait = rest.filter(function (_, n) { return !whole || asks[n].ask === Infinity; });
                 var got = pour(asks.filter(function (a) { return !whole || a.ask === Infinity; }), room);
                 wait.forEach(function (i, n) { px[i] = got.px[n]; });
-                var mayTake = rest.length ? rest : on;
+                // Jamais à une part repliée, tant qu'une autre peut la prendre.
+                var opened = function (list) { return list.filter(function (i) { return !isCollapsedPart(kids[i], view); }); };
+                var mayTake = opened(rest).length ? opened(rest) : opened(on).length ? opened(on) : on;
                 var takers = mayTake.filter(function (i) { return natureOf(kids[i], view, false) !== 'content'; });
                 if (!takers.length) takers = mayTake.slice(-1);
                 takers.forEach(function (i) { px[i] += got.left / takers.length; });
@@ -3013,7 +3078,7 @@
     /** Les briques RÉDUITES d'une brique composée haute de `height` px (`tree`, une composition ;
      *  une ancienne pile `[{id, h}]` se lit en `rows`) — d'après la hauteur que chacune RECEVRAIT
      *  (`sharesOf`), pas sa taille du moment, que la réduction change (la bande rend sa place aux
-     *  autres). Jamais celle qui reçoit tout ce qu'elle demande : sa hauteur EST son contenu. `view` :
+     *  autres), et celles qu'on a REPLIÉES. Jamais celle qui reçoit tout ce qu'elle demande : sa hauteur EST son contenu. `view` :
      *  ce que le moteur mesure (`look`) ; sans lui, chacune à son poids. Rend la liste des ids réduits,
      *  dans l'ordre de lecture. Pure. */
     function bandsOf(tree, height, view) {
@@ -3026,7 +3091,7 @@
                 return;
             }
             var is = view.look(part.brick), px = shares[path.join('.')];
-            if (is && reduces(px, is.ask !== null && is.ask <= px + 1, is.head)) out.push(part.brick);
+            if (is && (is.collapsed || reduces(px, is.ask !== null && is.ask <= px + 1, is.head))) out.push(part.brick);
         })(tree, []);
         return out;
     }
@@ -3229,7 +3294,7 @@
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace,
         askOf: askOf, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
-        arranging: arranging, widthIn: widthIn, freeColumns: freeColumns,
+        arranging: arranging, folds: folds, widthIn: widthIn, freeColumns: freeColumns,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,
         guard: guard, adopt: function (layout) { current = guard(layout); return current; },

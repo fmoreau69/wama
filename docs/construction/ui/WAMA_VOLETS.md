@@ -605,9 +605,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     par eux, vérifiés au navigateur (le ⚙ du chat sur le journal, l'import de la médiathèque, la
     grille du volet) ; garde `tests_script_loader` (aucun JS de WAMA ne crée sa balise `<script>`
     ou `<link>`), contre-épreuve rouge par un fichier jetable.
-  - **Pas fait** : replier une section (l'avatar a son propre repli, qui laisse alors un vide dans
-    un panneau de hauteur fixe — on retaille le panneau) ; ouvrir un panneau dans une autre
-    fenêtre (`WAMA_DATA_WORLD §8.2 ⑤`, la suite prévue).
+  - ~~**Pas fait** : replier une section~~ ✅ 2026-12-23, le chevron de tout titre (§3-ter, « REPLIER une
+    brique à son titre »). L'avatar garde son propre repli (`avatar_collapsed`). ~~Ouvrir un panneau dans une autre
+    fenêtre (`WAMA_DATA_WORLD §8.2 ⑤`, la suite prévue)~~ ✅ 2026-10-28, ci-dessous.
 
 - **Un panneau DANS UNE AUTRE FENÊTRE ✅ 2026-10-28** (`WAMA_DATA_WORLD §8.2 ⑤` ; Fabien : « on
   passe à l'ouverture d'un panneau dans une autre fenêtre ») — un second écran porte le transport,
@@ -2411,7 +2411,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | # | souhait ou décision | source |
 |---|---|---|
 | B1 | Un seul menu « ⋯ » à la place des boutons d'atelier, après l'essai du glisser par Fabien | DOC:488-491 |
-| B2 | Replier une section | DOC:596-598 |
+| B2 | ~~Replier une section~~ ✅ 2026-12-23 | DOC:596-598 |
 | B3 | Limites connues de l'autre fenêtre : les menus s'ouvrent dans la page ; des briques reposent sur le focus ; animations ralenties ; flou selon la densité de pixels | DOC:630-635 |
 | B4 | Agencement en mode Simplifié (plus tard, §7) | DOC:330-332 |
 | B5 | Partir d'une page VIERGE et y composer une page d'édition à partir du catalogue (façon KNIME) | DOC:1457-1469, DOC:1594 |
@@ -3818,8 +3818,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       `common.surface_stack` (écrit dans les rapports nocturnes : une DONNÉE, son historique le suit), la
       forme gardée `stacks` (relue des anciennes dispositions), `stackCentre` (il empile vraiment).
     - ✅ **Les gestes donnés à l'assistant** (2026-12-23, accord de Fabien du 2026-12-22) : UN outil,
-      `arrange_page_brick(page, gesture, brick, …)`, pour onze gestes du contrat (`move`, `insert`,
-      `nest`, `unnest`, `shift`, `superpose`, `showTab`, `leaveTab`, `reorderTab`, `pin`, `resize`),
+      `arrange_page_brick(page, gesture, brick, …)`, pour treize gestes du contrat (`move`, `insert`,
+      `nest`, `unnest`, `shift`, `superpose`, `showTab`, `leaveTab`, `reorderTab`, `pin`, `resize`,
+      `collapse`, `expand`),
       sur toute page d'app, le journal et les surfaces ; retirer et ajouter gardent les leurs
       (`remove_page_brick`, `add_page_brick`), une autre fenêtre demande un geste du navigateur.
       `get_page_bricks` dit les panneaux (`panels`) et comment ils sont disposés (`arrangement`).
@@ -3857,6 +3858,28 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       Gardes : `LayoutInterfaceTest.test_a_composition_may_carry_tabs_and_every_gesture_works_in_them`,
       `SurfaceLayoutTest` (l'aller-retour au serveur) ; au navigateur, `common.surface_stack`
       (`_inner_tab_gestures`, neuf verdicts).
+    - ✅ **REPLIER une brique à son titre** (2026-12-23 ; deuxième des trois préalables de la card
+      universelle, et « B2 Replier une section » du volet) — un triangle après le nom, le même partout :
+      seule, en onglet, dans une composition, épinglée, au volet ; à la souris comme au clavier (c'est un
+      bouton : aucun raccourci de plus) :
+      - **un choix, pas une taille** : la brique que sa TAILLE réduit (`reduces`) se rouvre quand on
+        l'agrandit ; celle-ci est repliée jusqu'à ce qu'on la rouvre. Même allure, un seul rendu
+        (`is-reduced`), et le triangle n'apparaît que sur la seconde. Tirer son bord la rouvre aussi ;
+      - **déclaré** : `BrickSlot.collapsed` et `PanelSlot.collapsed` (le mot des groupes de réglages) —
+        vrai, repliée au départ ; faux, dépliée avec son triangle ; absent, la page n'en dit rien.
+        Figée, le triangle ne reste que sur une brique qui le déclare, ou déjà repliée ;
+      - **gardé** : `collapsed: {emplacement: bool}`, seulement ce qui s'écarte de la page ; la hauteur
+        dépliée à part (`slots[…].open`), la place gardée étant celle du titre : la page se remonte à
+        l'identique. Une disposition d'avant n'a aucune des deux clés et se lit telle quelle ;
+      - **dans une composition** : elle demande son titre, ses sœurs gardent leur hauteur et le panneau
+        suit ; dans un panneau à hauteur tenue, ce qu'elle rend va à une sœur ouverte (`sharesOf`) ; une
+        hauteur réglée à la main l'attend. Côte à côte, elle garde sa largeur ;
+      - contrat : `collapse`, `expand` (une LISTE : toutes, leurs titres restant visibles), dits par
+        l'assistant (`arrange_page_brick`, et `get_page_bricks` dit lesquelles le sont).
+      Gardes : `SurfaceLayoutTest` et `LayoutInterfaceTest` (`test_a_folded_brick_…`), `tests_volet`
+      (chaque page), `tests_codegen_agreement` (l'emplacement généré) ; au navigateur,
+      `common.surface_stack` (`_collapse_gestures`, douze verdicts). Aucune page ne déclare encore
+      `collapsed` : rien ne change à l'ouverture, figée.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
       - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
     - ✅ **Du volet vers le centre, les mêmes gestes** (2026-12-23 ; relevé le 2026-12-22) : une brique du

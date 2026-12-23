@@ -766,6 +766,12 @@ class PanelBricksTest(TestCase):
                 self.assertEqual({'bottom': [[a]]}, home['layout']()['docked'])
                 play('pin', a)
                 self.assertEqual({}, home['layout']()['docked'])
+                play('collapse', f'{a},{b}')
+                self.assertEqual({a, b}, {panel['id'] for panel in get_page_bricks(self.account, page)['panels']
+                                          if panel.get('collapsed')})
+                play('expand', a)
+                self.assertEqual({b: True}, home['layout']()['collapsed'])
+                self.assertIn('repliée', arrange_page_brick(self.account, page, 'expand', a).get('error', ''))
                 refused = arrange_page_brick(self.account, page, 'unnest', a)
                 self.assertIn('composition', refused.get('error', ''), refused)
                 self.assertTrue(is_arranged(home['layout']()))

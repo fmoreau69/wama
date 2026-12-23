@@ -190,6 +190,9 @@ def _slot(slot: dict, factor: int = 1, rows: int = 1) -> str:
     if slot.get('face'):
         # L'onglet de l'aperçu qui monte aussi la brique (2026-11-19, `BrickSlot.face`).
         args.append(f"face={slot['face']!r}")
+    if slot.get('collapsed') is not None:
+        # Elle se replie à son titre, au départ ou d'un clic (2026-12-23, `BrickSlot.collapsed`).
+        args.append(f"collapsed={bool(slot['collapsed'])!r}")
     return f"BrickSlot({', '.join(args)})"
 
 

@@ -1162,7 +1162,8 @@ _SAFE_AREA_JS = """() => {
         sections.forEach(s => {
             // Réduite en BANDE (B17, 2026-12-19) : son titre seul, par la règle, tant qu'une autre
             // brique du panneau garde son corps — un panneau tout entier réduit reste un défaut.
-            if (s.classList.contains('is-reduced') && open.length) return;
+            // REPLIÉE à son titre par choix (2026-12-23) : c'est sa hauteur.
+            if (s.classList.contains('is-reduced') && (open.length || s.classList.contains('is-collapsed'))) return;
             const head = s.querySelector('.wama-brick-head');
             if (s.clientHeight < (head ? head.offsetHeight : 0) + 20) {
                 faults.push(s.dataset.slot + ' écrasée (' + s.clientHeight + ' px)');
@@ -2116,6 +2117,141 @@ def _inner_tab_gestures(page, state, settle, press, drag, open_page, verdict):
     verdict(said(kept) == ({}, {}), f"les trois panneaux sont rendus ({said(kept)})")
 
 
+#: Une brique et son CHEVRON : la hauteur de son panneau, de sa part, de son titre et de son corps, le
+#: chevron montré ou non et ce qu'il dit, et s'il porte le focus.
+_COLLAPSE_JS = """(id) => {
+    const s = document.querySelector(`.wama-brick-section[data-slot="${id}"]`), it = s && s.closest('.grid-stack-item');
+    if (!it) return {};
+    const tall = sel => { const e = s.querySelector(sel); return e ? e.offsetHeight : 0; };
+    const btn = s.querySelector(':scope > .wama-brick-head > .wama-brick-fold');
+    return {panel: it.offsetHeight, part: s.offsetHeight, head: tall(':scope > .wama-brick-head'),
+            body: tall(':scope > .wama-brick-body'), chevron: !!(btn && btn.offsetParent),
+            open: btn && btn.getAttribute('aria-expanded') === 'true', focused: document.activeElement === btn}; }"""
+
+
+def _collapse_gestures(page, state, settle, press, drag, open_page, verdict):
+    """REPLIER une brique à son titre, par choix (2026-12-23, `WAMA_VOLETS §3-ter`, premier préalable
+    de la card composée) — son chevron, à la souris et au clavier : le panneau prend la hauteur de son
+    titre et retrouve la sienne, après un rechargement comme disposition figée (là, le chevron ne reste
+    que sur une brique repliée, ou que la page déclare) ; dans une composition, ses sœurs gardent leur
+    hauteur et le panneau suit ; épinglée, sa bande suit ; tirée par son bord, elle se rouvre ; « Par
+    défaut » rend ce que la page déclare. À ne pas confondre avec `_fold_gestures` (la TAILLE réduit)."""
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    if len(free) < 2:
+        verdict(False, f"replier : moins de deux panneaux libres ({free})")
+        return
+    a, b = free[:2]
+    look = lambda slot_id: page.evaluate(_COLLAPSE_JS, slot_id)                              # noqa: E731
+    chevron = lambda slot_id: page.locator(f'.wama-brick-section[data-slot="{slot_id}"] '    # noqa: E731
+                                           '> .wama-brick-head > .wama-brick-fold')
+    near = lambda x, y, by=13: abs((x or 0) - (y or 0)) <= by          # (à une rangée près) noqa: E731
+
+    page.click('.wama-layout-banner [data-page-layout="reset"]')       # la disposition déclarée
+    settle('« Par défaut » avant de replier')
+    was, places = look(a), page.evaluate('() => window.WamaLayout.page().places()')
+    chevron(a).click()
+    kept, shut = settle('replier'), look(a)
+    place = (kept.get('slots') or {}).get(a) or {}
+    verdict(was['chevron'] and was['open'] and was['body'] > 0 and shut['body'] == 0 and not shut['open']
+            and shut['panel'] <= shut['head'] + 24 < was['panel'] and shut['focused']
+            and kept.get('collapsed') == {a: True} and place.get('open') == places[a]['h'],
+            f"le chevron replie « {a} » à son titre, gardé avec sa hauteur dépliée ({was} → {shut}, "
+            f"{kept.get('collapsed')}, {place})")
+    before = page.evaluate('() => window.WamaLayout.page().places()')
+    open_page()
+    again, after = look(a), page.evaluate('() => window.WamaLayout.page().places()')
+    verdict(again['body'] == 0 and near(again['panel'], shut['panel'], 1) and after == before,
+            f"rechargée, repliée à la même hauteur, toutes les places identiques ({again}, "
+            f"{[k for k in before if after.get(k) != before[k]]})")
+
+    page.click('#wamaLayoutToggle')                                    # figer
+    settle('figer, une brique repliée')
+    frozen, other = look(a), look(b)
+    chevron(a).click()
+    kept, back = settle('déplier, figé'), look(a)
+    verdict(frozen['chevron'] and frozen['body'] == 0 and not other['chevron'] and back['body'] > 0
+            and near(back['panel'], was['panel']) and not back['chevron'] and not kept.get('collapsed'),
+            f"figé, le chevron reste sur la brique repliée seule, et la rend à sa hauteur ({frozen}, "
+            f"voisine {other['chevron']}, {was['panel']} → {back}, {kept.get('collapsed')})")
+    page.click('#wamaLayoutToggle')                                    # rouvrir
+    settle('rouvrir la disposition')
+    same = page.evaluate('() => window.WamaLayout.page().places()')
+    verdict(same == places, f"replier puis déplier rend les places d'avant "
+                            f"({ {k: (places[k], same.get(k)) for k in places if same.get(k) != places[k]} })")
+
+    chevron(a).focus()
+    page.keyboard.press('Enter')
+    settle('replier au clavier')
+    keyed = look(a)
+    page.keyboard.press('Space')
+    settle('déplier au clavier')
+    verdict(keyed['body'] == 0 and keyed['focused'] and look(a)['body'] > 0,
+            f"au clavier : Entrée replie, Espace déplie, le focus reste au chevron ({keyed})")
+
+    page.evaluate("([a, b]) => window.WamaLayout.page().nest(b, a, 'bottom')", [a, b])
+    settle('imbriquer pour replier')
+    first, second = look(a), look(b)
+    chevron(b).click()
+    kept, top, low = settle('replier dans une composition'), look(a), look(b)
+    verdict(low['body'] == 0 and top['body'] > 0 and near(top['part'], first['part'])
+            and near(first['panel'] - top['panel'], second['part'] - low['part']),
+            f"dans une composition, la fille repliée rend sa hauteur au panneau, sa sœur garde la sienne "
+            f"({first}, {second} → {top}, {low})")
+    page.evaluate("([a, b]) => window.WamaLayout.page().collapse([a, b])", [a, b])
+    settle('replier toute la composition')
+    both = [look(a), look(b)]
+    verdict(all(x['body'] == 0 and x['head'] > 0 for x in both)
+            and both[0]['panel'] <= both[0]['head'] + both[1]['head'] + 26,
+            f"une composition toute repliée garde les titres de ses filles ({both})")
+    page.evaluate("([a, b]) => { const lay = window.WamaLayout.page(); lay.expand([a, b]); }", [a, b])
+    settle('déplier toute la composition')
+    verdict(near(look(a)['panel'], first['panel']) and near(look(b)['part'], second['part']),
+            f"dépliée, elle retrouve ses hauteurs ({first} → {look(a)})")
+    page.evaluate("(b) => window.WamaLayout.page().unnest(b)", b)
+    settle('sortir de la composition')
+
+    page.evaluate("(a) => window.WamaLayout.page().pin(a, 'bottom')", a)
+    settle('épingler pour replier')
+    pinned = look(a)
+    chevron(a).click()
+    kept, strip = settle('replier un panneau épinglé'), look(a)
+    open_page()                                                        # repliée ET épinglée, rechargée
+    settle('recharger, un panneau épinglé replié')
+    chevron(a).click()
+    settle('déplier un panneau épinglé')
+    verdict(strip['body'] == 0 and strip['panel'] <= strip['head'] + 24 < pinned['panel']
+            and near(look(a)['panel'], pinned['panel']),
+            f"épinglée en bas, sa bande suit le repli et revient, rechargée entre les deux ({pinned} → {strip} → {look(a)})")
+    page.evaluate("(a) => window.WamaLayout.page().pin(a, null)", a)
+    settle('rendre à la page')
+
+    chevron(a).click()
+    settle('replier pour tirer')
+    item = page.locator(f'.grid-stack > .grid-stack-item[data-panel="{a}"]')
+    item.scroll_into_view_if_needed()
+    item.hover()
+    box = item.bounding_box()
+    grip = item.locator('> .ui-resizable-s').first.bounding_box() or {
+        'x': box['x'] + box['width'] / 2, 'y': box['y'] + box['height'] - 4, 'width': 0, 'height': 0}
+    x, y = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y + 180, steps=12)
+    page.mouse.up()
+    kept, drawn = settle('tirer une brique repliée'), look(a)
+    verdict(drawn['body'] > 0 and near(drawn['panel'], shut['panel'] + 180, 24) and not kept.get('collapsed'),
+            f"tirée par son bord, une brique repliée se rouvre à la hauteur tirée ({drawn}, {kept.get('collapsed')})")
+    chevron(b).click()
+    settle('replier avant « Par défaut »')
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    kept = settle('« Par défaut » déplie')
+    now = page.evaluate('() => window.WamaLayout.page().places()')
+    verdict(not kept.get('collapsed') and look(b)['body'] > 0 and now == places,
+            f"« Par défaut » rend les briques dépliées, à leur place "
+            f"({kept.get('collapsed')}, { {k: (places[k], now.get(k)) for k in places if now.get(k) != places[k]} })")
+
+
 def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_nests`, dans l'ordre ; un geste impossible est un verdict
     rouge. Les panneaux se pilotent par leurs BOUTONS et le menu commun — ce que fait la main."""
@@ -2585,6 +2721,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         settle('disposition par défaut')
         _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
         _inner_tab_gestures(page, state, settle, press, drag, open_page, verdict)
+        _collapse_gestures(page, state, settle, press, drag, open_page, verdict)
         _interface_gestures(page, state, settle, press, drag, open_page, verdict)
         _part_gestures(page, surface, state, settle, open_page, verdict)
         _keyboard_gestures(page, state, settle, open_page, verdict)
@@ -3926,8 +4063,11 @@ def _across_gesture(page, app, entry, verdict):
     la pose à la case la plus proche, sans lire la cible. Dans l'autre sens, elle prend sa place dans la
     colonne : le volet n'a pas de cible à lui (`WAMA_VOLETS §3-ter`, à trancher)."""
     def drag(source, target, on_title):
-        page.evaluate("""id => window.WamaLayout.page().elementOf(id).querySelector('.wama-brick-head')
-                         .scrollIntoView({block: 'center'})""", source)
+        # La brique, puis sa CIBLE à l'écran : amener la première défilait parfois la page, et le titre
+        # visé passait sous l'en-tête — où l'on épingle (2026-12-23).
+        for one in (source, target):
+            page.evaluate("""id => window.WamaLayout.page().elementOf(id).querySelector('.wama-brick-head')
+                             .scrollIntoView({block: 'center'})""", one)
         page.wait_for_timeout(200)
         a, b = (page.evaluate("""([id, head]) => {
             const el = window.WamaLayout.page().elementOf(id), r = (head ? el.querySelector('.wama-brick-head') : el)
@@ -3936,6 +4076,8 @@ def _across_gesture(page, app, entry, verdict):
             for one, head in ((source, True), (target, on_title)))
         x0, y0 = a['x'] + 40, a['y'] + a['h'] / 2
         x1, y1 = b['x'] + b['w'] * (0.4 if on_title else 0.15), b['y'] + b['h'] / 2
+        if not all(60 < y < page.viewport_size['height'] - 45 for y in (y0, y1)):
+            raise AssertionError(f"{source} → {target} : hors de l'écran ({y0}, {y1})")
         page.mouse.move(x0, y0)
         page.mouse.down()
         for step in range(1, 16):

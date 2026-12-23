@@ -590,6 +590,13 @@ class TheSurfacesOfAnExistingAppAreExtractedTest(_Rendered):
             for slot in surface['slots']:
                 slot['y'], slot['h'] = slot['y'] // 4, slot['h'] // 4
         self.assertEqual(real, rendered(before))
+        # A slot that folds to its title says so in the generated page (2026-12-23) ; the others say nothing.
+        folded = copy.deepcopy(today)
+        folded['body']['surfaces'][0]['slots'][0]['collapsed'] = True
+        folded['body']['surfaces'][0]['slots'][1]['collapsed'] = False
+        source = render_surfaces(folded)[0]
+        self.assertEqual((1, 1), (source.count('collapsed=True'), source.count('collapsed=False')))
+        self.assertNotIn('collapsed=', render_surfaces(today)[0])
         before['body']['surfaces'][0]['row_height'] = 20
         self.assertIn('rangée inconnue', render_surfaces(before)[1])
 

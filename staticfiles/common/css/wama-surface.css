@@ -52,7 +52,16 @@
 .wama-brick-section.is-reduced > .wama-brick-body { display: none; }
 /* Ses outils À ELLE agissent sur ce corps masqué : ils se retirent avec lui (comme dans la largeur, plus
    bas). Ils faisaient passer le titre sur plusieurs lignes : 110 px, de quoi écraser sa sœur (2026-12-23). */
-.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-layout-tools):not(.wama-brick-dock) { display: none; }
+.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-layout-tools):not(.wama-brick-dock):not(.wama-brick-fold) { display: none; }
+/* REPLIÉE (2026-12-23, `WamaLayout.folds`) : la même allure, par choix. Son chevron la rouvre ; celle que
+   sa TAILLE réduit n'en a pas (c'est en l'agrandissant qu'elle se rouvre). Figée, il ne reste que là où la
+   page l'a déclaré, ou sur une brique repliée — la règle de l'épingle. Une colonne épinglée la range à la
+   hauteur de son titre. */
+.wama-brick-section.is-reduced:not(.is-collapsed) > .wama-brick-head > .wama-brick-fold { display: none; }
+.wama-surface-page.is-frozen .wama-brick-fold.is-optional, .wama-centre-grid.is-frozen .wama-brick-fold.is-optional,
+.wama-surface-panel.is-frozen .wama-brick-fold.is-optional { display: none; }
+.wama-dock-region[data-edge="left"] > .wama-dock-row > .grid-stack-item.is-collapsed:not(:only-of-type),
+.wama-dock-region[data-edge="right"] > .wama-dock-row > .grid-stack-item.is-collapsed:not(:only-of-type) { flex: 0 0 2.6rem; }
 .wama-brick-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
 /* … et une SOUS-COMPOSITION dont toutes les briques le sont se replie à leurs titres, toujours visibles
    (décision de Fabien du 2026-12-22, `WamaLayout.collapsedOf`). Côte à côte, une brique réduite en

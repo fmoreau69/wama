@@ -103,12 +103,15 @@ class PanelSlot:
     #: La brique du REGISTRE (`surfaces.BRICKS`) que porte une section du volet (2026-10-29) : ce
     #: qui dit qu'elle est sur la page, pour l'aide de la page (`page_controls_config`).
     brick: str = ''
+    #: Se replie-t-elle à son titre, disposition figée ? La déclaration de `surfaces.BrickSlot`.
+    collapsed: bool | None = None
 
     def to_dict(self) -> dict:
         from wama.common.surfaces import brick_height, brick_limits
         return {'id': self.id, 'element': self.element, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'zone': self.zone, 'kind': self.kind, 'domain': self.domain,
                 'title': self.title, 'fit': self.fit, 'brick': self.brick,
+                **({'collapsed': self.collapsed} if self.collapsed is not None else {}),
                 # Sa nature de hauteur (`surfaces.brick_height`, 2026-12-19) et ce que la brique du
                 # registre refuse (`surfaces.brick_limits`, 2026-12-16).
                 'height': brick_height(self.brick or self.kind),
@@ -377,7 +380,7 @@ def is_arranged(layout: dict) -> bool:
     retirée compte : seule la grille sait la garer."""
     return not (layout.get('frozen') and not layout.get('slots') and not layout.get('nests')
                 and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
-                and not layout.get('added'))
+                and not layout.get('added') and not layout.get('collapsed'))
 
 
 def layout_config(request) -> dict | None:
@@ -754,7 +757,7 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     (`default_layout`) pour dire si elle est disposée, l'origine pour une tuile (`origin_changes`). `[{key, label, names, facet}]`, dans
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
     au centre, épinglées, désépinglées, imbriquées (une forme neuve), séparées (une brique composée du
-    défaut défaite), superposées en onglets, et le cadenas laissé
+    défaut défaite), superposées en onglets, repliées à leur titre, dépliées, et le cadenas laissé
     ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
     from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout, nest_ids,
@@ -776,15 +779,19 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                                   'zone': getattr(s, 'zone', 'grid')}
                 for i, s in slots.items() if not i.startswith(ADDED_PREFIX)}
 
+    def height(place):
+        """La hauteur d'un panneau, celle qu'il a DÉPLIÉ quand il est replié à son titre."""
+        return place.get('open') or place['h']
+
     now, was = places_of(layout), places_of(base)
     resized, to_panel, to_grid = [], [], []
     for slot_id, place in now.items():
         zone, before = place.get('zone', 'grid'), was[slot_id]
         if zone != before.get('zone', 'grid'):
             (to_panel if zone == 'panel' else to_grid).append(title(slot_id))
-        elif zone == 'grid' and (place['w'], place['h']) != (before['w'], before['h']):
+        elif zone == 'grid' and (place['w'], height(place)) != (before['w'], height(before)):
             resized.append(title(slot_id))
-        elif zone == 'panel' and place.get('sized') and place['h'] != before['h']:
+        elif zone == 'panel' and place.get('sized') and height(place) != height(before):
             resized.append(title(slot_id))
     # DÉPLACÉE : une brique dont l'ORDRE a changé dans sa zone, pas une brique remontée parce
     # qu'une autre est partie (mesuré le 2026-12-06 : six « déplacées » sur une page où une seule
@@ -825,6 +832,11 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
         node = (layout.get('nests') or {}).get(tab)
         return nest_label(node or {'brick': tab}, title)
 
+    def folded(kept):
+        """Les briques repliées à leur titre : ce que le compte en dit, sinon la page."""
+        said = kept.get('collapsed') or {}
+        return {i for i, s in slots.items() if said.get(i, getattr(s, 'collapsed', None) is True)}
+
     def said_pins(found):
         return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
 
@@ -843,6 +855,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('unnested', 'Séparées', sorted(set(composed(base).values()) - set(composed(layout).values()))),
              ('superposed', 'Superposées', [' | '.join(tab_name(i) for i in group)
                                             for group in sorted(superposed(layout) - superposed(base))]),
+             ('collapsed', 'Repliées', [title(i) for i in slots if i in folded(layout) - folded(base)]),
+             ('expanded', 'Dépliées', [title(i) for i in slots if i in folded(base) - folded(layout)]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
               if layout.get('frozen') is False else []))
     # `facet` : la facette de la tuile (`data-f-<facet>`), dont l'inspecteur de registre redit le
@@ -950,7 +964,7 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
     # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
     payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'nests',
-                                           'tabs', 'removed', 'added')}
+                                           'tabs', 'removed', 'added', 'collapsed')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:
@@ -1008,6 +1022,8 @@ GESTURE_NEEDS = {
     'reorderTab': "la brique doit être dans un groupe d'onglets",
     'pin': "la brique doit pouvoir se déplacer ; la rendre à la page demande qu'elle soit épinglée",
     'resize': "la taille doit changer ; une brique qui suit son contenu ne se règle qu'en largeur",
+    'collapse': "la brique doit être sur la page, et dépliée",
+    'expand': "la brique doit être sur la page, et repliée",
 }
 
 
@@ -1024,8 +1040,9 @@ def _arranged_slots(home: dict, current: dict) -> list:
 
 def arrangement(page: str, user) -> dict:
     """Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
-    `panels` (l'id et le nom de chaque emplacement) et l'`arrangement` par endroit (le centre, le
-    volet, les bords), au vocabulaire de l'interface (`WamaLayout.show`). {} si rien ne la nomme."""
+    `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre) et
+    l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
+    (`WamaLayout.show`). {} si rien ne la nomme."""
     from wama.common.surfaces import BRICKS
     from wama.common.utils.layout_engine import play
     home = layout_home(page, user)
@@ -1038,8 +1055,10 @@ def arrangement(page: str, user) -> dict:
         brick = BRICKS.get(getattr(slot, 'brick', ''))
         return getattr(slot, 'title', '') or (brick.name if brick else slot.id)
 
-    return {'panels': [{'id': s.id, 'name': name(s)} for s in slots],
-            'arrangement': play([s.to_dict() for s in slots], current)['said']}
+    played = play([s.to_dict() for s in slots], current)
+    return {'panels': [{'id': s.id, 'name': name(s),
+                        **({'collapsed': True} if s.id in played['collapsed'] else {})} for s in slots],
+            'arrangement': played['said']}
 
 
 def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', **how) -> dict:

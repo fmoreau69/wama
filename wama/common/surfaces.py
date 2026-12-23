@@ -237,7 +237,7 @@ _FILE_MECHANISMS = FileCache()
 #: depuis la marche 4 (2026-12-21), dans une brique de la page : près d'un de ses bords, de ce côté.
 #: Une PART se tire comme un panneau, et la bande d'un bord se partage entre les niveaux
 #: (2026-12-22) ; Maj décolle une frontière (`WamaLayout.DETACH_KEY`, 2026-12-19). Le titre d'une brique
-#: imbriquée superpose à elle, dans sa composition (2026-12-23).
+#: imbriquée superpose à elle, dans sa composition, et son triangle la replie (2026-12-23).
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
                "pour les superposer en onglets, à la place que montre le trait, dans la zone d’un bord "
                "pour l’y placer (il ne défile plus), dans un autre panneau pour l’y imbriquer (près "
@@ -251,7 +251,7 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "d’une brique imbriquée, un panneau s’y superpose en onglet, dans la composition. Retaillez un panneau par son bord ou son coin : le "
                "voisin qui le touche suit, sauf si vous tenez Maj ; dans un panneau, tirez la frontière "
                "de deux briques. Un double-clic sur ce bord ou cette frontière rend la hauteur du "
-               "contenu. L’épingle de son titre fait de même par un menu, même "
+               "contenu. Le triangle d’un titre replie la brique à ce titre, puis la rouvre à sa hauteur. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre. Sans souris, le bouton « Placer au clavier » "
                "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
@@ -831,7 +831,12 @@ class BrickSlot:
     séparées du composer, dans l'onglet « Pistes séparées ». Vide : la page seule.
 
     `added` (2026-12-05) : un emplacement que la page ne déclare pas, posé par un compte depuis la
-    palette des briques (`Surface.with_added`)."""
+    palette des briques (`Surface.with_added`).
+
+    `collapsed` (2026-12-23, `WAMA_VOLETS §3-ter`) : la brique se REPLIE-t-elle à son titre sur la page
+    finie, disposition figée ? `True`, repliée au départ ; `False`, dépliée, le triangle à portée ; `None`,
+    la page n'en dit rien — elle se replie comme toute autre quand la disposition est modifiable. Le mot
+    est celui des groupes de réglages (`param_schema.ParamGroup.collapsed`)."""
     id: str
     brick: str
     x: int
@@ -842,12 +847,14 @@ class BrickSlot:
     zone: str = 'grid'
     face: str = ''
     added: bool = False
+    collapsed: bool | None = None
 
     def to_dict(self) -> dict:
         return {'id': self.id, 'brick': self.brick, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'options': dict(self.options), 'zone': self.zone,
                 **({'face': self.face} if self.face else {}),
                 **({'added': True} if self.added else {}),
+                **({'collapsed': self.collapsed} if self.collapsed is not None else {}),
                 'height': brick_height(self.brick), **brick_limits(self.brick)}
 
 
@@ -1399,7 +1406,8 @@ def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
-    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …]}` (`docked` le
+    'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool}}`
+    (`collapsed` le 2026-12-23, `_clean_collapsed` ; `docked` le
     2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
     `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
     place des piles `stacks` du 2026-10-26, relues dans la même forme).
@@ -1465,6 +1473,16 @@ def clean_layout(surface: Surface, payload) -> dict:
             # brique ne suit plus son contenu (`wama-brick-layout.js`, `sizedByHand`).
             if place.get('sized') is True:
                 slots[slot_id]['sized'] = True
+            # Un panneau REPLIÉ occupe la hauteur de son titre ; celle qu'il a DÉPLIÉ se garde à part
+            # (2026-12-23) : la page se remonte à l'identique, et il la retrouve.
+            if place.get('open') is not None:
+                try:
+                    opened = int(place['open']) * rows
+                except (TypeError, ValueError):
+                    raise ValueError(f'place illisible : {slot_id}')
+                if not 1 <= opened <= MAX_LAYOUT_ROWS:
+                    raise ValueError(f'place hors de sa zone : {slot_id}')
+                slots[slot_id]['open'] = opened
         slots = slots or None
     # Chaque PANNEAU à plusieurs briques, sous sa tête : un groupe d'onglets avec les briques des
     # compositions qu'il porte (2026-12-22), une composition qui n'est pas un onglet.
@@ -1486,7 +1504,10 @@ def clean_layout(surface: Surface, payload) -> dict:
         for edge, rows in docked.items()) if kept}
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
-            'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added}
+            'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
+            'collapsed': _clean_collapsed(payload.get('collapsed'), {
+                **{s.id: getattr(s, 'collapsed', None) is True for s in surface.slots},
+                **{f'{ADDED_PREFIX}{key}': False for key in added}})}
 
 
 def declared_layout() -> dict:
@@ -1494,7 +1515,8 @@ def declared_layout() -> dict:
     2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
     return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
-            'docked': {}, 'nests': {}, 'tabs': {}, 'removed': [], 'added': [], 'stored': False}
+            'docked': {}, 'nests': {}, 'tabs': {}, 'removed': [], 'added': [], 'collapsed': {},
+            'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1532,6 +1554,19 @@ def _clean_removed(raw, declared: set) -> list:
         raise ValueError('retraits illisibles')
     return list(dict.fromkeys(slot_id for slot_id in raw
                               if isinstance(slot_id, str) and slot_id in declared))
+
+
+def _clean_collapsed(raw, declared: dict) -> dict:
+    """Les briques que le compte a REPLIÉES à leur titre, ou dépliées (2026-12-23, `WAMA_VOLETS
+    §3-ter`, premier usage visé : les parts d'une card) : `{emplacement: replié ?}`, seulement là où il
+    s'écarte de ce que la page déclare (`declared`, `{emplacement: replié au départ ?}`) — une forme
+    unique, et une déclaration qui change atteint le compte qui n'a rien dit. Une préférence de LECTURE,
+    comme l'épinglage ; un emplacement que la page ne porte plus est oublié."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
+        raise ValueError('replis illisibles')
+    return {i: on for i, on in raw.items() if i in declared and on != declared[i]}
 
 
 def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:

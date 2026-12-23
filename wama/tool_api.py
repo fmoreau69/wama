@@ -969,8 +969,8 @@ def get_page_bricks(user, page: str) -> dict:
         "shortcuts": [{"keys", "action", "where", "names", "part"}]}], "priorities": [str] — a
         key two levels declare, said with its « sinon » (the nearer brick first, the other
         otherwise), "removed": [panel ids this user removed], "addable": [{"key", "name"}] bricks
-        this user can add, "panels": [{"id", "name"}] and "arrangement": how they are laid out now,
-        place by place (arrange_page_brick changes it), "layout", "gestures"} or {"error"}. A shortcut with a `part` is
+        this user can add, "panels": [{"id", "name", "collapsed"}] ("collapsed": folded to its
+        title) and "arrangement": how they are laid out now, place by place (arrange_page_brick changes it), "layout", "gestures"} or {"error"}. A shortcut with a `part` is
         INHERITED from the brick it names (the preview contains the transport): its keys are
         that brick's — set them with set_brick_keys on the `part`, not on the brick listing it.
         A brick with "own_page": true is on ITS page of this application only (the Studio canvas,
@@ -1281,7 +1281,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
     """
     Rearrange a page of this user by ONE gesture on one brick, exactly as dragging its title or its
     border does: move it, put it inside another brick, stack it as a tab, pin it to an edge, resize
-    it. Only this user's page changes; reset_page_layout undoes the whole arrangement.
+    it, fold it to its title. Only this user's page changes; reset_page_layout undoes the whole arrangement.
 
     Call get_page_bricks first: "panels" gives the ids, "arrangement" what the page shows now.
 
@@ -1293,7 +1293,8 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  sisters), 'superpose' (as a tab of `target`; of a brick inside a composition: in
                  place, the tabs stay in it), 'showTab', 'leaveTab', 'reorderTab'
                  (to `index`), 'pin' (to the window edge `side`, beside `target` if given; empty
-                 `side`: back in the page), 'resize'.
+                 `side`: back in the page), 'resize', 'collapse' (fold to its title), 'expand'
+                 (unfold).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
                  the composition, or the tab, they form, as one block.
         target:  the panel id the gesture aims at; several, separated by commas: the composition

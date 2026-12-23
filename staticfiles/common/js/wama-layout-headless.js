@@ -39,6 +39,9 @@
         function bricksIn(head) { return layout.nests[head] ? Layout.nestIds(layout.nests[head]) : [head]; }
         function membersOf(key) { return [].concat.apply([], contentsOf(key).map(bricksIn)); }
         function isShown(id) { return layout.removed.indexOf(id) < 0; }
+        // Les briques repliées à leur titre. Rien ne se mesure ici : les panneaux y ont leur hauteur
+        // DÉPLIÉE, la page replie et déplie à l'ouverture.
+        var folds = Layout.folds(layout, function (id) { return byId[id]; });
         function handSized(key) { return contentsOf(key).some(function (id) { return handSizes[id]; }); }
         function containers() {
             return slots.map(function (s) { return s.id; }).filter(function (id) { return panelOf(id) === id; });
@@ -136,11 +139,12 @@
                 var head = nestHead(ids[0]), place = placeOf(panelOf(ids[0])), share = Layout.nestShare(layout.nests[head], ids);
                 return ids.some(isShown) ? { w: place.w * share.w, h: place.h * share.h } : { w: 0, h: 0 };
             },
-            grows: function (head) { return !handSized(panelOf(head)); },
+            grows: function (head) { return !handSized(panelOf(head)); }, folds: folds,
         }));
         var tabbing = Layout.superposing(Object.assign({}, placer, { shown: function () {}, retabbed: sync }));
         function canArrange(key) { return !!key && !layout.frozen && membersOf(key).some(isShown); }
-        var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange });
+        var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange,
+                                     folds: folds, refolded: function () {} });
 
         function fixed(id) { return !Layout.allows(byId[id], 'move'); }
         function unpinned(key) {
@@ -194,6 +198,7 @@
                 if (out.place.w >= from.w) own();
             }
             if (tall) {
+                folds.set(membersOf(key), false);            // on l'agrandit, elle se rouvre
                 handSizes[layout.tabs[key] ? front(key) : key] = true;
                 update(key, { h: Math.min(how.h, MAX_ROWS) });
             }
@@ -230,7 +235,9 @@
         };
         // Ce qu'une brique refuse, par la règle de l'interface (`GATES`), comme sur la page.
         api.bricks = function () {
-            return slots.map(function (s) { return Object.assign({ id: s.id }, Layout.limitsOf(s)); });
+            return slots.map(function (s) {
+                return Object.assign({ id: s.id, collapsed: folds.has(s.id) }, Layout.limitsOf(s));
+            });
         };
         api = Layout.guard(api);
 
@@ -271,7 +278,7 @@
             var saved = (layout.slots || {})[key], p = saved || byId[key];
             var zone = (p.zone || 'grid') === 'panel' || !has.grid ? 'panel' : 'grid';
             if (saved && saved.sized) handSizes[key] = true;
-            land(key, { x: p.x, y: p.y, w: p.w, h: p.h, grid: zone });
+            land(key, { x: p.x, y: p.y, w: p.w, h: p.open || p.h, grid: zone });
         });
         ZONES.forEach(function (zone) { engines[zone].batchUpdate(false); });
         sync();
@@ -301,7 +308,7 @@
             }
             return { slots: Object.keys(out).length ? out : null, columns: COLUMNS, row_height: Layout.ROW_HEIGHT,
                      frozen: !!layout.frozen, docked: layout.docked, nests: layout.nests, tabs: layout.tabs,
-                     removed: layout.removed, added: layout.added || [] };
+                     removed: layout.removed, added: layout.added || [], collapsed: layout.collapsed };
         }
         /** La disposition en une phrase par endroit, au vocabulaire de l'interface (`show`). */
         function describe() {

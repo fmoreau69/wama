@@ -19,7 +19,7 @@ SCRIPTS = ('vendors/gridstack-13.3.0/gridstack-all.js', 'common/js/wama-layout.j
 #: Les gestes du contrat (`WamaLayout.CONTRACT`) qui se jouent sans la page. Les autres ont déjà leur
 #: outil (retirer, poser : `volet.remove_brick`, `add_brick`), ou demandent un navigateur (une fenêtre).
 GESTURES = ('move', 'insert', 'nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab',
-            'reorderTab', 'pin', 'resize')
+            'reorderTab', 'pin', 'resize', 'collapse', 'expand')
 #: Le temps laissé à V8 (s) : un geste se joue en millisecondes, charger gridstack en une demi-seconde.
 TIMEOUT_S = 20
 
@@ -27,8 +27,9 @@ TIMEOUT_S = 20
 def play(slots: list, layout: dict, gesture: str = '', brick=None, how: dict | None = None) -> dict:
     """Joue `gesture` sur `brick` (un emplacement, ou la liste de ceux d'une sous-composition) dans la
     disposition `layout` (la forme de `surfaces.clean_layout`) d'une page dont `slots` sont les
-    emplacements (`to_dict()`). Sans geste, lit seulement. Rend `{done, layout, said}` : a-t-il eu
-    lieu, la disposition à garder, et ce qu'elle montre par endroit (`{centre, panel, bord…}`)."""
+    emplacements (`to_dict()`). Sans geste, lit seulement. Rend `{done, layout, said, collapsed}` :
+    a-t-il eu lieu, la disposition à garder, ce qu'elle montre par endroit (`{centre, panel, bord…}`), et
+    les briques repliées à leur titre."""
     from django.contrib.staticfiles import finders
     from py_mini_racer import MiniRacer
 
@@ -43,6 +44,7 @@ def play(slots: list, layout: dict, gesture: str = '', brick=None, how: dict | N
             '(function (options, gesture, brick, how) {'
             ' var engine = window.WamaLayoutHeadless.create(options);'
             ' var done = !gesture || !!engine.play(gesture, brick, how);'
-            ' return JSON.stringify({ done: done, layout: engine.kept(gesture), said: engine.describe() });'
+            ' return JSON.stringify({ done: done, layout: engine.kept(gesture), said: engine.describe(),'
+            ' collapsed: engine.bricks().filter(function (b) { return b.collapsed; }).map(function (b) { return b.id; }) });'
             f'}})({json.dumps(options)}, {json.dumps(gesture)}, {json.dumps(brick)}, {json.dumps(how or {})})',
             timeout_sec=TIMEOUT_S))

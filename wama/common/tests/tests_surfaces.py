@@ -713,14 +713,14 @@ class SurfaceLayoutTest(TestCase):
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
-                          'added': [], 'stored': False}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'stored': False}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
         res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'stored': True}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
@@ -729,7 +729,7 @@ class SurfaceLayoutTest(TestCase):
         from wama.common.surfaces import surface
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
-                          'added': [], 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
+                          'added': [], 'collapsed': {}, 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
     def test_a_place_that_does_not_say_its_unit_is_read_in_twelfths(self):
         """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
@@ -777,7 +777,52 @@ class SurfaceLayoutTest(TestCase):
         self._post({'slots': None, 'frozen': False})
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'stored': True}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'stored': True}, self._config(self.user)['layout'])
+
+    def test_a_folded_brick_is_kept_where_it_differs_from_what_the_page_says(self):
+        """FOLD a brick to its title, by choice (2026-12-23, `WAMA_VOLETS §3-ter`, first need of the
+        composed card) : kept with the layout only where it differs from the slot's declaration
+        (`BrickSlot.collapsed`), so a page that changes its mind reaches who said nothing. A folded
+        panel keeps the height it has OPEN beside its place, in the unit of the day. A fold alone is
+        a change worth keeping ; undone, nothing is left in the base."""
+        from dataclasses import replace
+
+        from wama.common.models import UserAppSetting
+        from wama.common.surfaces import clean_layout, surface
+        from wama.common.utils.volet import is_arranged, layout_changes
+        self.client.force_login(self.user)
+        kept = self._post({'slots': None, 'collapsed': {'image': True, 'actions': False, 'gone': True}})
+        self.assertEqual(200, kept.status_code, kept.content)
+        self.assertEqual({'image': True}, kept.json()['layout']['collapsed'], 'known, and different')
+        self.assertEqual({'image': True}, self._config(self.user)['layout']['collapsed'])
+        self.assertEqual(200, self._post({'slots': None, 'frozen': True, 'collapsed': {}}).status_code)
+        self.assertFalse(UserAppSetting.objects.filter(user=self.user, name='surface_layout.review').exists(),
+                         'unfolded again : nothing differs, nothing is kept')
+        for bad in ('image', ['image'], {'image': 'yes'}, {'image': 1}):
+            self.assertEqual(400, self._post({'slots': None, 'collapsed': bad}).status_code, bad)
+        place = {'x': 0, 'y': 0, 'w': 48, 'h': 1}
+        said = self._post({'slots': {'image': dict(place, open=6)}, 'columns': 48}).json()['layout']
+        self.assertEqual((4, 24), (said['slots']['image']['h'], said['slots']['image']['open']))
+        for bad in (0, -3, 'x', 100000):
+            self.assertEqual(400, self._post({'slots': {'image': dict(place, open=bad)}, 'columns': 48,
+                                              'row_height': 11.5}).status_code, bad)
+        # What the PAGE declares : folded from the start, unfolding is what is kept — and said.
+        found = surface('anonymizer', 'review')
+        folded = replace(found, slots=tuple(replace(s, collapsed=True) if s.id == 'image' else s for s in found.slots))
+        self.assertIs(True, next(s for s in folded.slots if s.id == 'image').to_dict()['collapsed'])
+        self.assertNotIn('collapsed', found.slots[0].to_dict())
+        self.assertEqual({}, clean_layout(folded, {'collapsed': {'image': True}})['collapsed'])
+        opened = clean_layout(folded, {'frozen': True, 'collapsed': {'image': False}})
+        self.assertEqual({'image': False}, opened['collapsed'])
+        self.assertTrue(is_arranged(opened))
+        changes = {entry['key']: entry for entry in layout_changes(folded, opened)}
+        self.assertEqual(['expanded'], list(changes))
+        # The height of a folded panel is its title's : never said as a resize.
+        slots = {s.id: {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h, 'zone': s.zone} for s in found.slots}
+        slots['image'].update(h=3, open=slots['image']['h'])
+        closed = clean_layout(found, {'slots': slots, 'columns': 48, 'row_height': 11.5, 'frozen': True,
+                                      'collapsed': {'image': True}})
+        self.assertEqual(['collapsed'], [entry['key'] for entry in layout_changes(found, closed)])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
         self.client.force_login(self.user)
@@ -2444,7 +2489,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                       # — a brick alone or a composition (2026-12-22)
                       "content.clientHeight - (bar ? bar.offsetHeight : 0)",
                       "var one = shownOfPanel(key), tree = layout.nests[one], view = tree ? nestView(one) : null;",
-                      ": Layout.reduces(height, follows(one), openHead(frames[one])) ? [one] : [])",
+                      ": folds.has(one) || Layout.reduces(height, follows(one), openHead(frames[one])) ? [one] : [])",
                       "frames[id].section.classList.toggle('is-reduced', !!reduced[id]);",
                       "frames[slot.id] = rec;\n            watchBand(el);",
                       "shells[key] = el;\n            watchBand(el);",
@@ -2454,7 +2499,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-body { display: none; }', css)
         # … and the tools the brick itself put in its title, which act on that hidden body
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title)'
-                      ':not(.wama-brick-layout-tools):not(.wama-brick-dock) { display: none; }', css)
+                      ':not(.wama-brick-layout-tools):not(.wama-brick-dock):not(.wama-brick-fold) { display: none; }', css)
         self.assertIn('.wama-brick-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
         # a sub-composition all reduced folds to its titles; side by side, a brick reduced in height
         # keeps its share of the WIDTH (decision of 2026-12-22)
@@ -2535,6 +2580,62 @@ class LayoutInterfaceTest(SimpleTestCase):
                       # judged on the width the grid gives, not on the one it is still animating
                       'width = Math.max(width, node.w * node.grid.cellWidth() - el.clientWidth + width);'):
             self.assertIn(shown, layout)
+
+    def test_a_folded_brick_asks_its_title_only_and_its_sisters_take_the_room(self):
+        """FOLDED BY CHOICE (2026-12-23, `WamaLayout.folds`) — in a composition too, by the same
+        chevron : it asks its title, whatever its nature ; a height set by hand WAITS for it, and
+        what is left goes to a sister that is open. The state is one form : what differs from the
+        slot's declaration. Pulling a folded part taller opens it ; too low to show its body, it
+        stays folded."""
+        out = self._call(self._v8(), '''(function () {
+            var L = window.WamaLayout, slots = {a: {}, b: {collapsed: true}, c: {collapsed: false}};
+            var layout = {collapsed: {b: false}, nests: {a: {rows: [{brick: 'a', size: 1}, {brick: 'c', size: 1}]}}};
+            var folds = L.folds(layout, function (id) { return slots[id]; });
+            var said = [['a', 'b', 'c'].map(folds.has), ['a', 'b', 'c'].map(folds.declares)];
+            said.push(folds.set(['a', 'b', 'gone'], true), JSON.stringify(layout.collapsed),
+                      folds.set(['a', 'b'], true), folds.set(['a'], false), JSON.stringify(layout.collapsed));
+            function view(closed) {
+                return {limit: 600, px: function (r) { return r * 10; }, look: function (id) {
+                    return closed.indexOf(id) >= 0 ? {height: 'content', ask: 34, head: 34, collapsed: true}
+                                                   : {height: id === 'f' ? 'fill' : 'content', ask: id === 'f' ? 300 : 100, head: 34};
+                }};
+            }
+            var held = {rows: [{brick: 'a', h: 30}, {brick: 'c'}]}, last = {rows: [{brick: 'a'}, {brick: 'c'}]},
+                deep = {rows: [{columns: [{brick: 'a'}, {brick: 'f'}], h: 40}, {brick: 'c'}]};
+            // the gestures, on an engine that only says what it is told
+            var heard = [], frozen = false;
+            var play = L.arranging({layout: layout, nesting: {groupOf: function () {}}, tabbing: {},
+                keyOf: function (id) { return slots[id] ? id : null; }, canArrange: function () { return true; },
+                folds: folds, refolded: function (ids) { heard.push(ids.join('+')); },
+                mayFold: function (id) { return !frozen || folds.declares(id) || folds.has(id); }});
+            var done = [play.collapse('a'), play.collapse('a'), play.expand('a'), play.expand('gone'), play.collapse(['a', 'c'])];
+            play.expand(['a', 'c']); frozen = true;
+            done.push(play.collapse('a'), play.collapse('c'));
+            folds.clear();
+            // a part of a composition pulled by its border
+            var spans = {a: 3, c: 9}, grid = {a: {x: 0, y: 0, w: 12, h: 12, grid: 'g'}};
+            var nests = L.nests({layout: {nests: layout.nests, docked: {}, frozen: false}, maxRows: 99, folds: folds,
+                placeOf: function (k) { return grid[k]; }, spanOf: function (ids) { return {w: 12, h: spans[ids[0]]}; },
+                grows: function () { return true; }, reshared: function () {}, renested: function () {}, quietly: function (fn) { fn(); }});
+            folds.set(['a'], true);
+            var pulled = [nests.resize('a', {h: 4}), folds.has('a'), nests.resize('a', {h: 20}), folds.has('a'), layout.nests.a.rows[0].h];
+            return {
+                said: said, done: done, heard: heard, pulled: pulled, after: JSON.stringify(layout.collapsed),
+                ask: [L.nestAsk(held, view([])), L.nestAsk(held, view(['a'])), L.nestAsk(deep, view(['a', 'f']))],
+                shares: L.sharesOf(held, 501, view(['a'])), toTheOpenOne: L.sharesOf(last, 501, view(['c'])),
+                all: L.sharesOf(last, 69, view(['a', 'c'])),
+                bands: [L.bandsOf(held, 501, view(['a'])), L.bandsOf(held, 501, view([]))],
+            };
+        })()''')
+        self.assertEqual([[False, False, False], [False, True, True], True, '{"a":true}', False, True, '{}'], out['said'])
+        self.assertEqual([True, False, True, False, True, False, True], out['done'])
+        self.assertEqual(['a', 'a', 'a+c', 'a+c', 'c'], out['heard'], 'frozen : only what the page declares')
+        self.assertEqual([False, True, True, False, 20], out['pulled'], 'too low it stays folded, taller it opens')
+        self.assertEqual([401, 135, 135], out['ask'])
+        self.assertEqual({'': 501, '0': 34, '1': 466}, out['shares'])
+        self.assertEqual({'': 501, '0': 466, '1': 34}, out['toTheOpenOne'])
+        self.assertEqual({'': 69, '0': 34, '1': 34}, out['all'])
+        self.assertEqual([['a'], []], out['bands'])
 
     def test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content(self):
         """REDUCE TO A BAND IN WIDTH (B17, step 2, 2026-12-20 — made possible by the 48-column grid ;
@@ -2762,13 +2863,16 @@ class LayoutInterfaceTest(SimpleTestCase):
     #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
     DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow',
-                 'superpose', 'showTab', 'leaveTab', 'resize', 'resizePart', 'insert', 'shift', 'reorderTab']
+                 'superpose', 'showTab', 'leaveTab', 'resize', 'resizePart', 'insert', 'shift', 'reorderTab',
+                 'collapse', 'expand']
 
     #: The gestures of the contract that ask no permission of the brick, each with its reason — every
     #: other gesture has its line in `WamaLayout.GATES`.
     UNGATED = {'putBack': 'gives a removed brick back', 'add': 'the page decides what it can carry',
                'dragIn': 'the palette : adds or puts back', 'closeWindow': 'the panel comes home',
-               'showTab': 'a reading, frozen included'}
+               'showTab': 'a reading, frozen included',
+               'collapse': 'a reading, frozen included where the page declares it',
+               'expand': 'a reading, frozen included where the page declares it'}
 
     def test_every_engine_offers_the_whole_contract_or_says_what_it_lacks(self):
         """The interface declares the CONTRACT of an engine (`WamaLayout.CONTRACT`) : read, keep,
@@ -2802,7 +2906,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             self.assertIn(inner, body[:body.index('\n        }\n')], gesture)
         # Those that depend on no engine are the interface's (2026-12-23, `arranging`) : the page and
         # the engine without a screen (the assistant's) play the same ones, neither rewrites them.
-        shared = ('nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab', 'reorderTab')
+        shared = ('nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab', 'reorderTab', 'collapse', 'expand')
         common, headless = _js('common/js/wama-layout.js'), _js('common/js/wama-layout-headless.js')
         body = common[common.index('function arranging(host) {'):common.index('function widthIn(')]
         for name in shared:
