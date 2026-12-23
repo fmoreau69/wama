@@ -589,7 +589,10 @@ MECHANISMS = (
               "(`grid_factor`, `LEGACY_GRID_COLUMNS`, `inColumns`), en rangées de 11,5 px : une place "
               "qui ne dit pas sa rangée est en rangées de 46 px (`row_factor`, `ROW_HEIGHT`, `inRows`), "
               "le minimum de la bande en px (`MIN_SIZE`) ; un manifeste ne porte que ce que "
-              "l'emplacement déclare (`SLOT_FIELDS`)",
+              "l'emplacement déclare (`SLOT_FIELDS`). 2026-12-23 : les gestes qui ne dépendent d'aucun "
+              "moteur vivent dans l'interface (`WamaLayout.arranging`) ; l'assistant les joue sans ouvrir "
+              "la page (`arrange_page_brick` → `volet.arrange_brick`), par un moteur sans écran lu sous "
+              "V8 (`wama-layout-headless.js`, `common/utils/layout_engine.py`)",
               'wama/common/surfaces.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/surface_views.py',
@@ -597,6 +600,8 @@ MECHANISMS = (
                        'wama/common/static/common/js/surfaces/wama-surface.js',
                        'wama/common/static/common/js/wama-layout.js',
                        'wama/common/static/common/js/wama-brick-layout.js',
+                       'wama/common/static/common/js/wama-layout-headless.js',
+                       'wama/common/utils/layout_engine.py',
                        'wama/common/static/common/js/wama-dock-layout.js',
                        'wama/common/static/common/js/wama-brick-palette.js',
                        'wama/common/static/common/js/wama-detections.js',

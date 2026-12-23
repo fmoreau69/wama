@@ -1967,7 +1967,7 @@
      *                            se montre pas) — sans lui, une part ne se retaille pas ;
      *    grows(head)             le panneau de cette composition suit-il ses briques ? — facultatif ;
      *    reshared(head)          la part de chacune a changé, rien d'autre ;
-     *    renested()             les compositions ont changé : garder, outils, bords.
+     *    renested()              les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
      *  pareil dans les deux, `placing.settle` fait suivre l'onglet.
      *  Rend `{groupOf, treeOf, can, nest, join, move, detach, resize, dissolveAll}`. */
@@ -2267,6 +2267,87 @@
         }
         return { groupOf: groupHead, idsOf: idsOf, can: can, superpose: superpose, show: show, reorder: reorder,
                  leave: leave, dissolveAll: dissolveAll };
+    }
+
+    /** Les GESTES NOMMÉS qui ne dépendent d'aucun moteur (2026-12-23) : imbriquer, sortir d'un niveau,
+     *  ranger parmi ses sœurs, superposer, et les onglets. Écrits dans le moteur gridstack jusque-là ;
+     *  le moteur sans écran (`wama-layout-headless.js`, l'assistant) joue les mêmes. `host` :
+     *  `{layout, nesting, tabbing (les deux briques ci-dessus), keyOf(id) — le panneau de la brique,
+     *  null si la page ne la porte pas —, canArrange(key)}`. Chacun rend vrai s'il a eu lieu. */
+    function arranging(host) {
+        var layout = host.layout, nesting = host.nesting, tabbing = host.tabbing;
+        var keyOf = host.keyOf, canArrange = host.canArrange, nestHead = nesting.groupOf;
+        return {
+            /** Imbriquer : le panneau de `id` entre DANS la brique `into` — du côté `side` (`top`,
+             *  `bottom`, `left`, `right`) quand on le donne, sous elle sinon (le lâcher au centre : « la
+             *  brique à l'intérieur de celle sur laquelle on dépose », Fabien, 2026-12-21) ; dans un groupe
+             *  d'onglets, en l'onglet de `into` (2026-12-22). `into` est une LISTE : la brique MÈRE que ces
+             *  briques forment — la bande d'une mère, et le menu « Imbriquer dans ce panneau » pour toutes. */
+            nest: function (id, into, side) {
+                var mother = Array.isArray(into), first = mother ? into[0] : into;
+                var key = keyOf(id), own = keyOf(first);
+                if (!canArrange(key) || !canArrange(own) || !nesting.can(own, key)) return false;
+                if (side && !Docks.isEdge(side)) return false;
+                if (mother && !nestFind(nesting.treeOf(contentOf(layout, first)), into)) return false;
+                nesting.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom');
+                return true;
+            },
+            /** Ranger `id` parmi ses sœurs — les flèches de son titre ; faux au bout, ou sans sœur. */
+            shift: function (id, delta) {
+                var sib = canArrange(keyOf(id)) && nestHead(id) ? nestPlace(layout.nests[nestHead(id)], id) : null;
+                if (!sib || !delta || !(sib.index + delta >= 0 && sib.index + delta < sib.count)) return false;
+                nesting.move(id, delta);
+                return true;
+            },
+            /** Sortir `id` d'UN niveau : de sa composition (elle reprend sa part), sinon de son groupe
+             *  d'onglets (une place à elle), juste sous le panneau. Une LISTE : la sous-composition que ces
+             *  briques forment, d'un bloc — faux si elles n'en forment pas une. */
+            unnest: function (id) {
+                if (Array.isArray(id)) {
+                    if (!canArrange(keyOf(id[0])) || !nestBlocks(nesting.treeOf(nestHead(id[0]) || id[0]))
+                        .some(function (ids) { return ids.slice().sort().join('|') === id.slice().sort().join('|'); })) return false;
+                    nesting.detach(id);
+                    return true;
+                }
+                if (!canArrange(keyOf(id))) return false;
+                if (!nestHead(id)) return tabbing.leave(id);
+                nesting.detach(id);
+                return true;
+            },
+            /** Sortir de son groupe l'ONGLET qui porte `id`, entier — sa composition le suit. */
+            leaveTab: function (id) { return canArrange(keyOf(id)) && tabbing.leave(id); },
+            /** SUPERPOSER le panneau de `id` en onglet(s) de celui de `into`, à la place `index` (à la fin
+             *  sans elle) — le lâcher sur un titre ; la brique passe au premier plan. */
+            superpose: function (into, id, index) {
+                var key = keyOf(id), own = keyOf(into);
+                if (!canArrange(key) || !canArrange(own) || !tabbing.can(own, key)) return false;
+                return tabbing.superpose(own, key, index);
+            },
+            /** L'onglet qui porte `id` à la place `index` de SON groupe (lue dans le groupe d'avant) — le
+             *  lâcher d'un onglet sur la barre d'où il vient. */
+            reorderTab: function (id, index) { return canArrange(keyOf(id)) && tabbing.reorder(id, index); },
+            /** L'onglet `id` au premier plan de son groupe — figée aussi : c'est une lecture. */
+            showTab: function (id) { return !!keyOf(id) && tabbing.show(id); },
+        };
+    }
+
+    /** La largeur `w` d'un panneau, dite dans une autre zone (`fromPanel`, `toPanel` : la colonne du volet
+     *  ou la grille de `columns` colonnes) : le volet n'a qu'une colonne ; venu de lui, il prend au centre
+     *  celle d'une colonne de droite, un tiers de la grille. Pure. */
+    function widthIn(w, fromPanel, toPanel, columns) {
+        return toPanel ? 1 : fromPanel ? Math.max(w, Math.round((columns || COLUMNS) / 3)) : w;
+    }
+    /** Les colonnes LIBRES du côté `side` (`left`, `right`) de `place` (`{x, y, w, h}`), sur toute sa
+     *  hauteur, entre les places `nodes` d'une grille de `columns` colonnes : imbriquées côte à côte, deux
+     *  briques y gardent chacune leur largeur (décision de Fabien du 2026-12-22). Pure. */
+    function freeColumns(nodes, place, side, columns) {
+        var free = 0, step = side === 'left' ? -1 : 1;
+        var level = nodes.filter(function (n) { return n.y < place.y + place.h && n.y + n.h > place.y; });
+        for (var c = side === 'left' ? place.x - 1 : place.x + place.w; c >= 0 && c < columns; c += step) {
+            if (level.some(function (n) { return n.x <= c && c < n.x + n.w; })) break;
+            free++;
+        }
+        return free;
     }
 
     // ── Sixième marche : les AUTRES FENÊTRES (2026-12-15) ─────────────────────────────────────────
@@ -2942,9 +3023,10 @@
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace,
         askOf: askOf, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
+        arranging: arranging, widthIn: widthIn, freeColumns: freeColumns,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,
-        adopt: function (layout) { current = guard(layout); return current; },
+        guard: guard, adopt: function (layout) { current = guard(layout); return current; },
         page: function () { return current; },
     };
 })(window);

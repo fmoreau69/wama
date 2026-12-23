@@ -1,0 +1,316 @@
+/*
+ * WamaLayoutHeadless — un moteur d'agencement SANS ÉCRAN (2026-12-23, `WAMA_VOLETS §3-ter`, accord de
+ * Fabien du 2026-12-22 : les gestes de la disposition donnés à l'assistant).
+ *
+ * L'assistant dispose la page d'un compte sans l'ouvrir : le serveur joue ce module sous V8
+ * (`common/utils/layout_engine.py`), comme `midi_render` joue le lecteur MIDI de la page. Ce n'est pas
+ * une seconde écriture des gestes : imbriquer, sortir, superposer, ranger, insérer sont ceux de
+ * l'interface (`wama-layout.js`), et les places sont tenues par le moteur de gridstack
+ * (`GridStack.Engine`, qui n'a pas besoin de page) — les mêmes règles que `wama-brick-layout.js`, à
+ * ceci près que rien ne se MESURE ici : une brique qui suit son contenu retrouve sa hauteur à
+ * l'ouverture de la page. Aucune page ne charge ce fichier.
+ */
+(function (global) {
+    'use strict';
+    var Layout = global.WamaLayout, Docks = Layout.docks;
+
+    /** `opts` : `slots` (les emplacements de la page, briques ajoutées comprises), `layout` (la
+     *  disposition gardée, validée par `surfaces.clean_layout`), `columns`, `maxRows`, `dockEdges`. */
+    function create(opts) {
+        var slots = opts.slots || [], layout = opts.layout || {};
+        var COLUMNS = opts.columns || Layout.COLUMNS, MAX_ROWS = opts.maxRows || Infinity;
+        var byId = {}, known = {}, handSizes = {}, away = {};
+        slots.forEach(function (s) { byId[s.id] = s; known[s.id] = true; });
+        layout.docked = layout.docked || {};
+        layout.removed = layout.removed || [];
+        layout.nests = Layout.cleanNests(layout.nests, known);
+        layout.tabs = Layout.cleanTabs(layout.tabs, known, layout.nests);
+        // Les zones que la page porte : sans brique au centre (le journal), tout est dans la colonne.
+        var has = { grid: slots.some(function (s) { return s.zone !== 'panel'; }), panel: true };
+        var engines = { grid: new global.GridStack.Engine({ column: COLUMNS, float: false }),
+                        panel: new global.GridStack.Engine({ column: 1, float: false }) };
+        var ZONES = ['grid', 'panel'];
+
+        function panelOf(id) { return Layout.panelOf(layout, id); }
+        function keyOf(id) { return known[id] ? panelOf(id) : null; }
+        function nestHead(id) { return Layout.groupOf(layout.nests, id); }
+        function contentsOf(key) { return layout.tabs[key] ? layout.tabs[key].ids.slice() : [key]; }
+        function bricksIn(head) { return layout.nests[head] ? Layout.nestIds(layout.nests[head]) : [head]; }
+        function membersOf(key) { return [].concat.apply([], contentsOf(key).map(bricksIn)); }
+        function isShown(id) { return layout.removed.indexOf(id) < 0; }
+        function handSized(key) { return contentsOf(key).some(function (id) { return handSizes[id]; }); }
+        function containers() {
+            return slots.map(function (s) { return s.id; }).filter(function (id) { return panelOf(id) === id; });
+        }
+        /** L'onglet montré du groupe `key` : l'ouvert, sauf si toutes ses briques sont retirées. */
+        function front(key) {
+            var group = layout.tabs[key], open = function (id) { return bricksIn(id).some(isShown); };
+            return open(group.active) ? group.active : group.ids.filter(open)[0] || group.active;
+        }
+
+        // ── Les places ──────────────────────────────────────────────────────────────────────────
+        function nodeOf(key) {
+            for (var i = 0; i < ZONES.length; i++) {
+                var node = engines[ZONES[i]].nodes.filter(function (n) { return n.id === key; })[0];
+                if (node) return { node: node, zone: ZONES[i] };
+            }
+            return null;
+        }
+        function placeOf(key) {
+            var at = nodeOf(key);
+            return at ? { x: at.node.x, y: at.node.y, w: at.node.w, h: at.node.h, grid: at.zone } : away[key] || null;
+        }
+        function land(key, place) {
+            engines[place.grid].addNode(place.grid === 'panel'
+                ? { id: key, x: 0, y: place.y, w: 1, h: place.h }
+                : { id: key, x: place.x, y: place.y, w: Math.min(place.w, COLUMNS), h: place.h });
+        }
+        function lift(key) {
+            var at = nodeOf(key), place = placeOf(key);
+            if (at) engines[at.zone].removeNode(at.node, false);
+            return place;
+        }
+        function take(key) {
+            var byHand = handSized(key), place = lift(key);
+            contentsOf(key).forEach(function (id) { delete handSizes[id]; });
+            delete away[key];
+            var at = { x: place.x, y: place.y, w: place.w, h: place.h };
+            if (byHand) at.sized = true;
+            return { at: at, grid: place.grid };
+        }
+        function put(key, at, zone) {
+            if (at.sized) handSizes[key] = true;
+            land(key, { x: at.x, y: at.y, w: at.w, h: at.h, grid: zone });
+        }
+        function update(key, size) {
+            var at = nodeOf(key), engine = engines[at.zone];
+            engine.beginUpdate(at.node);
+            engine.moveNode(at.node, size);
+            engine.endUpdate();
+        }
+        /** Un panneau épinglé, ou dont toutes les briques sont retirées, quitte sa zone et y garde sa
+         *  place ; il y revient quand il ne l'est plus. */
+        function sync() {
+            containers().forEach(function (key) {
+                var out = !!Docks.edgeOf(layout.docked, key) || !membersOf(key).some(isShown);
+                if (out && nodeOf(key)) {
+                    away[key] = lift(key);
+                } else if (!out && away[key]) {
+                    var place = away[key];
+                    delete away[key];
+                    land(key, place);
+                }
+            });
+        }
+        /** Les places de la zone `zone`, par panneau. */
+        function placesIn(zone) {
+            var out = {};
+            containers().forEach(function (key) {
+                var p = placeOf(key);
+                if (p && p.grid === zone) out[key] = { x: p.x, y: p.y, w: p.w, h: p.h };
+            });
+            return out;
+        }
+
+        // ── Les gestes communs, sur ce moteur ────────────────────────────────────────────────────
+        var placer = {
+            layout: layout, placeOf: placeOf, take: take, solo: put, front: front,
+            nest: function (tree, at, zone) { put(Layout.nestIds(tree)[0], at, zone); },
+            tabs: function (group, at, zone) { put(group.ids[0], at, zone); },
+            quietly: function (fn) { fn(); },
+        };
+        var nesting = Layout.nests(Object.assign({}, placer, {
+            maxRows: MAX_ROWS, renested: sync, reshared: function () {},
+            room: function (place, side, skip) {
+                return place.grid === 'panel' ? 0
+                    : Layout.freeColumns(engines.grid.nodes.filter(function (n) { return n.id !== skip; }), place, side, COLUMNS);
+            },
+            widthIn: function (w, from, to) { return Layout.widthIn(w, from === 'panel', to === 'panel', COLUMNS); },
+            // La hauteur qu'une brique aurait SEULE n'est connue ici que si la page la lui déclare.
+            rowsOf: function (ids) {
+                var slot = byId[ids[0]];
+                return ids.length === 1 && slot.zone !== 'panel' && !slot.added ? slot.h : 0;
+            },
+            spanOf: function (ids) {
+                var head = nestHead(ids[0]), place = placeOf(panelOf(ids[0])), share = Layout.nestShare(layout.nests[head], ids);
+                return ids.some(isShown) ? { w: place.w * share.w, h: place.h * share.h } : { w: 0, h: 0 };
+            },
+            grows: function (head) { return !handSized(panelOf(head)); },
+        }));
+        var tabbing = Layout.superposing(Object.assign({}, placer, { shown: function () {}, retabbed: sync }));
+        function canArrange(key) { return !!key && !layout.frozen && membersOf(key).some(isShown); }
+        var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange });
+
+        function fixed(id) { return !Layout.allows(byId[id], 'move'); }
+        function unpinned(key) {
+            layout.docked = Docks.without(layout.docked, key);
+            sync();
+        }
+        /** Placer le panneau de `id` en `where` = `{zone, x, y}` ; épinglé, il revient dans la page. */
+        api.move = function (id, where) {
+            var key = keyOf(id), zone = where.zone === 'panel' ? 'panel' : 'grid';
+            if (!canArrange(key) || !has[zone]) return false;
+            unpinned(key);
+            var at = nodeOf(key);
+            if (at.zone !== zone) {
+                var from = lift(key);
+                land(key, { x: where.x, y: where.y, h: from.h, grid: zone,
+                            w: Layout.widthIn(from.w, at.zone === 'panel', zone === 'panel', COLUMNS) });
+                at = nodeOf(key);
+            }
+            update(key, { x: zone === 'panel' ? 0 : Math.min(where.x, COLUMNS - at.node.w), y: where.y });
+            return true;
+        };
+        /** Retailler le panneau de `id` : `w` colonnes, `h` rangées ou `'content'` ; épinglé, sa ligne. */
+        api.resize = function (id, how) {
+            var key = keyOf(id), edge = key && Docks.edgeOf(layout.docked, key);
+            if (!canArrange(key)) return false;
+            if (edge) {
+                var row = layout.docked[edge].filter(function (r) { return r.indexOf(key) >= 0; })[0];
+                var field = Layout.isSide(edge) ? 'w' : 'h';
+                if (!(how[field] > 0)) return false;
+                away[row[0]][field] = Math.min(how[field], field === 'w' ? COLUMNS : MAX_ROWS);
+                return true;
+            }
+            if (how.h === 'content') {
+                if (!handSized(key)) return false;
+                contentsOf(key).forEach(function (i) { delete handSizes[i]; });
+                return true;
+            }
+            var at = nodeOf(key), wide = at.zone === 'grid' && how.w > 0;
+            var tall = how.h > 0 && !(byId[key].fit && membersOf(key).length === 1);
+            if (wide) {
+                var places = placesIn('grid'), from = places[key];
+                var out = Layout.joints(places, key, from, { x: from.x, y: from.y, h: from.h,
+                                                             w: Math.min(how.w, COLUMNS - from.x) },
+                                        { edges: ['e', 'w'], fixed: fixed });
+                var own = function () { update(key, { x: out.place.x, w: out.place.w }); };
+                // Ce qui rétrécit d'abord : rien ne se recouvre, la grille n'écarte personne.
+                if (out.place.w < from.w) own();
+                Object.keys(out.moves).forEach(function (other) {
+                    update(other, { x: out.moves[other].x, w: out.moves[other].w });
+                });
+                if (out.place.w >= from.w) own();
+            }
+            if (tall) {
+                handSizes[layout.tabs[key] ? front(key) : key] = true;
+                update(key, { h: Math.min(how.h, MAX_ROWS) });
+            }
+            return wide || tall;
+        };
+        api.resizePart = function (id, how) {
+            return canArrange(keyOf([].concat(id)[0])) && nesting.resize(id, how);
+        };
+        /** Insérer le panneau de `id` entre ceux de `left` et `right`, qui se touchent. */
+        api.insert = function (id, left, right) {
+            var key = keyOf(id), a = keyOf(left), b = keyOf(right);
+            if (!canArrange(key) || !has.grid || key === a || key === b) return false;
+            var places = placesIn('grid'), mine = placeOf(key);
+            Object.keys(away).forEach(function (other) { delete places[other]; });
+            var seam = Layout.seams(places, key).filter(function (s) { return s.left === a && s.right === b; })[0];
+            var plan = seam && Layout.insertAt(places, seam, { w: Layout.widthIn(mine.w, mine.grid === 'panel', false, COLUMNS) },
+                                               { fixed: fixed });
+            if (!plan) return false;
+            unpinned(key);
+            lift(key);
+            Object.keys(plan.moves).forEach(function (other) { update(other, plan.moves[other]); });
+            land(key, Object.assign({ grid: 'grid' }, plan.place));
+            return true;
+        };
+        /** Épingler le panneau de `id` au bord `edge`, à côté de `beside` ; `edge` vide : dans la page. */
+        api.pin = function (id, edge, beside) {
+            var key = keyOf(id);
+            if (!canArrange(key) || (edge && (opts.dockEdges || []).indexOf(edge) < 0)) return false;
+            if (!edge && !Docks.edgeOf(layout.docked, key)) return false;
+            layout.docked = edge ? Docks.put(layout.docked, key, edge, beside ? keyOf(beside) : undefined)
+                                 : Docks.without(layout.docked, key);
+            sync();
+            return true;
+        };
+        // Ce qu'une brique refuse, par la règle de l'interface (`GATES`), comme sur la page.
+        api.bricks = function () {
+            return slots.map(function (s) { return Object.assign({ id: s.id }, Layout.limitsOf(s)); });
+        };
+        api = Layout.guard(api);
+
+        // ── Un geste DIT par ses mots : ce que l'assistant demande ───────────────────────────────
+        /** La case que vise `move` : celle de `target` (il descend dessous), sous lui (`side` `bottom`),
+         *  ou, sans lui, sous tout ce que porte la zone. */
+        function cellFor(key, how) {
+            var over = how.target && placeOf(keyOf(how.target));
+            if (over) return { zone: over.grid, x: over.x, y: over.y + (how.side === 'bottom' ? over.h : 0) };
+            var zone = how.zone === 'panel' ? 'panel' : 'grid', places = placesIn(zone);
+            delete places[key];
+            return { zone: zone, x: 0, y: Object.keys(places).reduce(function (y, k) {
+                return Math.max(y, places[k].y + places[k].h);
+            }, 0) };
+        }
+        /** Joue le geste `name` (`CONTRACT`) sur `id` ; `how` : `{target, side, index, zone, width (part
+         *  de la largeur, 0 à 1), rows (rangées, ou 'content')}`. Vrai s'il a eu lieu. */
+        function play(name, id, how) {
+            var key = keyOf([].concat(id)[0]), target = how.target;
+            if (name === 'move') return api.move(id, cellFor(key, how));
+            if (name === 'insert') return api.insert(id, target[0], target[1]);
+            if (name === 'nest') return api.nest(id, target, how.side);
+            if (name === 'superpose') return api.superpose(target, id, how.index);
+            if (name === 'pin') return api.pin(id, how.side, target);
+            if (name === 'shift' || name === 'reorderTab') return api[name](id, how.index);
+            if (name === 'resize') {
+                // Une brique d'une composition se retaille dedans, une autre avec son panneau.
+                var part = !!nestHead([].concat(id)[0]), whole = part ? placeOf(key).w : COLUMNS;
+                var size = { h: how.rows, w: how.width ? Math.max(1, Math.round(how.width * whole)) : 0 };
+                return api[part ? 'resizePart' : 'resize'](id, size);
+            }
+            return api[name](id);
+        }
+
+        // La disposition gardée posée dans les moteurs, comme la page la monte.
+        ZONES.forEach(function (zone) { engines[zone].batchUpdate(true); });
+        containers().forEach(function (key) {
+            var saved = (layout.slots || {})[key], p = saved || byId[key];
+            var zone = (p.zone || 'grid') === 'panel' || !has.grid ? 'panel' : 'grid';
+            if (saved && saved.sized) handSizes[key] = true;
+            land(key, { x: p.x, y: p.y, w: p.w, h: p.h, grid: zone });
+        });
+        ZONES.forEach(function (zone) { engines[zone].batchUpdate(false); });
+        sync();
+
+        /** Une zone, en une ligne : ses panneaux dans l'ordre de lecture, leur largeur et leur hauteur. */
+        function said(zone) {
+            var places = placesIn(zone);
+            return JSON.stringify(Object.keys(places).sort(function (a, b) {
+                return places[a].y - places[b].y || places[a].x - places[b].x;
+            }).map(function (k) { return [k, places[k].x, places[k].w, places[k].h, handSized(k)]; }));
+        }
+        var before = { grid: said('grid'), panel: said('panel') };
+        /** La disposition à garder. Les places d'une zone que le geste n'a pas changée ne s'écrivent pas :
+         *  la page garde les siennes (l'ordre du centre d'une page jamais disposée est celui de son
+         *  gabarit, que le serveur ne connaît pas) ; épingler et ouvrir un onglet n'en changent aucune. */
+        function kept(name) {
+            var out = Object.assign({}, layout.slots);
+            if (name !== 'pin' && name !== 'showTab') {
+                ZONES.forEach(function (zone) {
+                    if (said(zone) === before[zone]) return;
+                    var places = placesIn(zone);
+                    Object.keys(places).forEach(function (key) {
+                        out[key] = Object.assign({ zone: zone }, places[key]);
+                        if (handSized(key)) out[key].sized = true;
+                    });
+                });
+            }
+            return { slots: Object.keys(out).length ? out : null, columns: COLUMNS, row_height: Layout.ROW_HEIGHT,
+                     frozen: !!layout.frozen, docked: layout.docked, nests: layout.nests, tabs: layout.tabs,
+                     removed: layout.removed, added: layout.added || [] };
+        }
+        /** La disposition en une phrase par endroit, au vocabulaire de l'interface (`show`). */
+        function describe() {
+            var stored = kept(''), found = Layout.fromStored(stored, slots, { centre: has.grid, panel: true });
+            var out = { centre: Layout.show(found.zones.centre), panel: Layout.show(found.zones.panel) };
+            Object.keys(found.edges).forEach(function (edge) { out[edge] = Layout.show(found.edges[edge]); });
+            return out;
+        }
+        return Object.assign(api, { play: play, kept: kept, describe: describe });
+    }
+
+    global.WamaLayoutHeadless = { create: create };
+})(window);

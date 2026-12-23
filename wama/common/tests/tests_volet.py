@@ -726,6 +726,87 @@ class PanelBricksTest(TestCase):
                                                       _layout_setting(found)))
         reset_page_layout(self.account, 'transcriber.correct')
 
+    def test_the_assistant_arranges_any_page_by_the_gestures_of_the_page(self):
+        """2026-12-23 (`WAMA_VOLETS §3-ter`, Fabien : the gestures of the layout given to the assistant)
+        — on EVERY app page, on the journal and on every declared surface, `arrange_page_brick` plays
+        the page's own gestures (`wama-layout.js`, run without a screen) on the account's layout :
+        kept by the common write, valid as it is, the padlock left as it was, and undone by "Par
+        défaut". What cannot take place says what it needs and writes nothing."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.surfaces import SURFACES, brick_limits, load_all
+        from wama.common.utils.volet import _arranged_slots, is_arranged, layout_home
+        from wama.tool_api import TOOL_REGISTRY, arrange_page_brick, get_page_bricks, reset_page_layout
+        self.assertIs(TOOL_REGISTRY['arrange_page_brick'], arrange_page_brick)
+        load_all()
+        played = 0
+        for page in ['common', *APP_CATALOG, *SURFACES]:
+            home = layout_home(page, self.account)
+            free = [s.id for s in _arranged_slots(home, home['layout']())
+                    if 'movable' not in brick_limits(getattr(s, 'brick', '') or getattr(s, 'kind', ''))]
+            if len(free) < 2:
+                continue
+            played += 1
+            a, b = free[0], free[1]
+            with self.subTest(page=page):
+                def play(gesture, brick, **how):
+                    done = arrange_page_brick(self.account, page, gesture, brick, **how)
+                    self.assertNotIn('error', done, (gesture, brick, how))
+                    return ' '.join(done['arrangement'].values())
+                self.assertIn(f'nest(columns({a},{b}))', play('nest', a, target=b, side='left'))
+                self.assertIn(f'nest(columns({b},{a}))', play('shift', a, index=1))
+                self.assertEqual([b], list(home['layout']()['nests']), 'the head is the first')
+                self.assertTrue(home['layout']()['frozen'], 'the padlock stays as it was')
+                self.assertNotIn('nest(', play('unnest', a))
+                self.assertIn(f'tabs({b},{a})', play('superpose', a, target=b))
+                self.assertEqual(b, (play('showTab', b), home['layout']()['tabs'][b]['active'])[1])
+                self.assertIn(f'tabs({a},{b})', play('reorderTab', a, index=0))
+                self.assertNotIn('tabs(', play('leaveTab', a))
+                self.assertNotIn(a, arrange_page_brick(self.account, page, 'pin', a, side='bottom')
+                                 ['arrangement']['centre'].split('(')[-1].rstrip(')').split(','))
+                self.assertEqual({'bottom': [[a]]}, home['layout']()['docked'])
+                play('pin', a)
+                self.assertEqual({}, home['layout']()['docked'])
+                refused = arrange_page_brick(self.account, page, 'unnest', a)
+                self.assertIn('composition', refused.get('error', ''), refused)
+                self.assertTrue(is_arranged(home['layout']()))
+                reset_page_layout(self.account, page)
+                self.assertFalse(is_arranged(home['layout']()))
+        self.assertGreater(played, len(APP_CATALOG))
+
+    def test_the_assistant_names_a_brick_as_the_page_does_and_sizes_it(self):
+        """A gesture is asked by the ids `get_page_bricks` gives, or by a registry key the page shows
+        once : several copies are listed back. A width is a share of the page, a height is set by
+        hand and forgotten when nothing is said ; an unknown page, brick or gesture is refused."""
+        from wama.common.utils.volet import layout_of
+        from wama.tool_api import arrange_page_brick, get_page_bricks, reset_page_layout
+        said = get_page_bricks(self.account, 'transcriber')
+        self.assertIn('queue', [panel['id'] for panel in said['panels']])
+        self.assertEqual('rows(entry_card,global_progress,toolbar,queue)', said['arrangement']['centre'])
+        play = lambda *args, **how: arrange_page_brick(self.account, *args, **how)    # noqa: E731
+        kept = lambda: layout_of(self.account, 'transcriber')['slots']                # noqa: E731
+        self.assertEqual('rows(queue,entry_card,global_progress,toolbar)',
+                         play('transcriber', 'move', 'queue', target='entry_card', side='top')['arrangement']['centre'])
+        play('transcriber', 'resize', 'queue', width=0.5, rows=30)
+        self.assertEqual((24, 30, True), tuple(kept()['queue'].get(k) for k in ('w', 'h', 'sized')))
+        play('transcriber', 'resize', 'queue')
+        self.assertNotIn('sized', kept()['queue'])
+        # Side by side at mid-width, then a panel of the right column between the two.
+        play('transcriber', 'move', 'item_preview', zone='centre')
+        self.assertEqual('grid', kept()['preview']['zone'])
+        self.assertNotIn('error', play('transcriber', 'move', 'item_preview', zone='panel'))
+        self.assertEqual('panel', kept()['preview']['zone'])
+        for args, how, word in ((('transcriber', 'nest', 'queue'), {}, 'target'),
+                                (('transcriber', 'nest', 'no_such_brick'), {'target': 'queue'}, 'no_such_brick'),
+                                (('transcriber', 'fly', 'queue'), {}, 'fly'),
+                                (('transcriber', 'insert', 'info'), {'target': 'queue'}, 'voisines'),
+                                (('transcriber', 'pin', 'queue'), {'side': 'middle'}, 'side'),
+                                (('pas une page !', 'move', 'queue'), {}, 'inconnue')):
+            before = kept()
+            self.assertIn(word, play(*args, **how).get('error', ''), args)
+            self.assertEqual(before, kept())
+        self.assertIn('queue-image', play('imager', 'pin', 'queue', side='bottom')['error'])
+        reset_page_layout(self.account, 'transcriber')
+
     def test_the_palette_shows_the_whole_registry_and_places_what_the_page_can_carry(self):
         """2026-12-05 (`WAMA_VOLETS §3-ter`, steps ② and ③, Fabien: « il faut commencer par la palette
         des briques tirées depuis le registre des briques ») — on EVERY declared surface and on an

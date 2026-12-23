@@ -23,6 +23,7 @@ vignette, il se voit dans la brique qu'il compose.
 from __future__ import annotations
 
 import json
+import re
 from contextlib import ExitStack
 
 from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _drop_new_sessions, _garde_de_montage,
@@ -3069,7 +3070,8 @@ def check_centre_layout(page_hook=None):
     barre garde SA file ; la file passée en tête est gardée par compte et le reste au rechargement ;
     une section du volet passe dans la grille ; « Disposition par défaut » remet chacun à sa place ;
     sur une page à onglets, l'autre onglet montre les briques de son domaine et retire les autres ;
-    figée puis rechargée, la page d'avant. Les réglages du compte sont rendus en sortie.
+    figée puis rechargée, la page d'avant ; réorganisée par l'ASSISTANT (2026-12-23,
+    `volet.arrange_brick`), elle montre ce qu'il a dit. Les réglages du compte sont rendus en sortie.
     `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
     from playwright.sync_api import sync_playwright
 
@@ -3115,6 +3117,10 @@ def check_centre_layout(page_hook=None):
         else:
             save_user_app_settings(account(), key, {PAGE_DOMAIN_SETTING: value})
 
+    def arrange(key, *gesture, **how):
+        from wama.common.utils.volet import arrange_brick
+        return arrange_brick(account(), key, *gesture, **how)
+
     before = {label: _in_plain_thread(stored, label) for label, _ in apps}
     domain_before = {label: _in_plain_thread(domain_kept, label) for label, _ in apps}
     verdicts, done = [], {}
@@ -3149,6 +3155,8 @@ def check_centre_layout(page_hook=None):
                     done[kind] = label
                     _centre_gestures(page, url, label, links[label] if kind == 'tabs' else [],
                                      lambda key=label: _in_plain_thread(stored, key), verdict)
+                    _assistant_gesture(page, url, label, verdict,
+                                       lambda *a, key=label, **how: _in_plain_thread(lambda: arrange(key, *a, **how)))
                     if len(done) == 2:
                         break
                 shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
@@ -3791,6 +3799,46 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         verdict(not s['grid'] and s['loose'] == order, f"{app} : figée puis rechargée, la page d'avant ({s})")
     except Exception as error:
         verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
+
+
+def _assistant_gesture(page, url, app, verdict, arrange):
+    """Une page jamais disposée, réorganisée par l'ASSISTANT sans être ouverte (2026-12-23) : le moteur
+    sans écran ne connaît pas la hauteur des contenus, la page rechargée doit pourtant montrer la
+    disposition qu'il a DITE, chaque brique entière et sans en recouvrir une autre, le cadenas fermé."""
+    suffix = page.evaluate("() => { const q = document.querySelector('[data-wama-brick=\"queue\"]');"
+                           " return (q && q.dataset.wamaBrickDomain) || ''; }")
+    name = lambda kind: f'{kind}-{suffix}' if suffix else kind                       # noqa: E731
+    done = {}
+    for gesture in (('move', name('queue'), {'target': name('entry_card'), 'side': 'top'}),
+                    ('nest', name('toolbar'), {'target': name('entry_card'), 'side': 'left'}),
+                    ('superpose', 'settings', {'target': 'info'})):
+        done = arrange(gesture[0], gesture[1], **gesture[2])
+        if 'error' in done:
+            verdict(False, f"{app} : l'assistant : {gesture[0]} refusé ({done['error']})")
+            return
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+    page.wait_for_timeout(1500)
+    seen = page.evaluate("""() => {
+        const L = window.WamaLayout, d = L.page().describe();
+        const boxes = [...document.querySelectorAll('.wama-centre-grid > .grid-stack-item')]
+            .map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+        const over = boxes.some((a, i) => boxes.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1
+                                                               && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+        return {centre: L.show(d.zones.centre), panel: L.show(d.zones.panel), frozen: d.frozen, over: over,
+                shown: L.page().kept().slots.map(s => s.id).filter(id => {
+                    const el = L.page().elementOf(id); return el && !el.hidden; })};
+    }""")
+    ids = lambda said: re.findall(r'[\w-]+(?![\w-]*\()', said)                       # noqa: E731
+    # Une brique sans rien à montrer (l'aperçu, les versions, sans card choisie) est hors de la page.
+    told, there = ({zone: [i for i in ids(said[zone]) if i in seen['shown']] for zone in ('centre', 'panel')}
+                   for said in (done['arrangement'], seen))
+    verdict(told == there and len(told['centre']) >= 3
+            and f"nest(columns({name('toolbar')},{name('entry_card')}))" in seen['centre']
+            and 'tabs(info,settings)' in seen['panel'],
+            f"{app} : réorganisée par l'assistant, la page rechargée montre ce qu'il a dit ({done['arrangement']} → {seen})")
+    verdict(seen['frozen'] and not seen['over'],
+            f"{app} : réorganisée par l'assistant, elle reste figée et rien ne se recouvre ({seen})")
 
 
 #: La partition de l'emplacement `slot` : la note choisie (ses classes de hauteur et de rang, posées

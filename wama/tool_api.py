@@ -969,7 +969,8 @@ def get_page_bricks(user, page: str) -> dict:
         "shortcuts": [{"keys", "action", "where", "names", "part"}]}], "priorities": [str] — a
         key two levels declare, said with its « sinon » (the nearer brick first, the other
         otherwise), "removed": [panel ids this user removed], "addable": [{"key", "name"}] bricks
-        this user can add, "layout", "gestures"} or {"error"}. A shortcut with a `part` is
+        this user can add, "panels": [{"id", "name"}] and "arrangement": how they are laid out now,
+        place by place (arrange_page_brick changes it), "layout", "gestures"} or {"error"}. A shortcut with a `part` is
         INHERITED from the brick it names (the preview contains the transport): its keys are
         that brick's — set them with set_brick_keys on the `part`, not on the brick listing it.
         A brick with "own_page": true is on ITS page of this application only (the Studio canvas,
@@ -980,9 +981,11 @@ def get_page_bricks(user, page: str) -> dict:
     # description de page écrite ici.
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.utils.volet import page_bricks
+    from wama.common.utils.volet import arrangement, page_bricks
     found = page_bricks(page, user)
-    return found or {'error': f"Page inconnue : « {page} » (une app, 'common', ou '<app>.<clé>')."}
+    if found:
+        return {**found, **arrangement(page, user)}
+    return {'error': f"Page inconnue : « {page} » (une app, 'common', ou '<app>.<clé>')."}
 
 
 @tool_effect(WRITE)
@@ -1270,6 +1273,54 @@ def add_page_brick(user, page: str, brick: str) -> dict:
         return done
     return {'page': page, 'placed': done['placed'],
             'message': "Brique posée sur la page — rechargez-la pour la voir."}
+
+
+@tool_effect(WRITE)
+def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = '', side: str = '',
+                       index: int = None, zone: str = '', width: float = 0, rows: int = 0) -> dict:
+    """
+    Rearrange a page of this user by ONE gesture on one brick, exactly as dragging its title or its
+    border does: move it, put it inside another brick, stack it as a tab, pin it to an edge, resize
+    it. Only this user's page changes; reset_page_layout undoes the whole arrangement.
+
+    Call get_page_bricks first: "panels" gives the ids, "arrangement" what the page shows now.
+
+    Args:
+        page:    the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
+        gesture: 'move' (to a `zone`, or above / below `target`), 'insert' (between the two
+                 neighbours of `target`, 'a,b'), 'nest' (inside `target`, on its `side`), 'unnest'
+                 (out of its composition or tabs, one level), 'shift' (`index` -1 / 1 among its
+                 sisters), 'superpose' (as a tab of `target`), 'showTab', 'leaveTab', 'reorderTab'
+                 (to `index`), 'pin' (to the window edge `side`, beside `target` if given; empty
+                 `side`: back in the page), 'resize'.
+        brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
+                 the composition they form, as one block (unnest, resize).
+        target:  the panel id the gesture aims at.
+        side:    'top', 'bottom', 'left' or 'right'.
+        index:   a position (0 first), or -1 / 1 for 'shift'.
+        zone:    'centre' or 'panel' (the right column), for 'move' without a target.
+        width:   for 'resize': the share of the page width (of its composition for a nested
+                 brick), 0 to 1.
+        rows:    for 'resize': the height in rows of 11.5 px. Neither width nor rows: the brick
+                 follows its content again.
+
+    Returns:
+        {"page", "arrangement": {place: str}, "message"} or {"error"} (what the gesture needs).
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    # Le geste COMMUN (`volet.arrange_brick`) : celui que joue la page (`wama-layout.js`), sous V8.
+    from wama.common.utils.volet import arrange_brick
+    if side not in ('', 'top', 'bottom', 'left', 'right') or zone not in ('', 'centre', 'panel'):
+        return {'error': "side : top, bottom, left ou right ; zone : centre ou panel."}
+    done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
+                         width=min(max(float(width or 0), 0), 1),
+                         rows=int(rows or 0) or (0 if width else 'content'))
+    if 'error' in done:
+        return done
+    return {'page': page, 'arrangement': done['arrangement'],
+            'message': "Page réorganisée — rechargez-la pour la voir ; « Par défaut » (cadenas de "
+                       "l'en-tête) revient à la disposition d'origine."}
 
 
 @tool_effect(READ)
@@ -8975,6 +9026,7 @@ TOOL_REGISTRY = {
     'adopt_page_layout':      adopt_page_layout,
     'remove_page_brick':      remove_page_brick,
     'add_page_brick':         add_page_brick,
+    'arrange_page_brick':     arrange_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
     'set_brick_keys':         set_brick_keys,
     'set_overlay_layers':     set_overlay_layers,
@@ -9043,6 +9095,7 @@ TOOL_APP_OVERRIDE = {
     'adopt_page_layout':   None,
     'remove_page_brick':   None,
     'add_page_brick':      None,
+    'arrange_page_brick':  None,
     'set_brick_keys':      None,
     'set_overlay_layers':  None,
     # Ouvrir une page : transverse — le droit est celui de la PAGE, décidé dans le corps par la

@@ -1017,16 +1017,9 @@
         function room(place, side, skip) {
             var g = place && place.grid;
             if (!g || g === panel || !g.engine) return 0;
-            var columns = g.getColumn(), free = 0, step = side === 'left' ? -1 : 1;
-            var nodes = g.engine.nodes.filter(function (n) {
-                return !(n.el && skip && !isPart(skip) && n.el.dataset.panel === skip)
-                    && n.y < place.y + place.h && n.y + n.h > place.y;
-            });
-            for (var c = side === 'left' ? place.x - 1 : place.x + place.w; c >= 0 && c < columns; c += step) {
-                if (nodes.some(function (n) { return n.x <= c && c < n.x + n.w; })) break;
-                free++;
-            }
-            return free;
+            return Layout.freeColumns(g.engine.nodes.filter(function (n) {
+                return !(n.el && skip && !isPart(skip) && n.el.dataset.panel === skip);
+            }), place, side, g.getColumn());
         }
         /** Les panneaux ont changé de forme (une composition, des onglets) : la disposition se garde, la
          *  hauteur d'un groupe suit la brique qu'il montre, la part de chacune se relit. */
@@ -1056,7 +1049,7 @@
         /** La largeur `w` d'un panneau de la zone `from`, dite dans la zone `to` : venu du volet, qui n'a
          *  qu'une colonne, il prend au centre celle d'une colonne de droite (`FROM_PANEL_W`). */
         function widthIn(w, from, to) {
-            return to === panel ? 1 : from === panel ? Math.max(w, FROM_PANEL_W) : w;
+            return Layout.widthIn(w, from === panel, to === panel, COLUMNS);
         }
         // Poser un panneau — seul, composé ou en onglets — : ce que ce moteur fournit aux deux briques
         // communes (`WamaLayout.placing`).
@@ -1423,6 +1416,9 @@
             // Les groupes d'onglets gardés, par la règle commune : un onglet est une brique seule ou la
             // tête d'une composition.
             layout.tabs = Layout.cleanTabs(layout.tabs, known, layout.nests);
+            // Tous posés avant que la grille ne les remonte (2026-12-23) : une composition ou un groupe
+            // d'onglets, posé après les briques seules, arrivait sous celles qui avaient déjà pris sa place.
+            zones.forEach(function (g) { g.batchUpdate(); });
             slots.forEach(function (slot) {
                 build(slot, !nestHead(slot.id) && !Layout.tabGroupOf(layout.tabs, slot.id));
             });
@@ -1434,6 +1430,7 @@
             Object.keys(layout.tabs).forEach(function (key) {
                 buildTabs(layout.tabs[key], frames[key].place, gridOf(frames[key].zone));
             });
+            zones.forEach(function (g) { g.batchUpdate(false); });
             slots.forEach(function (slot) { mountBrick(frames[slot.id]); });
         }
         // Les GESTES de la disposition, montrés par la barre de page, vivent au serveur depuis le
@@ -2013,56 +2010,9 @@
             insertAt(key, seam.plan);
             return true;
         }
-        /** Imbriquer : le panneau de `id` entre DANS la brique `into` — du côté `side` (`top`,
-         *  `bottom`, `left`, `right`) quand on le donne, sous elle sinon (le lâcher au centre : « la
-         *  brique à l'intérieur de celle sur laquelle on dépose », Fabien, 2026-12-21) ; dans un groupe
-         *  d'onglets, en l'onglet de `into` (2026-12-22). `into` est une LISTE : la brique MÈRE que ces
-         *  briques forment — la bande d'une mère, et le menu « Imbriquer dans ce panneau » pour toutes. */
-        function nestGesture(id, into, side) {
-            var mother = Array.isArray(into), first = mother ? into[0] : into;
-            var key = keyOf(id), own = keyOf(first);
-            if (!canArrange(key) || !canArrange(own) || !nesting.can(own, key)) return false;
-            if (side && !Docks.isEdge(side)) return false;
-            if (mother && !Layout.nestFind(nesting.treeOf(Layout.contentOf(layout, first)), into)) return false;
-            nesting.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom');
-            return true;
-        }
-        /** Ranger `id` parmi ses sœurs — les flèches de son titre ; faux au bout, ou sans sœur. */
-        function shiftGesture(id, delta) {
-            var sib = canArrange(keyOf(id)) && nestHead(id) ? Layout.nestPlace(layout.nests[nestHead(id)], id) : null;
-            if (!sib || !delta || !(sib.index + delta >= 0 && sib.index + delta < sib.count)) return false;
-            nesting.move(id, delta);
-            return true;
-        }
-        /** Sortir `id` d'UN niveau : de sa composition (elle reprend sa part), sinon de son groupe
-         *  d'onglets (une place à elle), juste sous le panneau. Une LISTE : la sous-composition que ces
-         *  briques forment, d'un bloc — faux si elles n'en forment pas une. */
-        function unnestGesture(id) {
-            if (Array.isArray(id)) {
-                if (!canArrange(keyOf(id[0])) || !Layout.nestBlocks(nesting.treeOf(nestHead(id[0]) || id[0]))
-                    .some(function (ids) { return ids.slice().sort().join('|') === id.slice().sort().join('|'); })) return false;
-                nesting.detach(id);
-                return true;
-            }
-            if (!canArrange(keyOf(id))) return false;
-            if (!nestHead(id)) return tabbing.leave(id);
-            nesting.detach(id);
-            return true;
-        }
-        /** Sortir de son groupe l'ONGLET qui porte `id`, entier — sa composition le suit. */
-        function leaveTabGesture(id) { return canArrange(keyOf(id)) && tabbing.leave(id); }
-        /** SUPERPOSER le panneau de `id` en onglet(s) de celui de `into`, à la place `index` (à la fin
-         *  sans elle) — le lâcher sur un titre ; la brique passe au premier plan. */
-        function superposeGesture(into, id, index) {
-            var key = keyOf(id), own = keyOf(into);
-            if (!canArrange(key) || !canArrange(own) || !tabbing.can(own, key)) return false;
-            return tabbing.superpose(own, key, index);
-        }
-        /** L'onglet qui porte `id` à la place `index` de SON groupe (lue dans le groupe d'avant) — le
-         *  lâcher d'un onglet sur la barre d'où il vient. */
-        function reorderTabGesture(id, index) { return canArrange(keyOf(id)) && tabbing.reorder(id, index); }
-        /** L'onglet `id` au premier plan de son groupe — figée aussi : c'est une lecture. */
-        function showTabGesture(id) { return !!frames[id] && tabbing.show(id); }
+        // Imbriquer, sortir, ranger, superposer et les onglets : les gestes communs à tout moteur.
+        var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing,
+                                           keyOf: keyOf, canArrange: canArrange });
         /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le
          *  donne (après lui, avant si `before`) ; `edge` vide : il revient dans la page. Une
          *  préférence de LECTURE : vaut aussi disposition figée (le menu de l'épingle le permet), pas
@@ -2171,9 +2121,9 @@
             /** Les gestes par leur nom (ci-dessus) : placer, retailler, insérer, imbriquer, ranger,
              *  désimbriquer, épingler, retirer, superposer. */
             places: livePlaces,
-            move: moveGesture, nest: nestGesture, unnest: unnestGesture, pin: pinGesture,
-            remove: removeGesture, superpose: superposeGesture, showTab: showTabGesture, leaveTab: leaveTabGesture,
-            resize: resizeGesture, resizePart: resizePartGesture, insert: insertGesture, shift: shiftGesture, reorderTab: reorderTabGesture,
+            move: moveGesture, nest: arranging.nest, unnest: arranging.unnest, pin: pinGesture,
+            remove: removeGesture, superpose: arranging.superpose, showTab: arranging.showTab, leaveTab: arranging.leaveTab,
+            resize: resizeGesture, resizePart: resizePartGesture, insert: insertGesture, shift: arranging.shift, reorderTab: arranging.reorderTab,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

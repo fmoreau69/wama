@@ -1657,6 +1657,11 @@ les dossiers connectés, la suite proposée ; (4) baisser le budget dans le comm
 l'outil ; (5) relancer gunicorn, les workers, la passerelle Discord et le serveur MCP — ils
 chargent le registre au démarrage.
 
+**Livré le 2026-12-23 — les gestes d'agencement** (accord de Fabien du 2026-12-22) :
+`arrange_page_brick`, un outil pour onze gestes de la disposition d'une page ; `get_page_bricks` dit en
+plus les panneaux et leur disposition. Aucune adresse n'est concernée : la page garde sa disposition par
+une seule route, déjà servie. Détail et limites : `WAMA_VOLETS §3-ter`.
+
 **Remarques de la revérification du 2026-12-16, non tranchées** (relecteur à contexte neuf ;
 chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'hui) :
 - le remontage à la demande passe par `dev_run_operation`, donc par le serveur de développement :

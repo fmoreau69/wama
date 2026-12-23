@@ -2392,7 +2392,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | A58 | Page Mon atelier › Agencements : tuiles par provenance et ce que chaque agencement change (ajoutée, retirée, déplacée selon l'ORDRE, retaillée, volet/centre, épinglée, empilée, cadenas ouvert) | V:711-790 ; PLS:172-264 | — | TV `test_a_page_is_listed_by_what_its_layout_changes` (804) | partiel (compare x/y/w/h et l'ordre) | non |
 | A59 | Rétablir une page, ou toutes | V:587-597, V:854-859 | compte | TV `test_an_account_lists_the_pages_it_arranged_and_puts_them_back` (749) | non | non |
 | A60 | Liste des pages disposées par un compte (`arranged_pages`, `layout_home`) | V:600-627, V:983-1007 | compte | TV 749 | non | non |
-| A61 | Outils de l'assistant : `get_page_bricks`, `set_brick_keys`, `reset_page_layout`, `list_page_layouts`, `reset_all_page_layouts`, `propose_page_layout`, `share_page_layout`, `adopt_page_layout`, `remove_page_brick`, `add_page_brick` | TA:809-1071 ; V:496-555, V:862-927 | compte / PageLayout | TV 1514, 583, 641 | non (format) | non : la maquette ne lit pas ce que le serveur écrit |
+| A61 | Outils de l'assistant : `get_page_bricks`, `set_brick_keys`, `reset_page_layout`, `list_page_layouts`, `reset_all_page_layouts`, `propose_page_layout`, `share_page_layout`, `adopt_page_layout`, `remove_page_brick`, `add_page_brick`, `arrange_page_brick` (2026-12-23) | TA:809-1071 ; V:496-555, V:862-927 | compte / PageLayout | TV 1514, 583, 641 | non (format) | non : la maquette ne lit pas ce que le serveur écrit |
 | A62 | Ce que la page envoie au navigateur : `layout_key`, `layout`, `layout_url`, `layout_engine`, `palette_url`, `propose`, `reset_to` ; la surface envoie aussi `columns`, `max_rows`, `dock_edges` | SV:226-237 ; S:1238-1240 ; V:359-375, V:416-479 | — | TS 745 | partiel (colonnes, rangées) | partiel : la maquette lit `layout_engine` |
 | A63 | Choix du moteur par `?layout=dock` (une ligne dans le noyau) | SURF:730-746 ; SV:226-237 ; `common/surface.html:14-48` | — | aucune (aucun test ne cite DL ni `treeOf`) | — | oui |
 | A64 | Contrat commun du moteur : `create(opts)` donne `build`, `frozen`, `setFrozen`, `reset`, `saved`, `setShown`, `bricks`, `putBack`, `add`, `dragIn`, `elementOf` | BL:1545-1573 ; DL:249-333 | — | TS `test_the_layout_is_a_common_brick_the_kernel_mounts` (944 ; vérifie que `GridStack.init(` est ABSENT du noyau) ; TS `test_no_function_of_the_kernel_is_declared_twice` (971) | — | partiel : `dragIn` ne fait rien, `saved` répond tout de suite |
@@ -3817,12 +3817,37 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       `.wama-brick-layout-tools`, `check_surface_stack` → `check_surface_nests`. Restent, voulus : l'id
       `common.surface_stack` (écrit dans les rapports nocturnes : une DONNÉE, son historique le suit), la
       forme gardée `stacks` (relue des anciennes dispositions), `stackCentre` (il empile vraiment).
+    - ✅ **Les gestes donnés à l'assistant** (2026-12-23, accord de Fabien du 2026-12-22) : UN outil,
+      `arrange_page_brick(page, gesture, brick, …)`, pour onze gestes du contrat (`move`, `insert`,
+      `nest`, `unnest`, `shift`, `superpose`, `showTab`, `leaveTab`, `reorderTab`, `pin`, `resize`),
+      sur toute page d'app, le journal et les surfaces ; retirer et ajouter gardent les leurs
+      (`remove_page_brick`, `add_page_brick`), une autre fenêtre demande un geste du navigateur.
+      `get_page_bricks` dit les panneaux (`panels`) et comment ils sont disposés (`arrangement`).
+      - **Une seule écriture des gestes** : ceux qui ne dépendent d'aucun moteur ont quitté la grille
+        pour l'interface (`WamaLayout.arranging`) ; la page et un moteur sans écran
+        (`wama-layout-headless.js`, places tenues par `GridStack.Engine`) les jouent tous deux. Le
+        serveur joue ce dernier sous V8 (`common/utils/layout_engine.py`), et la disposition passe par
+        l'écriture commune (`volet.arrange_brick` → `keep_layout`). Le cadenas reste comme il était.
+      - **Ce que le moteur sans écran ne sait pas** : la hauteur d'un contenu ; elle se recale à
+        l'ouverture de la page. Et l'ordre du centre d'une page jamais disposée est celui de ses
+        emplacements déclarés : sur l'avatarizer et le converter, le gabarit rend la progression AVANT
+        la card d'entrée (mesuré), un premier geste au centre les échange.
+      - **Un défaut de la page trouvé par là** : une composition ou un groupe d'onglets se posait APRÈS
+        les briques seules, que la grille avait déjà remontées ; une brique absente de la page
+        au-dessus d'eux (`top`, dans le volet) les envoyait en bas. Tout se pose désormais d'un bloc
+        (`buildAll`, `batchUpdate`).
+      - Gardes : `tests_volet` (chaque page, chaque geste), le contrat dans `tests_surfaces` ; dans la
+        page, `centre_layout` : ce que l'assistant a dit est ce que montre la page rechargée.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
-      - les outils de l'assistant pour les gestes (accord) ;
       - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
     - ⏳ **Relevé le 2026-12-22, non tranché** : un panneau du VOLET (`settings`, zone `panel`)
       glissé sur une brique de la page n'arrive pas au lâcher commun (`settleDrop` jamais appelé,
       trace du scénario) — le glisser d'une grille à l'autre ; non mesuré plus avant.
+    - ⏳ **Relevé le 2026-12-23, non corrigé** : une brique du volet qui n'a rien à montrer (l'aperçu, les
+      versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
+      que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :
+      `actions` avant `versions`). La page montrée est juste (`rankOf` lit la disposition gardée), mais
+      un geste fait à ce moment garderait ce rang-là.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

@@ -935,8 +935,7 @@ def remove_brick(user, page: str, brick: str) -> dict:
     found, current = home['declaration'], home['layout']()
     if home['surface'] is not None:                 # une brique que le compte a ajoutée se retire aussi
         found = found.with_added(current.get('added'))
-    targets = [s.id for s in found.slots
-               if brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
+    targets = _slots_of(found.slots, brick)
     if not brick or not targets:
         return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
     layout = _keep_bricks(user, home, current,
@@ -974,8 +973,7 @@ def add_brick(user, page: str, brick: str) -> dict:
         return {'error': f"Page inconnue : « {page} »."}
     current = home['layout']()
     removed = list(current.get('removed') or [])
-    back = [s.id for s in home['declaration'].slots if s.id in removed
-            and brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
+    back = [i for i in _slots_of(home['declaration'].slots, brick) if i in removed]
     if back:
         layout = _keep_bricks(user, home, current, removed=[i for i in removed if i not in back])
         return layout if 'error' in layout else {'placed': back}
@@ -989,6 +987,106 @@ def add_brick(user, page: str, brick: str) -> dict:
         return {'error': f"« {BRICKS[brick].name} » : {reason}"}
     layout = _keep_bricks(user, home, current, added=added + [brick])
     return layout if 'error' in layout else {'placed': [f'{ADDED_PREFIX}{brick}']}
+
+
+def _slots_of(slots, brick: str) -> list:
+    """Les emplacements que `brick` désigne parmi `slots` : la clé du registre — toutes ses copies de
+    la page, une par domaine — ou un emplacement."""
+    return [s.id for s in slots if brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
+
+
+#: Ce qu'un geste refusé (`arrange_brick`) veut dire, par geste : la condition qu'il demande.
+GESTURE_NEEDS = {
+    'move': "la brique doit être sur la page et pouvoir se déplacer",
+    'insert': "il faut deux panneaux de la page qui se touchent côte à côte, et la place entre eux",
+    'nest': "il faut deux panneaux distincts ; un groupe d'onglets ne s'imbrique pas dans un autre panneau",
+    'unnest': "la brique doit être dans une composition ou dans un groupe d'onglets",
+    'shift': "la brique doit être dans une composition, avec une voisine de ce côté",
+    'superpose': "il faut deux panneaux distincts",
+    'showTab': "la brique doit être dans un onglet qui n'est pas déjà ouvert",
+    'leaveTab': "la brique doit être dans un groupe d'onglets",
+    'reorderTab': "la brique doit être dans un groupe d'onglets",
+    'pin': "la brique doit pouvoir se déplacer ; la rendre à la page demande qu'elle soit épinglée",
+    'resize': "la taille doit changer ; une brique qui suit son contenu ne se règle qu'en largeur",
+}
+
+
+def _arranged_slots(home: dict, current: dict) -> list:
+    """Les emplacements que le compte dispose sur la page `home` : ceux qu'elle déclare et ceux des
+    briques qu'il a ajoutées. Une page sans file (le journal) n'a que ceux du volet : ses briques du
+    centre, déclarées pour toute page, n'y sont pas rendues."""
+    from wama.common.app_registry import APP_CATALOG
+    found = home['declaration']
+    if home['surface'] is not None:
+        return list(found.with_added(current.get('added')).slots)
+    return [s for s in found.slots if s.zone == 'panel' or home['page'] in APP_CATALOG]
+
+
+def arrangement(page: str, user) -> dict:
+    """Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
+    `panels` (l'id et le nom de chaque emplacement) et l'`arrangement` par endroit (le centre, le
+    volet, les bords), au vocabulaire de l'interface (`WamaLayout.show`). {} si rien ne la nomme."""
+    from wama.common.surfaces import BRICKS
+    from wama.common.utils.layout_engine import play
+    home = layout_home(page, user)
+    if home is None:
+        return {}
+    current = home['layout']()
+    slots = _arranged_slots(home, current)
+
+    def name(slot):
+        brick = BRICKS.get(getattr(slot, 'brick', ''))
+        return getattr(slot, 'title', '') or (brick.name if brick else slot.id)
+
+    return {'panels': [{'id': s.id, 'name': name(s)} for s in slots],
+            'arrangement': play([s.to_dict() for s in slots], current)['said']}
+
+
+def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', **how) -> dict:
+    """JOUE un geste d'agencement sur la page `page` (ou la surface `<app>.<clé>`) pour `user`
+    (2026-12-23, `WAMA_VOLETS §3-ter`, accord de Fabien) : celui de la page, par le moteur sans écran
+    (`layout_engine`), gardé par l'écriture commune. Le cadenas se lève le temps du geste et se
+    referme comme il était. `brick`, `target` : un emplacement, ou une clé du registre qui n'en a
+    qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition qu'ils forment
+    (pour `insert`, `target` : les deux voisines). `how` : `{side, index, zone, width, rows}`. Rend
+    `{'arrangement'}` ou `{'error'}`."""
+    from wama.common.utils.layout_engine import GESTURES, play
+    home = layout_home(page, user)
+    if home is None:
+        return {'error': f"Page inconnue : « {page} »."}
+    if gesture not in GESTURES:
+        return {'error': f"Geste inconnu : « {gesture} » ({', '.join(GESTURES)})."}
+    current = home['layout']()
+    slots = _arranged_slots(home, current)
+    ids = {s.id for s in slots}
+
+    def named(said):
+        out = []
+        for one in filter(None, (part.strip() for part in str(said or '').split(','))):
+            found = [one] if one in ids else _slots_of(slots, one)
+            if not found:
+                raise ValueError(f"Aucune brique « {one} » sur la page « {home['page']} ».")
+            if len(found) > 1:
+                raise ValueError(f"« {one} » est plusieurs fois sur la page : {', '.join(found)}.")
+            out += found
+        return out
+
+    try:
+        moving, aimed = named(brick), named(target)
+    except ValueError as error:
+        return {'error': str(error)}
+    if not moving:
+        return {'error': "Quelle brique ? (get_page_bricks les nomme.)"}
+    if (gesture in ('nest', 'superpose') and not aimed) or (gesture == 'insert' and len(aimed) != 2):
+        return {'error': f"« {gesture} » demande `target` : " + ("les deux voisines." if gesture == 'insert'
+                                                                 else "la brique visée.")}
+    how['target'] = aimed if gesture == 'insert' or len(aimed) > 1 else (aimed or [None])[0]
+    played = play([s.to_dict() for s in slots], {**current, 'frozen': False}, gesture,
+                  moving if len(moving) > 1 else moving[0], how)
+    if not played['done']:
+        return {'error': f"Le geste « {gesture} » n'a pas eu lieu : {GESTURE_NEEDS[gesture]}."}
+    kept = _keep_bricks(user, home, {**played['layout'], 'frozen': current.get('frozen')})
+    return kept if 'error' in kept else {'arrangement': played['said']}
 
 
 def _why_not(surface, key: str, beside=(), keys=None) -> str:

@@ -2652,21 +2652,36 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
         for gesture, inner in (('moveGesture', 'moveTo(key'),
-                               ('nestGesture', "nesting.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom')"),
                                ('resizeGesture', 'pulledTo(placesNow(), key,'), ('resizeGesture', 'pins.resize(key, cells)'),
                                ('resizeGesture', "if (how.h === 'content') return releaseHeight(key);"),
                                ('resizePartGesture', 'nesting.resize(id, how || {})'),
-                               ('unnestGesture', 'nesting.detach(id);'),
-                               ('insertGesture', 'insertAt(key, seam.plan)'), ('shiftGesture', 'nesting.move(id, delta)'),
-                               ('reorderTabGesture', 'tabbing.reorder(id, index)'),
+                               ('insertGesture', 'insertAt(key, seam.plan)'),
                                ('openWindowGesture', 'windows.open(key)'), ('closeWindowGesture', 'windows.close(key)'),
-                               ('unnestGesture', 'detach(id)'), ('unnestGesture', 'tabbing.leave(id)'),
-                               ('leaveTabGesture', 'tabbing.leave(id)'),
-                               ('pinGesture', 'pins.pin('), ('removeGesture', 'removeBrick(id)'),
-                               ('superposeGesture', 'tabbing.superpose(own, key, index)'),
-                               ('showTabGesture', 'tabbing.show(id)')):
+                               ('pinGesture', 'pins.pin('), ('removeGesture', 'removeBrick(id)')):
             body = grid[grid.index('function %s(' % gesture):]
             self.assertIn(inner, body[:body.index('\n        }\n')], gesture)
+        # Those that depend on no engine are the interface's (2026-12-23, `arranging`) : the page and
+        # the engine without a screen (the assistant's) play the same ones, neither rewrites them.
+        shared = ('nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab', 'reorderTab')
+        common, headless = _js('common/js/wama-layout.js'), _js('common/js/wama-layout-headless.js')
+        body = common[common.index('function arranging(host) {'):common.index('function widthIn(')]
+        for name in shared:
+            self.assertIn('            %s: function (' % name, body)
+            self.assertIn('%s: arranging.%s' % (name, name), grid_api)
+            self.assertNotIn('api.%s = ' % name, headless)
+        self.assertIn('var api = Layout.arranging(', headless)
+        # What the assistant plays is named by the contract, and the engine says each of them.
+        from wama.common.utils.layout_engine import GESTURES
+        from wama.common.utils.volet import GESTURE_NEEDS
+        self.assertEqual(set(), set(GESTURES) - set(contract))
+        self.assertEqual(set(GESTURES), set(GESTURE_NEEDS))
+        own = {name for name in GESTURES if 'api.%s = ' % name in headless}
+        self.assertEqual(set(GESTURES), own | set(shared))
+        # … and the ones it does not, each with its reason.
+        self.assertEqual({'remove', 'add', 'putBack', 'dragIn',      # remove_page_brick, add_page_brick
+                          'openWindow', 'closeWindow',               # a browser window
+                          'resizePart'},                             # `resize` of a nested brick
+                         (set(gates) | set(self.UNGATED)) - set(GESTURES))
 
 
 class TextSectionsSplitTest(SimpleTestCase):
