@@ -131,6 +131,19 @@ print('COUNTERPROOF <nom>: failures =', failures,
   passer par l'attribut que l'enveloppe lit à l'appel, ici le paquet `wama.common.utils`). Une
   ligne au niveau du module reste à `mutate_in_process.py`. ⚠ Indentation : après `dedent`, une
   méthode perd ses 4 espaces de classe — un `old` recopié du fichier ne s'y trouve plus.
+  ⚠ **Les globales sont le `__dict__` LUI-MÊME, pas une copie** (vécu le 2026-12-23, seconde
+  passe) : un `exec` dans `dict(module.__dict__)` donne une fonction qui ne voit plus les patchs des
+  tests — deux « rouges » n'étaient que la mutation coupée de son module (`ServiceNotReady` au lieu
+  du transport simulé, `call_args` à `None`). Et un `exec` DANS `module.__dict__` remplacerait la
+  fonction du module pour toute la suite. ✅ `exec` dans une copie, puis reconstruire la fonction sur
+  les vraies globales : `types.FunctionType(f.__code__, module.__dict__, f.__name__, f.__defaults__,
+  f.__closure__)` (+ `__kwdefaults__`). Une fonction DÉCORÉE (`@contextmanager`) : sa source porte
+  le décorateur, `exec` rend l'objet décoré — reconstruire sur son `__wrapped__`, puis redécorer UNE
+  fois. Une enveloppe posée à la définition d'une classe (`_wrap_unload`) se mute en reconstruisant
+  l'enveloppe et en la reposant sur la méthode brute (`Classe.methode.__wrapped__`).
+  ✅ **Un ROUGE se lit par sa CAUSE** : `ERROR` (une exception) plutôt que `FAIL` (une assertion)
+  désigne souvent l'échafaudage de la mutation, pas la garde — n'accepter que l'assertion attendue,
+  ou une exception qui EST le défaut muté (`KeyError: 'relay_loads'` quand l'argument manque).
 
 ## 3. Lire le résultat, et ce qu'il dit quand il est VERT
 

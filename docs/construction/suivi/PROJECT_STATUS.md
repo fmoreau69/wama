@@ -34572,3 +34572,57 @@ simultanées d'un service, facteur entier, glues qui chronomètrent aussi). Aucu
   prochaine régénération le corrige ;
 - aucun scénario `ui_smoke` n'exerce la page « Seuils et limites » (vérifiée par client connecté :
   200, les trois réglages présents).
+
+## §CLÔTURE — 2026-12-23 au soir, « DURÉE MAX : LIMITES SIGNALÉES CORRIGÉES, PAGE AU SOUS-MENU ADMIN, REVÉRIFICATION FINALE » — chantier terminé, sans décision ouverte — 🔚 relancer TOUT (gunicorn, workers, beat, services de voix et d'environnement) puis remesurer « Libérer la carte »
+
+**Demande de Fabien** : *« je veux bien que tu me mettes l'accès à la page depuis le sous-menu
+déroulant Admin […] Peut-on corriger les limites que tu signales ? Ensuite, dernière /reverif +
+navigateur puis /cloture finale. »*
+
+**Livré** — `0f3055af2` (limites signalées, sous-menu Admin, durée max en %), `45a4b385d`
+(revérification finale) :
+- « Seuils et limites » au sous-menu Admin du compte (la gestion des utilisateurs garde son bouton,
+  pour les limites par rôle, entité, projet, compte) ; geste navigateur `accounts.usage_limits.ui` ;
+- la durée max se règle en % (`task_eta_percent`, 400 % par défaut ; 1 à 99 % refusés en le disant,
+  0 = aucune) ;
+- tout chargement de poids fait PENDANT le travail suspend l'horloge de son fil, est noté ET appris
+  (`backends/base.weights_loading`, `BaseModelBackend.loading_weights`) — huit sites ; chaque étape
+  compte le chargement qu'elle a vécu (fenêtres, `model_loads.window`), l'apprend à part et relit sa
+  dernière durée sans lui ;
+- détail, limites assumées et gardes : `PROFILES_PERMISSIONS §3` (a)–(m).
+
+**/reverif** — relecteur au contexte neuf : 1 bloquant CONFIRMÉ (ma garde AST était aveugle, le
+commit `0f3055af2` et la doc annonçaient corrigé ce qui ne l'était pas : six chargements pendant le
+travail lui échappaient, et le bloc notait sans apprendre) ; 5 à corriger CONFIRMÉS (double compte
+d'un travail d'environnement, chargement de fin non relayé, ETA déclarée ignorée, minimum de 100 %,
+« Où » de la doc) ; 10 remarques : 6 corrigées (crédit sous verrou, déchargement noté, horloges par
+fil, geste navigateur qui ne pose jamais plus strict et rétablit l'auteur, description du
+mécanisme), 4 assumées et consignées (Ollama crédité en fin de réponse, flux d'un service, aucune
+migration de `task_eta_factor` — 0 valeur posée, libellés). Infirmé : `sam3_processor._ensure_*`
+(passe par `self.load_model` → `load()` enveloppé).
+
+**Contrôles mesurés le 2026-12-23 au soir** :
+- périmètre (vram_ledger, service_jobs, vram_wait, service_control, task_skeleton_contract,
+  process_pipeline, detection_engines, eta_compute_place, measured_defects, accounts.tests_limits) :
+  548 + 120 + 61 tests — rouges, aucun à moi : `test_no_glue_composes_its_output_place_by_hand`
+  (avatarizer `_restore_face`), `transcriber_01` (fusion), `EnvironmentsTest` (`flux_three`) ;
+- gardes transverses (identifier_language, theme, test_layout, install_route, hf_cache_routing,
+  tool_api_coverage, account_pages, backend_proposals…) : 315 tests, OK ;
+- 8 contre-épreuves par mutation EN MÉMOIRE, 8 rouges par la bonne assertion, gardiens verts ;
+- navigateur (serveur jetable, port propre, arrêté par son PID) : « bouton de la gestion des
+  utilisateurs · sous-menu Admin → la page · 50 % refusé · 450 % posé, lu 4.5 fois · règle
+  retirée », zéro erreur JS ;
+- `check_docs` 0 cassée, 5 périmées (`user_datasets.py:134`, pas à moi) ; `doc_facts` : mes seules
+  lignes générées commitées (3 dans `docs/dev/briques.md`, 1 description dans `WAMA_MECANISMES`) ;
+  `check_redundancy` : 0 trouvaille dans mes changements ; `check_skills` : 0 défaut franc.
+
+**Pendings système**
+- 🔴 **Relancer gunicorn, TOUS les workers, beat et les services** (voix, environnements) : ils
+  servent le code d'avant (`base.py`, `model_loads.py`, `service_jobs.py`, les backends touchés) ;
+- puis remesurer « Libérer la carte » et lire le plan et le rapport de la nuit ;
+- pousser : `9146ae809`, `4b0d18689`, `7b8b56f0b`, `89599e25c`, `aa0ebdd6f`, `dd9eabb15`,
+  `4b171ac5f`, `ac51fd0dc`, `d738f822d`, `261515400`, `8e293f4a2`, `6cfb0564c`, `0f3055af2`,
+  `45a4b385d` et le commit de ce bloc.
+
+**Restes nommés** — aucun du chantier. Hérités, à d'autres : la jumelle `imager_01` (écart de
+convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
