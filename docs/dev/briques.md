@@ -2201,7 +2201,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
   - `card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str='llm_model') -> str` — La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
   - `card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str='llm_model', owner: str='Cette application', auto=None, requested=None) -> tuple` — `(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
-  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
+  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None, exclude=()) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
   - `llm_catalog_key(model: str, provider) -> str` — La clé de catalogue d'un modèle de langage appelé — ce que la ligne d'exécution du process
   - `llm_of_key(key: str) -> tuple` — `(nom, fournisseur)` d'une clé de catalogue de modèle de langage — `('', None)` pour une clé
   - `chat_for_user(messages: list, *, model=None, provider=None, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=No…` — L'appel des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
@@ -2356,11 +2356,11 @@ Encode un texte/URL en PNG/SVG (segno, déterministe) — QR d'appariement de la
 
 ### Historique de conversation (serveur)
 
-L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`). Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`
+L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`). Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`. Depuis le 2026-12-23, une FAMILLE À AUTEUR (registre `discussions`, `user_discussions`) : la page « Mes discussions » sur les briques communes (tuiles, filtre, volet, menu « … »), le partage EN LECTURE par la modale commune (`ScopedVisibility`) — lue, jamais reprise par qui la reçoit (`read_discussion`)
 
 - **Domicile** : `wama/common/services/conversation_store.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.5](../construction/suivi/ROADMAP.md)
 - **Module** : Store de conversation — l'historique de l'assistant, côté SERVEUR.
-- **API publique** (27) :
+- **API publique** (32) :
   - `thread(user, surface: str='web', thread_key: str='', shared: bool=False) -> Conversation` — Le fil de cet utilisateur pour cette surface — créé au besoin. Une clé `#<numéro>` (`ref_of`)
   - `ref_of(conversation) -> str`
   - `find(user, surface: str='web', thread_key: str='')` — Le fil que cette clé désigne pour cette surface, sans le créer, sinon None : le sien, ou — par
@@ -2369,11 +2369,14 @@ L'historique de l'assistant côté SERVEUR — remplace le localStorage web et l
   - `said_on(surface: str)` — Les tours DITS sur cette surface (filtre de `ConversationTurn`) — ceux d'avant la marque
   - `address_of(turn) -> str` — Où poster ce qui répond à ce tour sur son canal : l'adresse de son lieu, sinon la clé du fil
   - `discussion_surfaces() -> tuple` — Les surfaces où une PERSONNE converse et peut reprendre ses fils : le web et les canaux
+  - `discussion_rows()` — Les fils qu'on reprend d'un lieu à l'autre, de TOUS les comptes : nés au web ou en message
+  - `listed(rows)` — Sans les fils encore vierges (pas de titre) : ce que montrent le menu, la page et le registre.
   - `discussions_of(user) -> list` — Les discussions du compte, reprises partout ; la plus récemment active d'abord, sans les
   - `discussion(user, number)` — La discussion du compte que ce numéro désigne (`#43` ou `43`, celui de `discussions_of`),
-  - `key_in(conversation, surface: str) -> str` — La clé qui désigne ce fil DANS cette surface : la sienne, ou son numéro s'il est né ailleurs.
+  - `key_in(conversation, surface: str, user=None) -> str` — La clé qui désigne ce fil DANS cette surface, pour `user` : la sienne, ou son numéro s'il est
   - `place_label(conversation, surface: str) -> str` — D'où vient un fil né ailleurs (« Discord »), '' pour un fil de la surface.
-  - `in_use(user, conversation) -> bool` — Ouvert dans un lieu, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse.
+  - `answering(user, conversation) -> bool` — L'assistant y répond EN CE MOMENT, pour `user`, dans un lieu : la supprimer perdrait sa réponse
+  - `in_use(user, conversation) -> bool` — Ouvert dans un lieu, ou l'assistant y répond (`answering`) : l'effacer depuis l'assistant
   - `speaking(surface: str, thread_key: str='', shared: bool=False)`
   - `speaking_place(user) -> tuple` — `(surface, clé du fil, partagé)` du tour en cours — hors d'un tour, la discussion ouverte au web.
   - `history(conversation, limite: int=MAX_TOURS) -> list` — Les derniers tours du fil, au format attendu par `run_assistant_turn`.
@@ -2386,8 +2389,10 @@ L'historique de l'assistant côté SERVEUR — remplace le localStorage web et l
   - `running_message(user, thread_key: str='', surface: str='web') -> str | None` — La question à laquelle l'assistant répond EN CE MOMENT dans cette discussion, sinon None.
   - `turn_running(user, thread_key: str, message: str, surface: str='web')` — Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
   - `act_on_thread(user, action: str, thread_key: str='', title: str='', surface: str='web') -> str` — Joue un geste sur une discussion de `user` et rend la clé du fil ensuite OUVERT.
+  - `rename(conversation, title: str) -> str` — Donne ce titre à la discussion — le menu du chat, l'assistant et la page des discussions
   - `clear(user, conversation_id: int) -> bool` — Supprime UN fil — uniquement l'un des SIENS.
   - `clear_thread(user, surface: str='web', thread_key: str='') -> bool` — Supprime le fil NOMMÉ `(user, surface, thread_key)` — le geste « Effacer » du chat web et
+  - `forget_side_state(conversation)` — Ce qui vit À CÔTÉ d'une discussion pour son auteur, dans chaque lieu où elle s'ouvre : l'accord
 
 ### Ingest de source
 
@@ -2572,8 +2577,9 @@ Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache 
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
-- **API publique** (6) :
-  - `drawn_translator(user, report: dict=None) -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
+- **API publique** (7) :
+  - `refusal_reply(source: str, reply: str) -> bool` — `reply` REFUSE-t-il de traduire `source` ? Vrai quand la réponse s'ouvre sur une excuse ou un
+  - `drawn_translator(user, report: dict=None, exclude=()) -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
   - `local_chat(prompt: str, *, temperature, timeout) -> tuple` — La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
   - `class TranslatorService`
   - `glossary_terms(glossary) -> list` — Les termes d'un glossaire : une liste telle quelle, un TEXTE un terme par ligne (la forme
@@ -2898,7 +2904,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (214) :
+- **API publique** (216) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2936,6 +2942,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `adopt_page_layout(user, layout: int) -> dict` — Give this user's page the layout (agencement) `layout` — one shared with the user, a
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
+  - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, exactly as dragging its title or its
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
@@ -3009,7 +3016,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_item_marks(user, app: str, pk: int, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT,…` — Read the time marks an item carries on its timeline — the speaker turns, sentences and words
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `get_item_history(user, app: str, pk: int, limit: int=50, offset: int=0) -> dict` — The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
-  - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
+  - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False, to_gesture: int=0) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
   - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
@@ -3077,6 +3084,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you — in the browser and in private messages (Discord), never a
   - `set_my_assistant_model(user, model_key: str) -> dict` — Change the model YOU (the assistant) think with for this user — when the user NAMES the model
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
+  - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
@@ -3262,10 +3270,11 @@ Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12
 
 - **Domicile** : `wama/common/services/translation_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
 - **Module** : Le process « Traduction » d'une card — commun aux apps qui rendent un TEXTE dans une langue de sortie (2026-12-21, décision de Fabien : « on aligne » ; le traducteur du Describer en est le premier adopteur).
-- **API publique** (4) :
+- **API publique** (5) :
   - `translator_param(**overrides) -> dict` — Surcouche STANDARD du select du TRADUCTEUR d'une card (`derive_from_model`, le patron
   - `translation_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
-  - `translator_for(item, ctx, model_field: str) -> tuple` — `(clé, désigné)` du traducteur de CE lancement : la clé que la card désigne, ou sous « auto »
+  - `translator_for(item, ctx, model_field: str) -> str` — La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » celle que
+  - `translator_chosen(item, model_field: str) -> bool` — La card DÉSIGNE-t-elle son traducteur (un modèle, pas « auto ») ? Ce que lit
   - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model')` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
 
 ### Propositions de manifestes (geste « Valider »)
@@ -3685,7 +3694,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class RagChunk(Embedded, ScopedVisibility)` — LE FRAGMENT — un morceau d'un document source. RE-DÉRIVABLE : la source fait foi, donc une
   - `class RagDocument(ScopedVisibility)` — UN document du RAG de son auteur — l'ANCRE de son partage (2026-12-01).
   - `class MediaVector(models.Model)` — Le vecteur d'UNE image portée par un élément de file — la recherche de la file par CONTENU
-  - `class Conversation(models.Model)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
+  - `class Conversation(ScopedVisibility)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
@@ -5746,7 +5755,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class RagChunk(Embedded, ScopedVisibility)` — LE FRAGMENT — un morceau d'un document source. RE-DÉRIVABLE : la source fait foi, donc une
   - `class RagDocument(ScopedVisibility)` — UN document du RAG de son auteur — l'ANCRE de son partage (2026-12-01).
   - `class MediaVector(models.Model)` — Le vecteur d'UNE image portée par un élément de file — la recherche de la file par CONTENU
-  - `class Conversation(models.Model)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
+  - `class Conversation(ScopedVisibility)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
@@ -5836,7 +5845,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (214) :
+- **API publique** (216) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5874,6 +5883,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `adopt_page_layout(user, layout: int) -> dict` — Give this user's page the layout (agencement) `layout` — one shared with the user, a
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
+  - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, exactly as dragging its title or its
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
@@ -5947,7 +5957,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_item_marks(user, app: str, pk: int, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT,…` — Read the time marks an item carries on its timeline — the speaker turns, sentences and words
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `get_item_history(user, app: str, pk: int, limit: int=50, offset: int=0) -> dict` — The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
-  - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
+  - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False, to_gesture: int=0) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
   - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
@@ -6015,6 +6025,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you — in the browser and in private messages (Discord), never a
   - `set_my_assistant_model(user, model_key: str) -> dict` — Change the model YOU (the assistant) think with for this user — when the user NAMES the model
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
+  - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
