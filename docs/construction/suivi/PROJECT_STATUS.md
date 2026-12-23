@@ -34595,10 +34595,12 @@ navigateur puis /cloture finale. »*
 commit `0f3055af2` et la doc annonçaient corrigé ce qui ne l'était pas : six chargements pendant le
 travail lui échappaient, et le bloc notait sans apprendre) ; 5 à corriger CONFIRMÉS (double compte
 d'un travail d'environnement, chargement de fin non relayé, ETA déclarée ignorée, minimum de 100 %,
-« Où » de la doc) ; 10 remarques : 6 corrigées (crédit sous verrou, déchargement noté, horloges par
+« Où » de la doc) ; 10 remarques : 5 corrigées (crédit sous verrou, déchargement noté, horloges par
 fil, geste navigateur qui ne pose jamais plus strict et rétablit l'auteur, description du
 mécanisme), 4 assumées et consignées (Ollama crédité en fin de réponse, flux d'un service, aucune
-migration de `task_eta_factor` — 0 valeur posée, libellés). Infirmé : `sam3_processor._ensure_*`
+migration de `task_eta_factor` — 0 valeur posée, libellés), 1 laissée : le test du travail appris
+sans le chargement (`tests_process_pipeline`) dort 1,5 s réelles — le squelette mesure en temps
+réel ; le raccourcir passerait par le plancher de l'estimateur, au prix d'un test plus fragile. Infirmé : `sam3_processor._ensure_*`
 (passe par `self.load_model` → `load()` enveloppé).
 
 **Contrôles mesurés le 2026-12-23 au soir** :
