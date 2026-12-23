@@ -106,6 +106,8 @@ import time
 from django.core.cache import cache
 from django.db import close_old_connections
 
+from wama.common.utils import model_loads
+
 logger = logging.getLogger(__name__)
 
 
@@ -1342,10 +1344,29 @@ def _measure_without_reference(app_id: str, model, item_id: int, ctx, task_ref: 
         logger.warning("[%s] mesures sans référence de #%s impossibles : %s", app_id, item_id, exc)
 
 
+def _work_seconds(started: float, lived) -> float:
+    """Le TRAVAIL d'une étape commencée à `started` (`time.time()`) : sa durée moins le chargement
+    de modèle qu'elle a vécu (`model_loads.window`) — ce que `record_run` attend (« hors
+    chargement ») ; le chargement s'apprend à part, sous les clés du modèle (`_learn_switch_time`)."""
+    return max(0.0, time.time() - started - float(getattr(lived, 'seconds', 0.0) or 0.0))
+
+
+def _with_load(summary: dict, lived) -> dict:
+    """Le résumé de ligne d'une étape, avec le chargement qu'elle a vécu (`process_runs.LOAD_KEY`)
+    quand il y en a eu : la durée max de la prochaine fois relit le TRAVAIL de cette étape
+    (`process_runs.step_eta_seconds(..., model_loaded=True)`), sans ce chargement."""
+    from wama.common.services import process_runs
+    seconds = round(float(getattr(lived, 'seconds', 0.0) or 0.0), 2)
+    if seconds > 0:
+        summary = dict(summary or {}, **{process_runs.LOAD_KEY: seconds})
+    return summary
+
+
 def _record_eta(eta, seconds: float, item, model_key: str = None) -> None:
     """ETA d'UN process (`(clé, taille, unité[, modèle chargé])` rendu par sa glu — la forme que
     lit aussi la vue de progression), best-effort. `model_key` : le modèle du catalogue qui a
-    calculé — sa vitesse s'apprend aussi sous sa clé, celle que le tirage lit (`record_run`)."""
+    calculé — sa vitesse s'apprend aussi sous sa clé, celle que le tirage lit (`record_run`).
+    `seconds` : le TRAVAIL de l'étape, chargement retiré (`_work_seconds`)."""
     if not eta:
         return
     try:
@@ -1688,7 +1709,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                         and bool(pipeline.played_by_variations(item)))
             # Une reprise sans plus rien à jouer s'achève comme un lancement terminé (ci-dessous) :
             # ni étape, ni ligne à refermer.
-            res, spec, t_step = {}, None, time.time()
+            res, spec, t_step, lived = {}, None, time.time(), None
             # Ce que chaque process avait RENDU, lu AVANT que le plan ne repasse ses lignes en
             # attente : la photo de son dernier succès (ou d'un succès devenu périmé), offerte à
             # sa glu (`ctx.previous_snapshot`) pour qu'elle sache ce qui a changé depuis. Après une
@@ -1816,14 +1837,18 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # jamais par-dessus un fichier pointé (`queue_duplication.set_aside_shared`, 2026-12-21).
                 _set_aside_outputs(app_id, item, spec)
                 t_step = time.time()
+                # Le chargement de modèle VÉCU par l'étape (ici, dans un service, par Ollama) : sa
+                # durée de TRAVAIL ne le compte pas — ni la durée apprise, ni celle que garde la ligne,
+                # que relit la durée max de la prochaine fois (revérification du 2026-12-23).
                 try:
                     # Le modèle de la card s'exécute dans un AUTRE environnement (dérivé de ce qu'il
                     # exige, multi-venv) : la glu de ce process s'exécute dans le service de cet
                     # environnement ; tout le reste (file, carte, lignes, re-livraison) reste ici.
                     elsewhere = (environment_runner.model_environment(resolved_key)
                                  if spec is None or pipeline.employs_card_model(spec) else '')
-                    res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere
-                           else glue(item, ctx)) or {}
+                    with model_loads.window() as lived:
+                        res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere
+                               else glue(item, ctx)) or {}
                 except (TaskTimeLimitExceeded, ServiceNotReady, _HandOver, _StepRefused):
                     # Une ATTENTE n'est pas un échec, même d'un process optionnel : la tâche
                     # revient (2026-10-18 — un modèle qu'un résumé tire s'installait, et la card
@@ -1877,11 +1902,12 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     process_runs.succeed, item, node, process_key=process_key,
                     output_ref=res.get('output_ref') or '',
                     model_key=(_step_models(res, ctx, spec, pipeline) or [None])[0],
-                    output_summary=_line_summary(res, spec, item, pipeline,
-                                                 _line_models(res, ctx, spec, pipeline, resolved_key)),
+                    output_summary=_with_load(
+                        _line_summary(res, spec, item, pipeline,
+                                      _line_models(res, ctx, spec, pipeline, resolved_key)), lived),
                     # La photo des réglages telle que la glu les LAISSE (elle a pu en ajuster un).
                     settings_snapshot=pipeline.snapshot(spec, item) if spec is not None else None)
-                _record_eta(res.get('eta'), time.time() - t_step, item,
+                _record_eta(res.get('eta'), _work_seconds(t_step, lived), item,
                             next(iter(_line_models(res, ctx, spec, pipeline, resolved_key)), None))
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
@@ -1895,7 +1921,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     return
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_line_models = _line_models(res, ctx, spec, pipeline, resolved_key)
-        last_summary = _line_summary(res, spec, item, pipeline, last_line_models)
+        last_summary = _with_load(_line_summary(res, spec, item, pipeline, last_line_models), lived)
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom
         # lisible est le dernier qu'un process a donné (le dernier process peut ne rien nommer).
@@ -1945,7 +1971,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.info(f"=== {app_id} task DONE | item={item_id} ===")
         # Le modèle que la LIGNE nomme (celui de la card pour une étape qui l'emploie) : `last_model`
         # ne le dit que si la glu le renvoie, et la vitesse du modèle principal ne s'apprenait pas.
-        _record_eta(res.get('eta'), time.time() - t_step, item,
+        _record_eta(res.get('eta'), _work_seconds(t_step, lived), item,
                     next(iter(last_line_models), None) or last_model)
         # Signal d'exécution (RunOutcome, §16.7) : la LIGNE DE BASE de toute boucle
         # d'auto-amélioration — sans elle, un « corrigé » ou un « supprimé » plus tard ne se

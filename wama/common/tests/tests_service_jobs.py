@@ -74,16 +74,21 @@ class LongJobContractTest(SimpleTestCase):
         either — each one reaches the worker once (`loaded`), as the difference of the total."""
         from wama.common.utils import model_loads
         steps = {10: threading.Event(), 20: threading.Event()}
+        clock = [1000.0]
+
+        def load(seconds):
+            with model_loads.loading(counted=True):
+                clock[0] += seconds
 
         def generate(payload, job):
             def count(seconds):
                 job.load_s += seconds
-            with model_loads.counting(count):
-                model_loads.note(3.0)
+            with model_loads.window(count):
+                load(3.0)
                 job.progress(10)
                 steps[10].wait(5)
-                model_loads.note(2.0)
-                model_loads.note(0.2)     # sous le plancher : pas un chargement
+                load(2.0)
+                load(0.2)                 # sous le plancher : pas un chargement
                 job.progress(20)
                 steps[20].wait(5)
             return 'fini'
@@ -93,8 +98,9 @@ class LongJobContractTest(SimpleTestCase):
         def heartbeat(pct, message):
             if pct in steps:
                 steps[pct].set()
-        self.assertEqual('fini', run_job('flux_service', 'generate', {}, heartbeat=heartbeat,
-                                         loaded=loads.append, **FAST))
+        with mock.patch.object(model_loads, '_now', lambda: clock[0]):
+            self.assertEqual('fini', run_job('flux_service', 'generate', {}, heartbeat=heartbeat,
+                                             loaded=loads.append, **FAST))
         self.assertEqual([3.0, 2.0], loads)
 
     def test_a_stop_on_the_worker_side_stops_the_running_job(self):

@@ -34,8 +34,11 @@ class AccountsConfig(AppConfig):
                               order=90,
                               description="Gestion des comptes, de leurs profils et rôles, et "
                                           "des droits d'accès aux applications.")
-        # Deux pages d'administration ouvertes depuis la gestion des comptes, hors du menu :
-        # l'assistant y emmène et sait qu'on s'y trouve (2026-12-15, décision de Fabien).
+        # Deux pages d'administration ouvertes depuis la gestion des comptes : l'assistant y emmène
+        # et sait qu'on s'y trouve (2026-12-15, décision de Fabien). « Seuils et limites » a aussi
+        # son entrée au sous-menu Admin depuis le 2026-12-23 (Fabien : elle porte de plus en plus de
+        # réglages d'INSTANCE — tests automatiques, durée max d'un traitement —, la gestion des
+        # comptes ne la justifiant plus que pour les limites par rôle, entité, projet et compte).
         # Libellés et icônes : ceux que l'utilisateur LIT (bouton de la gestion des comptes, titre de
         # la page) — « ouvre Seuils et limites » doit trouver la page (2026-12-16).
         register_account_page('app_access', section='admin', label='Accès aux applications',
@@ -43,7 +46,7 @@ class AccountsConfig(AppConfig):
                               url_name='accounts:app-access-matrix', order=91,
                               description="Le tableau app × rôle des droits d'accès, éditable.")
         register_account_page('usage_limits', section='admin', label='Seuils et limites',
-                              icon='fa-gauge-high', access='admin', menu=False,
+                              icon='fa-gauge-high', access='admin',
                               url_name='accounts:usage-limits', order=92,
                               description="Les limites des comptes : la règle de tous, puis "
                                           "celles par rôle, entité, projet et compte ; et les "

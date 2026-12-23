@@ -394,8 +394,8 @@ def glue_handler(payload: dict, job) -> dict:
             pk=payload['item_id'])
         set_console_domain(payload['app_id'], item)
         ctx = _context(payload, item, job)
-        # Chaque modèle chargé pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`).
-        with model_loads.counting(count_load):
+        # Chaque chargement vécu pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`).
+        with model_loads.window(count_load):
             result = _import(payload['glue'])(item, ctx) or {}
     except LaunchSuperseded:
         raise JobCancelled() from None

@@ -55,20 +55,20 @@ def setup_django(**environ) -> None:
 
 
 def relay_model_loads(app) -> None:
-    """Chaque réponse du service dit les secondes de chargement de modèle faites POUR elle
+    """Chaque réponse du service dit les secondes de chargement de modèle VÉCUES pendant elle
     (`model_loads.LOAD_HEADER`) : l'appel commun les relaie au worker (`service_calls`), dont la durée
     max de l'étape ne les compte pas (décision de Fabien du 2026-12-22, « hors temps de chargement du
-    modèle »). Le compte suit le CONTEXTE de la requête (`model_loads.counting`), que Starlette recopie
-    dans le fil qui la sert. Posé par `ServiceState.start` : tous les services du squelette."""
+    modèle »). Une fenêtre par requête (`model_loads.window`) : celle qui a chargé, et celle qui
+    attendait derrière le verrou du même chargement (2026-12-23). Posé par `ServiceState.start` :
+    tous les services du squelette."""
     from wama.common.utils import model_loads
 
     @app.middleware('http')
     async def count_model_loads(request, call_next):
-        loads = []
-        with model_loads.counting(loads.append):
+        with model_loads.window() as lived:
             response = await call_next(request)
-        if loads:
-            response.headers[model_loads.LOAD_HEADER] = f'{sum(loads):.3f}'
+        if lived.seconds:
+            response.headers[model_loads.LOAD_HEADER] = f'{lived.seconds:.3f}'
         return response
 
 

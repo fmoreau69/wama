@@ -933,9 +933,16 @@ def _glue_stamping_a_date(element, ctx):
 
 
 def _glue_loading_a_model(element, ctx):
+    """Loads a model DURING its work, over there: 3 s on the clock of the loads (`model_loads._now`,
+    replaced by the test)."""
     from wama.common.utils import model_loads
-    model_loads.note(3.0)
+    with model_loads.loading(counted=True):
+        LOAD_CLOCK[0] += 3.0
     return {}
+
+
+#: The clock of the loads while `_glue_loading_a_model` runs (`model_loads._now`).
+LOAD_CLOCK = [1000.0]
 
 
 def _in_another_environment():
@@ -1027,7 +1034,8 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
         from wama.common.utils import model_loads
         app, model = _adopters()[0]
         SEEN_THERE.clear()
-        item = self._run(app, model, _glue_loading_a_model)
+        with mock.patch.object(model_loads, '_now', lambda: LOAD_CLOCK[0]):
+            item = self._run(app, model, _glue_loading_a_model)
         self.assertEqual('SUCCESS', item.status)
         self.assertEqual((model_loads.note, 3.0), SEEN_THERE['relay'])
 

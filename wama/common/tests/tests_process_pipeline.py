@@ -2261,6 +2261,34 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual(['family:plan', 'family:render'],
                          [call.args[0] for call in record.call_args_list])
 
+    def test_the_work_of_a_process_is_learned_and_kept_without_the_load_it_lived(self):
+        """`record_run` learns the work « hors chargement », and the line keeps what it lived of a
+        load (`process_runs.LOAD_KEY`): the max duration of the next launch, and the batch planner,
+        read the WORK of the step (`step_eta_seconds(..., model_loaded=True)`), the load being
+        learned and judged apart (2026-12-23 — the whole duration was learned as work)."""
+        from wama.common.utils import model_loads
+
+        def loads_then_works(element, ctx):
+            with model_loads.loading(counted=True):      # chargé PENDANT le travail
+                time.sleep(1.2)
+            time.sleep(0.3)
+            return {'eta': ('family:plan', 2.0, 'audio_sec')}
+        with mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
+            item = self._run(self._element('pipeline_work'), plan=loads_then_works)
+        work = record.call_args_list[0].kwargs['process_seconds']
+        self.assertLess(work, 0.9, 'the load was learned as work')
+        row = process_runs.line(item, 'plan')
+        lived = row.output_summary[process_runs.LOAD_KEY]
+        self.assertTrue(1.1 <= lived < 2.0, lived)
+        self.assertAlmostEqual(row.duration_s - lived,
+                               process_runs.last_duration(row, work_only=True)[0], places=2)
+        self.assertEqual(row.duration_s, process_runs.last_duration(row)[0])
+        # Relaunched, the line keeps the previous duration AND what it lived of a load.
+        process_runs.start(item, 'plan', process_key='plan')
+        again = process_runs.line(item, 'plan')
+        self.assertAlmostEqual(row.duration_s - lived,
+                               process_runs.last_duration(again, work_only=True)[0], places=2)
+
     def test_the_time_limit_closes_the_line_of_the_process_it_interrupted(self):
         from wama.common.utils.task_skeleton import TaskTimeLimitExceeded
 

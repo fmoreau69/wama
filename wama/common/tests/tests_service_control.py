@@ -371,18 +371,24 @@ class TheDeclarationsHoldTogetherTest(SimpleTestCase):
         from wama.common.utils import model_loads
         app = FastAPI()
         ServiceState('z_service').start(app)
+        clock = [1000.0]
+
+        def load(seconds):
+            with model_loads.loading(counted=True):
+                clock[0] += seconds
 
         @app.post('/work')
         def work():
-            model_loads.note(4.0)
-            model_loads.note(0.2)         # sous le plancher : pas un chargement
+            load(4.0)
+            load(0.2)                     # sous le plancher : pas un chargement
             return {}
 
         @app.post('/idle')
         def idle():
             return {}
         client = TestClient(app)
-        loaded, untouched = client.post('/work'), client.post('/idle')
+        with mock.patch.object(model_loads, '_now', lambda: clock[0]):
+            loaded, untouched = client.post('/work'), client.post('/idle')
         self.assertEqual('4.000', loaded.headers.get(model_loads.LOAD_HEADER))
         self.assertNotIn(model_loads.LOAD_HEADER, untouched.headers)
         for answer, relayed in ((loaded, [4.0]), (untouched, [])):

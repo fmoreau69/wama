@@ -2091,9 +2091,10 @@ def other_holders() -> dict[str, float]:
 @dataclass(frozen=True)
 class TaskTimeRule:
     """La règle de la durée max d'une étape, lue une fois par lancement (`task_time_rule`).
-    `factor` : multiple de la durée prévue (0 = aucune durée max) ; `floor_s` : jamais moins ;
-    `fallback_s` : la durée max d'une étape dont la durée n'est pas encore connue."""
-    factor: int
+    `factor` : multiple de la durée prévue, décimal (la page le pose en %, `task_eta_percent` ; 0 =
+    aucune durée max) ; `floor_s` : jamais moins ; `fallback_s` : la durée max d'une étape dont la
+    durée n'est pas encore connue."""
+    factor: float
     floor_s: float
     fallback_s: float
 
@@ -2117,7 +2118,7 @@ def task_time_rule(rules=None) -> TaskTimeRule:
     from wama.accounts import limits
     rules = limits.load_rules() if rules is None else rules
     return TaskTimeRule(
-        factor=max(0, limits.general_rule(limits.TASK_ETA_FACTOR, rules)),
+        factor=max(0, limits.general_rule(limits.TASK_ETA_PERCENT, rules)) / 100.0,
         floor_s=60.0 * max(0, limits.general_rule(limits.TASK_FLOOR_MINUTES, rules)),
         fallback_s=60.0 * max(0, limits.general_rule(limits.TASK_FALLBACK_MINUTES, rules)))
 

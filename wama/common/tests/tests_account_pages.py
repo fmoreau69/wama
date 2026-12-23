@@ -115,7 +115,10 @@ class AccountMenuTest(TestCase):
         # 2026-12-08 : « Pipelines », the page of the `pipelines` registry (§4.8, step 3).
         self.assertEqual(['Fonctions', 'Pipelines', 'Skills', 'Prononciations', 'Agencements', 'Thèmes'],
                          [p['label'] for p in menu[1]['pages']])
-        self.assertEqual({'Users', 'Exploitation'}, {p['label'] for p in menu[3]['pages']})
+        # 2026-12-23 (Fabien) : « Seuils et limites » joins the Admin sub-menu — it carries more and
+        # more INSTANCE settings; the users page keeps its button for the limits per subject.
+        self.assertEqual({'Users', 'Seuils et limites', 'Exploitation'},
+                         {p['label'] for p in menu[3]['pages']})
         self.assertTrue(all(s['icon'] for s in menu if s['submenu']))
 
     def test_a_member_sees_no_empty_section(self):

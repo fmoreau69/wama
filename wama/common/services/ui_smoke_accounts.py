@@ -23,7 +23,7 @@ rendu dans le `finally` — jamais une session forgée sur un compte réel (skil
 réservée aux admins). Il prêtait le groupe `admin`, qui ne fait plus d'administrateur depuis le
 2026-10-21 (le niveau du profil est la seule définition).
 """
-from .ui_smoke import BASE_URL, _drop_new_sessions, _exiger_la_page, _session_keys
+from .ui_smoke import BASE_URL, _drop_new_sessions, _exiger_la_page, _in_plain_thread, _session_keys
 from .ui_smoke_matching import _cookie
 
 ACCOUNT = 'wama_pw_smoke'
@@ -333,9 +333,131 @@ def check_user_edit(screenshot=None):
     return (not faults), ' · '.join(faults or steps)
 
 
+#: La valeur posée par le geste de « Seuils et limites » : PLUS LARGE que le défaut (400 %), pour qu'un
+#: traitement lancé pendant les quelques secondes du passage ne soit jamais arrêté plus tôt — et non
+#: entière en multiple, ce que la page en % rend possible (2026-12-23).
+LIMITS_PROBE_PERCENT = 450
+
+
+def check_usage_limits(screenshot=None):
+    """(ok, détail) de la page « Seuils et limites » (2026-12-23), en administrateur.
+
+    1. la gestion des utilisateurs garde son bouton (les limites par rôle, entité, projet, compte) ;
+    2. le sous-menu Admin du compte porte l'entrée, et la suivre mène à la page ;
+    3. la durée max d'un traitement se pose en % : la valeur arrive en base, la règle du gouverneur
+       la lit (450 % = 4,5 fois), la page rechargée la montre ;
+    4. vider la case retire la règle ;
+    et zéro erreur JS. La règle de tout le monde est rétablie telle qu'elle était, dans le `finally`."""
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.accounts import limits
+    from wama.accounts.models import UsageLimit
+    from wama.common.services import resource_governor as gov
+    from wama.common.services.nightly_tests import SkipScenario
+
+    key = limits.TASK_ETA_PERCENT
+    rule = dict(subject_type=limits.EVERYONE, subject_id=0, key=key)
+    before = UsageLimit.objects.filter(**rule).values_list('value', flat=True).first()
+    users_url = f"{BASE_URL.rstrip('/')}{reverse('accounts:user-management')}"
+    limits_path = reverse('accounts:usage-limits')
+    sessions_before = _session_keys()
+    granted = _admin_session()
+    if granted is None:
+        raise SkipScenario(f"compte de test `{ACCOUNT}` absent")
+    user, previous_tier, session = granted
+    faults, steps, js_errors = [], [], []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1600, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                page.on('console', lambda m: js_errors.append(f"console: {m.text}"[:200])
+                        if m.type == 'error' else None)
+
+                # 1. Le bouton de la gestion des utilisateurs.
+                resp = page.goto(users_url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, resp, users_url)
+                if wrong:
+                    return wrong
+                if not page.locator(f'a.btn[href="{limits_path}"]').count():
+                    faults.append("la gestion des utilisateurs ne porte plus le bouton « Seuils et limites »")
+                steps.append('bouton de la gestion des utilisateurs')
+
+                # 2. Le sous-menu Admin du compte.
+                page.click('#userDropdown')
+                admin = page.locator('[data-wama-nav-sous]:has(#accountSousMenu-admin) > a')
+                admin.first.click()
+                entry = page.locator(f'#accountSousMenu-admin a[href="{limits_path}"]')
+                entry.first.wait_for(state='visible', timeout=10000)
+                entry.first.click()
+                page.wait_for_url(f"**{limits_path}", timeout=PAGE_TIMEOUT_MS)
+                steps.append('sous-menu Admin → la page')
+
+                # 3. La durée max d'un traitement, en %.
+                cell = page.locator(f'.limit-cell[data-key="{key}"]')
+                unit = cell.locator('xpath=following-sibling::span').inner_text().strip()
+                if unit != '%':
+                    faults.append(f"unité de la durée max : « {unit} » au lieu de « % »")
+                cell.fill(str(LIMITS_PROBE_PERCENT))
+                cell.press('Tab')
+                page.wait_for_function(
+                    "() => /Enregistré/.test(document.getElementById('limitsMsg').textContent)",
+                    timeout=15000)
+                # L'ORM hors de la boucle de Playwright (`_in_plain_thread`).
+                stored = _in_plain_thread(
+                    lambda: UsageLimit.objects.filter(**rule).values_list('value', flat=True).first())
+                factor = _in_plain_thread(lambda: gov.task_time_rule().factor)
+                if stored != LIMITS_PROBE_PERCENT or abs(factor - LIMITS_PROBE_PERCENT / 100) > 1e-9:
+                    faults.append(f"posé {LIMITS_PROBE_PERCENT} % : en base {stored}, facteur lu {factor}")
+                page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                shown = page.locator(f'.limit-cell[data-key="{key}"]').input_value()
+                if shown != str(LIMITS_PROBE_PERCENT):
+                    faults.append(f"la page rechargée montre « {shown} »")
+                if screenshot:
+                    page.screenshot(path=screenshot, full_page=True)
+                steps.append(f'{LIMITS_PROBE_PERCENT} % posé, lu {factor} fois')
+
+                # 4. Vider la case retire la règle.
+                cell = page.locator(f'.limit-cell[data-key="{key}"]')
+                cell.fill('')
+                cell.press('Tab')
+                page.wait_for_function(
+                    "() => /retirée/.test(document.getElementById('limitsMsg').textContent)",
+                    timeout=15000)
+                if _in_plain_thread(lambda: UsageLimit.objects.filter(**rule).exists()):
+                    faults.append("la case vidée n'a pas retiré la règle")
+                steps.append('règle retirée')
+            finally:
+                browser.close()
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        UsageLimit.objects.filter(**rule).delete()
+        if before is not None:
+            UsageLimit.objects.create(**rule, value=before)
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def register_account_scenarios():
-    """Enregistre `accounts.constellation.ui` et `accounts.user_edit.ui`."""
+    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui` et `accounts.usage_limits.ui`."""
     from wama.common.services.nightly_tests import register
+    register(
+        id="accounts.usage_limits.ui", app="accounts", stage="ui",
+        description=("Seuils et limites : bouton de la gestion des utilisateurs, entrée du sous-menu "
+                     "Admin, durée max d'un traitement posée en % (en base, lue par la règle du "
+                     "gouverneur, montrée au rechargement), case vidée = règle retirée — zéro "
+                     "erreur JS ; la règle d'avant rétablie"),
+        run=lambda ctx: check_usage_limits(),
+        timeout_s=120, vram_gb=0.0,
+    )
     register(
         id="accounts.user_edit.ui", app="accounts", stage="ui",
         description=("Gestion des utilisateurs : un stylo par compte (pas sur anonymous), modale "

@@ -61,7 +61,7 @@ TESTS_END_HOUR_WEEKDAY, TESTS_END_HOUR_WEEKEND = 'tests_window_end_hour', 'tests
 TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval_high',
                   'normal': 'tests_interval_normal', 'low': 'tests_interval_low'}
 DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
-TASK_ETA_FACTOR, TASK_FLOOR_MINUTES = 'task_eta_factor', 'task_floor_minutes'
+TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
 
 
@@ -179,12 +179,15 @@ LIMITS = {limit.key: limit for limit in (
     # 2026-12-22, décision de Fabien : la durée max d'un traitement est un DÉTECTEUR de tâche morte,
     # « calculée et non fixe, proportionnelle à l'ETA, hors temps de chargement du modèle »
     # (`resource_governor.TaskTimeRule`, gardée étape par étape par `task_skeleton._time_guard`).
-    Limit(TASK_ETA_FACTOR, "Traitements : durée max, en multiple de la durée prévue", '×',
-          "Une étape d'un traitement est arrêtée comme bloquée quand son travail dépasse ce multiple "
-          "(un nombre entier) de ce qu'elle devait durer — sa dernière durée sur la card, sinon ce "
-          "que WAMA a mesuré du modèle. Le chargement du modèle n'est pas compté : il est jugé à "
-          "part, sur la même règle appliquée à sa durée de chargement mesurée. 0 = aucune durée max.",
-          setting='WAMA_TASK_ETA_FACTOR', erases=False, maximum=100, instance=True),
+    # En POURCENTAGE (2026-12-23) : une règle se stocke en entier, et un multiple entier n'offrait
+    # pas 2,5 fois. 400 % = 4 fois la durée prévue.
+    Limit(TASK_ETA_PERCENT, "Traitements : durée max, en % de la durée prévue", '%',
+          "Une étape d'un traitement est arrêtée comme bloquée quand son travail dépasse cette part "
+          "de ce qu'elle devait durer (400 % = 4 fois, 250 % = 2,5 fois) — sa dernière durée de "
+          "travail sur la card, sinon ce que WAMA a mesuré du modèle. Le chargement du modèle n'est "
+          "pas compté : il est jugé à part, sur la même règle appliquée à sa durée de chargement "
+          "mesurée. 0 = aucune durée max.",
+          setting='WAMA_TASK_ETA_PERCENT', erases=False, maximum=10_000, instance=True),
     Limit(TASK_FLOOR_MINUTES, "Traitements : durée max, jamais moins de", 'minutes',
           "Une étape courte a au moins ce temps avant d'être jugée bloquée.",
           setting='WAMA_TASK_FLOOR_MINUTES', erases=False, minimum=1, maximum=24 * 60,

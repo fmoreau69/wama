@@ -501,6 +501,108 @@ class EnveloppeTest(_AvecRegistre):
         self.assertEqual(1, noted.call_count)
         self.assertEqual({'paused': True}, noted.call_args.kwargs)
 
+    def test_a_window_is_credited_what_it_lived_of_a_load_even_one_made_by_another(self):
+        """A request waiting behind the lock of a load made for ANOTHER one lived it too: each
+        window is credited the part of the load that falls in it (2026-12-23 — a counter per
+        context credited the first request only, and the worker of the second could be stopped
+        alive). A window opened after the load is credited nothing."""
+        from wama.common.utils import model_loads
+        clock = [1000.0]
+        with mock.patch.object(model_loads, '_now', lambda: clock[0]):
+            with model_loads.window() as loader:
+                clock[0] = 1002.0
+                with model_loads.window() as waiter:
+                    clock[0] = 1005.0
+                    model_loads.note(5.0)              # chargé de 1000 à 1005
+                clock[0] = 1006.0
+                with model_loads.window() as later:
+                    model_loads.note(0.5)              # sous le plancher : pas un chargement
+        self.assertEqual((5.0, 3.0, 0.0), (loader.seconds, waiter.seconds, later.seconds))
+
+    def test_a_load_made_during_the_work_is_suspended_and_counted_once(self):
+        """A backend that loads DURING its work (MusicGen at each generation, a language of
+        Kokoro) puts it in `loading(counted=True)`: the clocks are suspended and the load is noted
+        once — not a second time when the same code runs inside the common wrapper, which notes
+        it itself (`_learn_switch_time`)."""
+        from wama.common.utils import model_loads
+        events, clock = [], [1000.0]
+
+        class Clock:
+            def pause(self):
+                events.append('pause')
+
+            def resume(self, elapsed, aborted=False):
+                events.append(('resume', elapsed))
+
+            def extend(self, seconds):
+                events.append('extend')
+        with mock.patch.object(model_loads, '_now', lambda: clock[0]), \
+                model_loads.clock(Clock()), model_loads.window() as lived, \
+                mock.patch.object(model_loads, 'note', wraps=model_loads.note) as noted:
+            with model_loads.loading(counted=True):           # pendant le travail
+                clock[0] += 6.0
+            with model_loads.loading():                       # l'enveloppe commune…
+                with model_loads.loading(counted=True):       # … qui appelle le même code
+                    clock[0] += 9.0
+        self.assertEqual(['pause', ('resume', 6.0), 'pause', ('resume', 9.0)], events)
+        self.assertEqual([mock.call(6.0, paused=True)], noted.call_args_list)
+        self.assertEqual(6.0, lived.seconds)
+
+    def test_every_backend_loads_its_weights_under_the_common_envelope(self):
+        """Read on the code of EVERY backend (no app named): a method that the common wrapper does
+        not cover — not `load`/`unload` nor what they call — and that loads weights does it inside
+        `model_loads.loading(...)`. Otherwise its load runs on the clock of the work, and the step
+        can be stopped alive (2026-12-23 : MusicGen and AudioGen, loaded at each generation)."""
+        import ast
+        from pathlib import Path
+
+        from django.conf import settings
+        loaders = {'from_pretrained', 'load_model', 'WhisperModel', 'YOLO', 'load_state_dict',
+                   'from_single_file', 'load_checkpoint', 'get_pretrained', 'load_from_checkpoint'}
+        covered = ('load', '_load', 'unload', '_unload', '__init__', 'ensure', '_ensure', 'warm',
+                   '_warm', 'preload')
+
+        def name(call):
+            f = call.func
+            return f.attr if isinstance(f, ast.Attribute) else getattr(f, 'id', '')
+
+        def self_calls(node, methods):
+            return {c.func.attr for c in ast.walk(node) if isinstance(c, ast.Call)
+                    and isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name)
+                    and c.func.value.id == 'self' and c.func.attr in methods}
+
+        def enveloped(node, parents):
+            return any(isinstance(p, ast.With) and any(
+                isinstance(i.context_expr, ast.Call) and name(i.context_expr) == 'loading'
+                for i in p.items) for p in parents)
+
+        outside, seen = [], 0
+        for path in Path(settings.BASE_DIR).glob('wama*/**/backends/**/*.py'):
+            if 'vendor' in path.parts or path.name.startswith('tests'):
+                continue
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            for cls in (n for n in tree.body if isinstance(n, ast.ClassDef)):
+                methods = {m.name: m for m in cls.body
+                           if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                reach, todo = set(), [m for m in methods if m.startswith(covered)]
+                while todo:
+                    current = todo.pop()
+                    if current not in reach:
+                        reach.add(current)
+                        todo.extend(self_calls(methods[current], methods))
+                for method in set(methods) - reach:
+                    stack = [(methods[method], ())]
+                    while stack:
+                        node, parents = stack.pop()
+                        if isinstance(node, ast.Call) and name(node) in loaders:
+                            seen += 1
+                            if not enveloped(node, parents):
+                                outside.append(f'{path.name}:{node.lineno} {cls.name}.{method}')
+                        stack.extend((child, parents + (node,))
+                                     for child in ast.iter_child_nodes(node))
+        self.assertGreater(seen, 0, 'the reading found no load during the work: it reads nothing')
+        self.assertEqual([], outside)
+
     def test_an_idempotent_reload_a_refused_load_or_an_empty_unload_teach_nothing(self):
         patches, loads, unloads = self._switch_learning()
         with patches[0], patches[1], patches[2]:

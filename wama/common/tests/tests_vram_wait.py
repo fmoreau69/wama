@@ -789,18 +789,20 @@ class TaskTimeRuleTest(TestCase):
         self.assertEqual(900.0, rule.between_s)
         off = gov.TaskTimeRule(factor=0, floor_s=900.0, fallback_s=3600.0)
         self.assertEqual((0.0, 0.0), (off.limit_s(7200), off.between_s))
+        # Un multiple non entier (2026-12-23 : la page le pose en %, 250 % = 2,5 fois).
+        self.assertEqual(2.5 * 7200.0, gov.TaskTimeRule(2.5, 900.0, 3600.0).limit_s(7200))
 
     def test_the_rule_is_read_on_the_limits_page_else_from_the_settings(self):
         from django.test import override_settings
         from wama.accounts import limits
         from wama.accounts.models import UsageLimit
-        with override_settings(WAMA_TASK_ETA_FACTOR=4, WAMA_TASK_FLOOR_MINUTES=15,
+        with override_settings(WAMA_TASK_ETA_PERCENT=400, WAMA_TASK_FLOOR_MINUTES=15,
                                WAMA_TASK_FALLBACK_MINUTES=60):
-            self.assertEqual(gov.TaskTimeRule(4, 900.0, 3600.0), gov.task_time_rule())
+            self.assertEqual(gov.TaskTimeRule(4.0, 900.0, 3600.0), gov.task_time_rule())
             UsageLimit.objects.create(subject_type=limits.EVERYONE, subject_id=0,
-                                      key=limits.TASK_ETA_FACTOR, value=6)
-            self.assertEqual(6, gov.task_time_rule().factor)
+                                      key=limits.TASK_ETA_PERCENT, value=250)
+            self.assertEqual(2.5, gov.task_time_rule().factor)
         self.assertTrue(all(limits.LIMITS[key].instance for key in (
-            limits.TASK_ETA_FACTOR, limits.TASK_FLOOR_MINUTES, limits.TASK_FALLBACK_MINUTES)))
+            limits.TASK_ETA_PERCENT, limits.TASK_FLOOR_MINUTES, limits.TASK_FALLBACK_MINUTES)))
 
 

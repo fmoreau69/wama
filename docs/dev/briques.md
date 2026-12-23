@@ -321,7 +321,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `forget_orphans(*, dry_run: bool=False, chunk: int=5000) -> dict` — Retire les lignes dont l'ÉLÉMENT n'existe plus (2026-10-28 : 1 366 mesurées ; Fabien : « si
   - `safely(writer, *args, **kwargs)` — Appelle un écrivain de ce module SANS jamais lever : le cycle de vie d'un traitement ne
   - `row_eta_seconds(size, last_duration, last_size, learned_seconds)` — Durée estimée d'un process : sa DERNIÈRE durée sur cet élément (le meilleur prédicteur
-  - `last_duration(row) -> tuple` — `(durée, taille)` de la dernière exécution connue d'une ligne : sa durée mesurée, sinon
+  - `last_duration(row, work_only: bool=False) -> tuple` — `(durée, taille)` de la dernière exécution connue d'une ligne : sa durée mesurée, sinon
   - `process_eta(spec, item)` — L'ETA DÉCLARÉE d'un process pour cet élément (`ProcessSpec.eta`) : `(clé, taille, unité,
   - `step_eta_seconds(spec, item, row, model_loaded=None, measured_only: bool=False) -> float | None` — Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
   - `step_load_seconds(spec, item) -> float | None` — Ce que dure, APPRIS, un chargement du modèle d'un process (`eta_estimator.switch_seconds`,
@@ -1190,7 +1190,7 @@ Demande de Fabien, 2026-12-19 : « que tous les services aient un fonctionnement
 - **API publique** (4) :
   - `service_logger(tag: str, name: str) -> logging.Logger` — Le journal d'un service : `<date> [TAG] NIVEAU message`, la forme que lisent les journaux de
   - `setup_django(**environ) -> None` — Initialise Django sur les réglages de WAMA (même base, même Redis, même gouverneur), après les
-  - `relay_model_loads(app) -> None` — Chaque réponse du service dit les secondes de chargement de modèle faites POUR elle
+  - `relay_model_loads(app) -> None` — Chaque réponse du service dit les secondes de chargement de modèle VÉCUES pendant elle
   - `class ServiceState` — L'état d'un service — prêt, en préchauffage, au travail — et ce qu'il en DIT : à `/health`, par
 
 ### Sonde vision

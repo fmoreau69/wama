@@ -1217,11 +1217,12 @@ if ENABLE_CELERY:
     WAMA_DEVELOPMENT_CARD_WAIT_MINUTES = int(
         os.environ.get('WAMA_DEVELOPMENT_CARD_WAIT_MINUTES', '5') or 0)
     # Durée max d'une étape de traitement (2026-12-22, décision de Fabien ; `accounts/limits.py`
-    # `task_eta_factor` / `task_floor_minutes` / `task_fallback_minutes`) : 4 × sa durée prévue,
+    # `task_eta_percent` / `task_floor_minutes` / `task_fallback_minutes`) : 400 % de sa durée prévue,
     # chargement du modèle non compté, jamais moins de 15 min ; 60 min quand sa durée n'est pas
     # encore connue (la plus longue étape sans durée prévue a pris 5,7 min, mesuré le 2026-12-23).
-    # Le facteur est MESURÉ le même jour (`resource_governor.TaskTimeRule`).
-    WAMA_TASK_ETA_FACTOR = int(os.environ.get('WAMA_TASK_ETA_FACTOR', '4') or 0)
+    # Le facteur est MESURÉ le même jour (`resource_governor.TaskTimeRule`) ; en % depuis le
+    # 2026-12-23 (une règle se stocke en entier : 250 % = 2,5 fois).
+    WAMA_TASK_ETA_PERCENT = int(os.environ.get('WAMA_TASK_ETA_PERCENT', '400') or 0)
     WAMA_TASK_FLOOR_MINUTES = int(os.environ.get('WAMA_TASK_FLOOR_MINUTES', '15') or 1)
     WAMA_TASK_FALLBACK_MINUTES = int(os.environ.get('WAMA_TASK_FALLBACK_MINUTES', '60') or 1)
 

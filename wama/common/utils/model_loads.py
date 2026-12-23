@@ -5,14 +5,17 @@ traitement est « calculée et non fixe, proportionnelle à l'ETA et hors temps 
 Deux sortes d'auditeurs, une seule brique :
   • les HORLOGES — le garde-temps d'une étape (`task_skeleton._time_guard`), une par processus de
     worker. Un chargement fait ICI les SUSPEND pendant qu'il se fait (`loading()`, posé par
-    l'enveloppe commune des backends, `backends/base._wrap_load` / `_wrap_unload`) : le chargement
-    se juge alors sur SA durée apprise, pas sur celle du travail. Un chargement fait AILLEURS (Ollama,
-    un service) ne se sait qu'une fois fini : il RECULE l'échéance de sa durée (`note`).
-  • les COMPTEURS — ce qui relaie un chargement d'un processus à un autre : le travail d'un service
-    d'environnement (`Job.load_s`, relu par `service_jobs.run_job`), et la réponse de tout service du
-    squelette commun (`service_app`, en-tête `LOAD_HEADER`, relu par `service_calls.call_service`).
-    Un compteur ne voit que les chargements de SON contexte (une requête, un travail) — `ContextVar`,
-    que Starlette recopie dans le fil qui sert la requête.
+    l'enveloppe commune des backends, `backends/base._wrap_load` / `_wrap_unload`, et par un backend
+    qui charge PENDANT son travail, `loading(counted=True)`) : le chargement se juge alors sur SA
+    durée apprise, pas sur celle du travail. Un chargement fait AILLEURS (Ollama, un service) ne se
+    sait qu'une fois fini : il RECULE l'échéance de sa durée (`note`).
+  • les FENÊTRES — une durée de ce processus (une requête d'un service, un travail d'environnement,
+    une étape du squelette) qui doit savoir combien de chargement elle a VÉCU (`window()`). Chaque
+    chargement noté lui crédite la part de son intervalle qui tombe dans la fenêtre : la requête qui
+    a chargé, ET celle qui attendait derrière le verrou du même chargement (2026-12-23 — un compteur
+    par contexte ne créditait que la première, et la seconde pouvait être arrêtée vivante). Deux
+    requêtes simultanées sans lien sont créditées toutes deux : l'erreur qui reste est INDULGENTE —
+    une tâche morte se voit au plus une durée de chargement plus tard.
 
 Importable sans Django : le service de voix et celui des vecteurs n'en ont pas. Le plancher sous lequel
 une durée n'est pas un chargement est celui de l'estimateur (`eta_estimator.COLD_LOAD_FLOOR_S`).
@@ -20,6 +23,7 @@ une durée n'est pas un chargement est celui de l'estimateur (`eta_estimator.COL
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -27,13 +31,21 @@ from contextvars import ContextVar
 logger = logging.getLogger(__name__)
 
 #: L'en-tête par lequel un service du squelette commun dit les secondes de chargement de modèle
-#: faites pour SA réponse (`service_app`) ; l'appel commun les relaie dans le worker (`service_calls`).
+#: VÉCUES par SA réponse (`service_app`) ; l'appel commun les relaie dans le worker (`service_calls`).
 LOAD_HEADER = 'X-WAMA-Model-Load-Seconds'
 
 #: Les horloges de ce processus : `pause()`, `resume(secondes, aborted)`, `extend(secondes)`.
 _CLOCKS: list = []
-#: Les compteurs du CONTEXTE courant (une requête, un travail), chacun `compteur(secondes)`.
-_COUNTERS: ContextVar[tuple] = ContextVar('wama_model_load_counters', default=())
+#: Les fenêtres ouvertes dans ce processus (`window`).
+_WINDOWS: list = []
+_LOCK = threading.Lock()
+#: La profondeur de `loading()` dans le fil courant : seul le plus EXTÉRIEUR suspend et compte.
+_DEPTH: ContextVar[int] = ContextVar('wama_model_load_depth', default=0)
+
+
+def _now() -> float:
+    """L'horloge des intervalles (monotone, de ce processus) — lue à l'appel : un test la remplace."""
+    return time.monotonic()
 
 
 def _floor() -> float | None:
@@ -53,32 +65,58 @@ def is_load(seconds) -> bool:
         return False
 
 
+class Window:
+    """Une durée de ce processus, ouverte à `started` (horloge monotone) : `seconds`, le chargement
+    vécu pendant elle ; `on_load(secondes)`, appelé à chaque part créditée."""
+
+    def __init__(self, on_load=None):
+        self.started = _now()
+        self.seconds = 0.0
+        self.on_load = on_load
+
+    def credit(self, start: float, end: float) -> None:
+        part = end - max(start, self.started)
+        if part <= 0:
+            return
+        self.seconds += part
+        if self.on_load is not None:
+            try:
+                self.on_load(part)
+            except Exception:
+                logger.debug('Chargement de %.1f s non relayé', part, exc_info=True)
+
+
 def note(seconds, *, paused: bool = False) -> None:
-    """Un modèle s'est chargé en `seconds` : les compteurs du contexte le comptent ; les horloges en
-    reculent l'échéance, sauf si elles étaient suspendues pendant ce chargement (`paused`, l'enveloppe
-    des backends). Sous le plancher de l'estimateur, ce n'est pas un chargement. Ne lève jamais —
-    sauf l'arrêt d'une étape (`TaskTimeLimitExceeded`, qui n'est pas une `Exception`)."""
+    """Un modèle a fini de se charger, en `seconds` : chaque fenêtre ouverte reçoit la part qui tombe
+    pendant elle ; les horloges en reculent l'échéance, sauf si elles étaient suspendues pendant ce
+    chargement (`paused`, un chargement fait ici). Sous le plancher de l'estimateur, ce n'est pas un
+    chargement. Ne lève jamais — sauf l'arrêt d'une étape (`TaskTimeLimitExceeded`, qui n'est pas une
+    `Exception`)."""
     if not is_load(seconds):
         return
     seconds = float(seconds)
-    for counter in _COUNTERS.get():
-        try:
-            counter(seconds)
-        except Exception:
-            logger.debug('Chargement de %.1f s non compté', seconds, exc_info=True)
+    end = _now()
+    with _LOCK:
+        windows = list(_WINDOWS)
+    for window in windows:
+        window.credit(end - seconds, end)
     if not paused:
         for clock in list(_CLOCKS):
             clock.extend(seconds)
 
 
 @contextmanager
-def counting(counter):
-    """Pendant le bloc, `counter(secondes)` reçoit chaque chargement de ce contexte."""
-    token = _COUNTERS.set(_COUNTERS.get() + (counter,))
+def window(on_load=None):
+    """Pendant le bloc, la fenêtre rendue compte le chargement vécu (`Window.seconds`)."""
+    opened = Window(on_load)
+    with _LOCK:
+        _WINDOWS.append(opened)
     try:
-        yield
+        yield opened
     finally:
-        _COUNTERS.reset(token)
+        with _LOCK:
+            if opened in _WINDOWS:
+                _WINDOWS.remove(opened)
 
 
 @contextmanager
@@ -93,13 +131,26 @@ def clock(guard):
 
 
 @contextmanager
-def loading():
+def loading(counted: bool = False):
     """Un modèle se charge (ou se décharge) ICI pendant le bloc : les horloges sont suspendues, et
-    reprennent où elles en étaient. Un arrêt tombé pendant le chargement ne les réarme pas."""
+    reprennent où elles en étaient. Un arrêt tombé pendant le chargement ne les réarme pas.
+
+    `counted` : le bloc NOTE lui-même sa durée à la fin (`note(..., paused=True)`) — le chargement
+    qu'un backend fait PENDANT son travail (MusicGen à chaque génération, une langue de Kokoro). Sans
+    lui, c'est l'appelant qui note (l'enveloppe des backends, qui sait si le chargement était réel).
+    Imbriqué dans un autre `loading()`, le bloc ne fait rien : seul le plus extérieur suspend et compte."""
+    depth = _DEPTH.get()
+    token = _DEPTH.set(depth + 1)
+    if depth:
+        try:
+            yield
+        finally:
+            _DEPTH.reset(token)
+        return
     clocks = list(_CLOCKS)
     for guard in clocks:
         guard.pause()
-    started = time.monotonic()
+    started = _now()
     aborted = False
     try:
         yield
@@ -109,6 +160,9 @@ def loading():
         aborted = not isinstance(exc, Exception)
         raise
     finally:
-        elapsed = time.monotonic() - started
+        _DEPTH.reset(token)
+        elapsed = _now() - started
         for guard in clocks:
             guard.resume(elapsed, aborted)
+        if counted and not aborted:
+            note(elapsed, paused=True)

@@ -187,10 +187,15 @@ class KokoroBackend(TTSBackend):
         return sorted(self._pipelines.keys())
 
     def _get_pipeline(self, lang_code: str):
+        # Une langue autre que celle préchargée se charge PENDANT le travail : le garde-temps est
+        # suspendu pendant, et la requête qui attend derrière le verrou le compte aussi
+        # (`model_loads`, 2026-12-23). Appelé par `load()`, le bloc ne fait rien de plus.
         if lang_code not in self._pipelines:
+            from wama.common.utils import model_loads
             with self._lock:
                 if lang_code not in self._pipelines:
-                    self._pipelines[lang_code] = local_pipeline(lang_code)
+                    with model_loads.loading(counted=True):
+                        self._pipelines[lang_code] = local_pipeline(lang_code)
         return self._pipelines[lang_code]
 
     def takes_lexicon_phonemes(self, language: str) -> bool:

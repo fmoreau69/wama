@@ -219,6 +219,11 @@ def start(item, node_id: str = MAIN_NODE, *, process_key: str = '', kind: str = 
         size = (previous.output_summary or {}).get(ETA_SIZE_KEY)
         if size:
             summary[ETA_SIZE_KEY] = size
+        # Le chargement que cette durée comprenait (`LOAD_KEY`) la suit : sans lui, le TRAVAIL de
+        # l'exécution précédente ne se relit plus pendant que celle-ci tourne (2026-12-23).
+        load = (previous.output_summary or {}).get(LOAD_KEY)
+        if load:
+            summary[PREVIOUS_LOAD_KEY] = load
     return _write(item, node_id, instance_key, {
         'process_kind': kind,
         'process_key': process_key or item._meta.app_label,
@@ -600,6 +605,10 @@ def safely(writer, *args, **kwargs):
 #: Clé de `output_summary` qui porte la TAILLE sur laquelle la durée d'une ligne a été mesurée
 #: (dans l'unité de l'ETA du process) — `start` la garde avec `previous_duration_s`.
 ETA_SIZE_KEY = 'eta_size_s'
+#: Clé de `output_summary` : les secondes de chargement de modèle VÉCUES par l'exécution
+#: (`model_loads.window`, posée par le squelette) — sa durée moins elles est son TRAVAIL
+#: (`last_duration(..., work_only=True)`) ; `start` la garde avec la durée précédente.
+LOAD_KEY, PREVIOUS_LOAD_KEY = 'load_s', 'previous_load_s'
 
 
 def row_eta_seconds(size, last_duration, last_size, learned_seconds):
@@ -613,10 +622,12 @@ def row_eta_seconds(size, last_duration, last_size, learned_seconds):
     return float(learned_seconds) if learned_seconds else None
 
 
-def last_duration(row) -> tuple:
+def last_duration(row, work_only: bool = False) -> tuple:
     """`(durée, taille)` de la dernière exécution connue d'une ligne : sa durée mesurée, sinon
     celle que `start` a gardée de l'exécution précédente ; la taille sur laquelle elle l'a été
-    (`ETA_SIZE_KEY`), ou None. `(None, None)` sans ligne ni durée."""
+    (`ETA_SIZE_KEY`), ou None. `(None, None)` sans ligne ni durée.
+    `work_only` (2026-12-23) : son TRAVAIL seul, le chargement de modèle qu'elle a vécu retiré
+    (`LOAD_KEY`) — None s'il ne reste rien."""
     if row is None:
         return None, None
     if isinstance(row, dict):         # une ligne déjà SÉRIALISÉE (panneau du cam_analyzer)
@@ -625,7 +636,11 @@ def last_duration(row) -> tuple:
     else:
         summary = row.output_summary or {}
         duration = row.duration_s
-    return duration or summary.get('previous_duration_s'), summary.get(ETA_SIZE_KEY)
+    load = summary.get(LOAD_KEY) if duration else summary.get(PREVIOUS_LOAD_KEY)
+    duration = duration or summary.get('previous_duration_s')
+    if work_only and duration and load:
+        duration = (float(duration) - float(load)) if float(duration) > float(load) else None
+    return duration, summary.get(ETA_SIZE_KEY)
 
 
 def process_eta(spec, item):
@@ -664,12 +679,13 @@ def step_eta_seconds(spec, item, row, model_loaded=None, measured_only: bool = F
     domaine) — la règle de `eta_estimator.estimate`. Un process sans ETA déclarée ne vaut que sa
     dernière durée connue. `model_loaded` (2026-12-14) : force ce que l'app dit de la résidence du
     modèle — `True` pour le TRAVAIL seul, sans chargement : l'ordonnanceur de lot compte les
-    changements de modèle à part (`batch_plan.switch_cost`), il ne les paie pas deux fois. ⚠ La
-    dernière durée réelle d'une étape (`last_duration`) comprend le chargement qu'elle a fait.
+    changements de modèle à part (`batch_plan.switch_cost`), il ne les paie pas deux fois ; la
+    dernière durée de l'étape se relit alors sans le chargement qu'elle a vécu (`LOAD_KEY`,
+    2026-12-23 — elle le comprenait).
     `measured_only` (2026-12-23) : rien que du MESURÉ — None plutôt qu'un a priori, dont l'ordre de
     grandeur est faux ici (6 s par seconde de vidéo quand FastWan en a pris 300) : c'est ce que lit
     la durée max d'une étape (`task_skeleton`), qui a sa durée de repli pour l'inconnu."""
-    last, last_size = last_duration(row)
+    last, last_size = last_duration(row, work_only=model_loaded is True)
     eta = process_eta(spec, item)
     if eta is None:
         return float(last) if last else None
