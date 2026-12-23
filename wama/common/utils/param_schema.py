@@ -401,11 +401,18 @@ class Param:
                                                 # VARIATION de la card. Ailleurs, une liste est refusée.
     several_auto: bool = True                   # Un choix à plusieurs valeurs offre-t-il « Auto (plusieurs
                                                 # modèles) » (`["auto"]`, `auto_model.draw_several`) ?
-                                                # DÉCLARÉ `False` là où le tirage commun ne dit pas le
-                                                # choix de l'app : l'Anonymizer, dont l'« auto » est
-                                                # une COUVERTURE de classes (`model_coverage`) — décision
-                                                # de Fabien du 2026-12-22, « on y revient après »
-                                                # (`WAMA_QUALITE §10.12.1`, reste de l'Anonymizer).
+                                                # DÉCLARÉ `False` là où ni le tirage commun ni l'app ne
+                                                # savent le dire (aucun cas depuis le 2026-12-23).
+    auto_combines: bool = False                 # « Auto (plusieurs modèles) » COMBINE ses modèles DANS
+                                                # la card au lieu d'une variation par modèle : l'app les
+                                                # tire et unit leurs résultats en une tâche — sa
+                                                # spécificité, option du fonctionnement commun (décision
+                                                # de Fabien du 2026-12-09 : « L'"auto" de l'Anonymizer
+                                                # garde sa combinaison actuelle […] à ranger en option du
+                                                # fonctionnement commun », puis du 2026-12-23 : défaut
+                                                # « Auto (un modèle) »). `["auto"]` seul ne fait donc pas
+                                                # de lot ; mêlé à des modèles cochés, il est UNE variation
+                                                # de plus, qui combine (`derived_cards.variation_parts`).
     effect_source: Optional[str] = None         # Curseur (`intent`) qui ÉCRIT des réglages de l'élément
                                                 # (2026-11-25, décision de Fabien : « l'utilisateur est
                                                 # toujours informé des réglages posés automatiquement ») :

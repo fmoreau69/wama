@@ -97,7 +97,7 @@ class ThresholdSweepTest(SimpleTestCase):
     threshold is read by the common blur rule — the floor, the per-class defaults and the cost of
     qualifying what is not blurred are measured without running the model again."""
 
-    def _run(self, floor):
+    def _run(self, floor, sweep=True, record=False):
         from wama.common.utils import detections as dets
         from wama.model_manager.services import bench
 
@@ -112,7 +112,7 @@ class ThresholdSweepTest(SimpleTestCase):
             calls.append(kw['detection_threshold'])
             return doc
         calls = []
-        ref = {'class': 'face', 'images': '/x', 'iou': 0.5,
+        ref = {'class': 'face', 'images': '/x', 'iou': 0.5, 'name': 'faces-set', 'annotations': '/a',
                'entries': [{'path': 'a.jpg', 'boxes': [[0, 0, 10, 10], [50, 50, 60, 60]],
                             'ignore': []}]}
         detectors = mock.Mock()
@@ -122,9 +122,14 @@ class ThresholdSweepTest(SimpleTestCase):
                 mock.patch('wama.common.services.detection_ensemble.DetectorSet',
                            return_value=detectors), \
                 mock.patch.object(bench, '_bench_descriptor', return_value={}), \
+                mock.patch.object(bench, 'keep_other_set'), \
+                mock.patch.object(bench._SpeedClock, 'record', return_value=None), \
+                mock.patch('wama.common.utils.dataset_formats.annotations_digest',
+                           return_value='sha'), \
                 mock.patch.object(bench._SpeedClock, 'detect',
                                   lambda self, d, path, **kw: d.detect(media_path=path, **kw)):
-            return bench._bench_boxes(entry, 'ref.json', conf=0.25, sweep=True), calls
+            return bench._bench_boxes(entry, 'ref.json', conf=0.25, sweep=sweep,
+                                      record=record), calls
 
     def test_one_pass_at_the_lowest_step_reads_every_threshold(self):
         from wama.model_manager.services import bench
@@ -144,6 +149,25 @@ class ThresholdSweepTest(SimpleTestCase):
         self.assertEqual('0.30', min(measure['sweep']))
         self.assertEqual(0.5, measure['recall'],
                          'the main measure under the floor is the document as it is')
+
+
+class ClassMeasureFamilyTest(TestCase):
+    """2026-12-23 (decision of Fabien: the Anonymizer on the COMMON cascade, the class as a family):
+    a recorded detection measure ranges its items under its class — what the cascade reads
+    (`model_selector._quality_ladder(family=…)`), the path of every internal measure."""
+
+    def test_the_recorded_boxes_measure_says_its_class_as_the_family_of_its_items(self):
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.internal_quality import (
+            FAMILIES_KEY, PER_ITEM_KEY, internal_scores)
+        ThresholdSweepTest._run(self, floor=0.02, sweep=False, record=True)
+        row = ResultEvaluation.objects.get(model_key='m')
+        self.assertEqual({'faces-set': [1, 2]}, row.detail[PER_ITEM_KEY])
+        self.assertEqual({'face': ['faces-set']}, row.detail[FAMILIES_KEY])
+        self.assertEqual(['face'], [s['family'] for s in internal_scores(['m'], family='face')['m']],
+                         'read under its class')
+        self.assertEqual(['face'], [s['family'] for s in internal_scores(['m'], family='license plate')['m']],
+                         'never as the whole line, nor under another class (B1, `sole_family`)')
 
 
 class ScoreCalibrationTest(TestCase):

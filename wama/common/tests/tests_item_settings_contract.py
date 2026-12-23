@@ -310,11 +310,15 @@ class ItemSettingsRouteContractTest(TestCase):
         passes only where the setting offers it (`Param.several_auto`, declared `False` where the
         common draw would not say the app's choice: the Anonymizer's auto is its class coverage).
         The door refuses what the menu does not offer: the API, the assistant and a Studio node pass
-        through it too. Explicit models still pass there."""
+        through it too. Explicit models still pass there.
+
+        2026-12-23 (the Anonymizer on the common cascade): its auto with several models is offered —
+        it COMBINES in the card (`Param.auto_combines`) — so no app declines it any more; the refusal
+        is held on a declared setting below, and a combining setting must take `["auto"]`."""
         from wama.common.app_registry import APP_CATALOG
-        from wama.common.utils.param_schema import (_pget, declared_param_schemas, offered_values,
-                                                    schema_refusals)
-        kept, refused, without_auto = set(), 0, set()
+        from wama.common.utils.param_schema import (Param, _pget, declared_param_schemas,
+                                                    offered_values, schema_refusals)
+        kept, refused, without_auto, combining = set(), 0, set(), set()
         for app in APP_CATALOG:
             for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
                 for p in schema:
@@ -337,9 +341,17 @@ class ItemSettingsRouteContractTest(TestCase):
                             without_auto.add(app)
                         else:
                             self.assertEqual({}, refusals)
+                        if _pget(p, 'auto_combines'):
+                            self.assertEqual({}, schema_refusals([p], {name: ['auto']}))
+                            combining.add(app)
         self.assertTrue(kept, 'no setting keeps several values: the contract would guard nothing')
-        self.assertTrue(without_auto, 'no setting declines the auto with several models: its refusal '
-                                      'would guard nothing')
+        self.assertTrue(combining, 'no setting combines its auto: the option would guard nothing')
+        # The refusal, on a setting that DECLINES the auto with several models (none in an app today).
+        declined = Param(name='model', type='select', several=True, several_auto=False,
+                         choices=[('auto', 'Auto'), ('x:a', 'A'), ('x:b', 'B')]).to_dict()
+        self.assertIn('plusieurs modèles', schema_refusals([declined], {'model': ['auto', 'x:a']})
+                      .get('model', ''))
+        self.assertEqual({}, schema_refusals([declined], {'model': ['x:a', 'x:b']}))
         self.assertGreater(refused, 20)
 
 

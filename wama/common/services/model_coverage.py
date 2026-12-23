@@ -258,21 +258,49 @@ def miss_metric(cls: str) -> str:
     return MISS_METRIC_PREFIX + (forms[0] if forms else normaliser_classe(cls)).replace(' ', '_')
 
 
-def measured_miss_rates(model_keys, cls: str) -> dict:
-    """`{model_key: taux manqué}` des modèles MESURÉS pour `cls` sur une même référence — les
-    autres absents. Deux références différentes ne se comparent pas : on garde le groupe le plus
-    peuplé (le banc de référence courant), comme le rang de `internal_scores`."""
-    try:
-        from wama.model_manager.services.internal_quality import internal_scores
-        scores = internal_scores(list(model_keys))
-    except Exception:
+def class_family(cls: str) -> str:
+    """La FAMILLE d'items sous laquelle se range la mesure d'une classe : son nom commun
+    (`canonical_class` — `plate` et `License_Plate` → `license plate`). C'est par elle que la cascade
+    commune lit la mesure d'une classe (`model_selector._quality_ladder(family=…)`, décision de
+    Fabien du 2026-12-23 : l'Anonymizer sur la cascade commune, la classe comme famille)."""
+    return canonical_class(cls)
+
+
+def class_measure_detail(cls: str, item: str, errors, length) -> dict:
+    """Ce qu'une mesure de détection range pour être lue PAR CLASSE (2026-12-23) : ses items et leurs
+    comptes (`internal_quality.PER_ITEM_KEY`, `{item: [manqués, objets]}`) et la famille qui les range
+    (`FAMILIES_KEY`, `class_family`) — le chemin des familles de toute mesure interne (le banc de
+    lecture, `bench.page_families` ; le banc de code). Une ligne d'UNE classe ne compte alors que
+    pour sa classe (`internal_quality.sole_family`). Écrit par les bancs de rappel, rejoué sur les
+    lignes d'avant par la migration `model_manager/0038`, et par les tests qui en simulent."""
+    from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
+    name = str(item or 'reference')
+    return {PER_ITEM_KEY: {name: [errors, length]}, FAMILIES_KEY: {class_family(cls): [name]}}
+
+
+def measured_recalls(candidates, cls: str) -> dict:
+    """`{model_key: rappel}` des candidats que la mesure WAMA CLASSE pour `cls` — l'étage « mesure
+    interne » de la cascade commune (`model_selector._quality_ladder`), la classe comme famille
+    (`class_family`). Ses règles sont celles de toute app : au moins deux modèles mesurés sur les
+    MÊMES références, et l'étage se juge sur le sous-ensemble qu'il couvre (« le modèle non mesuré
+    perd sa place », `WAMA_QUALITE §0`). {} quand la mesure ne classe pas la classe.
+
+    Remplace `measured_miss_rates` (2026-12-23), qui lisait la classe dans le NOM de la métrique et
+    n'ordonnait une classe que si TOUS ses candidats étaient mesurés : une seconde lecture de la
+    mesure interne, à côté de la cascade."""
+    from wama.model_manager.services.model_selector import _quality_ladder
+    pool = list(candidates)
+    if len(pool) < 2:
         return {}
-    metric, groups = miss_metric(cls), {}
-    for key, entries in scores.items():
-        for e in entries:
-            if e['metric'] == metric:
-                groups.setdefault((e['protocol'], e['references']), {})[key] = e['value']
-    return max(groups.values(), key=len) if groups else {}
+    try:
+        ladder = _quality_ladder(pool, family=class_family(cls))
+    except Exception:
+        logger.debug('[couverture] cascade illisible pour %s', cls, exc_info=True)
+        return {}
+    if ladder.stage != 'internal' or ladder.direction != 'lower':
+        return {}
+    # Valeur de la cascade = −taux manqué (plus haut = mieux) ; le rappel = 1 − taux manqué.
+    return {m.model_key: round(1.0 + ladder.values[id(m)], 4) for m in pool if id(m) in ladder.values}
 
 
 def couvrir_classes(classes, *, source: str = '', model_type: str = 'vision',
@@ -295,8 +323,9 @@ def couvrir_classes(classes, *, source: str = '', model_type: str = 'vision',
     que chaque classe couverte le soit par ce nombre de modèles (dans la limite `max_modeles`) —
     un ENSEMBLE, pour un appelant qui veut le rappel avant le coût (anonymiser : une plaque
     oubliée est une fuite). Les modèles d'une classe se départagent d'abord par leur rappel
-    MESURÉ (`measured_miss_rates`) quand TOUS les candidats de cette classe en ont un — la règle de
-    lot de l'échelle des signaux (`WAMA_QUALITE §4.1`) ; sinon comme avant. Quand ce lot a AUSSI
+    MESURÉ, lu par l'étage « mesure interne » de la cascade commune, la classe comme famille
+    (`measured_recalls`, 2026-12-23) — ses règles de lot (`WAMA_QUALITE §4.1`) : les mesurés passent
+    devant, les autres suivent comme avant. Quand ce lot a AUSSI
     une vitesse apprise sur cette carte (`eta_estimator.comparable_speeds`) et que le curseur est
     donné, le premier modèle de la classe est celui que le curseur désigne entre rappel et vitesse
     — l'arbitrage de toutes les apps (`model_selector.intent_choice`, 2026-10-11) : « Rapide » ne
@@ -375,35 +404,35 @@ def couvrir_classes(classes, *, source: str = '', model_type: str = 'vision',
             m.quality_index if tous_qualifies else (m.vram_gb or 0),
         )
 
-    # Rappel MESURÉ par classe — seulement pour une classe dont TOUS les candidats sont mesurés :
-    # comparer un modèle mesuré à un modèle qui ne l'est pas n'a pas de sens (règle de lot).
-    # ⚠ C'est la PROJECTION de la mesure interne dans un tri (décision Q3 de `WAMA_QUALITE`,
-    # « lecture d'abord, tri quand le jeu est commun ») — bornée à la couverture de classes, et
-    # au seul cas où le lot ENTIER d'une classe a été mesuré sur la même référence.
+    # Rappel MESURÉ par classe — l'étage « mesure interne » de la CASCADE COMMUNE, la classe comme
+    # famille (`measured_recalls`, 2026-12-23, décision de Fabien) : ses règles de lot sont celles de
+    # toute app (deux modèles au moins, mêmes références, le sous-ensemble mesuré classé, le modèle
+    # non mesuré à sa suite). ⚠ Jusqu'au 2026-12-23, une classe n'était classée que si TOUS ses
+    # candidats étaient mesurés — une règle propre à cette brique, plus stricte que la cascade.
     measured, picked = {}, {}
     for v in voulues:
-        pool = [m.model_key for m in candidats if _couvertes(m, {v})]
-        rates = measured_miss_rates(pool, v) if pool else {}
-        if pool and all(k in rates for k in pool):
-            measured[v] = rates
-            # La VITESSE n'entre que si le curseur est donné et que tout le lot a une vitesse
-            # apprise (même règle de lot) : le curseur désigne alors son modèle entre rappel et
-            # vitesse ; les modèles d'ensemble suivants restent rangés par rappel.
-            speeds = comparable_speeds(pool) if quality_intent is not None else {}
+        pool = [m for m in candidats if _couvertes(m, {v})]
+        recalls = measured_recalls(pool, v)
+        if recalls:
+            measured[v] = recalls
+            # La VITESSE n'entre que si le curseur est donné et que tout le sous-ensemble mesuré a
+            # une vitesse apprise (même règle de lot) : le curseur désigne alors son modèle entre
+            # rappel et vitesse ; les modèles d'ensemble suivants restent rangés par rappel.
+            speeds = comparable_speeds(list(recalls)) if quality_intent is not None else {}
             if speeds:
-                recalls = {k: 1.0 - rates[k] for k in pool}
                 floor = (min_relative_recall or 0.0) * max(recalls.values())
-                eligible = [k for k in pool if recalls[k] >= floor]
+                eligible = [k for k in recalls if recalls[k] >= floor]
                 picked[v] = intent_choice(eligible, {k: recalls[k] for k in eligible},
                                           {k: speeds[k] for k in eligible}, quality_intent,
                                           key=lambda k: k)
 
     def _measured_recall(m, couvre) -> tuple:
-        """(désigné par le curseur, rappel mesuré) sur les classes couvertes dont le lot est
-        mesuré — le modèle que le curseur désigne passe devant, les autres par rappel."""
-        values = [(picked.get(v) == m.model_key, 1.0 - measured[v][m.model_key])
-                  for v in couvre if v in measured]
-        return max(values) if values else (False, 0.0)
+        """(désigné par le curseur, mesuré, rappel) sur les classes couvertes que la mesure classe
+        — le modèle que le curseur désigne passe devant, puis les mesurés par rappel, puis les
+        autres (« le modèle non mesuré perd sa place »)."""
+        values = [(picked.get(v) == m.model_key, True, measured[v][m.model_key])
+                  for v in couvre if v in measured and m.model_key in measured[v]]
+        return max(values) if values else (False, False, 0.0)
 
     def gain_for(targets):
         def gain(m):

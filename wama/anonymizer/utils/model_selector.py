@@ -74,13 +74,16 @@ from .model_config import DETECTION_TASKS, RECALL_FLOOR, models_per_class_for  #
 
 
 def select_best_models_by_precision(classes_to_blur: List[str],
-                                    precision_level: int = 50) -> Dict:
+                                    precision_level: int = 50, several: bool = False) -> Dict:
     """
     Ensemble de modèles couvrant `classes_to_blur`, selon le niveau de précision.
 
     Args:
         classes_to_blur: classes à détecter (ex. ['face', 'plate', 'car'])
         precision_level: 0=Rapide, 50=Équilibré, 100=Précis
+        several: « Auto (plusieurs modèles) » (2026-12-23, décision de Fabien) — PLUSIEURS
+            détecteurs par classe, en nombre selon le curseur (`models_per_class_for`, le
+            comportement d'avant) ; sinon « Auto (un modèle) », le défaut : le meilleur par classe.
 
     Returns:
         {
@@ -95,6 +98,7 @@ def select_best_models_by_precision(classes_to_blur: List[str],
     from wama.common.services.model_coverage import couvrir_classes
     from wama.model_manager.models import AIModel
 
+    per_class = models_per_class_for(precision_level) if several else 1
     resultat = couvrir_classes(
         classes_to_blur,
         source='anonymizer',
@@ -113,8 +117,10 @@ def select_best_models_by_precision(classes_to_blur: List[str],
         quality_intent=precision_level,
         # ENSEMBLE PAR CLASSE (2026-10-10) : rappel d'abord — plusieurs détecteurs par classe
         # selon le curseur (`model_config.models_per_class_for`), départagés par leur rappel MESURÉ.
-        models_per_class=models_per_class_for(precision_level),
-        max_modeles=max(4, models_per_class_for(precision_level) * len(classes_to_blur)),
+        # Sous « Auto (plusieurs modèles) » seulement depuis le 2026-12-23 : « Auto (un modèle) »,
+        # le défaut, en garde un par classe — la combinaison des meilleurs PAR CLASSE.
+        models_per_class=per_class,
+        max_modeles=max(4, per_class * len(classes_to_blur)),
         # La vitesse ne départage que les détecteurs qui trouvent assez (`RECALL_FLOOR`).
         min_relative_recall=RECALL_FLOOR,
     )

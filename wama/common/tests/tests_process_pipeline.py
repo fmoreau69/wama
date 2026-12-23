@@ -3576,6 +3576,33 @@ class WhatADerivedCardIsTest(SimpleTestCase):
         source.model, source.mode = 's:one', 'fast'
         self.assertEqual([], d.variation_parts(source, schema), 'one value each: no variation')
 
+    def test_a_setting_that_combines_its_auto_makes_it_one_variation_never_a_draw(self):
+        """`Param.auto_combines` (2026-12-23, decisions of Fabien of 09/12 and 23/12 — the
+        Anonymizer combines its detectors IN the card): `["auto"]` alone holds nothing several (the
+        card plays its combination, no lot) ; mixed with checked models, « auto » is ONE variation
+        that keeps `["auto"]`, and nothing is drawn. Counter-check: without the option, it is drawn."""
+        from wama.common.utils import derived_cards as d
+        schema = [{'name': 'model', 'several': True, 'options_source': 'catalog',
+                   'auto_combines': True}]
+        source = SimpleNamespace(_meta=SimpleNamespace(app_label='app'), user=None, model=['auto'])
+        with mock.patch('wama.common.utils.auto_model.draw_several') as draw:
+            self.assertEqual({}, d.several_settings(source, schema))
+            self.assertEqual([], d.variation_parts(source, schema), '["auto"] alone: no lot')
+            source.model = ['s:one', 'auto']
+            parts = d.variation_parts(source, schema)
+        draw.assert_not_called()
+        self.assertEqual([d.variation_role('s:one'), d.variation_role('auto')],
+                         [role for role, _ in parts])
+        self.assertEqual({'model': ['auto']}, parts[1][1], 'the combining variation keeps the list')
+        self.assertEqual({}, d.several_settings(SimpleNamespace(model=['auto']), schema),
+                         'that variation holds nothing several: it never derives variations itself')
+        schema[0]['auto_combines'] = False
+        with mock.patch('wama.common.utils.auto_model.draw_several', return_value=['s:two']) as draw:
+            self.assertEqual({'model': ['auto']}, d.several_settings(
+                SimpleNamespace(model=['auto']), schema))
+            d.variation_parts(SimpleNamespace(_meta=source._meta, user=None, model=['auto']), schema)
+        draw.assert_called_once()
+
     def test_a_copied_variation_is_marked_and_still_says_its_values(self):
         from wama.common.utils import derived_cards as d
         role = d.variation_role('s:one', [('mode', 'fast')])

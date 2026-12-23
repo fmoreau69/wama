@@ -3946,7 +3946,9 @@ _JS_SEVERAL_BOXES = """() => {
                        note: box ? (box.querySelector('.wama-several-note') || {}).textContent || '' : '',
                        models: box ? [...box.querySelectorAll('input[data-several-kind="model"]')]
                                        .filter(i => !i.disabled).map(i => i.id) : [],
-                       one: box ? (box.querySelector('input[data-several-kind="one"]') || {}).id || '' : ''};
+                       one: box ? (box.querySelector('input[data-several-kind="one"]') || {}).id || '' : '',
+                       many: box ? (box.querySelector('input[data-several-kind="many"]') || {}).id || '' : '',
+                       combines: !!(box && box.getAttribute('data-auto-combines') === '1')};
     });
     return out;
 }"""
@@ -4046,12 +4048,36 @@ def _several_values_played(page, url, gear, model, pk, name):
                     "suivant l'écraserait en silence")
     open_list(again['id'])
     page.locator(f'#{again["one"]}').check(timeout=8000)
+    many_said = ''
+    if again.get('many'):
+        # « Auto (plusieurs modèles) » SEUL (2026-12-23) : la note dit ce que fera le lancement, selon
+        # la DÉCLARATION du réglage (`Param.auto_combines`, lue sur le DOM) — la card combine ses
+        # modèles, ou une variation par modèle puis la « Meilleure version ».
+        page.locator(f'#{again["many"]}').check(timeout=8000)
+        many = (page.evaluate(_JS_SEVERAL_BOXES) or {}).get(name) or {}
+        note = many.get('note', '')
+        said_right = (('la card combine' in note and 'variation' not in note) if many.get('combines')
+                      else 'une variation par modèle' in note)
+        if many.get('value') != '["auto"]' or not said_right:
+            return '', (f"« {name} » : « Auto (plusieurs modèles) » coché seul, le menu tient "
+                        f"{many.get('value')!r} et dit « {note} » "
+                        f"({'combine dans la card' if many.get('combines') else 'une variation par modèle'} "
+                        "attendu)")
+        save()
+        stored = _in_plain_thread(_stored_value, model, pk, name)
+        if stored != ['auto']:
+            return '', f"« {name} » : « Auto (plusieurs modèles) » enregistré, la base garde {stored!r}"
+        many_said = (f", « Auto (plusieurs modèles) » enregistré (['auto'], la note dit "
+                     f"{'la combinaison dans la card' if many.get('combines') else 'une variation par modèle'})")
+        open_list((open_gear() or {}).get('id') or again['id'])
+        page.locator(f'#{again["one"]}').check(timeout=8000)
     save()
     back = _in_plain_thread(_stored_value, model, pk, name)
     if back != 'auto':
         return '', f"« {name} » : « Auto (un modèle) » coché et enregistré, la base garde {back!r}"
     return (f" ; « {name} » : deux modèles cochés → {posted}, en base, relus à la réouverture "
-            f"(2 étiquettes), puis « Auto (un modèle) » enregistré ; valeur d'origine remise"), None
+            f"(2 étiquettes){many_said}, puis « Auto (un modèle) » enregistré ; valeur d'origine "
+            "remise"), None
 
 
 def check_app_settings(app: str, url_path: str):

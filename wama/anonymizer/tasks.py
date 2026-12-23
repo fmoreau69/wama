@@ -263,15 +263,24 @@ def _serves_mode(model_key: str, media) -> bool:
     return matches_inputs(model, rule.get('available_inputs'), consumes=rule.get('consumes'))
 
 
-def _route_of(concepts, precision_level, designated='') -> dict:
+def combines_several(media) -> bool:
+    """La card tient-elle « Auto (plusieurs modèles) » (2026-12-23, décision de Fabien) — la liste
+    `['auto']` seule, que l'anonymizer COMBINE dans la card (`Param.auto_combines`) : plusieurs
+    détecteurs par classe, en nombre selon le curseur. Sinon (« auto », le défaut) : un par classe."""
+    from wama.common.utils.auto_model import AUTO, several_values
+    return several_values(media.model_to_use) == [AUTO]
+
+
+def _route_of(concepts, precision_level, designated='', several=False) -> dict:
     """Le routeur commun (`detection_ensemble.route_concepts`) aux réglages de l'anonymizer : les
     détecteurs dédiés que la couverture retient, SAM3 pour le reste ; sous un modèle à description
-    DÉSIGNÉ, lui seul cherche tout."""
+    DÉSIGNÉ, lui seul cherche tout. `several` : « Auto (plusieurs modèles) » (`combines_several`)."""
     from wama.common.services.detection_ensemble import route_concepts
     if designated:
         return route_concepts(concepts, open_model_key=designated, cover=lambda wanted: {})
     return route_concepts(concepts, open_model_key=SAM3_KEY if check_sam3_installed() else '',
-                          cover=lambda wanted: needs_parallel_detection(wanted, precision_level))
+                          cover=lambda wanted: needs_parallel_detection(wanted, precision_level,
+                                                                        several))
 
 
 def _spares(prompt) -> bool:
@@ -281,7 +290,7 @@ def _spares(prompt) -> bool:
     return any(read_exceptions(concept)[1] for concept in prompt_concepts(prompt or ''))
 
 
-def _routed_description(prompt, precision_level, user, designated=''):
+def _routed_description(prompt, precision_level, user, designated='', several=False):
     """« auto » en mode DESCRIPTION (2026-11-24, `ROADMAP §17quater` A.2) : le ROUTEUR commun
     (`detection_ensemble.route_concepts`). Un concept qu'un détecteur DÉDIÉ installé couvre
     (« face », « license plate ») va à la couverture de l'app — rappel mesuré, curseur, ensemble
@@ -299,7 +308,7 @@ def _routed_description(prompt, precision_level, user, designated=''):
     if not concepts:
         return None
     open_key = designated or (SAM3_KEY if check_sam3_installed() else '')
-    route = _route_of(concepts, precision_level, designated)
+    route = _route_of(concepts, precision_level, designated, several)
     void = [step for step in route['plan'] if step.get('void')]
     if any(step['void'] == 'alone' for step in void):
         raise ValueError(f"Description — « {', '.join(_said_step(step) for step in void)} » : "
@@ -368,18 +377,20 @@ def classes_forecast(media) -> list:
     `_detection_kwargs`, aux mêmes réglages), lue sans rien charger. Elle se TAIT (`[]`) hors du mode
     Classes et sous un modèle désigné : le lancement peut alors compléter ce modèle par la couverture
     (un objet spécial qu'il ne voit pas), et la prévision ne le devine pas. De même sous PLUSIEURS
-    modèles (2026-12-21, le plan d'essais) : chaque variation porte le sien."""
+    modèles (2026-12-21, le plan d'essais) : chaque variation porte le sien — sauf « Auto (plusieurs
+    modèles) » seul (`combines_several`, 2026-12-23), que la card combine elle-même : prévu ici."""
     from wama.common.services.model_coverage import class_label, normaliser_classe
     from wama.common.utils import card_chips
     from wama.common.utils.auto_model import several_values
     from .utils.yolo_utils import catalogue_key_for
-    if (media.target_mode != 'classes' or several_values(media.model_to_use) is not None
-            or catalogue_key_for(media.model_to_use)):
+    several = combines_several(media)
+    if (media.target_mode != 'classes' or catalogue_key_for(media.model_to_use)
+            or (several_values(media.model_to_use) is not None and not several)):
         return []
     classes = sane_classes(media.classes2blur)
     if not classes:
         return []
-    chosen = needs_parallel_detection(classes, media.precision_level).get('models') or []
+    chosen = needs_parallel_detection(classes, media.precision_level, several).get('models') or []
     names = card_chips.catalog_names([m['model_key'] for m in chosen if m.get('model_key')])
     return [{'concept': class_label(c),
              'by': [names.get(m['model_key']) or m['model_key'] for m in chosen
@@ -412,7 +423,7 @@ def understood_plan(media, understood: str = None) -> list:
     designated = catalogue_key_for(media.model_to_use)
     if designated and not _spares(', '.join(concepts)):
         return [{'concept': c, 'by': [designated]} for c in concepts]
-    return _route_of(concepts, media.precision_level, designated)['plan']
+    return _route_of(concepts, media.precision_level, designated, combines_several(media))['plan']
 
 
 def _requested_qualification():
@@ -518,6 +529,8 @@ def _detection_kwargs(media, user, ensure_model=None):
     from wama.common.services.detection_ensemble import VOID_EXCEPTIONS
     from wama.common.utils.detection_attributes import lost_exception, resolve_everything
     precision_level = media.precision_level
+    # « Auto (plusieurs modèles) » : plusieurs détecteurs par classe ; « auto » : un par classe.
+    several = combines_several(media)
     use_segmentation = media.use_segmentation
     # Mode DESCRIPTION (`app_modes`) : SAM3 sous « auto » ; un autre modèle qui lit une
     # description, DÉSIGNÉ sur la card (LocateAnything, 2026-11-19), passe par l'ensemble commun
@@ -590,7 +603,7 @@ def _detection_kwargs(media, user, ensure_model=None):
             ensure_model(designated)
         kwargs['use_sam3'] = False
         if _spares(sam3_prompt):
-            routed = _routed_description(sam3_prompt, precision_level, user, designated)
+            routed = _routed_description(sam3_prompt, precision_level, user, designated, several)
             kwargs['models'], kwargs['plan'] = routed['models'], routed['plan']
             return kwargs, [designated]
         kwargs['models'] = [{'model_key': designated, 'path': None, 'name': designated,
@@ -598,7 +611,7 @@ def _detection_kwargs(media, user, ensure_model=None):
         _console(user.id, f"Description : {designated} — « {sam3_prompt or ''} »")
         return kwargs, [designated]
     if use_sam3 and (not designated or _spares(sam3_prompt)):
-        routed = _routed_description(sam3_prompt, precision_level, user, designated)
+        routed = _routed_description(sam3_prompt, precision_level, user, designated, several)
         if routed is not None:
             kwargs['use_sam3'] = False
             kwargs['models'] = routed['models']
@@ -663,7 +676,7 @@ def _detection_kwargs(media, user, ensure_model=None):
     _console(user.id, f"[Parallel Check] SAM3={use_sam3}, user_model={user_specified_model}, specialty={specialty_classes_requested}")
 
     if should_check_parallel:
-        parallel_info = needs_parallel_detection(kwargs['classes2blur'], precision_level)
+        parallel_info = needs_parallel_detection(kwargs['classes2blur'], precision_level, several)
 
         logger.info(f"[ParallelCheck] parallel_info: parallel={parallel_info.get('parallel')}, "
                     f"models={len(parallel_info.get('models', []))}, coverage={parallel_info.get('coverage')}")
@@ -730,7 +743,7 @@ def _detection_kwargs(media, user, ensure_model=None):
             # Hors SAM3, la couverture a déjà parlé ci-dessus ; avec SAM3, c'est son REPLI YOLO
             # qu'on prépare — par la même couverture.
             cover = (parallel_info if should_check_parallel
-                     else needs_parallel_detection(kwargs['classes2blur'], precision_level))
+                     else needs_parallel_detection(kwargs['classes2blur'], precision_level, several))
             chosen = cover.get('models') or []
             if len(chosen) == 1:
                 kwargs['model_path'] = chosen[0].get('path')

@@ -439,6 +439,23 @@ class SeveralValuesMenuTest(SimpleTestCase):
         self.assertIn('Meilleure version', note({'one': False, 'many': False, 'models': ['a', 'b']}))
         self.assertIn('curseur', note({'one': False, 'many': True, 'models': []}))
 
+    def test_a_setting_that_combines_its_auto_says_so(self):
+        """`Param.auto_combines` (2026-12-23, the Anonymizer): « Auto (plusieurs modèles) » alone is
+        combined IN the card — no variation, no « Meilleure version » ; with checked models, it is
+        one variation more. A setting that does not combine keeps its note (counter-check)."""
+        note = lambda state, combines: self._js(  # noqa: E731
+            f'window.WamaParams.severalNote({json.dumps(state)}, {json.dumps(combines)})')
+        alone = note({'one': False, 'many': True, 'models': []}, True)
+        self.assertIn('la card combine', alone)
+        self.assertNotIn('variation', alone)
+        self.assertNotIn('Meilleure version', alone)
+        mixed = note({'one': False, 'many': True, 'models': ['a']}, True)
+        self.assertIn('une qui combine', mixed)
+        self.assertIn('Meilleure version', mixed)
+        self.assertIn('une variation par modèle, puis',
+                      note({'one': False, 'many': True, 'models': []}, False))
+        self.assertEqual('', note({'one': True, 'many': False, 'models': []}, True))
+
     def test_a_condition_on_the_choice_reads_the_list_on_both_sides(self):
         """`show_if: {field: backend, equals: auto}` (the transcriber's slider): the auto with
         several models keeps it — its count follows the slider; two explicit models hide it."""

@@ -212,6 +212,36 @@ class DesignatedModelAgainstCoverageTest(TestCase):
         self.assertEqual([launched, []], [step['by'] for step in forecast])
         self.assertEqual([[], []], [designated, described])
 
+    def test_auto_takes_one_model_per_class_and_the_auto_with_several_models_the_slider_count(self):
+        """2026-12-23 (decision of Fabien: « Auto (un modèle) » by default, « Auto (plusieurs
+        modèles) » on request, which gives back the former behaviour): « auto » asks the coverage for
+        ONE detector per class ; `["auto"]` for the slider's count (`models_per_class_for`), combined
+        in the card — the launch and the forecast alike. Checked models are variations: no forecast."""
+        from wama.anonymizer import tasks
+        from wama.anonymizer.utils import model_selector
+        from wama.anonymizer.utils.model_config import models_per_class_for
+        media = Media.objects.create(user=self.user, file='anonymizer/x/input/sample.png',
+                                     model_to_use='auto', classes2blur=['face', 'plate'],
+                                     target_mode='classes', precision_level=100)
+        with mock.patch.object(tasks, 'needs_parallel_detection', return_value=self.ENSEMBLE) as cover, \
+                mock.patch.object(tasks, '_console'):
+            tasks._detection_kwargs(media, self.user)
+            self.assertFalse(cover.call_args.args[2], '« auto » : one per class')
+            media.model_to_use = ['auto']
+            tasks._detection_kwargs(media, self.user)
+            self.assertTrue(cover.call_args.args[2], '["auto"] : several per class')
+            self.assertTrue(tasks.classes_forecast(media), 'its combination is forecast')
+            media.model_to_use = [YOLO_KEY, 'auto']
+            self.assertEqual([], tasks.classes_forecast(media), 'variations: each says its own')
+        with mock.patch('wama.common.services.model_coverage.couvrir_classes',
+                        return_value={'modeles': [], 'classes_non_couvertes': [],
+                                      'couverture': 0}) as coverage:
+            model_selector.select_best_models_by_precision(['face', 'plate'], 100)
+            self.assertEqual(1, coverage.call_args.kwargs['models_per_class'])
+            model_selector.select_best_models_by_precision(['face', 'plate'], 100, several=True)
+            self.assertEqual(models_per_class_for(100), coverage.call_args.kwargs['models_per_class'])
+        self.assertGreater(models_per_class_for(100), 1, 'the slider asks several at its top')
+
     def test_a_designated_plate_detector_runs_alone_under_its_own_class_name(self):
         """2026-11-07 : the plate box is `plate`, the plate detectors declare `license_plate` —
         and EgoBlur or RT-DETR do not open by YOLO, which the former reading used. Every designated

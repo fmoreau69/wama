@@ -422,8 +422,16 @@
     return (next.many || next.models.length) ? next : null;
   }
 
-  /** Ce que dira le lancement, sous le menu (Q3 du 2026-12-09) : rien pour un seul modèle. Pure. */
-  function severalNote(state) {
+  /** Ce que dira le lancement, sous le menu (Q3 du 2026-12-09) : rien pour un seul modèle. `combines` :
+   *  le réglage COMBINE son « Auto (plusieurs modèles) » dans la card (`Param.auto_combines`,
+   *  2026-12-23 — l'Anonymizer : plusieurs détecteurs par objet, unis en une tâche). Pure. */
+  function severalNote(state, combines) {
+    if (state.many && combines) {
+      return 'Au lancement : ' + (state.models.length
+        ? 'une variation par modèle coché, et une qui combine ' : 'la card combine ') +
+        'les meilleurs modèles de chaque objet, en nombre selon le curseur Rapide ↔ Qualité' +
+        (state.models.length ? ' — puis la « Meilleure version ».' : '.');
+    }
     if (state.many) {
       return 'Au lancement : ' + (state.models.length ? 'les modèles cochés, et ' : '') +
         'les meilleurs modèles de moteurs différents, en nombre selon le curseur Rapide ↔ Qualité — ' +
@@ -481,6 +489,7 @@
   function _severalBoxHtml(id, p) {
     return '<div class="wama-param-multiselect is-compact wama-several" data-several-for="' + id + '"' +
       (p.several_auto === false ? ' data-several-auto="0"' : '') +
+      (p.auto_combines ? ' data-auto-combines="1"' : '') +
       ' data-empty-label="' + esc(p.empty_label || 'Rien de choisi') + '">' +
       '<div class="wama-multi-picked"></div>' +
       '<div class="input-group input-group-sm">' +
@@ -523,7 +532,10 @@
     var list = box.querySelector('.wama-multi-list');
     if (list) list.innerHTML = html;
     var note = box.querySelector('.wama-several-note');
-    if (note) { note.textContent = severalNote(state); note.hidden = !note.textContent; }
+    if (note) {
+      note.textContent = severalNote(state, box.getAttribute('data-auto-combines') === '1');
+      note.hidden = !note.textContent;
+    }
     // Un seul moyen pour ce compte (`_showSoleMeans`) : la phrase dit le choix, la vue se retire.
     box.hidden = _isSole(sel);
     _filterPickList(box);

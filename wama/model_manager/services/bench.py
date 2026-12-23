@@ -379,7 +379,7 @@ def _bench_recall(entry: AIModel, sample: str, *, conf: float = 0.25, record: bo
     import hashlib
 
     from wama.common.services.detection_ensemble import DetectorSet
-    from wama.common.services.model_coverage import miss_metric
+    from wama.common.services.model_coverage import class_measure_detail, miss_metric
     from wama.common.utils.detections import floor_of
 
     ref = read_recall_reference(sample)
@@ -417,6 +417,9 @@ def _bench_recall(entry: AIModel, sample: str, *, conf: float = 0.25, record: bo
                                  'unit': 'object', 'detections': counts['detections'],
                                  'inside': counts['inside'], 'threshold': conf,
                                  'ms_per_frame': round(1000 * elapsed / frames, 1),
+                                 # Rangée sous SA classe : la cascade commune la lit par famille.
+                                 **class_measure_detail(ref['class'], os.path.basename(sample),
+                                                        counts['missed'], counts['near']),
                                  **({'sweep': swept} if swept else {})}})
     return {
         'outputs': counts['detections'],
@@ -647,7 +650,7 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
     """Rappel et precision d'UN modele sur un jeu annote (par le chemin de l'anonymizer) ;
     `sweep` les lit aussi à chaque cran de `SWEEP_THRESHOLDS` (une seule passe du modèle)."""
     from wama.common.services.detection_ensemble import DetectorSet
-    from wama.common.services.model_coverage import miss_metric
+    from wama.common.services.model_coverage import class_measure_detail, miss_metric
     from wama.common.utils.detections import floor_of
 
     ref = read_boxes_reference(sample)
@@ -710,6 +713,10 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
                                  'false_positives': totals['fp'], 'precision': precision,
                                  'by_size': by_size, 'threshold': conf,
                                  'ms_per_image': round(1000 * elapsed / max(len(entries), 1), 1),
+                                 # Rangée sous SA classe : la cascade commune la lit par famille.
+                                 **class_measure_detail(ref['class'],
+                                                        ref.get('name') or os.path.basename(sample),
+                                                        missed, totals['truth']),
                                  **({'sweep': swept} if swept else {})}})
     if record and swept:
         # L'ÉTALONNAGE (2026-11-27) : le balayage gardé par (modèle, classe, jeu), sans valeur —

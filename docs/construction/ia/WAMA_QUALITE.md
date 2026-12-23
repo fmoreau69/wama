@@ -1536,7 +1536,7 @@ catégorie est un réglage à part) ; où la catégorie vit sur la card.
 |---|---|---|---|
 | **Q1** | **où vivent les jeux d'échantillons** : manifestes `dataset` (provenance A2) pointant vers la médiathèque ? un dossier de référence sous `AI-models` ? | ① | manifeste `dataset` + fichiers en médiathèque (déjà la voie d'entrée des médias, copie et dédup) ; un jeu par tâche, petit, français, versionné. 🔄 **Appliqué de fait (constaté le 2026-10-31)** : manifestes `dataset` + médiathèque SYSTÈME (`media_library/system_files.py`, `ingest_system_file`) pour les corpus ASR (2026-09-29) ; racine déplaçable des jeux pour les bancs (`mirror_sync.resolve_remote_root('DATASETS', 'WAMA_DATASETS_ROOT')`, lue par `bench.benchmark_reference`, 2026-10-10) — décision générale à confirmer par Fabien |
 | **Q2** | **persistance des sorties du banc** : une table (`BenchRun` : tâche, jeu, modèle, version, sortie sérialisée ou chemin, mesures) ou des fichiers seuls | ③ ④ ⑧ | une table — c'est ce que confrontent ④ et ce que lit ⑧ ; les fichiers lourds (images, audio) en médiathèque, la ligne pointe. ✅ **Tranché pour les MESURES (Fabien, 2026-09-23)** : table COMMUNE `ResultEvaluation` (une ligne par élément et métrique, le résultat COURANT — la sortie, elle, reste dans l'élément de l'app). La persistance des sorties d'un banc HORS des apps (③) reste ouverte |
-| **Q3** | **l'indice interne entre-t-il dans le TRI**, ou reste-t-il en lecture (phase 1) | ⑨ | lecture d'abord, tri quand une tâche a ≥ N passes sur le même jeu (N à fixer) — même règle que le rang centile. 🔄 **Appliquée à UN cas le 2026-10-10, à confirmer** : le choix des détecteurs d'une classe par l'anonymizer (lot entier mesuré sur la même référence, une passe) — sans elle, le curseur « Équilibré » retenait un YOLO plaques au rappel mesuré de 13 % devant EgoBlur (59,5 %). Revenir en arrière = retirer le terme ~~`_mesure`~~ `measured` (`measured_miss_rates`, `model_coverage.py:193`, `:315-320` — relocalisé le 2026-10-31) de `couvrir_classes`. ✅ **TRANCHÉ par Fabien le 2026-10-14 : « étage 3 générique »** — la mesure interne entre dans le tri de TOUTES les sélections (`model_selector._internal_values`, en tête de l'échelle), avec la règle de population (même échelle, même jeu de références, ≥ 2 modèles) et une seule échelle comparable par lot. Le cas de l'anonymizer (`couvrir_classes`) reste le sien. Le « N passes » n'a pas été fixé : une passe complète sur un jeu figé suffit (le jeu EST la population). Déclencheur : le curseur de l'enhancer, inerte faute de toute note de qualité au catalogue |
+| **Q3** | **l'indice interne entre-t-il dans le TRI**, ou reste-t-il en lecture (phase 1) | ⑨ | lecture d'abord, tri quand une tâche a ≥ N passes sur le même jeu (N à fixer) — même règle que le rang centile. 🔄 **Appliquée à UN cas le 2026-10-10, à confirmer** : le choix des détecteurs d'une classe par l'anonymizer (lot entier mesuré sur la même référence, une passe) — sans elle, le curseur « Équilibré » retenait un YOLO plaques au rappel mesuré de 13 % devant EgoBlur (59,5 %). Revenir en arrière = retirer le terme ~~`_mesure`~~ `measured` (`measured_miss_rates`, `model_coverage.py:193`, `:315-320` — relocalisé le 2026-10-31 ; remplacé le 2026-12-23 par `measured_recalls`, l'étage interne de la cascade, `REMOVAL_LEDGER R319`) de `couvrir_classes`. ✅ **TRANCHÉ par Fabien le 2026-10-14 : « étage 3 générique »** — la mesure interne entre dans le tri de TOUTES les sélections (`model_selector._internal_values`, en tête de l'échelle), avec la règle de population (même échelle, même jeu de références, ≥ 2 modèles) et une seule échelle comparable par lot. Le cas de l'anonymizer (`couvrir_classes`) reste le sien. Le « N passes » n'a pas été fixé : une passe complète sur un jeu figé suffit (le jeu EST la population). Déclencheur : le curseur de l'enhancer, inerte faute de toute note de qualité au catalogue |
 | **Q4** | **M8 (vote A/B humain)** : geste ajouté, contraire au principe de `§16.7` — l'admettre pour les tâches subjectives seulement ? | M8, génératifs | admettre, **opt-in**, cantonné aux tâches sans vérité (image, musique, voix), jamais dans le flux normal. ⏳ *Forme proposée le 2026-11-12* : des étoiles (1 à 5, continues) lues comme des duels d'une même personne sur une même demande, échelle à part, écart significatif exigé (M8) — reportée par Fabien après le travail en cours |
 | **Q5** | **gouvernance de l'auto-amélioration** : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ? | ⑪ | oui à la séparation ; l'auto-ajustement borné vient **en dernier**, après que M3/M9 aient prouvé la stabilité de la mesure |
 | **Q6** | **porte d'entrée des corpus externes** (audio + transcription tierce + correction manuelle de Fabien) : médiathèque ? commande d'import ? formats acceptés (SRT, VTT, TXT, DOCX ?) | ⑤, calibration de tout juge | ✅ **Tranché (Fabien, 2026-09-23)** : les jeux vivent comme n'importe quel média d'app ; la porte est la CARD — ses ports du RÉSULTAT `reference_result` (comparer la sortie) et `work_result` (reprendre un résultat fait ailleurs), `INPUT_MODEL_MATCHING §6.7` ; l'appariement audio ↔ texte EST la card (plus de convention de nom) ; formats SRT, VTT, TXT, MD, DOCX, PDF, exports Sonal compris (`TRANSCRIBER_CORRECTION §10`) |
@@ -2355,7 +2355,7 @@ Le transcriber n'est qu'UN adoptant. Le relevé, par famille de mesure (où la v
 | famille | mécanisme existant | monde / adoptants | où vit la valeur · qui la lit |
 |---|---|---|---|
 | **qualité contre une référence** | `result_evaluation` (`EvaluationSpec`, `evaluate`, `batch_evaluation`) + table `ResultEvaluation` ; métriques `text_metrics` (WER, CER), `diarization_metrics` (cpWER, DER) | Médias : transcriber seul | `ResultEvaluation` → `internal_quality.internal_scores` (calculé à la lecture) → sélecteur, model manager, rapports |
-| | `bench --record` : taux manqué par contenant, rappel/précision sur vraies boîtes (WIDER FACE), LPIPS par construction (DIV2K) — `bench.py:369`, `:594`, `:771` | substrat (model_manager) ; anonymizer en tire son ensemble (`model_coverage.measured_miss_rates`) | `ResultEvaluation` (app `model_manager`, objets `DetectionBench*`/`UpscaleBench`) |
+| | `bench --record` : taux manqué par contenant, rappel/précision sur vraies boîtes (WIDER FACE), LPIPS par construction (DIV2K) — `bench.py:369`, `:594`, `:771` | substrat (model_manager) ; anonymizer en tire son ensemble (`model_coverage.measured_recalls` depuis le 2026-12-23, par la cascade commune, la classe comme famille ; avant : `measured_miss_rates`, R319) | `ResultEvaluation` (app `model_manager`, objets `DetectionBench*`/`UpscaleBench`) |
 | | `cam_analyzer/utils/calibration.py::evaluate_homography` (erreur de reprojection sur points de contrôle) ; `placement_metrics.static_range_ratios` / `range_bias_curve` (distance mesurée ÷ distance vraie) | Lab, Data | retour de fonction ; `results_summary['range_bias']` |
 | | `wama_data/functions/temporal/coding.py::coding_agreement` (deux codages : humain/humain ou humain/modèle) ; `ego_rotation.yaw_disagreement` (lacet visuel ↔ cap GPS) | Data | trame typée, fonction du catalogue |
 | **sans référence** (la sortie seule) | registre `Check` + `ProcessSpec.checks` (`process_pipeline.py:342`), `run_checks`, rejoué sur l'existant par `manage.py measure_checks` ; une mesure : `speech_coverage` | Médias : transcriber (et sa jumelle) | ligne du process (`output_summary['checks']`) → `propose_defect` |
@@ -3376,6 +3376,9 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     modèles) » n'y est pas offert — `Param.several_auto=False`, une DÉCLARATION, refusée aussi à la
 >     porte serveur (`schema_refusals`) pour l'API, l'assistant et le Studio : le tirage commun ignore
 >     les classes, et l'« auto » de l'app est déjà sa couverture mesurée (« on y revient après »).
+>     → *Remplacé le soir même (2026-12-23) : « Auto (plusieurs modèles) » y est offert et COMBINE dans
+>     la card (`Param.auto_combines`) — voir « Anonymizer — DÉCIDÉ » plus bas, ✅ livré.
+>     `several_auto` reste au schéma et à la porte, sans plus aucun déclarant.*
 >     Gardes : `tests_cap_from_js.SeveralValuesMenuTest` (V8 : valeur ↔ choix, clic, note, condition
 >     et borne à parité serveur), `tests_item_settings_contract` (la porte ; la page rend une card qui
 >     tient une liste), le geste navigateur dans `<app>.settings` (`ui_smoke._several_values_gesture` :
@@ -3388,7 +3391,7 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     combinaison de modèles »*). (a) Les combinaisons par classe viennent du BANC, détecteur SEUL :
 >     `bench --task detect-recall --record` (plaques, 320 images de 4 caméras, 2026-10-10 : EgoBlur
 >     59,7 %, SAM3 41,7 %, RT-DETR 40,1 %, YOLO plaques 9,8-17,7 %), `detect-boxes` (visages, WIDER
->     FACE, 19 détecteurs, 2026-10-11) ; lues par `measured_miss_rates` → `couvrir_classes`, avec les
+>     FACE, 19 détecteurs, 2026-10-11) ; lues par `measured_miss_rates` (→ `measured_recalls` le soir même) → `couvrir_classes`, avec les
 >     arbitrages déclarés de l'app (`MODELS_PER_CLASS_STEPS`, `RECALL_FLOOR`, la spécialisation) et les
 >     seuils mesurés (visages 0,15, plancher 0,05, échelle propre d'EgoBlur, plaques non étalonnées sur
 >     LPR v11). L'union EgoBlur + RT-DETR (65,0 %) a été mesurée hors du banc rangé. (b) Les « 5 lots /
@@ -3419,6 +3422,40 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       vérification proposée : rappel par classe non décroissant et nombre de modèles par classe à
 >       curseur max non décroissant (l'auto actuel monte à 3 par classe sans qu'on le demande, ⚠ c'est
 >       la différence que la photo dira).
+>       ✅ **Livré le 2026-12-23** (accord de Fabien : « Pour l'Anonymizer, oui c'est ok. Tant qu'un
+>       réglage (qualité élevée + auto multi-modèle) revient au comportement actuel »).
+>       (1) La mesure rangée par classe : les bancs de rappel écrivent `per_item` et `families`
+>       (`model_coverage.class_measure_detail`, la classe par son nom commun `class_family`) ; les
+>       35 lignes d'avant (19 `miss_face` de `boxes_iou50_v1`, 16 `miss_license_plate` de
+>       `containment_v1`) les reçoivent par la migration `model_manager/0038`, à jouer.
+>       (2) `couvrir_classes` lit le rappel par l'étage « mesure interne » de la cascade, la classe
+>       comme famille (`measured_recalls` → `model_selector._quality_ladder(family=…)`) ;
+>       `measured_miss_rates` est retiré (`REMOVAL_LEDGER R319`). Une règle change, celle de la
+>       cascade : une classe mesurée EN PARTIE classe ses mesurés d'abord (avant : seulement si
+>       TOUS ses candidats l'étaient). Et un détecteur mesuré sur plusieurs classes se classe enfin
+>       par classe : lue par le seul nom de la métrique, la cascade voyait deux échelles et
+>       s'abstenait. Le curseur, le plancher de rappel et la spécialisation sont inchangés.
+>       (3) « auto » = UN détecteur par classe ; `["auto"]` (« Auto (plusieurs modèles) ») = le
+>       nombre du curseur (`models_per_class_for`), COMBINÉ dans la card — l'option commune
+>       `Param.auto_combines` (la décision du 2026-12-09) : `["auto"]` seul ne fait pas de lot ;
+>       avec des modèles cochés, c'est une variation de plus, qui combine. La note sous le menu le
+>       dit. Ce que la card combinera est prévu sous le menu dans les deux cas
+>       (`tasks.classes_forecast`). Un modèle DÉSIGNÉ que la couverture complète prend un modèle
+>       par classe manquante.
+>       **Photo avant/après** (transaction annulée, base inchangée à l'empreinte près) : sur 45
+>       tirages (9 jeux de classes × 5 crans), « Auto (plusieurs modèles) » = l'avant, **0
+>       différence** ; « auto » : 27 différences, toutes des RETRAITS (3 → 1, 6 → 2, 9 → 3 aux crans
+>       50 à 100), jamais un autre premier modèle ; crans 0 et 25 inchangés. `draw_snapshot` : 4
+>       tirages de l'assistant sur 5 604 ont changé pendant les 20 min de la photo, sans rapport
+>       (mesuré : la même valeur sans la reprise des lignes).
+>       ⏳ La spécialisation (`_departage`) n'est pas encore une étape de la cascade : une seconde
+>       marche possible.
+>     - **Précision de Fabien du 2026-12-23 sur le modèle neuf** : *« Le lot d'évaluation sert déjà
+>       de mesure au modèle neuf, à condition d'avoir un dataset d'évaluation et non seulement un
+>       lot d'accord des modèles. C'est le lot d'évaluation qui tourne la nuit pour un nouveau
+>       modèle entré dans WAMA. »* La concordance a priori ↔ mesure ne vaut donc que pour une tâche
+>       SANS jeu d'évaluation. ⏳ Plus tard : dire à l'utilisateur quels modèles sont les meilleurs
+>       pour son usage, sans surcharger l'interface (présentation non décidée).
 >     - **Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter** : sur les modèles
 >       qui ont À LA FOIS une mesure interne et des notes a priori, vérifier que les étages a priori
 >       les classent dans le même ordre que la mesure ; là seulement, placer le neuf par ses notes a

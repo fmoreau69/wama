@@ -325,15 +325,17 @@ def element_schema(item) -> list:
 def several_settings(item, schema=None) -> dict:
     """{nom: [valeurs]} des réglages que `item` tient en PLUSIEURS valeurs — ceux qui le peuvent
     (`Param.several`, déduit) et dont la valeur est une liste (`auto_model.several_values`), dans
-    l'ordre du schéma. {} pour une card dont chaque réglage n'a qu'une valeur."""
-    from wama.common.utils.auto_model import several_values
+    l'ordre du schéma. {} pour une card dont chaque réglage n'a qu'une valeur.
+    Un réglage qui COMBINE son « Auto (plusieurs modèles) » dans la card (`Param.auto_combines`,
+    2026-12-23) et ne tient que `["auto"]` n'en tient pas plusieurs : la card joue sa combinaison."""
+    from wama.common.utils.auto_model import AUTO, several_values
     from wama.common.utils.param_schema import _pget
     out = {}
     for p in (element_schema(item) if schema is None else schema):
         name = _pget(p, 'name')
         if name and _pget(p, 'several'):
             many = several_values(getattr(item, name, None))
-            if many is not None:
+            if many is not None and not (_pget(p, 'auto_combines') and many == [AUTO]):
                 out[name] = many
     return out
 
@@ -354,24 +356,28 @@ def variation_parts(source, schema=None, *, user=None) -> list:
     modèle (un select du CATALOGUE) qui tient « auto » le TIRE en plusieurs modèles
     (`auto_model.draw_several`, pour le compte et au curseur de la card) ; le premier réglage de
     catalogue nomme le modèle du rôle (`variation_role`), les autres s'y disent par leur valeur. Les
-    mêmes valeurs rendent les mêmes rôles. [] pour une source sans plusieurs valeurs."""
+    mêmes valeurs rendent les mêmes rôles. [] pour une source sans plusieurs valeurs.
+    Sous `Param.auto_combines` (2026-12-23), « auto » ne se tire pas en plusieurs variations : il est
+    UNE variation, qui tient `["auto"]` et combine ses modèles dans la card (`several_settings`)."""
     from itertools import product
 
-    from wama.common.utils.auto_model import draw_several, is_auto
+    from wama.common.utils.auto_model import AUTO, draw_several, is_auto
     from wama.common.utils.param_schema import _pget
     schema = element_schema(source) if schema is None else schema
     held = several_settings(source, schema)
     if not held:
         return []
     app_id = source._meta.app_label
-    axes = []
+    axes, combined = [], set()
     for p in schema:
         name = _pget(p, 'name')
         if name not in held:
             continue
         catalog = _pget(p, 'options_source') == 'catalog'
         values = held[name]
-        if catalog and any(is_auto(v) for v in values):
+        if catalog and _pget(p, 'auto_combines'):
+            combined.add(name)
+        elif catalog and any(is_auto(v) for v in values):
             values = draw_several(values, app_id=app_id, field=name, item=source,
                                   user=user or getattr(source, 'user', None))
         if values:
@@ -386,7 +392,8 @@ def variation_parts(source, schema=None, *, user=None) -> list:
         role = variation_role(model, settings)
         if role not in seen:
             seen.add(role)
-            parts.append((role, {name: value for name, _catalog, value in combination}))
+            parts.append((role, {name: ([AUTO] if name in combined and is_auto(value) else value)
+                                 for name, _catalog, value in combination}))
     return parts
 
 

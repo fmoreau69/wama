@@ -18,7 +18,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def needs_parallel_detection(classes_to_blur: list, precision_level: int) -> dict:
+def needs_parallel_detection(classes_to_blur: list, precision_level: int, several: bool = False) -> dict:
     """
     Determine if parallel detection is needed.
 
@@ -54,7 +54,9 @@ def needs_parallel_detection(classes_to_blur: list, precision_level: int) -> dic
 
     selection = select_best_models_by_precision(
         classes_to_blur=classes_to_blur,
-        precision_level=precision_level
+        precision_level=precision_level,
+        # « Auto (plusieurs modèles) » : plusieurs détecteurs par classe (2026-12-23).
+        several=several,
     )
 
     non_couvertes = selection.get('unsupported_classes', [])

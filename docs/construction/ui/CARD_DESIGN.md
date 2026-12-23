@@ -1076,6 +1076,28 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   par page) et le périmètre du Compact une ligne (file du volet seule ?). Classeur qui range / lot
   qui traite : le partage tient pour tous les chapeaux (une card dans un seul lot, le classeur en
   appartenance multiple, sans réglages ni étapes) — à traiter en dernier, comme Fabien l'a voulu.
+  🧭 **Décisions de Fabien du 2026-12-23, après le concile** :
+  - **Profondeur en mosaïque — DÉCIDÉ** : le niveau porté par la ligne de continuité, le lien
+    source → mère du lot rangé, et un fil d'Ariane. **Pas de vue centrée** : *« La vue centrée n'est
+    qu'une idée que j'avais proposée à un moment donné, pas une décision. […] c'était uniquement
+    pour la pile en mosaïque, mais on laisse de côté. L'affichage actuel me va bien avec les
+    précisions complémentaires pour l'imbrication et le fil d'Ariane. »* ⏳ À construire par la
+    session des lots (la session des briques UI l'a laissée, 2026-12-23) ; gardes :
+    `mosaic_lot_checks` sur tous les lots ouverts, et la mosaïque des familles imbriquées.
+  - **Densités — DÉCIDÉ** : *« le compact sert partout, pas de spécificité, et toujours la
+    possibilité de revenir à un affichage plus complet avec un simple bouton sur la card. Ça
+    permet de faire du global ou de l'individuel. »* (Le manque « Compact, file du volet seule ? »
+    du concile est donc tranché : partout.)
+    ⏳ **Proposition de Fabien, à rediscuter** (pas une décision) : la densité appliquée à la file
+    PERSISTE tant que l'utilisateur ne l'a pas changée ; déplier une card replie celle qu'il avait
+    dépliée avant — en naviguant, les cards prennent tour à tour la forme de la précédente ;
+    combinable avec la pile. Distinct du repli d'une BRIQUE à son titre (triangle, choix gardé par
+    compte — session des briques UI, 2026-12-23, non commité).
+  - **Classeur qui range / lot qui traite — d'accord sur le principe**, mais plus complexe pour un
+    film entier (scénario, séquences, plans) : l'imbrication des lots y sert AUSSI au classement,
+    avec un empilement vertical (superposition) et horizontal (temps) des pistes, vidéo et audio
+    comprises. ⏳ Vérifier la compatibilité avec l'Editor, le Movie Director, le Movie Maker, etc.
+    (`ROUTE §10.7`, le temps et l'imbrication), avant d'écrire le partage.
 - **Card d'entrée : NE PAS TOUCHER à l'existant** (elles vivent hors file volontairement ;
   réintégration en 1re card = chantier ultérieur). La maquette garde la proposition « card v3
   brouillon + mini-onglets de modalité » à titre d'étude ; en mosaïque elle devra avoir la MÊME

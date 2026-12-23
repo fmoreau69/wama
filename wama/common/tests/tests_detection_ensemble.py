@@ -474,8 +474,9 @@ class RouteConceptsTest(SimpleTestCase):
 
 
 class CombinedDetectorsCoverageTest(TestCase):
-    """`models_per_class` adds models for the covered classes ; within a class whose whole lot
-    is measured, the lowest MEASURED miss rate wins — before the specialisation proxy."""
+    """`models_per_class` adds models for the covered classes ; within a class that the common
+    cascade ranks by its internal measure (the class as a family, 2026-12-23), the lowest
+    MEASURED miss rate wins — before the specialisation proxy."""
 
     def setUp(self):
         from wama.model_manager.models import AIModel
@@ -493,12 +494,14 @@ class CombinedDetectorsCoverageTest(TestCase):
         """A measured miss rate ; `ms` also times the model in the COMMON ETA loop (seconds per
         image, catalogue key, this hardware) — where the bench puts it."""
         from wama.common.models import ResultEvaluation
-        from wama.common.services.model_coverage import miss_metric
+        from wama.common.services.model_coverage import class_measure_detail, miss_metric
         ResultEvaluation.objects.create(
             app='model_manager', object_type='DetectionBench', object_id=self.rows[key].pk,
             model_key=key, metric=miss_metric('plate'), value=miss, direction='lower',
-            protocol='containment_v1', reference_sha256='ref',
-            detail={'errors': round(miss * 100), 'reference_length': 100, 'unit': 'object'})
+            protocol='containment_v1', reference_sha256='ref', reference_name='plates.json',
+            # What the bench writes (2026-12-23): the class as the FAMILY of its items.
+            detail={'errors': round(miss * 100), 'reference_length': 100, 'unit': 'object',
+                    **class_measure_detail('plate', 'plates.json', round(miss * 100), 100)})
         if ms is not None:
             from wama.model_manager.models import ModelRuntimeStat
             from wama.model_manager.services.eta_estimator import hardware_fingerprint
@@ -556,11 +559,65 @@ class CombinedDetectorsCoverageTest(TestCase):
                          self._plates(models_per_class=2, taille_preferee='m'),
                          'the preferred size does not beat a measured recall')
 
-    def test_a_lot_measured_in_part_is_not_ranked_by_measure(self):
+    def test_a_single_measured_model_does_not_rank_its_class(self):
+        """The common cascade's rule: a measure ranks from TWO models on the same references."""
         self._measure('anonymizer:egoblur-lp-gen1', 0.40)
         self.assertEqual('anonymizer:yolo:yolov8m-plates.pt',
                          self._plates(taille_preferee='m')[0],
-                         'one unmeasured candidate : the old order holds')
+                         'one measured candidate : the old order holds')
+
+    def test_a_class_measured_in_part_ranks_its_measured_models_first(self):
+        """2026-12-23 (decision of Fabien: the Anonymizer on the COMMON cascade, the class as a
+        family): the internal stage judges the subset it covers — the measured models come first,
+        the unmeasured one after (« le modèle non mesuré perd sa place », `WAMA_QUALITE §0`).
+        Until then this brick ranked a class only when ALL its candidates were measured."""
+        self._measure('anonymizer:egoblur-lp-gen1', 0.40)
+        self._measure('anonymizer:rtdetr-v2-license-plate', 0.60)
+        self.assertEqual(['anonymizer:egoblur-lp-gen1', 'anonymizer:rtdetr-v2-license-plate',
+                          'anonymizer:yolo:yolov8m-plates.pt'],
+                         self._plates(models_per_class=3, taille_preferee='m'))
+
+    def test_a_class_is_ranked_by_its_own_items_even_when_the_models_are_measured_on_others(self):
+        """The class as a FAMILY (2026-12-23): two plate detectors also measured on FACES. Read
+        through the metric name alone (rows written before the migration `model_manager/0038`),
+        the lot compares on two scales and the cascade abstains (« UNE échelle ou aucune ») ;
+        ranged by class (`class_measure_detail`), the plates are ranked by their plate items."""
+        from wama.common.models import ResultEvaluation
+        from wama.common.services.model_coverage import (class_measure_detail, measured_recalls,
+                                                         miss_metric)
+        from wama.model_manager.models import AIModel
+        keys = ['anonymizer:egoblur-lp-gen1', 'anonymizer:rtdetr-v2-license-plate']
+        pool = list(AIModel.objects.filter(model_key__in=keys))
+
+        def write(ranged):
+            ResultEvaluation.objects.filter(model_key__in=keys).delete()
+            for key, plate, face in ((keys[0], 0.40, 0.90), (keys[1], 0.60, 0.20)):
+                for cls, miss, ref in (('plate', plate, 'plates.json'), ('face', face, 'faces.json')):
+                    errors = round(miss * 100)
+                    ResultEvaluation.objects.create(
+                        app='model_manager', object_type=f'DetectionBench{cls}',
+                        object_id=self.rows[key].pk, model_key=key, metric=miss_metric(cls),
+                        value=miss, direction='lower', protocol='containment_v1',
+                        reference_sha256=ref, reference_name=ref,
+                        detail={'errors': errors, 'reference_length': 100, 'unit': 'object',
+                                **(class_measure_detail(cls, ref, errors, 100) if ranged else {})})
+
+        write(ranged=False)
+        self.assertEqual({}, measured_recalls(pool, 'plate'), 'two scales, no class: it abstains')
+        write(ranged=True)
+        self.assertEqual({keys[0]: 0.6, keys[1]: 0.4}, measured_recalls(pool, 'plate'))
+        self.assertEqual({keys[0]: 0.1, keys[1]: 0.8}, measured_recalls(pool, 'face'))
+
+    def test_any_spelling_of_the_class_reads_the_same_measure(self):
+        from wama.common.services.model_coverage import measured_recalls
+        from wama.model_manager.models import AIModel
+        self._measure('anonymizer:yolo:yolov8m-plates.pt', 0.87)
+        self._measure('anonymizer:egoblur-lp-gen1', 0.40)
+        pool = list(AIModel.objects.filter(model_key__in=['anonymizer:egoblur-lp-gen1',
+                                                          'anonymizer:yolo:yolov8m-plates.pt']))
+        self.assertEqual({'anonymizer:egoblur-lp-gen1': 0.6,
+                          'anonymizer:yolo:yolov8m-plates.pt': 0.13},
+                         measured_recalls(pool, 'license_plate'), 'any spelling of the class')
 
 
 class FrameDetectorResolutionTest(TestCase):
