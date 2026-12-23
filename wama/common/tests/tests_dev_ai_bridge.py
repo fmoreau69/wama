@@ -763,6 +763,19 @@ class InstallChannelFromRepoFactsTest(SimpleTestCase):
         self.assertIsNone(self.role_utils.pypi_metadata(
             'gguf', fetcher=lambda url: json.dumps({'info': {'name': 'gguf'}})))
 
+    def test_a_name_pypi_does_not_publish_is_not_a_network_failure(self):
+        """2026-12-23 : `stems-cpp` (moteur C++ d'une DrumSep GGUF) — PyPI répond 404, le rôle disait
+        « réseau/proxy ? » et l'assistant proposait d'auditer le réseau. Seul un PyPI muet en est un."""
+        reason = self.role_utils.unread_distribution_reason
+        not_published = reason('stems-cpp', status_of=lambda url: 404)
+        self.assertIn("n'est pas publié sur PyPI", not_published)
+        self.assertNotIn('réseau', not_published)
+        self.assertIn('réseau', reason('stems-cpp', status_of=lambda url: 503))
+
+        def offline(url):
+            raise OSError('proxy')
+        self.assertIn('réseau', reason('stems-cpp', status_of=offline))
+
     def test_a_reply_cut_by_the_proxy_is_read_again(self):
         """Mesuré le 2026-11-06 : le proxy coupe la fiche (`IncompleteRead`), la suivante passe."""
         import http.client

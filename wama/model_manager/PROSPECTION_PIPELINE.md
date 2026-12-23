@@ -7986,3 +7986,79 @@ annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.
 Les questions du rapport restent à Fabien : des poids sans licence déclarée en usage interne de
 recherche (la DrumSep : « Do not assume any license ») ; les modèles non commerciaux (DeFormer,
 ADTOF, LarsNet) ; qui valide à l'UGE la GPL-3.0 et la CC BY-SA appliquées à des poids.
+
+### Le même soir — ce qu'il y a de mieux à faire entrer, mesuré
+
+> Fabien : « On installe ça […] DeFormer : pas de bac à sable. On installe tout par la route. Ok pour
+> DrumSep Pytorch. On corrige la route. Composer doit tirer lui-même les models […] Faut-il vraiment
+> que la batterie soit isolée préalablement ? on ne suppose pas on ne devine pas on confronte la doc
+> au code […] On retire le GGUF après installation. Pour bandit V2, on vérifie d'abord l'usage […]
+> Pour MDX23C 5 pistes, sa note en dB signifie qu'il est meilleur ? […] Et pourquoi pas RoFormer ? »
+
+**Deux défauts corrigés.** (1) Le rôle `librarian --dist` disait « réseau/proxy ? » pour un nom que
+PyPI ne publie pas (404) : `role_utils.unread_distribution_reason` distingue désormais « pas une
+distribution Python » (un moteur C++ comme `stems.cpp` n'entre pas par la route `library`) de
+« PyPI muet ». (2) `load_mvsep` comptait dans la population du mélange les pistes ORIGINALES du jeu
+réencodées (lignes 8705, 8706, 8708, 8711, jusqu'à 115 dB) — aucun champ de l'API ne les distingue,
+leur nom seul (`MVSEP_BENCHES[…]['references']`) ; il garde aussi, par piste, la **fuite**
+(`bleedless`) et la **plénitude** (`fullness`) que MVSep publie à côté du SDR (`MVSEP_LISTENING`,
+note `mvsep_listening`), sans les faire entrer dans la valeur.
+
+**Le SDR, et ce qu'il ne dit pas.** Le SDR (dB) mesure l'énergie de l'erreur entre la piste rendue
+et la piste d'origine : +1 dB ≈ 21 % d'erreur en moins, et il est comparable d'un modèle à l'autre
+sur LE MÊME jeu seulement. Il ne sépare pas les deux défauts qu'on entend : ce qui FUIT d'une autre
+source dans la piste (mesuré par `bleedless`) et ce que la piste PERD de la sienne, souvent sous forme
+d'artefacts creux (mesuré par `fullness`). Deux modèles au même SDR peuvent arbitrer différemment
+(les variantes « bleedless » d'unwa le font exprès). Aucune mesure publiée ne remplace l'écoute.
+
+**Les classements (MVSep, modèles seuls, lignes de référence et ensembles écartés), joints aux poids
+PUBLICS à origine figée** — `audio-separator` 0.49.1 (version GitHub `model-configs`, empreintes
+publiées dans sa roue) et `bs-roformer-infer` (registre `checkpoints.toml`, url + sha256 + taille) :
+
+| usage | modèle | SDR moyen | fuite / plénitude | poids, moteur | licence des poids |
+|---|---|---|---|---|---|
+| mélange → voix, batterie, basse, guitare, piano, autre | **BS-RoFormer SW** (jarredou), ligne 8374 | 12,19 (htdemucs_ft : 9,34) | 37,0 / 16,7 (voix) | 699 Mo, audio-separator | inconnue |
+| voix / accompagnement | **MelBand-RoFormer big beta 5e** (unwa), ligne 7643 | 12,81 (jeu 0) | 39,5 / 25,9 | 1,48 Go, audio-separator | inconnue |
+| voix / accompagnement, plus léger | BS-RoFormer viperx ep_317 | 12,56 à 12,69 (lignes « viperx » du site, poids exact non confirmé) | — | 639 Mo, audio-separator | inconnue |
+| batterie (piste SEULE) → pièces | **MDX23C DrumSep** (aufr33, jarredou), ligne 8195 | 8,85 (jeu 10) | — | 438 Mo, audio-separator | « Do not assume any license » |
+| mélange → 53 instruments | MVSep Mega 53 (ZFTurbo) | 10,96 (version du site) | — | 1,37 Go, ≥ 16 Go de VRAM, **bs-roformer-infer seul** | « not-reviewed » |
+| film → dialogue, musique, effets | Bandit v2 (multi), ligne 7430 | 10,73 (jeu 8) | 36,9 / 19,4 | dépôt propre (`kwatcharasupat/bandit-v2`) | Apache-2.0 (code) |
+
+- **MDX23C DrumSep 5 pistes** (10,18 dB contre 8,85) : oui, meilleur au SDR sur le même jeu, et sa
+  plénitude est plus haute (22,0) ; mais aucun poids PyTorch à origine figée (ni dans
+  `audio-separator`, ni dans `bs-roformer-infer`). Les meilleures DrumSep (BS-RoFormer 10 pistes,
+  11,88 ; MelBand 6 pistes, 11,19 ; SCNet XL) sont celles de MVSep, non publiées.
+- **Pourquoi RoFormer** : c'est l'architecture de tête sur tous les jeux lus (voix, mélange,
+  batterie) ; `audio-separator` en fait tourner 84 (Mel- et BS-), dont SW.
+- **Mega 53** n'est PAS dans `audio-separator` (mesuré dans son `models.json`) : il exige le second
+  moteur, `bs-roformer-infer` (MIT, plus publié sur PyPI : origine GitHub à un commit,
+  `c2bbac9…`), et ses pistes sont, de l'aveu de sa carte, plus faibles que celles des modèles
+  spécialisés. Intérêt pour le Composer : une piste par instrument, donc une transcription MIDI par
+  instrument. ⏳ second temps, décision de Fabien.
+- **Bandit v2** : séparation de bandes-son de FILM (jeu DnR : dialogue, musique, effets), pas de
+  musique en instruments — hors du Composer. Son usage serait d'isoler le dialogue d'un film avant
+  la transcription (Transcriber) ou l'amélioration (Enhancer). ⏳ décision de Fabien.
+- **Les jeux de MVSep** : seuls les MÉLANGES sont publics (`multisong_dataset.zip`,
+  `drumsep5_mixtures.zip`…) ; les pistes d'origine restent sur leur serveur. WAMA ne peut pas
+  calculer un SDR avec eux, seulement soumettre ses sorties au site — l'envoi d'un fichier à un
+  service externe, ⏳ décision.
+
+**La batterie doit-elle être isolée d'abord ? — oui, et le code l'interdit aujourd'hui.**
+- Trois sources le disent, aucune ne dit le contraire : le jeu DrumSep de MVSep n'est fait que de
+  pistes de batterie (150 morceaux, 18 batteries acoustiques et 60 électroniques) ; la carte du poids
+  installé (« expects a drum stem ») ; `bs-roformer-infer` pour sa DrumSep (« Run it on drums-only
+  audio »). Sur un mélange, rien n'est mesuré nulle part.
+- Le pipeline du Composer ne permet PAS de séparer une piste : `composer/function_specs.py:99-105`
+  (`_separate_applies`) refuse `separate` sur toute card dérivée (« séparer une piste de batterie en
+  six n'a pas de sens, et rangerait des pistes de pistes dans le lot », 2026-11-12), et
+  `derive_stem_cards` remet l'interrupteur à faux. La card de batterie porte bien ce qu'elle est
+  (`derived_role='drums'`, `derived_cards.derive_cards`) ; le tirage (`model_for_task` →
+  `launch_model_choice`), lui, ne lit aucune entrée de contenu : les jetons d'entrée sont des NATURES
+  (`work_audio`), et `input_attributes` juge des attributs MESURÉS dans le fichier (`media_probe`),
+  où « batterie » ne se mesure pas.
+- ⏳ **Décision de Fabien** : (a) lever l'interdit pour un séparateur qui DÉCLARE la piste qu'il
+  attend (une capacité canonique neuve, par ex. `input_stems: ['drums']`, au vocabulaire de
+  `model_capabilities`), le tirage d'une card de piste ne retenant que les séparateurs qui la
+  déclarent, celui d'un mélange que ceux qui n'en déclarent aucune ; les pistes de la batterie
+  rejoignent alors la famille (imbrication, `ROUTE §10.7`) ; (b) garder l'interdit et faire de la
+  DrumSep un modèle choisi à la main sur une card où l'on a versé une piste de batterie.

@@ -37,7 +37,7 @@ from role_utils import (  # noqa: E402
     PACKAGING_FILES, add_llm_arguments, call_llm, complete_library_envelope,
     enforce_install_channel, enforce_published_facts, extract_json,
     fetch as _fetch, github_head_sha, local_llm_guard, pypi_metadata, pypi_published,
-    repo_requirements, requirements_verdict, resolve_model)
+    repo_requirements, requirements_verdict, resolve_model, unread_distribution_reason)
 
 PROMPT = (Path(__file__).parent / 'prompts' / 'librarian.txt').read_text(encoding='utf-8')
 EXEMPLES_DIR = REPO_ROOT / 'manifests' / 'libraries'
@@ -82,7 +82,7 @@ def sources_dist(dist_name):
     except im.PackageNotFoundError:
         published = pypi_metadata(dist_name)
         if published is None:
-            raise SystemExit(f"« {dist_name} » n'est ni installé ni lisible sur PyPI (réseau/proxy ?).")
+            raise SystemExit(unread_distribution_reason(dist_name))
         return f"pypi:{published['name']}=={published['version']}", published['text'], published
     # PAS str(d.metadata) : le repli d'en-têtes email lève HeaderParseError sur les
     # valeurs longues. On sérialise les items nous-mêmes (+ le README en payload).

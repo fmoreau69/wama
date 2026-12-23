@@ -637,6 +637,21 @@ def pypi_published(dist_name: str, version: str = '', status_of=None):
     return False if code == 404 else None
 
 
+def unread_distribution_reason(dist_name: str, status_of=None) -> str:
+    """Pourquoi `librarian --dist` n'a rien à lire : la distribution n'est ni installée ni lue sur
+    PyPI. PyPI qui répond 404 n'est PAS une panne : le nom n'y est pas publié — le cas d'un moteur qui
+    n'est pas un paquet Python (vécu le 2026-12-23 : `stems-cpp`, programme C++/ggml à compiler,
+    déclaré moteur de `thepatch/mdx23c-drumsep-GGUF` ; le message disait « réseau/proxy ? » et
+    l'assistant a proposé d'auditer le réseau). Seul un PyPI muet est une panne."""
+    if pypi_published(dist_name, status_of=status_of) is False:
+        return (f"« {dist_name} » n'est pas publié sur PyPI (404) et n'est pas installé : ce n'est pas "
+                "une distribution Python. Un moteur qui se compile (C++, ggml…) ou un exécutable "
+                "n'entre pas par la route `library` — chercher le même poids servi par un moteur "
+                "Python, ou un dépôt GitHub qui publie un paquet (`--repo`).")
+    return (f"« {dist_name} » n'est ni installé ni lisible sur PyPI : PyPI ne répond pas "
+            "(réseau/proxy ?).")
+
+
 def pypi_metadata(dist_name: str, fetcher=None):
     """Ce que PyPI PUBLIE d'une distribution, à sa dernière version (source déclarée `pypi`) :
     `{name, version, requires_python, dependencies, text}` — les FAITS que la chaîne pose

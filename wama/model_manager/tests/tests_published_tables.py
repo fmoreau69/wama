@@ -267,6 +267,25 @@ class LoadMvsepTest(SimpleTestCase):
         self.assertEqual(1 + b.MVSEP_PAGE, len(entries))
         self.assertIn('source-separation-drums', reasons, 'an empty set says so')
 
+    def test_the_set_s_own_stems_are_not_a_model_and_listening_measures_are_kept(self):
+        """Measured on 2026-12-23, after the first commit: the site ranks the set's original stems,
+        re-encoded (wav, mp3, m4a), at the top of the mix bench — up to 115 dB, with no field that
+        tells them apart. Counted, they shifted every percentile. Bleedless and fullness (what
+        leaks in, what is kept: the artefacts one hears) are kept per stem, not ranked."""
+        four = dict(vocals=8.0, drums=11.0, bass=12.0, other=5.0)
+        reference = self._row(8705, 'Multisong dataset (Original stems, wav)',
+                              vocals=115.0, drums=115.0, bass=115.0, other=115.0)
+        model = {**self._row(7, 'A model', **four),
+                 'metrics': 'Metric bleedless for vocals: 37.05\nMetric fullness for vocals: 16.7'
+                            '\nMetric bleedless for guitar: 3.1\nMetric sdr for drums: 11.0'}
+        with self._pages({1: [reference, model], 10: []}):
+            loaded, _ = b.load_mvsep()
+        entries = {e['row']: e for e in loaded['source-separation-multisong']}
+        self.assertEqual([7], list(entries), 'the set itself is not in the population')
+        self.assertEqual({'vocals': {'bleedless': 37.05, 'fullness': 16.7}}, entries[7]['listening'],
+                         'a stem outside the bench, or another measure, is not taken')
+        self.assertEqual({}, b._mvsep_listening(None, ('vocals',)), 'old rows have none')
+
     def test_an_unreadable_page_is_an_unavailable_set_never_a_partial_population(self):
         rows = [self._row(i, f'm{i}', vocals=1.0, drums=1.0, bass=1.0, other=1.0)
                 for i in range(b.MVSEP_PAGE * 2)]

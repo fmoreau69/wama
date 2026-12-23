@@ -1123,9 +1123,14 @@ def load_piimb():
 #: qui il en manque une n'est pas noté, jamais moyenné sur moins (règle du PII Masking Benchmark).
 #: Le mélange se note sur les quatre pistes du standard MUSDB ; la batterie sur ses cinq pièces
 #: (charley et cymbales séparés : la colonne qui les fusionne est une autre épreuve).
+#: `references` : les préfixes de nom des lignes qui NE SONT PAS des algorithmes — le jeu lui-même,
+#: ses pistes originales réencodées (wav, mp3, m4a), que le site classe en tête (jusqu'à 115 dB) pour
+#: borner l'échelle. Mesuré le 2026-12-23, après le premier commit qui les comptait dans la population
+#: (quatre lignes, 8705, 8706, 8708, 8711) : aucun champ de l'API ne les distingue, leur nom seul.
 MVSEP_BENCHES = {
     'source-separation-multisong': {'dataset_type': 1, 'stems': ('vocals', 'drums', 'bass', 'other'),
-                                    'scale': 'mvsep_multisong_sdr_4_stems'},
+                                    'scale': 'mvsep_multisong_sdr_4_stems',
+                                    'references': ('Multisong dataset (Original stems',)},
     'source-separation-drums': {'dataset_type': 10,
                                 'stems': ('kick', 'snare', 'toms', 'hh', 'cymbals'),
                                 'scale': 'mvsep_drumsep_sdr_5_stems'},
@@ -1134,6 +1139,12 @@ MVSEP_BENCHES = {
 MVSEP_PAGE = 20
 #: Garde-fou de la pagination : 1 552 lignes au plus gros jeu le jour de l'écriture.
 MVSEP_MAX_PAGES = 400
+#: Les mesures d'ÉCOUTE que le site publie à côté du SDR, par piste (champ `metrics`, texte « Metric
+#: <mesure> for <piste>: <valeur> ») : `bleedless`, l'absence de ce qui fuit des autres sources dans
+#: la piste ; `fullness`, ce que la piste garde de sa source. Un SDR élevé peut cacher l'un ou l'autre
+#: défaut (les artefacts qu'on entend) : ces deux mesures se GARDENT avec la note (2026-12-23, question
+#: de Fabien sur la qualité entendue), sans entrer dans la valeur — un autre classement, une décision.
+MVSEP_LISTENING = ('bleedless', 'fullness')
 
 #: Lignes CONFIRMÉES À LA MAIN, comme les `rows` d'un tableau publié : numéro de ligne MVSep → (nom
 #: EXACT de la ligne, dépôt que `_local_repos` rend pour notre modèle). MVSep ne publie aucun dépôt ;
@@ -1177,6 +1188,18 @@ def _mvsep_rows(dataset_type: int) -> list:
     raise SourceUnavailable(f'MVSep, jeu {dataset_type} : plus de {MVSEP_MAX_PAGES} pages')
 
 
+def _mvsep_listening(text, stems) -> dict:
+    """`{piste: {bleedless, fullness}}` lus dans le champ `metrics` d'une ligne (`MVSEP_LISTENING`) ;
+    une piste ou une mesure absente n'est pas inventée. Les anciennes lignes n'en ont aucune."""
+    import re
+    found = {}
+    for measure, stem, value in re.findall(r'Metric (\w+) for ([\w-]+): (-?\d+(?:\.\d+)?)',
+                                           str(text or '')):
+        if measure in MVSEP_LISTENING and stem in stems:
+            found.setdefault(stem, {})[measure] = round(float(value), 2)
+    return found
+
+
 def load_mvsep():
     """{catégorie: [entrées]} des jeux de `MVSEP_BENCHES`. La population d'une échelle : les lignes
     d'UN algorithme (un ensemble de plusieurs modèles n'est pas un modèle qu'on installe) qui ont un
@@ -1195,16 +1218,19 @@ def load_mvsep():
         for row in rows:
             if row.get('is_ensemble'):
                 continue
+            name = ' '.join(str(row.get('algo_name') or '').split())
+            if name.startswith(spec.get('references', ())):
+                continue
             stems = {s: row.get(f'sdr_{s}') for s in spec['stems']}
             # -1000 : le site n'a pas cette piste pour la ligne (mesuré : sa valeur d'absence).
             if not all(isinstance(v, (int, float)) and v > -999 for v in stems.values()):
                 continue
-            name = ' '.join(str(row.get('algo_name') or '').split())
             declared = MVSEP_ROWS.get(row.get('id'))
             repo = declared[1] if declared and declared[0] == name else ''
             out.append({'name': name, 'slug': name, 'repo': repo, 'identity': None,
                         'value': round(sum(stems.values()) / len(stems), 2),
                         'family_scores': {s: round(v, 2) for s, v in stems.items()},
+                        'listening': _mvsep_listening(row.get('metrics'), spec['stems']),
                         'row': row.get('id'), 'scale': spec['scale'],
                         'provenance': PROVENANCE_INDEPENDENT})
         renamed = sorted({e['row'] for e in out if e['row'] in MVSEP_ROWS and not e['repo']})
@@ -1922,9 +1948,11 @@ def _meta_piimb(chosen, candidates):
 
 
 def _meta_mvsep(chosen, candidates):
-    # `family_scores` : le SDR de chaque piste, lu par `select_model(benchmark_family=<piste>)`.
+    # `family_scores` : le SDR de chaque piste, lu par `select_model(benchmark_family=<piste>)` ;
+    # `mvsep_listening` : fuite et plénitude par piste (`MVSEP_LISTENING`), gardées, pas classées.
     return {'mvsep_name': chosen['name'], 'mvsep_sdr': chosen['value'],
-            'mvsep_row': chosen['row'], 'family_scores': chosen['family_scores']}
+            'mvsep_row': chosen['row'], 'family_scores': chosen['family_scores'],
+            'mvsep_listening': chosen.get('listening') or {}}
 
 
 def _meta_published(chosen, candidates):
