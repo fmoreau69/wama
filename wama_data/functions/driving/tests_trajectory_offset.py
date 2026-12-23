@@ -305,31 +305,33 @@ class AnchorReachTest(unittest.TestCase):
         self.assertEqual(oa.offset_at(old, 0.0), (0.0, 4.0))
 
     def test_an_independent_measure_checks_the_correction_by_its_spread(self):
-        """`correction_check` (2026-12-23) : the same per-pass measure before and after the correction,
-        on the passes measured on both sides. What stays common to every pass (the error of the checking
-        instrument, here −1 m) does not count — only the spread does."""
+        """`correction_check` (2026-12-23) : la même mesure par passage avant et après la correction, sur
+        les passages mesurés des deux côtés. Ce qui reste commun à tous (l'erreur de l'instrument du
+        contrôle, ici −1 m) ne compte pas — seule la dispersion."""
         before = {'1': -3.0, '2': 1.0, '5': -1.0, '9': 0.5}
         after = {'1': -1.2, '2': -0.8, '5': -1.0}
         check = oa.correction_check(before, after)
-        self.assertEqual(check['passes'], 3, "pass 9 is not measured after: left out")
+        self.assertEqual(check['passes'], 3, "le passage 9 n'est pas mesuré après : écarté")
         self.assertGreater(check['sd_before_m'], check['sd_after_m'])
         self.assertEqual(check['sd_after_m'], 0.2)
         self.assertEqual(oa.correction_check({'1': 1.0}, {'1': 0.0}),
                          {'passes': 1, 'sd_before_m': None, 'sd_after_m': None})
 
     def test_fallback_anchors_enter_only_where_no_primary_anchor_reaches(self):
-        """`fill_unreached` (2026-12-23): an anchor of another source enters only out of reach of every
-        primary anchor — so it never blends with a primary anchor at its instant."""
+        """`fill_unreached` (2026-12-23) : une ancre d'une autre source n'entre que hors de portée de chaque
+        ancre principale — elle ne se mélange donc jamais à une ancre principale en son instant."""
         primary = [{'ts': 100.0, 'de_m': 0.0, 'dn_m': 2.0, 'n': 5, 'alpha': 1.0, 'reach_s': 60.0}]
         fallback = [{'ts': 130.0, 'de_m': 0.0, 'dn_m': -1.0, 'n': 9, 'alpha': 0.5, 'reach_s': 60.0},
                     {'ts': 300.0, 'de_m': 1.0, 'dn_m': 0.0, 'n': 9, 'alpha': 0.5, 'reach_s': 60.0},
                     {'ts': 40.0, 'de_m': 1.0, 'dn_m': 0.0, 'n': 9, 'alpha': 0.5, 'reach_s': 60.0}]
         anchors, kept = oa.fill_unreached(primary, fallback)
-        self.assertEqual([a['ts'] for a in kept], [300.0, 40.0], "130 s is within 60 s of the primary anchor")
+        self.assertEqual([a['ts'] for a in kept], [300.0, 40.0], "130 s est à moins de 60 s de l'ancre principale")
         self.assertEqual([a['ts'] for a in anchors], [40.0, 100.0, 300.0])
-        self.assertEqual(oa.offset_at(anchors, 100.0), (0.0, 2.0), "the primary anchor alone at its instant")
+        self.assertEqual(oa.offset_at(anchors, 100.0), (0.0, 2.0), "l'ancre principale seule en son instant")
         self.assertEqual(oa.offset_at(anchors, 300.0), (1.0, 0.0))
-        # a primary anchor without reach (historic interpolation) reaches everything: nothing enters
+        # à 60 s pile, le poids de l'ancre principale est nul (`offset_at`) : l'ancre de repli entre
+        self.assertEqual(len(oa.fill_unreached(primary, [dict(fallback[0], ts=160.0)])[1]), 1)
+        # une ancre principale sans portée (interpolation historique) atteint tout : rien n'entre
         self.assertEqual(oa.fill_unreached([{'ts': 100.0, 'de_m': 0.0, 'dn_m': 0.0, 'n': 1}], fallback)[1], [])
         self.assertEqual(oa.fill_unreached([], fallback)[1], fallback)
 

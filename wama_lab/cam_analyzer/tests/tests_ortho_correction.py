@@ -82,7 +82,7 @@ class AbeamAnchorsTest(SimpleTestCase):
                                    'sigma_m': 0.4}])
         self.assertEqual((report['source'], report['track'], report['windows'], report['measured'],
                           report['skipped']), ('abeam', 'gps', 2, 1, {'1': 'sans incertitude'}),
-                         "the lane-corrected pose is the one measured only when ⚑ lane_map_recalage serves it")
+                         "la pose recalée par la voie n'est mesurée que si ⚑ lane_map_recalage la sert")
         # le contrat de `decompose_passes` est tenu : la forme se lit telle quelle
         self.assertEqual(decompose_passes(passes)['camera']['n_passes'], 1)
 
@@ -92,16 +92,82 @@ class AbeamAnchorsTest(SimpleTestCase):
         self.assertEqual(passes, [])
         self.assertIn('Contrôle des caméras', report['reason'])
 
-    def test_the_task_reads_the_abeam_passes_under_the_toggle_and_checks_them_with_the_front_camera(self):
+    def test_the_task_reads_its_anchors_by_the_toggles(self):
         from wama_lab.cam_analyzer import tasks
         src = inspect.getsource(tasks.compute_ortho_correction_task)
-        self.assertIn("enabled(session, 'abeam_anchors')", src)
-        self.assertIn('abeam_correction_passes(session)', src)
-        self.assertIn('measure_passes(session, anchors=abeam_anchors)', src)
-        # ⚑ abeam_front_fallback (2026-12-23): the front-camera anchors fill only what no abeam anchor
-        # reaches, and the independent check stays on the abeam anchors alone
-        self.assertIn("abeam and enabled(session, 'abeam_front_fallback')", src)
-        self.assertIn('fill_unreached(anchors, front)', src)
+        self.assertIn("abeam = enabled(session, 'abeam_anchors')", src)
+        self.assertIn("ortho_correction_anchors(session, abeam, abeam and enabled(session, "
+                      "'abeam_front_fallback'))", src)
+
+
+class CorrectionAnchorsTest(SimpleTestCase):
+    """`tasks.ortho_correction_anchors` joué sur des mesures doubles (2026-12-23, revérification) : sous
+    ⚑ abeam_anchors, les ancres au niveau ; sous ⚑ abeam_front_fallback en plus, celles de la caméra avant
+    là seulement où aucune ancre au niveau n'atteint — calculées par le MÊME chemin que sans ⚑ abeam_anchors
+    — et le contrôle par la caméra avant toujours sur les SEULES ancres au niveau."""
+
+    ABEAM = [{'key': '1', 'ts': 100.0, 'heading_deg': 0.0, 'along_m': 2.0, 'n': 5, 'sigma_m': 0.3},
+             {'key': '2', 'ts': 500.0, 'heading_deg': 180.0, 'along_m': -1.0, 'n': 5, 'sigma_m': 0.3}]
+    # la caméra avant : '1' et '2' au niveau des ancres au niveau, '4' à 30 s de '1' (atteint), '3' à
+    # 200 s de chacune (non atteint)
+    FRONT = [{'key': '1', 'ts': 102.0, 'heading_deg': 0.0, 'along_m': 1.0, 'n': 8},
+             {'key': '2', 'ts': 498.0, 'heading_deg': 180.0, 'along_m': -0.5, 'n': 8},
+             {'key': '3', 'ts': 300.0, 'heading_deg': 0.0, 'along_m': 2.5, 'n': 8},
+             {'key': '4', 'ts': 130.0, 'heading_deg': 180.0, 'along_m': 0.0, 'n': 8}]
+
+    def _run(self, abeam, fallback_on, front_reason=None):
+        from unittest import mock
+        from wama_lab.cam_analyzer import tasks
+        seen = []
+
+        def measure(session, anchors=None):
+            seen.append(anchors)
+            if front_reason:
+                return [], {'windows': 0, 'reason': front_reason}
+            shift = 0.1 if anchors else 0.0
+            return [dict(p, along_m=p['along_m'] + shift) for p in self.FRONT], {'windows': 4}
+
+        session = SimpleNamespace(intersection_windows=[{'lat': 43.6, 'lon': 7.07}] * 5)
+        with mock.patch('wama_lab.cam_analyzer.utils.ortho_markings.abeam_correction_passes',
+                        return_value=(self.ABEAM, {'windows': 2})), \
+                mock.patch('wama_lab.cam_analyzer.utils.ortho_markings.measure_passes', side_effect=measure), \
+                mock.patch('wama_data.functions.geo.ign_vector.sky_mask_at',
+                           return_value={'available': True, 'mean_deg': 6.0}):
+            return tasks.ortho_correction_anchors(session, abeam, fallback_on), seen
+
+    def test_without_the_fallback_the_abeam_anchors_alone_and_no_mask(self):
+        built, seen = self._run(True, False)
+        self.assertEqual([a['ts'] for a in built['anchors']], [100.0, 500.0])
+        self.assertEqual(built['masks'], {})
+        self.assertNotIn('fallback', built['report'])
+        self.assertEqual(built['report']['front_check']['passes'], 2)
+        self.assertEqual(seen[-1], built['anchors'], "le contrôle mesure sous les ancres au niveau")
+
+    def test_the_fallback_takes_the_front_anchor_only_where_no_abeam_anchor_reaches(self):
+        without, _ = self._run(True, False)
+        built, seen = self._run(True, True)
+        off, _ = self._run(False, False)
+        self.assertEqual([a['ts'] for a in built['anchors']], [100.0, 300.0, 500.0])
+        fb = built['report']['fallback']
+        self.assertEqual((fb['anchors'], fb['windows'], fb['reason'], fb['separable']), (1, ['3'], None, True))
+        self.assertEqual(built['masks'], {'3': 6.0}, "seul le masque du passage repris")
+        # même chemin que sans ⚑ abeam_anchors : l'ancre reprise est celle de la caméra avant seule
+        self.assertIn(built['anchors'][1], off['anchors'])
+        # médiane de la caméra avant 0,5 m : le passage '3' garde 2,0 m, atténué de moitié (6° de ciel bouché)
+        self.assertEqual(fb['passes'], [{'key': '3', 'ts': 300.0, 'along_m': 2.0, 'shift_m': 1.0,
+                                         'alpha': 0.5}])
+        self.assertEqual(built['report']['front_check'], without['report']['front_check'],
+                         "le contrôle reste sur les seules ancres au niveau")
+        self.assertEqual(len(seen[-1]), 2)
+
+    def test_a_failed_front_measure_is_said_not_taken_for_nothing_to_do(self):
+        from wama_lab.cam_analyzer.tasks import ortho_correction_message
+        built, _ = self._run(True, True, front_reason='pas de caméra avant')
+        fb = built['report']['fallback']
+        self.assertEqual((fb['anchors'], fb['reason']), (0, 'pas de caméra avant'))
+        msg = ortho_correction_message(built['dec'], built['report'], 0, 2, 2)
+        self.assertIn('repli par la caméra avant impossible : pas de caméra avant', msg)
+        self.assertNotIn('aucun passage laissé', msg)
 
 
 class JsMirrorTest(SimpleTestCase):

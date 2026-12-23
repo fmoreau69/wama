@@ -124,8 +124,12 @@ FEATURES = [
             processes=('ortho_correction',)),
     Feature('abeam_front_fallback', 'Correction ortho : caméra avant là où aucun passage au niveau',
             "Sous ⚑ Correction ortho : navette au niveau du passage piéton, les passages qu'aucune de ses "
-            "ancres n'atteint (à plus de 60 s de chacune) reprennent l'ancre tirée de la caméra AVANT, "
-            "comme sans cette bascule : écart propre au passage, atténué par le masque de ciel. Mesuré le "
+            "ancres n'atteint (à 60 s ou plus de chacune) reprennent l'ancre tirée de la caméra AVANT, "
+            "calculée comme quand la bascule « navette au niveau » est éteinte : écart propre au passage, "
+            "atténué par le masque de ciel. Entre deux instants, une ancre reprise et une ancre au niveau "
+            "se mélangent comme deux ancres quelconques. Si « Contrôle des caméras » n'a jamais tourné, la "
+            "correction échoue en le disant, repli compris ; si aucun de ses passages ne dit son "
+            "incertitude, la caméra avant reprend tous les siens. Mesuré le "
             "2026-12-23 sur ENA_CASA : 7 passages sur 14 (fenêtres 9, 10, 14, 18, 21, 25, 26) n'ont aucune "
             "ancre au niveau et perdaient leur correction (0,3 à 1,5 m) ; rendue, elle change 8 insertions "
             "sur 151, toutes dans ces fenêtres, sans gain ni perte mesurable ailleurs. Le contrôle par la caméra avant "

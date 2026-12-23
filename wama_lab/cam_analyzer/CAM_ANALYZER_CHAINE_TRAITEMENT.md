@@ -1329,9 +1329,11 @@ passages (fenêtres 9, 10, 14, 18, 21, 25, 26 ; mesuré le soir même, rectifie 
 matin : la 22 porte une ancre au niveau, nulle, et la 27 n'avait pas d'ancre propre) perdent la correction
 de la caméra avant (0,3 à 1,5 m) sans en recevoir d'autre. ✅ **⚑ `abeam_front_fallback`** (défaut OFF,
 demande de Fabien le même jour) la leur rend : ancres de la caméra avant calculées comme sans
-⚑ abeam_anchors, gardées seulement à plus de 60 s de chaque ancre au niveau
-(`trajectory_offset.fill_unreached`) ; le contrôle par la caméra avant reste sur les seules ancres au
-niveau. A/B à entrées figées (rejeux annulés) : bascule éteinte = la base et le code d'avant À
+⚑ abeam_anchors (un seul chemin, `tasks.ortho_correction_anchors`), gardées seulement à 60 s ou plus de
+chaque ancre au niveau (`trajectory_offset.fill_unreached` ; entre deux instants, les deux sources se
+mélangent comme deux ancres quelconques) ; le contrôle par la caméra avant reste sur les seules ancres
+au niveau ; la console dit les passages repris, leur amplitude, ou pourquoi la caméra avant n'a rien pu
+reprendre (revérification du soir, relecteur neuf). A/B à entrées figées (rejeux annulés) : bascule éteinte = la base et le code d'avant À
 L'IDENTIQUE (ancres, rapport, chaîne entière) ; cochée, les 20 fenêtres où la pose ne bouge pas gardent
 leurs nombres, et les 8 insertions et 3 « inséré » qui changent sont tous dans les 7 fenêtres reprises ;
 écart entre caméras 7,90 → 8,01 m, garés appariés 1,104 → 1,113 m, TTC 106 → 98 — ni gain ni perte

@@ -55,7 +55,10 @@ class OrthoPerPassMeasureTest(SimpleTestCase):
 
     def test_the_correction_pass_measures_per_pass_not_per_place(self):
         from wama_lab.cam_analyzer import tasks
-        src = inspect.getsource(tasks.compute_ortho_correction_task)
+        # le calcul des ancres vit dans `ortho_correction_anchors` depuis le 2026-12-23 (un seul chemin
+        # pour les ancres de la caméra avant, avec ou sans ⚑ abeam_anchors) ; la tâche l'appelle
+        self.assertIn('ortho_correction_anchors(session', inspect.getsource(tasks.compute_ortho_correction_task))
+        src = inspect.getsource(tasks.ortho_correction_anchors)
         self.assertIn('measure_passes(session)', src)
         self.assertIn('decompose_passes(passes)', src)
         self.assertIn('reach_s=PASS_REACH_S', src)
@@ -90,13 +93,18 @@ class OrthoCorrectionMessageTest(SimpleTestCase):
         self.assertIn('à poids entier', msg)
         self.assertNotIn('atténuation', msg)
         self.assertIn('sur 7 passages ancrés : dispersion 1.19 m sans correction → 0.53 m avec', msg)
-        self.assertNotIn('caméra avant (fenêtres', msg, "no fallback said without ⚑ abeam_front_fallback")
+        self.assertNotIn('caméra avant (fenêtres', msg, "aucun repli dit sans ⚑ abeam_front_fallback")
         # ⚑ abeam_front_fallback (2026-12-23) : les passages repris par la caméra avant sont nommés, et
         # leur atténuation dite — même quand aucun n'en avait besoin
-        rep['fallback'] = {'anchors': 2, 'windows': ['9', '25'], 'camera_along_m': 0.19}
+        rep['fallback'] = {'anchors': 2, 'windows': ['9', '25'], 'camera_along_m': 0.19,
+                           'passes': [{'shift_m': 0.27}, {'shift_m': 1.46}]}
         msg = ortho_correction_message(dec, rep, 2, 2, 14)
         self.assertIn('dont 2 passages sans ancre au niveau, corrigés par la caméra avant (fenêtres 9, 25, '
-                      'atténués par le masque de ciel, 2 masques satellite)', msg)
+                      'de 0.3 à 1.5 m, atténués par le masque de ciel, 2 masques satellite)', msg)
+        # la caméra avant ne pouvait rien reprendre : la raison est dite, pas « aucun passage laissé »
+        rep['fallback'] = {'anchors': 0, 'windows': [], 'separable': False, 'reason': None}
+        self.assertIn("repli par la caméra avant impossible : ses passages sont d'un seul sens",
+                      ortho_correction_message(dec, rep, 0, 2, 14))
         rep['fallback'] = {'anchors': 0, 'windows': [], 'camera_along_m': 0.19}
         self.assertIn('aucun passage laissé sans ancre au niveau', ortho_correction_message(dec, rep, 0, 2, 14))
         # passages au niveau d'un seul sens : la correction de repli est dite, pas « aucune correction »

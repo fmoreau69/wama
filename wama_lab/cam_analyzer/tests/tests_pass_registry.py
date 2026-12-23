@@ -105,8 +105,8 @@ class OrdreTopologiqueTest(unittest.TestCase):
         self.assertEqual(order, pt.stage_keys('calcul'))
         for before in ('lane_map_recalage', 'camera_intrinsics', 'ortho_correction'):
             self.assertLess(order.index(before), order.index('global_tracking'))
-        # the camera control is the measure the ortho correction reads under ⚑ abeam_anchors
-        # (2026-12-23): played first, by its position alone too
+        # le contrôle des caméras est la mesure que lit la correction ortho sous ⚑ abeam_anchors
+        # (2026-12-23) : jouée d'abord, par sa seule position aussi
         self.assertLess(order.index('marking_control'), order.index('ortho_correction'))
 
 

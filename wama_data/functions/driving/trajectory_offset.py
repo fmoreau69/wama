@@ -285,10 +285,13 @@ def correction_check(before, after):
 
 def fill_unreached(anchors, fallback):
     """Complète des ancres par celles d'une AUTRE source, là seulement où aucune des premières n'atteint
-    (2026-12-23, ⚑ abeam_front_fallback de cam_analyzer) : une ancre de repli n'entre que si son instant
-    est hors de portée (`reach_s`) de chaque ancre principale — elle ne se mélange donc jamais à une
-    ancre principale en son instant. Une ancre principale sans portée (interpolation historique) atteint
-    tout : rien n'entre. Rend (ancres triées par temps, ancres de repli retenues)."""
+    (2026-12-23 ; premier consommateur : la correction ortho de cam_analyzer, cf. l'en-tête) : une ancre
+    de repli n'entre que si son instant est à `reach_s` ou plus de chaque ancre principale (son poids y
+    est nul, `offset_at`) — elle ne se mélange donc jamais à une ancre principale en son instant. ENTRE
+    deux instants (moins de deux portées d'écart), les deux se mélangent comme deux ancres quelconques,
+    au prorata de leur `n` : à l'appelant de savoir que ses deux sources le comptent pareillement. Une
+    ancre principale sans portée (interpolation historique) atteint tout : rien n'entre. Rend (ancres
+    triées par temps, ancres de repli retenues)."""
     primary = list(anchors or [])
 
     def reached(ts):
