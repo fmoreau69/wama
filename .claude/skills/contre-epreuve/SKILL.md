@@ -119,6 +119,18 @@ print('COUNTERPROOF <nom>: failures =', failures,
   depuis le 2026-12-15 (`SourceFileLoader.get_code`) — avant, la mutation n'y était pas posée et la
   garde restait verte sans rien prouver. Après le passage, vérifier que l'empreinte
   des fichiers visés n'a pas bougé (un autre auteur peut, lui, les avoir changés : le dire).
+- ✅ **Variante à N mutations en UN processus, quand chaque ligne mutée vit dans une FONCTION ou une
+  MÉTHODE atteinte par attribut à l'appel** (2026-12-23, 17 mutations, une suite de 82 s au lieu de
+  17 démarrages). Un module de test TEMPORAIRE : la source de la fonction (`inspect.getsource`,
+  `textwrap.dedent`, `old` à une occurrence), compilée par `exec` avec pour globales le `__dict__`
+  de SON module (les patchs des tests sur ce module l'atteignent), puis posée par `mock.patch.object`
+  dans le `setUp` d'une SOUS-CLASSE du test gardien ; on lance la seule méthode visée de chaque
+  sous-classe, avec les gardiens SANS mutation dans la même série (vert exigé). ⚠ Elle ne voit pas
+  un nom lié à l'import (`from x import f` en tête d'un module : patcher aussi ce nom-là), ni le
+  corps d'une fonction déjà ENVELOPPÉE à la définition d'une classe (l'enveloppe des backends :
+  passer par l'attribut que l'enveloppe lit à l'appel, ici le paquet `wama.common.utils`). Une
+  ligne au niveau du module reste à `mutate_in_process.py`. ⚠ Indentation : après `dedent`, une
+  méthode perd ses 4 espaces de classe — un `old` recopié du fichier ne s'y trouve plus.
 
 ## 3. Lire le résultat, et ce qu'il dit quand il est VERT
 

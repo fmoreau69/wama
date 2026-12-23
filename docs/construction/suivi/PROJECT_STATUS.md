@@ -34505,8 +34505,70 @@ lignes d'autres sessions —, et la cellule de décompte du gouverneur de `WAMA_
 
 **Question ouverte (non bloquante)** : la durée d'un traitement (`TASK_MAX_MINUTES`, 30 par défaut)
 doit-elle rejoindre la page « Seuils et limites » comme l'attente d'une tâche de développement ?
+→ **Tranchée par Fabien le 2026-12-22, construite le 2026-12-23** : durée max CALCULÉE (`§CLÔTURE — 2026-12-23`, plus bas).
 
 **Remarques gardées** (`ROADMAP §B1`) : marge de ~0,1 Gio sous 0,95 × la carte une fois le contexte
 et le bureau Windows comptés ; l'unité « reprenable » du banc du code prend la médiane des lots tant
 qu'aucun passage n'a fini ; le banc du code demande la libération de la carte après 5 min
 d'attente (au lieu de 30), conforme à la page des seuils.
+
+## §CLÔTURE — 2026-12-23, « DURÉE MAX CALCULÉE D'UN TRAITEMENT » — construite, revérifiée — 🔚 relancer TOUT puis remesurer
+
+**Demande de Fabien (2026-12-22)** : *« une durée max calculée et non fixe, proportionnelle à l'ETA
+et hors temps de chargement du modèle. Une génération de vidéo peut prendre des heures. Cette durée
+max est là pour vérifier si une tâche est morte. »* — puis *« Tu peux dérouler. On termine ça puis
+/reverif et /cloture »*. La décision n'était consignée nulle part avant le 22/12 (relu docs, mémoire,
+transcriptions).
+
+**Livré** — `d738f822d` (décision), `261515400` (construit), `8e293f4a2` (revérifié) :
+- la règle `resource_governor.TaskTimeRule` — facteur ENTIER × travail MESURÉ de l'étape modèle
+  chargé, plancher, repli pour l'inconnu ; trois réglages d'instance sur la page « Seuils et
+  limites » (4 ×, 15 min, 60 min ; 0 = aucune durée max) ; les durées fixes par app, par compte et
+  par modèle RETIRÉES (`REMOVAL_LEDGER R315`, outil `set_model_task_limit` compris) ;
+- le chargement n'est pas compté : fait dans le processus il SUSPEND l'horloge et se juge sur SA
+  durée apprise ; fait ailleurs (Ollama, un service du squelette commun, un environnement) il recule
+  l'échéance une fois mesuré — `wama/common/utils/model_loads.py`, sans Django ;
+- détail, mesures (183 lancements réels : facteur 3 en aurait arrêté un vivant, 4 aucun) et limites
+  connues : `PROFILES_PERMISSIONS §3` (« Construite le 2026-12-23 » et « Revérification du
+  2026-12-23 »).
+
+**/reverif** — relecteur au contexte neuf : 1 bloquant (l'a priori pris pour une mesure : une
+génération FastWan de 75 min aurait été arrêtée à 15) et 4 à corriger (chargement crédité après
+coup, ligne du gouverneur au facteur 0, aucune garde des points d'appel, services `call_service`
+non relayés) — tous CONFIRMÉS au code et corrigés ; 8 remarques : 4 corrigées (horloge au plancher
+entre deux étapes, arrêt devenu `BaseException`, assertion du simulacre, textes de `mecanismes.py`),
+4 consignées comme limites (chargement paresseux d'un backend, auditeurs communs aux requêtes
+simultanées d'un service, facteur entier, glues qui chronomètrent aussi). Aucun infirmé.
+
+**Contrôles mesurés le 2026-12-23** :
+- périmètre (vram_wait, vram_ledger, service_jobs, process_pipeline, process_eta,
+  task_skeleton_contract, service_control, auto_model, eta_compute_place, imager.tests_task,
+  accounts.tests_limits) : 708 + 31 tests — rouges, aucun à moi : `transcriber_01` (fusion),
+  `test_no_glue_composes_its_output_place_by_hand` (avatarizer `_restore_face`),
+  `EveryAppProcessNamesItsEtaTest` ×4 (`translation_process` / `instruction_process` /
+  `best_version`, WIP d'autrui de 17:12), `EnvironmentsTest` (`flux_three`) ;
+- gardes transverses : 736 tests — rouges, aucun à moi : `tests_identifier_language` (budget de
+  code 2539 > 2535, aucune ligne ajoutée par mes commits — relevé par fichier:ligne),
+  `tests_tool_effects` (`measure_model`, `set_my_assistant_model`), `tests_mecanismes_scan`
+  (`overlay_layers`, `instruction_process`, déjà dans HEAD) ;
+- 17 contre-épreuves par mutation EN MÉMOIRE, 17 rouges, les gardiens sans mutation verts (168) ;
+- `check_docs` 0 cassée, 4 périmées (`user_datasets.py:134`, pas à moi) ; `doc_facts --check` à jour.
+
+**Pendings système**
+- 🔴 **Relancer gunicorn, TOUS les workers, beat et les services.** Cela sert la règle neuve, le relais
+  des services et le plafond CUDA du 22/12. ⚠ L'erreur « Ordre non déposé : Unexpected token '<' »
+  vue à la relance du 22/12 était un `task_skeleton.py` à moitié écrit, de MA main, corrigé
+  depuis ;
+- puis remesurer « Libérer la carte » (compteurs « GPU Process Memory » de Windows) et lire le plan
+  et le rapport de la nuit du 23/12 ;
+- pousser : `9146ae809`, `4b0d18689`, `7b8b56f0b`, `89599e25c`, `aa0ebdd6f`, `dd9eabb15`,
+  `4b171ac5f`, `ac51fd0dc`, `d738f822d`, `261515400`, `8e293f4a2` et le commit de ce bloc.
+
+**Restes nommés**
+- la jumelle `imager_01` : ses tests recopiés (resynchronisés le 22/12 par
+  `app_sandbox substitute imager_01 tests`) montrent son écart de convergence, 20 erreurs et 4
+  échecs, masqué jusque-là par la copie du 28/11 → chantier « portage + jumelles » ;
+- le bloc « outils » de `WAMA_APP_GENERATION_ROUTE` est périmé dans HEAD (WIP d'autrui mêlé) : la
+  prochaine régénération le corrige ;
+- aucun scénario `ui_smoke` n'exerce la page « Seuils et limites » (vérifiée par client connecté :
+  200, les trois réglages présents).
