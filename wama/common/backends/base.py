@@ -34,6 +34,7 @@ import os
 import time
 import weakref
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
@@ -350,33 +351,58 @@ def _held_model(instance) -> Optional[str]:
 
 
 def _learn_switch_time(instance, kind: str, seconds: float, held_before: Optional[str] = None,
-                       keys=None) -> None:
+                       keys=None, model=None, noted: bool = True) -> None:
     """Apprend la durée d'un chargement (`kind='load'`) ou d'un déchargement (`'unload'`) RÉEL, sous
     les clés de catalogue du modèle (`eta_estimator.record_load` / `record_unload`, 2026-12-13) —
     le coût d'un changement de modèle que l'ordonnanceur de lot économise
     (`WAMA_APP_GENERATION_ROUTE §10.6` 4.5). Un chargement IDEMPOTENT (le même modèle était déjà
     tenu) n'est pas un chargement ; le plancher de `record_load` écarte aussi le chargement
-    paresseux. Un backend qui ne tient rien ici (distant) n'arrive pas jusqu'ici. Ne lève jamais."""
+    paresseux. Un backend qui ne tient rien ici (distant) n'arrive pas jusqu'ici. Ne lève jamais.
+    `model` : le modèle chargé quand ce n'est pas celui que sert le backend (le pipeline image→vidéo
+    de Wan) ; sans `instance` (une fonction de module, `weights_loading`), les `keys` données.
+    `noted=False` : le chargement est IMBRIQUÉ dans un autre (un backend dont le `load()` charge un
+    autre backend) — il s'apprend sous ses clés, mais le plus extérieur seul le note."""
     try:
         if kind == 'load':
-            owner = _governor_owner(instance)
-            if held_before == owner:
+            owner = _governor_owner(instance, model) if instance is not None else None
+            if instance is not None and held_before == owner:
                 return
             # Un VRAI chargement : ce qui le relaie hors de ce processus le compte (le travail d'un
             # service, sa réponse) — l'horloge d'ici était suspendue pendant (`_wrap_load`). Avant
             # les clés : un service sans Django n'irait pas plus loin.
-            from wama.common.utils import model_loads
-            model_loads.note(seconds, paused=True)
+            if noted:
+                from wama.common.utils import model_loads
+                model_loads.note(seconds, paused=True)
             # Les clés du modèle CHARGÉ — pas `_catalog_keys_of_instance`, qui lit encore la clé
             # publiée du modèle PRÉCÉDENT tant que le gouverneur n'a pas reçu la nouvelle.
-            from wama.common.backends.manager import catalog_keys_for_owner
-            keys = catalog_keys_for_owner(owner)
+            if instance is not None:
+                from wama.common.backends.manager import catalog_keys_for_owner
+                keys = catalog_keys_for_owner(owner)
         from wama.model_manager.services.eta_estimator import record_load, record_unload
         learn = record_load if kind == 'load' else record_unload
         for key in dict.fromkeys(keys or ()):
             learn(key, seconds)
     except Exception:
         logger.debug("Durée de %s ignorée", kind, exc_info=True)
+
+
+@contextmanager
+def weights_loading(instance=None, *, model=None, keys=None):
+    """Un chargement de poids fait PENDANT le travail, hors de `load()` (MusicGen à chaque génération,
+    une langue de Kokoro, le pipeline image→image d'un modèle de diffusion…) : le même traitement que
+    l'enveloppe de `load()` — les horloges de l'étape suspendues pendant, le chargement noté (sa durée
+    ne compte pas dans le travail) et APPRIS sous les clés du modèle (`_learn_switch_time` : une seule
+    mesure, celle de l'enveloppe, 2026-12-23). Imbriqué dans `load()` (le même code appelé par lui),
+    il ne fait rien : l'enveloppe compte déjà. `instance` : le backend (`BaseModelBackend.
+    loading_weights`) ; sans lui, une fonction de module donne les `keys` du modèle qu'elle charge.
+    Un chargement en échec n'apprend rien. Gardé par `tests_vram_ledger.EnveloppeTest` (relevé de
+    tous les backends)."""
+    from wama.common.utils import model_loads
+    started = model_loads._now()
+    with model_loads.loading() as outermost:
+        yield
+    if outermost and not (instance is not None and _holds_no_local_vram(instance)):
+        _learn_switch_time(instance, 'load', model_loads._now() - started, model=model, keys=keys)
 
 
 def _wrap_load(func):
@@ -401,10 +427,11 @@ def _wrap_load(func):
         # 2026-12-22) : son garde-temps est suspendu pendant, et juge le chargement sur SA durée
         # apprise (`model_loads.loading`, `task_skeleton._time_guard`).
         from wama.common.utils import model_loads
-        with model_loads.loading():
+        with model_loads.loading() as outermost:
             result = func(self, *args, **kwargs)
         if result is not False and not no_local:
-            _learn_switch_time(self, 'load', time.monotonic() - started, held_before)
+            _learn_switch_time(self, 'load', time.monotonic() - started, held_before,
+                               noted=outermost)
         try:
             if result is not False:
                 from wama.common.services.resource_governor import (
@@ -466,8 +493,12 @@ def _wrap_unload(func):
         started = time.monotonic()
         # Le déchargement non plus ne compte pas dans la durée max de l'étape (2026-12-23).
         from wama.common.utils import model_loads
-        with model_loads.loading():
+        with model_loads.loading() as outermost:
             result = func(self, *args, **kwargs)
+        if outermost:
+            # Le TRAVAIL de l'étape ne le compte pas non plus (sa fenêtre en est créditée), comme le
+            # garde-temps qui était suspendu (2026-12-23, relecteur au contexte neuf).
+            model_loads.note(time.monotonic() - started, paused=True)
         if held_keys:
             _learn_switch_time(self, 'unload', time.monotonic() - started, keys=held_keys)
         try:
@@ -655,6 +686,12 @@ class BaseModelBackend(ABC):
             cls.unload = _wrap_unload(cls.__dict__["unload"])
         if "process" in cls.__dict__:
             cls.process = _wrap_process(cls.__dict__["process"])
+
+    def loading_weights(self, model=None):
+        """Le bloc d'un chargement de poids fait PENDANT le travail, hors de `load()`
+        (`weights_loading`) : `with self.loading_weights(): self._pipe = ….from_pretrained(…)`.
+        `model` : le modèle chargé, quand ce n'est pas celui que le backend sert."""
+        return weights_loading(self, model=model)
 
     # ── Déclaratif (métadonnée-driven) ───────────────────────────────────────
     # Modules d'import requis pour faire tourner ce backend (ex. ['df', 'torch']).

@@ -294,9 +294,9 @@ class AudioCraftBackend(MusicGenerationBackend):
             progress_callback(15)
 
         # Chargé à CHAQUE génération, hors de `load()` : le garde-temps de l'étape est suspendu
-        # pendant, et la fenêtre qui l'attend le compte (`model_loads`, 2026-12-23).
-        from wama.common.utils import model_loads
-        with model_loads.loading(counted=True):
+        # pendant, la fenêtre qui l'attend le compte, et sa durée s'apprend comme celle d'un
+        # `load()` (`weights_loading`, 2026-12-23).
+        with self.loading_weights():
             model = MusicGen.get_pretrained(weights)
         model.set_generation_params(duration=duration, temperature=temperature)
 
@@ -347,8 +347,7 @@ class AudioCraftBackend(MusicGenerationBackend):
         if progress_callback:
             progress_callback(15)
 
-        from wama.common.utils import model_loads
-        with model_loads.loading(counted=True):       # chargé à chaque génération, cf. MusicGen
+        with self.loading_weights():                   # chargé à chaque génération, cf. MusicGen
             model = AudioGen.get_pretrained(weights)
         model.set_generation_params(duration=duration, temperature=temperature)
 

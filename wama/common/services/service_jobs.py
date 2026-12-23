@@ -220,8 +220,11 @@ def _request(service: str, method: str, path: str, **kwargs):
     qui ne l'atteint plus dit un travail perdu (`JobLost`)."""
     from wama.common.services.service_calls import call_service
     submit = method == 'POST' and path == '/jobs'
+    # Le chargement fait là-bas arrive par le travail (`Job.load_s`, `run_job(loaded=…)`), une fois :
+    # l'en-tête de la sonde, ouverte pendant ce chargement, le dirait aussi (2026-12-23).
     return call_service(service, path, method=method.lower(), timeout=REQUEST_TIMEOUT[1],
-                        connect_timeout=REQUEST_TIMEOUT[0], check=False, ask=submit, **kwargs)
+                        connect_timeout=REQUEST_TIMEOUT[0], check=False, ask=submit,
+                        relay_loads=False, **kwargs)
 
 
 def _service_off(service: str, why: str, *, ask: bool = True):
@@ -277,16 +280,18 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
                     raise JobLost(f'le service « {service} » ne connaît plus ce travail '
                                   f'(relancé pendant le traitement ?)')
                 state = answer.json()
+                # Avant la fin : un chargement fait depuis la sonde précédente compte aussi quand le
+                # travail finit dans l'intervalle (2026-12-23, relecteur au contexte neuf).
+                load_s = float(state.get('load_s') or 0.0)
+                if loaded is not None and load_s > seen_load_s:
+                    loaded(load_s - seen_load_s)
+                seen_load_s = max(seen_load_s, load_s)
                 if state['status'] in FINISHED:
                     finished = True
                     if state['status'] == DONE:
                         return state['result']
                     raise JobFailed(state['error'] or state['message'] or state['status'])
                 last = (state['progress'], state['message'] or None)
-                load_s = float(state.get('load_s') or 0.0)
-                if loaded is not None and load_s > seen_load_s:
-                    loaded(load_s - seen_load_s)
-                seen_load_s = max(seen_load_s, load_s)
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError(f'« {kind} » sur « {service} » : délai de {timeout} s dépassé')
             if heartbeat is not None:

@@ -1175,25 +1175,27 @@ class DiffusersBackend(ImageGenerationBackend):
 
             from wama.model_manager.services.memory_manager import MemoryManager
 
-            if is_xl:
-                from diffusers import StableDiffusionXLImg2ImgPipeline
-                kwargs = {
-                    "torch_dtype": dtype,
-                    "use_safetensors": True,
-                    "variant": "fp16" if dtype == torch.float16 else None,
-                }
-                if _SD_CACHE_DIR:
-                    kwargs["cache_dir"] = _SD_CACHE_DIR
-                self._pipe_img2img = MemoryManager.load_pipeline(StableDiffusionXLImg2ImgPipeline, model_id, **kwargs)
-            else:
-                kwargs = {
-                    "torch_dtype": dtype,
-                    "use_safetensors": True,
-                    "safety_checker": None,
-                }
-                if _SD_CACHE_DIR:
-                    kwargs["cache_dir"] = _SD_CACHE_DIR
-                self._pipe_img2img = MemoryManager.load_pipeline(StableDiffusionImg2ImgPipeline, model_id, **kwargs)
+            # Chargé PENDANT le travail (image→image, hors de `load()`) : `weights_loading`, 2026-12-23.
+            with self.loading_weights():
+                if is_xl:
+                    from diffusers import StableDiffusionXLImg2ImgPipeline
+                    kwargs = {
+                        "torch_dtype": dtype,
+                        "use_safetensors": True,
+                        "variant": "fp16" if dtype == torch.float16 else None,
+                    }
+                    if _SD_CACHE_DIR:
+                        kwargs["cache_dir"] = _SD_CACHE_DIR
+                    self._pipe_img2img = MemoryManager.load_pipeline(StableDiffusionXLImg2ImgPipeline, model_id, **kwargs)
+                else:
+                    kwargs = {
+                        "torch_dtype": dtype,
+                        "use_safetensors": True,
+                        "safety_checker": None,
+                    }
+                    if _SD_CACHE_DIR:
+                        kwargs["cache_dir"] = _SD_CACHE_DIR
+                    self._pipe_img2img = MemoryManager.load_pipeline(StableDiffusionImg2ImgPipeline, model_id, **kwargs)
 
             # Use faster scheduler
             try:

@@ -124,12 +124,15 @@ def _relay_model_loads(response) -> None:
 
 def call_service(service: str, path: str, *, timeout: float, method: str = 'post',
                  connect_timeout: float = CONNECT_TIMEOUT_S, ask: bool = True, check: bool = True,
-                 **kwargs):
+                 relay_loads: bool = True, **kwargs):
     """UN appel à `service` (clé du registre des sources) sur `path` → la réponse `requests`.
 
     `check=False` rend la réponse quel que soit son statut (le contrat des travaux longs lit ses 404
     et 503 lui-même). `ask=False` : un service injoignable n'est PAS demandé (la sonde d'un travail
-    en cours : un service tombé pendant le travail l'a perdu, `service_jobs.JobLost`). Les autres
+    en cours : un service tombé pendant le travail l'a perdu, `service_jobs.JobLost`).
+    `relay_loads=False` : le chargement vécu par la réponse n'est PAS relayé (`_relay_model_loads`) —
+    le contrat des travaux longs le relaie par le travail lui-même (`Job.load_s`) ; sa sonde, ouverte
+    pendant le chargement du travail, le compterait une seconde fois (2026-12-23). Les autres
     arguments vont à `requests` (`json`, `data`, `params`, `headers`, `stream`).
     `requests.post` reste le point d'appel d'un POST : c'est lui que les tests simulent."""
     import requests
@@ -155,7 +158,8 @@ def call_service(service: str, path: str, *, timeout: float, method: str = 'post
                             + (' : lancement demandé' if asked else ''), asked=asked) from None
     except requests.Timeout:
         raise ServiceTimeout(service, f'service « {service} » : délai dépassé ({timeout} s)') from None
-    _relay_model_loads(response)
+    if relay_loads:
+        _relay_model_loads(response)
     if not check or response.status_code < 400:
         return response
     status, message = _detail(response)

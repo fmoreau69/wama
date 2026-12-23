@@ -194,9 +194,11 @@ MECHANISMS = (
               "2026-12-22, un détecteur de tâche morte) — le travail MESURÉ de l'étape, modèle "
               "chargé, fois le facteur de la page « Seuils et limites » (`TaskTimeRule`), jamais "
               "sous le plancher, la durée de repli pour l'inconnu ; le chargement n'est pas "
-              "compté : fait ICI il suspend l'horloge et se juge sur SA durée apprise, fait "
-              "AILLEURS (Ollama, un service, un environnement) il recule l'échéance une fois "
-              "mesuré (`model_loads`)",
+              "compté : fait ICI (dans `load()`, ou PENDANT le travail sous `weights_loading`) il "
+              "suspend l'horloge de son fil et se juge sur SA durée apprise, fait AILLEURS "
+              "(Ollama, un service, un environnement) il recule l'échéance une fois mesuré ; "
+              "chaque étape compte le chargement qu'elle a VÉCU (une fenêtre, `model_loads`), "
+              "l'apprend à part et relit sa dernière durée sans lui (`last_duration(work_only)`)",
               'wama/common/utils/task_skeleton.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/tests/tests_process_governance.py',
                        'wama/common/utils/model_loads.py'),

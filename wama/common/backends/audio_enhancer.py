@@ -353,8 +353,11 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
             # Un CHEMIN : `get_model_basedir` ne télécharge que pour un NOM de modèle publié
             # (`df/enhance.py:92-98`). `log_file=None` : la librairie écrivait son `enhance.log`
             # DANS le dossier du modèle, à côté des fichiers déclarés.
-            self._model, self._df_state, _ = init_df(str(engine_model_dir(DEEPFILTERNET_KEY)),
-                                                     log_file=None)
+            # `enhance` le charge s'il ne l'est pas : hors de `load()`, il ne compte pas dans le
+            # travail (`weights_loading`, 2026-12-23).
+            with self.loading_weights():
+                self._model, self._df_state, _ = init_df(str(engine_model_dir(DEEPFILTERNET_KEY)),
+                                                         log_file=None)
             logger.info("[DeepFilterNet] Model loaded ✓")
 
     # ── Garde-fou mémoire (2026-07-25) ───────────────────────────────────────

@@ -74,7 +74,9 @@ class Limit:
     aussitôt, sans annonce : il n'y a rien à mettre à l'abri.
     `threshold` : un SEUIL, pas un plafond — au même niveau, le plus bas l'emporte ; 0 = sans seuil.
     `maximum` : la plus grande valeur qu'on puisse poser (100 pour une part en %) ; `minimum`, la
-    plus petite (1 pour un intervalle : 0 n'y voudrait rien dire).
+    plus petite (1 pour un intervalle : 0 n'y voudrait rien dire). `zero_off` : 0 reste permis
+    SOUS ce minimum, et veut dire « sans limite » (la durée max d'un traitement : 0 = aucune, et
+    moins de 100 % arrêterait une étape avant la durée qu'elle devait avoir — 2026-12-23).
     `instance` : un réglage d'INSTANCE — seule la règle de tout le monde existe, rien ne se pose par
     sujet ni ne se choisit au profil. `clock` : la valeur est une HEURE (0 = minuit, pas « sans »)."""
     key: str
@@ -86,6 +88,7 @@ class Limit:
     threshold: bool = False
     maximum: int = 2_000_000_000
     minimum: int = 0
+    zero_off: bool = False
     instance: bool = False
     clock: bool = False
 
@@ -186,8 +189,9 @@ LIMITS = {limit.key: limit for limit in (
           "de ce qu'elle devait durer (400 % = 4 fois, 250 % = 2,5 fois) — sa dernière durée de "
           "travail sur la card, sinon ce que WAMA a mesuré du modèle. Le chargement du modèle n'est "
           "pas compté : il est jugé à part, sur la même règle appliquée à sa durée de chargement "
-          "mesurée. 0 = aucune durée max.",
-          setting='WAMA_TASK_ETA_PERCENT', erases=False, maximum=10_000, instance=True),
+          "mesurée. 0 = aucune durée max ; sinon au moins 100 %.",
+          setting='WAMA_TASK_ETA_PERCENT', erases=False, minimum=100, zero_off=True,
+          maximum=10_000, instance=True),
     Limit(TASK_FLOOR_MINUTES, "Traitements : durée max, jamais moins de", 'minutes',
           "Une étape courte a au moins ce temps avant d'être jugée bloquée.",
           setting='WAMA_TASK_FLOOR_MINUTES', erases=False, minimum=1, maximum=24 * 60,
@@ -535,7 +539,7 @@ def table() -> list:
     return [{'kind': kind, 'label': label, 'rows': [
         {'id': pk, 'label': name, 'detail': detail, 'cells': [
             {'key': key, 'value': rules.get((kind, pk), {}).get(key), 'max': LIMITS[key].maximum,
-             'min': LIMITS[key].minimum,
+             'min': _lowest(key),
              'inherited': describe(key, inherited(kind, pk, above, key))} for key in PER_SUBJECT]}
         for pk, name, detail, above in rows]} for kind, label, rows in _subjects()]
 
@@ -546,8 +550,14 @@ def instance_rows() -> list:
     posed = load_rules().get((EVERYONE, 0), {})
     return [{'key': key, 'label': LIMITS[key].label, 'unit': LIMITS[key].unit,
              'help': LIMITS[key].help, 'value': posed.get(key), 'max': LIMITS[key].maximum,
-             'min': LIMITS[key].minimum, 'inherited': describe(key, general_rule(key, Rules()))}
+             'min': _lowest(key), 'inherited': describe(key, general_rule(key, Rules()))}
             for key in INSTANCE]
+
+
+def _lowest(key: str) -> int:
+    """La plus petite valeur que la case accepte (son `min`) : 0 quand 0 veut dire « sans limite »
+    sous le minimum (`Limit.zero_off`) — le serveur refuse l'entre-deux en le disant."""
+    return 0 if LIMITS[key].zero_off else LIMITS[key].minimum
 
 
 def inherited_values() -> dict:
@@ -559,9 +569,9 @@ def inherited_values() -> dict:
     return found
 
 
-def _number(value, maximum: int = 2_000_000_000, minimum: int = 0) -> int:
-    """Une valeur de limite saisie, 0 = sans limite ; entre `minimum` et `maximum` (`Limit`). Lève
-    `LimitRefused`."""
+def _number(value, maximum: int = 2_000_000_000, minimum: int = 0, zero_off: bool = False) -> int:
+    """Une valeur de limite saisie, 0 = sans limite ; entre `minimum` et `maximum` (`Limit`) — 0
+    permis sous le minimum quand il veut dire « sans limite » (`zero_off`). Lève `LimitRefused`."""
     try:
         value = int(value or 0)
     except (TypeError, ValueError):
@@ -570,8 +580,8 @@ def _number(value, maximum: int = 2_000_000_000, minimum: int = 0) -> int:
         raise LimitRefused("Un nombre positif est attendu (0 = sans limite).")
     if value > maximum:
         raise LimitRefused(f"Au plus {maximum}.")
-    if value < minimum:
-        raise LimitRefused(f"Au moins {minimum}.")
+    if value < minimum and not (zero_off and value == 0):
+        raise LimitRefused(f"Au moins {minimum}" + (" (ou 0 : sans limite)." if zero_off else "."))
     return value
 
 
@@ -620,7 +630,7 @@ def set_rule(admin, subject_type: str, subject_id, key: str, value) -> dict:
         raise LimitRefused("Un réglage de l'instance vaut pour tout le monde : il ne se pose pas "
                            "par rôle, entité, projet ou compte.")
     value = (None if value is None or value == ''
-             else _number(value, LIMITS[key].maximum, LIMITS[key].minimum))
+             else _number(value, LIMITS[key].maximum, LIMITS[key].minimum, LIMITS[key].zero_off))
     target = {'subject_type': subject_type, 'subject_id': subject_id, 'key': key}
     if value is None:
         UsageLimit.objects.filter(**target).delete()

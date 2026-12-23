@@ -684,14 +684,16 @@ def step_eta_seconds(spec, item, row, model_loaded=None, measured_only: bool = F
     2026-12-23 — elle le comprenait).
     `measured_only` (2026-12-23) : rien que du MESURÉ — None plutôt qu'un a priori, dont l'ordre de
     grandeur est faux ici (6 s par seconde de vidéo quand FastWan en a pris 300) : c'est ce que lit
-    la durée max d'une étape (`task_skeleton`), qui a sa durée de repli pour l'inconnu."""
-    last, last_size = last_duration(row, work_only=model_loaded is True)
+    la durée max d'une étape (`task_skeleton`), qui a sa durée de repli pour l'inconnu.
+    La dernière durée se relit sans son chargement dès que le modèle est RÉSIDENT — dit par
+    l'appelant, ou à défaut par l'ETA que l'app déclare (2026-12-23, relecteur au contexte neuf :
+    seul l'appelant comptait, et une app qui déclarait son modèle chargé relisait un chargement)."""
     eta = process_eta(spec, item)
+    loaded = model_loaded if model_loaded is not None or eta is None else eta[3]
+    last, last_size = last_duration(row, work_only=loaded is True)
     if eta is None:
         return float(last) if last else None
-    key, size, unit, loaded, prior = eta
-    if model_loaded is not None:
-        loaded = model_loaded
+    key, size, unit, _declared, prior = eta
     from wama.model_manager.services.eta_estimator import estimate
     learned = estimate(key, size=size, unit=unit, model_loaded=loaded, fallback_seconds=0.0)
     seconds = row_eta_seconds(size, last, last_size, learned)

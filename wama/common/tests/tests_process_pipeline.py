@@ -2288,6 +2288,17 @@ class SkeletonRunsThePipelineTest(TestCase):
         again = process_runs.line(item, 'plan')
         self.assertAlmostEqual(row.duration_s - lived,
                                process_runs.last_duration(again, work_only=True)[0], places=2)
+        # The model the app DECLARES resident reads the work alone too, not only the one the
+        # caller forces (2026-12-23, fresh-context reviewer).
+        for declared, work_only in ((True, True), (False, False), (None, False)):
+            with mock.patch.object(process_runs, 'process_eta',
+                                   return_value=('family:plan', 2.0, 'audio_sec', declared, None)), \
+                    mock.patch.object(process_runs, 'last_duration',
+                                      wraps=process_runs.last_duration) as read, \
+                    mock.patch('wama.model_manager.services.eta_estimator.estimate',
+                               return_value=0.0):
+                process_runs.step_eta_seconds(None, item, again)
+            self.assertEqual({'work_only': work_only}, read.call_args.kwargs, declared)
 
     def test_the_time_limit_closes_the_line_of_the_process_it_interrupted(self):
         from wama.common.utils.task_skeleton import TaskTimeLimitExceeded

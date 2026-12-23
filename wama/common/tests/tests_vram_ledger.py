@@ -478,7 +478,8 @@ class EnveloppeTest(_AvecRegistre):
     def test_a_load_or_an_unload_stops_the_clocks_of_the_process_while_it_lasts(self):
         """The max duration of a step does not count the load (decision of 2026-12-22) : the
         common wrapper suspends the clocks of the process (`model_loads.loading`) — for the unload
-        too — and a REAL load reaches what relays it out of the process (`note(paused=True)`)."""
+        too — and a REAL load reaches what relays it out of the process (`note(paused=True)`), as
+        an unload does (2026-12-23 : it counted as the work of the step)."""
         from wama.common.utils import model_loads
         events = []
 
@@ -498,8 +499,8 @@ class EnveloppeTest(_AvecRegistre):
             self._charger(0, 0.0, model='a')      # idempotent : suspendu, pas un chargement
             self.b.unload()
         self.assertEqual(['pause', 'resume'] * 3, events)
-        self.assertEqual(1, noted.call_count)
-        self.assertEqual({'paused': True}, noted.call_args.kwargs)
+        self.assertEqual(2, noted.call_count)             # le chargement, le déchargement
+        self.assertEqual([{'paused': True}] * 2, [c.kwargs for c in noted.call_args_list])
 
     def test_a_window_is_credited_what_it_lived_of_a_load_even_one_made_by_another(self):
         """A request waiting behind the lock of a load made for ANOTHER one lived it too: each
@@ -548,32 +549,115 @@ class EnveloppeTest(_AvecRegistre):
         self.assertEqual([mock.call(6.0, paused=True)], noted.call_args_list)
         self.assertEqual(6.0, lived.seconds)
 
+    def test_a_load_made_during_the_work_is_learned_once_under_the_keys_of_its_model(self):
+        """`weights_loading` (MusicGen at each generation, the image-to-image pipeline of a
+        diffusion model…) treats a load made outside `load()` as the envelope does: clocks
+        suspended, the load noted AND learned under the catalogue keys of the model it loads —
+        `model=` when it is not the one the backend serves. Inside `load()` it does nothing more:
+        the envelope learns once (2026-12-23, fresh-context reviewer: a block that only noted left
+        `record_load` without a measure, and the step its max duration fallback)."""
+        from wama.common.utils import model_loads
+        clock = [1000.0]
+        patches, loads, unloads = self._switch_learning()
+
+        class Clock:
+            events = []
+
+            def pause(self):
+                self.events.append('pause')
+
+            def resume(self, elapsed, aborted=False):
+                self.events.append(('resume', elapsed))
+
+            def extend(self, seconds):
+                self.events.append('extend')
+        with patches[0], patches[1], patches[2], \
+                mock.patch.object(model_loads, '_now', lambda: clock[0]), \
+                model_loads.clock(Clock()), model_loads.window() as lived:
+            self.b._current_model = 'a'
+            with self.b.loading_weights():
+                clock[0] += 6.0
+            with self.b.loading_weights(model='i2v'):
+                clock[0] += 4.0
+            with model_loads.loading():                   # l'enveloppe de `load()`…
+                with self.b.loading_weights():            # … qui appelle le même code
+                    clock[0] += 9.0
+            with self.assertRaises(RuntimeError), self.b.loading_weights():
+                clock[0] += 7.0
+                raise RuntimeError('poids illisibles')
+        self.assertEqual(['test:@a', 'test:@i2v'], loads)
+        self.assertEqual(10.0, lived.seconds)
+        self.assertEqual(['pause', ('resume', 6.0), 'pause', ('resume', 4.0), 'pause',
+                          ('resume', 9.0), 'pause', ('resume', 7.0)], Clock.events)
+
+    def test_an_unload_or_a_load_by_another_thread_does_not_suspend_the_step(self):
+        """The clocks are those of the THREAD that set them: the governor's listener unloading a
+        model for another card does not suspend the step running here — the load is only noted,
+        and pushes the deadline back (2026-12-23, fresh-context reviewer)."""
+        import threading
+
+        from wama.common.utils import model_loads
+        events = []
+
+        class Clock:
+            def pause(self):
+                events.append('pause')
+
+            def resume(self, elapsed, aborted=False):
+                events.append('resume')
+
+            def extend(self, seconds):
+                events.append(('extend', seconds))
+        clock = [1000.0]
+
+        def other():
+            with model_loads.loading(counted=True):
+                clock[0] += 5.0
+        with mock.patch.object(model_loads, '_now', lambda: clock[0]), model_loads.clock(Clock()):
+            worker = threading.Thread(target=other)
+            worker.start()
+            worker.join()
+        self.assertEqual([('extend', 5.0)], events)
+
     def test_every_backend_loads_its_weights_under_the_common_envelope(self):
-        """Read on the code of EVERY backend (no app named): a method that the common wrapper does
-        not cover — not `load`/`unload` nor what they call — and that loads weights does it inside
-        `model_loads.loading(...)`. Otherwise its load runs on the clock of the work, and the step
-        can be stopped alive (2026-12-23 : MusicGen and AudioGen, loaded at each generation)."""
+        """Read on the code of EVERY backend (no app named): a weight-loading call that the
+        common envelope does not cover is inside `weights_loading(...)` — or `loading(...)`.
+        Covered: `load` and `unload` of a class, and what ONLY they call (fixed point over the
+        calls of the module: `self.<method>`, module functions). A method that the work calls
+        too, a public method, a module function and a nested class are read. Otherwise the load
+        runs on the clock of the work, and the step can be stopped alive (2026-12-23: MusicGen
+        at each generation; then, fresh-context reviewer, the image-to-video pipeline of Wan,
+        the image-to-image one of diffusers, the upscaler, DeepFilterNet and depth, which the
+        first reading did not see — it took any `_load*`/`_ensure*` method as covered)."""
         import ast
         from pathlib import Path
 
         from django.conf import settings
         loaders = {'from_pretrained', 'load_model', 'WhisperModel', 'YOLO', 'load_state_dict',
-                   'from_single_file', 'load_checkpoint', 'get_pretrained', 'load_from_checkpoint'}
-        covered = ('load', '_load', 'unload', '_unload', '__init__', 'ensure', '_ensure', 'warm',
-                   '_warm', 'preload')
+                   'from_single_file', 'load_checkpoint', 'get_pretrained', 'load_from_checkpoint',
+                   'InferenceSession', 'load_pipeline', 'local_pipeline', 'init_df', 'Llama'}
+        envelopes = {'loading', 'loading_weights', 'weights_loading'}
 
         def name(call):
             f = call.func
             return f.attr if isinstance(f, ast.Attribute) else getattr(f, 'id', '')
 
-        def self_calls(node, methods):
-            return {c.func.attr for c in ast.walk(node) if isinstance(c, ast.Call)
-                    and isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name)
-                    and c.func.value.id == 'self' and c.func.attr in methods}
+        def on_self(call):
+            f = call.func
+            return (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                    and f.value.id == 'self')
 
-        def enveloped(node, parents):
-            return any(isinstance(p, ast.With) and any(
-                isinstance(i.context_expr, ast.Call) and name(i.context_expr) == 'loading'
+        def loads_weights(call):
+            f = call.func
+            if (isinstance(f, ast.Attribute) and f.attr == 'load'
+                    and isinstance(f.value, ast.Name) and f.value.id == 'torch'):
+                return True
+            # `self.load_model()` passe par le `load()` enveloppé (`detection_base`).
+            return name(call) in loaders and not (on_self(call) and name(call) == 'load_model')
+
+        def enveloped(parents):
+            return any(isinstance(p, (ast.With, ast.AsyncWith)) and any(
+                isinstance(i.context_expr, ast.Call) and name(i.context_expr) in envelopes
                 for i in p.items) for p in parents)
 
         outside, seen = [], 0
@@ -581,27 +665,42 @@ class EnveloppeTest(_AvecRegistre):
             if 'vendor' in path.parts or path.name.startswith('tests'):
                 continue
             tree = ast.parse(path.read_text(encoding='utf-8'))
-            for cls in (n for n in tree.body if isinstance(n, ast.ClassDef)):
-                methods = {m.name: m for m in cls.body
-                           if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
-                reach, todo = set(), [m for m in methods if m.startswith(covered)]
-                while todo:
-                    current = todo.pop()
-                    if current not in reach:
-                        reach.add(current)
-                        todo.extend(self_calls(methods[current], methods))
-                for method in set(methods) - reach:
-                    stack = [(methods[method], ())]
-                    while stack:
-                        node, parents = stack.pop()
-                        if isinstance(node, ast.Call) and name(node) in loaders:
-                            seen += 1
-                            if not enveloped(node, parents):
-                                outside.append(f'{path.name}:{node.lineno} {cls.name}.{method}')
-                        stack.extend((child, parents + (node,))
-                                     for child in ast.iter_child_nodes(node))
-        self.assertGreater(seen, 0, 'the reading found no load during the work: it reads nothing')
-        self.assertEqual([], outside)
+            nodes = {(cls.name, m.name): m
+                     for cls in ast.walk(tree) if isinstance(cls, ast.ClassDef)
+                     for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
+            nodes.update({(None, f.name): f for f in tree.body
+                          if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))})
+            callers = {key: set() for key in nodes}
+            for key, node in nodes.items():
+                for call in (c for c in ast.walk(node) if isinstance(c, ast.Call)):
+                    if on_self(call):
+                        targets = [k for k in nodes if k[0] is not None and k[1] == name(call)]
+                        for target in [k for k in targets if k[0] == key[0]] or targets:
+                            callers[target].add(key)
+                    elif isinstance(call.func, ast.Name) and (None, call.func.id) in nodes:
+                        callers[(None, call.func.id)].add(key)
+            covered = {k for k in nodes if k[0] is not None and k[1] in ('load', 'unload')}
+            grown = True
+            while grown:
+                grown = False
+                for key in set(nodes) - covered:
+                    if callers[key] and callers[key] <= covered:
+                        covered.add(key)
+                        grown = True
+            for key in set(nodes) - covered:
+                stack = [(nodes[key], ())]
+                while stack:
+                    node, parents = stack.pop()
+                    if parents and isinstance(node, ast.ClassDef):
+                        continue                       # lue pour elle-même
+                    if isinstance(node, ast.Call) and loads_weights(node):
+                        seen += 1
+                        if not enveloped(parents):
+                            outside.append(f'{path.name}:{node.lineno} {key[0]}.{key[1]}')
+                    stack.extend((child, parents + (node,))
+                                 for child in ast.iter_child_nodes(node))
+        self.assertGreater(seen, 5, 'the reading found no load during the work: it reads nothing')
+        self.assertEqual([], sorted(outside))
 
     def test_an_idempotent_reload_a_refused_load_or_an_empty_unload_teach_nothing(self):
         patches, loads, unloads = self._switch_learning()

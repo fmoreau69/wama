@@ -805,4 +805,22 @@ class TaskTimeRuleTest(TestCase):
         self.assertTrue(all(limits.LIMITS[key].instance for key in (
             limits.TASK_ETA_PERCENT, limits.TASK_FLOOR_MINUTES, limits.TASK_FALLBACK_MINUTES)))
 
+    def test_a_max_duration_below_the_expected_one_is_refused_but_none_is_allowed(self):
+        """Below 100 % a step would be stopped before the duration it was expected to have:
+        refused, and said; 0 stays « no max duration », and the cell of the page accepts it
+        (2026-12-23, fresh-context reviewer: 1 to 99 % were accepted)."""
+        from wama.accounts import limits
+        limit = limits.LIMITS[limits.TASK_ETA_PERCENT]
+        number = lambda value: limits._number(value, limit.maximum, limit.minimum, limit.zero_off)
+        self.assertEqual((0, 100, 450), (number(0), number(100), number(450)))
+        for refused in (1, 99):
+            with self.assertRaisesMessage(limits.LimitRefused, 'ou 0'):
+                number(refused)
+        self.assertEqual(0, next(row['min'] for row in limits.instance_rows()
+                                 if row['key'] == limits.TASK_ETA_PERCENT))
+        # Un intervalle, lui, refuse 0 comme avant.
+        interval = limits.LIMITS[limits.TESTS_INTERVAL['critical']]
+        with self.assertRaises(limits.LimitRefused):
+            limits._number(0, interval.maximum, interval.minimum, interval.zero_off)
+
 

@@ -507,28 +507,31 @@ class WanVideoBackend(ImageGenerationBackend):
             if profile.get("dmd_timesteps"):
                 pipe_kwargs["scheduler"] = make_dmd_scheduler(profile["dmd_timesteps"])
                 logger.info(f"[Wan I2V] Scheduler DMD : pas {list(profile['dmd_timesteps'])}")
-            if (self._pipe_t2v is not None and self._current_model == model_id):
-                # TI2V : les DEUX métiers sont servis par le MÊME dépôt (FastWan). Charger un
-                # second pipeline depuis le disque doublait les ~23 Go de poids en RAM — c'est
-                # ce que faisait tout image→vidéo, et ce que la prolongation par segments
-                # (2026-09-23) aurait fait à chaque vidéo longue. `from_pipe` PARTAGE les
-                # modules ; les crochets de déchargement se reposent ci-dessous, et le pipeline
-                # texte→vidéo les reposera à son tour avant de resservir (`_rehook`).
-                # 🔴 `torch_dtype=None` OBLIGATOIRE : le défaut de `from_pipe` est `float32`, et il
-                # CONVERTIT EN PLACE les modules partagés (`new_pipeline.to(dtype=…)`, diffusers
-                # 0.37 `pipeline_utils.py:2118/2214`) — les 23 Go bf16 passaient à 46 Go fp32.
-                # Vécu le 2026-09-23 à 22:40 : OOM du worker GPU (46,9 Go anon), 1ʳᵉ vidéo 15 s.
-                self._pipe_i2v = WanImageToVideoPipeline.from_pipe(
-                    self._pipe_t2v, torch_dtype=None, **pipe_kwargs)
-                self._shared_components = True
-                logger.info("[Wan I2V] Pipeline dérivé du texte→vidéo (poids partagés)")
-            else:
-                self._pipe_i2v = WanImageToVideoPipeline.from_pretrained(
-                    model_id,
-                    torch_dtype=torch.bfloat16,
-                    cache_dir=cache_dir,
-                    **pipe_kwargs
-                )
+            # Chargé PENDANT le travail (image→vidéo, hors de `load()`) : le garde-temps de l'étape
+            # est suspendu pendant, et la durée s'apprend sous le modèle chargé (2026-12-23).
+            with self.loading_weights(model=model_name):
+                if (self._pipe_t2v is not None and self._current_model == model_id):
+                    # TI2V : les DEUX métiers sont servis par le MÊME dépôt (FastWan). Charger un
+                    # second pipeline depuis le disque doublait les ~23 Go de poids en RAM — c'est
+                    # ce que faisait tout image→vidéo, et ce que la prolongation par segments
+                    # (2026-09-23) aurait fait à chaque vidéo longue. `from_pipe` PARTAGE les
+                    # modules ; les crochets de déchargement se reposent ci-dessous, et le pipeline
+                    # texte→vidéo les reposera à son tour avant de resservir (`_rehook`).
+                    # 🔴 `torch_dtype=None` OBLIGATOIRE : le défaut de `from_pipe` est `float32`, et il
+                    # CONVERTIT EN PLACE les modules partagés (`new_pipeline.to(dtype=…)`, diffusers
+                    # 0.37 `pipeline_utils.py:2118/2214`) — les 23 Go bf16 passaient à 46 Go fp32.
+                    # Vécu le 2026-09-23 à 22:40 : OOM du worker GPU (46,9 Go anon), 1ʳᵉ vidéo 15 s.
+                    self._pipe_i2v = WanImageToVideoPipeline.from_pipe(
+                        self._pipe_t2v, torch_dtype=None, **pipe_kwargs)
+                    self._shared_components = True
+                    logger.info("[Wan I2V] Pipeline dérivé du texte→vidéo (poids partagés)")
+                else:
+                    self._pipe_i2v = WanImageToVideoPipeline.from_pretrained(
+                        model_id,
+                        torch_dtype=torch.bfloat16,
+                        cache_dir=cache_dir,
+                        **pipe_kwargs
+                    )
             logger.info("[Wan I2V] Pipeline loaded")
 
             # Use centralized MemoryManager for optimal memory strategy

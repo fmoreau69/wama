@@ -463,6 +463,10 @@ juste (`1 1`), mais git a cessé de normaliser le fichier : le diff suivant le m
 (3 817 / 3 791). Corrigé dans `stage_line.py` ; le contrôle qui l'a vu est le diff de l'arbre contre
 le nouveau HEAD. ⚠ Et compter les `\r` en OCTETS (Python) : `grep -c $'\r'` sous Git-Bash rend 0
 sur un fichier CRLF.
+⚠ **Plusieurs lignes d'un même fichier : UN SEUL appel, tous les préfixes** (vécu le 2026-12-23) :
+`stage_line.py <doc> "<préfixe 1>" "<préfixe 2>"`. Chaque appel repart du blob de HEAD : deux appels
+successifs gardaient la SECONDE ligne seule (`1 1` au lieu de `2 2`) — vu par la garde du `numstat`,
+qui a arrêté le script avant le commit. L'outil prend désormais plusieurs préfixes.
 
 ## 5. Avant de livrer le commit
 

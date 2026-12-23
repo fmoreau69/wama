@@ -335,8 +335,20 @@ def check_user_edit(screenshot=None):
 
 #: La valeur posée par le geste de « Seuils et limites » : PLUS LARGE que le défaut (400 %), pour qu'un
 #: traitement lancé pendant les quelques secondes du passage ne soit jamais arrêté plus tôt — et non
-#: entière en multiple, ce que la page en % rend possible (2026-12-23).
+#: entière en multiple, ce que la page en % rend possible (2026-12-23). Plus large encore que la règle
+#: en place quand elle l'est déjà (`_probe_percent`).
 LIMITS_PROBE_PERCENT = 450
+
+
+def _probe_percent(current: float) -> int:
+    """Le % à poser le temps du passage, jamais plus STRICT que la règle en place (`current`, en %) :
+    sans durée max (0), le plus large que la page accepte ; sinon au moins `LIMITS_PROBE_PERCENT`, et
+    au-delà de la règle posée par un administrateur (2026-12-23, relecteur au contexte neuf)."""
+    from wama.accounts import limits
+    widest = limits.LIMITS[limits.TASK_ETA_PERCENT].maximum
+    if current <= 0:
+        return widest
+    return int(min(widest, max(LIMITS_PROBE_PERCENT, round(current) + 50)))
 
 
 def check_usage_limits(screenshot=None):
@@ -344,10 +356,12 @@ def check_usage_limits(screenshot=None):
 
     1. la gestion des utilisateurs garde son bouton (les limites par rôle, entité, projet, compte) ;
     2. le sous-menu Admin du compte porte l'entrée, et la suivre mène à la page ;
-    3. la durée max d'un traitement se pose en % : la valeur arrive en base, la règle du gouverneur
-       la lit (450 % = 4,5 fois), la page rechargée la montre ;
+    3. la durée max d'un traitement se pose en % : moins de 100 % est refusé en le disant, rien
+       n'arrive en base ; une valeur acceptée arrive en base, la règle du gouverneur la lit (450 % =
+       4,5 fois), la page rechargée la montre ;
     4. vider la case retire la règle ;
-    et zéro erreur JS. La règle de tout le monde est rétablie telle qu'elle était, dans le `finally`."""
+    et zéro erreur JS. La règle de tout le monde est rétablie telle qu'elle était (valeur et auteur),
+    dans le `finally`."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
@@ -358,15 +372,17 @@ def check_usage_limits(screenshot=None):
 
     key = limits.TASK_ETA_PERCENT
     rule = dict(subject_type=limits.EVERYONE, subject_id=0, key=key)
-    before = UsageLimit.objects.filter(**rule).values_list('value', flat=True).first()
+    before = UsageLimit.objects.filter(**rule).values_list('value', 'set_by_id').first()
+    probe = _probe_percent(gov.task_time_rule().factor * 100)
     users_url = f"{BASE_URL.rstrip('/')}{reverse('accounts:user-management')}"
     limits_path = reverse('accounts:usage-limits')
+    set_path = reverse('accounts:usage-limit-set')
     sessions_before = _session_keys()
     granted = _admin_session()
     if granted is None:
         raise SkipScenario(f"compte de test `{ACCOUNT}` absent")
     user, previous_tier, session = granted
-    faults, steps, js_errors = [], [], []
+    faults, steps, js_errors, refused = [], [], [], []
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -377,6 +393,10 @@ def check_usage_limits(screenshot=None):
                 page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
                 page.on('console', lambda m: js_errors.append(f"console: {m.text}"[:200])
                         if m.type == 'error' else None)
+                # Le refus VOULU (50 %) répond 400, que la console dit sans nommer l'URL : on relève
+                # l'URL nous-mêmes (motif de `ui_smoke`), pour n'écarter que ce refus-là.
+                page.on('response', lambda r: refused.append(r.url)
+                        if r.status == 400 and r.url.endswith(set_path) else None)
 
                 # 1. Le bouton de la gestion des utilisateurs.
                 resp = page.goto(users_url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
@@ -402,7 +422,15 @@ def check_usage_limits(screenshot=None):
                 unit = cell.locator('xpath=following-sibling::span').inner_text().strip()
                 if unit != '%':
                     faults.append(f"unité de la durée max : « {unit} » au lieu de « % »")
-                cell.fill(str(LIMITS_PROBE_PERCENT))
+                cell.fill('50')
+                cell.press('Tab')
+                page.wait_for_function(
+                    "() => /ou 0/.test(document.getElementById('limitsMsg').textContent)",
+                    timeout=15000)
+                if _in_plain_thread(lambda: UsageLimit.objects.filter(**rule, value=50).exists()):
+                    faults.append("50 % accepté : une étape serait arrêtée avant sa durée prévue")
+                steps.append('50 % refusé')
+                cell.fill(str(probe))
                 cell.press('Tab')
                 page.wait_for_function(
                     "() => /Enregistré/.test(document.getElementById('limitsMsg').textContent)",
@@ -411,15 +439,15 @@ def check_usage_limits(screenshot=None):
                 stored = _in_plain_thread(
                     lambda: UsageLimit.objects.filter(**rule).values_list('value', flat=True).first())
                 factor = _in_plain_thread(lambda: gov.task_time_rule().factor)
-                if stored != LIMITS_PROBE_PERCENT or abs(factor - LIMITS_PROBE_PERCENT / 100) > 1e-9:
-                    faults.append(f"posé {LIMITS_PROBE_PERCENT} % : en base {stored}, facteur lu {factor}")
+                if stored != probe or abs(factor - probe / 100) > 1e-9:
+                    faults.append(f"posé {probe} % : en base {stored}, facteur lu {factor}")
                 page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
                 shown = page.locator(f'.limit-cell[data-key="{key}"]').input_value()
-                if shown != str(LIMITS_PROBE_PERCENT):
+                if shown != str(probe):
                     faults.append(f"la page rechargée montre « {shown} »")
                 if screenshot:
                     page.screenshot(path=screenshot, full_page=True)
-                steps.append(f'{LIMITS_PROBE_PERCENT} % posé, lu {factor} fois')
+                steps.append(f'{probe} % posé, lu {factor} fois')
 
                 # 4. Vider la case retire la règle.
                 cell = page.locator(f'.limit-cell[data-key="{key}"]')
@@ -437,10 +465,17 @@ def check_usage_limits(screenshot=None):
         from wama.accounts.permissions import set_account_tier
         UsageLimit.objects.filter(**rule).delete()
         if before is not None:
-            UsageLimit.objects.create(**rule, value=before)
+            UsageLimit.objects.create(**rule, value=before[0], set_by_id=before[1])
         set_account_tier(user, previous_tier)
         session.delete()
         _drop_new_sessions(sessions_before)
+    if not refused:
+        faults.append("50 % : aucun refus du serveur")
+    for _url in refused:                    # un message de console par refus voulu, pas plus
+        generic = next((e for e in js_errors
+                        if 'Failed to load resource' in e and 'status of 400' in e), None)
+        if generic:
+            js_errors.remove(generic)
     if js_errors:
         faults.append(f"erreurs JS : {js_errors[:4]}")
     return (not faults), ' · '.join(faults or steps)

@@ -155,17 +155,21 @@ def load(device: str = 'cuda', model_key=None):
 
     from transformers import AutoModelForDepthEstimation, AutoImageProcessor
     dtype = torch.float16 if (device == 'cuda' and spec['fp16_on_cuda']) else torch.float32
-    processor = AutoImageProcessor.from_pretrained(repo_id, cache_dir=cache)
-    options = {}
-    if spec['max_depth']:
-        from transformers import AutoConfig
-        config = AutoConfig.from_pretrained(repo_id, cache_dir=cache)
-        config.bin_configurations = [{**bins, 'max_depth': spec['max_depth']}
-                                     for bins in config.bin_configurations]
-        options['config'] = config
-    model = AutoModelForDepthEstimation.from_pretrained(
-        repo_id, cache_dir=cache, torch_dtype=dtype, **options,
-    ).to(device).eval()
+    # Chargé à la première frame quand `estimate_depth` vient avant tout `load()` du backend :
+    # hors du travail, appris sous la clé du modèle (`weights_loading`, 2026-12-23).
+    from .base import weights_loading
+    with weights_loading(keys=[catalog_key(model_key)]):
+        processor = AutoImageProcessor.from_pretrained(repo_id, cache_dir=cache)
+        options = {}
+        if spec['max_depth']:
+            from transformers import AutoConfig
+            config = AutoConfig.from_pretrained(repo_id, cache_dir=cache)
+            config.bin_configurations = [{**bins, 'max_depth': spec['max_depth']}
+                                         for bins in config.bin_configurations]
+            options['config'] = config
+        model = AutoModelForDepthEstimation.from_pretrained(
+            repo_id, cache_dir=cache, torch_dtype=dtype, **options,
+        ).to(device).eval()
     _MODEL_CACHE[_key] = (processor, model)
     logger.info(f"[profondeur] Chargé (cache) : {repo_id} sur {device}")
     return processor, model, device

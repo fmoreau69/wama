@@ -71,7 +71,9 @@ class LongJobContractTest(SimpleTestCase):
 
     def test_a_model_loaded_in_the_service_reaches_the_worker(self):
         """2026-12-22 : a load in the service does not count in the max duration of the step
-        either — each one reaches the worker once (`loaded`), as the difference of the total."""
+        either — each one reaches the worker once (`loaded`), as the difference of the total;
+        the one made just before the job finishes too (2026-12-23 : the DONE branch returned
+        before reading it)."""
         from wama.common.utils import model_loads
         steps = {10: threading.Event(), 20: threading.Event()}
         clock = [1000.0]
@@ -91,6 +93,7 @@ class LongJobContractTest(SimpleTestCase):
                 load(0.2)                 # sous le plancher : pas un chargement
                 job.progress(20)
                 steps[20].wait(5)
+                load(1.5)                 # juste avant la fin
             return 'fini'
         self._service({'generate': generate})
         loads = []
@@ -101,7 +104,16 @@ class LongJobContractTest(SimpleTestCase):
         with mock.patch.object(model_loads, '_now', lambda: clock[0]):
             self.assertEqual('fini', run_job('flux_service', 'generate', {}, heartbeat=heartbeat,
                                              loaded=loads.append, **FAST))
-        self.assertEqual([3.0, 2.0], loads)
+        self.assertEqual([3.0, 2.0, 1.5], loads)
+
+    def test_the_probes_of_a_job_do_not_relay_its_load_a_second_time(self):
+        """A probe open while the job loads would carry that load in its header: the job relays
+        it already (`Job.load_s`), so the requests of the contract do not (2026-12-23)."""
+        from wama.common.services import service_calls
+        with mock.patch.object(service_calls, 'call_service') as call:
+            service_jobs._request('flux_service', 'GET', '/jobs/1')
+            service_jobs._request('flux_service', 'POST', '/jobs', json={})
+        self.assertEqual([False, False], [c.kwargs['relay_loads'] for c in call.call_args_list])
 
     def test_a_stop_on_the_worker_side_stops_the_running_job(self):
         def generate(payload, job):

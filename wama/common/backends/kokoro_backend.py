@@ -189,12 +189,11 @@ class KokoroBackend(TTSBackend):
     def _get_pipeline(self, lang_code: str):
         # Une langue autre que celle préchargée se charge PENDANT le travail : le garde-temps est
         # suspendu pendant, et la requête qui attend derrière le verrou le compte aussi
-        # (`model_loads`, 2026-12-23). Appelé par `load()`, le bloc ne fait rien de plus.
+        # (`weights_loading`, 2026-12-23). Appelé par `load()`, le bloc ne fait rien de plus.
         if lang_code not in self._pipelines:
-            from wama.common.utils import model_loads
             with self._lock:
                 if lang_code not in self._pipelines:
-                    with model_loads.loading(counted=True):
+                    with self.loading_weights():
                         self._pipelines[lang_code] = local_pipeline(lang_code)
         return self._pipelines[lang_code]
 

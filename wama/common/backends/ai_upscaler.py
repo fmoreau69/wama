@@ -271,11 +271,13 @@ class AIUpscaler(BaseModelBackend):
             from wama.common.utils.onnx_utils import onnx_providers
             providers = onnx_providers(self.device_id)
 
-            # Create inference session
-            self.session = ort.InferenceSession(
-                self.model_path,
-                providers=providers
-            )
+            # Create inference session — à la première image quand le chemin vidéo n'a pas appelé
+            # `load()` : le chargement ne compte pas dans le travail (`weights_loading`, 2026-12-23).
+            with self.loading_weights():
+                self.session = ort.InferenceSession(
+                    self.model_path,
+                    providers=providers
+                )
 
             # Log which provider is actually being used
             actual_providers = self.session.get_providers()
