@@ -732,13 +732,15 @@ class PanelBricksTest(TestCase):
         the page's own gestures (`wama-layout.js`, run without a screen) on the account's layout :
         kept by the common write, valid as it is, the padlock left as it was, and undone by "Par
         défaut". What cannot take place says what it needs and writes nothing."""
+        import re
+
         from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import SURFACES, brick_limits, load_all
         from wama.common.utils.volet import _arranged_slots, is_arranged, layout_home
         from wama.tool_api import TOOL_REGISTRY, arrange_page_brick, get_page_bricks, reset_page_layout
         self.assertIs(TOOL_REGISTRY['arrange_page_brick'], arrange_page_brick)
         load_all()
-        played = 0
+        played, inserted = 0, set()
         for page in ['common', *APP_CATALOG, *SURFACES]:
             home = layout_home(page, self.account)
             free = [s.id for s in _arranged_slots(home, home['layout']())
@@ -752,6 +754,14 @@ class PanelBricksTest(TestCase):
                     done = arrange_page_brick(self.account, page, gesture, brick, **how)
                     self.assertNotIn('error', done, (gesture, brick, how))
                     return ' '.join(done['arrangement'].values())
+                # Between two bricks one under the other, in the centre as in the panel (2026-12-23).
+                for zone, text in get_page_bricks(self.account, page)['arrangement'].items():
+                    row = re.fullmatch(r'rows\(([^()]+)\)', text)
+                    x, y, z = (row.group(1).split(',') + ['', '', ''])[:3] if row else ('', '', '')
+                    if z and {x, y, z} <= set(free):
+                        self.assertIn(f'rows({y},{x},{z}', play('insert', x, target=f'{y},{z}'))
+                        reset_page_layout(self.account, page)
+                        inserted.add(zone)
                 self.assertIn(f'nest(columns({a},{b}))', play('nest', a, target=b, side='left'))
                 self.assertIn(f'nest(columns({b},{a}))', play('shift', a, index=1))
                 self.assertEqual([b], list(home['layout']()['nests']), 'the head is the first')
@@ -778,6 +788,7 @@ class PanelBricksTest(TestCase):
                 reset_page_layout(self.account, page)
                 self.assertFalse(is_arranged(home['layout']()))
         self.assertGreater(played, len(APP_CATALOG))
+        self.assertEqual({'centre', 'panel'}, inserted)
 
     def test_the_assistant_names_a_brick_as_the_page_does_and_sizes_it(self):
         """A gesture is asked by the ids `get_page_bricks` gives, or by a registry key the page shows

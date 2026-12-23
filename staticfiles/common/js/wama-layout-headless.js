@@ -207,20 +207,23 @@
         api.resizePart = function (id, how) {
             return canArrange(keyOf([].concat(id)[0])) && nesting.resize(id, how);
         };
-        /** Insérer le panneau de `id` entre ceux de `left` et `right`, qui se touchent. */
+        /** Insérer le panneau de `id` entre ceux de `left` et `right`, qui se touchent — côte à côte, ou
+         *  l'un sous l'autre, au centre comme dans le volet ; l'un des deux vide, au bout de leur colonne. */
         api.insert = function (id, left, right) {
-            var key = keyOf(id), a = keyOf(left), b = keyOf(right);
-            if (!canArrange(key) || !has.grid || key === a || key === b) return false;
-            var places = placesIn('grid'), mine = placeOf(key);
+            var key = keyOf(id), a = left ? keyOf(left) : '', b = right ? keyOf(right) : '';
+            if (!canArrange(key) || (!a && !b) || key === a || key === b) return false;
+            var zone = (placeOf(a || b) || {}).grid, places = zone ? placesIn(zone) : {}, mine = placeOf(key);
             Object.keys(away).forEach(function (other) { delete places[other]; });
             var seam = Layout.seams(places, key).filter(function (s) { return s.left === a && s.right === b; })[0];
-            var plan = seam && Layout.insertAt(places, seam, { w: Layout.widthIn(mine.w, mine.grid === 'panel', false, COLUMNS) },
-                                               { fixed: fixed });
+            var own = { w: Layout.widthIn(mine.w, mine.grid === 'panel', zone === 'panel', COLUMNS), h: mine.h };
+            var plan = seam && Layout.insertAt(places, seam, own, { fixed: fixed, skip: key });
             if (!plan) return false;
             unpinned(key);
             lift(key);
-            Object.keys(plan.moves).forEach(function (other) { update(other, plan.moves[other]); });
-            land(key, Object.assign({ grid: 'grid' }, plan.place));
+            engines[zone].batchUpdate(true);
+            Layout.putAll(plan.moves, update);
+            land(key, Object.assign({ grid: zone }, plan.place));
+            engines[zone].batchUpdate(false);
             return true;
         };
         /** Épingler le panneau de `id` au bord `edge`, à côté de `beside` ; `edge` vide : dans la page. */

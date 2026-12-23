@@ -158,9 +158,9 @@
    qu'on glisse un panneau, les ZONES DE BORD de la zone centrale s'éclairent (celle qui y placerait,
    plus fort — rétablies le soir même, Fabien : « il faut garder les zones et les afficher comme
    c'était déjà le cas »), un repère montre le panneau où l'on imbriquerait, la moitié où l'on
-   poserait à côté, la place qu'il prendrait entre deux frontières, ou le TRAIT où l'onglet
-   s'insérerait, et une pastille DIT ce que fera le lâcher.
-   Tous dans le cadre : rien ne se dessine sous l'en-tête, le pied ou un volet. */
+   poserait à côté, la place qu'il prendrait entre deux frontières, ou le TRAIT où il s'insérerait
+   — entre deux onglets, entre deux briques l'une sous l'autre —, et une pastille DIT ce que fera le
+   lâcher. Rien ne se dessine sous l'en-tête ni le pied ; le repère d'une brique d'un volet s'y pose. */
 .wama-dock-zone, .wama-dock-hint, .wama-dock-chip { position: absolute; pointer-events: none; display: none; }
 .wama-dock-frame.is-dropping .wama-dock-zone:not(.is-off),
 .wama-dock-frame.is-dropping .wama-dock-hint.is-shown,

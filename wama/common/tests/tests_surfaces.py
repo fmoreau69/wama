@@ -1058,7 +1058,11 @@ class SurfaceLayoutTest(TestCase):
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
-        self.assertIn("onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });", engine)
+        self.assertIn("onGesture(g, 'dragstop', function () {\n                setTimeout(function () {\n"
+                      "                    pins.endDrop();", engine)
+        # A brick HELD in hand waits for the drop to follow its content : updating the node one drags
+        # breaks the end of the gesture in gridstack (2026-12-23) ; played by `centre_layout`.
+        self.assertIn("if (node._moving) { heldRefit = true; return; }", engine)
         self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose,',
                       engine)
         self.assertIn('            moveTo: moveTo,', engine)
@@ -2774,7 +2778,8 @@ class LayoutInterfaceTest(SimpleTestCase):
                 skipped: L.seams(at, 'e'),
             };
         })()''')
-        self.assertEqual([{'left': 'q', 'right': 'e', 'x': 24, 'y': 0, 'h': 3}], out['seams'],
+        self.assertEqual([{'left': 'q', 'right': 'e', 'x': 24, 'y': 0, 'h': 3}],
+                         [seam for seam in out['seams'] if 'h' in seam],
                          'one joined border : the gap between g and h is none')
         self.assertEqual({'place': {'x': 16, 'y': 0, 'w': 16, 'h': 3},
                           'moves': {'q': {'x': 0, 'y': 0, 'w': 16, 'h': 12}, 'e': {'x': 32, 'y': 0, 'w': 16, 'h': 3}}},
@@ -2784,17 +2789,44 @@ class LayoutInterfaceTest(SimpleTestCase):
                          out['uneven']['moves'], 'each gives in proportion to its width')
         self.assertIsNone(out['tight'], 'no room : each keeps one column')
         self.assertIsNone(out['fixed'], 'a fixed neighbour gives nothing')
-        self.assertEqual([], out['skipped'], 'the dragged brick has no border of its own')
+        self.assertEqual([], [seam for seam in out['skipped'] if 'h' in seam],
+                         'the dragged brick has no border of its own')
+        # One UNDER the other too (2026-12-23) : in the panel as in the centre, going before or after a
+        # brick is aimed BETWEEN two — nobody gives anything, what is lower goes down. Every brick is put
+        # back where it was at the start (the engine moved some during the hover).
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout;
+            var at = {a: {x: 0, y: 0, w: 1, h: 4}, b: {x: 0, y: 4, w: 1, h: 6}, c: {x: 0, y: 12, w: 1, h: 2}};
+            var seams = L.seams(at, 'c'), put = [];
+            var find = function (l, r) { return seams.filter(function (s) { return s.left === l && s.right === r; })[0]; };
+            L.putAll({b: {x: 0, y: 7}, c: {x: 0, y: 0}}, function (id, p) { put.push([id, p.y]); });
+            return {seams: seams, put: put,
+                    between: L.insertAt(at, find('a', 'b'), {w: 1, h: 3}, {skip: 'c'}),
+                    first: L.insertAt(at, find('', 'a'), {w: 1, h: 2}, {skip: 'c'}).place,
+                    sides: L.seams({q: {x: 0, y: 0, w: 24, h: 4}, t: {x: 12, y: 4, w: 36, h: 2}}, '')};
+        })()''')
+        self.assertEqual([{'left': 'a', 'right': 'b', 'x': 0, 'y': 4, 'w': 1},
+                          {'left': '', 'right': 'a', 'x': 0, 'y': 0, 'w': 1}], out['seams'],
+                         'the top, and the joint ; the gap above c is none, and c is the dragged one')
+        self.assertEqual({'place': {'x': 0, 'y': 4, 'w': 1, 'h': 3},
+                          'moves': {'a': {'x': 0, 'y': 0}, 'b': {'x': 0, 'y': 7}}}, out['between'])
+        self.assertEqual({'x': 0, 'y': 0, 'w': 1, 'h': 2}, out['first'])
+        self.assertIn({'left': 'q', 'right': 't', 'x': 12, 'y': 4, 'w': 12}, out['sides'], 'the columns they share')
+        self.assertIn({'left': 't', 'right': '', 'x': 12, 'y': 6, 'w': 36}, out['sides'], 'the end of a column')
+        self.assertEqual([['b', 10007], ['c', 10000], ['b', 7], ['c', 0]], out['put'],
+                         'all of them far away first : none pushes one already placed')
         # The drop target is the interface's (taken at the START of the gesture, the engine moving
         # bricks while one hovers) ; the engine gives the borders in pixels and applies the plan.
         common = _js('common/js/wama-layout.js')
         self.assertIn("dropping.seams = (host.seams && host.seams(key, dropping.size)) || [];", common)
         self.assertIn("else if (t.kind === 'seam') host.insert(d.key, t.plan);", common)
-        self.assertIn("var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });", layout)
+        self.assertIn("var plan = Layout.insertAt(places, seam, { w: width, h: own && own.h }, { fixed: fixed, skip: skip });", layout)
         self.assertIn("seams: seamTargets, insert: insertAt,", layout)
-        # A page without a centre grid (the panel alone) has no seam : `onFullGrid` reads the window
-        # there, and the palette of the journal's panel threw on a null `grid` (`check_panel_layout`).
-        self.assertIn("if (!grid || !onFullGrid()) return [];", layout)
+        # In every ZONE of the page, the panel included (Fabien, 2026-12-23) — a page without a centre
+        # grid has its panel alone, whose palette once threw on a null `grid` (`check_panel_layout`).
+        self.assertIn("if (!onFullGrid()) return [];", layout)
+        self.assertIn("zones.forEach(function (g) {\n                var places = {}, zone = g === panel ? 'panel' : 'grid';", layout)
+        self.assertIn("reaches: inPanel,", layout)
         self.assertIn("onGesture(g, 'resizestop', function () { emit('resize'); });", layout)
 
     def test_every_brick_has_a_known_height_kind_and_every_slot_carries_it(self):

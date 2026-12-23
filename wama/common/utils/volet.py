@@ -1012,7 +1012,8 @@ def _slots_of(slots, brick: str) -> list:
 #: Ce qu'un geste refusé (`arrange_brick`) veut dire, par geste : la condition qu'il demande.
 GESTURE_NEEDS = {
     'move': "la brique doit être sur la page et pouvoir se déplacer",
-    'insert': "il faut deux panneaux de la page qui se touchent côte à côte, et la place entre eux",
+    'insert': "il faut deux panneaux qui se touchent, dans l'ordre (le gauche puis le droit, ou celui du "
+              "dessus puis celui du dessous), et la place entre eux",
     'nest': "il faut deux panneaux distincts",
     'unnest': "la brique doit être dans une composition ou dans un groupe d'onglets",
     'shift': "la brique doit être dans une composition, avec une voisine de ce côté",

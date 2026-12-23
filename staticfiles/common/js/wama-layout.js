@@ -559,6 +559,8 @@
      *    side, skip), superpose(target, moving, index, place), nest(own, other, place, brick, side),
      *    moveTo(key, cell), insert(key, plan), keyOf(id)   ce que le GLISSER vise dans la page (plus
      *                            bas) ; `moveTo` et `insert` rendent d'abord à la page un panneau épinglé ;
+     *    reaches(x, y)           ce point est-il dans une zone HORS du cadre — un volet —, là où elle se
+     *                            voit (2026-12-23) : la même grammaire y vaut, sauf épingler — facultatif ;
      *    homeOf(key)             le rectangle d'où part une PART qu'on tire (son onglet, son titre) :
      *                            relâchée là, elle reste — facultatif ;
      *    lets(key, geste), mayPin(key)   ce que le panneau permet (`allows` ; s'épingler) — facultatifs ;
@@ -882,17 +884,21 @@
         function pointIn(r, x, y) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
         /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'tabs' | 'nest' | 'seam' | 'beside'
          *  | 'stay', …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre.
+         *  Dans un VOLET (`host.reaches`), la même grammaire que dans la page (Fabien, 2026-12-23 : « une
+         *  règle universelle dépendant de la largeur de la brique ») ; il n'a pas de bord où épingler.
          *  Dans l'ordre : le bord tout proche, un panneau épinglé, une frontière jointe, un titre, une
          *  brique de la page, la zone d'un bord. */
         function dropTarget(x, y, key) {
             var f = frame.getBoundingClientRect();
-            if (x < f.left || x > f.right || y < f.top || y > f.bottom) return null;
+            var framed = pointIn(f, x, y);
+            if (!framed && !(host.reaches && host.reaches(x, y))) return null;
             // Une PART relâchée là d'où on l'a tirée — son onglet, son titre — reste où elle est
             // (2026-12-22) : un titre à peine bougé ne la sort pas de son panneau.
             if (dropping.home && pointIn(dropping.home, x, y)) {
                 return { kind: 'stay', said: dropping.label || host.labelOf(key) };
             }
-            var dist = { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x };
+            var dist = framed ? { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x }
+                : { top: Infinity, bottom: Infinity, left: Infinity, right: Infinity };
             var near = '';
             Object.keys(dist).forEach(function (edge) {
                 if (offered(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
@@ -931,9 +937,11 @@
             var seam = seamUnder(x, y);
             if (seam) {
                 var sr = seam.rect;
-                return { kind: 'seam', plan: seam.plan,
-                         rect: { left: sr.left - f.left, top: sr.top - f.top, width: sr.width, height: sr.height },
-                         said: 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »' };
+                var said = !seam.left ? 'Insérer avant « ' + host.labelOf(seam.right) + ' »'
+                    : !seam.right ? 'Insérer après « ' + host.labelOf(seam.left) + ' »'
+                    : 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »';
+                return { kind: 'seam', plan: seam.plan, line: !!seam.at.width, said: said,
+                         rect: { left: sr.left - f.left, top: sr.top - f.top, width: sr.width, height: sr.height } };
             }
             if (title) return tabsTarget(title, x, y, f);
             // Une brique de la page : la zone d'un bord du cadre qui la recouvre n'en est qu'un niveau
@@ -1105,22 +1113,36 @@
         }
         // px : de part et d'autre d'une frontière jointe, la bande qui y insère.
         var SEAM_ZONE = 12;
-        /** La frontière jointe de la page sous le pointeur (`dropping.seams`, prises au début du
-         *  geste : `[{left, right, at: {left, top, height}, plan, rect}]`, en px de la fenêtre). */
+        // … au bout d'une colonne, ce qu'elle prend sur la brique : la marge autour d'elle, pas son bord.
+        var SEAM_END = 6;
+        /** La frontière jointe sous le pointeur — la plus proche (`dropping.seams`, prises au début du
+         *  geste : `[{left, right, at: {left, top, height | width}, plan, rect}]`, en px de la fenêtre ;
+         *  `width` : une frontière entre deux briques l'une sous l'autre). Au BOUT d'une colonne, elle ne vaut
+         *  qu'au-delà de la brique : son bord garde ses niveaux d'imbrication (Fabien, 2026-12-22). */
         function seamUnder(x, y) {
-            var list = (dropping && dropping.seams) || [];
-            for (var i = 0; i < list.length; i++) {
-                var at = list[i].at;
-                if (Math.abs(x - at.left) <= SEAM_ZONE && y >= at.top && y <= at.top + at.height) return list[i];
-            }
-            return null;
+            var best = null, least = SEAM_ZONE;
+            ((dropping && dropping.seams) || []).forEach(function (s) {
+                var at = s.at, off = Math.abs(at.width ? y - at.top : x - at.left);
+                var into = !s.left ? y - at.top : !s.right ? at.top - y : 0;
+                if (into > SEAM_END) return;
+                var along = at.width ? x >= at.left && x <= at.left + at.width : y >= at.top && y <= at.top + at.height;
+                if (along && off <= least && !(best && off === least)) { best = s; least = off; }
+            });
+            return best;
+        }
+        /** Le panneau de `el` est-il en train de glisser vers sa place ? */
+        function inMotion(el) {
+            var panel = el && el.closest('[data-panel]');
+            return !!(panel && panel.getAnimations && panel.getAnimations().length);
         }
         /** Le TITRE (l'onglet) d'un panneau sous le pointeur — de la page ou épinglé (2026-10-28 pour
          *  la page ; tout panneau depuis le 2026-12-21). Le titre et non le corps : le moteur écarte
          *  le panneau qu'on survole, son corps se déroberait sous le pointeur. */
         function titleUnder(x, y, key) {
             var live = host.titles(key);
-            for (var i = 0; i < live.length; i++) if (pointIn(live[i].rect, x, y)) return live[i];
+            // Un titre EN CHEMIN n'est pas une cible : le moteur fait glisser les panneaux qu'on survole, et
+            // celui qui passe sous le pointeur prenait la place de la brique visée (2026-12-23).
+            for (var i = 0; i < live.length; i++) if (pointIn(live[i].rect, x, y) && !inMotion(live[i].head)) return live[i];
             // …ou là où le titre ÉTAIT au début du geste (`dropping.titles`) : c'est là que
             // l'utilisateur vise, et le moteur a pu écarter le panneau entre-temps. Le repère se
             // dessine sur le titre RÉEL.
@@ -1142,14 +1164,16 @@
                 dropZones[edge].classList.toggle('is-active', !!t && t.kind === 'edge' && t.edge === edge);
             });
             dropHint.classList.toggle('is-shown', !!(t && t.rect));
-            dropHint.classList.toggle('is-line', !!(t && t.kind === 'tabs'));
-            if (t && t.rect) {
-                dropHint.style.left = t.rect.left + 'px';
-                dropHint.style.top = t.rect.top + 'px';
-                dropHint.style.width = t.rect.width + 'px';
-                dropHint.style.height = t.rect.height + 'px';
-            }
+            dropHint.classList.toggle('is-line', !!(t && (t.kind === 'tabs' || t.line)));
             var f = frame.getBoundingClientRect();
+            if (t && t.rect) {
+                // Une brique plus haute que l'écran : le repère ne passe ni sous l'en-tête ni sous le pied.
+                var from = Math.max(0, Math.min(t.rect.top, f.height)), to = Math.min(f.height, t.rect.top + t.rect.height);
+                dropHint.style.left = t.rect.left + 'px';
+                dropHint.style.top = from + 'px';
+                dropHint.style.width = t.rect.width + 'px';
+                dropHint.style.height = Math.max(0, to - from) + 'px';
+            }
             dropChip.textContent = t ? t.said : dropping.label
                 || (dropping.fromDock ? 'Remettre dans la page' : host.labelOf(dropping.key));
             // En haut à gauche du pointeur — le panneau glissé, saisi par son titre, s'étend vers la
@@ -1269,7 +1293,7 @@
                     if (t.plan) {
                         var moves = {};
                         keys.forEach(function (k, i) { if (now[i] && t.plan.moves[k]) moves[now[i]] = t.plan.moves[k]; });
-                        t.plan = { place: t.plan.place, moves: moves };
+                        t.plan = Object.assign({}, t.plan, { moves: moves });
                     }
                     if ((!aimed || t.other) && host.shownOf(d.key)) settleDrop(d);
                     return true;
@@ -1346,7 +1370,9 @@
                     }
                 });
             });
-            dropping.seams.forEach(function (s) { probe(s.at.left, s.at.top + s.at.height / 2, s.left); });
+            dropping.seams.forEach(function (s) {
+                probe(s.at.left + (s.at.width || 0) / 2, s.at.top + (s.at.height || 0) / 2, s.left || s.right);
+            });
             // Le vide qui borde un panneau — et, dans une colonne, la place avant lui.
             host.panels().forEach(function (other) {
                 if (Docks.edgeOf(layout.docked, other) || !host.shownOf(other)) return;
@@ -2963,7 +2989,9 @@
      *    resizePart(id, {w?, h?, edge?})   retailler une PART dans sa brique composée (2026-12-23), la
      *                                      frontière de deux sœurs : `w` colonnes, `h` rangées ou
      *                                      `'content'` ; `id`, une LISTE : une sous-composition ;
-     *    insert(id, left, right)           insérer entre deux panneaux joints (2026-12-22) ;
+     *    insert(id, left, right)           insérer entre deux panneaux joints (2026-12-22) — côte à côte,
+     *                                      ou l'un sous l'autre (`left` au-dessus, 2026-12-23) ; l'un des
+     *                                      deux vide : tout en haut, ou tout en bas, de leur colonne ;
      *    nest(id, into, side?) / unnest(id) imbriquer (du côté `side` de la brique `into`, dessous
      *                                      sinon — dans un groupe d'onglets, en l'onglet de `into`) ;
      *                                      `into`, une LISTE de briques : la brique MÈRE qu'elles
@@ -3387,10 +3415,13 @@
     // « lâcher sur une frontière jointe insère entre les deux »). gridstack, au lâcher, pousse les
     // briques vers le BAS, jamais de côté (mesuré, 2026-12-14) : la règle est ici, pure ; le moteur
     // l'applique au lâcher.
-    /** Les frontières VERTICALES jointes de `places` (`{id: {x, y, w, h}}`, une même zone) : deux
-     *  briques bout à bout dans la largeur qui se recouvrent en hauteur — `[{left, right, x, y, h}]`,
-     *  `x` la colonne de la frontière, `y`/`h` la hauteur qu'elles partagent. `skip` : une brique qui
-     *  n'y compte pas (celle qu'on glisse). Pure. */
+    /** Les frontières jointes de `places` (`{id: {x, y, w, h}}`, une même zone). Deux briques bout à
+     *  bout dans la largeur qui se recouvrent en hauteur : `{left, right, x, y, h}`, `x` la colonne de la
+     *  frontière, `y`/`h` la hauteur qu'elles partagent. L'une SOUS l'autre (2026-12-23 — le corps d'une
+     *  brique IMBRIQUE, passer avant ou après elle se vise donc entre deux) : `{left, right, x, y, w}`,
+     *  `left` celle du dessus, `x`/`w` les colonnes qu'elles partagent ; `left` vide, tout en haut de la
+     *  zone ; `right` vide, sous la dernière d'une colonne. `skip` : une brique qui n'y compte pas (celle
+     *  qu'on glisse). Pure. */
     function seams(places, skip) {
         var ids = Object.keys(places).filter(function (id) { return id !== String(skip) && places[id]; });
         var out = [];
@@ -3402,6 +3433,19 @@
                 out.push({ left: a, right: b, x: B.x, y: top, h: bottom - top });
             });
         });
+        ids.forEach(function (a) {
+            var A = places[a], under = 0;
+            Object.keys(places).forEach(function (b) {
+                var B = places[b];
+                if (a === b || !B || B.y < A.y + A.h || B.x >= A.x + A.w || A.x >= B.x + B.w) return;
+                under += 1;
+                if (b === String(skip) || !joinedBy(A, B, 's')) return;
+                var x = Math.max(A.x, B.x);
+                out.push({ left: a, right: b, x: x, y: B.y, w: Math.min(A.x + A.w, B.x + B.w) - x });
+            });
+            if (!A.y) out.push({ left: '', right: a, x: A.x, y: 0, w: A.w });
+            if (!under) out.push({ left: a, right: '', x: A.x, y: A.y + A.h, w: A.w });
+        });
         return out;
     }
     /** La brique de place `own` lâchée sur la frontière `seam` (`seams`) : elle prend la place
@@ -3409,9 +3453,20 @@
      *  de la leur (la grille en garde la finesse : trois briques égales au plus large) ; chacune la
      *  donne au prorata de sa largeur et garde au moins `opts.min` (1) colonne. Une brique que
      *  `opts.fixed(id)` dit fixe ne cède rien : l'insertion n'a pas lieu (null), comme lorsque la
-     *  place manque. Rend `{place, moves: {voisine: place}}`. Pure. */
+     *  place manque. Rend `{place, moves: {voisine: place}}`.
+     *  Entre deux briques l'une SOUS l'autre, personne ne cède rien : elle garde sa hauteur, prend les
+     *  colonnes qu'elles partagent, et ce qui est plus bas descend d'autant (la grille le remonte
+     *  ailleurs). Chacune y retrouve sa place du début : le moteur les a bougées pendant le survol. Pure. */
     function insertAt(places, seam, own, opts) {
         opts = opts || {};
+        if (seam.w) {
+            var h = Math.max(1, (own && own.h) || 1), shifted = {};
+            Object.keys(places).forEach(function (id) {
+                if (id === String(opts.skip) || !places[id]) return;
+                shifted[id] = { x: places[id].x, y: places[id].y + (places[id].y >= seam.y ? h : 0) };
+            });
+            return { place: { x: seam.x, y: seam.y, w: seam.w, h: h }, moves: shifted };
+        }
         var min = opts.min || 1, fixed = opts.fixed || function () { return false; };
         var L = places[seam.left], R = places[seam.right];
         if (!L || !R || fixed(seam.left) || fixed(seam.right)) return null;
@@ -3424,6 +3479,17 @@
         moves[seam.left] = { x: L.x, y: L.y, w: L.w - fromL, h: L.h };
         moves[seam.right] = { x: R.x + fromR, y: R.y, w: R.w - fromR, h: R.h };
         return { place: { x: L.x + L.w - fromL, y: seam.y, w: n, h: seam.h }, moves: moves };
+    }
+    /** Pose les `places` (`{id: place}`, sans recouvrement entre elles) d'un bloc, par `put(id, place)` :
+     *  d'abord toutes au loin, puis chacune à la sienne — sinon la première posée en écarterait une autre,
+     *  qui en écarterait une troisième, déjà à sa place. À jouer dans un `batchUpdate`. */
+    function putAll(places, put) {
+        var FAR = 10000;
+        [FAR, 0].forEach(function (off) {
+            Object.keys(places).forEach(function (id) {
+                put(id, Object.assign({}, places[id], { y: places[id].y + off }));
+            });
+        });
     }
     /** Les gestes nommés du moteur passent par la règle : un geste qu'une brique refuse n'a pas
      *  lieu (faux), quel que soit le moteur. Le moteur dit ce que chaque brique refuse par sa
@@ -3457,7 +3523,7 @@
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
-        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf, collapsedOf: collapsedOf,
+        follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, putAll: putAll, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf, collapsedOf: collapsedOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,

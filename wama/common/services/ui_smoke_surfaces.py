@@ -24,7 +24,8 @@ from __future__ import annotations
 
 import json
 import re
-from contextlib import ExitStack
+import time
+from contextlib import ExitStack, contextmanager
 
 from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _drop_new_sessions, _garde_de_montage,
                        _in_plain_thread, _session_keys, _test_account_id, _test_session_key,
@@ -2872,6 +2873,41 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
 
 
+@contextmanager
+def _undisposed(uid, keys):
+    """Les pages `keys` (clés de disposition) comme JAMAIS disposées par le compte de test, le temps d'un
+    scénario ; en sortie, sa disposition, son domaine retenu et ses sessions rendus tels quels. Rend
+    `stored(key)`, ce que le serveur garde."""
+    from wama.common.services.navigation import PAGE_DOMAIN_SETTING
+    from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
+                                                 save_user_app_settings)
+    from wama.common.utils.volet import LAYOUT_SETTING
+
+    def read(key, name):
+        from django.contrib.auth import get_user_model
+        return get_user_app_setting(get_user_model().objects.get(pk=uid), key, name)
+
+    def write(key, name, value):
+        from django.contrib.auth import get_user_model
+        account = get_user_model().objects.get(pk=uid)
+        if value is None:
+            clear_user_app_settings(account, key, [name])
+        else:
+            save_user_app_settings(account, key, {name: value})
+
+    before = {(key, name): _in_plain_thread(read, key, name)
+              for key in keys for name in (LAYOUT_SETTING, PAGE_DOMAIN_SETTING)}
+    sessions_before = _session_keys()
+    try:
+        for key in keys:
+            _in_plain_thread(write, key, LAYOUT_SETTING, None)
+        yield lambda key: _in_plain_thread(read, key, LAYOUT_SETTING)
+    finally:
+        for (key, name), value in before.items():
+            _in_plain_thread(write, key, name, value)
+        _drop_new_sessions(sessions_before)
+
+
 def check_panel_layout(page_hook=None):
     """Le VOLET d'une page en briques (2026-10-28, `WAMA_VOLETS §3-ter` étape ②) — (ok, détail).
 
@@ -2892,37 +2928,17 @@ def check_panel_layout(page_hook=None):
     from playwright.sync_api import sync_playwright
 
     from wama.common.services.nightly_tests import SkipScenario
-    from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
-                                                 save_user_app_settings)
-    from wama.common.utils.volet import LAYOUT_SETTING
 
     token, uid = _test_session_key(), _test_account_id()
     if not (token and uid):
         raise SkipScenario("aucun compte de test disponible")
     key = 'common'                       # la clé de page du journal (`volet.page_key`)
-
-    def account():
-        from django.contrib.auth import get_user_model
-        return get_user_model().objects.get(pk=uid)
-
-    def stored():
-        return get_user_app_setting(account(), key, LAYOUT_SETTING)
-
-    def restore(value):
-        if value is None:
-            clear_user_app_settings(account(), key, [LAYOUT_SETTING])
-        else:
-            save_user_app_settings(account(), key, {LAYOUT_SETTING: value})
-
-    before = _in_plain_thread(stored)
     verdicts = []
 
     def verdict(ok, text):
         verdicts.append((bool(ok), text))
 
-    sessions_before = _session_keys()
-    try:
-        _in_plain_thread(restore, None)          # le passage part du volet jamais disposé
+    with _undisposed(uid, [key]) as kept:
         url = BASE_URL.rstrip('/') + reverse('common:journal')
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -2935,12 +2951,9 @@ def check_panel_layout(page_hook=None):
                 page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
                 if page_hook:
                     page_hook(page)
-                _panel_gestures(page, url, stored, verdict, errors)
+                _panel_gestures(page, url, lambda: kept(key), verdict, errors)
             finally:
                 browser.close()
-    finally:
-        _in_plain_thread(restore, before)
-        _drop_new_sessions(sessions_before)
     failed = [text for ok, text in verdicts if not ok]
     detail = f"volet du journal : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
@@ -3468,12 +3481,9 @@ def check_centre_layout(page_hook=None):
     `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
     from playwright.sync_api import sync_playwright
 
-    from wama.common.services.navigation import PAGE_DOMAIN_SETTING, domain_links
+    from wama.common.services.navigation import domain_links
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.utils.app_modes import has_domain_tabs
-    from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
-                                                 save_user_app_settings)
-    from wama.common.utils.volet import LAYOUT_SETTING
 
     from .ui_smoke import discoverable_apps
 
@@ -3492,39 +3502,16 @@ def check_centre_layout(page_hook=None):
         from django.contrib.auth import get_user_model
         return get_user_model().objects.get(pk=uid)
 
-    def stored(key):
-        return get_user_app_setting(account(), key, LAYOUT_SETTING)
-
-    def restore(key, value):
-        if value is None:
-            clear_user_app_settings(account(), key, [LAYOUT_SETTING])
-        else:
-            save_user_app_settings(account(), key, {LAYOUT_SETTING: value})
-
-    def domain_kept(key):
-        return get_user_app_setting(account(), key, PAGE_DOMAIN_SETTING)
-
-    def restore_domain(key, value):
-        if value is None:
-            clear_user_app_settings(account(), key, [PAGE_DOMAIN_SETTING])
-        else:
-            save_user_app_settings(account(), key, {PAGE_DOMAIN_SETTING: value})
-
     def arrange(key, *gesture, **how):
         from wama.common.utils.volet import arrange_brick
         return arrange_brick(account(), key, *gesture, **how)
 
-    before = {label: _in_plain_thread(stored, label) for label, _ in apps}
-    domain_before = {label: _in_plain_thread(domain_kept, label) for label, _ in apps}
     verdicts, done = [], {}
 
     def verdict(ok, text):
         verdicts.append((bool(ok), text))
 
-    sessions_before = _session_keys()
-    try:
-        for label, _ in apps:
-            _in_plain_thread(restore, label, None)     # chaque page part jamais disposée
+    with _undisposed(uid, [label for label, _ in apps]) as kept:
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
@@ -3547,7 +3534,7 @@ def check_centre_layout(page_hook=None):
                         continue                         # pas la file commune : l'app suivante
                     done[kind] = label
                     _centre_gestures(page, url, label, links[label] if kind == 'tabs' else [],
-                                     lambda key=label: _in_plain_thread(stored, key), verdict)
+                                     lambda key=label: kept(key), verdict)
                     _assistant_gesture(page, url, label, verdict,
                                        lambda *a, key=label, **how: _in_plain_thread(lambda: arrange(key, *a, **how)))
                     if len(done) == 2:
@@ -3556,11 +3543,6 @@ def check_centre_layout(page_hook=None):
                 verdict(not shown, f"aucune erreur JS ({shown[:3]})")
             finally:
                 browser.close()
-    finally:
-        for label, _ in apps:
-            _in_plain_thread(restore, label, before[label])
-            _in_plain_thread(restore_domain, label, domain_before[label])
-        _drop_new_sessions(sessions_before)
     verdict(len(done) == 2, f"une app d'un domaine et une app à plusieurs domaines parcourues ({done})")
     failed = [text for ok, text in verdicts if not ok]
     detail = f"centre des pages d'apps ({', '.join(done.values())}) : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
@@ -4016,6 +3998,103 @@ def _insert_gesture(page, app, queue, entry, verdict):
             f"{app} : la barre lâchée sur la frontière jointe s'insère entre la file et la card ({got})")
 
 
+def _half_gesture(page, app, queue, entry, verdict):
+    """CÔTE À CÔTE SELON LA LARGEUR (Fabien, 2026-12-23 : « une règle universelle dépendant de la largeur
+    de la brique me semble suffire ») : visée à son bord droit, la barre se partage si sa MOITIÉ porte
+    encore un titre ; trop étroite (une centaine de px, une voisine collée à droite), elle ne l'offre
+    plus. Rien n'est nommé : la même règle au centre, dans un volet, dans une composition."""
+    toolbar = queue.replace('queue', 'toolbar', 1)
+    said = []
+    for wide in (24, 6):
+        for key, x, y, w in ((queue, 0, 24, 48), (entry, wide, 0, 48 - wide), (toolbar, 0, 0, wide)):
+            page.evaluate(_CENTRE_MOVE_JS, [key, {'x': x, 'y': y, 'w': w, 'h': 12}])
+        page.evaluate(_AT_REST_JS)
+        half = page.evaluate(_AIM_JS, [toolbar, 'half'])
+        said.append((page.evaluate('w => window.WamaLayout.narrows(w)', half),
+                     _page_drag(page, queue, toolbar, 'right')['chip']))
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        page.evaluate(_AT_REST_JS)
+    verdict([narrow for narrow, _chip in said] == [False, True] and 'à droite' in said[0][1]
+            and said[1][1] and 'à droite' not in said[1][1],
+            f"{app} : côte à côte si la moitié de la largeur porte un titre, sinon non ({said})")
+
+
+def _transit_gesture(page, app, verdict):
+    """UN TITRE QUI PASSE n'est pas une cible (2026-12-23) : tirer la première brique du volet fait remonter
+    les suivantes, et un titre en chemin sous le pointeur prenait la place de la brique visée — un geste
+    sur vingt, au hasard du moment. L'animation RALENTIE, le pointeur va chercher le titre de la
+    troisième pendant qu'il traverse le corps de la deuxième : c'est elle, la deuxième, qui est visée."""
+    look = page.evaluate(_PAGE_LAYOUT_JS)
+    hand = [k for k in look['panel'] if k in look['hand']][:3]
+    if len(hand) < 3:
+        verdict(False, f"{app} : moins de trois briques à prendre dans le volet ({hand})")
+        return
+    # Pas la brique tenue en main : gridstack la garde sans transition.
+    slow = page.add_style_tag(content='.grid-stack > .grid-stack-item:not(.ui-draggable-dragging) '
+                                      '{ transition: all 9s linear !important; }')
+    box = "id => { const r = window.WamaLayout.page().elementOf(id).querySelector('%s').getBoundingClientRect();" \
+          " return [r.top, r.bottom]; }"
+    head, body = (box % part for part in ('.wama-brick-head', '.wama-brick-body'))
+    x0, y0 = page.evaluate(_AIM_JS, [hand[0], 'hold'])
+    x1, y1 = page.evaluate(_AIM_JS, [hand[1], 'inside'])
+    top, bottom = page.evaluate(body, hand[1])
+    page.mouse.move(x0, y0)
+    page.mouse.down()
+    for step in range(1, 5):
+        page.mouse.move(x0 + (x1 - x0) * step / 4, y0 + (y1 - y0) * step / 4)
+    said, until = [], time.monotonic() + 10
+    while time.monotonic() < until and len(said) < 25:
+        at = sum(page.evaluate(head, hand[2])) / 2
+        if at < top + 20:
+            break
+        if at < bottom - 20:                # hors des bords de la deuxième : ils imbriquent d'un côté
+            page.mouse.move(x1, at)
+            said.append(page.evaluate(_DROP_SHOWN_JS)['chip'])
+        page.wait_for_timeout(40)
+    page.mouse.move(x0, y0)
+    page.mouse.up()
+    slow.evaluate('el => el.remove()')
+    page.evaluate(_AT_REST_JS)
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    verdict(said and all(s.startswith('Imbriquer') for s in said),
+            f"{app} : le titre de « {hand[2]} » en chemin sous le pointeur ({len(said)} relevés), la brique visée "
+            f"reste « {hand[1]} » ({sorted(set(said))})")
+
+
+def _growing_gesture(page, app, verdict):
+    """UNE BRIQUE QUI GRANDIT PENDANT QU'ON LA TIENT (2026-12-23) : l'Assistant reçoit sa réponse, sa
+    hauteur suit — et gridstack cassait à la fin du geste, la brique mise à jour sous la main. Elle
+    attend le lâcher, puis prend la hauteur de son contenu."""
+    look = page.evaluate(_PAGE_LAYOUT_JS)
+    a = next((k for k in look['centre'] if k.startswith('entry_card') and k in look['hand']), '')
+    if not a:
+        verdict(False, f"{app} : pas de card d'entrée à tenir ({look['hand']})")
+        return
+    grow = """([id, px]) => { const b = window.WamaLayout.page().elementOf(id).querySelector('.wama-centre-body');
+        if (px) { const d = document.createElement('div'); d.className = 'zz-grown'; d.style.height = px + 'px'; b.append(d); }
+        else document.querySelectorAll('.zz-grown').forEach(d => d.remove()); }"""
+    tall = "id => window.WamaLayout.page().elementOf(id).offsetHeight"
+    was = page.evaluate(tall, a)
+    x, y = page.evaluate(_AIM_JS, [a, 'hold'])
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 4, y + 8, steps=4)
+    page.evaluate(grow, [a, 120])
+    page.wait_for_timeout(300)
+    held = page.evaluate(tall, a)
+    page.mouse.move(x, y, steps=3)
+    page.mouse.up()
+    page.evaluate(_AT_REST_JS)
+    now = page.evaluate(tall, a)
+    page.evaluate(grow, [a, 0])
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    verdict(abs(held - was) <= 2 and 110 <= now - was <= 145 and not page.evaluate("() => !!document.querySelector('.is-dropping')"),
+            f"{app} : « {a} » grandit de 120 px pendant qu'on la tient : elle attend le lâcher, puis suit "
+            f"({was} → tenue {held} → {now} px)")
+
+
 #: La brique `id` du centre : réduite en bande ou non, la hauteur de son titre et de son corps
 #: montrés, et ce qu'en dit la liste de la disposition (`bricks()`).
 _BAND_STATE_JS = """(id) => {
@@ -4180,7 +4259,9 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
             _insert_gesture(page, app, queue, entry, verdict)
             page.click('.wama-layout-banner [data-page-layout="reset"]')
             page.wait_for_timeout(900)
-            _across_gesture(page, app, entry, verdict)
+            _half_gesture(page, app, queue, entry, verdict)
+        _transit_gesture(page, app, verdict)
+        _growing_gesture(page, app, verdict)
         _band_gesture(page, app, queue, lock, verdict)
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         page.wait_for_timeout(900)
@@ -4195,51 +4276,205 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
 
 
-def _across_gesture(page, app, entry, verdict):
-    """Du VOLET vers le centre, les mêmes gestes (2026-12-23) : une brique du volet lâchée sur le bord
-    gauche de la card d'entrée s'y imbrique à gauche, sur son titre elle s'y met en onglet. gridstack seul
-    la pose à la case la plus proche, sans lire la cible. Dans l'autre sens, elle prend sa place dans la
-    colonne : le volet n'a pas de cible à lui (`WAMA_VOLETS §3-ter`, à trancher)."""
-    def drag(source, target, on_title):
-        # La brique, puis sa CIBLE à l'écran : amener la première défilait parfois la page, et le titre
-        # visé passait sous l'en-tête — où l'on épingle (2026-12-23).
-        for one in (source, target):
-            page.evaluate("""id => window.WamaLayout.page().elementOf(id).querySelector('.wama-brick-head')
-                             .scrollIntoView({block: 'center'})""", one)
-        page.wait_for_timeout(200)
-        a, b = (page.evaluate("""([id, head]) => {
-            const el = window.WamaLayout.page().elementOf(id), r = (head ? el.querySelector('.wama-brick-head') : el)
-                .getBoundingClientRect();
-            return {x: r.left, y: r.top, w: r.width, h: r.height}; }""", [one, head])
-            for one, head in ((source, True), (target, on_title)))
-        x0, y0 = a['x'] + 40, a['y'] + a['h'] / 2
-        x1, y1 = b['x'] + b['w'] * (0.4 if on_title else 0.15), b['y'] + b['h'] / 2
-        if not all(60 < y < page.viewport_size['height'] - 45 for y in (y0, y1)):
-            raise AssertionError(f"{source} → {target} : hors de l'écran ({y0}, {y1})")
-        page.mouse.move(x0, y0)
-        page.mouse.down()
-        for step in range(1, 16):
-            page.mouse.move(x0 + (x1 - x0) * step / 15, y0 + (y1 - y0) * step / 15)
-            page.wait_for_timeout(30)
-        page.mouse.up()
-        page.wait_for_timeout(700)
-        out = page.evaluate("""() => { const L = window.WamaLayout, d = L.page().describe();
-            return {centre: L.show(d.zones.centre), panel: L.show(d.zones.panel),
-                    dropping: !!document.querySelector('.is-dropping')}; }""")
-        page.click('.wama-layout-banner [data-page-layout="reset"]')
-        page.wait_for_timeout(900)
-        return out
+#: Ce que montre la page disposée : les panneaux de chaque zone dans l'ordre de lecture, ceux qu'une main
+#: peut prendre (un titre montré, une brique qui se déplace), la disposition DITE, les panneaux qui se
+#: recouvrent, un glisser resté ouvert.
+_PAGE_LAYOUT_JS = """() => {
+    const L = window.WamaLayout, lay = L.page(), at = lay.places(), d = lay.describe();
+    const fixed = lay.bricks().filter(b => !b.movable).map(b => b.id);
+    const order = zone => Object.keys(at).filter(k => at[k].zone === zone).sort((a, b) => at[a].y - at[b].y || at[a].x - at[b].x);
+    const held = id => { const h = lay.elementOf(id) && lay.elementOf(id).querySelector('.wama-brick-title');
+                         return !!(h && h.offsetHeight) && !fixed.includes(id); };
+    const over = [...document.querySelectorAll('.grid-stack')].flatMap(g => {
+        const r = [...g.querySelectorAll(':scope > .grid-stack-item[data-panel]')].filter(e => e.offsetHeight)
+            .map(e => [e.dataset.panel, e.getBoundingClientRect()]);
+        return r.flatMap(([a, p], i) => r.slice(i + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1
+            && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([b]) => a + '/' + b)); });
+    return {centre: order('grid'), panel: order('panel'), hand: order('grid').concat(order('panel')).filter(held),
+            said: {centre: L.show(d.zones.centre), panel: L.show(d.zones.panel)}, over,
+            bricks: L.bricksOf(d.zones.centre).concat(L.bricksOf(d.zones.panel)).sort(),
+            dropping: !!document.querySelector('.is-dropping')}; }"""
 
-    toolbar = entry.replace('entry_card', 'toolbar', 1)
-    nested = drag('settings', entry, False)
-    verdict(f'nest(columns(settings,{entry}))' in nested['centre'] and not nested['dropping'],
-            f"{app} : une brique du volet lâchée sur le bord d'une brique du centre s'y imbrique ({nested})")
-    tabbed = drag('settings', entry, True)
-    verdict(re.search(rf'tabs\((settings,{entry}|{entry},settings)\)', tabbed['centre']) and not tabbed['dropping'],
-            f"{app} : une brique du volet lâchée sur un titre du centre s'y met en onglet ({tabbed})")
-    back = drag(toolbar, 'settings', True)
-    verdict(toolbar in back['panel'] and toolbar not in back['centre'] and not back['dropping'],
-            f"{app} : une brique du centre lâchée dans le volet y prend place, le geste fini ({back})")
+#: Où viser le panneau `id` : son titre, son corps, la bande de son bord droit (en deçà de la zone qui
+#: ÉPINGLE à la fenêtre, plus extérieure), la frontière au-dessus (avant son titre, qui superpose) ou
+#: au-dessous.
+_AIM_JS = """([id, where]) => {
+    const el = window.WamaLayout.page().elementOf(id), box = e => e.getBoundingClientRect();
+    const item = box(el), head = box(el.querySelector('.wama-brick-head')), body = box(el.querySelector('.wama-brick-body'));
+    const x = item.left + item.width * 0.45, y = body.top + body.height / 2;
+    return {hold: [head.left + 40, head.top + head.height / 2], title: [head.left + head.width * 0.4, head.top + head.height / 2],
+            inside: [x, y], right: [item.right - item.width * 0.15, y], before: [x, item.top - 4], after: [x, item.bottom],
+            half: body.width / 2}[where]; }"""
+
+
+#: La page POSÉE : plus aucun panneau ne bouge sur trois relevés de suite (la grille GLISSE vers la place
+#: rendue, 0,3 s ; davantage sur une machine chargée). Un recouvrement vu ensuite est un défaut, pas une
+#: image de l'animation. Rend faux si elle bouge encore après 5 s.
+_AT_REST_JS = """async () => {
+    const shot = () => [...document.querySelectorAll('.grid-stack > .grid-stack-item[data-panel]')].map(e => {
+        const r = e.getBoundingClientRect(); return [e.dataset.panel, r.left, r.top, r.width, r.height].join(); }).join('|');
+    let last = '', same = 0;
+    for (let i = 0; i < 50 && same < 3; i++) {
+        await new Promise(done => setTimeout(done, 100));
+        const now = shot(); same = now === last ? same + 1 : 0; last = now;
+    }
+    return same >= 3; }"""
+
+
+def _page_drag(page, source, target, where):
+    """Glisse le panneau `source`, par son titre, là où `_AIM_JS` dit `where` sur `target` ; rend ce que la
+    page montrait avant le lâcher (`_DROP_SHOWN_JS`)."""
+    page.evaluate("id => window.WamaLayout.page().elementOf(id).scrollIntoView({block: 'nearest'})", target)
+    page.evaluate(_AT_REST_JS)
+    x0, y0 = page.evaluate(_AIM_JS, [source, 'hold'])
+    x1, y1 = page.evaluate(_AIM_JS, [target, where])
+    height = page.viewport_size['height']
+    if not all(45 < y < height - 40 for y in (y0, y1)):
+        raise AssertionError(f"{source} → {target} ({where}) : hors de l'écran ({y0:.0f}, {y1:.0f})")
+    page.mouse.move(x0, y0)
+    page.mouse.down()
+    for step in range(1, 7):
+        page.mouse.move(x0 + (x1 - x0) * step / 6, y0 + (y1 - y0) * step / 6)
+    page.wait_for_timeout(120)
+    shown = page.evaluate(_DROP_SHOWN_JS)
+    page.mouse.up()
+    page.evaluate(_AT_REST_JS)
+    return shown
+
+
+def _page_layout_gestures(page, verdict):
+    """LES MÊMES GESTES PARTOUT (décision de Fabien du 2026-12-23) : au centre comme dans le volet, le
+    premier panneau d'une zone lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
+    (si la moitié de sa LARGEUR porte encore une brique : la seule règle, aucune zone nommée), sur son
+    titre ; puis d'une zone à l'autre, dans les deux sens ; au clavier dans le volet ; puis replié et
+    rouvert. Chaque geste est annoncé avant le lâcher, ne perd aucune brique, n'en recouvre aucune, et
+    « Par défaut » rend la page. Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
+    jamais tu."""
+    look = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
+    first, unplayed = look(), []
+
+    def play(source, target, where, chip, zone, expected):
+        shown = _page_drag(page, source, target, where)
+        now = look()
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        still = page.evaluate(_AT_REST_JS)
+        back = look()
+        said = now['said'][zone]
+        verdict(chip in shown['chip'] and expected(now) and not now['over'] and not now['dropping']
+                and now['bricks'] == first['bricks'],
+                f"{source} → {target} ({where}) : « {shown['chip']} » → {said}"
+                + (f" ; recouvrements {now['over']}" if now['over'] else '')
+                + (f" ; briques {now['bricks']}" if now['bricks'] != first['bricks'] else ''))
+        if not still or (back['centre'], back['panel']) != (first['centre'], first['panel']):
+            verdict(False, f"« Par défaut » après {source} → {target} ({where}) ne rend pas la page : {back['said']}")
+
+    hands = {zone: [k for k in first[zone] if k in first['hand']] for zone in ('centre', 'panel')}
+    for zone, hand in hands.items():
+        if len(hand) < 2:
+            unplayed.append(f"{zone} : {len(hand)} brique à prendre")
+            continue
+        a, b = hand[:2]
+        order = [k for k in first[zone] if k != a]
+        order.insert(order.index(b) + 1, a)
+        play(a, b, 'after', 'Insérer', zone, lambda now: now[zone] == order)
+        nested = lambda way, now: f'nest({way}({b},{a}))' in now['said'][zone]               # noqa: E731
+        play(a, b, 'inside', 'Imbriquer', zone, lambda now: nested('rows', now))
+        half = page.evaluate(_AIM_JS, [b, 'half'])
+        way = 'rows' if page.evaluate('w => window.WamaLayout.narrows(w)', half) else 'columns'
+        play(a, b, 'right', 'Imbriquer', zone, lambda now: nested(way, now))
+        play(a, b, 'title', 'Superposer', zone,
+             lambda now: re.search(rf'tabs\((?:{a},{b}|{b},{a})\)', now['said'][zone]))
+    if hands['centre'] and hands['panel']:
+        a, b = hands['centre'][0], hands['panel'][0]
+        play(b, a, 'title', 'Superposer', 'centre',
+             lambda now: b not in now['panel'] and re.search(rf'tabs\((?:{a},{b}|{b},{a})\)', now['said']['centre']))
+        play(a, b, 'before', 'Insérer', 'panel', lambda now: now['panel'][:2] == [a, b] and a not in now['centre'])
+    else:
+        unplayed.append("d'une zone à l'autre")
+    if len(hands['panel']) > 1:
+        # AU CLAVIER, les mêmes places : « Placer », puis les flèches jusqu'au-dessus de la première.
+        a, b = hands['panel'][:2]
+        page.focus(f'.wama-brick-section[data-slot="{b}"] > .wama-brick-head .wama-brick-place')
+        page.keyboard.press('Enter')
+        page.wait_for_timeout(120)
+        said = ''
+        for _ in range(12):
+            page.keyboard.press('ArrowUp')
+            said = page.evaluate(_DROP_SHOWN_JS)['chip']
+            if said.startswith('Insérer avant'):
+                break
+        page.keyboard.press('Enter')
+        page.evaluate(_AT_REST_JS)
+        now = look()
+        verdict(said.startswith('Insérer avant') and now['panel'].index(b) < now['panel'].index(a) and not now['over'],
+                f"au clavier, « {b} » passe avant « {a} » dans le volet (« {said} » → {now['said']['panel']})")
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        page.evaluate(_AT_REST_JS)
+    for a in [hand[0] for hand in hands.values() if hand]:
+        was = page.evaluate(_COLLAPSE_JS, a)
+        fold = page.locator(f'.wama-brick-section[data-slot="{a}"] > .wama-brick-head > .wama-brick-fold')
+        fold.click()
+        page.evaluate(_AT_REST_JS)
+        shut = page.evaluate(_COLLAPSE_JS, a)
+        fold.click()
+        page.evaluate(_AT_REST_JS)
+        back = page.evaluate(_COLLAPSE_JS, a)
+        verdict(shut['body'] == 0 and shut['panel'] <= shut['head'] + 24 and back['body'] > 0
+                and abs(back['panel'] - was['panel']) <= 13,
+                f"« {a} » repliée à son titre, puis rouverte à sa hauteur ({was} → {shut} → {back})")
+    faults = page.evaluate(_SAFE_AREA_JS)
+    verdict(not faults, f"rien d'épinglé hors de la zone sûre ({faults})")
+    return unplayed
+
+
+def check_page_layout(app: str, url_path: str, page_hook=None):
+    """Les gestes d'agencement sur UNE page d'app (2026-12-23) — (ok, détail). Un scénario par page que
+    découvrent les URL (`ui_smoke.discoverable_pages`) : une app neuve y entre d'elle-même ; une page sans
+    cadenas n'est pas encore en briques, le scénario se SAUTE en le disant. Ce que la disposition GARDE
+    (au rechargement, figée) se vérifie une fois, sur `check_centre_layout` et `check_panel_layout`. La
+    disposition gardée du compte de test est rendue en sortie."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    token, uid = _test_session_key(app), _test_account_id(app)
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    verdicts, errors, unplayed = [], [], []
+
+    def verdict(ok, text):
+        verdicts.append((bool(ok), text))
+
+    url = BASE_URL.rstrip('/') + url_path
+    with _undisposed(uid, [app]), sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            # Assez haute pour que la page et son volet tiennent sans défiler : les gestes se VOIENT.
+            context = browser.new_context(viewport={'width': 1500, 'height': 2600})
+            context.add_cookies(_cookie(token))
+            page = context.new_page()
+            page.set_default_timeout(10000)
+            page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+            if page_hook:
+                page_hook(page)
+            page.goto(url, wait_until='load', timeout=45000)
+            page.wait_for_timeout(800)
+            if not page.is_visible('#wamaLayoutToggle'):
+                raise SkipScenario(f"{app} : page sans disposition — pas encore portée en briques")
+            page.click('#wamaLayoutToggle')
+            page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+            page.evaluate(_AT_REST_JS)
+            try:
+                unplayed = _page_layout_gestures(page, verdict)
+            except Exception as error:
+                verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
+        finally:
+            browser.close()
+    shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
+    verdict(not shown, f"aucune erreur JS ({shown[:3]})")
+    failed = [text for ok, text in verdicts if not ok]
+    return (not failed), (f"{app} : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
+                          + (f" ; non joués : {', '.join(unplayed)}" if unplayed else '')
+                          + (f" — ÉCHECS : {failed}" if failed else ''))
 
 
 def _assistant_gesture(page, url, app, verdict, arrange):
@@ -5336,6 +5571,16 @@ def register_surface_scenarios():
         run=lambda ctx: check_centre_layout(),
         timeout_s=300, vram_gb=0.0,
     )
+    from .ui_smoke import discoverable_pages
+    for label, path, key in discoverable_pages():
+        register(
+            id=f'{key}.layout', app=label, stage='ui',
+            description=(f"Agencement de la page {label} : les mêmes gestes au centre, dans le volet et de "
+                         f"l'un à l'autre — entre deux briques, dedans, à côté selon la LARGEUR de la brique, en "
+                         f"onglets, repliée —, annoncés, sans rien perdre ni recouvrir ; « Par défaut » rend la page"),
+            run=(lambda a=label, p=path: (lambda ctx: check_page_layout(a, p)))(),
+            timeout_s=180, vram_gb=0.0,
+        )
     register(
         id='common.page_controls', app='common', stage='ui',
         description=("Contrôles de page de l'en-tête : le cadenas et l'aide ; la bulle du premier "

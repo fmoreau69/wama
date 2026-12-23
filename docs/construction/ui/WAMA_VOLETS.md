@@ -3910,14 +3910,30 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       volet lâchée sur le bord ou le titre d'une brique du centre se posait à la case la plus proche, la
       cible ignorée. gridstack n'annonce pas `dragstop` quand un panneau change de grille, mais `dropped`
       sur celle d'arrivée ; le lâcher commun (`endDrop`) l'écoute. Geste navigateur dans `centre_layout`
-      (`_across_gesture`).
-    - ⏳ **À trancher par Fabien — le VOLET n'a pas de cible de dépôt** (mesuré le 2026-12-23) : le cadre
-      des cibles s'arrête aux volets (`.wama-dock-frame`, `dropTarget` rend rien hors de lui). À la souris
-      comme au clavier, on n'y superpose ni n'imbrique par un lâcher ; on y réordonne, on y retaille, et
-      le menu du titre y imbrique. L'ouvrir tel quel ferait perdre le geste courant : déposée sur sa
-      voisine, une brique s'y imbriquerait au lieu de passer avant ou après elle. Proposition : la même
-      grammaire, plus une bande ENTRE deux briques d'une même colonne (la frontière horizontale) qui
-      insère entre les deux, au centre comme au volet.
+      (jouée depuis le même jour sur chaque page, `<page>.layout`).
+    - ✅ **Le VOLET reçoit les mêmes dépôts que le centre** (2026-12-23, décision de Fabien : « une règle
+      universelle dépendant de la largeur de la brique me semble suffire ») :
+      - **la règle de largeur était déjà universelle** (`fitsBeside`, `narrows` : une brique se partage
+        côte à côte si la MOITIÉ de sa largeur porte encore un titre et sa croix, 69 px) — elle ne nomme
+        aucune zone. Ce qui ne l'était pas, c'est la CIBLE : `dropTarget` ne rendait rien hors du cadre
+        central. À sa largeur d'aujourd'hui (360 px), le volet partage déjà une brique en deux ; ce qui
+        est plus étroit offre dessous, dedans, en onglet, et le côte à côte revient en l'élargissant ;
+      - **entre deux briques l'une sous l'autre** (`seams`, `insertAt`), un trait d'insertion, au centre
+        comme au volet, et aux deux bouts d'une colonne : le corps d'une brique imbriquant, c'est là que
+        l'on passe avant ou après elle. Personne ne cède de place, ce qui est plus bas descend ;
+      - seule différence, voulue : un volet n'a pas de bord de fenêtre, on n'y ÉPINGLE pas ;
+      - l'assistant : `insert` entre deux briques superposées, dans les deux zones.
+      - **deux défauts d'avant, trouvés en jouant ces gestes sur toutes les pages** : un titre EN CHEMIN
+        (la grille fait glisser ce qu'on survole) prenait la place de la brique visée quand il passait
+        sous le pointeur — un geste sur vingt (`inMotion`) ; et une brique dont le contenu grandit
+        pendant qu'on la tient (l'Assistant reçoit sa réponse) cassait la fin du geste dans gridstack —
+        elle attend désormais le lâcher (`heldRefit`).
+      Gardes : `LayoutInterfaceTest` (`seams`, `insertAt`, `putAll`), `tests_volet` (l'insertion par
+      l'assistant, dans chaque zone de chaque page) ; au navigateur, **`<page>.layout`**
+      (`check_page_layout`) : les mêmes gestes au centre, au volet et de l'un à l'autre, à la souris et au
+      clavier, sur CHAQUE page que découvrent les URL — une app neuve y entre seule, une page sans
+      cadenas se saute en le disant ; dans `centre_layout`, la largeur qui refuse le côte à côte, le titre
+      en chemin, la brique qui grandit sous la main.
     - ⏳ **Relevé le 2026-12-23, non corrigé** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :

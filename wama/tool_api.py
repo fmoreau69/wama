@@ -1288,7 +1288,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
     Args:
         page:    the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
         gesture: 'move' (to a `zone`, or above / below `target`), 'insert' (between the two
-                 neighbours of `target`, 'a,b'), 'nest' (inside `target`, on its `side`), 'unnest'
+                 neighbours of `target`, 'a,b': side by side, or one under the other), 'nest' (inside `target`, on its `side`), 'unnest'
                  (out of its composition or tabs, one level), 'shift' (`index` -1 / 1 among its
                  sisters), 'superpose' (as a tab of `target`; of a brick inside a composition: in
                  place, the tabs stay in it), 'showTab', 'leaveTab', 'reorderTab'

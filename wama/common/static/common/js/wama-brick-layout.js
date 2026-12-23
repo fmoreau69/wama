@@ -348,9 +348,12 @@
             setRows(node, rows);
         }
         /** Le panneau `node` prend `rows` rangées. Ce n'est pas un geste : la hauteur suit le contenu,
-         *  rien ne se garde pour autant. */
+         *  rien ne se garde pour autant. TENU en main, il attend le lâcher : mettre à jour la brique qu'on
+         *  glisse casse la fin de geste de gridstack (`_orig` effacé, 2026-12-23). */
+        var heldRefit = false;
         function setRows(node, rows) {
             if (rows === node.h) return;
+            if (node._moving) { heldRefit = true; return; }
             var was = resetting;
             resetting = true;
             try { node.grid.update(node.el, { h: rows }); } finally { resetting = was; }
@@ -1223,7 +1226,7 @@
             nest: function (own, other, at, target, side) {
                 nesting.nest(own, other, target == null ? null : target, side, at);
             },
-            sections: pageSections, room: room, homeOf: homeOf, mineOf: mineOf, lets: lets, mayPin: mayPin,
+            sections: pageSections, room: room, reaches: inPanel, homeOf: homeOf, mineOf: mineOf, lets: lets, mayPin: mayPin,
             moveTo: moveTo,
             seams: seamTargets, insert: insertAt,
             keyOf: panelOf,
@@ -1667,49 +1670,73 @@
             } finally { resetting = was; }
             settle();
         }
-        /** Les frontières JOINTES de la grille du centre où le panneau `key` (de place `own`) peut
-         *  s'insérer, au début du geste : la règle de l'interface (`WamaLayout.seams`, `insertAt`) sur
-         *  les places du moment, et leurs pixels — `at`, la frontière, `rect`, la place qu'il aurait.
-         *  Grille pleine seulement (une colonne n'a pas de frontière verticale), et une page qui en a
-         *  une : sans grille du centre (le volet seul), `onFullGrid` lit la fenêtre (revérifié le
-         *  2026-12-20 : la palette du volet du journal levait « reading 'el' » de `grid` nul). */
+        /** Le point est-il dans le VOLET, là où sa colonne se voit (elle défile dans le sien) ? */
+        function inPanel(x, y) {
+            if (!panel) return false;
+            var r = panel.el.getBoundingClientRect(), box = panel.el.parentElement;
+            if (!r.width || x < r.left || x > r.right) return false;
+            while (box && !/auto|scroll|hidden/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+            var seen = box ? box.getBoundingClientRect() : { top: 0, bottom: global.innerHeight };
+            var f = dockFrame.getBoundingClientRect();
+            return y >= Math.max(seen.top, f.top) && y <= Math.min(seen.bottom, f.bottom);
+        }
+        // px : l'épaisseur du TRAIT qui montre où l'on insère entre deux briques l'une sous l'autre.
+        var SEAM_LINE = 4;
+        /** Les frontières JOINTES de chaque zone — le centre, le volet — où le panneau `key` (de place
+         *  `own`) peut s'insérer, au début du geste : la règle de l'interface (`WamaLayout.seams`,
+         *  `insertAt`) sur les places du moment, et leurs pixels — `at`, la frontière ; `rect`, ce qui la
+         *  montre : la place qu'il aurait, ou le trait entre deux briques l'une sous l'autre. Rien sur un
+         *  téléphone. */
         function seamTargets(key, own) {
-            if (!grid || !onFullGrid()) return [];
-            var live = livePlaces(), places = {};
-            Object.keys(live).forEach(function (id) { if (live[id].zone === 'grid') places[id] = live[id]; });
+            if (!onFullGrid()) return [];
+            var live = livePlaces(), skip = isPart(key) ? null : key, out = [];
             var width = own && own.grid === panel ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;
-            var r = grid.el.getBoundingClientRect(), cw = grid.cellWidth(), ch = grid.getCellHeight(true);
             var fixed = function (id) { return !lets(id, 'move'); };
-            return Layout.seams(places, isPart(key) ? null : key).map(function (seam) {
-                var plan = Layout.insertAt(places, seam, { w: width }, { fixed: fixed });
-                if (!plan) return null;
-                var p = plan.place;
-                return Object.assign(seam, { plan: plan,
-                    at: { left: r.left + seam.x * cw, top: r.top + seam.y * ch, height: seam.h * ch },
-                    rect: { left: r.left + p.x * cw, top: r.top + p.y * ch, width: p.w * cw, height: p.h * ch } });
-            }).filter(Boolean);
+            zones.forEach(function (g) {
+                var places = {}, zone = g === panel ? 'panel' : 'grid';
+                Object.keys(live).forEach(function (id) { if (live[id].zone === zone) places[id] = live[id]; });
+                var r = g.el.getBoundingClientRect(), cw = g.cellWidth(), ch = g.getCellHeight(true);
+                Layout.seams(places, skip).forEach(function (seam) {
+                    var plan = Layout.insertAt(places, seam, { w: width, h: own && own.h }, { fixed: fixed, skip: skip });
+                    if (!plan) return;
+                    plan.grid = g;
+                    var p = plan.place, left = r.left + seam.x * cw, top = r.top + seam.y * ch;
+                    out.push(Object.assign(seam, seam.w ? { plan: plan,
+                        at: { left: left, top: top, width: seam.w * cw },
+                        rect: { left: left, top: top - SEAM_LINE / 2, width: seam.w * cw, height: SEAM_LINE } } : { plan: plan,
+                        at: { left: left, top: top, height: seam.h * ch },
+                        rect: { left: r.left + p.x * cw, top: r.top + p.y * ch, width: p.w * cw, height: p.h * ch } }));
+                });
+            });
+            return out;
         }
         /** Le panneau `key` s'INSÈRE sur une frontière jointe (`plan`, de `WamaLayout.insertAt`) : ses
-         *  deux voisines se retaillent, il prend la place entre elles — venu du volet aussi. */
+         *  voisines se retaillent ou descendent, il prend la place entre elles — venu de l'autre zone
+         *  aussi. */
         function insertAt(key, plan) {
             unpinned(key);
             var el = containerEl(key), node = el && el.gridstackNode;
             if (!node || !node.grid || !plan) return;      // garé ou dans une autre fenêtre
-            var was = resetting;
+            var was = resetting, to = plan.grid || grid, all = {};
+            // Une voisine partie entre-temps (elle portait ce qu'on glisse) n'a plus de place à reprendre.
+            Object.keys(plan.moves).forEach(function (id) {
+                var other = containerEl(id);
+                if (id !== key && other && other.gridstackNode && other.gridstackNode.grid === to) all[id] = plan.moves[id];
+            });
+            all[key] = plan.place;
             resetting = true;
             try {
-                if (node.grid !== grid) {
+                to.batchUpdate();
+                if (node.grid !== to) {
                     node.grid.removeWidget(el, false, false);
                     delete el.dataset.fromPanel;
-                    grid.el.appendChild(el);
-                    var at = fit(plan.place, grid);
+                    to.el.appendChild(el);
+                    var at = fit(plan.place, to);
                     at.id = key;
-                    grid.makeWidget(el, sized(key, at));
+                    to.makeWidget(el, sized(key, at));
                 }
-                grid.batchUpdate();
-                Object.keys(plan.moves).forEach(function (id) { grid.update(containerEl(id), plan.moves[id]); });
-                grid.update(el, plan.place);
-                grid.batchUpdate(false);
+                Layout.putAll(all, function (id, place) { to.update(containerEl(id), place); });
+                to.batchUpdate(false);
             } finally { resetting = was; }
             settle();
         }
@@ -1739,7 +1766,12 @@
         // juste après. (Le glisser d'un panneau ÉPINGLÉ est celui des bords, `WamaLayout.edges`.)
         zones.forEach(function (g) {
             onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });
-            onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });
+            onGesture(g, 'dragstop', function () {
+                setTimeout(function () {
+                    pins.endDrop();
+                    if (heldRefit) { heldRefit = false; refitAll(); }
+                }, 0);
+            });
             // Passé d'une zone à l'autre, gridstack n'annonce pas `dragstop` mais `dropped`, sur la zone
             // d'arrivée (mesuré le 2026-12-23) : sans lui, le bord ou le titre visé était ignoré.
             onGesture(g, 'dropped', function () { setTimeout(pins.endDrop, 0); });
@@ -2151,10 +2183,11 @@
             return true;
         }
         /** INSÉRER le panneau de `id` sur la frontière jointe de ceux de `left` et `right` — le lâcher
-         *  sur cette frontière ; faux s'ils ne se touchent pas, ou si la place manque. */
+         *  sur cette frontière ; l'un des deux vide, en haut ou en bas de leur colonne ; faux s'ils ne se
+         *  touchent pas, ou si la place manque. */
         function insertGesture(id, left, right) {
-            var key = keyOf(id), a = keyOf(left), b = keyOf(right);
-            if (!canArrange(key) || hiddenPlaces[key] || key === a || key === b) return false;
+            var key = keyOf(id), a = left ? keyOf(left) : '', b = right ? keyOf(right) : '';
+            if (!canArrange(key) || (!a && !b) || hiddenPlaces[key] || key === a || key === b) return false;
             var seam = seamTargets(key, placeOf(key)).filter(function (s) { return s.left === a && s.right === b; })[0];
             if (!seam) return false;
             insertAt(key, seam.plan);
