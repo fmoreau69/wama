@@ -4363,7 +4363,7 @@ qui restaient sans outil (mémoire et carte, disque, nettoyeur, surveillance, sa
   `list_model_proposals`, `list_model_choices` ; gestes `free_memory`, `free_gpu_for_item`,
   `control_memory_cleaner`, `control_model_watcher`, `start_backup`, `sync_model_catalog`,
   `assess_proposed_models`, `sync_model_benchmarks`, `reject_proposed_model`, `uninstall_model`,
-  `set_model_task_limit`, `decide_model_proposal` *(retiré le 2026-12-04, R284 : `decide_pending`, qui dit le refus avant l'accord comme lui)*. La garde de gestion des registres passe AVANT la
+  `set_model_task_limit` *(retiré le 2026-12-23, R315 : la durée max se calcule, page « Seuils et limites »)*, `decide_model_proposal` *(retiré le 2026-12-04, R284 : `decide_pending`, qui dit le refus avant l'accord comme lui)*. La garde de gestion des registres passe AVANT la
   vue (`user_passes_test` redirige, ce que `_verdict` lirait comme un succès) ; un geste que la page
   fait confirmer exige `confirm=true` ; valider ou rejeter une proposition reste une décision
   d'ADMINISTRATEUR, dite avant de demander l'accord (décision de Fabien : « validation avec

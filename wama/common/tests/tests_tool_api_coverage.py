@@ -651,8 +651,6 @@ VIEW_CALLS = {
     'model_manager:api_prospect_reject': ('reject_proposed_model', {'model_key': 'a:b',
                                                                     'confirm': True}),
     'model_manager:api_model_uninstall': ('uninstall_model', {'model_key': 'a:b', 'confirm': True}),
-    'model_manager:api_model_task_limit': ('set_model_task_limit', {'model_key': 'a:b',
-                                                                    'minutes': 90}),
     'model_manager:api_model_measure': ('measure_model', {'model_key': 'a:b', 'dry_run': True}),
 }
 #: The tools that post a view of the page. The route `api_unload_model_by_id` shares the unload

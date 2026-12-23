@@ -199,7 +199,7 @@ DIRECT_WRITES = {
     'remember_fact',               # une proposition, inactive jusqu'à sa validation
     # le catalogue et ses gardiens : recalculés du disque ou des sources, réservés aux développeurs
     'sync_model_catalog', 'sync_model_benchmarks', 'search_models', 'prospect_models',
-    'get_install_options', 'set_model_task_limit', 'control_memory_cleaner', 'control_model_watcher',
+    'get_install_options', 'control_memory_cleaner', 'control_model_watcher',
 }
 #: Même règle pour la surface de développement : un rôle PROPOSE, une opération est une lecture longue.
 DIRECT_DEV_WRITES = {'dev_run_role', 'dev_regen_check', 'dev_run_operation'}

@@ -1463,8 +1463,9 @@ BUSY_WINDOW_S = 60
 REQUEST_TTL_S = 15 * 60
 #: Un accord explicite de l'utilisateur vaut pour l'item, un jour — pas pour toujours.
 GRANT_TTL_S = 24 * 3600
-#: Durée par défaut d'UN traitement (Fabien, 16/09 : 30 min, réglable) — c'est aussi le TTL de
-#: la ligne « tâche en cours », qui expire donc avec le traitement au lieu d'un jour entier.
+#: Le TTL d'une ligne « tâche en cours » posée SANS durée max (`task_started(max_s=None)`). Le
+#: squelette pose celle de l'étape et la prolonge de chaque chargement (`task_extend`, 2026-12-22) :
+#: la ligne expire avec l'étape au lieu d'un jour entier.
 TASK_DEFAULT_MAX_S = 30 * 60
 
 
@@ -1645,6 +1646,18 @@ def task_started(app_id: str, item_id, needed_gb: float = 0.0, *,
 
 def task_finished(token: str) -> None:
     _hdel(_TASKS_KEY, token)
+
+
+def task_extend(token: str, seconds: float) -> bool:
+    """Prolonge de `seconds` la ligne « tâche en cours » de `token` : un modèle s'est chargé
+    pendant l'étape, et son chargement ne compte pas dans sa durée max (`task_skeleton._time_guard`,
+    2026-12-22) — la ligne expirerait sinon avant la fin d'une étape vivante, et la carte paraîtrait
+    libre. Rend True si la ligne existait."""
+    line = _hash_json(_TASKS_KEY).get(token)
+    if not line:
+        return False
+    line['ttl'] = float(line.get('ttl') or TASK_DEFAULT_MAX_S) + max(0.0, float(seconds or 0))
+    return _hset_json(_TASKS_KEY, token, line)
 
 
 def release_cached_vram() -> bool:
@@ -2041,65 +2054,57 @@ def other_holders() -> dict[str, float]:
     return out
 
 
-# ── Durée max d'UN traitement ──────────────────────────────────────────────────────────
-# Décision Fabien (16/09) : 30 min par défaut, réglable par utilisateur dans son profil ; défaut
-# PAR TYPE DE TÂCHE possible (une vidéo longue dépasse 30 min légitimement). Déclaratif, à côté
-# d'`APP_TIERS` — pas dans les apps. ⚠ Mesuré le 20/09 : `--pool=solo` N'HONORE AUCUNE limite
-# Celery (`celery/concurrency/solo.py:29`, `'timeouts': ()`) — la garde est celle du squelette
-# commun (`task_skeleton`), qui lit ce plafond ici.
-
-#: Minutes par app (clé = app_id) ; `_default` pour les autres. Vide = tout au défaut, à dessein :
-#: un défaut par type se pose quand une mesure le justifie, pas d'avance.
-TASK_MAX_MINUTES = {
-    '_default': 30,
-    # Mesuré le 2026-09-25 au passage du transcriber sur le squelette : la plus longue
-    # transcription réelle a pris 1 792 s (29,9 min) pour 87 min d'audio (résumé compris) —
-    # soit 0,34 × la durée. Un entretien de 2 h 22 (lot #442) dépasserait donc le défaut et
-    # serait ARRÊTÉ. 180 min couvrent ~8 h d'audio à ce rythme.
-    'transcriber': 180,
-    # Mesuré le 2026-10-03 au passage de l'imager sur le squelette (il n'avait AUCUNE durée max
-    # jusque-là) : la plus longue vidéo réussie a pris 4 481 s (74,7 min, FastWan 2.2, 15 s
-    # prolongées par segments) et la plus longue image 2 351 s (39,2 min, premier lancement d'un
-    # LoRA FLUX, téléchargement compris). Le défaut de 30 min les aurait ARRÊTÉES toutes les
-    # deux. Un modèle plus lent se règle au model manager (`MODEL_INFO_MAX_TASK_MINUTES`).
-    'imager': 120,
-}
-#: Réglage utilisateur (brique `user_settings`, app `common`) : 0 / absent = le défaut de l'app.
-USER_SETTING_MAX_TASK_MINUTES = 'max_task_minutes'
-#: Réglage PAR MODÈLE (2026-09-24, demande de Fabien : « 30 min, un peu léger pour une vidéo —
-#: un réglage depuis WAMA, depuis le model manager ») : clé d'`AIModel.extra_info`, écrite par
-#: l'inspecteur du model manager (`api_model_task_limit`), à côté de `vram_measured` et `eta`.
-MODEL_INFO_MAX_TASK_MINUTES = 'max_task_minutes'
+# ── Durée max d'UNE étape : un DÉTECTEUR de tâche morte ────────────────────────────────
+# Décision de Fabien du 2026-12-22 : « une durée max calculée et non fixe, proportionnelle à l'ETA
+# par exemple et hors temps de chargement du modèle. Une génération de vidéo peut prendre des
+# heures. Cette durée max est là pour vérifier si une tâche est morte. » Elle remplace les minutes
+# FIXES (16/09 : 30 min par défaut, réglables au profil ; 24/09 : par modèle au model manager ;
+# 180 min au transcriber, 120 à l'imager — retirées, `REMOVAL_LEDGER R315`), qui ne servaient
+# qu'à rattraper une durée qui ne suivait pas la taille du travail.
+#
+# La règle se règle sur la page « Seuils et limites » (`accounts/limits.py`, réglages d'instance) ;
+# chaque étape d'un lancement est gardée par le squelette commun (`task_skeleton._time_guard`), qui
+# la réarme avec la durée max de l'étape et la recule de chaque chargement de modèle mesuré.
+# ⚠ Mesuré le 20/09 : `--pool=solo` N'HONORE AUCUNE limite Celery (`celery/concurrency/solo.py:29`,
+# `'timeouts': ()`) — la garde est celle du squelette.
+#
+# Valeurs mesurées le 2026-12-23 sur 183 lancements réels (durée réelle, chargement compris, contre
+# la durée prévue du travail) : un facteur 3 en aurait arrêté un VIVANT (17 min pour 5 prévues), un
+# facteur 4 aucun — d'où 4, avec un plancher de 15 min (`settings.WAMA_TASK_*`).
 
 
-def model_task_minutes(model_key: str | None) -> int:
-    """Durée max déclarée pour un modèle au catalogue (minutes), 0 si aucune."""
-    if not model_key:
-        return 0
-    try:
-        from wama.model_manager.models import AIModel
-        info = AIModel.objects.filter(model_key=model_key).values_list(
-            'extra_info', flat=True).first() or {}
-        return max(0, int(info.get(MODEL_INFO_MAX_TASK_MINUTES) or 0))
-    except Exception:
-        return 0
+@dataclass(frozen=True)
+class TaskTimeRule:
+    """La règle de la durée max d'une étape, lue une fois par lancement (`task_time_rule`).
+    `factor` : multiple de la durée prévue (0 = aucune durée max) ; `floor_s` : jamais moins ;
+    `fallback_s` : la durée max d'une étape dont la durée n'est pas encore connue."""
+    factor: int
+    floor_s: float
+    fallback_s: float
+
+    def limit_s(self, expected_s: float | None = None) -> float:
+        """La durée max d'une étape dont le TRAVAIL doit durer `expected_s` (None : inconnu)."""
+        if self.factor <= 0:
+            return 0.0
+        if expected_s and expected_s > 0:
+            return max(self.floor_s, self.factor * float(expected_s))
+        return max(self.floor_s, self.fallback_s)
+
+    @property
+    def between_s(self) -> float:
+        """Avant la première étape et entre deux étapes : le plancher (0 sans durée max)."""
+        return self.floor_s if self.factor > 0 else 0.0
 
 
-def task_time_limit_s(app_id: str, user=None, model_key: str | None = None) -> float:
-    """Plafond de durée d'UN traitement, en secondes : le réglage de l'utilisateur s'il en a posé
-    un, sinon celui du MODÈLE au catalogue, sinon le défaut de l'app, sinon `_default`."""
-    minutes = 0
-    if user is not None and getattr(user, 'pk', None):
-        try:
-            from wama.common.utils.user_settings import get_user_app_setting
-            minutes = int(get_user_app_setting(user, 'common', USER_SETTING_MAX_TASK_MINUTES) or 0)
-        except Exception:
-            minutes = 0
-    if minutes <= 0:
-        minutes = model_task_minutes(model_key)
-    if minutes <= 0:
-        minutes = int(TASK_MAX_MINUTES.get(app_id) or TASK_MAX_MINUTES['_default'])
-    return float(minutes * 60)
+def task_time_rule(rules=None) -> TaskTimeRule:
+    """La règle EN VIGUEUR, telle que la page « Seuils et limites » la pose (sinon les réglages
+    d'instance de `settings.py`)."""
+    from wama.accounts import limits
+    rules = limits.load_rules() if rules is None else rules
+    return TaskTimeRule(
+        factor=max(0, limits.general_rule(limits.TASK_ETA_FACTOR, rules)),
+        floor_s=60.0 * max(0, limits.general_rule(limits.TASK_FLOOR_MINUTES, rules)),
+        fallback_s=60.0 * max(0, limits.general_rule(limits.TASK_FALLBACK_MINUTES, rules)))
 
 
 # ── Le tenant : déclaré, jamais câblé ──────────────────────────────────────────────────

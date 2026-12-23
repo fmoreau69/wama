@@ -318,8 +318,10 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
                                 + " — un administrateur est prévenu (notification et e-mail)")
     ctx.console(f"Exécution dans l'environnement « {environment} ».", level='info')
     try:
+        # Un modèle chargé là-bas ne compte pas plus qu'ici dans la durée max de l'étape (2026-12-22).
+        from wama.common.utils.task_skeleton import note_model_load
         answer = run_job(service, GLUE_JOB, _payload(glue, item, ctx), heartbeat=ctx.progress,
-                         stuck=_restart_stuck)
+                         stuck=_restart_stuck, loaded=note_model_load)
     except JobFailed:
         # Arrêté là-bas parce que l'élément a quitté ce lancement : ici aussi, sans rien écrire.
         ctx.check_current(force=True)
@@ -381,14 +383,19 @@ def glue_handler(payload: dict, job) -> dict:
 
     from wama.common.services.service_jobs import JobCancelled
     from wama.common.utils.task_skeleton import (LaunchSuperseded, ServiceNotReady,
-                                                 set_console_domain)
+                                                 listening_to_model_loads, set_console_domain)
     close_old_connections()
+
+    def count_load(seconds):
+        job.load_s += seconds
     try:
         item = apps.get_model(payload['model']).objects.select_related('user').get(
             pk=payload['item_id'])
         set_console_domain(payload['app_id'], item)
         ctx = _context(payload, item, job)
-        result = _import(payload['glue'])(item, ctx) or {}
+        # Chaque modèle chargé pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`).
+        with listening_to_model_loads(count_load):
+            result = _import(payload['glue'])(item, ctx) or {}
     except LaunchSuperseded:
         raise JobCancelled() from None
     except ServiceNotReady as wait:

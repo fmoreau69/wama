@@ -102,6 +102,7 @@ du moteur commun de pipeline, 4.5.)
 import functools
 import logging
 import time
+from contextlib import contextmanager
 
 from django.core.cache import cache
 from django.db import close_old_connections
@@ -596,7 +597,26 @@ WAIT_RETRIES_UNLIMITED = 10 ** 9
 
 
 class TaskTimeLimitExceeded(Exception):
-    """Le traitement a dépassé sa durée max (`resource_governor.task_time_limit_s`)."""
+    """Une étape a dépassé sa durée max (`resource_governor.TaskTimeRule`) : elle semble bloquée.
+    `limit_s` : le travail qu'on lui a laissé (chargements de modèle non comptés) ; `expected_s` :
+    ce qu'elle devait durer, ou None quand sa durée n'était pas encore connue."""
+
+    def __init__(self, limit_s: float, expected_s: float | None = None):
+        super().__init__(limit_s)
+        self.limit_s = float(limit_s or 0)
+        self.expected_s = float(expected_s) if expected_s else None
+
+    def message(self) -> str:
+        """Ce que la card dit de l'arrêt : pourquoi on l'a jugée bloquée, et quoi faire."""
+        from wama.common.utils.durations import format_elapsed
+        waited = format_elapsed(self.limit_s)
+        if self.expected_s:
+            why = (f"toujours en cours après {waited} de travail, pour "
+                   f"{format_elapsed(self.expected_s) or '1 s'} prévues")
+        else:
+            why = f"toujours en cours après {waited} de travail (durée de ce traitement encore inconnue)"
+        return (f"Traitement arrêté, il semblait bloqué : {why}, chargement du modèle non compté. "
+                f"Relancer ; la règle se règle sur la page « Seuils et limites ».")
 
 
 class ServiceNotReady(Exception):
@@ -1137,40 +1157,110 @@ def _deliveries_so_far(task) -> int:
     return int(getattr(getattr(task, 'request', None), 'retries', 0) or 0)
 
 
-class _time_guard:
-    """Garde-temps d'UN traitement (Fabien, 16/09 : 30 min par défaut, réglable). Mesuré le
-    20/09 : `--pool=solo` n'honore AUCUNE limite Celery (`concurrency/solo.py:29`). La tâche du
-    worker gpu tourne dans le THREAD PRINCIPAL du process : un `SIGALRM` y lève
-    `TaskTimeLimitExceeded` au prochain pas Python — le même geste que prefork dans ses
-    enfants. Hors thread principal ou sans `SIGALRM` (Windows, pool prefork où Celery garde la
-    main) : sans effet, à dessein. Arrêt PROPRE : l'exception remonte dans le squelette, qui
-    pose l'échec relançable, rend la ligne « tâche en cours » et notifie."""
+#: Ce qu'un CHARGEMENT de modèle dans ce processus doit apprendre — le garde-temps en cours, le
+#: travail d'un service d'environnement qui le relaie au worker (`note_model_load`).
+_LOAD_LISTENERS: list = []
 
-    def __init__(self, limit_s: float):
+
+def note_model_load(seconds) -> None:
+    """Un modèle vient de se charger dans CE processus en `seconds` : ce temps-là ne compte pas
+    dans la durée max d'un traitement (décision de Fabien du 2026-12-22, « hors temps de chargement
+    du modèle »). Appelé là où un chargement se MESURE : l'enveloppe commune des backends
+    (`backends/base._learn_switch_time`), la réponse d'Ollama (`ollama_host.learn_load`), et le
+    relais d'un service d'environnement (`environment_runner.run_glue`). Sous le plancher de
+    l'estimateur, ce n'est pas un chargement (`eta_estimator.COLD_LOAD_FLOOR_S`). Ne lève jamais."""
+    try:
+        seconds = float(seconds or 0)
+        from wama.model_manager.services.eta_estimator import COLD_LOAD_FLOOR_S
+    except Exception:
+        return
+    if seconds < COLD_LOAD_FLOOR_S:
+        return
+    for listener in list(_LOAD_LISTENERS):
+        try:
+            listener(seconds)
+        except Exception:
+            logger.debug("Chargement de %.1f s non relayé", seconds, exc_info=True)
+
+
+@contextmanager
+def listening_to_model_loads(listener):
+    """Pendant le bloc, `listener(secondes)` reçoit chaque chargement de modèle de ce processus
+    (`note_model_load`) — le service d'un environnement y compte ceux de la glu qu'il exécute."""
+    _LOAD_LISTENERS.append(listener)
+    try:
+        yield
+    finally:
+        if listener in _LOAD_LISTENERS:
+            _LOAD_LISTENERS.remove(listener)
+
+
+class _time_guard:
+    """Garde-temps des étapes d'un lancement — un DÉTECTEUR de tâche morte, pas un quota
+    (décision de Fabien du 2026-12-22 : « une durée max calculée et non fixe, proportionnelle à
+    l'ETA et hors temps de chargement du modèle ; une génération de vidéo peut prendre des heures »).
+    Chaque étape le RÉARME avec sa propre durée max (`rearm`, `resource_governor.TaskTimeRule`) ;
+    chaque chargement de modèle mesuré pendant qu'il court le RECULE d'autant (`extend`, branché sur
+    `note_model_load`), et la ligne « tâche en cours » du gouverneur avec lui (`on_extend`).
+
+    Mesuré le 20/09 : `--pool=solo` n'honore AUCUNE limite Celery (`concurrency/solo.py:29`). La
+    tâche du worker gpu tourne dans le THREAD PRINCIPAL du process : un `SIGALRM` y lève
+    `TaskTimeLimitExceeded` au prochain pas Python — le même geste que prefork dans ses enfants.
+    Hors thread principal ou sans `SIGALRM` (Windows, pool prefork où Celery garde la main) : sans
+    effet, à dessein. Arrêt PROPRE : l'exception remonte dans le squelette, qui pose l'échec
+    relançable, rend la ligne « tâche en cours » et notifie. Une durée max de 0 : rien n'est armé."""
+
+    def __init__(self, limit_s: float, expected_s: float | None = None):
         self.limit_s = float(limit_s or 0)
+        self.expected_s = expected_s
+        #: Appelé avec les secondes d'un chargement qui a reculé l'échéance (le squelette y prolonge
+        #: la ligne « tâche en cours » de l'étape).
+        self.on_extend = None
         self._previous = None
-        self._armed = False
+        self._capable = False
 
     def __enter__(self):
         import signal
         import threading
-        if self.limit_s <= 0 or not hasattr(signal, 'SIGALRM') \
-                or threading.current_thread() is not threading.main_thread():
+        if not hasattr(signal, 'SIGALRM') or threading.current_thread() is not threading.main_thread():
             return self
 
         def _expire(signum, frame):
-            raise TaskTimeLimitExceeded(self.limit_s)
+            raise TaskTimeLimitExceeded(self.limit_s, self.expected_s)
 
         self._previous = signal.signal(signal.SIGALRM, _expire)
-        signal.setitimer(signal.ITIMER_REAL, self.limit_s)
-        self._armed = True
+        self._capable = True
+        signal.setitimer(signal.ITIMER_REAL, max(self.limit_s, 0.0))
+        _LOAD_LISTENERS.append(self.extend)
         return self
 
+    def rearm(self, limit_s: float, expected_s: float | None = None) -> None:
+        """Une étape commence : SA durée max court désormais, depuis maintenant."""
+        self.limit_s = float(limit_s or 0)
+        self.expected_s = expected_s
+        if self._capable:
+            import signal
+            signal.setitimer(signal.ITIMER_REAL, max(self.limit_s, 0.0))
+
+    def extend(self, seconds: float) -> None:
+        """Un modèle s'est chargé en `seconds` pendant l'étape : l'échéance recule d'autant."""
+        if not self._capable or self.limit_s <= 0:
+            return
+        import signal
+        remaining = signal.getitimer(signal.ITIMER_REAL)[0]
+        if remaining <= 0:
+            return                    # l'échéance est déjà tombée : le chargement n'y change rien
+        signal.setitimer(signal.ITIMER_REAL, remaining + float(seconds))
+        if self.on_extend is not None:
+            self.on_extend(float(seconds))
+
     def __exit__(self, *exc):
-        if self._armed:
+        if self._capable:
             import signal
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, self._previous or signal.SIG_DFL)
+            if self.extend in _LOAD_LISTENERS:
+                _LOAD_LISTENERS.remove(self.extend)
         return False
 
 
@@ -1491,9 +1581,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     # gouverneur, donc de l'attente des autres. La ligne expire avec la durée max du traitement.
     # Depuis le 2026-10-14 elle se pose autour de chaque process GPU (`token`, dans la boucle).
     from wama.common.services import resource_governor as gov
-    # Le MODÈLE peut porter sa durée max (réglée au model manager, 2026-09-24) : une vidéo longue
-    # dépasse légitimement le défaut de 30 min.
-    limit_s = gov.task_time_limit_s(app_id, getattr(item, 'user', None), model_key=resolved_key)
+    # La DURÉE MAX de chaque étape, calculée sur ce qu'elle doit durer (décision de Fabien du
+    # 2026-12-22) : la règle se lit une fois par lancement, sur la page « Seuils et limites ».
+    time_rule = gov.task_time_rule()
     token = None
     # LIGNE D'EXÉCUTION du process (ROUTE §10.6 4.1, marche P3 — 2026-10-02) : une app du
     # squelette a UN process, donc une ligne. Elle porte ce que l'élément ne disait pas pendant
@@ -1529,7 +1619,11 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # du 2026-10-16, `model_readiness`. HORS du garde de durée : un téléchargement de 20 Go
         # n'est pas du temps de traitement.
         ctx.ensure_model(resolved_key)
-        with _time_guard(limit_s):
+        # Avant la première étape et entre deux étapes, le plancher ; chaque étape réarme le garde
+        # avec SA durée max (ci-dessous). Un chargement de modèle recule l'échéance, et la ligne
+        # « tâche en cours » de l'étape avec elle.
+        with _time_guard(time_rule.between_s) as guard:
+            guard.on_extend = lambda seconds: token and gov.task_extend(token, seconds)
             # Un PASSAGE d'une répétition refait TOUT : ne rejouer que ce qui n'était plus à jour (un
             # résumé échoué) mesurerait deux fois le même résultat. Re-livrée, la tâche poursuit SON plan.
             # Le lancement REPREND-il ? Il est RE-LIVRÉ (`ctx.redelivered` : attente, changement de
@@ -1566,9 +1660,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             # sa glu (`ctx.previous_snapshot`) pour qu'elle sache ce qui a changé depuis. Après une
             # re-livraison, le plan de la 1ʳᵉ livraison est déjà posé : `rendered_before` reconnaît
             # les lignes que CE lancement a annoncées (2026-10-14, mesuré sur le live).
-            prior = ({key: row for key, row in pipeline.rows(item).items()
-                      if process_runs.rendered_before(row, task_ref)}
-                     if pipeline is not None else {})
+            rows_before = pipeline.rows(item) if pipeline is not None else {}
+            prior = {key: row for key, row in rows_before.items()
+                     if process_runs.rendered_before(row, task_ref)}
             if pipeline is not None:
                 # Le PLAN du lancement sur les lignes (2026-10-05) : chaque process retenu passe
                 # `PENDING` (« son tour n'est pas venu ») et porte cette tâche. C'est ce qui dit,
@@ -1591,6 +1685,19 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             from wama.model_manager.services.cloud_models import is_cloud_key
             card_remote = is_cloud_key(resolved_key)
             for index, (node, process_key, glue, spec) in enumerate(steps):
+                # La durée max de CETTE étape : ce que son TRAVAIL doit durer, modèle supposé
+                # chargé (`step_eta_seconds(model_loaded=True)` — sa dernière durée sur cette card,
+                # sinon l'appris), multiplié par le facteur de la règle, jamais sous le plancher ;
+                # sans durée connue, la durée de repli. Le chargement recule l'échéance (`extend`).
+                try:
+                    expected = (process_runs.step_eta_seconds(spec, item, rows_before.get(spec.key),
+                                                              model_loaded=True)
+                                if spec is not None else None)
+                except Exception:             # une estimation ne casse pas un traitement
+                    logger.warning("[%s] durée prévue de « %s » illisible", app_id, process_key,
+                                   exc_info=True)
+                    expected = None
+                guard.rearm(time_rule.limit_s(expected), expected)
                 ctx.check_current(force=True)     # arrêté ou relancé entre deux process
                 # À la FRONTIÈRE de deux étapes — et avant la première, à la première livraison —,
                 # la card CÈDE quand cette étape appartient à un cycle de lot dont le tour n'est pas
@@ -1645,7 +1752,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     if refused:
                         return
                 if gpu:
-                    token = gov.task_started(app_id, item_id, need or 0.0, max_s=limit_s,
+                    # La ligne expire avec la durée max de l'étape (prolongée à chaque chargement,
+                    # `guard.on_extend`) ; sans durée max, le défaut du gouverneur.
+                    token = gov.task_started(app_id, item_id, need or 0.0,
+                                             max_s=guard.limit_s or None,
                                              process=spec.key if spec is not None else '')
                 if spec is not None:
                     ctx.enter_step(spec.key, 100.0 * done_share / total_share,
@@ -1838,15 +1948,14 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # n'a échoué. Le signal de Celery sort tel quel — c'est lui qui dit au worker « réessayé ».
         continues = True
         raise handover.signal from None
-    except TaskTimeLimitExceeded:
-        # Arrêt PROPRE à la durée max : échec RELANÇABLE, dit avec la sortie possible (le plafond
-        # se règle dans le profil), rien de classé comme une erreur du modèle. Le calcul a été
+    except TaskTimeLimitExceeded as stop:
+        # Arrêt PROPRE d'une étape jugée bloquée : échec RELANÇABLE, dit avec ce qui était prévu
+        # et ce qui a été laissé, rien de classé comme une erreur du modèle. Le calcul a été
         # interrompu en cours : ce qu'il tenait sur la carte se rend aussi (`finally`).
         failed = True
-        minutes = round(limit_s / 60)
-        msg = (f"Durée maximale atteinte ({minutes} min) : traitement arrêté — relancer, ou "
-               f"relever la durée max dans votre profil.")
-        logger.warning(f"{app_id} task TIME LIMIT | item={item_id}: {minutes} min")
+        msg = stop.message()
+        logger.warning(f"{app_id} task TIME LIMIT | item={item_id}: {round(stop.limit_s)} s "
+                       f"laissées, {round(stop.expected_s or 0)} s prévues")
         fields = {'status': 'FAILURE'}
         if _has_field(model, error_field):
             fields[error_field] = msg

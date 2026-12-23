@@ -74,6 +74,9 @@ class Job:
         self.result = None
         self.error = ''
         self.finished_at = None
+        #: Secondes de chargement de modèle cumulées pendant le travail (`task_skeleton.note_model_load`) :
+        #: le worker les sonde et en recule la durée max de son étape (2026-12-22).
+        self.load_s = 0.0
         self._stop = threading.Event()
 
     @property
@@ -91,7 +94,8 @@ class Job:
 
     def state(self) -> dict:
         return {'id': self.id, 'kind': self.kind, 'status': self.status, 'progress': self.pct,
-                'message': self.message, 'result': self.result, 'error': self.error}
+                'message': self.message, 'result': self.result, 'error': self.error,
+                'load_s': self.load_s}
 
     def _finish(self, status: str, **fields) -> None:
         for name, value in fields.items():
@@ -229,7 +233,7 @@ def _service_off(service: str, why: str, *, ask: bool = True):
 
 
 def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
-            poll_s: float = JOB_POLL_S, timeout: float = None, stuck=None):
+            poll_s: float = JOB_POLL_S, timeout: float = None, stuck=None, loaded=None):
     """Soumet le travail `kind` au service `service`, le suit jusqu'à sa fin et rend son résultat.
 
     `heartbeat(pct, message)` est appelé à chaque sonde (la progression de la glu, `ctx.progress`) —
@@ -239,7 +243,9 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
     `STOP_WAIT_S` est remis à `stuck(service, job_id)` (le service d'un environnement se relance),
     puis attendu de nouveau. `timeout` dépassé : `TimeoutError`. Service injoignable ou qui démarre :
     `ServiceNotReady` (le squelette re-livre la tâche). Échec ou arrêt côté service : `JobFailed` ;
-    service tombé pendant le travail : `JobLost`."""
+    service tombé pendant le travail : `JobLost`. `loaded(secondes)` reçoit chaque chargement de
+    modèle fait là-bas depuis la sonde précédente (`Job.load_s`) : le squelette en recule la durée
+    max de l'étape, comme pour un chargement fait ici."""
     from wama.common.services.service_calls import ServiceAbsent, ServiceTimeout
     try:
         answer = _request(service, 'POST', '/jobs', json={'kind': kind, 'payload': payload})
@@ -254,6 +260,7 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
     deadline = time.monotonic() + timeout if timeout else None
     finished = False
     last = (0.0, None)
+    seen_load_s = 0.0
     try:
         while True:
             time.sleep(poll_s)
@@ -276,6 +283,10 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
                         return state['result']
                     raise JobFailed(state['error'] or state['message'] or state['status'])
                 last = (state['progress'], state['message'] or None)
+                load_s = float(state.get('load_s') or 0.0)
+                if loaded is not None and load_s > seen_load_s:
+                    loaded(load_s - seen_load_s)
+                seen_load_s = max(seen_load_s, load_s)
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError(f'« {kind} » sur « {service} » : délai de {timeout} s dépassé')
             if heartbeat is not None:

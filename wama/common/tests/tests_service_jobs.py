@@ -69,6 +69,34 @@ class LongJobContractTest(SimpleTestCase):
         self.assertEqual({'image': '/media/x.png'}, result)
         self.assertIn((50, 'à mi-chemin'), seen)
 
+    def test_a_model_loaded_in_the_service_reaches_the_worker(self):
+        """2026-12-22 : a load in the service does not count in the max duration of the step
+        either — each one reaches the worker once (`loaded`), as the difference of the total."""
+        from wama.common.utils.task_skeleton import listening_to_model_loads, note_model_load
+        steps = {10: threading.Event(), 20: threading.Event()}
+
+        def generate(payload, job):
+            def count(seconds):
+                job.load_s += seconds
+            with listening_to_model_loads(count):
+                note_model_load(3.0)
+                job.progress(10)
+                steps[10].wait(5)
+                note_model_load(2.0)
+                note_model_load(0.2)      # sous le plancher : pas un chargement
+                job.progress(20)
+                steps[20].wait(5)
+            return 'fini'
+        self._service({'generate': generate})
+        loads = []
+
+        def heartbeat(pct, message):
+            if pct in steps:
+                steps[pct].set()
+        self.assertEqual('fini', run_job('flux_service', 'generate', {}, heartbeat=heartbeat,
+                                         loaded=loads.append, **FAST))
+        self.assertEqual([3.0, 2.0], loads)
+
     def test_a_stop_on_the_worker_side_stops_the_running_job(self):
         def generate(payload, job):
             for _ in range(500):

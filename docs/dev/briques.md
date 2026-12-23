@@ -158,12 +158,12 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
 
 - **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
-- **API publique** (75) :
+- **API publique** (76) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
   - `configure_cuda_process_when_torch_loads() -> None` — Le plafond CUDA du processus, posé au PREMIER IMPORT de torch plutôt qu'au démarrage
   - `capped_child_env(env: dict | None=None) -> dict` — L'environnement d'un SOUS-PROCESSUS Python qui charge torch, avec le plafond CUDA du
   - `restore_cuda_cap() -> bool` — Rend au processus le plafond du GOUVERNEUR, après qu'un moteur l'a changé (2026-12-22).
-  - `process_cap_bytes() -> int | None` — Le même plafond, en OCTETS, pour les allocateurs qui ne sont pas celui de PyTorch (2026-12-22).
+  - `process_cap_bytes() -> int | None` — La même fraction de la carte, en OCTETS, pour les allocateurs qui ne sont pas celui de PyTorch
   - `card_name() -> str` — Le NOM de la carte (« NVIDIA GeForce RTX 4090 »), '' sans GPU — lu par la même mesure que sa
   - `total_vram_gb() -> float` — VRAM physique de la carte, 0.0 si pas de GPU — la SEULE mesure de WAMA (2026-10-10).
   - `owner_pid(owner: str) -> int | None` — Pid porté par une clé d'owner (`<module>.<Classe>:<pid>#…`, `composer.audiocpp:<pid>`),
@@ -205,6 +205,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `chosen_precision(model_key: str, backend=None, *, fits_now: bool=False)` — La précision dans laquelle `model_key` se chargera — décidée ICI, pas par le moteur
   - `task_started(app_id: str, item_id, needed_gb: float=0.0, *, max_s: float | None=None, process: str='') -> str` — Déclare une tâche GPU EN COURS ; rend son jeton. Posé par le squelette commun autour de
   - `task_finished(token: str) -> None`
+  - `task_extend(token: str, seconds: float) -> bool` — Prolonge de `seconds` la ligne « tâche en cours » de `token` : un modèle s'est chargé
   - `release_cached_vram() -> bool` — Rend à la carte ce que l'allocateur CUDA de CE process garde en cache sans s'en servir —
   - `running_tasks() -> list[dict]` — Tâches GPU en cours, tous process confondus — lignes expirées purgées, ET lignes dont le
   - `mark_busy(tenant: str | None=None) -> bool` — Un tenant se déclare OCCUPÉ (le service TTS quand son verrou de synthèse est pris).
@@ -225,8 +226,8 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `unload_resident(model_key: str, *, timeout_s: float=15.0, poll_s: float=0.5) -> tuple[bool, str]` — Décharge un modèle RÉSIDENT, où qu'il vive → `(déchargé, ce qu'il faut dire à l'utilisateur)`.
   - `holders_summary(limit: int=4) -> str` — Une phrase pour l'utilisateur : QUI tient QUOI — modèles résidents (Go) et tâches en cours.
   - `other_holders() -> dict[str, float]` — Ce qui tient de la VRAM SANS être un modèle du catalogue — nom lisible → Go : un
-  - `model_task_minutes(model_key: str | None) -> int` — Durée max déclarée pour un modèle au catalogue (minutes), 0 si aucune.
-  - `task_time_limit_s(app_id: str, user=None, model_key: str | None=None) -> float` — Plafond de durée d'UN traitement, en secondes : le réglage de l'utilisateur s'il en a posé
+  - `class TaskTimeRule` — La règle de la durée max d'une étape, lue une fois par lancement (`task_time_rule`).
+  - `task_time_rule(rules=None) -> TaskTimeRule` — La règle EN VIGUEUR, telle que la page « Seuils et limites » la pose (sinon les réglages
   - `class Tenant` — Ce qu'un process qui tient de la VRAM DÉCLARE au gouverneur : son nom, comment savoir
   - `serve_release_requests(tenant: Tenant) -> int` — UN passage : sert les demandes que ce tenant n'a pas encore servies, restaure après
   - `start_release_listener(tenant: Tenant, poll_s: float=RELEASE_POLL_S) -> bool` — Lance, une fois par process, le thread démon qui sert les demandes de libération pour
@@ -439,11 +440,11 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (15) :
+- **API publique** (17) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
-  - `class TaskTimeLimitExceeded(Exception)` — Le traitement a dépassé sa durée max (`resource_governor.task_time_limit_s`).
+  - `class TaskTimeLimitExceeded(Exception)` — Une étape a dépassé sa durée max (`resource_governor.TaskTimeRule`) : elle semble bloquée.
   - `class ServiceNotReady(Exception)` — Ce dont le traitement DÉPEND n'est pas encore prêt — un service qui charge (le service TTS
   - `redeliver_later(task, wait: ServiceNotReady)` — HORS squelette (une tâche Celery qui n'est pas celle d'une card : nœud du studio, analyse du
   - `launch_facts(app_id: str, item_id, launch: str) -> dict` — Les faits que le lancement `launch` (l'id de sa tâche) d'un élément a gardés — {} sans
@@ -454,6 +455,8 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
   - `launch_fact(app_id: str, card, name: str, draw, launch: str=None)` — Ce que le lancement OUVERT de `card` a retenu sous `name` ; sinon `draw()`, retenu pour lui
   - `queue_of(spec, gpu: bool=None) -> str | None` — La FILE Celery où se joue ce process : la file GPU pour un process qui sollicite la carte
   - `model_vram_need(model_key)` — Le besoin VRAM que le squelette retiendra pour `model_key` (`_vram_need`, sans élément ni
+  - `note_model_load(seconds) -> None` — Un modèle vient de se charger dans CE processus en `seconds` : ce temps-là ne compte pas
+  - `listening_to_model_loads(listener)` — Pendant le bloc, `listener(secondes)` reçoit chaque chargement de modèle de ce processus
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
 ### Tests nocturnes
@@ -682,7 +685,7 @@ Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minute
   - `class JobLost(RuntimeError)` — Le service ne connaît plus le travail — il est tombé ou a été relancé pendant le traitement.
   - `class Job` — Un travail soumis : ce que le traitement reçoit (`progress`, `cancelled`) et ce que la sonde lit.
   - `class JobBoard` — Les travaux d'UN service : soumis, exécutés un à la fois dans l'ordre, sondés, arrêtés.
-  - `run_job(service: str, kind: str, payload: dict, *, heartbeat=None, poll_s: float=JOB_POLL_S, timeout: float=None, stuck=None)` — Soumet le travail `kind` au service `service`, le suit jusqu'à sa fin et rend son résultat.
+  - `run_job(service: str, kind: str, payload: dict, *, heartbeat=None, poll_s: float=JOB_POLL_S, timeout: float=None, stuck=None, loaded=None)` — Soumet le travail `kind` au service `service`, le suit jusqu'à sa fin et rend son résultat.
 
 ### Couche TEXTE d'un document — lire, réécrire sur place
 
@@ -2894,7 +2897,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (215) :
+- **API publique** (214) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2987,7 +2990,6 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `sync_model_benchmarks(user) -> dict` — Measure the PERFORMANCE of the catalogue's models from third-party benchmarks (Artificial
   - `reject_proposed_model(user, model_key: str, confirm: bool=False) -> dict` — Reject a proposed model (prospection candidate): its catalogue row is deleted, nothing was
   - `uninstall_model(user, model_key: str, withdraw: bool=True, include_shared: bool=False, confirm: bool=False) -> dict` — UNINSTALL an installed model — the model manager's « Désinstaller »: its weights are removed
-  - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `plan_model_integration(user, model: str='', route_id: int=None) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
   - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None, library_due=None, environment='', anatomy_due=False) ->…` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
   - `follow_model_route(user, model_key: str, stop: bool=False) -> dict` — LEAD a model to the point where it serves in an app: WAMA then runs every machine step of its
@@ -5833,7 +5835,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (215) :
+- **API publique** (214) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5926,7 +5928,6 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `sync_model_benchmarks(user) -> dict` — Measure the PERFORMANCE of the catalogue's models from third-party benchmarks (Artificial
   - `reject_proposed_model(user, model_key: str, confirm: bool=False) -> dict` — Reject a proposed model (prospection candidate): its catalogue row is deleted, nothing was
   - `uninstall_model(user, model_key: str, withdraw: bool=True, include_shared: bool=False, confirm: bool=False) -> dict` — UNINSTALL an installed model — the model manager's « Désinstaller »: its weights are removed
-  - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `plan_model_integration(user, model: str='', route_id: int=None) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
   - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None, library_due=None, environment='', anatomy_due=False) ->…` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
   - `follow_model_route(user, model_key: str, stop: bool=False) -> dict` — LEAD a model to the point where it serves in an app: WAMA then runs every machine step of its

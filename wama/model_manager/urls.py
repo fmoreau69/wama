@@ -104,7 +104,6 @@ urlpatterns = [
     path('api/benchmarks/progress/', views.api_sync_benchmarks_progress,
          name='api_sync_benchmarks_progress'),
     path('api/model/uninstall/', views.api_model_uninstall, name='api_model_uninstall'),
-    path('api/model/task-limit/', views.api_model_task_limit, name='api_model_task_limit'),
     path('api/model/measure/', views.api_model_measure, name='api_model_measure'),
     # ⚠ Noms au PLURIEL, alignés sur leurs chemins — norme des pages registres (Fabien,
     # 01/09) : `<pluriel-anglais>_catalog`. Les vues gardent leur nom (module ≠ URL).

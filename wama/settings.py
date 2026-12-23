@@ -1216,6 +1216,14 @@ if ENABLE_CELERY:
     # `development_card_wait_minutes`) : 5 min, la valeur que la garde des rôles écrivait (300 s).
     WAMA_DEVELOPMENT_CARD_WAIT_MINUTES = int(
         os.environ.get('WAMA_DEVELOPMENT_CARD_WAIT_MINUTES', '5') or 0)
+    # Durée max d'une étape de traitement (2026-12-22, décision de Fabien ; `accounts/limits.py`
+    # `task_eta_factor` / `task_floor_minutes` / `task_fallback_minutes`) : 4 × sa durée prévue,
+    # chargement du modèle non compté, jamais moins de 15 min ; 60 min quand sa durée n'est pas
+    # encore connue (la plus longue étape sans durée prévue a pris 5,7 min, mesuré le 2026-12-23).
+    # Le facteur est MESURÉ le même jour (`resource_governor.TaskTimeRule`).
+    WAMA_TASK_ETA_FACTOR = int(os.environ.get('WAMA_TASK_ETA_FACTOR', '4') or 0)
+    WAMA_TASK_FLOOR_MINUTES = int(os.environ.get('WAMA_TASK_FLOOR_MINUTES', '15') or 1)
+    WAMA_TASK_FALLBACK_MINUTES = int(os.environ.get('WAMA_TASK_FALLBACK_MINUTES', '60') or 1)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

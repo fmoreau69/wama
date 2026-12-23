@@ -1111,7 +1111,8 @@ def chat_with_catalog_model(catalog_key: str, messages: list, *, user=None,
     comme avant, et un distant garde la sienne — seul un `False` EXPLICITE la coupe chez lui
     (2026-11-02), pour qu'une glu qui n'en dit rien ne perde pas la réflexion qu'elle avait.
     `timeout` : `None` par défaut, et c'est voulu — dans une tâche, la borne est la DURÉE MAX du
-    squelette (`task_skeleton._time_guard`, réglable au profil et par modèle). Un délai plus court
+    squelette (`task_skeleton._time_guard`, calculée sur la durée prévue de l'étape et réglée sur la
+    page « Seuils et limites » — décision de Fabien du 2026-12-22). Un délai plus court
     posé ici ajoute un échec arbitraire : mesuré le 2026-10-01, la 1ʳᵉ génération réelle de
     l'Editor (HTML d'une dizaine de diapositives, qwen3.8 local) est tombée sur un `300` que la glu
     avait RECOPIÉ du défaut de cette signature. Ne le fixer que pour un appel interactif.

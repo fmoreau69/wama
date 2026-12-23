@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -2268,7 +2269,56 @@ class SkeletonRunsThePipelineTest(TestCase):
         item = self._run(self._element('pipeline_limit'), render=too_long)
         self.assertEqual('FAILURE', item.status)
         self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_FAILURE}, self._states(item))
-        self.assertIn('Durée maximale', process_runs.line(item, 'render').error_message)
+        self.assertIn('semblait bloqué', process_runs.line(item, 'render').error_message)
+
+    def _timed(self, item, expected, **glues):
+        """A launch under a short rule (factor 2, floor 1 s) where each process is expected to
+        last `expected[key]` seconds of work."""
+        from wama.common.services import resource_governor as gov
+        rule = gov.TaskTimeRule(factor=2, floor_s=1.0, fallback_s=60.0)
+        with mock.patch.object(gov, 'task_time_rule', return_value=rule), \
+                mock.patch.object(process_runs, 'step_eta_seconds',
+                                  side_effect=lambda spec, *args, **kw: expected.get(spec.key)):
+            return self._run(item, **glues)
+
+    def test_each_process_is_stopped_against_what_its_work_should_last(self):
+        """2026-12-22 (Fabien: « a max duration computed, not fixed, proportional to the ETA —
+        a video generation can take hours; it is there to find a dead task »): the same 2.5 s
+        are a stall for a process expected to last 0.1 s (floor: 1 s), not for one expected to
+        last 5 s (2 × 5 = 10 s)."""
+        import signal
+        if not hasattr(signal, 'SIGALRM'):
+            self.skipTest('SIGALRM absent (Windows)')
+
+        def slow(element, ctx):
+            time.sleep(2.5)
+            return {}
+        expected = {'plan': 0.1, 'render': 5.0}
+        item = self._timed(self._element('limit_long_work'), expected, render=slow)
+        self.assertEqual('SUCCESS', item.status)
+        item = self._timed(self._element('limit_short_work'), expected, plan=slow)
+        self.assertEqual('FAILURE', item.status)
+        self.assertEqual(JOB_FAILURE, self._states(item)['plan'])
+        said = process_runs.line(item, 'plan').error_message
+        self.assertIn('semblait bloqué', said)
+        self.assertIn('prévues', said)
+
+    def test_a_model_load_does_not_count_in_the_duration_of_the_process(self):
+        """« hors temps de chargement du modèle » : a load measured during the process
+        (`note_model_load`, the common wrapper of the backends) pushes the deadline back."""
+        import signal
+        if not hasattr(signal, 'SIGALRM'):
+            self.skipTest('SIGALRM absent (Windows)')
+        from wama.common.utils.task_skeleton import note_model_load
+
+        def loads_then_works(element, ctx):
+            time.sleep(0.7)
+            note_model_load(2.0)
+            time.sleep(0.8)
+            return {}
+        item = self._timed(self._element('limit_load'), {'plan': 0.1, 'render': 0.1},
+                           plan=loads_then_works)
+        self.assertEqual('SUCCESS', item.status)
 
     def test_the_wait_for_the_graphics_card_is_decided_at_the_gpu_process_on_its_line(self):
         """2026-10-14 (Fabien: the governor at the grain of the PROCESS): a process that does not

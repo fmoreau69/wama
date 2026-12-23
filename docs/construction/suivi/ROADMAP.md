@@ -896,7 +896,9 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
       explicite puis RESTAURATION (le TTS recharge ses `keep_resident`, Ollama/workers au prochain
       usage) ; assistant MUET par drapeau du gouverneur lu par `ai_chat`/`kokoro_tts` (message
       d'attente automatique) ; durée max d'UN traitement (table par type de tâche dans le gouverneur,
-      à côté d'`APP_TIERS`, surcharge `UserAppSetting('common', 'max_task_minutes')`, 30 min) —
+      à côté d'`APP_TIERS`, surcharge `UserAppSetting('common', 'max_task_minutes')`, 30 min —
+      *remplacée le 2026-12-23 par une durée CALCULÉE sur le travail prévu de chaque étape, réglée sur
+      la page « Seuils et limites » : `PROFILES_PERMISSIONS §3`, `REMOVAL_LEDGER R315`*) —
       `soft_time_limit` à MESURER avec `--pool=solo` avant de choisir, sinon garde-temps du
       squelette ; information systématique sur la card. Adoptants imager vidéo + composer :
       `vram_needed` dépend du pic (sœur) et du portage de ces apps (autres sessions).

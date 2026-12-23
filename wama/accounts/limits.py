@@ -61,6 +61,8 @@ TESTS_END_HOUR_WEEKDAY, TESTS_END_HOUR_WEEKEND = 'tests_window_end_hour', 'tests
 TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval_high',
                   'normal': 'tests_interval_normal', 'low': 'tests_interval_low'}
 DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
+TASK_ETA_FACTOR, TASK_FLOOR_MINUTES = 'task_eta_factor', 'task_floor_minutes'
+TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
 
 
 @dataclass(frozen=True)
@@ -173,6 +175,24 @@ LIMITS = {limit.key: limit for limit in (
           "(l'accord que porte une tâche de développement) ; en mode dépannage, il renonce au-delà. "
           "Une card attend sans plafond. 0 = n'attend pas.",
           setting='WAMA_DEVELOPMENT_CARD_WAIT_MINUTES', erases=False, maximum=24 * 60,
+          instance=True),
+    # 2026-12-22, décision de Fabien : la durée max d'un traitement est un DÉTECTEUR de tâche morte,
+    # « calculée et non fixe, proportionnelle à l'ETA, hors temps de chargement du modèle »
+    # (`resource_governor.TaskTimeRule`, gardée étape par étape par `task_skeleton._time_guard`).
+    Limit(TASK_ETA_FACTOR, "Traitements : durée max, en multiple de la durée prévue", '×',
+          "Une étape d'un traitement est arrêtée comme bloquée quand son travail dépasse ce multiple "
+          "de ce qu'elle devait durer (sa dernière durée sur la card, sinon ce que WAMA a appris du "
+          "modèle) ; le chargement du modèle n'est pas compté. 0 = aucune durée max.",
+          setting='WAMA_TASK_ETA_FACTOR', erases=False, maximum=100, instance=True),
+    Limit(TASK_FLOOR_MINUTES, "Traitements : durée max, jamais moins de", 'minutes',
+          "Une étape courte a au moins ce temps avant d'être jugée bloquée.",
+          setting='WAMA_TASK_FLOOR_MINUTES', erases=False, minimum=1, maximum=24 * 60,
+          instance=True),
+    Limit(TASK_FALLBACK_MINUTES, "Traitements : durée max quand la durée prévue est inconnue",
+          'minutes',
+          "Une étape dont WAMA ne sait pas encore estimer la durée (premier passage d'un modèle) "
+          "est jugée bloquée au-delà de ce temps de travail.",
+          setting='WAMA_TASK_FALLBACK_MINUTES', erases=False, minimum=1, maximum=7 * 24 * 60,
           instance=True),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.

@@ -366,6 +366,10 @@ def _learn_switch_time(instance, kind: str, seconds: float, held_before: Optiona
             # publiée du modèle PRÉCÉDENT tant que le gouverneur n'a pas reçu la nouvelle.
             from wama.common.backends.manager import catalog_keys_for_owner
             keys = catalog_keys_for_owner(owner)
+            # Le chargement ne compte pas dans la durée max de l'étape en cours (2026-12-22) : le
+            # garde-temps du squelette recule d'autant — une fois par chargement, pas par clé.
+            from wama.common.utils.task_skeleton import note_model_load
+            note_model_load(seconds)
         from wama.model_manager.services.eta_estimator import record_load, record_unload
         learn = record_load if kind == 'load' else record_unload
         for key in dict.fromkeys(keys or ()):

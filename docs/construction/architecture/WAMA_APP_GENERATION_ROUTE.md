@@ -7994,7 +7994,8 @@ notification et l'annulation, et décodait la vidéo N+1 fois (`anonymizer/tasks
 >   `begin_processing` ; celles du squelette tiennent les deux cas.)* ⚠ L'imager n'avait AUCUNE durée
 >   max : le défaut du squelette (30 min) aurait arrêté une vidéo réelle de 74,7 min et une image
 >   de 39,2 min — `TASK_MAX_MINUTES['imager'] = 120`, mesuré ; un modèle plus lent se règle au
->   model manager.
+>   model manager. *(Retiré le 2026-12-23, R315 : la durée max d'une étape se CALCULE sur son travail
+>   prévu, chargement non compté, réglée sur la page « Seuils et limites » — `PROFILES_PERMISSIONS §3`.)*
 > - ✅ **Plus aucune app Médias hors squelette** (les dix passent par `run_item_task`).
 > - ✅ **Le process « SORTIE », commun aux cinq apps qui rendent un fichier** (décision de
 >   Fabien du 03/10 : « garder l'image d'origine dans la brique de sortie, pour les cinq apps à

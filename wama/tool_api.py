@@ -3643,28 +3643,6 @@ def uninstall_model(user, model_key: str, withdraw: bool = True, include_shared:
     return failure or payload
 
 
-@tool_effect(WRITE)
-def set_model_task_limit(user, model_key: str, minutes: int) -> dict:
-    """
-    Set how long ONE task may run with this model before it is stopped cleanly and marked failed
-    (relaunchable) — the model manager's « Durée max »; 0 = the app's default (30 min). Reserved
-    to developers and administrators.
-
-    Args:
-        model_key: catalogue key of the model.
-        minutes: 0 to 1440.
-    """
-    if refusal := _registry_management_refusal(user):
-        return refusal
-    key = (model_key or '').strip()
-    if not key:
-        return {'error': "model_key requis : la clé du modèle (list_ai_models)."}
-    if unknown := _unknown_model_key(key):
-        return unknown
-    return _model_manager_answer(user, 'api_model_task_limit', 'Durée max',
-                                 data={'model_id': key, 'minutes': minutes})
-
-
 #: Le geste quand aucune version publiée ne règle le manque de classes (`_classes_update_step`).
 _CLASSES_DECISION = ("un environnement à part pour ce modèle (route des librairies par environnement, "
                      "`INFRA_WSL_VS_WINDOWS` §Route des librairies par environnement), ou un backend "
@@ -8916,7 +8894,6 @@ TOOL_REGISTRY = {
     'sync_model_benchmarks':         sync_model_benchmarks,
     'reject_proposed_model':         reject_proposed_model,
     'uninstall_model':               uninstall_model,
-    'set_model_task_limit':          set_model_task_limit,
     'measure_model':                 measure_model,
     'plan_model_integration':   plan_model_integration,
     'follow_model_route':       follow_model_route,
@@ -9140,7 +9117,6 @@ TOOL_APP_OVERRIDE = {
     'sync_model_benchmarks':         'registries',
     'reject_proposed_model':         'registries',
     'uninstall_model':               'registries',
-    'set_model_task_limit':          'registries',
     'measure_model':                 'registries',
     'follow_model_route':            'registries',
     'install_app_requirements':      'registries',
@@ -11488,7 +11464,6 @@ ROUTE_TOOLS = {
     'model_manager:api_sync_benchmarks': 'sync_model_benchmarks',
     'model_manager:api_prospect_reject': 'reject_proposed_model',
     'model_manager:api_model_uninstall': 'uninstall_model',
-    'model_manager:api_model_task_limit': 'set_model_task_limit',
     'model_manager:api_model_measure': 'measure_model',
     'model_manager:api_manifest_proposal_decide': 'decide_pending',
     # The OPTION SOURCES of an app's settings (2026-11-17, conformity criterion `tool_routes`) :

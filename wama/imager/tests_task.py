@@ -18,7 +18,6 @@ from django.test import TestCase, override_settings
 
 from wama.common.backends.image_generation_base import ImageGenerationBackend
 from wama.common.services import process_runs
-from wama.common.services import resource_governor as gov
 from wama.imager import tasks
 from wama.imager.models import ImageGeneration
 from wama.common.tests.helpers import INLINE_CONVERSION, stand_in_conversion
@@ -551,14 +550,6 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
         generation.refresh_from_db()
         self.assertEqual('FAILURE', generation.status)
         self.assertIn('imager:ghost-video', generation.error_message)
-
-
-class ImagerTimeLimitTest(TestCase):
-
-    def test_the_imager_has_its_own_measured_limit_above_the_default(self):
-        """The longest real video took 74.7 min : the 30 min default would have stopped it."""
-        self.assertGreater(gov.task_time_limit_s('imager', None), 4481)
-        self.assertEqual(1800, gov.task_time_limit_s('describer', None))
 
 
 class TheCardShowsItsProcessesTest(TestCase):
