@@ -1310,9 +1310,31 @@ d'elle-même) et 0,53 m (nouvelles). Les 6 passages sans σ, essayés aussi, en 
 1,15 m non appliquée, déplacement moyen 1,47 m, au plus 3,25 m). Le panneau ne marquait pas l'aval périmé :
 la péremption suit la photo des RÉGLAGES (`recompute_stale`), pas le recalcul d'un amont. ✅ Tracking 360° et
 indicateurs relancés le même jour (11:04, demande de Fabien) : 7 596 tracks globaux, 133 interactions
-annotées (TTC 89, PET 133, médianes 2,0 s et 0,2 s), écart entre caméras 5,9 m sur 3 991 paires — aucune
-photo des valeurs d'avant n'avait été prise, pas de comparaison. ⏳ Conflits (13/10) et tableaux par
-véhicule (03/11) n'ont pas encore vu cette trajectoire. Limite inchangée : un seul
+annotées (TTC 89, PET 133, médianes 2,0 s et 0,2 s), écart entre caméras 5,9 m sur 3 991 paires — sans
+photo d'avant (faute rattrapée ci-dessous). ✅ Conflits et tableaux par véhicule relancés à 11:22, photo
+avant/après (copie complète des 963 conflits et du fichier des tableaux, hors dépôt) : **conflits
+identiques ligne à ligne** (ils ne lisent pas la pose de la navette, `pass_tracking` : `depends_on=
+('lane_events', 'distance')`) ; tableaux 147 → 159 insertions, 60 → 59 dépassements — mais ce relevé mêle
+le code depuis le 03/11, le tracking refait (véhicules renumérotés) et la bascule.
+**A/B juste de la bascule (2026-12-23)** : chaîne correction → tracking → indicateurs → tableaux rejouée
+DEUX fois, bascule éteinte puis cochée, dans des transactions ANNULÉES (empreinte des 402 068 images de
+détections identique avant/après, bascule et état relus intacts). Bascule éteinte → cochée : écart entre
+caméras 7,99 → 7,90 m ; garés 640 → 642, étalement des 108 garés appariés 1,103 → 1,103 m ; TTC 99 → 106 ;
+insertions 145 → 151 (140 appariées, 5 « inséré » changés), dépassements identiques à une ligne près. Les
+14 fenêtres de Roumanille-ZA (pose immobile ou déplacée de moins de 0,4 m) gardent leurs nombres
+d'insertions et d'insérés : les écarts sont tous à Roumanille-Poincaré, là où la pose diffère. Aucune régression mesurée, aucun gain
+mesurable par ces grandeurs non plus (la correction est une translation locale à 7 passages ; l'écart
+entre caméras compare deux caméras sous la MÊME pose, il n'en dépend presque pas). ⚠ Sous la bascule, 9
+fenêtres (9, 10, 14, 18, 21, 22, 25, 26, 27) perdent la correction de la caméra avant (0,3 à 1,3 m) sans
+en recevoir d'autre — ⏳ Fabien : garder, ou prendre la caméra avant là où aucun passage ne dit son σ.
+⚠ **Le tracking relit sa propre sortie** : chaque calcul mesure l'inclinaison des caméras par
+l'écartement des garés et l'enregistre (`tasks.py`, `_cfg['offset_pitch']`), le suivant l'applique
+(`multicam_tracker`, ⚑ offset_pitch_calib). Mesuré : 10:50 a appliqué arrière 16,25° / avant 13,05°
+(29/10) et mesuré 15,75° / 13,55° (droite 19,0° stable). Deux calculs de suite ne se comparent donc
+JAMAIS directement : le tracking du worker (inclinaison du 29/10) et un rejeu à l'identique (inclinaison
+de 10:50) diffèrent plus que la bascule (écart entre caméras 5,95 contre 7,90 m, garés 622 contre 642,
+TTC 89 contre 106) — d'où l'A/B à entrées figées ci-dessus. C'est l'étape (c) du plan déjà écrit
+(« mesurer l'inclinaison des caméras sur une pose sûre, rattachée au montage et non à la session »). Limite inchangée : un seul
 carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle vaut aux
 carrefours, là où TTC et PET se calculent.
 

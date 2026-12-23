@@ -60,6 +60,20 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
 - **Des lignes en base** qu'une règle va réécrire : les compter avant, en lecture seule, et dire
   lesquelles changeront.
 - **La base n'empire pas** (`/reverif §2`, `tests_marks.DatabaseDoesNotDriftTest`).
+- **RELANCER une passe ou un calcul sur des données réelles, c'est aussi « ce qui pourrait bouger »**
+  (Fabien, 2026-12-23 : *« Attention à toujours faire les comparaisons avant/après pour être sûr de ne
+  rien casser, ne rien perdre et ne pas introduire de régression »*). Vécu le jour même : tracking 360°
+  et indicateurs relancés sur une session réelle sans photo — leur résumé précédent était écrasé, la
+  comparaison impossible après coup. Avant chaque relance : (1) COPIE de ce que la passe va effacer ou
+  réécrire (lignes en base, fichier de sortie) ; (2) PHOTO de ses grandeurs de sortie ; après : la
+  même photo, et la liste des différences. Rattrapage d'une photo oubliée : rejouer l'état d'avant dans
+  une transaction ANNULÉE (gardes : `close_old_connections` neutralisé, transaction vérifiée à chaque
+  étape, empreinte des lignes touchées identique avant/après, aucun fichier ni message hors du
+  scratchpad).
+- **Un calcul qui relit sa propre sortie ne se compare JAMAIS à son passage précédent** (même jour :
+  le tracking applique l'inclinaison mesurée au calcul d'avant, deux calculs de suite différaient
+  plus que la bascule étudiée). L'A/B se fait à entrées FIGÉES — deux rejeux annulés, seul le levier
+  change — et le BRUIT se mesure (rejeu à l'identique) avant de lire un écart comme un effet.
 
 ## 3. Pendant — petits pas, chacun prouvé
 
