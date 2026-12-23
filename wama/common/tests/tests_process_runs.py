@@ -426,6 +426,53 @@ class OrphanLinesTest(TestCase):
         process_runs.forget_orphans()
         self.assertEqual(kept, set(ItemRevision.objects.values_list('pk', flat=True)))
 
+    def test_the_shares_of_a_vanished_element_go_and_a_living_one_keeps_them(self):
+        """`ObjectGrant` and `ReceivedEntry` (2026-12-23, Fabien's decision : 725 grants out of 756
+        aimed at a vanished element). Addressed by the model LABEL, not by (app, type) : swept like
+        the other tables, a living element, a fresh row and an unknown model keep theirs. Removing a
+        card or a lot forgets them at once ; the consent proof (`ShareConsent`) is never swept."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.models import ObjectGrant, ReceivedEntry, ShareConsent
+        from wama.common.utils.queue_duplication import release_card_files
+        from wama.converter.models import ConversionBatch
+        from wama.studio.models import StudioRun
+        alive, gone = _studio_run('share_alive'), _studio_run('share_gone')
+        removed, lot = _studio_run('share_removed'), ConversionBatch.objects.create(user=alive.user)
+        other = get_user_model().objects.create_user('share_recipient', password='x')
+
+        def shares(target, label=None):
+            label = label or target._meta.label
+            return [ObjectGrant.objects.create(object_type=label, object_id=target.pk,
+                                               beneficiary=other, level='read', state='granted'),
+                    ReceivedEntry.objects.create(recipient=other, object_type=label,
+                                                 object_id=target.pk)]
+        kept = shares(alive) + shares(SimpleNamespace(pk=1, _meta=None), label='ghost_04.Thing')
+        orphans = shares(gone)
+        consent = ShareConsent.objects.create(user=gone.user, object_type='studio.StudioRun',
+                                              object_id=gone.pk, visibility='unit', subject='x')
+        StudioRun.objects.filter(pk=gone.pk).delete()          # a cascade : no card removal
+        fresh = shares(SimpleNamespace(pk=gone.pk + 100000, _meta=None), label='studio.StudioRun')
+        for table in (ObjectGrant, ReceivedEntry):
+            table.objects.exclude(pk__in=[row.pk for row in fresh if isinstance(row, table)]).update(
+                created_at=timezone.now() - timedelta(seconds=process_runs.ORPHAN_GRACE_SECONDS + 60))
+        done = process_runs.forget_orphans()
+        self.assertEqual(2, done['by_type'].get('studio.StudioRun'))
+        left = {(type(row), row.pk) for row in kept + fresh}
+        self.assertEqual(left, {(t, pk) for t in (ObjectGrant, ReceivedEntry)
+                                for pk in t.objects.values_list('pk', flat=True)})
+        self.assertTrue(ShareConsent.objects.filter(pk=consent.pk).exists(), 'a proof is never swept')
+        for row in orphans:
+            self.assertFalse(type(row).objects.filter(pk=row.pk).exists())
+
+        shares(removed), shares(lot)
+        addresses = [{'object_type': t._meta.label, 'object_id': t.pk} for t in (removed, lot)]
+        release_card_files(removed)                            # the removal of a card
+        lot.delete()                                           # the removal of a lot
+        for address in addresses:
+            self.assertFalse(ObjectGrant.objects.filter(**address).exists())
+            self.assertFalse(ReceivedEntry.objects.filter(**address).exists())
+
     def test_the_sweep_runs_every_night_on_the_default_queue(self):
         from django.conf import settings
         from wama.common import tasks

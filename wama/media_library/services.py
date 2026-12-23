@@ -26,6 +26,7 @@ rôle est admissible pour l'extension ; sinon on REND les candidats et on laisse
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
@@ -223,9 +224,44 @@ def checked_source_url(source_url) -> str:
     return source_url
 
 
+@dataclass(frozen=True)
+class LibraryAddQueued:
+    """Ce que rend `add_file_to_library` quand la copie part en TÂCHE DE FOND (un fichier de dossier
+    connecté, décision de Fabien du 2026-12-23 : une vidéo de plusieurs Go ne tient pas une requête) :
+    les contrôles sont faits, l'asset naîtra au worker et la personne sera prévenue."""
+    name: str
+    asset_type: str
+    message: str
+
+
+def _checked_add(user, asset_type: str, filename: str, name: str, attributes, license, author,
+                 source_url):
+    """Les contrôles de l'ajout qui ne lisent pas le fichier — nature, extension admise, nom pris,
+    attributs et provenance dits — faits AVANT toute écriture, y compris avant de mettre une copie en
+    file. Rend `(nom de l'asset, extension, attributs, provenance)` ; lève `LibraryAddRefused`."""
+    from pathlib import Path
+
+    from .models import ASSET_TYPES, UserAsset
+    from .natures import admitted_on_add
+    if asset_type not in dict(ASSET_TYPES):
+        raise LibraryAddRefused(f"Type d'asset invalide : « {asset_type} ». "
+                                f"Valides : {', '.join(dict(ASSET_TYPES))}")
+    ext = Path(filename).suffix.lstrip('.').lower()
+    admis = admitted_on_add(asset_type)
+    if ext not in admis:
+        raise LibraryAddRefused(f"Extension .{ext} non admise pour « {asset_type} ». "
+                                f"Formats : {', '.join(admis)}")
+    asset_name = (name or '').strip() or Path(filename).stem
+    if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
+        raise LibraryAddRefused(f'Un asset « {asset_name} » de ce type existe déjà.', status=409)
+    stated, provenance = _stated_on_add(asset_type, attributes, license, author, source_url)
+    return asset_name, ext, stated, provenance
+
+
 def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, name: str = '',
                         description: str = '', tags: str = '', attributes=None,
-                        license: str = '', author: str = '', source_url: str = ''):
+                        license: str = '', author: str = '', source_url: str = '',
+                        background: bool = True):
     """Ajoute UN fichier à la médiathèque de `user`, comme asset de la nature `asset_type`.
 
     LE geste d'ajout (2026-09-29), partagé par la card d'entrée de la page médiathèque
@@ -238,17 +274,16 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         (`move_into_library`, décision de Fabien du 2026-09-27 — D24). L'appelant a confiné le
         chemin ; le fichier d'un AUTRE (asset système, partagé, entrée d'une card reçue) est REFUSÉ
         ici, quel que soit l'appelant, comme un fichier déjà dans la médiathèque (409).
-        Un fichier de DOSSIER CONNECTÉ (hors des médias) est COPIÉ, jamais déplacé (2026-12-22).
+        Un fichier de DOSSIER CONNECTÉ (hors des médias) est COPIÉ, jamais déplacé (2026-12-22), en
+        TÂCHE DE FOND (2026-12-23) : rend alors `LibraryAddQueued` (`background=False` : la tâche).
     La nature n'est JAMAIS devinée : elle est fournie (l'onglet ouvert, le rôle demandé). Le nom
     par défaut est celui du fichier. Rend l'asset ; lève `LibraryAddRefused` avec un motif."""
+    import os
     from pathlib import Path
 
-    from .models import ALLOWED_EXTENSIONS, ASSET_TYPES, UserAsset
-    from .natures import ASSET_NATURES, admitted_on_add
+    from .models import ALLOWED_EXTENSIONS, UserAsset
+    from .natures import ASSET_NATURES
 
-    if asset_type not in dict(ASSET_TYPES):
-        raise LibraryAddRefused(f"Type d'asset invalide : « {asset_type} ». "
-                                f"Valides : {', '.join(dict(ASSET_TYPES))}")
     from django.conf import settings
     filename = uploaded.name if uploaded is not None else Path(str(source)).name
     if source is not None and Path(settings.MEDIA_ROOT).resolve() not in Path(str(source)).resolve().parents:
@@ -256,8 +291,27 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         # d'une card désigne par un lien (2026-12-21) — est COPIÉ, jamais déplacé : la médiathèque garde
         # ses fichiers en local, jamais en distant (décision de Fabien du 2026-12-22), et le fichier de
         # l'utilisateur reste dans son dossier. Il entre comme un fichier téléversé (`upload_to`).
+        resolved = Path(str(source)).resolve()
+        if background:
+            # La copie part en TÂCHE DE FOND (décision de Fabien du 2026-12-23), comme la copie au
+            # partage : ce qui se refuse sans lire le fichier se refuse ICI, avant la file.
+            asset_name = _checked_add(user, asset_type, filename, name, attributes, license, author,
+                                      source_url)[0]
+            if not resolved.is_file() or not os.access(resolved, os.R_OK):
+                raise LibraryAddRefused(f"« {filename} » ne se lit pas dans le dossier connecté.")
+            from django.db import transaction
+
+            from .tasks import add_connected_file_task
+            fields = {'name': asset_name, 'description': description, 'tags': tags,
+                      'attributes': attributes or {}, 'license': license, 'author': author,
+                      'source_url': source_url}
+            transaction.on_commit(lambda: add_connected_file_task.delay(
+                user.pk, asset_type, str(resolved), fields))
+            return LibraryAddQueued(asset_name, asset_type,
+                                    f"Copie de « {asset_name} » dans votre médiathèque en cours ; "
+                                    f"vous serez prévenu à la fin.")
         try:
-            handle = open(Path(str(source)).resolve(), 'rb')
+            handle = open(resolved, 'rb')
         except OSError as exc:
             raise LibraryAddRefused(f"« {filename} » ne se lit pas dans le dossier connecté : "
                                     f"{exc.strerror or exc}")
@@ -279,17 +333,10 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
                                     "un asset partagé ou système se désigne depuis une card.")
         if UserAsset.objects.filter(file=rel).exists():
             raise LibraryAddRefused('Ce fichier est déjà dans la médiathèque.', status=409)
-    ext = Path(filename).suffix.lstrip('.').lower()
+    asset_name, ext, stated, provenance = _checked_add(user, asset_type, filename, name, attributes,
+                                                       license, author, source_url)
     allowed = ALLOWED_EXTENSIONS.get(asset_type, [])
     nature = ASSET_NATURES[asset_type]
-    admis = admitted_on_add(asset_type)
-    if ext not in admis:
-        raise LibraryAddRefused(f"Extension .{ext} non admise pour « {asset_type} ». "
-                                f"Formats : {', '.join(admis)}")
-    asset_name = (name or '').strip() or Path(filename).stem
-    if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
-        raise LibraryAddRefused(f'Un asset « {asset_name} » de ce type existe déjà.', status=409)
-    stated, provenance = _stated_on_add(asset_type, attributes, license, author, source_url)
 
     if ext not in allowed:
         # Admis À CONDITION d'être converti vers le pivot de la nature (`to_pivot`) : le fichier
@@ -313,6 +360,40 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
     enrich_asset_from_file(asset)
     asset.save(update_fields=['mime_type', 'file_size', 'attributes', 'duration'])
     return asset
+
+
+def add_connected_in_background(user_id, asset_type: str, source: str, fields: dict) -> dict:
+    """Le corps de la tâche `media_library.add_connected_file` (2026-12-23) : COPIE le fichier de
+    dossier connecté dans la médiathèque par le geste d'ajout (`background=False`), puis PRÉVIENT la
+    personne dans TOUS les cas — ajouté, refusé (le nom pris entre-temps, le dossier déconnecté), ou
+    erreur inattendue —, comme la copie au partage (`sharing.copy_in_background`) ; la notification
+    mène à la médiathèque. Rend `{'asset', 'error'}`."""
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+
+    from wama.common.utils.notifications import notify_in_app
+    user = get_user_model().objects.filter(pk=user_id).first()
+    if user is None:
+        return {'asset': None, 'error': 'compte introuvable'}
+    name = fields.get('name') or source.rsplit('/', 1)[-1]
+
+    def tell(kind, title, body, asset=None):
+        notify_in_app([user], kind, title, body=body, url=reverse('media_library:index'),
+                      app='media_library', item=asset)
+    try:
+        asset = add_file_to_library(user, asset_type, source=source, background=False, **fields)
+    except LibraryAddRefused as exc:
+        tell('connected_copy_failed', f"Ajout à la médiathèque refusé : {name}",
+             f"{exc} Le fichier est resté dans votre dossier connecté.")
+        return {'asset': None, 'error': str(exc)}
+    except Exception as exc:
+        tell('connected_copy_failed', f"Ajout à la médiathèque interrompu : {name}",
+             f"Erreur inattendue ({type(exc).__name__}). Le fichier est resté dans votre dossier connecté.")
+        raise
+    tell('connected_copy_done', f"Ajouté à la médiathèque : {asset.name}",
+         "Le fichier de votre dossier connecté est copié dans votre médiathèque ; l'original reste "
+         "dans son dossier.", asset=asset)
+    return {'asset': asset.pk, 'error': ''}
 
 
 def admissible_roles(detail: dict, nom_fichier: str) -> list:

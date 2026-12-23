@@ -806,8 +806,106 @@ def check_media_library_thumbnails(url_path: str = '/media-library/'):
     return _bilan(verdicts, 'constats')
 
 
+def check_media_library_connected_add(url_path: str = '/media-library/'):
+    """Ranger en médiathèque un fichier d'un DOSSIER CONNECTÉ (2026-12-23, Fabien : « tâche de fond
+    pour la médiathèque »). (ok, detail).
+
+    Le compte de test glisse, depuis l'arbre, une image d'un dossier connecté jetable sur la card
+    d'ajout de la page : la page dit que la copie est EN COURS (rien n'est encore rangé), le worker
+    copie (`media_library.add_connected_file`), le compte est PRÉVENU, l'asset est là, et le fichier
+    du dossier connecté reste en place. 0 erreur console.
+    """
+    import shutil
+    import tempfile
+    import time
+    from pathlib import Path
+
+    from django.utils import timezone
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.models import Notification
+    from wama.common.services.nightly_tests import SkipScenario, get_test_user
+    from wama.filemanager.models import MountedFolder
+    from wama.media_library.models import UserAsset
+
+    from .ui_smoke import _TREE_DROP, _deplier_autour, _in_plain_thread
+
+    token = _test_session_key('media_library')
+    if not token:
+        raise SkipScenario('aucun compte de test disponible')
+    user = get_test_user()
+    name = 'wama_temoin_ajout_dossier_connecte'
+    for old in UserAsset.objects.filter(user=user, name=name):
+        _retirer(old)
+    outside = Path(tempfile.mkdtemp(prefix='wama_smoke_library_mount_'))
+    source = outside / 'temoin_connecte.png'
+    source.write_bytes(_png_sample())
+    mount = MountedFolder.objects.create(user=user, name='Témoin médiathèque', local_path=str(outside))
+    started, verdicts = timezone.now(), []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1400, 'height': 1000})
+                ctx.add_cookies(_cookie(token))
+                page = ctx.new_page()
+                errors = []
+                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                resp = page.goto(BASE_URL + url_path + '?tab=image', wait_until='networkidle')
+                v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
+                                       resp.status if resp else None, url_path)
+                if v is not None:
+                    return v
+                _deplier_autour(page, '#mlDropZone')
+                page.fill('[data-library-add="ml"] [data-library-name]', name)
+                problem = page.evaluate(_TREE_DROP, {'sel': '#mlDropZone', 'files': [{
+                    'path': f'mounts/{mount.pk}/{source.name}', 'name': source.name, 'mime': 'image/png'}]})
+                verdicts.append((not problem, problem or 'glissé depuis l’arbre sur la card d’ajout'))
+                confirm = page.locator('[data-library-add="ml"] [data-library-confirm]')
+                try:    # une estimation de la nature peut demander de confirmer ses propositions
+                    confirm.wait_for(state='visible', timeout=4000)
+                    confirm.click()
+                except Exception:
+                    pass
+                try:
+                    page.wait_for_function(
+                        "() => /en cours/.test(document.body.innerText || '')", timeout=15000)
+                    said = True
+                except Exception:
+                    said = False
+                verdicts.append((said, 'la page dit que la copie est en cours'))
+                keep = [x for x in errors if not any(tok in x for tok in IGNORED_CONSOLE)]
+                verdicts.append((not keep, f'console : {len(keep)} erreur(s) {keep[:1]}'))
+            finally:
+                browser.close()
+        # La copie se fait par le WORKER : on l'attend, le compte en est prévenu.
+        deadline = time.monotonic() + 90
+        asset = None
+        while asset is None and time.monotonic() < deadline:
+            asset = _in_plain_thread(lambda: UserAsset.objects.filter(user=user, name=name).first())
+            if asset is None:
+                time.sleep(1)
+        verdicts.append((asset is not None, 'l’asset est rangé par le worker'))
+        told = _in_plain_thread(lambda: Notification.objects.filter(
+            recipient=user, kind='connected_copy_done', created_at__gte=started).exists())
+        verdicts.append((told, 'le compte est prévenu de la fin de la copie'))
+        verdicts.append((source.is_file(), 'le fichier du dossier connecté reste en place'))
+    finally:
+        for made in UserAsset.objects.filter(user=user, name=name):
+            _retirer(made)
+        Notification.objects.filter(recipient=user, created_at__gte=started,
+                                    kind__in=['connected_copy_done', 'connected_copy_failed']).delete()
+        mount.delete()
+        shutil.rmtree(outside, True)
+    return _bilan(verdicts, 'constats')
+
+
 def register_media_library_scenarios():
     from wama.common.services.nightly_tests import register
+    register(id='media_library.connected_add', app='media_library', stage='ui',
+             description='Médiathèque : un fichier de dossier connecté glissé sur la card d’ajout se '
+                         'COPIE en tâche de fond (« en cours », puis rangé et dit), le fichier reste',
+             run=lambda ctx: check_media_library_connected_add(), timeout_s=240)
     register(id='media_library.natures_3d', app='media_library', stage='ui',
              description='Médiathèque : les natures DÉRIVENT (A′) et un objet 3D se rend '
                          '(sonde glTF, visionneuse three, canvas libéré)',

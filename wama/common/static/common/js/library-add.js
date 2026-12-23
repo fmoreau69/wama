@@ -250,6 +250,9 @@
       },
       afterImport:   function (ids, responses) {
         var assets = (responses || []).filter(function (r) { return r && r.id; });
+        // Un fichier de dossier connecté se COPIE en tâche de fond (2026-12-23) : rien à montrer
+        // encore, la personne sera prévenue à la fin — le serveur le dit (`queued`, `message`).
+        (responses || []).forEach(function (r) { if (r && r.queued) toast(r.message, 'info'); });
         if (typeof opts.onAdded === 'function') opts.onAdded(assets);
       },
     });

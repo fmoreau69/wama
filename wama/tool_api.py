@@ -1544,7 +1544,8 @@ def add_to_media_library(user, file_path: str, asset_type: str,
 
     A file of the user's WAMA space is MOVED into the library (the items that used it follow); a
     file of a connected folder (`mounts/<id>/…`, or the input an item reads there) is COPIED and
-    stays in the folder — the library keeps its files in WAMA, never in a remote folder.
+    stays in the folder — the library keeps its files in WAMA, never in a remote folder. That copy
+    runs in the background: the answer says it is queued, the user is notified when it ends.
 
     Args:
         file_path:   MEDIA_ROOT-relative path of the file to register, or `mounts/<id>/…`.
@@ -1553,7 +1554,7 @@ def add_to_media_library(user, file_path: str, asset_type: str,
         description: Optional description.
 
     Returns:
-        {"id", "name", "asset_type"} or {"error"}
+        {"id", "name", "asset_type"}, {"queued", "name", "asset_type", "message"} or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Médiathèque"):
         return refusal
@@ -1568,7 +1569,7 @@ def add_to_media_library(user, file_path: str, asset_type: str,
     # médiathèque doit aller dans la médiathèque »*). Le geste est LA brique commune
     # `add_file_to_library` depuis le 2026-09-29 — la card d'entrée de la page médiathèque
     # l'appelle aussi ; la validation (nature, format, nom) n'est plus écrite ici.
-    from wama.media_library.services import LibraryAddRefused, add_file_to_library
+    from wama.media_library.services import LibraryAddQueued, LibraryAddRefused, add_file_to_library
     try:
         asset = add_file_to_library(user, asset_type, source=src, name=name,
                                     description=description)
@@ -1576,6 +1577,9 @@ def add_to_media_library(user, file_path: str, asset_type: str,
         return {'error': str(e)}
     except Exception as e:
         return {'error': f'Ajout impossible : {e}'}
+    if isinstance(asset, LibraryAddQueued):       # dossier connecté : la copie part en tâche de fond
+        return {'queued': True, 'name': asset.name, 'asset_type': asset.asset_type,
+                'message': asset.message}
     return {'id': asset.id, 'name': asset.name, 'asset_type': asset.asset_type}
 
 

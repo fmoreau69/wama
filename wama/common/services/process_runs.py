@@ -467,15 +467,23 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     ses versions (`app_sandbox`).
 
     Et les PISTES de ses réglages (`SettingTrack`, 2026-12-06) : même adressage, même raison. Et son
-    HISTORIQUE (`CardGesture`, 2026-12-09), une fois sa table en base (`card_history.ready`)."""
-    from wama.common.models import (CardGesture, ElementInput, ItemRevision, PipelineExtension,
-                                    ProcessRun, SettingTrack)
+    HISTORIQUE (`CardGesture`, 2026-12-09), une fois sa table en base (`card_history.ready`).
+
+    Et ses PARTAGES (`ObjectGrant`, `ReceivedEntry`, 2026-12-23 — décision de Fabien : mesuré la
+    veille, 725 accords sur 756 visaient un élément disparu) : adressés par l'ÉTIQUETTE du modèle
+    (`app.Modèle`), ils partent au retrait (`sharing.forget`) ; le balayage tient ce qu'une
+    cascade ou un lot vidé en masse laisse. Un modèle introuvable garde les siens : jamais deviné.
+    Le CONSENTEMENT (`ShareConsent`) n'y entre pas : c'est une preuve, en ajout seul."""
+    from wama.common.models import (CardGesture, ElementInput, ItemRevision, ObjectGrant,
+                                    PipelineExtension, ProcessRun, ReceivedEntry, SettingTrack)
     from wama.common.services import card_history
     total = {'orphans': 0, 'deleted': 0, 'by_type': {}}
     swept = (ProcessRun, PipelineExtension, ElementInput, ItemRevision, SettingTrack)
-    for model in swept + ((CardGesture,) if card_history.ready() else ()):
+    labelled = (ObjectGrant, ReceivedEntry)
+    for model in swept + ((CardGesture,) if card_history.ready() else ()) + labelled:
         found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk,
-                                   unknown_goes=model is not ItemRevision)
+                                   unknown_goes=model not in (ItemRevision,) + labelled,
+                                   labelled=model in labelled)
         total['orphans'] += found['orphans']
         total['deleted'] += found['deleted']
         for key, n in found['by_type'].items():
@@ -497,10 +505,14 @@ def _element_model(app: str, object_type: str):
         return model if model is not None and model.__name__ == object_type else None
 
 
-def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool = True) -> dict:
-    """Le balayage de `forget_orphans` sur UNE table adressée comme `ProcessRun`. `unknown_goes` :
-    les lignes d'un modèle introuvable partent (sauf celles d'une jumelle au registre)."""
+def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool = True,
+                       labelled: bool = False) -> dict:
+    """Le balayage de `forget_orphans` sur UNE table adressée comme `ProcessRun` — ou, `labelled`,
+    par l'étiquette `app.Modèle` seule (`ObjectGrant`, `ReceivedEntry`). `unknown_goes` : les
+    lignes d'un modèle introuvable partent (sauf celles d'une jumelle au registre)."""
     from datetime import timedelta
+
+    from django.apps import apps as django_apps
 
     from wama.common.sandbox import sandbox_labels
 
@@ -512,9 +524,19 @@ def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool =
         **{f'{stamp}__lt': timezone.now() - timedelta(seconds=ORPHAN_GRACE_SECONDS)})
     twins = set(sandbox_labels())
     by_type, doomed = {}, []
-    for app, object_type in old.values_list('app', 'object_type').distinct().order_by():
-        rows = old.filter(app=app, object_type=object_type)
-        model = _element_model(app, object_type)
+    if labelled:
+        groups = []
+        for label in old.values_list('object_type', flat=True).distinct().order_by():
+            try:
+                model = django_apps.get_model(label)
+            except (LookupError, ValueError):
+                model = None
+            groups.append((label.partition('.')[0], label, old.filter(object_type=label), model))
+    else:
+        groups = [(app, f'{app}.{object_type}', old.filter(app=app, object_type=object_type),
+                   _element_model(app, object_type))
+                  for app, object_type in old.values_list('app', 'object_type').distinct().order_by()]
+    for app, key, rows, model in groups:
         if model is None:
             ids = (list(rows.values_list('pk', flat=True)) if unknown_goes and app not in twins else [])
         else:
@@ -533,7 +555,7 @@ def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool =
                 if gone:
                     ids += list(rows.filter(object_id__in=gone).values_list('pk', flat=True))
         if ids:
-            by_type[f'{app}.{object_type}'] = len(ids)
+            by_type[key] = len(ids)
             doomed += ids
     deleted = 0
     if not dry_run:

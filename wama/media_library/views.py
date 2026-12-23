@@ -385,7 +385,7 @@ def api_upload(request):
     votre espace » et « déjà dans la médiathèque » sont la règle de `add_file_to_library`, pour tout
     appelant (revérification du 2026-12-22)."""
     from wama.common.utils.media_paths import InputRefused, designated_source, designation_field
-    from .services import LibraryAddRefused, add_file_to_library
+    from .services import LibraryAddQueued, LibraryAddRefused, add_file_to_library
 
     user = _get_user(request)
     asset_type = request.POST.get('asset_type', '').strip()
@@ -417,6 +417,11 @@ def api_upload(request):
             source_url=request.POST.get('source_url', ''))
     except LibraryAddRefused as exc:
         return JsonResponse({'error': str(exc)}, status=exc.status)
+    if isinstance(asset, LibraryAddQueued):
+        # Un fichier de dossier connecté : la copie part en tâche de fond (2026-12-23), la personne est
+        # prévenue à la fin — 202, rien à ajouter à la grille pour le moment.
+        return JsonResponse({'queued': True, 'name': asset.name, 'asset_type': asset.asset_type,
+                             'message': asset.message}, status=202)
     return JsonResponse(_serialize_user_asset(asset, user))
 
 

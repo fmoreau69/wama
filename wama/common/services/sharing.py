@@ -1032,6 +1032,21 @@ def persons_of(obj) -> list:
             for g in best.values()]
 
 
+def forget(element) -> int:
+    """Ses PARTAGES partent avec l'élément qu'on SUPPRIME — les accords et demandes (`ObjectGrant`)
+    et le rangement chez ses destinataires (`ReceivedEntry`) : une ligne qui vise un élément
+    disparu ne se relit jamais (décision de Fabien du 2026-12-23, 725 accords orphelins mesurés la
+    veille). Appelé par le retrait d'une card (`queue_duplication.forget_traces`) et d'un lot
+    (`BatchMixin.forget_states`) ; `process_runs.forget_orphans` balaie ce qu'une cascade laisse.
+    Le consentement (`ShareConsent`) reste : c'est une preuve. Rend le nombre de lignes retirées."""
+    from wama.common.models import ObjectGrant, ReceivedEntry
+    if getattr(element, 'pk', None) is None:
+        return 0
+    address = {'object_type': element._meta.label, 'object_id': element.pk}
+    return (ObjectGrant.objects.filter(**address).delete()[0]
+            + ReceivedEntry.objects.filter(**address).delete()[0])
+
+
 def is_shared(element) -> bool:
     """L'élément est-il partagé — une portée au-delà du privé, ou une personne (accordée ou proposée) ?
     Lu par `light_inputs` (2026-12-22) : WAMA ne retire pas la copie d'une entrée qu'un autre lit."""
@@ -1061,15 +1076,36 @@ def copy_connected_inputs(target, element_model, nature: str) -> int:
     moment du partage » ; 2026-12-22 : par la modale de partage, sans encombrer la card). Sans la copie,
     le destinataire lit le fichier par WAMA tant que le dossier est connecté. Lève `RefusDePartage` en
     disant quel fichier ne se lit pas (ceux déjà copiés le restent). Rend le nombre de fichiers copiés.
-    Appelée HORS de la requête (`copy_in_background`) : un lot de plusieurs Go ne tient pas une page."""
+    Appelée HORS de la requête (`copy_in_background`) : un lot de plusieurs Go ne tient pas une page.
+    Une card RETIRÉE pendant sa copie (revérification du 2026-12-22, écart corrigé le 2026-12-23) ne
+    laisse pas derrière elle la copie qu'on vient de faire : rien ne la désigne, elle part aussitôt — le
+    fichier de l'utilisateur, lui, n'a jamais quitté son dossier."""
     from wama.common.services.light_inputs import InputUnreachable, bring_into_wama
     copied = 0
     for card in _carried_cards(target, element_model, nature):
         try:
-            copied += len(bring_into_wama(card))
+            done = bring_into_wama(card)
         except InputUnreachable as exc:
             raise RefusDePartage(str(exc)) from exc
+        if not type(card)._base_manager.filter(pk=card.pk).exists():
+            _drop_copies_of_a_vanished_card(done)
+            continue
+        copied += len(done)
     return copied
+
+
+def _drop_copies_of_a_vanished_card(rels) -> None:
+    """Les copies qu'on vient de faire pour une card retirée pendant la copie : chacune que plus rien ne
+    désigne part — la copie de WAMA, jamais le fichier de l'utilisateur, resté dans son dossier."""
+    from wama.common.utils.file_references import is_referenced_elsewhere
+    from wama.common.utils.media_paths import resolve_under_media_root
+    for rel in rels:
+        if is_referenced_elsewhere(rel):
+            continue
+        try:
+            resolve_under_media_root(rel)[0].unlink()
+        except (OSError, ValueError, FileNotFoundError):
+            pass
 
 
 def check_connected_copy(target, element_model, nature: str) -> int:
@@ -1129,6 +1165,13 @@ def copy_in_background(surface: str, nature: str, pk, user_id) -> dict:
 
     def tell(kind, title, body):
         notify_in_app([user], kind, title, body=body, url=url, app=surface, item=target)
+
+    if not is_shared(target):
+        # Le partage a été RETIRÉ avant que la copie parte (revérification du 2026-12-22, écart corrigé
+        # le 2026-12-23) : elle n'était demandée que pour lui — rien n'est copié, et il le sait.
+        tell('connected_copy_failed', f"Copie dans WAMA abandonnée : {label}",
+             "Le partage a été retiré avant la copie : vos fichiers restent dans vos dossiers connectés.")
+        return {'copied': 0, 'error': 'plus partagé'}
 
     try:
         copied = copy_connected_inputs(target, element_model, nature)

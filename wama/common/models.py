@@ -336,9 +336,10 @@ class BatchMixin:
     def forget_states(self) -> None:
         """Ce que WAMA retient d'un lot hors de sa ligne — sa référence de réglages, son nom, les
         cards qu'il laisse de côté — part avec lui, quel que soit le déclencheur (revérification du
-        2026-12-20 : les lots vidés par « tout effacer » partaient par le signal du lot sans eux)."""
-        from wama.common.services import batch_identity, batch_settings, card_activity
-        for state in (batch_settings, batch_identity, card_activity):
+        2026-12-20 : les lots vidés par « tout effacer » partaient par le signal du lot sans eux) —
+        et ses PARTAGES (2026-12-23, `sharing.forget` : un partage vise l'entrée de file, le lot)."""
+        from wama.common.services import batch_identity, batch_settings, card_activity, sharing
+        for state in (batch_settings, batch_identity, card_activity, sharing):
             try:
                 state.forget(self)
             except Exception:
