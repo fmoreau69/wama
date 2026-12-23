@@ -32,8 +32,9 @@
  *                                  sous-briques ») ; `active`, la tête de l'onglet ouvert ;
  *   { nest: composition }          une brique COMPOSÉE d'autres, toutes visibles, qui se déplacent
  *                                  d'un bloc — un arbre `{rows|columns: [part…]}` dont chaque part
- *                                  est `{brick, size}` ou une composition, `size` son poids (la
- *                                  forme gardée `nests`, plus bas) ; elle remplace la « pile »
+ *                                  est `{brick, size}` ou une composition, `size` son poids, ou un
+ *                                  groupe d'onglets `{tabs: [part…], active, size}` (2026-12-23) — la
+ *                                  forme gardée `nests`, plus bas ; elle remplace la « pile »
  *                                  (Fabien, 2026-12-21 : « remplacée par l'imbrication »).
  * Une description : `{ engine, frozen, zones: {centre, panel}, edges: {bord: nœud}, away: [id…] }`,
  * chaque zone un nœud ou `null`. Les fonctions ci-dessous sont PURES (testées en V8,
@@ -83,11 +84,14 @@
     function normalize(node) {
         if (!node) return null;
         if (node.tabs) {
-            var contents = node.tabs.map(tabNode).filter(Boolean);
+            var contents = [], open = null;
+            node.tabs.map(tabNode).filter(Boolean).forEach(function (content) {
+                if (headOf(content) === node.active) open = content.tabs ? content.active : node.active;
+                // Un onglet qui n'est plus qu'un groupe d'onglets se fond dans le sien.
+                contents = contents.concat(content.tabs ? content.tabs.map(tabNode) : [content]);
+            });
             if (contents.length < 2) return contents[0] || null;
-            var heads = contents.map(headOf);
-            return { tabs: contents.map(tabOf),
-                     active: heads.indexOf(node.active) >= 0 ? node.active : heads[0] };
+            return { tabs: contents.map(tabOf), active: open || headOf(contents[0]) };
         }
         if (node.nest) return nestNode(nestRoot(node.nest));
         if (node.brick !== undefined) return { brick: node.brick };
@@ -282,10 +286,10 @@
         slots.forEach(function (s) { known[s.id] = true; });
         // Les compositions gardées, par la règle commune (`cleanNests` : une brique dans une seule,
         // deux au moins, la tête est la première ; une ancienne pile `stacks` lue en `rows`).
-        var composed = cleanNests(stored.nests, known, stored.stacks);
+        var lone = {}, composed = cleanNests(stored.nests, known, stored.stacks, lone);
         // Les groupes d'ONGLETS gardés (2026-12-21), par la même règle (`cleanTabs`) : un onglet est
         // une brique seule ou la TÊTE d'une composition (2026-12-22).
-        var tabbed = cleanTabs(stored.tabs, known, composed);
+        var tabbed = cleanTabs(stored.tabs, known, composed, lone);
         var layout = { nests: composed, tabs: tabbed };
         function panel(id) { return leafOf(composed, tabbed, id); }
         var pinned = {};
@@ -812,7 +816,8 @@
         // panneau — de la page (le glisser du moteur), déjà épinglé (par son titre, `WamaGestures
         // .track`) ou venu de la palette —, une pastille DIT ce que fera le lâcher, la même partout :
         //   • sur le TITRE (l'onglet) d'un autre panneau, SUPERPOSER en onglets, à la place que montre
-        //     le trait (moitié gauche : avant cet onglet, moitié droite : après) ;
+        //     le trait (moitié gauche : avant cet onglet, moitié droite : après) — sur celui d'une brique
+        //     d'une composition, à elle, DANS la composition (2026-12-23) ;
         //   • dans la ZONE DE BORD de la zone centrale (le cadre), y PLACER le panneau, de ce côté —
         //     l'imbrication par zone : il ne défile plus avec la page ;
         //   • au bord d'un panneau épinglé, poser À CÔTÉ, de ce côté ; à son centre, l'IMBRIQUER ;
@@ -837,8 +842,10 @@
         // panneau épinglé y revient À LA CASE VISÉE, comme tout ce qu'on lâche (2026-12-22 — il
         // reprenait son ancienne place). Les MÊMES gestes que les menus : le glisser n'est
         // qu'un autre chemin vers eux. Tout se dessine DANS le cadre. Ce que le moteur ajoute
-        // (`host`) : les titres des panneaux (`titles(key)` → `[{key, head, rect, index}]` : `index`,
-        // la place de cet onglet dans son panneau), la case visée d'une zone (`cellAt`), la place
+        // (`host`) : les titres des panneaux (`titles(key)` → `[{key, head, rect, index, …}]` : `index`,
+        // la place de cet onglet dans son groupe ; `into` et `names`, les briques et le nom de ce groupe
+        // dans une composition ; `tabIds`, les briques de cet onglet ; `levels`, ce que désigne le titre
+        // d'une brique d'une composition, `tabsTarget`), la case visée d'une zone (`cellAt`), la place
         // d'un panneau (`placeOf`), superposer (`superpose(target, moving, index, place)`), imbriquer
         // (`nest(target, moving, place, brick, side)`), les sections où imbriquer (`sections(key)` →
         // `[{key, id, title, rect, el, docked}]`), la place libre à côté d'un panneau
@@ -894,7 +901,7 @@
                 // Relâché sur lui-même : il reste où il est (un titre à peine bougé ne désépingle pas).
                 // (Une PART qu'on en tire — un onglet, une brique — peut, elle, y viser une autre place.)
                 if (other === key && dropping.fromDock) return { kind: 'stay', said: host.labelOf(key) };
-                if (title && title.key === other) return tabsTarget(title, x, f);
+                if (title && title.key === other) return tabsTarget(title, x, y, f);
                 // Ses briques offrent la même grammaire que celles de la page (décision de Fabien du
                 // 2026-12-22) : la bande extérieure de sa ligne pose À CÔTÉ, ses bords intérieurs
                 // imbriquent de ce côté, le centre d'une brique l'imbrique dedans.
@@ -903,9 +910,8 @@
                 var column = isSide(el.dataset.docked);
                 var t = column ? (y - r.top) / r.height : (x - r.left) / r.width;
                 var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
-                // Hors de ses briques (son cadre, sa poignée) : son CENTRE l'IMBRIQUE — si ce qu'on
-                // glisse peut entrer dans ses briques (`sections` : un groupe d'onglets, non) —, ses
-                // côtés posent à côté.
+                // Hors de ses briques (son cadre, sa poignée) : son CENTRE l'IMBRIQUE — si ses briques
+                // le permettent (`sections`) —, ses côtés posent à côté.
                 var opens = dropping.sections.some(function (sec) { return sec.key === other; });
                 if (opens && t > 0.3 && t < 0.7) {
                     return { kind: 'nest', other: other, rect: box,
@@ -923,7 +929,7 @@
                          rect: { left: sr.left - f.left, top: sr.top - f.top, width: sr.width, height: sr.height },
                          said: 'Insérer entre « ' + host.labelOf(seam.left) + ' » et « ' + host.labelOf(seam.right) + ' »' };
             }
-            if (title) return tabsTarget(title, x, f);
+            if (title) return tabsTarget(title, x, y, f);
             // Une brique de la page : la zone d'un bord du cadre qui la recouvre n'en est qu'un niveau
             // (2026-12-22) ; dans le vide, cette zone garde toute sa largeur.
             return sectionTarget(x, y, f, dist, null) || (near ? edgeTarget(near) : null);
@@ -1032,28 +1038,42 @@
         function nestLevels(el, r, sections) {
             var out = { composed: false, outer: {} };
             var item = el.closest('[data-panel]'), ir = item ? item.getBoundingClientRect() : null;
+            /** La brique mère `n` — une composition, un groupe d'onglets —, que son bord partagé désigne. */
+            function mother(n, path) {
+                return {
+                    path: path,
+                    // Ses briques, celles qu'elle ne montre pas comprises (retirées, vides), sauf
+                    // celle qu'on en tire : elle se retrouve par elles si la composition change
+                    // avant le lâcher (une brique fille qu'on en sort, `nestFind`).
+                    ids: Array.prototype.map.call(n.querySelectorAll('.wama-brick-section'), function (o) {
+                        return o.dataset.slot;
+                    }).filter(function (id) { return dropping.mine.indexOf(id) < 0; }),
+                    rect: n.getBoundingClientRect(),
+                    names: sections.filter(function (o) { return o.el && n.contains(o.el); })
+                        .map(function (o) { return o.title; }).join(' + '),
+                };
+            }
             EDGES.forEach(function (side) {
-                var found = [];
+                var at = r[side];
+                /** Le bord de `n` est-il celui de ce qu'il porte ? En haut d'un groupe d'onglets, sa barre les
+                 *  sépare. */
+                function shares(n) {
+                    var bar = side === 'top' ? n.querySelector(':scope > .wama-brick-tabbar') : null;
+                    var edge = n.getBoundingClientRect()[side], near = Math.abs(edge - at) <= 3 + (bar ? bar.offsetHeight : 0);
+                    at = edge;
+                    return near;
+                }
+                var found = [], group = item && item.querySelector('.wama-brick-tabbar:not(.is-member)');
                 // Son bord est-il celui de son panneau (la bande extérieure de la ligne d'un épinglé) ?
                 out.outer[side] = !!ir && Math.abs(ir[side] - r[side]) <= 3;
                 for (var n = el.parentElement; n && !n.dataset.panel; n = n.parentElement) {
                     if (!n.classList.contains('wama-brick-nest') || n.dataset.nestPath == null) continue;
                     out.composed = true;
-                    var nr = n.getBoundingClientRect();
-                    if (Math.abs(nr[side] - r[side]) > 3) break;
-                    var inside = sections.filter(function (o) { return o.el && n.contains(o.el); });
-                    found.unshift({
-                        path: n.dataset.nestPath ? n.dataset.nestPath.split('.').map(Number) : [],
-                        // Ses briques, celles qu'elle ne montre pas comprises (retirées, vides), sauf
-                        // celle qu'on en tire : elle se retrouve par elles si la composition change
-                        // avant le lâcher (une brique fille qu'on en sort, `nestFind`).
-                        ids: Array.prototype.map.call(n.querySelectorAll('.wama-brick-section'), function (o) {
-                            return o.dataset.slot;
-                        }).filter(function (id) { return dropping.mine.indexOf(id) < 0; }),
-                        rect: nr,
-                        names: inside.map(function (o) { return o.title; }).join(' + '),
-                    });
+                    if (!shares(n)) break;
+                    found.unshift(mother(n, n.dataset.nestPath ? n.dataset.nestPath.split('.').map(Number) : []));
                 }
+                // Le panneau est un groupe d'onglets : son bord le désigne tout entier (2026-12-23).
+                if (group && !(n && !n.dataset.panel) && shares(group.parentNode)) found.unshift(mother(group.parentNode, []));
                 out[side] = found;
             });
             return out;
@@ -1061,16 +1081,21 @@
         // px : l'épaisseur du TRAIT qui montre où l'onglet s'insère.
         var TAB_LINE = 4;
         /** SUPERPOSER sur le titre `title` (`{key, rect, index}`) : la moitié gauche de l'onglet visé
-         *  insère avant lui, la droite après ; le trait se dessine à cette frontière. */
-        function tabsTarget(title, x, f) {
-            var tr = title.rect, after = x > tr.left + tr.width / 2;
+         *  insère avant lui, la droite après ; le trait se dessine à cette frontière. Le titre d'une brique
+         *  d'une COMPOSITION (`levels` : `[{ids, names}]`, ce qu'il désigne) superpose à elle ; celui de sa
+         *  première brique est aussi le sien : ses niveaux s'y partagent la hauteur, le plus extérieur en
+         *  haut (2026-12-23) — la règle d'un bord partagé (`levelAt`). */
+        function tabsTarget(title, x, y, f) {
+            var tr = title.rect, after = x > tr.left + tr.width / 2, seen = title.seen || tr;
             var lineX = (after ? tr.right : tr.left) - f.left - TAB_LINE / 2;
-            var top = Math.max(0, tr.top - f.top);
-            return { kind: 'tabs', other: title.key, tab: title.tab || title.key,
+            var levels = title.levels || [], count = levels.length || 1, band = tr.height / count;
+            var at = Math.max(0, Math.min(count - 1, Math.floor((y - seen.top) / (seen.height / count))));
+            var top = Math.max(0, tr.top + at * band - f.top), aimed = levels[at];
+            return { kind: 'tabs', other: title.key, into: aimed ? aimed.ids : title.into, tabIds: title.tabIds,
                      index: (title.index || 0) + (after ? 1 : 0), page: true,
                      rect: { left: Math.max(0, Math.min(lineX, f.width - TAB_LINE)), top: top, width: TAB_LINE,
-                             height: Math.min(tr.bottom - f.top, f.height) - top },
-                     said: 'Superposer à « ' + host.labelOf(title.key) + ' » (onglets)' };
+                             height: Math.min(tr.top + (at + 1) * band - f.top, f.height) - top },
+                     said: 'Superposer à « ' + (aimed ? aimed.names : title.names || host.labelOf(title.key)) + ' » (onglets)' };
         }
         // px : de part et d'autre d'une frontière jointe, la bande qui y insère.
         var SEAM_ZONE = 12;
@@ -1096,8 +1121,7 @@
             var then = (dropping && dropping.titles) || [];
             for (var j = 0; j < then.length; j++) {
                 if (pointIn(then[j].rect, x, y)) {
-                    return { key: then[j].key, tab: then[j].tab, index: then[j].index,
-                             rect: then[j].head.getBoundingClientRect() };
+                    return Object.assign({}, then[j], { seen: then[j].rect, rect: then[j].head.getBoundingClientRect() });
                 }
             }
             return null;
@@ -1195,7 +1219,7 @@
             if (!t) { if (d.fromDock) pin(Docks.without(layout.docked, d.key)); return; }
             if (t.kind === 'stay') return;
             if (t.kind === 'cell') host.moveTo(d.key, t);
-            else if (t.kind === 'tabs') host.superpose(t.other, d.key, t.index, t.place);
+            else if (t.kind === 'tabs') host.superpose(t.into || t.other, d.key, t.index, t.place);
             else if (t.kind === 'nest') host.nest(t.other, d.key, t.place, t.target, t.side);
             else if (t.kind === 'seam') host.insert(d.key, t.plan);
             else if (t.kind === 'beside') pin(Docks.put(layout.docked, d.key, t.edge, t.other, t.before));
@@ -1298,9 +1322,12 @@
                 (found[id] = found[id] || []).push({ x: x, y: y, near: near });
             }
             dropping.titles.forEach(function (t) {
-                [0.25, 0.75].forEach(function (part) {
-                    probe(t.rect.left + part * t.rect.width, t.rect.top + t.rect.height / 2, t.key);
-                });
+                var count = (t.levels || []).length || 1;
+                for (var level = 0; level < count; level++) {
+                    [0.25, 0.75].forEach(function (part) {
+                        probe(t.rect.left + part * t.rect.width, t.rect.top + (level + 0.5) * t.rect.height / count, t.key);
+                    });
+                }
             });
             dropping.sections.forEach(function (s) {
                 var r = s.rect, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -1455,11 +1482,24 @@
     // `surfaces._clean_nests`) ; la tête — sa première brique — donne au panneau sa place et son
     // épinglage. Une part : `{brick: id, size}` ou `{rows|columns: [part…], size}` ; `size` est son
     // POIDS, relatif à ses sœurs (sa part de la hauteur dans des `rows`, de la largeur dans des
-    // `columns`). L'ancienne pile (`stacks` : `{tête: [{id, h}]}`) se lit dans cette forme, des
+    // `columns`). Depuis le 2026-12-23 (Fabien : « ce qu'on peut faire sur des briques UI hors
+    // composition, on peut aussi le faire dans une composition »), une part peut être un groupe
+    // d'ONGLETS : `{tabs: [part…], active, size}`, ses parts superposées, une seule visible — `active`,
+    // la tête de l'ouverte ; un onglet n'a ni poids ni hauteur, la place est celle du groupe. À la RACINE,
+    // un groupe d'onglets est un panneau (`tabs` de la disposition), jamais une composition.
+    // L'ancienne pile (`stacks` : `{tête: [{id, h}]}`) se lit dans cette forme, des
     // `rows`, le même rendu. Un geste de DISPOSITION ; ce qui ne dépend d'aucun moteur — l'arbre, ses
     // poids, sa tête que l'épinglage suit — vit ici ; le moteur pose et retire les panneaux.
 
-    function nestDir(node) { return node.rows ? 'rows' : 'columns'; }
+    function nestDir(node) { return node.rows ? 'rows' : node.tabs ? 'tabs' : 'columns'; }
+    /** La composition `node`, ses parts devenues `kids` — son poids, sa hauteur, son onglet ouvert
+     *  gardés. Pure. */
+    function withKids(node, kids) {
+        var out = {};
+        Object.keys(node).forEach(function (k) { out[k] = node[k]; });
+        out[nestDir(node)] = kids;
+        return out;
+    }
     function weightOf(part) { return part.size > 0 ? part.size : 1; }
     /** Un poids à quatre décimales, jamais nul (un zéro rendrait la disposition illisible au
      *  serveur — revérification du 2026-12-21). La règle de `surfaces._weight`. */
@@ -1486,7 +1526,8 @@
     }
     /** Une part ramenée à sa forme UNIQUE — la règle de `surfaces._clean_nest_node` : une
      *  composition d'une seule part EST cette part (le poids de la mère gardé), une part dans le même
-     *  sens que sa mère s'y fond (ses poids répartis dans le sien). `keep(id)` écarte des briques.
+     *  sens que sa mère s'y fond (ses poids répartis dans le sien), un onglet n'a ni poids ni hauteur,
+     *  et l'ouvert le reste sous sa nouvelle tête. `keep(id)` écarte des briques.
      *  Rend la part, ou null si elle est vide. Pure. */
     function nestTidy(node, keep) {
         if (!node) return null;
@@ -1494,14 +1535,21 @@
         if (node.brick !== undefined) {
             return !keep || keep(node.brick) ? holding(node, { brick: node.brick, size: size }) : null;
         }
-        var dir = nestDir(node), parts = [];
+        var dir = nestDir(node), parts = [], active = null;
         // Une forme illisible (une disposition gardée que le serveur n'a pas pu relire, rendue
         // telle quelle) s'écarte au lieu d'arrêter la page.
         if (!Array.isArray(node[dir])) return null;
         node[dir].forEach(function (child) {
             var kept = nestTidy(child, keep);
             if (!kept) return;
-            if (kept[dir]) {
+            if (dir === 'tabs') {
+                if (nestIds(child).indexOf(node.active) >= 0) active = kept.tabs ? kept.active : nestIds(kept)[0];
+                (kept.tabs || [kept]).forEach(function (p) {
+                    var tab = withSize(p, 1);
+                    delete tab.h;
+                    parts.push(tab);
+                });
+            } else if (kept[dir]) {
                 var inner = kept[dir].reduce(function (s, p) { return s + p.size; }, 0) || 1;
                 kept[dir].forEach(function (p) { parts.push(withSize(p, round4(kept.size * p.size / inner))); });
             } else {
@@ -1513,6 +1561,7 @@
         var out = {};
         out[dir] = parts;
         out.size = size;
+        if (dir === 'tabs') out.active = active || nestIds(parts[0])[0];
         return holding(node, out);
     }
     /** La composition gardée : sa forme unique, sans poids ni hauteur à la racine (celle d'un
@@ -1524,9 +1573,12 @@
         return tidy;
     }
     /** Une composition (ou ce qu'il en reste) comme NŒUD du vocabulaire : `{nest}` à deux briques
-     *  au moins, la brique seule sinon, null si vide. Pure. */
+     *  au moins, la brique seule sinon, null si vide ; un groupe d'onglets est `{tabs}`. Pure. */
     function nestNode(tree) {
         if (!tree) return null;
+        if (tree.tabs) {
+            return { tabs: tree.tabs.map(function (tab) { return tabOf(nestNode(nestRoot(tab))); }), active: tree.active };
+        }
         return tree.brick !== undefined ? { brick: tree.brick } : { nest: tree };
     }
     /** La composition dans le VOCABULAIRE (sans les poids). Pure. */
@@ -1534,6 +1586,7 @@
         if (node.brick !== undefined) return { brick: node.brick };
         var out = {}, dir = nestDir(node);
         out[dir] = node[dir].map(nestShape);
+        if (node.tabs) out.active = node.active;
         return out;
     }
     /** L'inverse : un nœud du vocabulaire (`{rows|columns}`, `{brick}`) en composition, le poids de
@@ -1542,8 +1595,9 @@
         function walk(n, dir) {
             if (n.brick !== undefined) return { brick: n.brick, size: (weight && weight(n.brick, dir)) || 1 };
             var d = nestDir(n), out = {};
-            out[d] = n[d].map(function (c) { return walk(c, d); });
+            out[d] = n[d].map(function (c) { return walk(typeof c === 'string' ? { brick: c } : c, d); });
             out.size = 1;
+            if (n.tabs) out.active = n.active;
             return out;
         }
         if (Array.isArray(shape)) shape = { rows: shape.map(function (id) { return { brick: id }; }) };
@@ -1572,19 +1626,17 @@
         }
         function walk(part) {
             if (part.brick !== undefined) return part.brick === target ? pair(part) : part;
-            var pdir = nestDir(part), out = {};
-            out[pdir] = [];
+            var pdir = nestDir(part), kids = [];
             part[pdir].forEach(function (child) {
                 if (pdir === dir && child.brick !== undefined && child.brick === target) {
                     var s = weightOf(child), t = withSize(child, round4(s * tw / (tw + mw))),
                         m = withSize(moving, round4(s * mw / (tw + mw)));
-                    if (before) out[pdir].push(m, t); else out[pdir].push(t, m);
+                    if (before) kids.push(m, t); else kids.push(t, m);
                 } else {
-                    out[pdir].push(walk(child));
+                    kids.push(walk(child));
                 }
             });
-            out.size = weightOf(part);
-            return holding(part, out);
+            return withKids(part, kids);
         }
         var root = withSize(node, 1);
         return nestRoot(target == null ? pair(root) : walk(root));
@@ -1609,9 +1661,7 @@
             }
             var kids = part.brick === undefined ? part[nestDir(part)] : null;
             if (!kids || !(path[depth] >= 0 && path[depth] < kids.length)) { found = false; return part; }
-            out[nestDir(part)] = kids.map(function (c, i) { return i === path[depth] ? walk(c, depth + 1) : c; });
-            out.size = weightOf(part);
-            return holding(part, out);
+            return withKids(part, kids.map(function (c, i) { return i === path[depth] ? walk(c, depth + 1) : c; }));
         }
         var tree = walk(withSize(node, 1), 0);
         return found ? nestRoot(tree) : null;
@@ -1643,25 +1693,68 @@
         }, node);
     }
     /** Les SOUS-COMPOSITIONS de `node`, chacune par ses briques, la plus extérieure d'abord — jamais la
-     *  racine, qui est le panneau. Pure. */
+     *  racine, qui est le panneau, ni un onglet, qui se tire par son onglet. Pure. */
     function nestBlocks(node) {
         var out = [];
         (function walk(part, inner) {
             if (part.brick !== undefined) return;
             if (inner) out.push(nestIds(part));
-            part[nestDir(part)].forEach(function (kid) { walk(kid, true); });
+            part[nestDir(part)].forEach(function (kid) { walk(kid, !part.tabs); });
         })(node, false);
         return out;
+    }
+    /** L'onglet MONTRÉ du groupe `part` (`{tabs, active}`) : l'ouvert, s'il a quelque chose à montrer
+     *  (`shown(id)`), sinon le premier qui en a. Et les briques VISIBLES de `node`, dans l'ordre de
+     *  lecture : celles qui se montrent, sans les onglets cachés. Pures. */
+    function frontTab(part, shown) {
+        function on(tab) { return nestIds(tab).some(shown); }
+        var open = part.tabs.filter(function (tab) { return nestIds(tab).indexOf(part.active) >= 0; })[0] || part.tabs[0];
+        return on(open) ? open : part.tabs.filter(on)[0] || open;
+    }
+    function visibleIds(node, shown) {
+        if (node.brick !== undefined) return shown(node.brick) ? [node.brick] : [];
+        var kids = node.tabs ? [frontTab(node, shown)] : node[nestDir(node)];
+        return [].concat.apply([], kids.map(function (kid) { return visibleIds(kid, shown); }));
+    }
+    /** Ce que désigne le TITRE de la brique `id` de la composition `node` : chaque part dont elle est la
+     *  première brique visible, de la plus extérieure à elle-même, chacune par ses briques. Un groupe
+     *  d'onglets et un onglet n'y sont pas : leur barre les désigne (`tabbed`, `node` est un onglet). Pure. */
+    function titleLevels(node, id, shown, tabbed) {
+        var path = nestPathOf(node, [id]) || [], out = [];
+        for (var depth = 0; depth <= path.length; depth++) {
+            var part = nestPartAt(node, path.slice(0, depth));
+            if (!part.tabs && !tabbed && visibleIds(part, shown)[0] === id) out.push(nestIds(part));
+            tabbed = !!part.tabs;
+        }
+        return out;
+    }
+    /** `node` dont la part au chemin `path` est à l'écran : chaque groupe d'onglets qui la porte l'ouvre.
+     *  Pure. */
+    function nestOpen(node, path) {
+        if (!path || !path.length) return node;
+        var kids = node[nestDir(node)];
+        var out = withKids(node, kids.map(function (kid, i) { return i === path[0] ? nestOpen(kid, path.slice(1)) : kid; }));
+        if (node.tabs) out.active = nestIds(kids[path[0]])[0];
+        return out;
+    }
+    /** `moving` SUPERPOSÉE à la part au chemin `path` : elles font un groupe d'onglets, à la place et à la
+     *  hauteur de celle-ci ; déjà un groupe, ou un onglet, `moving` rejoint les siens à la place `index` (à
+     *  la fin sans elle), au premier plan. Rend la composition (forme unique). Pure. */
+    function nestTab(node, path, moving, index) {
+        var mother = path.length ? nestPartAt(node, path.slice(0, -1)) : null;
+        if (mother && mother.tabs) path = path.slice(0, -1);
+        return nestRoot(nestEdit(node, path, function (part) {
+            var tabs = part.tabs || [part], at = index == null ? tabs.length : Math.max(0, Math.min(index, tabs.length));
+            return holding(part, { tabs: tabs.slice(0, at).concat(moving.tabs || [moving], tabs.slice(at)),
+                                   size: weightOf(part), active: moving.active || nestIds(moving)[0] });
+        }));
     }
     /** `node` dont la part au chemin `path` devient `change(part)`. Pure. */
     function nestEdit(node, path, change) {
         if (!path.length) return change(node);
-        var dir = nestDir(node), out = {};
-        Object.keys(node).forEach(function (k) { out[k] = node[k]; });
-        out[dir] = node[dir].map(function (kid, i) {
+        return withKids(node, node[nestDir(node)].map(function (kid, i) {
             return i === path[0] ? nestEdit(kid, path.slice(1), change) : kid;
-        });
-        return out;
+        }));
     }
     /** La part au chemin `path` prend la hauteur `h`, choisie à la main, en rangées ; 0 la lui retire :
      *  elle redemande celle de son contenu. Pure. */
@@ -1678,13 +1771,11 @@
     function nestSplit(node, path, other, share) {
         var index = path[path.length - 1];
         return nestRoot(nestEdit(node, path.slice(0, -1), function (mother) {
-            var dir = nestDir(mother), both = weightOf(mother[dir][index]) + weightOf(mother[dir][other]), out = {};
-            Object.keys(mother).forEach(function (k) { out[k] = mother[k]; });
-            out[dir] = mother[dir].map(function (kid, i) {
+            var dir = nestDir(mother), both = weightOf(mother[dir][index]) + weightOf(mother[dir][other]);
+            return withKids(mother, mother[dir].map(function (kid, i) {
                 return i === index ? withSize(kid, round4(both * share))
                     : i === other ? withSize(kid, round4(both * (1 - share))) : kid;
-            });
-            return out;
+            }));
         }));
     }
     /** La part d'un bord qui imbrique, de chaque côté d'une brique (avant le 2026-12-22, le quart de
@@ -1744,20 +1835,18 @@
             if (i >= 0 && j >= 0 && j < list.length) {
                 var moved = list[i]; list[i] = list[j]; list[j] = moved;
             }
-            var out = {};
-            out[dir] = list;
-            out.size = weightOf(part);
-            return holding(part, out);
+            return withKids(part, list);
         }
         return nestRoot(walk(withSize(node, 1)));
     }
     /** La place de la brique `id` parmi ses sœurs : `{index, count, dir}` (`dir`, le sens de sa mère
-     *  — `rows`, l'une sous l'autre ; `columns`, côte à côte), ou null. Pure. */
+     *  — `rows`, l'une sous l'autre ; `columns`, côte à côte), ou null — un onglet se range par sa
+     *  barre. Pure. */
     function nestPlace(node, id) {
         if (!node || node.brick !== undefined) return null;
         var dir = nestDir(node), list = node[dir];
         for (var i = 0; i < list.length; i++) {
-            if (list[i].brick === id) return { index: i, count: list.length, dir: dir };
+            if (dir !== 'tabs' && list[i].brick === id) return { index: i, count: list.length, dir: dir };
             var inner = nestPlace(list[i], id);
             if (inner) return inner;
         }
@@ -1769,6 +1858,7 @@
         var out = { h: 1, w: 1 };
         (nestPathOf(node, [].concat(id)) || []).reduce(function (part, i) {
             var dir = nestDir(part), total = part[dir].reduce(function (s, p) { return s + weightOf(p); }, 0) || 1;
+            if (dir === 'tabs') return part.tabs[i];             // un onglet a toute la place du groupe
             out[dir === 'rows' ? 'h' : 'w'] *= weightOf(part[dir][i]) / total;
             return part[dir][i];
         }, node);
@@ -1784,8 +1874,9 @@
     /** Les compositions gardées ramenées aux briques de la page (`known[id]`) — une ancienne pile
      *  (`legacy`, la forme `stacks`) comprise : une brique dans une seule, deux au moins, la tête est
      *  sa première brique. Un FILET : la règle est celle de `surfaces._clean_nests`, qui a validé ce
-     *  que la page reçoit et REFUSE une brique dans deux panneaux ; ici elle s'ignore. Pure. */
-    function cleanNests(nests, known, legacy) {
+     *  que la page reçoit et REFUSE une brique dans deux panneaux ; ici elle s'ignore. `groups`
+     *  (`{tête: {ids, active}}`) reçoit celles qui ne sont plus qu'un groupe d'onglets. Pure. */
+    function cleanNests(nests, known, legacy, groups) {
         var seen = {}, out = {}, all = [];
         Object.keys(legacy || {}).forEach(function (head) { all.push(nestOfPile(legacy[head])); });
         Object.keys(nests || {}).forEach(function (head) { all.push(nests[head]); });
@@ -1799,29 +1890,49 @@
             var ids = nestIds(tree);
             if (ids.length < 2) return;
             ids.forEach(function (id) { seen[id] = true; });
-            out[ids[0]] = tree;
+            var found = keptOf(tree);
+            Object.assign(out, found.nests);
+            if (groups) Object.assign(groups, found.tabs);
         });
         return out;
+    }
+    /** L'arbre d'un panneau (forme unique) à la forme GARDÉE : `{nests, tabs}`, chacun sous sa tête — un
+     *  groupe d'onglets et les compositions de ses onglets, une composition, ou rien (une brique). Pure. */
+    function keptOf(tree) {
+        var nests = {}, tabs = {};
+        (tree.tabs || [tree]).forEach(function (content) {
+            if (content.brick === undefined) nests[nestIds(content)[0]] = nestRoot(content);
+        });
+        if (tree.tabs) {
+            tabs[nestIds(tree)[0]] = { ids: tree.tabs.map(function (tab) { return nestIds(tab)[0]; }), active: tree.active };
+        }
+        return { nests: nests, tabs: tabs };
     }
     /** Les groupes d'ONGLETS gardés (`{tête: {ids, active}}`) ramenés aux briques de la page
      *  (`known[id]`) — un FILET, comme `cleanNests`, après `surfaces._clean_tabs` : une brique dans
      *  un seul groupe, deux onglets au moins, la tête est le premier, un onglet ouvert inconnu
      *  revient au premier. Un onglet est une brique seule ou une COMPOSITION, nommée par sa tête (`nests`, à leur forme
-     *  ramenée) : une brique qui n'est pas la tête de la sienne n'est pas un onglet. Pure. */
-    function cleanTabs(tabs, known, nests) {
-        var inGroup = {}, groups = {};
+     *  ramenée) : une brique qui n'est pas la tête de la sienne n'est pas un onglet. `melted`
+     *  (`cleanNests`, `groups`) : ses onglets sont ceux du groupe qui le portait, ou il en est un. Pure. */
+    function cleanTabs(tabs, known, nests, melted) {
+        var inGroup = {}, groups = {}, left = Object.assign({}, melted);
         function free(id) {
             var composed = groupOf(nests, id);
             return known[id] && !inGroup[id] && (!composed || composed === id);
         }
         Object.keys(tabs || {}).forEach(function (key) {
-            var group = tabs[key] || {}, ids = [];
-            (group.ids || []).forEach(function (id) { if (free(id) && ids.indexOf(id) < 0) ids.push(id); });
+            var group = tabs[key] || {}, ids = [], active = group.active;
+            (group.ids || []).forEach(function (tab) {
+                var inner = left[tab];
+                if (inner && tab === active) active = inner.active;
+                delete left[tab];
+                (inner ? inner.ids : [tab]).forEach(function (id) { if (free(id) && ids.indexOf(id) < 0) ids.push(id); });
+            });
             if (ids.length < 2) return;
             ids.forEach(function (id) { inGroup[id] = true; });
-            groups[ids[0]] = { ids: ids, active: ids.indexOf(group.active) >= 0 ? group.active : ids[0] };
+            groups[ids[0]] = { ids: ids, active: ids.indexOf(active) >= 0 ? active : ids[0] };
         });
-        return groups;
+        return Object.assign(groups, left);
     }
     /** La tête du groupe dont `id` nomme un onglet, ou null. Pure. */
     function tabGroupOf(tabs, id) {
@@ -1851,30 +1962,40 @@
 
     /** Les sections d'une composition posées dans `content` : chaque part à son poids, une
      *  composition intérieure dans un conteneur de son sens (`wama-brick-nest is-rows|is-columns`),
-     *  sans limite de niveaux (`sectionOf(id)` : la section — titre et corps — d'une brique). Une
+     *  sans limite de niveaux (`sectionOf(id)` : la section — titre et corps — d'une brique). Un groupe
+     *  d'onglets (`is-tabs`) est sa barre, que le moteur branche par `wire(barre)`, puis ses contenus. Une
      *  ancienne pile (`[{id, h}]`) se pose en `rows`. */
-    function fillNest(content, node, sectionOf, path) {
+    function fillNest(content, node, sectionOf, wire, path) {
         if (Array.isArray(node)) node = nestOfPile(node);
         var dir = nestDir(node);
         path = path || [];
-        content.classList.add('wama-brick-nest', dir === 'rows' ? 'is-rows' : 'is-columns');
+        content.classList.add('wama-brick-nest', 'is-' + dir);
         // Son chemin dans la composition : un lâcher sur son bord l'y désigne (`nestAt`).
         content.dataset.nestPath = path.join('.');
+        if (dir === 'tabs') {
+            var bar = tabBar(node.tabs.map(nestIds));
+            // La barre d'un groupe d'une composition le tire, lui, pas le panneau (comme un titre de fille).
+            bar.classList.add('is-member');
+            bar.dataset.nestIds = JSON.stringify(nestIds(node));
+            content.appendChild(bar);
+            if (wire) wire(bar);
+        }
         node[dir].forEach(function (part, i) {
             var el;
             if (part.brick !== undefined) {
                 el = sectionOf(part.brick);
             } else {
                 el = document.createElement('div');
-                fillNest(el, part, sectionOf, path.concat(i));
+                fillNest(el, part, sectionOf, wire, path.concat(i));
             }
+            if (dir === 'tabs') el.dataset.nestTab = nestIds(part)[0];
             // Son poids dans le sens de sa mère, par une variable que la feuille lit : un style posé
             // en ligne passerait devant la règle d'une brique réduite en bande, qui doit rendre sa
             // place aux autres (revérification du 2026-12-21 ; `wama-surface.css`).
             el.style.setProperty('--wama-nest-weight', String(weightOf(part)));
             // La FRONTIÈRE avec la sœur d'avant (décision de Fabien du 2026-12-23) : elle se tire comme le
             // bord d'un panneau. Le DERNIER enfant de la part : ses parts à elle gardent leurs rangs.
-            if (i) {
+            if (i && dir !== 'tabs') {
                 var grip = document.createElement('div');
                 grip.className = 'wama-nest-grip';
                 grip.dataset.nestPart = path.concat(i).join('.');
@@ -1886,6 +2007,44 @@
         });
     }
 
+    /** La BARRE d'un groupe d'onglets, la même pour un panneau et dans une composition : un bouton par
+     *  onglet, qui dit sa tête (`data-tab`) et toutes ses briques (`data-tab-ids`). `tabs` : la liste des
+     *  briques de chacun. */
+    function tabBar(tabs) {
+        var bar = document.createElement('div');
+        bar.className = 'wama-brick-head wama-brick-tabbar has-tools';
+        bar.setAttribute('role', 'tablist');
+        tabs.forEach(function (ids) {
+            var tab = document.createElement('button');
+            tab.type = 'button';
+            tab.className = 'wama-brick-tab';
+            tab.dataset.tab = ids[0];
+            tab.dataset.tabIds = JSON.stringify(ids);
+            tab.setAttribute('role', 'tab');
+            bar.appendChild(tab);
+        });
+        return bar;
+    }
+    /** La barre et les contenus d'un groupe d'onglets (`el`, leur conteneur) d'après l'onglet montré :
+     *  `group`, le groupe en arbre (`{tabs, active}`) ; `shown(id)`, la brique se montre-t-elle ;
+     *  `label(ids)`, le nom d'un onglet. */
+    function paintTabs(el, group, shown, label) {
+        var front = nestIds(frontTab(group, shown))[0], some = false;
+        var bar = el.querySelector(':scope > .wama-brick-tabbar');
+        Array.prototype.forEach.call(bar.children, function (tab, i) {
+            var ids = nestIds(group.tabs[i]), on = ids[0] === front;
+            tab.textContent = label(ids);
+            tab.hidden = !ids.some(shown);
+            some = some || !tab.hidden;
+            tab.classList.toggle('is-active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        bar.style.display = some ? '' : 'none';
+        el.querySelectorAll(':scope > [data-tab-content], :scope > [data-nest-tab]').forEach(function (body) {
+            body.classList.toggle('is-tab-hidden', (body.dataset.tabContent || body.dataset.nestTab) !== front);
+        });
+    }
+
     /** Les parts d'une composition posée par `fillNest` prennent la HAUTEUR que la règle leur donne
      *  (`shares`, de `sharesOf`) : dans des `rows`, la variable de leur poids la dit en pixels. Dans la
      *  largeur, c'est leur poids. */
@@ -1893,7 +2052,8 @@
         var dir = nestDir(node);
         path = path || [];
         node[dir].forEach(function (part, i) {
-            var el = content.children[i], at = path.concat(i);
+            // (Un groupe d'onglets commence par sa barre.)
+            var el = content.children[node.tabs ? i + 1 : i], at = path.concat(i);
             if (!el) return;
             el.style.setProperty('--wama-nest-weight', dir === 'rows' ? (shares[at.join('.')] || 0).toFixed(2)
                                                                       : String(weightOf(part)));
@@ -1924,32 +2084,68 @@
         function treeOf(head) { return layout.nests[head] || { brick: head }; }
         /** Les contenus du panneau `key` : ses onglets, dans l'ordre, ou lui seul. */
         function idsOf(key) { return layout.tabs[key] ? layout.tabs[key].ids.slice() : [key]; }
-        /** Pose à `at` le panneau des contenus `ids` : un groupe s'ils sont plusieurs. */
-        function put(ids, active, at, grid) {
-            var tree = treeOf(ids[0]);
-            if (ids.length > 1) {
-                host.tabs(layout.tabs[ids[0]] = { ids: ids, active: active }, at, grid);
-            } else if (tree.brick !== undefined) {
-                host.solo(ids[0], at, grid);
-            } else {
-                host.nest(tree, at, grid);
-            }
+        /** Le panneau `key` ENTIER, en un arbre : un groupe d'onglets en est la racine comme il en serait
+         *  une part (2026-12-23) — chaque geste s'y écrit une fois, à tout niveau. */
+        function whole(key) {
+            var group = layout.tabs[key];
+            return group ? { tabs: group.ids.map(treeOf), active: group.active } : treeOf(key);
         }
-        /** Le contenu `was` du panneau `key` (déjà retiré de sa zone) est devenu `tree`, et le panneau
-         *  se repose à `at` : son onglet, sa tête et son épinglage suivent la tête neuve ; `front` ouvre
-         *  cet onglet. */
-        function settle(key, was, tree, at, grid, front) {
-            var ids = idsOf(key), head = nestIds(tree)[0], open = (layout.tabs[key] || {}).active;
+        /** Oublie ce que portait le panneau `key`, déjà retiré de sa zone. */
+        function clear(key) {
+            idsOf(key).forEach(function (id) { delete layout.nests[id]; });
             delete layout.tabs[key];
-            delete layout.nests[was];
-            if (tree.brick === undefined) layout.nests[head] = tree;
-            ids = ids.map(function (id) { return id === was ? head : id; });
-            layout.docked = Docks.renamed(layout.docked, key, ids[0]);
-            put(ids, front || open === was ? head : open, at, grid);
+        }
+        /** Garde l'arbre `tree` (forme unique) d'un panneau, sous sa tête. */
+        function store(tree) {
+            var kept = keptOf(tree);
+            Object.assign(layout.nests, kept.nests);
+            Object.assign(layout.tabs, kept.tabs);
+        }
+        /** Pose à `at` le panneau de l'arbre `tree` : un groupe d'onglets, une brique seule, une
+         *  composition. */
+        function put(tree, at, grid) {
+            tree = nestRoot(tree);
+            var head = nestIds(tree)[0];
+            store(tree);
+            if (tree.tabs) host.tabs(layout.tabs[head], at, grid);
+            else if (tree.brick !== undefined) host.solo(head, at, grid);
+            else host.nest(layout.nests[head], at, grid);
+        }
+        /** Le panneau `key` (déjà retiré de sa zone) est devenu `tree` et se repose à `at` : son épinglage
+         *  suit la tête neuve ; `front`, la brique que ses onglets montrent. */
+        function settle(key, tree, at, grid, front) {
+            tree = nestRoot(tree);
+            if (front) tree = nestOpen(tree, nestPathOf(tree, [front]));
+            clear(key);
+            layout.docked = Docks.renamed(layout.docked, key, nestIds(tree)[0]);
+            put(tree, at, grid);
+        }
+        /** SORT de son panneau la part que forment les briques `ids` — une fille, une sous-composition, un
+         *  onglet : elle garde la hauteur qu'elle y montre, juste sous le panneau ; ce qui reste garde sa
+         *  place (toute sa hauteur si elle était à côté, ou superposée). Une hauteur réglée à la main — la
+         *  sienne, celle du panneau — le reste. */
+        function extract(ids) {
+            var key = panelOf(layout, ids[0]), tree = whole(key), path = nestPathOf(tree, ids);
+            var part = nestPartAt(tree, path), own = nestRoot(part);
+            var rest = nestRoot(tree, function (b) { return ids.indexOf(b) < 0; });
+            // Un onglet du panneau : il en a toute la hauteur, et le panneau garde la sienne.
+            var tab = !!tree.tabs && path.length === 1, inner = tree.tabs ? 2 : 1;
+            var alone = !tab && host.rowsOf ? host.rowsOf(ids) : 0, spent = !tab && host.spanOf ? host.spanOf(ids).h : 0;
+            var share = nestShare(tree, ids), t = host.take(key), mine = Math.max(1, Math.round(t.at.h * share.h));
+            var goneH = part.h || alone || mine;
+            // Ce qui reste perd ce qu'elle OCCUPAIT, pas ce qu'elle demande : réduite à son titre dans
+            // un panneau épinglé, elle emportait la hauteur des autres.
+            // Et rien, si des sœurs à côté d'elle, ou d'une de ses mères, tiennent cette hauteur.
+            var frees = path.length === inner && !!nestPartAt(tree, path.slice(0, -1)).rows;
+            var restH = frees ? Math.max(1, t.at.h - (spent || mine)) : t.at.h;
+            var kept = rest.brick !== undefined ? rest.h : 0;
+            settle(key, rest, { x: t.at.x, y: t.at.y, w: t.at.w, h: kept || restH, sized: !!(t.at.sized || kept) }, t.grid);
+            put(own, { x: t.at.x, y: t.at.y + (kept || restH), w: t.at.w, h: goneH, sized: !!(t.at.sized || part.h) }, t.grid);
         }
         /** La disposition se range-t-elle : modifiable, et sur plusieurs colonnes ? */
         function open() { return !layout.frozen && !(host.wide && !host.wide()); }
-        return { treeOf: treeOf, idsOf: idsOf, put: put, settle: settle, open: open };
+        return { treeOf: treeOf, idsOf: idsOf, whole: whole, clear: clear, store: store, put: put, settle: settle,
+                 extract: extract, open: open };
     }
 
     /** Les BRIQUES COMPOSÉES d'une page, pour tout moteur. `host` — ce que le moteur fournit, en plus
@@ -1969,26 +2165,29 @@
      *    reshared(head)          la part de chacune a changé, rien d'autre ;
      *    renested()              les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
-     *  pareil dans les deux, `placing.settle` fait suivre l'onglet.
-     *  Rend `{groupOf, treeOf, can, nest, join, move, detach, resize, dissolveAll}`. */
+     *  pareil dans les deux, sur l'arbre du panneau entier (`placing.whole`).
+     *  Rend `{groupOf, treeOf, whole, can, nest, join, move, detach, resize, dissolveAll}`. */
     function nests(host) {
         var layout = host.layout, panels = placing(host), treeOf = panels.treeOf;
         function nestHead(id) { return groupOf(layout.nests, id); }
-        /** Le contenu du panneau `own` que `target` désigne : celui de la brique visée, ou d'une des
-         *  briques de la mère visée (`{path, ids}` — l'une d'elles a pu sortir avant le lâcher) ; sans
-         *  visée, l'onglet montré. */
-        function aimedContent(own, target) {
-            var aimed = typeof target === 'string' ? [target] : (target && target.ids) || [];
-            var here = aimed.filter(function (id) { return panelOf(layout, id) === own; });
-            if (here.length) return contentOf(layout, here[0]);
-            if (!layout.tabs[own]) return own;
-            return host.front ? host.front(own) : layout.tabs[own].active;
+        /** Ce que `target` désigne dans `all`, l'arbre du panneau `own` : `{content, path}` — le chemin du
+         *  contenu (un onglet, ou le panneau), puis celui de la part visée dans ce contenu (`[]`, lui tout
+         *  entier). `target` : une brique ; une brique mère (`{path, ids}`, retrouvée par ses briques, l'une
+         *  d'elles a pu sortir avant le lâcher) — un groupe d'onglets entier compris ; rien, l'onglet
+         *  montré. */
+        function spotOf(all, own, target) {
+            var ids = typeof target === 'string' ? [target] : (target && target.ids) || [];
+            var hit = ids.length ? nestPathOf(all, ids) : null;
+            if (hit && (!hit.length || !all.tabs)) return { content: [], path: hit };
+            if (hit) return { content: hit.slice(0, 1), path: hit.slice(1) };
+            var here = ids.filter(function (id) { return panelOf(layout, id) === own; })[0];
+            var head = here ? contentOf(layout, here) : !all.tabs ? own : host.front ? host.front(own) : all.active;
+            return { content: all.tabs ? [panels.idsOf(own).indexOf(head)] : [], path: (target && target.path) || [] };
         }
-        /** Le panneau `other` peut-il entrer dans `own` ? Une brique seule ou une composition, dans tout
-         *  autre panneau ; un GROUPE d'onglets, lui, ne s'imbrique pas (une part est une brique ou une
-         *  composition). */
+        /** Le panneau `other` peut-il entrer dans `own` ? Une brique seule, une composition ou un groupe
+         *  d'onglets (2026-12-23), dans tout autre panneau. */
         function can(own, other) {
-            return !!own && !!other && panelOf(layout, own) !== other && !layout.tabs[other];
+            return !!own && !!other && panelOf(layout, own) !== other;
         }
         function restack(fn) {
             if (!panels.open()) return;
@@ -2006,7 +2205,7 @@
             var where = at && at.grid === p.grid ? at : p;
             return host.room({ x: where.x, y: where.y, w: p.w, h: Math.max(p.h, q.h), grid: p.grid }, side, other);
         }
-        /** IMBRIQUER le panneau `other` (une brique seule ou composée) dans le panneau `own`, du côté
+        /** IMBRIQUER le panneau `other` (seul, composé ou en onglets) dans le panneau `own`, du côté
          *  `side` de sa brique `target` — de tout le contenu si `target` est null ou EST ce contenu (une
          *  brique seule), sous lui si `side` manque (le centre : « déposer à l'intérieur d'une brique UI hors des bords place la brique
          *  à l'intérieur de celle sur laquelle on dépose », Fabien, 2026-12-21). À la place `at` de
@@ -2020,7 +2219,8 @@
             own = panelOf(layout, own);
             restack(function () {
                 side = side || 'bottom';
-                var was = aimedContent(own, target), a = treeOf(was), b = treeOf(other);
+                var all = panels.whole(own), spot = spotOf(all, own, target);
+                var a = nestPartAt(all, spot.content), b = panels.whole(other), front = visibleIds(b, function () { return true; })[0];
                 var free = roomBeside(own, other, side, at);
                 var ta = host.take(own), tb = host.take(other);
                 // Une hauteur réglée À LA MAIN tient dans la composition comme dehors (2026-12-23) :
@@ -2029,26 +2229,15 @@
                 var held = !!ta.at.sized && (a.brick === undefined || !!layout.tabs[own]);
                 if (ta.at.sized && !held) a = { brick: a.brick, h: ta.at.h };
                 if (tb.at.sized) { b = withSize(b, 1); b.h = tb.at.h; }
-                delete layout.nests[other];
+                panels.clear(other);
                 layout.docked = Docks.without(layout.docked, other);
-                // La brique visée EST le panneau (une brique seule), ou n'y est pas : tout le
-                // panneau, chacun gardant sa hauteur — la même règle que le centre d'un panneau
-                // épinglé et que le menu (revérification du 2026-12-21) ; une visée absente ne
-                // perd jamais le panneau posé, déjà retiré du moteur.
-                // Une SOUS-COMPOSITION visée par son chemin (`{path}`, le bord d'une brique mère
-                // dans le panneau, 2026-12-22) : elle et la posée en une composition de ce côté.
-                var path = target && typeof target === 'object' && Array.isArray(target.path) ? target.path : null;
-                // La brique mère se retrouve par ses briques (une fille sortie avant le lâcher a pu
-                // changer les chemins) : une brique seule redevient une cible de brique.
-                if (path && Array.isArray(target.ids)) {
-                    var found = nestFind(a, target.ids);
-                    if (found && found.brick) { target = found.brick; path = null; }
-                    else if (found) path = found.path;
-                }
-                var placed = path && path.length ? nestAt(a, path, b, side) : null;
-                if (path) target = null;
-                var rows = side === 'top' || side === 'bottom',
-                    whole = !placed && (target == null || a.brick !== undefined || nestIds(a).indexOf(target) < 0);
+                // La visée EST le panneau, ou n'y est plus : tout le panneau, chacun gardant sa hauteur — la
+                // même règle que le centre d'un panneau épinglé et que le menu (revérification du
+                // 2026-12-21) ; une visée absente ne perd jamais le panneau posé, déjà retiré du moteur.
+                // Sinon la part visée — une brique, une brique mère — et la posée en une composition de ce
+                // côté (`nestAt`), que la mère du même sens absorbe.
+                var placed = spot.path.length ? nestAt(a, spot.path, b, side) : null;
+                var rows = side === 'top' || side === 'bottom', whole = !placed;
                 var where = at && at.grid === ta.grid ? at : ta.at;
                 var x = where.x, w = ta.at.w, weights = whole && rows ? [ta.at.h, tb.at.h] : null;
                 // CÔTE À CÔTE, chacune garde sa largeur s'il y a la place à côté — comme l'une sous
@@ -2065,10 +2254,10 @@
                         if (side === 'left') x -= gain;
                     }
                 }
-                var tree = placed || nestPut(a, whole ? null : target, b, side, weights);
+                var tree = placed || nestPut(a, null, b, side, weights);
                 var h = whole && rows ? Math.min(ta.at.h + tb.at.h, host.maxRows) : Math.max(ta.at.h, rows ? 1 : tb.at.h);
-                panels.settle(own, was, tree, { x: x, y: where.y, w: w, h: Math.min(h, host.maxRows), sized: held },
-                              ta.grid, true);
+                panels.settle(own, nestEdit(all, spot.content, function () { return tree; }),
+                              { x: x, y: where.y, w: w, h: Math.min(h, host.maxRows), sized: held }, ta.grid, front);
             });
         }
         /** Le panneau `other` sous tout le panneau `own` (le menu « Imbriquer dans… »). */
@@ -2076,36 +2265,16 @@
         /** Monte ou descend une brique parmi ses sœurs ; la tête peut changer, son épinglage la suit. */
         function move(id, delta) {
             restack(function () {
-                var was = nestHead(id), key = panelOf(layout, id), t = host.take(key);
-                panels.settle(key, was, nestMove(treeOf(was), id, delta), t.at, t.grid);
+                var key = panelOf(layout, id), tree = nestMove(panels.whole(key), id, delta), t = host.take(key);
+                panels.settle(key, tree, t.at, t.grid);
             });
         }
         /** Sort une part de sa composition — la brique `id`, ou, une LISTE, la SOUS-COMPOSITION que ces
-         *  briques forment, d'un bloc (décision de Fabien du 2026-12-23) : elle garde la hauteur qu'elle
-         *  y montre, juste sous le panneau ; ce qui reste garde sa place (toute sa hauteur si elle était
-         *  à côté). Une hauteur réglée à la main — la sienne, celle du panneau — le reste. */
+         *  briques forment, d'un bloc (décision de Fabien du 2026-12-23) : `placing.extract`. */
         function detach(id) {
             var ids = [].concat(id), was = nestHead(ids[0]), path = was && nestPathOf(treeOf(was), ids);
             if (!path || !path.length) return;               // pas une part : rien à sortir
-            restack(function () {
-                var key = panelOf(layout, ids[0]), tree = treeOf(was), share = nestShare(tree, ids);
-                var part = nestPartAt(tree, path), own = nestRoot(part), head = nestIds(own)[0];
-                var rest = nestRoot(tree, function (b) { return ids.indexOf(b) < 0; });
-                var alone = host.rowsOf ? host.rowsOf(ids) : 0, spent = host.spanOf ? host.spanOf(ids).h : 0;
-                var t = host.take(key), mine = Math.max(1, Math.round(t.at.h * share.h));
-                var goneH = part.h || alone || mine;
-                // Ce qui reste perd ce qu'elle OCCUPAIT, pas ce qu'elle demande : réduite à son titre dans
-                // un panneau épinglé, elle emportait la hauteur des autres.
-                // Et rien, si des sœurs à côté d'elle, ou d'une de ses mères, tiennent cette hauteur.
-                var frees = path.length === 1 && !!tree.rows;
-                var restH = frees ? Math.max(1, t.at.h - (spent || mine)) : t.at.h;
-                var kept = rest.brick !== undefined && !layout.tabs[key] ? rest.h : 0;
-                panels.settle(key, was, rest, { x: t.at.x, y: t.at.y, w: t.at.w, h: kept || restH,
-                                                sized: !!(t.at.sized || kept) }, t.grid);
-                if (own.brick === undefined) layout.nests[head] = own;
-                panels.put([head], head, { x: t.at.x, y: t.at.y + (kept || restH), w: t.at.w, h: goneH,
-                                           sized: !!(t.at.sized || part.h) }, t.grid);
-            });
+            restack(function () { panels.extract(ids); });
         }
         /** RETAILLER une part — la brique `id`, ou la sous-composition des briques d'une LISTE — dans sa
          *  composition (décision de Fabien du 2026-12-23 : « ce qu'on peut faire sur des briques UI hors
@@ -2113,12 +2282,13 @@
          *  réglées à la main, comme un panneau : les autres gardent la leur et le panneau suit, ou, s'il a
          *  sa propre hauteur, se partagent le reste, au moins leur titre ; `h: 'content'` lui rend celle de son
          *  contenu. Côte à côte, `w` colonnes par son bord `edge` (`e`, `w` ; par défaut celui qu'elle
-         *  partage avec la suivante) : la sœur qui le touche suit, une composition n'a pas de vide. Faux si
-         *  rien ne change. */
+         *  partage avec la suivante) : la sœur qui le touche suit, une composition n'a pas de vide. Un
+         *  onglet n'a pas de taille à lui : c'est son groupe qui se retaille. Faux si rien ne change. */
         function resize(id, how) {
             var ids = [].concat(id), head = nestHead(ids[0]), tree = head && treeOf(head);
             var path = tree && nestPathOf(tree, ids);
             if (!panels.open() || !path || !path.length || !host.spanOf) return false;
+            while (nestPartAt(tree, path.slice(0, -1)).tabs) path = path.slice(0, -1);
             var mother = nestPartAt(tree, path.slice(0, -1)), kids = mother[nestDir(mother)];
             var index = path[path.length - 1], next = null, held = kids[index].h || 0;
             var span = function (kid) { return host.spanOf(nestIds(kid)); };
@@ -2165,7 +2335,7 @@
             });
             layout.nests = {};
         }
-        return { groupOf: nestHead, treeOf: treeOf, can: can, nest: nest, join: join, move: move, detach: detach,
+        return { groupOf: nestHead, treeOf: treeOf, whole: panels.whole, can: can, nest: nest, join: join, move: move, detach: detach,
                  resize: resize, dissolveAll: dissolveAll };
     }
 
@@ -2176,19 +2346,35 @@
     // (Fabien, 2026-12-15) : un groupe d'onglets montre un seul contenu, une composition tous les
     // siens. Mais un onglet peut PORTER une composition (Fabien, 2026-12-22 : « une brique d'onglet
     // doit pouvoir comporter des sous-briques, sinon ça ne sert à rien ») : son nom est celui de la
-    // tête, et toute brique de la composition désigne cet onglet.
+    // tête, et toute brique de la composition désigne cet onglet. Et une composition peut porter un groupe
+    // d'onglets (2026-12-23), aux mêmes gestes : une brique désigne l'onglet le plus proche qui la porte,
+    // une LISTE de briques l'onglet qu'elles forment.
     /** Les briques SUPERPOSÉES d'une page, pour tout moteur. `host` — ce que le moteur fournit, en
      *  plus de quoi poser un panneau (`placing`) :
      *    shown(key)              l'onglet ouvert a changé dans le panneau `key` (rien d'autre) ;
      *    retabbed()              les groupes ont changé : garder, outils, bords.
-     *  Rend `{groupOf, idsOf, can, superpose, show, reorder, leave, dissolveAll}`. */
+     *  Rend `{idsOf, tabOf, together, can, superpose, show, reorder, leave, dissolveAll}`. */
     function superposing(host) {
         var layout = host.layout, panels = placing(host), idsOf = panels.idsOf;
-        function tabOfBrick(id) { return contentOf(layout, id); }
-        function groupHead(id) { return tabGroupOf(layout.tabs, tabOfBrick(id)); }
-        /** Le panneau `moving` peut-il se superposer à `target` ? Deux panneaux distincts, seuls,
-         *  composés ou déjà en onglets. */
+        /** L'ONGLET qui porte `tab` — une brique : le plus proche ; une liste : celui qu'elles forment — :
+         *  `{key, tree, path, ids}`, son panneau, l'arbre de celui-ci, son chemin et ses briques ; null si
+         *  ce n'en est pas un. */
+        function tabOf(tab) {
+            var ids = [].concat(tab), key = panelOf(layout, ids[0]), tree = panels.whole(key), path = nestPathOf(tree, ids);
+            while (!Array.isArray(tab) && path && path.length && !nestPartAt(tree, path.slice(0, -1)).tabs) path = path.slice(0, -1);
+            if (!path || !path.length || !nestPartAt(tree, path.slice(0, -1)).tabs) return null;
+            return { key: key, tree: tree, path: path, ids: nestIds(nestPartAt(tree, path)) };
+        }
+        /** Les onglets `a` et `b` sont-ils du même groupe ? */
+        function together(a, b) {
+            var one = a && tabOf(a), two = b && tabOf(b);
+            return !!one && !!two && one.key === two.key
+                && one.path.slice(0, -1).join('.') === two.path.slice(0, -1).join('.');
+        }
+        /** Le panneau `moving` peut-il se superposer à `target` (une brique, ou les briques d'une part) ?
+         *  Deux panneaux distincts, seuls, composés ou déjà en onglets. */
         function can(target, moving) {
+            target = [].concat(target)[0];
             return !!target && !!moving && panelOf(layout, target) !== panelOf(layout, moving);
         }
         function regroup(fn) {
@@ -2196,76 +2382,75 @@
             host.quietly(fn);
             host.retabbed();
         }
-        /** Le panneau `moving` (une brique, une composition ou un groupe) rejoint les onglets de
-         *  `target`, à la place `index` (à la fin sans elle), au premier plan : son contenu ouvert, le
-         *  premier s'il n'était pas un groupe.
+        /** Le panneau `moving` (une brique, une composition ou un groupe) se SUPERPOSE à `target`, à la place
+         *  `index` de ses onglets (à la fin sans elle), au premier plan : son contenu ouvert, le premier s'il
+         *  n'était pas un groupe. `target` se lit comme un TITRE : la tête d'un panneau ou d'un onglet le
+         *  désigne tout entier ; une autre brique d'une composition, elle seule, dans sa composition ; une
+         *  LISTE, la part que ces briques forment (faux si elles n'en forment pas une).
          *  `at` : la place qu'avait `target` quand le glisser l'a visé (le moteur a pu l'écarter depuis). */
         function superpose(target, moving, index, at) {
             if (!can(target, moving)) return false;
-            target = panelOf(layout, target); moving = panelOf(layout, moving);
+            var ids = [].concat(target), own = panelOf(layout, ids[0]), tree = panels.whole(own);
+            if (!Array.isArray(target) && contentOf(layout, target) === target) ids = nestIds(panels.treeOf(target));
+            var path = nestPathOf(tree, ids);
+            if (!path) return false;
+            moving = panelOf(layout, moving);
             regroup(function () {
-                var incoming = idsOf(moving), ids = insertTabs(idsOf(target), incoming, index);
-                var front = (layout.tabs[moving] || {}).active || incoming[0];
-                var tt = host.take(target);
+                var next = nestTab(tree, path, panels.whole(moving), index), t = host.take(own);
                 host.take(moving);
-                delete layout.tabs[target]; delete layout.tabs[moving];
-                layout.docked = Docks.renamed(Docks.without(layout.docked, moving), target, ids[0]);
-                var where = at && at.grid === tt.grid ? at : tt.at;
-                panels.put(ids, front, { x: where.x, y: where.y, w: tt.at.w, h: tt.at.h, sized: tt.at.sized }, tt.grid);
+                panels.clear(moving);
+                layout.docked = Docks.without(layout.docked, moving);
+                var where = at && at.grid === t.grid ? at : t.at;
+                panels.settle(own, next, { x: where.x, y: where.y, w: t.at.w, h: t.at.h, sized: t.at.sized }, t.grid);
             });
             return true;
         }
-        /** L'onglet de la brique `id` passe au premier plan — une préférence de LECTURE, gardée avec la
-         *  disposition, figée aussi (comme on lit une page figée). */
-        function show(id) {
-            var key = groupHead(id), tab = tabOfBrick(id);
-            if (!key || layout.tabs[key].active === tab) return false;
-            layout.tabs[key].active = tab;
+        /** L'onglet `tab` passe au premier plan, à tous les niveaux qui le portent — une préférence de
+         *  LECTURE, gardée avec la disposition, figée aussi (comme on lit une page figée). */
+        function show(tab) {
+            var ids = [].concat(tab), key = panelOf(layout, ids[0]), tree = panels.whole(key);
+            var next = nestOpen(tree, nestPathOf(tree, ids));
+            if (JSON.stringify(next) === JSON.stringify(tree)) return false;
+            panels.clear(key);
+            panels.store(nestRoot(next));
             host.shown(key);
             return true;
         }
-        /** L'onglet de la brique `id` change de place DANS son groupe (`index`, lu dans le groupe
-         *  d'avant) et passe au premier plan — le glisser d'un onglet lâché sur son propre groupe. */
-        function reorder(id, index) {
-            var key = groupHead(id), tab = tabOfBrick(id);
-            if (!key) return false;
+        /** L'onglet `tab` change de place DANS son groupe (`index`, lu dans le groupe d'avant) et passe au
+         *  premier plan — le glisser d'un onglet lâché sur son propre groupe. */
+        function reorder(tab, index) {
+            var one = tabOf(tab);
+            if (!one) return false;
             regroup(function () {
-                var ids = insertTabs(layout.tabs[key].ids, [tab], index), t = host.take(key);
-                delete layout.tabs[key];
-                layout.docked = Docks.renamed(layout.docked, key, ids[0]);
-                panels.put(ids, tab, t.at, t.grid);
+                var from = one.path[one.path.length - 1], t = host.take(one.key);
+                panels.settle(one.key, nestEdit(one.tree, one.path.slice(0, -1), function (group) {
+                    var order = insertTabs(group.tabs.map(function (_, i) { return i; }), [from], index);
+                    return withKids(group, order.map(function (i) { return group.tabs[i]; }));
+                }), t.at, t.grid, one.ids[0]);
             });
             return true;
         }
-        /** L'onglet de la brique `id` SORT de son groupe, ENTIER : il reprend une place à lui, juste
-         *  sous le panneau, à la même hauteur ; le groupe garde la sienne (un panneau simple, s'il n'en
-         *  reste qu'un). */
-        function leave(id) {
-            var key = groupHead(id), tab = tabOfBrick(id);
-            if (!key) return false;
-            regroup(function () {
-                var group = layout.tabs[key], rest = group.ids.filter(function (o) { return o !== tab; });
-                var t = host.take(key);
-                delete layout.tabs[key];
-                layout.docked = Docks.renamed(layout.docked, key, rest[0]);
-                panels.put(rest, group.active === tab ? rest[0] : group.active, t.at, t.grid);
-                panels.put([tab], tab, { x: t.at.x, y: t.at.y + t.at.h, w: t.at.w, h: t.at.h, sized: t.at.sized }, t.grid);
-            });
+        /** L'onglet `tab` SORT de son groupe, ENTIER : il reprend une place à lui, juste sous le panneau ;
+         *  le groupe garde la sienne (une part simple, s'il n'en reste qu'un). */
+        function leave(tab) {
+            var one = tabOf(tab);
+            if (!one) return false;
+            regroup(function () { panels.extract(one.ids); });
             return true;
         }
         /** Défait tous les groupes, chaque onglet sous le précédent, ses compositions entières
          *  (« Disposition par défaut » les défait ensuite, `nests.dissolveAll`). */
         function dissolveAll() {
             Object.keys(layout.tabs).forEach(function (key) {
-                var ids = idsOf(key), t = host.take(key), y = t.at.y;
-                delete layout.tabs[key];
-                ids.forEach(function (id) {
-                    panels.put([id], id, { x: t.at.x, y: y, w: t.at.w, h: t.at.h }, t.grid);
+                var tree = panels.whole(key), t = host.take(key), y = t.at.y;
+                panels.clear(key);
+                tree.tabs.forEach(function (tab) {
+                    panels.put(tab, { x: t.at.x, y: y, w: t.at.w, h: t.at.h }, t.grid);
                     y += t.at.h;
                 });
             });
         }
-        return { groupOf: groupHead, idsOf: idsOf, can: can, superpose: superpose, show: show, reorder: reorder,
+        return { idsOf: idsOf, tabOf: tabOf, together: together, can: can, superpose: superpose, show: show, reorder: reorder,
                  leave: leave, dissolveAll: dissolveAll };
     }
 
@@ -2288,7 +2473,7 @@
                 var key = keyOf(id), own = keyOf(first);
                 if (!canArrange(key) || !canArrange(own) || !nesting.can(own, key)) return false;
                 if (side && !Docks.isEdge(side)) return false;
-                if (mother && !nestFind(nesting.treeOf(contentOf(layout, first)), into)) return false;
+                if (mother && !nestPathOf(nesting.whole(own), into)) return false;
                 nesting.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom');
                 return true;
             },
@@ -2301,11 +2486,12 @@
             },
             /** Sortir `id` d'UN niveau : de sa composition (elle reprend sa part), sinon de son groupe
              *  d'onglets (une place à elle), juste sous le panneau. Une LISTE : la sous-composition que ces
-             *  briques forment, d'un bloc — faux si elles n'en forment pas une. */
+             *  briques forment (un groupe d'onglets compris), d'un bloc — faux si elles n'en forment pas une. */
             unnest: function (id) {
                 if (Array.isArray(id)) {
-                    if (!canArrange(keyOf(id[0])) || !nestBlocks(nesting.treeOf(nestHead(id[0]) || id[0]))
-                        .some(function (ids) { return ids.slice().sort().join('|') === id.slice().sort().join('|'); })) return false;
+                    var tree = canArrange(keyOf(id[0])) && nestHead(id[0]) ? nesting.treeOf(nestHead(id[0])) : null;
+                    var path = tree && nestPathOf(tree, id);
+                    if (!path || !path.length || nestPartAt(tree, path).brick !== undefined) return false;
                     nesting.detach(id);
                     return true;
                 }
@@ -2314,20 +2500,22 @@
                 nesting.detach(id);
                 return true;
             },
-            /** Sortir de son groupe l'ONGLET qui porte `id`, entier — sa composition le suit. */
-            leaveTab: function (id) { return canArrange(keyOf(id)) && tabbing.leave(id); },
-            /** SUPERPOSER le panneau de `id` en onglet(s) de celui de `into`, à la place `index` (à la fin
-             *  sans elle) — le lâcher sur un titre ; la brique passe au premier plan. */
+            /** Sortir de son groupe l'ONGLET qui porte `id` (le plus proche ; une LISTE : celui que ces
+             *  briques forment), entier — sa composition le suit. */
+            leaveTab: function (id) { return canArrange(keyOf([].concat(id)[0])) && tabbing.leave(id); },
+            /** SUPERPOSER le panneau de `id` en onglet(s) de `into`, à la place `index` (à la fin sans elle) —
+             *  le lâcher sur un titre ; la brique passe au premier plan. La tête d'un panneau le désigne tout
+             *  entier, une autre brique elle seule dans sa composition, une LISTE la part qu'elles forment. */
             superpose: function (into, id, index) {
-                var key = keyOf(id), own = keyOf(into);
+                var key = keyOf(id), own = keyOf([].concat(into)[0]);
                 if (!canArrange(key) || !canArrange(own) || !tabbing.can(own, key)) return false;
-                return tabbing.superpose(own, key, index);
+                return tabbing.superpose(into, key, index);
             },
             /** L'onglet qui porte `id` à la place `index` de SON groupe (lue dans le groupe d'avant) — le
              *  lâcher d'un onglet sur la barre d'où il vient. */
-            reorderTab: function (id, index) { return canArrange(keyOf(id)) && tabbing.reorder(id, index); },
+            reorderTab: function (id, index) { return canArrange(keyOf([].concat(id)[0])) && tabbing.reorder(id, index); },
             /** L'onglet `id` au premier plan de son groupe — figée aussi : c'est une lecture. */
-            showTab: function (id) { return !!keyOf(id) && tabbing.show(id); },
+            showTab: function (id) { return !!keyOf([].concat(id)[0]) && tabbing.show(id); },
         };
     }
 
@@ -2556,8 +2744,11 @@
      *                                      sortir d'UN niveau : de sa composition, sinon de ses onglets ;
      *                                      une LISTE : la sous-composition de ces briques, d'un bloc ;
      *    shift(id, delta)                  la ranger parmi ses sœurs (-1 : avant, 1 : après) ;
-     *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) ;
-     *    showTab(id)                       l'onglet qui porte `id` au premier plan ;
+     *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) : à un
+     *                                      panneau ou un onglet, par sa tête ; à une brique d'une
+     *                                      composition, dedans ; à une part, une LISTE (2026-12-23) ;
+     *    showTab(id)                       l'onglet qui porte `id` au premier plan ; ici comme dessous, une
+     *                                      LISTE désigne l'onglet que ces briques forment ;
      *    reorderTab(id, index)             l'onglet qui porte `id` à la place `index` de son groupe ;
      *    leaveTab(id)                      sortir de son groupe l'onglet qui porte `id`, ENTIER —
      *                                      avec sa composition (2026-12-22) ;
@@ -2666,11 +2857,12 @@
     //                son titre, en px ; null, elle ne montre rien ; `ask` null, elle ne demande rien
     //                (réduite dans la largeur) ;
     //    px(rows)    la hauteur en px de `rows` rangées ;
+    //    bar         la hauteur, en px, de la barre d'un groupe d'onglets ;
     //    limit       la hauteur de la fenêtre, en px.
     function viewed(view) {
         view = view || {};
         return { look: view.look || function () { return { height: 'fill', ask: null }; },
-                 px: view.px || function (rows) { return rows * ROW_HEIGHT; },
+                 px: view.px || function (rows) { return rows * ROW_HEIGHT; }, bar: view.bar || 0,
                  limit: view.limit > 0 ? view.limit : Infinity };
     }
     /** Ce que demande, en px, la brique d'emplacement `slot` posée dans `zone`, dont le contenu mesure
@@ -2686,14 +2878,17 @@
     function isShownPart(part, view) {
         return nestIds(part).some(function (id) { return !!view.look(id); });
     }
-    /** La NATURE d'une part de composition, celle de ses briques : une `fill` et elle remplit la place
-     *  qu'on lui laisse, toutes `content` et elle est leur contenu, sinon elle défile (règle du
-     *  2026-12-21). `chosen` : une part dont la hauteur est choisie à la main ne remplit plus. Pure. */
+    /** L'onglet montré du groupe `part`, d'après ce que le moteur montre. */
+    function frontOf(part, view) { return frontTab(part, function (id) { return !!view.look(id); }); }
+    /** La NATURE d'une part de composition, celle de ses briques — l'onglet montré d'un groupe : une
+     *  `fill` et elle remplit la place qu'on lui laisse, toutes `content` et elle est leur contenu, sinon
+     *  elle défile (règle du 2026-12-21). `chosen` : une part dont la hauteur est choisie à la main ne remplit plus. Pure. */
     function natureOf(part, view, chosen) {
         var kinds = [];
         (function walk(node) {
             if (!isShownPart(node, view)) return;
             if (chosen && node.h > 0) kinds.push('content');
+            else if (node.tabs) walk(frontOf(node, view));
             else if (node.brick === undefined) node[nestDir(node)].forEach(walk);
             else if (view.look(node.brick).ask !== null) kinds.push(view.look(node.brick).height);
         })(part);
@@ -2707,6 +2902,8 @@
             if (!isShownPart(part, view)) return 0;
             if (part.h > 0) return view.px(part.h);
             if (part.brick !== undefined) return view.look(part.brick).ask || 0;
+            // En onglets : celle de l'onglet montré, sous leur barre.
+            if (part.tabs) return view.bar + ask(frontOf(part, view));
             // L'une sous l'autre : leur somme, et le filet qui les sépare.
             if (part.rows) {
                 return part.rows.reduce(function (sum, kid, i) {
@@ -2748,6 +2945,12 @@
         (function walk(part, path, mine) {
             out[path.join('.')] = mine;
             if (part.brick !== undefined) return;
+            if (part.tabs) {
+                part.tabs.forEach(function (tab, i) {
+                    walk(tab, path.concat(i), tab === frontOf(part, view) ? Math.max(0, mine - view.bar) : 0);
+                });
+                return;
+            }
             var kids = part[nestDir(part)], shown = kids.map(function (kid) { return isShownPart(kid, view); });
             var px = kids.map(function (_, i) { return shown[i] ? mine : 0; });
             if (part.rows) {
@@ -2831,14 +3034,15 @@
      *  des ids réduits) : leurs chemins (`data-nest-path`, indices joints par « . »), jamais la
      *  racine. Une telle sous-composition se replie à leurs titres, qui restent visibles (décision
      *  de Fabien du 2026-12-22 : « il faut toujours laisser les onglets de ses filles repliées
-     *  visibles »), et rend sa place à ses sœurs, comme une brique réduite. Pure. */
+     *  visibles »), et rend sa place à ses sœurs, comme une brique réduite. D'un groupe d'onglets, seul
+     *  l'ouvert compte. Pure. */
     function collapsedOf(tree, reduced) {
         if (Array.isArray(tree)) tree = nestOfPile(tree);
         var out = [], down = {};
         (reduced || []).forEach(function (id) { down[id] = true; });
         (function walk(part, path) {
             if (!part || part.brick !== undefined) return;
-            var ids = nestIds(part);
+            var ids = visibleIds(part, function () { return true; });
             if (path.length && ids.length && ids.every(function (id) { return down[id]; })) out.push(path.join('.'));
             (part[nestDir(part)] || []).forEach(function (kid, i) { walk(kid, path.concat(i)); });
         })(tree, []);
@@ -3020,6 +3224,8 @@
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt, nextAim: nextAim,
         nestPathOf: nestPathOf, nestPartAt: nestPartAt, nestBlocks: nestBlocks, nestHeld: nestHeld, nestSplit: nestSplit,
+        nestOpen: nestOpen, nestTab: nestTab, frontTab: frontTab, visibleIds: visibleIds, titleLevels: titleLevels,
+        tabBar: tabBar, paintTabs: paintTabs, keptOf: keptOf,
         nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace,
         askOf: askOf, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,

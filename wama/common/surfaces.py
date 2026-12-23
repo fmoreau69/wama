@@ -236,7 +236,8 @@ _FILE_MECHANISMS = FileCache()
 #: SUPERPOSE, la zone d'un bord y PLACE, le centre d'un panneau IMBRIQUE, une frontière jointe INSÈRE ;
 #: depuis la marche 4 (2026-12-21), dans une brique de la page : près d'un de ses bords, de ce côté.
 #: Une PART se tire comme un panneau, et la bande d'un bord se partage entre les niveaux
-#: (2026-12-22) ; Maj décolle une frontière (`WamaLayout.DETACH_KEY`, 2026-12-19).
+#: (2026-12-22) ; Maj décolle une frontière (`WamaLayout.DETACH_KEY`, 2026-12-19). Le titre d'une brique
+#: imbriquée superpose à elle, dans sa composition (2026-12-23).
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le titre d’un autre panneau "
                "pour les superposer en onglets, à la place que montre le trait, dans la zone d’un bord "
                "pour l’y placer (il ne défile plus), dans un autre panneau pour l’y imbriquer (près "
@@ -246,7 +247,8 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "près du bord vise celui qui contient les autres. Un onglet tiré par son nom sort de "
                "son groupe, une brique imbriquée tirée par son titre sort de son panneau, et vont où "
                "vous les lâchez ; plusieurs briques imbriquées ensemble se tirent d’un bloc par la "
-               "poignée du titre de la première. Retaillez un panneau par son bord ou son coin : le "
+               "poignée du titre de la première, des onglets par le vide de leur barre. Sur le titre "
+               "d’une brique imbriquée, un panneau s’y superpose en onglet, dans la composition. Retaillez un panneau par son bord ou son coin : le "
                "voisin qui le touche suit, sauf si vous tenez Maj ; dans un panneau, tirez la frontière "
                "de deux briques. Un double-clic sur ce bord ou cette frontière rend la hauteur du "
                "contenu. L’épingle de son titre fait de même par un menu, même "
@@ -1422,10 +1424,11 @@ def clean_layout(surface: Surface, payload) -> dict:
     # `renamed` dit la brique qui la remplace, et la place, le groupe et l'épinglage du panneau la
     # suivent (2026-12-22 — ils se perdaient au rechargement).
     renamed: dict = {}
+    lone_groups: dict = {}
     nests = _clean_nests(payload.get('nests'), payload.get('stacks'), movable,
-                         row_factor(payload.get('row_height')), renamed)
+                         row_factor(payload.get('row_height')), renamed, lone_groups)
     tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]},
-                       renamed)
+                       renamed, lone_groups)
     raw = payload.get('slots')
     slots = None
     if raw is not None:
@@ -1576,9 +1579,10 @@ def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
     return docked
 
 
-#: Les deux sens d'une brique COMPOSÉE : ses parts l'une SOUS l'autre, ou CÔTE À CÔTE — les mots du
-#: vocabulaire de l'interface d'agencement (`wama-layout.js`, `{rows}` / `{columns}`).
-NEST_DIRECTIONS = ('rows', 'columns')
+#: Comment une brique COMPOSÉE range ses parts : l'une SOUS l'autre, CÔTE À CÔTE, ou SUPERPOSÉES en
+#: onglets, une seule visible (2026-12-23 : ce qu'on fait hors d'une composition se fait dedans) — les
+#: mots du vocabulaire de l'interface d'agencement (`wama-layout.js`).
+NEST_DIRECTIONS = ('rows', 'columns', 'tabs')
 #: Le plus grand poids d'une part (une part RELATIVE de sa mère, pas une taille).
 NEST_SIZE_MAX = 10_000
 #: Garde contre un arbre envoyé sans fin (un texte JSON, pas une disposition) — pas une limite du
@@ -1597,7 +1601,24 @@ def nest_ids(node: dict) -> list:
 
 
 def _nest_dir(node: dict) -> str:
-    return 'rows' if 'rows' in node else 'columns'
+    return next(d for d in NEST_DIRECTIONS if d in node)
+
+
+def nest_shape(node: dict) -> dict:
+    """La composition sans l'onglet OUVERT de ses groupes : un état de lecture, pas une disposition."""
+    if 'brick' in node:
+        return node
+    return {**{k: v for k, v in node.items() if k != 'active'},
+            _nest_dir(node): [nest_shape(child) for child in node[_nest_dir(node)]]}
+
+
+def nest_label(node: dict, title) -> str:
+    """Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
+    onglets."""
+    if 'brick' in node:
+        return title(node['brick'])
+    names = [nest_label(child, title) for child in node[_nest_dir(node)]]
+    return '(' + ' | '.join(names) + ')' if 'tabs' in node else ' + '.join(names)
 
 
 def _legacy_nests(raw, rows: int = 1) -> dict:
@@ -1639,9 +1660,11 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
     `wama-layout.js`, `nestTidy`) : une brique `{'brick', 'size'}` ou une composition
     `{'rows'|'columns': [part, …], 'size'}`. Une brique non déclarée s'oublie ; une composition qui
     n'a plus qu'une part EST cette part (son poids gardé) ; une part dans le même sens que sa mère
-    s'y fond, ses poids répartis dans le sien. `h` (2026-12-23) : la hauteur qu'une part a reçue à la
-    main, en rangées (`rows` : le facteur de leur unité), comme `sized` pour un panneau ; absente, la
-    part prend celle de sa nature. Rend la part, ou None si elle est vide."""
+    s'y fond, ses poids répartis dans le sien. Un groupe d'ONGLETS (`{'tabs': [part, …], 'active'}`,
+    2026-12-23) est une part comme une autre : `active` nomme l'onglet ouvert par sa tête, et ses onglets
+    n'ont ni poids ni hauteur, la place est celle du groupe. `h` (2026-12-23) : la hauteur qu'une part a
+    reçue à la main, en rangées (`rows` : le facteur de leur unité), comme `sized` pour un panneau ;
+    absente, la part prend celle de sa nature. Rend la part, ou None si elle est vide."""
     if depth > NEST_DEPTH_MAX or not isinstance(node, dict):
         raise ValueError('composition illisible')
     size = node.get('size', 1)
@@ -1667,11 +1690,18 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
     if len(dirs) != 1 or not isinstance(node[dirs[0]], list):
         raise ValueError('composition illisible')
     direction, parts = dirs[0], []
+    opened, active = node.get('active'), None
+    if not (opened is None or isinstance(opened, str)):
+        raise ValueError('composition illisible')
     for child in node[direction]:
         kept = _clean_nest_node(child, declared, seen, depth + 1, rows)
         if kept is None:
             continue
-        if direction in kept:                       # même sens : ses parts se fondent dans la mère
+        if direction == 'tabs':
+            if opened in nest_ids(child):           # sa tête a pu quitter la page : l'onglet reste ouvert
+                active = kept.get('active') or nest_ids(kept)[0]
+            parts += [{**{k: v for k, v in p.items() if k != 'h'}, 'size': 1.0} for p in kept.get('tabs', [kept])]
+        elif direction in kept:                     # même sens : ses parts se fondent dans la mère
             inner = sum(p['size'] for p in kept[direction])
             parts += [dict(p, size=_weight(kept['size'] * p['size'] / inner)) for p in kept[direction]]
         else:
@@ -1680,10 +1710,13 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
         return None
     if len(parts) == 1:
         return {**parts[0], 'size': size, **held}
+    if direction == 'tabs':
+        held['active'] = active or nest_ids(parts[0])[0]
     return {direction: parts, 'size': size, **held}
 
 
-def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None = None) -> dict:
+def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None = None,
+                 groups: dict | None = None) -> dict:
     """Les briques COMPOSÉES (marche 4 de l'interface d'agencement, `WAMA_VOLETS §3-ter`, décision
     de Fabien du 2026-12-21 : « la pile n'existe plus, elle est remplacée par l'imbrication »).
     `{tête: composition}` : une composition `{'rows'|'columns': [part, …]}` dont chaque part est une
@@ -1695,7 +1728,9 @@ def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None
     même forme (`_legacy_nests`). Un emplacement retiré depuis est oublié ; une brique dans deux
     panneaux, ou une tête qui n'est pas la première brique, est refusée ; une composition d'une
     seule brique n'en est pas une. Une tête qui n'est plus de la page laisse sa place à la première
-    qui reste : `renamed` (`{ancienne: neuve}`) la reçoit."""
+    qui reste : `renamed` (`{ancienne: neuve}`) la reçoit. Une composition dont il ne reste qu'un groupe
+    d'onglets EST ce groupe : `groups` (`{tête: {'ids', 'active'}}`) le reçoit, la forme d'un panneau en
+    onglets (`_clean_tabs`)."""
     if raw is not None and not isinstance(raw, dict):
         raise ValueError('composition illisible')
     nests, seen = {}, set()
@@ -1710,12 +1745,17 @@ def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None
             raise ValueError(f'tête de panneau incohérente : {head}')
         if ids[0] != head and renamed is not None:
             renamed[head] = ids[0]
-        if len(ids) > 1:
-            nests[ids[0]] = kept
+        contents = kept.get('tabs')
+        if contents and groups is not None:
+            groups[ids[0]] = {'ids': [nest_ids(c)[0] for c in contents], 'active': kept['active']}
+        for content in contents or [kept]:
+            content.pop('size', None)
+            if 'brick' not in content:
+                nests[nest_ids(content)[0]] = content
     return nests
 
 
-def _clean_tabs(raw, declared: set, taken: set, renamed: dict) -> dict:
+def _clean_tabs(raw, declared: set, taken: set, renamed: dict, groups: dict | None = None) -> dict:
     """Les briques SUPERPOSÉES en onglets (2026-12-21, marche 3 de l'interface d'agencement,
     `WAMA_VOLETS §3-ter` : la grammaire de dépôt décidée par Fabien — lâcher une brique sur
     l'onglet d'une autre les superpose, une seule visible). `{tête: {'ids': [id, …], 'active': id}}` :
@@ -1728,20 +1768,23 @@ def _clean_tabs(raw, declared: set, taken: set, renamed: dict) -> dict:
     ou dans deux groupes est refusée. Un emplacement retiré depuis
     est oublié ; un groupe d'une brique n'en est pas un ; un onglet ouvert inconnu revient au
     premier. `renamed` (`_clean_nests`) : un onglet dont la composition a perdu sa tête porte le nom de
-    la neuve, et la tête d'un groupe qui a quitté la page y laisse la sienne."""
-    if not raw:
-        return {}
-    if not isinstance(raw, dict):
+    la neuve, et la tête d'un groupe qui a quitté la page y laisse la sienne. `groups` (`_clean_nests`) :
+    ce qui n'est plus qu'un groupe d'onglets en est un de la page, ou ses onglets ceux du groupe qui le
+    portait."""
+    if raw and not isinstance(raw, dict):
         raise ValueError('superposition illisible')
-    tabs, seen = {}, set()
-    for head, group in raw.items():
+    tabs, seen, left = {}, set(), dict(groups or {})
+    for head, group in (raw or {}).items():
         ids = group.get('ids') if isinstance(group, dict) else None
         active = group.get('active') if isinstance(group, dict) else None
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
                 or not (active is None or isinstance(active, str)):
             raise ValueError(f'superposition illisible : {head}')
         active, kept = renamed.get(active, active), []
-        for slot_id in (renamed.get(i, i) for i in ids):
+        ids = [renamed.get(i, i) for i in ids]
+        melted = {i: left.pop(i) for i in ids if i in left}
+        active = melted[active]['active'] if active in melted else active
+        for slot_id in (tab for i in ids for tab in melted.get(i, {'ids': [i]})['ids']):
             if slot_id not in declared:
                 continue
             if slot_id in seen or slot_id in taken:
@@ -1756,7 +1799,10 @@ def _clean_tabs(raw, declared: set, taken: set, renamed: dict) -> dict:
             renamed[head] = kept[0]
         if len(kept) > 1:
             tabs[kept[0]] = {'ids': kept, 'active': active if active in kept else kept[0]}
-    return tabs
+    twice = seen & {tab for group in left.values() for tab in group['ids']}
+    if twice:
+        raise ValueError(f'brique dans deux panneaux : {sorted(twice)[0]}')
+    return {**tabs, **left}
 
 
 BRICKS: dict = {}

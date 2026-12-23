@@ -3705,8 +3705,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       - **deux sorties, deux outils** : « Détacher du panneau » sort une brique d'UN niveau ;
         « Sortir cet onglet du groupe » (`leaveTab`, geste nommé de l'interface) sort l'onglet et sa
         composition ;
-      - **reste refusé** : un GROUPE d'onglets entier imbriqué dans une brique — une part d'une
-        composition est une brique ou une composition ;
+      - ~~**reste refusé** : un GROUPE d'onglets entier imbriqué dans une brique~~ — levé le 2026-12-23
+        (« Une composition porte des onglets », plus bas) ;
       - ⚠ **défaut trouvé par le geste navigateur, plus ancien** : un onglet ou une brique fille
         lâchés dans le VIDE de la page n'y allaient pas — le suivi du pointeur que la grille garde
         pour ses propres glissers effaçait la case visée. Un glisser mené par son appelant (`dragIn`)
@@ -3838,6 +3838,25 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         (`buildAll`, `batchUpdate`).
       - Gardes : `tests_volet` (chaque page, chaque geste), le contrat dans `tests_surfaces` ; dans la
         page, `centre_layout` : ce que l'assistant a dit est ce que montre la page rechargée.
+    - ✅ **Une COMPOSITION porte des ONGLETS** (2026-12-23 — « ce qu'on peut faire sur des briques UI
+      hors composition, on peut aussi le faire dans une composition » ; premier des trois préalables de
+      la card universelle, décidés par Fabien avant le volet et 4.3-4.5) :
+      - **une troisième direction de l'arbre, pas une seconde forme** : une part d'une composition est
+        une brique, des lignes, des colonnes, ou des onglets (`{tabs: […], active}` dans `nests`). Un
+        groupe qui reste seul dans son panneau EST le groupe d'onglets du panneau (`tabs`), un onglet
+        qui reste seul est une brique, des onglets dans des onglets se fondent ; les dispositions déjà
+        gardées se lisent telles quelles (`clean_layout`, `cleanNests`) ;
+      - **les mêmes gestes** : lâcher sur le TITRE d'une brique imbriquée l'y superpose, dans la
+        composition ; ouvrir, replacer, tirer un onglet ; tirer le groupe par le vide de sa barre ; un
+        groupe d'onglets s'imbrique comme une brique. L'onglet ouvert compte seul dans la hauteur ;
+      - ⚠ **ce qui change pour la main** : le titre de la PREMIÈRE brique d'une composition désigne deux
+        choses, partagées par niveau comme un bord commun (`titleLevels`) — en haut le panneau entier, en
+        bas cette brique seule ; et lâcher sur le titre d'une brique fille SUPERPOSE là où il imbriquait
+        (son corps et ses bords imbriquent toujours) ;
+      - l'assistant : `superpose` accepte une brique imbriquée, et plusieurs briques à la fois.
+      Gardes : `LayoutInterfaceTest.test_a_composition_may_carry_tabs_and_every_gesture_works_in_them`,
+      `SurfaceLayoutTest` (l'aller-retour au serveur) ; au navigateur, `common.surface_stack`
+      (`_inner_tab_gestures`, neuf verdicts).
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
       - dockview : après ce chantier, mené sur gridstack (« on verra si l'on veut les deux »).
     - ✅ **Du volet vers le centre, les mêmes gestes** (2026-12-23 ; relevé le 2026-12-22) : une brique du

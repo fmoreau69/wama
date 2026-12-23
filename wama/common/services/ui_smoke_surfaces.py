@@ -1999,6 +1999,123 @@ def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
             f"({shown}, {said(kept)})")
 
 
+#: Le groupe d'onglets que porte une COMPOSITION, dans le panneau `key` (2026-12-23) : ses onglets,
+#: l'ouvert, la boîte du VIDE de sa barre, et les briques que tout le panneau montre.
+_INNER_TABS_JS = """(key) => {
+    const el = document.querySelector('.grid-stack-item[data-panel="' + key + '"]');
+    const bar = el && el.querySelector('.wama-brick-nest.is-tabs > .wama-brick-tabbar');
+    const shown = el ? [...el.querySelectorAll('.wama-brick-section')].filter(s => s.offsetHeight > 0).map(s => s.dataset.slot) : [];
+    if (!bar) return {tabs: [], shown: shown};
+    const tabs = [...bar.children].filter(t => !t.hidden), b = bar.getBoundingClientRect();
+    const last = tabs[tabs.length - 1].getBoundingClientRect(), active = bar.querySelector('.is-active');
+    return {tabs: tabs.map(t => t.dataset.tab), active: active ? active.dataset.tab : '', shown: shown,
+            bare: [(last.right + b.right) / 2, b.top + b.height / 2], void: b.right - last.right}; }"""
+
+
+def _inner_tab_gestures(page, state, settle, press, drag, open_page, verdict):
+    """Une COMPOSITION porte un groupe d'ONGLETS (Fabien, 2026-12-23 : « ce qu'on peut faire sur des
+    briques UI hors composition, on peut aussi le faire dans une composition. ça doit être universel,
+    uniforme, homogène partout, les mêmes gestes ») : sur le titre d'une brique imbriquée, un panneau
+    s'y superpose, dans la composition ; l'onglet s'ouvre, change de place, survit au rechargement, sort
+    seul ; le groupe se tire d'un bloc par le vide de sa barre, et s'imbrique comme une brique ; le
+    titre de la première brique désigne le panneau entier en haut, elle seule en bas."""
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    if len(free) < 3:
+        verdict(False, f"onglets d'une composition : moins de trois panneaux libres ({free})")
+        return
+    a, b, c = free[:3]
+
+    def shape(node):
+        if 'brick' in node:
+            return node['brick']
+        way = next(d for d in ('rows', 'columns', 'tabs') if d in node)
+        return f"{way}({','.join(shape(kid) for kid in node[way])})"
+
+    def said(kept):
+        """Ce que garde le serveur : la forme de chaque composition, les groupes de panneau."""
+        return ({k: shape(v) for k, v in (kept.get('nests') or {}).items()},
+                {k: v['ids'] for k, v in (kept.get('tabs') or {}).items()})
+
+    def on(slot_id, across, down=0.5, what='> .wama-brick-head'):
+        box = page.locator(f'.wama-brick-section[data-slot="{slot_id}"] {what}').first.bounding_box()
+        return box['x'] + box['width'] * across, box['y'] + box['height'] * down
+
+    def on_tab(slot_id, across):
+        box = page.locator(f'.wama-brick-tab[data-tab="{slot_id}"]').first.bounding_box()
+        return box['x'] + box['width'] * across, box['y'] + box['height'] / 2
+
+    def pull(at, to):
+        page.mouse.move(*at)
+        page.mouse.down()
+        page.mouse.move(*to, steps=14)
+        page.wait_for_timeout(250)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        return shown
+
+    page.evaluate("([b, a]) => window.WamaLayout.page().nest(b, a, 'bottom')", [b, a])
+    settle('imbriquer pour les onglets')
+    shown = drag(c, on(b, 0.75))
+    kept, inner = settle('superposer à une brique imbriquée'), page.evaluate(_INNER_TABS_JS, a)
+    verdict(shown.get('line') and 'Superposer' in shown.get('chip', '')
+            and said(kept) == ({a: f'rows({a},tabs({b},{c}))'}, {})
+            and (inner['tabs'], inner['active'], inner['shown']) == ([b, c], c, [a, c]),
+            f"lâchée sur le titre d'une brique imbriquée : deux onglets DANS la composition, sa sœur "
+            f"toujours visible ({shown}, {said(kept)}, {inner})")
+
+    page.locator(f'.wama-brick-tab[data-tab="{b}"]').first.click()
+    settle('ouvrir un onglet de la composition')
+    opened = page.evaluate(_INNER_TABS_JS, a)
+    open_page()
+    kept, again = settle('recharger'), page.evaluate(_INNER_TABS_JS, a)
+    verdict(opened['shown'] == [a, b] and (again['tabs'], again['active'], again['shown']) == ([b, c], b, [a, b]),
+            f"un clic ouvre l'onglet, gardé au rechargement ({opened}, {again})")
+
+    shown = pull(on_tab(b, 0.5), on_tab(c, 0.8))
+    kept, inner = settle('ranger un onglet de la composition'), page.evaluate(_INNER_TABS_JS, a)
+    verdict(said(kept) == ({a: f'rows({a},tabs({c},{b}))'}, {}) and inner['tabs'] == [c, b],
+            f"tiré sur la moitié droite de l'autre, l'onglet passe après lui ({shown}, {said(kept)})")
+
+    verdict(inner.get('void', 0) > 30, f"la barre garde un vide où prendre le groupe ({inner})")
+    shown = pull(inner['bare'], _page_void(page, state))
+    kept = settle('tirer le groupe de sa composition')
+    verdict('Poser' in shown.get('chip', '') and said(kept) == ({}, {c: [c, b]}),
+            f"par le vide de sa barre, le groupe entier sort et devient un panneau ({shown}, {said(kept)})")
+
+    # Le groupe, devenu un panneau, S'IMBRIQUE à côté d'une brique : refusé jusqu'au 2026-12-23.
+    page.locator(f'.grid-stack-item[data-panel="{c}"]').first.scroll_into_view_if_needed()
+    bar = page.locator(f'.grid-stack-item[data-panel="{c}"] .wama-brick-tabbar').first.bounding_box()
+    body = page.evaluate(_SECTION_BOX_JS, a)
+    shown = pull((bar['x'] + bar['width'] - 60, bar['y'] + bar['height'] / 2),
+                 (body['x'] + body['w'] - 12, body['y'] + body['h'] * 0.6))
+    kept, inner = settle('imbriquer un groupe d’onglets'), page.evaluate(_INNER_TABS_JS, a)
+    verdict('Imbriquer à droite' in shown.get('chip', '') and said(kept) == ({a: f'columns({a},tabs({c},{b}))'}, {})
+            and inner['tabs'] == [c, b] and a in inner['shown'],
+            f"un groupe d'onglets s'imbrique comme une brique, du côté visé ({shown}, {said(kept)}, {inner})")
+
+    shown = pull(on_tab(c, 0.5), _page_void(page, state))
+    kept = settle('tirer un onglet de la composition')
+    verdict('Poser' in shown.get('chip', '') and said(kept) == ({a: f'columns({a},{b})'}, {}),
+            f"un onglet tiré dans le vide sort seul, l'autre redevient une brique ({shown}, {said(kept)})")
+
+    # Le titre de la première brique : le panneau entier en haut, elle seule en bas.
+    page.locator(f'.wama-brick-section[data-slot="{c}"]').first.scroll_into_view_if_needed()
+    shown = drag(c, on(a, 0.75, 0.8))
+    low = said(settle('superposer à la première brique'))
+    press(c, 'fa-right-from-bracket')
+    out = said(settle('sortir l’onglet de la composition'))
+    high = drag(c, on(a, 0.75, 0.2))
+    kept = settle('superposer au panneau composé')
+    verdict(low == ({a: f'columns(tabs({a},{c}),{b})'}, {}) and out == ({a: f'columns({a},{b})'}, {})
+            and said(kept) == ({a: f'columns({a},{b})'}, {a: [a, c]}),
+            f"titre de la première brique : en bas elle seule, « Sortir l'onglet », en haut tout le "
+            f"panneau ({shown}, {low}, {out}, {high}, {said(kept)})")
+    page.evaluate("([a, b, c]) => { const lay = window.WamaLayout.page(); lay.leaveTab(c); lay.unnest(b); }", [a, b, c])
+    kept = settle('rendre les trois panneaux')
+    verdict(said(kept) == ({}, {}), f"les trois panneaux sont rendus ({said(kept)})")
+
+
 def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_nests`, dans l'ordre ; un geste impossible est un verdict
     rouge. Les panneaux se pilotent par leurs BOUTONS et le menu commun — ce que fait la main."""
@@ -2467,6 +2584,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         settle('disposition par défaut')
         _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
+        _inner_tab_gestures(page, state, settle, press, drag, open_page, verdict)
         _interface_gestures(page, state, settle, press, drag, open_page, verdict)
         _part_gestures(page, surface, state, settle, open_page, verdict)
         _keyboard_gestures(page, state, settle, open_page, verdict)

@@ -23,8 +23,9 @@
         slots.forEach(function (s) { byId[s.id] = s; known[s.id] = true; });
         layout.docked = layout.docked || {};
         layout.removed = layout.removed || [];
-        layout.nests = Layout.cleanNests(layout.nests, known);
-        layout.tabs = Layout.cleanTabs(layout.tabs, known, layout.nests);
+        var lone = {};                      // ce qui n'est plus qu'un groupe d'onglets est un panneau
+        layout.nests = Layout.cleanNests(layout.nests, known, null, lone);
+        layout.tabs = Layout.cleanTabs(layout.tabs, known, layout.nests, lone);
         // Les zones que la page porte : sans brique au centre (le journal), tout est dans la colonne.
         var has = { grid: slots.some(function (s) { return s.zone !== 'panel'; }), panel: true };
         var engines = { grid: new global.GridStack.Engine({ column: COLUMNS, float: false }),

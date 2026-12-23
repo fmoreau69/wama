@@ -1290,12 +1290,14 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
         gesture: 'move' (to a `zone`, or above / below `target`), 'insert' (between the two
                  neighbours of `target`, 'a,b'), 'nest' (inside `target`, on its `side`), 'unnest'
                  (out of its composition or tabs, one level), 'shift' (`index` -1 / 1 among its
-                 sisters), 'superpose' (as a tab of `target`), 'showTab', 'leaveTab', 'reorderTab'
+                 sisters), 'superpose' (as a tab of `target`; of a brick inside a composition: in
+                 place, the tabs stay in it), 'showTab', 'leaveTab', 'reorderTab'
                  (to `index`), 'pin' (to the window edge `side`, beside `target` if given; empty
                  `side`: back in the page), 'resize'.
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
-                 the composition they form, as one block (unnest, resize).
-        target:  the panel id the gesture aims at.
+                 the composition, or the tab, they form, as one block.
+        target:  the panel id the gesture aims at; several, separated by commas: the composition
+                 they form.
         side:    'top', 'bottom', 'left' or 'right'.
         index:   a position (0 first), or -1 / 1 for 'shift'.
         zone:    'centre' or 'panel' (the right column), for 'move' without a target.

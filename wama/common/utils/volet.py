@@ -757,7 +757,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     défaut défaite), superposées en onglets, et le cadenas laissé
     ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
-    from wama.common.surfaces import ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout, nest_ids
+    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout, nest_ids,
+                                      nest_label, nest_shape)
     base = base or declared_layout()
     slots = {s.id: s for s in declared.slots}
 
@@ -807,11 +808,11 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
 
     def composed(kept):
         """Les briques composées : leur FORME (sens, sous-compositions, poids — une forme
-        unique, `clean_layout`) vers leurs briques dans l'ordre de lecture. Comparer les seules
-        briques laissait muet un passage côte à côte ↔ l'une sous l'autre face à un défaut qui
+        unique, `clean_layout`, sans l'onglet ouvert) vers le nom de leurs briques dans l'ordre de
+        lecture. Comparer les seules briques laissait muet un passage côte à côte ↔ l'une sous l'autre face à un défaut qui
         compose les mêmes, et `keep_layout` effaçait alors la disposition (revérification du
         2026-12-21)."""
-        return {json.dumps(node, sort_keys=True): tuple(nest_ids(node))
+        return {json.dumps(nest_shape(node), sort_keys=True): nest_label(node, title)
                 for node in (kept.get('nests') or {}).values()}
 
     def superposed(kept):
@@ -822,7 +823,7 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     def tab_name(tab):
         """Un onglet dit toutes ses briques : seule, ou celles de la composition qu'il porte."""
         node = (layout.get('nests') or {}).get(tab)
-        return ' + '.join(title(i) for i in (nest_ids(node) if node else [tab]))
+        return nest_label(node or {'brick': tab}, title)
 
     def said_pins(found):
         return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
@@ -837,10 +838,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('to_panel', 'Passées au volet', to_panel), ('to_grid', 'Passées au centre', to_grid),
              ('docked', 'Épinglées', said_pins(pins(layout) - pins(base))),
              ('undocked', 'Désépinglées', said_pins(pins(base) - pins(layout))),
-             ('nested', 'Imbriquées', [' + '.join(title(i) for i in group) for group in sorted(
-                 ids for shape, ids in composed(layout).items() if shape not in composed(base))]),
-             ('unnested', 'Séparées', [' + '.join(title(i) for i in group) for group in sorted(
-                 set(composed(base).values()) - set(composed(layout).values()))]),
+             ('nested', 'Imbriquées', sorted(
+                 names for shape, names in composed(layout).items() if shape not in composed(base))),
+             ('unnested', 'Séparées', sorted(set(composed(base).values()) - set(composed(layout).values()))),
              ('superposed', 'Superposées', [' | '.join(tab_name(i) for i in group)
                                             for group in sorted(superposed(layout) - superposed(base))]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
@@ -999,10 +999,10 @@ def _slots_of(slots, brick: str) -> list:
 GESTURE_NEEDS = {
     'move': "la brique doit être sur la page et pouvoir se déplacer",
     'insert': "il faut deux panneaux de la page qui se touchent côte à côte, et la place entre eux",
-    'nest': "il faut deux panneaux distincts ; un groupe d'onglets ne s'imbrique pas dans un autre panneau",
+    'nest': "il faut deux panneaux distincts",
     'unnest': "la brique doit être dans une composition ou dans un groupe d'onglets",
     'shift': "la brique doit être dans une composition, avec une voisine de ce côté",
-    'superpose': "il faut deux panneaux distincts",
+    'superpose': "il faut deux panneaux distincts ; plusieurs briques visées doivent former une même partie",
     'showTab': "la brique doit être dans un onglet qui n'est pas déjà ouvert",
     'leaveTab': "la brique doit être dans un groupe d'onglets",
     'reorderTab': "la brique doit être dans un groupe d'onglets",
@@ -1047,8 +1047,8 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     (2026-12-23, `WAMA_VOLETS §3-ter`, accord de Fabien) : celui de la page, par le moteur sans écran
     (`layout_engine`), gardé par l'écriture commune. Le cadenas se lève le temps du geste et se
     referme comme il était. `brick`, `target` : un emplacement, ou une clé du registre qui n'en a
-    qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition qu'ils forment
-    (pour `insert`, `target` : les deux voisines). `how` : `{side, index, zone, width, rows}`. Rend
+    qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
+    qu'ils forment (pour `insert`, `target` : les deux voisines). `how` : `{side, index, zone, width, rows}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
     from wama.common.utils.layout_engine import GESTURES, play
     home = layout_home(page, user)
