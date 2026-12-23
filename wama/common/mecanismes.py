@@ -2206,9 +2206,14 @@ MECHANISMS = (
               "Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil "
               "du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a "
               "été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se "
-              "liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`",
+              "liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`. "
+              "Depuis le 2026-12-23, une FAMILLE À AUTEUR (registre `discussions`, "
+              "`user_discussions`) : la page « Mes discussions » sur les briques communes (tuiles, "
+              "filtre, volet, menu « … »), le partage EN LECTURE par la modale commune "
+              "(`ScopedVisibility`) — lue, jamais reprise par qui la reçoit (`read_discussion`)",
               'wama/common/services/conversation_store.py', 'docs/construction/suivi/ROADMAP.md §19.5',
-              annexes=('wama/common/tests/tests_conversation.py',),
+              annexes=('wama/common/tests/tests_conversation.py',
+                       'wama/common/services/user_discussions.py'),
               # `symbole` : ses clients l'importent par `from wama.common.services import
               # conversation_store` — le compteur d'imports ne voit pas cette graphie (même
               # faux positif que le middleware, cf. plus haut).

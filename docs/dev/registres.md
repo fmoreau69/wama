@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**29 registres**, par ordre alphabétique de libellé.
+**30 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -110,6 +110,16 @@ Le VIVIER des BACKENDS — la méthode qui appelle un moteur, jamais le moteur l
 - **Citable dans une doc** : `WAMA:FAIT(ui_bricks/<clé>/<champ>)`
 
 Les briques dont une page se COMPOSE — une surface d'édition (déplaçables, redimensionnables) ou la page d'une app —, communes à tous les mondes. Déclarées par le code : la liste ne peut pas être périmée, il n'y a rien à actualiser.
+
+### Discussions
+
+- **Clé** : `discussions` — Dérivé à chaque affichage — toujours à jour
+- **Source** : Lignes `common.Conversation` nées au navigateur ou en message privé d'un canal (un auteur et une portée) — celles du menu du chat
+- **Provenance des éléments** : À son auteur — propriétaire et portée sur chaque élément — portée par `common.Conversation`
+- **Page dans WAMA** : `/common/discussions/`
+- **Doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+
+Vos discussions avec l'assistant, celles que le menu du chat reprend d'un lieu à l'autre : les renommer, les supprimer, les reprendre, et les partager en lecture — à une unité, un projet, tous, ou une personne, qui les lit sans y écrire.
 
 ### Documentation
 

@@ -2616,7 +2616,7 @@ class MediaVector(models.Model):
 # PROCESS côté passerelle (perdu à chaque redémarrage, non partagé entre process).
 
 
-class Conversation(models.Model):
+class Conversation(ScopedVisibility):
     """
     Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
 
@@ -2624,7 +2624,20 @@ class Conversation(models.Model):
     Discord, un salon Matrix et un onglet de navigateur d'être trois conversations
     distinctes sans que le moteur ait à le savoir. La passerelle a déjà cette clé
     (`gateway/core.py::_thread_key`) ; au web, une clé par DISCUSSION (`conversation_store`).
+
+    Une discussion se PARTAGE en lecture, comme tout élément d'une famille à auteur (registre
+    `discussions`, décision de Fabien du 2026-12-23) : la portée commune (`ScopedVisibility`), la
+    modale « Partager… », personne comprise. Celui qui la reçoit la LIT ; il ne la reprend pas — seul
+    son auteur y parle (`conversation_store._discussions`). Ne pas confondre avec `shared`, le LIEU
+    où elle est née (un salon que d'autres lisent).
     """
+
+    #: Redéclarée pour sa valeur EN BASE (`db_default`) : la colonne s'ajoute à une table que le code
+    #: en service écrit à chaque message — sans elle, chaque nouveau fil échouerait sur NOT NULL
+    #: jusqu'à la relance.
+    visibility = models.CharField(max_length=12, choices=ScopedVisibility.VIS_CHOICES,
+                                  default=ScopedVisibility.VIS_PRIVATE,
+                                  db_default=ScopedVisibility.VIS_PRIVATE, db_index=True)
 
     SURFACES = [
         ('web', 'Navigateur'),
@@ -2650,6 +2663,8 @@ class Conversation(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ScopedManager()
 
     class Meta:
         verbose_name = 'Conversation'

@@ -692,7 +692,7 @@ def ai_chat_threads(request):
     if request.method == 'GET':
         return JsonResponse({
             'open': conversation_store.open_key(request.user),
-            'threads': [{'key': conversation_store.key_in(c, 'web'), 'title': c.title,
+            'threads': [{'key': conversation_store.key_in(c, 'web', request.user), 'title': c.title,
                          'updated_at': c.updated_at.isoformat(),
                          'place': conversation_store.place_label(c, 'web')}
                         for c in conversation_store.discussions_of(request.user)]})

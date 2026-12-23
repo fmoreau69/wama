@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+
+{% comment %}
+Une discussion LUE (registre `discussions`, 2026-12-23) — la sienne ou une qu'on lui partage, en
+lecture : ses messages, au format d'affichage du chat (`conversation_store.display_entries`), sans
+zone de saisie. Seul son auteur y parle : il la REPREND depuis la page des discussions.
+{% endcomment %}
+
+{% block title %}{{ discussion.title }} — WAMA{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="discussionRead" data-pk="{{ discussion.pk }}">
+  {% include 'common/_catalog_header.html' with titre=discussion.title icone='fa-comments' %}
+  <div class="wama-cat-stats">
+    <div class="wama-cat-stat">{{ discussion.ref }}</div>
+    <div class="wama-cat-stat">{{ discussion.provenance|capfirst }}</div>
+    {% if discussion.scope_label %}<div class="wama-cat-stat">{{ discussion.scope_label }}</div>{% endif %}
+    <div class="wama-cat-stat">{{ discussion.turns }} message{{ discussion.turns|pluralize }}</div>
+    <a class="wama-cat-stat" href="{% url 'common:discussions_catalog' %}">Toutes les discussions</a>
+  </div>
+  <div class="d-flex flex-column gap-2 mt-3" data-discussion-entries>
+    {% for e in entries %}
+      {% if e.type == 'tool_steps' %}
+      <div class="small text-body-secondary" data-entry="tool_steps">
+        <i class="fas fa-screwdriver-wrench me-1" aria-hidden="true"></i>{{ e.steps|length }} étape{{ e.steps|length|pluralize }} d'outil
+      </div>
+      {% else %}
+      <div class="card {% if e.type == 'user' %}ms-5{% else %}me-5{% endif %}" data-entry="{{ e.type }}">
+        <div class="card-body py-2">
+          <div class="small text-body-secondary mb-1">{% if e.type == 'user' %}{{ discussion.owner|default:'Vous' }}{% else %}Assistant{% if e.model %} · {{ e.model }}{% endif %}{% endif %}</div>
+          <div style="white-space: pre-wrap;">{{ e.content }}</div>
+        </div>
+      </div>
+      {% endif %}
+    {% empty %}
+      <div class="wama-cat-empty">Aucun message.</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

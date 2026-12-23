@@ -225,6 +225,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
             {% url 'ai_chat_threads' as chat_threads_url %}
             <div id="ai-chat" data-wama-chat data-density="full"
                  data-threads-url="{{ chat_threads_url }}"
+                 data-discussions-url="{% url 'common:discussions_catalog' %}"
                  data-thread-url="{% url 'ai_chat_thread' %}"
                  data-thread-key="{{ chat_open.thread }}"
                  data-thread-title="{{ chat_open.title }}"

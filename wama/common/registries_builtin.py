@@ -310,6 +310,32 @@ register(Registry(
 ))
 
 
+def _count_discussions() -> int:
+    from .services.conversation_store import discussion_rows, listed
+    return listed(discussion_rows()).count()
+
+
+register(Registry(
+    key='discussions', label='Discussions', nature=DERIVED,
+    source="Lignes `common.Conversation` nées au navigateur ou en message privé d'un canal (un "
+           "auteur et une portée) — celles du menu du chat",
+    count=_count_discussions,
+    # Sa page est celle où CHAQUE compte gère les siennes : ouverte à tout compte connecté,
+    # quelle que soit la politique d'accès des Registres (comme les touches d'une brique).
+    url_name='common:discussions_catalog', permission='auth', account_page=True,
+    # Une discussion est un objet de TRAVAIL (`user`, comme un pipeline enregistré) : elle se lit par
+    # `listable_by` (l'administrateur n'y voit pas tout), se PARTAGE en lecture par la modale commune
+    # (décision de Fabien du 2026-12-23), se retire par son auteur ou un administrateur (D4) ; jamais
+    # promue. Clé : son titre (`pk` tranche entre deux du même nom, `manage_registry_entry`).
+    provenance=OWNED, owner_model='common.Conversation', owner_key='title',
+    gestures='wama.common.services.user_discussions', share_modes=('read',),
+    doc='docs/construction/suivi/ROADMAP.md',
+    description="Vos discussions avec l'assistant, celles que le menu du chat reprend d'un lieu à "
+                "l'autre : les renommer, les supprimer, les reprendre, et les partager en lecture — "
+                "à une unité, un projet, tous, ou une personne, qui les lit sans y écrire.",
+))
+
+
 # ──────────────────────────────────────────────────────────────────────────────────────────────
 # SKILLS DE PROMPT — fichiers `.md` sur disque, lus avec cache
 # ──────────────────────────────────────────────────────────────────────────────────────────────

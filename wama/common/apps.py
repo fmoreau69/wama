@@ -230,6 +230,10 @@ class CommonConfig(AppConfig):
                  tone='success', access='account', url_name='common:rag', order=40)
             page('memories', section='mine', label='Mes souvenirs', icon='fa-brain',
                  tone='warning', access='account', url_name='common:memories', order=50)
+            # Les DISCUSSIONS avec l'assistant (registre `discussions`, 2026-12-23) : celles du menu
+            # du chat, à renommer, reprendre, supprimer et partager en lecture.
+            page('discussions', section='mine', label='Mes discussions', icon='fa-comments',
+                 tone='info', access='account', url_name='common:discussions_catalog', order=55)
             page('shares', section='mine', label='Mes partages', icon='fa-share-nodes',
                  color='#c4b5fd', access='account', url_name='common:shares', order=60,
                  description="Ce que vous avez partagé et ce qu'on vous a partagé, avec les "

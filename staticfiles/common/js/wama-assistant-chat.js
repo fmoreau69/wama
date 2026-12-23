@@ -91,6 +91,7 @@
       streamUrl: root.dataset.streamUrl || '',
       threadUrl: root.dataset.threadUrl || '',
       threadsUrl: root.dataset.threadsUrl || '',
+      discussionsUrl: root.dataset.discussionsUrl || '',
       threadEl: root.dataset.threadEl || '',
       clearUrl: root.dataset.clearUrl || '',
       followUpsUrl: root.dataset.followUpsUrl || '',
@@ -236,6 +237,19 @@
       });
       list.appendChild(row);
     });
+    // La PAGE des discussions (registre `discussions`, 2026-12-23) : le menu reste le sélecteur
+    // rapide ; chercher, lire, partager se font là, avec les gestes de toute famille.
+    if (this.cfg.discussionsUrl) {
+      var all = document.createElement('li');
+      all.innerHTML = '<hr class="dropdown-divider">';
+      var link = document.createElement('a');
+      link.className = 'dropdown-item small';
+      link.href = this.cfg.discussionsUrl;
+      link.setAttribute('data-thread-all', '');
+      link.innerHTML = '<i class="fas fa-table-cells-large me-1" aria-hidden="true"></i>Toutes les discussions…';
+      all.appendChild(link);
+      list.appendChild(all);
+    }
   };
 
   Chat.prototype.closeThreadMenu = function () {

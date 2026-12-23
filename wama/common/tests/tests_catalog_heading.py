@@ -16,6 +16,9 @@ from wama.common.app_registry import account_page_of, account_pages
 
 ROOT = Path(settings.BASE_DIR)
 HEADER = "common/_catalog_header.html"
+#: The pages that READ one element, outside the menu, named by that element (« an explicit title still
+#: wins for a page outside the menu ») : a document (2026-10-16), a discussion (2026-12-23).
+READ_PAGES = ('doc_read.html', 'discussion_read.html')
 
 
 def _templates_with_the_header():
@@ -34,13 +37,13 @@ class NoTemplateRecopiesItsMenuEntryTest(SimpleTestCase):
         found = _templates_with_the_header()
         self.assertGreaterEqual(len(found), 10, 'the instrument sees the catalog pages')
         offenders = [f'{tpl} : {call.strip()}' for tpl, calls in found.items() for call in calls
-                     if re.search(r'\b(titre|icone)=', call) and not tpl.endswith('doc_read.html')]
+                     if re.search(r'\b(titre|icone)=', call) and not tpl.endswith(READ_PAGES)]
         self.assertEqual([], offenders, 'a catalog page names itself through its menu entry')
 
     def test_the_tab_title_is_not_written_by_hand_either(self):
         literal = []
         for tpl in _templates_with_the_header():
-            if tpl.endswith('doc_read.html'):
+            if tpl.endswith(READ_PAGES):
                 continue
             text = (ROOT / tpl).read_text(encoding='utf-8')
             block = re.search(r'\{% block title %\}(.*?)\{% endblock %\}', text, re.S)

@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+
+{% comment %}
+DISCUSSIONS — la page du registre `discussions` (décision de Fabien du 2026-12-23 : le menu des
+discussions du chat aligné sur les briques communes, « Famille + page », partage en lecture).
+
+Données : les discussions que le compte voit (`services/user_discussions.as_dict`) — les siennes et
+celles qu'on lui partage —, rangées par provenance (`ownership.PROVENANCE_GROUPS`). Gestes de toute
+famille (`_owned_row_gestures.html`) : partager par la modale commune, personne comprise ; supprimer
+par le geste commun. Gestes propres (`discussions_manage`) : renommer, reprendre — l'auteur seul ;
+« Lire » ouvre la discussion sans zone de saisie, pour l'auteur comme pour qui la reçoit.
+
+Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche au volet par
+l'inspecteur de registre, menu « … » et clic droit par `WamaCardMenu.mountRegistry` — montés par la
+déclaration `data-wama-inspecte`, sans rien de plus.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de la discussion{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="dsPage" data-api="{{ manage_api }}" data-home="{{ home_url }}">
+  {% include 'common/_catalog_header.html' with registre='discussions' %}
+
+  <div class="wama-cat-hero">
+    <p class="mb-0">Vos <b>discussions</b> avec l'assistant — celles que le menu du chat reprend, au
+      navigateur comme en message privé. Les <b>renommer</b>, les <b>reprendre</b>, les <b>supprimer</b>,
+      et les <b>partager</b> en lecture&nbsp;: à une unité, un projet, tous, ou une personne, qui les lit
+      sans y écrire.</p>
+  </div>
+
+  <div class="wama-cat-stats">
+    <div class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</div>
+    {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</div>{% endif %}
+  </div>
+
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (titre, numéro…)' %}
+
+  <div class="wama-cat-grid mt-3" style="--cat-card-min: 300px;" id="discussionsGrid"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for d in discussions %}
+    <div class="wama-cat-card" data-id="discussion:{{ d.pk }}" data-pk="{{ d.pk }}" data-title="{{ d.title }}"
+         data-f-provenance="{{ d.group }}" data-f-lieu="{{ d.surface_label }}">
+      <h4>{{ d.title }}
+        <span class="wama-cat-badge">{{ d.ref }}</span>
+        <span class="wama-cat-badge">{{ d.provenance|capfirst }}</span>
+        {% if d.scope_label %}<span class="wama-cat-badge">{{ d.scope_label }}</span>{% endif %}</h4>
+      <div class="wama-cat-desc">{{ d.turns }} message{{ d.turns|pluralize }}, née {% if d.surface == 'web' %}au navigateur{% else %}sur {{ d.surface_label }}{% endif %}, active le {{ d.updated_at|date:"d/m/Y H:i" }}.</div>
+      <div class="wama-cat-actions btn-group-actions">
+        {% if d.can_write %}<button type="button" class="btn btn-sm btn-outline-emphasis py-0" data-action="resume">Reprendre</button>{% endif %}
+        <a class="btn btn-sm btn-outline-secondary py-0" href="{% url 'common:discussion_read' d.pk %}">Lire</a>
+        {% if d.can_write %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="rename">Renommer</button>{% endif %}
+        {% include 'common/_owned_row_gestures.html' with row=d registry='discussions' delete_confirm="Supprimer cette discussion ? Ses messages sont perdus ; ceux à qui vous l'avez partagée la perdent, et en sont prévenus." %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if not discussions %}<div class="wama-cat-empty">Aucune discussion : elles naissent dans le chat de l'assistant.</div>{% endif %}
+</div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script>
+// Gestes propres — renommer, reprendre — par la porte commune (`discussions_manage`) ; la page se
+// recharge après un renommage : elle est DÉRIVÉE, le serveur dit ce qui est vu et permis.
+document.addEventListener('DOMContentLoaded', function () {
+    const page = document.getElementById('dsPage');
+    const headers = {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'};
+    async function act(payload) {
+        try {
+            const r = await fetch(page.dataset.api, {method: 'POST', headers, body: JSON.stringify(payload)});
+            const data = await r.json();
+            if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return null; }
+            return data;
+        } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); return null; }
+    }
+    document.getElementById('discussionsGrid').addEventListener('click', function (ev) {
+        const b = ev.target.closest('button[data-action]');
+        if (!b) return;
+        const card = b.closest('[data-pk]'), pk = Number(card.dataset.pk);
+        if (b.dataset.action === 'resume') {
+            // Reprendre = l'ouvrir dans le chat (le compte la retient ouverte), puis aller au chat.
+            act({action: 'resume', pk}).then(data => { if (data) location.href = page.dataset.home; });
+            return;
+        }
+        WamaApp.ask({text: 'Renommer la discussion', okLabel: 'Renommer', danger: false,
+                     input: {label: 'Titre', value: card.dataset.title}})
+            .then(answer => {
+                if (!answer.ok || !answer.value) return null;
+                return act({action: 'rename', pk, title: answer.value})
+                    .then(data => { if (data) location.reload(); });
+            });
+    });
+});
+</script>
+{% endblock %}

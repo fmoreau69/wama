@@ -1935,6 +1935,71 @@ def check_people_completion():
     return _bilan(verdicts)
 
 
+def check_discussions_page():
+    """La PAGE DES DISCUSSIONS de l'assistant, famille à auteur (2026-12-23, décision de Fabien :
+    « Famille + page »). (ok, detail)
+
+    Compte DÉVELOPPEUR : une discussion témoin est une tuile de la page ; le CLIC DROIT ouvre le menu
+    COMMUN des cards de registre (`WamaCardMenu.mountRegistry`, monté par `data-wama-inspecte`), qui
+    porte ses gestes de rangée — Renommer, Partager…, Supprimer ; « Lire » montre ses messages sans
+    zone de saisie ; à l'accueil, le menu des discussions du chat mène à la page. Rien n'est modifié :
+    la discussion témoin part à la fin.
+    """
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.models import Conversation, ConversationTurn
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+
+    token, owner = _test_session_key('describer_01'), get_test_dev_user()
+    if not (token and owner):
+        raise SkipScenario('compte développeur absent')
+    row = Conversation.objects.create(user=owner, surface='web', thread_key='wama-smoke-discussions',
+                                      title='Témoin des discussions')
+    ConversationTurn.objects.create(conversation=row, role='user', content='question témoin')
+    ConversationTurn.objects.create(conversation=row, role='assistant', content='réponse témoin')
+    tile = f".wama-cat-card[data-pk='{row.pk}']"
+    menu_js = "() => [...document.querySelectorAll('.wama-card-menu .wama-cm-item')].map(b => b.textContent.trim())"
+    before, verdicts = _session_keys(), []
+    try:
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                path = '/common/discussions/'
+                resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
+                refused_page = _exiger_la_page(page, resp, path)
+                if refused_page:
+                    return refused_page
+                verdicts.append((page.locator(tile).count() == 1, 'la discussion est une tuile de la page'))
+                page.locator(f'{tile} h4').first.click(button='right')
+                page.wait_for_selector('.wama-card-menu', timeout=5000)
+                entries = page.evaluate(menu_js)
+                verdicts.append((all(any(e.startswith(w) for e in entries)
+                                     for w in ('Renommer', 'Partager', 'Supprimer')),
+                                 f'clic droit : le menu commun porte ses gestes ({entries})'))
+                _fermer_menus(page)
+                page.locator(f'{tile} a:has-text("Lire")').first.click()
+                page.wait_for_selector('[data-discussion-entries]', timeout=15000)
+                said = page.locator('[data-discussion-entries]').inner_text()
+                verdicts.append(('question témoin' in said and 'réponse témoin' in said
+                                 and page.locator('[data-discussion-entries] textarea').count() == 0,
+                                 'Lire : ses messages, sans zone de saisie'))
+                # L'accueil interroge le serveur en boucle : jamais « networkidle » — on attend le
+                # menu du chat lui-même, comme les scénarios de l'accueil (`ui_smoke_layout`).
+                page.goto(BASE_URL + '/', wait_until='domcontentloaded', timeout=60000)
+                page.wait_for_selector('#ai-chat [data-thread-menu]', timeout=30000)
+                page.locator('#ai-chat [data-thread-menu]').first.click()
+                page.wait_for_selector('#ai-chat [data-thread-all]', timeout=15000)
+                verdicts.append((page.get_attribute('#ai-chat [data-thread-all]', 'href') == path,
+                                 'le menu du chat mène à la page'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+        Conversation.objects.filter(pk=row.pk).delete()
+    return _bilan(verdicts)
+
+
 def check_card_transfer():
     """« Transférer à… » par le VRAI chemin : clic droit sur une card → entrée du menu → saisie du
     destinataire → la card QUITTE la file sans rechargement ; en base, elle est au destinataire,
@@ -2183,6 +2248,11 @@ def register_menu_scenarios():
              description="« Partager… » → « Avec une personne » : la saisie d'un identifiant propose "
                          "la personne ; un début d'adresse e-mail ne propose rien",
              run=lambda ctx: check_people_completion(), timeout_s=180)
+    register(id='common.discussions_page', app='common', stage='ui',
+             description="« Mes discussions » : une discussion est une tuile, le clic droit ouvre le "
+                         "menu commun avec ses gestes, « Lire » la montre sans zone de saisie, le "
+                         "menu du chat y mène",
+             run=lambda ctx: check_discussions_page(), timeout_s=180)
     register(id='common.card_transfer', app='common', stage='ui',
              description="« Transférer à… » depuis le menu de la card : elle quitte la file sans "
                          "rechargement, appartient au destinataire, son fichier déplacé chez lui",

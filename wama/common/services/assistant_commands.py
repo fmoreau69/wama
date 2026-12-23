@@ -212,7 +212,7 @@ def _discussions(user, args, ctx) -> dict:
     lines = []
     for row in mine[:DISCUSSIONS_LISTED]:
         origin = store.place_label(row, ctx.surface)
-        here = ' ← ici' if store.key_in(row, ctx.surface) == ctx.thread_key else ''
+        here = ' ← ici' if store.key_in(row, ctx.surface, user) == ctx.thread_key else ''
         lines.append(f"• `{row.pk}` — {row.title}{f' · {origin}' if origin else ''} · "
                      f"{timezone.localtime(row.updated_at):%d/%m %H:%M}{here}")
     more = len(mine) - DISCUSSIONS_LISTED
@@ -244,7 +244,7 @@ def _resume_discussion(user, args, ctx) -> dict:
         head = f"⛔ Aucune discussion n° {wanted}. " if wanted else ''
         return {'reply': f"{head}Usage : `{ctx.prefix}reprendre <n°>` — "
                          f"`{ctx.prefix}discussions` les liste avec leur numéro."}
-    opened = store.act_on_thread(user, 'open', store.key_in(row, ctx.surface), surface=ctx.surface)
+    opened = store.act_on_thread(user, 'open', store.key_in(row, ctx.surface, user), surface=ctx.surface)
     origin = store.place_label(row, ctx.surface)
     last = row.turns.filter(role='user').order_by('-created_at', '-pk').values_list(
         'content', flat=True).first()

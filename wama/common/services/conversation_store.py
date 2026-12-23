@@ -129,28 +129,51 @@ def discussion_surfaces() -> tuple:
     return ('web', *CHANNELS)
 
 
+def discussion_rows():
+    """Les fils qu'on reprend d'un lieu à l'autre, de TOUS les comptes : nés au web ou en message
+    privé d'un canal, jamais dans un salon (décision b). La seule définition d'une discussion — celles
+    d'un compte (`_discussions`), la page des discussions (`user_discussions.visible_discussions`) et
+    le compte du registre en dérivent (relecteur neuf du 2026-12-23 : elle était recopiée deux fois)."""
+    return Conversation.objects.filter(surface__in=discussion_surfaces(), shared=False)
+
+
+def listed(rows):
+    """Sans les fils encore vierges (pas de titre) : ce que montrent le menu, la page et le registre."""
+    return rows.exclude(title='')
+
+
 def _discussions(user):
-    """Les fils qu'on reprend d'un lieu à l'autre : nés au web ou en message privé d'un canal,
-    jamais dans un salon (décision b). La SEULE définition — liste, numéro, clé `#<n>`."""
-    return Conversation.objects.filter(user=user, surface__in=discussion_surfaces(), shared=False)
+    """Les discussions où `user` ÉCRIT (`discussion_rows`) — liste, numéro, clé `#<n>` : la page des
+    discussions et l'assistant la lisent (`user_discussions.writable`), sans la redécider.
+
+    Aujourd'hui l'auteur seul : une discussion partagée se LIT (`share_modes` du registre
+    `discussions` : lecture). ⏳ Les discussions À PLUSIEURS s'ouvriront ICI, par la règle commune
+    d'écriture (`scoping.can_edit` : l'auteur ou un collaborateur accordé) — avec ce qui manque encore
+    pour qu'un second auteur y parle : chaque tour dit QUI l'a dit, un seul tour à la fois par
+    discussion (`turn_running` est rangé par compte), et le retrait réservé à l'auteur
+    (`clear_thread` → `ownership.remove_row`) — `ROADMAP §19.5`, marche 3."""
+    return discussion_rows().filter(user=user)
 
 
 def discussions_of(user) -> list:
     """Les discussions du compte, reprises partout ; la plus récemment active d'abord, sans les
     fils vierges."""
-    return list(_discussions(user).exclude(title=''))
+    return list(listed(_discussions(user)))
 
 
 def discussion(user, number):
     """La discussion du compte que ce numéro désigne (`#43` ou `43`, celui de `discussions_of`),
     sinon None."""
     wanted = str(number or '').strip().lstrip(REF)
-    return _discussions(user).exclude(title='').filter(pk=int(wanted)).first() if wanted.isdigit() else None
+    return listed(_discussions(user)).filter(pk=int(wanted)).first() if wanted.isdigit() else None
 
 
-def key_in(conversation, surface: str) -> str:
-    """La clé qui désigne ce fil DANS cette surface : la sienne, ou son numéro s'il est né ailleurs."""
-    return conversation.thread_key if conversation.surface == surface else ref_of(conversation)
+def key_in(conversation, surface: str, user=None) -> str:
+    """La clé qui désigne ce fil DANS cette surface, pour `user` : la sienne, ou son numéro s'il est
+    né ailleurs — ou s'il est à un AUTRE compte (2026-12-23) : sa clé ne désigne un fil que pour son
+    auteur (`find`), un autre qui y parlerait l'ouvrirait vierge. `user` absent : l'auteur."""
+    own = user is None or conversation.user_id == getattr(user, 'pk', None)
+    return conversation.thread_key if own and conversation.surface == surface else ref_of(conversation)
 
 
 def place_label(conversation, surface: str) -> str:
@@ -158,14 +181,23 @@ def place_label(conversation, surface: str) -> str:
     return '' if conversation.surface == surface else conversation.get_surface_display()
 
 
+def answering(user, conversation) -> bool:
+    """L'assistant y répond EN CE MOMENT, pour `user`, dans un lieu : la supprimer perdrait sa réponse
+    (`record_exchange` écrit l'échange à la fin du tour). La règle de TOUT retrait d'une discussion
+    (`user_discussions.delete` : la page, `manage_registry_entry`) — relecteur neuf du 2026-12-23 :
+    elle ne vivait que dans un outil."""
+    return any(running_message(user, key_in(conversation, surface, user), surface) is not None
+               for surface in discussion_surfaces())
+
+
 def in_use(user, conversation) -> bool:
-    """Ouvert dans un lieu, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse."""
+    """Ouvert dans un lieu, ou l'assistant y répond (`answering`) : l'effacer depuis l'assistant
+    perdrait ce qui s'y écrit."""
+    if answering(user, conversation):
+        return True
     for surface in discussion_surfaces():
-        key = key_in(conversation, surface)
         opened = open_key(user, surface)
-        if opened == key or running_message(user, key, surface) is not None:
-            return True
-        if _ref_pk(opened) == conversation.pk:
+        if opened == key_in(conversation, surface, user) or _ref_pk(opened) == conversation.pk:
             return True
     return False
 
@@ -410,16 +442,23 @@ def act_on_thread(user, action: str, thread_key: str = '', title: str = '',
     if mine is None and not (action == 'open' and thread_key in ('', current)):
         raise ValueError("Cette discussion n'existe plus.")
     if action == 'open':
-        return remember_open(user, key_in(mine, surface) if mine is not None else thread_key, surface)
+        return remember_open(user, key_in(mine, surface, user) if mine is not None else thread_key, surface)
     if action == 'rename':
-        title = ' '.join((title or '').split())[:200]
-        if not title:
-            raise ValueError("Un titre est nécessaire.")
-        # Sans toucher `updated_at` : renommer n'est pas parler.
-        Conversation.objects.filter(pk=mine.pk).update(title=title)
+        rename(mine, title)
     else:
         clear_thread(user, surface=surface, thread_key=thread_key)
     return current
+
+
+def rename(conversation, title: str) -> str:
+    """Donne ce titre à la discussion — le menu du chat, l'assistant et la page des discussions
+    (`user_discussions.rename`), un seul geste. ValueError (phrase montrée) : titre vide."""
+    title = ' '.join((title or '').split())[:200]
+    if not title:
+        raise ValueError("Un titre est nécessaire.")
+    # Sans toucher `updated_at` : renommer n'est pas parler.
+    Conversation.objects.filter(pk=conversation.pk).update(title=title)
+    return title
 
 
 def clear(user, conversation_id: int) -> bool:
@@ -446,15 +485,33 @@ def clear_thread(user, surface: str = 'web', thread_key: str = '') -> bool:
     accord sur ce fil (`pending_actions`) : un « oui » tapé ensuite exécuterait une action dont la
     demande a disparu de l'écran. Et la marque du tour en cours : sa question reviendrait au fil vidé.
     Un fil né ailleurs, repris ici par son numéro (marche 2), est celui qui part : c'est lui qui s'y
-    affichait.
+    affichait. Et il part par le RETRAIT de toute famille à auteur (`ownership.remove_row`,
+    2026-12-23) : une discussion partagée clôt ses partages, et ceux qui la lisaient en sont prévenus.
     """
     from django.core.cache import cache
 
+    from wama.common.manifests.ownership import remove_row
     from wama.common.services import pending_actions
     cache.delete(_running_key(user, thread_key or '', surface))
     pending_actions.forget(user, pending_actions.thread_of(*identity(user, surface, thread_key)))
     found = find(user, surface, thread_key)
     if found is None:
         return False
-    found.delete()
+    forget_side_state(found)
+    remove_row(user, found)
     return True
+
+
+def forget_side_state(conversation):
+    """Ce qui vit À CÔTÉ d'une discussion pour son auteur, dans chaque lieu où elle s'ouvre : l'accord
+    qu'elle attendait (`pending_actions`) — un « oui » tapé ensuite exécuterait une demande disparue —
+    et la marque d'un tour fini. Appelé avant son retrait, par qui que ce soit (son auteur, ou un
+    administrateur depuis la page : relecteur neuf du 2026-12-23, l'accord de l'auteur survivait)."""
+    from django.core.cache import cache
+
+    from wama.common.services import pending_actions
+    author = conversation.user
+    for surface in discussion_surfaces():
+        key = key_in(conversation, surface, author)
+        cache.delete(_running_key(author, key, surface))
+        pending_actions.forget(author, pending_actions.thread_of(*identity(author, surface, key)))

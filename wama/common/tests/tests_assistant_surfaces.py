@@ -272,6 +272,165 @@ class DiscussionsTest(TestCase):
         self.assertIn('error', tool_api.manage_my_discussion(other, 'delete', one['id']))
         self.assertIn('error', tool_api.manage_my_discussion(self.user, 'vider', one['id']))
 
+    # ── La PAGE des discussions, famille à auteur (registre `discussions`, 2026-12-23) ─────────
+
+    def test_the_page_lists_the_menus_discussions_on_the_common_bricks_and_the_menu_leads_there(self):
+        """Fabien, 2026-12-23 : « Famille + page ». Les tuiles de la charte commune, montées par la
+        déclaration du volet (`data-wama-inspecte`, d'où le menu « … » et le clic droit), la modale
+        de partage et le retrait communs ; ni la discussion d'un autre, ni un salon, ni un fil vierge."""
+        self._say('un')
+        other = get_user_model().objects.create_user('discussions_voisin', password='x')
+        Conversation.objects.create(user=other, surface='web', thread_key='k', title='zz-voisine')
+        Conversation.objects.create(user=self.user, surface='discord', thread_key='salon',
+                                    title='zz-salon', shared=True)
+        mine = Conversation.objects.get(user=self.user, title='un')
+        page = self.client.get(reverse('common:discussions_catalog'))
+        self.assertEqual(200, page.status_code)
+        html = page.content.decode()
+        self.assertIn('data-wama-inspecte=".wama-cat-card"', html)
+        self.assertIn(f'data-pk="{mine.pk}"', html)
+        self.assertIn('data-wama-share="discussions"', html)
+        self.assertIn('data-owned-gesture="delete"', html)
+        self.assertIn('data-action="rename"', html)
+        self.assertIn('data-action="resume"', html)
+        self.assertNotIn('zz-voisine', html)
+        self.assertNotIn('zz-salon', html)
+        for absent in Conversation.objects.exclude(pk=mine.pk):
+            self.assertNotIn(f'data-pk="{absent.pk}"', html)
+        self.assertIn(f'data-discussions-url="{reverse("common:discussions_catalog")}"',
+                      self.client.get(reverse('home')).content.decode())
+
+    def test_the_pages_gestures_are_the_menus(self):
+        """Renommer, reprendre, supprimer depuis la page jouent les gestes du menu
+        (`conversation_store.rename`, `act_on_thread('open')`, `clear_thread`) — un seul chemin."""
+        self._say('un')
+        key = self._post('ai_chat_threads', action='new').json()['thread']
+        self._say('deux', thread=key)
+        one = Conversation.objects.get(user=self.user, title='un')
+        before = one.updated_at
+        r = self._post('common:discussions_manage', action='rename', pk=one.pk, title='  Mon   sujet ')
+        self.assertEqual('Mon sujet', r.json()['title'])
+        one.refresh_from_db()
+        self.assertEqual(('Mon sujet', before), (one.title, one.updated_at), 'renommer n’est pas parler')
+        self.assertEqual(400, self._post('common:discussions_manage', action='rename', pk=one.pk,
+                                         title=' ').status_code)
+        self.assertEqual('', self._post('common:discussions_manage', action='resume', pk=one.pk).json()['thread'])
+        self.assertEqual('', self._menu()['open'])
+        # Pas pendant que l'assistant y répond — la règle du GESTE, quel que soit le chemin (page,
+        # `manage_registry_entry`), plus seulement de l'outil des discussions (relecteur neuf, 2026-12-23).
+        from wama import tool_api
+        from wama.common.services import conversation_store
+        with conversation_store.turn_running(self.user, one.thread_key, 'question longue'):
+            busy = self.client.post(reverse('common:registry_gestures', args=['discussions']),
+                                    data=json.dumps({'action': 'delete', 'pk': one.pk}),
+                                    content_type='application/json')
+            self.assertEqual(409, busy.status_code)
+            self.assertIn('error', tool_api.manage_registry_entry(self.user, 'discussions', one.title,
+                                                                  'delete', pk=one.pk))
+        self.assertTrue(Conversation.objects.filter(pk=one.pk).exists())
+        gone = self.client.post(reverse('common:registry_gestures', args=['discussions']),
+                                data=json.dumps({'action': 'delete', 'pk': one.pk}),
+                                content_type='application/json')
+        self.assertTrue(gone.json()['success'])
+        self.assertEqual(['deux'], [t['title'] for t in self._menu()['threads']])
+
+    def test_an_administrator_who_removes_a_discussion_takes_its_pending_accord_with_it(self):
+        """Relecteur neuf du 2026-12-23 : un administrateur qui retirait une discussion qu'il voit
+        (partagée) laissait l'accord que son AUTEUR attendait — un « oui » tapé ensuite aurait exécuté
+        une demande disparue de l'écran. Le retrait le prend avec lui, par qui que ce soit."""
+        from wama.accounts.models import UserProfile
+        from wama.common.services import pending_actions, user_discussions
+        self._say('en attente')
+        mine = Conversation.objects.get(user=self.user, title='en attente')
+        user_discussions.share(self.user, mine.pk, 'public')
+        thread = pending_actions.thread_of('web', mine.thread_key)
+        turn = pending_actions.begin(self.user, thread)
+        pending_actions.hold(self.user, 'delete_item', {'app': 'converter', 'pk': 1}, turn=turn)
+        self.assertIsNotNone(pending_actions.arm(self.user, thread, turn))
+        admin = get_user_model().objects.create_user('discussions_admin', password='x')
+        UserProfile.objects.update_or_create(user=admin, defaults={'account_tier': 'admin'})
+        user_discussions.delete(get_user_model().objects.get(pk=admin.pk), mine.pk)
+        self.assertFalse(Conversation.objects.filter(pk=mine.pk).exists())
+        self.assertIsNone(pending_actions.waiting(self.user, thread))
+
+    def test_a_shared_discussion_is_read_never_continued(self):
+        """Partagée en lecture (Fabien, 2026-12-23) : celui qui la reçoit la voit sur la page, la LIT
+        (page de lecture, outil de l'assistant), mais ne la renomme, ne la reprend, ne la supprime
+        pas — et elle n'entre pas dans SON menu : reprendre, c'est y écrire. Non partagée : 404."""
+        from wama import tool_api
+        from wama.common.services import conversation_store
+        self._say('à lire')
+        mine = Conversation.objects.get(user=self.user, title='à lire')
+        reader = get_user_model().objects.create_user('discussions_lecteur', password='x')
+        self.client.force_login(reader)
+        self.assertEqual(404, self.client.get(reverse('common:discussion_read', args=[mine.pk])).status_code)
+        self.assertIn('error', tool_api.read_discussion(reader, mine.pk))
+        self.client.force_login(self.user)
+        shared = self.client.post(reverse('common:registry_gestures', args=['discussions']),
+                                  data=json.dumps({'action': 'share', 'pk': mine.pk, 'scope': 'public'}),
+                                  content_type='application/json')
+        self.assertTrue(shared.json()['success'], shared.content)
+        self.client.force_login(reader)
+        html = self.client.get(reverse('common:discussions_catalog')).content.decode()
+        self.assertIn(f'data-pk="{mine.pk}"', html)
+        self.assertNotIn('data-action="rename"', html)
+        self.assertNotIn('data-action="resume"', html)
+        read = self.client.get(reverse('common:discussion_read', args=[mine.pk]))
+        self.assertEqual(200, read.status_code)
+        self.assertContains(read, 'à à lire')
+        told = tool_api.read_discussion(reader, f'#{mine.pk}')
+        self.assertEqual(['à lire', 'à à lire'], [m['content'] for m in told['messages']])
+        for action in ('rename', 'resume'):
+            with self.subTest(action=action):
+                r = self._post('common:discussions_manage', action=action, pk=mine.pk, title='pris')
+                self.assertEqual(403, r.status_code)
+        self.assertEqual(403, self.client.post(
+            reverse('common:registry_gestures', args=['discussions']),
+            data=json.dumps({'action': 'delete', 'pk': mine.pk}), content_type='application/json').status_code)
+        self.assertIsNone(conversation_store.discussion(reader, mine.pk))
+        self.assertEqual([], self._menu()['threads'])
+        mine.refresh_from_db()
+        self.assertEqual('à lire', mine.title)
+        # Supprimée par son auteur — le geste du MENU : son partage se clôt (`remove_row`), la ligne
+        # datée reste, retirée (un litige se lit sur elle).
+        from wama.common.models import ObjectGrant
+        lines = ObjectGrant.objects.filter(object_type='common.Conversation', object_id=mine.pk)
+        self.assertTrue(ObjectGrant.in_force().filter(pk__in=lines).exists())
+        self.client.force_login(self.user)
+        self._post('ai_chat_threads', action='delete', thread='')
+        self.assertFalse(Conversation.objects.filter(pk=mine.pk).exists())
+        self.assertTrue(lines.exists())
+        self.assertFalse(ObjectGrant.in_force().filter(pk__in=lines).exists(), 'son partage se clôt')
+
+    def test_who_writes_in_a_discussion_is_decided_once_by_the_store(self):
+        """Fabien, 2026-12-23 : « permettre plus tard le partage en collaboration pour introduire des
+        discussions à plusieurs ». QUI ÉCRIT dans une discussion n'a qu'une définition,
+        `conversation_store._discussions` : la page (boutons, gestes) et l'outil de l'assistant la
+        lisent. Le jour où elle s'ouvre à un collaborateur, ils suivent sans changer — simulé ici en
+        l'élargissant à la discussion partagée, sans rien toucher d'autre."""
+        from unittest import mock
+
+        from wama import tool_api
+        from wama.common.services import conversation_store
+        self._say('à plusieurs')
+        mine = Conversation.objects.get(user=self.user, title='à plusieurs')
+        self.client.post(reverse('common:registry_gestures', args=['discussions']),
+                         data=json.dumps({'action': 'share', 'pk': mine.pk, 'scope': 'public'}),
+                         content_type='application/json')
+        reader = get_user_model().objects.create_user('discussions_collaborateur', password='x')
+        self.client.force_login(reader)
+        self.assertFalse(tool_api.read_discussion(reader, mine.pk)['can_write'])
+        widened = lambda user: Conversation.objects.filter(pk=mine.pk)  # noqa: E731
+        with mock.patch.object(conversation_store, '_discussions', widened):
+            html = self.client.get(reverse('common:discussions_catalog')).content.decode()
+            self.assertIn('data-action="rename"', html)
+            self.assertIn('data-action="resume"', html)
+            self.assertTrue(tool_api.read_discussion(reader, mine.pk)['can_write'])
+            r = self._post('common:discussions_manage', action='rename', pk=mine.pk, title='ensemble')
+            self.assertEqual('ensemble', r.json()['title'])
+            r = self._post('common:discussions_manage', action='resume', pk=mine.pk)
+            self.assertEqual(conversation_store.ref_of(mine), r.json()['thread'])
+
 
 class SameThreadEverywhereTest(TestCase):
     """LE MÊME FIL PARTOUT (2026-12-06, `ROADMAP §19.5` marche 2 ; Fabien : « le fil n'est pas le même

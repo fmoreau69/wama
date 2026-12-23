@@ -276,6 +276,11 @@ urlpatterns = [
     path('page-layouts/', views.page_layouts_view, name='page_layouts_catalog'),
     # Les THÈMES (registre `themes`, 2026-12-07 — écart 3 de `WAMA_COLLABORATION §4.8`).
     path('themes/', views.themes_catalog_view, name='themes_catalog'),
+    # Les DISCUSSIONS avec l'assistant (registre `discussions`, 2026-12-23) : la page, leurs gestes
+    # propres (renommer, reprendre) et la lecture d'une discussion — la sienne ou une partagée.
+    path('discussions/', views.discussions_catalog_view, name='discussions_catalog'),
+    path('discussions/manage/', views.discussions_manage, name='discussions_manage'),
+    path('discussions/<int:pk>/', views.discussion_read_view, name='discussion_read'),
     path('registries/<slug:registry>/gestures/', views.registry_gestures,
          name='registry_gestures'),
     # Prononciations (2026-10-27) : comment la voix dit un terme — le fichier système et les

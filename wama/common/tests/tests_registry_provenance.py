@@ -460,6 +460,11 @@ def _authored_row(model, registry, owner):
     from django.db.models.fields import NOT_PROVIDED
     tag = f'zz{uuid.uuid4().hex[:10]}'
     values = {owner_field_of(model): owner}
+    # The KEY that designates the line (`owner_key`) is filled even when the model lets it blank : a
+    # line without its key is one no page lists (an untitled discussion is a blank thread, 2026-12-23).
+    key_field = model._meta.get_field(registry.owner_key.split('__')[0])
+    if isinstance(key_field, dj.CharField) and not key_field.choices:
+        values[key_field.name] = tag[:key_field.max_length]
     if registry.owner_model == MANIFEST_MODEL:
         values['manifest_kind'] = registry.manifest_kind
     for field in model._meta.concrete_fields:

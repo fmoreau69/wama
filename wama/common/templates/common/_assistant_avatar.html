@@ -53,6 +53,7 @@
     {% url 'ai_chat_threads' as chat_threads_url %}
     <div id="assistant-chat" data-wama-chat data-density="compact"
          data-threads-url="{{ chat_threads_url }}"
+         data-discussions-url="{% url 'common:discussions_catalog' %}"
          data-chat-url="{% url 'ai_chat' %}"
          data-stream-url="{% url 'ai_chat_stream' %}"
          data-thread-url="{% url 'ai_chat_thread' %}"

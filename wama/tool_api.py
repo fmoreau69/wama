@@ -8141,7 +8141,7 @@ def list_my_discussions(user, limit: int = 25) -> dict:
     mine = conversation_store.discussions_of(user)
     return {'total': len(mine), 'discussions': [
         {'id': c.pk, 'title': c.title, 'updated_at': c.updated_at.isoformat(),
-         'open': conversation_store.key_in(c, surface) == current,
+         'open': conversation_store.key_in(c, surface, user) == current,
          **({'born_on': label} if (label := conversation_store.place_label(c, surface)) else {})}
         for c in mine[:limit]]}
 
@@ -8219,7 +8219,7 @@ def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str =
         row = _my_discussion(user, discussion_id)
         if row is None:
             return {'error': f"Aucune discussion {discussion_id} : list_my_discussions les liste."}
-        key, name = conversation_store.key_in(row, surface), row.title
+        key, name = conversation_store.key_in(row, surface, user), row.title
         if action == 'delete' and conversation_store.in_use(user, row):
             return {'error': f"« {name} » est ouverte (dans le navigateur ou en message privé), ou une "
                              "réponse s'y écrit : elle s'efface par le bouton « Effacer » ou la "
@@ -8232,6 +8232,41 @@ def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str =
     # `action: discussion` : le chat web suit, sa réponse écrite (`applyActions`).
     return ({**done, 'action': 'discussion', 'thread': opened} if action in ('new', 'open')
             else {**done, 'action': action, 'thread': key})
+
+
+def read_discussion(user, discussion_id: int, limit: int = 40) -> dict:
+    """
+    Read a discussion with you that the user can see — one of theirs, or one someone shared with
+    them (read only: shared, it is read, never continued) — as the page « Mes discussions » shows it.
+    Use it for "what did X and the assistant say about Y?" or to recall an older discussion without
+    opening it. To share or delete one: manage_registry_entry(registry='discussions').
+
+    Args:
+        discussion_id: its number (`#43` or 43) — list_my_discussions, or the page.
+        limit:         how many of its last messages (1-200, default 40).
+
+    Returns:
+        {"id", "title", "owner", "provenance", "can_write", "messages": [{"role", "content",
+        "model"?}]} or {"error"} — `can_write`: the user may continue it (manage_my_discussion).
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.services import user_discussions
+    number = str(discussion_id or '').strip().lstrip('#')
+    try:
+        limit = max(1, min(int(limit or 40), 200))
+        row = user_discussions._row(user, number)
+    except (TypeError, ValueError):
+        return {'error': "Un nombre de messages entre 1 et 200."}
+    except user_discussions.DiscussionRefused as exc:
+        return {'error': str(exc)}
+    shown = user_discussions.as_dict(row, user)
+    return {'id': row.pk, 'title': row.title, 'owner': shown['owner'],
+            'provenance': shown['provenance'], 'can_write': shown['can_write'],
+            'messages': [{'role': e['type'], 'content': e['content'],
+                          **({'model': e['model']} if e.get('model') else {})}
+                         for e in user_discussions.transcript(user, row.pk, limit=limit)
+                         if e['type'] in ('user', 'assistant')]}
 
 
 # ── Les pages du COMPTE, lues (2026-10-14, demande de Fabien) ──────────────────────────────
@@ -8868,6 +8903,7 @@ TOOL_REGISTRY = {
     'list_my_memories': list_my_memories,
     'list_my_discussions': list_my_discussions,
     'manage_my_discussion': manage_my_discussion,
+    'read_discussion': read_discussion,
     'set_my_assistant_model': set_my_assistant_model,
     # Ce que le navigateur du compte a vu échouer (T4, 2026-12-01) — `common/services/page_errors`.
     'get_my_page_errors': get_my_page_errors,
@@ -9120,6 +9156,7 @@ TOOL_APP_OVERRIDE = {
     'get_my_calendar':       None,
     'list_my_discussions':   None,
     'manage_my_discussion':  None,
+    'read_discussion':       None,
     # The model the assistant thinks with for the caller (2026-12-19, M9) : their own setting.
     'set_my_assistant_model': None,
     'list_my_notifications': None,

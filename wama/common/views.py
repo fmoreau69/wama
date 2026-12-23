@@ -2983,6 +2983,62 @@ def themes_catalog_view(request):
         'volet': volet(medias=False, actions=False)})
 
 
+@login_required
+def discussions_catalog_view(request):
+    """« Discussions » — la page du registre `discussions` (décision de Fabien du 2026-12-23 : le
+    menu des discussions du chat aligné sur les briques communes). Les discussions que le compte voit
+    — les siennes, celles qu'on lui partage — en tuiles de la charte commune, barre de filtrage,
+    volet, menu « … » et clic droit, avec les gestes de toute famille (`_owned_row_gestures.html`,
+    `registry_gestures`) et les siens (`discussions_manage` : renommer, reprendre). Le menu du chat
+    reste le sélecteur rapide ; il mène ici."""
+    from django.urls import reverse
+
+    from .manifests.ownership import PROVENANCE_GROUPS
+    from .services.user_discussions import as_dict, visible_discussions, writable
+    written = writable(request.user)
+    rows = [as_dict(row, request.user, written=written) for row in visible_discussions(request.user)]
+    return render(request, 'common/discussions.html', {
+        'discussions': rows,
+        'counts': {key: sum(1 for row in rows if row['group'] == label)
+                   for key, label in PROVENANCE_GROUPS.items()},
+        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
+                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k] for k in ('mine', 'shared')}},
+                   {'cle': 'lieu', 'label': 'Née', 'tous': 'Partout',
+                    'options': {row['surface_label']: row['surface_label'] for row in rows}}],
+        'manage_api': reverse('common:discussions_manage'), 'home_url': reverse('home'),
+        'volet': volet(medias=False, actions=False)})
+
+
+@login_required
+@require_POST
+def discussions_manage(request):
+    """AJAX — les gestes sur les discussions, par la porte commune (`family_gestures`) : les siens —
+    `rename` (`title`) et `resume` (l'ouvre dans le chat, la clé ouverte en retour) — et les communs
+    (`share`, `delete`)."""
+    from .services import user_discussions as ud
+    return family_gestures(request, 'discussions', own={
+        'rename': lambda user, data: {'title': ud.rename(user, data.get('pk'), data.get('title'))},
+        'resume': lambda user, data: {'thread': ud.resume(user, data.get('pk'))}})
+
+
+@login_required
+def discussion_read_view(request, pk):
+    """Une discussion LUE — la sienne ou une qu'on lui partage (`user_discussions.transcript`) :
+    ses messages, sans zone de saisie. Une discussion qu'on ne voit pas répond 404, sans confirmer
+    qu'elle existe."""
+    from django.http import Http404
+
+    from .services import user_discussions as ud
+    try:
+        row = ud._row(request.user, pk)
+    except ud.DiscussionRefused:
+        raise Http404("Discussion introuvable.")
+    return render(request, 'common/discussion_read.html', {
+        'discussion': ud.as_dict(row, request.user),
+        'entries': ud.transcript(request.user, pk),
+        'volet': volet(medias=False, actions=False)})
+
+
 def family_gestures(request, registry, own=None, data=None):
     """LA porte des gestes sur une ligne d'une famille à auteur (écart 4 de `WAMA_COLLABORATION
     §4.8`, 2026-12-07 : la vue « gérer » existait cinq fois, plus une en générique, et les cinq ne

@@ -106,8 +106,10 @@ class AccountMenuTest(TestCase):
         menu = account_menu(self.admin)
         self.assertEqual([('Mon espace', False), ('Mon atelier', True), ('WAMA', True),
                           ('Admin', True)], [(s['label'], s['submenu']) for s in menu])
+        # 2026-12-23 : « Mes discussions », the page of the `discussions` registry (Fabien :
+        # « Famille + page »).
         self.assertEqual(['Mon calendrier', 'Mon journal', 'Mon RAG', 'Mes souvenirs',
-                          'Mes partages', 'Mon profil'],
+                          'Mes discussions', 'Mes partages', 'Mon profil'],
                          [p['label'] for p in menu[0]['pages']])
         self.assertTrue(all(p['label'].startswith(('Mon ', 'Ma ', 'Mes ')) for p in menu[0]['pages']))
         # 2026-12-06 : « Mes pages » (Mon espace) and « Interfaces » merged into « Agencements ».

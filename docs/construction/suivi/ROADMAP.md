@@ -6931,6 +6931,51 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >     salon d'avant la marque ne la prend qu'à son message suivant — mesuré ici, aucun (le seul fil
 >     Discord est un message privé).
 > - Dans les deux, l'outil d'assistant qui va avec (`/api-outils`).
+> - **Marche 3 — les discussions, famille à auteur ✅ 2026-12-23** (Fabien : *« aligner ce qu'on a
+>   fait pour la liste des conversations sur les briques communes »*, puis « Famille + page » et le
+>   partage « en lecture ») : le menu du chat était construit à la main, sans recherche, volet ni
+>   partage. Les discussions deviennent le registre `discussions` (`registries_builtin`, `OWNED`,
+>   gestes `common/services/user_discussions.py`, sur `OwnedGestures` comme les pipelines) :
+>   - la page « Mes discussions » (`common:discussions_catalog`, menu Mon espace) en tuiles de la
+>     charte commune — barre de filtrage, volet, menu « … » et clic droit montés par
+>     `data-wama-inspecte` ; le menu du chat reste le sélecteur rapide et y mène (« Toutes les
+>     discussions… », `data-discussions-url`) ;
+>   - un seul chemin pour les gestes : renommer (`conversation_store.rename`), reprendre
+>     (`act_on_thread('open')`) et supprimer (`clear_thread`, qui passe désormais par le retrait
+>     commun `ownership.remove_row` : une discussion partagée clôt ses partages, ses lecteurs
+>     prévenus) servent le menu, la page et l'assistant ;
+>   - le PARTAGE EN LECTURE : `Conversation` prend la portée commune (`ScopedVisibility`, migration
+>     additive `common.0073`, `visibility` avec `db_default`) et la modale « Partager… », personne
+>     comprise. Qui la reçoit la voit sur sa page et la LIT (`common:discussion_read`, outil
+>     `read_discussion`) ; il ne la renomme, ne la reprend ni ne la supprime, et elle n'entre pas
+>     dans SON menu — reprendre, c'est y écrire (`_discussions` reste à l'auteur). L'administrateur
+>     n'y voit pas tout (`listable_by`, objet de travail) ;
+>   - ce qu'EST une discussion n'a qu'une définition, `conversation_store.discussion_rows` (et
+>     `listed` pour écarter les fils vierges) : celles d'un compte, la page et le compte du registre
+>     en dérivent. Le retrait, d'où qu'il vienne (page, `manage_registry_entry`, outil), passe par
+>     `user_discussions.delete` : jamais pendant que l'assistant y répond
+>     (`conversation_store.answering`, 409), et l'accord que l'auteur attendait part avec elle
+>     (`forget_side_state`), même quand c'est un administrateur qui la retire — trois écarts du
+>     relecteur neuf du 2026-12-23, corrigés le jour même ;
+>   - gardes : `tests_assistant_surfaces.DiscussionsTest` (page, gestes, partage en lecture, retrait
+>     pendant une réponse, accord de l'auteur) et les gardes génériques des familles à auteur
+>     (`tests_registry_provenance` : signature des gestes, retrait commun, partage nommé — leur
+>     fixture remplit désormais la clé déclarée `owner_key`, qu'une discussion sans titre n'a pas) ;
+>     geste navigateur `common.discussions_page` (`ui_smoke_menus`).
+>   - **⏳ Les discussions À PLUSIEURS** (Fabien, même jour : *« parfaitement aligné pour permettre
+>     plus tard le partage en collaboration pour introduire des discussions à plusieurs »*). Posé
+>     pour qu'elles s'ouvrent à UN endroit : QUI ÉCRIT dans une discussion n'a qu'une définition,
+>     `conversation_store._discussions`, que la page (boutons, `can_write`), ses gestes et l'outil
+>     `read_discussion` lisent (`user_discussions.writable`), sans la redécider ; la clé d'un fil se
+>     donne POUR un compte (`key_in(…, user)` : le numéro `#43` dès qu'il est à un autre — sinon il
+>     l'ouvrirait vierge). Tenu par `test_who_writes_in_a_discussion_is_decided_once_by_the_store`.
+>     Reste, le jour venu : (1) ouvrir `_discussions` par la règle commune d'écriture
+>     (`scoping.can_edit` : l'auteur ou un collaborateur accordé, `access_requests.collaboration_grant`)
+>     et déclarer `collaborate` aux `share_modes` du registre ; (2) chaque tour dit QUI l'a dit
+>     (`ConversationTurn`, migration additive ; `record_exchange` le reçoit ; l'historique servi au
+>     modèle nomme les voix) ; (3) un seul tour à la fois PAR DISCUSSION (`turn_running` est rangé
+>     par compte, comme `answering`) ; (4) le retrait reste à l'auteur (`ownership.remove_row`, E2) —
+>     le menu d'un collaborateur propose « quitter », pas « supprimer ».
 >
 > ✅ **Tranché par Fabien le 2026-12-04** (« Ok pour 1 à 4. Au web uniquement ») — chaque recommandation
 > est retenue : (a) par défaut, web et message privé Discord ouvrent-ils le MÊME fil, ou
@@ -9016,7 +9061,7 @@ développeur CALCULÉES à la lecture (`common/dev_docs.py`) — un amorçage, p
 
 | # | pièce | état |
 |---|---|---|
-| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->29<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
+| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->30<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
 | ② | **Marquage des sections** de la doc de construction — par SECTION, pas par paragraphe (le coût connu de DITA) : `<!-- WAMA:SECTION(audience=developpeur,utilisateur; type=guide; nature=constat; etat=✅) -->` sur la ligne qui suit le titre ; une sous-section sans balise hérite. `type` ∈ tutoriel · guide · reference · explication (Diátaxis). **Double vérification** (Fabien) : `nature=constat` ⇒ ✅, `nature=intention` ⇒ 🔄 ou ⏳ — `check_docs` refuse les incohérences (`common/doc_sections.py`) | 🔄 livré le 2026-09-11 (syntaxe validée par Fabien) : marquage, contrôle, extraction ; pilote : `AGENTS.md §Trois docs` ; les docs de fond seront marqués à la révision (§25.2) |
 | ③ | **Plans des docs dérivées** : un plan déclaré dans `docs_catalog.py` (étapes `Excerpt` = section marquée de la doc de construction, `Facts` = bloc calculé depuis un registre) → `.md` écrit par `doc_facts`, lisible hors WAMA (`common/doc_plans.py`). Refusé : source ou section introuvable, section non marquée pour ce public | 🔄 livré le 2026-09-11 ; pilote `docs/dev/registres.md` (« Les registres de WAMA ») |
 | ④ | **Confrontation doc → doc** | ✅ **gratuite** : la dérivation étant MÉCANIQUE, une source modifiée change le fichier produit et `doc_facts --check` le voit. Une empreinte des sources ne servirait que si un humain ou un modèle réécrivait le texte |
