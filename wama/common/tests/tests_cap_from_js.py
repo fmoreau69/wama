@@ -372,6 +372,110 @@ class CapFromTest(SimpleTestCase):
         self.assertFalse(auto['disabled'] or undeclared['disabled'], 'restored once unknown')
 
 
+@skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
+class SeveralValuesMenuTest(SimpleTestCase):
+    """The ⚙ menu of a choice that keeps SEVERAL values (`Param.several`, livrable 5 of the trial
+    plan, 2026-12-23 — Fabien's decision: one menu, « Auto (un modèle) », « Auto (plusieurs
+    modèles) » and the models one TICKS). The <select> stays the only holder of the value; these
+    tests keep its rule — what a value chooses, what a tick makes of it, what is posted, what a
+    condition and a capability bound read — and its parity with the server (`posted_several`,
+    `condition_met`). The ticking itself is a browser gesture (`ui_smoke`)."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(FAKE_DOM)
+        self.v8.eval((JS / 'wama-params.js').read_text(encoding='utf-8'))
+
+    def _js(self, expr):
+        return json.loads(self.v8.eval(f'JSON.stringify({expr})'))
+
+    def test_a_value_and_what_it_chooses_are_one_another(self):
+        cases = [('auto', {'one': True, 'many': False, 'models': []}),
+                 ('a', {'one': False, 'many': False, 'models': ['a']}),
+                 ('["a","b"]', {'one': False, 'many': False, 'models': ['a', 'b']}),
+                 ('["auto"]', {'one': False, 'many': True, 'models': []}),
+                 ('["a","auto"]', {'one': False, 'many': True, 'models': ['a']})]
+        for value, state in cases:
+            with self.subTest(value=value):
+                self.assertEqual(state, self._js(f'window.WamaParams.severalState({json.dumps(value)})'))
+                self.assertEqual(value, self._js(f'window.WamaParams.severalValue({json.dumps(state)})'))
+        # A list given as a list (a card's stored value) reads the same as its JSON.
+        self.assertEqual(cases[2][1], self._js("window.WamaParams.severalState(['a', 'b'])"))
+
+    def test_what_is_posted_reads_back_the_same_on_the_server(self):
+        """One model alone is that model (no plan); « auto » alone is the single auto; several, or
+        the auto with several models, is a list — `posted_several` reads each as the menu means it."""
+        from wama.common.utils.param_schema import posted_several
+        for state, server in (({'one': True, 'many': False, 'models': []}, None),
+                              ({'one': False, 'many': False, 'models': ['a']}, None),
+                              ({'one': False, 'many': False, 'models': ['a', 'b']}, ['a', 'b']),
+                              ({'one': False, 'many': True, 'models': []}, ['auto']),
+                              ({'one': False, 'many': True, 'models': ['a']}, ['a', 'auto'])):
+            with self.subTest(state=state):
+                posted = self._js(f'window.WamaParams.severalValue({json.dumps(state)})')
+                self.assertEqual(server, posted_several({'model': posted}, 'model'))
+
+    def test_a_tick_follows_the_decided_outcomes(self):
+        """Auto (un modèle) is exclusive; a model or Auto (plusieurs) takes its place; unticking
+        the last choice leaves nothing (the caller falls back to the single auto)."""
+        one = {'one': True, 'many': False, 'models': []}
+        pick = lambda state, kind, on: self._js(  # noqa: E731
+            f'window.WamaParams.severalPick({json.dumps(state)}, {json.dumps(kind)}, {json.dumps(on)})')
+        a = pick(one, 'a', True)
+        self.assertEqual({'one': False, 'many': False, 'models': ['a']}, a)
+        ab = pick(a, 'b', True)
+        self.assertEqual(['a', 'b'], ab['models'])
+        many = pick(ab, 'many', True)
+        self.assertEqual({'one': False, 'many': True, 'models': ['a', 'b']}, many)
+        self.assertEqual(one, pick(many, 'one', True))
+        self.assertIsNone(pick(a, 'a', False))
+        self.assertIsNone(pick(one, 'one', False))
+
+    def test_the_menu_says_a_plan_only_when_there_is_one(self):
+        note = lambda state: self._js(f'window.WamaParams.severalNote({json.dumps(state)})')  # noqa: E731
+        self.assertEqual('', note({'one': True, 'many': False, 'models': []}))
+        self.assertEqual('', note({'one': False, 'many': False, 'models': ['a']}))
+        self.assertIn('Meilleure version', note({'one': False, 'many': False, 'models': ['a', 'b']}))
+        self.assertIn('curseur', note({'one': False, 'many': True, 'models': []}))
+
+    def test_a_condition_on_the_choice_reads_the_list_on_both_sides(self):
+        """`show_if: {field: backend, equals: auto}` (the transcriber's slider): the auto with
+        several models keeps it — its count follows the slider; two explicit models hide it."""
+        from wama.common.utils.param_schema import condition_met
+        cond = {'field': 'model', 'equals': 'auto'}
+        for value in ('auto', '["auto"]', '["a","auto"]', 'a', '["a","b"]'):
+            with self.subTest(value=value):
+                shown = self.v8.eval(f"""(function () {{
+                    var select = {{type: 'select-one', value: {json.dumps(value)},
+                                   getAttribute: function (n) {{ return n === 'name' ? 'model' : null; }},
+                                   hasAttribute: function (n) {{ return n === 'data-several'; }}}};
+                    var row = {{style: {{}}, getAttribute: function () {{ return {json.dumps(json.dumps(cond))}; }}}};
+                    var box = {{addEventListener: function () {{}}, querySelectorAll: function (sel) {{
+                        return sel === '[data-show-if]' ? [row] : [select]; }}}};
+                    window.WamaParams.bindConditional(box);
+                    return row.style.display !== 'none';
+                }})()""")
+                server = json.loads(value) if value.startswith('[') else value
+                self.assertEqual(condition_met(cond, {'model': server}), shown)
+                self.assertEqual('auto' in value, shown)
+
+    def test_a_capability_bound_holds_only_what_every_model_says(self):
+        """« Reads this setting? » greys only if NO chosen model reads it, each known; any other
+        bound, « auto » or an unknown model: nothing restricted — each variation has its own."""
+        caps = {'a': {'params': []}, 'b': {'params': []}, 'c': {'params': ['hotwords']}}
+        reads = {'field': 'model', 'capability': 'params', 'mode': 'reads'}
+        p = {'name': 'hotwords'}
+        bound = lambda keys, cf=reads: self._js(  # noqa: E731
+            f'window.WamaParams.severalCaps({json.dumps(caps)}, {json.dumps(keys)}, '
+            f'{json.dumps(cf)}, {json.dumps(p)})')
+        self.assertEqual({'params': []}, bound(['a', 'b']))
+        self.assertIsNone(bound(['a', 'c']))
+        self.assertIsNone(bound(['a', 'auto']))
+        self.assertIsNone(bound(['a', 'unknown']))
+        self.assertIsNone(bound(['a', 'b'], {'field': 'model', 'capability': 'max_duration_s'}))
+
+
 #: A container holding a duration slider and (optionally) its model select, a catalogue stub that
 #: answers at once, and what the brick needs around them. The binding is the REAL one.
 FAKE_BINDING = """

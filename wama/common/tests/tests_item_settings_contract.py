@@ -81,8 +81,11 @@ def _writable_fields(model, schema):
                                  {'wama contract b': round(low + 0.1, 3), 'wama contract c': 1.0}]))
         elif p.get('type') == 'select' and p.get('several') and isinstance(f, models.JSONField):
             # SEVERAL values of a single choice (2026-12-21) : a list in place of the value.
+            # `["auto"]` (the auto with several models) only where the setting offers it
+            # (`several_auto`, 2026-12-23) : elsewhere the door refuses it, as the menu.
             source = model._meta.app_label
-            out.append((f.name, [['auto'], [f'{source}:contract-a', f'{source}:contract-b']]))
+            first = ['auto'] if p.get('several_auto', True) else f'{source}:contract-c'
+            out.append((f.name, [first, [f'{source}:contract-a', f'{source}:contract-b']]))
         elif p.get('type') == 'intent' and isinstance(f, models.IntegerField):
             # The speed/quality SLIDER (2026-12-11) : posted by the panel with a card or a batch
             # selected — a route that keeps it out of its fields threw it away without a word.
@@ -182,6 +185,29 @@ class ItemSettingsRouteContractTest(TestCase):
             self.assertEqual(getattr(item, other[0]), other_before,
                              f'`{other[0]}` changed although it was not posted')
 
+    def test_the_page_shows_a_card_holding_several_values(self):
+        """What the route writes, the app page renders (2026-12-23, livrable 5): a card holding a
+        LIST of models (the trial plan) made the transcriber's page answer 500 — its lot meta
+        hashed the values in a `set` (`views._common`). Seen by the browser gesture of the ⚙ menu;
+        kept here for every app whose element keeps a list, none named."""
+        measured = set()
+        for app, model, schema in _surfaces():
+            for p in schema:
+                if not (p.get('several') and 'item' in (p.get('contexts') or ())):
+                    continue
+                with self.subTest(app=app, setting=p['name']):
+                    user = self._login_for(app)
+                    item = _instance(model, user)
+                    source = model._meta.app_label
+                    listed = [f'{source}:contract-a', f'{source}:contract-b']
+                    r = self.client.post(reverse(f'{app}:update_settings', args=[item.pk]),
+                                         {p['name']: _posted(listed)})
+                    self.assertEqual(200, r.status_code, r.content[:300])
+                    page = self.client.get(reverse(f'{app}:index'))
+                    self.assertEqual(200, page.status_code)
+                    measured.add(app)
+        self.assertTrue(measured, 'no element keeps several values: the contract would guard nothing')
+
     def test_a_value_the_schema_cannot_apply_is_named_and_nothing_is_written(self):
         measured = set()
         for app, model, schema in _surfaces():
@@ -278,11 +304,17 @@ class ItemSettingsRouteContractTest(TestCase):
     def test_several_values_pass_only_where_a_list_is_kept(self):
         """Several values of a single choice (2026-12-21, `WAMA_QUALITE §10.12.1`) pass the door
         where the setting keeps a list (`Param.several`, deduced from a JSON column) — elsewhere they
-        are turned down by name, never cut down to one of them in silence."""
+        are turned down by name, never cut down to one of them in silence.
+
+        2026-12-23 (livrable 5, the ⚙ menu): « auto » in a list — the auto with SEVERAL models —
+        passes only where the setting offers it (`Param.several_auto`, declared `False` where the
+        common draw would not say the app's choice: the Anonymizer's auto is its class coverage).
+        The door refuses what the menu does not offer: the API, the assistant and a Studio node pass
+        through it too. Explicit models still pass there."""
         from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.param_schema import (_pget, declared_param_schemas, offered_values,
                                                     schema_refusals)
-        kept, refused = set(), 0
+        kept, refused, without_auto = set(), 0, set()
         for app in APP_CATALOG:
             for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
                 for p in schema:
@@ -293,13 +325,21 @@ class ItemSettingsRouteContractTest(TestCase):
                     values = offered[:2] if len(offered) >= 2 else ['auto', f'{app}:contract-b']
                     with self.subTest(app=app, setting=name):
                         refusals = schema_refusals([p], {name: values})
-                        if _pget(p, 'several'):
-                            self.assertEqual({}, refusals)
-                            kept.add(app)
-                        else:
+                        if not _pget(p, 'several'):
                             self.assertIn("qu'une valeur", refusals.get(name, ''))
                             refused += 1
+                            continue
+                        kept.add(app)
+                        if 'auto' in values and _pget(p, 'several_auto') is False:
+                            self.assertIn("plusieurs modèles", refusals.get(name, ''))
+                            explicit = [v for v in values if v != 'auto'] + [f'{app}:contract-c']
+                            self.assertEqual({}, schema_refusals([p], {name: explicit}))
+                            without_auto.add(app)
+                        else:
+                            self.assertEqual({}, refusals)
         self.assertTrue(kept, 'no setting keeps several values: the contract would guard nothing')
+        self.assertTrue(without_auto, 'no setting declines the auto with several models: its refusal '
+                                      'would guard nothing')
         self.assertGreater(refused, 20)
 
 

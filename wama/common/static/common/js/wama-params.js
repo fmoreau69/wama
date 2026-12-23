@@ -315,7 +315,8 @@
     if (hint) hint.hidden = !!sole;
     if (!sole) {
       if (line) line.hidden = true;
-      if (_isSole(sel)) { sel.hidden = false; sel.removeAttribute(SOLE_ATTR); }
+      // Le select d'un choix à plusieurs valeurs reste caché : sa liste à cocher le montre.
+      if (_isSole(sel)) { sel.hidden = _isSeveral(sel); sel.removeAttribute(SOLE_ATTR); }
       return;
     }
     if (!line) {
@@ -346,6 +347,231 @@
     return (_isSole(sel) ? sel.getAttribute(SOLE_ATTR) : null) !== before;
   }
 
+  // ── PLUSIEURS VALEURS d'un choix à valeur unique (`Param.several`, livrable 5 du plan d'essais,
+  // 2026-12-23) ─────────────────────────────────────────────────────────────────────────────────
+  // Décision de Fabien du 2026-12-23 : UN menu — « Auto (un modèle) », « Auto (plusieurs modèles) »
+  // et les modèles qu'on COCHE ; ce qu'on coche dit ce qui se passera (un modèle : comme avant ;
+  // plusieurs, ou l'auto à plusieurs : un plan d'essais). Le <select> reste l'UNIQUE porteur de la
+  // valeur — son nom, `read`, et tout ce qui demande « quel modèle ? » (`heldMeans`, l'aide, les
+  // bornes, les conditions) ; la liste à cocher, la forme compacte d'une multi-sélection (étiquettes,
+  // recherche, ▾), n'en est que la VUE, refaite de ses options à chaque remplissage. Une liste se
+  // tient dans le select par une option CACHÉE dont la valeur est son JSON : `read` la poste, le
+  // serveur la relit (`param_schema.posted_several` — une liste d'un modèle est ce modèle,
+  // `["auto"]` l'auto à plusieurs modèles). Une valeur que les options ne portent pas a sa case, comme
+  // dans toute multi-sélection : la perdre au premier geste changerait le réglage sans le dire.
+  var SEVERAL_ATTR = 'data-several';
+  var SEVERAL_OPTION = 'data-several-option';
+  var AUTO_VALUE = 'auto';
+
+  /** Le select d'un choix à plusieurs valeurs (rendu par le renderer `select` ci-dessous). */
+  function _isSeveral(el) {
+    return !!(el && el.hasAttribute && el.hasAttribute(SEVERAL_ATTR));
+  }
+
+  /** Le JSON d'une LISTE de valeurs (une liste, ou le texte JSON d'une liste), sinon null. Pure. */
+  function severalText(v) {
+    var list = v;
+    if (typeof v === 'string' && v.trim().charAt(0) === '[') {
+      try { list = JSON.parse(v); } catch (e) { return null; }
+    }
+    return Array.isArray(list) ? JSON.stringify(list.map(String)) : null;
+  }
+
+  /** Les valeurs d'une liste (son JSON, ou la liste), sinon null. Pure. */
+  function severalList(v) {
+    var text = severalText(v);
+    return text === null ? null : JSON.parse(text);
+  }
+
+  /** Ce que choisit une valeur : `one` (l'auto à un modèle), `many` (l'auto à plusieurs), `models`
+   *  (les modèles désignés, dans l'ordre). Pure. */
+  function severalState(v) {
+    var list = severalList(v);
+    if (list) {
+      return { one: false, many: list.indexOf(AUTO_VALUE) !== -1,
+               models: list.filter(function (x) { return x !== AUTO_VALUE; }) };
+    }
+    if (String(v) === AUTO_VALUE) return { one: true, many: false, models: [] };
+    return { one: false, many: false,
+             models: (v === null || v === undefined || v === '') ? [] : [String(v)] };
+  }
+
+  /** La valeur que tient un choix — l'inverse de `severalState` : « auto », un modèle, ou le JSON
+   *  d'une liste (`"auto"` en dernier pour l'auto à plusieurs). null : rien de choisi. Pure. */
+  function severalValue(state) {
+    if (state.one) return AUTO_VALUE;
+    var list = state.models.slice();
+    if (state.many) list.push(AUTO_VALUE);
+    if (!list.length) return null;
+    return (list.length === 1 && !state.many) ? list[0] : JSON.stringify(list);
+  }
+
+  /** Le choix après le geste sur une case — `kind` : 'one', 'many' ou la valeur d'un modèle ; `on` :
+   *  la case est cochée. L'auto à un modèle exclut tout le reste ; cocher un modèle ou l'auto à
+   *  plusieurs le retire. null : il ne resterait rien (l'appelant revient à l'auto à un modèle quand le
+   *  menu l'offre, sinon garde la valeur d'avant). Pure. */
+  function severalPick(state, kind, on) {
+    if (kind === 'one') return on ? { one: true, many: false, models: [] } : null;
+    var next = { one: false, many: state.many, models: state.models.slice() };
+    if (kind === 'many') next.many = !!on;
+    else {
+      var at = next.models.indexOf(String(kind));
+      if (on && at === -1) next.models.push(String(kind));
+      if (!on && at !== -1) next.models.splice(at, 1);
+    }
+    return (next.many || next.models.length) ? next : null;
+  }
+
+  /** Ce que dira le lancement, sous le menu (Q3 du 2026-12-09) : rien pour un seul modèle. Pure. */
+  function severalNote(state) {
+    if (state.many) {
+      return 'Au lancement : ' + (state.models.length ? 'les modèles cochés, et ' : '') +
+        'les meilleurs modèles de moteurs différents, en nombre selon le curseur Rapide ↔ Qualité — ' +
+        'une variation par modèle, puis la « Meilleure version ».';
+    }
+    return state.models.length > 1
+      ? 'Au lancement : une variation par modèle, puis la « Meilleure version ».' : '';
+  }
+
+  /** Les options d'un select, dans l'ordre, avec leur groupe — sans l'option cachée d'une liste. */
+  function _severalOptions(sel) {
+    var out = [];
+    Array.prototype.forEach.call(sel.options || [], function (o) {
+      if (o.hasAttribute(SEVERAL_OPTION)) return;
+      var g = o.parentNode && o.parentNode.tagName === 'OPTGROUP' ? o.parentNode.label : '';
+      out.push({ value: o.value, label: o.textContent, disabled: o.disabled,
+                 title: o.title || o.getAttribute('data-backend-missing') || '', group: g });
+    });
+    return out;
+  }
+
+  function _severalOptionLabel(sel, text) {
+    var labels = {};
+    _severalOptions(sel).forEach(function (o) { labels[o.value] = o.label; });
+    var state = severalState(text);
+    return state.models.map(function (m) { return labels[m] || m; })
+      .concat(state.many ? ['Auto (plusieurs modèles)'] : []).join(' + ');
+  }
+
+  /** L'option CACHÉE qui tient la liste `text` (JSON) dans le select — les autres retirées ; `text`
+   *  null les retire toutes. */
+  function _ensureSeveralOption(sel, text) {
+    var held = false;
+    Array.prototype.slice.call(sel.querySelectorAll('option[' + SEVERAL_OPTION + ']')).forEach(function (o) {
+      if (o.value === text) held = true; else o.remove();
+    });
+    if (text === null || held || typeof document.createElement !== 'function') return;
+    var opt = document.createElement('option');
+    opt.value = text;
+    opt.hidden = true;
+    opt.setAttribute(SEVERAL_OPTION, '1');
+    opt.textContent = _severalOptionLabel(sel, text);
+    sel.appendChild(opt);
+  }
+
+  function _severalRowHtml(id, n, o, checked, kind) {
+    var rid = id + '-several-' + n;
+    return '<div class="form-check"' + (o.title ? ' title="' + esc(o.title) + '"' : '') + '>' +
+      '<input class="form-check-input" type="checkbox" id="' + rid + '" data-multiselect-value="' +
+      esc(o.value) + '" data-several-kind="' + esc(kind) + '"' + (checked ? ' checked' : '') +
+      (o.disabled ? ' disabled' : '') + '>' +
+      '<label class="form-check-label" for="' + rid + '">' + esc(o.label) + '</label></div>';
+  }
+
+  function _severalBoxHtml(id, p) {
+    return '<div class="wama-param-multiselect is-compact wama-several" data-several-for="' + id + '"' +
+      (p.several_auto === false ? ' data-several-auto="0"' : '') +
+      ' data-empty-label="' + esc(p.empty_label || 'Rien de choisi') + '">' +
+      '<div class="wama-multi-picked"></div>' +
+      '<div class="input-group input-group-sm">' +
+      '<input type="text" class="form-control" data-multiselect-search autocomplete="off"' +
+      ' placeholder="Ajouter un modèle…" aria-label="Chercher un modèle à ajouter">' +
+      '<button type="button" class="btn btn-outline-secondary" data-multiselect-all' +
+      ' aria-expanded="false" title="Voir tous les choix"><i class="fas fa-chevron-down"></i></button></div>' +
+      '<div class="wama-multi-list" hidden></div>' +
+      '<div class="form-text small wama-several-note" hidden></div></div>';
+  }
+
+  /** La VUE refaite depuis le select : ses options (grisées comme lui), la valeur qu'il tient. */
+  function _paintSeveral(box, sel) {
+    var state = severalState(sel.value);
+    var id = sel.id || 'several', n = 0, groups = [], byGroup = {}, hasAuto = false, offered = {};
+    _severalOptions(sel).forEach(function (o) {
+      if (o.value === AUTO_VALUE) { hasAuto = true; return; }
+      offered[o.value] = true;
+      var g = byGroup[o.group];
+      if (!g) { g = byGroup[o.group] = { group: o.group, options: [] }; groups.push(g); }
+      g.options.push(o);
+    });
+    var autos = hasAuto
+      ? _severalRowHtml(id, n++, { value: AUTO_VALUE, label: 'Auto (un modèle)' }, state.one, 'one') +
+        (box.getAttribute('data-several-auto') === '0' ? ''
+          : _severalRowHtml(id, n++, { value: AUTO_VALUE, label: 'Auto (plusieurs modèles)' }, state.many, 'many'))
+      : '';
+    var own = state.models.filter(function (m) { return !offered[m]; });
+    var html = (autos ? '<div class="wama-multi-group"><div class="wama-multi-group-body">' + autos + '</div></div>' : '') +
+      (own.length ? '<div class="wama-multi-group" data-own-values="1"><div class="wama-multi-group-body">' +
+        own.map(function (m) { return _severalRowHtml(id, n++, { value: m, label: m }, true, 'model'); }).join('') +
+        '</div></div>' : '') +
+      groups.map(function (g) {
+        return '<div class="wama-multi-group">' +
+          (g.group ? '<div class="wama-multi-group-title">' + esc(g.group) + '</div>' : '') +
+          '<div class="wama-multi-group-body">' + g.options.map(function (o) {
+            return _severalRowHtml(id, n++, o, state.models.indexOf(o.value) !== -1, 'model');
+          }).join('') + '</div></div>';
+      }).join('');
+    var list = box.querySelector('.wama-multi-list');
+    if (list) list.innerHTML = html;
+    var note = box.querySelector('.wama-several-note');
+    if (note) { note.textContent = severalNote(state); note.hidden = !note.textContent; }
+    // Un seul moyen pour ce compte (`_showSoleMeans`) : la phrase dit le choix, la vue se retire.
+    box.hidden = _isSole(sel);
+    _filterPickList(box);
+    _paintPicked(box);
+  }
+
+  /** Un geste sur une case ÉCRIT la valeur du select, qui la dit (`change`) comme un menu : un seul
+   *  évènement pour le champ, celui de son porteur. */
+  function _bindSeveral(container) {
+    container.querySelectorAll('[data-several-for]').forEach(function (box) {
+      var sel = document.getElementById(box.getAttribute('data-several-for'));
+      if (!sel || box._wpSeveral) return;
+      box._wpSeveral = true;
+      var paint = function () { _paintSeveral(box, sel); };
+      box._wpPaint = paint;
+      box.addEventListener('change', function (e) {
+        var inp = e.target;
+        if (!inp || !inp.getAttribute || !inp.getAttribute('data-several-kind')) return;
+        e.stopPropagation();
+        var kind = inp.getAttribute('data-several-kind');
+        var next = severalPick(severalState(sel.value),
+                               kind === 'model' ? inp.getAttribute('data-multiselect-value') : kind, inp.checked);
+        var hasAuto = _severalOptions(sel).some(function (o) { return o.value === AUTO_VALUE; });
+        var value = next ? severalValue(next) : (kind !== 'one' && hasAuto ? AUTO_VALUE : null);
+        if (value === null) { paint(); return; }
+        _ensureSeveralOption(sel, severalText(value));
+        sel.value = value;
+        paint();
+        sel.dispatchEvent(gestureEvent('change'));
+      });
+      sel.addEventListener('change', paint);
+      sel.addEventListener('wama:options-filled', paint);
+      // Le grisage des options (appariement des entrées, moteur absent) se pose sur le select, après
+      // coup et sans évènement : la vue le suit.
+      if (global.MutationObserver) {
+        var queued = false;
+        new MutationObserver(function () {
+          if (queued) return;
+          queued = true;
+          Promise.resolve().then(function () { queued = false; paint(); });
+        }).observe(sel, { childList: true, subtree: true, attributes: true,
+                          attributeFilter: ['disabled', 'title'] });
+      }
+      _bindCompact(box);
+      paint();
+    });
+  }
+
   registerRenderer('select', function (p, api) {
     const lib = p.options_source && LIBRARY_SOURCES[p.options_source];
     // Choix FIXES (ou d'une donnée de page) : tranchés ici ; ceux d'un endpoint le sont à leur
@@ -354,11 +580,20 @@
     let soleOpts = [];
     if (!fetched && !lib) _choiceGroups(p, api).forEach(function (g) { soleOpts = soleOpts.concat(g.options); });
     const sole = soleOpts.length ? soleMeans(soleOpts) : null;
+    // Plusieurs valeurs possibles : le select, caché, porte la valeur ; la liste à cocher la montre.
+    const several = !!p.several && !lib && !sole;
+    const held = several ? severalText(api.value) : null;
     const select = '<select class="form-select form-select-sm" id="' + api.id + '" ' + api.idAttr +
       (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') +
+      (several ? ' ' + SEVERAL_ATTR + '="1" hidden' : '') +
       (sole ? ' hidden ' + SOLE_ATTR + '="' + esc(sole.value) + '"' : '') + '>' +
-      api.selectOptionsHtml(p) + '</select>';
+      api.selectOptionsHtml(p) +
+      // L'option qui tient une liste passe par le rendu UNIQUE d'une option (`optionHtml`).
+      (held ? optionHtml([held, severalList(held).join(' + ')],
+                         (function () { var a = {}; a[held] = { 'several-option': '1' }; return a; })(),
+                         held) : '') + '</select>';
     if (sole) { api.sole = true; return select + _soleLineHtml(sole, api.id, p.label); }
+    if (several) return select + _severalBoxHtml(api.id, p);
     if (!lib) return select;
     return '<div class="input-group input-group-sm">' + select +
       '<button type="button" class="btn btn-outline-secondary" data-library-pick="' + api.id + '"' +
@@ -2031,6 +2266,7 @@
     _bindConditional(container);
     _bindMapping(container);
     _bindMultiselect(container);
+    _bindSeveral(container);
     _bindInterval(container, opts.imageTime);
     _bindPlaceBox(container);
     _bindModelHelp(container, schema, ctx);
@@ -2292,9 +2528,13 @@
       // shown 'auto' — saving would have overwritten the chosen engine, silently. The static
       // modals it replaced never showed it: they were filled at page load, valued at open.
       // Applied on the FIRST fill only; afterwards the user's own choice prevails.
+      // Une LISTE (un choix à plusieurs valeurs, `Param.several`) se demande par son JSON, la forme
+      // que le select la tient (`_ensureSeveralOption`) — `String(liste)` en faisait « a,b », et
+      // `["auto"]` devenait « auto » : la ⚙ d'une card qui en portait une la perdait à l'enregistrement
+      // (mesuré à la lecture, 2026-12-23).
       var wanted = (values && p.name in values && values[p.name] !== null
                     && values[p.name] !== undefined && values[p.name] !== '')
-        ? String(values[p.name]) : null;
+        ? String(fieldText(values[p.name])) : null;
       var fill = function (d) {
         var cur = sel.value;
         // Même rendu d'option que le chemin synchrone (`optionHtml`/`groupHtml`, ci-dessus).
@@ -2302,6 +2542,7 @@
           var opts = (g.options || []).map(function (o) { return optionHtml(o, g.attributes); }).join('');
           return g.group ? groupHtml(g, opts) : opts;
         }).join('');
+        if (_isSeveral(sel)) _ensureSeveralOption(sel, severalText(wanted !== null ? wanted : cur));
         if (wanted !== null && Array.prototype.some.call(sel.options, function (o) { return o.value === wanted; })) {
           sel.value = wanted;
         } else if (cur) {
@@ -3041,6 +3282,23 @@
     return p && p.display_format ? valueLabel(cap, p.display_format, unit) : _fmtNum(cap) + unit;
   }
 
+  /** La fiche qui borne un réglage sous PLUSIEURS modèles (`keys`, un choix à plusieurs valeurs) :
+   *  « lit-il ce réglage ? » (`reads`) se grise seulement si AUCUN ne le lit, chacun connu ; toute
+   *  autre borne (maximum, valeur imposée…) ne se pose pas — chaque variation a la sienne au
+   *  lancement. « auto » ou une fiche inconnue : null, on ne grise jamais sur une absence
+   *  d'information. Pure (exposée pour sa garde V8). */
+  function severalCaps(capsByKey, keys, cf, p) {
+    if ((cf.mode || 'range') !== 'reads' || !keys.length) return null;
+    var all = keys.map(function (k) { return (capsByKey || {})[k] || null; });
+    if (all.some(function (c) { return !c; })) return null;
+    var read = all.some(function (c) {
+      var cap = c[cf.capability];
+      return cap === undefined || cap === null ||
+        (Array.isArray(cap) ? cap.indexOf(cf.param || p.name) !== -1 : !!cap);
+    });
+    return read ? null : all[0];
+  }
+
   function _applyCap(el, note, row, p, cf, caps, key) {
     var cap = caps ? caps[cf.capability] : null;
     var unit = cf.unit || p.unit || '';
@@ -3317,8 +3575,10 @@
           // La FICHE du modèle choisi, lisible par le champ (2026-10-21) : un champ composé (la
           // température) en tire ce qu'il dit sous lui, sans relire le catalogue.
           var held = heldMeans(sel);   // le moyen unique sous la phrase, sinon la valeur tenue
-          el.wamaModelCaps = capsByKey[held] || null;
-          _applyCap(el, note, row, p, cf, capsByKey[held] || null, held);
+          var many = severalList(held);
+          var caps = many ? severalCaps(capsByKey, many, cf, p) : (capsByKey[held] || null);
+          el.wamaModelCaps = caps;
+          _applyCap(el, note, row, p, cf, caps, held);
           // Dit au champ que sa borne a bougé : un champ composé (la température) resynchronise
           // ses autres éléments sans que cette règle les connaisse.
           el.dispatchEvent(new Event('wama:cap-applied', { bubbles: true }));
@@ -3644,6 +3904,9 @@
         if (n !== name) return;
         if (el.type === 'checkbox') val = el.checked;
         else if (el.type === 'radio') { if (el.checked) val = el.value; }
+        // Un choix à plusieurs valeurs : sa LISTE, dont une condition demande « l'une de »
+        // (`_valueMeets`, comme son jumeau serveur `condition_met`).
+        else if (_isSeveral(el)) val = severalList(el.value) || el.value;
         else if (el.getAttribute('data-any-of')) val = el.value.split('|').filter(Boolean);
         else val = el.value;
       });
@@ -3832,6 +4095,11 @@
         else el.checked = on;
       }
       else if (el.type === 'radio') el.checked = (String(el.value) === String(v));
+      else if (_isSeveral(el)) {
+        // Une liste se tient par son option cachée ; une valeur seule la retire.
+        _ensureSeveralOption(el, severalText(v));
+        el.value = severalText(v) || fieldText(v);
+      }
       else el.value = fieldText(v);
     });
     // Re-sync l'affichage des sliders (range) : un set programmatique ne déclenche pas l'oninput.
@@ -3853,6 +4121,9 @@
     });
     _syncTemperature(container);     // température : champ caché → case, position, libellé
     _syncMultiselect(container);     // multi-sélection : champ caché → cases, étiquettes
+    container.querySelectorAll('[data-several-for]').forEach(function (box) {
+      if (box._wpPaint) box._wpPaint();   // plusieurs valeurs : select → cases, étiquettes
+    });
     // Un seul moyen, re-jugé sur la valeur posée (un `set` programmatique n'émet pas `change`).
     container.querySelectorAll('select').forEach(_judgeSole);
     _bindConditional(container);
@@ -4249,6 +4520,10 @@
                         // La règle `cap_from` elle-même (bornes, zones, champ imposé) — exposée
                         // pour que sa garde (`tests_cap_from_js`, V8) l'exerce sans navigateur.
                         applyCapFrom: _applyCap,
+                        // Un choix à PLUSIEURS valeurs (`Param.several`) : sa règle, pure, pour
+                        // sa garde V8 (`tests_cap_from_js`) — lire, choisir, écrire, borner.
+                        severalState: severalState, severalValue: severalValue,
+                        severalPick: severalPick, severalNote: severalNote, severalCaps: severalCaps,
                         // …et son CÂBLAGE (champ modèle absent du rendu → dit ; valeurs posées
                         // par `apply` → borne rejouée), pour la même garde.
                         bindCapFrom: _bindCapFrom,

@@ -399,6 +399,13 @@ class Param:
                                                 # (`derive_from_model`). Plusieurs valeurs y sont
                                                 # encapsulées en liste ; au lancement, chacune devient une
                                                 # VARIATION de la card. Ailleurs, une liste est refusée.
+    several_auto: bool = True                   # Un choix à plusieurs valeurs offre-t-il « Auto (plusieurs
+                                                # modèles) » (`["auto"]`, `auto_model.draw_several`) ?
+                                                # DÉCLARÉ `False` là où le tirage commun ne dit pas le
+                                                # choix de l'app : l'Anonymizer, dont l'« auto » est
+                                                # une COUVERTURE de classes (`model_coverage`) — décision
+                                                # de Fabien du 2026-12-22, « on y revient après »
+                                                # (`WAMA_QUALITE §10.12.1`, reste de l'Anonymizer).
     effect_source: Optional[str] = None         # Curseur (`intent`) qui ÉCRIT des réglages de l'élément
                                                 # (2026-11-25, décision de Fabien : « l'utilisateur est
                                                 # toujours informé des réglages posés automatiquement ») :
@@ -2085,6 +2092,17 @@ def schema_refusals(schema, data, held=None) -> dict:
     # jamais réduites en silence à l'une d'elles.
     out = {name: f"{', '.join(map(repr, values))} : ce réglage ne prend qu'une valeur"
            for name, values in given_several_refused.items()}
+    # L'auto à PLUSIEURS modèles (`"auto"` dans une liste) là où il n'est pas offert
+    # (`Param.several_auto=False`, 2026-12-23) : refusé ici comme le menu ne le propose pas — l'API,
+    # l'assistant et un nœud du Studio passent par cette même porte.
+    from wama.common.utils.auto_model import is_auto
+    for p in schema:
+        name = _pget(p, 'name')
+        value = given.get(name)
+        if (isinstance(value, list) and _pget(p, 'several_auto') is False
+                and any(isinstance(v, str) and is_auto(v) for v in value)):
+            out[name] = ("« auto » dans une liste : ce réglage n'offre pas l'auto à plusieurs "
+                         "modèles — cocher les modèles à comparer")
     for name, (refused, valid) in invalid_choice_values(schema, given).items():
         out[name] = (f"{', '.join(map(repr, refused))} n'est pas un choix proposé "
                      f"(choix : {', '.join(valid)})")

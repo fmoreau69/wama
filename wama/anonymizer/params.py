@@ -138,6 +138,11 @@ PARAMS = derive_from_model(
             help_source="anonymizer",
             chip=True, default="auto",
             help="Automatique : choisi au lancement selon le curseur et les classes.",
+            # Plusieurs détecteurs se COCHENT (plan d'essais, 2026-12-21) ; l'auto à plusieurs
+            # modèles, non : le tirage commun ignorerait les classes demandées — l'« auto » de
+            # l'app est déjà sa couverture mesurée (décision de Fabien, 2026-12-22 : « on y
+            # revient après »).
+            several_auto=False,
             stales=("detect",),
         ),
         # ⚠ step ALIGNÉ SUR LE RÉEL (2026-08-19). Le curseur déclarait 101 positions alors que

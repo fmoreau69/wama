@@ -3920,6 +3920,132 @@ READ_A_SETTING_JS = """(name) => {
 }"""
 
 
+# ── PLUSIEURS VALEURS d'un choix (`Param.several`, livrable 5 du plan d'essais, 2026-12-23) ──
+# Le menu de modèle de la ⚙ (décision de Fabien : « Auto (un modèle) », « Auto (plusieurs
+# modèles) », les modèles qu'on COCHE). Joué ici, dans le geste du ⚙ d'un élément, pour toute app
+# dont le schéma d'élément garde une liste — aucune app nommée. Ce que les tests V8 ne voient pas :
+# le menu rendu, le vrai clic sur deux cases, l'enregistrement par la route, et surtout la
+# RÉOUVERTURE — la liste arrivée de l'endpoint du catalogue (`_bindOptionSources.fill`) se
+# réduisait à sa première option, et l'enregistrement suivant l'écrasait en silence.
+_JS_SEVERAL_BOXES = """() => {
+    const m = [...document.querySelectorAll('.modal.show')].pop();
+    if (!m) return {};
+    const out = {};
+    m.querySelectorAll('select[data-several]').forEach(s => {
+        const box = m.querySelector(`[data-several-for="${s.id}"]`);
+        out[s.name] = {id: s.id, value: s.value, box: !!box,
+                       tags: box ? box.querySelectorAll('.wama-multi-tag').length : 0,
+                       note: box ? (box.querySelector('.wama-several-note') || {}).textContent || '' : '',
+                       models: box ? [...box.querySelectorAll('input[data-several-kind="model"]')]
+                                       .filter(i => !i.disabled).map(i => i.id) : [],
+                       one: box ? (box.querySelector('input[data-several-kind="one"]') || {}).id || '' : ''};
+    });
+    return out;
+}"""
+
+
+def _several_names(app: str) -> list:
+    """Les réglages d'ÉLÉMENT de `app` qui gardent plusieurs valeurs (`Param.several`, déduit)."""
+    from wama.common.utils.param_schema import _pget, schema_for_app
+    return [_pget(p, 'name') for p in schema_for_app(app) or []
+            if _pget(p, 'several') and 'item' in (_pget(p, 'contexts') or ())]
+
+
+def _stored_value(model, pk, name):
+    return getattr(model.objects.get(pk=pk), name)
+
+
+def _put_back(model, pk, name, value):
+    model.objects.filter(pk=pk).update(**{name: value})
+
+
+def _several_values_gesture(page, app, url, gear, model):
+    """Cocher deux modèles, enregistrer, recharger, rouvrir : la liste est en base ET dans la ⚙ ;
+    puis « Auto (un modèle) », enregistré : l'auto revient. La valeur d'origine est remise en sortie
+    (la card peut être un élément préexistant du compte). Rend (texte, échec|None)."""
+    names = _in_plain_thread(_several_names, app)
+    if not names or model is None:
+        return '', None
+    name = names[0]
+    pk = page.locator(f'{gear}:visible').first.get_attribute('data-id')
+    if not pk:
+        return '', None
+    pk = int(pk)
+    before = _in_plain_thread(_stored_value, model, pk, name)
+    try:
+        return _several_values_played(page, url, gear, model, pk, name)
+    finally:
+        _in_plain_thread(_put_back, model, pk, name, before)
+
+
+def _several_values_played(page, url, gear, model, pk, name):
+    import json
+
+    def open_gear():
+        page.goto(url, wait_until='networkidle', timeout=45000)
+        page.wait_for_timeout(1200)
+        if not page.query_selector(f'{gear}:visible'):
+            _deplier_autour(page, gear)
+        page.locator(f'{gear}:visible').first.click(timeout=15000)
+        page.wait_for_selector('.modal.show', timeout=8000)
+        page.wait_for_timeout(2000)   # options du catalogue (endpoint), grisages, aide
+        return (page.evaluate(_JS_SEVERAL_BOXES) or {}).get(name)
+
+    def save():
+        page.locator('.modal.show .modal-footer .btn-primary').first.click(timeout=8000)
+        try:
+            page.wait_for_selector('.modal.show', state='detached', timeout=8000)
+        except Exception:
+            pass
+        page.wait_for_timeout(800)
+
+    def open_list(box_id):
+        # Le réglage d'une ÉTAPE vit dans sa section, repliée par défaut (2026-11-07) : on l'ouvre
+        # par son titre, comme l'utilisateur, puis on déplie la liste (▾).
+        inner = f'[data-several-for="{box_id}"]'
+        box = f'.modal.show {inner}'
+        head = f'.modal.show details.wama-proc-section:not([open]):has({inner}) > summary .wama-proc-title'
+        if page.query_selector(head):
+            page.locator(head).first.click(timeout=8000)
+            page.wait_for_timeout(300)
+        page.locator(f'{box} [data-multiselect-all]').click(timeout=8000)
+
+    field = open_gear()
+    if not field or not field['box']:
+        return '', (f"« {name} » garde plusieurs valeurs (colonne JSON) mais sa ⚙ ne montre aucun "
+                    f"menu à cocher ({field}) — le plan d'essais ne se règle pas depuis la card")
+    if len(field['models']) < 2:
+        return f" ; « {name} » : menu à plusieurs valeurs rendu, moins de deux modèles offerts", None
+    open_list(field['id'])
+    for box_id in field['models'][:2]:
+        page.locator(f'#{box_id}').check(timeout=8000)
+    ticked = (page.evaluate(_JS_SEVERAL_BOXES) or {}).get(name) or {}
+    try:
+        posted = json.loads(ticked.get('value') or 'null')
+    except ValueError:
+        posted = None
+    if not isinstance(posted, list) or len(posted) != 2 or ticked.get('tags') != 2 \
+            or 'Meilleure version' not in ticked.get('note', ''):
+        return '', f"« {name} » : deux modèles cochés, le menu tient {ticked}"
+    save()
+    stored = _in_plain_thread(_stored_value, model, pk, name)
+    if stored != posted:
+        return '', f"« {name} » : deux modèles cochés et enregistrés, la base garde {stored!r}"
+    again = open_gear() or {}
+    if again.get('value') != ticked.get('value') or again.get('tags') != 2:
+        return '', (f"« {name} » : la liste {posted} est en base mais la ⚙ rouverte montre "
+                    f"{again.get('value')!r} ({again.get('tags')} étiquette(s)) — l'enregistrement "
+                    "suivant l'écraserait en silence")
+    open_list(again['id'])
+    page.locator(f'#{again["one"]}').check(timeout=8000)
+    save()
+    back = _in_plain_thread(_stored_value, model, pk, name)
+    if back != 'auto':
+        return '', f"« {name} » : « Auto (un modèle) » coché et enregistré, la base garde {back!r}"
+    return (f" ; « {name} » : deux modèles cochés → {posted}, en base, relus à la réouverture "
+            f"(2 étiquettes), puis « Auto (un modèle) » enregistré ; valeur d'origine remise"), None
+
+
 def check_app_settings(app: str, url_path: str):
     """Le ⚙ d'un élément ouvre-t-il une modale de paramètres utilisable ? (ok, detail)."""
     from wama.common.services.nightly_tests import SkipScenario
@@ -4172,8 +4298,16 @@ def check_app_settings(app: str, url_path: str):
                                 page.wait_for_timeout(800)
                                 demi += ", valeur d'origine rétablie"
 
+                # Plusieurs valeurs d'un choix (le menu de modèle du plan d'essais) : sur le même
+                # élément, la modale fermée.
+                page.evaluate(_JS_HIDE_TOP_MODAL)
+                page.wait_for_timeout(600)
+                several, broken = _several_values_gesture(page, app, url, SEL_GEAR, modele)
+                if broken:
+                    return False, broken
+
                 detail = (f"⚙ cliqué → modale « {titre} » ouverte avec {champs} champ(s) ; "
-                          f"graphies : {graphies or '—'}" + behaviour + demi)
+                          f"graphies : {graphies or '—'}" + behaviour + demi + several)
             finally:
                 navigateur.close()
     except SkipScenario:

@@ -3315,7 +3315,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     seconde méthode (option d'app) s'il est demandé ; l'auto à plusieurs modèles (`["auto"]`) pour
 >     l'Anonymizer, dont le tirage passe par la couverture des classes et non par `resolve_model_choice`
 >     — à mesurer avant de l'offrir ; la jumelle `anonymizer_01` à régénérer avec `transcriber_01`
->     (livrable 6) ; le sélecteur à plusieurs valeurs de la ⚙ (`wama-params.js`, livrable 5).
+>     (livrable 6) ; le sélecteur à plusieurs valeurs de la ⚙ (`wama-params.js`, livrable 5 — ✅
+>     2026-12-23, ci-dessous).
 >     ⚠ **Constat du 2026-12-21 au soir (session Consigne)** : les `function_specs` de `transcriber_01`
 >     ont été régénérées pour un autre motif (`split_from`), et portent donc désormais l'étape de
 >     fusion. `tests_process_pipeline.…test_the_fusion_is_one_common_step…` rougit pour
@@ -3352,6 +3353,55 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     d'évaluation existants dans la forme du plan (décision (3) du 2026-12-08) reste à faire.
 >   - ⏳ La refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans
 >     rien casser.
+>   - ✅ **Le menu à plusieurs valeurs de la ⚙ — livrable 5, partie (1)** (2026-12-23 ; décision de
+>     Fabien du même jour : *un* menu, sa version et non un lien à part). Un choix qui garde une liste
+>     (`Param.several`) se règle dans la ⚙ de la source, dans la section de son étape : menu fermé =
+>     ses étiquettes ; ouvert = « Auto (un modèle) » (exclusif, le comportement d'avant et sa
+>     prévision), « Auto (plusieurs modèles) », puis les modèles à COCHER (recherche, ▾ — la forme
+>     compacte de la multi-sélection, `_bindCompact`/`_paintPicked`, réutilisée). Un modèle : pas de
+>     lot ; plusieurs, ou l'auto à plusieurs : le plan, dit sous le menu (« une variation par modèle,
+>     puis la Meilleure version » ; le nombre suit le curseur — Q1-Q3 du 2026-12-09). Le `<select>`
+>     reste l'UNIQUE porteur de la valeur (nom, `read`, `heldMeans`) ; une liste s'y tient par une
+>     option cachée qui vaut son JSON, que `posted_several` relit. Ce que la règle lit d'une liste,
+>     aligné sur le serveur : une condition (`show_if`) demande « l'une de » (`condition_met`) ; une
+>     borne de capacité `reads` ne grise que si AUCUN modèle choisi ne lit le réglage, chacun connu —
+>     toute autre borne se pose par variation au lancement (`severalCaps`).
+>     **Défaut de perte corrigé** (mesuré à la lecture puis au navigateur) : la liste arrivée par
+>     l'endpoint du catalogue se réduisait à « auto » (`String(["a","b"])` = « a,b », introuvable)
+>     et l'enregistrement suivant l'écrasait en silence (`_bindOptionSources.fill`, `apply`).
+>     **Défaut trouvé par le geste** : la page du Transcriber répondait 500 dès qu'une card tenait une
+>     liste — sa méta de lot mettait les valeurs dans un `set` (`transcriber/views.py::_common`) ;
+>     atteignable depuis le 2026-12-21 par l'API et l'assistant.
+>     **L'Anonymizer** : on y COCHE plusieurs détecteurs (l'union, rien d'écarté) ; « Auto (plusieurs
+>     modèles) » n'y est pas offert — `Param.several_auto=False`, une DÉCLARATION, refusée aussi à la
+>     porte serveur (`schema_refusals`) pour l'API, l'assistant et le Studio : le tirage commun ignore
+>     les classes, et l'« auto » de l'app est déjà sa couverture mesurée (« on y revient après »).
+>     Gardes : `tests_cap_from_js.SeveralValuesMenuTest` (V8 : valeur ↔ choix, clic, note, condition
+>     et borne à parité serveur), `tests_item_settings_contract` (la porte ; la page rend une card qui
+>     tient une liste), le geste navigateur dans `<app>.settings` (`ui_smoke._several_values_gesture` :
+>     cocher deux modèles, enregistrer, recharger, ROUVRIR, « Auto (un modèle) ») ; contre-épreuves
+>     rouges (règles neutralisées ; le JS de HEAD ; le seul correctif de réouverture retiré).
+>     ⏳ Partie (2) — les étapes jouées par le lot et la forme d'une card selon son rôle : la
+>     cartographie des lots est faite, la décision est à Fabien (forme universelle d'une card).
+>   - 📋 **L'Anonymizer : ce qui compare déjà, mesuré le 2026-12-23** (relu pour la demande de Fabien :
+>     *« reproduire par lot de comparaison automatisé ce qu'on a fait à travers des tests de
+>     combinaison de modèles »*). (a) Les combinaisons par classe viennent du BANC, détecteur SEUL :
+>     `bench --task detect-recall --record` (plaques, 320 images de 4 caméras, 2026-10-10 : EgoBlur
+>     59,7 %, SAM3 41,7 %, RT-DETR 40,1 %, YOLO plaques 9,8-17,7 %), `detect-boxes` (visages, WIDER
+>     FACE, 19 détecteurs, 2026-10-11) ; lues par `measured_miss_rates` → `couvrir_classes`, avec les
+>     arbitrages déclarés de l'app (`MODELS_PER_CLASS_STEPS`, `RECALL_FLOOR`, la spécialisation) et les
+>     seuils mesurés (visages 0,15, plancher 0,05, échelle propre d'EgoBlur, plaques non étalonnées sur
+>     LPR v11). L'union EgoBlur + RT-DETR (65,0 %) a été mesurée hors du banc rangé. (b) Les « 5 lots /
+>     20 cards » de ce document (l. 3028, comptés par nom de fichier) : **6 lots** à entrée commune en
+>     base, tous du compte 1, créés à la main du 2026-06-05 au 2026-10-06 (`SEQ08-01.mp4` ×8,
+>     `biovam.mp4` ×4, une capture ×4 — YOLO visage contre auto —, `IMG-20251123-WA0008.jpg` auto contre
+>     SAM3…) : des comparaisons faites à l'œil, sans référence ni mesure — l'Anonymizer n'a pas
+>     d'`EvaluationSpec`. ⏳ Pour qu'un lot de comparaison REPRODUISE ces campagnes : une
+>     `EvaluationSpec` de détection (rappel par contenant contre une référence portée par la source,
+>     le protocole du banc) ; la meilleure version (l'union) mesurée comme une variation ; la référence
+>     plaques des caméras du labo rangée par sa recette ; puis la conversion de ces lots (décision (3)
+>     du 2026-12-08). Rien n'est changé au tirage tant que la mesure par lot ne retrouve pas celle du
+>     banc.
 
 **Marche 2 — le Reader, premier adoptant**
 - `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.

@@ -215,8 +215,16 @@ class IndexView(View):
         def _extra(batch, items, transcripts):
             # Méta COMMUNES aux filles (affichées sur la card mère) : valeur si partagée, sinon None ("Mixte").
             def _common(attr):
-                vals = {getattr(t, attr) for t in transcripts}
-                return vals.pop() if len(vals) == 1 else None
+                # Une valeur peut être une LISTE (plusieurs modèles, le plan d'essais — 2026-12-21) :
+                # comparées par leur JSON ; un `set` des valeurs faisait répondre la page en 500
+                # dès qu'une card en tenait une (mesuré au geste navigateur, 2026-12-23).
+                from json import dumps   # `json` est réimporté plus bas dans `get` : nom local
+                vals = {dumps(getattr(t, attr), sort_keys=True, default=str): getattr(t, attr)
+                        for t in transcripts}
+                if len(vals) != 1:
+                    return None
+                value = next(iter(vals.values()))
+                return ' + '.join(map(str, value)) if isinstance(value, list) else value
             success_count = sum(1 for t in transcripts if t.status == 'SUCCESS')
             return {
                 'success_pct': int(success_count / batch.total * 100) if batch.total > 0 else 0,
