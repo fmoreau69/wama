@@ -1486,6 +1486,182 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
             f"{before} → {after})")
 
 
+#: Chaque brique d'une composition à l'écran : sa hauteur, sa largeur, celles de son titre, ce que son
+#: corps CACHE (il défile d'autant) ; et ce que la mère, le panneau, fait défiler elle-même.
+_PARTS_SHOWN_JS = """(ids) => {
+    const out = {};
+    ids.forEach(id => {
+        const s = document.querySelector('.wama-brick-section[data-slot="' + id + '"]');
+        const body = s && s.querySelector(':scope > .wama-brick-body'), head = s && s.querySelector(':scope > .wama-brick-head');
+        out[id] = s ? {h: s.offsetHeight, w: s.offsetWidth, head: head.offsetHeight, hidden: body.scrollHeight - body.clientHeight,
+                       reduced: s.classList.contains('is-reduced')} : null; });
+    const first = document.querySelector('.wama-brick-section[data-slot="' + ids[0] + '"]');
+    const panel = first && first.closest('.grid-stack-item-content');
+    out.mother = panel ? panel.scrollHeight - panel.clientHeight : null;
+    return out; }"""
+
+#: Donne au corps de chaque brique un contenu de `[id, px]` de haut, à la place du sien (caché). Rien ne
+#: se garde : la page rechargée l'oublie.
+_FILL_BODIES_JS = """(rows) => rows.forEach(([id, px]) => {
+    const body = document.querySelector('.wama-brick-section[data-slot="' + id + '"] > .wama-brick-body');
+    [...body.children].forEach(c => { c.style.display = 'none'; });
+    const probe = document.createElement('div');
+    probe.style.cssText = 'flex:none;height:' + px + 'px'; body.appendChild(probe); })"""
+
+#: Le centre de ce que vise `sel` à l'écran.
+_CENTRE_JS = """(sel) => { const el = document.querySelector(sel); if (!el) return null;
+    const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; }"""
+
+
+def _part_gestures(page, surface, state, settle, open_page, verdict):
+    """CE QU'ON FAIT SUR UN PANNEAU SE FAIT DANS UNE BRIQUE COMPOSÉE (Fabien, 2026-12-23 : « ça doit
+    être universel, uniforme, homogène partout, les mêmes gestes ») : la frontière de deux sœurs se
+    tire, l'une sous l'autre (une hauteur réglée) et côte à côte (leur largeur partagée) ; une
+    sous-composition se tire d'un bloc ; un double-clic rend au contenu la hauteur réglée d'une part
+    comme d'un panneau. Et la règle de hauteur (4.2b) : à l'étroit, le contenu long défile en lui-même,
+    le court reste entier, la mère ne défile pas."""
+    from wama.common.surfaces import nest_ids
+    call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])
+    for key in state()['panels']:
+        call('pin', key, '')
+
+    def reset():
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        return settle('disposition par défaut')
+
+    reset()
+    free = [k for k, v in state()['panels'].items() if not v['fixed'] and v.get('sections') == [k]
+            and page.is_visible(f'.grid-stack > .grid-stack-item[data-panel="{k}"] .wama-brick-title')]
+    if len(free) < 3:
+        verdict(False, f"gestes d'une part : moins de trois panneaux libres sur la surface témoin ({free})")
+        return
+    # Selon la NATURE que le registre leur donne : une dont la hauteur est son contenu, une qui défile.
+    kinds = {s.id: s.to_dict()['height'] for s in surface.slots}
+    a = next((k for k in free if kinds.get(k) == 'content'), None)
+    b = next((k for k in free if kinds.get(k) == 'scroll'), None)
+    if not a or not b:
+        verdict(False, f"gestes d'une part : ni brique `content` ni `scroll` libre sur la surface témoin ({kinds})")
+        return
+    c = next(k for k in free if k not in (a, b))
+    row = page.evaluate('() => window.WamaLayout.ROW_HEIGHT')
+    grip = lambda id_: f'.wama-brick-section[data-slot="{id_}"] > .wama-nest-grip'
+
+    def pull(selector, dx, dy):
+        at = page.evaluate(_CENTRE_JS, selector)
+        page.mouse.move(at[0], at[1])
+        page.mouse.down()
+        page.mouse.move(at[0] + dx, at[1] + dy, steps=10)
+        page.mouse.up()
+
+    def double(selector):
+        at = page.evaluate(_CENTRE_JS, selector)
+        page.mouse.move(at[0], at[1])
+        page.wait_for_timeout(200)
+        page.mouse.dblclick(at[0], at[1])
+
+    def tree(kept, head=a):
+        return (kept.get('nests') or {}).get(head) or {}
+
+    # L'une sous l'autre, un contenu court et un long ; le panneau ramené trop bas.
+    call('move', a, {'zone': 'grid', 'x': 0, 'y': 0, 'w': 48, 'h': 20})
+    call('nest', b, a, 'bottom')
+    page.evaluate(_FILL_BODIES_JS, [[a, 60], [b, 700]])
+    settle('deux contenus')
+    free_height = page.evaluate(_PARTS_SHOWN_JS, [a, b])
+    call('resize', a, {'h': 30})
+    settle('un panneau trop bas pour deux')
+    low = page.evaluate(_PARTS_SHOWN_JS, [a, b])
+    verdict(low[a]['hidden'] <= 1 and not low[a]['reduced'] and not low[b]['reduced'] and low[b]['hidden'] > 100
+            and low[b]['h'] < free_height[b]['h'] - 20 and low['mother'] <= 1
+            and abs(low[a]['h'] - free_height[a]['h']) <= 2,
+            f"une hauteur trop courte : seul le contenu long défile, en lui-même, le court reste entier, "
+            f"la mère ne défile pas ({free_height} → {low})")
+
+    # Le DOUBLE-CLIC sur la poignée du panneau : la hauteur réglée s'oublie, le contenu se montre.
+    page.hover(f'.grid-stack-item[data-panel="{a}"] .wama-brick-head')
+    double(f'.grid-stack-item[data-panel="{a}"] > .ui-resizable-s')
+    kept = settle('double-clic sur la poignée')
+    full = page.evaluate(_PARTS_SHOWN_JS, [a, b])
+    verdict(not ((kept.get('slots') or {}).get(a) or {}).get('sized')
+            and all(abs(full[i]['h'] - free_height[i]['h']) <= row for i in (a, b)),
+            f"un double-clic sur la poignée d'un panneau lui rend la hauteur de ses briques "
+            f"({(kept.get('slots') or {}).get(a)}, {full})")
+
+    # La FRONTIÈRE de deux sœurs l'une sous l'autre : celle du dessus prend la hauteur tirée.
+    pull(grip(b), 0, 10 * row)
+    kept = settle('tirer la frontière')
+    pulled = page.evaluate(_PARTS_SHOWN_JS, [a, b])
+    held = [part.get('h') for part in tree(kept).get('rows', [])]
+    verdict(len(held) == 2 and held[0] and held[1] is None and abs(pulled[a]['h'] - full[a]['h'] - 10 * row) <= row
+            and abs(pulled[b]['h'] - full[b]['h']) <= row and pulled['mother'] <= 1,
+            f"tirer la frontière de deux briques l'une sous l'autre : celle du dessus prend la hauteur tirée, "
+            f"l'autre garde la sienne ({held}, {full} → {pulled})")
+    open_page()
+    reloaded = [part.get('h') for part in tree(settle('recharger une hauteur de part')).get('rows', [])]
+    seen = page.evaluate(_PARTS_SHOWN_JS, [a, b])
+    verdict(reloaded == held and abs(seen[a]['h'] - pulled[a]['h']) <= row,
+            f"la hauteur d'une part survit au rechargement ({held} → {reloaded}, {pulled[a]} → {seen[a]})")
+    double(grip(b))
+    kept = settle('double-clic sur la frontière')
+    verdict(all('h' not in part for part in tree(kept).get('rows', [{'h': 0}])),
+            f"un double-clic sur la frontière rend aux deux la hauteur de leur contenu ({tree(kept)})")
+
+    # Côte à côte : la frontière partage leur largeur, le panneau ne bouge pas.
+    call('unnest', b)
+    call('nest', b, a, 'right')
+    kept = settle('côte à côte')
+    before, width = page.evaluate(_PARTS_SHOWN_JS, [a, b]), (kept.get('slots') or {}).get(a, {}).get('w')
+    pull(grip(b), -120, 0)
+    kept = settle('tirer la frontière côte à côte')
+    after = page.evaluate(_PARTS_SHOWN_JS, [a, b])
+    column = page.evaluate("() => document.querySelector('.wama-surface-grid').clientWidth / 48")
+    verdict(abs(before[a]['w'] - after[a]['w'] - 120) <= column and abs(after[b]['w'] - before[b]['w'] - 120) <= column
+            and (kept.get('slots') or {}).get(a, {}).get('w') == width,
+            f"tirer la frontière de deux briques côte à côte : elles se partagent la largeur, le panneau "
+            f"garde la sienne ({before} → {after}, {width} colonnes)")
+
+    # Une SOUS-COMPOSITION tirée d'un bloc par la poignée du titre de sa première brique ; puis d'un clic.
+    call('unnest', b)
+    call('nest', b, a, 'bottom')
+    call('nest', c, b, 'right')
+    made = settle('une sous-composition')
+    block = f'.wama-brick-section[data-slot="{b}"] > .wama-brick-head .wama-nest-block'
+    at, to = page.evaluate(_CENTRE_JS, block), _page_void(page, state)
+    page.mouse.move(at[0], at[1])
+    page.mouse.down()
+    page.mouse.move(*to, steps=14)
+    page.wait_for_timeout(250)
+    shown = page.evaluate(_DROP_SHOWN_JS)
+    page.mouse.up()
+    kept = settle('tirer une sous-composition')
+    verdict([nest_ids(p) for p in tree(made).get('rows', [])] == [[a], [b, c]] and 'Poser' in shown.get('chip', '')
+            and list(kept.get('nests') or {}) == [b] and [nest_ids(p) for p in tree(kept, b).get('columns', [])] == [[b], [c]],
+            f"une sous-composition tirée par sa poignée sort d'UN bloc, côte à côte gardées ({shown}, "
+            f"{made.get('nests')} → {kept.get('nests')})")
+    done = [call('nest', b, a, 'bottom')]
+    again = settle('la remettre')
+    page.click(block)
+    clicked = settle('détacher le bloc d’un clic')
+    done += [call('nest', b, a, 'bottom'), call('unnest', [b, a]), call('unnest', [c, b])]
+    named = settle('sortir un bloc, nommé')
+    verdict(done == [True, True, False, True] and a in (again.get('nests') or {})
+            and list(clicked.get('nests') or {}) == [b] == list(named.get('nests') or {}),
+            f"un clic sur la poignée détache le bloc, comme le geste nommé ; des briques qui ne forment pas "
+            f"une part sont refusées ({done}, {again.get('nests')} → {clicked.get('nests')}, {named.get('nests')})")
+
+    # Figée : ni frontière, ni poignée de bloc.
+    call('nest', b, a, 'bottom')
+    settle('avant de figer')
+    page.click('#wamaLayoutToggle')
+    settle('figer')
+    gone = [page.is_visible(s) for s in (grip(c), block)]
+    refused = [call('resizePart', b, {'h': 30}), call('unnest', [b, c])]
+    page.click('#wamaLayoutToggle')
+    settle('modifiable')
+    verdict(gone == [False, False] == refused,
+            f"figée, une part ne se retaille ni ne se tire (montrées {gone}, gestes {refused})")
+
+
 def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict):
     """Un ONGLET porte une COMPOSITION (décision de Fabien du 2026-12-22 : « une brique d'onglet doit
     pouvoir comporter des sous-briques, sinon ça ne sert à rien »), par la grammaire de tout lâcher :
@@ -1945,7 +2121,10 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         # Dans la bande EXTÉRIEURE de son bord droit : là où plusieurs niveaux se rejoignent (la ligne
         # épinglée, la brique composée, sa brique), la bande se partage, la ligne au bord (décision de
         # Fabien du 2026-12-22) — elle visait 10 % de la largeur, la part de la brique composée depuis.
-        shown = drag(third, (box[2] - (box[2] - box[0]) * 0.03, (box[1] + box[3]) / 2))
+        # À la mi-hauteur de sa PREMIÈRE brique : celle du panneau tombe sur la frontière de ses deux
+        # briques depuis que chacune prend la hauteur qu'elle demande (4.2b, 2026-12-23).
+        top = page.evaluate(_SECTION_BOX_JS, first)
+        shown = drag(third, (box[2] - (box[2] - box[0]) * 0.03, top['y'] + top['h'] / 2))
         kept, now = settle('glisser à côté'), state()
         verdict(shown.get('hint') and 'À côté' in shown.get('chip', '')
                 and kept.get('docked') == {'bottom': [[first, third]]},
@@ -2080,6 +2259,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
         settle('disposition par défaut')
         _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
         _interface_gestures(page, state, settle, press, drag, open_page, verdict)
+        _part_gestures(page, surface, state, settle, open_page, verdict)
     except Exception as error:
         verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
     verdict(len(guarded) >= 15,f"garde permanente : zone sûre mesurée après {len(guarded)} gestes "

@@ -951,7 +951,8 @@ class SurfaceLayoutTest(TestCase):
         # brick's drag out of its composition (2026-12-22), in the engine; the row grip
         # (2026-10-28) and the pinned panel's drag, common to every engine since 2026-12-15
         # (`WamaLayout.edges`)
-        self.assertEqual(3, engine.count('global.WamaGestures.track('))
+        # … a tab, a part, and since 2026-12-23 the border of two sisters of a composition
+        self.assertEqual(4, engine.count('global.WamaGestures.track('))
         self.assertEqual(2, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
@@ -1005,7 +1006,7 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('bricksIn(shownOfPanel(other)).forEach(function (id) {', engine)
         self.assertIn('            sections: pageSections, room: room,', engine)
         # the free room beside a panel, for the composed brick (side by side, each keeps its width)
-        self.assertIn('maxRows: MAX_ROWS, room: room, widthIn: widthIn, restacked: rearranged,', engine)
+        self.assertIn('maxRows: MAX_ROWS, room: room, widthIn: widthIn, rowsOf: rowsOf, restacked: rearranged,', engine)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
         # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
         self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
@@ -1021,8 +1022,8 @@ class SurfaceLayoutTest(TestCase):
         # drop ; the grid leaves it alone, the head's title still moves the whole panel
         self.assertIn("draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },", engine)
         self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || id !== head));", engine)
-        self.assertIn('c.drag.end(function () { stacking.detach(c.id); return true; });', engine)
-        self.assertIn('[root, panelRoot, dockFrame].filter(Boolean).forEach(dragMembers);', engine)
+        self.assertIn('c.drag.end(function () { stacking.detach(c.ids); return true; });', engine)
+        self.assertIn('[root, panelRoot, dockFrame].filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });', engine)
         self.assertIn("if (head && head.classList.contains('is-member')) return false;", common)
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
         # interface keeps ; the engine puts a group in a zone — one host for both (2026-12-22 : a tab
@@ -1116,6 +1117,15 @@ class SurfaceLayoutTest(TestCase):
             {'columns': [{'brick': 'actions'}], 'size': 1}]}}}).json()['layout']['nests']
         self.assertEqual({'objects': {'rows': [{'brick': 'objects', 'size': 0.5}, {'brick': 'image', 'size': 1.5},
                                                {'brick': 'actions', 'size': 1}]}}, melted)
+        # The height a hand set on a part (4.2b, `h`, in rows) is kept, read in the unit of the day ;
+        # the panel's own height lives in its place (`sized`), never on the tree.
+        held = self._post({'row_height': 11.5, 'nests': {'objects': {'h': 9, 'rows': [
+            {'brick': 'objects', 'size': 1, 'h': 12}, {'brick': 'actions', 'size': 1}]}}})
+        self.assertEqual({'objects': {'rows': [{'brick': 'objects', 'size': 1, 'h': 12}, {'brick': 'actions', 'size': 1}]}},
+                         held.json()['layout']['nests'])
+        for wrong in (0, -3, 2.5, True, 'high', 10 ** 6):
+            self.assertEqual(400, self._post({'nests': {'objects': {'rows': [
+                {'brick': 'objects', 'h': wrong}, {'brick': 'actions'}]}}}).status_code, wrong)
         # An old pile is read as rows, its weights kept (in the unit of the day).
         old = self._post({'stacks': {'objects': [{'id': 'objects', 'h': 3}, {'id': 'actions', 'h': 2}]},
                           'row_height': 11.5}).json()['layout']
@@ -1577,6 +1587,98 @@ class LayoutInterfaceTest(SimpleTestCase):
                          'dropped in a brick alone : the panel takes both heights, as join')
         self.assertEqual({'rows': [{'brick': 'v', 'size': 3}, {'brick': 'w', 'size': 2}, {'brick': 'z', 'size': 4}]},
                          missing['nests']['v'], 'an unknown target : under the whole panel, nothing lost')
+
+    def test_a_part_of_a_composed_brick_is_resized_and_pulled_out_as_a_panel_is(self):
+        """Fabien, 2026-12-23 : « what one can do on UI bricks outside a composition, one can do inside
+        one — universal, uniform, the same gestures everywhere ». RESIZING a part (`nests.resize`, a
+        brick or, a list, a sub-composition) : one under the other it takes a height set by hand (`h`,
+        in rows), which every later gesture carries, `'content'` giving it back ; when the panel has
+        its own height the others keep at least a title ; side by side the two sisters share their
+        width, the others still. And a SUB-COMPOSITION leaves its panel in one block (`detach` on a
+        list), what it occupied — not what it asks — leaving the panel's height."""
+        engine = self._v8()
+        engine.eval('''
+            var L = window.WamaLayout;
+            function world(tree, spans, grows) {
+                var places = {a: {x: 0, y: 0, w: 24, h: 40, grid: "g"}}, said = [];
+                var layout = {nests: {a: tree}, tabs: {}, docked: {}, frozen: false};
+                function put(id, at, grid) {
+                    said.push(id + " " + at.y + "+" + at.h + (at.sized ? " by hand" : ""));
+                    places[id] = {x: at.x, y: at.y, w: at.w, h: at.h, grid: grid};
+                }
+                var nests = L.nests({
+                    layout: layout, maxRows: 100, placeOf: function (key) { return places[key] || null; },
+                    take: function (key) {
+                        var p = places[key]; delete places[key];
+                        return {at: {x: p.x, y: p.y, w: p.w, h: p.h}, grid: p.grid};
+                    },
+                    solo: put, nest: function (t, at, grid) { put(L.nestIds(t)[0], at, grid); },
+                    tabs: function (group, at, grid) { put(group.ids[0], at, grid); },
+                    spanOf: function (ids) { return spans[ids.join("+")] || {w: 0, h: 0}; },
+                    rowsOf: function (ids) { return (spans[ids.join("+")] || {}).alone || 0; },
+                    grows: function () { return grows; }, reshared: function (head) { said.push("share " + head); },
+                    quietly: function (fn) { fn(); }, restacked: function () {},
+                });
+                return {nests: nests, layout: layout, said: said};
+            }
+            function copy(x) { return JSON.parse(JSON.stringify(x)); }
+            var two = {rows: [{brick: "a", size: 1}, {brick: "b", size: 1}]};
+            var spans = {a: {w: 24, h: 20}, b: {w: 24, h: 20}};
+            var out = {};
+            var g = world(copy(two), spans, true);
+            out.set = [g.nests.resize("a", {h: 50}), copy(g.layout.nests)];
+            out.again = g.nests.resize("a", {h: 50});
+            g.nests.move("b", -1); out.carried = copy(g.layout.nests);
+            out.released = [g.nests.resize("a", {h: "content"}), copy(g.layout.nests), g.nests.resize("a", {h: "content"})];
+            var held = world(copy(two), spans, false);
+            held.nests.resize("a", {h: 90}); out.bounded = copy(held.layout.nests);
+            held.nests.resize("a", {h: 1}); out.least = copy(held.layout.nests);
+            var across = {columns: [{brick: "a", size: 1}, {brick: "b", size: 1}, {brick: "c", size: 2}]};
+            var wide = {a: {w: 6, h: 9}, b: {w: 6, h: 9}, c: {w: 12, h: 9}};
+            var w = world(copy(across), wide, true);
+            out.wider = [w.nests.resize("a", {w: 9}), copy(w.layout.nests)];
+            var west = world(copy(across), wide, true);
+            west.nests.resize("c", {w: 15}); out.last = copy(west.layout.nests);
+            var tight = world(copy(across), wide, true);
+            tight.nests.resize("a", {w: 40, edge: "e"}); out.oneColumn = copy(tight.layout.nests);
+            out.refused = [w.nests.resize("a", {h: 9}), g.nests.resize("a", {w: 9}), g.nests.resize("zz", {h: 9}),
+                           w.nests.resize(["a", "c"], {w: 9})];
+            var deep = {rows: [{brick: "a", size: 1}, {columns: [{brick: "b", size: 1}, {brick: "c", size: 1}], size: 1}]};
+            var sub = {a: {w: 24, h: 20}, "b+c": {w: 24, h: 6, alone: 18}};
+            var s = world(copy(deep), sub, true);
+            s.nests.resize(["b", "c"], {h: 12}); out.block = copy(s.layout.nests);
+            s.said.length = 0; s.nests.detach(["b", "c"]); out.blockOut = [copy(s.layout.nests), copy(s.said)];
+            var low = world(copy(deep), sub, true);
+            low.nests.detach(["b", "c"]); out.lowOut = copy(low.said);
+            var side = world(copy(deep), {c: {w: 12, h: 20}}, true);
+            side.nests.detach("c"); out.sideOut = copy(side.said);
+            var not = world(copy(deep), sub, true);
+            not.nests.detach(["a", "b"]); out.noPart = [copy(not.layout.nests), copy(not.said)];
+            out.blocks = [L.nestBlocks(deep), L.nestBlocks(two)];
+        ''')
+        out = self._call(engine, 'out')
+        self.assertEqual([True, {'a': {'rows': [{'brick': 'a', 'size': 1, 'h': 50}, {'brick': 'b', 'size': 1}]}}], out['set'])
+        self.assertFalse(out['again'], 'nothing changes : nothing to keep')
+        self.assertEqual({'b': {'rows': [{'brick': 'b', 'size': 1}, {'brick': 'a', 'size': 1, 'h': 50}]}}, out['carried'])
+        self.assertEqual([True, {'b': {'rows': [{'brick': 'b', 'size': 1}, {'brick': 'a', 'size': 1}]}}, False], out['released'])
+        self.assertEqual(36, out['bounded']['a']['rows'][0]['h'], 'the other keeps a title : 4 rows of 11.5 px')
+        self.assertEqual(4, out['least']['a']['rows'][0]['h'])
+        self.assertEqual([True, [1.5, 0.5, 2]], [out['wider'][0], [p['size'] for p in out['wider'][1]['a']['columns']]])
+        self.assertEqual([1, 0.5, 2.5], [p['size'] for p in out['last']['a']['columns']],
+                         'the last one is resized by the border it shares with the one before')
+        self.assertEqual([1.8333, 0.1667, 2], [p['size'] for p in out['oneColumn']['a']['columns']])
+        self.assertEqual([False] * 4, out['refused'],
+                         'a height side by side, a width one under the other, an unknown brick, no part')
+        self.assertEqual({'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1, 'h': 12},
+                         out['block']['a']['rows'][1])
+        self.assertEqual([{'b': {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}]}},
+                          ['a 0+34', 'b 34+12 by hand']], out['blockOut'])
+        self.assertEqual(['a 0+34', 'b 34+18'], out['lowOut'],
+                         'reduced to its titles it leaves with the height it asks, taking only what it occupied')
+        self.assertEqual('a 0+40', out['sideOut'][0],
+                         'the sister beside the one that leaves still holds the height : the panel keeps it')
+        self.assertEqual([['a'], []], [list(out['noPart'][0]), out['noPart'][1]])
+        self.assertEqual([[['b', 'c']], []], out['blocks'])
 
     def test_what_an_engine_says_of_its_page_is_heard_by_the_common_gestures(self):
         """Revérification du 2026-12-22 — three things only the engine knows, asked through the host :
@@ -2101,8 +2203,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         layout = _js(LAYOUT_JS)
         self.assertIn('rows = Math.min(Math.max(rows, Layout.floorOf(rec.slot, zone, chosenHeight(rec, zone))), MAX_ROWS);',
                       layout)
-        self.assertIn("return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid' ? 'page' : '';",
-                      layout)
+        self.assertIn("return declaredHere(rec, zone) ? 'page' : '';", layout)
+        self.assertIn("return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid';", layout)
 
     def test_under_its_minimum_a_brick_shows_its_title_only_and_a_composition_judges_each_by_its_share(self):
         """REDUCE TO A BAND (B17, step 2 of the order of 2026-12-19 ; Fabien, 2026-12-13 : « a UI
@@ -2113,7 +2215,9 @@ class LayoutInterfaceTest(SimpleTestCase):
         composed brick (a pile before 2026-12-21) each brick is judged on the share of the height its
         weight WOULD get, never on its current size, which the reduction changes : a pile beside a
         low pinned panel kept 16 px of unreadable body (48 px
-        measured, `check_surface_stack`). The engine asks the interface, watches every panel's size,
+        measured, `check_surface_stack`). Since 2026-12-23 (4.2b) that share follows the natures
+        (`sharesOf`) : a brick that receives all it ASKS is never reduced, whatever its weight — the
+        third argument became what the engine measures. The engine asks the interface, watches every panel's size,
         and hides the body by CSS — the title stays shown on a frozen page. The minimum is a size in
         PX (69, one and a half rows of 46 px) since the rows went to 11.5 px (2026-12-21) : a size to
         READ a brick, not a unit of the grid — written in rows, it would have been divided by four."""
@@ -2125,9 +2229,17 @@ class LayoutInterfaceTest(SimpleTestCase):
                 one: L.reduces(34, false), two: L.reduces(78, false),
                 squeezed: L.reduces(48, false), follows: L.reduces(34, true),
                 hidden: L.reduces(0, false),
+                // a title wrapped on several lines raises the minimum by as much (2026-12-23) : at 74 px
+                // a 73 px title left one pixel of body
+                wrapped: [L.reduces(74, false, 73), L.reduces(96, false, 73), L.reduces(69, false, 32)],
+                wrappedPile: L.bandsOf({rows: [{brick: 'image'}, {brick: 'objects'}]}, 149, {look: function (id) {
+                    return {height: 'fill', ask: 300, head: id === 'image' ? 73 : 32};
+                }}),
                 pile: L.bandsOf({rows: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 184),
                 pileFollows: L.bandsOf({rows: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 184,
-                                       function (id) { return id === 'objects'; }),
+                                       {look: function (id) {
+                                           return id === 'objects' ? {height: 'content', ask: 40} : {height: 'fill', ask: 300};
+                                       }}),
                 roomy: L.bandsOf({rows: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 368),
                 // side by side, each gets the whole height : none is reduced
                 across: L.bandsOf({columns: [{brick: 'image', size: 3}, {brick: 'objects', size: 1}]}, 184),
@@ -2136,17 +2248,19 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(69, out['below'])
         self.assertEqual([True, False, True, False, False],
                          [out['one'], out['two'], out['squeezed'], out['follows'], out['hidden']])
+        self.assertEqual([True, False, False], out['wrapped'])
+        self.assertEqual(['image'], out['wrappedPile'])
         self.assertEqual(['objects'], out['pile'])
         self.assertEqual([], out['pileFollows'])
         self.assertEqual([], out['roomy'])
         self.assertEqual([], out['across'])
         layout = _js(LAYOUT_JS)
-        for shown in ("(tree ? Layout.bandsOf(tree, height, follows)",
+        for shown in ("(tree ? Layout.bandsOf(tree, height, view)",
                       # a tab group : only the shown content has a height, the panel's under its tab bar
                       # — a brick alone or a composition (2026-12-22)
                       "content.clientHeight - (bar ? bar.offsetHeight : 0)",
-                      "var one = shownOfPanel(key), tree = layout.nests[one];",
-                      ": Layout.reduces(height, follows(one)) ? [one] : [])",
+                      "var one = shownOfPanel(key), tree = layout.nests[one], view = tree ? nestView(one) : null;",
+                      ": Layout.reduces(height, follows(one), openHead(frames[one])) ? [one] : [])",
                       "frames[id].section.classList.toggle('is-reduced', !!reduced[id]);",
                       "frames[slot.id] = rec;\n            watchBand(el);",
                       "shells[key] = el;\n            watchBand(el);",
@@ -2154,6 +2268,9 @@ class LayoutInterfaceTest(SimpleTestCase):
             self.assertIn(shown, layout)
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-brick-section.is-reduced > .wama-brick-body { display: none; }', css)
+        # … and the tools the brick itself put in its title, which act on that hidden body
+        self.assertIn('.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title)'
+                      ':not(.wama-brick-stack-tools):not(.wama-brick-dock) { display: none; }', css)
         self.assertIn('.wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }', css)
         # a sub-composition all reduced folds to its titles; side by side, a brick reduced in height
         # keeps its share of the WIDTH (decision of 2026-12-22)
@@ -2161,6 +2278,71 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertIn("n.classList.toggle('is-reduced', !!folded[n.dataset.nestPath]);", layout)
         self.assertIn('.wama-brick-nest.is-rows > .wama-brick-nest.is-reduced { flex: 0 0 auto; }', css)
         self.assertIn('.wama-brick-nest.is-columns > .wama-brick-nest.is-reduced { flex: var(--wama-nest-weight, 1) 1 0; }', css)
+
+    def test_in_a_composed_brick_only_the_long_content_scrolls_and_the_short_one_stays_whole(self):
+        """4.2b (`WAMA_VOLETS §3-ter`, accepted by Fabien on 2026-12-21, made precise on the 22nd) :
+        « side by side, one content long, the other short : the long one scrolls in itself, the short
+        one stays visible ». Every brick of a composition ASKS the height it would have alone
+        (`askOf`) ; one under the other the asks add up, side by side the greatest wins, bounded by
+        the window (`nestAsk`). When the place is short the smallest asks are served first and the
+        long ones share the rest (`sharesOf`) — the mother never scrolls a daughter out of view. The
+        composition has the nature of its bricks (`nestNature`). A height set by hand (`h`, in rows)
+        is an ask that holds. Before : each brick got the share of its weight, whatever it had to
+        show, and the panel kept the sum of the heights it was made of."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout;
+            function view(of, limit) {
+                return {look: function (id) { return of[id] || null; }, px: function (r) { return r * 10; }, limit: limit};
+            }
+            var short = {height: 'content', ask: 100}, long = {height: 'content', ask: 900},
+                list = {height: 'scroll', ask: 400}, scene = {height: 'fill', ask: 300};
+            var v = view({s: short, l: long, q: list, f: scene, g: scene, n: {height: 'fill', ask: null}}, 600);
+            var rows = function () { return {rows: [].slice.call(arguments).map(part)}; };
+            var columns = function () { return {columns: [].slice.call(arguments).map(part)}; };
+            function part(p) { return typeof p === 'string' ? {brick: p} : p; }
+            return {
+                ask: [L.askOf({height: 'content'}, 'grid', 120, 200, 1000), L.askOf({height: 'content'}, 'grid', 300, 200, 1000),
+                      L.askOf({height: 'scroll'}, 'grid', 900, 200, 1000), L.askOf({height: 'scroll'}, 'grid', 900, 0, 1000),
+                      L.askOf({height: 'scroll'}, 'panel', 900, 0, 1000), L.askOf({height: 'content'}, 'panel', 900, 0, 1000)],
+                nature: [L.nestNature(rows('s', 'l'), v), L.nestNature(rows('s', 'q'), v), L.nestNature(rows('s', 'q', 'f'), v),
+                         L.nestNature(rows('s', {brick: 'f', h: 30}), v), L.nestNature(rows('s', 'n'), v)],
+                sum: L.nestAsk(rows('s', 'l'), v), across: L.nestAsk(columns('s', 'l'), v),
+                hand: L.nestAsk(rows('s', {brick: 'l', h: 20}), v),
+                tall: L.nestAsk(columns('s', {brick: 'l', h: 80}), v),
+                hidden: L.nestAsk(rows('s', 'gone'), v),
+                // 501 px, a 1 px line between the two : the short one whole, the long one the rest
+                squeezed: L.sharesOf(rows('s', 'l'), 501, v),
+                // room to spare goes to what scrolls or fills, else to the last
+                spare: L.sharesOf(rows('q', 's'), 701, v), last: L.sharesOf(rows('s', 's'), 401, v),
+                // the ones that fill share what the others leave, by their weights
+                fills: L.sharesOf(rows('s', {brick: 'f', size: 3}, {brick: 'g', size: 1}), 502, v),
+                both: L.sharesOf(columns('s', 'l'), 600, v),
+                deep: L.sharesOf(rows('s', columns('l', rows('s', 'q'))), 501, v),
+                // a height chosen by hand is served FIRST, whatever the others ask, as long as each
+                // keeps its title (46 px) : the border one drags follows the pointer (2026-12-23)
+                chosen: L.sharesOf(rows({brick: 'l', h: 30}, 's'), 351, v),
+                chosenTooTall: L.sharesOf(rows({brick: 'l', h: 90}, 's'), 401, v),
+            };
+        })()''')
+        self.assertEqual([200, 300, 200, 900, 500, 900], out['ask'])
+        self.assertEqual(['content', 'scroll', 'fill', 'content', 'content'], out['nature'])
+        self.assertEqual([1001, 600, 301, 800, 100],
+                         [out[k] for k in ('sum', 'across', 'hand', 'tall', 'hidden')])
+        self.assertEqual({'': 501, '0': 100, '1': 400}, out['squeezed'])
+        self.assertEqual({'': 701, '0': 600, '1': 100}, out['spare'])
+        self.assertEqual({'': 401, '0': 100, '1': 300}, out['last'])
+        self.assertEqual({'': 502, '0': 100, '1': 300, '2': 100}, out['fills'])
+        self.assertEqual({'': 600, '0': 600, '1': 600}, out['both'])
+        self.assertEqual({'': 351, '0': 300, '1': 50}, out['chosen'])
+        self.assertEqual({'': 401, '0': 354, '1': 46}, out['chosenTooTall'])
+        self.assertEqual({'': 501, '0': 100, '1': 400, '1.0': 400, '1.1': 400, '1.1.0': 100, '1.1.1': 299}, out['deep'])
+        layout = _js(LAYOUT_JS)
+        for shown in ('if (head) { refitNest(head); return; }',
+                      'Layout.shareNest(nestEl(one), tree, Layout.sharesOf(tree, height, view));',
+                      'ask = Layout.nestAsk(layout.nests[head], view);',
+                      'Object.keys(layout.nests).forEach(refitNest);'):
+            self.assertIn(shown, layout)
 
     def test_too_narrow_a_brick_shows_its_title_written_vertically_and_stops_following_its_content(self):
         """REDUCE TO A BAND IN WIDTH (B17, step 2, 2026-12-20 — made possible by the 48-column grid ;
@@ -2388,7 +2570,7 @@ class LayoutInterfaceTest(SimpleTestCase):
     #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
     DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow',
-                 'superpose', 'showTab', 'leaveTab', 'resize', 'insert', 'shift', 'reorderTab']
+                 'superpose', 'showTab', 'leaveTab', 'resize', 'resizePart', 'insert', 'shift', 'reorderTab']
 
     #: The gestures of the contract that ask no permission of the brick, each with its reason — every
     #: other gesture has its line in `WamaLayout.GATES`.
@@ -2420,6 +2602,9 @@ class LayoutInterfaceTest(SimpleTestCase):
         for gesture, inner in (('moveGesture', 'moveTo(key'),
                                ('nestGesture', "stacking.nest(own, key, mother ? { path: [], ids: into } : into, side || 'bottom')"),
                                ('resizeGesture', 'pulledTo(placesNow(), key,'), ('resizeGesture', 'pins.resize(key, cells)'),
+                               ('resizeGesture', "if (how.h === 'content') return releaseHeight(key);"),
+                               ('resizePartGesture', 'stacking.resize(id, how || {})'),
+                               ('unnestGesture', 'stacking.detach(id);'),
                                ('insertGesture', 'insertAt(key, seam.plan)'), ('shiftGesture', 'stacking.move(id, delta)'),
                                ('reorderTabGesture', 'tabbing.reorder(id, index)'),
                                ('openWindowGesture', 'windows.open(key)'), ('closeWindowGesture', 'windows.close(key)'),

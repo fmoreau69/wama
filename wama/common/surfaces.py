@@ -245,8 +245,11 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "panneaux pour l’insérer entre eux. Là où plusieurs panneaux partagent un bord, le plus "
                "près du bord vise celui qui contient les autres. Un onglet tiré par son nom sort de "
                "son groupe, une brique imbriquée tirée par son titre sort de son panneau, et vont où "
-               "vous les lâchez. Retaillez un panneau par son bord ou son coin : le voisin qui le "
-               "touche suit, sauf si vous tenez Maj. L’épingle de son titre fait de même par un menu, même "
+               "vous les lâchez ; plusieurs briques imbriquées ensemble se tirent d’un bloc par la "
+               "poignée du titre de la première. Retaillez un panneau par son bord ou son coin : le "
+               "voisin qui le touche suit, sauf si vous tenez Maj ; dans un panneau, tirez la frontière "
+               "de deux briques. Un double-clic sur ce bord ou cette frontière rend la hauteur du "
+               "contenu. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
@@ -1630,18 +1633,25 @@ def _weight(value: float) -> float:
     return max(NEST_WEIGHT_MIN, round(float(value), 4))
 
 
-def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
+def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int = 1):
     """Une part d'une composition, validée et ramenée à sa forme UNIQUE (la règle de
     `wama-layout.js`, `nestTidy`) : une brique `{'brick', 'size'}` ou une composition
     `{'rows'|'columns': [part, …], 'size'}`. Une brique non déclarée s'oublie ; une composition qui
     n'a plus qu'une part EST cette part (son poids gardé) ; une part dans le même sens que sa mère
-    s'y fond, ses poids répartis dans le sien. Rend la part, ou None si elle est vide."""
+    s'y fond, ses poids répartis dans le sien. `h` (2026-12-23) : la hauteur qu'une part a reçue à la
+    main, en rangées (`rows` : le facteur de leur unité), comme `sized` pour un panneau ; absente, la
+    part prend celle de sa nature. Rend la part, ou None si elle est vide."""
     if depth > NEST_DEPTH_MAX or not isinstance(node, dict):
         raise ValueError('composition illisible')
     size = node.get('size', 1)
     if isinstance(size, bool) or not isinstance(size, (int, float)) or not 0 < size <= NEST_SIZE_MAX:
         raise ValueError('composition illisible')
-    size = _weight(size)
+    size, held = _weight(size), {}
+    if 'h' in node:
+        h = node['h']
+        if isinstance(h, bool) or not isinstance(h, int) or not 1 <= h * rows <= MAX_LAYOUT_ROWS:
+            raise ValueError('composition illisible')
+        held = {'h': h * rows}
     if 'brick' in node:
         slot_id = node['brick']
         if not isinstance(slot_id, str):
@@ -1651,13 +1661,13 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
         if slot_id in seen:
             raise ValueError(f'brique dans deux panneaux : {slot_id}')
         seen.add(slot_id)
-        return {'brick': slot_id, 'size': size}
+        return {'brick': slot_id, 'size': size, **held}
     dirs = [d for d in NEST_DIRECTIONS if d in node]
     if len(dirs) != 1 or not isinstance(node[dirs[0]], list):
         raise ValueError('composition illisible')
     direction, parts = dirs[0], []
     for child in node[direction]:
-        kept = _clean_nest_node(child, declared, seen, depth + 1)
+        kept = _clean_nest_node(child, declared, seen, depth + 1, rows)
         if kept is None:
             continue
         if direction in kept:                       # même sens : ses parts se fondent dans la mère
@@ -1668,8 +1678,8 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0):
     if not parts:
         return None
     if len(parts) == 1:
-        return dict(parts[0], size=size)
-    return {direction: parts, 'size': size}
+        return {**parts[0], 'size': size, **held}
+    return {direction: parts, 'size': size, **held}
 
 
 def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None = None) -> dict:
@@ -1689,10 +1699,11 @@ def _clean_nests(raw, legacy, declared: set, rows: int = 1, renamed: dict | None
         raise ValueError('composition illisible')
     nests, seen = {}, set()
     for head, node in [*_legacy_nests(legacy, rows).items(), *(raw or {}).items()]:
-        kept = _clean_nest_node(node, declared, seen)
+        kept = _clean_nest_node(node, declared, seen, rows=rows)
         if kept is None:
             continue
         kept.pop('size', None)
+        kept.pop('h', None)                         # la hauteur d'un panneau est à sa place (`sized`)
         ids = nest_ids(kept)
         if ids[0] != head and head in declared:
             raise ValueError(f'tête de panneau incohérente : {head}')

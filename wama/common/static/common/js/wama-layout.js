@@ -1047,7 +1047,7 @@
                         // avant le lâcher (une brique fille qu'on en sort, `nestFind`).
                         ids: Array.prototype.map.call(n.querySelectorAll('.wama-brick-section'), function (o) {
                             return o.dataset.slot;
-                        }).filter(function (id) { return id !== dropping.key; }),
+                        }).filter(function (id) { return dropping.mine.indexOf(id) < 0; }),
                         rect: nr,
                         names: inside.map(function (o) { return o.title; }).join(' + '),
                     });
@@ -1134,6 +1134,7 @@
             dropping = { key: key, fromDock: fromDock, target: null, titles: host.titles(key),
                          size: size || host.placeOf(key), home: host.homeOf ? host.homeOf(key) : null,
                          pins: !host.mayPin || host.mayPin(key),
+                         mine: host.mineOf ? host.mineOf(key) : [key],
                          sections: host.sections ? host.sections(key) : [], places: {}, seams: [], rooms: {} };
             // Les briques mères qui partagent un bord avec chaque section (2026-12-22).
             dropping.sections.forEach(function (s) {
@@ -1306,6 +1307,13 @@
         out.size = size;
         return out;
     }
+    /** La hauteur CHOISIE À LA MAIN d'une part (`h`, en rangées de la grille, 2026-12-23) passe de
+     *  `from` à `to` : comme un panneau réglé à la main (`sized`), elle tient quel que soit son
+     *  contenu. Absente, la part demande celle de sa nature (`nestAsk`). */
+    function holding(from, to) {
+        if (from.h > 0) to.h = from.h;
+        return to;
+    }
     /** Les briques d'une composition, dans l'ordre de lecture. Pure. */
     function nestIds(node) {
         if (!node) return [];
@@ -1320,7 +1328,7 @@
         if (!node) return null;
         var size = weightOf(node);
         if (node.brick !== undefined) {
-            return !keep || keep(node.brick) ? { brick: node.brick, size: size } : null;
+            return !keep || keep(node.brick) ? holding(node, { brick: node.brick, size: size }) : null;
         }
         var dir = nestDir(node), parts = [];
         // Une forme illisible (une disposition gardée que le serveur n'a pas pu relire, rendue
@@ -1337,16 +1345,18 @@
             }
         });
         if (!parts.length) return null;
-        if (parts.length === 1) return withSize(parts[0], size);
+        if (parts.length === 1) return holding(node, withSize(parts[0], size));
         var out = {};
         out[dir] = parts;
         out.size = size;
-        return out;
+        return holding(node, out);
     }
-    /** La composition gardée : sa forme unique, sans poids à la racine. Pure. */
+    /** La composition gardée : sa forme unique, sans poids ni hauteur à la racine (celle d'un
+     *  panneau est à sa place, `sized`) — une brique restée seule garde la sienne. Pure. */
     function nestRoot(node, keep) {
         var tidy = nestTidy(node, keep);
         if (tidy) delete tidy.size;
+        if (tidy && tidy.brick === undefined) delete tidy.h;
         return tidy;
     }
     /** Une composition (ou ce qu'il en reste) comme NŒUD du vocabulaire : `{nest}` à deux briques
@@ -1410,7 +1420,7 @@
                 }
             });
             out.size = weightOf(part);
-            return out;
+            return holding(part, out);
         }
         var root = withSize(node, 1);
         return nestRoot(target == null ? pair(root) : walk(root));
@@ -1437,7 +1447,7 @@
             if (!kids || !(path[depth] >= 0 && path[depth] < kids.length)) { found = false; return part; }
             out[nestDir(part)] = kids.map(function (c, i) { return i === path[depth] ? walk(c, depth + 1) : c; });
             out.size = weightOf(part);
-            return out;
+            return holding(part, out);
         }
         var tree = walk(withSize(node, 1), 0);
         return found ? nestRoot(tree) : null;
@@ -1445,20 +1455,73 @@
     /** La part de `node` dont les briques sont exactement `ids` (dans n'importe quel ordre) :
      *  `{path}` d'une composition, `{brick}` d'une brique seule, ou null. Pure. */
     function nestFind(node, ids) {
+        var path = nestPathOf(node, ids), part = path && nestPartAt(node, path);
+        return !part ? null : part.brick !== undefined ? { brick: part.brick } : { path: path };
+    }
+    /** Le chemin, dans `node`, de la part que forment exactement les briques `ids` — une brique seule,
+     *  une sous-composition —, ou null. Et la part à ce chemin. Pures. */
+    function nestPathOf(node, ids) {
+        if (!node || !ids || !ids.length) return null;
         var want = ids.slice().sort().join('|');
-        function walk(part, path) {
-            if (nestIds(part).slice().sort().join('|') === want) {
-                return part.brick !== undefined ? { brick: part.brick } : { path: path };
-            }
-            if (part.brick !== undefined) return null;
-            var kids = part[nestDir(part)] || [];
+        return (function walk(part, path) {
+            if (nestIds(part).sort().join('|') === want) return path;
+            var kids = part.brick !== undefined ? [] : part[nestDir(part)] || [];
             for (var i = 0; i < kids.length; i++) {
                 var hit = walk(kids[i], path.concat(i));
                 if (hit) return hit;
             }
             return null;
-        }
-        return node && ids && ids.length ? walk(node, []) : null;
+        })(node, []);
+    }
+    function nestPartAt(node, path) {
+        return path.reduce(function (part, i) {
+            return part && part.brick === undefined ? part[nestDir(part)][i] : undefined;
+        }, node);
+    }
+    /** Les SOUS-COMPOSITIONS de `node`, chacune par ses briques, la plus extérieure d'abord — jamais la
+     *  racine, qui est le panneau. Pure. */
+    function nestBlocks(node) {
+        var out = [];
+        (function walk(part, inner) {
+            if (part.brick !== undefined) return;
+            if (inner) out.push(nestIds(part));
+            part[nestDir(part)].forEach(function (kid) { walk(kid, true); });
+        })(node, false);
+        return out;
+    }
+    /** `node` dont la part au chemin `path` devient `change(part)`. Pure. */
+    function nestEdit(node, path, change) {
+        if (!path.length) return change(node);
+        var dir = nestDir(node), out = {};
+        Object.keys(node).forEach(function (k) { out[k] = node[k]; });
+        out[dir] = node[dir].map(function (kid, i) {
+            return i === path[0] ? nestEdit(kid, path.slice(1), change) : kid;
+        });
+        return out;
+    }
+    /** La part au chemin `path` prend la hauteur `h`, choisie à la main, en rangées ; 0 la lui retire :
+     *  elle redemande celle de son contenu. Pure. */
+    function nestHeld(node, path, h) {
+        return nestRoot(nestEdit(node, path, function (part) {
+            var out = withSize(part, weightOf(part));
+            delete out.h;
+            if (h > 0) out.h = h;
+            return out;
+        }));
+    }
+    /** Deux sœurs CÔTE À CÔTE — la part au chemin `path` et la `other`-ième de sa mère — se partagent
+     *  leurs deux poids : `share` (0 à 1) à la première. Les autres ne bougent pas. Pure. */
+    function nestSplit(node, path, other, share) {
+        var index = path[path.length - 1];
+        return nestRoot(nestEdit(node, path.slice(0, -1), function (mother) {
+            var dir = nestDir(mother), both = weightOf(mother[dir][index]) + weightOf(mother[dir][other]), out = {};
+            Object.keys(mother).forEach(function (k) { out[k] = mother[k]; });
+            out[dir] = mother[dir].map(function (kid, i) {
+                return i === index ? withSize(kid, round4(both * share))
+                    : i === other ? withSize(kid, round4(both * (1 - share))) : kid;
+            });
+            return out;
+        }));
     }
     /** La part d'un bord qui imbrique, de chaque côté d'une brique (avant le 2026-12-22, le quart de
      *  la brique, toujours). */
@@ -1489,7 +1552,7 @@
             var out = {};
             out[dir] = list;
             out.size = weightOf(part);
-            return out;
+            return holding(part, out);
         }
         return nestRoot(walk(withSize(node, 1)));
     }
@@ -1505,19 +1568,16 @@
         }
         return null;
     }
-    /** La part de la hauteur (`h`) et de la largeur (`w`) du panneau que prend la brique `id`. Pure. */
+    /** La part de la hauteur (`h`) et de la largeur (`w`) du panneau que prend la brique `id` — ou, une
+     *  LISTE, la sous-composition que ces briques forment. Pure. */
     function nestShare(node, id) {
-        function walk(part, h, w) {
-            if (part.brick !== undefined) return part.brick === id ? { h: h, w: w } : null;
+        var out = { h: 1, w: 1 };
+        (nestPathOf(node, [].concat(id)) || []).reduce(function (part, i) {
             var dir = nestDir(part), total = part[dir].reduce(function (s, p) { return s + weightOf(p); }, 0) || 1;
-            for (var i = 0; i < part[dir].length; i++) {
-                var p = part[dir][i], k = weightOf(p) / total;
-                var found = walk(p, dir === 'rows' ? h * k : h, dir === 'columns' ? w * k : w);
-                if (found) return found;
-            }
-            return null;
-        }
-        return walk(node, 1, 1) || { h: 1, w: 1 };
+            out[dir === 'rows' ? 'h' : 'w'] *= weightOf(part[dir][i]) / total;
+            return part[dir][i];
+        }, node);
+        return out;
     }
     /** La tête de la composition qui porte la brique `id`, ou null. Pure. */
     function groupOf(nests, id) {
@@ -1617,7 +1677,32 @@
             // en ligne passerait devant la règle d'une brique réduite en bande, qui doit rendre sa
             // place aux autres (revérification du 2026-12-21 ; `wama-surface.css`).
             el.style.setProperty('--wama-nest-weight', String(weightOf(part)));
+            // La FRONTIÈRE avec la sœur d'avant (décision de Fabien du 2026-12-23) : elle se tire comme le
+            // bord d'un panneau. Le DERNIER enfant de la part : ses parts à elle gardent leurs rangs.
+            if (i) {
+                var grip = document.createElement('div');
+                grip.className = 'wama-nest-grip';
+                grip.dataset.nestPart = path.concat(i).join('.');
+                grip.title = dir === 'rows' ? 'Tirer pour régler la hauteur ; double-clic : celle du contenu'
+                                            : 'Tirer pour partager la largeur';
+                el.appendChild(grip);
+            }
             content.appendChild(el);
+        });
+    }
+
+    /** Les parts d'une composition posée par `fillNest` prennent la HAUTEUR que la règle leur donne
+     *  (`shares`, de `sharesOf`) : dans des `rows`, la variable de leur poids la dit en pixels. Dans la
+     *  largeur, c'est leur poids. */
+    function shareNest(content, node, shares, path) {
+        var dir = nestDir(node);
+        path = path || [];
+        node[dir].forEach(function (part, i) {
+            var el = content.children[i], at = path.concat(i);
+            if (!el) return;
+            el.style.setProperty('--wama-nest-weight', dir === 'rows' ? (shares[at.join('.')] || 0).toFixed(2)
+                                                                      : String(weightOf(part)));
+            if (part.brick === undefined) shareNest(el, part, shares, at);
         });
     }
 
@@ -1625,7 +1710,8 @@
      *  aux deux :
      *    layout                  la disposition (`nests`, `tabs`, `docked`, `frozen`) ;
      *    placeOf(key)            la place d'un panneau (`{x, y, w, h, grid}`), où qu'il soit ;
-     *    take(key)               le panneau retiré de sa zone : `{at: {x, y, w, h}, grid}` ;
+     *    take(key)               le panneau retiré de sa zone : `{at: {x, y, w, h, sized?}, grid}` —
+     *                            `sized`, une hauteur réglée à la main, qu'une pose rend à `at` ;
      *    solo(id, at, grid)      une brique posée seule à `at` ;
      *    nest(tree, at, grid)    une composition posée en un panneau à `at` ;
      *    tabs(group, at, grid)   un groupe d'onglets (`{ids, active}`, chacun une brique seule ou la
@@ -1679,10 +1765,17 @@
      *                            grille) — facultatif ;
      *    widthIn(w, from, to)    la largeur `w` d'un panneau de la zone `from`, dite dans la zone `to`
      *                            (une colonne de volet n'est pas une colonne de grille) — facultatif ;
+     *    rowsOf(ids)             la hauteur, en rangées, que la part de ces briques aurait SEULE : celle
+     *                            qu'elle montre, ou ce qu'elle demande, réduite à son titre —
+     *                            facultatif : sa part par les poids ;
+     *    spanOf(ids)             la place qu'elle OCCUPE, `{w, h}` en colonnes et en rangées (0, elle ne
+     *                            se montre pas) — sans lui, une part ne se retaille pas ;
+     *    grows(head)             le panneau de cette composition suit-il ses briques ? — facultatif ;
+     *    reshared(head)          la part de chacune a changé, rien d'autre ;
      *    restacked()             les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
      *  pareil dans les deux, `placing.settle` fait suivre l'onglet.
-     *  Rend `{groupOf, treeOf, can, nest, join, move, detach, dissolveAll}`. */
+     *  Rend `{groupOf, treeOf, can, nest, join, move, detach, resize, dissolveAll}`. */
     function nests(host) {
         var layout = host.layout, panels = placing(host), treeOf = panels.treeOf;
         function nestHead(id) { return groupOf(layout.nests, id); }
@@ -1735,6 +1828,12 @@
                 var was = aimedContent(own, target), a = treeOf(was), b = treeOf(other);
                 var free = roomBeside(own, other, side, at);
                 var ta = host.take(own), tb = host.take(other);
+                // Une hauteur réglée À LA MAIN tient dans la composition comme dehors (2026-12-23) :
+                // celle d'une brique seule devient la sienne parmi ses sœurs (`h`) ; celle d'un panneau
+                // déjà composé, ou d'un groupe d'onglets, reste au panneau.
+                var held = !!ta.at.sized && (a.brick === undefined || !!layout.tabs[own]);
+                if (ta.at.sized && !held) a = { brick: a.brick, h: ta.at.h };
+                if (tb.at.sized) { b = withSize(b, 1); b.h = tb.at.h; }
                 delete layout.nests[other];
                 layout.docked = Docks.without(layout.docked, other);
                 // La brique visée EST le panneau (une brique seule), ou n'y est pas : tout le
@@ -1773,7 +1872,8 @@
                 }
                 var tree = placed || nestPut(a, whole ? null : target, b, side, weights);
                 var h = whole && rows ? Math.min(ta.at.h + tb.at.h, host.maxRows) : Math.max(ta.at.h, rows ? 1 : tb.at.h);
-                panels.settle(own, was, tree, { x: x, y: where.y, w: w, h: Math.min(h, host.maxRows) }, ta.grid, true);
+                panels.settle(own, was, tree, { x: x, y: where.y, w: w, h: Math.min(h, host.maxRows), sized: held },
+                              ta.grid, true);
             });
         }
         /** Le panneau `other` sous tout le panneau `own` (le menu « Imbriquer dans… »). */
@@ -1785,18 +1885,76 @@
                 panels.settle(key, was, nestMove(treeOf(was), id, delta), t.at, t.grid);
             });
         }
-        /** Sort une brique de sa composition : elle reprend sa part de la hauteur, juste sous le
-         *  panneau ; ce qui reste garde sa place (toute sa hauteur si elle était à côté). */
+        /** Sort une part de sa composition — la brique `id`, ou, une LISTE, la SOUS-COMPOSITION que ces
+         *  briques forment, d'un bloc (décision de Fabien du 2026-12-23) : elle garde la hauteur qu'elle
+         *  y montre, juste sous le panneau ; ce qui reste garde sa place (toute sa hauteur si elle était
+         *  à côté). Une hauteur réglée à la main — la sienne, celle du panneau — le reste. */
         function detach(id) {
+            var ids = [].concat(id), was = nestHead(ids[0]), path = was && nestPathOf(treeOf(was), ids);
+            if (!path || !path.length) return;               // pas une part : rien à sortir
             restack(function () {
-                var was = nestHead(id), key = panelOf(layout, id), tree = treeOf(was), share = nestShare(tree, id);
-                var rest = nestRoot(tree, function (b) { return b !== id; });
-                var t = host.take(key);
-                var goneH = Math.max(1, Math.round(t.at.h * share.h));
-                var restH = share.h < 1 ? Math.max(1, t.at.h - goneH) : t.at.h;
-                panels.settle(key, was, rest, { x: t.at.x, y: t.at.y, w: t.at.w, h: restH }, t.grid);
-                host.solo(id, { x: t.at.x, y: t.at.y + restH, w: t.at.w, h: goneH }, t.grid);
+                var key = panelOf(layout, ids[0]), tree = treeOf(was), share = nestShare(tree, ids);
+                var part = nestPartAt(tree, path), own = nestRoot(part), head = nestIds(own)[0];
+                var rest = nestRoot(tree, function (b) { return ids.indexOf(b) < 0; });
+                var alone = host.rowsOf ? host.rowsOf(ids) : 0, spent = host.spanOf ? host.spanOf(ids).h : 0;
+                var t = host.take(key), mine = Math.max(1, Math.round(t.at.h * share.h));
+                var goneH = part.h || alone || mine;
+                // Ce qui reste perd ce qu'elle OCCUPAIT, pas ce qu'elle demande : réduite à son titre dans
+                // un panneau épinglé, elle emportait la hauteur des autres.
+                // Et rien, si des sœurs à côté d'elle, ou d'une de ses mères, tiennent cette hauteur.
+                var frees = path.length === 1 && !!tree.rows;
+                var restH = frees ? Math.max(1, t.at.h - (spent || mine)) : t.at.h;
+                var kept = rest.brick !== undefined && !layout.tabs[key] ? rest.h : 0;
+                panels.settle(key, was, rest, { x: t.at.x, y: t.at.y, w: t.at.w, h: kept || restH,
+                                                sized: !!(t.at.sized || kept) }, t.grid);
+                if (own.brick === undefined) layout.nests[head] = own;
+                panels.put([head], head, { x: t.at.x, y: t.at.y + (kept || restH), w: t.at.w, h: goneH,
+                                           sized: !!(t.at.sized || part.h) }, t.grid);
             });
+        }
+        /** RETAILLER une part — la brique `id`, ou la sous-composition des briques d'une LISTE — dans sa
+         *  composition (décision de Fabien du 2026-12-23 : « ce qu'on peut faire sur des briques UI hors
+         *  composition, on peut aussi le faire dans une composition »). L'une sous l'autre, `h` rangées
+         *  réglées à la main, comme un panneau : les autres gardent la leur et le panneau suit, ou, s'il a
+         *  sa propre hauteur, se partagent le reste, au moins leur titre ; `h: 'content'` lui rend celle de son
+         *  contenu. Côte à côte, `w` colonnes par son bord `edge` (`e`, `w` ; par défaut celui qu'elle
+         *  partage avec la suivante) : la sœur qui le touche suit, une composition n'a pas de vide. Faux si
+         *  rien ne change. */
+        function resize(id, how) {
+            var ids = [].concat(id), head = nestHead(ids[0]), tree = head && treeOf(head);
+            var path = tree && nestPathOf(tree, ids);
+            if (!panels.open() || !path || !path.length || !host.spanOf) return false;
+            var mother = nestPartAt(tree, path.slice(0, -1)), kids = mother[nestDir(mother)];
+            var index = path[path.length - 1], next = null, held = kids[index].h || 0;
+            var span = function (kid) { return host.spanOf(nestIds(kid)); };
+            var beside = function (step) {
+                for (var i = index + step; i >= 0 && i < kids.length; i += step) if (span(kids[i]).w > 0) return i;
+                return -1;
+            };
+            if (how.h === 'content') {
+                if (held) next = nestHeld(tree, path, 0);
+            } else if (mother.rows && how.h > 0) {
+                var least = Math.ceil(LEGACY_ROW_HEIGHT / ROW_HEIGHT), most = host.maxRows;
+                if (host.grows && !host.grows(head)) {
+                    var others = kids.filter(function (kid, i) { return i !== index && span(kid).h > 0; });
+                    most = Math.min(most, others.reduce(function (sum, kid) { return sum + span(kid).h - least; },
+                                                        span(kids[index]).h));
+                }
+                var h = Math.max(least, Math.min(most, Math.round(how.h)));
+                if (h !== held) next = nestHeld(tree, path, h);
+            } else if (mother.columns && how.w > 0) {
+                var other = how.edge === 'w' ? beside(-1) : how.edge === 'e' ? beside(1)
+                    : beside(1) >= 0 ? beside(1) : beside(-1);
+                var a = span(kids[index]).w, both = other < 0 ? 0 : a + span(kids[other]).w;
+                if (a > 0 && both > 0) {
+                    var narrowest = Math.min(1, both / 2);
+                    next = nestSplit(tree, path, other, Math.max(narrowest, Math.min(both - narrowest, how.w)) / both);
+                }
+            }
+            if (!next) return false;
+            layout.nests[head] = next;
+            host.reshared(head);
+            return true;
         }
         /** Défait toutes les compositions, chaque brique à sa part de la hauteur, dans l'ordre de
          *  lecture (« Disposition par défaut »). Les groupes d'onglets se défont AVANT (`superposing
@@ -1813,7 +1971,7 @@
             layout.nests = {};
         }
         return { groupOf: nestHead, treeOf: treeOf, can: can, nest: nest, join: join, move: move, detach: detach,
-                 dissolveAll: dissolveAll };
+                 resize: resize, dissolveAll: dissolveAll };
     }
 
     // ── Septième marche : SUPERPOSER en onglets (2026-12-21, marche 3 de `WAMA_VOLETS §3-ter`) ──
@@ -1858,7 +2016,7 @@
                 delete layout.tabs[target]; delete layout.tabs[moving];
                 layout.docked = Docks.renamed(Docks.without(layout.docked, moving), target, ids[0]);
                 var where = at && at.grid === tt.grid ? at : tt.at;
-                panels.put(ids, front, { x: where.x, y: where.y, w: tt.at.w, h: tt.at.h }, tt.grid);
+                panels.put(ids, front, { x: where.x, y: where.y, w: tt.at.w, h: tt.at.h, sized: tt.at.sized }, tt.grid);
             });
             return true;
         }
@@ -1896,7 +2054,7 @@
                 delete layout.tabs[key];
                 layout.docked = Docks.renamed(layout.docked, key, rest[0]);
                 panels.put(rest, group.active === tab ? rest[0] : group.active, t.at, t.grid);
-                panels.put([tab], tab, { x: t.at.x, y: t.at.y + t.at.h, w: t.at.w, h: t.at.h }, t.grid);
+                panels.put([tab], tab, { x: t.at.x, y: t.at.y + t.at.h, w: t.at.w, h: t.at.h, sized: t.at.sized }, t.grid);
             });
             return true;
         }
@@ -2108,13 +2266,19 @@
      *                                      épinglée, elle revient dans la page, à cette case ;
      *    resize(id, {w?, h?, edge?, alone?})   retailler (2026-12-22) : en largeur, par son bord `edge`
      *                                      ('e', ou 'w'), les voisines jointes suivent, sauf `alone`
-     *                                      (Maj) ; épinglée, sa ligne — les poignées ;
+     *                                      (Maj) ; épinglée, sa ligne — les poignées ; `h: 'content'`
+     *                                      (2026-12-23) lui rend la hauteur de son contenu — le
+     *                                      double-clic sur sa poignée ;
+     *    resizePart(id, {w?, h?, edge?})   retailler une PART dans sa brique composée (2026-12-23), la
+     *                                      frontière de deux sœurs : `w` colonnes, `h` rangées ou
+     *                                      `'content'` ; `id`, une LISTE : une sous-composition ;
      *    insert(id, left, right)           insérer entre deux panneaux joints (2026-12-22) ;
      *    nest(id, into, side?) / unnest(id) imbriquer (du côté `side` de la brique `into`, dessous
      *                                      sinon — dans un groupe d'onglets, en l'onglet de `into`) ;
      *                                      `into`, une LISTE de briques : la brique MÈRE qu'elles
      *                                      forment, le panneau entier comme un de ses niveaux ;
      *                                      sortir d'UN niveau : de sa composition, sinon de ses onglets ;
+     *                                      une LISTE : la sous-composition de ces briques, d'un bloc ;
      *    shift(id, delta)                  la ranger parmi ses sœurs (-1 : avant, 1 : après) ;
      *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) ;
      *    showTab(id)                       l'onglet qui porte `id` au premier plan ;
@@ -2130,7 +2294,7 @@
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
                     'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab',
-                    'resize', 'insert', 'shift', 'reorderTab'];
+                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -2142,8 +2306,8 @@
      *  reçoit —, désimbriquer, épingler, ouvrir dans une autre fenêtre demandent `movable`. */
     var GATES = { remove: 'removable', move: 'movable', nest: 'movable', unnest: 'movable',
                   pin: 'movable', openWindow: 'movable', superpose: 'movable',
-                  leaveTab: 'movable', resize: 'movable', insert: 'movable', shift: 'movable',
-                  reorderTab: 'movable' };
+                  leaveTab: 'movable', resize: 'movable', resizePart: 'movable', insert: 'movable',
+                  shift: 'movable', reorderTab: 'movable' };
     /** La brique d'emplacement `slot` permet-elle `gesture` ? Un moteur le lit pour montrer ou
      *  non la croix, la poignée, l'épingle ; `adopt` le fait respecter aux gestes nommés. */
     function allows(slot, gesture) {
@@ -2213,6 +2377,132 @@
         return slot.h > 0 ? slot.h : 0;
     }
 
+    // ── La HAUTEUR dans une brique COMPOSÉE (4.2b, `WAMA_VOLETS §3-ter` ; règle acceptée par Fabien le
+    // 2026-12-21, précisée le 22, écrite le 23). Dans une composition, chaque brique DEMANDE la hauteur
+    // qu'elle aurait seule (`askOf`). L'une sous l'autre, les demandes s'additionnent ; côte à côte, la
+    // plus grande l'emporte, sans dépasser la hauteur de la fenêtre : au-delà, seule la brique au long
+    // contenu défile en elle-même, la courte reste entière. Quand la place manque (un panneau réglé à
+    // la main, une ligne épinglée), les courtes gardent leur contenu d'abord, les longues se partagent
+    // le reste (`pour`) — la mère ne fait jamais défiler le contenu d'une fille hors de vue.
+    //
+    // `view`, ce que le moteur mesure, le même objet pour toutes :
+    //    look(id)    `{height, ask, head}` : la nature de la brique, ce qu'elle demande et la hauteur de
+    //                son titre, en px ; null, elle ne montre rien ; `ask` null, elle ne demande rien
+    //                (réduite dans la largeur) ;
+    //    px(rows)    la hauteur en px de `rows` rangées ;
+    //    limit       la hauteur de la fenêtre, en px.
+    function viewed(view) {
+        view = view || {};
+        return { look: view.look || function () { return { height: 'fill', ask: null }; },
+                 px: view.px || function (rows) { return rows * ROW_HEIGHT; },
+                 limit: view.limit > 0 ? view.limit : Infinity };
+    }
+    /** Ce que demande, en px, la brique d'emplacement `slot` posée dans `zone`, dont le contenu mesure
+     *  `natural` px avec son titre — la hauteur qu'elle aurait SEULE (`follows`, `fitLimit`,
+     *  `floorOf`) : au volet, son contenu, borné par sa nature ; au centre, la hauteur que la page lui
+     *  déclare (`declared`, en px) tient, plancher d'une `content` ; sans elle, son contenu. Pure. */
+    function askOf(slot, zone, natural, declared, viewport) {
+        if (zone === 'panel') return Math.min(natural, fitLimit(slot, zone, viewport));
+        if (heightOf(slot) === 'content' || (slot && slot.fit)) return Math.max(natural, declared || 0);
+        return declared || natural;
+    }
+    function isShownPart(part, view) {
+        return nestIds(part).some(function (id) { return !!view.look(id); });
+    }
+    function natureOf(part, view, chosen) {
+        var kinds = [];
+        (function walk(node) {
+            if (!isShownPart(node, view)) return;
+            if (chosen && node.h > 0) kinds.push('content');
+            else if (node.brick === undefined) node[nestDir(node)].forEach(walk);
+            else if (view.look(node.brick).ask !== null) kinds.push(view.look(node.brick).height);
+        })(part);
+        if (kinds.indexOf('fill') >= 0) return 'fill';
+        return kinds.indexOf('scroll') >= 0 ? 'scroll' : 'content';
+    }
+    /** La NATURE d'une composition, celle de ses briques : une `fill` et elle remplit sa place, toutes
+     *  `content` et elle est leur contenu, sinon elle défile (règle du 2026-12-21). Une part dont la
+     *  hauteur est choisie à la main ne remplit plus : elle demande cette hauteur. Pure. */
+    function nestNature(tree, view) { return natureOf(tree, viewed(view), true); }
+    /** La hauteur, en px, que demande la composition `tree` ; 0 si elle ne demande rien. Pure. */
+    function nestAsk(tree, view) {
+        view = viewed(view);
+        return (function ask(part) {
+            if (!isShownPart(part, view)) return 0;
+            if (part.h > 0) return view.px(part.h);
+            if (part.brick !== undefined) return view.look(part.brick).ask || 0;
+            // L'une sous l'autre : leur somme, et le filet qui les sépare.
+            if (part.rows) {
+                return part.rows.reduce(function (sum, kid, i) {
+                    return sum + (isShownPart(kid, view) ? ask(kid) + (i ? 1 : 0) : 0);
+                }, 0);
+            }
+            // Côte à côte : la plus haute, bornée à la fenêtre — sauf une hauteur choisie à la main.
+            return part.columns.reduce(function (most, kid) {
+                return Math.max(most, kid.h > 0 ? ask(kid) : Math.min(view.limit, ask(kid)));
+            }, 0);
+        })(tree);
+    }
+    /** Répartit `height` px entre des parts `[{ask, weight}]` : à chacune ce qu'elle demande, les plus
+     *  petites d'abord ; ce qui manque se partage entre celles qui demandent plus (`Infinity` : tout ce
+     *  qu'il y a), à leur poids. Rend `{px, left}` — `left`, ce que personne n'a demandé. Pure. */
+    function pour(parts, height) {
+        var px = parts.map(function () { return 0; }), left = Math.max(0, height);
+        var open = parts.map(function (_, i) { return i; });
+        while (open.length) {
+            var total = open.reduce(function (s, i) { return s + parts[i].weight; }, 0), level = left / total;
+            var full = open.filter(function (i) { return parts[i].ask <= level * parts[i].weight; });
+            if (!full.length) {
+                open.forEach(function (i) { px[i] = level * parts[i].weight; });
+                return { px: px, left: 0 };
+            }
+            full.forEach(function (i) { px[i] = parts[i].ask; left -= px[i]; });
+            open = open.filter(function (i) { return full.indexOf(i) < 0; });
+        }
+        return { px: px, left: Math.max(0, left) };
+    }
+    /** La hauteur, en px, de chaque part de `tree` haute de `height` : `{chemin: px}` (les chemins de
+     *  `fillNest`, « 0.1 » ; '' : elle-même). Des parts qui remplissent prennent, à leur poids, ce que
+     *  les autres laissent ; sans elles, une place en trop va à celles qui défilent, sinon à la
+     *  dernière. Pure. */
+    function sharesOf(tree, height, view) {
+        if (Array.isArray(tree)) tree = nestOfPile(tree);
+        view = viewed(view);
+        var out = {};
+        (function walk(part, path, mine) {
+            out[path.join('.')] = mine;
+            if (part.brick !== undefined) return;
+            var kids = part[nestDir(part)], shown = kids.map(function (kid) { return isShownPart(kid, view); });
+            var px = kids.map(function (_, i) { return shown[i] ? mine : 0; });
+            if (part.rows) {
+                var on = kids.map(function (_, i) { return i; }).filter(function (i) { return shown[i]; });
+                var room = mine - Math.max(0, on.length - 1);
+                // Une hauteur choisie à la main passe d'abord, tant que chaque autre garde son titre.
+                var chosen = on.filter(function (i) { return kids[i].h > 0; });
+                var rest = on.filter(function (i) { return chosen.indexOf(i) < 0; });
+                var first = pour(chosen.map(function (i) { return { ask: nestAsk(kids[i], view), weight: 1 }; }),
+                                 room - rest.length * LEGACY_ROW_HEIGHT);
+                chosen.forEach(function (i, n) { px[i] = first.px[n]; room -= px[i]; });
+                var asks = rest.map(function (i) {
+                    var free = natureOf(kids[i], view, true) === 'fill' || !nestAsk(kids[i], view);
+                    return { ask: free ? Infinity : nestAsk(kids[i], view), weight: free ? weightOf(kids[i]) : 1 };
+                });
+                // Les poids ne comptent qu'entre celles qui remplissent : à elles toutes, un poids moyen de 1.
+                var free = asks.filter(function (a) { return a.ask === Infinity; });
+                var mean = free.reduce(function (s, a) { return s + a.weight; }, 0) / (free.length || 1);
+                free.forEach(function (a) { a.weight /= mean; });
+                var got = pour(asks, room);
+                rest.forEach(function (i, n) { px[i] = got.px[n]; });
+                var mayTake = rest.length ? rest : on;
+                var takers = mayTake.filter(function (i) { return natureOf(kids[i], view, false) !== 'content'; });
+                if (!takers.length) takers = mayTake.slice(-1);
+                takers.forEach(function (i) { px[i] += got.left / takers.length; });
+            }
+            kids.forEach(function (kid, i) { walk(kid, path.concat(i), px[i]); });
+        })(tree, [], height);
+        return out;
+    }
+
     // ── RÉDUIRE en bande (B17, marche 2 de l'ordre du 2026-12-19 ; Fabien, 2026-12-13 : « comme
     // dans Ableton Live, une brique UI trop réduite devient une sorte d'onglet qui porte juste son
     // titre » — il y tient). Sous sa taille MINIMALE, une brique ne montre plus que sa barre de
@@ -2226,20 +2516,31 @@
      *  par quatre — c'est une taille de LECTURE, pas une unité de la grille. */
     var MIN_SIZE = 69;
     /** La brique, haute de `height` px, se RÉDUIT-ELLE en bande ? Jamais celle qui suit son contenu
-     *  (`follows`) : sa hauteur EST son contenu (la barre d'une file tient sur une ligne). Pure. */
-    function reduces(height, follows) {
-        return !follows && height > 0 && height < MIN_SIZE;
+     *  (`follows`) : sa hauteur EST son contenu (la barre d'une file tient sur une ligne). `head`, la
+     *  hauteur de son titre : quand ses outils le font passer sur plusieurs lignes, le minimum grandit
+     *  d'autant — à 74 px, un titre de 73 laissait 1 px de corps (mesuré, 2026-12-23). Pure. */
+    function reduces(height, follows, head) {
+        return !follows && height > 0 && height < Math.max(MIN_SIZE, (head || 0) + MIN_SIZE - LEGACY_ROW_HEIGHT);
     }
     /** Les briques RÉDUITES d'une brique composée haute de `height` px (`tree`, une composition ;
-     *  une ancienne pile `[{id, h}]` se lit en `rows`) — d'après la part de la hauteur que chacune
-     *  RECEVRAIT (`nestShare`), pas sa taille du moment, que la réduction change (la bande rend sa
-     *  place aux autres). `follows(id)` : la brique suit-elle son contenu ? Rend la liste des ids
-     *  réduits, dans l'ordre de lecture. Pure. */
-    function bandsOf(tree, height, follows) {
+     *  une ancienne pile `[{id, h}]` se lit en `rows`) — d'après la hauteur que chacune RECEVRAIT
+     *  (`sharesOf`), pas sa taille du moment, que la réduction change (la bande rend sa place aux
+     *  autres). Jamais celle qui reçoit tout ce qu'elle demande : sa hauteur EST son contenu. `view` :
+     *  ce que le moteur mesure (`look`) ; sans lui, chacune à son poids. Rend la liste des ids réduits,
+     *  dans l'ordre de lecture. Pure. */
+    function bandsOf(tree, height, view) {
         if (Array.isArray(tree)) tree = nestOfPile(tree);
-        return nestIds(tree).filter(function (id) {
-            return reduces(height * nestShare(tree, id).h, follows ? follows(id) : false);
-        });
+        view = viewed(view);
+        var shares = sharesOf(tree, height, view), out = [];
+        (function walk(part, path) {
+            if (part.brick === undefined) {
+                part[nestDir(part)].forEach(function (kid, i) { walk(kid, path.concat(i)); });
+                return;
+            }
+            var is = view.look(part.brick), px = shares[path.join('.')];
+            if (is && reduces(px, is.ask !== null && is.ask <= px + 1, is.head)) out.push(part.brick);
+        })(tree, []);
+        return out;
     }
     /** Les SOUS-COMPOSITIONS de `tree` dont toutes les briques sont réduites (`reduced`, la liste
      *  des ids réduits) : leurs chemins (`data-nest-path`, indices joints par « . »), jamais la
@@ -2405,7 +2706,7 @@
             if (typeof gesture !== 'function') return;
             layout[name] = function (id, other) {
                 var rows = typeof layout.bricks === 'function' ? layout.bricks() || [] : [];
-                var ids = name === 'nest' || name === 'superpose' ? [id].concat(other) : [id];
+                var ids = [].concat(id, name === 'nest' || name === 'superpose' ? other : []);
                 var refused = ids.some(function (one) {
                     return rows.some(function (row) { return row.id === one && !allows(row, name); });
                 });
@@ -2433,7 +2734,9 @@
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt,
-        nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace, nestOfPile: nestOfPile, nestShape: nestShape,
+        nestPathOf: nestPathOf, nestPartAt: nestPartAt, nestBlocks: nestBlocks, nestHeld: nestHeld, nestSplit: nestSplit,
+        nestMove: nestMove, nestShare: nestShare, nestPlace: nestPlace,
+        askOf: askOf, nestNature: nestNature, nestAsk: nestAsk, sharesOf: sharesOf, shareNest: shareNest, nestOfPile: nestOfPile, nestShape: nestShape,
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,

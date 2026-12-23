@@ -2937,6 +2937,13 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **Ce qui ne change pas encore** : au centre d'une SURFACE, une brique garde sa hauteur
     déclarée quelle que soit sa nature. Faire suivre la nature au centre (`fill` qui remplit,
     deux seuils, molette jamais capturée) est la suite de B17, à mesurer avant.
+  - ✅ **« Paramètres de l'assistant » défile toujours en elle-même** (Fabien, 2026-12-23) : la règle
+    tient sur l'accueil (compte de test : 1 610 px, rien de masqué) ; la brique de son compte porte
+    une hauteur RÉGLÉE À LA MAIN, gardée la veille de cette livraison (`sized`), et une hauteur choisie
+    l'emporte sur la nature. Il manquait le geste qui la rend : un **double-clic sur la poignée** du
+    panneau, disposition modifiable (`releaseHeight` ; `resize(id, {h: 'content'})`). Mesuré sur
+    l'accueil : réglée à 230 px, 1 376 px masqués ; après le double-clic, 1 610 px, rien de masqué. La
+    disposition gardée du compte n'a pas été touchée.
   - **Mesuré** :
     - sur `/transcriber/` et `/` (compte de test), plus aucun corps de brique du volet ne
       défile, ouvert ou figé ; seul le fil de l'assistant garde son propre défilement, comme
@@ -3061,7 +3068,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     contenu (la barre d'une file tient sur une rangée). Dans une pile, chaque brique est jugée sur
     la part que son poids RECEVRAIT, jamais sur sa taille du moment, que la réduction change.
   - **Réduite**, une brique ne montre que sa barre de titre, figée comme modifiable (sans elle,
-    plus rien ne la nommerait) ; dans une pile elle rend sa place aux autres ; agrandie, elle se
+    plus rien ne la nommerait) — sans ses outils PROPRES depuis le 2026-12-23 : sur un titre étroit
+    ils passaient sur plusieurs lignes et poussaient la brique voisine ; restent le nom, les outils
+    de disposition et l'épingle ; dans une pile elle rend sa place aux autres ; agrandie, elle se
     rouvre. Rien de plus ne se garde : la réduction se LIT de la taille, que la disposition garde
     déjà. La liste de la disposition le dit (`bricks()`, `reduced`).
   - **Le moteur gridstack** suit la taille de chaque panneau (`ResizeObserver`, `syncBands`) et
@@ -3592,9 +3601,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     titre (mesuré au navigateur : 84 px → 32 px). La garde permanente « aucune brique écrasée » du
     scénario, antérieure aux bandes, l'admet quand une autre brique du panneau garde son corps.
   - **Restes de la marche 4** :
-    - ⏳ **4.2b** la NATURE d'une brique composée (règle acceptée, bloc « Une seule brique imbriquée »
-      ci-dessus : toutes `content` → la somme ; une `fill` → elle remplit ; sinon `scroll`) — pas
-      écrite : une brique dans une composition ne suit pas son contenu (`followsContent` rend faux) ;
+    - ✅ **4.2b** la NATURE d'une brique composée — livrée le 2026-12-23, bloc « La hauteur par
+      nature DANS une composition » plus bas ;
     - ⏳ la composée par DÉCLARATION (`UIBrick.contains` : `item_preview`, `media_viewer`) reste à part
       — une seule brique composée est la cible, la forme gardée est prête à la recevoir ;
     - ⏳ **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES ;
@@ -3698,6 +3706,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       | tirer un bord ou un coin ; la ligne d'un panneau épinglé | `resize` (neuf ; `alone` = Maj) |
       | lâcher sur une frontière jointe | `insert` (neuf) |
       | lâcher sur un bord intérieur ou au centre d'une brique ; dans la bande de sa mère | `nest` (une LISTE de briques vise la mère — neuf) |
+      | tirer la frontière de deux sœurs ; double-clic dessus, ou sur la poignée d'un panneau | `resizePart`, `resize` (`h: 'content'` — neufs, 2026-12-23) |
+      | tirer une sous-composition par la poignée de son premier titre | `unnest` (une LISTE de briques — neuf, 2026-12-23), puis le geste de la pose |
       | flèches d'un titre | `shift` (neuf) |
       | « Détacher », tirer une brique fille par son titre | `unnest`, puis le geste de la pose |
       | lâcher sur un titre ou un onglet ; ouvrir un onglet ; l'en sortir ; le replacer | `superpose`, `showTab`, `leaveTab`, `reorderTab` (neuf) |
@@ -3729,15 +3739,40 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       Prouvé : `tests_surfaces` (`SurfaceLayoutTest`, `LayoutInterfaceTest`) ; au navigateur,
       `common.surface_stack` **54/54** et `common.surface_palette` **24/24** ; contre-épreuves,
       sept en processus et treize dans la page, toutes rouges.
-      ⏳ **Consigné, à décider par Fabien** : retailler deux SŒURS d'une composition par leur
-      frontière (les poids ne changent aujourd'hui que par les gestes d'imbrication) ; tirer d'un bloc
-      une sous-composition INTÉRIEURE (seul le panneau entier, ou une brique, se tirent) ; un chemin
-      au CLAVIER pour superposer, insérer et replacer un onglet (les menus des titres couvrent
-      épingler, imbriquer, ranger, détacher). ⏳ Non vérifié à l'écran : le titre d'un groupe d'onglets
+      ✅ **Décidé par Fabien le 2026-12-23** (« ce qu'on peut faire sur des briques UI hors
+      composition, on peut aussi le faire dans une composition ») et livré le jour même : retailler deux
+      SŒURS par leur frontière, tirer d'un bloc une sous-composition INTÉRIEURE (bloc suivant).
+      ⏳ Un chemin au CLAVIER pour superposer, insérer et replacer un onglet : proposition demandée par
+      Fabien, écrite plus bas, décision attendue. ⏳ Non vérifié à l'écran : le titre d'un groupe d'onglets
       réduit à une bande verticale (`is-narrow`).
+    - ✅ **La hauteur par nature DANS une composition (4.2b), et les mêmes gestes dedans que dehors**
+      — livré le 2026-12-23 :
+      - **la règle** (`natureOf`, `nestNature`, `nestAsk`, `sharesOf` de `wama-layout.js`, pures) : une
+        composition toute `content` prend la hauteur de ses briques ; bornée, elle sert d'abord les
+        contenus courts, entiers, et seul le contenu long défile, EN LUI-MÊME ; côte à côte, la rangée
+        a la hauteur du plus long. La mère ne défile jamais. Le minimum d'une brique tient compte de la
+        hauteur réelle de son titre (`reduces(…, head)`) ;
+      - **la frontière de deux sœurs se tire** (`dragBorders`, `resizePart`) : l'une sous l'autre, la
+        brique du dessus prend la hauteur tirée, gardée par compte (`h` d'une part, en rangées,
+        `_clean_nest_node`) ; côte à côte, elles se partagent la largeur, le panneau garde la sienne ;
+        un double-clic rend aux deux la hauteur de leur contenu ;
+      - **une sous-composition se tire d'un bloc** par la poignée du titre de sa première brique
+        (`.wama-nest-block`, `nestSplit`) : elle garde sa disposition intérieure ; un simple clic la
+        détache. Une liste de briques qui ne forme pas une part est refusée ;
+      - figée, ni poignée ni frontière.
+      Prouvé : `LayoutInterfaceTest` et `SurfaceLayoutTest` ; au navigateur `common.surface_stack`
+      **63/63** (neuf gestes neufs), `surface_palette` 24/24, `surface_layout` 10/10, `panel_fit` 8/8,
+      `panel_layout` 25/25, `centre_layout` 53/53, `brick_keys` 7/7 ; contre-épreuves toutes rouges, six
+      en processus et six dans la page. ⚠ `panel_fit` a rougi UNE fois sur `reader.text` (hauteurs
+      instables), verte aux deux passages suivants, même code : cause non établie.
+    - ⏳ **Proposition pour le CLAVIER** (demandée par Fabien le 2026-12-23, pas écrite) — aucun
+      raccourci de page de plus : chaque titre, disposition modifiable, reçoit un bouton « Placer… »
+      atteint par Tab. Entrée le prend ; tant qu'il est pris, une COUCHE du clavier commun
+      (`layer`, comme les menus) donne : flèches = passer d'une cible à la suivante (les mêmes que la
+      souris : à gauche, à droite, au-dessus, en dessous, dedans, sur le titre, entre deux), la
+      pastille les nomme ; Entrée = poser ; Échap = annuler. Un onglet se prend de même. Les touches
+      déjà réglées ne changent pas, puisque la couche ne vit que le temps du geste.
     - ⏳ **Décidé par Fabien le 2026-12-22, à faire** :
-      - **le défilement côte à côte** (question de Fabien) : la brique au long contenu défile en
-        elle-même, la courte reste visible — la règle de NATURE (4.2b) ;
       - les noms d'avant (`stacking`, `restacked`, `openStackMenu`, `.wama-brick-stack-shell`,
         `check_surface_stack`) : une passe `/renommage-api` (accord de Fabien) ; les outils de
         l'assistant pour les gestes (accord) ;

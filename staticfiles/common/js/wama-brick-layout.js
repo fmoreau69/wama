@@ -106,6 +106,8 @@
         var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;
         /** Le titre d'une brique FILLE d'une composition (pas la tête) : il la sort (`dragMembers`). */
         var MEMBER_HEAD = '.wama-brick-head.is-member';
+        /** La poignée d'une SOUS-COMPOSITION, dans le titre de sa première brique : elle la tire d'un bloc. */
+        var BLOCK_GRIP = '.wama-nest-block';
         /** Les rangées qu'il faut pour `px` (au moins une). */
         function rowsFor(px) { return Math.max(1, Math.ceil(px / CELL_HEIGHT)); }
         // Le plafond de lignes et les bords d'épinglage sont ceux que le serveur applique
@@ -237,7 +239,8 @@
         // celle qu'elle déclare : une brique se glisse d'une zone à l'autre. `refit` la retaille au
         // montage, quand son contenu change, quand elle change de zone et quand la disposition se
         // fige ; une brique déclarée `fit` se déplace et se règle en largeur, pas en hauteur
-        // (`gs-resize-handles`). Seule dans son panneau : une brique composée partage sa hauteur.
+        // (`gs-resize-handles`). Dans une brique composée, elle demande la hauteur qu'elle aurait seule
+        // (`refitNest`, plus bas).
         //
         // 2026-11-18 (Fabien : « seules les briques UI succinctes doivent s'auto-ajuster dans le
         // volet droit. Si une brique contient énormément de texte ou d'infos, la brique doit se
@@ -286,7 +289,11 @@
          *  emplacement que la page déclare au centre, et qui y est) ou `''`. */
         function chosenHeight(rec, zone) {
             if (handSized(panelOf(rec.slot.id))) return 'hand';
-            return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid' ? 'page' : '';
+            return declaredHere(rec, zone) ? 'page' : '';
+        }
+        /** La page déclare-t-elle la brique `rec` dans la zone `zone` du centre ? */
+        function declaredHere(rec, zone) {
+            return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid';
         }
         function sized(key, at) {
             var rec = frames[key];
@@ -329,6 +336,8 @@
         /** Recalée sur son contenu — après un changement de contenu, de zone, ou de son titre
          *  (figé, il se masque). Le calcul de gridstack : rangées = (contenu + habillage) / rangée. */
         function refit(rec) {
+            var head = rec && nestHead(rec.slot.id);
+            if (head) { refitNest(head); return; }
             var node = rec && shownNode(rec);
             if (!node || !node.grid || rec.section.hidden || !followsContent(rec)) return;
             var cell = node.grid.getCellHeight(true);
@@ -341,11 +350,113 @@
             // d'une disposition (`maxRows`, celle que le serveur valide).
             var zone = node.grid === panel ? 'panel' : node.grid === grid ? 'grid' : '';
             rows = Math.min(Math.max(rows, Layout.floorOf(rec.slot, zone, chosenHeight(rec, zone))), MAX_ROWS);
+            setRows(node, rows);
+        }
+        /** Le panneau `node` prend `rows` rangées. Ce n'est pas un geste : la hauteur suit le contenu,
+         *  rien ne se garde pour autant. */
+        function setRows(node, rows) {
             if (rows === node.h) return;
-            // Ce n'est pas un geste : la hauteur suit le contenu, rien ne se garde pour autant.
             var was = resetting;
             resetting = true;
             try { node.grid.update(node.el, { h: rows }); } finally { resetting = was; }
+        }
+
+        // ── La hauteur d'une brique COMPOSÉE (4.2b, 2026-12-23) : la règle est celle de l'interface
+        // (`WamaLayout.nestNature`, `nestAsk`, `sharesOf`). Ce moteur mesure ce que chaque brique
+        // demande, taille le panneau quand il suit ses briques, et pose la part de chacune (`syncBands`).
+        /** L'élément où `fillNest` a posé la composition de tête `head` : tout le panneau, ou son onglet. */
+        function nestEl(head) {
+            var shell = shells[panelOf(head)];
+            return shell && (shell.querySelector('[data-tab-content="' + head + '"]')
+                             || shell.querySelector('.grid-stack-item-content'));
+        }
+        /** Ce que la brique `rec` demande dans sa composition, en px : la hauteur qu'elle aurait seule.
+         *  Son corps masqué (réduite en bande), la dernière mesurée — sans quoi elle ne demanderait plus
+         *  que son titre, et ne se rouvrirait jamais. */
+        function measured(rec, zone, chrome) {
+            if (rec.body.offsetParent) {
+                rec.natural = Math.round(rec.head.getBoundingClientRect().height + contentHeight(rec.body)
+                                         + rec.body.offsetHeight - rec.body.clientHeight);
+            }
+            var declared = declaredHere(rec, zone) && !rec.slot.fit && rec.slot.h > 0
+                ? rec.slot.h * CELL_HEIGHT - chrome : 0;
+            if (rec.natural === undefined) return declared || null;
+            return Layout.askOf(rec.slot, zone, rec.natural, declared, global.innerHeight);
+        }
+        /** La hauteur du titre de la brique `rec` OUVERTE : réduite, il ne porte plus ses outils à elle, et
+         *  juger de sa hauteur d'alors la rouvrirait aussitôt. */
+        function openHead(rec) {
+            var closed = rec.section.classList.contains('is-reduced');
+            if (closed) rec.section.classList.remove('is-reduced');
+            var height = rec.head.offsetHeight;
+            if (closed) rec.section.classList.add('is-reduced');
+            return height;
+        }
+        /** Ce que l'interface lit de la composition de tête `head` (`view` de `WamaLayout.nestAsk`). */
+        function nestView(head) {
+            var shell = shells[panelOf(head)], node = shell && shell.gridstackNode, asks = {};
+            var zone = node && node.grid === panel ? 'panel' : 'grid';
+            // Ce qu'un panneau de la grille prend autour de son contenu : `n` rangées en montrent d'autant moins.
+            var chrome = node && node.grid ? shell.clientHeight - shell.querySelector('.grid-stack-item-content').clientHeight : 0;
+            return {
+                look: function (id) {
+                    if (!isShown(id)) return null;
+                    if (!asks[id]) {
+                        var rec = frames[id], narrow = rec.section.classList.contains('is-narrow');
+                        asks[id] = { height: Layout.heightOf(rec.slot), ask: narrow ? null : measured(rec, zone, chrome),
+                                     head: narrow ? 0 : openHead(rec) };
+                    }
+                    return asks[id];
+                },
+                px: function (rows) { return rows * CELL_HEIGHT - chrome; },
+                limit: dockFrame.clientHeight || global.innerHeight,
+            };
+        }
+        /** Le panneau de la composition `head` suit-il ses briques ? La règle d'une brique seule, lue de
+         *  la nature de la composition. Pas dans une ligne épinglée, qui a sa hauteur. */
+        function nestFollows(head, view) {
+            var node = (shells[panelOf(head)] || {}).gridstackNode;
+            if (!node || (node.grid !== grid && node.grid !== panel) || !node.grid || frames[head].resizing) return false;
+            return Layout.follows({ height: Layout.nestNature(layout.nests[head], view) },
+                                  node.grid === panel ? 'panel' : 'grid', handSized(panelOf(head)) ? 'hand' : '');
+        }
+        function refitNest(head) {
+            queueBands();                                   // la part de chacune se relit, même tenu
+            if (shownOfPanel(panelOf(head)) !== head) return;
+            var view = nestView(head), el = nestEl(head);
+            if (!el || !el.clientHeight || !nestFollows(head, view)) return;
+            var node = shells[panelOf(head)].gridstackNode, ask = Layout.nestAsk(layout.nests[head], view);
+            if (!(ask > 0)) return;
+            var around = node.el.clientHeight - el.clientHeight;
+            setRows(node, Math.min(MAX_ROWS, Math.max(1, Math.ceil((ask + around) / node.grid.getCellHeight(true) - 0.01))));
+        }
+        /** L'élément de la PART que forment les briques `ids` d'une composition : la section d'une brique,
+         *  le conteneur d'une sous-composition. */
+        function partEl(ids) {
+            if (ids.length === 1) return frames[ids[0]].section;
+            var head = nestHead(ids[0]), path = Layout.nestPathOf(layout.nests[head], ids), all = nestEl(head);
+            return path && all ? (path.length ? all.querySelector('[data-nest-path="' + path.join('.') + '"]') : all) : null;
+        }
+        /** `px` de hauteur d'une part de la composition `head`, en rangées d'un panneau qui la montrerait. */
+        function rowsIn(head, px) {
+            var row = CELL_HEIGHT;
+            return px > 0 ? Math.min(MAX_ROWS, Math.max(1, Math.round((px + row - nestView(head).px(1)) / row))) : 0;
+        }
+        /** La hauteur, en rangées, que la part `ids` aurait SEULE : celle qu'elle montre ; réduite à ses
+         *  titres, celle qu'elle demande. */
+        function rowsOf(ids) {
+            ids = [].concat(ids);
+            var head = nestHead(ids[0]), tree = layout.nests[head], el = partEl(ids);
+            var closed = !el || !el.offsetHeight || el.classList.contains('is-reduced');
+            return rowsIn(head, closed ? Layout.nestAsk(Layout.nestPartAt(tree, Layout.nestPathOf(tree, ids)), nestView(head))
+                                       : el.offsetHeight);
+        }
+        /** La largeur d'une colonne de la grille, en px (celle qu'elle aurait, sur une page sans grille). */
+        function columnPx() { return grid ? grid.cellWidth() : global.innerWidth / COLUMNS; }
+        /** La place que la part `ids` OCCUPE, en colonnes et en rangées ; 0, elle ne se montre pas. */
+        function spanOf(ids) {
+            var el = partEl(ids);
+            return { w: el ? el.offsetWidth / columnPx() : 0, h: el ? rowsIn(nestHead(ids[0]), el.offsetHeight) : 0 };
         }
         /** Le plus de rangées que la brique `rec` prend dans le volet en suivant son contenu (au
          *  moins `LEAST` px) : la borne de sa nature, celle de l'interface (`WamaLayout.fitLimit`). */
@@ -412,7 +523,8 @@
             Object.keys(frames).forEach(function (id) {
                 var was = frames[id].section.classList.contains('is-narrow');
                 frames[id].section.classList.toggle('is-narrow', !!narrow[id]);
-                if (was && !narrow[id]) reopened.push(frames[id]);
+                // Imbriquée, elle ne demande plus sa hauteur une fois réduite : ses sœurs en décident.
+                if (was !== !!narrow[id] && (was || nestHead(id))) reopened.push(frames[id]);
             });
             var follows = function (id) { return !!frames[id] && followsContent(frames[id]); };
             containers().forEach(function (key) {
@@ -421,9 +533,15 @@
                 // barre d'onglets.
                 var bar = content && content.querySelector(':scope > .wama-brick-tabbar');
                 var height = content ? content.clientHeight - (bar ? bar.offsetHeight : 0) : 0;
-                var one = shownOfPanel(key), tree = layout.nests[one];
-                (tree ? Layout.bandsOf(tree, height, follows)
-                      : Layout.reduces(height, follows(one)) ? [one] : [])
+                var one = shownOfPanel(key), tree = layout.nests[one], view = tree ? nestView(one) : null;
+                if (tree && height > 0) {
+                    // Un panneau qui suit ses briques leur donne ce qu'elles demandent, même le temps que
+                    // la grille l'anime jusqu'à cette hauteur : aucune ne se réduit en chemin.
+                    if (nestFollows(one, view)) height = Math.max(height, Layout.nestAsk(tree, view));
+                    Layout.shareNest(nestEl(one), tree, Layout.sharesOf(tree, height, view));
+                }
+                (tree ? Layout.bandsOf(tree, height, view)
+                      : Layout.reduces(height, follows(one), openHead(frames[one])) ? [one] : [])
                     .forEach(function (id) { if (!narrow[id]) reduced[id] = true; });
             });
             Object.keys(frames).forEach(function (id) {
@@ -517,8 +635,10 @@
         }
         function titleOf(id) { return frames[id].head.querySelector('.wama-brick-title').textContent; }
         /** Le nom du contenu de tête `head` : ses briques, celles qu'il montre s'il y en a. */
-        function contentLabel(head) {
-            var ids = bricksIn(head), shown = ids.filter(isShown);
+        function contentLabel(head) { return namesOf(bricksIn(head)); }
+        /** Le nom des briques `ids` prises ensemble. */
+        function namesOf(ids) {
+            var shown = ids.filter(isShown);
             return (shown.length ? shown : ids).map(titleOf).join(' + ');
         }
         function labelOf(key) { return contentsOf(key).map(contentLabel).join(' | '); }
@@ -527,16 +647,18 @@
             return g === panel ? { x: 0, y: at.y, w: 1, h: at.h }
                                : { x: at.x, y: at.y, w: Math.min(at.w, COLUMNS), h: at.h };
         }
-        /** La section de la brique `id`, rendue à elle-même : ni poids, ni onglet caché. */
+        /** La section de la brique `id`, rendue à elle-même : ni poids, ni onglet caché, ni frontière. */
         function sectionOf(id) {
             var section = frames[id].section;
             section.style.removeProperty('--wama-nest-weight');
             section.classList.remove('is-tab-hidden');
             delete section.dataset.tabContent;
+            section.querySelectorAll(':scope > .wama-nest-grip').forEach(function (grip) { grip.remove(); });
             return section;
         }
         function putSolo(id, at, g) {
             var rec = frames[id];
+            if (at.sized) sizedByHand[id] = true;
             sectionOf(id);
             rec.el.querySelector('.grid-stack-item-content').appendChild(rec.section);
             rec.el.dataset.panel = id;
@@ -549,6 +671,7 @@
          *  ses sections, chacune à son poids, dans des conteneurs de leur sens, sans limite de niveaux. */
         function buildShell(tree, at, g) {
             var key = Layout.nestIds(tree)[0];
+            if (at.sized) sizedByHand[key] = true;
             var el = document.createElement('div');
             el.className = 'grid-stack-item wama-brick-stack-shell wama-brick-composed';
             el.dataset.panel = key;
@@ -571,6 +694,7 @@
          *  sur l'onglet, ou une COMPOSITION (2026-12-22), dont chaque brique garde le sien. */
         function buildTabs(group, at, g) {
             var key = group.ids[0];
+            if (at.sized) sizedByHand[key] = true;
             var el = document.createElement('div');
             el.className = 'grid-stack-item wama-brick-stack-shell wama-brick-tabs';
             el.dataset.panel = key;
@@ -630,15 +754,21 @@
             });
         }
         // La PART d'un panneau qu'on en tire, son panneau restant en place : `{id, as}` — un onglet
-        // entier (`'tab'`, `dragTabs`) ou une brique de sa composition (`'brick'`, `dragMembers`).
+        // entier (`'tab'`, `dragTabs`), une brique de sa composition (`'brick'`, `dragMembers`) ou une de
+        // ses sous-compositions (`'block'`, ses briques en `ids`).
         var pulled = null;
         function isPart(id) { return !!pulled && pulled.id === id; }
+        /** Les briques de ce qu'on glisse sous le nom `id` : ce qui n'est pas sa propre cible. */
+        function mineOf(id) {
+            return !isPart(id) ? [id] : pulled.as === 'tab' ? bricksIn(id) : pulled.ids || [id];
+        }
         /** D'où part la part qu'on tire — son onglet, son titre : relâchée là, elle y reste. */
         function homeOf(id) {
             if (!isPart(id)) return null;
             var shell = shells[panelOf(id)];
+            var one = mineOf(id).filter(isShown)[0];
             var el = pulled.as === 'tab' ? shell && shell.querySelector('.wama-brick-tab[data-tab="' + id + '"]')
-                                         : isShown(id) && frames[id].head;
+                                         : one && frames[one].head;
             return el ? el.getBoundingClientRect() : null;
         }
         /** Le glisser de la PALETTE (`pins.dragIn`). Une brique RETIRÉE garde sa part dans sa composition,
@@ -711,25 +841,29 @@
          *  brique mère la remonte d'un niveau, l'intérieur d'une sœur la descend, ailleurs elle va où
          *  irait un panneau. Le chemin de l'onglet (`dragTabs`), dont `bring` est ici `detach`. Le
          *  titre de la brique de TÊTE tire tout le panneau ; dans un groupe d'onglets, où la barre tire
-         *  le panneau et l'onglet sa composition, il n'est que le sien (`is-member`). */
+         *  le panneau et l'onglet sa composition, il n'est que le sien (`is-member`). Une
+         *  SOUS-COMPOSITION se tire d'un bloc par la poignée que porte le titre de sa première brique
+         *  (`BLOCK_GRIP`, décision de Fabien du 2026-12-23) : le même geste. */
         function dragMembers(zone) {
             if (!global.WamaGestures) return;
             global.WamaGestures.track(zone, {
                 touchAction: false, threshold: 6,
                 start: function (ev) {
+                    var block = !layout.frozen && ev.target.closest(BLOCK_GRIP);
+                    if (block) return { ids: JSON.parse(block.dataset.nestIds), drag: null };
                     if (layout.frozen || ev.target.closest('button, select, input, textarea, a')) return false;
                     var head = ev.target.closest(MEMBER_HEAD), section = head && head.closest('.wama-brick-section');
                     var id = section && section.dataset.slot;
                     if (!id || !frames[id] || !nestHead(id) || !lets(id, 'unnest')) return false;
-                    return { id: id, drag: null };
+                    return { ids: [id], drag: null };
                 },
                 move: function (ev, c) {
                     if (!c.drag) {
-                        var place = placeOf(keyOf(c.id)) || { w: FROM_PANEL_W, h: rowsFor(184) };
-                        var share = Layout.nestShare(layout.nests[nestHead(c.id)], c.id);
-                        pulled = { id: c.id, as: 'brick' };
-                        c.drag = pins.dragIn(c.id, titleOf(c.id), { w: Math.max(1, Math.round(place.w * share.w)),
-                                                                     h: Math.max(1, Math.round(place.h * share.h)), grid: place.grid });
+                        var id = c.ids[0], place = placeOf(keyOf(id)) || { w: FROM_PANEL_W, h: rowsFor(184) };
+                        var share = Layout.nestShare(layout.nests[nestHead(id)], c.ids);
+                        pulled = { id: id, as: c.ids.length > 1 ? 'block' : 'brick', ids: c.ids };
+                        c.drag = pins.dragIn(id, namesOf(c.ids), { w: Math.max(1, Math.round(place.w * share.w)),
+                                                                   h: rowsOf(c.ids) || 1, grid: place.grid });
                         if (!c.drag) { pulled = null; return; }
                     }
                     c.drag.move(ev.clientX, ev.clientY);
@@ -738,13 +872,69 @@
                     pulled = null;
                     if (!c.drag) return;
                     if (how.cancelled) { c.drag.cancel(); return; }
-                    c.drag.end(function () { stacking.detach(c.id); return true; });
+                    // Relâchée sur sa poignée, elle reste où elle est : ce n'est pas un clic.
+                    justPulled = true;
+                    setTimeout(function () { justPulled = false; }, 0);
+                    c.drag.end(function () { stacking.detach(c.ids); return true; });
                 },
             });
         }
-        /** Retire un panneau de sa zone (sans détruire ses briques) : rend sa place et sa zone. */
+        var justPulled = false;
+        /** La FRONTIÈRE de deux sœurs (`grip`, posée par `fillNest`) : la composition, et de part et
+         *  d'autre les briques de chaque part — `before`, la sœur montrée la plus proche avant elle. */
+        function sistersAt(grip) {
+            var tab = grip.closest('[data-tab-content]');
+            var head = tab ? tab.dataset.tabContent : grip.closest('[data-panel]').dataset.panel;
+            var tree = layout.nests[head], path = grip.dataset.nestPart.split('.').map(Number);
+            var mother = tree && Layout.nestPartAt(tree, path.slice(0, -1)), kids = mother && (mother.rows || mother.columns);
+            if (!kids) return null;
+            var at = path[path.length - 1], before = kids.slice(0, at).map(Layout.nestIds)
+                .filter(function (ids) { return ids.some(isShown); }).pop();
+            return before ? { head: head, tree: tree, rows: !!mother.rows, before: before, after: Layout.nestIds(kids[at]) } : null;
+        }
+        /** TIRER la frontière de deux sœurs (décision de Fabien du 2026-12-23) : le geste du bord d'un
+         *  panneau, dans une brique composée. L'une sous l'autre, celle du dessus prend la hauteur tirée ;
+         *  côte à côte, elles se partagent leur largeur. Un DOUBLE-CLIC rend sa hauteur au contenu — sur
+         *  une frontière, celle des deux sœurs ; sur la poignée d'un panneau, la sienne (relevé de Fabien
+         *  du même jour : des réglages dont la hauteur avait été réglée défilaient en eux-mêmes, et seul
+         *  « Par défaut », pour toute la page, la leur rendait). */
+        function dragBorders(zone) {
+            zone.addEventListener('dblclick', function (ev) {
+                if (layout.frozen) return;
+                var grip = ev.target.closest('.wama-nest-grip'), handle = ev.target.closest('.ui-resizable-handle');
+                if (grip) {
+                    var pair = sistersAt(grip);
+                    if (pair && pair.rows) [pair.before, pair.after].forEach(function (ids) { api.resizePart(ids, { h: 'content' }); });
+                } else if (handle && !handle.matches('.ui-resizable-e, .ui-resizable-w')) {
+                    api.resize(handle.closest('[data-panel]').dataset.panel, { h: 'content' });
+                }
+            });
+            if (!global.WamaGestures) return;
+            global.WamaGestures.track(zone, {
+                touchAction: false, threshold: 2,
+                start: function (ev) {
+                    var grip = !layout.frozen && onFullGrid() && ev.target.closest('.wama-nest-grip');
+                    var c = grip && sistersAt(grip);
+                    if (!c || !c.before.every(function (id) { return lets(id, 'resizePart'); })) return false;
+                    var el = partEl(c.before);
+                    c.from = c.rows ? el.offsetHeight : el.offsetWidth;
+                    return c;
+                },
+                move: function (ev, c, d) {
+                    stacking.resize(c.before, c.rows ? { h: rowsIn(c.head, Math.max(1, c.from + d.dy)) }
+                                                     : { w: Math.max(1, c.from + d.dx) / columnPx(), edge: 'e' });
+                },
+                end: function (ev, c, how) {
+                    if (how.cancelled) { layout.nests[c.head] = c.tree; refitNest(c.head); return; }
+                    if (how.moved) { settle(); emit('resize'); }
+                },
+            });
+        }
+        /** Retire un panneau de sa zone (sans détruire ses briques) : rend sa place et sa zone. Une
+         *  hauteur réglée à la main part avec elle (`sized`) ; où elle se repose, c'est la pose qui le dit. */
         function take(key) {
-            var el = containerEl(key), node = el.gridstackNode, place = placeOf(key);
+            var el = containerEl(key), node = el.gridstackNode, place = placeOf(key), byHand = handSized(key);
+            contentsOf(key).forEach(function (id) { delete sizedByHand[id]; });
             var g = (place && place.grid) || zones[0];
             var at = place ? { x: place.x, y: place.y, w: place.w, h: place.h }
                            : { x: 0, y: 0, w: Math.round(COLUMNS / 3), h: rowsFor(184) };   // un tiers de la grille, 184 px
@@ -754,6 +944,7 @@
             el.hidden = false;
             delete shells[key];
             delete hiddenPlaces[key];
+            if (byHand) at.sized = true;
             return { at: at, grid: g };
         }
         /** Un geste mené SANS enregistrer à chaque pas (les compositions, les fenêtres, les bords) : la
@@ -786,6 +977,7 @@
         function rearranged() {
             // Désépinglé, il regagne sa zone avant que `syncShown` ne l'y gare.
             if (undockEmpty()) pins.apply();
+            Object.keys(layout.nests).forEach(refitNest);
             if (onFullGrid()) layout.slots = layoutNow();
             Object.keys(layout.tabs).forEach(function (key) { refit(frames[shownTab(key)]); });
             syncLayoutTools();
@@ -815,7 +1007,8 @@
         var placer = { layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,
                        tabs: buildTabs, quietly: quietly, wide: onFullGrid, front: shownTab };
         var stacking = Layout.nests(Object.assign({}, placer, {
-            maxRows: MAX_ROWS, room: room, widthIn: widthIn, restacked: rearranged,
+            maxRows: MAX_ROWS, room: room, widthIn: widthIn, rowsOf: rowsOf, restacked: rearranged,
+            spanOf: spanOf, reshared: refitNest, grows: function (head) { return nestFollows(head, nestView(head)); },
         }));
         // SUPERPOSER : commun à tout moteur (`WamaLayout.superposing` — l'ordre des onglets, l'onglet
         // ouvert, la tête) ; ce moteur pose un groupe (`buildTabs`) et montre l'onglet ouvert.
@@ -867,7 +1060,7 @@
             nest: function (own, other, at, target, side) {
                 stacking.nest(own, other, target == null ? null : target, side, at);
             },
-            sections: pageSections, room: room, homeOf: homeOf, lets: lets, mayPin: mayPin,
+            sections: pageSections, room: room, homeOf: homeOf, mineOf: mineOf, lets: lets, mayPin: mayPin,
             moveTo: moveTo,
             seams: seamTargets, insert: insertAt,
             keyOf: panelOf,
@@ -877,17 +1070,19 @@
             resized: function () { emit('resize'); },
         });
         var dockFrame = pins.frame;
-        [root, panelRoot, dockFrame].filter(Boolean).forEach(dragMembers);
+        [root, panelRoot, dockFrame].filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });
 
-        function toolButton(icon, title, fn) {
+        /** Un bouton de titre. `pulls` : il se TIRE aussi (le geste commun lit l'appui, qu'il laisse donc
+         *  passer ; la grille, elle, ne part jamais d'un bouton). */
+        function toolButton(icon, title, fn, pulls) {
             var b = document.createElement('button');
             b.type = 'button';
             b.className = 'btn btn-xs';
             b.title = title;
             b.setAttribute('aria-label', title);
             b.innerHTML = '<i class="fas ' + icon + '"></i>';
-            b.addEventListener('mousedown', function (e) { e.stopPropagation(); });
-            b.addEventListener('click', function (e) { e.stopPropagation(); fn(b); });
+            if (!pulls) b.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+            b.addEventListener('click', function (e) { e.stopPropagation(); if (!pulls || !justPulled) fn(b); });
             return b;
         }
         function layoutTools(rec) {
@@ -1108,6 +1303,14 @@
                     function () { stacking.move(id, 1); }));
                 if (tree && wide && lets(id, 'unnest')) box.appendChild(toolButton('fa-object-ungroup', 'Détacher du panneau',
                     function () { stacking.detach(id); }));
+                // Les sous-compositions qu'elle ouvre, la plus extérieure d'abord : chacune se tire d'un bloc.
+                if (tree && wide) Layout.nestBlocks(tree).forEach(function (ids) {
+                    if (ids.filter(isShown)[0] !== id || !ids.every(function (one) { return lets(one, 'unnest'); })) return;
+                    var block = box.appendChild(toolButton('fa-grip-vertical', 'Tirer d’un bloc « ' + namesOf(ids)
+                        + ' » (un clic : le détacher du panneau)', function () { stacking.detach(ids); }, true));
+                    block.classList.add('wama-nest-block');
+                    block.dataset.nestIds = JSON.stringify(ids);
+                });
                 // Deux gestes, deux dessins : sortir CETTE brique d'un niveau (ci-dessus), sortir l'ONGLET
                 // entier de son groupe.
                 if (tabbed && wide && id === (head || id) && lets(id, 'leaveTab')) box.appendChild(toolButton('fa-right-from-bracket',
@@ -1204,8 +1407,8 @@
         function pageSections(key) {
             var out = [], part = isPart(key);
             if (!key || (layout.tabs[key] && !part) || !lets(key, 'nest')) return out;
-            // Ce qu'on glisse n'est pas sa propre cible : l'onglet entier, ou la seule brique.
-            var mine = part && pulled.as === 'tab' ? bricksIn(key) : [key];
+            // Ce qu'on glisse n'est pas sa propre cible : l'onglet entier, la brique, la sous-composition.
+            var mine = mineOf(key);
             containers().forEach(function (other) {
                 var el = containerEl(other);
                 if ((other === key && !part) || hiddenPlaces[other] || el.hidden
@@ -1616,7 +1819,11 @@
                 });
             });
         }
-        global.addEventListener('resize', function () { emit('resize'); queueBands(); });
+        global.addEventListener('resize', function () {
+            emit('resize');
+            queueBands();
+            Object.keys(layout.nests).forEach(refitNest);   // côte à côte, la fenêtre borne leur hauteur
+        });
         // gridstack change de colonnes APRÈS la fenêtre (100 ms, `cellHeightThrottle`) : c'est son
         // changement qui fait suivre les outils des titres (`syncBands`), pas celui de la fenêtre —
         // redevenue large, la page les gardait absents (2026-12-22).
@@ -1660,7 +1867,8 @@
         }
         /** RETAILLER le panneau de `id` — les poignées. `how` : `h` rangées (réglées À LA MAIN, `sized`),
          *  `w` colonnes par son bord `edge` (`e` ; `w`, le gauche) : les voisines jointes suivent, sauf
-         *  `alone` (Maj). Épinglé, c'est sa LIGNE : `h` pour une bande, `w` pour une colonne. */
+         *  `alone` (Maj). Épinglé, c'est sa LIGNE : `h` pour une bande, `w` pour une colonne.
+         *  `h: 'content'` : la hauteur réglée à la main s'oublie (`releaseHeight`). */
         function resizeGesture(id, how) {
             var key = keyOf(id);
             how = how || {};
@@ -1669,6 +1877,7 @@
                 var cells = Layout.isSide(Docks.edgeOf(layout.docked, key)) ? how.w : how.h;
                 return cells > 0 && pins.resize(key, cells);
             }
+            if (how.h === 'content') return releaseHeight(key);
             var el = containerEl(key), node = el.gridstackNode;
             var wide = !!node && node.grid === grid && how.w > 0;
             // Déclarée à la hauteur de son contenu (`slot.fit`), une brique seule n'a de poignée que
@@ -1697,6 +1906,28 @@
             });
             settle();
             queueBands();
+            emit('resize');
+            return true;
+        }
+        /** Le panneau `key` oublie sa hauteur réglée à la main : il reprend celle de sa nature — son contenu,
+         *  ou ce que la page lui déclare là. Faux s'il n'en avait pas. */
+        function releaseHeight(key) {
+            if (!handSized(key)) return false;
+            contentsOf(key).forEach(function (id) { delete sizedByHand[id]; });
+            var one = shownOfPanel(key), rec = frames[one], node = containerEl(key).gridstackNode;
+            if (layout.nests[one] || followsContent(rec)) refit(rec);
+            else if (node && node.grid === grid && declaredHere(rec, 'grid')) setRows(node, rec.slot.h);
+            settle();
+            queueBands();
+            emit('resize');
+            return true;
+        }
+        /** RETAILLER une PART dans sa brique composée — la frontière de deux sœurs (`WamaLayout.nests`,
+         *  `resize`) ; `id`, une LISTE : la sous-composition de ces briques. */
+        function resizePartGesture(id, how) {
+            var first = [].concat(id)[0];
+            if (!canArrange(keyOf(first)) || !nestHead(first) || !stacking.resize(id, how || {})) return false;
+            settle();
             emit('resize');
             return true;
         }
@@ -1732,8 +1963,15 @@
             return true;
         }
         /** Sortir `id` d'UN niveau : de sa composition (elle reprend sa part), sinon de son groupe
-         *  d'onglets (une place à elle), juste sous le panneau. */
+         *  d'onglets (une place à elle), juste sous le panneau. Une LISTE : la sous-composition que ces
+         *  briques forment, d'un bloc — faux si elles n'en forment pas une. */
         function unnestGesture(id) {
+            if (Array.isArray(id)) {
+                if (!canArrange(keyOf(id[0])) || !Layout.nestBlocks(stacking.treeOf(nestHead(id[0]) || id[0]))
+                    .some(function (ids) { return ids.slice().sort().join('|') === id.slice().sort().join('|'); })) return false;
+                stacking.detach(id);
+                return true;
+            }
             if (!canArrange(keyOf(id))) return false;
             if (!nestHead(id)) return tabbing.leave(id);
             stacking.detach(id);
@@ -1863,7 +2101,7 @@
             places: livePlaces,
             move: moveGesture, nest: nestGesture, unnest: unnestGesture, pin: pinGesture,
             remove: removeGesture, superpose: superposeGesture, showTab: showTabGesture, leaveTab: leaveTabGesture,
-            resize: resizeGesture, insert: insertGesture, shift: shiftGesture, reorderTab: reorderTabGesture,
+            resize: resizeGesture, resizePart: resizePartGesture, insert: insertGesture, shift: shiftGesture, reorderTab: reorderTabGesture,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

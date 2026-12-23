@@ -50,6 +50,9 @@
    brique ne montre que sa barre de titre — figée aussi, sans quoi plus rien ne la nommerait ; dans une
    brique composée, elle rend sa place aux autres. */
 .wama-brick-section.is-reduced > .wama-brick-body { display: none; }
+/* Ses outils À ELLE agissent sur ce corps masqué : ils se retirent avec lui (comme dans la largeur, plus
+   bas). Ils faisaient passer le titre sur plusieurs lignes : 110 px, de quoi écraser sa sœur (2026-12-23). */
+.wama-brick-section.is-reduced > .wama-brick-head > :not(.wama-brick-title):not(.wama-brick-stack-tools):not(.wama-brick-dock) { display: none; }
 .wama-brick-stack-shell .wama-brick-section.is-reduced { flex: 0 0 auto; }
 /* … et une SOUS-COMPOSITION dont toutes les briques le sont se replie à leurs titres, toujours visibles
    (décision de Fabien du 2026-12-22, `WamaLayout.collapsedOf`). Côte à côte, une brique réduite en
@@ -176,8 +179,9 @@
 .wama-surface-panel.is-frozen .wama-brick-dock.is-optional { display: none; }
 
 /* Briques COMPOSÉES en un panneau (2026-10-26 ; un arbre depuis le 2026-12-21, marche 4) : chacune
-   garde son titre, sa part de la hauteur ou de la largeur (son poids, `flex-grow`) et défile en
-   elle-même ; un filet les sépare. Un conteneur par sens (`is-rows` : l'une sous l'autre,
+   garde son titre, sa part de la largeur (son poids, `flex-grow`) ou la hauteur que la règle des
+   natures lui donne (`WamaLayout.sharesOf`, 2026-12-23, en px dans la même variable), et défile en
+   elle-même au-delà ; un filet les sépare. Un conteneur par sens (`is-rows` : l'une sous l'autre,
    `is-columns` : côte à côte), sans limite de niveaux. Les outils d'imbrication sont des gestes de
    disposition : absents d'une disposition figée. */
 .wama-brick-section { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
@@ -188,8 +192,17 @@
 /* Le poids d'une part (`fillNest`) : une variable, pas un style en ligne — la règle d'une brique
    réduite en bande (plus haut, `flex: 0 0 auto`) passe ainsi devant et lui rend sa place. */
 .wama-brick-nest > .wama-brick-section, .wama-brick-nest > .wama-brick-nest { flex-grow: var(--wama-nest-weight, 1); flex-shrink: 1; flex-basis: 0; min-width: 0; min-height: 0; }
-.wama-brick-nest.is-rows > * + * { border-top: 1px solid var(--wama-edit-border); }
-.wama-brick-nest.is-columns > * + * { border-left: 1px solid var(--wama-edit-border); }
+.wama-brick-nest.is-rows > * + :not(.wama-nest-grip) { border-top: 1px solid var(--wama-edit-border); }
+.wama-brick-nest.is-columns > * + :not(.wama-nest-grip) { border-left: 1px solid var(--wama-edit-border); }
+/* La FRONTIÈRE de deux sœurs se tire (décision de Fabien du 2026-12-23), comme la poignée d'une ligne
+   épinglée : discrète au repos, soulignée au survol, absente d'une disposition figée. */
+.wama-brick-nest > .wama-brick-section, .wama-brick-nest > .wama-brick-nest { position: relative; }
+.wama-nest-grip { position: absolute; z-index: 5; touch-action: none; }
+.wama-brick-nest.is-rows > * > .wama-nest-grip { top: -4px; left: 0; right: 0; height: 7px; cursor: ns-resize; }
+.wama-brick-nest.is-columns > * > .wama-nest-grip { left: -4px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+.wama-nest-grip:hover { background: rgba(var(--wama-accent-rgb), .45); }
+.is-frozen .wama-nest-grip, body.wama-panel-window .wama-nest-grip { display: none; }
+.wama-nest-block { cursor: grab; touch-action: none; }
 /* Briques SUPERPOSÉES en onglets (2026-12-21, marche 3) : une barre d'onglets — son espace vide est
    la poignée du groupe entier —, une seule section montrée, dont le titre garde ses outils sans son
    nom (l'onglet le dit). Figée aussi, la barre reste : on y choisit ce qu'on lit. */
