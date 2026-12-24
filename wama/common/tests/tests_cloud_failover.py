@@ -101,13 +101,35 @@ class CloudFailoverTest(TestCase):
         self.assertEqual('Réponse.', result['response'])
 
     def test_a_chosen_model_does_not_switch_and_the_relay_is_proposed(self):
-        result, calls, _events = self._turn([None], [('albert', 'chat'), ('ilaas', 'mistral')],
-                                            model='albert:chat')
+        """Served nowhere else (`chosen_model_relays` gives it alone), a chosen model does not switch
+        to ANOTHER model : the relay is proposed."""
+        with mock.patch('wama.common.utils.auto_model.chosen_model_relays',
+                        side_effect=lambda key, user=None: [key]):
+            result, calls, _events = self._turn([None], [('albert', 'chat'), ('ilaas', 'mistral')],
+                                                model='albert:chat')
         self.assertEqual(1, len(calls))
         # The chosen model keeps the wait it always had.
         self.assertNotIn('rate_limit_wait', calls[0][2])
         self.assertIn('limite de débit', result['error'])
         self.assertEqual('ilaas:mistral', result['fallback']['model_key'])
+
+    def test_a_chosen_model_switches_to_itself_served_elsewhere_and_says_so(self):
+        """Decision of Fabien, 2026-12-23 : a chosen model served by another source too passes to
+        it on a refusal — the SAME model, never the draw of another — without the minute's wait,
+        and the turn says so."""
+        with mock.patch('wama.common.utils.auto_model.chosen_model_relays',
+                        side_effect=lambda key, user=None: [key] + [
+                            k for k in ('ilaas:gemma-4-31b', 'albert:gemma-4-31b-it') if k != key]):
+            result, calls, events = self._turn(
+                [None, 'Réponse du jumeau.'], [('ilaas', 'gemma-4-31b'), ('ilaas', 'mistral')],
+                model='ilaas:gemma-4-31b')
+        self.assertEqual([('ilaas', 'gemma-4-31b'), ('albert', 'gemma-4-31b-it')],
+                         [(provider, model) for provider, model, _ in calls])
+        self.assertIs(False, calls[0][2].get('rate_limit_wait'))
+        self.assertEqual('Réponse du jumeau.', result['response'])
+        self.assertIn('relais (ilaas : limite de débit)', result['model'])
+        self.assertEqual('albert:gemma-4-31b-it',
+                         [e for e in events if e['type'] == 'model'][-1]['model_key'])
 
     def _routed_for(self, needs_english):
         """A prompt pipeline that translates the request only for the model `needs_english`."""
@@ -116,18 +138,16 @@ class CloudFailoverTest(TestCase):
         return routed
 
     def test_a_relay_to_the_local_model_prepares_it_as_a_local_start(self):
-        """The relay keeps the turn's messages (same harness) and gets what a local start gets:
-        the context window, and the request translated when the local model lacks the language.
-        Since 2026-12-22 the language is routed for EVERY model of the turn, remote ones included
-        (Fabien: « on passe par les langues des modèles ») — each from the request as typed."""
-        with mock.patch.object(assistant_engine, '_route_model_by_context',
-                               side_effect=lambda model, messages: model) as window, \
-                mock.patch('wama.common.utils.app_metadata.process_prompt_for',
-                           side_effect=self._routed_for('ollama:gemma')) as intent:
+        """The relay keeps the turn's messages (same harness) and gets what a local start gets: the
+        request translated when the local model lacks the language. Since 2026-12-22 the language is
+        routed for EVERY model of the turn, remote ones included (Fabien: « on passe par les langues
+        des modèles ») — each from the request as typed. The window is judged by one rule for every
+        model since 2026-12-24 (`_window_relay`, `tests_tool_result_budget.WindowRelayTest`)."""
+        with mock.patch('wama.common.utils.app_metadata.process_prompt_for',
+                        side_effect=self._routed_for('ollama:gemma')) as intent:
             result, calls, _events = self._turn(
                 [None, 'Réponse locale.'], [('albert', 'chat'), ('ollama', 'gemma')])
         self.assertEqual(['bonjour', 'hello'], self.asked)
-        self.assertEqual(1, window.call_count)
         self.assertEqual(['albert:chat', 'ollama:gemma'],
                          [call.kwargs['model_id'] for call in intent.call_args_list])
         self.assertEqual(('ollama', 'gemma'), calls[-1][:2])
@@ -137,10 +157,8 @@ class CloudFailoverTest(TestCase):
         """Counter-case: the remote model lacked the language (request translated for it), its
         relay handles it — the relay receives the request as typed, not the translation made for
         the model before it."""
-        with mock.patch.object(assistant_engine, '_route_model_by_context',
-                               side_effect=lambda model, messages: model), \
-                mock.patch('wama.common.utils.app_metadata.process_prompt_for',
-                           side_effect=self._routed_for('albert:chat')):
+        with mock.patch('wama.common.utils.app_metadata.process_prompt_for',
+                        side_effect=self._routed_for('albert:chat')):
             result, _calls, _events = self._turn(
                 [None, 'Réponse du relais.'], [('albert', 'chat'), ('ilaas', 'mistral')])
         self.assertEqual(['hello', 'bonjour'], self.asked)
@@ -187,8 +205,6 @@ class CloudFailoverTest(TestCase):
                            side_effect=lambda name, call, **kwargs: call()), \
                 mock.patch.object(assistant_engine, '_ollama_stream',
                                   side_effect=httpx.ReadTimeout('silence')), \
-                mock.patch.object(assistant_engine, '_route_model_by_context',
-                                  side_effect=lambda model, messages: model), \
                 mock.patch.object(assistant_engine, 'resolve_turn_model',
                                   side_effect=[('ollama', 'big:36b'), ('albert', 'chat')]):
             result = assistant_engine.run_assistant_turn(self.user, 'bonjour', history=[])

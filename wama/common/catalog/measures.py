@@ -172,6 +172,18 @@ def usage_label(dataset_key: str, corpus: Optional[dict] = None) -> str:
                       for k, v in sorted(usage.items()))
 
 
+def entry_task(model, eval_set: 'EvaluationSet') -> str:
+    """La tâche sous laquelle `model` entre dans `eval_set`, '' s'il n'y entre par aucune : sa
+    principale si l'ensemble la mesure, sinon la première tâche SECONDAIRE qu'il mesure (2026-12-24,
+    `model_tasks` — un modèle de conversation qui traduit entre dans le banc de traduction)."""
+    from wama.model_manager.models import canonical_task, model_tasks
+    primary = model_task(model)
+    if primary and primary in eval_set.tasks:
+        return primary
+    wanted = {canonical_task(t) for t in eval_set.tasks}
+    return next((t for t in model_tasks(getattr(model, 'capabilities', None)) if t in wanted), '')
+
+
 def _tasks_of(model_keys) -> frozenset:
     from wama.model_manager.models import AIModel
     return frozenset(t for t in (model_task(m) for m in AIModel.objects.filter(
@@ -184,7 +196,8 @@ def _bench_sets() -> List[EvaluationSet]:
     """Ce que le banc a rangé, groupé par (rangement, protocole, métrique, référence)."""
     from wama.common.models import ResultEvaluation
     from wama.model_manager.services.bench import (
-        CANDIDATES, NIGHT_REPLAY, RECALL_APP, REPLAY, benchmark_reference, replay_options,
+        CANDIDATES, ENTRY_CANDIDATES, NIGHT_REPLAY, RECALL_APP, REPLAY, benchmark_reference,
+        protocol_task, replay_options,
     )
 
     rows = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type__in=list(REPLAY))
@@ -204,15 +217,19 @@ def _bench_sets() -> List[EvaluationSet]:
         candidates = None
         if not reason and protocol_key in CANDIDATES:
             try:
-                candidates = frozenset(m.model_key for m in CANDIDATES[protocol_key](
-                    benchmark_reference(reference)))
+                candidates = frozenset(m.model_key for m in ENTRY_CANDIDATES.get(
+                    protocol_key, CANDIDATES[protocol_key])(benchmark_reference(reference)))
             except Exception as e:
                 reason = f"candidats illisibles : {type(e).__name__}: {e}"
         key = f'{BENCH}:{object_type}:{protocol}:{metric}:{reference}'
         seconds = durations.get(key)
+        # La tâche d'un ensemble de banc est celle que son PROTOCOLE mesure quand il en nomme une
+        # (2026-12-24) : celle des modèles mesurés disait « génération de texte » pour le banc de
+        # traduction, dès qu'un modèle de conversation y avait été mesuré.
+        task = protocol_task(protocol_key)
         sets.append(EvaluationSet(
             key=key, runner=BENCH,
-            tasks=_tasks_of(keys), models=keys,
+            tasks=frozenset({task}) if task else _tasks_of(keys), models=keys,
             label=f'banc {REPLAY[object_type]} — {reference} ({metric}, {protocol})',
             protocol=REPLAY[object_type], benchmark=reference, limit=limit,
             threshold=threshold, reason=reason, candidates=candidates,
@@ -337,10 +354,11 @@ def field_for_task(surface: str, task: str) -> str:
 
 
 def eligible(model, eval_set: EvaluationSet) -> bool:
-    """Le modèle peut-il entrer dans cet ensemble ? Sa tâche est la sienne, et pour un lot l'app
-    a un select de modèle qui la propose."""
-    task = model_task(model)
-    if not task or task not in eval_set.tasks:
+    """Le modèle peut-il entrer dans cet ensemble ? Il EXERCE une tâche que l'ensemble mesure
+    (`entry_task`, principale ou secondaire depuis le 2026-12-24), et pour un lot l'app a un select
+    de modèle qui la propose."""
+    task = entry_task(model, eval_set)
+    if not task:
         return False
     if eval_set.candidates is not None and model.model_key not in eval_set.candidates:
         return False
@@ -371,6 +389,7 @@ def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None
                 continue
             entry = recent_entry(m, s.key)
             cells.append({'model': m.model_key, 'set': s.key, 'label': s.label,
+                          'task': entry_task(m, s),
                           'replayable': s.replayable, 'reason': s.reason,
                           'pending': entry is not None, 'failed': (entry or {}).get('error', '')})
     return cells
@@ -382,7 +401,7 @@ def coverage() -> dict:
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
     measured = {k for s in sets for k in s.models}
-    task_of = {m.model_key: model_task(m) for m in AIModel.objects.filter(
+    rows = {m.model_key: m for m in AIModel.objects.filter(
         model_key__in=list(measured | {c['model'] for c in cells}))}
     out: Dict[str, dict] = {}
 
@@ -392,11 +411,14 @@ def coverage() -> dict:
     for s in sets:
         for task in s.tasks:
             row(task)['sets'] += 1
+        # Sous la tâche par laquelle le modèle y est entré (`entry_task`) : un modèle de conversation
+        # mesuré au banc de traduction compte pour la traduction (2026-12-24).
         for key in s.models:
-            if task_of.get(key) in s.tasks:
-                row(task_of[key])['measured'].add(key)
+            task = entry_task(rows[key], s) if key in rows else ''
+            if task:
+                row(task)['measured'].add(key)
     for c in cells:
-        row(task_of[c['model']])['missing'].add(c['model'])
+        row(c['task'])['missing'].add(c['model'])
     # L'ETA (M4) : un modèle installé de la tâche SANS vitesse apprise à son lieu de calcul rend tout
     # lot de tirage qui le contient non chronométré (`eta_estimator.comparable_speeds`) — le curseur
     # rapide/qualité y retombe sur la VRAM. Son entrée dans les mesures l'apprend.

@@ -834,8 +834,13 @@ def load_arena():
             ident = _identity(str(r.get('model_name') or ''))
             if ident is None or r.get('rating') is None:
                 continue
+            # L'ÉCART-TYPE que l'Arena publie (`variance`, 2026-12-24) : la règle d'égalité du tirage
+            # le lit (`unified_index.noise_ties`) — deux notes plus proches que lui ne se distinguent pas.
+            variance = r.get('variance')
             out.append({'name': str(r['model_name']), 'elo': float(r['rating']),
                         'votes': int(r['vote_count']) if r.get('vote_count') else None,
+                        'se': (round(float(variance) ** 0.5, 3)
+                               if variance is not None and float(variance) > 0 else None),
                         'identity': ident})
         if out:
             by_category[cat] = out
@@ -2050,6 +2055,8 @@ SOURCES = (
      'provenance': PROVENANCE_INDEPENDENT,
      'source_name': 'arena', 'loader': lambda: load_arena(),
      'value': lambda e: e.get('elo'),
+     # L'écart-type de la note, quand la source le publie (`load_arena`) — lu par `noise_ties`.
+     'se': lambda e: e.get('se'),
      'scale': lambda e, cat: f'arena_elo_{CATEGORIES[cat]["arena"]}',
      'nature': NATURE_PREFERENCE, 'unit': UNIT_ELO,
      'meta': _meta_arena},
@@ -2332,6 +2339,12 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None, unified=No
             span = value_range(population, s['value'])
             if span:
                 entry['population_range'] = span
+            # L'ÉCART-TYPE de la note, quand sa source le publie (2026-12-24, Fabien : « commence par
+            # l'égalité dans le bruit ») : deux notes de CETTE échelle plus proches que lui sont égales
+            # au tirage (`unified_index.noise_ties`), comme les capacités de l'indice unifié.
+            se = s['se'](chosen) if 'se' in s else None
+            if se:
+                entry['se'] = float(se)
             # Le rang dans la population de CETTE échelle (2026-11-06, demande de Fabien) : le
             # porteur seul ne donnait que le sien, et deux porteurs se comparaient par deux
             # populations alors que l'Arena les classait tous deux (`shared_percentile_values`).
@@ -2376,6 +2389,9 @@ def _benchmark_for_category(m, cat, alias, sources, populations=None, unified=No
     benchmark['population'] = len(population)
     # L'étendue de l'échelle du porteur, comme son rang : celle de la première de `scales`.
     benchmark['population_range'] = scales[0].get('population_range') if carrier and scales else None
+    # Son écart-type, comme son étendue — écrit seulement quand la source le publie.
+    if carrier and scales and scales[0].get('se'):
+        benchmark['se'] = scales[0]['se']
     return benchmark, idents
 
 
@@ -2568,6 +2584,19 @@ class TaskNote:
 
     def __getattr__(self, name):
         return getattr(self.model, name)
+
+
+def scale_se(model, scale: str):
+    """L'écart-type de la note de `model` sur l'échelle `scale` (`entry['se']`, écrit par la synchro
+    quand la source le publie), None sans lui. Lu par la règle d'égalité des étages du tirage qui
+    comparent des notes d'une SEULE échelle (`model_selector._quality_ladder`)."""
+    meta = getattr(model, 'benchmark_meta', None) or {}
+    for entry in meta.get('scales') or ():
+        if entry.get('scale') == scale and entry.get('se'):
+            return float(entry['se'])
+    if meta.get('scale') == scale and meta.get('se'):
+        return float(meta['se'])
+    return None
 
 
 def task_note(model, task: str):

@@ -545,7 +545,8 @@ pas des décisions de Fabien.
   ou chaque entrée de `detail['per_item']` d'une ligne de banc) ; au sélecteur, un modèle
   indiscernable d'un modèle MOINS COÛTEUX sort du lot avant le curseur
   (`model_selector._without_costlier_twins` — une égalité ne se transmet pas). Ce que la règle
-  ne fait PAS encore : les étages tiers (aucun intervalle lu, même là où l'Arena en publie un),
+  ne fait PAS encore : les étages tiers (aucun intervalle lu, même là où l'Arena en publie un —
+  *✅ 2026-12-24 : l'Arena, oui, §10.13 « l'égalité dans le bruit »*),
   une ligne sans items (un seul item : l'intervalle est un point, rien n'est dit égal), le
   verdict d'un modèle SANS note (inchangé). Avant/après sur 1 890 tirages réels : 22 différences,
   toutes dans le lot de la profondeur, mesuré au banc `depth-order` le même jour
@@ -4519,6 +4520,40 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
 - ⚠ Relevé en passant, pas à moi : `tests_task_skeleton_contract.test_no_glue_composes_its_output_place_by_hand`
   rouge sur HEAD (`avatarizer/workers.py::_restore_face`, `67ec0a489`/`2745d2840`) ;
   `tests_inspecteur_registre` rouge sur `_supervision.html` (sans l'hôte de l'inspecteur).
+
+**2026-12-24 — l'égalité dans le bruit aux étages tiers, et l'entrée aux mesures par toute tâche
+exercée** (Fabien : « commence par l'égalité dans le bruit et l'entrée aux mesures », après la
+lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'image) :
+- ✅ **L'égalité dans le bruit** : la synchro garde l'écart-type que l'Arena publie (`variance` du
+  parquet → `se`, `load_arena`), sur l'échelle qui le porte (`scales[*].se`) ; les étages qui
+  comparent les notes d'UNE échelle (banc unique, échelle commune, échelle la plus partagée) en
+  tirent leurs égalités par LA règle de l'indice unifié, écrite une fois (`unified_index.noise_ties`,
+  k = 1 : écart sous le plus grand des écarts-types), départagées comme à la mesure WAMA (le moins
+  coûteux reste). AA, l'Open ASR et MTEB ne publient pas d'écart-type : rien n'y est dit égal. Le
+  cas qui l'a demandé ne bascule PAS sous la règle décidée : vision 1279,45 ± 2,74 contre
+  1275,69 ± 3,45 (écart 3,76 > 3,45), texte 1443,36 ± 3,78 contre 1437,99 ± 2,18 (5,37 > 3,78). ⏳
+  **À trancher (Fabien)** : l'écart-type de la DIFFÉRENCE (√(σa² + σb²) — 4,40 en vision, qui rendrait
+  le cas égal) au lieu du plus grand des deux ; la règle de l'indice unifié changerait avec. Mesuré
+  en lecture seule sur les données de la nuit : la règle ne change AUCUN des 5 604 tirages ; entre la
+  photo de 01:26 et la synchro de 01:27, 192 tirages ont changé sans elle (séparation de sources et
+  PII : l'étage `vram` cède à l'étage `benchmark` ; assistant aux curseurs 85 et 100 : gemma4:e4b →
+  qwen3.8 à l'indice unifié). Gardes :
+  `tests_signal_scale_subset.NoiseTiesOnABenchScaleTest`, `tests.TroisiemeBancEtSensTest`
+  (écart-type écrit, racine de la variance), `tests_unified_index.LotCapacitiesTest` — cinq
+  contre-épreuves rouges. ⚠ La synchro planifiée de la nuit (01:25) a chargé le module modifié et
+  non commité : les 282 lignes appariées portent déjà leurs écarts-types.
+- ✅ **L'entrée aux mesures par toute tâche exercée** : un modèle entre dans un ensemble par sa tâche
+  principale ou une tâche SECONDAIRE (`measures.entry_task`, `model_tasks`) ; la tâche d'un ensemble
+  de banc est celle que son PROTOCOLE mesure (`bench.protocol_task` — le banc de traduction disait
+  « génération de texte » depuis qu'un modèle de conversation y avait été mesuré) ; les candidats
+  d'ENTRÉE de l'OCR et de la traduction comptent les modèles qui l'exercent en secondaire
+  (`bench.ENTRY_CANDIDATES`), le banc lancé sans modèle nommé garde les siens (`CANDIDATES`) ; la
+  couverture range un modèle sous la tâche par laquelle il est entré. Mesuré en lecture seule :
+  95 → 109 cases, **+14, aucune perdue** — les sept modèles de conversation locaux installés
+  (gemma4:12b, gemma4:e4b, Gemma 4 31B QAT, Muse-Glimmer 1.5, qwen3.5:4b, qwen3.8, qwen4) au banc
+  FLORES+ fr→en et au banc d'OCR. Garde : `tests_measures.SecondaryTaskEntryTest`, quatre
+  contre-épreuves rouges. ⏳ Aucun ensemble ne mesure la LÉGENDE d'image : la règle des tâches
+  secondaires du tirage (2026-12-18) n'y trouvera de note WAMA qu'une fois un banc de légende rangé.
 
 ---
 

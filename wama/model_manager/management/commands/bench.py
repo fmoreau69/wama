@@ -108,6 +108,9 @@ class Command(BaseCommand):
         parser.add_argument('--user', default='',
                             help="ocr : le compte (nom d'utilisateur) dont la cle et le profil de "
                                  "confidentialite servent un modele distant.")
+        parser.add_argument('--pairs', default='',
+                            help="translation : les seuls sens mesures (`en-de,de-en`), une mesure "
+                                 "par langue qui se reprend langue par langue ; jamais avec --record.")
 
     def handle(self, *args, **options):
         task, media = options['task'], options['media']
@@ -146,6 +149,10 @@ class Command(BaseCommand):
             protocol_options['user'] = account
         elif options['user']:
             raise CommandError(f"--user : protocoles {', '.join(ACCOUNT_BOUND)} seulement")
+        if options['pairs']:
+            if task != 'translation':
+                raise CommandError("--pairs : protocole translation seulement")
+            protocol_options['pairs'] = [p.strip() for p in options['pairs'].split(',') if p.strip()]
 
         try:
             measures = run_bench(task, media,
@@ -234,6 +241,9 @@ class Command(BaseCommand):
                 self.stdout.write(line)
                 for pair, row in sorted((m.get('scores') or {}).items()):
                     self.stdout.write(f"      {pair:<8s} chrF du corpus {row['chrf']}  ({row['sentences']} phrases)")
+                if len(m.get('served_by') or {}) > 1:
+                    served = ', '.join(f"{key} {count}" for key, count in m['served_by'].items())
+                    self.stdout.write(f"      traduit par : {served}")
                 for path, error in list((m.get('failures') or {}).items())[:3]:
                     self.stdout.write(f"      echec {path} : {error[:120]}")
                 continue

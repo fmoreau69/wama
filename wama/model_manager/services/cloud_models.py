@@ -73,11 +73,18 @@ def abilities_for(task: str, remote_type: str = '') -> dict:
 #: Les LANGUES qu'un éditeur publie ne se déclarent plus ici (2026-12-22 → 2026-12-23) : une famille
 #: est servie par plusieurs fournisseurs (Gemma 4 chez Albert, ILaaS, Ollama, OpenRouter) et se
 #: déclare UNE fois, toutes sources confondues — `provenance.PUBLISHED_LANGUAGES` (Claude y compris).
+#: `repo` : le dépôt du Hub qu'un fournisseur SERT sans le publier (ILaaS ne rend que `id`, `object`,
+#: `owned_by`), déclaré modèle par modèle — c'est l'identité qui le relie au même modèle servi ailleurs
+#: (`auto_model.same_model_keys`). Décision de Fabien du 2026-12-23 : le nom servi par ILaaS désigne
+#: ces dépôts-là ; aucune source ILaaS ne le confirme (à reprendre si son API le publie).
 FAMILLES_DISTANTES = {
     'albert:lightonocr': {'task': 'ocr'},
     'albert:gemma-4': {'vision': True},
     'albert:ministral-3': {'vision': True},
     'albert:mistral-small-3': {'vision': True},
+    'ilaas:gemma-4-31b': {'repo': 'google/gemma-4-31B-it'},
+    'ilaas:llama-3.1-8b': {'repo': 'meta-llama/Llama-3.1-8B-Instruct'},
+    'ilaas:mistral-small-4-119b': {'repo': 'mistralai/Mistral-Small-4-119B-2603'},
 }
 
 
@@ -85,6 +92,19 @@ def declared_family(model_key: str) -> dict:
     """Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}."""
     return next((declaration for prefix, declaration in FAMILLES_DISTANTES.items()
                  if model_key.startswith(prefix)), {})
+
+
+def served_identity(model_key: str, item: dict):
+    """L'identité d'un modèle distant : le dépôt que sa liste NOMME (`provenance.cloud_identity`),
+    sinon celui que sa famille DÉCLARE servir (`FAMILLES_DISTANTES`, `repo`) — None sans l'un ni
+    l'autre. La seule lecture pour la découverte (`model_info_for`) et la provenance
+    (`register_open_models`)."""
+    from .provenance import cloud_identity
+    identity = cloud_identity(item)
+    if identity:
+        return identity
+    repo = declared_family(model_key).get('repo')
+    return {'platform_ref': external_sources.hf_platform_ref(repo)} if repo else None
 
 
 #: Version d'API qu'Anthropic exige sur chaque requête.
@@ -347,10 +367,9 @@ def model_info_for(source: str, item: dict):
     if declaration.get('task'):
         task = declaration['task']
         model_type = model_type_for_task(task) or model_type
-    # Le dépôt du Hub que le fournisseur SERT, quand il le nomme : LA règle de `cloud_identity`
-    # (un alias `org/nom`), lue au lieu d'être réécrite ici.
-    from .provenance import cloud_identity
-    platform_ref = (cloud_identity(item) or {}).get('platform_ref')
+    # Le dépôt du Hub que le fournisseur SERT, quand il le nomme ou que sa famille le déclare :
+    # `served_identity`, lue au lieu d'être réécrite ici.
+    platform_ref = (served_identity(key, item) or {}).get('platform_ref')
     declared = bool(item.get('declared'))
     # Modalités et entrées : ce que la tâche IMPLIQUE (table commune), plus l'image et son entrée
     # quand le modèle VOIT — la règle de la découverte Ollama (`add_flagged_modalities`).
@@ -702,7 +721,7 @@ def register_open_models(row) -> None:
     # puis retrait de ce que plus aucune clé n'ouvre, puis provenance : l'identité d'éditeur
     # (dépôt HuggingFace servi) entre par le manifeste et le corpus reçoit la ligne.
     from .model_sync import ModelSyncService
-    from .provenance import cloud_identity, set_identity
+    from .provenance import set_identity
     try:
         ModelSyncService().sync_cloud_models()
     except Exception:
@@ -710,8 +729,8 @@ def register_open_models(row) -> None:
                        "périodique rattrapera)", row.source, exc_info=True)
     retire_unlisted(row.source, listing_read=True)
     for item in listing:
-        identity = cloud_identity(item)
         key = f"{row.source}:{item['id']}"
+        identity = served_identity(key, item)
         if identity and key in row.open_models:
             try:
                 set_identity(key, identity, capabilities=served_card_capabilities(key, identity))

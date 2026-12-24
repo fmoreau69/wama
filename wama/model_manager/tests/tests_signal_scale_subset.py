@@ -319,6 +319,54 @@ class CommonScaleTest(TestCase):
                          [m.model_key for m in AIModel.best_installed('llm', limit=2)])
 
 
+class NoiseTiesOnABenchScaleTest(TestCase):
+    """2026-12-24 (Fabien : « commence par l'égalité dans le bruit ») : les étages qui comparent des
+    notes d'UNE échelle (banc unique, échelle commune, échelle la plus partagée) disent indiscernables
+    deux notes plus proches que le plus grand de leurs écarts-types, quand la source les publie
+    (l'Arena) — la règle de l'indice unifié (`unified_index.noise_ties`, k = 1). Le moins coûteux
+    reste, comme pour la mesure WAMA (`_without_costlier_twins`). Le cas qui l'a demandé : la
+    légende d'image, Gemma 4 31B (Arena vision 1279,45 ± 2,74) contre Qwen3.8-27B (1275,69 ± 3,45)."""
+
+    @staticmethod
+    def _rated(key, elo, se, vram, carrier='arena_elo_vision'):
+        row = _row(key, benchmark_index=elo, scale=carrier, vram=vram)
+        row.benchmark_meta['scales'] = [{'scale': carrier, 'value': elo, 'direction': 'higher',
+                                         **({'se': se} if se else {})}]
+        if se:
+            row.benchmark_meta['se'] = se
+        return row
+
+    def _best(self, *lot):
+        return _best_by_vram(list(lot), budget_gb=None, family=None, quality_intent=100).model_key
+
+    def test_two_notes_within_the_noise_leave_the_cheaper_model(self):
+        self.assertEqual('cheap', self._best(self._rated('dear', 1279.0, 2.7, 18.0),
+                                             self._rated('cheap', 1277.0, 3.4, 17.0)))
+
+    def test_a_gap_wider_than_the_noise_still_tells_them_apart(self):
+        # Le cas mesuré : 3,76 d'écart, 3,45 de plus grand écart-type — distingués.
+        self.assertEqual('gemma', self._best(self._rated('gemma', 1279.45, 2.74, 18.0),
+                                             self._rated('qwen', 1275.69, 3.45, 17.0)))
+
+    def test_a_scale_without_a_published_error_says_no_tie(self):
+        self.assertEqual('dear', self._best(self._rated('dear', 1279.0, None, 18.0),
+                                            self._rated('cheap', 1277.0, None, 17.0)))
+
+    def test_the_common_scale_reads_the_error_of_that_scale(self):
+        """Deux porteurs différents (AA et l'Arena) : l'échelle commune est l'Arena texte, et son
+        écart-type se lit dans `scales`, pas sur le porteur."""
+        aa = _row('aa', benchmark_index=20.1, scale='aa_intelligence_index_v5', rank=95.0, vram=18.0)
+        aa.benchmark_meta['scales'] = [
+            {'scale': 'aa_intelligence_index_v5', 'value': 20.1, 'direction': 'higher'},
+            {'scale': 'arena_elo_text', 'value': 1443.0, 'direction': 'higher', 'se': 3.8}]
+        arena = self._rated('arena', 1440.0, 2.2, 17.0, carrier='arena_elo_text')
+        self.assertEqual('arena', self._best(aa, arena), 'within 3.8 : the cheaper stays')
+        aa.benchmark_meta['scales'][1].pop('se')
+        arena.benchmark_meta['scales'][0].pop('se')
+        arena.benchmark_meta.pop('se')
+        self.assertEqual('aa', self._best(aa, arena), 'no published error : the higher note wins')
+
+
 class MostSharedScaleTest(TestCase):
     """2026-12-04, the OCR draw: chandra, olmOCR and glm-ocr rated by one bench, PaddleOCR-VL by
     another, no percentile. Installing the fourth took their rating away from the first three: the

@@ -14,7 +14,7 @@ La couche MANQUANTE de la chaîne existante (tracée le 2026-08-12) :
     sans que rien ne le dise (`_OLLAMA_MODEL_MAP` : l'assistant ; `wama-dev-ai/config.py` :
     les rôles dev-ai, où llava:34b et llama3.2-vision:11b étaient morts aussi). Un nom en
     dur ne casse que le jour où on s'en sert — même leçon que `_route_model_by_context`
-    (2026-08-04).
+    (2026-08-04 ; retiré le 2026-12-24, `REMOVAL_LEDGER R321`).
 
 Sources déclarées contrôlées (en ajouter une ICI quand une nouvelle table apparaît) :
   1. `wama-dev-ai/config.py::MODELS` — registre de rôles wama-dev-ai (`ollama_id`) ; à

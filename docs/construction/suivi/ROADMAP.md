@@ -2396,8 +2396,10 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      n'entre plus au relais quand un distant est admis) — contre-épreuves en processus, rouges.
      ⏳ **Restes** : le classement des distants admis par leur TEMPS DE RÉPONSE appris
      (`expected_wait`, `TURN_ETA_PREFIX`) n'est pas appliqué — entre distants, la qualité départage
-     encore ; le relais de CONTEXTE local (`_route_model_by_context`) choisit encore le modèle
-     Ollama le plus capable sans borne de carte.
+     encore ; ~~le relais de CONTEXTE local (`_route_model_by_context`) choisit encore le modèle
+     Ollama le plus capable sans borne de carte~~ *(soldé le 2026-12-24, `REMOVAL_LEDGER R321` : la
+     bascule de fenêtre est UNE pour tout tour, `_window_relay` → `_wider_model`, et ne bouge qu'un
+     modèle TIRÉ ; un modèle choisi reste le même — garde `tests_tool_result_budget.WindowRelayTest`)*.
      ⏳ ne le suivent pas : le tirage SANS select de `drawn_llm` (aucun modèle local
      nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
      qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans

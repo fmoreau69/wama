@@ -161,7 +161,7 @@ def input_verdict(accepted: list) -> str:
         return "Aucune acceptée — panne ou refus du fournisseur : refaire la série avant de conclure."
     if min(refused) > max(ok):
         # Le domicile du fait existe : la fenêtre du modèle au catalogue, d'où l'assistant tire déjà
-        # sa limite en caractères (`assistant_engine._safe_char_limit`, ~4 caractères par jeton).
+        # sa limite en caractères (`assistant_engine._window_chars`, ~4 caractères par jeton).
         return (f"Acceptée jusqu'à {max(ok)} caractères, refusée dès {min(refused)} — une limite "
                 "d'entrée, à confirmer par une seconde série ; elle se DÉCLARE dans la fenêtre du "
                 "modèle (`capabilities['context_length']`, par son manifeste), geste humain.")

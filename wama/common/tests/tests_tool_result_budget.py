@@ -13,7 +13,8 @@ CE QUE CETTE GARDE TIENT :
   3. la trace `tool_steps` et l'étape diffusée gardent l'intégral (tranché le 23/09) ;
   4. la fenêtre est jugée après chaque résultat, lue UNE fois par modèle et par tour, et la
      bascule ne va jamais vers une fenêtre plus petite ;
-  5. depuis le 2026-12-14, un modèle DISTANT tiré bascule aussi (`_wider_model`, relais dit).
+  5. un modèle TIRÉ bascule, local ou distant (`_wider_model`, relais dit) ; un modèle CHOISI
+     reste le même (2026-12-24, `WindowRelayTest`).
 """
 import json
 from unittest import mock
@@ -103,78 +104,78 @@ class ToolResultBudgetTest(TestCase):
         self.assertTrue(message['content'].endswith('…'))
 
 
-class ContextRoutingInTheLoopTest(TestCase):
+class WindowRelayTest(TestCase):
+    """La bascule de fenêtre, UNE règle pour un modèle local et un distant (`_window_relay`) : un
+    modèle TIRÉ dont la fenêtre connue ne tient plus la conversation passe au relais que le tirage
+    rejoué désigne (`_wider_model`), en le disant ; contre-épreuves : un modèle CHOISI reste le même,
+    une fenêtre inconnue ne fait rien supposer.
 
-    def test_the_window_is_read_once_and_nothing_is_selected_below_it(self):
-        window = mock.Mock(return_value=10 ** 9)
-        route = mock.Mock(side_effect=lambda model, messages: model)
-        _turn({'ok': True}, tool_calls=3, _safe_char_limit=window,
-              _route_model_by_context=route)
-        self.assertEqual(1, window.call_count)        # une lecture pour le modèle du tour
-        self.assertEqual(1, route.call_count)         # celle du départ, aucune dans la boucle
+    Historique : le 2026-12-14 pour un distant (décidée « en local et sur le cloud » le 2026-09-23,
+    livrée sous `if local` seulement). Le 2026-12-24 pour un local (Fabien : « un modèle choisi
+    manuellement, quel qu'il soit, doit rester le même ; seule la bascule de relais distants/local
+    est permise ») : sa bascule propre (`_route_model_by_context`, R321) changeait aussi un modèle
+    CHOISI, sans le dire, pour « le meilleur » du catalogue sans regarder sa fenêtre."""
 
-    @staticmethod
-    def _routing_after_a_tool(target):
-        """La sélection propose `target` dès qu'un résultat d'outil est dans le contexte — le
-        départ du tour (prompt système seul) garde le modèle demandé."""
-        def route(model, messages):
-            grown = any(m['content'].startswith('Résultat du tool') for m in messages)
-            return target if grown else model
-        return route
+    #: Le fournisseur du tour → la source de ses clés de catalogue.
+    PROVIDERS = {'albert': 'albert', 'ollama': 'ollama'}
 
-    def test_an_overflowing_context_switches_to_a_larger_window(self):
-        windows = {'small': 1, 'big': 10 ** 9}          # 'small' déborde dès le premier résultat
-        _, _, models = _turn({'text': 'x' * 5_000}, tool_calls=2, model='small',
-                             _safe_char_limit=lambda model: windows[model],
-                             _route_model_by_context=self._routing_after_a_tool('big'))
-        self.assertEqual(['small', 'big', 'big'], models)
-
-    def test_it_never_switches_to_a_smaller_window(self):
-        windows = {'small': 1, 'tiny': 0}
-        _, _, models = _turn({'text': 'x' * 5_000}, tool_calls=2, model='small',
-                             _safe_char_limit=lambda model: windows[model],
-                             _route_model_by_context=self._routing_after_a_tool('tiny'))
-        self.assertEqual(['small', 'small', 'small'], models)
-
-
-class RemoteWindowRelayTest(TestCase):
-    """2026-12-14 : la bascule de fenêtre vaut aussi pour un DISTANT — décidée « en local et sur le
-    cloud » le 2026-09-23, livrée sous `if local` seulement. Un modèle distant TIRÉ dont la fenêtre
-    publiée ne tient plus la conversation passe au relais que le tirage rejoué désigne
-    (`_wider_model`) ; contre-épreuves : un modèle CHOISI ne bascule pas seul, une fenêtre inconnue
-    ne fait rien supposer."""
-
-    def _remote(self, *, drawn=True, window=1, wider=('albert', 'big'), tool_calls=1):
+    def _turn(self, provider, *, drawn=True, window=1, wider=True, tool_calls=1, needed=None):
+        source = self.PROVIDERS[provider]
+        relay = (provider, 'big')
+        if wider is True:
+            wider = relay
+        elif isinstance(wider, list):
+            wider = [relay if w else None for w in wider]
         wider_model = mock.Mock(side_effect=wider if isinstance(wider, list) else None,
                                 return_value=None if isinstance(wider, list) else wider)
-        windows = {'albert:small': window, 'albert:big': 10 ** 9}
+        windows = {f'{source}:small': window, f'{source}:big': 10 ** 9}
+        read = mock.Mock(side_effect=lambda key, **k: windows.get(key))
+        # `needed` : la taille de la conversation, quand le test la veut démesurée.
+        size = {'_context_chars': mock.Mock(return_value=needed)} if needed else {}
         result, _, models = _turn({'text': 'x' * 5_000}, tool_calls=tool_calls, model='small',
-                                  provider='albert', _turn_is_drawn=mock.Mock(return_value=drawn),
-                                  _window_chars=lambda key, **k: windows.get(key),
-                                  _wider_model=wider_model)
-        return result, models, wider_model
+                                  provider=provider, _turn_is_drawn=mock.Mock(return_value=drawn),
+                                  _window_chars=read, _wider_model=wider_model, **size)
+        return result, models, wider_model, read
 
-    def test_a_drawn_remote_model_too_small_from_the_start_is_relayed_and_says_so(self):
-        result, models, _ = self._remote()
-        self.assertEqual(['big', 'big'], models)
-        self.assertIn('relais', result['model'])
-        self.assertIn('trop longue pour sa fenêtre', result['model'])
+    def test_a_drawn_model_too_small_from_the_start_is_relayed_and_says_so(self):
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider):
+                result, models, _, _ = self._turn(provider)
+                self.assertEqual(['big', 'big'], models)
+                self.assertIn('relais', result['model'])
+                self.assertIn('trop longue pour sa fenêtre', result['model'])
 
     def test_the_window_is_judged_again_after_each_tool_result(self):
         # Pas de relais possible au départ, un au premier résultat d'outil.
-        _, models, wider_model = self._remote(wider=[None, ('albert', 'big')], tool_calls=2)
-        self.assertEqual(['small', 'big', 'big'], models)
-        self.assertEqual(2, wider_model.call_count)
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider):
+                _, models, wider_model, _ = self._turn(provider, wider=[False, True], tool_calls=2)
+                self.assertEqual(['small', 'big', 'big'], models)
+                self.assertEqual(2, wider_model.call_count)
 
-    def test_a_chosen_remote_model_does_not_switch_by_itself(self):
-        _, models, wider_model = self._remote(drawn=False)
-        self.assertEqual(['small', 'small'], models)
-        wider_model.assert_not_called()
+    def test_a_chosen_model_stays_the_same_local_or_remote(self):
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider):
+                _, models, wider_model, _ = self._turn(provider, drawn=False, tool_calls=2)
+                self.assertEqual(['small', 'small', 'small'], models)
+                wider_model.assert_not_called()
 
     def test_an_unknown_window_assumes_nothing(self):
-        _, models, wider_model = self._remote(window=None)
-        self.assertEqual(['small', 'small'], models)
-        wider_model.assert_not_called()
+        # Une conversation démesurée : aucune fenêtre SUPPOSÉE ne la tiendrait (l'ancien repli de
+        # 120 000 caractères, R321 — contre-épreuve du 2026-12-24, aveugle sur 5 000 caractères).
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider):
+                _, models, wider_model, _ = self._turn(provider, window=None, needed=10 ** 12)
+                self.assertEqual(['small', 'small'], models)
+                wider_model.assert_not_called()
+
+    def test_the_window_is_read_once_per_model_and_turn(self):
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider):
+                _, models, wider_model, read = self._turn(provider, window=10 ** 9, tool_calls=3)
+                self.assertEqual(['small'] * 4, models)
+                self.assertEqual(1, read.call_count)
+                wider_model.assert_not_called()
 
     def test_the_wider_draw_keeps_only_models_whose_window_holds_the_conversation(self):
         """`_wider_model` rejoue le tirage du tour sur le lot outillé, borné aux fenêtres connues qui

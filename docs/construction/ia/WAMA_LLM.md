@@ -1761,7 +1761,8 @@ langues des modèles », le routage par modèle pour le concile) :
   régénérés (le générateur lit le manifeste : l'exporter AVANT de substituer la jumelle).
 - ✅ l'assistant route la LANGUE de la demande pour TOUT modèle du tour, local ou distant
   (`_route_asked_language`, appelé au départ et à chaque relais) ; `_prepare_local_model` ne garde
-  que la fenêtre de contexte. Le concile en hérite : chaque membre et la conclusion sont des tours
+  que la fenêtre de contexte *(retiré le 2026-12-24, `REMOVAL_LEDGER R321` : la fenêtre se juge par
+  `_window_relay` pour tout modèle, et seul un modèle TIRÉ en change)*. Le concile en hérite : chaque membre et la conclusion sont des tours
   du même moteur (`run_assistant_turn`, l.2506 et 2568), chacun sur SON modèle — plutôt que
   « l'union des langues » des membres, qui serait en fait leur intersection. Un relais repart de la
   demande TELLE QUE TAPÉE, pas de la traduction faite pour le modèle d'avant. Inerte pour un modèle
@@ -1810,7 +1811,9 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   commun, `resolve_turn_model` `assistant_engine.py:323` → `resolve_model_choice` : curseur,
   domaine → famille de banc, plancher `agent_candidates`, distants ouverts par ses clés ; les
   anciens rôles valent « auto », `_LEGACY_ROLES` `:184`)* + **escalade par taille de contexte**
-  (`_route_model_by_context` : conversation trop longue ⇒ modèle à plus grande fenêtre) +
+  (`_route_model_by_context` : conversation trop longue ⇒ modèle à plus grande fenêtre — *corrigé le
+  2026-12-24, R321 : une seule bascule de fenêtre pour un tour local ou distant, `_window_relay` →
+  `_wider_model`, qui ne déplace qu'un modèle TIRÉ, en le disant ; un modèle choisi reste le même*) +
   fournisseurs **cloud** via `llm_chat` (LiteLLM, ROADMAP §8d — livré). Le CATALOGUE est
   exposé à l'assistant par **quatre** outils : deux LECTURES transverses (`list_ai_models` /
   `get_ai_model`, §1) et, depuis le **2026-09-19**, les **deux gestes du bouton** —
@@ -3769,6 +3772,9 @@ par le chemin des rôles ; elle sépare la limite d'ENTRÉE du temps d'écriture
 `capabilities['context_length']` (vocabulaire canonique, `model_capabilities`), d'où l'assistant tire
 déjà sa limite en caractères (`assistant_engine._safe_char_limit`). Elle est INCONNUE pour les modèles
 distants (120 000 caractères supposés) : une mesure de la sonde s'y déclare, par le manifeste.
+*(Corrigé le 2026-12-24 : la limite se lit par `assistant_engine._window_chars`, local ou distant ;
+`_safe_char_limit` et ses 120 000 caractères supposés sont retirés (R321) — une fenêtre inconnue ne
+fait plus rien supposer : aucune bascule.)*
 
 ⏳ **Suites** :
 1. Mesurer Albert et ILaaS par la sonde (une série par modèle, deux si un refus apparaît) et

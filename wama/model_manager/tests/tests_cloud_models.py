@@ -146,12 +146,15 @@ class DecouverteTest(TestCase):
         poses them on a row that has none and names NO Hub repository ; a row that names one
         reads its card first (`identity_languages`, which falls back to the family). A family
         whose publisher states nothing writes nothing (gpt-oss: « a mostly English dataset » is
-        no declaration)."""
+        no declaration). Since 2026-12-23 an ILaaS model may DECLARE the repository it serves
+        (`FAMILLES_DISTANTES`, `repo`) : it names it, so its card comes first like Albert's."""
         from wama.model_manager.services.model_registry import ModelInfo, ModelSource, ModelType
         from wama.model_manager.services.model_sync import ModelSyncService
         anthropic = external_sources.get('anthropic').default_remote_type
         rows = {'anthropic:claude-opus-9-9': cloud_models.model_info_for(
                     'anthropic', {'id': 'claude-opus-9-9', 'type': anthropic, 'aliases': []}),
+                'ilaas:llama-3.1-70b': cloud_models.model_info_for(
+                    'ilaas', {'id': 'llama-3.1-70b', 'type': 'text-generation', 'aliases': []}),
                 'ilaas:llama-3.1-8b': cloud_models.model_info_for(
                     'ilaas', {'id': 'llama-3.1-8b', 'type': 'text-generation', 'aliases': []}),
                 'albert:gpt-oss-120b': cloud_models.model_info_for(
@@ -168,7 +171,10 @@ class DecouverteTest(TestCase):
             ModelSyncService()._sync_model(key, info)
         found = {k: AIModel.objects.get(model_key=k).capabilities.get('languages') for k in rows}
         self.assertEqual(['*'], found['anthropic:claude-opus-9-9'])
-        self.assertEqual(['en', 'de', 'fr', 'it', 'pt', 'hi', 'es', 'th'], found['ilaas:llama-3.1-8b'])
+        self.assertEqual(['en', 'de', 'fr', 'it', 'pt', 'hi', 'es', 'th'], found['ilaas:llama-3.1-70b'])
+        self.assertEqual('huggingface:meta-llama/Llama-3.1-8B-Instruct',
+                         AIModel.objects.get(model_key='ilaas:llama-3.1-8b').platform_ref)
+        self.assertIsNone(found['ilaas:llama-3.1-8b'], 'it names its repository : its card first')
         self.assertEqual(['*'], found['ollama:gemma4:e4b'])
         self.assertIsNone(found['huggingface:google/gemma-4-12B-it'], 'its card is read first')
         self.assertIsNone(found['albert:gpt-oss-120b'])

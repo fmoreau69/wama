@@ -1458,6 +1458,81 @@ class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
                 self._play('ab', {'a': signal})
 
 
+class ChosenModelServedElsewhereTest(TestCase):
+    """The bascule of a CHOSEN model (decision of Fabien, 2026-12-23 : « la bascule ne doit chercher
+    qu'à utiliser le modèle sélectionné en switchant de cloud distant et ou local ») : the same model
+    served elsewhere — never another one —, admitted as the profile admits a manual choice, at the
+    cost the user consented to (« OpenRouter si gratuit »), remotes before locals, a saturated
+    source last. `chosen_model_relays` is the one reading ; processes, translator and assistant play it."""
+
+    CHOSEN = 'ilaas:gemma-4-31b'
+
+    def setUp(self):
+        from wama.model_manager.models import EXECUTION_CLOUD
+        rows = {  # key: (cloud, cost, downloaded)
+            self.CHOSEN: (True, 'free', False),
+            'albert:gemma-4-31b-it': (True, 'free', False),
+            'openrouter:google/gemma-4-31b-it': (True, 'metered', False),
+            'openrouter:google/gemma-4-31b-it:free': (True, 'free', False),
+            'ollama:gemma-4-31b-qat': (False, '', True),
+            'ollama:gemma-4-31b-absent': (False, '', False),
+            'albert:not-allowed': (True, 'free', False),
+        }
+        for key, (cloud, cost, downloaded) in rows.items():
+            AIModel.objects.create(model_key=key, name=key, model_type='llm', source=key.split(':')[0],
+                                   execution=EXECUTION_CLOUD if cloud else 'local', cost_tier=cost,
+                                   is_available=True, is_downloaded=downloaded)
+        self.twins = list(rows)
+        self.allowed = {k for k, (cloud, _c, _d) in rows.items() if cloud and k != 'albert:not-allowed'}
+
+    def _relays(self, saturated=()):
+        from wama.common.utils import auto_model
+        with mock.patch.object(auto_model, 'same_model_keys', return_value=self.twins), \
+                mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                           return_value=self.allowed) as allowed, \
+                mock.patch('wama.common.services.source_quota.saturation_reason',
+                           side_effect=lambda user, source, model: (
+                               'limite de débit' if f'{source}:{model}' in saturated else '')):
+            out = auto_model.chosen_model_relays(self.CHOSEN, user=object())
+        self.assertFalse(allowed.call_args.kwargs['automatic'])   # the manual admission
+        return out
+
+    def test_the_same_model_elsewhere_follows_at_the_cost_consented_remotes_first(self):
+        self.assertEqual([self.CHOSEN, 'albert:gemma-4-31b-it', 'openrouter:google/gemma-4-31b-it:free',
+                          'ollama:gemma-4-31b-qat'], self._relays())
+
+    def test_a_saturated_source_comes_last_after_the_locals(self):
+        self.assertEqual([self.CHOSEN, 'openrouter:google/gemma-4-31b-it:free', 'ollama:gemma-4-31b-qat',
+                          'albert:gemma-4-31b-it'], self._relays(saturated={'albert:gemma-4-31b-it'}))
+
+    def test_without_a_twin_or_an_account_only_the_chosen_model_plays(self):
+        from wama.common.utils import auto_model
+        with mock.patch.object(auto_model, 'same_model_keys', return_value=[self.CHOSEN]):
+            self.assertEqual([self.CHOSEN], auto_model.chosen_model_relays(self.CHOSEN, user=object()))
+        with mock.patch.object(auto_model, 'same_model_keys', return_value=self.twins):
+            self.assertEqual([self.CHOSEN, 'ollama:gemma-4-31b-qat'],
+                             auto_model.chosen_model_relays(self.CHOSEN, user=None))
+
+    def test_a_chosen_model_of_a_process_plays_its_twin_and_never_draws_another(self):
+        from wama.common.utils import auto_model
+        played = []
+
+        def play(key):
+            played.append(key)
+            if key == self.CHOSEN:
+                raise RuntimeError('quota')
+            return key
+        with mock.patch.object(auto_model, 'chosen_model_relays',
+                               return_value=[self.CHOSEN, 'albert:gemma-4-31b-it']), \
+                mock.patch.object(auto_model, 'resolve_model_choice') as draw:
+            self.assertEqual('albert:gemma-4-31b-it', auto_model.play_model_choice(self.CHOSEN, play))
+        self.assertEqual([self.CHOSEN, 'albert:gemma-4-31b-it'], played)
+        draw.assert_not_called()
+        with mock.patch.object(auto_model, 'chosen_model_relays', return_value=[self.CHOSEN]), \
+                self.assertRaisesRegex(RuntimeError, 'quota'):
+            auto_model.play_model_choice(self.CHOSEN, play)
+
+
 class SeveralModelsTest(SimpleTestCase):
     """Several values of a single-choice setting (2026-12-21, `WAMA_QUALITE §10.12.1`, Fabien's
     decision of 2026-12-09 night, Q1-Q2): kept as a list in place of the value; « auto » in the list

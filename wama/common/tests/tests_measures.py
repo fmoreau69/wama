@@ -285,6 +285,60 @@ class BenchEntryTest(TestCase):
         self.assertEqual(len(result['skipped']), 1)
 
 
+class SecondaryTaskEntryTest(TestCase):
+    """2026-12-24 (Fabien : « commence par […] l'entrée aux mesures ») : un modèle entre dans une
+    mesure par TOUTE tâche qu'il exerce (`entry_task`), principale ou secondaire — un modèle de
+    conversation qui traduit entre dans le banc de traduction, sous la tâche que le PROTOCOLE mesure
+    (« génération de texte » n'en est pas une du banc de traduction, même après qu'un modèle de
+    conversation y a été mesuré). Le banc lancé sans modèle nommé garde ses candidats de tâche
+    principale (`bench.CANDIDATES`)."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.reference = os.path.join(folder, 'reference.json')
+        with open(self.reference, 'w', encoding='utf-8') as f:
+            f.write('{}')
+        patcher = mock.patch('wama.model_manager.services.bench.benchmark_reference',
+                             return_value=self.reference)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        measured = [_model('test:mt', 'translation'),
+                    _model('test:chat-measured', 'text-generation',
+                           tasks=['text-generation', 'translation'])]
+        for entry in measured:
+            ResultEvaluation.objects.create(
+                app='model_manager', object_type='TranslationBench', object_id=entry.pk,
+                metric='translation_chrf_gap', model_key=entry.model_key, value=40.0,
+                direction='lower', protocol='sentence_chrf_v1', reference_name='translation_test_v1',
+                detail={'sentences': 20})
+        self.translating_chat = _model('test:chat', 'text-generation',
+                                       tasks=['text-generation', 'translation'])
+        self.plain_chat = _model('test:chat-plain', 'text-generation')
+
+    def _set(self):
+        return next(s for s in measures.evaluation_sets() if s.benchmark == 'translation_test_v1')
+
+    def test_the_set_takes_the_task_its_protocol_measures(self):
+        self.assertEqual(frozenset({'translation'}), self._set().tasks)
+
+    def test_a_model_that_translates_in_secondary_is_missing_and_a_plain_chat_is_not(self):
+        cells = [c for c in measures.missing_cells() if c['set'] == self._set().key]
+        self.assertEqual([('test:chat', 'translation')], [(c['model'], c['task']) for c in cells])
+
+    def test_coverage_files_a_secondary_entry_under_the_task_it_entered(self):
+        row = measures.coverage()['translation']
+        self.assertEqual(['test:chat-measured', 'test:mt'], row['measured'])
+        self.assertEqual(['test:chat'], row['missing'])
+        self.assertNotIn('test:chat-measured', (measures.coverage().get('text-generation') or {})
+                         .get('measured', []))
+
+    def test_the_bench_run_without_named_models_keeps_its_primary_candidates(self):
+        from wama.model_manager.services import bench
+        self.assertEqual(['test:mt'], sorted(m.model_key for m in bench.CANDIDATES['translation']('')))
+        self.assertIn('test:chat', {m.model_key for m in bench.ENTRY_CANDIDATES['translation']('')})
+
+
 class LotEntryTest(TestCase):
     """Un lot du compte d'évaluation : cible s'il compare, entrée par la configuration de référence.
 

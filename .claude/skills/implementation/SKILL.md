@@ -70,6 +70,19 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   une transaction ANNULÉE (gardes : `close_old_connections` neutralisé, transaction vérifiée à chaque
   étape, empreinte des lignes touchées identique avant/après, aucun fichier ni message hors du
   scratchpad).
+  🔴 **Une transaction annulée VERROUILLE ce qu'elle réécrit jusqu'à l'annulation** (vécu le
+  2026-12-24) : une synchro des bancs rejouée dans une transaction, suivie de deux photos de tirage,
+  a fait attendre deux processus de WAMA en service huit minutes (un `UPDATE last_used_at`, un
+  `SELECT … FOR UPDATE` sur les modèles). Ne garder dans la transaction que le temps du geste ;
+  surveiller `pg_stat_activity` (`wait_event_type = 'Lock'`) pendant qu'elle dure ; et quand la route
+  écrira de toute façon la même chose (une synchro planifiée), mesurer EN LECTURE SEULE avant et après
+  son passage plutôt que de la rejouer.
+- **Une écriture en base ne se rattache pas à son script sans lire l'ordonnanceur** (même jour) : les
+  282 lignes de bancs portant le champ neuf venaient de la synchro PLANIFIÉE de la nuit (`celery-beat`,
+  `benchmarks-refresh` à 01:25), dont le worker avait importé le module MODIFIÉ et non commité — pas du
+  script, dont l'annulation avait tenu. Avant de conclure « mon script a écrit », lire `logs/celery-*.log`
+  à l'heure des lignes (`synced_at`, `updated_at`) ; et avant de modifier un module qu'une tâche planifiée
+  importe, savoir qu'il servira dès son prochain passage.
 - **Un calcul qui relit sa propre sortie ne se compare JAMAIS à son passage précédent** (même jour :
   le tracking applique l'inclinaison mesurée au calcul d'avant, deux calculs de suite différaient
   plus que la bascule étudiée). L'A/B se fait à entrées FIGÉES — deux rejeux annulés, seul le levier

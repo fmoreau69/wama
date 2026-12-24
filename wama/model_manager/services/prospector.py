@@ -1294,6 +1294,9 @@ def install_options(cand, with_family: bool = True) -> dict:
     from wama.common.services.resource_governor import fits_alone
     card_gb = _gpu_total_gb()
     for o in options:
+        # Le dépôt du candidat LUI-MÊME (ses poids pleins, ses fichiers GGUF) : celui qu'on a
+        # demandé, que `recommended_option` préfère à poids égal à une copie d'un tiers.
+        o['own'] = str(o.get('ref') or '').lower() == str(cand.hf_repo or '').lower()
         o['reason'] = _runtime_gap(o, cand)
         o['runnable'] = not o['reason']
         o['vram_estimated_gb'] = _option_vram_gb(o, cand)
@@ -1461,8 +1464,11 @@ def _runtime_gap(option, cand) -> str:
 def recommended_option(options) -> int | None:
     """L'option que WAMA RECOMMANDE, par son indice : parmi celles qui tournent ici et dont le
     poids est connu, la plus PRÉCISE (le plus gros poids) qui tient sur la carte ; à poids égal
-    (au Go près), les poids pleins du dépôt canonique, puis la plus téléchargée. Si aucune ne
-    tient, la plus légère qui tourne — la seule chance de tenir. None si aucune ne tourne.
+    (au Go près), le dépôt du CANDIDAT lui-même (`own` : ses poids pleins, ou ses fichiers quand il
+    est un dépôt GGUF), puis la plus téléchargée. Si aucune ne tient, la plus légère qui tourne —
+    la seule chance de tenir —, avec la même préférence à poids égal : le 2026-12-23, le GGUF officiel
+    de Gemma 4 31B (16,4 Go, Google) cédait la recommandation à une copie republiée par un tiers
+    (16,1 Go), pour 0,3 Go. None si aucune ne tourne.
 
     Le poids sert de mesure de la précision parce que, pour un même modèle, il n'y en a pas
     d'autre de commune aux formats (BF16, FP8, GGUF Q8…) ; c'est un fait mesuré du dépôt.
@@ -1473,12 +1479,13 @@ def recommended_option(options) -> int | None:
              if o.get('runnable') and o.get('disk_gb') and o.get('kind') != 'family']
     fitting = [(i, o) for i, o in sized if o.get('fits')]
     if fitting:
-        best = max(fitting, key=lambda io: (round(float(io[1]['disk_gb'])),
+        best = max(fitting, key=lambda io: (round(float(io[1]['disk_gb'])), bool(io[1].get('own')),
                                             io[1].get('kind') == 'full',
                                             io[1].get('downloads') or 0))
         return best[0]
     if sized:
-        return min(sized, key=lambda io: float(io[1]['disk_gb']))[0]
+        return min(sized, key=lambda io: (round(float(io[1]['disk_gb'])), not io[1].get('own'),
+                                          -(io[1].get('downloads') or 0)))[0]
     runnable = [i for i, o in enumerate(options) if o.get('runnable') and o.get('kind') != 'family']
     return runnable[0] if runnable else None
 

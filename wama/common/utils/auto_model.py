@@ -775,8 +775,9 @@ def play_drawn_model(draw, play, console=None, missing=''):
 
     2026-12-04 : « auto » tirait glm-ocr, qui échouait sur une note manuscrite, et la card s'arrêtait
     là — pendant que trois autres moteurs installés la lisaient. L'utilisateur avait laissé WAMA
-    choisir : c'est à WAMA d'essayer le suivant, et de le DIRE. ⚠ Jamais pour un modèle que
-    l'utilisateur a choisi lui-même : celui-là échoue en le disant.
+    choisir : c'est à WAMA d'essayer le suivant, et de le DIRE. ⚠ Jamais un AUTRE modèle pour un
+    modèle que l'utilisateur a choisi lui-même : celui-là ne passe qu'au même modèle servi ailleurs
+    (`play_chosen_model`, 2026-12-23), puis échoue en le disant.
 
     Une attente (`ServiceNotReady`), la durée maximale et un arrêt demandé ne sont pas des échecs du
     modèle : ils remontent. Quand tous échouent, l'erreur rendue est celle du PREMIER — le modèle que
@@ -815,9 +816,13 @@ def play_model_choice(requested, play, *, console=None, missing='', **draw):
     4.5) : celui sur lequel le squelette a choisi la file de l'étape et l'ordonnanceur l'a
     groupée — jamais un second tirage. Les suivants, après un échec, se tirent en l'écartant ; celui
     qui réussit REMPLACE le tirage du lancement (`TaskContext.replace_setting_model`, marche 4) :
-    les étapes suivantes le jouent, et l'ordonnanceur de lot le sait."""
+    les étapes suivantes le jouent, et l'ordonnanceur de lot le sait.
+
+    Un modèle CHOISI qui échoue passe au MÊME modèle servi ailleurs (`play_chosen_model`,
+    2026-12-23), jamais à un autre."""
     if not is_auto(requested):
-        return play(requested)
+        owner = draw.get('user') or getattr(draw.get('item'), 'user', None)
+        return play_chosen_model(requested, play, user=owner, console=console)
     ctx, field, played = draw.get('ctx'), draw.get('field'), []
 
     def play_and_keep(key):
@@ -870,6 +875,63 @@ def same_model_keys(model_key: str) -> list:
     except Exception:
         logger.debug('[auto_model] identité de %s illisible', model_key, exc_info=True)
         return [model_key]
+
+
+def chosen_model_relays(model_key: str, user=None) -> list:
+    """Les clés par lesquelles un modèle CHOISI se joue, dans l'ordre : `model_key`, puis le MÊME
+    modèle servi ailleurs (`same_model_keys`) que `user` peut employer — un distant que son profil
+    ouvre au choix manuel (`allowed_cloud_keys(automatic=False)` : nommer un modèle est un
+    consentement, et son jumeau est ce modèle), un local installé.
+
+    La bascule d'un modèle choisi (décision de Fabien, 2026-12-23 : « la bascule ne doit chercher
+    qu'à utiliser le modèle sélectionné en switchant de cloud distant et/ou local ») : jusque-là il
+    échouait en le disant, quand ILaaS épuisait son quota pendant qu'Albert servait le même Gemma 4.
+    Jamais un AUTRE modèle — ce choix-là reste celui de l'utilisateur. Les distants passent avant les
+    locaux (un local est souvent une quantification), et ceux qu'une note de saturation écarte en
+    dernier (`source_quota.saturation_reason`). Sans compte, aucun distant : le profil ne dit rien.
+    Le consentement porte sur le COÛT du modèle choisi : un jumeau facturé à l'usage ou sur
+    abonnement n'entre que si le choix l'était déjà (Fabien : « OpenRouter si gratuit »)."""
+    twins = [key for key in same_model_keys(model_key) if key != model_key]
+    if not twins:
+        return [model_key] if model_key else []
+    try:
+        from wama.common.services.source_quota import saturation_reason
+        from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        allowed = allowed_cloud_keys(user, automatic=False) if user is not None else set()
+        rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=[model_key, *twins])}
+        chosen_cost = getattr(rows.get(model_key), 'cost_tier', '')
+
+        def admitted(key):
+            row = rows.get(key)
+            if row is None:
+                return False
+            if row.execution != EXECUTION_CLOUD:
+                return bool(row.is_downloaded)
+            paid = row.cost_tier in ('metered', 'subscription') and row.cost_tier != chosen_cost
+            return key in allowed and not paid
+        usable = [k for k in twins if admitted(k)]
+
+        def order(key):
+            source, _, model = key.partition(':')
+            cloud = rows[key].execution == EXECUTION_CLOUD
+            saturated = bool(cloud and user is not None and saturation_reason(user, source, model))
+            return (saturated, not cloud)
+        return [model_key] + sorted(usable, key=order)
+    except Exception:
+        logger.debug('[auto_model] jumeaux de %s illisibles', model_key, exc_info=True)
+        return [model_key]
+
+
+def play_chosen_model(model_key: str, play, *, user=None, console=None):
+    """Joue un modèle CHOISI, et le MÊME modèle servi ailleurs quand il échoue
+    (`chosen_model_relays`) — la boucle et ses règles sont celles d'un modèle tiré
+    (`play_drawn_model`) : une attente, la durée maximale ou un arrêt remontent ; quand tous
+    échouent, l'erreur rendue est celle du modèle choisi. Sans jumeau utilisable, le modèle choisi
+    échoue en le disant, comme avant le 2026-12-23."""
+    relays = chosen_model_relays(model_key, user)
+    return play_drawn_model(lambda failed: next((k for k in relays if k not in failed), ''),
+                            play, console=console)
 
 
 def model_for_task(task: str, requested=None, item=None, ctx=None, field=None,

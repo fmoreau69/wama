@@ -3030,7 +3030,7 @@ class TroisiemeBancEtSensTest(_SourcesFactices, TestCase):
                                    'scale': 'aa_intelligence_index_v5', 'identity': other,
                                    'family_scores': {}}]},
                    'arena': {'llm': [{'name': 'Qwen3.8-27B', 'elo': 1438.4, 'votes': 9,
-                                      'identity': ident},
+                                      'se': 2.18, 'identity': ident},
                                      {'name': 'Llama-3.1-8B', 'elo': 1210.0, 'votes': 9,
                                       'identity': other}]}}
         row = AIModel(model_key='ilaas:qwen-3.8-27b', name='qwen-3.8-27b')
@@ -3043,6 +3043,31 @@ class TroisiemeBancEtSensTest(_SourcesFactices, TestCase):
         self.assertEqual([[9.0, 20.1], [1210.0, 1438.4]],
                          [s['population_range'] for s in benchmark['scales']])
         self.assertEqual([9.0, 20.1], benchmark['population_range'])
+        # 2026-12-24 : l'ÉCART-TYPE d'une note, sur l'échelle dont la source le publie (l'Arena) et
+        # sur elle seule — l'égalité dans le bruit du tirage le lit (`scale_se`). AA n'en publie pas.
+        self.assertEqual([None, 2.18], [s.get('se') for s in benchmark['scales']])
+        self.assertNotIn('se', benchmark, 'the carrier (AA) publishes none')
+        self.assertEqual(2.18, bs.scale_se(type('Row', (), {'benchmark_meta': benchmark})(),
+                                           'arena_elo_text'))
+        self.assertIsNone(bs.scale_se(type('Row', (), {'benchmark_meta': benchmark})(),
+                                      'aa_intelligence_index_v5'))
+
+    def test_the_arena_standard_error_is_the_root_of_its_published_variance(self):
+        """2026-12-24 : le parquet de l'Arena publie `variance` à côté de `rating` ; la synchro en
+        garde la racine. Une variance absente ou nulle ne dit aucun bruit (contre-épreuve)."""
+        import pandas as pd
+        from ..services import benchmark_sync as bs
+        frame = pd.DataFrame({'model_name': ['gemma-4-31b', 'qwen3.8-27b', 'llama-3.1-8b'],
+                              'rating': [1279.45, 1275.69, 1100.0], 'variance': [7.48, 11.88, 0.0],
+                              'vote_count': [41908, 12308, 10], 'category': ['overall'] * 3})
+        with patch('huggingface_hub.hf_hub_download', return_value='x.parquet'), \
+                patch('pandas.read_parquet', return_value=frame):
+            by_category, _ = bs.load_arena()
+        rows = {e['name']: e for entries in by_category.values() for e in entries}
+        self.assertTrue(rows, 'the frame is read')
+        self.assertAlmostEqual(7.48 ** 0.5, rows['gemma-4-31b']['se'], places=3)
+        self.assertAlmostEqual(11.88 ** 0.5, rows['qwen3.8-27b']['se'], places=3)
+        self.assertIsNone(rows['llama-3.1-8b']['se'])
 
     def test_the_served_variant_picks_the_entry_and_keeps_the_other_boards(self):
         """2026-10-31, mesuré chez ILaaS : « xhigh (default), medium, and low ». La variante SERVIE

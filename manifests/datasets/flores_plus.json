@@ -36,7 +36,7 @@
     "subjects": ["text"],
     "annotations": {"format": "flores_jsonl", "classes": []},
     "personal_data": "none",
-    "benchmarks": ["translation_flores_plus_fr_en_v1"],
+    "benchmarks": ["translation_flores_plus_fr_en_v1", "translation_flores_plus_en_pivot_v1"],
     "issues": [
       "Jeu très cité : un modèle récent peut l'avoir vu à l'entraînement ou s'y être réglé. Une note ici compare des modèles entre eux, elle ne dit pas la qualité sur un texte jamais vu.",
       "Des phrases d'articles encyclopédiques et de guides : ni conversation, ni consigne courte, ni texte technique du labo."

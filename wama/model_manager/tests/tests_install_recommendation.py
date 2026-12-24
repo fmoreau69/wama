@@ -131,6 +131,26 @@ class TheRecommendationIsTheMostPreciseThatFitsTest(TestCase):
         best = res['options'][res['recommended']]
         self.assertEqual('olmOCR-2-7B-1025-Q8_0.gguf', best['file'])
 
+    def test_at_equal_weight_the_candidates_own_repository_beats_a_third_party_copy(self):
+        """2026-12-23 (Gemma 4 31B QAT) : the official GGUF of Google (16.4 GB) gave the
+        recommendation to a copy republished by a third party (16.1 GB) because neither fits the
+        card alone. At equal weight (to the GB) the candidate's own repository wins, fitting or not ;
+        a lighter copy by a whole GB still wins when nothing fits — the only chance to fit."""
+        def option(ref, gb, own, fits, downloads=0):
+            return {'ref': ref, 'file': 'x.gguf', 'disk_gb': gb, 'kind': 'variant_file', 'own': own,
+                    'runnable': True, 'fits': fits, 'downloads': downloads}
+        for fits in (False, True):
+            with self.subTest(fits=fits):
+                options = [option('copy/gemma', 16.1, False, fits, downloads=900),
+                           option('google/gemma', 16.4, True, fits)]
+                self.assertEqual(1, p.recommended_option(options))
+        options = [option('copy/gemma', 14.9, False, False), option('google/gemma', 16.4, True, False)]
+        self.assertEqual(0, p.recommended_option(options))
+        # The own flag is set by `install_options` for the candidate's repository only.
+        res = _options(_olmocr2())
+        self.assertEqual({('allenai/olmOCR-2-7B-1025', True), (FP8, False), (MLX, False), (GGUF, False)},
+                         {(o['ref'], o['own']) for o in res['options']})
+
     def test_without_a_gpu_nothing_is_said_to_fit(self):
         # The governor's rule (`fits_alone`): no card, no conclusion — never « 24 GB assumed ».
         res = _options(_olmocr2(), card_gb=0.0)

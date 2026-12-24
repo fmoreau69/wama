@@ -1483,10 +1483,13 @@ def translation_candidates(sample: str) -> list:
 
 
 def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
-                       user=None, **_) -> dict:
+                       user=None, pairs=(), **_) -> dict:
     """Les phrases d'une référence de traduction passées par UN modèle (cf. `TRANSLATION_PROTOCOL`).
     `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant. Une
-    phrase refusée ou en erreur est un résultat : une traduction vide, donc un chrF nul."""
+    phrase refusée ou en erreur est un résultat : une traduction vide, donc un chrF nul.
+    `pairs` (2026-12-23, Fabien : « pourquoi faire passer toutes les langues d'un coup ? ») : les
+    seuls sens mesurés (`['en-de', …]`) — une mesure par langue, qui se reprend langue par langue ;
+    jamais RANGÉE (une note couvre la référence entière)."""
     import hashlib
 
     from sacrebleu.metrics import CHRF
@@ -1498,13 +1501,26 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # `WAMA_GPU_SAFE_MODE` (revérification du 2026-12-20 : seul banc local qui ne le lisait pas).
     if entry.execution != EXECUTION_CLOUD and gpu_safe_mode():
         raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de traduction refusé")
+    if record and pairs:
+        raise ValueError("une mesure de quelques paires ne se range pas : la note couvre la "
+                         "référence entière (mesurer sans --record)")
     ref = read_translation_reference(sample)
     if record:
         keep_other_set(entry, TRANSLATION_OBJECT, TRANSLATION_METRIC, ref.get('name'))
+    if pairs:
+        wanted = {str(p).strip() for p in pairs}
+        unknown = wanted - {f'{s}-{t}' for s, t in ref['pairs']}
+        if unknown:
+            raise ValueError(f"{sample} : paires absentes de la référence ({', '.join(sorted(unknown))})")
+        ref['pairs'] = [(s, t) for s, t in ref['pairs'] if f'{s}-{t}' in wanted]
+        ref['entries'] = [e for e in ref['entries'] if e['group'] in wanted]
     entries = sampled_by_pair(ref['entries'], ref['pairs'], limit)
-    service = TranslatorService(model=entry.model_key, user=user, use_cache=False)
+    # Un banc qui RANGE mesure SA ligne ; sans ranger, un modèle choisi passe au même modèle servi
+    # ailleurs quand sa source refuse (2026-12-23, les vagues ILaaS → Albert de Fabien), et
+    # `served_by` dit qui a traduit quoi.
+    service = TranslatorService(model=entry.model_key, user=user, use_cache=False, twins=not record)
     chrf = CHRF()
-    per_item, failures, by_pair, elapsed, chars = {}, {}, {}, 0.0, 0
+    per_item, failures, by_pair, elapsed, chars, served_by = {}, {}, {}, 0.0, 0, {}
     for item in entries:
         start = time.perf_counter()
         try:
@@ -1513,6 +1529,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             res = {'ok': False, 'error': f"{type(exc).__name__}: {exc}"}
         elapsed += time.perf_counter() - start
         chars += len(item['source'])
+        if res.get('ok'):
+            served = res.get('model') or entry.model_key
+            served_by[served] = served_by.get(served, 0) + 1
         text = res.get('text') or '' if res.get('ok') else ''
         if not res.get('ok'):
             failures[item['path']] = str(res.get('error') or '')[:300]
@@ -1547,7 +1566,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
                                  'ms_per_sentence': round(1000 * elapsed / len(entries), 1)}})
     return {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
             'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores,
-            'failures': failures, 'per_item': per_item, 'chrf_gap': rate,
+            'failures': failures, 'per_item': per_item, 'chrf_gap': rate, 'served_by': served_by,
             's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
 
 
@@ -1639,6 +1658,24 @@ CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidat
 #: La tâche de modèle d'un protocole qui n'en est pas une — là où un modèle NOMMÉ se cherche
 #: (`run_bench(models=…)`) : le banc du code mesure des modèles de langue.
 MODEL_TASK_OF = {CODE_FIX_TASK: ModelTask.TEXT_GENERATION.value}
+
+#: Les candidats qu'une MESURE PAR TÂCHE fait entrer (2026-12-24, Fabien : « commence par […] l'entrée
+#: aux mesures ») : tout modèle qui EXERCE la tâche, principale ou secondaire — un modèle de
+#: conversation qui traduit ou lit une page n'avait de note de la tâche que par un banc tiers
+#: (`benchmark_sync.task_note`), et la règle des tâches secondaires du tirage (2026-12-18) lui en
+#: demande une. Le banc lancé sans modèle nommé garde `CANDIDATES` (la tâche principale seule).
+ENTRY_CANDIDATES = {
+    ModelTask.OCR.value: lambda sample: runnable_for_task(ModelTask.OCR.value, secondary=True),
+    ModelTask.TRANSLATION.value: lambda sample: runnable_for_task(ModelTask.TRANSLATION.value,
+                                                                  secondary=True),
+}
+
+
+def protocol_task(protocol: str) -> str:
+    """La tâche de modèle que mesure le protocole `protocol`, '' quand il n'en nomme pas une (une
+    détection par classe, un ordre de profondeur : leurs ensembles gardent la tâche de leurs modèles)."""
+    task = MODEL_TASK_OF.get(protocol, protocol)
+    return task if task in ModelTask.values else ''
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,

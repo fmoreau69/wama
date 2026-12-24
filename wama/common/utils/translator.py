@@ -121,15 +121,18 @@ def local_chat(prompt: str, *, temperature, timeout) -> tuple:
 
 class TranslatorService:
     def __init__(self, model: str = '', glossary=None, use_cache: bool = True,
-                 user=None, temperature=_STEADY, relay=None):
+                 user=None, temperature=_STEADY, relay=None, twins=True):
         from wama.common.utils.model_keys import catalog_key
         chosen = (model or '').strip()
         #: `relay` : le traducteur passe-t-il au SUIVANT s'il ne répond pas (`translate`) ? Vrai pour
         #: un traducteur TIRÉ — sans `model`, ou une clé que l'appelant a tirée pour une card en
-        #: « auto » (il le dit : `relay=True`) ; faux pour un modèle CHOISI, qui échoue en le disant —
-        #: la règle de l'assistant (`assistant_engine`, « le choix manuel est un consentement
-        #: explicite ») et de tout process (`auto_model.play_drawn_model`). Un banc mesure SON modèle.
+        #: « auto » (il le dit : `relay=True`) ; faux pour un modèle CHOISI, qui ne passe qu'au MÊME
+        #: modèle servi ailleurs puis échoue en le disant — la règle de tout process
+        #: (`auto_model.play_chosen_model`, 2026-12-23) et de l'assistant.
         self.relay = (not chosen) if relay is None else bool(relay)
+        #: `twins` : un modèle choisi passe-t-il au même modèle servi ailleurs ? Faux pour un banc qui
+        #: RANGE sa mesure : une note est celle d'UNE ligne du catalogue.
+        self.twins = bool(twins)
         #: Les traducteurs qui n'ont pas servi : `[{'model', 'error'}]`, dans l'ordre.
         self.relays = []
         if not chosen:
@@ -155,8 +158,9 @@ class TranslatorService:
         vide ou qui refuse — `refusal_reply`) est écarté, et le tirage COMMUN de la tâche se rejoue
         sans lui — local compris, la note de panne posée par l'appel l'écarte aussi des autres
         tirages, comme pour l'assistant. La boucle et sa borne sont celles de tout modèle tiré
-        (`auto_model.play_drawn_model`, `MAX_DRAWN_MODELS`) ; un modèle CHOISI échoue en le disant,
-        comme le modèle choisi de l'assistant (`relay`). Un texte ne mêle pas deux traducteurs : la
+        (`auto_model.play_drawn_model`, `MAX_DRAWN_MODELS`) ; un modèle CHOISI ne passe qu'au MÊME
+        modèle servi ailleurs (`play_chosen_model`, 2026-12-23), puis échoue en le disant, comme le
+        modèle choisi de l'assistant (`relay`, `twins`). Un texte ne mêle pas deux traducteurs : la
         bascule le reprend du début. `ok` faux quand aucun n'a répondu."""
         text = text or ''
         if not text.strip() or not target_lang or source_lang == target_lang:
@@ -177,7 +181,10 @@ class TranslatorService:
         first = self.model
         try:
             if not self.relay:
-                return play(first)
+                if not self.twins:
+                    return play(first)
+                from wama.common.utils.auto_model import play_chosen_model
+                return play_chosen_model(first, play, user=self.user)
             from wama.common.utils.auto_model import play_drawn_model
             return play_drawn_model(
                 lambda failed: drawn_translator(self.user, exclude=failed) if failed else first, play)

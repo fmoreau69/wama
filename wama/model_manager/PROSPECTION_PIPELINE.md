@@ -3544,7 +3544,12 @@ l'assistant ne recommandait rien.
    gardé, confronté à la table de transformers `AUTO_QUANTIZER_MAPPING[…].required_packages` —
    aucune seconde table). `recommended_option` prend la plus PRÉCISE (le plus gros poids) qui tient
    sur la carte (`model_registry._estimated_vram`, jugée par `resource_governor.fits_alone`), à défaut la plus légère
-   qui tourne. Une option qui ne tourne pas est grisée sur la page et refusée par `request_install`
+   qui tourne. *(2026-12-24, décision de Fabien « corriges la route » : à poids ÉGAL au gigaoctet
+   près, le dépôt du candidat lui-même (`own`) passe devant la copie d'un tiers — mesuré sur Gemma 4
+   31B QAT, où le dépôt officiel de Google, 16,4 Go, perdait devant une copie tierce de 16,1 Go ; une
+   copie plus légère d'un gigaoctet entier l'emporte encore quand rien ne tient. Garde :
+   `tests_install_recommendation.TheRecommendationIsTheMostPreciseThatFitsTest`.)* Une option qui
+   ne tourne pas est grisée sur la page et refusée par `request_install`
    (`not_runnable`), avec sa raison. Mesuré sur les 87 propositions dont les variantes étaient
    relevées : **24 variantes MLX** grisées, aucune recommandée.
    ⚠ Deux limites connues : le poids des « poids pleins » est celui du DÉPÔT entier (un dépôt de

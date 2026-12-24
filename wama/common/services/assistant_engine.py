@@ -15,7 +15,8 @@ CE QUE L'EXTRACTION REMPLACE :
     un modèle FIGÉ (`claude-sonnet-4-20250514`, périmé) et SANS outils. Les fournisseurs
     cloud passent désormais par `llm_chat()` (LiteLLM, brique commune) et profitent de la
     MÊME boucle à outils que le chemin local. Un nom de modèle en dur dans un chemin
-    d'appel est le piège déjà documenté sur `_route_model_by_context`.
+    d'appel est le piège qu'avait documenté `_route_model_by_context` (retiré le 2026-12-24,
+    `REMOVAL_LEDGER R321`).
 
 CE QUI EST VOLONTAIREMENT DIFFÉRÉ (décision Fabien 2026-08-20) : la persistance de
 conversation. L'historique est fourni PAR LE CLIENT à chaque tour (localStorage côté web,
@@ -400,27 +401,9 @@ def resolve_turn_model(user, provider=None, model=None, domain=None, quality_int
     return SOURCE_PROVIDERS.get(source, 'wama-dev-ai'), (model_id or None)
 
 
-# Safe context limits per model (chars, not tokens — ~4 chars/token estimate)
-# Below these limits quality stays high; above them we upgrade to a larger model.
-#: Repli quand le catalogue ne connaît pas la fenêtre de contexte d'un modèle (~4 caractères
-#: par jeton, marge de sécurité prise sur 30K jetons).
-_SAFE_CHARS_DEFAUT = 120_000
-
 #: Fraction de la fenêtre annoncée qu'on s'autorise à remplir : l'estimation en caractères est
 #: grossière et le prompt système s'ajoute au fil de la conversation.
 _MARGE_CONTEXTE = 0.6
-
-
-def _safe_char_limit(nom_modele: str) -> int:
-    """
-    Limite de contexte, en caractères, DÉRIVÉE du catalogue.
-
-    Remplace une table codée en dur (2026-08-04) qui listait quatre modèles nommés : elle
-    devenait fausse au premier remplacement — `qwen3.5:35b-a3b` y figurait encore alors que la
-    prospection venait de le remplacer par `qwen3.6:35b`. La fenêtre réelle est désormais lue
-    dans `capabilities['context_length']`, renseignée depuis `/api/show`.
-    """
-    return _window_chars(f"ollama:{nom_modele}", downloaded=True) or _SAFE_CHARS_DEFAUT
 
 
 def _window_chars(model_key: str, downloaded: bool = False) -> int | None:
@@ -489,35 +472,6 @@ def _context_chars(messages: list) -> int:
     """La taille d'une conversation en caractères — l'estimation que la bascule compare à la
     fenêtre (~4 caractères par jeton)."""
     return sum(len(m.get('content', '')) for m in messages)
-
-
-def _route_model_by_context(ollama_model: str, messages: list) -> str:
-    """
-    Upgrade the Ollama model if the conversation context is too long for it.
-    Uses a conservative char-based estimate (~4 chars per token).
-    """
-    total_chars = _context_chars(messages)
-    if total_chars <= _safe_char_limit(ollama_model):
-        return ollama_model
-
-    # Bascule vers le modèle le plus CAPABLE du catalogue — plus vers un nom figé.
-    # L'ancienne cible codée en dur était `qwen3.5:35b-a3b` : la prospection l'ayant remplacé
-    # par `qwen3.6:35b` le 2026-08-04, l'assistant basculait vers un modèle ABSENT dès que la
-    # conversation s'allongeait. Un nom en dur dans un chemin de repli est un piège : il ne
-    # casse que le jour où le repli sert.
-    try:
-        from wama.model_manager.services.model_selector import select_model
-        meilleur = select_model('ollama', model_type='llm', requires=['completion'],
-                                prefer_loaded=False)
-        cible = meilleur.model_key.split(':', 1)[1] if meilleur else ollama_model
-    except Exception:
-        logger.debug("[ai_chat] sélection du modèle de repli indisponible", exc_info=True)
-        cible = ollama_model
-
-    if cible != ollama_model:
-        logger.info("[ai_chat] contexte trop long (%d caractères) pour %s — bascule vers %s",
-                    total_chars, ollama_model, cible)
-    return cible
 
 
 def _wider_model(user, model_key: str, needed: int, domain=None) -> tuple | None:
@@ -1066,12 +1020,34 @@ def _failover_target(user, provider, domain, tried, model=None) -> tuple | None:
     return reason, new_provider, new_model
 
 
-def _prepare_local_model(llm_model: str | None, messages: list, user, asked_index: int):
-    """Le modèle LOCAL d'un tour, ajusté à ses messages — au départ du tour comme au relais d'une
-    bascule sur panne (un relais vers le local a les mêmes besoins qu'un tour local d'emblée) :
-    un modèle plus grand si les messages débordent sa fenêtre (`_route_model_by_context`).
-    La LANGUE de la demande se règle à part, pour tout modèle (`_route_asked_language`)."""
-    return _route_model_by_context(llm_model, messages)
+def _twin_target(user, provider, tried, model=None) -> tuple | None:
+    """La bascule d'un modèle CHOISI (décision de Fabien, 2026-12-23) : (motif, fournisseur, modèle)
+    du MÊME modèle servi ailleurs (`auto_model.chosen_model_relays`) quand le fournisseur — ou son
+    seul `model` — vient d'être noté saturé, hors des modèles déjà essayés (`tried`) ; None sinon —
+    le relais par un AUTRE modèle reste alors PROPOSÉ (`_failover_target`)."""
+    if user is None or not model or provider in _SUBSCRIPTION_PROVIDERS:
+        return None
+    from wama.common.services.source_quota import saturation_reason
+    reason = saturation_reason(user, _provider_source(provider), model or '')
+    if not reason:
+        return None
+    from wama.common.utils.auto_model import chosen_model_relays
+    for key in chosen_model_relays(turn_model_key(provider, model), user)[1:]:
+        if key not in tried:
+            return (reason, *_lane_of(key))
+    return None
+
+
+def _has_twin(user, provider, model) -> bool:
+    """Le modèle choisi du tour est-il servi ailleurs aussi, pour ce compte ? Alors son appel n'attend
+    pas une limite de débit : son jumeau le relaie (`_twin_target`)."""
+    if provider in _SUBSCRIPTION_PROVIDERS:
+        return False
+    from wama.common.utils.auto_model import chosen_model_relays
+    return len(chosen_model_relays(turn_model_key(provider, model), user)) > 1
+
+
+
 
 
 def _route_asked_language(model_key: str, messages: list, user, asked_index: int, asked: str):
@@ -3204,7 +3180,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # Le fournisseur se DÉRIVE du modèle (réglage durable de l'utilisateur, sinon tirage « auto »)
     # quand la surface n'impose rien : c'est ce qui donne le MÊME choix au web, à l'API et aux
     # canaux, sans qu'aucune surface ne porte de réglage propre.
-    # Un modèle TIRÉ peut basculer sur panne ; un modèle CHOISI, non (`_failover_target`).
+    # Un modèle TIRÉ peut basculer sur panne ; un modèle CHOISI, seulement vers lui-même servi
+    # ailleurs (`_twin_target`, 2026-12-23) — un autre modèle lui est proposé (`_failover_target`).
     drawn = _turn_is_drawn(user, provider, model) if user is not None else False
     provider, llm_model = resolve_turn_model(user, provider, model, domain=domain)
 
@@ -3368,10 +3345,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
                                              announce=True))
     messages += opening or []
 
-    # La demande de ce tour, dans une langue que SON modèle gère (local ou distant) ; un modèle
-    # local, à la fenêtre que ses messages demandent.
-    if local:
-        llm_model = _prepare_local_model(llm_model, messages, user, asked_index)
+    # La demande de ce tour, dans une langue que SON modèle gère (local ou distant). La fenêtre se
+    # juge plus bas, pour tout modèle (`_window_relay`).
     _route_asked_language(turn_model_key(provider, llm_model), messages, user, asked_index, message)
 
     etiquette = _label(provider, llm_model, local)
@@ -3392,9 +3367,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
     cut_text, cuts_left, malformed_retried = '', cut_continuations, False
     # Bascule sur panne : les MODÈLES essayés dans ce tour (2026-12-19 ; les sources jusque-là), et
     # les relais déjà faits (dits). Un modèle TIRÉ n'attend pas une limite de débit — il a un
-    # relais ; l'option n'est passée que là, l'appel d'un modèle choisi garde sa forme d'avant.
+    # relais ; l'option n'est passée que là, l'appel d'un modèle choisi garde sa forme d'avant —
+    # sauf quand il est servi ailleurs aussi (`_twin_target`, 2026-12-23) : son jumeau le relaie.
     tried, relays = {turn_model_key(provider, llm_model)}, []
-    no_wait = {'rate_limit_wait': False} if drawn else {}
+    relayed = drawn or (user is not None and bool(llm_model) and _has_twin(user, provider, llm_model))
+    no_wait = {'rate_limit_wait': False} if relayed else {}
     # Un tour SANS AUCUN outil (l'arbitre d'un council) le dit au fournisseur : sur l'abonnement, le
     # CLI ne reçoit pas la surface MCP de WAMA. L'appel de tout autre tour garde sa forme.
     tool_free = {'wama_tools': False} if allowed_tools is not None and not allowed_tools else {}
@@ -3410,8 +3387,6 @@ def run_assistant_turn(user, message: str, provider: str = None,
         relays.append(f"{_provider_source(provider)} : {reason}")
         provider, llm_model = new_provider, new_model
         local = provider in _LOCAL_PROVIDERS
-        if local:
-            llm_model = _prepare_local_model(llm_model, messages, user, asked_index)
         _route_asked_language(turn_model_key(provider, llm_model), messages, user, asked_index,
                               message)
         think = thinking_wanted(assistant_settings(user).get('quality_intent'))
@@ -3427,15 +3402,18 @@ def run_assistant_turn(user, message: str, provider: str = None,
                       'label': etiquette})
 
     def _window_relay():
-        # BASCULE DE FENÊTRE d'un DISTANT (2026-12-14, `_wider_model`) : un modèle TIRÉ dont la
+        # BASCULE DE FENÊTRE (2026-12-14 pour un distant, `_wider_model`) : un modèle TIRÉ dont la
         # fenêtre connue ne tient plus la conversation passe au relais, en le disant ; un modèle
-        # CHOISI ne bascule pas seul (même règle que la bascule sur panne). Le local garde sa
-        # bascule propre (`_route_model_by_context`).
-        if local or not drawn or not llm_model:
+        # CHOISI reste le même, local ou distant (Fabien, 2026-12-24 : « un modèle choisi
+        # manuellement, quel qu'il soit, doit rester le même ; seule la bascule de relais
+        # distants/local est permise »). Le local suit la même règle depuis ce jour : il avait sa
+        # bascule propre (`_route_model_by_context`, R321), qui changeait aussi un modèle CHOISI,
+        # sans le dire, vers « le meilleur » sans regarder sa fenêtre.
+        if not drawn or not llm_model:
             return None
         key = turn_model_key(provider, llm_model)
         if key not in context_windows:
-            context_windows[key] = _window_chars(key) or 0
+            context_windows[key] = _window_chars(key, downloaded=local) or 0
         needed = _context_chars(messages)
         if not context_windows[key] or needed <= context_windows[key]:
             return None
@@ -3479,6 +3457,12 @@ def run_assistant_turn(user, message: str, provider: str = None,
         relay = _failover_target(user, provider, domain, tried, llm_model) if text is None else None
         if relay is not None and drawn:
             _take_relay(relay)
+            continue
+        # Modèle CHOISI : le MÊME modèle servi ailleurs le relaie, en le disant (2026-12-23) ; le
+        # relais par un autre modèle reste proposé.
+        twin = _twin_target(user, provider, tried, llm_model) if text is None and not drawn else None
+        if twin is not None:
+            _take_relay(twin)
             continue
         if relay is not None:
             reason, new_provider, new_model = relay
@@ -3690,26 +3674,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
         # la dépasser sans qu'aucune bascule ne joue. Jugée ici, après le seul ajout qui grossit le
         # contexte. Coût d'une itération ordinaire : une somme de longueurs — la fenêtre est lue
         # UNE fois par modèle et par tour, la sélection ne tourne qu'au dépassement. Jamais vers
-        # une fenêtre plus petite : le tour ne change pas de voix pour en perdre.
-        if local and llm_model:
-            window = context_windows.get(llm_model)
-            if window is None:
-                window = context_windows[llm_model] = _safe_char_limit(llm_model)
-            if _context_chars(messages) > window:
-                routed = _route_model_by_context(llm_model, messages)
-                if routed != llm_model and _safe_char_limit(routed) > window:
-                    llm_model = routed
-                    native_tools = _native_tools(llm_model)
-                    native_kwargs = {'tools': native_tools} if native_tools else {}
-                    etiquette = _label(provider, llm_model, local) + (
-                        f" · relais ({', '.join(relays)})" if relays else '')
-                    if on_event is not None:
-                        on_event({'type': 'model', 'model_key': turn_model_key(provider, llm_model),
-                                  'label': etiquette})
-        else:
-            window_relay = _window_relay()
-            if window_relay is not None:
-                _take_relay(window_relay)
+        # une fenêtre plus petite : le tour ne change pas de voix pour en perdre (`_wider_model` ne
+        # retient que des fenêtres qui tiennent la conversation). Local et distant, une règle.
+        window_relay = _window_relay()
+        if window_relay is not None:
+            _take_relay(window_relay)
 
     # LIMITE ATTEINTE : un dernier tour SANS outil, pour répondre de ce qui a été fait.
     # ⚠ Jusqu'au 2026-10-05 la boucle rendait ici `messages[-2]` — le texte de l'assistant qui
@@ -3734,8 +3703,9 @@ def run_assistant_turn(user, message: str, provider: str = None,
             gate.close()
         # Ce dernier appel bascule aussi (modèle TIRÉ) : sans relais, le tour finissait sur la seule
         # trace des outils alors qu'un autre fournisseur pouvait répondre. Fini : `tried` grandit.
-        relay = (_failover_target(user, provider, domain, tried, llm_model)
-                 if text is None and drawn else None)
+        relay = (None if text is not None else
+                 _failover_target(user, provider, domain, tried, llm_model) if drawn else
+                 _twin_target(user, provider, tried, llm_model))
         if relay is None:
             break
         _take_relay(relay)

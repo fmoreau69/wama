@@ -394,7 +394,18 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     la famille de l'indice unifié (`unified_index.lot_capacities`)."""
     from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale, current_note_views,
                                  most_shared_scale, orderable_value, scale_population_bounds,
-                                 shared_percentile_values)
+                                 scale_se, shared_percentile_values)
+    from .unified_index import noise_ties
+
+    def scale_ties(items, scale, owner=None):
+        # L'ÉGALITÉ DANS LE BRUIT des étages d'une SEULE échelle (2026-12-24, Fabien : « commence
+        # par l'égalité dans le bruit ») : la règle de l'indice unifié (`noise_ties`), sur l'écart-type
+        # que la source publie (l'Arena). Ses paires se départagent comme celles de la mesure WAMA :
+        # le moins coûteux reste (`_without_costlier_twins`). `owner` ramène une lecture à son modèle.
+        ties = noise_ties({id(m): (v, (scale_se(m, scale),)) for m, v in items})
+        if owner is None:
+            return ties
+        return frozenset(frozenset(owner[k] for k in pair) for pair in ties)
 
     def _family_score(m):
         # Un sous-indice PÉRIMÉ (`STALE_KEY` : plus aucune source ne le confirme) ne classe pas
@@ -457,8 +468,10 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     # famille, reliés par leurs modèles communs, sur un ancrage figé. Il remplace les étages « banc
     # unique / échelle commune / centile partagé » là où il sert : deux modèles notés par deux bancs
     # différents d'une famille servie se comparent sur une seule échelle, sans rang de population.
-    # Une famille non servie (non reliée, instable : la vidéo, les LLM) n'y entre pas, et les étages
-    # suivants la classent comme avant. La mesure interne passe toujours devant.
+    # Une famille non servie (non reliée, instable : la vidéo) n'y entre pas, et les étages suivants
+    # la classent comme avant. (Corrigé le 2026-12-24 : « les LLM » y figuraient — la famille
+    # `text-generation/capacity` est ancrée depuis la version 2 de l'indice, 2026-12-21.) La mesure
+    # interne passe toujours devant.
     from .unified_index import lot_capacities
     # Ses ÉGALITÉS (2026-12-20, `unified_index.TIE_FACTOR`) se départagent comme celles de la mesure
     # WAMA : le moins coûteux reste (`_without_costlier_twins`).
@@ -471,8 +484,10 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     # (un Elo et un Intelligence Index ne se classent pas ensemble — `benchmarks_comparable`).
     measured = [m for m in batch if getattr(m, 'benchmark_index', None) is not None]
     if measured and benchmarks_comparable(measured):
+        scale = (getattr(measured[0], 'benchmark_meta', None) or {}).get('scale')
         ladder = stage({id(m): orderable_value(m) for m in measured}, 'benchmark',
-                       scale_population_bounds(measured))
+                       scale_population_bounds(measured),
+                       ties=scale_ties([(m, orderable_value(m)) for m in measured], scale))
         if ladder:
             return ladder
 
@@ -482,13 +497,18 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     # des LECTURES (le modèle, ou sa note pontée) ; leurs valeurs reviennent au modèle.
     views, of_models = current_note_views(batch)
     measured_views = [v for v in views if getattr(v, 'benchmark_index', None) is not None]
+    # Une lecture → son modèle du lot (`of_models` ramène des valeurs ; les égalités, des paires).
+    owner = {view_id: model_id for model_id, view_id in of_models({id(v): id(v) for v in views}).items()}
+    by_id = {id(v): v for v in views}
 
     # Étage ÉCHELLE COMMUNE (2026-10-30, décision de Fabien) : des porteurs différents, mais une
     # échelle que TOUT le sous-ensemble mesuré porte aussi (l'Arena derrière un porteur AA) — la
     # valeur sur cette échelle avant le rang centile (`benchmark_sync.common_scale_values`).
     common_name, _direction, common_values = common_scale(measured_views)
     ladder = stage(of_models(common_values), 'common_scale',
-                   scale_population_bounds(measured_views, common_name) if common_name else None)
+                   scale_population_bounds(measured_views, common_name) if common_name else None,
+                   ties=scale_ties([(by_id[k], v) for k, v in common_values.items()], common_name,
+                                   owner))
     if ladder:
         return ladder
 
@@ -521,7 +541,9 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     # modèle noté ailleurs ne fait plus perdre leur note aux autres (`most_shared_scale`).
     shared_name, shared_values = most_shared_scale(views)
     ladder = stage(of_models(shared_values), 'shared_scale',
-                   scale_population_bounds(views, shared_name) if shared_name else None)
+                   scale_population_bounds(views, shared_name) if shared_name else None,
+                   ties=scale_ties([(by_id[k], v) for k, v in shared_values.items()], shared_name,
+                                   owner))
     if ladder:
         return ladder
 

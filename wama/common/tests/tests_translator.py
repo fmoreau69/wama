@@ -349,8 +349,11 @@ class DefaultTranslatorTest(SimpleTestCase):
         explicite », `assistant_engine`) and every process's (`auto_model.play_drawn_model`) : a
         translator the caller CHOSE (a card's select, a bench measuring THAT model) fails saying so,
         and no other model translates in its name. Fresh-eye reviewer, 2026-12-23 : the relay of
-        2026-12-22 also took chosen translators — a FLORES+ bench could have scored A on B's text."""
+        2026-12-22 also took chosen translators — a FLORES+ bench could have scored A on B's text.
+        Here the chosen model is served nowhere else (`chosen_model_relays` gives it alone)."""
         with mock.patch.object(llm_utils, 'drawn_llm', return_value='albert:mistral') as draw, \
+                mock.patch('wama.common.utils.auto_model.chosen_model_relays',
+                           return_value=['ilaas:gemma-4-31b']), \
                 mock.patch.object(llm_utils, 'chat_with_catalog_model',
                                   return_value=(None, 'limite de débit')), \
                 mock.patch.object(llm_utils, 'llm_chat') as local:
@@ -360,6 +363,32 @@ class DefaultTranslatorTest(SimpleTestCase):
         self.assertEqual([{'model': 'ilaas:gemma-4-31b', 'error': 'limite de débit'}], out['relays'])
         draw.assert_not_called()
         local.assert_not_called()
+
+    def test_a_chosen_model_hands_over_to_itself_served_elsewhere_and_never_to_another(self):
+        """Decision of Fabien, 2026-12-23 (« la bascule ne doit chercher qu'à utiliser le modèle
+        sélectionné en switchant de cloud distant et ou local ») : a chosen translator whose source
+        refuses passes to the SAME model served elsewhere (`auto_model.chosen_model_relays`), says
+        so, and the next text starts there ; the draw of another model is never asked. A bench that
+        RANKS its measure (`twins=False`) keeps measuring its own line."""
+        def remote(key, messages, **kw):
+            return ('Hello', None) if key == 'albert:gemma-4-31b-it' else (None, 'limite de débit')
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value='albert:mistral') as draw, \
+                mock.patch('wama.common.utils.auto_model.chosen_model_relays',
+                           side_effect=lambda key, user=None: [key] + [
+                               k for k in ('ilaas:gemma-4-31b', 'albert:gemma-4-31b-it') if k != key]), \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model', side_effect=remote) as calls:
+            service = self._service(model='ilaas:gemma-4-31b', user=_User())
+            out = service.translate('Bonjour', 'fr', 'en')
+            calls.reset_mock()
+            again = service.translate('Bonsoir', 'fr', 'en')
+            strict = self._service(model='ilaas:gemma-4-31b', user=_User(), twins=False).translate(
+                'Bonjour', 'fr', 'en')
+        self.assertEqual((True, 'Hello', 'albert:gemma-4-31b-it'), (out['ok'], out['text'], out['model']))
+        self.assertEqual([{'model': 'ilaas:gemma-4-31b', 'error': 'limite de débit'}], out['relays'])
+        self.assertEqual(('albert:gemma-4-31b-it', []), (again['model'], again['relays']))
+        self.assertEqual(['albert:gemma-4-31b-it'], [c.args[0] for c in calls.call_args_list[:1]])
+        self.assertEqual((False, 'ilaas:gemma-4-31b'), (strict['ok'], strict['model']))
+        draw.assert_not_called()
 
     def test_a_drawn_key_the_caller_says_may_relay_hands_over_and_says_so(self):
         """A key the caller DREW for a card in « auto » (the « Traduction » process, `relay=True`)
