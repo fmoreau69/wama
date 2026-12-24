@@ -52,6 +52,10 @@ logger = logging.getLogger(__name__)
 #               passe par caméra, la plus longue sinon), 'windows' (durée cumulée des fenêtres
 #               d'intersection), 'video' (vidéo entière). ETA PAR PROCESS, clé `cam_analyzer:<passe>`
 #               (ROUTE §10.6, 4.5 — ce registre est une des pièces du moteur commun) ;
+#   scope_readers fonctions que la tâche appelle pour CHOISIR les images qu'elle traite, jamais ce
+#               qu'elle y calcule (`crossing_view_spans` de SAM3 : la pose de la navette et la géométrie des
+#               caméras disent où un passage piéton est en vue) — les bascules qu'elles lisent ne
+#               périment pas la passe ; lu par la garde `tests_feature_scopes` (2026-12-24) ;
 #   on_demand   passe lancée SEULEMENT quand on la nomme (son ▶, la sélection) — jamais par un
 #               ▶ d'étage, « Compléter les passes » ni « Tout relancer » : une branche hors de
 #               l'analyse (l'anonymisation pour l'affichage, des heures de GPU) ne part pas parce
@@ -73,6 +77,7 @@ class Pass(ProcessSpec):
     task: str = ''
     eta_size: str = 'analysed'
     on_demand: bool = False
+    scope_readers: tuple = ()
 
     @property
     def function_key(self) -> str:
@@ -89,8 +94,10 @@ PASSES: tuple = (
     Pass('yolopv2_lanes', label='Drivable + lanes (YOLOPv2)', stage='analyse', depends_on=('extraction',),
          watched=('road_model_path',), per_camera=True, gpu=True),
     Pass('sam3_markings', label='Marquages SAM3', stage='analyse', depends_on=('extraction', 'intersection_windows'),
-         watched=('sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps'),
-         per_camera=True, task='analyze_sam3_only_task', gpu=True, eta_size='windows'),
+         watched=('sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps',
+                  'sam3_crossing_fps'),
+         per_camera=True, task='analyze_sam3_only_task', gpu=True, eta_size='windows',
+         scope_readers=('crossing_view_spans',)),
     # Profondeur (Depth Pro) : lit les bbox (profondeur de contact) → dépend de la détection.
     Pass('depth', label='Profondeur (monoculaire)', stage='analyse', depends_on=('yolo_detect',), task='compute_depth_task', gpu=True,
          function='cam_analyzer.depth_analysis'),

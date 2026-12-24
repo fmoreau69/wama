@@ -63,14 +63,6 @@ MEASURED_NOT_DECLARED = {
                                               "repère de la caméra, où le bras de levier n'entre pas",
     ('measured_camera_yaw', 'object_dimensions'): "idem, l'orientation de montage n'entre pas dans le repère "
                                                   "de la caméra",
-    # ⚑ sam3_crossing_scope (2026-12-24) : la pose de la navette et la géométrie des caméras choisissent les
-    # IMAGES segmentées (champ élargi de 5°, plages de ±1 s), jamais ce que SAM3 trouve dans une image —
-    # ne pas relancer des heures de GPU pour une bascule de pose
-    **{(key, 'sam3_markings'): "portée de ⚑ sam3_crossing_scope : la pose et la géométrie choisissent les "
-                               "images, pas ce que SAM3 y trouve"
-       for key in ('antenna_lever', 'fov_dist_correction', 'gps_latency', 'lane_map_recalage',
-                   'lens_distortion', 'measured_camera_fov', 'measured_camera_yaw', 'measured_lens_distortion',
-                   'mount_lever_arm', 'ortho_correction', 'shuttle_filter')},
 }
 #: la passe la lit, et le graphe ne peut pas le voir
 DECLARED_NOT_MEASURED = {
@@ -119,16 +111,19 @@ def measured_readers():
     direct = {n: set().union(*(reads(d) for d in ds)) for n, ds in defs.items()}
     tasks = {p.key: p.task or ('process_session_task' if p.key in DETECTION_CHAIN else '')
              for p in PASSES}
+    scope_readers = {p.key: p.scope_readers for p in PASSES}
     entries = {t for t in tasks.values() if t} | {'_run_global_tracking'}
     out = defaultdict(set)
     for key, task in tasks.items():
         if not task:
             continue
         own = TRACKING_BODY.get(key, set()) | {task}
+        # les fonctions qui ne choisissent que les images traitées, DÉCLARÉES au registre (`Pass.scope_readers`)
+        cut = set(scope_readers.get(key, ()))
         seen, todo = set(), [task]
         while todo:
             n = todo.pop()
-            if n in seen or (n in entries and n not in own):
+            if n in seen or n in cut or (n in entries and n not in own):
                 continue
             seen.add(n)
             todo.extend(graph.get(n, ()))

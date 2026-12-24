@@ -63,9 +63,10 @@ class RegistreTest(unittest.TestCase):
         le registre les REMPLACE, il ne doit pas les changer — sauf les deux dépendances
         ajoutées (depth ← yolo_detect, depth_calc ← depth), absentes à tort avant."""
         self.assertEqual(pt._WATCHED['yolo_detect'], ['model_path', 'iou_threshold', 'tracker'])
-        # + `sam3_fps` le 2026-12-24 (Fabien : la cadence réglée au profil après la passe doit la périmer)
+        # + les deux cadences le 2026-12-24 (Fabien : une cadence réglée au profil après la passe la périme)
         self.assertEqual(pt._WATCHED['sam3_markings'],
-                         ['sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps'])
+                         ['sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps',
+                          'sam3_crossing_fps'])
         self.assertEqual(pt._WATCHED['temporal_segments'], ['target_classes', 'confidence'])
         self.assertEqual(pt._DEPENDS_ON['indicators'], ['global_tracking', 'distance'])
         self.assertEqual(pt._DEPENDS_ON['conflicts'], ['lane_events', 'distance'])

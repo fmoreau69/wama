@@ -148,6 +148,14 @@ class AnalysisProfile(models.Model):
         help_text='Cadence cible SAM3 (images segmentées/s) — l\'affichage interpole '
                   'entre les keyframes, densifier n\'est utile qu\'en dernier recours',
     )
+    # 2026-12-24 (proposition de Fabien : « laisser 2 i/s au profil, mais ajouter une option 12 i/s pour les
+    # passages d'intérêt ») : la cadence là où un passage piéton de l'orthophoto est dans le champ de la
+    # caméra (`ortho_markings.crossing_view_spans`) — ce qui sert à l'auto-calibration. 0 = la même partout.
+    sam3_crossing_fps = models.FloatField(
+        default=0.0, db_default=0.0,
+        help_text='Cadence SAM3 (images/s) là où un passage piéton de la carte est en vue — 12 = toutes '
+                  'les images ; 0 = la cadence générale',
+    )
     restrict_to_intersection_windows = models.BooleanField(
         default=True,
         help_text='Skip YOLO inference outside intersection windows (intersection_insertion only)',

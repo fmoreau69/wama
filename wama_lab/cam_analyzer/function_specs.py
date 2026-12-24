@@ -93,9 +93,10 @@ _spec('yolopv2_lanes', 'Zone roulable + voies (YOLOPv2)', "Segmentation zone rou
       cost={'vram_gb': 3})
 
 _spec('sam3_markings', 'Marquages SAM3', "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3, "
-      "dans les fenêtres d'intersection — ou, sous ⚑ sam3_crossing_scope (2026-12-24), aux seules images où un "
-      "passage piéton de l'orthophoto est dans le champ de la caméra (`landmark_view_spans`). La cadence "
-      "employée est celle du profil AU LANCEMENT, rangée au résumé de la passe.",
+      "dans les fenêtres d'intersection à la cadence générale, et — réglage « cadence sur les passages piétons "
+      "en vue » (2026-12-24) — à sa propre cadence là où un passage piéton de l'orthophoto est dans le champ "
+      "de la caméra (`landmark_view_spans`). Les cadences employées sont celles du profil AU LANCEMENT, "
+      "rangées au résumé de la passe avec sa durée réelle.",
       FC.DETECTOR, 'cam_analyzer.tasks:analyze_sam3_only_task', ['vision', 'gpu'],
       inputs=[PortSpec('video', DT.TABLE, description='Frames caméra (RTMaps).')],
       outputs=[PortSpec('markings', DT.DETECTIONS, produced_fields=['label', 'polygon', 'bbox'],
@@ -104,7 +105,11 @@ _spec('sam3_markings', 'Marquages SAM3', "Marquages au sol (passages piétons, l
                                     "tracking 360°, pas de cette passe.")],
       params=[ParamSpec('sam3_fps', 'float', 2.0, 0.5, 12.0, unit='img/s', description='Cadence de segmentation (12 = toutes les images '
                                                               'd\'une vidéo à 12 img/s).',
-                        label='Cadence')],
+                        label='Cadence'),
+              ParamSpec('sam3_crossing_fps', 'float', 0.0, 0.0, 12.0, unit='img/s',
+                        description="Cadence là où un passage piéton de la carte est en vue (12 = toutes les "
+                                    "images ; 0 = la cadence générale).",
+                        label='Cadence sur les passages piétons en vue')],
       cost={'vram_gb': 8})
 
 # ── Anonymisation pour l'AFFICHAGE (2026-10-12) — une branche, que l'analyse ne lit pas ──────

@@ -837,9 +837,11 @@ class MovedAssociationPiecesTest(SimpleTestCase):
 
 
 class Sam3CrossingScopeTest(SimpleTestCase):
-    """⚑ sam3_crossing_scope (2026-12-24, demande de Fabien : « relancer SAM3 sur toutes les images uniquement
-    pour ce qui est localisé et utile ») : la passe SAM3 ne segmente que les images où un passage piéton de
-    l'orthophoto est dans le champ de la caméra, à la cadence du profil LUE AU LANCEMENT et rangée au résumé.
+    """Cadence SAM3 sur les passages piétons EN VUE (profil `sam3_crossing_fps`, 2026-12-24 — demande de Fabien :
+    « relancer SAM3 sur toutes les images uniquement pour ce qui est localisé et utile », puis « laisser 2 i/s
+    au profil, mais ajouter une option 12 i/s pour les passages d'intérêt ») : en plus des fenêtres à la
+    cadence générale, les images où un passage piéton de l'orthophoto est dans le champ de la caméra, à leur
+    cadence ; les deux cadences sont LUES AU LANCEMENT et rangées au résumé.
     Pose simulée : la navette roule plein nord à 1 m/s, temps GPS = temps vidéo + 100 s ; un passage de
     8 m × 4 m à 49-53 m du départ."""
 
@@ -874,11 +876,13 @@ class Sam3CrossingScopeTest(SimpleTestCase):
                 mock.patch.object(lv, 'landmark_view_spans', side_effect=spy):
             return om.crossing_view_spans(session, ['front', 'rear', 'left']), seen
 
-    def test_declared_off_and_read_by_the_sam3_pass(self):
-        f = {x.key: x for x in FEATURES}['sam3_crossing_scope']
-        self.assertFalse(f.default)
-        self.assertEqual(f.scope, 'compute')
-        self.assertEqual(f.processes, ('sam3_markings',))
+    def test_off_by_default_and_declared_as_a_scope_reader_of_the_sam3_pass(self):
+        from wama_lab.cam_analyzer.models import AnalysisProfile
+        from wama_lab.cam_analyzer.utils import pass_tracking as pt
+        self.assertEqual(AnalysisProfile._meta.get_field('sam3_crossing_fps').default, 0.0)
+        sam3 = {p.key: p for p in pt.PASSES}['sam3_markings']
+        self.assertEqual(sam3.scope_readers, ('crossing_view_spans',))
+        self.assertIn('sam3_crossing_fps', pt._WATCHED['sam3_markings'])
 
     def test_spans_are_in_video_time_per_camera_and_the_crossings_are_deduplicated(self):
         # le même passage porté par deux fenêtres d'un carrefour ne compte qu'une fois
@@ -899,11 +903,33 @@ class Sam3CrossingScopeTest(SimpleTestCase):
         from wama_lab.cam_analyzer import tasks
         from wama_lab.cam_analyzer.utils import pass_tracking as pt
         src = inspect.getsource(tasks.analyze_sam3_only_task)
-        self.assertIn("_feat_on(session, 'sam3_crossing_scope')", src)
+        self.assertIn("_crossing_fps = float(getattr(profile, 'sam3_crossing_fps', 0) or 0)", src)
         self.assertIn('crossing_view_spans(session,', src)
         self.assertIn("'fps': _sam3_fps, 'stride': sam3_stride", src)
-        self.assertIn("'scope': 'windows' if spans is None else 'crossings_in_view'", src)
+        self.assertIn("{'crossing_fps': _crossing_fps, 'crossing_stride': crossing_stride", src)
+        # les fenêtres restent à la cadence générale ; les passages en vue s'y AJOUTENT à la leur
+        self.assertIn("take = in_window and (frame_idx % sam3_stride) == 0", src)
+        self.assertIn("(frame_idx % crossing_stride) == 0", src)
         self.assertIn("'elapsed_s': round(time.time() - started_s, 1)", src)
         # la portée se calcule AVANT de charger le modèle
         self.assertLess(src.index('crossing_view_spans(session,'), src.index('sam3.load()'))
         self.assertIn('sam3_fps', pt._WATCHED['sam3_markings'])
+
+    def test_the_profile_form_reads_writes_and_bounds_the_crossing_cadence(self):
+        from pathlib import Path
+        from wama_lab.cam_analyzer import views
+        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': '12'}), 12.0)
+        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': 20}), 12.0)
+        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': 0.2}), 0.5)
+        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': ''}), 0.0)
+        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': -3}), 0.0)
+        self.assertEqual(views._crossing_fps({}), 0.0)
+        src = inspect.getsource(views.save_profile)
+        self.assertIn('profile.sam3_crossing_fps = _crossing_fps(data)', src)      # mise à jour
+        self.assertIn('sam3_crossing_fps=_crossing_fps(data)', src)                 # création
+        root = Path(views.__file__).parent
+        self.assertIn('id="sam3CrossingFpsInput"',
+                      (root / 'templates/cam_analyzer/index.html').read_text(encoding='utf-8'))
+        js = (root / 'static/cam_analyzer/js/index.js').read_text(encoding='utf-8')
+        self.assertIn("sam3_crossing_fps: parseFloat((document.getElementById('sam3CrossingFpsInput')", js)
+        self.assertIn('_scfi.value = profile.sam3_crossing_fps || 0', js)

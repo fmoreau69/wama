@@ -463,18 +463,6 @@ FEATURES = [
             "SAM3 (à relancer).",
             default=True, scope='compute',
             processes=('sam3_markings',)),
-    Feature('sam3_crossing_scope', 'SAM3 : là où un passage piéton de la carte est en vue',
-            "La passe SAM3 ne segmente plus toutes les fenêtres d'intersection, mais les seules images où "
-            "un passage piéton de l'orthophoto est dans le champ de la caméra (pose de la navette, "
-            "orientation, champ et montage de la caméra ; à moins de 40 m, champ élargi de 5°, ±1 s), "
-            "à la cadence « images/s » du profil — 12 pour toutes les images. Le nombre de plages et la "
-            "durée de vidéo couverte sont dits en console ; la cadence RÉELLEMENT employée est rangée au "
-            "résumé de la passe, pas relue au profil. Les images hors de ces plages gardent les marquages "
-            "du calcul précédent. Exige « Recalage ortho » (les passages de la carte). Demande de Fabien "
-            "du 2026-12-24 : segmenter densément ce qui sert à l'auto-calibration, pour ne pas la nourrir "
-            "d'une segmentation douteuse. Agit à la passe SAM3 (à relancer).",
-            default=False, scope='compute',
-            processes=('sam3_markings',)),
     Feature('map_road_zones', 'Chaussée IGN sur la carte',
             "Dessine l'emprise de la CHAUSSÉE autour de la navette : axes BD TOPO élargis de leur "
             "largeur puis unis — bords de voie, carrefours et giratoires ouverts. Remplace les "
@@ -708,8 +696,7 @@ FEATURE_FAMILIES = (
                    'heading_row_spacing'),
                   "Vers où un objet est tourné, qu'il roule ou qu'il soit à l'arrêt."),
     FeatureFamily('markings', 'Marquages au sol',
-                  ('marking_axis_snap', 'world_markings', 'sam3_interp', 'sam3_label_arbitration',
-                   'sam3_crossing_scope'),
+                  ('marking_axis_snap', 'world_markings', 'sam3_interp', 'sam3_label_arbitration'),
                   "Les passages piétons et lignes d'arrêt segmentés, placés dans le monde."),
     FeatureFamily('prediction', 'Prédiction (TTC / PET)',
                   ('prediction_ground', 'prediction_offset_pitch', 'prediction_causal_smoothing',

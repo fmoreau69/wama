@@ -5680,6 +5680,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     sam3_markings_prompts: sam3Prompts,
                     sam3_as_road_fallback: document.getElementById('sam3AsRoadFallback').checked,
                     sam3_fps: parseFloat((document.getElementById('sam3FpsInput') || {}).value) || 2.0,
+                    sam3_crossing_fps: parseFloat((document.getElementById('sam3CrossingFpsInput') || {}).value) || 0,
                     // Caméras SAM3 (2026-12-19) : envoyées seulement quand les cases existent
                     ...(document.querySelector('.sam3-position')
                         ? { sam3_positions: [...document.querySelectorAll('.sam3-position')]
@@ -5864,6 +5865,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     document.getElementById('sam3AsRoadFallback').checked = !!profile.sam3_as_road_fallback;
                     const _sfi = document.getElementById('sam3FpsInput');
                     if (_sfi) _sfi.value = profile.sam3_fps || 2.0;
+                    const _scfi = document.getElementById('sam3CrossingFpsInput');
+                    if (_scfi) _scfi.value = profile.sam3_crossing_fps || 0;
                     const _sam3Pos = Array.isArray(profile.sam3_positions) && profile.sam3_positions.length
                         ? profile.sam3_positions : ['front'];
                     document.querySelectorAll('.sam3-position').forEach(c => {

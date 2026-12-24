@@ -46,6 +46,17 @@
         "min": 0.5,
         "type": "float",
         "unit": "img/s"
+      },
+      {
+        "choices": null,
+        "default": 0.0,
+        "description": "Cadence là où un passage piéton de la carte est en vue (12 = toutes les images ; 0 = la cadence générale).",
+        "key": "sam3_crossing_fps",
+        "label": "Cadence sur les passages piétons en vue",
+        "max": 12.0,
+        "min": 0.0,
+        "type": "float",
+        "unit": "img/s"
       }
     ],
     "projects": [
@@ -56,7 +67,7 @@
       "gpu"
     ]
   },
-  "description": "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3, dans les fenêtres d'intersection — ou, sous ⚑ sam3_crossing_scope (2026-12-24), aux seules images où un passage piéton de l'orthophoto est dans le champ de la caméra (`landmark_view_spans`). La cadence employée est celle du profil AU LANCEMENT, rangée au résumé de la passe.",
+  "description": "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3, dans les fenêtres d'intersection à la cadence générale, et — réglage « cadence sur les passages piétons en vue » (2026-12-24) — à sa propre cadence là où un passage piéton de l'orthophoto est dans le champ de la caméra (`landmark_view_spans`). Les cadences employées sont celles du profil AU LANCEMENT, rangées au résumé de la passe avec sa durée réelle.",
   "key": "cam_analyzer.sam3_markings",
   "manifest_kind": "function",
   "name": "Marquages SAM3",
