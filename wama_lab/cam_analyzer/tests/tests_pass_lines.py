@@ -373,7 +373,7 @@ class PassLinesTest(TestCase):
                 mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.antenna_offset',
                            return_value=(0.0, 0.0)), \
                 mock.patch('wama_lab.cam_analyzer.utils.multicam_tracker.session_ground_projectors',
-                           side_effect=lambda session, geo, measured_pitch: {p: (gp, None) for p in geo}), \
+                           side_effect=lambda session, geo, measured_pitch, **kw: {p: (gp, None) for p in geo}), \
                 mock.patch.object(tasks, 'close_old_connections'), \
                 mock.patch.object(tasks, '_console'):
             tasks.compute_marking_control_task.run(str(self.session.id))

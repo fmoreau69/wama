@@ -866,18 +866,28 @@ def offset_pitch_is_usable(entry):
     return None
 
 
-def session_ground_projectors(session, geo, measured_pitch):
+def session_ground_projectors(session, geo, measured_pitch, marking=None):
     """Les projections sol de chaque caméra, telles que le tracking 360° les emploie : tangage de la
     calibration, ou, quand `measured_pitch` le demande, celui que le tracking mesure par l'écartement des
     garés (`offset_pitch`) s'il est plausible. Rend `{caméra: (projecteur, tangage appliqué ou None)}`.
     Partagé avec la passe « Dimensions des objets », qui apprend CONTRE cette projection (une autre l'aurait
     fait apprendre contre une référence que le tracking n'emploie pas, relevé le 2026-12-19), et avec le
     TTC/PET. Chaque appelant lit SA bascule : ⚑ offset_pitch_calib pour le tracking et les dimensions,
-    ⚑ prediction_offset_pitch pour le TTC."""
+    ⚑ prediction_offset_pitch pour le TTC.
+
+    ⚑ marking_pitch (2026-12-23) passe AVANT : le tangage mesuré sur un repère sûr — la longueur des bandes
+    de passage piéton, passe « Contrôle des caméras » (`ortho_markings.marking_pitches`) — remplace, pour
+    les caméras où il s'applique, celui de l'écartement des garés, pour TOUS les appelants (une même
+    caméra ne se projette pas sous deux tangages dans une chaîne). `marking` = {caméra: tangage} imposé
+    (le contrôle des caméras, qui sert sa propre mesure du moment) ; None = lu sous la bascule."""
+    from .ortho_markings import marking_pitches
+    marks = marking_pitches(session, geo) if marking is None else marking
     op_cfg = ((session.config or {}).get('offset_pitch') or {}) if measured_pitch else {}
     out = {}
     for pos in geo:
-        pitch = offset_pitch_is_usable(op_cfg.get(pos))
+        pitch = marks.get(pos)
+        if pitch is None:
+            pitch = offset_pitch_is_usable(op_cfg.get(pos))
         gp = ground_projector_for(session, pos, geo[pos], pitch_deg=pitch)
         if gp is not None:
             out[pos] = (gp, pitch)
@@ -961,6 +971,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # ⚑ offset_pitch_calib (2026-10-05) : tangage par caméra qui annule l'écart d'écartement des garés avec
     # l'ancre, MESURÉ au calcul précédent (`offset_pitch_search`, plus bas) — appliqué s'il est plausible.
     _op_cfg = ((session.config or {}).get('offset_pitch') or {}) if _feat.get('offset_pitch_calib', False) else {}
+    # ⚑ marking_pitch (2026-12-23) : tangage mesuré sur la longueur des bandes de passage piéton, qui passe
+    # avant le précédent (`session_ground_projectors`) — une caméra qu'il sert n'est pas « réglée sur l'ancre »
+    from .ortho_markings import marking_pitches
+    _marks = marking_pitches(session, _geo)
     _pitch_used = {}   # caméra -> tangage de sa projection sol dans CE calcul (base de la recherche)
     if _feat.get('auto_ground_calib', False) or _feat.get('depth_estimation', False):
         for pos, (gp, _op_p) in session_ground_projectors(
@@ -971,6 +985,9 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
         if _op_cfg:
             logger.info('tangage par l\'écartement des garés (⚑ offset_pitch_calib) : %s',
                         {p: offset_pitch_is_usable(v) for p, v in _op_cfg.items()})
+        if _marks:
+            logger.info('tangage par la longueur des bandes de passage piéton (⚑ marking_pitch, passe AVANT '
+                        'l\'écartement des garés) : %s', _marks)
         if _gproj:
             logger.info('projection sol active (⚑ auto_ground_calib/depth_estimation) pour %s',
                         sorted(_gproj.keys()))
@@ -1983,7 +2000,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             agreeing_camera, camera_pair_agreement, relative_camera_scales)
         _pairs = camera_pair_agreement(_rooted)
         _anchor, _anchor_gap = agreeing_camera(   # une caméra réglée sur l'ancre ne le devient pas
-            range_bias, exclude={p for p, v in _op_cfg.items() if offset_pitch_is_usable(v) is not None})
+            range_bias, exclude={p for p, v in _op_cfg.items()
+                                 if offset_pitch_is_usable(v) is not None and p not in _marks})
         camera_agreement.update(pairs=_pairs, anchor=_anchor, anchor_methods_gap=_anchor_gap,
                                 scales=relative_camera_scales(_pairs, _anchor) if _anchor else {})
         logger.info('[tracking 360°] accord de distance entre caméras : %s ; échelles (ancre %s) : %s',
@@ -2173,6 +2191,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'camera_agreement': camera_agreement,
             # tangage par caméra qui annule l'écart d'écartement des garés (⚑ offset_pitch_calib l'applique au suivant)
             'offset_pitch': offset_pitch,
+            # tangage par la longueur des bandes servi à CE calcul (⚑ marking_pitch ; {} bascule éteinte)
+            'marking_pitch_applied': _marks,
             'stationary_rejects': _rejets,
             'stationary_gate_by_gid': _gate_by_gid,
             'stationary_motion_by_gid': _motion_by_gid,

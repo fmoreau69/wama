@@ -2867,11 +2867,13 @@ def _run_global_tracking(session):
             # remplacer la calib, sinon la bascule reste INERTE (verrou identifié 2026-08-05).
             # … ou si la GÉOMÉTRIE de caméra a changé depuis (distorsion, champ, orientation — 2026-10-07) :
             # basculer ⚑ measured_lens_distortion gardait des tangages estimés pour l'ancienne distorsion.
-            from .utils.homography_estimator import stale_calibrations, store_ground_calib
+            # ⚑ stable_ground_calib (2026-12-23) : un repli de la profondeur sur l'homographie ne recalibre
+            # plus à chaque tracking — seul un changement de source voulue le fait.
+            from .utils.homography_estimator import (ground_calib_refresh_needed, stale_calibrations,
+                                                     store_ground_calib)
             _stale = stale_calibrations(session) if (_desired and _gc) else []
-            _need_calib = bool(_desired) and (
-                not _gc or bool(_stale) or any((v or {}).get('source', 'homographie') != _desired
-                                               for v in _gc.values() if isinstance(v, dict)))
+            _need_calib = ground_calib_refresh_needed(_gc, _desired, _stale,
+                                                      keep_fallbacks=_ff0.get('stable_ground_calib', False))
             if _need_calib:
                 _rep = store_ground_calib(session)
                 _ok = [p for p, v in _rep.items() if not v.get('skipped')]
@@ -2954,6 +2956,13 @@ def _run_global_tracking(session):
             _console(session.user_id, "Inclinaison qui annule l'écart d'écartement des garés : " + " · ".join(
                 f"{p} {v['from_deg']}° → {v['pitch_deg']}° (écart {v['gap_before_m']:+.2f} → "
                 f"{v['gap_after_m']:+.2f} m, {v['objects']} garés, réf. {v['anchor']})" for p, v in _op.items()))
+        # ⚑ marking_pitch (2026-12-23) : le tangage mesuré sur la longueur des bandes, servi à CE calcul —
+        # dit en console pour qu'on sache sous quelle inclinaison chaque caméra a placé ses objets
+        rs['marking_pitch_applied'] = _gt.get('marking_pitch_applied') or {}
+        if rs['marking_pitch_applied']:
+            _console(session.user_id, "Inclinaison mesurée sur la longueur des bandes de passage piéton, "
+                     "servie à ce calcul (⚑ marking_pitch) : " + " · ".join(
+                         f"{p} {v}°" for p, v in sorted(rs['marking_pitch_applied'].items())))
         # Garés comptés deux fois (ancres < 2 m) et bilans des leviers ⚑ parked_long_exposure / ⚑
         # trajectory_twin_merge (2026-10-07) : calculés par le tracker, jusque-là ni au résumé ni en console.
         rs['parked_twins'] = _gt.get('parked_twins')
@@ -3422,8 +3431,9 @@ def compute_marking_control_task(self, session_id: str):
     """Passe « Contrôle des caméras (passages piétons IGN) » (2026-12-20, CALCUL, CPU) : chaque
     caméra qui porte des passages SAM3 confrontée aux passages de l'orthophoto, par portée et sous
     deux poses de la navette (`ortho_markings.camera_marking_control`, métrique #8). Une MESURE, que
-    seule la correction ortho lit, sous ⚑ abeam_anchors (ses passages au niveau d'un passage piéton,
-    2026-12-23). Produit `results_summary['marking_control']`."""
+    lisent la correction ortho sous ⚑ abeam_anchors (ses passages au niveau d'un passage piéton,
+    2026-12-23) et la projection sol commune sous ⚑ marking_pitch (l'inclinaison par la longueur des
+    bandes, même jour). Produit `results_summary['marking_control']`."""
     close_old_connections()
     from .models import AnalysisSession
     from .utils.pass_tracking import mark_started, mark_completed, mark_failed

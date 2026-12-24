@@ -549,6 +549,191 @@ class OffsetPitchCalibTest(SimpleTestCase):
         self.assertIn("_cfg['offset_pitch']", inspect.getsource(tasks._run_global_tracking))
 
 
+class MarkingPitchTest(SimpleTestCase):
+    """⚑ marking_pitch (2026-12-23, demande de Fabien : mesurer l'inclinaison sur un repère sûr, sans
+    corriger un paramètre par l'erreur d'un autre) : l'inclinaison qui rend aux bandes de passage piéton vues
+    entières la largeur du passage sur l'orthophoto. Caméra simulée : vue de face (cap 0°, montage à
+    l'origine), un pixel = 5 cm, et une inclinaison qui étire le sol le long de la route de 5 % par degré
+    au-dessus de 16° — la bonne valeur est donc 16°."""
+
+    class _Projector:
+        def __init__(self, pitch, per_degree=0.05, scale=1.0):
+            self.k = scale * (1.0 + per_degree * (pitch - 16.0))
+
+        def project(self, u, v):
+            return (u / 20.0, v / 20.0 * self.k)
+
+    @staticmethod
+    def _session(**extra):
+        from types import SimpleNamespace
+        cfg = {'ground_calib': {'front': {'pitch_deg': 15.0, 'height_m': 2.4}}}
+        cfg.update(extra)
+        return SimpleNamespace(config=cfg, results_summary={})
+
+    # une bande de 0,5 m de large, de 5 à 9 m devant sous 16°, dans un passage de 4 m le long de la route
+    BAND = [[100, 100], [110, 100], [110, 180], [100, 180]]
+    CROSSING = [(-4.0, 5.0), (8.0, 5.0), (8.0, 9.0), (-4.0, 9.0)]
+
+    def _measure(self, band=BAND, per_degree=0.05, scale=1.0, passes=3):
+        from unittest import mock
+        from wama_lab.cam_analyzer.utils import ortho_markings as om
+        candidates = [(w, band, [self.CROSSING]) for w in range(passes) for _ in range(2)]
+        with mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.ground_projector_for',
+                        side_effect=lambda s, pos, geo, pitch_deg=None: self._Projector(pitch_deg, per_degree, scale)):
+            return om.length_pitch(self._session(), 'front', {'yaw': 0.0, 'mount': (0.0, 0.0)}, candidates)
+
+    def test_the_pitch_is_the_one_that_gives_the_bands_the_width_of_the_crossing(self):
+        res = self._measure()
+        self.assertEqual((res['value'], res['ci95'], res['bands'], res['passes']), (16.0, [16.0, 16.0], 6, 3))
+        self.assertEqual((res['from_deg'], res['height_m']), (15.0, 2.4), 'la grille part de la calibration')
+        self.assertEqual(res['median_at']['15'], 0.95)
+        self.assertEqual(res['geometry']['yaw'], 0.0)
+
+    def test_a_camera_whose_band_length_does_not_follow_the_pitch_says_so(self):
+        """Contre-épreuve : une latérale voit ses bandes en travers du champ — leur longueur n'y suit pas
+        l'inclinaison (ici 0,8 de la largeur du passage, quelle qu'elle soit), rien ne se mesure, et la
+        raison est dite."""
+        res = self._measure(per_degree=0.0, scale=0.8)
+        self.assertEqual(res, {'reason': 'la longueur des bandes ne passe pas par celle du passage dans la grille',
+                               'bands': 6})
+
+    def test_a_band_across_the_road_is_not_a_length_along_it(self):
+        res = self._measure(band=[[100, 100], [180, 100], [180, 110], [100, 110]])
+        self.assertEqual(res, {'reason': 'aucune bande entière le long de la route', 'bands': 0})
+
+    def test_without_ground_calibration_nothing_is_measured(self):
+        from types import SimpleNamespace
+        from wama_lab.cam_analyzer.utils import ortho_markings as om
+        self.assertEqual(om.length_pitch(SimpleNamespace(config={}), 'front', {'yaw': 0.0}, []),
+                         {'reason': 'aucune calibration sol', 'bands': 0})
+
+    def test_a_band_cut_by_the_image_edge_is_not_whole(self):
+        from wama_lab.cam_analyzer.utils.ortho_markings import whole_band
+        self.assertTrue(whole_band(self.BAND, 384, 248))
+        self.assertFalse(whole_band([[0, 100], [110, 100], [110, 180]], 384, 248))
+        self.assertFalse(whole_band([[100, 100], [110, 100], [110, 247]], 384, 248))
+        self.assertFalse(whole_band(self.BAND, None, None))
+        self.assertFalse(whole_band([[100, 100], [110, 100]], 384, 248))
+
+    def test_the_band_is_matched_to_the_crossing_that_holds_it(self):
+        from wama_lab.cam_analyzer.utils.ortho_markings import crossing_width_for_band
+        band = [(5.0, 5.0), (5.5, 5.0), (5.5, 9.0), (5.0, 9.0)]
+        self.assertEqual(crossing_width_for_band(band, [self.CROSSING], (0.0, 0.0)), 4.0)
+        self.assertIsNone(crossing_width_for_band(band, [[(-4.0, 30.0), (8.0, 30.0), (8.0, 34.0), (-4.0, 34.0)]],
+                                                  (0.0, 0.0)), 'un passage à plus de 8 m le long de la route')
+        self.assertIsNone(crossing_width_for_band(band, [[(-4.0, 5.0), (4.5, 5.0), (4.5, 9.0), (-4.0, 9.0)]],
+                                                  (0.0, 0.0)), 'un passage qui ne la contient pas en travers')
+        far = [(5.0, 25.0), (5.5, 25.0), (5.5, 29.0), (5.0, 29.0)]
+        self.assertIsNone(crossing_width_for_band(far, [[(-4.0, 25.0), (8.0, 25.0), (8.0, 29.0), (-4.0, 29.0)]],
+                                                  (0.0, 0.0)), 'trop loin pour être vue entière')
+
+    def _entry(self, **kw):
+        from wama_lab.cam_analyzer.utils.homography_estimator import calibration_geometry
+        entry = {'value': 12.28, 'ci95': [11.48, 12.95], 'bands': 33, 'passes': 13, 'height_m': 2.4,
+                 'geometry': calibration_geometry({'yaw': 0.0, 'fov_h': 100.0})}
+        entry.update(kw)
+        return entry
+
+    def test_a_measure_applies_with_enough_bands_a_narrow_interval_and_the_same_camera(self):
+        from wama_lab.cam_analyzer.utils.ortho_markings import length_pitch_is_usable
+        geo, cal = {'yaw': 0.0, 'fov_h': 100.0}, {'height_m': 2.4}
+        self.assertEqual(length_pitch_is_usable(self._entry(), geo, cal), 12.28)
+        self.assertIsNone(length_pitch_is_usable(self._entry(bands=19), geo, cal))
+        self.assertIsNone(length_pitch_is_usable(self._entry(ci95=[11.0, 13.5]), geo, cal))
+        self.assertIsNone(length_pitch_is_usable(self._entry(ci95=None), geo, cal))
+        self.assertIsNone(length_pitch_is_usable({'reason': 'aucune calibration sol', 'bands': 0}, geo, cal))
+        self.assertIsNone(length_pitch_is_usable(self._entry(), {'yaw': 2.0, 'fov_h': 100.0}, cal),
+                          'mesurée sous une autre orientation de caméra')
+        self.assertIsNone(length_pitch_is_usable(self._entry(), geo, {'height_m': 2.3}),
+                          'mesurée à une autre hauteur de calibration')
+        self.assertIsNone(length_pitch_is_usable(None))
+
+    def test_the_measured_pitches_are_served_only_under_the_flag(self):
+        from wama_lab.cam_analyzer.utils.ortho_markings import marking_pitches
+        geo = {'front': {'yaw': 0.0, 'fov_h': 100.0}, 'left': {'yaw': 270.0, 'fov_h': 100.0}}
+        session = self._session()
+        session.config['ground_calib']['left'] = {'pitch_deg': 20.0, 'height_m': 2.3}
+        session.results_summary = {'marking_control': {'length_pitch': {
+            'front': self._entry(), 'left': {'reason': 'aucune bande entière le long de la route', 'bands': 0}}}}
+        self.assertEqual(marking_pitches(session, geo), {}, 'bascule éteinte : rien')
+        session.config['features'] = {'marking_pitch': True}
+        self.assertEqual(marking_pitches(session, geo), {'front': 12.28})
+
+    def test_the_landmark_pitch_comes_before_the_parked_cars_spacing(self):
+        """Préséance : une caméra mesurée sur les bandes prend ce tangage, même sous ⚑ offset_pitch_calib ;
+        une caméra sans mesure garde celui de l'écartement des garés."""
+        from unittest import mock
+        offset = {'from_deg': 15.0, 'pitch_deg': 13.55, 'gap_before_m': 0.5, 'gap_after_m': 0.0, 'objects': 100}
+        session = self._session(offset_pitch={'front': offset, 'rear': dict(offset, pitch_deg=15.75)})
+        geo = {'front': {}, 'rear': {}}
+        with mock.patch.object(mt, 'ground_projector_for',
+                               side_effect=lambda s, pos, g, pitch_deg=None: ('gp', pitch_deg)):
+            imposed = mt.session_ground_projectors(session, geo, True, marking={'front': 12.28})
+            off = mt.session_ground_projectors(session, geo, True, marking={})
+            with mock.patch('wama_lab.cam_analyzer.utils.ortho_markings.marking_pitches',
+                            return_value={'rear': 16.8}) as read:
+                read_under_flag = mt.session_ground_projectors(session, geo, False)
+        self.assertEqual({p: v[1] for p, v in imposed.items()}, {'front': 12.28, 'rear': 15.75})
+        self.assertEqual({p: v[1] for p, v in off.items()}, {'front': 13.55, 'rear': 15.75})
+        self.assertEqual({p: v[1] for p, v in read_under_flag.items()}, {'front': None, 'rear': 16.8})
+        read.assert_called_once()
+
+    def test_declared_off_in_the_camera_geometry_family_and_wired_through_the_control(self):
+        from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES
+        from wama_lab.cam_analyzer.utils import ortho_markings as om
+        f = {x.key: x for x in FEATURES}['marking_pitch']
+        self.assertFalse(f.default)
+        self.assertEqual(f.scope, 'compute')
+        for process in ('global_tracking', 'object_dimensions', 'marking_control', 'indicators'):
+            self.assertIn(process, f.processes)
+        family = {fam.key: fam for fam in FEATURE_FAMILIES}['camera_geometry']
+        self.assertEqual(family.features[family.features.index('offset_pitch_calib') + 1], 'marking_pitch')
+        control = inspect.getsource(om.camera_marking_control)
+        self.assertIn('marking={}', control, 'le contrôle mesure sans relire sa mesure précédente')
+        self.assertIn('length_pitch(session, cam.position, g, candidates)', control)
+        self.assertIn('_marks = marking_pitches(session, _geo)', inspect.getsource(mt.annotate_global_tracks))
+
+
+class StableGroundCalibTest(SimpleTestCase):
+    """⚑ stable_ground_calib (2026-12-23) : sous ⚑ depth_estimation, le repli d'une caméra sur l'homographie
+    ne fait plus refaire toute la calibration sol à chaque tracking (mesuré : gauche 20 → 24°)."""
+    DEPTH_FRONT = {'front': {'source': 'depth'}, 'rear': {'source': 'homographie'}, 'left': {}}
+
+    def test_by_default_a_fallback_recalibrates_at_every_tracking(self):
+        """Le comportement d'avant, bascule éteinte, à l'identique."""
+        from wama_lab.cam_analyzer.utils.homography_estimator import ground_calib_refresh_needed as need
+        self.assertTrue(need(self.DEPTH_FRONT, 'depth', []))
+        self.assertFalse(need({'front': {'source': 'depth'}}, 'depth', []))
+        self.assertFalse(need({'rear': {'source': 'homographie'}}, 'homographie', []))
+
+    def test_kept_only_a_change_of_wanted_source_recalibrates(self):
+        from wama_lab.cam_analyzer.utils.homography_estimator import ground_calib_refresh_needed as need
+        self.assertFalse(need(self.DEPTH_FRONT, 'depth', [], keep_fallbacks=True), 'repli légitime')
+        self.assertTrue(need({'rear': {'source': 'homographie'}}, 'depth', [], keep_fallbacks=True),
+                        'la profondeur vient d\'être cochée')
+        self.assertTrue(need(self.DEPTH_FRONT, 'homographie', [], keep_fallbacks=True),
+                        'la profondeur vient d\'être décochée')
+        self.assertFalse(need({'rear': {'source': 'homographie'}}, 'homographie', [], keep_fallbacks=True))
+
+    def test_missing_or_stale_always_recalibrates_and_nothing_without_a_source(self):
+        from wama_lab.cam_analyzer.utils.homography_estimator import ground_calib_refresh_needed as need
+        for keep in (False, True):
+            self.assertTrue(need({}, 'depth', [], keep_fallbacks=keep))
+            self.assertTrue(need(self.DEPTH_FRONT, 'depth', ['rear'], keep_fallbacks=keep))
+            self.assertFalse(need({}, None, [], keep_fallbacks=keep))
+
+    def test_declared_off_and_read_by_the_tracking(self):
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES
+        f = {x.key: x for x in FEATURES}['stable_ground_calib']
+        self.assertFalse(f.default)
+        self.assertEqual(f.scope, 'compute')
+        self.assertIn('global_tracking', f.processes)
+        self.assertIn('stable_ground_calib', {fam.key: fam for fam in FEATURE_FAMILIES}['camera_geometry'].features)
+        self.assertIn("keep_fallbacks=_ff0.get('stable_ground_calib', False)",
+                      inspect.getsource(tasks._run_global_tracking))
+
+
 class ParkedLongExposureTest(SimpleTestCase):
     """⚑ parked_long_exposure (2026-10-06) : les fragments d'un garé, hors voies et immobiles, réunis avant
     de juger — la position fixe et le cap se prennent sur toutes ses observations. Emprise simulée : une

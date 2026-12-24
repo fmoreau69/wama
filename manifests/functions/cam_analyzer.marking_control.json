@@ -38,14 +38,16 @@
       {
         "cardinality": "one",
         "data_type": "table",
-        "description": "Par caméra et par pose, une ligne par tranche de portée : écart médian et p90 au bord du passage de référence, part radiale médiane (> 0 : la caméra place trop près). PLUS BAS = MEILLEUR. `pose_along`, par pose : erreur de la navette le long de la route par fenêtre (> 0 : dessinée en arrière), σ et intervalle à 95 %, pente par caméra, et les images retenues pour rejouer l'analyse.",
+        "description": "Par caméra et par pose, une ligne par tranche de portée : écart médian et p90 au bord du passage de référence, part radiale médiane (> 0 : la caméra place trop près). PLUS BAS = MEILLEUR. `pose_along`, par pose : erreur de la navette le long de la route par fenêtre (> 0 : dessinée en arrière), σ et intervalle à 95 %, pente par caméra, et les images retenues pour rejouer l'analyse. `length_pitch`, par caméra : inclinaison par la longueur des bandes (°), intervalle à 95 %, bandes et passages, tangage et hauteur de la calibration de départ ; `length_pitch_applied` (sous ⚑ marking_pitch) celles servies.",
         "key": "marking_control",
         "optional": false,
         "produced_fields": [
           "cameras",
           "pose_along",
           "windows_with_ortho",
-          "tracks"
+          "tracks",
+          "length_pitch",
+          "length_pitch_applied"
         ],
         "required_fields": []
       }
@@ -61,7 +63,7 @@
       "ground-truth"
     ]
   },
-  "description": "Métrique #8, la seule à vérité INDÉPENDANTE des caméras (2026-12-20) : pour chaque caméra qui porte des passages piétons SAM3 (`sam3_positions` du profil), bord de contact projeté par SA calibration et placé en monde, confronté au bord du même passage segmenté sur l'orthophoto, par tranche de portée, sous deux poses de la navette (GPS sans recalage, recalée par la voie). Une erreur de pose se lit sur toutes les caméras et baisse avec le recalage ; une erreur de caméra lui est propre et croît avec la portée. Calcul via la brique commune WAMA Data `geometry.reference_gap_by_range` (pure). Même passe, mêmes images (2026-12-21) : la position de la NAVETTE le long de la route — les bandes vues à moins de 15 m glissées le long de la route jusqu'à tomber dans les passages de l'orthophoto ; par fenêtre, la médiane des glissements des images prises au niveau du passage (la part de la caméra s'y annule), son intervalle à 95 % et sa pente par caméra (brique pure `geometry.landmark_abeam_offset`). Une mesure, que seule la correction ortho lit, sous ⚑ abeam_anchors (2026-12-23) : ses passages au niveau d'un passage piéton y deviennent les ancres.",
+  "description": "Métrique #8, la seule à vérité INDÉPENDANTE des caméras (2026-12-20) : pour chaque caméra qui porte des passages piétons SAM3 (`sam3_positions` du profil), bord de contact projeté par SA calibration et placé en monde, confronté au bord du même passage segmenté sur l'orthophoto, par tranche de portée, sous deux poses de la navette (GPS sans recalage, recalée par la voie). Une erreur de pose se lit sur toutes les caméras et baisse avec le recalage ; une erreur de caméra lui est propre et croît avec la portée. Calcul via la brique commune WAMA Data `geometry.reference_gap_by_range` (pure). Même passe, mêmes images (2026-12-21) : la position de la NAVETTE le long de la route — les bandes vues à moins de 15 m glissées le long de la route jusqu'à tomber dans les passages de l'orthophoto ; par fenêtre, la médiane des glissements des images prises au niveau du passage (la part de la caméra s'y annule), son intervalle à 95 % et sa pente par caméra (brique pure `geometry.landmark_abeam_offset`). Une mesure, que seule la correction ortho lit, sous ⚑ abeam_anchors (2026-12-23) : ses passages au niveau d'un passage piéton y deviennent les ancres. Mêmes images encore (2026-12-23) : l'INCLINAISON de chaque caméra qui rend aux bandes vues entières la largeur du passage sur l'orthophoto — indépendante de la pose de la navette et des autres caméras (brique pure `geometry.landmark_length_parameter`) ; sous ⚑ marking_pitch, servie à la suite du contrôle et, par la projection commune, au tracking, aux dimensions et au TTC/PET.",
   "key": "cam_analyzer.marking_control",
   "manifest_kind": "function",
   "name": "Contrôle des caméras (passages piétons IGN)",

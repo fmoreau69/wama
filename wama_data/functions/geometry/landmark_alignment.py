@@ -6,7 +6,7 @@ juge à la voie ; le « le long » ne se juge qu'à un repère sûr, vu par une 
 — un passage piéton, une ligne d'arrêt, des triangles peints. Sa méthode, à l'œil : regarder quand la
 navette est AU NIVEAU d'un repère. Mise en mesure ici, pour toute plateforme et tout repère peint.
 
-Deux étages, chacun pur (numpy) :
+Quatre étages, chacun pur (numpy) :
 
 1. **Glissement d'une image** (`along_alignment`) : les repères vus par une caméra, projetés au sol et
    placés sous la pose de la plateforme, glissés le long de l'axe de marche jusqu'à tomber au mieux dans
@@ -39,6 +39,13 @@ Deux étages, chacun pur (numpy) :
      elle compte comme une loi uniforme sur ± cette borne (écart-type borne / √3).
    Ce qui reste HORS de l'intervalle, et ne se lit qu'en comparant les passages entre eux : ce que tous
    les passages d'un même repère partagent (géoréférencement de la carte, peinture du repère).
+
+4. **Longueur d'un repère entier** (`length_matching_value`, 2026-12-23) : le contrôle indépendant de la
+   pose annoncé au 2. Une bande de passage piéton, parallèle à la route, a sur la carte la largeur du
+   passage ; vue entière par une caméra, sa longueur au sol ne dépend que de la caméra (tangage, hauteur),
+   pas de la pose — ses deux bouts sont vus au même instant. Le tangage qui lui rend sa longueur est une
+   mesure de la caméra sur un repère sûr. Mesuré le 2026-12-23 (ENA_CASA) : la pente du 2. laissée à
+   ce tangage reste de même signe à l'avant et à l'arrière — la part d'une pose qui dérive.
 
 Ce que la mesure NE sépare pas, et qui entre dans son budget d'incertitude : un décalage du montage de
 la caméra le long de la plateforme, un décalage d'horloge entre vidéo et GPS (il vaut vitesse × délai :
@@ -306,6 +313,69 @@ def along_track_error(observations, *, abeam_m=ABEAM_M, block_s=BLOCK_S):
     return {'passes': with_camera_part(passes, observations, slopes, abeam_m=abeam_m), 'slopes': slopes}
 
 
+def _unit_crossing(grid, medians):
+    """Première valeur de la grille où la médiane passe par 1, interpolée entre les deux valeurs qui
+    l'encadrent, et la pente de la médiane à cet endroit (par unité de la grille). None sans passage."""
+    for i in range(len(grid) - 1):
+        a, b = medians[i], medians[i + 1]
+        if a is None or b is None or (a - 1.0) * (b - 1.0) > 0 or a == b:
+            continue
+        x = grid[i] + (1.0 - a) * (grid[i + 1] - grid[i]) / (b - a)
+        return float(x), float((b - a) / (grid[i + 1] - grid[i]))
+    return None
+
+
+def length_matching_value(grid, bands, *, min_passes=MIN_BLOCKS, n_boot=400, seed=0):
+    """Valeur d'un paramètre de caméra qui rend aux repères vus leur LONGUEUR connue (2026-12-23) — le
+    contrôle indépendant de la pose que l'en-tête annonce : les deux bouts d'un même repère sont vus au
+    même instant, sous la même pose, et l'erreur de pose s'annule dans leur écart.
+
+    `grid` = valeurs essayées, croissantes (le tangage de la caméra, en degrés) ; `bands` = [(passage,
+    [rapport à chaque valeur de la grille])] — rapport = longueur au sol d'un repère ENTIER vu sous cette
+    valeur, divisée par sa longueur sur la carte. Pour chaque valeur, la médiane des rapports de tous les
+    repères ; la valeur rendue est celle où cette médiane vaut 1, interpolée. Rend None quand la médiane ne
+    passe pas par 1 dans la grille. Sinon {'value', 'ci95', 'sigma', 'passes', 'bands', 'per_unit',
+    'median_at'} : `ci95` par rééchantillonnage des PASSAGES (None sous `min_passes`, ou si moins de 95 %
+    des tirages trouvent un passage par 1), `sigma` = sa largeur / 3,92 ; `per_unit` = variation du
+    rapport médian pour une unité de la grille (son inverse dit ce que vaut, en valeur du paramètre, 1 %
+    d'erreur d'échelle commune — hauteur de la caméra, largeur des repères sur la carte, masque rogné aux
+    bouts) ; `median_at` = {valeur: médiane}.
+
+    Ce que la mesure ne sépare pas, et qui entre dans son budget : une erreur d'ÉCHELLE commune à tout le
+    sol vu (hauteur de la caméra, géoréférencement et segmentation de la carte) et un rognage du masque aux
+    bouts du repère (il le raccourcit d'autant plus que le repère est loin)."""
+    grid = [float(v) for v in grid]
+    rows = [(key, [None if r is None else float(r) for r in ratios]) for key, ratios in bands
+            if len(ratios) == len(grid) and all(r is not None for r in ratios)]
+    if not rows or len(grid) < 2:
+        return None
+
+    def medians(sample):
+        return [float(np.median([r[i] for _k, r in sample])) for i in range(len(grid))]
+
+    med = medians(rows)
+    found = _unit_crossing(grid, med)
+    if found is None:
+        return None
+    keys = sorted({k for k, _r in rows}, key=_pass_order)
+    out = {'value': round(found[0], 2), 'ci95': None, 'sigma': None, 'passes': len(keys), 'bands': len(rows),
+           'per_unit': round(found[1], 4), 'median_at': {round(v, 2): round(m, 3) for v, m in zip(grid, med)}}
+    if len(keys) >= min_passes:
+        by_key = {k: [r for r in rows if r[0] == k] for k in keys}
+        rng = np.random.default_rng(seed)
+        boots = []
+        for _ in range(n_boot):
+            sample = [r for i in rng.integers(0, len(keys), len(keys)) for r in by_key[keys[i]]]
+            hit = _unit_crossing(grid, medians(sample))
+            if hit is not None:
+                boots.append(hit[0])
+        if len(boots) >= 0.95 * n_boot:
+            lo, hi = np.percentile(boots, [2.5, 97.5])
+            out['ci95'] = [round(float(lo), 2), round(float(hi), 2)]
+            out['sigma'] = round(float(hi - lo) / 3.92, 2)
+    return out
+
+
 def abeam_offset_frame(observations: TypedFrame, *, abeam_m=ABEAM_M, block_s=BLOCK_S) -> TypedFrame:
     """Wrapper FunctionSpec : une ligne par passage (colonne `t` facultative : temps de l'image, s)."""
     import pandas as pd
@@ -363,4 +433,56 @@ ABEAM_OFFSET_SPEC = register(FunctionSpec(
     ],
     cost={'cpu_bound': True},
     fn=abeam_offset_frame,
+))
+
+
+def length_matching_frame(observations: TypedFrame, *, min_passes=MIN_BLOCKS) -> TypedFrame:
+    """Wrapper FunctionSpec : une ligne par repère et par valeur essayée (`pass`, `band`, `value`, `ratio`)."""
+    import pandas as pd
+    df = observations.df
+    grid = sorted({float(v) for v in df['value']})
+    bands = []
+    for (key, _band), grp in df.groupby(['pass', 'band'], sort=False):
+        by_value = {float(v): float(r) for v, r in zip(grp['value'], grp['ratio'])}
+        bands.append((key, [by_value.get(v) for v in grid]))
+    res = length_matching_value(grid, bands, min_passes=min_passes)
+    return TypedFrame(pd.DataFrame([res] if res else []), DataType.TABLE)
+
+
+LENGTH_MATCHING_SPEC = register(FunctionSpec(
+    key='landmark_length_parameter',
+    name="Paramètre de caméra par la longueur d'un repère connu",
+    description="Mesure un paramètre de caméra — son inclinaison (tangage) — sur des repères au sol de "
+                "longueur connue (bandes de passage piéton, dont la carte donne la largeur du passage) : "
+                "sous chaque valeur essayée, la longueur au sol des repères vus ENTIERS divisée par leur "
+                "longueur sur la carte ; la valeur retenue est celle où la médiane de ce rapport vaut 1. "
+                "Indépendante de la pose de la plateforme : les deux bouts d'un repère sont vus au même "
+                "instant. Intervalle à 95 % par rééchantillonnage des passages. Une erreur d'échelle "
+                "commune (hauteur de la caméra, carte) et un masque rogné aux bouts entrent dans la valeur.",
+    category=FunctionCategory.INDICATOR,
+    tags=['geometry', 'calibration', 'ground-truth', 'markings', 'camera', 'uncertainty'],
+    inputs=[
+        PortSpec('observations', DataType.TABLE, required_fields=['pass', 'band', 'value', 'ratio'],
+                 description="Une ligne par repère entier et par valeur essayée du paramètre : passage, "
+                             "identifiant du repère, valeur, rapport longueur au sol / longueur sur la "
+                             "carte. Chaque repère porte toutes les valeurs de la grille."),
+    ],
+    outputs=[
+        PortSpec('value', DataType.TABLE,
+                 produced_fields=['value', 'ci95', 'sigma', 'passes', 'bands', 'per_unit', 'median_at'],
+                 description="Une ligne (vide si la médiane ne passe pas par 1 dans la grille) : valeur "
+                             "retenue, intervalle à 95 % et σ qui s'en déduit (largeur / 3,92), passages et "
+                             "repères, variation du rapport médian par unité du paramètre, médiane à chaque "
+                             "valeur essayée.",
+                 estimates='ground_plane', estimate_field='value',
+                 uncertainty={'field': 'sigma'},
+                 derived_from=['image', 'segmentation', 'orthophoto']),
+    ],
+    params=[
+        ParamSpec('min_passes', 'int', MIN_BLOCKS, 2, 20,
+                  description="Sous ce nombre de passages, l'intervalle n'est pas donné.",
+                  label='Passages minimum'),
+    ],
+    cost={'cpu_bound': True},
+    fn=length_matching_frame,
 ))

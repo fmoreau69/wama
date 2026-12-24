@@ -8,7 +8,8 @@ from django.test import SimpleTestCase
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama_data.functions.geometry.landmark_alignment import (abeam_offset_frame, abeam_offsets,
                                                              alignment_rejection, along_alignment,
-                                                             along_slopes, usable_alignment,
+                                                             along_slopes, length_matching_frame,
+                                                             length_matching_value, usable_alignment,
                                                              with_camera_part)
 
 
@@ -135,3 +136,48 @@ class AbeamOffsetFrameTest(SimpleTestCase):
         self.assertEqual(list(out.df['blocks']), [3])
         self.assertIsNotNone(out.df['sigma_m'][0])
         self.assertIn('front', out.meta['slopes'])
+
+
+class LengthMatchingTest(SimpleTestCase):
+    """L'inclinaison d'une caméra par la LONGUEUR de repères connus (2026-12-23) : sous chaque valeur
+    essayée, longueur au sol / longueur sur la carte ; retenue là où la médiane vaut 1."""
+    GRID = [11.0, 11.5, 12.0, 12.5, 13.0]
+
+    @staticmethod
+    def ratios(true_value, grid, per_unit=0.1):
+        return [1.0 + per_unit * (v - true_value) for v in grid]
+
+    def test_the_value_is_where_the_median_ratio_crosses_one_with_its_interval_over_passes(self):
+        """Quatre passages de deux repères ; leur valeur vraie va de 12,1 à 12,4 selon le passage : la
+        médiane des rapports passe par 1 entre 12,0 et 12,5, l'intervalle tient les passages."""
+        bands = [(f'p{i}', self.ratios(v, self.GRID)) for i, v in enumerate((12.1, 12.2, 12.3, 12.4))
+                 for _ in range(2)]
+        res = length_matching_value(self.GRID, bands)
+        self.assertEqual((res['value'], res['passes'], res['bands'], res['per_unit']), (12.25, 4, 8, 0.1))
+        self.assertLessEqual(res['ci95'][0], 12.25)
+        self.assertGreaterEqual(res['ci95'][1], 12.25)
+        self.assertLessEqual(res['ci95'][1] - res['ci95'][0], 0.31)
+        self.assertEqual(res['sigma'], round((res['ci95'][1] - res['ci95'][0]) / 3.92, 2))
+        self.assertEqual(res['median_at'][12.0], 0.975)
+
+    def test_no_crossing_in_the_grid_means_no_value(self):
+        """Contre-épreuve : des repères toujours trop courts (valeur vraie hors de la grille)."""
+        self.assertIsNone(length_matching_value(self.GRID, [('p0', self.ratios(20.0, self.GRID))]))
+        self.assertIsNone(length_matching_value(self.GRID, []))
+
+    def test_under_the_minimum_of_passes_the_value_comes_without_an_interval(self):
+        res = length_matching_value(self.GRID, [('p0', self.ratios(12.3, self.GRID)),
+                                                ('p1', self.ratios(12.3, self.GRID))])
+        self.assertEqual((res['value'], res['ci95'], res['sigma']), (12.3, None, None))
+
+    def test_a_band_missing_a_grid_value_is_left_out(self):
+        bands = [('p0', self.ratios(12.3, self.GRID)), ('p1', [None] + self.ratios(12.3, self.GRID)[1:])]
+        self.assertEqual(length_matching_value(self.GRID, bands)['bands'], 1)
+
+    def test_the_function_reads_one_row_per_band_and_value(self):
+        df = pd.DataFrame([{'pass': p, 'band': b, 'value': v, 'ratio': r}
+                           for p, b, t in (('p0', 'a', 12.2), ('p1', 'a', 12.3), ('p2', 'a', 12.4))
+                           for v, r in zip(self.GRID, self.ratios(t, self.GRID))])
+        out = length_matching_frame(TypedFrame(df, DataType.TABLE))
+        self.assertEqual(list(out.df['value']), [12.3])
+        self.assertEqual(list(out.df['passes']), [3])

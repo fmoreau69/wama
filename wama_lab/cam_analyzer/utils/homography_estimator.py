@@ -62,6 +62,32 @@ def stale_calibrations(session):
     return sorted(out)
 
 
+def ground_calib_refresh_needed(calib, desired, stale, keep_fallbacks=False):
+    """Le tracking doit-il refaire la calibration sol ? `calib` = celle en base, `desired` = la source voulue
+    ('depth', 'homographie' ou None), `stale` = `stale_calibrations`. Toujours si elle manque ou si une
+    géométrie a changé. Sinon, par défaut, dès qu'une caméra n'a pas la source voulue.
+
+    `keep_fallbacks` (⚑ stable_ground_calib, 2026-12-23) : sous ⚑ depth_estimation, une caméra sans plan
+    de profondeur se RABAT sur l'homographie — un repli légitime (« profondeur > homographie »), mais la
+    règle par défaut y voit une source fausse et refait toute la calibration à CHAQUE tracking : mesuré sur
+    ENA_CASA, gauche 20 → 24°, arrière 18,5 → 17,5°, hauteurs changées, sur les références du tracking
+    précédent (demande de Fabien : « pourquoi l'inclinaison des caméras est réestimée à chaque
+    traitement ? »). Cochée, seul un CHANGEMENT de source voulue recalibre : profondeur voulue et aucune
+    caméra en profondeur (la bascule vient d'être cochée), ou homographie voulue et une caméra encore en
+    profondeur (elle vient d'être décochée) — l'intention écrite de cette règle et de ⚑ auto_ground_calib
+    (« recalcule la calib au tracking si absente »)."""
+    if not desired:
+        return False
+    if not calib or stale:
+        return True
+    sources = {(v or {}).get('source', 'homographie') for v in calib.values() if isinstance(v, dict)}
+    if not keep_fallbacks:
+        return any(s != desired for s in sources)
+    if desired == 'depth':
+        return 'depth' not in sources
+    return bool(sources - {desired})
+
+
 def _collect_static_obs(session, position, max_gids=40, max_per_gid=120):
     """Observations bas-de-bbox des immobiles de RÉFÉRENCE sur une caméra : (u, v, t_gps,
     dist_pinhole). La référence est `calibration_reference_gids` (immobiles compacts) et non les

@@ -1,0 +1,95 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "indicator",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par repère entier et par valeur essayée du paramètre : passage, identifiant du repère, valeur, rapport longueur au sol / longueur sur la carte. Chaque repère porte toutes les valeurs de la grille.",
+        "group": "travail",
+        "key": "observations",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "pass",
+          "band",
+          "value",
+          "ratio"
+        ]
+      }
+    ],
+    "key": "landmark_length_parameter",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "derived_from": [
+          "image",
+          "segmentation",
+          "orthophoto"
+        ],
+        "description": "Une ligne (vide si la médiane ne passe pas par 1 dans la grille) : valeur retenue, intervalle à 95 % et σ qui s'en déduit (largeur / 3,92), passages et repères, variation du rapport médian par unité du paramètre, médiane à chaque valeur essayée.",
+        "estimate_field": "value",
+        "estimates": "ground_plane",
+        "key": "value",
+        "optional": false,
+        "produced_fields": [
+          "value",
+          "ci95",
+          "sigma",
+          "passes",
+          "bands",
+          "per_unit",
+          "median_at"
+        ],
+        "required_fields": [],
+        "uncertainty": {
+          "field": "sigma"
+        }
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 3,
+        "description": "Sous ce nombre de passages, l'intervalle n'est pas donné.",
+        "key": "min_passes",
+        "label": "Passages minimum",
+        "max": 20,
+        "min": 2,
+        "type": "int",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "geometry",
+      "calibration",
+      "ground-truth",
+      "markings",
+      "camera",
+      "uncertainty"
+    ]
+  },
+  "description": "Mesure un paramètre de caméra — son inclinaison (tangage) — sur des repères au sol de longueur connue (bandes de passage piéton, dont la carte donne la largeur du passage) : sous chaque valeur essayée, la longueur au sol des repères vus ENTIERS divisée par leur longueur sur la carte ; la valeur retenue est celle où la médiane de ce rapport vaut 1. Indépendante de la pose de la plateforme : les deux bouts d'un repère sont vus au même instant. Intervalle à 95 % par rééchantillonnage des passages. Une erreur d'échelle commune (hauteur de la caméra, carte) et un masque rogné aux bouts entrent dans la valeur.",
+  "key": "landmark_length_parameter",
+  "manifest_kind": "function",
+  "name": "Paramètre de caméra par la longueur d'un repère connu",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:landmark_length_parameter",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

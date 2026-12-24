@@ -1349,6 +1349,48 @@ TTC 89 contre 106) — d'où l'A/B à entrées figées ci-dessus. C'est l'étape
 carrefour mesuré ici — entre deux passages (minutes d'écart), la correction ne vaut rien ; elle vaut aux
 carrefours, là où TTC et PET se calculent.
 
+**L'inclinaison des caméras sur un repère sûr (2026-12-23, « passe à l'inclinaison des caméras et
+déroule »)** — ✅ *Point (a) ci-dessus TRANCHÉ par la mesure* : la pente du glissement avec la distance ne
+mesure pas l'inclinaison. Une mesure qui ne dépend PAS de la pose a été trouvée — la LONGUEUR d'une bande de
+passage piéton vue entière, comparée à la largeur du passage sur l'orthophoto (les deux bouts sont vus au
+même instant, sous la même pose). À l'inclinaison qu'elle donne, la pente reste négative à l'avant (−0,30)
+ET à l'arrière (−0,16 ; pose recalée par la voie, rejeu des deux bascules) : même signe des deux côtés, donc une dérive de la pose pendant le passage
+(lecture (2)), pas une erreur de caméra.
+✅ *Livré, ⚑ `marking_pitch`* (défaut OFF) : la passe « Contrôle des caméras » mesure cette inclinaison par
+caméra (`ortho_markings.length_pitch`, brique pure `landmark_alignment.length_matching_value`, FunctionSpec
+`landmark_length_parameter`), sur une grille autour du tangage de la CALIBRATION — jamais d'un tangage
+appliqué : la mesure ne relit pas sa sortie, deux contrôles de suite rendent la même valeur. Intervalle à
+95 % par rééchantillonnage des passages. Cochée, elle passe avant l'écartement des garés dans la projection
+commune (`multicam_tracker.session_ground_projectors`). Mesuré sur `4da52df3` : **avant 12,28°**
+[11,48 ; 12,95], σ 0,38°, 33 bandes sur 11 passages (13,55° servis) ; **arrière 16,8°** [16,58 ; 17,08],
+σ 0,13°, 83 bandes sur 12 passages (15,75° servis). Les latérales n'ont rien à mesurer : leurs bandes sont en travers du champ, où leur
+longueur ne suit presque pas l'inclinaison (gauche), ou jamais vues entières (droite).
+✅ *Livré, ⚑ `stable_ground_calib`* (défaut OFF) — la SECONDE boucle derrière « l'inclinaison réestimée à
+chaque traitement » : sous ⚑ depth_estimation, seule l'avant a un plan de profondeur, les autres se
+rabattent sur l'homographie, et le tracking refaisait toute la calibration sol à chaque calcul (gauche
+20 → 24° et 2,3 → 2,5 m, arrière 18,5 → 17,5° et 2,3 → 2,4 m, droite 16,5 → 16°, sur les références du
+calcul précédent). Cochée, seul un changement de source voulue recalibre
+(`homography_estimator.ground_calib_refresh_needed`). Sans elle, la mesure de l'arrière, faite à 2,3 m, est
+refusée au tracking qui l'a recalibrée à 2,4 m.
+A/B à entrées figées (cinq chaînes complètes annulées, bruit nul, bascules éteintes = HEAD) : chiffres au
+CHANGELOG du 2026-12-23. En bref : l'avant cesse de placer trop près au contrôle #8 (part radiale ≈ 0,4 →
+≈ 0,1 m de 2 à 20 m — cohérent avec la mesure, pas indépendant d'elle) ; le reste de l'aval bouge dans les
+deux sens, ni gain ni perte établis faute de vérité terrain.
+**Budget d'incertitude de la mesure, pour une publication** : l'intervalle dit la dispersion entre passages
+(−0,2/+0,3° à l'arrière, −0,8/+0,7° à l'avant). S'y ajoutent, non séparés par la mesure : une erreur
+d'ÉCHELLE commune — hauteur de la caméra (1 % d'échelle ≈ 0,08° à l'avant, 0,05° à l'arrière, dit en
+console par caméra) et largeur
+du passage sur l'orthophoto (0,22 m par pixel) — et un masque SAM3 rogné aux bouts des bandes (≈ 1 pixel par
+bout, ≈ 0,5° à 10 m, vers une inclinaison plus faible, croissant avec la portée).
+⏳ Restes, nommés : (1) les LATÉRALES n'ont pas de repère sûr — leur inclinaison reste celle de
+l'écartement des garés, désormais ancrée sur une caméra mesurée (sous les deux bascules, l'avant devient
+l'ancre ; le calcul suivant proposerait gauche 20 → 18°, droite 19 → 14,75° : à mesurer avant de le
+servir) ; (2) le recalage par la voie et le placement monde des marquages gardent l'inclinaison de la
+calibration, comme sous l'écartement des garés ; (3) la hauteur des caméras (2,3-2,5 m, grille de la
+calibration) et la largeur des passages sont à confronter à une mesure terrain (navette Navya) ; (4)
+« rattachée au montage » : la mesure vit par session (décision de `models.py:386-388`) — la partager entre
+sessions d'un même montage est une décision de Fabien. ⏳ Fabien : cocher les deux bascules sur `4da52df3`.
+
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
 des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».
 Ce que le code suppose (`prediction_adapter`) : origine au centre arrière, antenne au coin arrière droit

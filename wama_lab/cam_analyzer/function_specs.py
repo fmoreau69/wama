@@ -530,7 +530,11 @@ _spec('marking_control', 'Contrôle des caméras (passages piétons IGN)',
       "images prises au niveau du passage (la part de la caméra s'y annule), son intervalle à 95 % et sa "
       "pente par caméra (brique pure `geometry.landmark_abeam_offset`). Une mesure, que seule la "
       "correction ortho lit, sous ⚑ abeam_anchors (2026-12-23) : ses passages au niveau d'un passage "
-      "piéton y deviennent les ancres.",
+      "piéton y deviennent les ancres. Mêmes images encore (2026-12-23) : l'INCLINAISON de chaque caméra "
+      "qui rend aux bandes vues entières la largeur du passage sur l'orthophoto — indépendante de la pose "
+      "de la navette et des autres caméras (brique pure `geometry.landmark_length_parameter`) ; sous "
+      "⚑ marking_pitch, servie à la suite du contrôle et, par la projection commune, au tracking, aux "
+      "dimensions et au TTC/PET.",
       FC.INDICATOR, 'cam_analyzer.tasks:compute_marking_control_task',
       ['geo', 'placement-quality', 'ab-metric', 'ground-truth'],
       inputs=[PortSpec('markings', DT.DETECTIONS, required_fields=['label', 'polygon'],
@@ -539,13 +543,18 @@ _spec('marking_control', 'Contrôle des caméras (passages piétons IGN)',
                        description="Passages segmentés sur l'orthophoto par `ortho_recalage` "
                                    "(`ortho_markings`) : la référence.")],
       outputs=[PortSpec('marking_control', DT.TABLE,
-                        produced_fields=['cameras', 'pose_along', 'windows_with_ortho', 'tracks'],
+                        produced_fields=['cameras', 'pose_along', 'windows_with_ortho', 'tracks',
+                                         'length_pitch', 'length_pitch_applied'],
                         description="Par caméra et par pose, une ligne par tranche de portée : écart "
                                     "médian et p90 au bord du passage de référence, part radiale "
                                     "médiane (> 0 : la caméra place trop près). PLUS BAS = MEILLEUR. "
                                     "`pose_along`, par pose : erreur de la navette le long de la route "
                                     "par fenêtre (> 0 : dessinée en arrière), σ et intervalle à 95 %, "
-                                    "pente par caméra, et les images retenues pour rejouer l'analyse.")])
+                                    "pente par caméra, et les images retenues pour rejouer l'analyse. "
+                                    "`length_pitch`, par caméra : inclinaison par la longueur des bandes "
+                                    "(°), intervalle à 95 %, bandes et passages, tangage et hauteur de la "
+                                    "calibration de départ ; `length_pitch_applied` (sous ⚑ marking_pitch) "
+                                    "celles servies.")])
 _spec('ortho_correction', 'Correction de trajectoire (ortho)',
       "CALCULE les ancres de correction tirées du recalage mesuré ; la bascule ⚑ ortho_correction "
       "choisit à la lecture de les appliquer (serveur : `ego_pose.effective_gps_track` ; affichage : "

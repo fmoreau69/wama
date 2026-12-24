@@ -191,6 +191,149 @@ CONTROL_MAX_RANGE_M = 40.0
 #: Portée maximale d'une bande de passage posée sur la carte pour lire la position de la navette le long
 #: de la route (m) : plus loin, la bande projetée s'étire et sa surface ne dit plus où elle est.
 ALIGN_MAX_RANGE_M = 15.0
+#: Inclinaison par la longueur des bandes (⚑ marking_pitch) : grille de ±4° autour du tangage de la
+#: CALIBRATION sol, jamais autour d'un tangage appliqué — la mesure ne relit pas sa propre sortie.
+LENGTH_PITCH_SPAN_DEG = 4.0
+LENGTH_PITCH_STEP_DEG = 0.25
+#: Une bande est vue ENTIÈRE si aucun de ses sommets n'est à moins de ce nombre de pixels du bord.
+WHOLE_BAND_MARGIN_PX = 3
+#: Au-delà de cette portée (m), une bande entière ne tient qu'en quelques pixels : écartée.
+LENGTH_MAX_RANGE_M = 25.0
+#: La bande et le passage ortho qui la porte : centres à moins de cette distance (m) le long de la route.
+LENGTH_MATCH_M = 8.0
+#: Une inclinaison mesurée ne s'applique qu'avec ces bandes au moins et un intervalle à 95 % aussi étroit.
+LENGTH_PITCH_MIN_BANDS = 20
+LENGTH_PITCH_MAX_CI_DEG = 2.0
+
+
+def whole_band(polygon, width, height, margin_px=WHOLE_BAND_MARGIN_PX):
+    """Une bande vue ENTIÈRE : au moins trois sommets, aucun à moins de `margin_px` pixels d'un bord de
+    l'image (une bande coupée au bord mesure le bord de l'image, pas la bande)."""
+    if not polygon or len(polygon) < 3 or not width or not height:
+        return False
+    xs = [float(p[0]) for p in polygon]
+    ys = [float(p[1]) for p in polygon]
+    return (min(xs) >= margin_px and max(xs) <= width - margin_px
+            and min(ys) >= margin_px and max(ys) <= height - margin_px)
+
+
+def crossing_width_for_band(band, crossings, mount):
+    """Largeur, LE LONG de la route, du passage ortho où tombe une bande — ou None. `band` et `crossings`
+    en repère véhicule (latéral, longitudinal). La bande doit être allongée le long de la route (au moins
+    1 m, deux fois plus longue que large), à moins de `LENGTH_MAX_RANGE_M` de la caméra ; le passage, EN
+    TRAVERS de la route (plus large qu'épais), contenir son centre latéral (0,5 m près) et avoir son centre
+    à moins de `LENGTH_MATCH_M` du sien le long de la route. La pose ne sert qu'à reconnaître le passage."""
+    lat = [a for a, _b in band]
+    lon = [b for _a, b in band]
+    length, across = max(lon) - min(lon), max(lat) - min(lat)
+    if length < 1.0 or length < 2.0 * across:
+        return None
+    if max(math.hypot(a - mount[0], b - mount[1]) for a, b in band) > LENGTH_MAX_RANGE_M:
+        return None
+    cx, cy = sum(lat) / len(lat), sum(lon) / len(lon)
+    for poly in crossings:
+        plat = [a for a, _b in poly]
+        plon = [b for _a, b in poly]
+        depth = max(plon) - min(plon)
+        if (min(plat) - 0.5 <= cx <= max(plat) + 0.5 and abs((min(plon) + max(plon)) / 2 - cy) < LENGTH_MATCH_M
+                and max(plat) - min(plat) > depth):
+            return depth
+    return None
+
+
+def length_pitch(session, position, geo, candidates):
+    """Inclinaison (tangage) d'une caméra mesurée sur un repère SÛR (2026-12-23, ⚑ marking_pitch, demande
+    de Fabien : ne pas corriger un paramètre qui compenserait l'erreur d'un autre) : celle qui rend aux
+    bandes de passage piéton vues ENTIÈRES la largeur du passage sur l'orthophoto
+    (`landmark_alignment.length_matching_value`). Indépendante de la pose de la navette — les deux bouts
+    d'une bande sont vus au même instant — et des autres caméras, à la différence de l'écartement des garés
+    (⚑ offset_pitch_calib). Les latérales voient leurs bandes en travers du champ : leur longueur n'y
+    dépend presque pas du tangage, la mesure n'y dit rien (rapporté tel quel).
+
+    `candidates` = [(fenêtre, polygone image, passages ortho en repère véhicule)]. Grille de
+    ±`LENGTH_PITCH_SPAN_DEG` autour du tangage de la calibration sol, à sa hauteur ; la bande et son
+    passage sont retenus sous ce tangage, puis mesurés à chaque valeur. Rend la sortie de
+    `length_matching_value` complétée de `from_deg`, `height_m`, `geometry`, ou {'reason', 'bands'}."""
+    from wama_data.functions.geometry.landmark_alignment import length_matching_value
+    from .homography_estimator import calibration_geometry
+    from .prediction_adapter import cam_to_vehicle, ground_projector_for
+    cal = ((session.config or {}).get('ground_calib') or {}).get(position) or {}
+    if cal.get('pitch_deg') is None:
+        return {'reason': 'aucune calibration sol', 'bands': 0}
+    p0 = float(cal['pitch_deg'])
+    n = int(round(LENGTH_PITCH_SPAN_DEG / LENGTH_PITCH_STEP_DEG))
+    grid = [round(p0 + k * LENGTH_PITCH_STEP_DEG, 2) for k in range(-n, n + 1)]
+    projectors = [ground_projector_for(session, position, geo, pitch_deg=p) for p in grid]
+    if any(gp is None for gp in projectors):
+        return {'reason': 'projection sol indisponible sur la grille de tangages', 'bands': 0}
+    mnt = geo.get('mount') or (0.0, 0.0)
+
+    def on_ground(gp, polygon):
+        pts = [gp.project(q[0], q[1]) for q in polygon]
+        if any(not q for q in pts):
+            return None
+        return [tuple(float(v) for v in cam_to_vehicle(X, Y, geo['yaw'], mnt)) for X, Y in pts]
+
+    bands = []
+    for window, polygon, crossings in candidates:
+        veh = on_ground(projectors[n], polygon)
+        width = crossing_width_for_band(veh, crossings, mnt) if veh else None
+        if not width:
+            continue
+        ratios = []
+        for gp in projectors:
+            v = on_ground(gp, polygon)
+            if v is None:
+                break
+            lon = [b for _a, b in v]
+            ratios.append((max(lon) - min(lon)) / width)
+        else:
+            bands.append((str(window), ratios))
+    res = length_matching_value(grid, bands)
+    if res is None:
+        return {'reason': ('aucune bande entière le long de la route' if not bands else
+                           'la longueur des bandes ne passe pas par celle du passage dans la grille'),
+                'bands': len(bands)}
+    res['median_at'] = {f'{v:g}': m for v, m in res['median_at'].items()}
+    res.update(from_deg=p0, height_m=cal.get('height_m'), geometry=calibration_geometry(geo))
+    return res
+
+
+def length_pitch_is_usable(entry, geo=None, calibration=None):
+    """Le tangage mesuré par la longueur des bandes, s'il s'applique — sinon None. Il faut assez de bandes,
+    un intervalle à 95 % étroit, et la caméra telle qu'elle était à la mesure : même géométrie (champ,
+    orientation, montage, distorsion) et même hauteur de calibration sol — une mesure faite sous une autre
+    ne vaut plus (`geo` = sa géométrie en service, `calibration` = sa calibration sol)."""
+    try:
+        if not entry or entry.get('reason') or entry.get('ci95') is None:
+            return None
+        if entry['bands'] < LENGTH_PITCH_MIN_BANDS or entry['ci95'][1] - entry['ci95'][0] > LENGTH_PITCH_MAX_CI_DEG:
+            return None
+        if geo is not None:
+            from .homography_estimator import calibration_geometry
+            if entry.get('geometry') != calibration_geometry(geo):
+                return None
+        if calibration is not None and entry.get('height_m') != calibration.get('height_m'):
+            return None
+        return float(entry['value'])
+    except (KeyError, TypeError, IndexError):
+        return None
+
+
+def marking_pitches(session, geo):
+    """Les tangages mesurés par la longueur des bandes (passe « Contrôle des caméras »), servis sous
+    ⚑ marking_pitch : {caméra: tangage} des seules mesures qui s'appliquent ; {} bascule éteinte."""
+    from .features import enabled
+    if not enabled(session, 'marking_pitch'):
+        return {}
+    measured = ((session.results_summary or {}).get('marking_control') or {}).get('length_pitch') or {}
+    calib = (session.config or {}).get('ground_calib') or {}
+    out = {}
+    for pos, entry in measured.items():
+        value = length_pitch_is_usable(entry, geo.get(pos), calib.get(pos) or {}) if pos in geo else None
+        if value is not None:
+            out[pos] = value
+    return out
 
 
 def _vehicle_polygons(dets, gp, yaw_deg, mnt, max_range_m=ALIGN_MAX_RANGE_M):
@@ -234,9 +377,14 @@ def camera_marking_control(session, positions=None):
     l'incertitude composée du passage — part des images par blocs d'une seconde, part restante de la
     caméra (`landmark_alignment.along_track_error`). Rangé sous `pose_along`.
 
+    Mêmes images encore : l'INCLINAISON de chaque caméra par la longueur des bandes vues entières
+    (`length_pitch`, 2026-12-23), rangée sous `length_pitch` — mesurée à chaque contrôle, sous
+    ⚑ marking_pitch appliquée à la suite de CE contrôle (`length_pitch_applied`) puis, par la projection
+    commune (`multicam_tracker.session_ground_projectors`), au reste de la chaîne.
+
     Rend {'cameras': {position: {'calibrates', 'frames', 'detections', 'tracks': {pose: [tranches]}}},
     'pose_along': {pose: {'observations', 'passes', 'slopes', 'rejected'}}, 'windows_with_ortho',
-    'tracks'} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses de la navette jouées :
+    'tracks', 'length_pitch'[, 'length_pitch_applied']} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses de la navette jouées :
     `gps`, et `lane` quand le recalage par la voie est calculé). `observations` = [fenêtre, caméra,
     temps GPS (s), glissement (m), m (m), plateau (m)] — gardées pour rejouer l'analyse sans la vidéo."""
     from wama_data.functions.geometry.landmark_alignment import (alignment_rejection, along_alignment,
@@ -274,10 +422,15 @@ def camera_marking_control(session, positions=None):
     geo = camera_geometry(session)
     # la projection sol du tracking 360° (tangage de ⚑ offset_pitch_calib compris) : le contrôle juge la
     # caméra telle que la chaîne l'emploie (revérification du 2026-12-21 ; bascule éteinte, identique à
-    # l'ancien `_projector_for` sur les 8 caméras des deux sessions mesurées)
-    projectors = session_ground_projectors(session, geo, effective(session).get('offset_pitch_calib', False))
+    # l'ancien `_projector_for` sur les 8 caméras des deux sessions mesurées). Le tangage par la longueur
+    # des bandes (⚑ marking_pitch) est celui de CE calcul, mesuré plus bas — jamais celui du précédent.
+    offset_on = effective(session).get('offset_pitch_calib', False)
+    projectors = session_ground_projectors(session, geo, offset_on, marking={})
+    marking_on = effective(session).get('marking_pitch', False)
+    length_track = 'lane' if 'lane' in trajs else 'gps'
     wanted = [p for p in CAMERA_POSITIONS if positions is None or p in positions]
     cameras = {}
+    pitches, applied = {}, {}
     aligned = {k: [] for k in tracks}
     # une image écartée l'est pour UNE cause, comptée à part (revérification du 2026-12-21 : trois causes
     # étaient rangées sous « ambiguës ») ; `no_match` = rien ne tombe dans la carte (couverture < moitié)
@@ -290,9 +443,8 @@ def camera_marking_control(session, positions=None):
             cameras[cam.position] = {'reason': 'aucune calibration sol'}
             continue
         yaw, mnt = math.radians(g['yaw']), g.get('mount') or (0.0, 0.0)
-        obs = {k: [] for k in tracks}
-        frames = detections = 0
-        for wi, polys in polys_by_window.items():
+        seen = []
+        for wi in polys_by_window:
             w = windows[wi]
             qs = (DetectionFrame.objects.filter(camera=cam, timestamp__gte=w['t_enter'],
                                                 timestamp__lte=w['t_exit'])
@@ -300,37 +452,57 @@ def camera_marking_control(session, positions=None):
             for df in qs.iterator(chunk_size=500):
                 dets = [d for d in (df.detections or []) if d.get('type') == 'sam3_marking'
                         and _LABEL_KIND.get((d.get('label') or d.get('class_name') or '').lower()) == 'crossing']
-                if not dets:
+                if dets:
+                    seen.append((wi, video_to_gps_time(session, df.timestamp), dets))
+        # l'inclinaison par la longueur des bandes entières (⚑ marking_pitch) : mesurée à chaque contrôle,
+        # appliquée à la suite de CE contrôle et, par la projection commune, au reste de la chaîne
+        candidates = []
+        for wi, tg, dets in seen:
+            whole = [d['polygon'] for d in dets if whole_band(d.get('polygon'), cam.width, cam.height)]
+            if whole:
+                se, sn, sh = _shuttle_pose_at(trajs[length_track], tg)
+                crossings = [[world_to_vehicle(e, n, se, sn, sh) for e, n in P] for P in polys_by_window[wi]]
+                candidates.extend((wi, poly, crossings) for poly in whole)
+        pitches[cam.position] = length_pitch(session, cam.position, g, candidates)
+        if marking_on:
+            value = length_pitch_is_usable(
+                pitches[cam.position], g, ((session.config or {}).get('ground_calib') or {}).get(cam.position) or {})
+            if value is not None:   # par le même chemin que le tracking : une seule projection
+                gp = session_ground_projectors(session, {cam.position: g}, offset_on,
+                                               marking={cam.position: value})[cam.position][0]
+                applied[cam.position] = value
+        obs = {k: [] for k in tracks}
+        frames = detections = 0
+        for wi, tg, dets in seen:
+            polys = polys_by_window[wi]
+            frames += 1
+            bands = _vehicle_polygons(dets, gp, g['yaw'], mnt)
+            if bands:
+                along = [b for v in bands for _, b in v]
+                m = (min(along) + max(along)) / 2 - mnt[1]
+                for k, traj in trajs.items():
+                    se, sn, sh = _shuttle_pose_at(traj, tg)
+                    ref = [[world_to_vehicle(e, n, se, sn, sh) for e, n in P] for P in polys]
+                    a = along_alignment(bands, ref)
+                    if a is None:
+                        rejected[k]['no_match'] += 1
+                    elif not usable_alignment(a):
+                        rejected[k][alignment_rejection(a)] += 1
+                    else:
+                        aligned[k].append([str(wi), cam.position, round(float(tg), 2), a['shift_m'],
+                                           round(float(m), 2), a['plateau_m']])
+            for d in dets:
+                pts = contact_points(d, gp, yaw, mnt, max_range_m=CONTROL_MAX_RANGE_M)
+                if not pts:
                     continue
-                frames += 1
-                tg = video_to_gps_time(session, df.timestamp)
-                bands = _vehicle_polygons(dets, gp, g['yaw'], mnt)
-                if bands:
-                    along = [b for v in bands for _, b in v]
-                    m = (min(along) + max(along)) / 2 - mnt[1]
-                    for k, traj in trajs.items():
-                        se, sn, sh = _shuttle_pose_at(traj, tg)
-                        ref = [[world_to_vehicle(e, n, se, sn, sh) for e, n in P] for P in polys]
-                        a = along_alignment(bands, ref)
-                        if a is None:
-                            rejected[k]['no_match'] += 1
-                        elif not usable_alignment(a):
-                            rejected[k][alignment_rejection(a)] += 1
-                        else:
-                            aligned[k].append([str(wi), cam.position, round(float(tg), 2), a['shift_m'],
-                                               round(float(m), 2), a['plateau_m']])
-                for d in dets:
-                    pts = contact_points(d, gp, yaw, mnt, max_range_m=CONTROL_MAX_RANGE_M)
-                    if not pts:
-                        continue
-                    detections += 1
-                    for k, traj in trajs.items():
-                        se, sn, sh = _shuttle_pose_at(traj, tg)
-                        camera_world = ego_to_world(se, sn, sh, mnt[0], mnt[1])
-                        for lat_v, lon_v in pts:
-                            gap = reference_gap(ego_to_world(se, sn, sh, lat_v, lon_v), camera_world, polys)
-                            if gap is not None:
-                                obs[k].append((math.hypot(lat_v - mnt[0], lon_v - mnt[1]), gap[0], gap[1]))
+                detections += 1
+                for k, traj in trajs.items():
+                    se, sn, sh = _shuttle_pose_at(traj, tg)
+                    camera_world = ego_to_world(se, sn, sh, mnt[0], mnt[1])
+                    for lat_v, lon_v in pts:
+                        gap = reference_gap(ego_to_world(se, sn, sh, lat_v, lon_v), camera_world, polys)
+                        if gap is not None:
+                            obs[k].append((math.hypot(lat_v - mnt[0], lon_v - mnt[1]), gap[0], gap[1]))
         if not detections:
             cameras[cam.position] = {'reason': 'aucun passage piéton SAM3 dans les fenêtres à référence'}
             continue
@@ -343,8 +515,11 @@ def camera_marking_control(session, positions=None):
         # le temps GPS de l'image forme les blocs du rééchantillonnage (décision « a + b » du 2026-12-22)
         along_by_track[k] = {'observations': rows, 'rejected': rejected[k],
                              **along_track_error((w, c, s, m, t) for w, c, t, s, m, _ in rows)}
-    return {'cameras': cameras, 'pose_along': along_by_track, 'windows_with_ortho': len(polys_by_window),
-            'tracks': list(tracks)}
+    out = {'cameras': cameras, 'pose_along': along_by_track, 'windows_with_ortho': len(polys_by_window),
+           'tracks': list(tracks), 'length_pitch': pitches}
+    if marking_on:
+        out['length_pitch_applied'] = applied
+    return out
 
 
 def control_lines(control) -> list:
@@ -378,6 +553,22 @@ def control_lines(control) -> list:
                             for c, v in (along.get('slopes') or {}).items())
         if slopes:
             lines.append(f"  pente avec la distance du repère, {name} : {slopes}")
+    applied = control.get('length_pitch_applied')
+    for pos, entry in (control.get('length_pitch') or {}).items():
+        if entry.get('reason'):
+            lines.append(f"inclinaison par la longueur des bandes, {pos} : {entry['reason']} "
+                         f"({entry.get('bands', 0)} bandes)")
+            continue
+        ci = entry.get('ci95')
+        said = (f"inclinaison par la longueur des bandes, {pos} : {entry['value']}°"
+                + (f" [{ci[0]} ; {ci[1]}]" if ci else ' (sans intervalle)')
+                + f", calibration {entry['from_deg']}° à {entry.get('height_m')} m de haut, "
+                  f"{entry['bands']} bandes entières sur {entry['passes']} passages")
+        if entry.get('per_unit'):
+            said += f" ; 1 % d'échelle commune = {round(0.01 / abs(entry['per_unit']), 2)}°"
+        if applied is not None:
+            said += ' — appliquée' if pos in applied else ' — non appliquée (trop peu de bandes ou intervalle trop large)'
+        lines.append(said)
     return lines
 
 

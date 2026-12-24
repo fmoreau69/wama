@@ -96,6 +96,19 @@ FEATURES = [
             "des marquages ortho. Recalcule la calib au tracking si absente.",
             default=False, scope='compute',
             processes=TRACKING),
+    Feature('stable_ground_calib', "Calibration sol gardée d'un tracking à l'autre",
+            "Sous « Profondeur monoculaire », une caméra sans plan de profondeur se rabat sur la recherche "
+            "homographique : un repli prévu. Mais le tracking y voyait une source fausse et refaisait TOUTE "
+            "la calibration sol à chaque calcul, sur les immobiles de référence du calcul précédent : "
+            "l'inclinaison et la hauteur des caméras changeaient d'un tracking à l'autre sans que rien "
+            "d'autre ne change (mesuré le 2026-12-23 sur ENA_CASA : gauche 20° → 24° et 2,3 → 2,5 m, "
+            "arrière 18,5° → 17,5° et 2,3 → 2,4 m, droite 16,5° → 16°). Cochée, la calibration n'est "
+            "refaite que si elle manque, si la géométrie d'une caméra a changé, ou quand on coche ou "
+            "décoche « Profondeur monoculaire ». Une inclinaison mesurée sur les passages piétons "
+            "(« Inclinaison des caméras par la longueur des passages piétons ») reste alors valable d'un "
+            "calcul à l'autre : elle est refusée quand la hauteur de calibration a changé depuis la mesure.",
+            default=False, scope='compute',
+            processes=TRACKING),
     Feature('ortho_correction', 'Recalage GPS par marquages ortho',
             "Applique à la trajectoire l'offset mesuré à l'étape 2b (passages piétons de "
             "l'orthophoto IGN vs caméra) — l'ÉCHELLE/POSITION absolue que 2a ne peut pas "
@@ -353,6 +366,29 @@ FEATURES = [
             "(2026-12-21).",
             default=False, scope='compute',
             processes=TRACKING + ('object_dimensions', 'marking_control')),
+    Feature('marking_pitch', "Inclinaison des caméras par la longueur des passages piétons (repère sûr)",
+            "Une bande de passage piéton, parallèle à la route, a la largeur du passage sur l'orthophoto. "
+            "Vue entière par une caméra, sa longueur au sol ne dépend que de la caméra (inclinaison, "
+            "hauteur) : ni de la pose de la navette — ses deux bouts sont vus au même instant —, ni des "
+            "autres caméras. « Contrôle des caméras » mesure à chaque passage l'inclinaison qui rend aux "
+            "bandes leur longueur, sur une grille autour de la calibration sol (jamais autour d'une "
+            "inclinaison déjà appliquée : rien ne se relit), avec son intervalle à 95 %. Cochée, cette "
+            "inclinaison remplace celle de l'écartement des garés pour les caméras où elle s'applique (au "
+            "moins 20 bandes, intervalle de 2° au plus, caméra et hauteur inchangées depuis la mesure) — "
+            "tracking, dimensions, TTC/PET et le contrôle lui-même ; les autres gardent la leur. Sous "
+            "« Profondeur monoculaire », cocher aussi « Calibration sol gardée d'un tracking à l'autre » : "
+            "sans elle, le tracking refait la calibration des caméras homographiques et leur mesure, faite "
+            "à une autre hauteur, est refusée (l'arrière, le 2026-12-23). Mesuré le "
+            "2026-12-23 sur ENA_CASA : avant 12,3° (11,5 à 13,0°) au lieu de 13,55°, arrière 16,8° (16,6 à "
+            "17,1°) au lieu de 15,75° ; les "
+            "latérales voient leurs bandes en travers du champ, où l'inclinaison ne change presque pas leur "
+            "longueur : rien à mesurer. Ce que la mesure ne sépare pas : une erreur commune d'échelle "
+            "(hauteur de la caméra, carte) et un masque rogné aux bouts des bandes — la console dit ce que "
+            "vaut 1 % d'échelle en degrés. Le recalage par la voie et le placement monde des marquages "
+            "gardent l'inclinaison de la calibration, comme sous l'écartement des garés. Rejouer le "
+            "contrôle des caméras, puis le tracking.",
+            default=False, scope='compute',
+            processes=TRACKING + ('object_dimensions', 'marking_control', 'indicators')),
     Feature('ghost_hermite', 'Trous comblés en COURBE',
             "Un trou de suivi (≤ 6 s) était comblé par une ligne droite entre ses deux bords : le cap "
             "cassait à l'entrée et à la sortie, et la ligne pouvait couper une file de garés. La courbe "
@@ -637,7 +673,8 @@ FEATURE_FAMILIES = (
     FeatureFamily('camera_geometry', 'Géométrie des caméras',
                   ('fov_dist_correction', 'mount_lever_arm', 'measured_camera_fov',
                    'measured_camera_yaw', 'lens_distortion', 'measured_lens_distortion',
-                   'auto_ground_calib', 'offset_pitch_calib', 'sam3_homography'),
+                   'auto_ground_calib', 'stable_ground_calib', 'offset_pitch_calib', 'marking_pitch',
+                   'sam3_homography'),
                   "Où sont les caméras sur la navette, ce qu'elles voient et comment elles regardent le sol."),
     FeatureFamily('object_placement', 'Distances et placement des objets',
                   ('range_correction', 'range_curve_same_pitch', 'vehicle_center_placement', 'cut_box_inner_edge',
