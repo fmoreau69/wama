@@ -729,6 +729,66 @@ class TranslationBenchTest(TestCase):
             self.assertIn('fr-en/1', bench._bench_translation(remote, self.reference,
                                                               user=account)['per_item'])
 
+    def test_a_recorded_note_is_completed_pair_by_pair(self):
+        """2026-12-24 (Fabien : a report « qui se complète au fur et à mesure des traductions ») :
+        `--record --pairs` completes the model's note ; a pair measured again REPLACES its sentences ;
+        a note of another set whose sentences are all in the reference is carried, not erased."""
+        try:
+            import sacrebleu  # noqa: F401
+        except ImportError:
+            self.skipTest('sacrebleu is not installed')
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        answers = {'Le chat dort.': 'The cat is sleeping.', 'It is raining in Paris.': 'Il pleut à Paris.'}
+
+        class Service:
+            def __init__(self, **_):
+                pass
+
+            def translate(self, text, source_lang, target_lang, **_):
+                return {'ok': True, 'text': answers.get(text, 'rien')}
+
+        entry = mock.Mock(model_key='ollama:translator', pk=11, execution='local')
+        row = lambda: ResultEvaluation.objects.get(model_key='ollama:translator')  # noqa: E731
+        with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run'), \
+                mock.patch('wama.common.reports.rebuild_reports_reading') as rebuild:
+            # A note of ANOTHER set, its sentences inside this reference : carried.
+            ResultEvaluation.objects.create(
+                app=bench.RECALL_APP, object_type=bench.TRANSLATION_OBJECT, object_id=11,
+                metric=bench.TRANSLATION_METRIC, model_key='ollama:translator', value=0.5,
+                direction='lower', protocol=bench.TRANSLATION_PROTOCOL, reference_name='fr_set',
+                detail={PER_ITEM_KEY: {'fr-en/1': [0.0, 100.0], 'fr-en/2': [100.0, 100.0]},
+                        'scores': {'fr-en': {'chrf': 50.0, 'sentences': 2}}, 'ms_per_sentence': 1000.0})
+            bench._bench_translation(entry, self.reference, record=True, pairs=['en-fr'])
+            first = row()
+            self.assertEqual(('tr_set', 4, ['en-fr', 'fr-en']),
+                             (first.reference_name, first.detail['sentences'], sorted(first.detail['scores'])))
+            self.assertEqual([100.0, 100.0], first.detail[PER_ITEM_KEY]['fr-en/2'], 'carried as it was')
+            self.assertEqual(['en-fr', 'fr-en'], first.detail['pairs_declared'])
+            rebuild.assert_called_with(bench.TRANSLATION_METRIC)
+            # The pair measured again replaces its sentences, never adds to them.
+            answers['Il pleut à Paris.'] = 'It is raining in Paris.'
+            bench._bench_translation(entry, self.reference, record=True, pairs=['fr-en'])
+            second = row()
+            self.assertEqual(4, second.detail['sentences'])
+            self.assertEqual([0.0, 100.0], second.detail[PER_ITEM_KEY]['fr-en/2'])
+            self.assertLess(second.value, first.value)
+            self.assertEqual(first.reference_sha256, second.reference_sha256,
+                             'same sentences, same population : the digest is the sentences measured')
+            self.assertEqual(['en-fr', 'fr-en'], bench.translation_pairs_in_common('tr_set'))
+            # A recorded sample of a few pairs would depend on how many pairs were asked : refused.
+            with self.assertRaisesRegex(ValueError, 'limit'):
+                bench._bench_translation(entry, self.reference, record=True, pairs=['fr-en'], limit=1)
+        # Counter-check : a note of a set this reference does NOT contain is still protected.
+        ResultEvaluation.objects.filter(model_key='ollama:translator').update(
+            reference_name='de_set', detail={PER_ITEM_KEY: {'de-en/1': [0.0, 100.0]}})
+        with mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'de_set'):
+                bench._bench_translation(entry, self.reference, record=True, pairs=['fr-en'])
+
     def test_the_translation_bench_draws_translators_and_measures_remote_ones_for_an_account(self):
         from wama.model_manager.models import EXECUTION_CLOUD
         from wama.model_manager.services import bench

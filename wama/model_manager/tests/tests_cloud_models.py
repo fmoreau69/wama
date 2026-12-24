@@ -478,6 +478,18 @@ class NonRegressionTest(TestCase):
     def test_with_authorization_remote_is_considered(self):
         self.assertEqual(self.cloud, self._tirage(cloud_keys={self.cloud.model_key}))
 
+    def test_an_admitted_remote_wins_over_a_better_local(self):
+        """2026-12-24 (Fabien : « Dans tous les cas, un distant gagne sur un local ») — at every
+        cursor, even against a better rated local ; without authorization, the local stays."""
+        AIModel.objects.filter(pk=self.local.pk).update(quality_index=99.0)
+        AIModel.objects.filter(pk=self.cloud.pk).update(quality_index=10.0)
+        for intent in (0, 50, 100):
+            self.assertEqual(self.cloud, select_model(
+                model_type='llm', candidates=[self.local.model_key, self.cloud.model_key],
+                prefer_loaded=False, vram_budget_gb=24.0, quality_intent=intent,
+                cloud_keys={self.cloud.model_key}), intent)
+        self.assertEqual(self.local, self._tirage())
+
     def test_lists_do_not_expose_remote_without_authorization(self):
         ids = [d['id'] for d in get_registry_models(model_type='llm')[1]]
         self.assertIn(self.local.model_key, ids)

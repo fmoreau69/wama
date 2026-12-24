@@ -47,6 +47,18 @@ REPORTS = {
         'detail': 'Visages (WIDER FACE) et plaques, généré depuis les mesures du banc',
         'apps': ('anonymizer',),
     },
+    # Le rapport qui se COMPLÈTE (Fabien, 2026-12-24 : « un rapport du même type qui se complète au
+    # fur et à mesure des traductions ») : `builder` le régénère depuis les mesures rangées, et le banc
+    # le relance après chaque mesure de l'échelle qu'il lit (`reads`, `rebuild_reports_reading`).
+    # `apps` vide : la traduction est un service commun, aucune app ne la porte seule.
+    'translation': {
+        'template': 'includes/wama_rapport_translation.html',
+        'label': 'Évaluation des modèles de traduction',
+        'detail': 'FLORES+, anglais en pivot, chrF — complété à chaque paire de langues mesurée',
+        'apps': (),
+        'builder': 'scripts/reports/build_translation_report.py',
+        'reads': ('translation_chrf_gap',),
+    },
     # Le pendant rédigé de la présentation `licensing/` (2026-11-25) : politique dans LICENSING.md,
     # chiffres de `license_audit`.
     'licensing': {
@@ -192,6 +204,28 @@ def _entry(slug: str) -> dict:
 def reports_for(app_key: str) -> list:
     """Les rapports qui parlent de l'app (sa clé de déclaration) : `[{slug, label, date, url}]`."""
     return [_entry(slug) for slug, entry in REPORTS.items() if app_key in entry.get('apps', ())]
+
+
+def rebuild_reports_reading(metric: str) -> list:
+    """Régénère les rapports qui lisent cette échelle (`REPORTS[…]['reads']`, par leur `builder`),
+    dans le processus de l'appelant — le banc, après chaque mesure rangée. Rend les slugs régénérés.
+    Un générateur en échec se dit au journal et n'arrête jamais la mesure qui l'a déclenché. Sous le
+    lanceur de tests (`WAMA_RUNNING_TESTS`), rien : la page vit dans l'arbre du code, qu'un test
+    n'écrit jamais (vécu le jour même : un banc de test a réécrit la vraie page avec ses mesures)."""
+    import runpy
+    from django.conf import settings
+    if getattr(settings, 'WAMA_RUNNING_TESTS', False):
+        return []
+    done = []
+    for slug, entry in REPORTS.items():
+        if metric not in entry.get('reads', ()) or not entry.get('builder'):
+            continue
+        try:
+            runpy.run_path(str(settings.BASE_DIR / entry['builder']), run_name='__wama_report__')
+            done.append(slug)
+        except Exception:  # noqa: BLE001 — le rapport suit la mesure, il ne la commande pas
+            logger.warning("[reports] régénération de « %s » en échec", slug, exc_info=True)
+    return done
 
 
 def reports_evaluating(model_keys) -> dict:

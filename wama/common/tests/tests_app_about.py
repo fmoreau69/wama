@@ -302,7 +302,7 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
         from wama.common.reports import REPORTS, report_evaluations
         keys = {json.loads(p.read_text(encoding='utf-8')).get('key')
                 for p in (ROOT / 'manifests' / 'models').glob('*.json')}
-        for slug in ('transcription', 'anonymizer'):
+        for slug in ('transcription', 'anonymizer', 'translation'):
             with self.subTest(report=slug):
                 declared = report_evaluations(slug)
                 self.assertTrue(declared, 'a model evaluation states the models it measures')
@@ -314,8 +314,30 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
         self.assertEqual({}, report_evaluations('licensing'), 'a licensing brief measures no model')
         self.assertEqual((), REPORTS['licensing']['apps'], 'transversal : it is about no app in particular')
         self.assertEqual(set(REPORTS), {'transcription', 'anonymizer', 'cam-analyzer', 'cam-analyzer-exports',
-                                        'licensing'},
+                                        'licensing', 'translation'},
                          'a new report : say here whether it evaluates models')
+
+    def test_a_report_that_reads_a_scale_is_rebuilt_by_its_declared_builder(self):
+        """2026-12-24 (Fabien : a report « qui se complète au fur et à mesure ») : the bench rebuilds
+        the reports that READ the scale it just recorded — by their declared builder, which exists ; a
+        builder that fails is logged and never stops the measure."""
+        from wama.common import reports
+        readers = {slug: e for slug, e in reports.REPORTS.items() if e.get('reads')}
+        self.assertIn('translation', readers)
+        for slug, entry in readers.items():
+            self.assertTrue((ROOT / entry['builder']).is_file(), slug)
+        with mock.patch('runpy.run_path') as run:
+            # Under the test runner : nothing — the page lives in the code tree.
+            self.assertEqual([], reports.rebuild_reports_reading('translation_chrf_gap'))
+            run.assert_not_called()
+            with self.settings(WAMA_RUNNING_TESTS=False):
+                self.assertEqual(['translation'], reports.rebuild_reports_reading('translation_chrf_gap'))
+                self.assertEqual([], reports.rebuild_reports_reading('some_other_scale'))
+        self.assertTrue(run.call_args.args[0].endswith('build_translation_report.py'))
+        with mock.patch('runpy.run_path', side_effect=RuntimeError('boom')), \
+                self.settings(WAMA_RUNNING_TESTS=False), \
+                self.assertLogs('wama.common.reports', 'WARNING'):
+            self.assertEqual([], reports.rebuild_reports_reading('translation_chrf_gap'))
 
     def test_each_model_receives_the_reports_that_evaluate_it(self):
         from wama.common import reports

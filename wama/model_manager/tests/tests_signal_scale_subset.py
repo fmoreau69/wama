@@ -683,9 +683,10 @@ class LocalAndCloudAreDistinctTest(TestCase):
         self.assertEqual(['local'], [m.model_key for m in batch if id(m) in values])
 
     def test_a_cloud_model_costs_nothing_on_this_card(self):
-        """Le sélecteur N'ARBITRE PAS local/distant : c'est `cloud_policy` qui le fait, à
-        l'ADMISSION. Un distant admis jusqu'ici ne prend rien sur cette carte — au curseur
-        « Rapide », à qualité égale, c'est une mesure, pas une faveur."""
+        """Ce SCORE n'arbitre pas local/distant : `cloud_policy` admet, et depuis le 2026-12-24 un
+        distant admis écarte les locaux en amont (`model_selector._remote_first`). Un distant admis
+        jusqu'ici ne prend rien sur cette carte — au curseur « Rapide », à qualité égale, c'est une
+        mesure, pas une faveur."""
         batch = [_row('distant', vram=0, cloud=True, quality_index=50.0),
                  _row('local', vram=6.0, quality_index=50.0)]
         best = _best_by_vram(batch, budget_gb=None, family=None, quality_intent=15)

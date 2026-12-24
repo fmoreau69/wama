@@ -818,12 +818,13 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     #   • DISTANT             → **0** : il ne prend rien sur CETTE carte. Ce n'est pas une
     #     faveur, c'est la mesure.
     #
-    # ⚠⚠ LE SÉLECTEUR N'ARBITRE PAS local/distant — **c'est l'utilisateur qui le définit**
+    # ⚠⚠ CE SCORE N'ARBITRE PAS local/distant — **c'est l'utilisateur qui admet**
     # (`UserProfile.cloud_policy` : 100 % local / cloud si WAMA est saturé / cloud autorisé),
-    # appliqué EN AMONT par `allowed_cloud_keys` → `select_model(cloud_keys=…)`. Un distant
-    # qui arrive jusqu'ici a DÉJÀ été autorisé par son propriétaire : lui opposer ici une
-    # préférence pour le local trancherait une seconde fois, ailleurs, une question déjà
-    # tranchée. (J'avais écrit cette préférence le matin même — retirée le jour même.)
+    # appliqué EN AMONT par `allowed_cloud_keys` → `select_model(cloud_keys=…)`, et depuis le
+    # 2026-12-24 (décision de Fabien) un distant admis ÉCARTE les locaux du lot AVANT ce score
+    # (`_remote_first`, « un distant admis gagne sur un local ») : un lot mêlé n'arrive plus ici
+    # que par un appelant qui l'a composé lui-même. (Une préférence pour le LOCAL écrite ici le
+    # matin du 26/09 avait été retirée le jour même.)
     #
     # ⏳ POURQUOI `cost_tier` N'EST PAS LU ICI (question tranchée le 26/09). Le coût propre
     # d'un distant EST déclaré (`AIModel.cost_tier` : free / subscription / metered, posé par
@@ -1128,6 +1129,19 @@ def intent_choice(candidates, quality: dict, cost: dict, quality_intent, key=id)
     return max(candidates, key=score)
 
 
+def _remote_first(models: list, cloud_keys) -> list:
+    """UN DISTANT ADMIS GAGNE SUR UN LOCAL, dans tous les cas (décision de Fabien du 2026-12-24 :
+    « Dans tous les cas, un distant gagne sur un local » ; déjà la règle de l'assistant,
+    `development_models.responsive_lot`, et le « distant souverain pour ne pas encombrer WAMA »).
+    Le PROFIL décide toujours QUI est admis (`cloud_policy` → `cloud_keys`) ; un distant qui arrive
+    jusqu'ici l'a été : le local ne départage plus contre lui, il reste le recours quand aucun
+    distant n'est admis, et la relève quand celui-ci tombe (bascule de la tâche). Mesuré le jour
+    même : 42 tirages sur 402 où un distant était admis retenaient qwen4 ou qwen3.8 locaux. Une
+    fonction à part pour qu'une photo des tirages la neutralise (`draw_snapshot`)."""
+    remotes = [m for m in models if is_cloud(m)]
+    return remotes if remotes and cloud_keys else models
+
+
 def select_model(
     source: Optional[str] = None,
     *,
@@ -1305,6 +1319,8 @@ def select_model(
     # (2026-12-18, décision de Fabien) ; le choix manuel, lui, reste toujours permis (le select).
     if task:
         models = _secondary_task_readings(models, task, family=benchmark_family or '')
+
+    models = _remote_first(models, cloud_keys)
 
     if not models:
         logger.info(f"[model_selector] aucun modèle pour source={source} "

@@ -1488,8 +1488,11 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant. Une
     phrase refusée ou en erreur est un résultat : une traduction vide, donc un chrF nul.
     `pairs` (2026-12-23, Fabien : « pourquoi faire passer toutes les langues d'un coup ? ») : les
-    seuls sens mesurés (`['en-de', …]`) — une mesure par langue, qui se reprend langue par langue ;
-    jamais RANGÉE (une note couvre la référence entière)."""
+    seuls sens mesurés (`['en-de', …]`) — une mesure par langue, qui se reprend langue par langue.
+    RANGÉE depuis le 2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure des
+    traductions ») : la note du modèle se COMPLÈTE paire par paire (`_merged_translation_line`) ;
+    sa population est l'ensemble des phrases mesurées, donc deux modèles ne se comparent que sur les
+    mêmes paires (`internal_quality`, une population = une empreinte)."""
     import hashlib
 
     from sacrebleu.metrics import CHRF
@@ -1501,12 +1504,16 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # `WAMA_GPU_SAFE_MODE` (revérification du 2026-12-20 : seul banc local qui ne le lisait pas).
     if entry.execution != EXECUTION_CLOUD and gpu_safe_mode():
         raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de traduction refusé")
-    if record and pairs:
-        raise ValueError("une mesure de quelques paires ne se range pas : la note couvre la "
-                         "référence entière (mesurer sans --record)")
+    if record and pairs and limit:
+        raise ValueError("une mesure de quelques paires rangée porte des paires ENTIÈRES : "
+                         "l'échantillon par paire dépend du nombre de paires demandées (sans --limit)")
     ref = read_translation_reference(sample)
+    # Les paires de la RÉFÉRENCE, avant que `pairs` ne la restreigne : la note dit ce qui lui reste.
+    ref['pairs_declared'] = sorted(f'{s}-{t}' for s, t in ref['pairs'])
     if record:
-        keep_other_set(entry, TRANSLATION_OBJECT, TRANSLATION_METRIC, ref.get('name'))
+        kept = _translation_line_kept(entry, ref)
+        if kept is None:
+            keep_other_set(entry, TRANSLATION_OBJECT, TRANSLATION_METRIC, ref.get('name'))
     if pairs:
         wanted = {str(p).strip() for p in pairs}
         unknown = wanted - {f'{s}-{t}' for s, t in ref['pairs']}
@@ -1549,25 +1556,78 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     if record and rate is not None:
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
-        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
         record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
-        # La population : les phrases retenues (sens et identifiant), le jugement et sa version.
-        digest = hashlib.sha256('\n'.join(i['path'] for i in entries).encode('utf-8'))
+        line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref)
+        # La population : les phrases mesurées (sens et identifiant, triées), le jugement et sa version.
+        digest = hashlib.sha256('\n'.join(sorted(line['per_item'])).encode('utf-8'))
         digest.update(f'{ref["format"]}:{TRANSLATION_SCORER}:{chrf.get_signature()}'.encode('utf-8'))
         ResultEvaluation.objects.update_or_create(
             app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=entry.pk,
             metric=TRANSLATION_METRIC,
-            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+            defaults={'model_key': entry.model_key, 'value': line.pop('rate'), 'direction': 'lower',
                       'protocol': TRANSLATION_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
-                      'detail': {'errors': round(gap, 3), 'reference_length': length,
-                                 'unit': 'chrf_point', 'sentences': len(entries), 'scores': scores,
-                                 'failures': len(failures), PER_ITEM_KEY: per_item,
-                                 'ms_per_sentence': round(1000 * elapsed / len(entries), 1)}})
+                      'detail': line})
+        from wama.common.reports import rebuild_reports_reading
+        rebuild_reports_reading(TRANSLATION_METRIC)
     return {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
             'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores,
             'failures': failures, 'per_item': per_item, 'chrf_gap': rate, 'served_by': served_by,
             's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
+
+
+def _translation_line_kept(entry: AIModel, ref: dict):
+    """Le `detail` de la note de traduction rangée du modèle que la mesure COMPLÈTE : celle de la même
+    référence, ou celle d'un autre jeu dont toutes les phrases sont des phrases de `ref` (même
+    racine, même format, mêmes identifiants — le jeu fr↔en de FLORES+ dans le pivot anglais qui
+    l'accueille, 2026-12-24) : elle est reprise, rien ne se perd. `{}` sans note ; None quand la
+    note vient d'un jeu que `ref` ne contient pas — `keep_other_set` refuse alors, comme avant."""
+    from wama.common.models import ResultEvaluation
+    from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+    row = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type=TRANSLATION_OBJECT,
+                                           object_id=entry.pk, metric=TRANSLATION_METRIC)
+           .only('reference_name', 'detail', 'protocol').first())
+    if row is None:
+        return {}
+    detail = row.detail or {}
+    if row.reference_name == ref.get('name'):
+        return detail
+    paths = {e['path'] for e in ref['entries']}
+    items = detail.get(PER_ITEM_KEY) or {}
+    if row.protocol == TRANSLATION_PROTOCOL and items and set(items) <= paths:
+        return detail
+    return None
+
+
+def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures: dict,
+                             elapsed: float, ref: dict) -> dict:
+    """La note COMPLÉTÉE : ce que `kept` portait, ses paires remesurées remplacées par la mesure du
+    jour (`per_item`, `scores`, `failures`). Rend le `detail` à ranger, plus `rate` (l'écart chrF
+    sur toutes les phrases mesurées). `pairs_declared` : les paires de la référence — la note est
+    COMPLÈTE quand `scores` les couvre toutes (le rapport le dit)."""
+    from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+    fresh = set(scores)
+    old_items = kept.get(PER_ITEM_KEY) or {}
+    merged = {path: v for path, v in old_items.items() if path.split('/', 1)[0] not in fresh}
+    merged.update(per_item)
+    merged_scores = {g: s for g, s in (kept.get('scores') or {}).items() if g not in fresh}
+    merged_scores.update(scores)
+    by_pair = {g: n for g, n in (kept.get('failures_by_pair') or {}).items() if g not in fresh}
+    for path in failures:
+        group = path.split('/', 1)[0]
+        by_pair[group] = by_pair.get(group, 0) + 1
+    # Le temps : celui que la note portait (sa moyenne par phrase × ses phrases gardées) + le jour.
+    kept_seconds = (kept.get('ms_per_sentence') or 0) / 1000.0 * len(merged.keys() - per_item.keys())
+    seconds = kept_seconds + elapsed
+    gap = sum(e for e, _n in merged.values())
+    length = sum(n for _e, n in merged.values())
+    return {'rate': round(gap / length, 4) if length else None,
+            'errors': round(gap, 3), 'reference_length': length, 'unit': 'chrf_point',
+            'sentences': len(merged), 'scores': dict(sorted(merged_scores.items())),
+            'failures': sum(by_pair.values()), 'failures_by_pair': dict(sorted(by_pair.items())),
+            'pairs_declared': ref['pairs_declared'],
+            PER_ITEM_KEY: merged,
+            'ms_per_sentence': round(1000 * seconds / len(merged), 1) if merged else None}
 
 
 #: Les tâches dont un détecteur peut entrer à un banc de rappel : à classes, et à VOCABULAIRE OUVERT
@@ -1749,6 +1809,10 @@ def replay_options(protocol: str, reference: str, details: list) -> tuple:
     counts = Counter(c for c in (_items_read(d) for d in details) if c)
     thresholds = Counter(d['threshold'] for d in details if d.get('threshold') is not None)
     limit = counts.most_common(1)[0][0] if counts and protocol in SAMPLING else 0
+    if protocol == ModelTask.TRANSLATION.value:
+        # Une note de traduction porte des paires ENTIÈRES, complétées une à une (2026-12-24) : le
+        # rejeu prend les paires communes (`replay`), jamais un échantillon du total.
+        limit = 0
     threshold = thresholds.most_common(1)[0][0] if thresholds else None
     return limit, threshold, ''
 
@@ -1772,7 +1836,22 @@ def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
         options['limit'] = limit
     if protocol in SWEEPING:
         options['sweep'] = False
+    if protocol == ModelTask.TRANSLATION.value:
+        options['limit'] = 0
+        options['pairs'] = translation_pairs_in_common(benchmark)
     return run_bench(protocol, benchmark_reference(benchmark), models=[model_key], **options)
+
+
+def translation_pairs_in_common(benchmark: str) -> list:
+    """Les paires de langues que TOUTES les notes rangées sur `benchmark` couvrent — celles qu'un
+    modèle qui entre dans l'ensemble mesure pour se comparer aux autres (une note se complète paire
+    par paire, 2026-12-24). Vide sans note : la référence entière."""
+    from wama.common.models import ResultEvaluation
+    covered = [set((d or {}).get('scores') or {}) for d in ResultEvaluation.objects.filter(
+        app=RECALL_APP, object_type=TRANSLATION_OBJECT, metric=TRANSLATION_METRIC,
+        reference_name=benchmark).values_list('detail', flat=True)]
+    covered = [c for c in covered if c]
+    return sorted(set.intersection(*covered)) if covered else []
 
 
 def available_tasks() -> list:

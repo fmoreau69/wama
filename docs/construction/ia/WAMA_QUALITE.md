@@ -171,6 +171,14 @@ saturé / cloud autorisé), appliqués **à l'ADMISSION** par `allowed_cloud_key
 fois, ailleurs, une question déjà tranchée. *(Écrit puis retiré le même jour : j'avais encodé
 exactement cette préférence cachée.)* Son coût sur la carte est donc **0** — une mesure, pas
 une faveur.
+✅ **Complété le 2026-12-24, décision de Fabien : « Dans tous les cas, un distant gagne sur un
+local. »** L'utilisateur admet toujours (`cloud_policy`) ; un distant ADMIS écarte désormais les
+locaux du lot avant tout classement (`model_selector.select_model`, garde
+`tests_cloud_models.NonRegressionTest.test_an_admitted_remote_wins_over_a_better_local`) — la règle
+que l'assistant suivait déjà (`development_models.responsive_lot`). Le local reste le recours sans
+distant admis (100 % local, « cloud si saturé » tant que rien ne sature) et la relève d'un distant
+qui tombe. Mesuré le jour même avant la règle : 42 tirages sur les 402 où un distant était admis
+retenaient un local (qwen4, qwen3.8 aux curseurs 85 et 100 — describer, reader, transcriber, writer).
 
 ⭐ **LE RANG CENTILE EST BRANCHÉ (2026-09-26, demande de Fabien)** — c'est l'étage qui
 permet de comparer un modèle local et un distant sans rien inventer. `percentile_rank` était
@@ -2330,6 +2338,17 @@ schémas explicatifs ») ; garde `wama/common/tests/tests_app_about.ReportSchema
 5. **Publication** : aujourd'hui `REPORTS` est un dict dans le code ; un rapport GÉNÉRÉ doit se déclarer
    sans éditer le code (enregistrement en base ou manifeste), daté, versionné, l'ancien gardé.
 6. **Déclenchement** : à la fin d'une campagne, puis par la nocturne de P4 (cases périmées seules).
+   🔄 *Premier rapport qui se COMPLÈTE au fil des mesures, le 2026-12-24 (Fabien : « un rapport du
+   même type qui se complète au fur et à mesure des traductions »)* : « Évaluation des modèles de
+   traduction » (`REPORTS['translation']`, `scripts/reports/build_translation_report.py`), généré
+   depuis les notes rangées comme celui de l'Anonymizer. Un rapport DÉCLARE l'échelle qu'il lit
+   (`reads`) et son générateur (`builder`) ; le banc le régénère après chaque mesure rangée de cette
+   échelle (`reports.rebuild_reports_reading`), jamais sous le lanceur de tests (la page vit dans
+   l'arbre du code). La note de traduction se range PAIRE PAR PAIRE (`bench._merged_translation_line`) :
+   le rapport montre « en attente » pour ce qui reste. Gardes : `tests_app_about.ReportsStateWhatTheyEvaluateTest`
+   (`test_a_report_that_reads_a_scale_is_rebuilt_by_its_declared_builder`),
+   `tests_bench_boxes.TranslationBenchTest.test_a_recorded_note_is_completed_pair_by_pair`.
+   ⏳ Les autres rapports générés (Anonymizer) ne déclarent pas encore `reads`.
 
 **Où vivent les rapports** : pour l'instant une catégorie « Rapports » dans le menu « Présentations &
 annexes » de l'accueil (2026-10-03), et depuis le 2026-11-03 (demande de Fabien) une ligne
@@ -4608,9 +4627,17 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      matin ne venaient pas d'ILaaS : une colonne de la base (`notify_digest`) manquait pendant une
      relance ; rejouées seules (le script saute une paire déjà mesurée sans échec). Le plus faible :
      en→ko 40,2, en→zh 41,3, en→ja 45,2 ; le plus fort : pt→en 73,8, en→pt 71,2. Mesure « sans
-     ranger » : aucune note écrite au catalogue. ⏳ Ranger ces deux notes est une décision (elle
-     change le tirage du traducteur : photo avant/après) ; Gemma 4 31B QAT local en `--limit 260`
-     quand la carte est libre.
+     ranger » : aucune note écrite au catalogue. ✅ **Ranger : accord de Fabien le soir même** (« Oui
+     on écrit les notes au catalogue »). Mais ces mesures par paire n'avaient pas gardé leurs phrases
+     (journaux seuls) : elles se REFONT rangées, paire par paire (`bench --record --pairs`, la note
+     se complète, le rapport « Évaluation des modèles de traduction » aussi). La référence pivot
+     accueille le français (28 paires, copie de l'ancienne gardée au scratchpad de la session) : la
+     note fr↔en déjà rangée de chaque modèle y est REPRISE, rien ne se perd
+     (`bench._translation_line_kept`). Modèles à mesurer, distants souverains gratuits : ILaaS
+     gemma-4-31b, qwen-3.8-27b, mistral-small-4-119b, mistral-medium, llama-3.1-8b ; Albert
+     deepseek-v4-flash, gpt-oss-120b, ministral-3-8b (gemma-4-31b-it d'Albert est le même modèle que
+     celui d'ILaaS). OpenRouter gratuit écarté : non souverain. ⏳ translategemma:12b (local) après le
+     passage SAM3 de la session sœur ; Gemma 4 31B QAT local en `--limit 260` quand la carte est libre.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

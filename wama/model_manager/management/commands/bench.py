@@ -110,7 +110,8 @@ class Command(BaseCommand):
                                  "confidentialite servent un modele distant.")
         parser.add_argument('--pairs', default='',
                             help="translation : les seuls sens mesures (`en-de,de-en`), une mesure "
-                                 "par langue qui se reprend langue par langue ; jamais avec --record.")
+                                 "par langue qui se reprend langue par langue ; avec --record, la "
+                                 "note du modele se complete paire par paire (sans --limit).")
 
     def handle(self, *args, **options):
         task, media = options['task'], options['media']
