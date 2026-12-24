@@ -135,8 +135,10 @@ class WritersAndReadersTest(TestCase):
 class DesignatedModelAgainstCoverageTest(TestCase):
     """2026-10-15 — a card asking for « face » with a designated face model ran the coverage's
     ENSEMBLE instead (yolov9c + yolov9e), silently: four detectors compared on batch #685, one
-    single ensemble executed. The designated model runs when it covers the requested classes; the
-    coverage decides only when it does not (a COCO model does not see faces)."""
+    single ensemble executed. Since 2026-12-24 (decision of Fabien: « on a toujours eu le choix du
+    modèle indépendamment des classes sélectionnées ») the designated model ALWAYS runs alone: the
+    coverage is consulted under « auto » only ; what the model does not see is said, never
+    looked for by another model behind the user's back."""
 
     ENSEMBLE = {'parallel': True, 'coverage': 1.0, 'unsupported_classes': [], 'models': [
         {'id': 'yolo:a-face.pt', 'path': '/w/a-face.pt', 'name': 'a', 'classes': ['face'],
@@ -164,9 +166,12 @@ class DesignatedModelAgainstCoverageTest(TestCase):
                            return_value='/weights/chosen.pt'), \
                 mock.patch.object(tasks, 'needs_parallel_detection',
                                   return_value=self.ENSEMBLE) as coverage, \
-                mock.patch.object(tasks, '_console'):
+                mock.patch.object(tasks, '_console') as self.console:
             kwargs = tasks._detection_kwargs(media, self.user)
         return (kwargs[0] if isinstance(kwargs, tuple) else kwargs), coverage
+
+    def _warnings(self) -> list:
+        return [call.args[1] for call in self.console.call_args_list if 'warning' in call.args[2:]]
 
     def test_a_designated_model_that_sees_faces_runs_alone(self):
         kwargs, coverage = self._kwargs(['Face'])
@@ -174,12 +179,21 @@ class DesignatedModelAgainstCoverageTest(TestCase):
         self.assertEqual(YOLO_KEY, kwargs.get('model_key'))
         self.assertNotIn('models', kwargs, 'the ensemble replaced the designated model')
         coverage.assert_not_called()
+        self.assertEqual([], self._warnings(), 'nothing to say: it sees all that was asked')
 
-    def test_a_designated_model_blind_to_faces_lets_the_coverage_choose(self):
-        kwargs, coverage = self._kwargs(['person', 'car'])
-        coverage.assert_called_once()
-        self.assertEqual(['anonymizer:yolo:a-face.pt', 'anonymizer:yolo:b-face.pt'],
-                         [m['model_key'] for m in kwargs.get('models') or []])
+    def test_a_designated_model_blind_to_faces_still_runs_alone_and_says_what_it_skips(self):
+        """2026-12-24 : until then a ticked face or plate the designated model does not see handed
+        ALL the objects to the coverage (the card named one model, another set ran). It runs alone,
+        and the console NAMES the ticked objects that will not be blurred."""
+        kwargs, coverage = self._kwargs(['person', 'car'], wanted=('face', 'person'))
+        coverage.assert_not_called()
+        self.assertEqual('/weights/chosen.pt', kwargs.get('model_path'))
+        self.assertEqual(YOLO_KEY, kwargs.get('model_key'))
+        self.assertNotIn('models', kwargs, 'the coverage replaced the designated model')
+        said = self._warnings()
+        self.assertEqual(1, len(said), said)
+        self.assertRegex(said[0], r'ne détecte pas : Visage\.')
+        self.assertNotIn('Personne', said[0], 'only what it does NOT see is named')
 
     def test_a_designated_model_that_can_find_nothing_asked_is_refused(self):
         """2026-12-03 (fresh reviewer) : the card ended SUCCESSFUL on a file where nothing was blurred —
@@ -195,7 +209,7 @@ class DesignatedModelAgainstCoverageTest(TestCase):
     def test_under_auto_the_modal_forecasts_what_the_launch_runs_for_each_object(self):
         """2026-12-06 (Fabien : prévoir les modèles d'« auto » comme la description dit qui cherche
         chaque concept) : the forecast under the model select is the coverage the launch consults,
-        object by object ; silent under a designated model, which the launch may complete."""
+        object by object ; silent under a designated model, which looks for everything, alone."""
         from wama.anonymizer import tasks
         media = Media.objects.create(user=self.user, file='anonymizer/x/input/sample.png',
                                      model_to_use='auto', classes2blur=['face', 'plate'],

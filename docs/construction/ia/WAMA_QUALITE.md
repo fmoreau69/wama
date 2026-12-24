@@ -3484,7 +3484,10 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >         les objets qu'il ne voit pas (`views._class_coverage_meta`), et le lancement le refuse s'il
 >         n'en voit aucun (`_refuse_blind_model`). Un seul cas le remplace par la couverture : un
 >         visage ou une plaque coché qu'il ne voit pas (`:669-670`, garde ancienne, resserrée le
->         2026-10-15, dite à la console) — 0 card sur 53 dans ce cas, mesuré le 2026-12-24 ;*
+>         2026-10-15, dite à la console) — 0 card sur 53 dans ce cas, mesuré le 2026-12-24.
+>         ✅ **Ce cas est RETIRÉ le 2026-12-24 au soir** (Fabien : « Ok pour 2 ») : un modèle choisi
+>         tourne toujours seul, et la console NOMME les objets cochés qu'il ne cherchera pas
+>         (`REMOVAL_LEDGER R322`, garde `tests_model_keys.DesignatedModelAgainstCoverageTest`) ;*
 >       - *« Auto (un modèle) », le défaut : le meilleur détecteur par objet coché. Des objets qui
 >         demandent des détecteurs différents (visage, plaque, voiture) tournent ENSEMBLE dans la
 >         même tâche, zones unies image par image (`:689-705`) — cette combinaison n'a pas bougé ;*
@@ -3499,8 +3502,16 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       ⚠ *Ce que le 23/12 a changé pour l'EXISTANT, mesuré le 2026-12-24 (lecture seule) : les 38
 >       cards restées sur « auto » (17 en Classes, 21 en Description) ont toutes un curseur ≥ 50 ;
 >       relancées, elles passent de 2 ou 3 détecteurs par objet à 1. La capacité n'est pas perdue,
->       mais ces cards ne la retrouvent qu'en passant à « Auto (plusieurs modèles) ». ⏳ À trancher
->       par Fabien : les convertir (elles ont été réglées sous l'ancien sens d'« auto ») ou non.*
+>       mais ces cards ne la retrouvent qu'en passant à « Auto (plusieurs modèles) ».*
+>       ✅ **Converties le 2026-12-24 au soir** (Fabien : « Il faut mettre les cards en auto
+>       multi-modèles pour que le réglage respecte ce qui a été lancé »). Mesuré avant : les 38 ont
+>       tourné avant le 23/12 (la dernière le 03/11) ou n'ont jamais été lancées (4). 36 passent à
+>       `["auto"]` ; 2 cards de DOCUMENT sont laissées (#2297, #2336 : leur détection est celle du
+>       texte, ce réglage ne les concerne pas). La photo de l'étape de détection prend la même
+>       valeur (`process_runs.settle_setting`, 32 lignes) : aucune étape ne passe « périmée », aucun
+>       état de card ne change (relu après). Les versions gardées ne sont pas réécrites — elles
+>       disent « auto », au sens de leur date. Copie de l'avant :
+>       `logs/anonymizer_auto_several_2026-12-24.json`.
 >       Hors de la card, la couverture garde la combinaison : le floutage d'AFFICHAGE du
 >       cam_analyzer (`display_anonymization.detectors_for`, son profil n'a pas le réglage) et le
 >       tableau des crans du rapport (`build_anonymizer_report.selection_rows`) passent `several=True`
@@ -3542,6 +3553,10 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >         la seconde lecture du Reader par l'indice unifié ou le rang centile, pour les rôles de
 >         développement par un banc tiers — jamais « en complément » de modèles mesurés. À
 >         construire au sélecteur commun, photo avant/après ; la couverture le lira ensuite.
+>         ✅ **Sens confirmé par Fabien le 2026-12-24 au soir** (« oui c'est bien ça ») : un modèle
+>         sans mesure se place parmi les mesurés par l'étage inférieur où lui et eux sont notés
+>         ensemble. Le complément du 20/12 passe de proposition à DÉCISION ; il est confié à la
+>         session de notation (sélecteur commun), aucune variante propre à l'Anonymizer.
 >       ⚠ Le manifeste de l'app et la jumelle `anonymizer_01` ne portent ni `several` ni
 >       `auto_combines` : la projection manifeste → générateur → jumelle reste au livrable 6.
 >       **Photo avant/après** (transaction annulée, base inchangée à l'empreinte près) : sur 45

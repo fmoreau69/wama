@@ -375,8 +375,8 @@ def classes_forecast(media) -> list:
     `[{'concept', 'by': [noms de modèles]}]`, la forme de `description_plan`. La couverture que le
     lancement consulte sous « auto » (`needs_parallel_detection`, le même appel que
     `_detection_kwargs`, aux mêmes réglages), lue sans rien charger. Elle se TAIT (`[]`) hors du mode
-    Classes et sous un modèle désigné : le lancement peut alors compléter ce modèle par la couverture
-    (un objet spécial qu'il ne voit pas), et la prévision ne le devine pas. De même sous PLUSIEURS
+    Classes et sous un modèle désigné : c'est lui qui cherche tout, seul (2026-12-24), et la page
+    grise ce qu'il ne voit pas. De même sous PLUSIEURS
     modèles (2026-12-21, le plan d'essais) : chaque variation porte le sien — sauf « Auto (plusieurs
     modèles) » seul (`combines_several`, 2026-12-23), que la card combine elle-même : prévu ici."""
     from wama.common.services.model_coverage import class_label, normaliser_classe
@@ -505,18 +505,22 @@ def detection_floor(media) -> float:
     return round(floor, 3)
 
 
-def _refuse_blind_model(model_key, classes):
-    """Refuse un modèle DÉSIGNÉ dont les classes du catalogue ne portent aucun des objets demandés.
-    Un modèle sans classes déclarées, ou qui lit une description, n'est pas jugé ici."""
+def _refuse_blind_model(model_key, classes) -> list:
+    """Refuse un modèle DÉSIGNÉ dont les classes du catalogue ne portent aucun des objets demandés ;
+    rend les libellés des objets demandés qu'il ne voit PAS (vide : il les voit tous) — le
+    lancement les dit, le modèle tournant seul. Un modèle sans classes déclarées, ou qui lit une
+    description, n'est pas jugé ici."""
     from wama.common.services.model_coverage import class_label, classes_couvertes, reads_prompt
     from wama.model_manager.models import AIModel
     row = AIModel.objects.filter(model_key=model_key).first()
     if row is None or not (row.capabilities or {}).get('classes') or reads_prompt(row):
-        return
-    if not classes_couvertes(row, set(classes)):
+        return []
+    seen = classes_couvertes(row, set(classes))
+    if not seen:
         raise ValueError(f"{row.name} ne détecte aucun des objets choisis "
                          f"({', '.join(class_label(c) for c in classes)}) : choisissez « auto », un "
                          "autre modèle ou d'autres objets.")
+    return [class_label(c) for c in classes if c not in seen]
 
 
 def _detection_kwargs(media, user, ensure_model=None):
@@ -633,47 +637,23 @@ def _detection_kwargs(media, user, ensure_model=None):
     # L'IDENTIFIANT garde la console et les chemins historiques (`model_path_for` lit les deux).
     user_specified_model = model_id(user_specified_key)
 
-    # Check if specialty classes (face, plate) are requested
-    # These often require dedicated models even if user has a default COCO model
-    specialty_classes_set = {'face', 'plate', 'license_plate', 'license plate'}
-    specialty_classes_requested = any(
-        c.lower() in specialty_classes_set for c in kwargs['classes2blur']
-    )
-
-    # Le modèle DÉSIGNÉ sur la card couvre-t-il les classes demandées ? Alors c'est LUI qui tourne,
-    # même quand la couverture en aurait réuni plusieurs. Jusqu'au 2026-10-15, une demande
-    # « visage » ou « plaque » consultait la couverture quel que soit le modèle de la card, et
-    # quand elle retenait un ENSEMBLE (yolov9c + yolov9e pour « visage »), il remplaçait le choix
-    # en silence — relevé en comparant quatre détecteurs sur le lot #685 : douze cards, quatre
-    # modèles demandés, un seul et même ensemble exécuté. Le choix n'était respecté que si la
-    # couverture rendait UN modèle.
-    # La question se pose comme la page (cases grisées, `views._class_coverage_meta`) et la
-    # couverture la posent (2026-11-07) : les classes du modèle au CATALOGUE, lues dans ses poids
-    # par la découverte de son moteur, YOLO ou non, et l'appariement commun (`classes_couvertes`,
-    # alias compris). La lecture précédente ouvrait le fichier par YOLO et comparait les mots
-    # tels quels : la case `plate` ne trouvait jamais `license_plate`, et EgoBlur ou RT-DETR, qui
-    # ne s'ouvrent pas par YOLO, ne rendaient aucune classe — un détecteur de plaques désigné était
-    # toujours remplacé par la couverture, la card nommant un autre modèle que celui qui tournait.
-    user_covers = False
-    if user_specified_model and specialty_classes_requested:
-        from wama.common.services.model_coverage import classes_couvertes
-        from wama.model_manager.models import AIModel
-        designated = AIModel.objects.filter(model_key=user_specified_key).first()
-        requested = set(kwargs['classes2blur'])
-        user_covers = (designated is not None and bool(requested)
-                       and classes_couvertes(designated, requested) == requested)
-
-    # La couverture est consultée hors SAM3, quand la card ne désigne aucun modèle, ou quand le
-    # modèle désigné ne couvre pas les classes spéciales demandées (un modèle COCO ne voit pas
-    # les visages).
-    should_check_parallel = not use_sam3 and (
-        not user_specified_model or (specialty_classes_requested and not user_covers))
+    # Un modèle DÉSIGNÉ sur la card tourne SEUL, quels que soient les objets cochés — décision de
+    # Fabien du 2026-12-24 (« on a toujours eu le choix du modèle indépendamment des classes
+    # sélectionnées »). La couverture n'est consultée que sous « auto ». Histoire de cette règle :
+    # jusqu'au 2026-10-15, une demande « visage » ou « plaque » consultait la couverture quel que
+    # soit le modèle de la card, et l'ENSEMBLE qu'elle retenait remplaçait le choix en silence
+    # (lot #685 : douze cards, quatre modèles demandés, un seul ensemble exécuté) ; du 15/10 au
+    # 24/12, elle ne le remplaçait plus que s'il ne voyait pas TOUS les objets cochés. Ce reste est
+    # retiré (`REMOVAL_LEDGER R322`) : la page grise les objets que le modèle ne voit pas
+    # (`views._class_coverage_meta`), le lancement le refuse s'il n'en voit AUCUN et NOMME ceux
+    # qu'il ne cherchera pas (`_refuse_blind_model`, plus bas).
+    should_check_parallel = not use_sam3 and not user_specified_model
 
     # Debug: Log parallel detection decision
-    logger.info(f"[ParallelCheck] use_sam3={use_sam3}, user_specified_model={user_specified_model}")
-    logger.info(f"[ParallelCheck] specialty_classes_requested={specialty_classes_requested}, should_check_parallel={should_check_parallel}")
+    logger.info(f"[ParallelCheck] use_sam3={use_sam3}, user_specified_model={user_specified_model}, "
+                f"should_check_parallel={should_check_parallel}")
     logger.info(f"[ParallelCheck] classes2blur={kwargs['classes2blur']}, precision_level={precision_level}")
-    _console(user.id, f"[Parallel Check] SAM3={use_sam3}, user_model={user_specified_model}, specialty={specialty_classes_requested}")
+    _console(user.id, f"[Parallel Check] SAM3={use_sam3}, user_model={user_specified_model}")
 
     if should_check_parallel:
         parallel_info = needs_parallel_detection(kwargs['classes2blur'], precision_level, several)
@@ -705,9 +685,8 @@ def _detection_kwargs(media, user, ensure_model=None):
             ]
 
         elif not parallel_info['parallel'] and len(parallel_info['models']) == 1:
-            # UN modèle retenu par la couverture. Un modèle désigné qui couvre les classes n'arrive
-            # plus ici (`user_covers`, plus haut) : celui-ci ne remplace qu'un modèle désigné qui ne
-            # les couvre pas, ou l'« auto ».
+            # UN modèle retenu par la couverture, sous « auto » : un modèle désigné n'arrive plus ici
+            # (2026-12-24, il tourne seul).
             selected = parallel_info['models'][0]
             from .utils.yolo_utils import get_model_path as _gmp
             # La couverture rend déjà le chemin disque du catalogue : le re-résoudre depuis
@@ -716,7 +695,7 @@ def _detection_kwargs(media, user, ensure_model=None):
             kwargs['model_path'] = selected.get('path') or _gmp(selected['id'])
             kwargs['model_key'] = selected.get('model_key')
             _console(user.id, f"Auto-selected model: {selected['id']} for classes {selected['classes']}")
-            logger.info(f"[ModelSelection] Using ModelSelector result: {selected['id']} (overriding user default)")
+            logger.info(f"[ModelSelection] Using ModelSelector result: {selected['id']} (auto)")
 
     # ======================================================================
     # SINGLE MODEL PATH: Standard processing (existing flow)
@@ -734,11 +713,16 @@ def _detection_kwargs(media, user, ensure_model=None):
         if user_specified_model:
             # …et un modèle désigné qui ne détecte AUCUN des objets choisis (la page les marque) est
             # refusé de même : il rendrait un fichier intact, dit « flouté ».
-            if not use_sam3:
-                _refuse_blind_model(user_specified_key, kwargs['classes2blur'])
+            unseen = [] if use_sam3 else _refuse_blind_model(user_specified_key, kwargs['classes2blur'])
             kwargs['model_path'] = model_path_for(user_specified_model)
             kwargs['model_key'] = user_specified_key
             _console(user.id, f"Using media-specific model: {user_specified_model}")
+            if unseen:
+                # Il tourne seul (2026-12-24) : ce qu'il ne cherchera pas est DIT, jamais tu — un
+                # objet coché et non flouté sans un mot serait le pire défaut d'une anonymisation.
+                _console(user.id, f"{user_specified_model} ne détecte pas : {', '.join(unseen)}. "
+                                  "Ces objets ne seront pas floutés — choisissez « auto » ou un "
+                                  "autre modèle pour les chercher.", 'warning')
         else:
             # Hors SAM3, la couverture a déjà parlé ci-dessus ; avec SAM3, c'est son REPLI YOLO
             # qu'on prépare — par la même couverture.
