@@ -87,6 +87,14 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   le tracking applique l'inclinaison mesurée au calcul d'avant, deux calculs de suite différaient
   plus que la bascule étudiée). L'A/B se fait à entrées FIGÉES — deux rejeux annulés, seul le levier
   change — et le BRUIT se mesure (rejeu à l'identique) avant de lire un écart comme un effet.
+- **Un changement qui a un INTERRUPTEUR se photographie levier neutralisé, sur l'arbre** (vécu le
+  2026-12-24, complément de la cascade) : le module de HEAD chargé à côté de celui de l'arbre a rendu
+  972 tirages VIDES sur 1 038 écarts, et `draw_snapshot` comptait « 0 en erreur » — l'instrument
+  mentait sans le dire. Le même levier neutralisé (`mock.patch.object(<module>, '<fonction>', …)`,
+  le reste de l'arbre identique) a isolé l'effet : 12 tirages. Avant de lire une différence de photo,
+  compter les tirages VIDES des deux côtés ; un vide inattendu dénonce l'instrument, pas le code.
+  Et une session sœur qui édite un module que les tirages traversent fausse aussi la photo : rejouer
+  à part les familles touchées (`--family`) avant de conclure.
 
 ## 3. Pendant — petits pas, chacun prouvé
 
