@@ -840,13 +840,21 @@ def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True
     `available_only=False` : ce que le tirage automatique ouvre, sources notées comprises — la
     POPULATION d'un classement, qui ne doit pas changer avec la panne d'un fournisseur
     (`development_models.development_candidates`, 2026-11-09).
+
+    SANS COMPTE (`user=None`), c'est le SYSTÈME qui tire POUR LUI-MÊME : un service lancé par
+    l'ordonnanceur, une brique commune appelée hors d'une requête (traducteur, tirage d'une tâche),
+    une card sans propriétaire, la photo des tirages « system ». Décision de Fabien (2026-12-24) :
+    « oui ILaaS pour une utilisation par le système ». Il a la règle d'un compte « cloud autorisé »
+    au plafond par défaut (`external_sources.HOSTING_CEILING_DEFAULT`, que `hosting_ceiling(None)`
+    rend déjà), sans consentement au facturé, et aucune clé personnelle : il n'ouvre que les clés
+    d'instance PARTAGÉES (`api_keys.shared_sources` — ILaaS seule à ce jour, sa « clé
+    d'application »), celles que sert l'appel (`api_keys.key_for(None, …)`). Jusque-là l'ensemble
+    était vide : un tirage sans compte restait local. Un VISITEUR (non connecté) n'ouvre rien.
     """
-    if user is None:
-        return system_cloud_keys(automatic=automatic, available_only=available_only)
-    if not getattr(user, 'is_authenticated', False):
+    if user is not None and not getattr(user, 'is_authenticated', False):
         return set()
     profile = getattr(user, 'profile', None)
-    policy = getattr(profile, 'cloud_policy', 'local_only')
+    policy = 'cloud_allowed' if user is None else getattr(profile, 'cloud_policy', 'local_only')
     if policy == 'local_only' or (automatic and policy != 'cloud_allowed'
                                   and not (when_saturated and policy == 'cloud_when_saturated')):
         return set()
@@ -870,8 +878,9 @@ def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True
                and not external_sources.data_reuse_accepted(ceiling)}
     keys = set()
     # `values_list` : les modèles seuls, sans déchiffrer la clé.
-    personal = dict(UserApiKey.objects.filter(user=user, source__in=ouvertes).exclude(api_key='')
-                    .values_list('source', 'open_models'))
+    personal = {} if user is None else dict(
+        UserApiKey.objects.filter(user=user, source__in=ouvertes).exclude(api_key='')
+        .values_list('source', 'open_models'))
     for opened in personal.values():
         keys.update(opened or [])
     # La clé d'instance PARTAGÉE (2026-10-07) ouvre ses modèles à qui n'a pas posé la sienne —
@@ -894,41 +903,6 @@ def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True
                 keys.discard(key)
     if automatic and keys and available_only:
         keys = drop_unavailable(user, keys, personal_sources=set(personal))
-    return keys
-
-
-def system_cloud_keys(automatic: bool = True, available_only: bool = True) -> set:
-    """Les distants que WAMA ouvre quand il tire POUR LUI-MÊME — aucun compte (`user=None`) : un
-    service lancé par l'ordonnanceur, une brique commune appelée hors d'une requête (traducteur,
-    tirage d'une tâche), la photo des tirages « system ».
-
-    Décision de Fabien (2026-12-24) : « oui ILaaS pour une utilisation par le système ». Le système
-    emprunte les clés d'instance PARTAGÉES (`api_keys.shared_sources` — une source `shareable`, ILaaS
-    seule à ce jour, sa « clé d'application »), à leurs modèles ouverts, avec les bornes d'un compte
-    « cloud autorisé » au plafond par défaut (`external_sources.HOSTING_CEILING_DEFAULT`) : ni
-    abonnement, ni modèle facturé à l'usage, ni gratuit servi contre la réutilisation des données. La
-    clé qui sert l'appel est la même (`api_keys.key_for(None, source)` rend la clé d'instance).
-    Jusque-là `allowed_cloud_keys(None)` rendait l'ensemble vide : un tirage sans compte restait
-    local (le traducteur retombait sur translategemma)."""
-    from wama.accounts.api_keys import shared_sources
-    from wama.accounts.models import InstanceApiKey
-    from wama.model_manager.models import AIModel
-    ceiling = external_sources.HOSTING_CEILING_DEFAULT
-    sources = {s.key for s in external_sources.SOURCES
-               if s.key in shared_sources() and external_sources.hosting_within(s.hosting, ceiling)
-               and s.cost_tier != 'subscription'
-               and not (automatic and s.free_models_need_data_reuse)}
-    keys = set()
-    for opened in InstanceApiKey.objects.filter(source__in=sources).values_list('open_models', flat=True):
-        keys.update(opened or [])
-    metered = {s.key for s in external_sources.SOURCES if s.key in sources and s.cost_tier == 'metered'}
-    if automatic and metered:
-        held = {k for k in keys if k.split(':', 1)[0] in metered}
-        free = set(AIModel.objects.filter(model_key__in=held, cost_tier='free')
-                   .values_list('model_key', flat=True))
-        keys -= held - free
-    if automatic and keys and available_only:
-        keys = drop_unavailable(None, keys)
     return keys
 
 
@@ -1010,11 +984,9 @@ def drop_unavailable(user, keys, personal_sources=None) -> set:
     keys = set(keys)
     if not keys:
         return keys
-    if user is None:
-        # Le système (`system_cloud_keys`) n'a que les clés d'instance : leur portée est l'instance.
-        from wama.common.services.source_quota import unavailable_keys
-        busy = unavailable_keys(keys, lambda s: 'instance')
-        return {k for k in keys if k not in busy}
+    if personal_sources is None:
+        # Sans compte, le système n'a que les clés d'instance : leur portée est l'instance.
+        personal_sources = set() if user is None else None
     if personal_sources is None:
         from wama.accounts.models import UserApiKey
         personal_sources = set(UserApiKey.objects.filter(user=user).exclude(api_key='')

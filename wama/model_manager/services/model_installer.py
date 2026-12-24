@@ -3721,6 +3721,42 @@ def simulated_ruptures(simulation: dict, environment: str = '', measured=None,
     return new_ruptures(measured, simulation.get('resolved'), accepted=accepted)
 
 
+def supplied_ruptures_excepted(ruptures, spec: str, required_keys) -> list:
+    """`ruptures` (`simulated_ruptures`) moins les exigences de la librairie de `spec` ELLE-MÊME que
+    ses requises (`required_keys`, posées avant elle par `install_required_libraries`) satisferont :
+    au plan, elles ne sont pas encore là, ou pas à leur version (vécu le 2026-12-24 : audio-separator
+    « rompait » beartype, diffq…, qu'il requiert). Seulement à la version que la requise
+    épingle, et quand l'exigence l'admet — un nom ne suffit pas. Le plan affiché et le contrôle d'un lot
+    (`vendor_installer._unclean_plan`) lisent ainsi la même liste."""
+    if not ruptures or not required_keys:
+        return list(ruptures or [])
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.utils import canonicalize_name
+    from packaging.version import InvalidVersion, Version
+
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.models import Library
+    supplied = {}
+    for row in Library.objects.filter(key__in=list(required_keys)).exclude(pip_spec=''):
+        version = row.pip_spec.partition('==')[2]
+        if version:
+            supplied[canonicalize_name(spec_distribution(row.pip_spec))] = version
+    own = canonicalize_name(spec_distribution(spec)) if spec else ''
+
+    def supplied_rupture(rupture) -> bool:
+        version = supplied.get(canonicalize_name(str(rupture.get('requires') or '')))
+        # Absente ou à une autre version : la requise la pose à la sienne — ce changement-là se juge
+        # sur le plan de la requise (`vendor_installer._unclean_plan`), pas ici.
+        if not version or canonicalize_name(str(rupture.get('distribution') or '')) != own:
+            return False
+        try:
+            return Requirement(rupture['requirement']).specifier.contains(Version(version),
+                                                                          prereleases=True)
+        except (InvalidRequirement, InvalidVersion, KeyError):
+            return False
+    return [r for r in ruptures if not supplied_rupture(r)]
+
+
 def rupture_refusal(ruptures) -> str:
     """Le REFUS d'une installation qui romprait des exigences (`simulated_ruptures`), ou ''."""
     if not ruptures:
@@ -4266,8 +4302,12 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         # Ce que l'installation REFUSERAIT aussi, rien ne bougeant (`pip_install_packages`) — pour une
         # installation qui aurait LIEU : déjà là, depuis son origine, elle ne lance pas pip (mesuré le
         # 2026-12-08 : descript-audiotools, présente, se disait « romprait tensorflow »).
+        # Ses propres exigences que ses requises poseront d'abord ne sont pas des ruptures
+        # (`supplied_ruptures_excepted`, 2026-12-24).
         plan['ruptures'] = ([] if plan['already_satisfied']
-                            else simulated_ruptures(plan['simulation'], environment))
+                            else supplied_ruptures_excepted(
+                                simulated_ruptures(plan['simulation'], environment), spec,
+                                [r['key'] for r in required]))
         return {'ok': True, 'plan': plan,
                 'would_install': not plan['already_satisfied']
                 or any(r.get('would_install') for r in required)}

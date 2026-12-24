@@ -46,7 +46,7 @@ TRANSLATION_TASK = 'translation'
 #: jamais pour lui), catalogue muet, modèle tiré qui ne répond pas. ⚠ Jusqu'au 2026-12-24 « sans
 #: compte » (`user=None`) le rendait aussi ; c'est désormais le tirage du SYSTÈME, qui emprunte les
 #: clés d'instance partagées (décision de Fabien : « ILaaS pour une utilisation par le système »,
-#: `cloud_models.system_cloud_keys`). C'est lui que sert le service de traduction
+#: `cloud_models.allowed_cloud_keys(None)`). C'est lui que sert le service de traduction
 #: (`wama/common/translation/service.py`).
 #: Le défaut d'un compte connu était FIGÉ du 2026-12-19 au 2026-12-20 (`DEFAULT_MODEL`,
 #: `ilaas:gemma-4-31b`, sur une mesure de 22 requêtes, `WAMA_LLM.md §2bis`) ; il est TIRÉ depuis que

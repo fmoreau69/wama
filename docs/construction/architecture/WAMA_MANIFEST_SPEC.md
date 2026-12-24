@@ -1136,6 +1136,13 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    aussi la lecture de `follow_authored` et de `follow_measured_library`, qui la refaisaient
    chacun. Mesuré : seules les trois librairies validées le 24/12 (beartype, diffq, samplerate)
    n'ont aucune extraction parmi les manifestes système du magasin.
+   Remarques du relecteur neuf de la revérification du soir (2026-12-24), confrontées : (a)
+   `follow_authored` retire désormais les portées vides comme le faisait `follow_measured_library`
+   — mesuré, aucun fichier de `manifests/datasets/` n'en porte, rien ne sera réécrit ; (b) ⏳
+   `resolve_requires` lit le magasin pour TOUT kind : une référence vers un modèle retiré du
+   catalogue dont le manifeste promu reste au magasin ne se dit plus « pendante » — à trancher
+   (borner la lecture aux kinds dont l'extraction attend une installation, `library`, ou retirer
+   le manifeste du magasin au retrait).
    ✅ **Une demande d'installation autorise ses librairies requises — quand elles s'installent
    PROPREMENT (2026-12-24, décisions de Fabien : « une demande d'installation autorise ses
    librairies requises, comble la route », puis « pas si ça casse quelque chose ou change la
@@ -1154,6 +1161,29 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    autorisée » et « déplacerait une version ») et `tests_vendor_install`
    (`test_the_required_library_is_installed_first_and_its_refusal_stops_everything`) ;
    contre-épreuves rouges (simulation neutralisée ; autorisation retirée).
+   ⚠ **Corrigé le soir même (relecteur neuf de `/reverif`, cinq écarts confirmés à la lecture)** —
+   la condition de Fabien n'était tenue qu'en partie : (1) une requise DÉJÀ installée à une autre
+   version (ou d'une autre origine, ou clonée à un autre commit) était autorisée puis basculée —
+   `moved_packages` excepte la librairie demandée elle-même, et la requise ÉTAIT la demandée de
+   son propre plan ; (2) la boucle vérifiait puis installait chaque requise tour à tour, la librairie
+   demandée n'étant simulée qu'après — une troisième requise qui déplaçait une version laissait les
+   deux premières autorisées et installées ; (3) l'autorisation restait après une installation
+   échouée ; (4) l'exception « ses requises la fourniront » vivait dans le contrôle, pas dans le PLAN
+   affiché à l'administrateur, et se décidait sur le nom seul. Désormais : dès qu'une requise attend
+   son autorisation, le LOT ENTIER — la librairie demandée et ses requises, de proche en proche —
+   est planifié et simulé AVANT tout geste (`vendor_installer._batch_refusal`, chaque résumé de
+   requise du plan portant `unclean` et ses propres `requires`) ; `_unclean_plan` refuse aussi, pour
+   une requise non autorisée, la version déjà là qui changerait, l'origine qui la réinstallerait, le
+   commit qui bougerait, les modifications locales ; une autorisation accordée par la demande se
+   RETIRE quand l'installation de la requise échoue ; et le plan lui-même excepte les exigences
+   propres que les requises fournissent, à la version qu'elles épinglent et quand l'exigence l'admet
+   (`model_installer.supplied_ruptures_excepted`). Gardes étendues (`tests_library_install` : neuf
+   cas, dont « déjà installée à une autre version », « la librairie demandée déplacerait une
+   version », « épinglée sous ce que la librairie exige », « l'installation de la requise échoue » ;
+   `tests_vendor_install` : requise clonée à un autre commit) ; six contre-épreuves rouges (lot non
+   simulé, retrait neutralisé, exception neutralisée, commit accepté). Coût : le lot est simulé une
+   fois de plus, seulement quand une requise attend son autorisation (la première installation après
+   une validation).
    Première installation qui l'a demandé : audio-separator 0.49.2 et ses quatre requises
    (`install_library … --allow` sur chacune, avant le correctif), cinq paquets ajoutés au venv,
    aucune version déplacée, correctif n°11 rejoué. Essai du moteur installé (poids RoFormer

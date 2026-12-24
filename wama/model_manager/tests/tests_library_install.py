@@ -714,32 +714,48 @@ class TheVenvIsNotMovedTest(TestCase):
         a library not allowed installs none of its requirements. Same day (Fabien : « une demande
         d'installation autorise ses librairies requises ») : a requirement not yet allowed is
         allowed by the request of an allowed library — refused only by its own route (here its
-        pip specification)."""
+        pip specification) — and only when the whole batch installs cleanly (Fabien : « pas si ça
+        casse quelque chose ou change la version d'une librairie ») : the batch is simulated before
+        anything is allowed or installed (fresh reviewer, same day — the requirement already there
+        in another version, the requested library itself moving a version), and a requirement whose
+        install then fails loses the allowance. The library's own requirement that its requirement
+        supplies is no rupture of its plan — at the pinned version only."""
         from types import SimpleNamespace
         from unittest.mock import patch
         from wama.common.tests.helpers import fake_environments
         dry_run = LibraryUpdatesTest._dry_run_with_report
         moving = 'requirement would move a version'
-        for case in ('allowed', 'requirement not allowed yet', 'requirement refused', moving,
-                     'not allowed'):
+        cases = ('allowed', 'requirement not allowed yet', 'requirement refused', moving,
+                 'requirement there in another version', 'the requested library would move a version',
+                 'requirement pinned below what the library requires', 'requirement install fails',
+                 'not allowed')
+        for case in cases:
             with self.subTest(case):
                 Library.objects.all().delete()
+                target = '1.0' if case.startswith('requirement pinned below') else '2.0'
                 Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
                                        is_allowed=case != 'not allowed', constraints={'no_deps': True})
                 Library.objects.create(key='new-lib', name='new-lib',
                                        pip_spec='new-lib>=2.0' if case == 'requirement refused'
-                                       else 'new-lib==2.0',
+                                       else f'new-lib=={target}',
                                        is_allowed=case == 'allowed')
+                installed = {'shared-lib': '0.9',
+                             **({'new-lib': '1.5'} if 'another version' in case else {})}
                 calls, site = [], []
 
                 def run(cmd, **kwargs):
                     calls.append(list(cmd))
                     if '--dry-run' in cmd:
                         # `moving` : the requirement would bring shared-lib back from 0.9 to 0.6.
-                        new = {'new-lib': ('2.0', []),
-                               **({'shared-lib': ('0.6', [])} if case == moving else {})}
-                        return dry_run(new if 'new-lib==2.0' in cmd
-                                       else {'probe-lib': ('1.0', [])})(cmd)
+                        if f'new-lib=={target}' in cmd:
+                            return dry_run({'new-lib': (target, []),
+                                            **({'shared-lib': ('0.6', [])} if case == moving
+                                               else {})})(cmd)
+                        return dry_run({'probe-lib': ('1.0', ['new-lib>=2']),
+                                        **({'shared-lib': ('0.6', [])} if 'would move' in case
+                                           and 'requested' in case else {})})(cmd)
+                    if case == 'requirement install fails':
+                        return SimpleNamespace(returncode=1, stderr='network down', stdout='')
                     # pip « installs » : the distribution appears in the environment, as pip ranges it.
                     name, _sep, version = next(a for a in cmd if '==' in a).partition('==')
                     info = site[0] / f"{name.replace('-', '_')}-{version}.dist-info"
@@ -747,7 +763,7 @@ class TheVenvIsNotMovedTest(TestCase):
                     (info / 'METADATA').write_text(
                         f'Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n', encoding='utf-8')
                     return SimpleNamespace(returncode=0, stderr='', stdout='')
-                with fake_environments(('main', 'linux', {'shared-lib': '0.9'})) as root, \
+                with fake_environments(('main', 'linux', installed)) as root, \
                         patch('wama.common.manifests.builtin.library.required_library_keys',
                               side_effect=lambda key: ['new-lib'] if key == 'probe-lib' else []), \
                         patch('subprocess.run', side_effect=run), \
@@ -759,26 +775,35 @@ class TheVenvIsNotMovedTest(TestCase):
                 installs = [next(a for a in c if '==' in a) for c in calls if '--dry-run' not in c]
                 self.assertEqual(['new-lib'], [r['key'] for r in plan['plan']['requires']])
                 self.assertTrue(plan['would_install'])
+                if target == '2.0' and case != 'requirement refused':
+                    self.assertEqual([], plan['plan']['ruptures'],
+                                     'what its requirement supplies is no rupture')
+                allowed = Library.objects.get(key='new-lib').is_allowed
                 if case in ('allowed', 'requirement not allowed yet'):
                     self.assertTrue(res['ok'], res.get('error'))
                     self.assertEqual(['new-lib==2.0', 'probe-lib==1.0'], installs, 'in that order')
-                    self.assertTrue(Library.objects.get(key='new-lib').is_allowed)
-                elif case == 'requirement refused':
-                    self.assertFalse(res['ok'])
+                    self.assertTrue(allowed)
+                    continue
+                self.assertFalse(res['ok'])
+                if case == 'requirement install fails':
+                    self.assertEqual(['new-lib==2.0'], installs)
+                    self.assertFalse(allowed, 'an allowance whose install failed is withdrawn')
+                    continue
+                self.assertEqual([], installs, 'nothing is installed')
+                self.assertFalse(allowed, 'nothing is allowed')
+                if case == 'requirement refused':
                     self.assertIn('librairie requise « new-lib »', res['error'])
-                    self.assertEqual([], installs)
                 elif case == moving:
-                    self.assertFalse(res['ok'])
                     self.assertIn('shared-lib 0.9', res['error'])
+                elif case == 'requirement there in another version':
+                    self.assertIn('déjà installée en 1.5', res['error'])
+                elif case == 'the requested library would move a version':
+                    self.assertIn('« probe-lib »', res['error'])
+                    self.assertIn('shared-lib 0.9', res['error'])
+                elif case.startswith('requirement pinned below'):
+                    self.assertIn('new-lib>=2', res['error'])
+                if case != 'not allowed':
                     self.assertIn('à investiguer', res['error'])
-                    self.assertEqual([], installs, 'nothing moves')
-                    self.assertFalse(Library.objects.get(key='new-lib').is_allowed,
-                                     'a requirement that would move a version is not allowed')
-                else:
-                    self.assertFalse(res['ok'])
-                    self.assertEqual([], installs, 'nothing required is installed either')
-                    self.assertFalse(Library.objects.get(key='new-lib').is_allowed,
-                                     'a library not allowed allows nothing')
 
 
 class UninstallLibraryTest(TestCase):

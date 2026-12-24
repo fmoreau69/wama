@@ -201,8 +201,11 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
     l'abonnement Claude Code (aucun appel d'image), et « auto » pouvait le tirer.
 
     `when_saturated` (2026-12-14) : ce que le niveau « cloud si WAMA est saturé » ouvre au tirage
-    quand le local est saturé (`cloud_models.saturation_cloud_keys`) — vide à tout autre niveau."""
-    if not opening or user is None:
+    quand le local est saturé (`cloud_models.saturation_cloud_keys`) — vide à tout autre niveau.
+    Sans compte (`user=None`, 2026-12-24 — décision de Fabien : « ILaaS pour une utilisation par le
+    système ») : ce que le SYSTÈME ouvre, les clés d'instance partagées (`allowed_cloud_keys(None)`),
+    comme hors select — une card sans propriétaire, un service ; jusque-là, rien."""
+    if not opening:
         return None
     try:
         from wama.model_manager.services.cloud_models import (allowed_cloud_keys,
@@ -895,7 +898,8 @@ def chosen_model_relays(model_key: str, user=None) -> list:
     échouait en le disant, quand ILaaS épuisait son quota pendant qu'Albert servait le même Gemma 4.
     Jamais un AUTRE modèle — ce choix-là reste celui de l'utilisateur. Les distants passent avant les
     locaux (un local est souvent une quantification), et ceux qu'une note de saturation écarte en
-    dernier (`source_quota.saturation_reason`). Sans compte, aucun distant : le profil ne dit rien.
+    dernier (`source_quota.saturation_reason`). Sans compte (le système, 2026-12-24), les distants
+    que ses clés d'instance partagées ouvrent (`allowed_cloud_keys(None)`) ; un visiteur, aucun.
     Le consentement porte sur le COÛT du modèle choisi : un jumeau d'un autre coût que le choix et
     non gratuit — facturé, sur abonnement, ou de coût inconnu (le pire, `model_selector`) — n'entre
     que si l'admission AUTOMATIQUE l'ouvrirait (Fabien : « OpenRouter si gratuit ») : c'est elle qui
@@ -908,7 +912,7 @@ def chosen_model_relays(model_key: str, user=None) -> list:
         from wama.common.services.source_quota import saturation_reason
         from wama.model_manager.models import EXECUTION_CLOUD, AIModel
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        allowed = allowed_cloud_keys(user, automatic=False) if user is not None else set()
+        allowed = allowed_cloud_keys(user, automatic=False)
         rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=[model_key, *twins])}
         chosen_cost = getattr(rows.get(model_key), 'cost_tier', '')
         automatic = []
@@ -931,7 +935,7 @@ def chosen_model_relays(model_key: str, user=None) -> list:
         def order(key):
             source, _, model = key.partition(':')
             cloud = rows[key].execution == EXECUTION_CLOUD
-            saturated = bool(cloud and user is not None and saturation_reason(user, source, model))
+            saturated = bool(cloud and saturation_reason(user, source, model))
             return (saturated, not cloud)
         return [model_key] + sorted(usable, key=order)
     except Exception:

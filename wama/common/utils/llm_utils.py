@@ -183,8 +183,9 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     d'hébergement, clés posées — la sienne, ou la clé d'instance PARTAGÉE). Dans une app dont un
     select choisit le modèle de langage (`app_id`, `field`), c'est ce select qui DÉCLARE l'ouverture
     (`declared_cloud_keys` : son `options_cloud`) — un seul lieu de vérité pour ce que le select
-    propose et ce que « auto » tire. '' sans compte ; sans select, aussi sans distant ouvert ou quand
-    le tirage retient un modèle LOCAL (le funnel local décide) — sous un select, voir ci-dessous.
+    propose et ce que « auto » tire. '' pour un visiteur non connecté ; sans select, aussi sans
+    distant ouvert ou quand le tirage retient un modèle LOCAL (le funnel local décide) — sous un
+    select, voir ci-dessous ; sans compte (`user=None`), voir la fin.
 
     POURQUOI (lot #3871, 2026-12-10) : le résumé et la cohérence du transcriber appelaient Ollama en
     local quel que soit le profil — l'option « cloud souverain » de l'utilisatrice n'était jamais lue,
@@ -219,8 +220,9 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     relais « cloud si WAMA est saturé », qui est la décision d'un lancement et se dit à la console
     de la card.
     `user=None` (2026-12-24, décision de Fabien : « ILaaS pour une utilisation par le système ») : le
-    tirage du SYSTÈME, avec les distants qu'il ouvre (`cloud_models.system_cloud_keys`, les clés
-    d'instance partagées) ; un visiteur non connecté, lui, ne tire rien."""
+    tirage du SYSTÈME — un service, une card sans propriétaire —, avec les distants qu'il ouvre
+    (`cloud_models.allowed_cloud_keys(None)`, les clés d'instance partagées), sous un select comme
+    hors select ; un visiteur non connecté, lui, ne tire rien."""
     if user is not None and not getattr(user, 'is_authenticated', False):
         return ''
     try:

@@ -268,6 +268,21 @@ class VendorRequiresTest(TestCase):
         self.assertTrue(Library.objects.get(key='fake_dep').is_allowed, 'allowed by the request')
         for key, vendor in self.vendors.items():
             self.assertEqual(vendor['commit'], _git(self.vendor_root / key, 'rev-parse', 'HEAD'))
+        # Fresh reviewer, same day : a requirement already cloned at ANOTHER commit is not moved by
+        # the request of another library (Fabien : « pas si ça […] change la version ») — refused
+        # before anything, and not allowed.
+        upstream = self.repos['owner/dep-repo']
+        (upstream / 'src' / 'depmod.py').write_text('DEP = 8\n', encoding='utf-8', newline='\n')
+        _git(upstream, 'commit', '-q', '-am', 'second')
+        Library.objects.filter(key='fake_dep').update(
+            is_allowed=False, vendor={**self.vendors['fake_dep'],
+                                      'commit': _git(upstream, 'rev-parse', 'HEAD')})
+        moved = install_library('fake_engine', apply=True)
+        self.assertFalse(moved['ok'])
+        self.assertIn('autre commit', moved['error'])
+        self.assertFalse(Library.objects.get(key='fake_dep').is_allowed)
+        self.assertEqual(self.vendors['fake_dep']['commit'],
+                         _git(self.vendor_root / 'fake_dep', 'rev-parse', 'HEAD'), 'not moved')
 
     def test_the_engine_imports_the_code_of_its_required_clone(self):
         """Le geste commun `import_vendored` pose aussi le clone REQUIS, à son `import_root` ;

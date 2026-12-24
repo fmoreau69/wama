@@ -1679,7 +1679,8 @@ lancé par l'ordonnanceur ou une brique commune appelée hors d'une requête, et
 de la photo des tirages. Il restait LOCAL : `allowed_cloud_keys(None)` rendait l'ensemble vide,
 `drawn_llm` et le traducteur s'arrêtaient sur « pas de compte » (motif d'alors : « la clé de
 l'instance ne part jamais »). Désormais le système ouvre les modèles des clés d'instance PARTAGÉES
-(`cloud_models.system_cloud_keys` — une source `shareable`, ILaaS seule à ce jour, avec sa clé
+(`cloud_models.allowed_cloud_keys(None)` ; d'abord une fonction à part, `system_cloud_keys`, retirée
+le soir même, ci-dessous — une source `shareable`, ILaaS seule à ce jour, avec sa clé
 d'application), bornées comme un compte « cloud autorisé » au plafond par défaut (souverain) : ni
 abonnement, ni facturé à l'usage, ni gratuit servi contre la réutilisation des données ; le quota se
 compte à l'instance (`drop_unavailable(None, …)`), et l'appel prend la même clé
@@ -1690,6 +1691,23 @@ qwen3.5:4b / qwen3.8 / qwen4 locaux à `ilaas:qwen-3.8-27b` —, le traducteur r
 mais tiré (étage changé) tant que les notes FLORES+ d'ILaaS ne sont pas rangées
 (`WAMA_QUALITE §10.13`). Gardes : `tests_api_keys.InstanceKeyTest.test_the_system_draws_with_the_shared_instance_keys_only`
 (contre-épreuve rouge), `tests_llm_adoption`, `tests_translator.DefaultTranslatorTest`.
+⚠ **Corrigé le soir même (relecteur neuf de `/reverif`)** : (1) une règle, deux comportements — le
+tirage d'un SELECT (`auto_model.cloud_keys_for`, donc une card sans propriétaire, `card_llm_key`) et
+la bascule d'un modèle choisi (`chosen_model_relays`) restaient « sans compte, aucun distant » ;
+ils lisent désormais la même ouverture ; (2) `system_cloud_keys` RECOPIAIT l'admission
+d'`allowed_cloud_keys` et en divergeait déjà (sources de tout genre au lieu des fournisseurs LLM ;
+une source dont les gratuits exigent la réutilisation des données écartée en entier au lieu de ses
+seuls gratuits) — retirée : `allowed_cloud_keys(None)` est la même fonction, avec le profil du
+système (« cloud autorisé », `hosting_ceiling(None)`, aucune clé personnelle). A/B refait à levier
+neutralisé (1 401 tirages « system », 45 vides et 0 erreur des deux côtés) : **91 changent** — les 30
+de l'assistant et le traducteur ci-dessus, plus les 60 tirages des selects de modèle de langage
+(Describer, Reader, Transcriber, `writer_01`), des locaux à `ilaas:qwen-3.8-27b` ; rien d'autre. Gardes :
+`tests_auto_model` (select et bascule sans compte), contre-épreuves rouges (le module de HEAD).
+⏳ Remarque, antérieure et à trancher : `api_keys.key_for` rend la clé d'instance à un VISITEUR comme
+au système, partagée ou non, et `cloud_access` ne contrôle rien sans compte connecté — le TIRAGE
+n'ouvre rien à un visiteur, mais un APPEL qui désignerait un modèle sans compte connecté
+emprunterait la clé de l'instance. Aucun appelant ne le fait (relevé : la médiathèque, le
+gestionnaire de modèles et l'API v1 passent `request.user`).
 **2026-12-21 — le traducteur d'une GLU est un modèle d'étape** (Fabien : « il faut aligner, c'est un
 reste de portage ») : le Describer déclare un select `translation_model` (tâche `translation`),
 surveillé par `describe` — menu dans le ⚙ de l'étape, tirage du lancement pour le compte, route

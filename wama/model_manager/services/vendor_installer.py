@@ -227,37 +227,70 @@ def _apply_patch(vendor: dict, target: Path) -> None:
 _INSTALLING = contextvars.ContextVar('wama_vendor_installing', default=())
 
 
-def _unclean_plan(res: dict) -> str:
+def _unclean_plan(res: dict, own_move_allowed: bool = False) -> str:
     """Ce qui empêche le PLAN `res` d'`install_library` d'être une installation propre — '' sinon :
     un refus de la route, un paquet déjà installé que la simulation déplacerait, une librairie
-    présente qu'elle romprait (les deux lectures de l'exécuteur, `pip_install_packages`)."""
-    from packaging.utils import canonicalize_name
-
-    from wama.common.manifests.builtin.library import spec_distribution
-    from wama.common.models import Library
-
+    présente qu'elle romprait (les lectures de l'exécuteur, `pip_install_packages`), une librairie
+    bloquée par des modifications locales (voie vendor). Sauf `own_move_allowed` (la librairie que
+    l'administrateur a autorisée, dont changer la version est l'objet de la demande) : la librairie
+    ELLE-MÊME déjà là à une autre version, d'une autre origine, ou clonée à un autre commit — un
+    changement que la seule demande d'une autre librairie n'autorise pas (Fabien, 2026-12-24 : « pas
+    si ça […] change la version d'une librairie »)."""
     from .model_installer import moved_refusal, rupture_refusal
     if not res.get('ok'):
         return res.get('error') or 'refusée par la route'
     plan = res.get('plan') or {}
+    if plan.get('blocked'):
+        return plan['blocked']
+    if plan.get('already_satisfied') or (plan.get('route') == 'vendor' and not plan.get('actions')):
+        return ''
+    if not own_move_allowed:
+        state = plan.get('state') or {}
+        if state.get('verdict') == 'other_commit':
+            return (f"déjà clonée à un autre commit ({str(state.get('head') or '')[:12]}), la demande "
+                    f"la passerait au commit {str(plan.get('commit') or '')[:12]}")
+        installed, target = plan.get('installed_version'), str(plan.get('spec') or '').partition('==')[2]
+        if installed and installed != target:
+            return f"déjà installée en {installed}, la demande la passerait en {target or '?'}"
+        if plan.get('origin_mismatch'):
+            return f"déjà installée, la demande la réinstallerait : {plan['origin_mismatch']}"
     simulation = plan.get('simulation')
     moved = moved_refusal(simulation, plan.get('spec', '')) if simulation is not None else ''
-    if moved:
-        return moved
-    # Une exigence de la librairie ELLE-MÊME que ses propres requises poseront d'abord n'est pas une
-    # rupture : au plan, elles ne sont pas encore là (vécu : audio-separator « rompait » beartype,
-    # diffq…, qu'il requiert).
-    supplied = set()
-    for row in Library.objects.filter(key__in=[r['key'] for r in plan.get('requires') or []]):
-        supplied.add(canonicalize_name(row.key))
-        if row.pip_spec:
-            supplied.add(canonicalize_name(spec_distribution(row.pip_spec)))
-    own = canonicalize_name(spec_distribution(plan.get('spec') or '')) if plan.get('spec') else ''
-    ruptures = [r for r in plan.get('ruptures') or []
-                if not (canonicalize_name(str(r.get('distribution') or '')) == own
-                        and r.get('found') is None
-                        and canonicalize_name(str(r.get('requires') or '')) in supplied)]
-    return rupture_refusal(ruptures)
+    return moved or rupture_refusal(plan.get('ruptures'))
+
+
+def _tree_needs_grant(key: str, seen=None) -> bool:
+    """Une librairie que `key` requiert, de proche en proche, attend-elle encore son autorisation ?"""
+    from wama.common.manifests.builtin.library import required_library_keys
+    from wama.common.models import Library
+    seen = set() if seen is None else seen
+    for required in required_library_keys(key):
+        if required in seen:
+            continue
+        seen.add(required)
+        if (Library.objects.filter(key=required, is_allowed=False).exists()
+                or _tree_needs_grant(required, seen)):
+            return True
+    return False
+
+
+def _batch_refusal(key: str, via: str) -> str:
+    """Le LOT ENTIER que la demande d'installer `key` installerait — elle et ses requises, de proche
+    en proche — planifié et SIMULÉ avant le premier geste : '' s'il s'installe proprement, sinon la
+    première raison (relecteur neuf du 2026-12-24 : la boucle vérifiait puis installait chaque
+    requise tour à tour, la librairie demandée n'étant simulée qu'après — une troisième requise qui
+    déplaçait une version laissait les deux premières autorisées et installées)."""
+    from .model_installer import install_library
+    res = install_library(key, apply=False, via=via)
+    # Les requises d'abord : un refus de leur route est la cause de ce que la librairie demandée dirait.
+    pending = list((res.get('plan') or {}).get('requires') or [])
+    while pending:
+        summary = pending.pop(0)
+        if summary.get('unclean'):
+            return f"librairie requise « {summary['key']} » : {summary['unclean']}"
+        pending.extend(summary.get('requires') or [])
+    reason = _unclean_plan(res, own_move_allowed=True)
+    return f"« {key} » : {reason}" if reason else ''
 
 
 def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
@@ -265,7 +298,9 @@ def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
     ou planifiées — AVANT elle, par la même route (`install_library`, pip ou vendor). Rend
     `(résumés, erreur)` ; la première requise qui échoue à l'exécution arrête tout. Appelée par les
     DEUX voies depuis le 2026-12-24 : une librairie pip déclare aussi ce qu'elle apporte de neuf,
-    posé avant elle (`model_installer.settle_brought_first`).
+    posé avant elle (`model_installer.settle_brought_first`). Au plan, chaque résumé dit aussi ce
+    qui empêcherait une requise de s'installer proprement (`unclean`) et ce qu'elle requiert à son
+    tour (`requires`).
 
     `apply` n'est vrai que pour une librairie AUTORISÉE (`is_allowed`, les deux voies le passent
     ainsi) : la demande d'installer `key` autorise alors ce qu'elle requiert — décision de Fabien,
@@ -274,39 +309,44 @@ def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
     validation les a déjà dites à l'administrateur (« En validant, vous acceptez : installe d'abord… »,
     `library_acceptances`). Une requise que sa propre route refuse (spécification, origine…) arrête
     toujours tout.
-    ⚠ Et seulement quand elle s'installe PROPREMENT (Fabien, le même jour : « pas si ça casse
+    ⚠ Et seulement quand le LOT s'installe PROPREMENT (Fabien, le même jour : « pas si ça casse
     quelque chose ou change la version d'une librairie. Dans ce cas, on doit investiguer, tester en
-    bac à sable, s'assurer que ça passe avec ou sans patch avant d'installer ») : son plan est
-    SIMULÉ d'abord, et une requise qui déplacerait une version ou romprait une librairie présente
-    n'est pas autorisée — tout s'arrête, et la raison le dit (`_unclean_plan`)."""
+    bac à sable, s'assurer que ça passe avec ou sans patch avant d'installer ») : dès qu'une requise
+    attend son autorisation, le lot entier — la librairie demandée et ses requises, de proche en
+    proche — est SIMULÉ d'abord (`_batch_refusal`) ; une requise qui déplacerait une version,
+    romprait une librairie présente ou changerait de version elle-même, et rien n'est autorisé ni
+    installé : tout s'arrête, et la raison le dit. Une requise autorisée par la demande dont
+    l'installation échoue ensuite perd son autorisation."""
     from wama.common.manifests.builtin.library import required_library_keys
     from wama.common.models import Library
 
     from .model_installer import install_library
     done, stack = [], _INSTALLING.get()
+    if apply and not stack and _tree_needs_grant(key):
+        refusal = _batch_refusal(key, via)
+        if refusal:
+            return done, (f"{refusal} — rien n'est autorisé ni installé : à investiguer (bac à "
+                          "sable, avec et sans correctif) avant toute installation")
     for required in required_library_keys(key):
         if required in stack:
             return done, f"requires circulaire : {' → '.join((*stack, key, required))}"
-        token = _INSTALLING.set((*stack, key))
-        try:
-            if apply and Library.objects.filter(key=required, is_allowed=False).exists():
-                unclean = _unclean_plan(install_library(required, apply=False,
-                                                        via=via or f'requires:{key}'))
-                if unclean:
-                    return done, (f"librairie requise « {required} » non autorisée par la demande : "
-                                  f"{unclean} — à investiguer (bac à sable, avec et sans correctif) "
-                                  "avant toute installation")
-                Library.objects.filter(key=required).update(is_allowed=True)
-        finally:
-            _INSTALLING.reset(token)
+        # Le lot a été simulé ci-dessus (la demande de plus haut l'a fait pour une requise imbriquée).
+        granted = apply and Library.objects.filter(key=required, is_allowed=False).update(is_allowed=True)
         token = _INSTALLING.set((*stack, key))
         try:
             res = install_library(required, apply=apply, via=via or f'requires:{key}')
         finally:
             _INSTALLING.reset(token)
-        done.append({'key': required, 'ok': res.get('ok'), 'error': res.get('error'),
-                     'would_install': res.get('would_install'), 'installed': res.get('installed')})
+        summary = {'key': required, 'ok': res.get('ok'), 'error': res.get('error'),
+                   'would_install': res.get('would_install'), 'installed': res.get('installed')}
+        if not apply:
+            plan = res.get('plan') or {}
+            summary['unclean'] = _unclean_plan(res, own_move_allowed=bool(plan.get('allowed')))
+            summary['requires'] = plan.get('requires') or []
+        done.append(summary)
         if not res.get('ok') and apply:
+            if granted:
+                Library.objects.filter(key=required).update(is_allowed=False)
             return done, f"librairie requise « {required} » : {res.get('error')}"
     return done, ''
 

@@ -453,6 +453,11 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
             self.assertEqual({'albert:gemma-4-31b-it', 'claude_code:sonnet'},
                              set(cloud_keys_for(True, self.user, automatic=True)),
                              'a plain opening keeps every key the profile opens')
+            # The SYSTEM (`user=None`, 2026-12-24) : a select opens what its shared instance keys
+            # open, as outside a select — fresh reviewer : it returned None, a card without an owner
+            # stayed local while `drawn_llm(None)` drew ILaaS.
+            self.assertEqual(['albert:gemma-4-31b-it'],
+                             cloud_keys_for(field['options_cloud'], None, automatic=True))
 
     def test_a_caller_passing_its_own_keys_keeps_control(self):
         keys, allowed = self._draw(self.CLOUD_FIELD, cloud_keys={'anthropic:x'})
@@ -1516,13 +1521,22 @@ class ChosenModelServedElsewhereTest(TestCase):
         self.assertEqual([self.CHOSEN, 'openrouter:google/gemma-4-31b-it:free', 'ollama:gemma-4-31b-qat',
                           'albert:gemma-4-31b-it'], self._relays(saturated={'albert:gemma-4-31b-it'}))
 
-    def test_without_a_twin_or_an_account_only_the_chosen_model_plays(self):
+    def test_without_a_twin_only_the_chosen_model_plays_and_the_system_relays_by_its_shared_keys(self):
+        """Without an account (`user=None`), the SYSTEM (2026-12-24, Fabien : « ILaaS pour une
+        utilisation par le système ») relays by what its shared instance keys open — none shared
+        here : the local twin only ; Albert's shared : Albert too. Fresh reviewer, same day : the
+        relays said « sans compte, aucun distant » while the draw opened the shared keys."""
         from wama.common.utils import auto_model
         with mock.patch.object(auto_model, 'same_model_keys', return_value=[self.CHOSEN]):
             self.assertEqual([self.CHOSEN], auto_model.chosen_model_relays(self.CHOSEN, user=object()))
         with mock.patch.object(auto_model, 'same_model_keys', return_value=self.twins):
             self.assertEqual([self.CHOSEN, 'ollama:gemma-4-31b-qat'],
                              auto_model.chosen_model_relays(self.CHOSEN, user=None))
+            with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                            side_effect=lambda user, automatic=True, **kw: (
+                                {'albert:gemma-4-31b-it'} if user is None else set())):
+                self.assertEqual([self.CHOSEN, 'albert:gemma-4-31b-it', 'ollama:gemma-4-31b-qat'],
+                                 auto_model.chosen_model_relays(self.CHOSEN, user=None))
 
     def test_a_chosen_model_of_a_process_plays_its_twin_and_never_draws_another(self):
         from wama.common.utils import auto_model
