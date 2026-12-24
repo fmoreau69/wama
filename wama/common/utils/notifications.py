@@ -178,10 +178,13 @@ def wants_email(user, kind: str) -> bool:
 
 #: Le RÉSUMÉ DU JOUR (2026-12-24, décision de Fabien ; idée du concile, `WAMA_COLLABORATION §4.8`) :
 #: un e-mail par personne, chaque matin à l'heure réglée (`accounts.limits.NOTIFY_DIGEST_HOUR`), qui
-#: reprend les notifications des 24 dernières heures restées NON LUES dans WAMA et que son
-#: `email_mode` mettait au résumé. Une notification déjà lue n'y entre pas : elle a été vue.
-DIGEST_WINDOW_HOURS = 24
+#: reprend les notifications restées NON LUES dans WAMA, que son `email_mode` mettait au résumé et
+#: qu'aucun résumé n'a encore portées (`Notification.emailed_at`, marquée APRÈS l'envoi réussi — un
+#: échec les garde pour le suivant, un changement d'heure ne les renvoie pas). Une notification déjà
+#: lue n'y entre pas : elle a été vue ; plus vieille que `DIGEST_MAX_AGE_DAYS`, elle n'y entre plus.
+DIGEST_MAX_AGE_DAYS = 7
 DIGEST_SENT_KEY = 'notifications:digest_sent:{day}'
+DIGEST_LOCK_KEY = 'notifications:digest_running'
 
 
 def digest_entries(user, now=None) -> list:
@@ -193,8 +196,8 @@ def digest_entries(user, now=None) -> list:
     from wama.common.models import Notification
     now = now or timezone.now()
     rows = Notification.objects.filter(
-        recipient=user, read_at__isnull=True, kind__in=list(FAMILY_OF_KIND),
-        created_at__gt=now - timedelta(hours=DIGEST_WINDOW_HOURS), created_at__lte=now,
+        recipient=user, read_at__isnull=True, emailed_at__isnull=True, kind__in=list(FAMILY_OF_KIND),
+        created_at__gt=now - timedelta(days=DIGEST_MAX_AGE_DAYS), created_at__lte=now,
     ).order_by('created_at')
     return [n for n in rows if email_mode(user, n.kind) == 'digest']
 
@@ -218,8 +221,10 @@ def digest_text(user, entries) -> str:
 
 
 def send_daily_digests(now=None, *, force=False) -> dict:
-    """Envoie le résumé du jour à chaque personne qui en a un — à l'heure réglée, une fois par jour
-    (la tâche passe toutes les heures, `common.send_notification_digests`) ; `force` : maintenant,
+    """Envoie le résumé du jour à chaque personne qui en a un — une fois par jour, au premier passage
+    À OU APRÈS l'heure réglée (la tâche passe toutes les heures, `common.send_notification_digests` :
+    une heure manquée — worker arrêté — se rattrape au passage suivant) ; le jour n'est marqué fait
+    qu'à la FIN du passage, et un verrou écarte un second passage simultané. `force` : maintenant,
     sans regarder l'heure ni le jour (commande, test). Rend `{'digests_sent', 'notifications'}`."""
     from django.contrib.auth import get_user_model
     from django.core.cache import cache
@@ -229,24 +234,32 @@ def send_daily_digests(now=None, *, force=False) -> dict:
     from wama.common.models import Notification
     now = now or timezone.now()
     done = {'digests_sent': 0, 'notifications': 0}
+    day_key = DIGEST_SENT_KEY.format(day=timezone.localtime(now).date().isoformat())
     if not force:
-        local = timezone.localtime(now)
-        if local.hour != int(general_rule(NOTIFY_DIGEST_HOUR)):
-            return done
-        if not cache.add(DIGEST_SENT_KEY.format(day=local.date().isoformat()), 1, 26 * 3600):
-            return done                                      # déjà envoyé aujourd'hui
+        if timezone.localtime(now).hour < int(general_rule(NOTIFY_DIGEST_HOUR)) or cache.get(day_key):
+            return done                                      # pas encore l'heure, ou déjà fait
+        if not cache.add(DIGEST_LOCK_KEY, 1, 3600):
+            return done                                      # un autre passage envoie
     from datetime import timedelta
-    recipients = set(Notification.objects.filter(
-        read_at__isnull=True, kind__in=list(FAMILY_OF_KIND),
-        created_at__gt=now - timedelta(hours=DIGEST_WINDOW_HOURS)).values_list('recipient_id', flat=True))
-    for user in get_user_model().objects.filter(pk__in=recipients, is_active=True).exclude(email=''):
-        entries = digest_entries(user, now)
-        if not entries:
-            continue
-        if notify_user(user, f"[WAMA] Résumé du jour — {len(entries)} notification(s)",
-                       digest_text(user, entries)):
-            done['digests_sent'] += 1
-            done['notifications'] += len(entries)
+    try:
+        recipients = set(Notification.objects.filter(
+            read_at__isnull=True, emailed_at__isnull=True, kind__in=list(FAMILY_OF_KIND),
+            created_at__gt=now - timedelta(days=DIGEST_MAX_AGE_DAYS)).values_list('recipient_id', flat=True))
+        for user in get_user_model().objects.filter(pk__in=recipients, is_active=True).exclude(email=''):
+            entries = digest_entries(user, now)
+            if not entries:
+                continue
+            if notify_user(user, f"[WAMA] Résumé du jour — {len(entries)} notification(s)",
+                           digest_text(user, entries)):
+                Notification.objects.filter(pk__in=[n.pk for n in entries]).update(
+                    emailed_at=timezone.now())
+                done['digests_sent'] += 1
+                done['notifications'] += len(entries)
+        if not force:
+            cache.set(day_key, 1, 26 * 3600)
+    finally:
+        if not force:
+            cache.delete(DIGEST_LOCK_KEY)
     return done
 
 

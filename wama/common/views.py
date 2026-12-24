@@ -2544,9 +2544,13 @@ def api_partage(request, surface: str, nature: str, pk: int):
         # `connected` (2026-12-22) : les entrées que le partage laisserait dans les dossiers connectés
         # du propriétaire — la modale propose alors de les copier dans WAMA.
         from wama.common.services.sharing import connected_inputs
+        # `copies` (2026-12-24) : les copies faites par d'autres que « Effacer partout (RGPD)… »
+        # emporterait, sa case cochée — la page les compte avant de demander.
+        from wama.common.services.share_removal import erasure_copies
         return JsonResponse({'ok': True, 'surface': surface, 'nature': nature, 'pk': pk,
                              'label': _label(cible), 'etat': etat(cible),
                              'connected': connected_inputs(cible, modele_element, nature),
+                             'copies': erasure_copies(request.user, cible, modele_element),
                              'portees': offered_scopes(request.user, declared),
                              'modes': offered_modes(declared)})
 
@@ -2601,9 +2605,11 @@ def api_partage(request, surface: str, nature: str, pk: int):
                                  'copying': copying})
         if request.POST.get('erase') == '1':
             # EFFACER PARTOUT (RGPD, 2026-12-24) : un administrateur le valide, sauf quand rien ne
-            # l'exige (`share_removal.request_erasure`).
+            # l'exige (`share_removal.request_erasure`). `copies=0` : garder les copies faites par
+            # d'autres (case décochée) ; absente, elles partent avec lui (cochée par défaut).
             from wama.common.services.share_removal import request_erasure
-            return JsonResponse({'ok': True, **request_erasure(request.user, cible, modele_element)})
+            return JsonResponse({'ok': True, **request_erasure(
+                request.user, cible, modele_element, copies=request.POST.get('copies') != '0')})
         if request.POST.get('remove_for_all') == '1':
             # RETIRER POUR TOUS (2026-12-23, marche M2) : une demande d'accord par partage.
             from wama.common.services.share_removal import request_removal
@@ -2931,8 +2937,9 @@ def access_request_page(request, pk: int):
 @login_required
 @require_POST
 def api_access_request_answer(request, pk: int):
-    """POST `accept` (1|0), `consent` — le PROPRIÉTAIRE répond. Accepter la propriété cède l'élément
-    (« Transférer à… ») ; un consentement manquant revient avec son texte à valider."""
+    """POST `accept` (1|0), `consent`, `reason` — le PROPRIÉTAIRE répond. Accepter la propriété cède
+    l'élément (« Transférer à… ») ; un consentement manquant revient avec son texte à valider ; le
+    refus d'un effacement RGPD exige son motif (`reason`)."""
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import AccessRequestRefused, answer_any
     from wama.common.services.card_transfer import TransferConsentRequired
@@ -2944,7 +2951,8 @@ def api_access_request_answer(request, pk: int):
         # La MARQUE de la ligne décide du geste (partage proposé, promotion, demande d'accès) :
         # `access_requests.answer_any`, le service que lisent aussi la supervision et l'assistant.
         report = answer_any(request.user, grant, request.POST.get('accept') in ('1', 'true'),
-                            consent=request.POST.get('consent') in ('1', 'true', 'on'))
+                            consent=request.POST.get('consent') in ('1', 'true', 'on'),
+                            reason=request.POST.get('reason') or '')
     except TransferConsentRequired as exc:
         return JsonResponse({'done': False, 'consent_required': True, 'statement': exc.statement})
     except (AccessRequestRefused, RefusDePartage) as exc:

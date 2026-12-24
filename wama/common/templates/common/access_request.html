@@ -49,7 +49,9 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       {% if erase %}{# L'EFFACEMENT RGPD (2026-12-24, `share_removal.request_erasure`) : un administrateur le valide. #}
       <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
       <dt>Ce qui est demandé</dt><dd>Effacer « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %} partout (RGPD)</dd>
-      <dt>Pourquoi</dt><dd>Son propriétaire exerce son droit à l'effacement : l'élément part de chez tous ceux qui l'ont reçu, du RAG, avec ses fichiers ; chacun en est prévenu. Seule reste la trace de ses partages (qui, quand), sans contenu. Un administrateur valide ; refuser le lui laisse. Sans décision sous {{ erasure_days }} jours, l'effacement se fait.</dd>
+      <dt>Pourquoi</dt><dd>Son propriétaire exerce son droit à l'effacement : l'élément part de chez tous ceux qui l'ont reçu, du RAG, avec ses fichiers ; chacun en est prévenu. Seule reste la trace de ses partages (qui, quand), sans contenu. Un administrateur valide ; refuser le lui laisse, en disant pourquoi. Sans décision sous {{ erasure_days }} jours, l'effacement se fait.</dd>
+      <dt>Copies faites par d'autres</dt><dd>{% if grant.with_copies %}Effacées avec lui — chacun de leurs titulaires est prévenu{% else %}Gardées par ceux qui les ont faites{% endif %}</dd>
+      {% if grant.reason %}<dt>Motif du refus</dt><dd data-request-reason-said>{{ grant.reason }}</dd>{% endif %}
       {% elif removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
       <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
       <dt>Partage concerné</dt><dd>{{ party }}</dd>
@@ -92,6 +94,12 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       <div class="alert alert-warning small mb-2 py-2" data-request-statement></div>
       <label class="form-check small"><input type="checkbox" class="form-check-input" data-request-consent-check> Je valide ce consentement</label>
     </div>
+    {% if erase %}{# Le refus d'un effacement se MOTIVE (RGPD art. 12.4) : son auteur reçoit ce texte. #}
+    <div class="mb-3">
+      <label class="form-label small" for="requestReason">Motif — obligatoire pour refuser ; son propriétaire le reçoit</label>
+      <textarea class="form-control form-control-sm bg-body text-body-emphasis border-secondary" id="requestReason" rows="2" data-request-reason></textarea>
+    </div>
+    {% endif %}
     <div class="d-flex gap-2">
       <button type="button" class="btn btn-sm btn-success" data-request-answer="1">
         <i class="fas fa-check me-1"></i>{% if promotion %}Valider{% else %}Accepter{% endif %}
@@ -123,6 +131,8 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       fd.append('accept', btn.dataset.requestAnswer);
       if (!consentBox.hidden && document.querySelector('[data-request-consent-check]').checked)
         fd.append('consent', '1');
+      const reason = document.querySelector('[data-request-reason]');
+      if (reason) fd.append('reason', reason.value.trim());
       fetch(url, { method: 'POST', headers: { 'X-CSRFToken': csrf }, body: fd })
         .then(function (r) { return r.json(); })
         .then(function (res) {

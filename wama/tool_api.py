@@ -8708,7 +8708,8 @@ def list_my_shares(user) -> dict:
 def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
                batch: bool = False, copy_connected: bool = False, consent: bool = False,
                remove_for_all: bool = False, confirm: bool = False, unshare: str = '',
-               until: str = '', cancel_request: str = '', erase: bool = False) -> dict:
+               until: str = '', cancel_request: str = '', erase: bool = False,
+               erase_copies: bool = True) -> dict:
     """
     SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
     scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
@@ -8730,8 +8731,10 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     `erase=true` is the owner's RIGHT TO ERASURE (GDPR, « Effacer partout (RGPD)… », 2026-12-24): the
     item goes from everyone who received it, from the RAG, with its files — nobody's consent is asked,
     each holder is told. An administrator validates it, unless the owner is one or nobody else ever
-    used the item (then it is erased at once). Only the dated trace of its shares stays. Say so, get
-    the user's agreement, then call with confirm=true.
+    used the item (then it is erased at once). Only the dated trace of its shares stays. The COPIES
+    others made from it (duplicating the received item, sending it to another app — `copies` in the
+    reading) go with it unless `erase_copies=false`; erasing them always needs an administrator. Say
+    so, ask whether to erase the copies too, get the user's agreement, then call with confirm=true.
 
     Taking a share BACK is asked too (« Retirer le partage », 2026-12-23): `unshare='all'` asks every
     share, `unshare='<username>'` one person, `unshare='grant:<id>'` one share line as list_my_shares
@@ -8759,13 +8762,14 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         remove_for_all: ask every share to consent to deleting the item (with confirm=true).
         confirm:        the user agreed to `remove_for_all` or `erase`.
         erase:          erase the item everywhere (GDPR right to erasure, with confirm=true).
+        erase_copies:   with `erase`, erase the copies others made from it too (default true).
         unshare:        take shares back: 'all', the username of ONE person it is shared with, or
                         'grant:<id>' for one share line.
         until:          end date of a share to `person`, 'YYYY-MM-DD' (none: no end).
         cancel_request: take back a waiting removal request: 'all', or 'grant:<id>'.
 
     Returns:
-        {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
+        {"app","id","batch","label","state","scopes","modes","connected","copies"} when only reading;
         {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
         {"app","id","batch","ok","erasure_requested","erased","message"} for `erase`;
         {"app","id","batch","ok","withdrawn","unshare_requested","parties","message"} for `unshare`
@@ -8785,7 +8789,8 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
             return _unconfirmed(f"Effacer {app}#{pk} partout (RGPD), chez ceux qui l'ont reçu compris",
                                 app=app, id=pk)
         failure, payload = _page_view(user, 'common:api_partage', 'Effacement (RGPD)',
-                                      args=[app, nature, pk], data={'erase': '1'})
+                                      args=[app, nature, pk],
+                                      data={'erase': '1', 'copies': '1' if _truthy(erase_copies) else '0'})
         if failure:
             return failure
         payload = payload or {}
@@ -8859,7 +8864,7 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         from wama.common.services.sharing import flat_scopes
         return {**head, 'label': payload.get('label'), 'state': payload.get('etat'),
                 'scopes': flat_scopes(payload.get('portees')), 'modes': payload.get('modes'),
-                'connected': payload.get('connected')}
+                'connected': payload.get('connected'), 'copies': payload.get('copies', 0)}
     data = {'person': person, 'mode': mode or 'read'} if person else {}
     if person and until:
         data['until'] = until

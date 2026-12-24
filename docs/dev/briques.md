@@ -4556,7 +4556,7 @@ Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du
   - `tier_rank(tier)`
   - `user_tier(user)`
   - `is_admin_tier(user)` — Le compte est-il ADMINISTRATEUR ? Le NIVEAU du profil, superutilisateur compris.
-  - `administrators() -> list` — Les comptes ACTIFS administrateurs, ceux qu'on prévient d'une demande à trancher.
+  - `administrators(like=None) -> list` — Les comptes ACTIFS administrateurs, ceux qu'on prévient d'une demande à trancher.
   - `unit_managers(unit) -> list` — Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
   - `set_managed_units(account, values) -> list` — Pose les unités dont `account` est RESPONSABLE (marche M3) : `values`, des codes qualifiés ou
   - `project_managers(project) -> list` — Les responsables ACTIFS d'un projet : son responsable (`Project.lead`) et ses membres de rôle

@@ -214,15 +214,17 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     return {'state': grant.state, **report}
 
 
-def answer_any(user, grant: ObjectGrant, accept: bool, consent: bool = False) -> dict:
+def answer_any(user, grant: ObjectGrant, accept: bool, consent: bool = False,
+               reason: str = '') -> dict:
     """RÉPONDRE à une ligne `ObjectGrant`, quelle que soit sa nature — la MARQUE décide : un partage
     PROPOSÉ se tranche par son destinataire (`answer_offer`), une PROMOTION par un administrateur
     (`answer_promotion`), une demande d'accès par le propriétaire (`answer`). Un service, lu par la
     page de la demande (`views.api_access_request_answer`), la supervision
     (`supervision_builtin.decide_grant`) et, par elle, l'assistant (`tool_api.decide_pending`) — ce
-    choix vivait dans la vue (2026-12-02). Lève les refus motivés de chaque geste."""
+    choix vivait dans la vue (2026-12-02). Lève les refus motivés de chaque geste. `reason` : le
+    motif de la réponse, qu'exige le refus d'un effacement RGPD (`share_removal._answer_erasure`)."""
     if getattr(grant, 'offered', False):
-        return answer_offer(user, grant, accept)
+        return answer_offer(user, grant, accept, reason=reason)
     if grant.level == ObjectGrant.LEVEL_SYSTEM:
         try:
             return answer_promotion(user, grant, accept)
@@ -293,7 +295,7 @@ def close_all(obj, by=None) -> int:
     return closed
 
 
-def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
+def answer_offer(user, grant: ObjectGrant, accept: bool, reason: str = '') -> dict:
     """Le DESTINATAIRE d'une proposition de partage l'accepte ou la refuse (2026-12-01, décision
     de Fabien : « une notification avec acceptation ») — le miroir de `answer`, où c'est le
     propriétaire qui répond à une demande. Accepter met la ligne EN VIGUEUR (`granted`) : l'élément
@@ -314,7 +316,7 @@ def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
         # (`unshare`, le même soir) : son destinataire, ou un administrateur en arbitrage, y consent ou
         # non (`share_removal.answer_removal`).
         from wama.common.services.share_removal import answer_removal
-        return answer_removal(user, grant, accept)
+        return answer_removal(user, grant, accept, reason=reason)
     with transaction.atomic():
         grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
         if not grant.offered or grant.state != ObjectGrant.STATE_OFFERED:

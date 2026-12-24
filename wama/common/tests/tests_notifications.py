@@ -342,10 +342,30 @@ class NotificationFamiliesTest(TestCase):
         cache.delete(DIGEST_SENT_KEY.format(day=local.date().isoformat()))
         self.assertEqual(0, send_daily_digests(local - timedelta(hours=1))['digests_sent'],
                          'not before the hour set')
-        self.assertEqual(1, send_daily_digests(local)['digests_sent'])
-        self.assertEqual(0, send_daily_digests(local + timedelta(minutes=30))['digests_sent'],
+        self.assertEqual(1, send_daily_digests(local + timedelta(hours=2))['digests_sent'],
+                         'an hour missed (worker stopped) is caught up at the next pass')
+        self.assertEqual(0, send_daily_digests(local + timedelta(hours=3))['digests_sent'],
                          'once a day')
         cache.delete(DIGEST_SENT_KEY.format(day=local.date().isoformat()))
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_SHARES=2)
+    def test_a_notification_is_in_one_digest_never_lost_never_twice(self):
+        """Relecture du 2026-12-24 : le jour était marqué AVANT l'envoi (un échec perdait le résumé)
+        et la fenêtre glissante de 24 h renvoyait ou perdait des notifications quand l'heure
+        changeait. Chaque notification est marquée APRÈS l'envoi réussi (`emailed_at`)."""
+        from unittest import mock
+
+        from wama.common.services.sharing import _tell_person
+        from wama.common.utils.notifications import send_daily_digests
+        _tell_person(self.bob, 'share_received', 'Premier partage', 'Corps', '', self.job)
+        with mock.patch('wama.common.utils.notifications.notify_user', return_value=False):
+            self.assertEqual(0, send_daily_digests(force=True)['digests_sent'], 'the send fails')
+        self.assertEqual(1, send_daily_digests(force=True)['notifications'], 'kept for the next one')
+        self.assertEqual(0, send_daily_digests(force=True)['digests_sent'], 'never twice')
+        _tell_person(self.bob, 'share_received', 'Second partage', 'Corps', '', self.job)
+        self.assertEqual({'digests_sent': 1, 'notifications': 1}, send_daily_digests(force=True))
+        self.assertNotIn('Premier partage', self._digest_mails()[-1].body)
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                        WAMA_NOTIFY_EMAIL_SHARES=1, WAMA_NOTIFY_EMAIL_JOBS=1)

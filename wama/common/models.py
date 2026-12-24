@@ -637,6 +637,10 @@ class Notification(models.Model):
                                  db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     read_at = models.DateTimeField(null=True, blank=True)
+    #: Partie dans un RÉSUMÉ DU JOUR (2026-12-24, `utils/notifications.send_daily_digests`) : marquée
+    #: APRÈS l'envoi réussi — un envoi en échec la garde pour le suivant, et un changement d'heure du
+    #: résumé ne la renvoie pas. Vide pour le code en service avant sa relance (colonne nullable).
+    emailed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at']
@@ -977,6 +981,14 @@ class ObjectGrant(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     answered_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
+    #: Le MOTIF de la réponse (2026-12-24) — le mot d'`accounts.AccessGrant.reason`. Un administrateur
+    #: qui REFUSE un effacement RGPD le donne, et son auteur le reçoit (art. 12.4 : un refus se motive).
+    #: `db_default` : le code en service avant sa relance insère sans cette colonne.
+    reason = models.TextField(blank=True, default='', db_default='')
+    #: Un effacement RGPD (`LEVEL_ERASE`) qui emporte aussi les COPIES faites par d'autres à partir de
+    #: l'élément (2026-12-24, décision de Fabien : une case au geste, cochée par défaut) — gardé sur la
+    #: demande jusqu'à la décision (`share_removal.erase`).
+    with_copies = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ['-created_at']

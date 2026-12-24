@@ -161,7 +161,10 @@ def _removal_arbitration_actions(notification, user) -> list:
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
     if grant.level == ObjectGrant.LEVEL_ERASE:
-        accept, keep = ('Effacer', 'Effacement validé'), ('Refuser', 'Effacement refusé')
+        # Un refus d'effacement se MOTIVE (RGPD art. 12.4, `share_removal._answer_erasure`) : il se
+        # donne sur la page de la demande, où le motif s'écrit — « Ouvrir » y mène.
+        return [{'label': 'Effacer', 'icon': 'fa-check', 'tone': 'success',
+                 'post': url, 'data': {'accept': '1'}, 'done': 'Effacement validé'}]
     else:
         accept, keep = ('Retirer', 'Retrait accordé'), ('Laisser', 'Retrait refusé')
     return [

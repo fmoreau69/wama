@@ -796,29 +796,44 @@ def check_erase_shared():
 
     Le geste RÉEL, à deux comptes de test déclarés : le propriétaire clique « Effacer partout
     (RGPD)… » sur la page « Partages » et confirme. Une card que celui qui l'a reçue n'a jamais
-    utilisée est effacée AUSSITÔT ; une card qu'il a utilisée attend la validation d'un
-    administrateur — rien n'est effacé avant —, puis le second compte, le niveau administrateur
-    prêté le temps du geste, ouvre la demande et clique « Accepter » : elle est effacée partout."""
+    utilisée est effacée AUSSITÔT ; une card qu'il a utilisée — et DUPLIQUÉE : la modale propose la
+    case des copies, cochée — attend la validation d'un administrateur, rien n'est effacé avant ; le
+    second compte, le niveau administrateur prêté le temps du geste, ouvre la demande et clique
+    « Accepter » : elle est effacée partout, sa copie avec elle. Une troisième, REFUSÉE : sans motif
+    le refus ne passe pas ; motivé, la card revient et son propriétaire reçoit le motif (RGPD art.
+    12.4). Aucune personne réelle n'est prévenue : les arbitres d'un compte de test sont des comptes
+    de test (`administrators(like=…)`, 2026-12-24)."""
+    from django.core.files.base import ContentFile
     from playwright.sync_api import sync_playwright
-    from wama.accounts.permissions import set_account_tier, user_tier
-    from wama.common.models import ObjectGrant
+    from wama.accounts.permissions import account_kind, set_account_tier, user_tier
+    from wama.common.models import Notification, ObjectGrant
     from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user, get_test_user
     from wama.common.services.sharing import share_with_person
+    from wama.common.utils.queue_duplication import duplicate_instance
     from wama.converter.models import ConversionBatch, ConversionJob
 
-    from .ui_smoke import _in_plain_thread, accept_dialogs, open_session
+    from .ui_smoke import _in_plain_thread, accept_dialogs, open_session, set_delete_files
 
     owner, admin = get_test_user(), get_test_dev_user()
     if owner is None or admin is None or owner.pk == admin.pk:
         raise SkipScenario('il faut deux comptes de test distincts')
     cards = []
-    for name in ('wama_probe_erase_now.png', 'wama_probe_erase_validated.png'):
+    for name in ('wama_probe_erase_now.png', 'wama_probe_erase_validated.png',
+                 'wama_probe_erase_refused.png'):
         lot = ConversionBatch.objects.create(user=owner, total=1)
         job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
         share_with_person(owner, job, ConversionJob, admin, 'read', surface='converter')
         cards.append(job)
-    mark_used(admin, cards[1])                 # la seconde a servi : un administrateur valide
+    # La seconde a servi, et celui qui l'a reçue l'a DUPLIQUÉE (son fichier recopié chez lui, avec sa
+    # provenance) : un administrateur valide, et la case des copies est proposée.
+    cards[1].input_file.save(cards[1].input_filename, ContentFile(b'wama probe'), save=True)
+    mark_used(admin, cards[1])
+    copies = [duplicate_instance(cards[1], reset_fields={'status': 'PENDING'}, for_user=admin)]
+    mark_used(admin, cards[2])
     previous_tier = user_tier(admin)
+    # Le niveau administrateur est prêté AVANT le geste : les arbitres d'un compte de test sont des
+    # comptes de test, la demande le prévient lui.
+    set_account_tier(admin, 'admin')
     sessions = [open_session(owner), open_session(admin)]
     verdicts, rows = [], []
 
@@ -841,15 +856,19 @@ def check_erase_shared():
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 accept_dialogs(page, delete_files=False)
                 page.goto(BASE_URL + '/common/shares/', wait_until='domcontentloaded')
-                for card, said in zip(cards, ('Effacé partout', "Demande d'effacement")):
+                for card, said in zip(cards, ('Effacé partout', "Demande d'effacement",
+                                              "Demande d'effacement")):
                     button = (f'[data-erase][data-surface="converter"]'
                               f':is([data-nature="lot"][data-pk="{card.batch_id}"],'
                               f'[data-nature="element"][data-pk="{card.pk}"])')
+                    # La case des copies, COCHÉE : la seule card copiée est la seconde.
+                    set_delete_files(page, True)
                     page.wait_for_selector(button, state='attached', timeout=30000)
                     page.locator(button).first.click(timeout=15000)
                     page.wait_for_selector(button, state='detached', timeout=30000)
                     toast = page.locator('.wama-toast').all_inner_texts()
                     verdicts.append((any(said in t for t in toast), f'la page dit « {said} » ({toast[:1]})'))
+                    page.locator('.wama-toast').evaluate_all('(ts) => ts.forEach((t) => t.remove())')
                 verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
                 verdicts.append((not _in_plain_thread(exists, cards[0]),
                                  'jamais utilisée par qui l’a reçue : effacée aussitôt'))
@@ -857,8 +876,18 @@ def check_erase_shared():
                 verdicts.append((row is not None and row.state == ObjectGrant.STATE_REQUESTED
                                  and _in_plain_thread(exists, cards[1]),
                                  'utilisée : la demande attend un administrateur, rien n’est effacé'))
+                verdicts.append((row is not None and row.with_copies,
+                                 'la case des copies, cochée, est gardée sur la demande'))
+                refused = _in_plain_thread(request_of, cards[2])
+
+                def persons_told():
+                    return [n.recipient.username for n in Notification.objects.filter(
+                        kind__startswith='erasure_', object_type='ConversionBatch',
+                        object_id__in=[str(c.batch_id) for c in cards]).select_related('recipient')
+                        if account_kind(n.recipient) == 'person']
+                told = _in_plain_thread(persons_told)
+                verdicts.append((not told, f'aucune personne réelle prévenue ({told[:3]})'))
                 if row is not None:
-                    _in_plain_thread(set_account_tier, admin, 'admin')
                     admin_ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
                     admin_ctx.add_cookies(_cookie(sessions[1].session_key))
                     admin_page = admin_ctx.new_page()
@@ -869,16 +898,45 @@ def check_erase_shared():
                     verdicts.append(('RGPD' in shown, 'la page de la demande dit l’effacement'))
                     with admin_page.expect_navigation(timeout=15000):
                         admin_page.click('[data-request-answer="1"]')
+                    if refused is not None:
+                        # REFUSER : sans motif, le refus ne passe pas ; motivé, il passe.
+                        admin_page.goto(BASE_URL + f'/common/requests/{refused.pk}/',
+                                        wait_until='domcontentloaded')
+                        admin_page.click('[data-request-answer="0"]')
+                        admin_page.wait_for_function(
+                            "document.querySelector('[data-request-message]').textContent.length > 0",
+                            timeout=15000)
+                        said = admin_page.locator('[data-request-message]').inner_text()
+                        verdicts.append(('motif' in said, f'un refus sans motif ne passe pas ({said[:60]})'))
+                        admin_page.fill('[data-request-reason]', 'Pièce d’une enquête en cours')
+                        with admin_page.expect_navigation(timeout=15000):
+                            admin_page.click('[data-request-answer="0"]')
+                        shown = admin_page.locator('[data-request-reason-said]').inner_text()
+                        verdicts.append(('enquête' in shown, 'la page de la demande garde le motif'))
                     verdicts.append((not errors, f'erreurs JS (administrateur) : {errors[:1]}'))
             finally:
                 browser.close()
         verdicts.append((not _in_plain_thread(exists, cards[1]),
                          'validée par un administrateur : effacée partout'))
+        verdicts.append((not _in_plain_thread(lambda: ConversionJob.objects.filter(
+                             pk=copies[0].pk).exists()), 'sa copie, faite par qui l’a reçue, avec elle'))
+        verdicts.append((_in_plain_thread(exists, cards[2]) and _in_plain_thread(
+                             lambda: Notification.objects.filter(
+                                 recipient=owner, kind='erasure_refused',
+                                 body__contains='enquête').exists()),
+                         'refusée : elle revient, son propriétaire reçoit le motif'))
     finally:
         def cleanup():
             from django.db.models import Q
             from wama.common.models import Notification
             set_account_tier(admin, previous_tier)
+            # Les fichiers des témoins qui restent (un geste interrompu) : la card de test et sa copie.
+            for job in ConversionJob.objects.filter(pk__in=[c.pk for c in cards + copies]):
+                if job.input_file:
+                    job.input_file.delete(save=False)
+                if job.pk in [c.pk for c in copies]:
+                    Notification.objects.filter(object_type='ConversionJob', object_id=str(job.pk)).delete()
+                    job.delete()
             for card in cards:
                 drop_usage(admin, card)
                 for name, pk in (('ConversionJob', card.pk), ('ConversionBatch', card.batch_id)):

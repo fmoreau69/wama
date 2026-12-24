@@ -226,6 +226,42 @@ def used_by_others(objects, owner) -> bool:
                for q in (runs, gestures))
 
 
+def copies_by_others(objects, owner) -> list:
+    """Les COPIES que d'AUTRES ont faites à partir de `objects` (une entrée et ses éléments) — et les
+    copies de ces copies : « Dupliquer » une card reçue, « Envoyer vers » une autre app. Retrouvées
+    par la PROVENANCE de leurs fichiers (`InputProvenance`, `kind='app'` : la copie garde l'adresse du
+    fichier d'origine, `queue_duplication._copy_files_to`, `media_paths.copy_into_app_input`), seul
+    lien que WAMA écrit entre une copie et sa source : une copie sans fichier ne se retrouve pas.
+    Une copie appartient à un autre que celui dont elle copie (son propre « Envoyer vers » reste à
+    lui). Décision de Fabien du 2026-12-24 : l'effacement RGPD propose de les emporter."""
+    from django.apps import apps
+    from wama.common.models import InputProvenance, owner_id_of
+    from wama.common.utils.file_references import card_files
+    seen = {(o._meta.label, o.pk) for o in objects}
+    found = []
+    frontier = [({rel for o in objects for _field, rel in card_files(o)}, owner.pk)]
+    while frontier:
+        paths, source_owner = frontier.pop()
+        if not paths:
+            continue
+        for row in (InputProvenance.objects.filter(kind='app', ref__in=sorted(paths))
+                    .exclude(user_id=source_owner).order_by('pk')):
+            try:
+                model = apps.get_model(row.app, row.object_type)
+            except LookupError:
+                continue
+            if (model._meta.label, row.object_id) in seen:
+                continue
+            seen.add((model._meta.label, row.object_id))
+            copy = model._default_manager.filter(pk=row.object_id).first()
+            holder = owner_id_of(copy) if copy is not None else None
+            if holder is None or holder == source_owner:
+                continue
+            found.append(copy)
+            frontier.append(({rel for _field, rel in card_files(copy)}, holder))
+    return found
+
+
 def _level_answerer(managers: bool) -> str:
     return ("ses responsables répondent" if managers else
             "un administrateur répond — le premier qui répond tranche pour tous (le niveau n'a pas "
@@ -326,7 +362,7 @@ def _tell_arbiters(grant, obj, why: str, *, reminder: bool = False) -> int:
     waiting = set(Notification.objects.filter(
         kind=kind, read_at__isnull=True,
         object_type=type(obj).__name__, object_id=str(obj.pk)).values_list('recipient_id', flat=True))
-    for admin in administrators():
+    for admin in administrators(like=grant.granted_by):
         if may_arbitrate(admin, grant) and admin.pk not in waiting:
             _tell_person(admin, kind, ("Rappel : " if reminder else "") + title, body,
                          request_page_url(grant), obj)
@@ -784,7 +820,7 @@ def element_url(obj) -> str:
         return ''
 
 
-def answer_removal(user, grant, accept: bool) -> dict:
+def answer_removal(user, grant, accept: bool, reason: str = '') -> dict:
     """Répondre à une demande de retrait (`access_requests.answer_offer` l'y renvoie) : son
     DESTINATAIRE tant qu'elle est proposée, un ADMINISTRATEUR une fois en arbitrage. Accepter retire
     le partage qu'elle vise ; une personne qui refuse passe à l'arbitrage, un niveau qui refuse le
@@ -794,7 +830,7 @@ def answer_removal(user, grant, accept: bool) -> dict:
     from wama.common.services.access_requests import (AccessRequestRefused, close_request, target,
                                                       withdraw_offers)
     if grant.level == ObjectGrant.LEVEL_ERASE:
-        return _answer_erasure(user, grant, accept)
+        return _answer_erasure(user, grant, accept, reason)
     with transaction.atomic():
         grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
         if grant.state == ObjectGrant.STATE_OFFERED:
@@ -1049,8 +1085,19 @@ def _expire_erasure(grant, obj) -> bool:
             return False
         close_request(grant, grant.granted_by, ObjectGrant.STATE_GRANTED)
         _close_admin_notices(obj, (ERASURE_KIND, ERASURE_REMINDER_KIND))
-        erase(grant.granted_by, obj, _element_model(grant), expired=True)
+        erase(grant.granted_by, obj, _element_model(grant), expired=True,
+              copies=getattr(grant, 'with_copies', False))
     return True
+
+
+def erasure_copies(user, entry, element_model) -> int:
+    """Combien de copies faites par d'autres l'effacement de `entry` emporterait, sa case cochée
+    (`copies_by_others`) — ce que la page « Partages » et l'outil de l'assistant disent AVANT le geste.
+    0 pour qui n'en est pas le propriétaire, et pour un élément qui n'est ni une card ni un lot."""
+    from wama.common.models import owner_id_of
+    if element_model is None or owner_id_of(entry) != getattr(user, 'pk', None):
+        return 0
+    return len(copies_by_others(_objects(entry, element_model), user))
 
 
 def erasure_pending(obj) -> bool:
@@ -1059,13 +1106,16 @@ def erasure_pending(obj) -> bool:
     return _open(_lines(obj, ObjectGrant.LEVEL_ERASE)).exists()
 
 
-def request_erasure(user, entry, element_model) -> dict:
+def request_erasure(user, entry, element_model, copies: bool = True) -> dict:
     """Le propriétaire de `entry` (une card, ou un lot de `element_model`) en demande l'EFFACEMENT
     RGPD (art. 17) — partout, sans l'accord de ceux qui l'ont reçu (décision de Fabien du
     2026-12-24). Aussitôt quand il est administrateur, quand l'élément n'est plus partagé, ou quand
     personne d'autre ne s'en est servi (`used_by_others`) ; sinon UNE demande, qu'un administrateur
-    valide (`answer_removal`) — l'élément quitte sa file en attendant. Rend `{'erasure_requested',
-    'erased', 'message'}` ; lève `RefusDePartage` en disant pourquoi rien n'est demandé."""
+    valide (`answer_removal`) — l'élément quitte sa file en attendant. `copies` : emporter aussi les
+    copies faites par d'autres (`copies_by_others`, case cochée par défaut, décision de Fabien du
+    2026-12-24) — une copie compte comme un usage par autrui : un administrateur valide. Rend
+    `{'erasure_requested', 'erased', 'copies', 'message'}` ; lève `RefusDePartage` en disant pourquoi
+    rien n'est demandé."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.card_transfer import _shared_now
@@ -1084,8 +1134,9 @@ def request_erasure(user, entry, element_model) -> dict:
     if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
         raise RefusDePartage("traitement en cours : arrêtez-le d'abord")
     admin, shared = is_admin_tier(user), _shared_now(objects)
-    if admin or not shared or not used_by_others(objects, user):
-        report = erase(user, entry, element_model)
+    found = len(copies_by_others(objects, user)) if copies else 0
+    if admin or not (found or (shared and used_by_others(objects, user))):
+        report = erase(user, entry, element_model, copies=bool(found))
         why = ("vous êtes administrateur" if admin else "il n'est plus partagé" if not shared
                else "personne d'autre ne s'en était servi")
         return {'erasure_requested': True, 'erased': True, **report,
@@ -1095,25 +1146,27 @@ def request_erasure(user, entry, element_model) -> dict:
             object_type=entry._meta.label, object_id=entry.pk,
             surface=PreviewRegistry.key_of(element_model), beneficiary=None,
             level=ObjectGrant.LEVEL_ERASE, offered=True, state=ObjectGrant.STATE_REQUESTED,
-            answered_at=timezone.now(), granted_by=user)
+            answered_at=timezone.now(), granted_by=user, with_copies=bool(copies))
     told = _tell_arbiters(grant, entry, '')
     logger.info('[erasure] %s#%s : %s demande l\'effacement (RGPD), %d administrateur(s) prévenu(s)',
                 entry._meta.label, entry.pk, user.username, told)
     days = _days(_arbitration_key(grant))
+    with_them = f" avec les {found} copie(s) faites par d'autres" if found else ''
     # Sans administrateur pour la valider, la demande reste posée : son échéance l'exécute — le droit
     # de la personne ne dépend pas de l'existence d'un tiers.
-    return {'erasure_requested': True, 'erased': False,
+    return {'erasure_requested': True, 'erased': False, 'copies': found,
             'message': ((f"Demande d'effacement envoyée aux administrateurs : il quitte votre file, et "
-                         f"sera effacé partout dès qu'un administrateur l'aura validé (au plus tard "
-                         f"sous {days} jours).") if told else
+                         f"sera effacé partout{with_them} dès qu'un administrateur l'aura validé (au "
+                         f"plus tard sous {days} jours).") if told else
                         (f"Aucun administrateur ne peut valider cette demande : il quitte votre file, "
-                         f"et sera effacé partout sous {days} jours."))}
+                         f"et sera effacé partout{with_them} sous {days} jours."))}
 
 
-def _answer_erasure(user, grant, accept: bool) -> dict:
+def _answer_erasure(user, grant, accept: bool, reason: str = '') -> dict:
     """Un ADMINISTRATEUR valide (ou refuse) un effacement RGPD : le premier qui répond décide.
-    Validé, l'élément est effacé (`erase`) ; refusé, il revient dans la file de son propriétaire,
-    prévenu de qui l'a refusé."""
+    Validé, l'élément est effacé (`erase`, ses copies avec lui si la demande le dit) ; refusé, il
+    revient dans la file de son propriétaire, prévenu de qui l'a refusé et POURQUOI : un refus exige
+    son motif (`reason`, RGPD art. 12.4 — gardé sur la demande, `ObjectGrant.reason`)."""
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import (AccessRequestRefused, _label, close_request,
                                                       target)
@@ -1129,30 +1182,45 @@ def _answer_erasure(user, grant, accept: bool) -> dict:
         obj, owner = target(grant), grant.granted_by
         if obj is None or _stale(grant, obj):
             raise AccessRequestRefused("l'élément n'est plus à effacer")
+        reason = (reason or '').strip()
+        if not accept and not reason:
+            raise AccessRequestRefused("donnez le motif du refus : son auteur le reçoit (un refus "
+                                       "d'effacement se motive, RGPD art. 12.4)")
         close_request(grant, owner, ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
+        if not accept:
+            grant.reason = reason
+            grant.save(update_fields=['reason'])
         _close_admin_notices(obj, (ERASURE_KIND, ERASURE_REMINDER_KIND))
         # Validé, l'effacement se fait dans la même transaction : un échec laisse la demande ouverte,
         # jamais « accordée » sur un élément encore là.
-        report = erase(owner, obj, _element_model(grant), by=user) if accept else None
+        report = (erase(owner, obj, _element_model(grant), by=user,
+                        copies=getattr(grant, 'with_copies', False)) if accept else None)
     logger.info('[erasure] %s#%s : %s %s l\'effacement', obj._meta.label, obj.pk, user.username,
                 'valide' if accept else 'refuse')
     if accept:
         return {'state': grant.state, **report}
     notify_in_app([owner], ERASURE_REFUSED_KIND,
                   f"{_who(user)}, administrateur, a refusé l'effacement de « {_label(obj)} »",
-                  body=f"{_family_label(obj)} : il est de nouveau dans votre file.",
+                  body=f"{_family_label(obj)} : il est de nouveau dans votre file. Motif : {reason}",
                   url=element_url(obj), app=obj._meta.app_label, item=obj)
     return {'state': grant.state, 'erased': False}
 
 
-def erase(owner, entry, element_model, *, by=None, expired=False) -> dict:
+def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
+          origin: str = '') -> dict:
     """EFFACER `entry` partout (2026-12-24) : les demandes qui l'attendaient se closent ; chacun de
     ceux qui l'avaient le perd et en est prévenu ; les documents du RAG tirés de lui partent chez
     tout le monde (`memory.index.erase_items_from_rag`) ; l'entrée part par le geste de retrait de
     sa file (`batch_views.discard_entry` : versions, traces, partages clos) et les fichiers qu'elle
     POSSÉDAIT sont supprimés (`released_files.delete_released`), pas seulement libérés. `by` :
-    l'administrateur qui l'a validé ; `expired` : faute de décision dans le délai. Rend
-    `{'erased', 'persons', 'rag_documents', 'files'}`."""
+    l'administrateur qui l'a validé ; `expired` : faute de décision dans le délai.
+
+    Ce qui nommait l'élément part aussi (2026-12-24) : les fichiers versés au RAG POUR EUX-MÊMES
+    (`erase_items_from_rag(paths=…)`) et les notifications qui le désignaient, chez tout le monde
+    (`_forget_notifications`) — seuls restent les avis de cet effacement. `copies` : les copies faites
+    par d'autres (`copies_by_others`) sont effacées ensuite, chacune par ce même geste, au nom de
+    l'élément d'origine (`origin`) ; une copie qui résiste se dit au journal. Rend
+    `{'erased', 'persons', 'rag_documents', 'files', 'copies'}`."""
     from wama.common.memory.index import erase_items_from_rag
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import _label, withdraw_offers
@@ -1172,12 +1240,14 @@ def erase(owner, entry, element_model, *, by=None, expired=False) -> dict:
         if type(entry) is not batch_model_for(element_model):
             leave_batch(entry)                # une card d'un lot de plusieurs : elle seule part
         objects = _objects(entry, element_model)
+        others = copies_by_others(objects, owner) if copies else []
         persons = _persons_in_force(objects, exclude=owner)
         for person in persons:
             _withdraw_person(objects, person, owner)
         _withdraw_scope(objects, owner)
         files = freed_by(objects)
-        rag = erase_items_from_rag(objects)
+        rag = erase_items_from_rag(objects, paths=files)
+        _forget_notifications(objects)
         discard_entry(entry, element_model)
     # Les fichiers en DERNIER, la base déjà effacée : un fichier qui résiste se dit au journal, il ne
     # fait pas revenir un élément à moitié effacé (`delete_released` revérifie qu'aucune card ne
@@ -1188,17 +1258,66 @@ def erase(owner, entry, element_model, *, by=None, expired=False) -> dict:
         logger.exception('[erasure] %s#%s : fichiers non supprimés (%s)', entry._meta.label, entry.pk,
                          ', '.join(map(str, files)))
         deleted = []
+    erased_copies = _erase_copies(others, label)
+    asker = (f"l'auteur de « {origin} », dont c'était une copie" if origin else "son propriétaire")
     if persons:
         notify_in_app(persons, 'access_revoked', f"« {label} » a été effacé",
-                      body=(f"{family} : son propriétaire en a demandé l'effacement (RGPD). Il "
-                            "n'existe plus dans WAMA."), url='', app=app)
+                      body=(f"{family} : {asker} en a demandé l'effacement (RGPD). Il n'existe plus "
+                            "dans WAMA."), url='', app=app)
+    if origin:
+        # Une COPIE effacée avec son origine : son titulaire n'a rien demandé, il en est prévenu.
+        notify_in_app([owner], 'access_revoked', f"Votre copie de « {origin} » a été effacée",
+                      body=(f"{family} : « {label} » était une copie de « {origin} », dont l'auteur a "
+                            "demandé l'effacement (RGPD), copies comprises. Elle n'existe plus dans "
+                            "WAMA."), url='', app=app)
+        return {'erased': True, 'persons': len(persons), 'rag_documents': rag,
+                'files': len(deleted), 'copies': 0}
     how = (f"validé par {_who(by)}, administrateur" if by is not None
            else "faute de décision d'un administrateur dans le délai" if expired else "")
     notify_in_app([owner], ERASURE_DONE_KIND, f"« {label} » est effacé partout",
                   body=(f"{family} : effacé" + (f" ({how})" if how else '') + f" — chez "
-                        f"{len(persons)} personne(s) qui l'avaient reçu, {rag} document(s) du RAG, "
-                        f"{len(deleted)} fichier(s). Seule reste la trace de ses partages (qui, "
-                        "quand), sans contenu."), url='', app=app)
-    logger.info('[erasure] %s#%s effacé (%s) : %d personne(s), %d document(s) RAG, %d fichier(s)',
-                entry._meta.label, entry.pk, how or 'aussitôt', len(persons), rag, len(deleted))
-    return {'erased': True, 'persons': len(persons), 'rag_documents': rag, 'files': len(deleted)}
+                        f"{len(persons)} personne(s) qui l'avaient reçu, {erased_copies} copie(s) "
+                        f"faite(s) par d'autres, {rag} document(s) du RAG, {len(deleted)} fichier(s). "
+                        "Seule reste la trace de ses partages (qui, quand), sans contenu."),
+                  url='', app=app)
+    logger.info('[erasure] %s#%s effacé (%s) : %d personne(s), %d copie(s), %d document(s) RAG, '
+                '%d fichier(s)', entry._meta.label, entry.pk, how or 'aussitôt', len(persons),
+                erased_copies, rag, len(deleted))
+    return {'erased': True, 'persons': len(persons), 'rag_documents': rag, 'files': len(deleted),
+            'copies': erased_copies}
+
+
+def _erase_copies(copies, origin: str) -> int:
+    """Efface chacune des `copies` d'un élément effacé (`copies_by_others`) par le geste d'effacement,
+    au nom de son titulaire, chacune dans sa transaction : une copie qui résiste se dit au journal et
+    n'arrête pas les autres. Rend combien sont parties."""
+    from django.contrib.auth import get_user_model
+    from wama.common.models import owner_id_of
+    done = 0
+    for copy in copies:
+        holder = get_user_model().objects.filter(pk=owner_id_of(copy)).first()
+        if holder is None:
+            continue
+        try:
+            with transaction.atomic():
+                erase(holder, copy, type(copy), origin=origin)
+            done += 1
+        except Exception:
+            logger.exception('[erasure] copie %s#%s de « %s » non effacée', copy._meta.label, copy.pk,
+                             origin)
+    return done
+
+
+def _forget_notifications(objects) -> int:
+    """Efface les notifications qui DÉSIGNENT `objects` (son app, son type, son numéro), chez tout le
+    monde : leur titre nomme un élément effacé, le résumé du lendemain les citerait encore et leur
+    lien mène à une page vide (relecture du 2026-12-24). Les avis de l'effacement, écrits après, ne
+    désignent plus l'élément. Rend combien."""
+    from django.db.models import Q
+    from wama.common.models import Notification
+    from wama.common.utils.app_modes import surface_app
+    designated = Q(pk__in=[])
+    for o in objects:
+        designated |= Q(app=surface_app(o._meta.app_label), object_type=type(o).__name__,
+                        object_id=str(o.pk))
+    return Notification.objects.filter(designated).delete()[0]

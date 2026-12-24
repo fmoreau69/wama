@@ -643,13 +643,18 @@ def remove_from_rag(user, source_id):
     return n
 
 
-def erase_items_from_rag(instances) -> int:
+def erase_items_from_rag(instances, paths=()) -> int:
     """L'EFFACEMENT RGPD d'un élément (2026-12-24, décision de Fabien : « le propriétaire efface
     partout ») : les documents du RAG tirés de `instances` — leur référence `<clé>:<pk>`, celle que
     pose `add_item_to_rag`, sous chaque clé qui déclare leur modèle (`DetailRegistry`) —, CHEZ TOUT
     LE MONDE, pas seulement chez le propriétaire (un administrateur indexe aussi l'élément d'un
     autre). Chacun se retire par le geste de son auteur (`remove_from_rag` : fragments, ancre, et
-    les partages qui le visaient). Rend le nombre de documents."""
+    les partages qui le visaient). Rend le nombre de documents.
+
+    `paths` : les fichiers que l'effacement supprime (relatifs à `MEDIA_ROOT`) — un fichier versé au
+    RAG POUR LUI-MÊME (`add_file_to_rag`, `file:<uid>:<empreinte>`, son chemin en `source_ref`) part
+    aussi : un fragment garde le texte mot pour mot (`Embedded.content`), le rappel le rendrait
+    encore, citant un fichier effacé (décision de Fabien du 2026-12-24 : « effacer aussi »)."""
     from django.contrib.auth import get_user_model
 
     from ..models import RagChunk, RagDocument
@@ -657,6 +662,14 @@ def erase_items_from_rag(instances) -> int:
 
     keys = [(name, DetailRegistry.get(name)['model']) for name in DetailRegistry.registered_apps()]
     sources = [f'{name}:{o.pk}' for o in instances for name, model in keys if model is type(o)]
+    refs = sorted({str(path) for path in paths if path})
+    if refs:
+        # La référence d'un fichier vit sur son ancre ET sur ses fragments (`add_to_rag`) : un fragment
+        # sans ancre (document d'avant l'ancre) se retrouve aussi.
+        sources += sorted(set(RagDocument.objects.filter(source_id__startswith='file:', source_ref__in=refs)
+                              .values_list('source_id', flat=True))
+                          | set(RagChunk.objects.filter(source_id__startswith='file:', source_ref__in=refs)
+                                .values_list('source_id', flat=True)))
     if not sources:
         return 0
     pairs = (set(RagDocument.objects.filter(source_id__in=sources).values_list('user_id', 'source_id'))

@@ -243,18 +243,30 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
     });
   });
   // EFFACER PARTOUT (RGPD, 2026-12-24, `share_removal.request_erasure`) : sans l'accord de ceux qui
-  // l'ont reçu ; un administrateur le valide, sauf quand personne d'autre ne s'en est servi.
+  // l'ont reçu ; un administrateur le valide, sauf quand personne d'autre ne s'en est servi. Les COPIES
+  // faites par d'autres (même jour, décision de Fabien) : comptées d'abord (la lecture de la route,
+  // `copies`), proposées par une case COCHÉE — décochée, elles restent à ceux qui les ont faites.
   gesture('[data-erase]', function (b) {
-    WamaApp.ask({ text: "Effacer cet élément PARTOUT (droit à l'effacement, RGPD) ? Il disparaît de chez "
-                  + "tous ceux qui l'ont reçu, du RAG, avec ses fichiers — chacun en est prévenu. Un "
-                  + "administrateur valide la demande, sauf si personne d'autre ne s'en est servi.",
-                  okLabel: "Demander l'effacement" }).then(function (answer) {
-      if (!answer.ok) return;
-      post(shareUrl(b), { erase: '1' }).then(function (res) {
-        if (res && res.ok) { b.closest('.wama-cat-card').remove(); say(res.message, 'success'); }
-        else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+    fetch(shareUrl(b), { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (read) {
+        const copies = (read && read.copies) || 0;
+        return WamaApp.ask({ text: "Effacer cet élément PARTOUT (droit à l'effacement, RGPD) ? Il disparaît de chez "
+                      + "tous ceux qui l'ont reçu, du RAG, avec ses fichiers — chacun en est prévenu. Un "
+                      + "administrateur valide la demande, sauf si personne d'autre ne s'en est servi.",
+                      okLabel: "Demander l'effacement",
+                      option: copies ? { label: 'Effacer aussi les ' + copies + " copie(s) faite(s) par d'autres "
+                                         + "à partir de lui (un administrateur valide alors)", checked: true } : null })
+          .then(function (answer) { return { answer: answer, copies: copies }; });
+      })
+      .then(function (asked) {
+        if (!asked.answer.ok) return;
+        post(shareUrl(b), { erase: '1', copies: asked.copies && !asked.answer.option ? '0' : '1' })
+          .then(function (res) {
+            if (res && res.ok) { b.closest('.wama-cat-card').remove(); say(res.message, 'success'); }
+            else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+          });
       });
-    });
   });
 })();
 </script>

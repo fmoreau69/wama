@@ -77,6 +77,16 @@ class OneDefinitionTest(TestCase):
         found = {u.pk for u in administrators()}
         self.assertTrue({tiered.pk, root.pk} <= found)
         self.assertNotIn(gone.pk, found)
+        # La demande d'un compte de TEST ne dérange que les administrateurs de test, celle d'une
+        # personne que des personnes (2026-12-24, `converter.erase_shared` prévenait les vrais).
+        test_admin = User.objects.create_user('wama_admin_probe', password='x')
+        set_account_tier(test_admin, 'admin')
+        person = User.objects.create_user('asker_person', password='x')
+        probe = User.objects.create_user('wama_asker_probe', password='x')
+        self.assertEqual({test_admin.pk}, {u.pk for u in administrators(like=probe)})
+        like_person = {u.pk for u in administrators(like=person)}
+        self.assertTrue({tiered.pk, root.pk} <= like_person)
+        self.assertNotIn(test_admin.pk, like_person)
 
 
 class AlignAccountTiersTest(TestCase):

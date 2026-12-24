@@ -510,14 +510,18 @@ def is_admin_tier(user):
     return user_tier(user) == 'admin'
 
 
-def administrators() -> list:
+def administrators(like=None) -> list:
     """Les comptes ACTIFS administrateurs, ceux qu'on prévient d'une demande à trancher.
 
     Eux seuls la tranchent (un compte à valider, une promotion). Une lecture, pour toutes les
-    demandes."""
+    demandes. `like` : l'auteur de la demande — seuls les administrateurs de la MÊME sorte de compte
+    (`account_kind`) sont rendus : la demande d'un compte de test (un geste nocturne) ne dérange pas
+    une personne, et inversement (2026-12-24, le scénario `converter.erase_shared` prévenait les vrais
+    administrateurs)."""
     from django.contrib.auth import get_user_model
+    kind = account_kind(like) if like is not None else None
     return [u for u in get_user_model().objects.filter(is_active=True).select_related('profile')
-            if is_admin_tier(u)]
+            if is_admin_tier(u) and (kind is None or account_kind(u) == kind)]
 
 
 def unit_managers(unit) -> list:
