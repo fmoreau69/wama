@@ -973,12 +973,12 @@ def datasets_view(request):
 @require_POST
 def datasets_manage(request):
     """AJAX — les gestes sur les jeux d'un compte, par la porte commune (`family_gestures`) : son
-    geste PROPRE, `save` (le manifeste, texte JSON : un dépôt neuf naît privé, un redépôt met à
-    jour), et les communs (`share`, `delete`, `promote`)."""
+    geste PROPRE, `save` (le manifeste, texte JSON : un dépôt neuf naît privé, un redépôt montre ce
+    qui change, puis met à jour avec `replace`), et les communs (`share`, `delete`, `promote`)."""
     from .services import user_datasets as ud
     return family_gestures(request, 'datasets', own={
-        'save': lambda user, data: {'dataset': ud.as_dict(ud.save(user, data.get('manifest') or ''),
-                                                          user)}})
+        'save': lambda user, data: {'dataset': ud.as_dict(
+            ud.save(user, data.get('manifest') or '', replace=data.get('replace') is True), user)}})
 
 
 def ui_bricks_view(request):
@@ -3191,7 +3191,10 @@ def family_gestures(request, registry, own=None, data=None):
     except Exception as exc:
         if not hasattr(exc, 'status'):           # le refus d'une famille porte son code HTTP
             raise
-        return JsonResponse({'error': str(exc)}, status=exc.status)
+        # Une QUESTION (428) porte de quoi la poser ; le même geste repart avec la réponse.
+        question = getattr(exc, 'question', None)
+        return JsonResponse({'error': str(exc), **({'question': question} if question else {})},
+                            status=exc.status)
     if action == 'delete':
         return JsonResponse({'success': True})
     row = registries.family_rows(reg).filter(pk=pk).first()
@@ -3431,7 +3434,8 @@ def api_released_files_preview(request):
 
     Mêmes coordonnées que le partage (`api_partage`) : la SURFACE de `PreviewRegistry` — l'enhancer
     en a deux — et un pk cherché DANS LE PÉRIMÈTRE DE L'UTILISATEUR (404 sinon). `queue` = toute la
-    file de cette surface, ce que retire « Tout effacer ».
+    file de cette surface, ce que retire « Tout effacer » — ou, en POST, les seules cards que montre une
+    page filtrée par un classeur (`item_views.SHOWN` : leur liste ne tient pas dans une adresse).
     """
     from django.shortcuts import get_object_or_404
     from wama.common.services.released_files import freed_by
@@ -3455,13 +3459,17 @@ def api_released_files_preview(request):
         # « Tout effacer » : la MÊME sélection que la vue (`item_views.ItemStart.to_clear` — hors
         # vol, et le périmètre `scope` choisi au menu ▾, 2026-10-29), et les lots qu'elle VIDE.
         # Une app hors fabrique garde l'ancienne lecture : toute la file de l'utilisateur.
-        from wama.common.utils.item_views import CLEAR_SCOPES, declaration_for
+        from wama.common.utils.item_views import CLEAR_SCOPES, declaration_for, shown_ids
         scope = request.GET.get('scope') or ''
         if scope and scope not in CLEAR_SCOPES:
             return JsonResponse({'error': f'périmètre inconnu : {scope}'}, status=400)
+        try:
+            shown = shown_ids(request) if request.method == 'POST' else None
+        except ValueError as refusal:
+            return JsonResponse({'error': str(refusal)}, status=400)
         declaration = declaration_for(model)
         if declaration is not None:
-            instances = list(declaration.to_clear(request.user, scope))
+            instances = list(declaration.to_clear(request.user, scope, shown))
             cleared = {item.pk for item in instances}
             if batch_model is not None:
                 for lot in batch_model.objects.filter(user=request.user):

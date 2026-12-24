@@ -11,6 +11,8 @@ deux apps offertes pour un dossier sans rien déclarer, et ↓ détourné par Bo
 Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_matching`) ; il en réutilise les briques et
 ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`SynchronousOnlyOperation`).
 """
+import json
+import uuid
 from pathlib import Path
 
 from django.conf import settings
@@ -2123,6 +2125,73 @@ def check_discussions_page():
     return _bilan(verdicts)
 
 
+def _until(ready, page, tries: int = 60):
+    """Attend un fait relevé côté Python (une requête interceptée), en laissant vivre la page."""
+    for _ in range(tries):
+        if ready():
+            return True
+        page.wait_for_timeout(250)
+    return False
+
+
+def check_dataset_replaced():
+    """Redéposer un jeu de données du même nom (`WAMA_DATA_WORLD` D16, 2026-12-24) : la page MONTRE ce qui
+    change avant de le remplacer ; refusé, le jeu reste tel quel ; accepté, il est remplacé. (ok, detail)"""
+    from playwright.sync_api import sync_playwright
+
+    from django.contrib.auth.models import User
+
+    from wama.common.models import Manifest
+    from wama.common.services import user_datasets
+    from wama.common.services.nightly_tests import SkipScenario
+
+    token, uid = _test_session_key('converter'), _test_account_id('converter')
+    if not (token and uid):
+        raise SkipScenario('compte de test absent')
+    manifest = {'key': 'wama-smoke-replaced', 'name': 'Témoin remplacé', 'world': 'data', 'body': {
+        'source': {'type': 'share', 'ref': 'sources/x', 'license': 'mit'}, 'subjects': ['face']}}
+    row = user_datasets.save(User.objects.get(pk=uid), manifest, replace=True)
+    text = json.dumps({**manifest, 'body': {**manifest['body'], 'subjects': ['vehicle']}})
+    before, verdicts, dialog = _session_keys(), [], '.wama-confirm.show'
+    try:
+        with sync_playwright() as p:
+            nav = p.chromium.launch()
+            try:
+                ctx = nav.new_context(viewport={'width': 1500, 'height': 1000})
+                ctx.add_cookies(_cookie(token))
+                page, errors = ctx.new_page(), []          # sans `accept_dialogs` : la question est l'objet
+                page.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
+                page.goto(f'{BASE_URL}/common/datasets/', wait_until='load', timeout=60000)
+                page.locator('#dsDeposit summary').click()
+                page.fill('#dsNew textarea', text)
+                page.locator('#dsNew button[type="submit"]').click()
+                page.wait_for_selector(dialog, timeout=20000)
+                said = page.locator(dialog).inner_text()
+                verdicts.append(('face' in said and 'vehicle' in said, f'ce qui change est montré ({said[:120]!r})'))
+                page.wait_for_timeout(400)
+                page.locator(f'{dialog} [data-confirm-cancel]').click()
+                page.wait_for_selector('.wama-confirm', state='detached', timeout=10000)
+                page.reload(wait_until='load', timeout=60000)
+                kept = page.locator(f'.wama-cat-card[data-id="{row.key}"]').get_attribute('data-f-sujet')
+                verdicts.append((kept == 'Visages', f'annulé, le jeu est intact ({kept})'))
+                page.locator('#dsDeposit summary').click()
+                page.fill('#dsNew textarea', text)
+                page.locator('#dsNew button[type="submit"]').click()
+                page.wait_for_selector(dialog, timeout=20000)
+                page.wait_for_timeout(400)
+                with page.expect_navigation(wait_until='load', timeout=60000):
+                    page.locator(f'{dialog} [data-confirm-ok]').click()
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+        row.refresh_from_db()
+        verdicts.append((row.body['subjects'] == ['vehicle'], 'accepté, il est remplacé'))
+    finally:
+        _drop_new_sessions(before)
+        Manifest.objects.filter(manifest_kind='dataset', key=manifest['key'], owner_id=uid).delete()
+    return _bilan(verdicts)
+
+
 def check_binders():
     """Les CLASSEURS (`WAMA_COLLABORATION §4.9`, 2026-12-24). (ok, detail)
 
@@ -2146,7 +2215,11 @@ def check_binders():
     user = User.objects.get(pk=uid)
     made = [_sortie_converter(user.pk, f'wama_smoke_binder_{i}.png') for i in (1, 2)]
     first, second = (job for job, _file in made)
-    boxes = [binders.create(user, name) for name in ('Témoin A wama', 'Témoin B wama')]
+    # Un nom PAR PASSAGE : un passage tué avant son nettoyage laisse ses classeurs, et le suivant classait
+    # sa card dans l'ancien « Témoin A » — la page du neuf restait vide (vécu le 2026-12-24).
+    tag = uuid.uuid4().hex[:6]
+    name_a, name_b = f'Témoin A {tag}', f'Témoin B {tag}'
+    boxes = [binders.create(user, name) for name in (name_a, name_b)]
     before, verdicts = _session_keys(), []
     card = "#converterQueue .wama-card[data-id='{}']:not(.is-batch)".format
     row = '[data-wama-binders] .wama-binder-name:has-text("{}")'.format
@@ -2160,7 +2233,7 @@ def check_binders():
                 refused_page = _exiger_la_page(page, resp, PAGE)
                 if refused_page:
                     return refused_page
-                page.wait_for_selector(row('Témoin A wama'), timeout=15000)
+                page.wait_for_selector(row(name_a), timeout=15000)
                 page.evaluate("""ids => ids.forEach(id => {
                     let e = document.querySelector(`#converterQueue .wama-card[data-id='${id}']`);
                     while (e && e.id !== 'converterQueue') { if (e.classList.contains('collapse')) e.classList.add('show'); e = e.parentElement; }
@@ -2168,21 +2241,38 @@ def check_binders():
                 page.locator(card(first.pk)).first.click(button='right', position={'x': 30, 'y': 12})
                 page.locator(item('Classer dans')).first.click()
                 _attendre_sous(page)
-                page.locator('.wama-cm-sous .wama-cm-item:has-text("Témoin A wama")').first.click()
-                page.wait_for_selector(f"{card(first.pk)} {chip('Témoin A wama')}", timeout=10000)
-                verdicts.append((page.locator(f"{card(second.pk)} {chip('Témoin A wama')}").count() == 0,
+                page.locator(f'.wama-cm-sous .wama-cm-item:has-text("{name_a}")').first.click()
+                page.wait_for_selector(f"{card(first.pk)} {chip(name_a)}", timeout=10000)
+                verdicts.append((page.locator(f"{card(second.pk)} {chip(name_a)}").count() == 0,
                                  'classer pose la pastille sur la seule card classée'))
-                page.locator(row('Témoin A wama')).first.click()
+                page.locator(row(name_a)).first.click()
                 page.wait_for_selector('.wama-binder-banner', timeout=10000)
                 said = page.locator('.wama-binder-banner').inner_text()
                 verdicts.append((page.locator(card(first.pk)).first.is_visible()
                                  and not page.locator(card(second.pk)).first.is_visible()
                                  and 'masquée' in said, f'le filtre masque et le dit ({said})'))
+                # « Effacer la file » n'efface que ce que le classeur montre (Fabien, 2026-12-24). Joué SANS
+                # atteindre le serveur : la file du compte de test porte d'autres cards que les témoins.
+                sent = []
+
+                def held(route):
+                    sent.append(route.request.post_data or '')
+                    route.fulfill(status=200, content_type='application/json', body='{"error": "retenu par le test"}')
+                page.route(lambda url: '/clear' in url and 'converter' in url, held)
+                page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+                page.locator('[data-queue-clear-url]:not([data-queue-scope])').first.click()
+                page.wait_for_function("() => (window.__wamaConfirmSeen || []).length", timeout=15000)
+                asked = page.evaluate("() => window.__wamaConfirmSeen[0].text")
+                _until(lambda: sent, page)
+                shown = json.loads(sent[0] or '{}').get('shown') if sent else None
+                verdicts.append((shown == [str(first.pk)] and name_a in asked,
+                                 f'« Effacer la file » ne vise que la card montrée ({shown}) et le dit'))
+                page.unroute_all()
                 page.locator('.wama-binder-banner button').click()
                 page.wait_for_selector('.wama-binder-banner', state='detached', timeout=10000)
                 verdicts.append((page.locator(card(second.pk)).first.is_visible(), '« Tout afficher » la rend'))
-                page.drag_and_drop(card(second.pk), row('Témoin B wama'), source_position={'x': 30, 'y': 12})
-                page.wait_for_selector(f"{card(second.pk)} {chip('Témoin B wama')}", timeout=10000)
+                page.drag_and_drop(card(second.pk), row(name_b), source_position={'x': 30, 'y': 12})
+                page.wait_for_selector(f"{card(second.pk)} {chip(name_b)}", timeout=10000)
                 verdicts.append((True, "glissée sur un classeur de l'arbre, la card y entre"))
                 page.goto(f'{BASE_URL}/common/binders/{boxes[0].pk}/', wait_until='load', timeout=60000)
                 page.locator('[data-binder-act="kind"]').click()
@@ -2191,7 +2281,7 @@ def check_binders():
                 # Le nom proposé est celui du classeur ; `accept_dialogs` valide la boîte.
                 page.wait_for_selector('[data-binder-sheet]', timeout=20000)
                 sheet = page.locator('[data-binder-sheet]').inner_text()
-                verdicts.append(('Témoin A wama' in sheet and 'responsable' in sheet,
+                verdicts.append((name_a in sheet and 'responsable' in sheet,
                                  f'« Type… » crée le projet, sa fiche nomme son membre ({sheet[:90]!r})'))
                 page.locator('[data-binder-act="unfile"]').first.click()
                 page.wait_for_selector('text=Ce classeur est vide', timeout=20000)
@@ -2203,7 +2293,7 @@ def check_binders():
     finally:
         _drop_new_sessions(before)
         Binder.objects.filter(pk__in=[b.pk for b in boxes]).delete()
-        born = Project.objects.filter(owner=user, name='Témoin A wama')
+        born = Project.objects.filter(owner=user, name=name_a)
         Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
         born.delete()
         binders.set_filter(user, None, surface='converter')
@@ -2468,9 +2558,13 @@ def register_menu_scenarios():
              run=lambda ctx: check_discussions_page(), timeout_s=180)
     register(id='common.binders', app='common', stage='ui',
              description="Classeurs : « Classer dans… » et le dépôt sur l'arbre posent la pastille, le "
-                         "filtre masque et le dit, « Type… » crée un projet et sa fiche, retirer laisse "
+                         "filtre masque et le dit, « Effacer la file » s'y limite, « Type… » crée un projet et sa fiche, retirer laisse "
                          "la card dans sa file",
              run=lambda ctx: check_binders(), timeout_s=240)
+    register(id='common.dataset_replaced', app='common', stage='ui',
+             description="Redéposer un jeu de données du même nom : ce qui change est montré avant ; annulé, "
+                         "le jeu reste ; accepté, il est remplacé",
+             run=lambda ctx: check_dataset_replaced(), timeout_s=180)
     register(id='common.card_transfer', app='common', stage='ui',
              description="« Transférer à… » depuis le menu de la card : elle quitte la file sans "
                          "rechargement, appartient au destinataire, son fichier déplacé chez lui",

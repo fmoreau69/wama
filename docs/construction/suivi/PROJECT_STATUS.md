@@ -34881,3 +34881,28 @@ l'aperçu s'ouvre en fenêtre ; ⏳ mixeur du MIDI ; ⏳ partition défilante.
 🔚 **Point d'entrée** : relancer gunicorn et TOUS les workers (le code Python et les JS de ce palier
 ne sont pas servis), puis ouvrir #1859, onglet « Séparation des pistes », et lancer une refusion
 « ne pas rejouer » pour voir l'étape rester à jour.
+
+---
+
+## §PALIER — 2026-12-24 au soir, « FILE FILTRÉE PAR UN CLASSEUR, D16 (REDÉPOSER UN JEU) » (`WAMA_COLLABORATION §4.9`, `WAMA_DATA_WORLD §13.20`) — commité, non poussé, servi depuis la relance de 17:34
+
+**Décisions de Fabien** (« Ok pour tes propositions ») : (1) filtrée par un classeur, une file ne lance et n'efface que ce
+qu'elle montre ; (2) le ▶ d'une card désactivée la lance ; (3) redéposer un jeu du même nom montre d'abord ce qui change.
+
+**Livré** : `item_views.SHOWN` / `shown_ids` / `only_shown` et `WamaBinders.shown` ; `losses.changed_facts`,
+`user_datasets.DatasetReplaced` (question 428, partagée par la page et l'outil `save_my_dataset`, qui prend `confirm`) ;
+gestes navigateur `common.binders` (étendu, 8/8) et `common.dataset_replaced` (neuf, 4/4), joués sur WAMA en service.
+
+**Contre-épreuves** : cinq rouges côté serveur ; avec le JS de HEAD, le seul verdict « Effacer la file » passe au rouge.
+
+**Rouges relevés, d'autres chantiers** : `tests_tool_effects` (`measure_model`, `set_my_assistant_model`) ;
+`tests_identifier_language` (un nom de test français de plus, 1305 pour 1304) ;
+`tests_manifest_losses.AnUninstalledModelLeavesTheAppsThatCitedItTest` (le premier export du converter n'écrit pas son
+fichier — avant tout appel à `losses`).
+
+**À reprendre** : `released_files.list_unused` (onglet « Inutilisés » de la médiathèque) n'a pas répondu en 110 s pour
+le compte de test, sur une machine chargée — le geste `common.released_files` n'a donc pas pu être rejoué (`/audit-lenteurs`) ;
+« Télécharger tout » porte toujours sur la file entière.
+
+**Leçon** : un scénario tué avant son nettoyage fausse les suivants. `common.binders` classait sa card dans le classeur
+témoin d'un passage interrompu ; ses noms sont désormais propres à chaque passage.

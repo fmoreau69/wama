@@ -251,6 +251,51 @@ class QueueScopesTest(_ItemViewsFixture):
         self.assertEqual({fresh.pk, failed.pk, waiting.pk},
                          set(AvatarJob.objects.values_list('pk', flat=True)))
 
+    def test_a_queue_filtered_by_a_binder_acts_only_on_the_cards_it_shows(self):
+        """2026-12-24 (Fabien): « Lancer / Effacer la file » touch what the page SHOWS. JSON or form, the
+        list narrows every scope; an empty one is nothing, never the whole queue; an unreadable one is
+        refused; it never opens the card of someone else, nor reaches the settings."""
+        from wama.common.utils.item_views import SHOWN
+        seen, hidden = self._job(), self._job()
+        stranger = User.objects.create_user('item_views_seen', password='x')
+        theirs = self._job(user=stranger)
+        received = []
+        views = make_item_views(
+            work_model=AvatarJob, app_id='avatarizer', task=self.task, get_user=lambda request: request.user,
+            queue_settings=lambda request, user: json.loads(request.body) if 'json' in request.content_type
+            else request.POST.dict(), apply_settings=lambda job, data: received.append(set(data)))
+        for shown in ([], ['nonsense'], [theirs.pk]):
+            code, body = self._post(views['start_all'], data={SHOWN: shown})
+            self.assertEqual((200, []), (code, body['started']), shown)
+        self.assertEqual(400, self._post(views['start_all'], data={SHOWN: 'all'})[0])
+        code, body = self._post(views['start_all'], data={SHOWN: [str(seen.pk), theirs.pk], 'quality_mode': 'x'})
+        self.assertEqual((200, [seen.pk]), (code, body['started']))
+        self.assertEqual({'quality_mode'}, set().union(*received))
+        AvatarJob.objects.filter(pk=seen.pk).update(status='SUCCESS')
+
+        def form(view, value, scope=''):
+            request = RequestFactory().post(f'/x/?scope={scope}', {SHOWN: value})
+            request.user = self.user
+            return json.loads(view(request).content)
+        with mock.patch('wama.common.utils.queue_duplication.release_card_files'):
+            self.assertEqual(0, form(views['clear_all'], '')['deleted'])
+            self.assertEqual(0, form(views['clear_all'], f'{hidden.pk}', 'success')['deleted'])
+            self.assertEqual(1, form(views['clear_all'], f'{seen.pk},{theirs.pk}')['deleted'])
+        self.assertEqual({hidden.pk, theirs.pk}, set(AvatarJob.objects.values_list('pk', flat=True)))
+
+    def test_the_files_announced_are_those_of_the_cards_shown(self):
+        from django.urls import reverse
+        from wama.common.utils.item_views import SHOWN
+        seen, _hidden = self._job(), self._job()
+        self.client.force_login(self.user)
+        url = reverse('common:api_released_files_preview') + '?surface=avatarizer&nature=queue'
+        asked = []
+        with mock.patch('wama.common.services.released_files.freed_by',
+                        side_effect=lambda rows: asked.append({r.pk for r in rows if isinstance(r, AvatarJob)}) or []):
+            self.assertEqual(200, self.client.get(url).status_code)
+            self.client.post(url, json.dumps({SHOWN: [seen.pk]}), content_type='application/json')
+        self.assertEqual([2, {seen.pk}], [len(asked[0]), asked[1]])
+
     def test_the_menu_entries_come_from_the_factory_tables(self):
         from wama.common.utils.item_views import CLEAR_SCOPES, START_SCOPES, queue_scopes
         self.assertEqual(list(START_SCOPES), [s['key'] for s in queue_scopes('start')])

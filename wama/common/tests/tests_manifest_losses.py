@@ -19,7 +19,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
 
-from wama.common.manifests.losses import lost_facts
+from wama.common.manifests.losses import changed_facts, describe_changes, lost_facts
 from wama.model_manager.models import AIModel
 
 KEY = 'huggingface:Org/Seer'
@@ -77,6 +77,25 @@ class LostFactsTest(SimpleTestCase):
                          [x['path'] for x in lost_facts(
                              {'cap_from': bounds},
                              {'cap_from': [{'capability': 'params', 'field': 'model'}, *bounds[1:]]})])
+
+    def test_a_replacement_shows_all_that_changes_and_nothing_else(self):
+        """D16 (2026-12-24): what is SHOWN before a manifest replaces another. An object put first does
+        not make the others « change », an order is not a change, an absent field and an empty one are
+        the same, and two long texts are shown from where they differ."""
+        before = {'name': 'Trip', 'body': {'subjects': ['face', 'car'], 'signals': [{'key': 'speed', 'unit': 'm/s'}],
+                                           'note': 'x' * 200 + 'old end'}}
+        after = {'name': 'Trip', 'description': '', 'body': {
+            'subjects': ['car', 'face', 'road'], 'note': 'x' * 200 + 'new end',
+            'signals': [{'key': 'gaze'}, {'key': 'speed', 'unit': 'km/h'}]}}
+        found = {c['path']: (c['was'], c['now']) for c in changed_facts(before, after)}
+        self.assertEqual({'body.subjects': ('', '"road"'), 'body.signals': ('', '{"key": "gaze"}'),
+                          'body.signals[key=speed].unit': ('"m/s"', '"km/h"')},
+                         {k: v for k, v in found.items() if k != 'body.note'})
+        self.assertTrue('old end' in found['body.note'][0] and 'new end' in found['body.note'][1], found)
+        self.assertEqual([], changed_facts(before, json.loads(json.dumps(before))))
+        self.assertEqual(['a : ajouté 1', 'b : retiré 2', 'c : 3 → 4'],
+                         describe_changes(changed_facts({'b': 2, 'c': 3}, {'c': 4, 'a': 1}))[2:3]
+                         + describe_changes(changed_facts({'b': 2, 'c': 3}, {'c': 4, 'a': 1}))[:2])
 
 
 def _row(**fields):

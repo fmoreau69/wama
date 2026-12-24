@@ -8857,7 +8857,7 @@ présent est `logs/conformity_report.json` / `/apps/` — ne pas lire ce tableau
    `studio/tests/`. **+ (15/09)** moteur commun et card = instance
    de pipeline (`WAMA_APP_GENERATION_ROUTE.md §10.6`, marches P2-P5).
 4. **Monde Data** — **Data Analyzer** (24.4② ; décision du 15/09 : app-file entrant dans
-   `APP_CATALOG`, monde `data`) ; D16/D18/D19 ; audit SQLite→HDF5 (🔴 bloque `.wds`) ;
+   `APP_CATALOG`, monde `data`) ; D18 (D16 faite le 2026-12-24, `WAMA_DATA_WORLD §13.20` ; D19 close le 2026-12-20) ; audit SQLite→HDF5 (🔴 bloque `.wds`) ;
    2ᵉ manifeste + A2/A3/A4 du plan d'expérience.
 5. **API — monde MÉDIA + TRANSVERSAL** (24.4① *quater*), dans cet ordre. ⚠ **Les mondes Lab et
    Data n'en font PAS partie** (cadrage Fabien 2026-09-10) : ils viendront après, quand il y

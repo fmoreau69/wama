@@ -633,9 +633,40 @@ class AccountDatasetsTest(TestCase):
     def keys(self, user):
         return {c['key'] for c in datasets.cards(report={}, user=user)}
 
-    def save(self, user=None, **manifest):
+    def save(self, user=None, replace=True, **manifest):
         from wama.common.services import user_datasets
-        return user_datasets.save(user or self.author, json.dumps(_account_manifest(**manifest)))
+        return user_datasets.save(user or self.author, json.dumps(_account_manifest(**manifest)),
+                                  replace=replace)
+
+    def test_replacing_ones_own_dataset_shows_what_changes_first(self):
+        """D16 (Fabien, 2026-12-24): the same key again writes nothing until the author has seen what
+        changes; the page and the assistant ask through the same service, an identical deposit asks
+        nothing, and the manifest of someone else is never compared nor shown."""
+        from wama.common.services.user_datasets import DatasetRefused, DatasetReplaced
+        row = self.save(replace=False)
+        self.save(replace=False)                                   # identical: nothing to ask
+        self.client.force_login(self.author)
+        url = reverse('common:datasets_manage')
+        text = json.dumps(_account_manifest(subjects=['vehicle']))
+
+        def post(**more):
+            return self.client.post(url, json.dumps({'action': 'save', 'manifest': text, **more}),
+                                    content_type='application/json')
+        asked = post()
+        self.assertEqual(428, asked.status_code)
+        said = ' '.join(asked.json()['question']['changes'])
+        self.assertTrue('vehicle' in said and 'face' in said, said)
+        held = tool_api.execute_tool('save_my_dataset', {'manifest': text}, self.author)
+        self.assertTrue(held['awaiting_confirmation'] and 'vehicle' in held['gesture'], held)
+        row.refresh_from_db()
+        self.assertEqual(['face'], row.body['subjects'], 'nothing written before the answer')
+        self.assertEqual(200, post(replace=True).status_code)
+        row.refresh_from_db()
+        self.assertEqual(['vehicle'], row.body['subjects'])
+        with self.assertRaises(DatasetRefused) as refused:
+            self.save(user=self.stranger, replace=False)
+        self.assertNotIsInstance(refused.exception, DatasetReplaced)
+        self.assertEqual(409, refused.exception.status)
 
     def test_a_deposit_is_private_to_its_author_and_never_system(self):
         row = self.save()
@@ -780,8 +811,10 @@ class AccountDatasetsTest(TestCase):
         self.assertIn('id="dsNew"', page)
         self.client.force_login(self.stranger)
         self.assertNotIn('account-trip', self.client.get(reverse('common:datasets_catalog')).content.decode())
-        answer = tool_api.execute_tool('save_my_dataset',
-                                       {'manifest': json.dumps(_account_manifest('tool-trip'))}, self.stranger)
+        deposit = {'manifest': json.dumps(_account_manifest('tool-trip'))}
+        self.assertTrue(tool_api.execute_tool('save_my_dataset', deposit, self.stranger)['awaiting_confirmation'])
+        self.assertNotIn('tool-trip', self.keys(self.stranger))
+        answer = tool_api.execute_tool('save_my_dataset', {**deposit, 'confirm': True}, self.stranger)
         self.assertEqual('à moi', answer['dataset']['provenance'])
         listed = tool_api.execute_tool('list_datasets', {'key': 'tool-trip'}, self.stranger)
         self.assertTrue(listed['dataset']['account']['mine'])

@@ -90,6 +90,45 @@ CLEAR_SCOPES = {
 }
 
 
+#: Le champ que la page joint à « lancer / effacer la file » quand un CLASSEUR la filtre : les cards
+#: qu'elle MONTRE (Fabien, 2026-12-24 : ces deux gestes n'agissent que sur ce qu'on voit). La page le
+#: dit, le serveur ne refait pas la règle du filtre (`wama-binders.js`, `paint`).
+SHOWN = 'shown'
+
+
+def shown_ids(request):
+    """Les cards que la page montre (`SHOWN` : liste JSON, ou clés séparées par des virgules dans un
+    formulaire) ; None quand elle ne le dit pas — la file n'est pas filtrée. Une liste VIDE ne vaut pas
+    « tout » : rien n'est montré, rien n'est touché. Illisible : refusé (`ValueError`)."""
+    import json
+    if (request.content_type or '').startswith('application/json'):
+        try:
+            posted = json.loads(request.body or '{}')
+        except ValueError:
+            raise ValueError('requête illisible')
+        found = posted.get(SHOWN) if isinstance(posted, dict) else None
+        if found is not None and not isinstance(found, list):
+            raise ValueError('liste des cards montrées illisible')
+    else:
+        found = request.POST.get(SHOWN)
+        found = None if found is None else [i for i in found.split(',') if i]
+    return None if found is None else [str(i) for i in found]
+
+
+def only_shown(queryset, shown):
+    """`queryset` borné aux cards montrées — inchangé quand la page ne dit rien (`None`)."""
+    if shown is None:
+        return queryset
+    from django.core.exceptions import ValidationError
+    keys = []
+    for value in shown:
+        try:
+            keys.append(queryset.model._meta.pk.to_python(value))
+        except (ValidationError, ValueError, TypeError):
+            continue                                  # une clé qui n'en est pas une ne désigne rien
+    return queryset.filter(pk__in=keys)
+
+
 def queue_scopes(action: str) -> list:
     """Les entrées du menu ▾ d'une action de file (`start` | `clear`) : `{key, label, counter}` —
     lues par la barre de file commune (`_queue_actions.html`) ; `counter` est le compteur de la
@@ -126,21 +165,23 @@ class ItemStart:
         gone = relinquished_element_ids(user, self.work_model)
         return found.exclude(pk__in=gone) if gone else found
 
-    def to_start(self, user, scope: str = ''):
+    def to_start(self, user, scope: str = '', shown=None):
         """Ce que lance « tout lancer » : la file, bornée par `pending` / `pending_exclude` — ou par
-        le PÉRIMÈTRE choisi au menu (`START_SCOPES`). Jamais un élément en vol."""
+        le PÉRIMÈTRE choisi au menu (`START_SCOPES`) —, et par ce que la page montre (`shown`). Jamais
+        un élément en vol."""
         if scope:
             _label, pending, exclude, _counter = START_SCOPES[scope]
         else:
             pending = DEFAULT_PENDING if self.pending is None else self.pending
             exclude = self.pending_exclude or {}
-        return (narrowed(self.queue(user), pending).exclude(**exclude)
+        return (narrowed(only_shown(self.queue(user), shown), pending).exclude(**exclude)
                 .exclude(status__in=IN_FLIGHT).order_by('pk'))
 
-    def to_clear(self, user, scope: str = ''):
-        """Ce que retire « tout effacer » : la file hors vol, ou le PÉRIMÈTRE choisi (`CLEAR_SCOPES`).
+    def to_clear(self, user, scope: str = '', shown=None):
+        """Ce que retire « tout effacer » : la file hors vol, ou le PÉRIMÈTRE choisi (`CLEAR_SCOPES`),
+        parmi ce que la page montre (`shown`).
         La MÊME lecture sert la confirmation, qui annonce les fichiers libérés."""
-        found = self.queue(user).exclude(status__in=IN_FLIGHT)
+        found = only_shown(self.queue(user), shown).exclude(status__in=IN_FLIGHT)
         if scope:
             found = narrowed(found, CLEAR_SCOPES[scope][1])
         return found.order_by('pk')
@@ -254,19 +295,20 @@ def start_one_item(declaration, pk, *, user, reset=None, passes=None, batch_mode
 
 
 def start_queue(declaration, user, *, settings=None, apply_settings=None, on_queue_settings=None,
-                scope: str = ''):
+                scope: str = '', shown=None):
     """« Tout lancer » : chaque élément que la déclaration retient, par le geste du ▶.
     `settings` (les réglages postés, posés par `apply_settings`) sont VÉRIFIÉS sur tous les
     éléments avant d'en lancer un seul : un refus (`ValueError`) lève, et rien n'est parti.
     `apply_settings` doit donc rester SANS effet hors de l'élément ; un geste à effets (un fichier
     libéré) passe par `on_queue_settings`, appelé sous le verrou seulement.
     `scope` : le périmètre choisi au menu (`START_SCOPES`) ; vide = la règle que l'app déclare.
+    `shown` : les cards que montre une page filtrée par un classeur ; None = toute la file.
     Rend `(lancés, erreurs, sautés)` — sautés : non lançables en l'état (`startable`), ou
     DÉSACTIVÉES dans ce qui les contient (`card_activity`, 2026-12-20 : une card désactivée garde sa
     place et ne part pas)."""
     from wama.common.services.card_activity import active_only
     from wama.common.utils.process_control import ALREADY_RUNNING, NOT_FOUND, begin_processing
-    listed = list(declaration.to_start(user, scope))
+    listed = list(declaration.to_start(user, scope, shown))
     candidates = active_only(listed)
     kept = {item.pk for item in candidates}
     skipped = [item.pk for item in listed if item.pk not in kept]
@@ -504,12 +546,15 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         settings = None
         try:
             scope = _scope(request, START_SCOPES)
+            shown = shown_ids(request)
             if queue_settings is not None:
                 settings = queue_settings(request, user)
+                if settings and SHOWN in settings:        # un champ de GESTE, jamais un réglage
+                    settings = {k: v for k, v in settings.items() if k != SHOWN} or None
             started, errors, skipped = start_queue(declaration, user, settings=settings,
                                                    apply_settings=apply_settings,
                                                    on_queue_settings=on_queue_settings,
-                                                   scope=scope)
+                                                   scope=scope, shown=shown)
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         why = ''
@@ -525,14 +570,14 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
     def clear_all(request):
         user = get_user(request)
         try:
-            scope = _scope(request, CLEAR_SCOPES)
+            scope, shown = _scope(request, CLEAR_SCOPES), shown_ids(request)
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         key = progress_key or f'{app_id}_progress_{{pk}}'
         cleanup = _cleanup()
         from wama.common.services.sharing import RefusDePartage
         removed = relinquished = 0
-        for item in list(declaration.to_clear(user, scope)):
+        for item in list(declaration.to_clear(user, scope, shown)):
             try:
                 report = discard_element(item, progress_key=key, on_delete=cleanup)
             except RefusDePartage:          # partagé et sans héritier possible : il reste

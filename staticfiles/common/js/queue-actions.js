@@ -250,6 +250,21 @@
     // annoncés par `released-files.js`, comme tout retrait qui ne passe pas par ici.
     const RELEASED_API = '/common/api/released-files/';
 
+    // La file d'un bouton de barre, quand un CLASSEUR la filtre : `{name, ids}` des cards montrées, `null`
+    // sinon (`WamaBinders.shown`, 2026-12-24). « Lancer / Effacer la file » n'agissent que sur elles.
+    function shownInQueue(btn) {
+        if (!window.WamaBinders || !WamaBinders.shown) return null;
+        const domain = domainOf(btn);
+        let found = null;
+        document.querySelectorAll('[data-wama-dnd][data-binders-url]').forEach(function (queue) {
+            if (domain && domainOf(queue) !== domain) return;
+            const seen = WamaBinders.shown(queue);
+            if (!seen) return;
+            found = { name: seen.name, ids: (found ? found.ids : []).concat(seen.ids) };
+        });
+        return found;
+    }
+
     function removalTarget(btn, nature) {
         if (!window.WamaShare) return null;
         if (nature === 'element') {
@@ -271,7 +286,7 @@
         for (let i = 0; i < hosts.length; i++) {
             if (domain && domainOf(hosts[i]) !== domain) continue;
             const c = WamaShare.coordonnees(hosts[i]);
-            if (c) return { surface: c.surface, pk: '', nature: 'queue', scope: scope };
+            if (c) return { surface: c.surface, pk: '', nature: 'queue', scope: scope, shown: shownInQueue(btn) };
         }
         return null;
     }
@@ -280,7 +295,9 @@
         if (!target) return Promise.resolve([]);
         const q = new URLSearchParams({ surface: target.surface, nature: target.nature, pk: target.pk,
                                         scope: target.scope || '' });
-        return fetch(RELEASED_API + 'preview/?' + q.toString(), { credentials: 'same-origin' })
+        const address = RELEASED_API + 'preview/?' + q.toString();
+        return (target.shown ? post(address, { shown: target.shown.ids })
+                             : fetch(address, { credentials: 'same-origin' }))
             .then(function (r) { return r.ok ? r.json() : { files: [] }; })
             .then(function (d) { return d.files || []; })
             .catch(function () { return []; });
@@ -290,7 +307,9 @@
     function confirmRemoval(btn, nature, defaultText) {
         const confirmAttr = btn.dataset.confirm;
         if (confirmAttr === 'false') return Promise.resolve({ ok: true, files: [], deleteFiles: false });
-        const text = confirmAttr || defaultText;
+        const seen = nature === 'queue' ? shownInQueue(btn) : null;
+        const text = (confirmAttr || defaultText) + (seen ? '\n\nSeulement parmi ce que montre le classeur « '
+            + seen.name + ' » : ce que le filtre masque reste dans la file.' : '');
         return previewFreedFiles(removalTarget(btn, nature)).then(function (files) {
             if (!(window.WamaApp && WamaApp.ask)) {
                 return { ok: window.confirm(text), files: [], deleteFiles: false };
@@ -686,7 +705,10 @@
         // Le corps du POST : celui que l'action déclare, plus les champs de la RÉPONSE à une question
         // du serveur (`extra`) — en formulaire, la seule forme que `request.POST` lit (voir `post`).
         function bodyOf(btn, extra) {
-            const own = options.body ? options.body(btn) : null;
+            let own = options.body ? options.body(btn) : null;
+            const seen = options.queue ? shownInQueue(btn) : null;
+            if (seen && own instanceof FormData) own.append('shown', seen.ids.join(','));
+            else if (seen) own = Object.assign({}, own, { shown: seen.ids });
             if (!extra) return own;
             const body = own instanceof FormData ? own : new FormData();
             Object.keys(extra).forEach(function (name) { body.append(name, extra[name]); });
@@ -935,7 +957,7 @@
     // garde son handler ne passe pas d'URL : pas d'attribut, la brique ignore le bouton, donc
     // aucun double POST — même contrat de non-collision que `data-batch-<action>-url`.
     function queueAction(attribute, options) {
-        groupAction('', attribute, options || {});
+        groupAction('', attribute, Object.assign({ queue: true }, options || {}));
     }
 
     // Suite et corps déclarés du ▶ de FILE — mêmes hooks qu'au LOT, pour la même raison MESURÉE
@@ -1420,6 +1442,8 @@
                                 // que lisent le menu d'un lot et le volet (`wama-card-menu.js`,
                                 // `wama-inspector.js`) pour agir sur les filles d'un lot.
                                 ownCards: ownCards,
+                                // Ce que montre une file filtrée par un classeur (`wama-global-progress.js`).
+                                shownInQueue: shownInQueue,
                                 // La question d'avant le ▶ d'une étape (ses amonts périmés) : la
                                 // page d'édition la pose par ici (`wama-surface.js`, `run`).
                                 confirmUpstreams: confirmUpstreams,

@@ -73,7 +73,8 @@
       Un jeu à vous est un manifeste <code>dataset</code> : ce qu'il contient, sa licence, et
       l'<b>emplacement</b> de ses données. WAMA ne copie pas les données. Le jeu naît
       <b>privé</b> et n'entre pas dans le dépôt de WAMA. Vous pouvez le partager à votre unité, à un
-      projet ou à tous. Pour le mettre à jour, redéposez-le sous la même clé. Un administrateur peut
+      projet ou à tous. Pour le mettre à jour, redéposez-le sous la même clé&nbsp;: WAMA montre
+      ce qui change avant de le remplacer. Un administrateur peut
       le rendre système. Tout ce que vous partagez se retrouve dans
       <a href="{% url 'common:shares' %}">Mes partages</a>.
     </p>
@@ -149,6 +150,12 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             const r = await fetch(api, {method: 'POST', headers, body: JSON.stringify(payload)});
             const data = await r.json();
+            if (data.question && !payload.replace) {        // il remplacerait un jeu à vous : voir d'abord
+                const answer = await WamaApp.ask({text: data.question.text + '\n\n' + data.question.changes.join('\n')
+                    + '\n\nLe remplacer ? Son partage est gardé.', okLabel: 'Remplacer'});
+                if (answer.ok) await act({...payload, replace: true});
+                return;
+            }
             if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
             location.reload();
         } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); }

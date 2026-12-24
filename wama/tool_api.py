@@ -8001,30 +8001,41 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
             'page': reverse('common:datasets_catalog')}
 
 
-@tool_effect(WRITE, approval="Enregistrer ce jeu de données dans votre compte")
-def save_my_dataset(user, manifest: str) -> dict:
+@tool_effect(WRITE, approval=True)
+def save_my_dataset(user, manifest: str, confirm: bool = False) -> dict:
     """
     Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
     names what the set contains, its licence and WHERE its data lives. WAMA stores no data. The set is
     PRIVATE to the user until they share it on the datasets page; it never enters WAMA's repository.
 
     Call it only when the user asks to register or update one of their datasets. Read an existing one
-    with `list_datasets` first. Saving again under the same `key` updates it and keeps its sharing.
+    with `list_datasets` first. Saving again under the same `key` REPLACES it and keeps its sharing: the
+    answer without `confirm` lists what would change — show it, get the user's explicit agreement, then
+    call with confirm=true.
 
     Args:
         manifest: the manifest as JSON text: `key` (letters, digits, - _ .), `name`, `description`,
                   `body` with `source` (`type`, `ref`, `license`) and at least `subjects`, `axes` or
                   `signals`.
+        confirm:  true once the user agreed to what is written.
 
     Returns:
-        {"dataset": {...}, "page"} or {"error"}
+        {"dataset": {...}, "page"} or {"error", "changes"?}
     """
     if refusal := _signed_in_refusal(user, 'Dépôt'):
         return refusal
     from django.urls import reverse
     from wama.common.services import user_datasets
     try:
-        row = user_datasets.save(user, manifest)
+        if not _truthy(confirm):
+            user_datasets.save(user, manifest, write=False)
+            return _unconfirmed('Enregistrer ce jeu de données dans votre compte')
+        row = user_datasets.save(user, manifest, replace=True)
+    except user_datasets.DatasetReplaced as exc:
+        changes = exc.question['changes']
+        return _unconfirmed(f"Remplacer votre jeu « {exc.question['key']} » — " + ' ; '.join(changes[:5])
+                            + (f' ; … et {len(changes) - 5} autre(s)' if len(changes) > 5 else ''),
+                            changes=changes)
     except user_datasets.DatasetRefused as exc:
         return {'error': str(exc)}
     return {'dataset': user_datasets.as_dict(row, user), 'page': reverse('common:datasets_catalog')}

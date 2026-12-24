@@ -221,6 +221,7 @@
             queue.before(banner);
         }
         banner.textContent = '';
+        banner.title = '« Lancer la file » et « Effacer la file » n\'agissent que sur ce qui est montré.';
         banner.appendChild(icon('fa-filter'));
         banner.appendChild(el('span', '', 'Classeur « ' + filter.name + ' », sous-classeurs compris'
             + (filter.level === 'everywhere' ? ' (partout)' : '') + ' — '
@@ -232,6 +233,18 @@
             act({ action: 'filter', surface: surfaceOf(queue), pk: filter.level === 'everywhere' ? 0 : null });
         });
         banner.appendChild(all);
+    }
+
+    /** Ce que la file MONTRE quand un classeur la filtre : `{name, ids}` — `null` sans filtre. Lu à l'écran :
+     *  « Lancer la file » et « Effacer la file » n'agissent que sur ce qu'on voit (Fabien, 2026-12-24). */
+    function shown(queue) {
+        var state = states.get(queue);
+        if (!state || !state.filter.binder) return null;
+        var ids = [];
+        $$('.wama-card[data-id]:not(.is-batch)', queue).forEach(function (card) {
+            if (!card.closest('.' + HIDDEN) && ids.indexOf(card.dataset.id) === -1) ids.push(card.dataset.id);
+        });
+        return { name: state.filter.name, ids: ids };
     }
 
     function read(queue) {
@@ -423,7 +436,7 @@
     }
 
     global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,
-                           remove: remove, chooseKind: chooseKind, refresh: refresh };
+                           remove: remove, chooseKind: chooseKind, refresh: refresh, shown: shown };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();

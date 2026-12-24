@@ -9,7 +9,8 @@ Le corpus du dépôt (`manifests/datasets/`) est le SYSTÈME ; le jeu d'un compt
 et l'EMPLACEMENT de ses données (`body.source`) : WAMA désigne, il ne stocke rien. Même route que
 les prononciations (`services/user_pronunciations`) :
 
-- il naît PRIVÉ à son auteur ; le redéposer sous sa clé le met à jour, sa portée gardée ;
+- il naît PRIVÉ à son auteur ; le redéposer sous sa clé montre ce qui change, puis le met à jour, sa
+  portée gardée ;
 - il se PARTAGE par une portée (`services/sharing`, qui l'écrit en CODES sur un manifeste) ;
 - son auteur, ou un administrateur, le retire (un jeu du corpus, par le dépôt) ; un ADMINISTRATEUR
   seul le rend SYSTÈME
@@ -34,6 +35,19 @@ KEY_PATTERN = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
 
 class DatasetRefused(Refused):
     """Refus MOTIVÉ — le motif est destiné à l'utilisateur."""
+
+
+class DatasetReplaced(DatasetRefused):
+    """Une QUESTION, pas un refus (428, comme `process_views.NEEDS_ANSWER`) : ce dépôt REMPLACERAIT un jeu
+    du compte, et voici ce qui change (D16, Fabien, 2026-12-24). Rien n'est écrit ; le même dépôt avec
+    `replace=True` l'écrit."""
+
+    def __init__(self, key: str, changes: list):
+        from wama.common.manifests.losses import describe_changes
+        one = len(changes) == 1
+        super().__init__(f"« {key} » existe déjà dans vos jeux. {'Un changement' if one else f'{len(changes)} changements'}.",
+                         status=428)
+        self.question = {'key': key, 'text': str(self), 'changes': describe_changes(changes, len(changes))}
 
 
 def visible_rows(user):
@@ -66,9 +80,11 @@ def _parsed(manifest) -> dict:
     return {**manifest, 'manifest_kind': KIND}
 
 
-def save(user, manifest):
+def save(user, manifest, *, replace: bool = False, write: bool = True):
     """Dépose (ou met à jour) le jeu de `user` décrit par `manifest` (un dict ou son texte JSON).
-    Refusé : une clé du corpus, une clé déjà prise par un autre, un manifeste invalide."""
+    Refusé : une clé du corpus, une clé déjà prise par un autre, un manifeste invalide. Un dépôt qui
+    CHANGERAIT un jeu du compte montre d'abord ce qui change (`DatasetReplaced`), sauf `replace`.
+    `write=False` : tous les contrôles, et rien d'écrit (l'assistant, avant l'accord)."""
     from wama.common.manifests.ingest import KeyTaken, ingest, validate
     from wama.common.models import Manifest
 
@@ -102,10 +118,30 @@ def save(user, manifest):
     errors = validate(manifest)
     if errors:
         raise DatasetRefused("Manifeste invalide : " + " ; ".join(errors[:5]))
+    if current is not None and not mine:
+        raise DatasetRefused(str(KeyTaken(KIND, key)), status=409)
+    if mine and not replace:
+        changes = _changes(current, manifest)
+        if changes:
+            raise DatasetReplaced(key, changes)
+    if not write:
+        return None
     try:
         return ingest(manifest, user=user)
     except KeyTaken as exc:
         raise DatasetRefused(str(exc), status=409)
+
+
+#: Ce qu'un auteur ÉCRIT dans un manifeste — le reste (portée, propriétaire, dates) n'est pas un changement.
+_WRITTEN = ('name', 'description', 'world', 'projects', 'source', 'requires', 'body')
+
+
+def _changes(row, manifest) -> list:
+    """Ce que ce dépôt changerait à la ligne `row`, les deux lus par la même enveloppe."""
+    from wama.common.manifests.envelope import Envelope
+    from wama.common.manifests.losses import changed_facts
+    new = Envelope.from_dict(manifest)
+    return changed_facts({f: getattr(row, f) for f in _WRITTEN}, {f: getattr(new, f) for f in _WRITTEN})
 
 
 #: Les gestes communs (`owned_gestures`) : partager, retirer — un jeu du corpus vit dans le dépôt et

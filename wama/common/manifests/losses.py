@@ -122,6 +122,50 @@ def lost_facts(before: Any, after: Any, path: str = '') -> list[dict]:
     return out
 
 
+def changed_facts(before: Any, after: Any, path: str = '') -> list[dict]:
+    """TOUT ce qui diffère de `before` à `after` : `[{path, was, now}]`, en texte court, `''` du côté où le
+    fait manque. Là où `lost_facts` ne garde que les disparitions, ceci sert à MONTRER un remplacement
+    avant de l'écrire (D16, Fabien, 2026-12-24) ; mêmes appariements (`_keyer`), même idée du vide."""
+    if _empty(before) and _empty(after):
+        return []
+    if isinstance(before, dict) and isinstance(after, dict):
+        out: list[dict] = []
+        for key in list(before) + [k for k in after if k not in before]:
+            out += changed_facts(before.get(key), after.get(key), f'{path}.{key}' if path else str(key))
+        return out
+    if isinstance(before, list) and isinstance(after, list):
+        keyer = _keyer(before, after)
+        was, now = ({keyer(x): x for x in items} for items in (before, after))
+        out = []
+        for key in list(was) + [k for k in now if k not in was]:
+            if key in was and key in now:
+                # Nommés pareil : leur contenu ; nommés PAR leur contenu, ils sont égaux.
+                out += changed_facts(was[key], now[key], f'{path}[{key}]') if _content(was[key]) != key else []
+            else:
+                out.append({'path': path, 'was': _short(was[key]) if key in was else '',
+                            'now': _short(now[key]) if key in now else ''})
+        return out
+    if _content(before) == _content(after):
+        return []
+    if isinstance(before, str) and isinstance(after, str) and before and after:
+        # Deux longs textes : la coupe commune cacherait la différence, on montre à partir d'elle.
+        at = next((i for i, (x, y) in enumerate(zip(before, after)) if x != y), min(len(before), len(after)))
+        if at > 60:
+            before, after = '…' + before[at - 20:], '…' + after[at - 20:]
+    return [{'path': path, 'was': '' if _empty(before) else _short(before),
+             'now': '' if _empty(after) else _short(after)}]
+
+
+def describe_changes(changes: list[dict], shown: int = SHOWN) -> list[str]:
+    """Les changements en lignes lisibles : ajouté, retiré, remplacé."""
+    lines = [f"{c['path']} : " + (f"{c['was']} → {c['now']}" if c['was'] and c['now']
+                                  else f"ajouté {c['now']}" if c['now'] else f"retiré {c['was']}")
+             for c in changes[:shown]]
+    if len(changes) > shown:
+        lines.append(f'… et {len(changes) - shown} autre(s)')
+    return lines
+
+
 def describe(losses: list[dict], shown: int = SHOWN) -> list[str]:
     """Les pertes en lignes lisibles (les `shown` premières, puis le compte du reste)."""
     lines = [f"{x['path'] or '(racine)'} : {x['lost']}" for x in losses[:shown]]

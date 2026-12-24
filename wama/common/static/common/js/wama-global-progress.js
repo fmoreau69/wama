@@ -85,12 +85,16 @@
     // grisées quand leur périmètre est vide, avec leur nombre — compté par le SERVEUR, comme le ⬇.
     function setScopes(own, counts) {
         actionBars(own).forEach(function (box) {
+            // Filtrée par un classeur, la barre n'agit que sur ce qu'elle montre (2026-12-24) : le compte
+            // de TOUTE la file y serait faux — aucun nombre, aucune entrée grisée.
+            var filtered = !!(global.WamaQueueActions && WamaQueueActions.shownInQueue
+                              && WamaQueueActions.shownInQueue(box));
             box.querySelectorAll('[data-queue-scope]').forEach(function (item) {
                 var n = counts[item.getAttribute('data-queue-scope')];
                 if (n == null) return;                       // compteur inconnu : ne rien deviner
-                item.disabled = !n;
+                item.disabled = !filtered && !n;
                 var count = item.querySelector('.wama-scope-count');
-                if (count) count.textContent = n ? '(' + n + ')' : '';
+                if (count) count.textContent = n && !filtered ? '(' + n + ')' : '';
             });
         });
     }

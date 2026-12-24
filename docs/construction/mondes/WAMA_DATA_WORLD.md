@@ -4751,8 +4751,13 @@ ses attributs `participant_id`, `scenario` et `groupe`.
 | **connecter** le dossier | trois bases inventoriées, aucune donnée lue ; aucun manifeste n'est nécessaire | `connector.connect` |
 | **en tirer un manifeste** | un BROUILLON : flux et types lus des bases, attributs rendus avec leurs effectifs (`participant_id : P01 (2), P02 (1)`). L'humain dit quels attributs sont des axes, leur rôle et leurs relations ; les niveaux des facteurs se complètent seuls. Un flux que toutes les bases ne portent pas est compté, pas déclaré | `wama_data.dataset.draft` |
 | **confronter** à un manifeste existant | ce que seul l'ensemble montre : « P02 : aucune base pour scenario=route » (manque nommé, non bloquant) ; un scénario non déclaré ; un participant dans deux groupes (erreur) ; un axe que les bases ne situent pas (dit, non contrôlé) | `wama_data.dataset.verify_lots` |
-| **redéposer** un manifeste sous la même clé | un autre sujet, sans base connectée : le corps du sien est remplacé, la portée gardée, sans montrer ce qui change (reste de D16) | `user_datasets.save` |
+| **redéposer** un manifeste sous la même clé | un autre sujet, sans base connectée : ce qui change est montré, puis le corps du sien est remplacé, la portée gardée (D16, tranchée le 2026-12-24) | `user_datasets.save`, `DatasetReplaced` |
 
+- ✅ **D16 tranchée et construite (Fabien, 2026-12-24)** : redéposer un jeu qui CHANGERAIT le sien pose d'abord la question.
+  La comparaison (`manifests/losses.changed_facts`, qui apparie les objets d'une liste par leur nom, pas par leur rang)
+  liste ce qui est ajouté, retiré ou remplacé ; rien n'est écrit avant la réponse. La garde vit dans `user_datasets.save`,
+  donc la page (réponse 428, `replace`) et l'assistant (`save_my_dataset`, `confirm`) la partagent ; `ingest()` garde son
+  contrat pour les autres appelants. Un dépôt identique ne demande rien ; le jeu d'un autre est refusé sans être comparé.
 - **Le brouillon ne devine aucun rôle** (§13.6) : aucun compte ne dit si `participant_id` nomme une
   personne ou une passation (§13.15 ①). La licence reste à renseigner, un flux sans type est listé.
 - L'inventaire DIT désormais le type des flux sans les lire (`SourceInfo.data_types` : catalogue du
@@ -5342,7 +5347,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   - **§9undecies — le protocole**, issu du même échange. **D13 close** (un seul kind `pipeline`
     étendu ; décisif : un protocole réel traverse les mondes), la **copie projetée** actée
     (lecture seule + estampille, journal qui/quand, semis inter-instances par `ingest()`), et
-    **D16 ouverte** (`ingest()` écrase `body` en silence).
+    **D16 ouverte** (`ingest()` écrase `body` en silence) — tranchée le 2026-12-24, §13.20.
   - ⚠ **Et une borne que j'avais reprise SANS LA MESURER.** J'ai étendu à tous les langages la
     restriction « squelette + contrat » que §9bis ne posait que pour MATLAB, puis je l'ai défendue.
     Fabien a demandé pourquoi — **il avait raison** : `FunctionSpec.fn` est le callable réel, donc
