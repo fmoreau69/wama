@@ -543,6 +543,37 @@ class ExceptionInADescriptionTest(TestCase):
                 self.assertRegex(told[0][1], expected)
                 self.assertEqual(1 if attrs == RED else 2, len(frames[0]))
 
+    def test_the_blur_covers_what_a_described_owner_holds_and_says_when_nobody_found_it(self):
+        """2026-12-24 (« le visage de la petite fille vêtue de rouge », the five faces of a photo blurred) : the
+        owner the model that reads a description found for sure says whose face it is ; found nowhere, every
+        face asked about it stays blurred, and the blur SAYS it — the user saw all faces covered without a word.
+        What the answer leaves sharp is said too ; and an owner under the blur threshold is still READ : raising
+        the threshold must not take away the unsure owner that kept a face blurred (fresh review, same day)."""
+        from wama.anonymizer import tasks
+        from wama.common.utils import detections
+        media, _kwargs, _switched = self._kwargs('face')
+        plan = [{'concept': 'face', 'by': ['k'], 'of': {'concept': 'little girl wearing red', 'described': True}},
+                {'concept': 'little girl wearing red', 'by': ['s'], 'owner': True}]
+        GIRL, OTHER = ([60, 0, 130, 120], 0.83), ([180, 0, 250, 120], 0.45)
+        for owners, threshold, left, told, sharp in (([GIRL], 0.25, 1, False, True), ([], 0.25, 2, True, False),
+                                                     ([GIRL, OTHER], 0.25, 2, False, False),
+                                                     ([GIRL, OTHER], 0.6, 2, False, False)):
+            media.detection_threshold = threshold
+            doc, said = detections.new_document(media='image', width=300, height=200), []
+            detections.add(doc, 0, [detections.detection(box=[80, 20, 110, 50], label='face'),
+                                    detections.detection(box=[200, 20, 230, 50], label='face')]
+                           + [detections.detection(box=box, label='little girl wearing red', conf=conf)
+                              for box, conf in owners])
+            doc['plan'], doc['conf_floor'] = plan, 0.05
+            frames, _paint, _doc = tasks.blur_selection(
+                media, doc, say=lambda text, level='info': said.append((level, text)))
+            with self.subTest(owners=owners, threshold=threshold):
+                self.assertEqual(left, len(frames.get(0) or []))
+                self.assertEqual(told, any(level == 'warning' and 'little girl wearing red' in text
+                                           for level, text in said), said)
+                self.assertEqual(sharp, any('laissée(s) nette(s)' in text and 'little girl wearing red' in text
+                                            for _level, text in said), said)
+
     def test_inverted_the_blur_says_what_it_blurred_for_lack_of_proof(self):
         from wama.anonymizer import tasks
         from wama.common.utils import detections

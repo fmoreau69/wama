@@ -5389,6 +5389,44 @@ sont souvent les mêmes »*) ; puis B.
   la couleur du contenant, la profondeur d'un rang de distance ; une relation sans attribut ne
   mesure rien — revérification : elle était d'abord écrite dans `anonymizer/tasks.py`). ⚠ Le rang est PAR IMAGE : sur une vidéo, « la plus
   proche » peut changer d'objet d'une image à l'autre — par piste, à décider avec D (suivi).
+- **B — un contenant DÉCRIT départage** ✅ (2026-12-24, relevé de Fabien sur une photo de famille demandée par
+  Discord, card #6858 : « le visage de la petite fille vêtue de rouge » a flouté les CINQ visages détectés, dont
+  un faux visage sur un tablier). Le plan était juste (`face` par le détecteur de visages, `of` « little girl
+  wearing red », la fille trouvée par SAM3 à 0,83) ; c'est la règle ci-dessus qui ne pouvait rien écarter : un
+  contenant qui va ENTIER au modèle à description n'a aucun attribut à mesurer, ce modèle ne rend que ce qui
+  répond à la phrase, donc les autres personnes ne sont jamais vues — et « ni contenant vu : flouté » valait
+  pour tous. Désormais le routeur dit ce contenant `described` dans `of` (`route_concepts` : tout contenant
+  que le modèle à description cherche lui-même, nom nu compris — « logo on bus » —, jamais celui d'une
+  exception), et la sélection s'y fie (`detections._belongs`) quand il PROUVE sur l'image
+  (`_proving_owners`) : trouvé AVEC ASSURANCE par un modèle (`_sure`, le seuil de ce qu'une exception épargne ;
+  jamais une zone posée à la main) ET tenant au moins un des objets demandés — alors ce qui est hors de tous
+  ceux qu'il a trouvés n'est pas le sien. Trouvé nulle part, sans assurance, ou ne tenant aucun des objets
+  demandés (le masque d'un vêtement, le visage manqué par son détecteur) : rien n'est prouvé, tout reste
+  flouté, et le floutage le DIT (`described_owners_proving_nothing`). Ce que la règle laisse net est dit aussi
+  (« N détection(s) hors de « … », laissée(s) nette(s) »). Une zone posée à la main n'est jamais écartée ;
+  le contenant se lit SOUS le seuil de floutage (`described_owner_labels` : relever le seuil ne retire pas le
+  contenant peu sûr qui gardait un visage flouté) ; sur une vidéo, l'objet qu'il tient sur une image reste le
+  sien là où il est manqué (`_held_objects`). Rejoué en lecture seule sur les détections de la card : 5 visages
+  floutés → 1, image repeinte regardée. Relu le jour même par un relecteur à contexte neuf, qui a trouvé deux
+  chemins laissant NET à tort (la zone manuelle, le contenant qui ne tient aucun visage) — corrigés, gardés.
+  Gardes : `tests_detections` (le plan RENDU par le routeur, l'image peinte, les voisins qui ne changent
+  pas), `tests_detection_ensemble`, `anonymizer/tests_model_keys` ; contre-épreuves par mutation, rouges.
+  ⚠ Limites, dites : (1) un document détecté AVANT ce jour garde son plan sans la marque — il faut rejouer la
+  détection, pas le seul floutage ; (2) la réponse du modèle est CRUE : une réponse fausse mais assurée (une
+  autre personne en rouge trouvée, la fille manquée) floute le mauvais visage et laisse le bon net — c'est
+  dit par le compte, pas empêché ; de même « face of child » à trois enfants dont deux trouvés laisse net le
+  visage du troisième ; (3) un contenant d'une classe DÉDIÉE (« face of person » par le détecteur de
+  personnes) garde la règle prudente, l'objet que rien ne contient reste flouté — mais sous un modèle à
+  description DÉSIGNÉ, « person » lui revient et porte la marque : périmètre à trancher par Fabien (la marque
+  pour toute recherche par description, ou pour les seules phrases qualifiées) ; (4) sur une vidéo, les images
+  où le contenant ne prouve rien floutent tout ce qui est demandé à son sujet ; un visage qui change de piste
+  sur une image où sa propriétaire est manquée et où une autre répond peut rester net ; (5) le rang de PLACE
+  (`_chosen_by_place`) ne lit pas l'objet tenu ailleurs ; (6) `may_answer` (`_spared`, chemin « tout sauf »)
+  garde l'ancienne règle, sans la réponse du contenant décrit — l'inversion n'épargne que le prouvé.
+  **Seuils, constatés sur les deux cards du même fil** : un seuil s'applique bien — 0,25 par défaut, 0,15 pour
+  les visages (déclaré, pour ne pas laisser un visage net) ; les mandarines (#6857, classe « orange » de
+  YOLO) : quatre vraies à 0,72–0,96, et trois faux à 0,33–0,47 (une pomme, un petit fruit, une banane) floutés
+  avec elles — un seuil à 0,5 ne gardait que les mandarines. Réglage de la card, pas un défaut de la route.
 - **B — fin** ✅ (même jour, question de Fabien : « as-tu regardé tout ce qui est en place dans le
   cam analyzer ? » — en partie seulement : le moteur commun `depth_engine` et son défaut, pas
   pourquoi ce défaut ni ses briques) :

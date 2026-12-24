@@ -4876,6 +4876,9 @@ def get_item_detail(user, app: str, pk: int, version: int = 0) -> dict:
     `expectedEnd`, `deferredUntil` (postponed until then), and `before` — what runs or waits
     ahead of it (a SYSTEM task such as the model evaluation is named; other users' work is not).
     A RUNNING item at 0 % with a `queue` in state `queued` is WAITING, not stuck.
+    `startUnknown` true: a task ahead has outlasted its expected duration (`overrun` on its row of
+    `before`) — `expectedStart` and `expectedEnd` are then NOT estimates. Say that the start cannot be
+    predicted while that task runs, and since when it runs (`startedAt`); never give a time.
 
     Args:
         app: app id the item belongs to (as returned by `list_my_items`).
@@ -11735,16 +11738,23 @@ def _local_times(value, depth: int = 0):
     dans le fuseau de WAMA (`TIME_ZONE`) — même instant, offset dit (2026-10-30, fil Discord
     n° 43 : l'ETA `16:27:57+00:00` a été annoncée « 16h27 » à 17 h, heure de Paris). Pour un
     MODÈLE seulement : il lit l'heure écrite, il ne convertit pas. Le moteur lui donne l'heure
-    courante dans le même fuseau (`assistant_engine._clock_line`)."""
+    courante dans le même fuseau (`assistant_engine._clock_line`).
+
+    Une date rendue en OBJET (2026-12-24, fil Discord n° 43 : `get_supervision_state` rendait celles de la
+    supervision telles quelles — trois tours perdus sur « Object of type datetime is not JSON serializable »,
+    l'utilisateur sans réponse) sort d'ici ÉCRITE, dans le même fuseau : ce qui part d'un outil vers un modèle,
+    son fil gardé et ses contrôles de sortie se sérialise toujours."""
+    from datetime import datetime
+    if isinstance(value, datetime):
+        from django.utils import timezone
+        return (timezone.localtime(value) if timezone.is_aware(value) else value).isoformat()
     if depth > 8:
         return value
     if isinstance(value, dict):
         return {k: _local_times(v, depth + 1) for k, v in value.items()}
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [_local_times(v, depth + 1) for v in value]
     if isinstance(value, str) and _UTC_TIME.match(value):
-        from datetime import datetime
-
         from django.utils import timezone
         try:
             return timezone.localtime(datetime.fromisoformat(value)).isoformat()

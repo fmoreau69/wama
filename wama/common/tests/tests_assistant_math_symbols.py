@@ -37,6 +37,16 @@ class MathSymbolsTest(SimpleTestCase):
             with self.subTest(formula=formula):
                 self.assertEqual(f'voir {formula}', _math_symbols_to_text(f'voir {formula}'))
 
+    def test_a_time_half_written_as_a_clock_is_said_as_a_clock(self):
+        """2026-12-24, Discord thread 43 : the model read `2026-12-24T16:38:55+01:00` and wrote « 16 h 38:55 »
+        — neither a time (« 16:38:55 ») nor a duration said in units. What is already one or the other stays."""
+        self.assertEqual('début prévu vers 16:38:55, fin 9:05:00.',
+                         _math_symbols_to_text('début prévu vers 16 h 38:55, fin 9h05:00.'))
+        for text in ('à 16 h 38', 'à 16:38:55', 'dans 16 h 38 min 55 s', 'à 16h38', 'le 12:34:56:78',
+                     'code `16 h 38:55` intact'):
+            with self.subTest(text=text):
+                self.assertEqual(text, _math_symbols_to_text(text))
+
     def test_amounts_are_not_formulas(self):
         text = 'Le devis passe de 5 $ à 10 $ par mois.'
         self.assertEqual(text, _math_symbols_to_text(text))

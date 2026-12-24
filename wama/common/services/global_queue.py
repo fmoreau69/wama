@@ -101,6 +101,8 @@ class QueueEntry:
         }
         if self.extra.get('deferred_until'):
             row['deferredUntil'] = self.extra['deferred_until'].isoformat()
+        if self.extra.get('overrun'):
+            row['overrun'] = True
         return row
 
 
@@ -342,7 +344,12 @@ def _classify_held(held, running, by_task, now, ready_at):
 
 
 def _running_entry(row, src_obj, started, now, cache):
-    """Une ligne EN COURS : fin au débit observé de l'élément, sinon à sa durée typique."""
+    """Une ligne EN COURS : fin au débit observé de l'élément, sinon à sa durée typique.
+
+    Une tâche qui a DÉPASSÉ sa durée typique sans avancement lisible est dite `overrun` (2026-12-24) : sa fin
+    n'est plus une estimation — « dans une minute », recalculé à chaque lecture. Une card derrière une tâche
+    système s'est vu annoncer un début à dix minutes pendant trois heures, à l'heure près ; ce qui attend
+    derrière le dit (`_start_unknown`), et l'assistant ne donne plus d'heure."""
     from .calendar import _progress_of, predicted_end
 
     if src_obj:
@@ -352,11 +359,17 @@ def _running_entry(row, src_obj, started, now, cache):
     else:
         seconds, source = float(DEFAULT_TASK_SECONDS), 'declared'
     end = predicted_end(started, _progress_of(src_obj[0].app, src_obj[1]), now) if src_obj else None
+    overrun = False
     if end is None:
-        end = max(now + timedelta(minutes=1), started + timedelta(seconds=seconds))
+        typical_end = started + timedelta(seconds=seconds)
+        overrun = typical_end < now
+        end = max(now + timedelta(minutes=1), typical_end)
     else:
         source = 'measured'
-    return _entry(0, 'running', row, src_obj, started, end, source, started_at=started)
+    entry = _entry(0, 'running', row, src_obj, started, end, source, started_at=started)
+    if overrun:
+        entry.extra['overrun'] = True
+    return entry
 
 
 def snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -> list[QueueEntry]:
@@ -493,6 +506,14 @@ def _before(entry, entries):
     return [other for other in entries if other.expected_start < entry.expected_start]
 
 
+def _start_unknown(row: dict, before) -> dict:
+    """`row`, où `startUnknown` dit que son début ne se prévoit pas : une tâche devant lui a dépassé sa durée
+    typique (`overrun`, `_running_entry`) — les heures qui suivent glissent avec elle."""
+    if any(other.extra.get('overrun') for other in before):
+        row['startUnknown'] = True
+    return row
+
+
 def for_user(user, now=None, entries=None) -> list[dict]:
     """Les éléments de `user` dans la file, avec leur place et le nombre de tâches devant eux."""
     entries = snapshot(now) if entries is None else entries
@@ -500,8 +521,9 @@ def for_user(user, now=None, entries=None) -> list[dict]:
     for e in entries:
         if e.user_id != getattr(user, 'pk', None):
             continue
-        row = e.as_dict(user)
-        row['ahead'] = len(_before(e, entries))
+        before = _before(e, entries)
+        row = _start_unknown(e.as_dict(user), before)
+        row['ahead'] = len(before)
         own.append(row)
     return own
 
@@ -519,7 +541,7 @@ def place_of(obj, viewer, entries=None, seen=None) -> dict | None:
     for e in entries:
         if e.model_label == label and str(e.item_id) == str(obj.pk):
             before = _before(e, entries)
-            row = e.as_dict(viewer)
+            row = _start_unknown(e.as_dict(viewer), before)
             row['ahead'] = len(before)
             shown = before[:BEFORE_SHOWN]
             if seen is None:

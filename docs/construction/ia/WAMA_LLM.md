@@ -3397,6 +3397,31 @@ solde par ce que la PORTE ou la DONNÉE dit, pas par une consigne.
     NON COMMITÉ (tâche Claude Code `20261030-124456-8d115c`, `tool_api.list_ai_models` et
     `tests_ollama_hub_gguf`).
 
+**Diagnostic du fil Discord n° 43, suite (2026-12-24, 14:23 → 17:45, demande de Fabien).** Deux photos à
+anonymiser, trois heures d'attente, un résultat faux. Lu dans `tool_steps` et les journaux : l'assistant avait
+demandé ce qu'il fallait (`add_to_anonymizer` en mode description, la phrase de l'utilisateur telle quelle) ; les
+défauts étaient derrière lui.
+1. **Une date rendue en OBJET faisait tomber le tour** : `get_supervision_state` rendait celles de la
+   supervision telles quelles, et la lecture des sources du tour (`_turn_sources`) levait « Object of type
+   datetime is not JSON serializable » — trois messages de l'utilisateur sans réponse (14:37, 14:41, 14:43).
+   `tool_api._local_times`, par où passe TOUT résultat destiné à un modèle (`execute_tool`), écrit désormais
+   une date en objet dans le fuseau de WAMA ; `_turn_sources` ne tombe plus sur ce qui ne se sérialise pas.
+   Gardes : `tests_tool_gate_answers.LocalTimesTest`, `tests_supervision` (le résultat RÉEL de l'outil se
+   sérialise), `tests_unsourced_links`.
+2. **Une heure d'attente précise, fausse pendant trois heures** : une tâche système en cours avait dépassé sa
+   durée typique ; sa fin valait « dans une minute », relue à chaque question, et la card derrière elle était
+   annoncée à dix minutes, à la seconde près (14:55, 15:19, 16:08, 16:38). La file le DIT
+   (`global_queue._running_entry` : `overrun` sur la tâche, `startUnknown` sur ce qui attend derrière), et la
+   description de `get_item_detail` demande de ne plus donner d'heure. Garde : `tests_global_queue`
+   (`HeldSnapshotTest`). ⏳ La pastille des cards lit la même ligne et affiche encore l'heure.
+3. **« 16 h 38:55 »** — l'heure ISO d'un résultat récrite à moitié en unités, à moitié en horloge (relevé de
+   Fabien). La réponse finale passe par `_hybrid_clock_to_clock` (dans `_math_symbols_to_text`, hors du code) :
+   « 16:38:55 ». Garde : `tests_assistant_math_symbols`.
+4. **Les deux premières cards avaient disparu** (#6854, #6855) : effacées par le nettoyage d'un scénario
+   navigateur joué de jour — `WAMA_VERIFICATION §3quater`, note du 2026-12-24. L'assistant les a recréées.
+5. **Le résultat** (tous les visages floutés) : la règle d'appartenance de la sélection, `ROADMAP §17quater`
+   « B — un contenant DÉCRIT départage ».
+
 **Ce que Claude Code a FAIT pendant ce fil** (revérification du 2026-10-31, par les dates des
 fichiers et les fiches de `logs/dev_jobs/`) : cinq tâches. `124456-8d115c` (13:44 → 13:47, avant le
 fil) a ÉCRIT `proposed_only` (`list_ai_models`) et ses tests (`tests_ollama_hub_gguf.py`, daté

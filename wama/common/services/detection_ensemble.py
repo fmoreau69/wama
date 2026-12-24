@@ -170,7 +170,9 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     Et une RELATION ou un RANG (même jour, `detection_attributes.read_request` : « nearest face of
     red person ») : l'objet auquel il appartient est cherché AUSSI, routé comme tout concept, et
     le pas le dit (`of` : `{'concept', 'attrs'?}`, `rank`) ; quand il n'est demandé que pour
-    relier, il a son propre pas marqué `owner` — cherché, jamais flouté pour lui-même.
+    relier, il a son propre pas marqué `owner` — cherché, jamais flouté pour lui-même. Un contenant que le
+    modèle à description cherche lui-même (« face of little girl wearing red ») est dit `described` dans `of` :
+    sa réponse départage, aucune mesure ne le fera (`detections._belongs`, 2026-12-24).
 
     Et une EXCEPTION (2026-12-03, `read_exceptions` : « face except face in the foreground ») : ce qui
     est épargné a son pas marqué `except`, de la même forme, cherché comme tout concept et jamais
@@ -253,6 +255,10 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
             step['of'] = {key: owner[key] for key in ('concept', 'attrs') if key in owner}
             if request.get('of_attrs'):
                 step['of']['attrs'] = request['of_attrs']
+            # Le contenant que le modèle à description cherche LUI-MÊME, sans rien à mesurer après lui : ce
+            # qu'il rend est sa réponse, et la sélection s'y fie (`detections._belongs`, 2026-12-24).
+            if open_model_key and read[request['of']][0] in left and not step['of'].get('attrs'):
+                step['of']['described'] = True
         return step
 
     plan, targets = [], {request['phrase'] for request in requests}
@@ -261,6 +267,8 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
         step = ({'concept': ' of '.join(filter(None, (spared['phrase'], spared.get('of')))), 'by': []} if somebody
                 else request_step(spared))
         step['except'] = True
+        # Ce qui épargne se MESURE (ci-dessus) : le contenant d'une exception n'est jamais cru sur sa réponse.
+        (step.get('of') or {}).pop('described', None)
         if spared['source']:
             step['from'] = step_of(spared['source'])['concept']
         if not requests:

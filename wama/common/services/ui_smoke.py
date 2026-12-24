@@ -84,12 +84,29 @@ def _purge_created(modele, ids) -> int:
     table commune des entrées et leurs lignes — sous la règle de propriété et de partage. Le
     harnais les effaçait par `QuerySet.delete()` (2026-11-29, mesuré : 37 lignes de texte et 24
     d'avatar sans card, depuis l'arrivée de la table le 25/11) et des `unlink` à la main qui
-    n'épargnaient pas un fichier seulement DÉSIGNÉ. Rend le nombre de cards effacées."""
+    n'épargnaient pas un fichier seulement DÉSIGNÉ. Rend le nombre de cards effacées.
+
+    🔴 Seules les cards d'un compte de TEST (`nightly_tests.TEST_USERNAMES`, la borne de
+    `sweep_test_witnesses`) : les `ids` viennent d'une différence prise sur TOUS les comptes (« ce qui est né
+    pendant le passage »), et une card qu'un utilisateur réel crée dans la même app pendant qu'un scénario y
+    tourne en fait partie. Vécu le 2026-12-24 : deux cards de l'Anonymizer demandées par Discord (#6854, #6855)
+    ont disparu avec leurs tâches en file, sans requête, sans tâche ni trace — les scénarios se jouent aussi de
+    JOUR depuis que les sessions de développement les lancent. Ce qui est laissé est DIT."""
+    from django.contrib.auth import get_user_model
+    from wama.common.models import owner_id_of
+    from wama.common.services.nightly_tests import TEST_USERNAMES
     from wama.common.services.retention import purge_element
-    purged = 0
+    testers = set(get_user_model().objects.filter(username__in=TEST_USERNAMES).values_list('pk', flat=True))
+    purged, left = 0, []
     for obj in modele.objects.filter(id__in=ids):
+        if owner_id_of(obj) not in testers:
+            left.append(obj.pk)
+            continue
         purge_element(obj)
         purged += 1
+    if left:
+        print(f"[nettoyage] {modele._meta.label} : {len(left)} élément(s) né(s) pendant le passage sous un "
+              f"autre compte que ceux de test, laissé(s) — {sorted(left)[:10]}")
     return purged
 
 

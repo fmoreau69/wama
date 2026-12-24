@@ -913,19 +913,112 @@ def requested_targets(plan) -> tuple:
             owners - asked)
 
 
-def _belongs(det: dict, frame_dets, labels, of) -> bool:
+def _sure(det: dict) -> bool:
+    """Trouvé AVEC ASSURANCE (`SPARE_CONFIDENCE`), par un modèle qui note ses boîtes : ce qu'il faut à une
+    détection pour PROUVER quelque chose — ce qu'une consigne épargne (`_spared`), le contenant décrit qui dit
+    à qui un objet n'appartient pas (`_belongs`)."""
+    return (det.get('scored', True)
+            and float(det.get('object_conf', det.get('conf', 1.0))) >= SPARE_CONFIDENCE)
+
+
+def _holders(det: dict, frame_dets, labels, of) -> list:
+    """Les objets du libellé de `of` qui CONTIENNENT `det` sur son image : son centre est dans leur boîte
+    (`box_centre_inside`, la règle du banc de rappel)."""
+    from wama_data.functions.geometry.shapes import box_centre_inside
+    label = common_label(of.get('concept') or '')
+    return [o for o, name in zip(frame_dets, labels) if name == label and o is not det
+            and box_centre_inside(det.get('box'), o.get('box'))]
+
+
+def _belongs(det: dict, frame_dets, labels, of, held_elsewhere: bool = False) -> bool:
     """`det` appartient-il à un objet que `of` décrit ? Faux seulement sur une PREUVE : un objet
-    du libellé demandé le contient (son centre y est, `box_centre_inside` — la règle du banc de
-    rappel) et AUCUN de ceux-là n'est compatible. Ni contenant vu, ni attribut mesuré : vrai — ce
-    qu'on n'a pas vu n'est pas laissé net."""
+    du libellé demandé le contient (`_holders`) et AUCUN de ceux-là n'est compatible. Ni contenant vu, ni
+    attribut mesuré : vrai — ce qu'on n'a pas vu n'est pas laissé net.
+
+    Et pour un contenant que le modèle à description a cherché LUI-MÊME (`described`, posé par le routeur :
+    « face of little girl wearing red », 2026-12-24) : ce modèle ne rend QUE ce qui répond à la phrase — les
+    autres personnes ne sont jamais vues, aucune mesure ne viendra les démentir, et la règle ci-dessus floutait
+    tous les visages de la photo. Sa réponse est la preuve : un contenant qui PROUVE sur l'image
+    (`_proving_owners`), et `det` hors de tous ceux qu'il a trouvés, n'est pas le sien. Vu nulle part, sans
+    assurance, ou ne tenant aucun des objets demandés : rien n'est prouvé, `det` reste flouté. `held_elsewhere` :
+    le même objet d'une vidéo, tenu par son contenant sur une autre image (`_held_objects`) — c'est le sien, même
+    là où le contenant a été manqué. Une zone posée à la main n'est jamais écartée à ce titre."""
     if not of:
         return True
     from wama.common.utils.detection_attributes import compatible
+    holders = _holders(det, frame_dets, labels, of)
+    if holders:
+        return any(compatible(o.get('attrs'), of.get('attrs')) for o in holders)
+    if not of.get('described') or held_elsewhere or det.get('manual'):
+        return True
+    return not _proving_owners(frame_dets, labels, of, common_label(det.get('label') or ''))
+
+
+def _proving_owners(frame_dets, labels, of, asked: str) -> list:
+    """Les contenants décrits qui PROUVENT sur cette image à qui un objet du libellé `asked` n'appartient pas
+    (`_belongs`) : trouvés AVEC ASSURANCE (`_sure`) par un modèle — jamais une zone posée à la main —, et TENANT
+    au moins un objet de ce libellé. Une boîte qui n'en tient aucun (le masque d'un vêtement, le visage manqué par
+    son détecteur, une réponse fausse du modèle) ne dit rien de ceux des autres : relecture du 2026-12-24, où
+    une fille trouvée dont le visage était manqué laissait nets TOUS les visages de l'image."""
     from wama_data.functions.geometry.shapes import box_centre_inside
     label = common_label(of.get('concept') or '')
-    holders = [o for o, name in zip(frame_dets, labels) if name == label and o is not det
-               and box_centre_inside(det.get('box'), o.get('box'))]
-    return not holders or any(compatible(o.get('attrs'), of.get('attrs')) for o in holders)
+    return [o for o, name in zip(frame_dets, labels)
+            if name == label and _sure(o) and not o.get('manual')
+            and any(other == asked and d is not o and box_centre_inside(d.get('box'), o.get('box'))
+                    for d, other in zip(frame_dets, labels))]
+
+
+def _described_asks(wanted: dict) -> list:
+    """`[(libellé, rang de la demande, of)]` des demandes dont le contenant est DÉCRIT (`_belongs`)."""
+    return [(label, k, ask['of']) for label, asks in wanted.items() for k, ask in enumerate(asks)
+            if (ask.get('of') or {}).get('described')]
+
+
+def _held_objects(doc: dict, wanted: dict, object_of: dict) -> dict:
+    """`{(libellé, rang de la demande): {objets}}` — les OBJETS (`object_keys`) qu'un contenant décrit TIENT sur
+    au moins une image : sur les autres, ils restent les siens (`_belongs`, `held_elsewhere`). Une vidéo où le
+    contenant est manqué une image sur dix ne laisse pas net, ces images-là, le visage qu'on a demandé."""
+    held = {}
+    for label, k, of in _described_asks(wanted):
+        for frame in doc.get('frames') or []:
+            dets = list(frame.get('d') or [])
+            labels = [common_label(d.get('label') or '') for d in dets]
+            for det, name in zip(dets, labels):
+                if name == label and _holders(det, dets, labels, of):
+                    held.setdefault((label, k), set()).add(object_of.get(id(det)))
+    return held
+
+
+def described_owners_proving_nothing(doc: dict, plan=None) -> list:
+    """Les contenants DÉCRITS d'une demande (`of.described`) qui ne prouvent rien, sur AUCUNE image
+    (`_proving_owners` : trouvés nulle part, sans assurance, ou ne tenant aucun des objets demandés) — leurs
+    concepts, dans l'ordre du plan. Rien ne dit alors à qui sont les objets demandés, et tous restent floutés
+    (`_belongs`) : le floutage le DIT."""
+    plan = doc.get('plan') if plan is None else plan
+    wanted, _owners = requested_targets([step for step in plan or () if not step.get('except')])
+    frames = [(dets, [common_label(d.get('label') or '') for d in dets])
+              for dets in (list(frame.get('d') or []) for frame in doc.get('frames') or [])]
+    silent = []
+    for label, _k, of in _described_asks(wanted):
+        if of['concept'] not in silent and not any(_proving_owners(dets, labels, of, label)
+                                                   for dets, labels in frames):
+            silent.append(of['concept'])
+    return silent
+
+
+def described_owner_labels(plan) -> set:
+    """Les libellés des contenants DÉCRITS d'un plan (`of.described`) qui ne sont eux-mêmes demandés nulle
+    part : lus pour juger, jamais floutés. Le floutage les lit SOUS son seuil — relever le seuil ne doit pas
+    retirer le contenant peu sûr qui gardait un visage flouté."""
+    wanted, owners = requested_targets([step for step in plan or () if not step.get('except')])
+    return {common_label(of.get('concept') or '') for _label, _k, of in _described_asks(wanted)} & set(owners)
+
+
+def without_described(plan) -> list:
+    """`plan` sans la marque `described` de ses contenants : la sélection d'avant la réponse du modèle à
+    description — ce que le floutage compare à la sienne pour DIRE ce qu'elle laisse net."""
+    return [{**step, 'of': {key: value for key, value in step['of'].items() if key != 'described'}}
+            if (step.get('of') or {}).get('described') else step for step in plan or ()]
 
 
 def _object_measures(doc: dict) -> dict:
@@ -1044,14 +1137,8 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
     def attrs_of(det):
         return objects[object_of.get(id(det))]
 
-    def sure(det):
-        return (det.get('scored', True)
-                and float(det.get('object_conf', det.get('conf', 1.0))) >= SPARE_CONFIDENCE)
-
     def holders_of(det, dets, step):
-        owner = common_label(step['of'].get('concept') or '')
-        return [o for o in dets if label_of[id(o)] == owner and o is not det
-                and box_centre_inside(det.get('box'), o.get('box'))]
+        return _holders(det, dets, [label_of[id(o)] for o in dets], step['of'])
 
     def answers(det, dets, step):
         if not proven(attrs_of(det), step.get('attrs')):
@@ -1059,7 +1146,7 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
         if not step.get('of'):
             return True
         holders = holders_of(det, dets, step)
-        return bool(holders) and all(sure(o) and proven(attrs_of(o), step['of'].get('attrs')) for o in holders)
+        return bool(holders) and all(_sure(o) and proven(attrs_of(o), step['of'].get('attrs')) for o in holders)
 
     def may_answer(det, dets, step, read=attrs_of):
         """Rien ne le DÉMENT (`read` : les mesures de l'objet, ou celles de cette seule image)."""
@@ -1181,7 +1268,7 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
         if same and not any(step.get(key) for key in _REQUEST_KEYS):
             out.append(set())                # « les visages du fond sauf les visages » : rien à départager,
             continue                         # l'épargner laisserait tout net
-        found = [[d for d in dets if label_of[id(d)] == label and answers(d, dets, step) and (same or sure(d))]
+        found = [[d for d in dets if label_of[id(d)] == label and answers(d, dets, step) and (same or _sure(d))]
                  for dets in frames]
         if step.get('rank'):
             found = first_of(step, found, label)
@@ -1301,6 +1388,11 @@ def within_request(doc: dict, plan=None, *, sharp: bool = False) -> dict:
                         compatible(det.get('attrs'), ask.get('attrs'))
                         and _belongs(det, dets, [common_label(d.get('label') or '') for d in dets], ask.get('of'))),
                     object_of, doc.get('reference_time'))
+    # Un contenant DÉCRIT (`_belongs`) : l'objet qu'il tient sur une image reste le sien sur les autres.
+    held = {}
+    if not sharp and _described_asks(wanted):
+        object_of = object_keys(doc) if object_of is None else object_of
+        held = _held_objects(doc, wanted, object_of)
     for frame in doc.get('frames') or []:
         dets = list(frame.get('d') or [])
         labels = [common_label(d.get('label') or '') for d in dets]
@@ -1320,7 +1412,8 @@ def within_request(doc: dict, plan=None, *, sharp: bool = False) -> dict:
                 continue
             for k, ask in enumerate(asks):
                 if not (compatible(det.get('attrs'), ask.get('attrs'))
-                        and _belongs(det, dets, labels, ask.get('of'))):
+                        and _belongs(det, dets, labels, ask.get('of'),
+                                     bool(held) and object_of.get(id(det)) in held.get((label, k), ()))):
                     continue
                 if (label, k) in by_place:
                     if det.get('manual') or object_of.get(id(det)) in by_place[(label, k)]:

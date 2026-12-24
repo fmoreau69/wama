@@ -1573,6 +1573,17 @@ moitié du problème**, parce qu'elle raisonne sur des **objets**.
 > le dit au lieu de ne rien faire. Tenu par `tests_surface_witness.WitnessCleanupTest`, sur toutes
 > les surfaces déclarées.
 
+> 🔴 **Et la différence d'ids se prend sur TOUS les comptes (vu le 2026-12-24).** « Ce qui est né pendant le
+> passage » comprend la card qu'un utilisateur RÉEL crée dans la même app pendant qu'un scénario y tourne :
+> deux cards de l'Anonymizer demandées par Discord (#6854, #6855) ont disparu avec leurs tâches en file, sans
+> requête au serveur, sans tâche de worker, sans fichier libéré ni notification — les journaux des services
+> ne portent aucune trace, et le passage fautif n'a pas pu être nommé. Les scénarios ne se jouent plus
+> seulement la nuit : les sessions de développement les lancent de jour, par dizaines. La purge commune
+> (`ui_smoke._purge_created`, le seul point par où passent les six nettoyages) n'efface plus que les éléments
+> d'un compte de TEST (`nightly_tests.TEST_USERNAMES`, la borne du balayage des fichiers ci-dessous) et DIT ce
+> qu'elle laisse. Mesuré : les 44 modèles d'élément et de lot que les scénarios purgent nomment tous leur
+> propriétaire (`owner_id_of`). Garde : `tests_port_fields` (la card d'un compte réel reste, avec son fichier).
+
 > ⚠⚠ **Un filet ORM ne rattrape que ce qui a une LIGNE en base.** Un fichier que l'app a copié dans
 > `media/<app>/<uid>/input/` sans qu'un élément survive — import refusé, scénario interrompu,
 > `delete()` d'une vue qui ne débranche pas le `FileField` — ne lui apparaît **jamais**. Mesuré le

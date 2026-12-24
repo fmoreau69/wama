@@ -82,6 +82,19 @@ class LocalTimesTest(SimpleTestCase):
         self.assertEqual('2026-10-30T17:27:57.773014+01:00', out['jobs'][0]['queue']['expectedEnd'])
         self.assertEqual(('pas une date', 3), (out['name'], out['count']))
 
+    def test_a_date_returned_as_an_object_leaves_written(self):
+        """2026-12-24, Discord thread 43 : `get_supervision_state` returned the dates of the supervision as
+        objects — three turns lost on « Object of type datetime is not JSON serializable », the user without an
+        answer. What a tool returns to a model crosses `_local_times` (`execute_tool`) : it leaves written, in
+        the zone of WAMA, whatever the tool."""
+        import json
+        from datetime import datetime, timezone as tz
+        out = T._local_times({'failures': [{'at': datetime(2026, 12, 24, 13, 34, 5, tzinfo=tz.utc)}],
+                              'served': ({'started_at': datetime(2026, 12, 24, 16, 35, tzinfo=tz.utc)},)})
+        self.assertEqual('2026-12-24T14:34:05+01:00', out['failures'][0]['at'])
+        self.assertEqual('2026-12-24T17:35:00+01:00', out['served'][0]['started_at'])
+        json.dumps(out)
+
     def test_the_prompt_carries_the_current_time_and_its_zone(self):
         from wama.common.services.assistant_engine import _clock_line
         line = _clock_line()

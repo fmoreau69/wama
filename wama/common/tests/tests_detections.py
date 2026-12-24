@@ -1257,6 +1257,94 @@ class QualificationTest(SimpleTestCase):
         with_people = dets.within_request(doc, plan[:1] + [{'concept': 'person', 'by': ['k']}])
         self.assertIn('person', dets.labels(with_people), 'person asked for itself too : blurred')
 
+    def _family(self, *owners, tracks=(None, None, None)):
+        """One image : three faces, and the `owners` a model that reads a description returned
+        (`(box, confidence)`) — the first face is inside the box [60, 0, 130, 120]."""
+        return ([dets.detection(box=box, label='face', track=track)
+                 for box, track in zip(([80, 20, 110, 50], [10, 20, 40, 50], [150, 20, 180, 50]), tracks)]
+                + [dets.detection(box=box, label='little girl wearing red', conf=conf) for box, conf in owners])
+
+    def test_a_described_owner_found_for_sure_says_whose_face_it_is_not(self):
+        """2026-12-24 — « le visage de la petite fille vêtue de rouge » blurred the five faces of a family
+        photo : the owner goes whole to the model that reads a description, which returns the girl ALONE ;
+        the other people are never seen, so no measure ever contradicted their faces (`_belongs` : no holder
+        seen, the face stays). The plan is the one the router returns (`described`), not a shape written by
+        hand ; and the rule is read on the PAINTED image.
+
+        What must not change beside it : an owner found without assurance, or nowhere, proves nothing
+        (every face stays blurred, and it is said) ; an owner of a dedicated class (« face of person ») and
+        a plan kept from before the mark keep the face nobody holds blurred.
+
+        Read again by a fresh reviewer the same day — what the first writing left SHARP by mistake : an owner
+        that holds NONE of the faces (the mask of a garment, her face missed) says nothing of the others' ;
+        a zone the user drew by hand is never put aside ; a zone drawn under the owner's name proves nothing ;
+        a second owner found without assurance keeps the face it holds blurred."""
+        from wama.common.services.detection_ensemble import route_concepts
+        cover = lambda concepts: {'models': [{'model_key': 'k', 'name': 'k', 'classes': ['face']}]}   # noqa: E731
+        plan = route_concepts(['face of little girl wearing red'], cover=cover, open_model_key='s')['plan']
+        self.assertEqual([{'concept': 'face', 'by': ['k'], 'of': {'concept': 'little girl wearing red',
+                                                                  'described': True}},
+                          {'concept': 'little girl wearing red', 'by': ['s'], 'owner': True}], plan)
+        GIRL = [60, 0, 130, 120]
+
+        def blurred(owners, plan=plan):
+            doc = dets.new_document(media='image', width=200, height=128)
+            dets.add(doc, 0, self._family(*owners))
+            return doc, [d['box'][0] for f in dets.within_request(doc, plan)['frames'] for d in f['d']]
+
+        doc, kept = blurred([(GIRL, 0.83)])
+        self.assertEqual([80], kept, "the girl's face alone ; the owner is never blurred for itself")
+        self.assertEqual([], dets.described_owners_proving_nothing(doc, plan))
+        self.assertEqual([80], blurred([(GIRL, 0.5)])[1], 'found for sure from SPARE_CONFIDENCE on')
+        painted = blur_detections(_stripes(200)[:128], dets.within_request(doc, plan)['frames'][0]['d'],
+                                  blur_ratio=15, progressive_blur=0)
+        original = _stripes(200)[:128]
+        self.assertFalse((painted[25:45, 85:105] == original[25:45, 85:105]).all(), "the girl's face is covered")
+        for name, x in (('the face at her left', 10), ('the face at her right', 150)):
+            self.assertTrue((painted[20:50, x:x + 30] == original[20:50, x:x + 30]).all(), f'{name} stays as it was')
+        for case, owners in (('found without assurance', [(GIRL, 0.3)]), ('found nowhere', []),
+                             ('found for sure, holding no face', [([60, 60, 130, 120], 0.83)])):
+            with self.subTest(case=case):
+                doc, kept = blurred(owners)
+                self.assertEqual([80, 10, 150], kept, 'nothing is proven : nobody is left sharp')
+                self.assertEqual(['little girl wearing red'], dets.described_owners_proving_nothing(doc, plan),
+                                 'and the blur says so')
+        self.assertEqual([80, 10], blurred([(GIRL, 0.83), ([0, 0, 50, 120], 0.3)])[1],
+                         'a second owner found without assurance : the face it holds stays blurred')
+        doc = dets.new_document(media='image', width=200, height=128)
+        dets.add(doc, 0, self._family((GIRL, 0.83)) + [{**dets.detection(box=[150, 70, 180, 100], label='face'),
+                                                        'manual': True}])
+        self.assertEqual([80, 150], [d['box'][0] for d in dets.within_request(doc, plan)['frames'][0]['d']],
+                         'a zone drawn by hand on another face is blurred, whoever holds it')
+        doc = dets.new_document(media='image', width=200, height=128)
+        dets.add(doc, 0, self._family() + [{**dets.detection(box=GIRL, label='little girl wearing red'),
+                                            'manual': True}])
+        self.assertEqual(3, len([d for d in dets.within_request(doc, plan)['frames'][0]['d']
+                                 if d['label'] == 'face']), "a zone drawn under the owner's name proves nothing")
+        self.assertEqual({'little girl wearing red'}, dets.described_owner_labels(plan))
+        self.assertEqual(set(), dets.described_owner_labels(dets.without_described(plan)))
+        before_the_mark = [dict(plan[0], of={'concept': 'little girl wearing red'}), plan[1]]
+        self.assertEqual([80, 10, 150], blurred([(GIRL, 0.83)], before_the_mark)[1],
+                         'a plan kept from before the mark : as it was, until the detection is replayed')
+        doc = self._people()
+        of_person = [{'concept': 'face', 'by': ['k'], 'of': {'concept': 'person'}},
+                     {'concept': 'person', 'by': ['k'], 'owner': True}]
+        self.assertEqual(3, dets.count(dets.within_request(doc, of_person)),
+                         'a dedicated class without the mark : the face nobody holds stays blurred')
+
+    def test_the_face_a_described_owner_holds_once_stays_hers_where_she_is_missed(self):
+        """A video : the girl holds her face on the first image ; on the second she is missed, and ANOTHER
+        answer to the description is found for sure, holding the face at the left. Her face (the same track)
+        stays blurred there — what was hers is not left sharp on a missed image —, the left one on the first
+        image too ; the face nobody ever held is sharp on both."""
+        plan = [{'concept': 'face', 'by': ['k'], 'of': {'concept': 'little girl wearing red', 'described': True}},
+                {'concept': 'little girl wearing red', 'by': ['s'], 'owner': True}]
+        doc = dets.new_document(media='video', width=400, height=128, fps=25)
+        dets.add(doc, 0, self._family(([60, 0, 130, 120], 0.9), tracks=('hers', 'left', 'right')))
+        dets.add(doc, 1, self._family(([0, 0, 50, 120], 0.9), tracks=('hers', 'left', 'right')))
+        kept = [(f['i'], d['track']) for f in dets.within_request(doc, plan)['frames'] for d in f['d']]
+        self.assertEqual([(0, 'hers'), (0, 'left'), (1, 'hers'), (1, 'left')], kept)
+
     def test_a_rank_keeps_the_first_of_the_image_and_all_when_it_is_not_measured(self):
         doc = self._people()
         nearest = dets.within_request(doc, [{'concept': 'face', 'by': ['k'], 'rank': 'nearest'}])

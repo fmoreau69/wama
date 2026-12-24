@@ -719,6 +719,10 @@ class TheStateOfAffairsTest(TestCase):
         self.assertIn('défaut de route', page)
         self.assertIn('Worker gpu', page)
         told = tool_api.get_supervision_state(self.admin)
+        # 2026-12-24 : through the door of the assistant, its dates leave WRITTEN — left as objects, three
+        # turns of a Discord thread fell on them (« Object of type datetime is not JSON serializable »).
+        import json
+        json.dumps(tool_api.execute_tool('get_supervision_state', {}, self.admin, model_call=True))
         self.assertEqual({'transient', 'route', 'unknown'}, {f['class'] for f in told['failures']})
         self.assertEqual([('gpu', True)], [(row['key'], row['stale']) for row in told['served']])
         self.assertEqual([], tool_api.get_supervision_state(self.user)['served'])

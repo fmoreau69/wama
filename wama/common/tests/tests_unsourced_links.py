@@ -54,6 +54,17 @@ class UnsourcedLinksTest(TestCase):
         text = 'La tâche a démarré — je vous préviens dès la fin.'
         self.assertEqual(text, _strip_unsourced_urls(text, tool_steps=[]))
 
+    def test_a_result_that_does_not_serialise_does_not_bring_the_turn_down(self):
+        """2026-12-24 : a tool returned a date as an object, and reading the sources of the turn raised —
+        the whole answer was lost (three times on one Discord thread). The control reads it as written."""
+        from datetime import datetime
+        steps = [{'tool': 'get_supervision_state', 'result': {
+            'failures': [{'at': datetime(2026, 12, 24, 14, 34), 'url': 'https://wama.test/item/1/'}]}}]
+        text = 'Voir https://wama.test/item/1/ et https://example.com/invente.'
+        cleaned = _strip_unsourced_urls(text, steps)
+        self.assertIn('https://wama.test/item/1/', cleaned)
+        self.assertNotIn('example.com', cleaned)
+
     def test_the_control_runs_inside_the_engine_not_only_here(self):
         """Contre-épreuve de câblage : la fonction pourrait exister sans être appelée."""
         from unittest.mock import patch

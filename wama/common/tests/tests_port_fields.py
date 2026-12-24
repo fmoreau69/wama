@@ -685,7 +685,12 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         """The gestures' harness (`ui_smoke`) clears the cards a scenario leaves : it used
         `QuerySet.delete()`, blind to the table — measured on 2026-11-29, 37 text rows and 24 avatar
         rows without their card. Through the common purge, no row is left, the card's own file goes,
-        and a file it only DESIGNATED (the user's library) stays."""
+        and a file it only DESIGNATED (the user's library) stays.
+
+        2026-12-24 : the cards it clears are those of a TEST account alone. The ids it receives are « what
+        was born during the scenario », taken over EVERY account : two cards a real user had asked for through
+        Discord while a scenario ran in the same app were cleared with it, their tasks still queued. The owner
+        of this test was any account until then."""
         import os
         from django.conf import settings
         from django.db.models.signals import post_save
@@ -695,6 +700,12 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         from wama.common.utils.port_fields import input_rows, store_port_inputs
         store_port_inputs(self.card, self.port, [self._received('left.bin')])
         owned = os.path.join(settings.MEDIA_ROOT, input_rows(self.card)[0].file.name)
+        self.assertEqual(0, _purge_created(self.model, [self.card.pk]),
+                         'born during the scenario under a real account : never the harness\'s to clear')
+        self.assertTrue(self.model.objects.filter(pk=self.card.pk).exists() and os.path.isfile(owned))
+        testers = mock.patch('wama.common.services.nightly_tests.TEST_USERNAMES', (self.user.username,))
+        testers.start()
+        self.addCleanup(testers.stop)
         library = f'users/{self.user.id}/media_library/assets/kept.bin'
         os.makedirs(os.path.dirname(os.path.join(settings.MEDIA_ROOT, library)), exist_ok=True)
         with open(os.path.join(settings.MEDIA_ROOT, library), 'wb') as handle:

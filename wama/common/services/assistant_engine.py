@@ -1484,13 +1484,28 @@ def _math_symbols_to_text(text: str) -> str:
             return match.group(0)
         return _MATH_COMMAND.sub(lambda m: _MATH_SYMBOLS[m.group(1)] + ' ', body).strip()
 
+    def written(segment):
+        # …et, hors du code aussi, une heure écrite à moitié en horloge (`_hybrid_clock_to_clock`).
+        return _hybrid_clock_to_clock(_INLINE_MATH.sub(replace, segment))
+
     parts, last = [], 0
     for code in _CODE_SPAN.finditer(text):
-        parts.append(_INLINE_MATH.sub(replace, text[last:code.start()]))
+        parts.append(written(text[last:code.start()]))
         parts.append(code.group(0))
         last = code.end()
-    parts.append(_INLINE_MATH.sub(replace, text[last:]))
+    parts.append(written(text[last:]))
     return ''.join(parts)
+
+
+#: Une HEURE écrite à moitié en unités, à moitié en horloge (« 16 h 38:55 », 2026-12-24, fil Discord n° 43 :
+#: qwen-3.8-27b lisant `2026-12-24T16:38:55+01:00`) — ni une heure (« 16:38:55 »), ni une durée dite (« 16 h
+#: 38 min 55 s », `durations.format_duration`). Relevé de Fabien : « cet entre-deux est étrange ».
+_HYBRID_CLOCK = re.compile(r'(?<![\d:])(\d{1,2}) ?h ?([0-5]\d):([0-5]\d)(?![\d:])')
+
+
+def _hybrid_clock_to_clock(text: str) -> str:
+    """« 16 h 38:55 » → « 16:38:55 » : la forme d'horloge, la seule des deux que le texte porte déjà à moitié."""
+    return _HYBRID_CLOCK.sub(r'\1:\2:\3', text)
 
 
 #: URL ou chemin média dans une réponse. S'arrête aux délimiteurs Markdown pour ne pas
@@ -1503,7 +1518,9 @@ _UNSOURCED_MARK = '(lien non vérifié — retiré)'
 def _turn_sources(tool_steps: list, message: str = '') -> str:
     """Ce dont une réponse peut tirer un résultat : les résultats d'outils DE CE TOUR et le
     message de l'utilisateur — jamais l'historique (cf. `_strip_unsourced_urls`)."""
-    return json.dumps(tool_steps or [], ensure_ascii=False) + '\n' + (message or '')
+    # `default=str` : un résultat d'outil qui ne se sérialise pas ne fait pas tomber le TOUR (2026-12-24 : une
+    # date en objet, trois réponses Discord perdues) — il se lit comme il s'écrirait.
+    return json.dumps(tool_steps or [], ensure_ascii=False, default=str) + '\n' + (message or '')
 
 
 def _strip_unsourced_urls(text: str, tool_steps: list, message: str = '',

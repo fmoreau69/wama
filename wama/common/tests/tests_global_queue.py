@@ -109,6 +109,7 @@ class SnapshotTest(TestCase):
         own = Q.for_user(self.owner, entries=entries)
         self.assertEqual(len(own), 1)
         self.assertEqual((own[0]['itemId'], own[0]['ahead']), (self.mine.pk, 2))
+        self.assertNotIn('startUnknown', own[0], 'a running task whose progress is read : its end is measured')
         foreign = entries[1].as_dict(self.owner)
         self.assertIsNone(foreign['itemId'])
         self.assertNotIn('secret', foreign['title'])
@@ -380,6 +381,17 @@ class HeldSnapshotTest(TestCase):
         self.assertEqual(place['before'][0]['startedAt'],
                          (self.now - timedelta(hours=4)).isoformat())
         self.assertGreater(datetime.fromisoformat(place['expectedStart']), self.now)
+        # 2026-12-24 : four hours for a task whose typical duration is long past — its end is « in a minute »,
+        # read again at each look ; a card behind a system task was told a start ten minutes away for three
+        # hours, to the second. The row says it, and what waits behind too : no time is to be given.
+        self.assertEqual((True, True), (place['before'][0].get('overrun'), place.get('startUnknown')))
+        self.assertTrue(Q.for_user(self.owner, entries=entries)[0].get('startUnknown'))
+        fresh = Q.snapshot(self.now, running=[], ready_at=None,
+                           queued=[{'task_id': 'h-mine', 'task_name': 'x'}],
+                           held=[_held('sys', self.now - timedelta(seconds=30), SYSTEM_TASK)])
+        place = Q.place_of(self.mine, self.owner, fresh)
+        self.assertEqual((None, None), (place['before'][0].get('overrun'), place.get('startUnknown')),
+                         'within its typical duration : an estimate, said as one')
 
     def test_a_message_delivered_before_the_worker_started_is_an_orphan_and_occupies_nothing(self):
         """Un message resté dans `unacked` après le `kill` de son worker (la campagne révoquée de

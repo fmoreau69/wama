@@ -1123,11 +1123,30 @@ def blur_selection(media, doc, say=None) -> tuple:
         own = {**own, **{label: 0.0 for label in only_read}}
         ranked = {label for label, asks in asked_for.items() if any(ask.get('rank') for ask in asks)}
         by_hand = detections.taken_out_by_hand(raw, doc)
+    else:
+        # Un contenant DÉCRIT (`detections._belongs`) se lit lui aussi SOUS le seuil : il n'est jamais flouté, et
+        # relever le seuil ne doit pas retirer le contenant peu sûr qui gardait un visage flouté.
+        own = {**own, **{label: 0.0 for label in detections.described_owner_labels(doc.get('plan'))}}
     seen = detections.confident(doc, common, own)
     # …et un RANG se juge aussi parmi ceux qui sont PRÈS du seuil : le second ne reste pas net parce que le premier
     # (« la plus proche ») est peu sûr.
     judged = detections.ranked_among(doc, seen, common, own, ranked) if ranked else seen
     doc = detections.within_request(judged, sharp=inverted)
+    # Un contenant DÉCRIT (« le visage de la petite fille en rouge », 2026-12-24) : ce que sa réponse laisse net
+    # est DIT, et aussi quand elle ne prouve rien — rien ne dit alors à qui sont les objets demandés, tous restent
+    # floutés.
+    if not inverted and detections.described_owner_labels(judged.get('plan')):
+        for silent in detections.described_owners_proving_nothing(judged):
+            tell(f"Floutage : « {silent} » n'a été trouvé avec assurance, tenant ce qui est demandé, sur aucune "
+                 "image — rien ne dit ce qui lui appartient, tout ce qui est demandé à son sujet reste flouté.",
+                 'warning')
+        plain = detections.within_request(judged, detections.without_described(judged.get('plan')))
+        outside = detections.count(plain) - detections.count(doc)
+        if outside > 0:
+            named = ', '.join(f"« {step['of']['concept']} »" for step in judged.get('plan') or ()
+                              if (step.get('of') or {}).get('described') and not step.get('except'))
+            tell(f"Floutage : {outside} détection(s) hors de {named}, laissée(s) nette(s) — ce contenant a été "
+                 "cherché par sa description, ce qu'il ne tient pas n'est pas le sien.", 'info')
     if ranked:
         first = detections.count(doc)
         doc = detections.confident(doc, common, own)

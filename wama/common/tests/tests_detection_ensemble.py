@@ -368,7 +368,13 @@ class RouteConceptsTest(SimpleTestCase):
     def test_a_relation_searches_both_objects_and_the_owner_alone_is_not_a_target(self):
         """2026-11-25 (B, relations and rank) : « nearest face of red car » — the face and the car
         are both looked for, each by who covers it ; the step keeps its rank and what it belongs
-        to ; an object asked only to relate has its own step, marked `owner`."""
+        to ; an object asked only to relate has its own step, marked `owner`.
+
+        2026-12-24 (« le visage de la petite fille vêtue de rouge », every face of the photo blurred) : an
+        owner the OPEN model searches by itself is said `described` — what it returns is its answer, nothing
+        is measured after it, and the selection relies on it (`detections._belongs`). An owner a dedicated
+        detector searches, measured afterwards or not, is not : the expected plans below held `{'concept':
+        'bus'}` alone until then."""
         from wama.common.services.detection_ensemble import route_concepts
         route = route_concepts(['nearest face of red car', 'logo on bus'], cover=self._cover,
                                open_model_key='anonymizer:sam3')
@@ -376,9 +382,19 @@ class RouteConceptsTest(SimpleTestCase):
         self.assertEqual([
             {'concept': 'face', 'by': ['anonymizer:yolo:faces.pt'], 'rank': 'nearest',
              'of': {'concept': 'car', 'attrs': {'color': 'red'}}},
-            {'concept': 'logo', 'by': ['anonymizer:sam3'], 'of': {'concept': 'bus'}},
+            {'concept': 'logo', 'by': ['anonymizer:sam3'], 'of': {'concept': 'bus', 'described': True}},
             {'concept': 'car', 'by': ['anonymizer:yolo:coco.pt'], 'owner': True},
             {'concept': 'bus', 'by': ['anonymizer:sam3'], 'owner': True}], route['plan'])
+        girl = route_concepts(['face of little girl wearing red', 'face of car'], cover=self._cover,
+                              open_model_key='anonymizer:sam3')['plan']
+        self.assertEqual([{'concept': 'little girl wearing red', 'described': True}, {'concept': 'car'}],
+                         [step['of'] for step in girl[:2]], 'the phrase the open model reads ; a dedicated class')
+        spared = [step for step in route_concepts(['face except face of driver'], cover=self._cover,
+                                                  open_model_key='anonymizer:sam3')['plan'] if step.get('except')]
+        self.assertTrue(spared and not any((step.get('of') or {}).get('described') for step in spared),
+                        'what SPARES is measured, never believed on the answer of the model')
+        self.assertNotIn('described', route_concepts(['logo on bus'], cover=self._cover)['plan'][0]['of'],
+                         'nobody searches the owner : nothing answers for it')
         both = route_concepts(['face of person', 'person'], cover=self._cover)['plan']
         self.assertFalse(any(step.get('owner') for step in both),
                          'asked for itself too : not an owner only')
