@@ -395,7 +395,7 @@ class ConnectedCorpusTest(unittest.TestCase):
         from .functions.io.connector import connect
         return connect(self.root)
 
-    def test_a_draft_is_a_valid_manifest_that_opens_its_own_bases(self):
+    def test_a_draft_is_a_valid_manifest_that_its_own_bases_hold(self):
         from wama.common.manifests.ingest import validate
         proposal = draft(self._lots(), 'essai', axes=self.AXES)
         self.assertEqual(validate(proposal.manifest), [])
@@ -403,8 +403,10 @@ class ConnectedCorpusTest(unittest.TestCase):
         self.assertEqual({a['key']: a.get('levels') for a in body['axes']},
                          {'participant': None, 'scenario': ['route', 'ville'],
                           'groupe': ['jeunes', 'seniors']})
-        # Le flux que toutes ne portent pas est déclaré, et compté.
+        # Le flux que toutes ne portent pas est compté, pas promis : les bases tiennent le brouillon.
         self.assertEqual(proposal.partial_streams, {'ecg': 1})
+        self.assertEqual([s['id'] for s in body['signals']], ['vitesse'])
+        self.assertTrue(verify_lots(body, self._lots()).compliant)
         self.assertEqual(proposal.untyped, ())
 
     def test_a_draft_counts_the_attributes_and_gives_none_a_role(self):
@@ -418,8 +420,7 @@ class ConnectedCorpusTest(unittest.TestCase):
 
     def test_the_missing_session_is_named(self):
         body = draft(self._lots(), 'essai', axes=self.AXES).manifest['body']
-        gap = verify_lots({**body, 'signals': [{'id': 'vitesse', 'data_type': 'timeseries'}]},
-                          self._lots())
+        gap = verify_lots(body, self._lots())
         self.assertEqual(gap.missing_crossings, (('P02', 'scenario', 'route'),))
         # Une expérimentation en cours reste conforme : le manque se dit, il ne bloque pas.
         self.assertTrue(gap.compliant, gap.render())
@@ -433,6 +434,34 @@ class ConnectedCorpusTest(unittest.TestCase):
         self.assertEqual(gap.contradictions, (('P02', 'groupe', ('jeunes', 'seniors')),))
         self.assertFalse(gap.compliant)
 
+    def test_a_draft_of_one_file_opens_that_file(self):
+        from .functions.io.connector import connect
+        body = draft(connect(self.root / 'P01_ville.wdat'), 'essai').manifest['body']
+        ref, gap = load(body)
+        self.assertTrue(gap.compliant)
+        self.assertEqual(sorted(ref.names), ['ecg', 'vitesse'])
+
+    def test_a_draft_counts_no_technical_attribute(self):
+        self.assertEqual(sorted(draft(self._lots(), 'essai').attributes),
+                         ['groupe', 'participant_id', 'scenario', 'trip_id'])
+
+    def test_what_no_base_locates_is_said_and_never_passes_for_checked(self):
+        # Vécu à la relecture du 2026-12-24 : un attribut mal nommé se lisait « conforme ».
+        wrong = [{**self.AXES[0], 'source_key': 'sujet'}, self.AXES[1]]
+        gap = verify_lots({'axes': wrong}, self._lots())
+        self.assertEqual([axis for axis, _ in gap.unlocated], ['participant'])
+        self.assertIn('« participant » : situé par aucune base', gap.render())
+
+    def test_a_nested_plan_is_checked_at_every_level(self):
+        # passation ⊂ participant ⊂ groupe : l'unité d'observation n'est pas la seule jugée.
+        self._base('P01', 'nuit', 'seniors')
+        axes = [{'key': 'trip_id', 'role': 'observation'},
+                {'key': 'participant', 'role': 'factor', 'source_key': 'participant_id',
+                 'contains': 'trip_id'},
+                {'key': 'groupe', 'role': 'factor', 'contains': 'participant'}]
+        self.assertEqual(verify_lots({'axes': axes}, self._lots()).contradictions,
+                         (('P01', 'groupe', ('jeunes', 'seniors')),))
+
     def test_an_axis_no_base_locates_expects_no_crossing(self):
         # Une fenêtre d'analyse indexe des lignes, pas des bases : rien à compter.
         window = {'key': 'fenetre', 'role': 'factor', 'crosses': 'participant', 'levels': ['0_15']}
@@ -445,9 +474,11 @@ class ConnectedCorpusTest(unittest.TestCase):
         from django.core.management import call_command
         out = io.StringIO()
         call_command('draft_dataset', str(self.root), key='essai', stdout=out, stderr=io.StringIO(),
-                     axis=['participant:observation:participant_id', 'scenario:factor'])
+                     axis=['participant:observation:participant_id',
+                           'scenario:factor:crosses=participant'])
         manifest = json.loads(out.getvalue())
         self.assertEqual(manifest['key'], 'essai')
+        self.assertEqual(manifest['body']['axes'][1]['crosses'], 'participant')
         self._base('P03', 'nuit', 'jeunes')
         with tempfile.TemporaryDirectory() as d:
             existing = Path(d) / 'essai.json'

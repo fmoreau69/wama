@@ -8,7 +8,7 @@ WAMA, ni les fichiers connectés ne sont écrits. Déposer le brouillon reste un
 
     manage.py draft_dataset <dossier> --key essai-2026
     manage.py draft_dataset <dossier> --key essai-2026 --axis passation:observation:participant_id \\
-                                      --axis scenario:factor
+                                      --axis scenario:factor:crosses=passation
     manage.py draft_dataset <dossier> --against <manifeste.json>
 """
 import json
@@ -18,12 +18,17 @@ from django.core.management.base import BaseCommand, CommandError
 
 
 def _axis(text: str) -> dict:
-    """`clé:rôle[:attribut des bases]`."""
+    """`clé:rôle[:attribut des bases][:relation=axe]`. Les relations sont celles du manifeste
+    (`contains`, `crosses`, `attached_to`) : c'est le kind qui les valide."""
     key, _, rest = text.partition(':')
-    role, _, source_key = rest.partition(':')
+    role, *others = rest.split(':')
     if not key or not role:
-        raise CommandError(f"--axis « {text} » : attendu clé:rôle[:attribut]")
-    return {'key': key, 'role': role, **({'source_key': source_key} if source_key else {})}
+        raise CommandError(f"--axis « {text} » : attendu clé:rôle[:attribut][:relation=axe]")
+    axis = {'key': key, 'role': role}
+    for part in filter(None, others):
+        relation, given, target = part.partition('=')
+        axis.update({relation: target} if given else {'source_key': part})
+    return axis
 
 
 class Command(BaseCommand):
@@ -33,7 +38,7 @@ class Command(BaseCommand):
         parser.add_argument('path')
         parser.add_argument('--key', default='brouillon')
         parser.add_argument('--name', default='')
-        parser.add_argument('--axis', action='append', default=[], metavar='CLE:ROLE[:ATTRIBUT]')
+        parser.add_argument('--axis', action='append', default=[], metavar='CLE:ROLE[:ATTRIBUT][:RELATION=AXE]')
         parser.add_argument('--against', default='', metavar='MANIFESTE.json')
 
     def handle(self, *args, **options):
@@ -57,6 +62,9 @@ class Command(BaseCommand):
             shown = ', '.join(f'{v} ({n})' for v, n in sorted(counts.items())[:6])
             report(f"  {attribute} : {len(counts)} valeur(s) — {shown}")
         for stream, count in proposal.partial_streams.items():
-            report(f"  flux « {stream} » : {count} base(s) sur {len(lots)}")
+            report(f"  flux « {stream} » : {count} base(s) sur {len(lots)}, non déclaré")
+        for stream in proposal.untyped:
+            report(f"  flux « {stream} » : type inconnu, ou différent d'une base à l'autre")
+        report("  à renseigner : la licence, et si le jeu porte des données personnelles (personal_data)")
         for error in validate(proposal.manifest):
             report(f"  à compléter : {error}")

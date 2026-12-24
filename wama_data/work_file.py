@@ -58,6 +58,11 @@ _WRITER_KEYS = frozenset({'format', 'schema_version', 'created_at', 'created_by'
 BASE_PREFIX = 'work.base.'
 FINGERPRINT_PREFIX = 'work.fingerprint.'
 
+
+def is_technical(attribute: str) -> bool:
+    """Un attribut que WAMA écrit pour lui-même (format, provenance, empreinte), pas un fait du corpus."""
+    return attribute in _WRITER_KEYS or attribute.startswith((BASE_PREFIX, FINGERPRINT_PREFIX))
+
 #: Ce que la relecture pose dans la méta du cadre rendu : son nom de table dans CE fichier — c'est
 #: ainsi qu'un cadre relu se PROPOSE comme base d'une table qui garde sa clé. Une proposition, pas une
 #: preuve : une fonction qui recopie la méta de son entrée la transmet à sa sortie. Ce qui prouve que

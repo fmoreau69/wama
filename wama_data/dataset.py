@@ -33,10 +33,9 @@ D'où deux conséquences qui ne sont pas des détails :
      RAPPORTE ce qui diverge, et `strict=True` reste disponible pour qui veut la barrière.
 
 ⚠ CE QUE CE MODULE NE PEUT PAS VÉRIFIER, ET NE PRÉTEND PAS VÉRIFIER : le `data_type` déclaré de
-chaque signal. `SourceInfo` rend des NOMS de flux (`streams`), pas leurs types — et le type ne
-s'observe qu'après chargement, où il reste partiel (un `Signal` ne porte pas sa famille
-données/événements, cf. `frames.py`). Annoncer une vérification de type serait promettre ce que la
-mesure ne donne pas ; le trou est nommé plutôt que comblé en apparence.
+chaque signal. Depuis le 2026-12-24, `SourceInfo.data_types` dit le type des flux que la source
+nomme sans être lue, et `draft()` s'en sert ; la CONFRONTATION d'un type déclaré à celui-là n'est pas
+faite (⏳). Le trou est nommé plutôt que comblé en apparence.
 """
 from __future__ import annotations
 
@@ -337,6 +336,10 @@ class LotsDiscrepancy:
     #: `(unité, axe, valeurs)` : la même unité sous deux valeurs d'un axe qui n'en admet qu'une
     #: (un participant dans deux groupes). Une ERREUR du corpus, pas un écart.
     contradictions: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = ()
+    #: `(axe, bases qui ne le situent pas)` : ce qui n'a PAS été contrôlé. Informatif — une fenêtre
+    #: d'analyse indexe des lignes —, mais toujours dit : sans lui, un attribut mal nommé se lisait
+    #: « conforme » alors que rien du plan n'avait été confronté.
+    unlocated: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
 
     @property
     def compliant(self) -> bool:
@@ -354,7 +357,12 @@ class LotsDiscrepancy:
                   for unit, axis, level in self.missing_crossings]
         parts += [f"« {name} » : signaux déclarés absents : {', '.join(gap.missing)}"
                   for name, gap in self.bases if gap.missing]
-        return '\n'.join(parts) or f"{len(self.bases)} base(s) conforme(s) au manifeste"
+        parts = parts or [f"{len(self.bases)} base(s) : aucun écart avec le manifeste"]
+        parts += [f"axe « {axis} » : "
+                  + ("situé par aucune base" if len(names) == len(self.bases)
+                     else f"non situé par {', '.join(names)}") + ", non contrôlé"
+                  for axis, names in self.unlocated]
+        return '\n'.join(parts)
 
 
 def _declared_levels(axis: Mapping[str, Any], body: Mapping[str, Any]) -> Tuple[str, ...]:
@@ -379,8 +387,10 @@ def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy
             unknown += [(axis['key'], coords[axis['key']], name) for name, coords in located
                         if coords.get(axis['key'], levels[0]) not in levels]
 
-    units = [a['key'] for a in axes if a.get('role') == 'observation']
-    for unit in units:
+    # Chaque relation DÉCLARÉE se contrôle contre l'axe qu'elle vise, quel que soit son rôle : une
+    # passation contenue par un participant, lui-même contenu par un groupe. Un attribut sans
+    # `attached_to` ne se juge pas : rien ne dit qu'il vaut pour toute l'unité.
+    for unit in [a['key'] for a in axes]:
         seen: Dict[str, Dict[str, set]] = {}
         for _, coords in located:
             if unit in coords:
@@ -392,11 +402,8 @@ def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy
             if key == unit:
                 continue
             # Une seule valeur par unité : le facteur qui la CONTIENT (un groupe), l'attribut qui
-            # s'y rattache (un âge — rattachement sous-entendu quand l'unité est seule).
-            single = axis.get('contains') == unit or (
-                axis.get('role') == 'attribute'
-                and axis.get('attached_to', unit if len(units) == 1 else None) == unit)
-            if single:
+            # s'y rattache (un âge).
+            if unit in (axis.get('contains'), axis.get('attached_to')):
                 contradictions += [(value, key, tuple(sorted(found[key])))
                                    for value, found in sorted(seen.items())
                                    if len(found.get(key, ())) > 1]
@@ -407,7 +414,10 @@ def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy
                 for level in (_declared_levels(axis, body) or sorted(observed)) if observed else ():
                     crossings += [(value, key, level) for value, found in sorted(seen.items())
                                   if level not in found.get(key, ())]
-    return LotsDiscrepancy(bases=bases, missing_crossings=tuple(sorted(crossings)),
+    unlocated = [(a['key'], tuple(name for name, coords in located if a['key'] not in coords))
+                 for a in axes]
+    return LotsDiscrepancy(bases=bases, unlocated=tuple(u for u in unlocated if u[1]),
+                           missing_crossings=tuple(sorted(crossings)),
                            unknown_levels=tuple(unknown), contradictions=tuple(contradictions))
 
 
@@ -418,7 +428,8 @@ class DatasetDraft:
     manifest: Dict[str, Any]
     #: `{attribut: {valeur: nombre de bases}}` — ce qui PEUT devenir un axe ; aucun rôle supposé.
     attributes: Dict[str, Dict[str, int]]
-    #: `{flux: nombre de bases}` pour ceux que toutes les bases ne portent pas.
+    #: `{flux: nombre de bases}` pour ceux que toutes les bases ne portent pas : COMPTÉS, pas
+    #: déclarés — un signal déclaré est une promesse que chaque base doit tenir.
     partial_streams: Dict[str, int]
     #: Flux dont aucune base ne dit le type, ou dont deux bases disent un type différent : à déclarer.
     untyped: Tuple[str, ...] = ()
@@ -434,7 +445,9 @@ def draft(lots: Sequence[Any], key: str, name: str = '',
     trouvés sont donc rendus avec leurs effectifs, sans rôle. D'un axe donné, le brouillon ne
     complète que les niveaux d'un facteur, lus dans les bases.
 
-    Un axe qu'aucune base ne situe est refusé en nommant ce qu'elles portent."""
+    Un axe qu'aucune base ne situe est refusé en nommant ce qu'elles portent. `source.ref` est ce qui
+    a été connecté ; des bases venues de plusieurs endroits le laissent vide, à renseigner."""
+    from .work_file import is_technical
     if not lots:
         raise ValueError("aucune base connectée : rien à décrire")
     attributes: Dict[str, Dict[str, int]] = {}
@@ -442,6 +455,8 @@ def draft(lots: Sequence[Any], key: str, name: str = '',
     kinds: Dict[str, set] = {}
     for lot in lots:
         for attribute, value in lot.meta.items():
+            if is_technical(str(attribute)):
+                continue
             counts = attributes.setdefault(str(attribute), {})
             counts[str(value)] = counts.get(str(value), 0) + 1
         for stream in lot.streams:
@@ -462,10 +477,11 @@ def draft(lots: Sequence[Any], key: str, name: str = '',
 
     untyped = tuple(sorted(s for s, found in kinds.items() if len(found) != 1 or '' in found))
     signals = [{'id': s} if s in untyped else {'id': s, 'data_type': next(iter(kinds[s]))}
-               for s in sorted(streams)]
-    home = str(lots[0].home)
+               for s in sorted(streams) if streams[s] == len(lots)]
+    roots = {str(lot.root or lot.path) for lot in lots}
+    ref = roots.pop() if len(roots) == 1 else ''
     body: Dict[str, Any] = {
-        'source': {'ref': home, 'license': '',
+        'source': {'ref': ref, 'license': '',
                    'license_origin': "brouillon tiré d'une connexion : licence à renseigner",
                    'splits': {'bases': {'role': 'experiment', 'count': len(lots)}}},
         'signals': signals}
@@ -474,6 +490,6 @@ def draft(lots: Sequence[Any], key: str, name: str = '',
     return DatasetDraft(
         manifest={'manifest_kind': 'dataset', 'key': key, 'schema_version': '1.0',
                   'name': name or key, 'world': 'data', 'visibility': 'private',
-                  'source': {'type': 'folder', 'ref': home}, 'body': body},
+                  'source': {'type': 'folder', 'ref': ref}, 'body': body},
         attributes=attributes, untyped=untyped,
         partial_streams={s: n for s, n in sorted(streams.items()) if n < len(lots)})

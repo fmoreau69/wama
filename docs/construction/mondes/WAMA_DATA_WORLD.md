@@ -2470,8 +2470,8 @@ vérifiables mécaniquement et l'importer MESURE L'ÉCART »*. D'où deux choix 
   si — c'est une promesse non tenue.
 
 ⚠ **Ce que le module NE peut PAS vérifier, et ne prétend pas vérifier** : le `data_type` de chaque
-signal. `SourceInfo` rend des **noms** de flux, pas leurs types. Annoncer une vérification de type
-serait promettre ce que la mesure ne donne pas.
+signal. *(Corrigé le 2026-12-24 : `SourceInfo.data_types` dit désormais le type des flux que la source
+nomme sans être lue ; la confrontation du type déclaré reste à faire, §13.20.)*
 
 ### 9octies.3 ⚠ ~~G1 n'est pas « non réconcilié » — les deux vocabulaires sont EXCLUSIFS~~
 
@@ -4749,8 +4749,8 @@ ses attributs `participant_id`, `scenario` et `groupe`.
 | geste | ce qui se passe | code |
 |---|---|---|
 | **connecter** le dossier | trois bases inventoriées, aucune donnée lue ; aucun manifeste n'est nécessaire | `connector.connect` |
-| **en tirer un manifeste** | un BROUILLON : flux et types lus des bases, attributs rendus avec leurs effectifs (`participant_id : P01 (2), P02 (1)`). L'humain dit quels attributs sont des axes et leur rôle ; les niveaux des facteurs se complètent seuls | `wama_data.dataset.draft` |
-| **confronter** à un manifeste existant | ce que seul l'ensemble montre : « P02 : aucune base pour scenario=route » (manque nommé, non bloquant) ; un scénario non déclaré ; un participant dans deux groupes (erreur) | `wama_data.dataset.verify_lots` |
+| **en tirer un manifeste** | un BROUILLON : flux et types lus des bases, attributs rendus avec leurs effectifs (`participant_id : P01 (2), P02 (1)`). L'humain dit quels attributs sont des axes, leur rôle et leurs relations ; les niveaux des facteurs se complètent seuls. Un flux que toutes les bases ne portent pas est compté, pas déclaré | `wama_data.dataset.draft` |
+| **confronter** à un manifeste existant | ce que seul l'ensemble montre : « P02 : aucune base pour scenario=route » (manque nommé, non bloquant) ; un scénario non déclaré ; un participant dans deux groupes (erreur) ; un axe que les bases ne situent pas (dit, non contrôlé) | `wama_data.dataset.verify_lots` |
 | **redéposer** un manifeste sous la même clé | un autre sujet, sans base connectée : le corps du sien est remplacé, la portée gardée, sans montrer ce qui change (reste de D16) | `user_datasets.save` |
 
 - **Le brouillon ne devine aucun rôle** (§13.6) : aucun compte ne dit si `participant_id` nomme une
@@ -4759,9 +4759,14 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   `.wdat`, famille de table du `.trip`).
 - ⚠ **Défaut corrigé** : le lecteur `.trip` ne lisait que `MetaTripDatas` ; les attributs du
   PARTICIPANT (`MetaParticipantDatas` : âge, groupe) étaient ignorés. À clé égale, l'essai prime.
-- **Mesuré** sur la base réelle de 2019 : connexion en 0,11 s, 28 flux tous typés, brouillon valide ;
-  le manifeste écrit à la main en août lui est conforme.
-- **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut]] [--against <manifeste>]`,
+- **Mesuré** sur la base réelle de 2019 : connexion en 0,11 s, 28 flux tous typés, brouillon valide.
+  Le manifeste écrit à la main en août n'y a aucun signal manquant ; ses axes `passation` et
+  `fenetre_analyse` ne sont situés par aucune base (`passation` attend `source_key: participant_id`,
+  §13.15), donc rien n'y est contrôlé d'eux.
+- **Non fait** ⏳ : confronter le type déclaré d'un flux à celui de la base ; signaler deux bases de
+  mêmes coordonnées ; comparer des niveaux numériques autrement qu'en texte ; `verify` / `load` ouvrent
+  UN fichier, un dossier de bases passe par `verify_lots`.
+- **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut][:relation=axe]] [--against <manifeste>]`,
   lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer) et l'outil de
   l'assistant : le substrat ne cite pas un monde, et un monde n'a pas encore de voie pour déclarer
   un outil à `tool_api`. ⏳ Le relevé en tâche de fond (§11.8bis, point 2).
