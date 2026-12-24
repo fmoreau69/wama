@@ -2865,6 +2865,9 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `zone_reference(*spans)` — Le temps (secondes) de l'image où la zone a été définie — `time`, porté par la valeur d'une plage
   - `within_zone(doc: dict, x_span=None, y_span=None, time=None) -> dict` — Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
   - `requested_targets(plan) -> tuple` — Ce qu'un plan du routeur (`detection_ensemble.route_concepts`) DEMANDE, par libellé
+  - `described_owners_proving_nothing(doc: dict, plan=None) -> list` — Les contenants DÉCRITS d'une demande (`of.described`) qui ne prouvent rien, sur AUCUNE image
+  - `described_owner_labels(plan) -> set` — Les libellés des contenants DÉCRITS d'un plan (`of.described`) qui ne sont eux-mêmes demandés nulle
+  - `without_described(plan) -> list` — `plan` sans la marque `described` de ses contenants : la sélection d'avant la réponse du modèle à
   - `within_request(doc: dict, plan=None, *, sharp: bool=False) -> dict` — Le document SANS les objets que la DEMANDE écarte (2026-11-25, `ROADMAP §17quater` B) — le
   - `objects_by_label(doc: dict, *, window: int=None) -> dict` — {libellé: nombre d'OBJETS} — ce que la card dit avoir trouvé (2026-11-19, Fabien : « voir
   - `found_objects(doc: dict, *, window: int=None) -> list` — `[(libellé commun, meilleure confiance)]`, un par OBJET — ce que `objects_by_label` compte

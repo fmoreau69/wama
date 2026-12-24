@@ -34958,3 +34958,43 @@ témoin d'un passage interrompu ; ses noms sont désormais propres à chaque pas
 - ⏳ **Suite** : reste de la marche 6 (aperçu d'une card à chaque fin d'étape ; ordre du lot dans le volet,
   `wama-inspector.js` étant co-édité), puis reste de 7 (lots d'évaluation existants, jumelles `transcriber_01` /
   `anonymizer_01`, forme de la card par rôle), 8, 9.
+
+## §PALIER — 2026-12-24 au soir, « ANONYMIZER : UN CONTENANT DÉCRIT DÉPARTAGE + FIL DISCORD N° 43 » — livré, non servi — 🔚 relancer workers + passerelle, puis rejouer la DÉTECTION de la card #6858
+
+> Parenthèse ouverte par Fabien dans la session du Composer : deux photos demandées à l'assistant par
+> Discord (flouter les mandarines ; flouter « le visage de la petite fille vêtue de rouge »), trois heures
+> d'attente, tous les visages floutés. Diagnostic lu dans `tool_steps` et les journaux
+> (`/diagnostic-assistant`) : l'assistant avait demandé ce qu'il fallait, cinq défauts étaient derrière lui.
+
+**Livré (un commit, gardes étendues, aucun fichier de tests neuf).**
+1. **Sélection** — `ROADMAP §17quater` « B — un contenant DÉCRIT départage » : `route_concepts` marque
+   `of.described`, `detections._belongs` s'y fie quand le contenant PROUVE (`_proving_owners`). Rejoué en
+   lecture seule sur les détections de #6858 : 5 visages floutés → 1, et le floutage dit les 4 laissés nets.
+2. **Tours perdus** — `tool_api._local_times` écrit une date rendue en objet ; `_turn_sources` ne tombe plus
+   (`WAMA_LLM.md`, « Diagnostic du fil Discord n° 43, suite »).
+3. **Cards disparues** (#6854, #6855) — `ui_smoke._purge_created` n'efface plus que les éléments d'un compte
+   de test (`WAMA_VERIFICATION §3quater`, note du 2026-12-24). ⚠ Le passage fautif n'a pas été nommé : aucune
+   trace dans les journaux des services ; le mécanisme est établi par la lecture du code, pas par un rejeu.
+4. **Heure d'attente fausse** — `global_queue` : `overrun` / `startUnknown`. Vu sur la file réelle au moment de
+   l'écriture : une tâche système du Cam Analyzer en cours depuis 52 min, six derrière.
+5. **« 16 h 38:55 »** — `_hybrid_clock_to_clock`, dans la réponse finale.
+
+**Prouvé.** 321 + second lot de tests ; 18 contre-épreuves par mutation en mémoire, toutes rouges ; relecteur à
+contexte neuf sur la règle qui laisse net : deux bloquants (zone manuelle écartée, contenant qui ne tient aucun
+visage → rien de flouté sans un mot), quatre « à corriger » — corrigés avant le commit, sauf ce qui suit.
+Rouges PRÉEXISTANTS, établis en remettant mes fichiers à l'état de HEAD en mémoire :
+`tests_unsourced_links.InventedTurnTest` (5, le rejeu par un modèle plus fort ne part plus) et
+`tests_global_queue.AutoPlacementTest` (2, la plage réservée des tests nocturnes) — à leurs sessions.
+
+**Restes, à moi (limites de ce qui est livré) :**
+- un plan gardé d'avant ce jour n'a pas la marque : #6858 doit rejouer sa DÉTECTION (accord de Fabien) ;
+- le périmètre de la marque `described` est à trancher par Fabien (toute recherche par description, ou les
+  seules phrases qualifiées) — `ROADMAP §17quater`, limite (3) ; la réponse du modèle est crue, limite (2) ;
+- la pastille des cards lit la même ligne de file et affiche encore l'heure quand `startUnknown` est vrai ;
+  la description générée des `get_<app>_status` ne dit pas `startUnknown` (la clé voyage dans la donnée) ;
+- seuils : 0,25 par défaut et 0,15 pour les visages — les mandarines (#6857) ont emporté trois faux à
+  0,33–0,47 ; rien de changé, c'est un réglage.
+
+**Pendings hérités :** relances (gunicorn, workers, passerelle Discord, MCP : tout sert le code du démarrage
+de 17 h 35) ; Composer — relance de la partition des cinq cards pistes (#1633, #1634, #1636, #1637, #1626)
+avec copie et photo avant/après, à faire carte libre.
