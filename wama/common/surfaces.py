@@ -74,6 +74,7 @@ from typing import Callable, Optional
 
 from wama.common.file_cache import FileCache
 from wama.common.utils.overlay_layers import COMMON_KEYS as OVERLAY_COMMON_KEYS
+from wama.common.utils.volet import CENTRE_BRICKS as _CENTRE_BRICKS, PANEL_SLOTS as _PANEL_SLOTS
 
 #: Mondes où une brique se monte — par défaut TOUS : une brique est universelle (décision 10/10).
 WORLDS = ('media', 'data', 'lab', 'studio')
@@ -2684,7 +2685,10 @@ register_brick(UIBrick(
 # placée comme les autres. `contains` dit lesquelles et dans quel ordre ; les emplacements du volet s'en
 # déduisent (`volet.left_slots`). Une section neuve = une brique ici, sa marque dans le gabarit.
 EXPLORER_MOUNT = 'filemanager/sidebar.html'
-EXPLORER_BRICK = 'file_explorer'
+EXPLORER_BRICK, CENTRE_BRICK, PANEL_BRICK = 'file_explorer', 'page_centre', 'side_panel'
+#: Les briques MÈRES d'une page (2026-12-21, décision de Fabien : « les briques mères sont les volets et la
+#: zone centrale »), par zone de la disposition : chacune contient ce que sa zone porte par défaut.
+MOTHER_BRICKS = {'grid': CENTRE_BRICK, 'panel': PANEL_BRICK, 'left': EXPLORER_BRICK}
 for _key, _name, _what in (
         ('my_files', 'Mes fichiers',
          "Les fichiers du compte, par application, et les Temporaires ; la zone où l'on dépose des fichiers, un "
@@ -2704,6 +2708,20 @@ register_brick(UIBrick(
                 "section. La recherche, en tête, porte sur toutes ; c'est lui qui défile, jamais une section.",
     mount=EXPLORER_MOUNT, declarations=('app',),
     contains=('my_files', 'binders', 'mounted_folders', 'app_files')))
+
+# Les deux autres mères (4.5, 2026-12-24) contiennent ce que `volet.py` range dans leur zone : lu, jamais redit.
+register_brick(UIBrick(
+    key=CENTRE_BRICK, name='Zone centrale',
+    description="Ce que la page porte entre ses volets, l'en-tête et le pied : c'est elle qui défile. Elle prend "
+                "la place que les volets lui laissent ; les déplacer ou tirer leur frontière la déplace et la "
+                "retaille.",
+    mount='base.html', declarations=('app',), contains=tuple(kind for kind, _h in _CENTRE_BRICKS)))
+
+register_brick(UIBrick(
+    key=PANEL_BRICK, name='Panneau',
+    description="Le volet droit : l'assistant, l'aperçu, les infos, les versions et l'historique de la card "
+                "choisie, ses réglages et ses actions, une brique par section. C'est lui qui défile.",
+    mount='base.html', declarations=('app',), contains=tuple(s.brick for s in _PANEL_SLOTS if s.brick)))
 
 # 2026-12-08 (décision de Fabien : « tout doit être déclaré ») — les derniers propriétaires du
 # clavier commun qui prenaient des touches sans les déclarer (`EveryKeyOwnerIsDeclaredTest`). Ceux

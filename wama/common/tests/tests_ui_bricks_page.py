@@ -166,7 +166,8 @@ class PageBrickTest(TestCase):
                    # 2026-12-23 : placer une brique sans souris, par le module commun des dispositions.
                    'layout_placing',
                    # 2026-12-24 : le volet gauche, brique composée de ses sections (`volet.left_slots`).
-                   'file_explorer', 'my_files', 'binders', 'mounted_folders', 'app_files')
+                   # … et les deux autres briques mères, la zone centrale et le volet droit (4.5).
+                   'page_centre', 'side_panel', 'file_explorer', 'my_files', 'binders', 'mounted_folders', 'app_files')
 
     def setUp(self):
         self.client.force_login(get_user_model().objects.create_user('ui-page', password='x'))

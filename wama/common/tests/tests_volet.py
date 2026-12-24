@@ -1561,6 +1561,21 @@ class CentreBricksTest(TestCase):
                 self.assertEqual(('grid', 0, GRID_COLUMNS), (slot.zone, slot.x, slot.w), slot.id)
                 self.assertEqual(slot.kind != 'queue', slot.fit, f'{slot.id} : à la hauteur de son contenu')
 
+    def test_every_zone_of_a_page_is_a_mother_brick_that_contains_what_it_carries(self):
+        """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.5 ; Fabien, 2026-12-21 : « les briques mères sont les
+        volets et la zone centrale »). One mother brick per zone of the layout, and none contains a brick its
+        zone does not carry, nor misses one — the list is READ from the slots, never written twice."""
+        from wama.common.surfaces import BRICKS, MOTHER_BRICKS, SIDE_ZONES
+        from wama.common.utils.volet import _why_not, declaration
+        self.assertEqual({'grid', *SIDE_ZONES}, set(MOTHER_BRICKS))
+        for page in ('describer', 'imager'):
+            for zone, mother in MOTHER_BRICKS.items():
+                carried = dict.fromkeys(s.brick or s.kind for s in declaration(page).slots if s.zone == zone)
+                carried.pop('', None)                    # the head block, each page's own
+                self.assertEqual(list(BRICKS[mother].contains), list(carried), f'{page} : {zone}')
+                self.assertTrue(BRICKS[mother].is_page)
+                self.assertIn('Toujours là', _why_not(None, mother), 'nothing to add')
+
     def test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks(self):
         """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.4 ; Fabien, 2026-12-17 : each section of the explorer
         is a brick « à part entière »). The slots are what the composed brick CONTAINS, on every page ; every
@@ -1698,11 +1713,14 @@ class PageControlsTest(TestCase):
         return (Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / rel).read_text(encoding='utf-8')
 
     def test_every_page_brick_with_shortcuts_says_how_it_is_found_on_the_page(self):
-        from wama.common.surfaces import BRICKS, keys_of
-        from wama.common.utils.volet import page_controls_config
+        from wama.common.surfaces import BRICKS, MOTHER_BRICKS, keys_of
+        from wama.common.utils.volet import page_controls_config, page_groups
         groups = {g['brick']: g for g in page_controls_config()['shortcuts']}
         # Ses touches comprennent celles qu'elle HÉRITE (2026-12-08 : l'aperçu contient le transport).
-        with_keys = {b.key for b in BRICKS.values() if b.is_page and keys_of(b)}
+        # Celles d'une brique MÈRE sont celles de ses filles, chacune à sa ligne (2026-12-24).
+        mothers = set(MOTHER_BRICKS.values())
+        self.assertFalse(mothers & {key for _where, keys in page_groups() for key in keys})
+        with_keys = {b.key for b in BRICKS.values() if b.is_page and keys_of(b)} - mothers
         self.assertIn('item_preview', with_keys)
         self.assertEqual(with_keys, set(groups), 'une brique de page à raccourcis, introuvable sur la page')
         self.assertEqual('#actions-section', groups['inspector_panel']['present'])

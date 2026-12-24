@@ -143,6 +143,14 @@ de la même source ; le cadenas et l'aide vivent dans l'en-tête de toute page (
 place, ou qui défile) ; deux briques jointes partagent la frontière qu'on déplace (Maj la décolle) ;
 une brique ramenée sous sa taille minimale ne montre plus que son titre, à la verticale quand elle
 est trop étroite ; la grille du centre compte 48 colonnes (`WAMA_VOLETS §3-ter`, marches ① et ②).
+*Constaté le 2026-12-24* : **l'interface est un LEGO** (Fabien, 2026-12-19 : *« dans OBS, c'est comme un
+légo »*). Une page d'application est faite de trois briques MÈRES — la zone centrale et ses deux volets, que
+l'on pose contre le bord que l'on veut —, chacune faite de briques, qui peuvent en contenir d'autres sans
+limite de profondeur. Un seul jeu de gestes à tous les étages : poser au bord place à côté, poser au centre
+imbrique, poser sur le titre superpose en onglets, tirer une frontière partage la place, replier ne laisse
+que le titre. *« Ce qu'on peut faire sur des briques UI hors composition, on peut aussi le faire dans une
+composition »* (Fabien, 2026-12-23) — à la souris, au clavier et par l'assistant (`WAMA_VOLETS §3-ter`,
+marche 4). ⏳ La card composée de briques, le cadre d'une app publiée, les pages du monde Lab.
 
 ## 1.3 L'IA est dans la chaîne, pas à côté 📜
 

@@ -4558,7 +4558,7 @@ def _side_edge_gestures(page, verdict):
     look = lambda: page.evaluate(_SIDE_EDGES_JS)                                            # noqa: E731
     lay = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
     kept = lambda: page.evaluate(_SIDE_PANELS_JS)['kept']                                   # noqa: E731
-    first, was = look(), lay()
+    first, was, sections = look(), lay(), page.evaluate(_EXPLORER_JS)['sections']
     if not (first['at']['right'] and first['at']['left']):
         verdict(True, 'page sans volet droit : rien à déplacer')
         return
@@ -4639,9 +4639,9 @@ def _side_edge_gestures(page, verdict):
             column = held['said']['left']
     verdict(all(s == [True, [], [], True] for s in seen.values()),
             f"par le menu de son épingle, chaque bord : rien ne se recouvre, aucune brique perdue ({seen})")
-    verdict(band[0] == f"columns({','.join(was['left'])})" and all(b and shown for b, shown, _n in band[2]['sections'].values())
+    verdict(band[0] == f"columns({','.join(was['left'])})" and band[2]['sections'] == sections      # une section vide le reste
             and not band[2]['inner'] and column == was['said']['left'],
-            f"l'explorateur en haut : ses sections côte à côte ({band[0]}), de retour en colonne ({column})")
+            f"l'explorateur en haut : ses sections côte à côte ({band[0]}, {sections} → {band[2]}), de retour en colonne ({column})")
     _saved(page)
     was_edges, was_said = look(), lay()['said']['panel']
     palette = page.evaluate("() => document.body.classList.contains('wama-palette-docked')")

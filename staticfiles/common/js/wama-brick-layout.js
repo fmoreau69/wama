@@ -599,10 +599,13 @@
         }
         function refitAll() { Object.keys(frames).forEach(function (id) { refit(frames[id]); }); }
         /** Le contenu change de taille (une card dépliée, une liste qui s'allonge) ou d'enfants :
-         *  la brique suit — observée quelle que soit sa zone, elle peut changer de zone. */
+         *  la brique suit — observée quelle que soit sa zone, elle peut changer de zone. Son TITRE
+         *  aussi : dans une brique étroite il passe sur deux lignes, le contenu n'en sait rien, et la brique
+         *  défilait de quelques pixels en elle-même (2026-12-24). */
         function watchContent(rec) {
             if (!global.ResizeObserver) return;
             var sizes = new global.ResizeObserver(function () { refit(rec); });
+            sizes.observe(rec.head);
             var watch = function () {
                 Array.prototype.forEach.call(rec.body.children, function (child) { sizes.observe(child); });
             };

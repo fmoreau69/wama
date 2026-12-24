@@ -3614,8 +3614,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
       ✅ 4.3 : la LARGEUR des deux volets (2026-12-23), leur BANDE au lieu du repli et leur BORD
       (2026-12-24), blocs plus bas ; ✅ 4.4 les sections du volet gauche (2026-12-24, bloc plus bas ;
-      la médiathèque et les projets, sections à construire), ⏳ 4.5 le centre ;
-      **4.6** le principe LEGO dans la vision ;
+      la médiathèque et les projets, sections à construire) ; ✅ 4.5 la zone centrale et les trois briques
+      mères au registre (2026-12-24, bloc plus bas) ;
+      ✅ **4.6** le principe LEGO dans la vision (`WAMA_VISION_COMPLET §1.2`, 2026-12-24) ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
       composée, il faut qu'elle défile ») — une seule règle, sans rien à écrire par app : **le
@@ -4043,14 +4044,30 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks`, le geste
         de l'assistant dans les trois zones ; au navigateur, dans chaque `<page>.layout`, les gestes communs
         joués sur la troisième zone et `_explorer_gestures` (contre-épreuves : la palette remise sur tout le
-        volet, la recherche que la brique ne suit plus, une marque retirée → rouges) ;
+        volet, la recherche que la brique ne suit plus, une marque retirée → rouges).
+        ✅ **Corrigé le même jour, vu en rejouant TOUTES les pages** : dans une brique étroite, le titre passe sur
+        deux lignes et la brique ne se recalait pas — elle défilait de 3 px en elle-même. Le titre se guette
+        comme le contenu (`watchContent`), dans toute zone ;
       - ⏳ où ce n'est pas encore : les pages d'ÉDITION (la surface monte sa grille seule) et les pages sans
         volet droit (`volet.actif` : `base.html` n'y charge pas la disposition) gardent l'explorateur d'avant —
-        à prendre avec 4.5 et la marche 5 ;
+        à prendre avec la marche 5, où une page déclare son cadre, donc ses volets (mesuré le 2026-12-24 : la
+        médiathèque, les pages de compte pleine largeur, les surfaces) ;
       - ⏳ la section « **médiathèque** », citée par la décision, n'existe PAS dans l'explorateur
         (constat du 2026-12-24 : `build_file_tree` rend trois racines, aucune médiathèque) : elle est à
         construire, comme « Projets » (`WAMA_COLLABORATION §4.9`). Les « Classeurs » s'y sont ajoutés le
         2026-12-24.
+    - ✅ **4.5, les trois briques MÈRES d'une page** (2026-12-24 ; décision de Fabien du 2026-12-21 : « les briques
+      mères sont les volets et la zone centrale, aux mêmes dimensions par défaut, déplaçables et
+      redimensionnables ») — « Zone centrale », « Panneau » et « Explorateur » sont au registre, une par zone de
+      la disposition (`surfaces.MOTHER_BRICKS`), et chacune CONTIENT ce que sa zone porte : lu des emplacements
+      (`volet.CENTRE_BRICKS`, `PANEL_SLOTS`, `left_slots`), jamais écrit deux fois. Ce que la décision demande :
+      · *redimensionnable* : la frontière d'un volet est celle du centre (4.3) ; la tirer retaille les deux ;
+      · *déplaçable* : le centre est ce que les volets laissent ; passer un volet d'un bord à l'autre le déplace ;
+      · *mêmes dimensions par défaut* : une page jamais disposée ne change pas ;
+      · *qui défile* : la mère, seule (règle du 2026-12-23 plus haut) ;
+      · *toujours là* : une mère ne se retire ni ne s'ajoute ; la palette le dit. Ses touches sont celles de ses
+        filles, chacune à sa ligne : l'aide des pages ne change pas.
+      Garde : `test_every_zone_of_a_page_is_a_mother_brick_that_contains_what_it_carries`.
     - ✅ **Corrigé le 2026-12-24, relevé la veille** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :

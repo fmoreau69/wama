@@ -443,10 +443,11 @@ def page_groups() -> list:
     priorités de l'aide : les pages d'application portent toutes les briques de page qui n'ont pas
     leur page à elles ; une brique qui a SA page (`found_by` : le Studio, une scène, un lecteur du
     Lab) y est avec celles que la page de base charge partout (`always_there`), pas avec les autres.
-    Une règle : la recopier ferait juger un conflit sur une page qui n'existe pas."""
-    from wama.common.surfaces import BRICKS, load_all
+    Une règle : la recopier ferait juger un conflit sur une page qui n'existe pas. Une brique MÈRE
+    (`MOTHER_BRICKS`) n'y est pas : ses touches sont celles des briques qu'elle contient, déjà là."""
+    from wama.common.surfaces import BRICKS, MOTHER_BRICKS, load_all
     load_all()
-    pages = [b for b in BRICKS.values() if b.is_page]
+    pages = [b for b in BRICKS.values() if b.is_page and b.key not in MOTHER_BRICKS.values()]
     everywhere = [b.key for b in pages if always_there(b)]
     groups = [("les pages d'application", [b.key for b in pages if not b.found_by])]
     groups += [(f"la page « {b.name} »", [b.key, *(k for k in everywhere if k != b.key)])
@@ -472,7 +473,8 @@ def page_controls_config(request=None) -> dict:
     qu'elle est sur la page (`present`) — `always` pour une brique que la page de base charge
     (son montage est un script), sinon un sélecteur dérivé de ce qui la déclare : la marque d'une
     brique du centre (`data-wama-brick`), l'élément d'une section du volet qui la porte. Une brique
-    de page à raccourcis sans l'un ni l'autre n'est pas listée (garde : `PageControlsTest`)."""
+    de page à raccourcis sans l'un ni l'autre n'est pas listée (garde : `PageControlsTest`) — une brique
+    MÈRE (la zone centrale, un volet), dont chaque fille dit déjà les siennes."""
     from types import SimpleNamespace
 
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
@@ -1154,12 +1156,12 @@ def _why_not(surface, key: str, beside=(), keys=None) -> str:
     (`surface` None) n'en reçoit pas : ses briques sont rendues par son gabarit ; on en retire, on
     en remet, on ne lui en invente pas. `beside` : ce que le compte y a déjà ajouté ; `keys` : les
     touches qu'il a réglées (`Surface.fit`)."""
-    from wama.common.surfaces import BRICKS, EXPLORER_BRICK
+    from wama.common.surfaces import BRICKS, MOTHER_BRICKS
     if surface is not None:
         return surface.fit(key, beside, keys)[1]
     if not BRICKS[key].is_page:
         return "Se pose sur une page d'édition (le crayon d'une card)."
-    if always_there(BRICKS[key]) or key == EXPLORER_BRICK:
+    if always_there(BRICKS[key]) or key in MOTHER_BRICKS.values():
         return "Toujours là, sur toutes les pages."
     return "Cette page ne la porte pas."
 
