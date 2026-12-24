@@ -263,7 +263,9 @@ class EveryToolHasItsOriginTest(SimpleTestCase):
 class EveryToolAnnouncesItsSurfaceSettingsTest(SimpleTestCase):
     """A tool announces the settings of the domains it SERVES — never those of another domain
     (2026-11-18 : the audio tool of the enhancer announced and took five IMAGE settings). The app's
-    ONE creator (2026-11-25) announces the settings of every domain it receives a file in ; since
+    ONE creator (2026-11-25) announces the settings of every domain it SERVES
+    (`tool_api.creator_domains` : those a file arrives in, and since 2026-12-24 those the call
+    names — the video of the imager, announced and judged on the IMAGE schema until then) ; since
     D1 (2026-12-14) the app's ONE start and status tools serve each element model through
     `domain`, and announce nothing beyond their signature."""
 
@@ -272,19 +274,21 @@ class EveryToolAnnouncesItsSurfaceSettingsTest(SimpleTestCase):
 
         from wama.common.utils.app_modes import arrival_domains, domain_schema
         described = T.tool_descriptions()
-        seen = []
+        seen, named_only = [], 0
         for name in T.TOOL_REGISTRY:
             app = T.app_id_for_tool(name)
-            if T.tool_role(name) != 'add' or not app or len(arrival_domains(app)) < 2:
+            if T.tool_role(name) != 'add' or not app or len(T.creator_domains(name, app)) < 2:
                 continue
             served = {p['name'] if isinstance(p, dict) else p.name
-                      for d in arrival_domains(app) for p in domain_schema(app, d)}
+                      for d in T.creator_domains(name, app) for p in domain_schema(app, d)}
             signature = set(inspect.signature(T.TOOL_REGISTRY[name]).parameters)
             with self.subTest(tool=name):
                 self.assertEqual(set(), served - set(described[name]['args']))
                 self.assertEqual(set(), set(described[name]['args']) - served - signature)
             seen.append(name)
+            named_only += bool(set(T.creator_domains(name, app)) - set(arrival_domains(app)))
         self.assertIn('add_to_enhancer', seen)
+        self.assertGreater(named_only, 0, 'non-vacuity : a domain no file designates, served by name')
 
     def test_an_app_tool_serving_several_element_models_takes_the_domain_and_nothing_else(self):
         import inspect

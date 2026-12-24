@@ -181,15 +181,16 @@ class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):
                             DetailRegistry.get('enhancer.audio')['model'])
 
     def test_every_surface_a_creator_serves_has_its_detail_and_its_status_tool(self):
-        """One creator per app serves EVERY domain a file arrives in (2026-11-25 : the enhancer had
-        a second creator for its audio) — each domain's surface gives the element's model and the
+        """One creator per app serves EVERY domain of the app (`tool_api.creator_domains` : those a
+        file arrives in — 2026-11-25, the enhancer had a second creator for its audio — and those
+        the call names, 2026-12-24) — each domain's surface gives the element's model and the
         tool that reads it, twins included (`sandbox.surface_pairs`) — the APP's tools, with the
         domain as argument (D1, 2026-12-14)."""
-        from wama.common.utils.app_modes import arrival_domains, domain_surface, surface_app
+        from wama.common.utils.app_modes import domain_surface, surface_app
         checked = []
         for name in sorted(_creators()):
             app = tool_api.app_id_for_tool(name)
-            for domain in arrival_domains(app):
+            for domain in tool_api.creator_domains(name, app):
                 surface = domain_surface(app, domain)
                 with self.subTest(tool=name, surface=surface):
                     self.assertIsNotNone(DetailRegistry.get(surface), f'no detail adapter for {surface}')

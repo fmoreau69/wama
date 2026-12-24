@@ -188,9 +188,9 @@ def tool_param_schema(tool_name: str) -> list:
     tolérante de l'ancienne clé : depuis D1 un outil est celui de son APP, aucun outil du registre
     n'a une famille autre que son app — mesuré, 0.)
 
-    L'outil d'AJOUT d'une app sert TOUS les domaines où arrive un fichier (`app_modes.arrival_domains`,
-    2026-11-25 — l'enhancer avait un second créateur pour l'audio) : à partir de deux, il annonce la
-    RÉUNION de leurs schémas (`param_schema.schema_union`, jamais plus stricte qu'aucun d'eux), et le
+    L'outil d'AJOUT d'une app sert TOUS ses domaines (`creator_domains` : ceux où arrive un fichier,
+    2026-11-25 — l'enhancer avait un second créateur pour l'audio — et, depuis le 2026-12-24, ceux
+    que l'appel NOMME, la vidéo de l'imager) : à partir de deux, il annonce la RÉUNION de leurs schémas (`param_schema.schema_union`, jamais plus stricte qu'aucun d'eux), et le
     choix du domaine quand il le prend (`domain`). Le schéma du domaine qui reçoit le fichier est
     appliqué par le créateur, une fois le fichier reçu (`_domain_settings`).
 
@@ -211,12 +211,28 @@ def tool_param_schema(tool_name: str) -> list:
     return [p if isinstance(p, dict) else p.to_dict() for p in schema or []]
 
 
+def creator_domains(tool_name: str, app_id: str) -> list:
+    """Les domaines que SERT l'outil d'ajout d'une app, dans l'ordre déclaré : TOUS ceux de l'app
+    quand l'outil prend `domain` — l'appel peut nommer celui qui reçoit, qu'un fichier le désigne ou
+    non —, sinon ceux où un fichier arrive (`app_modes.arrival_domains`).
+
+    2026-12-24 (un nœud du Studio par domaine, `ROUTE §10.6 4.5` ⑦) : la lecture par les seuls
+    domaines d'ARRIVÉE laissait hors de l'outil un domaine qu'aucun fichier ne désigne — la vidéo de
+    l'imager, qui se nomme. L'outil la créait (`domain='video'`), mais annonçait et jugeait ses
+    réglages sur le schéma IMAGE : mesuré, les cinq formats de sortie vidéo (`mp4`, `webm`…) étaient
+    refusés à la porte d'`execute_tool`, et ni `domain` ni un réglage vidéo n'étaient annoncés."""
+    from wama.common.utils.app_modes import arrival_domains, get_domains
+    if 'domain' in tool_arg_names(tool_name):
+        return [d.get('id') for d in get_domains(app_id)]
+    return arrival_domains(app_id)
+
+
 def _creator_schema(tool_name: str, app_id: str) -> list:
-    """Ce qu'annonce l'outil d'ajout d'une app à PLUSIEURS domaines d'arrivée — la réunion de leurs
-    schémas, précédée du choix du domaine quand l'outil le prend — ; [] pour un seul domaine."""
-    from wama.common.utils.app_modes import arrival_domains, domain_schema, get_domain
+    """Ce qu'annonce l'outil d'ajout d'une app qui sert PLUSIEURS domaines (`creator_domains`) — la
+    réunion de leurs schémas, précédée du choix du domaine quand l'outil le prend — ; [] pour un seul."""
+    from wama.common.utils.app_modes import domain_schema, get_domain
     from wama.common.utils.param_schema import schema_union
-    served = arrival_domains(app_id)
+    served = creator_domains(tool_name, app_id)
     if len(served) < 2:
         return []
     labels = {d: get_domain(app_id, d).get('label') or d for d in served}
@@ -378,12 +394,13 @@ def sam3_examples() -> dict:
 # ===========================================================================
 
 
-def _domain_settings(app_label: str, domain: str, given: dict):
+def _domain_settings(app_label: str, domain: str, given: dict, served=None):
     """`(réglages, refus)` de ce qu'un créateur a reçu, jugés sur le schéma du DOMAINE qui reçoit le
     fichier — l'annonce de l'outil est la réunion des schémas de ses domaines
     (`tool_param_schema`), la porte d'`execute_tool` ne sait donc pas encore lequel s'applique.
+    `served` : les domaines que sert le créateur (`creator_domains` ; sans lui, ceux d'arrivée).
     Refusés : un réglage d'un AUTRE domaine (le donner change le sens de l'appel, il n'est jamais
-    jeté en silence), une valeur hors du schéma du domaine (`schema_refusals`), un modèle tiré du
+    jeté en silence — un réglage vidéo donné à l'imager sans nommer le domaine l'était, 2026-12-24), une valeur hors du schéma du domaine (`schema_refusals`), un modèle tiré du
     catalogue qui n'y est pas (`catalog_options` : la porte ne valide pas un select de catalogue)."""
     from wama.common.sandbox import declaring_app
     from wama.common.utils.app_modes import arrival_domains, domain_schema
@@ -392,12 +409,13 @@ def _domain_settings(app_label: str, domain: str, given: dict):
                                                 schema_refusals)
     schema = domain_schema(app_label, domain)
     names = {_pget(p, 'name') for p in schema}
-    elsewhere = {_pget(p, 'name') for d in arrival_domains(app_label) if d != domain
+    served = arrival_domains(app_label) if served is None else served
+    elsewhere = {_pget(p, 'name') for d in served if d != domain
                  for p in domain_schema(app_label, d)} - names
     stray = sorted(n for n, v in given.items() if n in elsewhere and v not in (None, ''))
     if stray:
-        return None, (f"Réglage(s) d'un autre domaine que « {domain} », qui reçoit ce fichier : "
-                      f"{', '.join(stray)}.")
+        return None, (f"Réglage(s) d'un autre domaine que « {domain} », qui reçoit cet élément : "
+                      f"{', '.join(stray)}. Pour un autre domaine, le nommer (`domain`).")
     posted = {n: v for n, v in _given(given).items() if n in names}
     refusals = schema_refusals(schema, posted)
     if refusals:
@@ -10602,7 +10620,7 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     if unknown:
         return {'error': f"Argument(s) inconnu(s) pour {app} : {', '.join(unknown)}. Ports : "
                          f"{', '.join(by_id)} ; réglages : ceux du schéma de l'app."}
-    settings, refused = _domain_settings(app, domain, kwargs)
+    settings, refused = _domain_settings(app, domain, kwargs, served)
     if refused:
         return {'error': refused}
     posted.update(_form_settings(settings))

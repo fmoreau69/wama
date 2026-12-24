@@ -168,18 +168,21 @@ class SchemaArgumentsTest(SimpleTestCase):
     def test_a_creator_of_several_domains_is_never_stricter_than_any_of_them(self):
         """The app's one creator announces the UNION of its domains' schemas (2026-11-25,
         `param_schema.schema_union`) : every value one domain offers passes the announced gate —
-        `png` for an image, `flac` for a sound. The exact gate is the receiving domain's."""
-        from wama.common.utils.app_modes import arrival_domains, domain_schema
+        `png` for an image, `flac` for a sound. The exact gate is the receiving domain's.
+        Read on the domains the creator SERVES (`tool_api.creator_domains`, 2026-12-24) : a domain
+        the call NAMES counts — `mp4` for the video of the imager was refused at the gate, its
+        creator being announced on the image schema alone."""
+        from wama.common.utils.app_modes import domain_schema
         from wama.common.utils.param_schema import choice_values
-        from wama.tool_api import app_id_for_tool, tool_param_schema, tool_role
+        from wama.tool_api import app_id_for_tool, creator_domains, tool_param_schema, tool_role
         seen = 0
         for name in TOOL_REGISTRY:
             app = app_id_for_tool(name)
-            if tool_role(name) != 'add' or not app or len(arrival_domains(app)) < 2:
+            if tool_role(name) != 'add' or not app or len(creator_domains(name, app)) < 2:
                 continue
             announced = {p['name']: p for p in tool_param_schema(name)}
             versions = {}
-            for domain in arrival_domains(app):
+            for domain in creator_domains(name, app):
                 for p in domain_schema(app, domain):
                     entry = p if isinstance(p, dict) else p.to_dict()
                     versions.setdefault(entry['name'], []).append(set(choice_values(entry)))
