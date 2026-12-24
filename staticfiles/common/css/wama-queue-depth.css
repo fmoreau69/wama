@@ -1,0 +1,43 @@
+/* ═══════════════════════════════════════════════════════════════════════════════════════
+   WAMA — LA PROFONDEUR d'une famille de cards (brique `wama-queue-depth.js`, D9 de `ROUTE §10.7`).
+   ═══════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Entré dans un lot : lui seul se voit ; le chemin jusqu'à lui perd ses retraits ─────────── */
+[data-queue-entered] > :not(.wama-depth-path, .wama-depth-root, .wama-depth-crumbs),
+[data-queue-entered] .wama-depth-path > :not(.wama-depth-path, .wama-depth-root) { display: none !important; }
+[data-queue-entered] :is(.wama-depth-path, .wama-depth-root) {
+    display: block !important; margin: 0 !important; padding: 0 !important; border: 0 !important; }
+.wama-queue-grid[data-queue-entered] :is(.wama-depth-path, .wama-depth-root) { display: contents !important; }
+
+.wama-depth-crumbs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center;
+                     margin-bottom: .5rem; font-size: .85rem; color: var(--wama-text-strong); }
+.wama-depth-crumbs > * { max-width: 18rem; padding: .2rem .35rem; border: 0; background: none; color: inherit;
+                         font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wama-depth-crumbs > button { color: var(--wama-accent-text); }
+.wama-depth-crumbs > button:hover { text-decoration: underline; }
+.wama-depth-crumbs > button::after { content: " ›"; color: var(--wama-text-label); }
+.wama-depth-crumbs > [aria-current] { font-weight: 700; }
+
+/* La lignée de la card choisie, en tête de son identité dans le volet droit. */
+.wama-depth-lineage { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                      color: var(--wama-text-label); }
+
+/* ── En MOSAÏQUE, où aucun retrait ne la dit (décision de Fabien, 2026-12-23) : la ligne de continuité
+   (`wama-inspector.css`) porte l'ÉTAGE — un trait, puis deux, puis trois — et un trait relie la card
+   source à la mère du lot rangé sous elle. ─────────────────────────────────────────────────────── */
+.wama-queue-grid { --wama-depth: 0; }
+.wama-queue-grid .wama-derived { --wama-depth: 1; }
+.wama-queue-grid .wama-derived .wama-derived { --wama-depth: 2; }
+.wama-queue-grid .wama-derived.wama-depth-root { --wama-depth: 0; }
+.wama-queue-grid .wama-depth-root .wama-derived { --wama-depth: 1; }
+.wama-queue-grid .wama-depth-root .wama-derived .wama-derived { --wama-depth: 2; }
+.wama-queue-grid .wama-derived .collapse[data-wama-batch-key] > .wama-card::after {
+    top: calc(-.45rem - 1px * var(--wama-depth)); height: calc(2px + 3px * var(--wama-depth));
+    background: repeating-linear-gradient(to bottom, var(--wama-accent) 0 2px, transparent 2px 3px); }
+.wama-queue-grid .wama-derived:not(.wama-depth-root) > .batch-group { position: static; }
+.wama-queue-grid .wama-derived:not(.wama-depth-root) > .batch-group > .batch-group-header,
+.wama-queue-grid .wama-derived:not(.wama-depth-root) > .wama-queue-entry > .wama-card { position: relative; }
+.wama-queue-grid .wama-derived:not(.wama-depth-root) > .batch-group:not([data-received-from], [data-shared]) > .batch-group-header::before,
+.wama-queue-grid .wama-derived:not(.wama-depth-root) > .wama-queue-entry:not([data-received-from], [data-shared]) > .wama-card::before {
+    content: ""; position: absolute; pointer-events: none; top: 1.4rem; left: calc(-1 * var(--wama-grid-gap) - 1px);
+    width: var(--wama-grid-gap); height: 2px; background: var(--wama-accent); }

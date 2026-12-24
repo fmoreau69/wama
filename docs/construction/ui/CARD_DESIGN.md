@@ -1084,6 +1084,17 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     précisions complémentaires pour l'imbrication et le fil d'Ariane. »* ⏳ À construire par la
     session des lots (la session des briques UI l'a laissée, 2026-12-23) ; gardes :
     `mosaic_lot_checks` sur tous les lots ouverts, et la mosaïque des familles imbriquées.
+    ✅ **Construit le 2026-12-24** (`wama-queue-depth.js`, `wama-queue-depth.css`) : en mosaïque, la
+    ligne de continuité porte l'étage (un trait, deux, trois) et un trait relie la card source à la
+    mère du lot rangé ; en ligne, le retrait suffit. Deux étages s'ouvrent sur place ; ouvrir un lot
+    plus profond y fait ENTRER (D9 de `ROUTE §10.7`, reconfirmée par Fabien le 2026-12-24, donc après
+    la phrase ci-dessus — qui écarte la vue centrée de la PILE, pas ce geste) : la file ne montre que
+    lui, à pleine taille, sous un fil d'Ariane qui ramène à chaque étage ; un rechargement y laisse.
+    Dès le premier étage, le volet droit dit la lignée de la card choisie (« morceau › piano › »).
+    Entré, Ctrl+A, Maj+clic, les flèches et la visionneuse ne prennent que ce qui se voit
+    (`WamaQueue.masked`, qui vaut aussi pour le filtre d'un classeur) ; la BARRE porte toujours sur
+    toute la file. Gardes navigateur : `<app>.family_gestures` (trois étages, ligne et mosaïque) et
+    `common.lot.output_menu` (tous les lots ouverts).
   - **Densités — DÉCIDÉ** : *« le compact sert partout, pas de spécificité, et toujours la
     possibilité de revenir à un affichage plus complet avec un simple bouton sur la card. Ça
     permet de faire du global ou de l'individuel. »* (Le manque « Compact, file du volet seule ? »

@@ -4109,7 +4109,7 @@ Décide, pour une entrée de file, si elle s'affiche en card unique ou en card M
 
 ### File d'attente (front)
 
-Comportements communs des files : collapse de batch persisté, mode Solitaire (accordéon), toggle Ligne/Mosaïque, les 3 densités et le modificateur PILE (CARD_DESIGN §11.4/§11.9), focus card, clearCards, data-wama-*. Et la FILE elle-même, pièce unique depuis le 2026-10-20 (`_queue.html` : barre, conteneur, entrées, état vide — routes lues sous leurs orthographes admises, état vide TOUJOURS rendu et basculé ici) : les dix apps et le générateur l'incluent
+Comportements communs des files : collapse de batch persisté, mode Solitaire (accordéon), toggle Ligne/Mosaïque, les 3 densités et le modificateur PILE (CARD_DESIGN §11.4/§11.9), focus card, clearCards, data-wama-*, et ENTRER dans un lot dérivé au-delà de deux étages (fil d'Ariane, D9). Et la FILE elle-même, pièce unique depuis le 2026-10-20 (`_queue.html` : barre, conteneur, entrées, état vide — routes lues sous leurs orthographes admises, état vide TOUJOURS rendu et basculé ici) : les dix apps et le générateur l'incluent
 
 - **Domicile** : `wama/common/static/common/js/wama-queue.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 

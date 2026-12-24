@@ -47,7 +47,7 @@
 .wama-queue-grid .collapse[data-wama-batch-key]:is(.show, .collapsing),
 .wama-queue-grid .wama-derived { display: contents; }
 /* L'éventail d'un lot REPLIÉ (« Solitaire », plus bas) dépasse sous sa mère : sa place. */
-.wama-queue-grid .batch-group:has(.collapse[data-wama-batch-key]:not(.show)) > .batch-group-header {
+.wama-queue-grid .batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header {
     margin-bottom: .8rem !important;
 }
 /* Hauteurs égales par ligne pour les cards (esthétique). La card mère de batch garde
@@ -106,37 +106,37 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
    (.batch-group / .collapse[data-wama-batch-key] / .batch-group-header / .is-batch).
    CSS pur via :has() (Chrome) ; fallback gracieux si non supporté. Décalage VERS LE BAS
    (wrappers souvent en overflow-x:hidden → évite le clipping) + bords cyan contrastés. */
-.batch-group:has(.collapse[data-wama-batch-key]:not(.show)) {
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) {
     margin-bottom: 1.5rem !important;   /* place pour que la pile « dépasse » sous le header */
 }
-.batch-group:has(.collapse[data-wama-batch-key]:not(.show)) .batch-group-header {
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header {
     cursor: pointer;
     transition: transform .15s ease, box-shadow .15s ease;
     box-shadow:
       3px 6px 0 -1px var(--wama-surface-batch),  3px 6px 0 0 rgba(var(--wama-accent-rgb), .55),
       6px 12px 0 -1px var(--wama-surface-batch), 6px 12px 0 0 rgba(var(--wama-accent-rgb), .32);
 }
-.batch-group:has(.collapse[data-wama-batch-key]:not(.show)) .batch-group-header:hover {
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header:hover {
     transform: translateY(-2px);
     box-shadow:
       4px 8px 0 -1px var(--wama-surface-batch),  4px 8px 0 0 rgba(var(--wama-accent-rgb), .75),
       8px 16px 0 -1px var(--wama-surface-batch), 8px 16px 0 0 rgba(var(--wama-accent-rgb), .45);
 }
 /* Libellé « pile » : visible seulement au survol (évite la superposition avec l'empilement). */
-.batch-group:has(.collapse[data-wama-batch-key]:not(.show)) .batch-group-header::after {
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header::after {
     content: "🃏 cliquer pour désempiler";
     position: absolute; right: 2.2rem; bottom: -1.05rem;
     font-size: .62rem; color: var(--wama-accent-soft-text); opacity: 0; transition: opacity .15s ease; pointer-events: none;
 }
-.batch-group:has(.collapse[data-wama-batch-key]:not(.show)) .batch-group-header:hover::after { opacity: .85; }
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header:hover::after { opacity: .85; }
 /* Au doigt, pas de survol : le libellé reste affiché, et il dit le geste du doigt (wama-touch.css). */
 @media (pointer: coarse) {
-    .batch-group:has(.collapse[data-wama-batch-key]:not(.show)) .batch-group-header::after {
+    .batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header::after {
         content: "🃏 toucher pour désempiler"; opacity: .85;
     }
 }
 .batch-group-header { position: relative; }
-.batch-group:has(.collapse[data-wama-batch-key].show) .batch-group-header { box-shadow: none; }
+.batch-group:has(> .collapse[data-wama-batch-key].show) > .batch-group-header { box-shadow: none; }
 /* Card MÈRE de batch = même squelette que les filles ; .is-batch = seul le style diffère.
    Arrondi + padding COMMUNS (2026-08-03) : valeurs absorbées du patch reader
    .wcv3--batch-parent — la brique _batch_card n'a pas de .card-body, sans padding son
@@ -306,12 +306,12 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) { max-height: var(--wama-pile-strip, none); }
 /* Un lot ne garde aucun espace à lui dans la pile : la pile EST le jeu de cartes. L'éventail
    « Solitaire » d'un lot replié (sa marge, ses cartes décalées, son libellé) se retire. */
-.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) { margin-bottom: 0 !important; }
-.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) .batch-group-header,
-.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) .batch-group-header:hover {
+.wama-queue-stacked .batch-group:has(> .collapse[data-wama-batch-key]) { margin-bottom: 0 !important; }
+.wama-queue-stacked .batch-group:has(> .collapse[data-wama-batch-key]) > .batch-group-header,
+.wama-queue-stacked .batch-group:has(> .collapse[data-wama-batch-key]) > .batch-group-header:hover {
     box-shadow: var(--wama-pile-shadow); transform: none;
 }
-.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) .batch-group-header::after { content: none; }
+.wama-queue-stacked .batch-group:has(> .collapse[data-wama-batch-key]) > .batch-group-header::after { content: none; }
 /* La card focalisée est ENTIÈRE : c'est elle qu'on lit. Bornée à la hauteur de l'écran qui laisse
    voir ses voisines lisibles (`--wama-pile-room`, posé par la pile — 2026-12-09, décision de
    Fabien : « 0 à 3 voisines lisibles, défaut 2 ») : son bas, l'aperçu, se replie sous un défilement

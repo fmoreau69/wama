@@ -1948,43 +1948,65 @@ def _open_lot_menu(page, pk):
     return measured
 
 
-#: Un lot ouvert dans la MOSAÏQUE : ses cards, leurs colonnes, leur ligne de continuité.
+#: Les lots ouverts dans la MOSAÏQUE, tous (2026-12-24) : leurs cards, leurs colonnes, leur ligne de
+#: continuité — qui dit l'ÉTAGE d'un lot rangé (un trait, deux, trois) —, et le trait qui relie la card
+#: source à la mère du lot rangé sous elle. L'étage se compte depuis le lot où l'on est entré, s'il y en a.
 _MOSAIC_LOT_JS = """() => {
-    const q = document.querySelector('.wama-queue-grid');
+    const q = [...document.querySelectorAll('.wama-queue-grid')].find(e => e.offsetParent);
     if (!q) return null;
-    const f = q.querySelector('.collapse[data-wama-batch-key].show');
-    if (!f) return {open: false};
     const r = e => e.getBoundingClientRect();
-    const mother = f.closest('.batch-group').querySelector(':scope > .wama-card');
-    const kids = [...f.querySelectorAll(':scope > .wama-card')].filter(c => c.offsetParent);
-    const others = [...q.querySelectorAll('.wama-card')]
-        .filter(c => c.offsetParent && !f.contains(c) && !c.matches('.wama-new-item-card, .wama-new-card'));
-    const lefts = [...new Set(others.map(c => Math.round(r(c).left)))];
-    const width = Math.round(r(mother).width);
-    const off = kids.filter(c => !lefts.some(l => Math.abs(l - r(c).left) <= 1) || Math.abs(r(c).width - width) > 1)
-        .map(c => `${c.dataset.id} (${Math.round(r(c).left)}, ${Math.round(r(c).width)} px)`);
-    const unlined = kids.filter(c => { const a = getComputedStyle(c, '::after');
-        return a.content === 'none' || parseFloat(a.height) <= 0; }).map(c => c.dataset.id);
-    const m = r(mother), k = kids.length ? r(kids[0]) : null;
-    const sameRow = k && Math.abs(k.top - m.top) < 20 && k.left > m.left
-        && !others.some(c => { const b = r(c); return Math.abs(b.top - m.top) < 20 && b.left > m.left && b.left < k.left; });
-    const nextRow = k && k.top > m.top + 20 && Math.round(k.left) === Math.min(...lefts);
-    return {open: true, kids: kids.length, columns: lefts.length, off, unlined, follows: !!(sameRow || nextRow)};
+    const shown = [...q.querySelectorAll('.wama-card')]
+        .filter(c => c.offsetParent && !c.matches('.wama-new-item-card, .wama-new-card'));
+    // Les colonnes de la file, lues sur la GRILLE : entré dans un lot, aucune autre card ne les montre.
+    const style = getComputedStyle(q), gap = parseFloat(style.columnGap) || 0;
+    let edge = r(q).left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const lefts = style.gridTemplateColumns.split(' ').map(w => { const at = Math.round(edge); edge += parseFloat(w) + gap; return at; });
+    const lots = [...q.querySelectorAll('.collapse[data-wama-batch-key].show')].map(f => {
+        const mother = f.closest('.batch-group').querySelector(':scope > .wama-card');
+        if (!mother.offsetParent) return null;
+        const kids = [...f.querySelectorAll(':scope > .wama-card')].filter(c => c.offsetParent);
+        const others = shown.filter(c => !f.contains(c));
+        const width = Math.round(r(mother).width);
+        const off = kids.filter(c => !lefts.some(l => Math.abs(l - r(c).left) <= 1) || Math.abs(r(c).width - width) > 1)
+            .map(c => `${c.dataset.id} (${Math.round(r(c).left)}, ${Math.round(r(c).width)} px ; colonnes ${lefts}, mère ${width} px)`);
+        const lines = kids.map(c => { const a = getComputedStyle(c, '::after');
+            return a.content === 'none' ? 0 : Math.round(parseFloat(a.height) || 0); });
+        const unlined = kids.filter((c, i) => !lines[i]).map(c => c.dataset.id);
+        const m = r(mother), k = kids.length ? r(kids[0]) : null;
+        const sameRow = k && Math.abs(k.top - m.top) < 20 && k.left > m.left
+            && !others.some(c => { const b = r(c); return Math.abs(b.top - m.top) < 20 && b.left > m.left && b.left < k.left; });
+        const nextRow = k && k.top > m.top + 20 && Math.abs(k.left - lefts[0]) <= 1;
+        const under = f.closest('.wama-derived'), root = q.querySelector('.wama-depth-root');
+        let level = 0;
+        for (let at = under; at && at !== root; at = at.parentElement.closest('.wama-derived')) level += 1;
+        const link = getComputedStyle(mother, '::before');
+        return {lot: f.closest('.batch-group').dataset.batchId, kids: kids.length, off, unlined, level, lines,
+                follows: !!(sameRow || nextRow),
+                linked: !level || (link.content !== 'none' && parseFloat(link.width) > 0)};
+    }).filter(Boolean);
+    return {open: lots.length > 0, lots};
 }"""
 
 
 def mosaic_lot_checks(grid):
-    """[(ok, libellé)] — un lot ouvert dans la mosaïque se déplie DANS LA CONTINUITÉ (2026-12-10,
+    """[(ok, libellé)] — CHAQUE lot ouvert dans la mosaïque se déplie DANS LA CONTINUITÉ (2026-12-10,
     décision de Fabien, `CARD_DESIGN §4`) : ses cards suivent sa mère, sur les colonnes de la file
-    (ni bande pleine largeur, ni grille à elles), chacune sous la ligne de continuité du lot."""
+    (ni bande pleine largeur, ni grille à elles), chacune sous la ligne de continuité du lot. Un lot
+    RANGÉ sous une card dit son étage par cette ligne, et sa mère est reliée à sa source (2026-12-23)."""
     if not grid or not grid.get('open'):
         return [(False, "aucun lot ouvert dans la mosaïque")]
-    return [
-        (grid['kids'] > 0, "le lot ouvert ne montre aucune card"),
-        (not grid['off'], f"cards du lot hors des colonnes de la file : {grid['off']}"),
-        (grid['follows'], "la première card du lot ne suit pas sa mère (dépliée ailleurs que dans la continuité)"),
-        (not grid['unlined'], f"cards du lot sans la ligne de continuité : {grid['unlined']}"),
-    ]
+    checks = []
+    for lot in grid['lots']:
+        name, line = f"lot {lot['lot']}", 2 + 3 * min(lot['level'], 2)
+        checks += [
+            (lot['kids'] > 0, f"{name} : ouvert, il ne montre aucune card"),
+            (not lot['off'], f"{name} : cards hors des colonnes de la file : {lot['off']}"),
+            (lot['follows'], f"{name} : la première card ne suit pas sa mère (dépliée ailleurs que dans la continuité)"),
+            (not lot['unlined'], f"{name} : cards sans la ligne de continuité : {lot['unlined']}"),
+            (set(lot['lines']) <= {line}, f"{name} : la ligne ne dit pas l'étage {lot['level']} : {lot['lines']}"),
+            (lot['linked'], f"{name} : sa mère n'est pas reliée à la card source"),
+        ]
+    return checks
 
 
 def check_lot_output_menu(path: str, page_hook=None):

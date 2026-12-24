@@ -757,8 +757,9 @@ lot rangé ne replie pas son parent ; ⚙ du lot rangé et ⚙ d'une de ses card
 ⧉ du lot rangé ajoute un lot SOUS LA SOURCE, 🗑 du doublon le retire, source et lot restent ;
 0 erreur de console, 0 POST en échec ; montage retiré en sortie (lignes, lots, fichiers, traces de
 provenance). ⏳ Non joués : ▶ du lot et ses étapes (présents, jamais cliqués — un traitement tiendrait
-le GPU), le retrait d'UNE card d'un lot rangé, le glisser-déposer d'une fille qui porte un lot rangé. ⏳ Au-delà de deux étages, l'affichage en
-retrait devra céder à « entrer dans une card » — décision D9 de `ROUTE §10.7`, qui porte toute la
+le GPU), le retrait d'UNE card d'un lot rangé, le glisser-déposer d'une fille qui porte un lot rangé. ✅ Au-delà de deux étages, l'affichage en
+retrait cède à « entrer dans une card » depuis le 2026-12-24 (`CARD_DESIGN §11.2`, « Profondeur en
+mosaïque ») — décision D9 de `ROUTE §10.7`, qui porte toute la
 réflexion sur le temps et l'imbrication (film, séquences, plans, pistes de marques, fragment).
 
 **Ce qui n'est PAS un rapprochement** (Fabien, même jour, et d'accord) : le lot du Transcriber qui

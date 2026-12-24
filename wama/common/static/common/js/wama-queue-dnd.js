@@ -212,6 +212,13 @@
         }
     }
 
+    /** Les cards qu'une sélection GROUPÉE (Ctrl+A, Maj+clic) peut prendre : jamais une card masquée — un
+     *  retrait groupé toucherait ce qu'on ne voit pas. Un lot replié, lui, reste dans la file. */
+    function selectable(queue) {
+        const masked = window.WamaQueue && WamaQueue.masked;
+        return masked ? cards(queue).filter(function (c) { return !masked(c); }) : cards(queue);
+    }
+
     function selectedCards(queue) {
         return cards(queue).filter(function (c) { return c.classList.contains(SEL); });
     }
@@ -297,7 +304,7 @@
             // le comportement voulu (elles font partie de la file, cf. la même décision dans
             // `wama-queue.js::_pileFor` — filtrer sur la visibilité avait rendu les cards d'un
             // lot replié injoignables).
-            const list = cards(queue);
+            const list = selectable(queue);
             const a = list.indexOf(st.anchor), b = list.indexOf(card);
             if (a >= 0 && b >= 0) {
                 const range = list.slice(Math.min(a, b), Math.max(a, b) + 1);
@@ -785,7 +792,7 @@
             if (window.WamaKeys.action(ev, 'queue', QUEUE_KEYS) !== 'select_all') return false;
             const q = activeQueue();
             if (!q) return false;
-            const everyCard = cards(q);
+            const everyCard = selectable(q);
             // File vide : on ne préempte RIEN. Avaler le raccourci pour ne rien sélectionner
             // priverait de la sélection de page sans aucune contrepartie.
             if (!everyCard.length) return false;

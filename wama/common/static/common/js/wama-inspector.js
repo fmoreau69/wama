@@ -633,6 +633,7 @@
       fetch(durl).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d || d.error) { hideDetail(); return; }
         infoHost.innerHTML = renderDetailChips(d);
+        if (global.WamaQueueDepth) WamaQueueDepth.nameLineage(card, infoHost);   // d'où elle vient, à tout étage
         // Ses VERSIONS et son HISTORIQUE : deux briques, chacune dans sa section (`fillCardBricks`).
         fillCardBricks(card, d, version);
         if (infoSection) infoSection.style.display = '';
@@ -1101,7 +1102,10 @@
     // cards invisibles (relevé par Fabien sur le model manager, 2026-09-23).
     function stopEntries() {
       return Array.prototype.slice.call(qc.querySelectorAll(CARD_SEL + ', ' + BATCH_SEL))
-        .filter(function (el) { return !el.closest('.wama-f-hors-filtre'); })
+        .filter(function (el) {
+          return !el.closest('.wama-f-hors-filtre')
+            && !(global.WamaQueue && WamaQueue.masked && WamaQueue.masked(el));
+        })
         .map(function (el) {
           if (el.matches(BATCH_SEL)) return { batch: el.dataset[BATCH_ATTR] || '', el: el };
           return { id: el.dataset.id, el: el };

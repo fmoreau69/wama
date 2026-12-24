@@ -1,0 +1,183 @@
+/**
+ * wama-queue-depth.js — LA PROFONDEUR d'une famille de cards (D9 de `ROUTE §10.7`, `CARD_DESIGN §11.2`).
+ *
+ * Le lot des cards dérivées d'une card se range SOUS elle (`.wama-derived`, `_queue_entry.html`), à toute
+ * profondeur. Deux étages s'ouvrent sur place ; OUVRIR un lot plus profond y fait ENTRER : la file ne montre
+ * plus que lui, à pleine taille, sous un fil d'Ariane qui ramène à chaque étage. En ligne comme en mosaïque.
+ *
+ * Entrer ne déplace aucun nœud et ne change rien au serveur : le chemin jusqu'au lot est marqué, la feuille
+ * (`wama-queue-depth.css`) masque le reste. Le suivi, les menus et le glisser gardent leurs repères, et une
+ * card née ailleurs reste hors de vue d'elle-même. Les gestes de la BARRE portent toujours sur toute la file.
+ *
+ * Le volet droit dit la lignée de la card choisie (« morceau › piano ») dès le premier étage : la mosaïque,
+ * elle, ne montre pas la profondeur par un retrait.
+ */
+(function () {
+    'use strict';
+
+    var LEVELS = 2;                              // étages ouverts sur place (D9, décision du 2026-11-24)
+    var DERIVED = '.wama-derived', FOLD = '.collapse[data-wama-batch-key]';
+    var ROOT = 'wama-depth-root', PATH = 'wama-depth-path', CRUMBS = 'wama-depth-crumbs';
+
+    function queueOf(el) { return el.closest('[data-wama-queue]'); }
+    function rootOf(queue) { return queue.querySelector('.' + ROOT); }
+
+    /** Les lots dérivés qui contiennent `el`, du plus haut au plus profond. */
+    function lineage(el) {
+        var found = [];
+        for (var at = el.closest(DERIVED); at; at = at.parentElement.closest(DERIVED)) found.unshift(at);
+        return found;
+    }
+
+    /** L'étage de `el` dans ce que la file MONTRE : compté depuis le lot où l'on est entré, s'il y en a un. */
+    function levelOf(el, root) {
+        var lots = lineage(el);
+        return lots.length - 1 - (root ? lots.indexOf(root) : -1);
+    }
+
+    /** La card dont ce lot dérive : celle qui le précède, sous le même parent. */
+    function sourceOf(derived) {
+        var at = derived.previousElementSibling;
+        while (at && !(at.matches('.wama-card') && at.dataset.id === derived.dataset.derivedOf)) {
+            at = at.previousElementSibling;
+        }
+        return at;
+    }
+
+    function nameOf(card) {
+        var name = card && card.querySelector('.wcv3-in-name, .filename');
+        return (name && name.textContent.trim()) || (card && card.dataset.id ? '#' + card.dataset.id : 'card');
+    }
+
+    function mark(queue, root) {
+        queue.querySelectorAll('.' + PATH).forEach(function (el) { el.classList.remove(PATH); });
+        queue.querySelectorAll('.' + ROOT).forEach(function (el) { if (el !== root) el.classList.remove(ROOT); });
+        queue.toggleAttribute('data-queue-entered', !!root);
+        if (!root) return;
+        root.classList.add(ROOT);
+        for (var at = root.parentElement; at !== queue; at = at.parentElement) at.classList.add(PATH);
+    }
+
+    function fold(derived, open) {
+        var inside = derived.querySelector(FOLD);
+        if (!inside || inside.classList.contains('show') === open || !window.bootstrap) return;
+        bootstrap.Collapse.getOrCreateInstance(inside, { toggle: false })[open ? 'show' : 'hide']();
+    }
+
+    // ── Se souvenir du lot où l'on est : ⧉, 🗑 et d'autres gestes rechargent la page ─────────────
+    function memory(queue) { return 'wama.queue.depth.' + location.pathname + '.' + queue.id; }
+    function remember(queue, root) {
+        try {
+            if (root) sessionStorage.setItem(memory(queue), root.dataset.derivedOf);
+            else sessionStorage.removeItem(memory(queue));
+        } catch (_) { /* stockage indisponible : on revient à toute la file au rechargement */ }
+    }
+
+    // ── Entrer, sortir ───────────────────────────────────────────────────────────────────────────
+
+    function enter(derived) {
+        var queue = queueOf(derived), before = rootOf(queue);
+        if (before === derived) return;
+        mark(queue, derived);
+        if (before && !before.contains(derived)) fold(before, false);
+        remember(queue, derived);
+        fold(derived, true);
+        paint(queue);
+    }
+
+    function leave(queue) {
+        var before = rootOf(queue);
+        mark(queue, null);
+        remember(queue, null);
+        if (before && lineage(before).length > LEVELS) fold(before, false);
+        paint(queue);
+    }
+
+    /** Amener la file là où `el` se voit : sortir du lot où l'on est s'il n'y est pas, entrer dans le sien
+     *  s'il est trop profond. Sans effet sur une card déjà montrée. */
+    function reveal(el) {
+        var queue = queueOf(el);
+        if (!queue) return;
+        var root = rootOf(queue);
+        if (root && !root.contains(el)) { leave(queue); root = null; }
+        if (levelOf(el, root) > LEVELS) enter(lineage(el).pop());
+    }
+
+    // ── Le fil d'Ariane ──────────────────────────────────────────────────────────────────────────
+
+    function crumb(text, go) {
+        var el = document.createElement(go ? 'button' : 'span');
+        el.textContent = text;
+        el.title = text;
+        if (go) { el.type = 'button'; el.addEventListener('click', go); }
+        else el.setAttribute('aria-current', 'location');
+        return el;
+    }
+
+    function paint(queue) {
+        var bar = queue.querySelector(':scope > .' + CRUMBS), root = rootOf(queue);
+        if (!root) { if (bar) bar.remove(); return; }
+        if (!bar) {
+            bar = document.createElement('nav');
+            bar.className = CRUMBS;
+            bar.setAttribute('aria-label', 'Où vous êtes dans la file');
+        }
+        bar.textContent = '';
+        bar.appendChild(crumb('Toute la file', function () { leave(queue); }));
+        lineage(root).forEach(function (derived) {
+            var source = sourceOf(derived);
+            bar.appendChild(crumb(nameOf(source), derived === root ? null : function () {
+                if (window.WamaQueue && source) WamaQueue.focusCard(source, { scroll: 'center' });
+            }));
+        });
+        queue.prepend(bar);
+    }
+
+    /** La lignée de la card choisie, en tête de son identité dans le volet droit (`WamaInspector`) — jamais
+     *  au-dessus de la file : elle la ferait bouger sous le pointeur à chaque clic. */
+    function nameLineage(card, host) {
+        var names = queueOf(card) ? lineage(card).map(function (derived) { return nameOf(sourceOf(derived)); }) : [];
+        if (!names.length) return;
+        var line = document.createElement('div');
+        line.className = 'wama-depth-lineage';
+        line.textContent = names.join(' › ') + ' ›';
+        line.title = line.textContent;
+        host.prepend(line);
+    }
+
+    // ── Init ─────────────────────────────────────────────────────────────────────────────────────
+
+    function init() {
+        // En CAPTURE : avant la mémoire du repli et « une pile ouverte à la fois » (`wama-queue.js`), que
+        // cette ouverture-là ne concerne pas. Toute ouverture passe ici : clic, clavier, mise au point.
+        document.addEventListener('show.bs.collapse', function (ev) {
+            var queue = ev.target.matches(FOLD) && queueOf(ev.target);
+            if (!queue || levelOf(ev.target, rootOf(queue)) <= LEVELS) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            enter(lineage(ev.target).pop());
+        }, true);
+        document.querySelectorAll('[data-wama-queue]').forEach(function (queue) {
+            var kept = null;
+            try { kept = sessionStorage.getItem(memory(queue)); } catch (_) { /* rien de retenu */ }
+            // Un lot trop profond n'est jamais déplié sur place, même si le repli retenu le dit ouvert.
+            queue.querySelectorAll(FOLD + '.show').forEach(function (el) {
+                if (levelOf(el, null) > LEVELS) el.classList.remove('show');
+            });
+            var root = kept && Array.prototype.filter.call(queue.querySelectorAll(DERIVED),
+                function (derived) { return derived.dataset.derivedOf === kept; })[0];
+            if (root) enter(root); else if (kept) remember(queue, null);
+            // Le lot où l'on était a disparu (retiré, réduit) : la file entière revient.
+            new MutationObserver(function () {
+                if (!queue.hasAttribute('data-queue-entered')) return;
+                var now = rootOf(queue);
+                if (now) mark(queue, now); else leave(queue);
+            }).observe(queue, { childList: true, subtree: true });
+        });
+    }
+
+    window.WamaQueueDepth = { enter: enter, leave: leave, reveal: reveal, nameLineage: nameLineage };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();

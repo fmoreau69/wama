@@ -1929,6 +1929,7 @@
         const scope = pane || document;
         return Array.prototype.filter.call(scope.querySelectorAll(CARD_SEL), function (c) {
             if (c.closest('.wama-f-hors-filtre')) return false;
+            if (window.WamaQueue && WamaQueue.masked && WamaQueue.masked(c)) return false;
             if (!pane && c.closest('.tab-pane:not(.active)')) return false;
             return !!_cardPreviewUrl(c);
         });

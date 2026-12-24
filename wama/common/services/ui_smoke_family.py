@@ -25,13 +25,13 @@ from .ui_smoke_matching import _cookie
 
 #: L'état d'une famille dans la page : chaque lot rangé, sa source, ses cards à lui, son ⬇.
 _FAMILY_JS = """([source, lot, inner]) => {
-    const group = id => document.querySelector('.batch-group[data-batch-id="' + id + '"]');
+    const group = id => (document.querySelector('.tab-pane[data-domain].active') || document).querySelector('.batch-group[data-batch-id="' + id + '"]');
     const own = g => g ? window.WamaQueueActions.ownCards(g).map(c => c.dataset.id) : [];
     const zip = g => { const z = g && g.querySelector('.batch-group-header [data-batch-zip]');
                        return z ? {hidden: z.hidden, links: [...z.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))} : null; };
     const outer = group(lot), deep = group(inner);
     return {
-        source: !!document.querySelector('.wama-card[data-id="' + source + '"]'),
+        source: !!(document.querySelector('.tab-pane[data-domain].active') || document).querySelector('.wama-card[data-id="' + source + '"]'),
         lotUnder: !!(outer && outer.closest('.wama-derived[data-derived-of="' + source + '"]')),
         innerUnder: deep ? (deep.closest('.wama-derived') || {dataset: {}}).dataset.derivedOf : null,
         innerInsideLot: !!(outer && deep && outer.contains(deep)),
@@ -65,8 +65,9 @@ def _carriers():
 
 
 def _mount_family(surface, field, user_id):
-    """La source (témoin de la surface), le lot de ses deux pistes, et le lot de deux cards dérivées
-    de la première piste. Rend `(source, lot, piste, lot rangé dessous, cards du lot)`."""
+    """La source (témoin de la surface), le lot de ses deux pistes, le lot de deux cards dérivées de la
+    première piste, et un TROISIÈME étage sous la première de celles-ci (2026-12-24, D9). Rend `(source,
+    lot, piste, lot rangé dessous, cards du lot, card du 2ᵉ étage, lot du 3ᵉ, cards du 3ᵉ)`."""
     from wama.common.utils.batch_common import batch_of
     from wama.common.utils.derived_cards import derive_cards
     from wama.common.utils.media_paths import app_media_dir
@@ -87,7 +88,8 @@ def _mount_family(surface, field, user_id):
         return out
     cards = derive_cards(source, pieces(source.pk, ('drums', 'bass')), field=field)
     inner = derive_cards(cards[0], pieces(cards[0].pk, ('kick', 'snare')), field=field)
-    return source, batch_of(cards[0]), cards[0], batch_of(inner[0]), cards
+    deep = derive_cards(inner[0], pieces(inner[0].pk, ('attack', 'sustain')), field=field)
+    return source, batch_of(cards[0]), cards[0], batch_of(inner[0]), cards, inner[0], batch_of(deep[0]), deep
 
 
 def check_family_gestures(surface, field):
@@ -122,7 +124,7 @@ _ACTIVITY_JS = """async ([source, part, label]) => {
     const card = document.querySelector('.wama-derived .wama-card[data-id="' + part + '"]:not(.is-batch)');
     const queue = card && card.closest('[data-wama-dnd][data-card-active-url]');
     const under = card && card.closest('.wama-derived[data-derived-of="' + source + '"]');
-    const holder = [...document.querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
+    const holder = [...(document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
         .filter(c => !(under && under.contains(c)))[0];
     let served = null;
     if (queue) {
@@ -137,10 +139,11 @@ _ACTIVITY_JS = """async ([source, part, label]) => {
 }"""
 
 
-def _turned_off_and_on(page, source_id, part_id, label) -> list:
+def _turned_off_and_on(page, source_id, part_id, label, composes) -> list:
     """« Désactiver » puis « Réactiver » une card dérivée, par son menu (clic droit) : l'état montré
     sur la card, l'état que le SERVEUR dit, la card SOURCE redemandée (sa ⚙ porte le réglage que le
-    geste a écrit — sinon elle l'effacerait à l'enregistrement), puis le retour."""
+    geste a écrit — sinon elle l'effacerait à l'enregistrement), puis le retour. Là où la source ne
+    compose pas ses parties (`composes` faux), l'état est au LOT et sa ⚙ n'a rien à en dire."""
     args = [source_id, part_id, label]
     card = f'.wama-derived .wama-card[data-id="{part_id}"]:not(.is-batch)'
     verdicts = []
@@ -148,7 +151,7 @@ def _turned_off_and_on(page, source_id, part_id, label) -> list:
         # Un repère sur le NŒUD de la card source : absent après le geste, la card a été remplacée.
         page.evaluate("""([source, part]) => {
             const under = document.querySelector('.wama-derived[data-derived-of="' + source + '"]');
-            [...document.querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
+            [...(document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
                 .filter(c => !(under && under.contains(c))).forEach(c => { c.__wamaProbe = true; });
         }""", [source_id, part_id])
         page.locator(card).first.click(button='right', timeout=10000)
@@ -162,26 +165,113 @@ def _turned_off_and_on(page, source_id, part_id, label) -> list:
         except Exception as exc:
             verdicts.append((False, f'« {entry} » du menu de la card : {type(exc).__name__}'))
             return verdicts
-        page.wait_for_timeout(1500)         # la source redemandée, puis la relecture de l'état
+        try:                                # la source redemandée, puis la relecture de l'état
+            page.wait_for_function(
+                """([source, part]) => {
+                    const under = document.querySelector('.wama-derived[data-derived-of="' + source + '"]');
+                    return ![...(document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
+                        .some(c => !(under && under.contains(c)) && c.__wamaProbe); }""",
+                arg=[source_id, part_id], timeout=10000)
+        except Exception:
+            pass                            # le verdict ci-dessous le dit (`probed`)
+        page.wait_for_timeout(500)
         seen = page.evaluate(_ACTIVITY_JS, args)
         verdicts.append((seen['shown'] is off and seen['served'] is off,
                          f'« {entry} » : la card le montre ({seen["shown"]}) et le serveur le dit '
                          f'({seen["served"]})'))
-        verdicts.append((not seen['probed'] and seen['gear'] in (off, None),
+        verdicts.append((not seen['probed'] and (not composes or seen['gear'] in (off, None)),
                          f'« {entry} » : la card source est redemandée (remplacée : {not seen["probed"]}), '
                          f'sa ⚙ porte le réglage écrit ({seen["gear"]})'))
+    return verdicts
+
+
+#: Où l'on est dans la file : entré ou non, les cards MONTRÉES (sans les mères), le fil d'Ariane, le
+#: retrait et la largeur de la première card, ce que le volet dit de la lignée, et ce que Ctrl+A a pris.
+_DEPTH_JS = """([lot, first]) => {
+    const group = (document.querySelector('.tab-pane[data-domain].active') || document).querySelector('.batch-group[data-batch-id="' + lot + '"]');
+    const queue = group.closest('[data-wama-queue]'), r = e => e.getBoundingClientRect();
+    const card = queue.querySelector('.wama-card[data-id="' + first + '"]:not(.is-batch)');
+    const line = document.querySelector('#inspectorInfo > .wama-depth-lineage');
+    return {entered: queue.hasAttribute('data-queue-entered'), open: !!group.querySelector(':scope > .collapse.show'),
+        shown: [...queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)')].filter(c => c.offsetParent).map(c => c.dataset.id),
+        crumbs: [...queue.querySelectorAll('.wama-depth-crumbs > *')].map(e => e.textContent.trim()),
+        indent: Math.round(r(card).left - r(queue).left), missing: Math.round(r(queue).width - r(card).width),
+        lineage: line ? line.textContent : '',
+        picked: [...queue.querySelectorAll('.wama-card.wama-dnd-selected')].map(c => c.dataset.id)};
+}"""
+
+
+def _entered(page, lot, stem, inner, piece, deep, deepest) -> list:
+    """D9 (2026-12-24) : ouvrir un lot du TROISIÈME étage y fait entrer — lui seul se voit, à pleine
+    taille, sous un fil d'Ariane ; un rechargement y laisse ; un étage du fil ramène à sa card. Et la
+    mosaïque, où aucun retrait ne dit la profondeur : la ligne porte l'étage, la source est reliée."""
+    from .ui_smoke_layout import _MOSAIC_LOT_JS, mosaic_lot_checks
+    args, wanted = [deep.pk, deepest[0].pk], sorted(str(c.pk) for c in deepest)
+    look = lambda: page.evaluate(_DEPTH_JS, args)
+    layout = lambda grid: page.evaluate("""([lot, grid]) => { const q = (document.querySelector('.tab-pane[data-domain].active') || document).querySelector(
+        '.batch-group[data-batch-id="' + lot + '"]').closest('[data-wama-queue]');
+        q.classList.toggle('wama-queue-grid', grid); q.classList.toggle('wama-queue-list', !grid); }""", [deep.pk, grid])
+    before = look()
+    verdicts = [(not before['entered'] and not before['open'], 'deux étages ouverts sur place, sans entrer')]
+    layout(True)
+    grid = page.evaluate(_MOSAIC_LOT_JS)
+    faults = [text for ok, text in mosaic_lot_checks(grid) if not ok]
+    levels = {str(l['lot']): l['level'] for l in (grid or {}).get('lots', [])}
+    verdicts.append((not faults and levels.get(str(lot.pk)) == 1 and levels.get(str(inner.pk)) == 2,
+                     f'mosaïque : la ligne dit les étages {levels}, chaque lot est relié à sa source {faults[:2]}'))
+    layout(False)
+    page.locator(f'.batch-group[data-batch-id="{deep.pk}"] > .batch-group-header '
+                 f'[data-bs-toggle="collapse"]').first.click(timeout=10000)
+    page.wait_for_timeout(800)
+    seen = look()
+    verdicts += [
+        (seen['entered'] and seen['open'] and sorted(seen['shown']) == wanted,
+         f'ouvrir le 3ᵉ étage y ENTRE : ses seules cards sont montrées ({seen["shown"]})'),
+        (len(seen['crumbs']) == 4 and all(seen['crumbs']), f'le fil d\'Ariane dit le chemin ({seen["crumbs"]})'),
+        (seen['indent'] < before['indent'] or before['indent'] <= 0 and seen['indent'] <= 40,
+         f'à pleine taille : retrait {seen["indent"]} px, {seen["missing"]} px de moins que la file')]
+    card = page.locator(f'.wama-card[data-id="{deepest[0].pk}"]:not(.is-batch)').first
+    card.click(position={'x': 6, 'y': 6}, timeout=10000)
+    try:                                    # l'identité de la card vient du serveur
+        page.wait_for_selector('#inspectorInfo > .wama-depth-lineage', state='attached', timeout=10000)
+    except Exception:
+        pass                                # le verdict ci-dessous le dit
+    said = look()['lineage']
+    page.keyboard.press('Control+a')
+    page.wait_for_timeout(300)
+    picked = sorted(look()['picked'])
+    verdicts += [(said.count('›') == 3, f'le volet dit la lignée de la card choisie (« {said} »)'),
+                 (picked == wanted, f'Ctrl+A ne prend que les cards montrées ({picked})')]
+    page.keyboard.press('Escape')
+    layout(True)
+    faults = [text for ok, text in mosaic_lot_checks(page.evaluate(_MOSAIC_LOT_JS)) if not ok]
+    verdicts.append((not faults, f'entré, en mosaïque : le lot se déplie dans la continuité {faults[:2]}'))
+    page.reload(wait_until='networkidle', timeout=45000)
+    page.wait_for_timeout(1200)
+    again = look()
+    verdicts.append((again['entered'] and sorted(again['shown']) == wanted, 'un rechargement laisse dans le lot'))
+    if len(again['crumbs']) != 4:
+        return verdicts                     # rien à cliquer : ce qui précède dit déjà pourquoi
+    page.locator('.wama-depth-crumbs > button').nth(2).click(timeout=10000)
+    page.wait_for_timeout(1000)
+    back = look()
+    verdicts.append((not back['entered'] and str(stem.pk) in back['shown'] and not back['crumbs'],
+                     f'un étage du fil ramène à sa card, dans la file entière ({back["shown"]})'))
     return verdicts
 
 
 def _played(surface, field, app, path, jeton):
     """Le passage lui-même : montage gardé, gestes, verdict."""
     from playwright.sync_api import sync_playwright
+
+    from .card_activity import composing_setting
     verdicts = []
     with _garde_de_montage(app, 'family', model=surface.model_class()) as cleaned:
         # Le compte QUI OUVRE la page (`_test_account_id`, le routage de `_test_session_key`) : une
         # jumelle s'ouvre sous le compte dev — montée sous le compte standard, sa file était vide.
-        source, lot, stem, inner, cards = _mount_family(surface, field, _test_account_id(app))
+        source, lot, stem, inner, cards, piece, deep, deepest = _mount_family(surface, field, _test_account_id(app))
         ids = [source.pk, lot.pk, inner.pk]
+        composes = bool(composing_setting(cards[1])[1])
         part_label = cards[1].derived_label or cards[1].derived_role     # lu AVANT le navigateur
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -228,6 +318,7 @@ def _played(surface, field, app, path, jeton):
                     '#batchItems' + i + '.show'))""", [lot.pk, inner.pk])
                 verdicts.append((opened == [True, True],
                                  f'ouvrir le lot rangé dans un lot ne replie pas son parent ({opened})'))
+                verdicts += _entered(page, lot, stem, inner, piece, deep, deepest)
                 # ⚙ du lot rangé, puis ⚙ d'une de ses cards : chacun ouvre sa modale.
                 for label, selector in (('du lot rangé', f'.batch-settings-btn[data-batch-id="{lot.pk}"]'),
                                         ("d'une card du lot rangé", f'.settings-btn[data-id="{cards[1].pk}"]')):
@@ -250,8 +341,8 @@ def _played(surface, field, app, path, jeton):
                     verdicts.append((shown, f'⚙ {label} ouvre sa modale'))
                 # « Désactiver » puis « Réactiver » une card du lot rangé (2026-12-02) — là où la
                 # file l'offre (un process de l'app compose ses cards dérivées).
-                if page.evaluate("() => !!document.querySelector('[data-wama-dnd][data-card-active-url]')"):
-                    verdicts += _turned_off_and_on(page, source.pk, cards[1].pk, part_label)
+                if page.evaluate("() => !!(document.querySelector('.tab-pane[data-domain].active') || document).querySelector('[data-wama-dnd][data-card-active-url]')"):
+                    verdicts += _turned_off_and_on(page, source.pk, cards[1].pk, part_label, composes)
                 # ⧉ du lot rangé puis 🗑 du doublon : la source et son lot restent.
                 before = state['lots']
                 with page.expect_navigation(wait_until='load', timeout=30000):

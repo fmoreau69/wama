@@ -34655,7 +34655,15 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
   geste de classement DÉCIDÉ (menu, ou dépôt sur l'arbre ; card sur card = lot) ; scénario nocturne `common.binders` (7 gestes,
   étape 1 comprise). Migration `common/0077` appliquée (trois colonnes).
 - ⏳ **Suite** : 3 (le partage COMMUN de WAMA, toutes portées, appliqué au contenu du classeur ; après le chantier du partage),
-  4 (après la card et le lot universels) ; vue focalisée D9, validée, à construire.
+  4 (après la card et le lot universels) ; ~~vue focalisée D9, validée, à construire~~ ✅ le même jour, ci-dessous.
+- ✅ **D9, entrer dans un lot dérivé** (`CARD_DESIGN §11.2`, « Profondeur en mosaïque ») : deux étages s'ouvrent sur place, un
+  lot plus profond s'ouvre SEUL dans la file, à pleine taille, sous un fil d'Ariane ; en mosaïque la ligne dit l'étage et la
+  source est reliée au lot ; le volet dit la lignée. Gestes `<app>.family_gestures` (trois étages, ligne et mosaïque) sur
+  composer, transcriber et anonymizer ; cinq contre-épreuves rouges, témoin vert. `<app>.family_gestures` exigeait dans toute
+  app un réglage écrit sur la source au geste « Désactiver » : là où l'état est au LOT (`84bb1783c`), il ne l'attend plus.
+- ⏳ **Relevés, pas à cette session** : témoins restés dans les files du compte de test (`wama_nightly_test` : anonymizer
+  #6770, #6772, #6773, transcriber #6233, composer #3241, reader #3816…, fichiers absents) — les 404 qu'ils causent rendent
+  `anonymizer.family_gestures` rouge à la console ; `composer.preview` rouge depuis le 15/12 au moins.
 
 ## §PALIER — 2026-12-24, « ORDONNANCEUR DE LOT : PRÉALABLES ⑧ ET ⑦ FAITS — UN NŒUD DU STUDIO PAR DOMAINE » (`ROUTE §10.6 4.5`) — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers, beat, Discord, MCP), puis la marche 6 (ce que l'utilisateur voit du lot)
 

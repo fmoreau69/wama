@@ -74,6 +74,16 @@
         });
     }
 
+    /** Une card que la file ne MONTRE pas en ce moment : son entrée est masquée par le filtre d'un classeur
+     *  (`wama-binders.js`), ou elle est hors du lot où l'on est entré (`wama-queue-depth.js`). Un parcours ou
+     *  une sélection groupée ne l'atteint pas — un lot REPLIÉ, lui, reste dans la file. */
+    function masked(card) {
+        if (card.closest('.wama-binder-hidden')) return true;
+        const queue = card.closest('[data-queue-entered]');
+        const root = queue && queue.querySelector('.wama-depth-root');
+        return !!root && !root.contains(card);
+    }
+
     // Files de la page. Plusieurs apps en affichent DEUX (enhancer média+audio, imager
     // image+vidéo) : tout ce qui pilote « la file » doit les traiter TOUTES, sinon le geste
     // ne s'applique qu'à l'onglet visible au moment du clic.
@@ -392,7 +402,7 @@
                 .filter(function (c) {
                     return !c.classList.contains('wama-new-item-card') &&
                            !c.classList.contains('wama-new-card') &&
-                           !c.closest('.wama-f-hors-filtre');
+                           !c.closest('.wama-f-hors-filtre') && !masked(c);
                 });
         }
 
@@ -624,6 +634,7 @@
             ? (document.getElementById(idOrEl) || document.querySelector(idOrEl))
             : idOrEl;
         if (!el) return null;
+        if (window.WamaQueueDepth) WamaQueueDepth.reveal(el);     // la montrer d'abord, à tout étage
         revealInLot(el, function () { bringIntoView(el, opts); });
         return el;
     }
@@ -748,6 +759,7 @@
     window.WamaQueue = window.WamaQueue || {};
     window.WamaQueue.focusCard = focusCard;
     window.WamaQueue.clearCards = clearCards;
+    window.WamaQueue.masked = masked;
     window.WamaQueue.openCard = openCard;
     window.WamaQueue.markFocus = markFocus;
     window.WamaQueue.unmarkFocus = unmarkFocus;

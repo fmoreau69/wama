@@ -10647,7 +10647,7 @@ de mots et une piste d'oculométrie).
 | D6 | où vit le modèle de marques commun : la glu inter-mondes (`common/catalog`) plutôt que `wama_data` (⑨) ? | oui, au moment de la marche 1 |
 | D7 | les noms communs `start` / `end` / `time`, lus par un lecteur, le stockage du Transcriber inchangé (⑧) ? | oui |
 | D8 | les gestes d'un lot (▶, ZIP, réglages) portent-ils aussi sur les lots rangés sous ses filles ? | non par défaut — c'est le comportement livré ; une option « avec ses parties » si l'usage le demande |
-| D9 | l'affichage de la profondeur : en retrait jusqu'à deux étages, puis on ENTRE dans une card (fil d'Ariane film › séquence 3 › plan 12) ? | oui |
+| D9 | l'affichage de la profondeur : en retrait jusqu'à deux étages, puis on ENTRE dans une card (fil d'Ariane film › séquence 3 › plan 12) ? | oui — ✅ construit le 2026-12-24 (`wama-queue-depth.js`, `CARD_DESIGN §11.2`) |
 | D10 | reconnaître un lot de segments d'un lot de pistes : par le RÔLE déclaré (libellé de l'en-tête, pictogramme de l'agencement, plage affichée sur chaque card), sans couleur par app (10.7.9) ? | oui — une teinte par RELATION au plus, jamais seule |
 | D11 | « une partie est une plage de son parent » : toute card dérivée dit la plage qu'elle couvre, et les parties d'une card se lisent comme une piste de segments (10.7.9) ? | oui — c'est ce qui fait de l'imbrication des cards et de celle des segments UNE relation |
 | D12 | la cible PostgreSQL (10.7.11) : un lien de composition commun à tous les modèles, puis une table de marques à plage native ; les tables de lot par app rejointes plus tard, derrière les accesseurs existants ? | oui sur la cible ; l'ordre et le moment sont à décider, rien n'est urgent |
