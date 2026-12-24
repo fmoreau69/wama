@@ -4603,10 +4603,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      ilaas:gemma-4-31b »*, petit échantillon d'abord, la bascule vers « le même modèle ailleurs »
      acceptée, vagues ILaaS complétées par Albert et OpenRouter gratuit, découpage par langue) :
      ✅ `translategemma:12b` fini — chrF **58,56** sur 26 312 phrases, 1 échec (en-pl).
-     ⏳ `ilaas:gemma-4-31b` : quatre paires en échec à rejouer (zh-en, en-ar, en-cs, en-de) —
-     **après le passage SAM3 de la session sœur** (Fabien, 24/12 : « on attend le passage SAM3 de la
-     session sœur avant de relancer FLORES+ ») ; Gemma 4 31B QAT local en `--limit 260` quand la
-     carte est libre.
+     ✅ `ilaas:gemma-4-31b` fini le soir même (Fabien : « tu peux lancer ILaaS, c'est du distant pas
+     sur GPU local ») — chrF **61,06** sur les mêmes 26 312 phrases, 0 échec. Les paires en échec du
+     matin ne venaient pas d'ILaaS : une colonne de la base (`notify_digest`) manquait pendant une
+     relance ; rejouées seules (le script saute une paire déjà mesurée sans échec). Le plus faible :
+     en→ko 40,2, en→zh 41,3, en→ja 45,2 ; le plus fort : pt→en 73,8, en→pt 71,2. Mesure « sans
+     ranger » : aucune note écrite au catalogue. ⏳ Ranger ces deux notes est une décision (elle
+     change le tirage du traducteur : photo avant/après) ; Gemma 4 31B QAT local en `--limit 260`
+     quand la carte est libre.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases
