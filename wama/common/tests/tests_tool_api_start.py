@@ -169,6 +169,35 @@ class StartOneProcessFromTheAssistantTest(TestCase):
         self.t.refresh_from_db()
         self.assertEqual('SUCCESS', self.t.status)
 
+    def test_a_costly_stale_upstream_is_asked_through_the_assistant_too(self):
+        """Decision of 2026-11-19 (b), 2026-12-24 : without the answer the tool returns the
+        QUESTION (the sentence of the page) and launches nothing ; `upstreams` carries the answer."""
+        from wama.common.services.process_pipeline import AppPipeline
+        from wama.common.utils.process_control import keeps_upstreams
+        from wama.transcriber import views
+        task = mock.Mock(**{'apply_async.return_value': _FakeTask()})
+        asked = {'text': '« Résumer » dépend de « Transcrire » (environ 6 min 16 s)…',
+                 'upstreams': [{'key': 'transcribe'}]}
+        with mock.patch.object(views, '_task_for', return_value=task), \
+                mock.patch.object(AppPipeline, 'upstream_question', return_value=asked):
+            result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize')
+            self.assertEqual('upstreams', result.get('needs'), result)
+            self.assertIn(asked['text'], result['error'])
+            task.apply_async.assert_not_called()
+            self.t.refresh_from_db()
+            self.assertEqual('SUCCESS', self.t.status)
+            self.assertIn('upstreams', T.start_transcriber(
+                self.user, transcript_id=self.t.pk, process='summarize', upstreams='maybe')['error'])
+            result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize',
+                                         upstreams='keep')
+            self.assertEqual('started', result.get('status'), result)
+            self.assertTrue(keeps_upstreams(self.t, 'summarize'))
+            type(self.t).objects.filter(pk=self.t.pk).update(status='SUCCESS')
+            result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize',
+                                         upstreams='replay')
+            self.assertEqual('started', result.get('status'), result)
+            self.assertFalse(keeps_upstreams(self.t, 'summarize'))
+
     def test_a_step_needs_the_element(self):
         self.assertIn('error', T.start_transcriber(self.user, process='summarize'))
 

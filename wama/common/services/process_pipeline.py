@@ -1685,17 +1685,76 @@ class AppPipeline:
         if not rows or getattr(item, 'version_shown', None):
             return set()
         known = [spec for spec in self.specs if spec.key in rows]
+        current = self._current_photos(item, known, rows)
+        self._settle_same_models(item, known, rows, current)
         stale = process_runs.stale_nodes(
             states={spec.key: rows[spec.key].status for spec in known},
             depends_on={spec.key: [d for d in self.read_upstreams(spec, item) if d in rows]
                         for spec in known},
             snapshots={spec.key: rows[spec.key].settings_snapshot or {} for spec in known},
-            current=self._current_photos(item, known, rows))
+            current=current)
         if stale:
             process_runs.mark_stale(item, stale)
             for key in stale:             # les lignes déjà lues (préchargées) disent la même chose
                 rows[key].status = JOB_STALE
         return stale
+
+    def _settle_same_models(self, item, known, rows, current) -> None:
+        """Un select de MODÈLE dont la valeur ÉCRITE a changé sans que le modèle change ne périme
+        pas son étape (décision de Fabien du 2026-11-19, « un réglage repassé sur "auto" qui tire le
+        même modèle ne périme pas l'étape » — vécu sur le lot 904 : sa ⚙ a écrit
+        `separation_model = auto` sur sept cards et périmé leur séparation). La comparaison porte
+        sur le modèle RÉSOLU (`_same_model`). Quand c'est le même, la PHOTO de la ligne prend la
+        valeur d'aujourd'hui (la forme de `process_runs.settle_setting`) : un seul tirage, et la
+        ligne se lit ensuite comme rendue sous cette valeur — ce qu'elle serait si elle avait été
+        lancée ainsi. Les selects de modèle ne sont cherchés que pour une ligne en succès dont un
+        réglage a bougé : la lecture d'une card à jour ne paie rien."""
+        for spec in known:
+            row = rows[spec.key]
+            taken, now = row.settings_snapshot or {}, current.get(spec.key) or {}
+            if row.status != JOB_SUCCESS:
+                continue
+            moved = [name for name in taken
+                     if not name.startswith('@') and name in now and taken[name] != now[name]]
+            if not moved:
+                continue
+            selects = self.model_settings(spec)
+            settled = {name: now[name] for name in moved if name in selects
+                       and self._same_model(item, row, name, taken[name], now[name],
+                                            alone=len(selects) == 1)}
+            if settled:
+                row.settings_snapshot = {**taken, **settled}
+                process_runs.safely(row.save, update_fields=['settings_snapshot'])
+
+    def _same_model(self, item, row, name: str, before, after, alone: bool) -> bool:
+        """Le select de modèle `name`, passé de `before` à `after`, désigne-t-il le MÊME modèle ?
+        Repassé sur « auto » : ce que le tirage rend AUJOURD'HUI pour la card (`auto_model.
+        launch_key`, la clé d'un lancement — curseur, compte et catalogue du moment). D'« auto »
+        vers un modèle nommé : celui que la ligne a employé, quand l'étape ne lit que ce select
+        (`alone` — sa ligne ne retient qu'un modèle). Un tirage muet (il rend « auto ») ou en échec
+        ne dit rien : le réglage a changé, comme avant."""
+        from wama.common.utils.auto_model import is_auto, launch_key
+        from wama.common.utils.model_keys import model_id
+
+        def same(first, second) -> bool:
+            first, second = str(first or ''), str(second or '')
+            if not first or not second or is_auto(first) or is_auto(second):
+                return False
+            # Une clé NUE (l'espace de clés d'un select à `source`) vaut la clé entière du même
+            # identifiant ; deux clés entières ne valent que si elles sont la même (un modèle
+            # servi par deux sources n'est pas « le même » pour ce qui l'appelle).
+            return first == second or ((':' not in first or ':' not in second)
+                                       and model_id(first) == model_id(second))
+        try:
+            if is_auto(after) and not is_auto(before):
+                return same(launch_key(item, self.app, name), before)
+            if is_auto(before) and not is_auto(after):
+                return alone and same(row.model_key, after)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception(
+                "modèle résolu de « %s » (#%s) illisible", name, getattr(item, 'pk', None))
+        return False
 
     def _current_photos(self, item, known, rows) -> dict:
         """La photo d'AUJOURD'HUI de chaque ligne connue — celle qu'elle prendrait maintenant
@@ -1773,6 +1832,64 @@ class AppPipeline:
         """`{clé: ligne}` des process en succès après `refresh` — ceux que rien n'a périmés."""
         self.refresh(item)
         return {key: row for key, row in self.rows(item).items() if row.status == JOB_SUCCESS}
+
+    def upstream_question(self, item, process: str, model_key=None) -> dict:
+        """Ce que le ▶ de l'étape `process` doit DEMANDER avant de partir (décision de Fabien du
+        2026-11-19 : « un amont COÛTEUX n'est jamais rejoué en silence […] le geste le DEMANDE
+        avant, jamais après ») : ses amonts PÉRIMÉS qui ont rendu, dont la sortie est encore là —
+        ceux qu'il pourrait reprendre tels quels (`steps_to_run(keep_upstreams=True)`) et qu'il
+        rejouerait (`steps_to_run(only=)`) — quand rejouer l'un d'eux durerait au moins le seuil
+        (`accounts.limits.UPSTREAM_ASK_SECONDS`, page « Seuils et limites »). Ce qu'il durerait est
+        la durée prévue de l'étape, MESURÉE seulement (`process_runs.step_eta_seconds` : sa dernière
+        durée sur la card, mise à l'échelle, sinon l'appris) ; jamais mesurée, elle compte comme
+        coûteuse — on ne sait pas ce qu'on relance.
+
+        `{}` : rien à demander. Sinon `{process, label, upstreams: [{key, label, duration_s,
+        duration_text}], text, keep_label}` — tous les amonts que le lancement rejouerait et
+        pourrait reprendre, pas seulement les coûteux : la réponse vaut pour tous
+        (`keep_upstreams`). `text` et `keep_label` sont LA formulation, pour la page comme pour
+        l'assistant. Un amont jamais joué, en échec ou à la sortie perdue n'y est pas : il se
+        joue toujours."""
+        try:
+            replayed = self.steps_to_run(item, model_key, only=process)
+            kept = {spec.key for spec in self.steps_to_run(item, model_key, only=process,
+                                                           keep_upstreams=True)}
+        except (KeyError, ValueError):
+            return {}
+        again = [spec for spec in replayed if spec.key != process and spec.key not in kept]
+        if not again:
+            return {}
+        from wama.accounts import limits
+        floor = max(0, limits.general_rule(limits.UPSTREAM_ASK_SECONDS))
+        rows = self.rows(item)
+        durations = {}
+        for spec in again:
+            row = rows.get(spec.key)
+            seconds = process_runs.step_eta_seconds(spec, item, row, measured_only=True)
+            # Une étape sans durée prévue qui a rendu en moins d'une seconde est MESURÉE (0 s).
+            durations[spec.key] = (seconds if seconds is not None
+                                   else getattr(row, 'duration_s', None))
+        if not any(seconds is None or seconds >= floor for seconds in durations.values()):
+            return {}
+        upstreams = [{'key': spec.key, 'label': spec.label or spec.key,
+                      'duration_s': durations[spec.key],
+                      'duration_text': (format_elapsed(durations[spec.key])
+                                        if durations[spec.key] is not None else '')}
+                     for spec in again]
+        named = ', '.join(f"« {one['label']} »"
+                          + (' (durée jamais mesurée)' if one['duration_s'] is None
+                             else f" (environ {one['duration_text']})"
+                             if one['duration_text'] else '') for one in upstreams)
+        label = self.spec(process).label or process
+        several = len(upstreams) > 1
+        return {
+            'process': process, 'label': label, 'upstreams': upstreams,
+            'text': (f"« {label} » dépend de {named}, qui "
+                     + ("ne sont plus à jour : les lancer les rejoue d'abord."
+                        if several else "n'est plus à jour : la lancer la rejoue d'abord.")),
+            'keep_label': ("Ne pas les rejouer : reprendre ce qu'elles ont déjà rendu" if several
+                           else "Ne pas la rejouer : reprendre ce qu'elle a déjà rendu"),
+        }
 
     def resumes_from(self, item, key: str, model_key=None) -> bool:
         """Ce lancement REPREND-il le résultat du process `key` sans le rejouer ? Vrai quand le

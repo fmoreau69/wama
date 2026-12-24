@@ -2760,9 +2760,14 @@ def api_replace_grant(request):
     cette card pour la relancer (2026-10-22, décision de Fabien). L'accord, à usage unique, est
     consommé par le lancement ordinaire de l'app qui suit (`process_control.begin_processing`) ;
     la confirmation elle-même est posée par la brique des actions de card (`queue-actions.js`),
-    pour toutes les apps. Seul qui peut MODIFIER la card l'obtient (propriétaire, collaborateur)."""
+    pour toutes les apps. Seul qui peut MODIFIER la card l'obtient (propriétaire, collaborateur).
+
+    `keep_upstreams=<étape>` (2026-12-24) : l'autre accord à usage unique d'un lancement — le ▶ de
+    cette étape ne rejoue pas ses amonts périmés (`process_control.grant_kept_upstreams`), réponse
+    à la question que la même brique pose (`AppPipeline.upstream_question`). `kept` le dit ; une
+    étape que le pipeline de la card ne connaît pas n'obtient rien."""
     from wama.common.utils.preview_registry import PreviewRegistry
-    from wama.common.utils.process_control import grant_replace
+    from wama.common.utils.process_control import grant_kept_upstreams, grant_replace
     from wama.common.utils.scoping import editable_or_404
 
     surface = request.POST.get('surface') or ''
@@ -2776,7 +2781,15 @@ def api_replace_grant(request):
     running = getattr(card, 'status', None) == 'RUNNING'
     if running:
         grant_replace(model, card.pk, request.user)
-    return JsonResponse({'granted': running})
+    process = str(request.POST.get('keep_upstreams') or '')
+    kept = False
+    if process:
+        from wama.common.services.process_pipeline import pipeline_of
+        pipeline = pipeline_of(card)
+        kept = pipeline is not None and process in {spec.key for spec in pipeline.specs}
+        if kept:
+            grant_kept_upstreams(model, card.pk, request.user, process)
+    return JsonResponse({'granted': running, 'kept': kept})
 
 
 def _shared_target(surface, pk, nature):

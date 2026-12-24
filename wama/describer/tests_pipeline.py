@@ -287,13 +287,22 @@ class VideoCardRunTest(_Cards):
         self.assertEqual(1, len(card.frame_captions))
 
     def test_changing_the_vision_model_does_not_listen_to_the_track_again(self):
+        """ANOTHER model than the one the key frames had drawn under « auto » (BLIP here) : since
+        2026-12-24 (`ROUTE §10.6`, rule (a)) naming the very model a step employed stales nothing —
+        the key frames stay, only what employed another model is replayed."""
         card = self._run(self._video())
+        self.assertEqual('describer:blip', self.framed[-1], 'drawn under « auto »')
         Description.objects.filter(pk=card.pk).update(vision_model='describer:blip')
         card.refresh_from_db()
-        self.assertEqual({'frames', 'describe', 'translate'}, PIPELINE.refresh(card))
+        self.assertEqual({'describe', 'translate'}, PIPELINE.refresh(card),
+                         'the key frames employed that very model : nothing of theirs to redo')
+        other = 'ollama:qwen3.8:latest'
+        Description.objects.filter(pk=card.pk).update(vision_model=other)
+        card.refresh_from_db()
+        self.assertEqual({'frames'}, PIPELINE.refresh(card), 'another model : the key frames too')
         self._run(card)
         self.assertEqual((1, 2), (len(self.heard), len(self.framed)))
-        self.assertEqual('describer:blip', self.framed[-1])
+        self.assertEqual(other, self.framed[-1])
 
     def test_under_auto_the_key_frames_draw_their_model_from_the_select(self):
         """`ROUTE §10.6` 5.5 (2026-12-14) : un sous-process tire son modèle par sa tâche — sous

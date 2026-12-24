@@ -1232,6 +1232,11 @@ if ENABLE_CELERY:
     WAMA_TASK_ETA_PERCENT = int(os.environ.get('WAMA_TASK_ETA_PERCENT', '400') or 0)
     WAMA_TASK_FLOOR_MINUTES = int(os.environ.get('WAMA_TASK_FLOOR_MINUTES', '15') or 1)
     WAMA_TASK_FALLBACK_MINUTES = int(os.environ.get('WAMA_TASK_FALLBACK_MINUTES', '60') or 1)
+    # Le ▶ d'UNE étape rejoue d'abord ses amonts périmés : il le DEMANDE quand rejouer l'un d'eux
+    # durerait au moins ce temps (décision de Fabien du 2026-11-19, `ROUTE §10.6` (b) ; règle
+    # générale du seuil `upstream_ask_seconds`). Mesuré le 2026-12-24 sur les lignes rendues : la
+    # séparation la plus courte du composer dure 13 s, une mise en forme ou une sortie moins de 2 s.
+    WAMA_UPSTREAM_ASK_SECONDS = int(os.environ.get('WAMA_UPSTREAM_ASK_SECONDS', '10') or 0)
     # Délai de réponse à une proposition de partage et sa relance (2026-12-23, décision de Fabien ;
     # `accounts/limits.py` `share_answer_days` / `share_reminder_days`) : 30 jours, relance à 15.
     WAMA_SHARE_ANSWER_DAYS = int(os.environ.get('WAMA_SHARE_ANSWER_DAYS', '30') or 30)

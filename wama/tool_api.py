@@ -9924,16 +9924,31 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
             if item_id is None:
                 return {'error': "process : indiquer l'élément dont lancer l'étape."}
             from django.http import Http404
-            from wama.common.utils.process_views import process_reset_for, start_one_process
+            from wama.common.utils.process_views import (NEEDS_ANSWER, UPSTREAMS_KEEP,
+                                                         UPSTREAMS_REPLAY, process_reset_for,
+                                                         start_one_process)
             reset_for_process = (process_reset_for(model)
                                  or (import_string(spec['reset_for_process'])
                                      if spec.get('reset_for_process') else None))
+            # Rejouer un amont périmé et coûteux se DEMANDE avant (décision du 2026-11-19) : sans
+            # réponse (`upstreams`), l'outil rend la question — la même que la page pose.
+            answer = str(kwargs.get('upstreams') or '').strip().lower()
+            if answer not in ('', UPSTREAMS_REPLAY, UPSTREAMS_KEEP):
+                return {'error': f"upstreams : « {UPSTREAMS_REPLAY} » (rejouer les étapes "
+                                 f"précédentes périmées) ou « {UPSTREAMS_KEEP} » (reprendre ce "
+                                 f"qu'elles ont rendu)."}
             try:
                 item, t, refused = start_one_process(
                     model, item_id, process, user=user, task_for=task_for,
-                    reset_on_start=reset, reset_for_process=reset_for_process)
+                    reset_on_start=reset, reset_for_process=reset_for_process,
+                    keep_upstreams=answer == UPSTREAMS_KEEP, ask_upstreams=not answer)
             except Http404:
                 return {'error': f'{label} #{item_id} introuvable ou non autorisé.'}
+            if refused and refused[0] == NEEDS_ANSWER:
+                return {'error': f"{label} #{item_id} : {refused[1]} Demander à l'utilisateur, puis "
+                                 f"relancer avec upstreams='{UPSTREAMS_REPLAY}' (rejouer) ou "
+                                 f"upstreams='{UPSTREAMS_KEEP}' (reprendre ce qui est déjà rendu).",
+                        'needs': 'upstreams'}
             if refused:
                 return {'error': f'{label} #{item_id} : {refused[1]}.'}
             return {'task_id': t.id, 'status': 'started', 'item_id': item_id, 'process': process}
@@ -9971,6 +9986,8 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
          inspect.Parameter(id_kwarg, inspect.Parameter.POSITIONAL_OR_KEYWORD,
                            default=None, annotation=int),
          inspect.Parameter('process', inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                           default=None, annotation=str),
+         inspect.Parameter('upstreams', inspect.Parameter.POSITIONAL_OR_KEYWORD,
                            default=None, annotation=str)],
         return_annotation=dict)
 
@@ -10047,6 +10064,8 @@ def _app_triad_fns(app_id: str, families: dict) -> tuple:
          inspect.Parameter(main_kwarg, inspect.Parameter.POSITIONAL_OR_KEYWORD,
                            default=None, annotation=int),
          inspect.Parameter('process', inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                           default=None, annotation=str),
+         inspect.Parameter('upstreams', inspect.Parameter.POSITIONAL_OR_KEYWORD,
                            default=None, annotation=str),
          domain_param], return_annotation=dict)
     _status.__name__ = _status.__qualname__ = f'get_{app_id}_status'
@@ -10759,7 +10778,10 @@ _ROLE_SENTENCE = {
                "sans le lancer (`start_<app>`)."),
     'start':  ("Lance le traitement {label} : l'item indiqué, ou tous ceux en attente si aucun id. "
                "Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes "
-               "d'amont encore à jour sont reprises, pas rejouées."),
+               "d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et "
+               "coûteuse n'est jamais rejouée sans accord : l'outil rend alors la question à poser "
+               "à l'utilisateur, et se relance avec `upstreams` = « replay » (la rejouer) ou "
+               "« keep » (reprendre ce qu'elle a déjà rendu)."),
     'status': ("État des travaux {label} de l'utilisateur : statut, progression, résultat — et, "
                "pour un travail qui attend, sa place dans la file GPU (`queue` : tâches devant, "
                "début prévu, ce qui passe avant). RUNNING à 0 % avec `queue` = en file, pas bloqué."),

@@ -1213,6 +1213,147 @@ def check_process_check_relaunch(path: str, page_hook=None):
     return True, ' → '.join(steps)
 
 
+#: La question commune (`WamaApp.ask`) telle qu'on la voit : son texte, sa case.
+_CONFIRM_JS = """() => {
+    const modal = document.querySelector('.wama-confirm.show');
+    const box = modal && modal.querySelector('[data-confirm-option]');
+    const label = box && modal.querySelector('label[for="' + box.id + '"]');
+    return {shown: !!modal, text: modal ? modal.querySelector('.modal-body').textContent : '',
+            option: !!box, label: label ? label.textContent : ''}; }"""
+
+
+def check_step_upstream_question(path: str, page_hook=None):
+    """Le ▶ d'UNE étape qui rejouerait un amont périmé et coûteux le DEMANDE avant (2026-12-24,
+    décision de Fabien du 2026-11-19 : « le geste le DEMANDE avant, jamais après ») — (ok, détail).
+
+    Une transcription du compte de test dont la transcription est rendue puis PÉRIMÉE, avec une
+    durée mesurée au-dessus du seuil, et le résumé coché. Dans la page : le ▶ du résumé pose la
+    question commune (`queue-actions.js`, lue de `AppPipeline.upstream_question`) avec sa case
+    « ne pas la rejouer » ; « Annuler » ne lance rien ; la case cochée puis « Lancer » pose
+    l'accord à usage unique (requête réelle, `kept`) AVANT le lancement — INTERCEPTÉ et relevé,
+    aucun traitement ne part. `page_hook(page)` : posé avant l'ouverture (la contre-épreuve y
+    réécrit un fichier servi)."""
+    import re
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services import process_runs
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.process_pipeline import pipeline_of
+    from .ui_smoke import _deplier_autour, _garde_de_montage, _test_account_id, _total_nettoye
+
+    upstream, step, toggle = 'transcribe', 'summarize', 'generate_summary'
+    token, uid = _test_session_key('transcriber'), _test_account_id('transcriber')
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    sessions_before = _session_keys()
+    launches, grants, steps, faults = [], [], [], []
+    with _garde_de_montage('transcriber', 'upstream_question') as cleaned:
+        (item,) = _mount_transcripts(uid, count=1)
+        try:
+            setattr(item, toggle, True)
+            item.save(update_fields=[toggle])
+            pipeline = pipeline_of(item)
+            process_runs.start(item, upstream, process_key='transcriber', task_id='smoke-upstream',
+                               settings_snapshot=pipeline.snapshot(pipeline.spec(upstream), item))
+            process_runs.succeed(item, upstream)
+            line = process_runs.line(item, upstream)
+            line.duration_s = 456
+            line.save(update_fields=['duration_s'])
+            process_runs.mark_stale(item, {upstream})
+            question = pipeline.upstream_question(item, step, pipeline.requested_model(item))
+            if not question:
+                raise SkipScenario(f"« {step} » ne rejouerait pas « {upstream} » pour cette card : "
+                                   f"rien à demander (pipeline du transcriber changé ?)")
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                try:
+                    context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    context.add_cookies(_cookie(token))
+                    page = context.new_page()
+                    page.set_default_timeout(15000)
+                    errors = []
+                    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+
+                    def intercept(route):
+                        launches.append(route.request.url)
+                        route.fulfill(status=200, content_type='application/json',
+                                      body='{"success": true}')
+
+                    def heard(response):
+                        if '/common/api/replace-grant/' in response.url:
+                            try:
+                                grants.append((response.request.post_data or '', response.json()))
+                            except Exception as error:
+                                grants.append(('', {'error': str(error)}))
+                    page.route(re.compile(rf'/start/{item.pk}/'), intercept)
+                    page.on('response', heard)
+                    if page_hook:
+                        page_hook(page)
+                    page.goto(BASE_URL.rstrip('/') + path, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                    selector = f'.wama-card[data-id="{item.pk}"]'
+                    page.wait_for_selector(selector, state='attached', timeout=30000)
+                    _deplier_autour(page, selector)
+                    page.wait_for_timeout(800)
+                    run = f'{selector} .wcv3-proc[data-process="{step}"] .wama-cycle-btn'
+                    if not page.locator(run).count():
+                        faults.append(f"bande : pas de ▶ sur l'étape « {step} »")
+                    else:
+                        page.locator(run).first.click()
+                        try:
+                            page.wait_for_selector('.wama-confirm.show', timeout=8000)
+                        except Exception:
+                            pass
+                        asked = page.evaluate(_CONFIRM_JS)
+                        if not (asked['shown'] and asked['option']
+                                and question['text'] in asked['text']
+                                and question['keep_label'] in asked['label']) or launches:
+                            faults.append(f"▶ de « {step} » : la question d'avant le lancement manque "
+                                          f"({asked}, lancement(s) {launches})")
+                        else:
+                            steps.append("▶ de l'étape : la question et sa case, rien de lancé")
+                            page.click('.wama-confirm.show [data-confirm-cancel]')
+                            page.wait_for_selector('.wama-confirm', state='detached', timeout=8000)
+                            page.wait_for_timeout(600)
+                            if launches or grants:
+                                faults.append(f"« Annuler » : {launches} lancé, accord {grants}")
+                            else:
+                                steps.append("« Annuler » : rien lancé, aucun accord")
+                                page.locator(run).first.click()
+                                page.wait_for_selector('.wama-confirm.show', timeout=8000)
+                                page.check('.wama-confirm.show [data-confirm-option]')
+                                page.click('.wama-confirm.show [data-confirm-ok]')
+                                for _ in range(60):
+                                    if launches:
+                                        break
+                                    page.wait_for_timeout(250)
+                    if errors:
+                        faults.append(f"erreurs JS {errors[:3]}")
+                finally:
+                    browser.close()
+            if len(steps) == 2:
+                wanted = rf'/start/{item.pk}/{step}/'
+                kept = [said for body, said in grants if step in body and said.get('kept') is True]
+                if not kept or not any(re.search(wanted, u) for u in launches):
+                    faults.append(f"case cochée puis « Lancer » : accord(s) {grants}, lancement(s) "
+                                  f"{launches}")
+                else:
+                    steps.append(f"case cochée puis « Lancer » : accord « ne pas rejouer » posé pour "
+                                 f"« {step} », puis son ▶ (intercepté, rien lancé)")
+        finally:
+            _drop_new_sessions(sessions_before)
+            process_runs.forget(item)
+            try:
+                item.audio.delete(save=False)
+            except Exception:
+                pass
+    if cleaned:
+        steps.append(f"{_total_nettoye(cleaned)} objet(s) de montage retiré(s)")
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, ' → '.join(steps)
+
+
 #: Le chat de l'accueil et le bouton des volets, tels qu'on les voit.
 _PHONE_HOME_JS = """() => {
     const box = sel => { const e = document.querySelector(sel); if (!e) return null;
@@ -2010,5 +2151,14 @@ def register_layout_scenarios():
                      "le réglage proposé (le modèle local) puis joue le ▶ de CE process — lancement "
                      "intercepté, aucune transcription ne part"),
         run=(lambda p=path: (lambda ctx: check_process_check_relaunch(p)))(),
+        timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="transcriber.step_upstream_question", app="transcriber", stage="ui",
+        description=("Le ▶ d'une étape dont un amont rendu est périmé et coûteux pose la question "
+                     "AVANT de partir (décision du 2026-11-19) : « Annuler » ne lance rien ; la "
+                     "case « ne pas la rejouer » cochée pose l'accord à usage unique, puis le ▶ "
+                     "de l'étape part — lancement intercepté, aucun traitement ne part"),
+        run=(lambda p=path: (lambda ctx: check_step_upstream_question(p)))(),
         timeout_s=180, vram_gb=0.0,
     )

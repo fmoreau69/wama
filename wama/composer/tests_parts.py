@@ -36,6 +36,7 @@ TRANSCRIBER = 'huggingface:MuScriptor/muscriptor-large'
 OTHER_TRANSCRIBER = 'huggingface:org/other-transcriber'
 #: The model of the `separate` process (2026-11-12), drawn by its task.
 SEPARATOR = 'demucs:htdemucs_6s'
+OTHER_SEPARATOR = 'demucs:htdemucs_ft'
 
 
 def _two_parts_midi() -> bytes:
@@ -132,7 +133,7 @@ class _InputProcessCase(TestCase):
             gen = ComposerGeneration.objects.create(user=self.user, prompt='pop song',
                                                     model=COVER_MODEL, status='RUNNING', **fields)
         engines = {**ENGINES, TRANSCRIBER: _Transcriber, OTHER_TRANSCRIBER: _Transcriber,
-                   SEPARATOR: _Separator}
+                   SEPARATOR: _Separator, OTHER_SEPARATOR: _Separator}
         with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
                 mock.patch('wama.common.backends.manager.backend_for_key',
                            side_effect=lambda key: engines.get(key)), \
@@ -611,13 +612,16 @@ class StemSeparationTest(_InputProcessCase):
         separator, so the separation was STALE ; the right click on two stems replayed it (7 min 36,
         another model, other stems) and the remix failed on a stem that no longer existed. Started
         from chosen cards, the step takes them AS THEY ARE and the console says so ; the ▶ of the
-        step on the band, with no selection, still replays the stale separation first."""
+        step on the band, with no selection, still replays the stale separation first.
+        ANOTHER separator is named (same day, rule (a) of `ROUTE §10.6`) : naming the very model
+        « auto » had drawn no longer stales the step, so it would leave nothing to keep."""
         import numpy as np
         from django.urls import reverse
         gen = self._run(separate_stems=True, melody_reference=self._cover())
         stems, separated = self._stems(gen), len(_Separator.calls)
         self.assertNotEqual(SEPARATOR, gen.separation_model, 'separated under « auto »')
-        ComposerGeneration.objects.filter(pk=gen.pk).update(separation_model=SEPARATOR)
+        self.assertEqual(SEPARATOR, process_runs.line(gen, 'separate').model_key)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(separation_model=OTHER_SEPARATOR)
         self.client.force_login(self.user)
         said = []
         with mock.patch.object(tasks.compose_task, 'apply_async',

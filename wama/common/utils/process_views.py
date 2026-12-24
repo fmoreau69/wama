@@ -41,12 +41,26 @@ def process_reset_for(work_model):
     return _PROCESS_RESETS.get(work_model)
 
 
+#: Les réponses à « rejouer les amonts périmés ? » qu'une porte SANS page donne en argument
+#: (l'outil de l'assistant) : les rejouer, ou reprendre ce qu'ils ont rendu.
+UPSTREAMS_REPLAY, UPSTREAMS_KEEP = 'replay', 'keep'
+#: Le statut du refus qui est une QUESTION (« une réponse est requise d'abord », HTTP 428) : il se
+#: distingue des refus ordinaires (400, 404, 409) sans lire leur texte.
+NEEDS_ANSWER = 428
+
+
 def start_one_process(work_model, pk, process, *, user, task_for,
-                      reset_on_start=None, reset_for_process=None, keep_upstreams=False):
+                      reset_on_start=None, reset_for_process=None, keep_upstreams=False,
+                      ask_upstreams=False):
     """Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
     message))` quand il est refusé. Arguments : ceux de `make_process_start_view` ;
     `keep_upstreams` : le lancement part d'une sélection (`start_on_selection`) — un amont périmé
-    qui a rendu ses cards est repris, pas rejoué (`begin_processing`).
+    qui a rendu ses cards est repris, pas rejoué (`begin_processing`) ;
+    `ask_upstreams` : la porte n'a PAS encore la réponse à « rejouer un amont coûteux ? »
+    (`AppPipeline.upstream_question`, décision de Fabien du 2026-11-19) — le lancement est alors
+    refusé (`NEEDS_ANSWER`) avec la question, que l'appelant relaie. La page, elle, la pose AVANT le clic
+    (`queue-actions.js`) et sa réponse arrive par l'accord à usage unique
+    (`process_control.grant_kept_upstreams`).
 
     Refusé : étape inconnue — le message nomme celles du pipeline, c'est ce qui les apprend à
     l'assistant (400) ; étape qui n'a pas lieu pour cette card (400) ; élément déjà en cours
@@ -73,6 +87,10 @@ def start_one_process(work_model, pk, process, *, user, task_for,
         return None, None, (400, f"« {spec.label} » n'a pas lieu pour cette card"
                                  + (f" : {why}" if why else ''))
 
+    if ask_upstreams and not keep_upstreams:
+        question = pipeline.upstream_question(item, process, key)
+        if question:
+            return None, None, (NEEDS_ANSWER, question['text'])
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
     item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process,

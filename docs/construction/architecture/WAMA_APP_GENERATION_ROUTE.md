@@ -6536,8 +6536,39 @@ panneau parle `JOB_*`).
 >   (`process_control._note_kept_upstreams`, la forme de `note_gesture`), dit dans la console de la
 >   card (`task_skeleton._say_kept_upstreams`). Un amont jamais joué, en échec ou à la sortie perdue
 >   se joue toujours. Cas d'origine relu en base : card #1632, `PROSPECTION_PIPELINE` « Lot 904,
->   relu le 2026-12-24 ». ⏳ Restent : le ▶ d'une étape sur la bande et « Rendre le mixage », qui
->   rejouent encore un amont périmé sans le demander ; (a), non écrit.
+>   relu le 2026-12-24 ».
+>   ✅ **2026-12-24 (suite) — (a) et (b) livrés.**
+>   **(a)** `AppPipeline.refresh` compare le MODÈLE RÉSOLU d'un select de modèle dont la valeur
+>   écrite a changé (`_settle_same_models`, `_same_model`) : repassé sur « auto », ce que le tirage
+>   rend aujourd'hui pour la card (`auto_model.launch_key`) ; d'« auto » vers un modèle nommé, celui
+>   que la ligne a employé (étape à un seul select de modèle). Le même : la photo de la ligne prend
+>   la valeur d'aujourd'hui (la forme de `process_runs.settle_setting`) — un seul tirage, pas un par
+>   lecture. Un tirage muet ou en échec ne dit rien : le réglage a changé, comme avant. Mesuré en
+>   lecture seule sur les 1 364 lignes réelles : 12 portent un select de modèle changé, aucune ne
+>   résout au même modèle — rien ne change d'état ce jour-là, la règle vaut pour les changements à
+>   venir. Une ligne DÉJÀ périmée ne redevient pas à jour (`mark_stale` reste à sens unique).
+>   **(b)** le ▶ d'une étape le DEMANDE avant. `AppPipeline.upstream_question` : les amonts périmés
+>   qu'il rejouerait et pourrait reprendre (rendus, sortie présente), quand rejouer l'un d'eux
+>   durerait au moins le seuil `upstream_ask_seconds` (page « Seuils et limites », 10 s par défaut,
+>   0 = toujours demander ; durée prévue MESURÉE, `process_runs.step_eta_seconds` — jamais mesurée,
+>   elle compte). Seuil posé sur les lignes rendues du jour : la séparation la plus courte du
+>   composer dure 13 s, une mise en forme ou une sortie moins de 2 s. La question est servie par la
+>   lecture d'avant relance (`api_card_history?relaunch=1&process=`, clé `upstreams` : sa
+>   formulation et le libellé de sa case), posée par la brique des actions de card
+>   (`queue-actions.js::confirmUpstreams`, avant celle de l'historique) et par la page d'édition
+>   (`wama-surface.js`, `run` — « Rendre le mixage »). « Lancer » rejoue l'amont comme avant ; la
+>   case « ne pas la rejouer » pose l'accord à usage unique `process_control.grant_kept_upstreams`
+>   (`api/replace-grant/`, `keep_upstreams=<étape>`), que le lancement ordinaire de l'app consomme
+>   (`begin_processing` — la forme de `grant_replace` : aucune vue de lancement n'apprend rien).
+>   L'assistant : `start_<app>(process=, upstreams='replay'|'keep')` ; sans réponse, l'outil rend
+>   la question et ne lance rien (`process_views.NEEDS_ANSWER`). Gardes : `tests_process_pipeline`
+>   (règle (a), question), `tests_process_views` et `tests_relaunch_during_processing` (accord,
+>   route, la question jouée en V8), `tests_tool_api_start` ; geste navigateur
+>   `transcriber.step_upstream_question` (`ui_smoke_layout`).
+>   ⏳ Restent : le ▶ d'étape d'un LOT (`start_on_batch`) rejoue sans demander ; une card EN COURS
+>   relancée par étape ne pose que la question de l'arrêt ; sous « Enregistrer et relancer », la
+>   question se lit AVANT l'enregistrement des réglages (limite déjà dite de
+>   `card_history.regenerated`).
 > - **Le squelette joue N process dans UNE tâche** : `run_item_task(pipeline=…,
 >   processes={clé: glu})`. Chaque glu garde le contrat d'un process ; ses `fields` sont écrits
 >   dès qu'elle a rendu (la suivante les lit sur `item`, et ils survivent à l'échec d'un aval) ;

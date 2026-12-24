@@ -456,6 +456,66 @@ class WhatALaunchReplaysTest(TestCase):
         self.assertEqual(['render'], _keys(pipeline.steps_to_run(item)))
         self.assertEqual(JOB_SUCCESS, process_runs.line(item, 'plan').status)
 
+    def _with_an_engine(self, before, model_key=''):
+        """Two steps, the second reads a MODEL select (`engine`) ; both played under `before`."""
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('plan', watched=('prompt',)),
+            ProcessSpec('render', depends_on=('plan',), watched=('prompt', 'engine')),
+        ), label='Demo')
+        item = _Element(engine=before)
+        self._both_played(pipeline, item)
+        if model_key:
+            process_runs.succeed(item, 'render', model_key=model_key,
+                                 output_ref=process_runs.line(item, 'render').output_ref)
+        return pipeline, item
+
+    def _drawing(self, drawn):
+        selects = mock.patch.object(AppPipeline, 'model_settings',
+                                    lambda self, spec: ('engine',) if spec.key == 'render' else ())
+        draw = mock.patch('wama.common.utils.auto_model.launch_key', return_value=drawn)
+        selects.start()
+        self.addCleanup(selects.stop)
+        self.addCleanup(draw.stop)
+        return draw.start()
+
+    def test_a_model_select_put_back_on_auto_that_draws_the_same_model_stales_nothing(self):
+        """Decision of 2026-11-19 (lot 904 : the ⚙ of the lot wrote « auto » over the model of
+        seven cards and staled their separation) : the RESOLVED model is compared, not the written
+        value. The photo then takes today's value — one draw, not one per reading."""
+        pipeline, item = self._with_an_engine('demo:big')
+        draw = self._drawing('demo:big')
+        item.engine = 'auto'
+        self.assertEqual(set(), pipeline.refresh(item))
+        self.assertEqual(set(), pipeline.refresh(item))
+        self.assertEqual(1, draw.call_count)
+        self.assertEqual('auto', process_runs.line(item, 'render').settings_snapshot['engine'])
+        self.assertEqual(JOB_SUCCESS, pipeline.card_state(item))
+
+    def test_counter_proof_auto_that_draws_another_model_or_says_nothing_stales_the_step(self):
+        for drawn in ('demo:small', 'auto', '', 'other:big'):
+            with self.subTest(drawn=drawn):
+                pipeline, item = self._with_an_engine('demo:big')
+                self._drawing(drawn)
+                item.engine = 'auto'
+                self.assertEqual({'render'}, pipeline.refresh(item))
+                self.assertEqual('demo:big',
+                                 process_runs.line(item, 'render').settings_snapshot['engine'])
+
+    def test_naming_the_model_auto_had_drawn_stales_nothing_naming_another_does(self):
+        pipeline, item = self._with_an_engine('auto', model_key='demo:big')
+        draw = self._drawing('demo:small')
+        item.engine = 'demo:big'
+        self.assertEqual(set(), pipeline.refresh(item), 'the line employed that very model')
+        draw.assert_not_called()
+        item.engine = 'demo:small'
+        self.assertEqual({'render'}, pipeline.refresh(item))
+
+    def test_another_setting_that_moved_is_never_settled_by_the_model_rule(self):
+        pipeline, item = self._with_an_engine('demo:big')
+        self._drawing('demo:big')
+        item.engine, item.prompt = 'auto', 'a fast drum solo'
+        self.assertEqual({'plan', 'render'}, pipeline.refresh(item))
+
     def test_a_setting_of_the_first_process_replays_everything_downstream(self):
         pipeline, item = _two_steps(), _Element()
         self._both_played(pipeline, item)
@@ -583,6 +643,49 @@ class WhatALaunchReplaysTest(TestCase):
         self.assertEqual(['plan', 'render'],
                          _keys(pipeline.steps_to_run(never, only='render', keep_upstreams=True)),
                          'an upstream that never rendered is played')
+
+    def _stale_upstream_that_lasted(self, seconds):
+        pipeline, item = _two_steps(), _Element()
+        self._both_played(pipeline, item)
+        line = process_runs.line(item, 'plan')
+        line.duration_s = seconds
+        line.save(update_fields=['duration_s'])
+        item.prompt = 'a fast drum solo'
+        return pipeline, item
+
+    @override_settings(WAMA_UPSTREAM_ASK_SECONDS=10)
+    def test_replaying_a_costly_stale_upstream_is_a_question_asked_before(self):
+        """Decision of 2026-11-19 (b) : « un amont COÛTEUX n'est jamais rejoué en silence […] le
+        geste le DEMANDE avant, jamais après ». The pipeline says the question — the stale
+        upstreams the ▶ of a step would replay though they rendered and their output is still
+        there — when one of them lasted at least the threshold of « Seuils et limites »."""
+        pipeline, item = self._stale_upstream_that_lasted(456)
+        question = pipeline.upstream_question(item, 'render')
+        self.assertEqual(('render', ['plan'], [456]),
+                         (question['process'], [u['key'] for u in question['upstreams']],
+                          [u['duration_s'] for u in question['upstreams']]))
+        self.assertIn('« plan » (environ 7 min 36', question['text'])
+        self.assertIn('Ne pas la rejouer', question['keep_label'])
+        self.assertEqual(['plan', 'render'], _keys(pipeline.steps_to_run(item, only='render')),
+                         'reading the question launches and settles nothing')
+        never_measured, item = self._stale_upstream_that_lasted(None)
+        self.assertIn('jamais mesurée', never_measured.upstream_question(item, 'render')['text'])
+
+    @override_settings(WAMA_UPSTREAM_ASK_SECONDS=10)
+    def test_counter_proof_nothing_is_asked_when_there_is_nothing_to_decide(self):
+        pipeline, item = self._stale_upstream_that_lasted(3)
+        self.assertEqual({}, pipeline.upstream_question(item, 'render'), 'a cheap upstream replays')
+        with override_settings(WAMA_UPSTREAM_ASK_SECONDS=0):
+            self.assertTrue(pipeline.upstream_question(item, 'render'), '0 = always ask')
+        pipeline, item = self._stale_upstream_that_lasted(456)
+        self.assertEqual({}, pipeline.upstream_question(item, 'plan'), 'the step itself, no upstream')
+        self.assertEqual({}, pipeline.upstream_question(item, 'mix'), 'an unknown step asks nothing')
+        (Path(self.tmp) / f'score{item.pk}.abc').unlink()
+        self.assertEqual({}, pipeline.upstream_question(item, 'render'),
+                         'a lost output is replayed whatever the answer : no question')
+        fresh, item = _two_steps(), _Element()
+        self._both_played(fresh, item)
+        self.assertEqual({}, fresh.upstream_question(item, 'render'), 'nothing stale')
 
     def test_a_process_asked_alone_must_exist_and_apply(self):
         pipeline, item = _two_steps(applies=lambda item, model_key: False), _Element()

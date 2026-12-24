@@ -71,6 +71,7 @@ TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval
 DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
 TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
+UPSTREAM_ASK_SECONDS = 'upstream_ask_seconds'
 SHARE_ANSWER_DAYS, SHARE_REMINDER_DAYS = 'share_answer_days', 'share_reminder_days'
 SHARE_ARBITRATION_DAYS = 'share_arbitration_days'
 #: La clé du réglage « e-mail » d'une famille de notifications : ce préfixe + la clé de la famille.
@@ -234,6 +235,18 @@ LIMITS = {limit.key: limit for limit in (
           "Une étape dont la durée n'a encore jamais été mesurée (premier passage d'un modèle) est "
           "jugée bloquée au-delà de ce temps de travail — un chargement jamais mesuré aussi.",
           setting='WAMA_TASK_FALLBACK_MINUTES', erases=False, minimum=1, maximum=7 * 24 * 60,
+          instance=True, section='processing'),
+    # 2026-12-24, décision de Fabien du 2026-11-19 (`ROUTE §10.6`, (b)) : « un amont COÛTEUX n'est
+    # jamais rejoué en silence ». Coûteux = sa durée prévue, mesurée (`process_runs.
+    # step_eta_seconds`), contre ce seuil (`AppPipeline.upstream_question`).
+    Limit(UPSTREAM_ASK_SECONDS, "Relance d'une étape : demander avant de rejouer une étape "
+          "précédente d'au moins", 'secondes',
+          "Le ▶ d'une étape rejoue d'abord les étapes dont elle dépend et qui ne sont plus à jour. "
+          "Quand rejouer l'une d'elles durerait au moins ce temps (sa dernière durée sur la card, "
+          "sinon ce que WAMA a mesuré ; jamais mesurée, elle compte), WAMA le demande avant : la "
+          "rejouer, ou reprendre ce qu'elle a déjà rendu. "
+          "0 = toujours demander.",
+          setting='WAMA_UPSTREAM_ASK_SECONDS', erases=False, maximum=24 * 3600,
           instance=True, section='processing'),
     # 2026-12-23, décision de Fabien (`WAMA_COLLABORATION §4.8`, règle 3) : le délai de réponse à
     # une proposition qui ne se tranche pas d'elle-même — reprendre un élément dont le propriétaire

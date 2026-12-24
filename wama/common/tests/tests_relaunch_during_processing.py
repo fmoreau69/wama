@@ -193,6 +193,24 @@ class TheReplaceGrantViewTest(_SynthesisCase):
         self.client.force_login(self.user)
         self.assertFalse(self._post(self.item.pk).json()['granted'])
 
+    def test_the_same_route_records_that_the_stale_upstreams_are_not_replayed(self):
+        """2026-12-24 : the other one-use grant of a launch — the answer to the question asked
+        before the ▶ of a step (`AppPipeline.upstream_question`)."""
+        from wama.common.services.process_pipeline import pipeline_of
+        from wama.common.utils.process_control import keeps_upstreams
+        step = pipeline_of(self.item).ordered()[-1].key
+        self.client.force_login(self.user)
+        url = reverse('common:api_replace_grant')
+        r = self.client.post(url, {'surface': 'synthesizer', 'pk': self.item.pk,
+                                   'keep_upstreams': step})
+        self.assertEqual({'granted': True, 'kept': True}, r.json())
+        _item, err = begin_processing(self.model, self.item.pk, user=self.user, process=step)
+        self.assertIsNone(err)
+        self.assertTrue(keeps_upstreams(self.item, step))
+        r = self.client.post(url, {'surface': 'synthesizer', 'pk': self.item.pk,
+                                   'keep_upstreams': 'not-a-step'})
+        self.assertFalse(r.json()['kept'], 'a step the pipeline does not know gets nothing')
+
     def test_someone_who_cannot_edit_the_card_gets_nothing(self):
         other = get_user_model().objects.create_user('relaunch_stranger', password='x')
         self.client.force_login(other)
@@ -290,9 +308,11 @@ var document = {
   querySelectorAll: function () { return []; },
 };
 var fetched = [], historyAnswer = { now: [], stale: [] }, posted = [], settleTaken = true;
-function fetch(url) {
+var grants = [], kept = true, ticked = false;
+function fetch(url, opts) {
   fetched.push(url);
-  var said = url.indexOf('/history/') !== -1 ? historyAnswer : { granted: true };
+  if (opts && opts.body && opts.body.parts) grants.push(opts.body.parts);
+  var said = url.indexOf('/history/') !== -1 ? historyAnswer : { granted: true, kept: kept };
   return Promise.resolve({ status: 200, ok: true,
                            json: function () { return Promise.resolve(said); } });
 }
@@ -300,7 +320,7 @@ function FormData() { this.parts = {}; }
 FormData.prototype.append = function (k, v) { this.parts[k] = v; };
 var asked = [], answer = true;
 var WamaShare = { coordonnees: function (card) { return { surface: 'synthesizer', pk: card.dataset.id }; } };
-var WamaApp = { ask: function (o) { asked.push(o.text); return Promise.resolve({ ok: answer }); },
+var WamaApp = { ask: function (o) { asked.push(o.text); return Promise.resolve({ ok: answer, option: ticked && !!o.option }); },
                 postSettings: function (url, body) { posted.push([url, JSON.parse(body)]); return Promise.resolve(settleTaken); } };
 function node(selectors, dataset, parent, classes) {
   var n = { sels: selectors, dataset: dataset || {}, parent: parent || null, isConnected: true,
@@ -403,6 +423,52 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
             'now': [], 'stale': [{'target': 'edit:text', 'label': 'Texte', 'count': 2}]})
         launched, asked, _fetched = self._state(ctx)
         self.assertEqual((0, '["start"]', '[]'), (asked, launched, ctx.eval('JSON.stringify(posted)')))
+
+    #: What the history route says when the ▶ of the step would replay a costly stale upstream.
+    UPSTREAMS = {'now': [], 'stale': [], 'upstreams': {
+        'text': '« Niveler » dépend de « Séparer » (environ 7 min 36 s)…',
+        'keep_label': "Ne pas la rejouer : reprendre ce qu'elle a déjà rendu"}}
+
+    def _asked_about_upstreams(self, answer=True, ticked=False, kept=True, history=None):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'queue-actions.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(FAKE_BROWSER + source)
+        ctx.eval(f'answer = {json.dumps(answer)}; ticked = {json.dumps(ticked)}; '
+                 f'kept = {json.dumps(kept)}; historyAnswer = {json.dumps(history or self.UPSTREAMS)};')
+        ctx.eval(SCENE.replace('STATUS', repr('SUCCESS')))
+        return (json.loads(ctx.eval('JSON.stringify(asked)')),
+                json.loads(ctx.eval('JSON.stringify(launched)')),
+                json.loads(ctx.eval('JSON.stringify(grants)')))
+
+    def test_the_step_that_would_replay_a_costly_upstream_asks_before_it_goes(self):
+        """Decision of 2026-11-19 (b), 2026-12-24 : the SAME reading made before a relaunch says the
+        question ; « Lancer » lets the gesture through as before, the ticked box records the
+        one-use grant first — for this card and this step."""
+        asked, launched, grants = self._asked_about_upstreams()
+        self.assertEqual(([self.UPSTREAMS['upstreams']['text']], ['start'], []),
+                         (asked, launched, grants))
+        asked, launched, grants = self._asked_about_upstreams(ticked=True)
+        self.assertEqual((1, ['start'], [{'surface': 'synthesizer', 'pk': '7',
+                                          'keep_upstreams': 'level'}]),
+                         (len(asked), launched, grants))
+
+    def test_counter_proof_a_no_or_a_grant_turned_down_launches_nothing(self):
+        asked, launched, grants = self._asked_about_upstreams(answer=False, ticked=True)
+        self.assertEqual((1, [], []), (len(asked), launched, grants))
+        asked, launched, grants = self._asked_about_upstreams(ticked=True, kept=False)
+        self.assertEqual((1, []), (len(asked), launched),
+                         'the question had promised that nothing would be replayed')
+
+    def test_the_upstream_question_comes_before_the_one_about_edited_gestures(self):
+        history = dict(self.UPSTREAMS, now=[{'target': 'edit:text', 'label': 'Texte', 'count': 2}])
+        asked, launched, _grants = self._asked_about_upstreams(history=history)
+        self.assertEqual((2, ['start']), (len(asked), launched))
+        self.assertEqual(self.UPSTREAMS['upstreams']['text'], asked[0])
 
     def test_the_route_of_the_history_is_the_one_the_block_reads(self):
         self.assertEqual('/common/api/card/synthesizer/7/history/',

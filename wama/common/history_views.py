@@ -40,12 +40,24 @@ def history_panel(app_name: str, item, user) -> dict:
             'undo': found['undo'], 'redo': found['redo'], 'editable': bool(can_edit(user, item))}
 
 
+def _upstream_question(item, process: str) -> dict:
+    """La question d'avant le ▶ de l'étape `process` (`AppPipeline.upstream_question`) ; `{}` pour
+    la card entière, une card sans pipeline, ou rien à demander."""
+    if not process:
+        return {}
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(item)
+    return pipeline.upstream_question(item, process, pipeline.requested_model(item)) if pipeline else {}
+
+
 @login_required
 @require_http_methods(['GET', 'POST'])
 def card_history(request, app_name: str, pk):
     """GET : la liste des gestes de la card, du plus récent (`?limit=&offset=`), et combien on peut en
     défaire et en rétablir, piste par piste. `?relaunch=1&process=<clé>` : ce que la relance (de ce
-    process, ou de la card entière) régénère parmi les cibles de l'historique (`card_history.regenerated`).
+    process, ou de la card entière) régénère parmi les cibles de l'historique (`card_history.regenerated`),
+    et, pour le ▶ d'un process, ce qu'il doit DEMANDER avant de rejouer un amont périmé (`upstreams`,
+    `AppPipeline.upstream_question` — `{}` quand il n'y a rien à demander).
     POST, corps JSON `{action: undo|redo, target?, count?, every?, confirm?}` : défaire (rétablir) le
     dernier geste de la card — ou de la piste `target` —, `count` gestes, ou tous (`every`) ; `{action: to,
     seq, confirm?}` : le clic sur une ligne de la liste, la card revenue à l'état juste après ce geste
@@ -63,8 +75,9 @@ def card_history(request, app_name: str, pk):
         if refusal is not None:
             return refusal
         if request.GET.get('relaunch'):
-            return JsonResponse({'app': app_name, 'id': item.pk,
-                                 **history.regenerated(item, str(request.GET.get('process') or ''))})
+            process = str(request.GET.get('process') or '')
+            return JsonResponse({'app': app_name, 'id': item.pk, **history.regenerated(item, process),
+                                 'upstreams': _upstream_question(item, process)})
         listed = history.entries(item, limit=_int(request.GET.get('limit'), history.PAGE) or history.PAGE,
                                  offset=_int(request.GET.get('offset'), 0))
         return JsonResponse({'app': app_name, 'id': item.pk, **listed, 'targets': history.counts(item)})

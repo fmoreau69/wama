@@ -244,9 +244,18 @@
             var enabled = {};
             if (toggle) enabled[toggle] = true;
             return (toggle ? saveSettings(enabled) : Promise.resolve(true)).then(function (ok) {
-                // L'étape remplace le marqueur que le serveur a nommé (`config.process_slot`).
-                return ok ? launch(config.process_url.replace(config.process_slot, encodeURIComponent(process)),
-                                   process) : false;
+                if (!ok) return false;
+                // Un amont périmé et coûteux ne se rejoue pas en silence (2026-12-24) : la question
+                // commune du ▶ d'une étape, posée APRÈS la case cochée (elle change ce qui a lieu).
+                var Actions = global.WamaQueueActions;
+                var asked = (Actions && Actions.confirmUpstreams && config.surface && config.pk != null)
+                    ? Actions.confirmUpstreams({ surface: config.surface.app || config.surface, pk: config.pk }, process)
+                    : Promise.resolve(true);
+                return asked.then(function (go) {
+                    // L'étape remplace le marqueur que le serveur a nommé (`config.process_slot`).
+                    return go ? launch(config.process_url.replace(config.process_slot, encodeURIComponent(process)),
+                                       process) : false;
+                });
             });
         }
 

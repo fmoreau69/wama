@@ -1078,6 +1078,46 @@
         return list.map(function (one) { return '« ' + (one.label || one.field) + ' » (' + one.count + (one.count > 1 ? ' gestes)' : ' geste)'); }).join(', ');
     }
 
+    // ── …et ce que le ▶ d'une ÉTAPE rejouerait EN AMONT (2026-12-24) ─────────────────────────
+    // Décision de Fabien du 2026-11-19 (`ROUTE §10.6`, (b)) : « un amont COÛTEUX n'est jamais rejoué
+    // en silence […] le geste le DEMANDE avant, jamais après ». La même lecture d'avant relance dit
+    // la question (`upstreams`, `AppPipeline.upstream_question` : sa formulation, et le libellé de la
+    // case) ; « Lancer » rejoue l'amont comme avant, la case cochée pose l'accord à usage unique
+    // « ne pas rejouer » (`api/replace-grant/`, `keep_upstreams`), que le lancement ordinaire de l'app
+    // consomme. Rend une promesse : `true`, le geste peut partir. `known` : la lecture déjà faite.
+    function confirmUpstreams(coords, process, known) {
+        if (!process) return Promise.resolve(true);
+        const read = known ? Promise.resolve(known)
+            : fetch(historyUrl(coords) + '?relaunch=1&process=' + encodeURIComponent(process),
+                    { credentials: 'same-origin' })
+                .then(function (res) { return res.ok ? res.json() : {}; })
+                .catch(function () { return {}; });
+        return read.then(function (data) {
+            const question = (data && data.upstreams) || {};
+            if (!question.text) return true;
+            const asking = (window.WamaApp && WamaApp.ask)
+                ? WamaApp.ask({ text: question.text, okLabel: 'Lancer', danger: false,
+                                option: { label: question.keep_label || 'Ne pas rejouer' } })
+                : Promise.resolve({ ok: window.confirm(question.text), option: false });
+            return asking.then(function (answer) {
+                if (!answer.ok) return false;
+                if (!answer.option) return true;
+                const body = new FormData();
+                body.append('surface', coords.surface);
+                body.append('pk', coords.pk);
+                body.append('keep_upstreams', process);
+                return post(REPLACE_API, body).then(readResponse).then(function (res) {
+                    if (res && res.kept) return true;
+                    // L'accord refusé : la question avait promis de ne rien rejouer — rien ne part.
+                    if (window.WamaApp && WamaApp.toast) {
+                        WamaApp.toast('Lancement annulé : les étapes précédentes auraient été rejouées', 'error');
+                    }
+                    return false;
+                });
+            });
+        });
+    }
+
     function settleThenReplay(btn, coords) {
         const url = historyUrl(coords) + '?relaunch=1&process=' + encodeURIComponent(btn.dataset.process || '');
         const replay = function () {
@@ -1086,9 +1126,16 @@
             live.dataset.replaceGranted = '1';
             live.click();
         };
+        let read = null;
         return fetch(url, { credentials: 'same-origin' })
             .then(function (res) { return res.ok ? res.json() : {}; })
             .then(function (data) {
+                read = data;
+                return confirmUpstreams(coords, btn.dataset.process || '', data || {});
+            })
+            .then(function (go) {
+                if (!go) return;
+                const data = read;
                 const now = (data && data.now) || [], stale = (data && data.stale) || [];
                 if (!now.length) { replay(); return; }
                 const said = 'Cette relance réécrit ' + fieldsSaid(now) + ' : les gestes faits dessus ne pourront '
@@ -1166,6 +1213,9 @@
                                 // que lisent le menu d'un lot et le volet (`wama-card-menu.js`,
                                 // `wama-inspector.js`) pour agir sur les filles d'un lot.
                                 ownCards: ownCards,
+                                // La question d'avant le ▶ d'une étape (ses amonts périmés) : la
+                                // page d'édition la pose par ici (`wama-surface.js`, `run`).
+                                confirmUpstreams: confirmUpstreams,
                                 // Les étapes d'un lot relues sur ses filles (gardé en V8).
                                 syncBatchSteps: syncBatchSteps, batchStepStatus: batchStepStatus,
                                 // Une card qui QUITTE la file sans être supprimée (« Transférer

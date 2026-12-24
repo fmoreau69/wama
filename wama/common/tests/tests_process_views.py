@@ -118,6 +118,59 @@ class ProcessStartViewTest(TestCase):
         self.assertEqual(200, self._post(self.view, job, 'animate')[0])
         self.assertFalse(keeps_upstreams(job, 'animate'), 'the ▶ of the band replays what is stale')
 
+    def test_the_answer_given_on_the_page_reaches_the_launch_once(self):
+        """2026-12-24, decision of 2026-11-19 (b) : the page asks BEFORE the ▶ of a step
+        (`queue-actions.js`) ; « do not replay » travels as a one-use grant the ordinary launch
+        consumes — of that user, for that step, gone with the next launch whatever it is."""
+        from wama.common.utils.process_control import grant_kept_upstreams, keeps_upstreams
+        job = self._job()
+        grant_kept_upstreams(AvatarJob, job.pk, self.user, 'animate')
+        self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+        self.assertTrue(keeps_upstreams(job, 'animate'))
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+        self.assertFalse(keeps_upstreams(job, 'animate'), 'a grant is for ONE launch')
+
+    def test_counter_proof_a_grant_for_another_step_or_another_user_keeps_nothing(self):
+        from wama.common.utils.process_control import grant_kept_upstreams, keeps_upstreams
+        other = User.objects.create_user('process_start_other', password='x')
+        for holder, step in ((self.user, 'speak'), (other, 'animate')):
+            with self.subTest(holder=holder.username, step=step):
+                job = self._job()
+                grant_kept_upstreams(AvatarJob, job.pk, holder, step)
+                self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+                self.assertFalse(keeps_upstreams(job, 'animate'))
+                AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+                self.assertEqual(200, self._post(self.view, job, step)[0])
+                self.assertFalse(keeps_upstreams(job, step), 'the grant did not survive a launch')
+
+    def test_a_door_without_the_answer_gets_the_question_and_sends_nothing(self):
+        """The assistant has no page to ask on : its launch is refused WITH the question
+        (`NEEDS_ANSWER`), and goes once the answer is given."""
+        from unittest import mock
+
+        from wama.common.utils.process_control import keeps_upstreams
+        from wama.common.utils.process_views import NEEDS_ANSWER, start_one_process
+        job = self._job()
+        task = SimpleNamespace(apply_async=lambda **kw: self.sent.append(kw)
+                               or SimpleNamespace(id='task-4'))
+        asked = {'text': '« Animer » dépend de « Dire »…', 'upstreams': [{'key': 'speak'}]}
+        with mock.patch.object(AppPipeline, 'upstream_question', return_value=asked):
+            _item, _task, refused = start_one_process(
+                AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
+                ask_upstreams=True)
+            self.assertEqual((NEEDS_ANSWER, asked['text']), refused)
+            job.refresh_from_db()
+            self.assertEqual(('PENDING', []), (job.status, self.sent))
+            _item, _task, refused = start_one_process(
+                AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
+                ask_upstreams=True, keep_upstreams=True)
+            self.assertIsNone(refused, 'the answer « keep » is an answer')
+            self.assertTrue(keeps_upstreams(job, 'animate'))
+            AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+            self.assertEqual(200, self._post(self.view, job, 'animate')[0],
+                             'the ▶ of the page is never refused : the page asked before')
+
     def test_a_model_known_only_at_launch_leaves_the_decision_to_the_task(self):
         """Under « auto » the composer does not know which processes take place before the task
         draws the model (`requested_model` gives None) : the view does not refuse on a guess."""

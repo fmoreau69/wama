@@ -5166,6 +5166,13 @@ TranscriptionBrickTest` (l'écoute commune), `composer.tests_lyrics` (la tâche 
 ⏳ Relancer « Paroles de l'entrée » sur #1632 et #1859 (geste de Fabien, workers relancés d'abord) :
 c'est elle qui donnera la preuve sur la carte, et des heures au mot.
 
+**Les deux décisions du 2026-11-19 nées de ce lot** — (a) « auto » qui tire le même modèle ne
+périme pas, (b) un amont coûteux ne se rejoue pas sans le demander — sont livrées le 2026-12-24 :
+`WAMA_APP_GENERATION_ROUTE §10.6`. Relevé du même soir, en lecture seule : les séparations de
+#1632, #2192 et #2193 ont été rendues sous « auto » par `sam-audio-small` ; le tirage « auto » de
+`separation_model` rend aujourd'hui `demucs:htdemucs_ft` pour ces trois cards (une photo « auto »
+restée « auto » ne périme pas quand le tirage change : inchangé).
+
 ### Décisions de Fabien et livraison (2026-11-08, suite de la session ci-dessus)
 
 Décisions : *« SpessaSynth pour 2, FluidSynth oui. Pour 2, on pourrait tester les 2 pour voir ce qui
