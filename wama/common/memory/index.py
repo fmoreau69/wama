@@ -648,24 +648,29 @@ def erase_items_from_rag(instances) -> int:
     partout ») : les documents du RAG tirés de `instances` — leur référence `<clé>:<pk>`, celle que
     pose `add_item_to_rag`, sous chaque clé qui déclare leur modèle (`DetailRegistry`) —, CHEZ TOUT
     LE MONDE, pas seulement chez le propriétaire (un administrateur indexe aussi l'élément d'un
-    autre). Les partages qui les visaient se closent (`close_all`). Rend le nombre de documents."""
+    autre). Chacun se retire par le geste de son auteur (`remove_from_rag` : fragments, ancre, et
+    les partages qui le visaient). Rend le nombre de documents."""
+    from django.contrib.auth import get_user_model
+
     from ..models import RagChunk, RagDocument
-    from ..services.access_requests import close_all
     from ..utils.detail_registry import DetailRegistry
 
     keys = [(name, DetailRegistry.get(name)['model']) for name in DetailRegistry.registered_apps()]
     sources = [f'{name}:{o.pk}' for o in instances for name, model in keys if model is type(o)]
     if not sources:
         return 0
-    RagChunk.objects.filter(source_id__in=sources).delete()
-    documents = list(RagDocument.objects.filter(source_id__in=sources).select_related('user'))
-    for document in documents:
-        close_all(document, document.user)
-        document.delete()
+    pairs = (set(RagDocument.objects.filter(source_id__in=sources).values_list('user_id', 'source_id'))
+             | set(RagChunk.objects.filter(source_id__in=sources, user__isnull=False)
+                   .values_list('user_id', 'source_id')))
+    documents = RagDocument.objects.filter(source_id__in=sources).count()
+    people = get_user_model().objects.in_bulk({user_id for user_id, _source in pairs})
+    for user_id, source in sorted(pairs):
+        remove_from_rag(people[user_id], source)
+    RagChunk.objects.filter(source_id__in=sources, user__isnull=True).delete()   # sans auteur
     if documents:
         logger.info('[memory.index] effacement : %s retiré(s) du RAG (%d documents)',
-                    ', '.join(sources), len(documents))
-    return len(documents)
+                    ', '.join(sources), documents)
+    return documents
 
 
 def set_rag_level(user, source_id, *, level, org_unit='', project=''):

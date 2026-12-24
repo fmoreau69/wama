@@ -1441,6 +1441,51 @@ class GdprErasureTest(TestCase):
         self.assertTrue(request_erasure(self.admin, job, _job_model())['erased'])
         self.assertFalse(_job_model().objects.filter(pk=job.pk).exists())
 
+    def test_the_night_pass_never_overrides_an_administrator_who_just_answered(self):
+        """Relecture du 2026-12-24 : la ligne lue par le passage est relue SOUS VERROU — un refus
+        arrivé entre-temps n'est jamais écrasé par un effacement à l'échéance."""
+        from wama.common.services.share_removal import _expire_erasure
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        self._erase()
+        seen_by_the_pass = self._erase_rows().get()                   # lue « requested »
+        ObjectGrant.objects.filter(pk=seen_by_the_pass.pk).update(state=ObjectGrant.STATE_REFUSED)
+        self.assertFalse(_expire_erasure(seen_by_the_pass, self.batch))
+        self.assertTrue(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertEqual(ObjectGrant.STATE_REFUSED, self._erase_rows().get().state)
+
+    def test_a_failed_erasure_leaves_the_request_open_and_the_element_whole(self):
+        from unittest import mock
+
+        from wama.common.services.access_requests import answer_any
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        self._erase()
+        with mock.patch('wama.common.utils.batch_views.discard_entry', side_effect=RuntimeError('x')):
+            with self.assertRaises(RuntimeError):
+                answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertEqual(ObjectGrant.STATE_REQUESTED, self._erase_rows().get().state,
+                         'never « granted » on an element that is still there')
+        self.assertTrue(_sees(self.bob, self.job))
+
+    def test_an_element_no_longer_shared_is_erased_at_once_and_says_why(self):
+        _use(self.bob, self.job)                                      # servi, puis plus partagé
+        report = self._erase()
+        self.assertTrue(report['erased'])
+        self.assertIn("il n'est plus partagé", report['message'])
+
+    def test_without_an_administrator_the_request_waits_for_its_deadline(self):
+        from unittest import mock
+
+        from wama.common.services.share_removal import erasure_pending
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        with mock.patch('wama.accounts.permissions.administrators', return_value=[]):
+            report = self._erase()
+        self.assertFalse(report['erased'])
+        self.assertIn('Aucun administrateur', report['message'])
+        self.assertTrue(erasure_pending(self.batch), "the owner's right does not need a third party")
+
     def test_the_share_route_and_the_assistant_ask_the_same_erasure(self):
         from wama.tool_api import execute_tool
         share_with_person(self.owner, self.job, _job_model(), self.bob)
@@ -1454,6 +1499,9 @@ class GdprErasureTest(TestCase):
         unconfirmed = execute_tool('share_item', {'app': 'converter', 'pk': self.batch.pk,
                                                   'batch': True, 'erase': True}, self.owner)
         self.assertNotIn('erased', unconfirmed, 'the assistant asks the user first')
+        from wama.tool_api import needs_approval
+        self.assertTrue(needs_approval('share_item', {'erase': True}, self.owner),
+                        'an erasure waits for the approval of the loop too')
         done = execute_tool('share_item', {'app': 'converter', 'pk': self.batch.pk, 'batch': True,
                                            'erase': True, 'confirm': True}, self.owner)
         self.assertTrue(done.get('already'), done)

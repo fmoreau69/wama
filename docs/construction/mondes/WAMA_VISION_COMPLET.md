@@ -1010,7 +1010,9 @@ pour tout enregistrement ou transcription de réunions (information préalable, 
 instances représentatives) ; **anonymisation** non plus comme app optionnelle mais comme porte
 obligatoire avant tout partage élargi ou tout envoi cloud ; **authentification institutionnelle**
 et traçabilité des accès (✅ LDAP, journal d'accès, modération de première connexion) ;
-**rétention** paramétrée par profil (✅ implémentée — à ériger en garantie affichée). Cette
+**rétention** paramétrée par profil (✅ implémentée — à ériger en garantie affichée) ; **droit à
+l'effacement** d'un élément partagé (✅ 2026-12-24 : son propriétaire l'efface partout, un
+administrateur valide dans le mois, `WAMA_COLLABORATION §4.8`). Cette
 partie se présente comme une **offre de service** avec coût d'exploitation et engagements, pas
 comme une extension logicielle.
 

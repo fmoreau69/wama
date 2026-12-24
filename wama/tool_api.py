@@ -8681,7 +8681,8 @@ def list_my_shares(user) -> dict:
 
 @tool_effect(WRITE, approval='Partager un élément',
              when=lambda args, user: bool(args.get('scope') or args.get('person')
-                                          or args.get('unshare') or args.get('cancel_request')))
+                                          or args.get('unshare') or args.get('cancel_request')
+                                          or args.get('remove_for_all') or args.get('erase')))
 def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
                batch: bool = False, copy_connected: bool = False, consent: bool = False,
                remove_for_all: bool = False, confirm: bool = False, unshare: str = '',

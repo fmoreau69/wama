@@ -986,18 +986,22 @@ def removal_deadlines(now=None) -> dict:
         if grant.level == ObjectGrant.LEVEL_ERASE:
             if now - since >= timedelta(days=_days(limits.ERASURE_ANSWER_DAYS)):
                 # Le mois du RGPD est passé sans décision : l'effacement se fait — c'est le droit de
-                # la personne qui l'a demandé, pas l'accord d'un tiers (2026-12-24).
-                owner = grant.granted_by
-                close_request(grant, owner, ObjectGrant.STATE_GRANTED)
-                _close_admin_notices(obj, (ERASURE_KIND, ERASURE_REMINDER_KIND))
-                erase(owner, obj, _element_model(grant), expired=True)
-                done['erasure_done'] += 1
+                # la personne qui l'a demandé, pas l'accord d'un tiers (2026-12-24). Un échec laisse
+                # la demande ouverte (tout est annulé) : le passage suivant le reprend.
+                try:
+                    done['erasure_done'] += _expire_erasure(grant, obj)
+                except Exception:
+                    logger.exception("[erasure] %s#%s : effacement à l'échéance en échec, repris au "
+                                     "prochain passage", obj._meta.label, obj.pk)
             elif now - since >= timedelta(days=remind) and not Notification.objects.filter(
                     kind=ERASURE_REMINDER_KIND, url=url).exists():
                 done['erasure_reminded'] += bool(_tell_arbiters(grant, obj, '', reminder=True))
             continue
         if now - since >= timedelta(days=arbitration):
-            close_request(grant, grant.granted_by, ObjectGrant.STATE_REFUSED)
+            with transaction.atomic():
+                if not _still_requested(grant):
+                    continue                      # un administrateur vient de trancher
+                close_request(grant, grant.granted_by, ObjectGrant.STATE_REFUSED)
             title = (f"Retrait de « {_label(obj)} » refusé : aucun administrateur ne l'a tranché "
                      f"sous {arbitration} jours")
             # Chacun lit ce qu'il peut savoir : l'auteur ne voit pas le nom d'un partage transmis.
@@ -1026,6 +1030,29 @@ def removal_deadlines(now=None) -> dict:
 
 # ── L'EFFACEMENT RGPD (2026-12-24) ───────────────────────────────────────────────────────────
 
+def _still_requested(grant) -> bool:
+    """La ligne attend-elle ENCORE un administrateur ? Relue SOUS VERROU, dans la transaction de
+    l'appelant : un administrateur a pu répondre pendant le passage de nuit, et sa réponse
+    (`_answer_erasure`, `answer_removal`) verrouille la même ligne — le passage ne l'écrase jamais."""
+    from wama.common.models import ObjectGrant
+    return (ObjectGrant.objects.select_for_update()
+            .filter(pk=grant.pk, state=ObjectGrant.STATE_REQUESTED).exists())
+
+
+def _expire_erasure(grant, obj) -> bool:
+    """L'échéance d'un effacement sans décision : il se fait, en UNE transaction avec la clôture de
+    sa demande — sauf si un administrateur a répondu entre-temps. Rend `True` si l'élément est effacé."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import close_request
+    with transaction.atomic():
+        if not _still_requested(grant):
+            return False
+        close_request(grant, grant.granted_by, ObjectGrant.STATE_GRANTED)
+        _close_admin_notices(obj, (ERASURE_KIND, ERASURE_REMINDER_KIND))
+        erase(grant.granted_by, obj, _element_model(grant), expired=True)
+    return True
+
+
 def erasure_pending(obj) -> bool:
     """L'effacement RGPD de `obj` attend-il la validation d'un administrateur ?"""
     from wama.common.models import ObjectGrant
@@ -1039,7 +1066,7 @@ def request_erasure(user, entry, element_model) -> dict:
     personne d'autre ne s'en est servi (`used_by_others`) ; sinon UNE demande, qu'un administrateur
     valide (`answer_removal`) — l'élément quitte sa file en attendant. Rend `{'erasure_requested',
     'erased', 'message'}` ; lève `RefusDePartage` en disant pourquoi rien n'est demandé."""
-    from wama.accounts.permissions import administrators, is_admin_tier
+    from wama.accounts.permissions import is_admin_tier
     from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.card_transfer import _shared_now
     from wama.common.services.process_runs import OPEN_STATES
@@ -1056,14 +1083,13 @@ def request_erasure(user, entry, element_model) -> dict:
     objects = _objects(entry, element_model)
     if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
         raise RefusDePartage("traitement en cours : arrêtez-le d'abord")
-    if (is_admin_tier(user) or not _shared_now(objects) or not used_by_others(objects, user)):
+    admin, shared = is_admin_tier(user), _shared_now(objects)
+    if admin or not shared or not used_by_others(objects, user):
         report = erase(user, entry, element_model)
-        why = ("vous êtes administrateur" if is_admin_tier(user)
+        why = ("vous êtes administrateur" if admin else "il n'est plus partagé" if not shared
                else "personne d'autre ne s'en était servi")
         return {'erasure_requested': True, 'erased': True, **report,
                 'message': f"Effacé partout ({why})."}
-    if not any(a.pk != user.pk for a in administrators()):
-        raise RefusDePartage("aucun administrateur ne peut valider cet effacement")
     with transaction.atomic():
         grant = ObjectGrant.objects.create(
             object_type=entry._meta.label, object_id=entry.pk,
@@ -1073,10 +1099,15 @@ def request_erasure(user, entry, element_model) -> dict:
     told = _tell_arbiters(grant, entry, '')
     logger.info('[erasure] %s#%s : %s demande l\'effacement (RGPD), %d administrateur(s) prévenu(s)',
                 entry._meta.label, entry.pk, user.username, told)
+    days = _days(_arbitration_key(grant))
+    # Sans administrateur pour la valider, la demande reste posée : son échéance l'exécute — le droit
+    # de la personne ne dépend pas de l'existence d'un tiers.
     return {'erasure_requested': True, 'erased': False,
-            'message': (f"Demande d'effacement envoyée aux administrateurs : il quitte votre file, et "
-                        f"sera effacé partout dès qu'un administrateur l'aura validé (au plus tard "
-                        f"sous {_days(_arbitration_key(grant))} jours).")}
+            'message': ((f"Demande d'effacement envoyée aux administrateurs : il quitte votre file, et "
+                         f"sera effacé partout dès qu'un administrateur l'aura validé (au plus tard "
+                         f"sous {days} jours).") if told else
+                        (f"Aucun administrateur ne peut valider cette demande : il quitte votre file, "
+                         f"et sera effacé partout sous {days} jours."))}
 
 
 def _answer_erasure(user, grant, accept: bool) -> dict:
@@ -1100,10 +1131,13 @@ def _answer_erasure(user, grant, accept: bool) -> dict:
             raise AccessRequestRefused("l'élément n'est plus à effacer")
         close_request(grant, owner, ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
         _close_admin_notices(obj, (ERASURE_KIND, ERASURE_REMINDER_KIND))
+        # Validé, l'effacement se fait dans la même transaction : un échec laisse la demande ouverte,
+        # jamais « accordée » sur un élément encore là.
+        report = erase(owner, obj, _element_model(grant), by=user) if accept else None
     logger.info('[erasure] %s#%s : %s %s l\'effacement', obj._meta.label, obj.pk, user.username,
                 'valide' if accept else 'refuse')
     if accept:
-        return {'state': grant.state, **erase(owner, obj, _element_model(grant), by=user)}
+        return {'state': grant.state, **report}
     notify_in_app([owner], ERASURE_REFUSED_KIND,
                   f"{_who(user)}, administrateur, a refusé l'effacement de « {_label(obj)} »",
                   body=f"{_family_label(obj)} : il est de nouveau dans votre file.",
@@ -1142,10 +1176,18 @@ def erase(owner, entry, element_model, *, by=None, expired=False) -> dict:
         for person in persons:
             _withdraw_person(objects, person, owner)
         _withdraw_scope(objects, owner)
-    files = freed_by(objects)
-    rag = erase_items_from_rag(objects)
-    discard_entry(entry, element_model)
-    deleted = delete_released(owner, paths=files)['deleted'] if files else []
+        files = freed_by(objects)
+        rag = erase_items_from_rag(objects)
+        discard_entry(entry, element_model)
+    # Les fichiers en DERNIER, la base déjà effacée : un fichier qui résiste se dit au journal, il ne
+    # fait pas revenir un élément à moitié effacé (`delete_released` revérifie qu'aucune card ne
+    # s'en sert).
+    try:
+        deleted = delete_released(owner, paths=files)['deleted'] if files else []
+    except Exception:
+        logger.exception('[erasure] %s#%s : fichiers non supprimés (%s)', entry._meta.label, entry.pk,
+                         ', '.join(map(str, files)))
+        deleted = []
     if persons:
         notify_in_app(persons, 'access_revoked', f"« {label} » a été effacé",
                       body=(f"{family} : son propriétaire en a demandé l'effacement (RGPD). Il "

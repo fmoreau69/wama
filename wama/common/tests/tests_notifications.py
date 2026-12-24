@@ -264,6 +264,26 @@ class NotificationFamiliesTest(TestCase):
         self.assertEqual(1, len(mail.outbox), "the person's own choice stays on top")
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_OUTCOMES=1, WAMA_NOTIFY_EMAIL_SHARES=1,
+                       WAMA_NOTIFY_EMAIL_JOBS=1)
+    def test_a_family_set_to_now_mails_once_whoever_writes_the_notification(self):
+        """« Aussitôt » se décide à UN endroit, `notify_in_app` (relecture du 2026-12-24 : les Issues
+        réglées ainsi n'envoyaient rien, leur appelant ne passant pas par `_tell_person`) : une fois
+        par notification, jamais deux ; les fins de traitement gardent l'e-mail de `notify_job`."""
+        from wama.common.services.sharing import _tell_person
+        from wama.common.utils.notifications import notify_in_app
+        notify_in_app([self.bob], 'erasure_done', 'Effacé', body='Corps')
+        self.assertEqual([['nf_bob@test.local']], [m.to for m in mail.outbox])
+        self.assertTrue(mail.outbox[0].subject.startswith('[WAMA] Effacé'))
+        _tell_person(self.bob, 'share_received', 'Titre', 'Corps', '', self.job)
+        self.assertEqual(2, len(mail.outbox), 'one e-mail, not two')
+        notify_in_app([self.bob], 'job_done', 'Fini', body='Corps')
+        self.assertEqual(2, len(mail.outbox), 'a job end is mailed by notify_job')
+        with override_settings(WAMA_NOTIFY_EMAIL_OUTCOMES=0):
+            notify_in_app([self.bob], 'erasure_done', 'Effacé', body='Corps')
+        self.assertEqual(2, len(mail.outbox), 'counter-check: switched off, nothing')
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                        WAMA_ADMIN_EMAILS=[], WAMA_DEV_EMAILS=[], WAMA_NOTIFY_EMAIL_OPERATIONS=0,
                        WAMA_NOTIFY_EMAIL_JOBS=0)
     def test_operations_and_job_ends_follow_their_family(self):
@@ -317,6 +337,8 @@ class NotificationFamiliesTest(TestCase):
         _tell_person(self.bob, 'share_received', 'Partage à lire', 'Corps', '', self.job)
         hour = int(general_rule(NOTIFY_DIGEST_HOUR))
         local = timezone.localtime().replace(hour=hour, minute=5)
+        # Écrite avant l'heure du résumé, quelle que soit l'heure où le test tourne.
+        Notification.objects.filter(recipient=self.bob).update(created_at=local - timedelta(hours=2))
         cache.delete(DIGEST_SENT_KEY.format(day=local.date().isoformat()))
         self.assertEqual(0, send_daily_digests(local - timedelta(hours=1))['digests_sent'],
                          'not before the hour set')

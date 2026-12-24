@@ -74,11 +74,13 @@ class NotificationFamily:
     `settings.py` (`WAMA_NOTIFY_EMAIL_<CLÉ>`, un `EMAIL_MODES`), comme tout réglage d'instance : la
     page lit `accounts.limits`, qui dérive une ligne de chaque famille. `digest` faux : la famille
     n'a pas de résumé (l'exploitation part à des adresses fonctionnelles, pas à des comptes)."""
-    __slots__ = ('key', 'label', 'help', 'kinds', 'digest')
+    __slots__ = ('key', 'label', 'help', 'kinds', 'digest', 'mailed_by_caller')
 
-    def __init__(self, key, label, help, kinds, digest=True):
+    def __init__(self, key, label, help, kinds, digest=True, mailed_by_caller=False):
         self.key, self.label, self.help, self.kinds = key, label, help, tuple(kinds)
-        self.digest = digest
+        # `mailed_by_caller` : son e-mail « aussitôt » est écrit par son appelant (`notify_job`, plus
+        # riche et filtré par le profil), pas par `notify_in_app`.
+        self.digest, self.mailed_by_caller = digest, mailed_by_caller
 
     @property
     def modes(self) -> tuple:
@@ -117,7 +119,7 @@ NOTIFICATION_FAMILIES = (
     NotificationFamily('jobs', "Fins de traitement",
                        "Un traitement terminé ou en échec — sur une card à soi ou en collaboration "
                        "(chaque personne choisit en plus, dans son profil, lesquelles elle reçoit).",
-                       ('job_done', 'job_failed')),
+                       ('job_done', 'job_failed'), mailed_by_caller=True),
     NotificationFamily('operations', "Exploitation",
                        "Pour l'équipe technique : un service arrêté, une décision d'infrastructure "
                        "à prendre — envoyé aux adresses fonctionnelles (wama-admin, wama-dev).",
@@ -295,10 +297,27 @@ def notify_in_app(users, kind, title, body='', url='', *, app='', item=None, obj
                              url=url or '', **element)
                 for u in (users or []) if getattr(u, 'pk', None)]
         Notification.objects.bulk_create(rows)
-        return len(rows)
     except Exception as e:  # pragma: no cover
         logger.warning("notify_in_app a échoué : %s", e)
         return 0
+    _mail_now(rows, kind, title, body)
+    return len(rows)
+
+
+def _mail_now(rows, kind, title, body) -> None:
+    """L'e-mail AUSSITÔT d'une notification écrite dans WAMA — décidé ICI pour tout type d'une
+    famille (`email_mode`), jamais par chaque appelant (relecture du 2026-12-24 : une famille réglée
+    sur « aussitôt » n'envoyait rien quand son appelant ne passait pas par `sharing._tell_person`).
+    Le résumé du jour reprend, lui, ce que `email_mode` y met."""
+    family = FAMILY_OF_KIND.get(kind)
+    if family is None or family.mailed_by_caller:
+        return
+    for row in rows:
+        try:
+            if email_mode(row.recipient, kind) == 'now':
+                notify_user(row.recipient, f"[WAMA] {title}", body or title)
+        except Exception as e:  # pragma: no cover — un e-mail perdu n'efface pas la notification
+            logger.warning("notification %s : e-mail non envoyé (%s)", kind, e)
 
 
 def notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool = True,

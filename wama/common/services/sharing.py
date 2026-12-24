@@ -1065,14 +1065,12 @@ def expire_shares(now=None) -> dict:
 
 
 def _tell_person(recipient, kind, title, body, url, target) -> None:
-    """Prévenir UNE personne d'un partage qui la vise : dans WAMA, et par e-mail si la FAMILLE de
-    `kind` en envoie (page « Seuils et limites ») et si son profil en reçoit — `wants_email`
-    (`WAMA_COLLABORATION §5.2`)."""
-    from wama.common.utils.notifications import notify_in_app, notify_user, wants_email
+    """Prévenir UNE personne d'un partage qui la vise : dans WAMA, et par e-mail selon la FAMILLE de
+    `kind` (page « Seuils et limites ») et son profil — décidé par `notify_in_app` pour tout type
+    d'une famille (`notifications._mail_now`, `WAMA_COLLABORATION §5.2`)."""
+    from wama.common.utils.notifications import notify_in_app
     notify_in_app([recipient], kind, title, body=body, url=url, app=target._meta.app_label,
                   item=target)
-    if wants_email(recipient, kind):
-        notify_user(recipient, f"[WAMA] {title}", body)
 
 
 def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
