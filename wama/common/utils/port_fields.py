@@ -394,6 +394,7 @@ def store_port_inputs(element, port: str, received) -> int:
     from wama.common.services.process_runs import address
     with transaction.atomic():
         release_inputs(element, port)
+        forget_port_provenance(element, port)
         # L'ancienne colonne d'un port passé dans la table (`legacy`) ne garde plus rien : son
         # fichier est remplacé — LIBÉRÉ comme tout fichier qu'une card lâche, la colonne vidée.
         old = legacy_field(element, port)
@@ -412,7 +413,7 @@ def store_port_inputs(element, port: str, received) -> int:
             row.save()
             # La PROVENANCE d'un fichier désigné, sous le nom du PORT (rien pour un téléversement :
             # il n'a pas de source dans WAMA) — comme `ReceivedInput.assign` pour une colonne.
-            item.record(element, port)
+            item.record(element, port_provenance_field(port, rank))
     return len(received)
 
 
@@ -502,10 +503,33 @@ def release_inputs(element, port=None) -> int:
 
 
 def port_provenance_field(port: str, rank: int) -> str:
-    """L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports :
-    `port:<jeton>:<rang>` — un port peut tenir plusieurs fichiers, là où une colonne n'en tient qu'un.
-    Ce n'est pas un nom de champ : les lecteurs qui lisent le fichier par `getattr` l'ignorent."""
-    return f'port:{port}:{int(rank or 0)}'
+    """L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports —
+    UNE forme pour ses deux écrivains, le dépôt (`store_port_inputs`) et la copie (`copy_inputs`) :
+    le JETON du port pour sa première entrée (la forme que le dépôt écrivait déjà, et que lisent
+    `batch_identity` et la migration de l'avatarizer), `<jeton>:<rang>` pour les suivantes — un port
+    peut tenir plusieurs fichiers, là où une colonne n'en tient qu'un (relecture du 2026-12-24 : la
+    copie écrivait une seconde forme, `port:<jeton>:<rang>`)."""
+    rank = int(rank or 0)
+    return f'{port}:{rank}' if rank else port
+
+
+def forget_port_provenance(element, port) -> int:
+    """Oublie les traces de provenance des entrées du port `port` de `element` (tous rangs) : elles
+    sont remplacées — un fichier téléversé n'a pas de source dans WAMA, et une trace restée là
+    désignerait encore l'ancien (l'effacement « copies comprises » retrouverait une card qui ne
+    porte plus ce fichier, `share_removal.copies_by_others`). Rend combien ; ne lève jamais."""
+    try:
+        from django.db.models import Q
+
+        from wama.common.models import InputProvenance
+        return InputProvenance.objects.filter(
+            Q(field=port) | Q(field__startswith=f'{port}:'), app=element._meta.app_label,
+            object_type=type(element).__name__, object_id=element.pk).delete()[0]
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning('[port_fields] traces de %s non oubliées', port,
+                                            exc_info=True)
+        return 0
 
 
 def copy_inputs(source, target, *, own_files: bool = False) -> int:

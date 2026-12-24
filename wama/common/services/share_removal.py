@@ -232,8 +232,9 @@ def copies_by_others(objects, owner) -> list:
     par la PROVENANCE de leurs fichiers (`InputProvenance`, `kind='app'` : la copie garde l'adresse du
     fichier d'origine, `queue_duplication._copy_files_to`, `media_paths.copy_into_app_input`), lue
     par son index inverse (`provenance.referenced_by`) — seul lien que WAMA écrit entre une copie et
-    sa source : une copie sans fichier ne se retrouve pas, ni celle dont l'entrée vit dans la table
-    commune des ports (`port_fields.copy_inputs` n'écrit pas de provenance).
+    sa source : une copie sans fichier ne se retrouve pas. Une entrée de la table commune des ports
+    se retrouve aussi (`port_fields.copy_inputs` écrit sa provenance sous `port_provenance_field`,
+    2026-12-24), et l'oublie quand elle est remplacée (`port_fields.forget_port_provenance`).
     La recherche ne part que des fichiers que l'effacement LIBÈRE (`released_files.freed_by`) : un
     fichier qu'une autre card garde (sa propre copie, qui le partage) n'emporte pas les copies faites
     depuis elle (relecture du 2026-12-24). Une copie appartient à un autre que celui dont elle copie,
@@ -1317,8 +1318,7 @@ def _erase_copies(copies, origin: str) -> int:
     n'arrête pas les autres. Rend combien sont parties."""
     from django.contrib.auth import get_user_model
     from wama.common.models import owner_id_of
-    from wama.common.services.process_runs import OPEN_STATES
-    from wama.common.utils.process_control import stop_instance
+    from wama.common.utils.item_views import stop_element
     done = 0
     for copy in copies:
         holder = get_user_model().objects.filter(pk=owner_id_of(copy)).first()
@@ -1326,12 +1326,12 @@ def _erase_copies(copies, origin: str) -> int:
             continue
         try:
             with transaction.atomic():
-                # Une copie EN COURS s'arrête d'abord, par le geste ⏹ (`stop_instance`) : sa tâche ne
-                # survit pas à son élément, et son titulaire le lit (relecture du 2026-12-24).
-                running = getattr(copy, 'status', '') in OPEN_STATES
-                if running:
-                    stop_instance(copy, error_field='error_message' if hasattr(copy, 'error_message')
-                                  else None)
+                # Une copie en attente ou EN COURS s'arrête d'abord, par le geste ⏹
+                # (`item_views.stop_element`) : sa tâche ne survit pas à son élément, et son titulaire
+                # le lit. La tâche n'est tuée qu'à la VALIDATION (`stop_instance`) : une copie qui
+                # résiste garde la sienne (relecture du 2026-12-24).
+                before = getattr(copy, 'status', '')
+                running = stop_element(copy) != before
                 erase(holder, copy, type(copy), origin=origin, stopped=running)
             done += 1
         except Exception:

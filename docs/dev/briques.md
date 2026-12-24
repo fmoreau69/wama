@@ -927,7 +927,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `app_needs(manifest, user=None) -> list` — Les BESOINS de modèle d'une app et ce qui y répond DÉJÀ (2026-12-04).
   - `due_models(manifest, needs) -> list` — Les modèles que l'app attend POUR FONCTIONNER, dans l'ordre de son manifeste : un par besoin que
   - `requirements_left(manifest, user=None, needs=None) -> list` — Ce qui reste à faire pour que ce qu'une app REQUIERT serve — une entrée par chose DUE
-  - `ask_administrators_to_install(key: str, why: str) -> int` — Prévient les administrateurs qu'une LIBRAIRIE attend leur geste : celui qui en a besoin n'a pas
+  - `ask_administrators_to_install(key: str, why: str, like=None) -> int` — Prévient les administrateurs qu'une LIBRAIRIE attend leur geste : celui qui en a besoin n'a pas
   - `install_requirements(app_key: str, apply: bool=False, *, manifest=None, user=None) -> dict` — Le MARCHEUR d'app (« application = modèles + librairies ») : lit ce que l'app REQUIERT
   - `requirements_said(res: dict) -> list` — Une ligne par chose que le marcheur vient de demander ou qui reste due, en clair — la commande,
 
@@ -2519,7 +2519,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (35) :
+- **API publique** (36) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None, caches: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_caches() -> dict` — Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`).
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
@@ -2544,7 +2544,8 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `store_received_ports(request, user, element, app_name: str, ports=None) -> str` — Range sur `element` (déjà créé) ce que la requête de dépôt a reçu sur chacun des ports que
   - `store_by_nature(element, ports, received) -> str` — UNE entrée que plusieurs ports se disputent (l'avatar : photo OU objet 3D) : `received`
   - `release_inputs(element, port=None) -> int` — La card part (ou un port est remplacé) : ses lignes de la table s'oublient, et chacun de
-  - `port_provenance_field(port: str, rank: int) -> str` — L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports :
+  - `port_provenance_field(port: str, rank: int) -> str` — L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports —
+  - `forget_port_provenance(element, port) -> int` — Oublie les traces de provenance des entrées du port `port` de `element` (tous rangs) : elles
   - `copy_inputs(source, target, *, own_files: bool=False) -> int` — La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
   - `typed_content_port(model) -> str` — Le port de CONTENU texte (jeton de `kind: 'text'`, rôle `travail` — `app_modes.INPUT_TYPES`)
   - `typed_content_cache(model) -> str` — Le champ TEXTE où l'élément garde le texte de son contenu — un CACHE dérivé de son fichier :
@@ -3533,7 +3534,7 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
 
 - **Domicile** : `wama/common/utils/item_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les vues d'ÉLÉMENT et de FILE : ▶ d'une card, ▶ de la file, 🗑 de la file (`make_item_views`, `WAMA_APP_GENERATION_ROUTE.md §11 #39`) ; puis les autres gestes d'une card, ⏹ ⬇ 🗑 ⧉ ⚙ (2026-11-01, `§11 #42` ④), lus à la déclaration que l'app donne déjà à sa fabrique de lot (`batch_views.element_declaration`) — l'enhancer les écrivait deux fois, une par domaine.
-- **API publique** (12) :
+- **API publique** (13) :
   - `stale_only(queryset)` — Les éléments PÉRIMÉS de `queryset` — réussis dont une ligne de process est périmée : la
   - `narrowed(queryset, scope_filter)` — `queryset` borné par le filtre d'un périmètre — colonnes (dict) ou fonction.
   - `shown_ids(request)` — Les cards que la page montre (`SHOWN` : liste JSON, ou clés séparées par des virgules dans un
@@ -3541,6 +3542,7 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
   - `queue_scopes(action: str) -> list` — Les entrées du menu ▾ d'une action de file (`start` | `clear`) : `{key, label, counter}` —
   - `class ItemStart` — Ce qu'une app déclare de son ▶ — lu par les vues ET par l'outil de l'assistant.
   - `declaration_for(work_model)` — La déclaration du ▶ de `work_model`, ou None. Inscrite au chargement des vues de son app :
+  - `stop_element(item, declaration=None)` — Le geste ⏹ d'une card EN ATTENTE ou EN VOL, hors requête : sa tâche arrêtée et la card remise
   - `start_one_item(declaration, pk, *, user, reset=None, passes=None, batch_mode=None)` — Le ▶ d'UN élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP, message))`.
   - `start_queue(declaration, user, *, settings=None, apply_settings=None, on_queue_settings=None, scope: str='', shown=None)` — « Tout lancer » : chaque élément que la déclaration retient, par le geste du ▶.
   - `make_card_view(*, work_model, template: str, decorate=None, get_user=request_user)` — La vue `card_html(request, pk)` d'une app : la card d'UN élément rendue par le serveur

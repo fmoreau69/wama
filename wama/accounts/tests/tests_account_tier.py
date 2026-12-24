@@ -10,9 +10,11 @@ jour même : deux administrateurs au niveau « utilisateur », un compte du grou
   • `is_admin_tier` ne lit ni `is_staff` ni un groupe ;
   • `administrators()` est la liste qu'on prévient (modération, promotion) ;
   • `align_account_tiers` reporte l'ancien état sur le niveau, puis retire les groupes ;
-  • aucune décision du code ne relit `is_staff` (garde AST sur tout le dépôt).
+  • aucune décision du code ne relit `is_staff` (garde AST sur tout le dépôt) ;
+  • toute demande qui prévient des administrateurs passe son auteur, `like=` (garde AST, 2026-12-24).
 """
 import ast
+import functools
 import warnings
 from io import StringIO
 from pathlib import Path
@@ -20,7 +22,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.accounts.permissions import (
     administrators, is_admin_tier, is_developer, set_account_tier, user_tier,
@@ -183,21 +185,77 @@ class NoDecisionReadsADjangoFlagTest(TestCase):
                 yield node.value.lineno
 
     def test_no_decision_reads_a_django_flag(self):
-        base = Path(settings.BASE_DIR)
-        found = []
-        for root in ('wama', 'wama_lab', 'wama_data'):
-            for path in (base / root).rglob('*.py'):
-                rel = path.relative_to(base).as_posix()
-                parts = path.relative_to(base).parts
-                if rel in self.ALLOWED or 'migrations' in parts or 'tests' in parts \
-                        or path.name.startswith('tests') or path.name == 'tests.py':
-                    continue
-                try:
-                    with warnings.catch_warnings():
-                        warnings.simplefilter('ignore', SyntaxWarning)
-                        tree = ast.parse(path.read_text(encoding='utf-8'))
-                except (SyntaxError, UnicodeDecodeError):
-                    continue
-                found += [f'{rel}:{line}' for line in self._reads(tree)]
+        found = [f'{rel}:{line}' for rel, tree in _code_trees() if rel not in self.ALLOWED
+                 for line in self._reads(tree)]
         self.assertEqual([], found, "une décision relit un drapeau Django (is_staff, is_superuser) "
                                     "— lire `permissions.is_admin_tier` (le niveau du profil)")
+
+
+@functools.lru_cache(maxsize=1)
+def _code_trees() -> tuple:
+    """`(chemin relatif, arbre AST)` de chaque module de code de `wama/`, `wama_lab/`, `wama_data/`,
+    hors tests et migrations — le parcours des gardes AST de ce fichier, lu UNE fois pour elles."""
+    base = Path(settings.BASE_DIR)
+    trees = []
+    for root in ('wama', 'wama_lab', 'wama_data'):
+        for path in (base / root).rglob('*.py'):
+            rel = path.relative_to(base).as_posix()
+            parts = path.relative_to(base).parts
+            if 'migrations' in parts or 'tests' in parts or path.name.startswith('tests') \
+                    or path.name == 'tests.py':
+                continue
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', SyntaxWarning)
+                    trees.append((rel, ast.parse(path.read_text(encoding='utf-8'))))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+    return tuple(trees)
+
+
+class EveryNoticeToAdministratorsNamesItsAuthorTest(SimpleTestCase):
+    """Une demande qui prévient des administrateurs passe son AUTEUR (`like=`) : seuls ceux de sa
+    sorte de compte la reçoivent — la demande d'un compte de test (un geste nocturne) ne dérange pas
+    une personne, et inversement (décision du 2026-12-24 ; la relecture à neuf du même soir a trouvé
+    cinq sites qui ne le passaient pas). Relevé par AST : tout appel d'une lecture des
+    administrateurs sans l'argument nommé `like`, hors de ceux DÉCLARÉS ci-dessous avec leur raison
+    (liste qui ne peut que baisser)."""
+
+    READERS = ('administrators', 'promotion_validators', 'level_managers', 'granters_of',
+               'account_moderators', '_moderator_emails')
+
+    #: `(module, fonction qui appelle)` → pourquoi l'auteur n'y est pas passé.
+    DECLARED_GAPS = {
+        ('wama/accounts/directory.py', 'report_reconciliation'):
+            "aucun auteur : un relevé de l'annuaire par l'instance",
+        ('wama/common/manifests/proposals.py', 'announce'):
+            "l'auteur d'une proposition n'y est qu'un libellé (`origin`), pas un compte",
+        ('wama/common/memory/store.py', 'announce_review'):
+            "le compte d'une FILE par administrateur, mis à jour à la baisse : pas une demande",
+    }
+
+    def _calls(self, tree):
+        """`(fonction englobante, ligne)` de chaque appel d'une lecture sans `like=`."""
+        def visit(node, owner):
+            for child in ast.iter_child_nodes(node):
+                inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                    else owner
+                if isinstance(child, ast.Call):
+                    name = getattr(child.func, 'id', None) or getattr(child.func, 'attr', None)
+                    if name in self.READERS and not any(k.arg == 'like' for k in child.keywords):
+                        yield owner, child.lineno
+                yield from visit(child, inner)
+        yield from visit(tree, '')
+
+    def test_every_reader_of_the_administrators_is_told_the_author(self):
+        found, seen = [], set()
+        for rel, tree in _code_trees():
+            for owner, line in self._calls(tree):
+                if (rel, owner) in self.DECLARED_GAPS:
+                    seen.add((rel, owner))
+                else:
+                    found.append(f'{rel}:{line} ({owner})')
+        self.assertEqual([], found, "une demande prévient des administrateurs sans dire son auteur "
+                                    "— passer `like=<auteur>` (`permissions.administrators`)")
+        self.assertEqual(set(self.DECLARED_GAPS), seen,
+                         'an exemption no longer needed: remove it from DECLARED_GAPS')

@@ -115,11 +115,12 @@ def can_develop(user, app_id) -> bool:
     return can_grant(user, app_id)
 
 
-def granters_of(app_id) -> list:
+def granters_of(app_id, like=None) -> list:
     """Ceux qu'une demande prévient : les développeurs de l'app qui le sont encore, et les
-    administrateurs."""
+    administrateurs — de la même sorte de compte que `like`, l'auteur de la demande
+    (`administrators(like=…)`, 2026-12-24)."""
     from wama.accounts.permissions import administrators, is_developer
-    found = list(administrators())
+    found = list(administrators(like=like))
     for developer in reversed(developers_of(app_id)):
         if is_developer(developer) and developer not in found:
             found.insert(0, developer)
@@ -165,7 +166,7 @@ def request_access(user, app_id, reason: str = '') -> AccessGrant:
     grant = AccessGrant.objects.create(subject_type=AccessGrant.SUBJECT_USER, subject_id=user.pk,
                                        kind=KIND_APP, element_id=app_id,
                                        reason=(reason or '')[:2000])
-    notify_in_app(granters_of(app_id), 'access_request',
+    notify_in_app(granters_of(app_id, like=user), 'access_request',
                   f"{user.get_username()} demande à utiliser « {app_title(app_id)} »",
                   body="App du bac à sable — utiliser / tester. Acceptez ou refusez la demande.",
                   url=request_url(grant), app=app_id)

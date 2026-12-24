@@ -4801,15 +4801,16 @@ NEED_UNMET = "aucun modèle en place n'y répond, et l'application n'en cite auc
 NEED_GESTURE = "chercher un modèle de cette tâche (recherche du model manager), puis l'installer"
 
 
-def ask_administrators_to_install(key: str, why: str) -> int:
+def ask_administrators_to_install(key: str, why: str, like=None) -> int:
     """Prévient les administrateurs qu'une LIBRAIRIE attend leur geste : celui qui en a besoin n'a pas
     le droit d'écrire le venv, et rien ne le leur disait (une PROPOSITION s'annonce,
-    `proposals.announce`). `why` : pour quoi, en une phrase."""
+    `proposals.announce`). `why` : pour quoi, en une phrase ; `like` : celui qui en a besoin — seuls
+    les administrateurs de sa sorte de compte sont prévenus (`promotion_validators(like=…)`)."""
     from django.urls import reverse
 
     from wama.common.services.access_requests import promotion_validators
     from wama.common.utils.notifications import notify_in_app
-    return notify_in_app(promotion_validators(), 'promotion_requested',
+    return notify_in_app(promotion_validators(like=like), 'promotion_requested',
                          f"Librairie à installer : « {key} »", body=why,
                          url=reverse('model_manager:libraries_catalog'),
                          object_type='library', object_id=key)
@@ -4825,7 +4826,8 @@ def _request_required_library(key: str, app_key: str, user) -> dict:
         return {'key': key, 'state': 'installation déjà en cours' if res.get('already_running')
                 else 'installation enfilée (Celery)'}
     if res.get('reason') == 'forbidden':
-        ask_administrators_to_install(key, f"L'application « {app_key} », demandée par {user}, en a besoin.")
+        ask_administrators_to_install(key, f"L'application « {app_key} », demandée par {user}, en a besoin.",
+                                      like=user)
         return {'key': key, 'state': 'attend un administrateur (prévenu)'}
     return {'key': key, 'ok': False, 'state': f"REFUSÉE ({res.get('reason')})", 'error': res.get('error')}
 

@@ -403,12 +403,18 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
     """
     task_id = getattr(instance, task_field, "") or ""
     if task_id:
-        try:
-            from celery import current_app
-            # terminate=True : tue le worker en cours d'exécution de CETTE tâche (interruption immédiate).
-            current_app.control.revoke(task_id, terminate=True, signal="SIGTERM")
-        except Exception:
-            pass  # broker indisponible / tâche déjà finie : on normalise quand même le statut en base.
+        def revoke(task_id=task_id):
+            try:
+                from celery import current_app
+                # terminate=True : tue le worker en cours d'exécution de CETTE tâche (interruption immédiate).
+                current_app.control.revoke(task_id, terminate=True, signal="SIGTERM")
+            except Exception:
+                pass  # broker indisponible / tâche déjà finie : on normalise quand même le statut en base.
+        # À la VALIDATION de ce qui arrête (relecture du 2026-12-24) : un arrêt fait dans une
+        # transaction qui s'annule (l'effacement d'une copie qui résiste) ne tue pas une tâche dont la
+        # card reste « en cours ». Hors transaction, c'est immédiat.
+        from django.db import transaction
+        transaction.on_commit(revoke)
 
     end_passes(instance)
     setattr(instance, status_field, to_status)

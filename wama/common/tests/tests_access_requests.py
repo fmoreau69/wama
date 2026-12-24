@@ -229,9 +229,11 @@ class CollaborationTest(TestCase):
         self.client.force_login(self.owner)
         html = self.client.get('/common/shares/').content.decode()
         self.assertIn(f'data-revoke="{grant.pk}"', html, 'le propriétaire ne peut pas retirer le droit')
-        # A share in force is withdrawn with its recipient's consent (2026-12-23 au soir).
+        # A share in force is withdrawn with its recipient's consent (2026-12-23 au soir) — unless
+        # they never used it: then at once, and they are told (light sharing, 2026-12-24,
+        # `share_removal.used_by` ; both paths kept by `tests_person_sharing`).
         answer = self.client.post(f'/common/api/grants/{grant.pk}/revoke/').json()
-        self.assertEqual((False, True), (answer['done'], answer['requested']))
+        self.assertEqual((True, False), (answer['done'], answer['requested']))
         self.client.force_login(self.reader)
         self.assertIn('collab_owner', self.client.get('/common/shares/').content.decode())
 

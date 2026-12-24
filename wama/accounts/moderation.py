@@ -27,14 +27,15 @@ from wama.common.utils.notifications import notify_user, notify_emails
 logger = logging.getLogger(__name__)
 
 
-def _moderator_emails():
+def _moderator_emails(like=None):
     """Destinataires des notifications de modération : WAMA_MODERATOR_EMAILS,
     sinon les emails des ADMINISTRATEURS actifs (`permissions.administrators`, le niveau du
-    profil — il lisait le drapeau superutilisateur, une autre définition, 2026-10-21)."""
+    profil — il lisait le drapeau superutilisateur, une autre définition, 2026-10-21) de la même
+    sorte de compte que `like`, le compte à valider (2026-12-24)."""
     from wama.accounts.permissions import administrators
     emails = list(getattr(settings, 'WAMA_MODERATOR_EMAILS', []) or [])
     if not emails:
-        emails = [u.email for u in administrators() if u.email]
+        emails = [u.email for u in administrators(like=like) if u.email]
     return [e for e in emails if e]
 
 
@@ -48,13 +49,14 @@ PENDING_MESSAGE = ("Votre compte WAMA est en attente de validation par un admini
                    "est prévenu. Vous pourrez vous connecter dès qu'il l'aura activé.")
 
 
-def account_moderators():
+def account_moderators(like=None):
     """Les comptes qui peuvent ACTIVER un compte — le prédicat de la vue qui le fait
     (`views.user_toggle_active`, `@admin_required` → `views.is_admin`), pour que la demande
     n'arrive qu'à ceux qui peuvent y répondre. La lecture commune des administrateurs
-    (`permissions.administrators`), celle de la promotion aussi (2026-10-21)."""
+    (`permissions.administrators`), celle de la promotion aussi (2026-10-21) ; `like` : le compte à
+    valider — un compte de test ne dérange pas une personne (2026-12-24)."""
     from wama.accounts.permissions import administrators
-    return administrators()
+    return administrators(like=like)
 
 
 def request_moderation(user) -> dict:
@@ -83,10 +85,10 @@ def request_moderation(user) -> dict:
             f"Identifiant : {user.get_username()}\n"
             f"Nom : {name}\nEmail : {user.email or '—'}\n\n"
             f"Activez le compte depuis la page Utilisateurs de WAMA ({url}).")
-    created = notify_in_app(account_moderators(), ACCOUNT_PENDING_KIND,
+    created = notify_in_app(account_moderators(like=user), ACCOUNT_PENDING_KIND,
                             title, body=body, url=url,
                             object_type='User', object_id=user.pk)
-    sent = notify_emails(_moderator_emails(), f'[WAMA] {title}', body)
+    sent = notify_emails(_moderator_emails(like=user), f'[WAMA] {title}', body)
     logger.info('modération de %s demandée : %s notification(s), email %s',
                 user.get_username(), created, 'parti' if sent else 'NON parti')
     return {'in_app': created, 'email': sent}

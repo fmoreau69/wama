@@ -151,6 +151,7 @@ class ItemStart:
     pending_exclude: dict = None
     queryset: object = None
     progress_key: str = ''
+    on_stop: object = None
 
     def task_of(self, item):
         return self.task_for(item) if self.task_for is not None else self.task
@@ -218,6 +219,28 @@ def _purge_traces(declaration, pk):
         clear_partial(declaration.app_id, pk)
     except Exception:
         pass
+
+
+def stop_element(item, declaration=None):
+    """Le geste ⏹ d'une card EN ATTENTE ou EN VOL, hors requête : sa tâche arrêtée et la card remise
+    relançable (`stop_instance`, la règle du bouton de cycle), sa progression oubliée et ce que l'app
+    déclare oublier (`on_stop`). `declaration` : celle de son app (`declaration_for`, par défaut) — une
+    app sans fabrique d'éléments n'a que l'arrêt. La vue ⏹ et l'effacement d'une copie en cours
+    (`share_removal._erase_copies`) font ce même geste (relecture du 2026-12-24 : l'effacement n'en
+    recopiait que l'arrêt). Rend le statut ; ne touche pas une card qui n'est ni en attente ni en vol."""
+    from wama.common.utils.process_control import stop_instance
+    if getattr(item, 'status', '') not in (JOB_PENDING, *IN_FLIGHT):
+        return getattr(item, 'status', '')
+    declaration = declaration if declaration is not None else declaration_for(type(item))
+    status = stop_instance(item, error_field='error_message' if hasattr(item, 'error_message')
+                           else None)
+    if declaration is not None:
+        # La trace du run arrêté : sinon une valeur périmée (ex. 20 %) « collait » à la card et au
+        # run suivant jusqu'à sa première écriture — la purge du transcriber, faite pour tous.
+        _purge_traces(declaration, item.pk)
+        if declaration.on_stop is not None:
+            declaration.on_stop(item)
+    return status
 
 
 def _reset_with(declaration, settings=None, apply_settings=None, on_queue_settings=None):
@@ -498,7 +521,8 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         work_model=work_model, app_id=app_id, task=task, task_for=task_for,
         reset_on_start=reset_on_start, startable=startable,
         unstartable_message=unstartable_message, pending=pending,
-        pending_exclude=pending_exclude, queryset=queryset, progress_key=progress_key)
+        pending_exclude=pending_exclude, queryset=queryset, progress_key=progress_key,
+        on_stop=on_stop)
     # Seule la fabrique de l'APP inscrit sa déclaration (appelée depuis un module de l'app qui
     # porte le modèle, hors tests) — la règle de `make_batch_views` pour le nommage des ZIP.
     caller = sys._getframe(1).f_globals.get('__name__', '')
@@ -612,7 +636,6 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
 
     @require_POST
     def stop(request, pk):
-        from wama.common.utils.process_control import stop_instance
         from wama.common.utils.scoping import editable_or_404
         item = editable_or_404(work_model, get_user(request), pk=pk)   # le sien, ou en collaboration
         if item.status not in (JOB_PENDING, *IN_FLIGHT):     # en attente, en cours, ou attend ses ressources
@@ -621,13 +644,7 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             from wama.common.utils.process_control import end_passes, passes_of
             end_passes(item, durable=bool(passes_of(item)))
             return JsonResponse({'id': item.pk, 'status': item.status})
-        error_field = 'error_message' if hasattr(item, 'error_message') else None
-        status = stop_instance(item, error_field=error_field)
-        # La trace du run arrêté : sinon une valeur périmée (ex. 20 %) « collait » à la card et au
-        # run suivant jusqu'à sa première écriture — la purge du transcriber, faite pour tous.
-        _purge_traces(declaration, item.pk)
-        if on_stop is not None:
-            on_stop(item)
+        status = stop_element(item, declaration)
         return JsonResponse({'success': True, 'id': item.pk, 'status': status})
 
     @require_POST

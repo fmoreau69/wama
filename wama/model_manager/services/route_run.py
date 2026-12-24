@@ -106,7 +106,8 @@ def call_administrators(run, action: dict, text: str) -> None:
         from .model_installer import ask_administrators_to_install
         ask_administrators_to_install(
             action['library'],
-            f"La route du modèle {run.model_key}, menée pour {run.requested_by}, {text}.")
+            f"La route du modèle {run.model_key}, menée pour {run.requested_by}, {text}.",
+            like=run.requested_by)
 
 
 def job_row(user, pk):

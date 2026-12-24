@@ -1558,8 +1558,9 @@ class GdprErasureTest(TestCase):
 
     def test_a_copy_whose_entry_lives_in_the_port_table_is_found_too(self):
         """Décision de Fabien du 2026-12-24 : la recopie d'une entrée de la TABLE des ports chez le
-        titulaire d'une copie garde l'adresse de l'original (`port_fields.copy_inputs`,
-        `port:<jeton>:<rang>`) — elle était introuvable, faute de provenance."""
+        titulaire d'une copie garde l'adresse de l'original (`port_fields.copy_inputs`), sous la
+        forme qu'écrit le dépôt (`port_provenance_field` : le jeton du port) — elle était
+        introuvable, faute de provenance."""
         from django.core.files.base import ContentFile
 
         from wama.common.models import ElementInput, InputProvenance
@@ -1575,15 +1576,38 @@ class GdprErasureTest(TestCase):
         bob_copy = self._copy(self.job, self.bob)
         [copied] = input_rows(bob_copy)
         self.assertNotEqual(entry.file.name, copied.file.name, 'recopied at its holder')
-        trace = provenance_of(bob_copy, port_provenance_field('context_document', 0))
+        field = port_provenance_field('context_document', 0)
+        self.assertEqual('context_document', field, "the deposit's form: the port token")
+        trace = provenance_of(bob_copy, field)
         self.assertEqual(('app', entry.file.name), (trace.kind, trace.ref))
         # Seule l'entrée de port la relie à l'original : la trace de sa colonne n'y est plus.
-        InputProvenance.objects.filter(object_id=bob_copy.pk).exclude(
-            field__startswith='port:').delete()
+        InputProvenance.objects.filter(object_id=bob_copy.pk).exclude(field=field).delete()
         self.assertEqual(1, erasure_copies(self.owner, self.batch, _job_model()))
         self._erase()
         answer_any(self.admin, self._erase_rows().get(), True)
         self.assertFalse(_job_model().objects.filter(pk=bob_copy.pk).exists())
+
+    def test_a_copy_whose_port_entry_was_replaced_no_longer_counts_as_a_copy(self):
+        """Relecture du 2026-12-24 : le dépôt réécrit un port sans oublier sa trace — une copie dont
+        l'entrée a été remplacée (ici, vidée : `store_by_nature` vide les ports qu'il ne garde pas)
+        désignait encore le fichier de l'original, et l'effacement l'aurait emportée."""
+        from django.core.files.base import ContentFile
+
+        from wama.common.models import ElementInput, InputProvenance
+        from wama.common.services.process_runs import address
+        from wama.common.services.share_removal import erasure_copies
+        from wama.common.utils.port_fields import store_port_inputs
+        entry = ElementInput(**address(self.job), port='context_document', rank=0,
+                             original_name='notes.txt', user_id=self.owner.pk)
+        entry.file.save('notes.txt', ContentFile(b'contexte'), save=True)
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        bob_copy = self._copy(self.job, self.bob)
+        InputProvenance.objects.filter(object_id=bob_copy.pk).exclude(
+            field='context_document').delete()
+        self.assertEqual(1, erasure_copies(self.owner, self.batch, _job_model()))
+        store_port_inputs(bob_copy, 'context_document', [])
+        self.assertEqual(0, erasure_copies(self.owner, self.batch, _job_model()),
+                         'its entry no longer comes from the original')
 
     def test_a_running_copy_is_stopped_before_it_goes_and_its_holder_is_told(self):
         """Relecture du 2026-12-24 : une copie EN COURS s'effaçait sans que sa tâche s'arrête ni que
@@ -1597,11 +1621,39 @@ class GdprErasureTest(TestCase):
         _job_model().objects.filter(pk=bob_copy.pk).update(status=JOB_RUNNING, task_id='ge-task')
         self._erase()
         with mock.patch('celery.current_app.control.revoke') as revoke:
-            answer_any(self.admin, self._erase_rows().get(), True)
+            with self.captureOnCommitCallbacks(execute=True):
+                answer_any(self.admin, self._erase_rows().get(), True)
         revoke.assert_called_once_with('ge-task', terminate=True, signal='SIGTERM')
         self.assertFalse(_job_model().objects.filter(pk=bob_copy.pk).exists())
         self.assertIn('Son traitement en cours a été arrêté', Notification.objects.get(
             recipient=self.bob, kind='access_revoked', title__contains='votre copie').body)
+
+    def test_a_running_copy_that_resists_keeps_its_task(self):
+        """Relecture du 2026-12-24 : l'arrêt partait DANS la transaction de l'effacement — une copie
+        qui résiste revenait « en cours » avec une tâche déjà tuée. La tâche n'est tuée qu'à la
+        validation (`stop_instance`)."""
+        from unittest import mock
+
+        from wama.common.models import JOB_RUNNING
+        from wama.common.services import share_removal
+        from wama.common.services.access_requests import answer_any
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        bob_copy = self._copy(self.job, self.bob)
+        _job_model().objects.filter(pk=bob_copy.pk).update(status=JOB_RUNNING, task_id='kept-task')
+        self._erase()
+        real = share_removal.erase
+
+        def flaky(owner, entry, element_model, **kwargs):
+            if kwargs.get('origin'):
+                raise RuntimeError('copie verrouillée')
+            return real(owner, entry, element_model, **kwargs)
+        with mock.patch('celery.current_app.control.revoke') as revoke, \
+                mock.patch.object(share_removal, 'erase', flaky):
+            with self.captureOnCommitCallbacks(execute=True):
+                answer_any(self.admin, self._erase_rows().get(), True)
+        revoke.assert_not_called()
+        kept = _job_model().objects.get(pk=bob_copy.pk)
+        self.assertEqual((JOB_RUNNING, 'kept-task'), (kept.status, kept.task_id))
 
     def test_a_copy_that_resists_is_told_to_the_owner(self):
         from unittest import mock
