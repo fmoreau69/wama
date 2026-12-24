@@ -184,6 +184,51 @@ def ortho_polygons(ortho, window_index, to_local):
     return [p for p in polys if len(p) >= 3]
 
 
+def crossing_view_spans(session, positions, max_range_m=None):
+    """Plages de TEMPS VIDÉO où un passage piéton de l'orthophoto est dans le champ de chaque caméra
+    (⚑ sam3_crossing_scope, 2026-12-24 — demande de Fabien : « relancer SAM3 sur toutes les images
+    uniquement pour ce qui est localisé et utile »). La géométrie est la brique pure
+    `landmark_visibility.landmark_view_spans` ; ici, ce que le cam_analyzer sait : la pose EFFECTIVE de la
+    navette (`effective_gps_track`, point d'accès unique), les passages segmentés sur l'orthophoto
+    (`results_summary['ortho_markings']`, dédoublonnés : plusieurs fenêtres d'un même carrefour portent les
+    mêmes), la géométrie des caméras (`camera_geometry` : orientation, champ, montage), la portée du
+    contrôle des caméras (`CONTROL_MAX_RANGE_M`). Rend {position: [[t0, t1], …]} ou {'reason': …}."""
+    from wama_data.functions.geometry.landmark_visibility import landmark_view_spans
+    from .ego_pose import effective_gps_track
+    from .prediction_adapter import (make_local_frame, shuttle_trajectory, antenna_offset, camera_geometry,
+                                     gps_time_mapping)
+    ortho = (session.results_summary or {}).get('ortho_markings') or {}
+    if not ortho:
+        return {'reason': "aucun passage piéton segmenté sur l'orthophoto (lancer « Recalage ortho »)"}
+    track = effective_gps_track(session)
+    if len(track) < 2:
+        return {'reason': 'trace GPS absente'}
+    to_local = make_local_frame(track)
+    traj = shuttle_trajectory(track, to_local, antenna=antenna_offset(session))
+    seen, polygons = set(), []
+    for crossings in ortho.values():
+        for oc in crossings or []:
+            key = tuple((round(a, 6), round(b, 6)) for a, b in (oc.get('poly_latlon') or []))
+            if len(key) >= 3 and key not in seen:
+                seen.add(key)
+                polygons.append([to_local(a, b) for a, b in key])
+    if not polygons:
+        return {'reason': "aucun contour de passage sur l'orthophoto"}
+    scale, off = gps_time_mapping(session)
+    geo = camera_geometry(session)
+    out = {}
+    for pos in positions:
+        g = geo.get(pos)
+        if not g:
+            continue
+        spans = landmark_view_spans(traj.tolist(), polygons, yaw_deg=float(g['yaw']),
+                                    fov_h_deg=float(g['fov_h']), mount=tuple(g.get('mount') or (0.0, 0.0)),
+                                    max_range_m=max_range_m or CONTROL_MAX_RANGE_M)
+        # temps GPS → temps VIDÉO (t_gps = t × scale + off, `video_to_gps_time`)
+        out[pos] = [[max(0.0, (a - off) / scale), (b - off) / scale] for a, b in spans]
+    return out
+
+
 #: Les poses de la navette que joue le contrôle des caméras, et leur libellé (console, rapport).
 SHUTTLE_TRACK_LABELS = {'gps': 'GPS sans recalage', 'lane': 'recalée par la voie'}
 #: Portée maximale du contrôle des caméras (m) : au-delà, aucun marquage ne se voit au sol.

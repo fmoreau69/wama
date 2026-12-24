@@ -92,14 +92,18 @@ _spec('yolopv2_lanes', 'Zone roulable + voies (YOLOPv2)', "Segmentation zone rou
                                     "suivis — ils n'ont ni `track_id` ni distance.")],
       cost={'vram_gb': 3})
 
-_spec('sam3_markings', 'Marquages SAM3', "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3.",
+_spec('sam3_markings', 'Marquages SAM3', "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3, "
+      "dans les fenêtres d'intersection — ou, sous ⚑ sam3_crossing_scope (2026-12-24), aux seules images où un "
+      "passage piéton de l'orthophoto est dans le champ de la caméra (`landmark_view_spans`). La cadence "
+      "employée est celle du profil AU LANCEMENT, rangée au résumé de la passe.",
       FC.DETECTOR, 'cam_analyzer.tasks:analyze_sam3_only_task', ['vision', 'gpu'],
       inputs=[PortSpec('video', DT.TABLE, description='Frames caméra (RTMaps).')],
       outputs=[PortSpec('markings', DT.DETECTIONS, produced_fields=['label', 'polygon', 'bbox'],
                         description="Marquages au sol segmentés, en coordonnées IMAGE "
                                     "(`polygon`). Leur passage au monde est le rôle du "
                                     "tracking 360°, pas de cette passe.")],
-      params=[ParamSpec('sam3_fps', 'float', 2.0, 0.5, 12.0, unit='img/s', description='Cadence de segmentation.',
+      params=[ParamSpec('sam3_fps', 'float', 2.0, 0.5, 12.0, unit='img/s', description='Cadence de segmentation (12 = toutes les images '
+                                                              'd\'une vidéo à 12 img/s).',
                         label='Cadence')],
       cost={'vram_gb': 8})
 

@@ -39,7 +39,7 @@
       {
         "choices": null,
         "default": 2.0,
-        "description": "Cadence de segmentation.",
+        "description": "Cadence de segmentation (12 = toutes les images d'une vidéo à 12 img/s).",
         "key": "sam3_fps",
         "label": "Cadence",
         "max": 12.0,
@@ -56,7 +56,7 @@
       "gpu"
     ]
   },
-  "description": "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3.",
+  "description": "Marquages au sol (passages piétons, lignes d'arrêt) segmentés par SAM3, dans les fenêtres d'intersection — ou, sous ⚑ sam3_crossing_scope (2026-12-24), aux seules images où un passage piéton de l'orthophoto est dans le champ de la caméra (`landmark_view_spans`). La cadence employée est celle du profil AU LANCEMENT, rangée au résumé de la passe.",
   "key": "cam_analyzer.sam3_markings",
   "manifest_kind": "function",
   "name": "Marquages SAM3",

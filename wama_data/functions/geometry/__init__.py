@@ -15,5 +15,7 @@ from . import lens_distortion  # noqa: F401  (auto-enregistre la FunctionSpec)
 from .lens_distortion import plumb_line_distortion  # noqa: F401
 from . import landmark_alignment  # noqa: F401  (auto-enregistre la FunctionSpec)
 from .landmark_alignment import along_alignment, abeam_offsets, along_slopes, along_track_error  # noqa: F401
+from . import landmark_visibility  # noqa: F401  (auto-enregistre la FunctionSpec)
+from .landmark_visibility import landmark_view_spans  # noqa: F401
 from . import object_dimensions  # noqa: F401  (auto-enregistre la FunctionSpec)
 from .object_dimensions import object_height_scales, held_out_agreement  # noqa: F401

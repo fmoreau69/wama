@@ -834,3 +834,76 @@ class MovedAssociationPiecesTest(SimpleTestCase):
         self.assertEqual('four_wheel', mt.dominant_family({'car': 5.0, 'truck': 2.0}),
                          'its own families, through the common piece')
 
+
+
+class Sam3CrossingScopeTest(SimpleTestCase):
+    """⚑ sam3_crossing_scope (2026-12-24, demande de Fabien : « relancer SAM3 sur toutes les images uniquement
+    pour ce qui est localisé et utile ») : la passe SAM3 ne segmente que les images où un passage piéton de
+    l'orthophoto est dans le champ de la caméra, à la cadence du profil LUE AU LANCEMENT et rangée au résumé.
+    Pose simulée : la navette roule plein nord à 1 m/s, temps GPS = temps vidéo + 100 s ; un passage de
+    8 m × 4 m à 49-53 m du départ."""
+
+    CROSSING = [[49.0, -4.0], [49.0, 4.0], [53.0, 4.0], [53.0, -4.0]]   # (lat, lon) ↦ (nord, est)
+
+    def _run(self, ortho, track_len=101):
+        from types import SimpleNamespace
+        from unittest import mock
+        import numpy as np
+        from wama_data.functions.geometry import landmark_visibility as lv
+        from wama_lab.cam_analyzer.utils import ortho_markings as om
+        seen = []
+        real = lv.landmark_view_spans
+
+        def spy(traj, polygons, **kw):
+            seen.append(len(polygons))
+            return real(traj, polygons, **kw)
+
+        traj = np.array([[100.0 + t, 0.0, float(t), 0.0] for t in range(track_len)])
+        session = SimpleNamespace(results_summary={'ortho_markings': ortho})
+        geo = {'front': {'yaw': 0.0, 'fov_h': 90.0, 'mount': (0.0, 0.0)},
+               'rear': {'yaw': 180.0, 'fov_h': 90.0, 'mount': (0.0, 0.0)}}
+        with mock.patch('wama_lab.cam_analyzer.utils.ego_pose.effective_gps_track',
+                        return_value=[{}] * track_len), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.make_local_frame',
+                           return_value=lambda lat, lon: (lon, lat)), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.shuttle_trajectory', return_value=traj), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.antenna_offset', return_value=(0, 0)), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.camera_geometry', return_value=geo), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.gps_time_mapping',
+                           return_value=(1.0, 100.0)), \
+                mock.patch.object(lv, 'landmark_view_spans', side_effect=spy):
+            return om.crossing_view_spans(session, ['front', 'rear', 'left']), seen
+
+    def test_declared_off_and_read_by_the_sam3_pass(self):
+        f = {x.key: x for x in FEATURES}['sam3_crossing_scope']
+        self.assertFalse(f.default)
+        self.assertEqual(f.scope, 'compute')
+        self.assertEqual(f.processes, ('sam3_markings',))
+
+    def test_spans_are_in_video_time_per_camera_and_the_crossings_are_deduplicated(self):
+        # le même passage porté par deux fenêtres d'un carrefour ne compte qu'une fois
+        out, seen = self._run({'3': [{'poly_latlon': self.CROSSING}], '4': [{'poly_latlon': self.CROSSING}]})
+        self.assertEqual(seen, [1, 1])
+        self.assertNotIn('left', out, 'une caméra sans géométrie déclarée est laissée de côté')
+        # l'avant le voit dès que son bord proche est à 40 m (nord 9, temps vidéo 9) moins 1 s d'élargissement
+        self.assertAlmostEqual(out['front'][0][0], 8.0, delta=0.3)
+        # l'arrière, jusqu'à ce que son bord lointain soit à 40 m derrière (nord 93) plus 1 s
+        self.assertAlmostEqual(out['rear'][-1][1], 94.0, delta=0.3)
+
+    def test_without_crossings_or_track_it_says_why(self):
+        self.assertIn('reason', self._run({})[0])
+        self.assertIn('reason', self._run({'3': [{'poly_latlon': self.CROSSING}]}, track_len=1)[0])
+        self.assertIn('reason', self._run({'3': [{'poly_latlon': [[1, 2]]}]})[0])
+
+    def test_the_task_records_the_cadence_it_used_and_the_profile_cadence_is_watched(self):
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils import pass_tracking as pt
+        src = inspect.getsource(tasks.analyze_sam3_only_task)
+        self.assertIn("_feat_on(session, 'sam3_crossing_scope')", src)
+        self.assertIn('crossing_view_spans(session,', src)
+        self.assertIn("'fps': _sam3_fps, 'stride': sam3_stride", src)
+        self.assertIn("'scope': 'windows' if spans is None else 'crossings_in_view'", src)
+        self.assertIn("'elapsed_s': round(time.time() - started_s, 1)", src)
+        # la portée se calcule AVANT de charger le modèle
+        self.assertLess(src.index('crossing_view_spans(session,'), src.index('sam3.load()'))
+        self.assertIn('sam3_fps', pt._WATCHED['sam3_markings'])

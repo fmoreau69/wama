@@ -63,6 +63,14 @@ MEASURED_NOT_DECLARED = {
                                               "repère de la caméra, où le bras de levier n'entre pas",
     ('measured_camera_yaw', 'object_dimensions'): "idem, l'orientation de montage n'entre pas dans le repère "
                                                   "de la caméra",
+    # ⚑ sam3_crossing_scope (2026-12-24) : la pose de la navette et la géométrie des caméras choisissent les
+    # IMAGES segmentées (champ élargi de 5°, plages de ±1 s), jamais ce que SAM3 trouve dans une image —
+    # ne pas relancer des heures de GPU pour une bascule de pose
+    **{(key, 'sam3_markings'): "portée de ⚑ sam3_crossing_scope : la pose et la géométrie choisissent les "
+                               "images, pas ce que SAM3 y trouve"
+       for key in ('antenna_lever', 'fov_dist_correction', 'gps_latency', 'lane_map_recalage',
+                   'lens_distortion', 'measured_camera_fov', 'measured_camera_yaw', 'measured_lens_distortion',
+                   'mount_lever_arm', 'ortho_correction', 'shuttle_filter')},
 }
 #: la passe la lit, et le graphe ne peut pas le voir
 DECLARED_NOT_MEASURED = {

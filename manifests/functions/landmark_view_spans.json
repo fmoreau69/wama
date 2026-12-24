@@ -1,0 +1,137 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "transform",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Pose de la plateforme dans un repère local (m), cap en degrés depuis le nord.",
+        "group": "travail",
+        "key": "trajectory",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time",
+          "east",
+          "north",
+          "heading"
+        ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Contours des repères, une ligne par sommet, dans le même repère local.",
+        "group": "travail",
+        "key": "landmarks",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "landmark",
+          "east",
+          "north"
+        ]
+      }
+    ],
+    "key": "landmark_view_spans",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Plages de temps (temps de la trajectoire), élargies et fusionnées.",
+        "key": "spans",
+        "optional": false,
+        "produced_fields": [
+          "start",
+          "end"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 0.0,
+        "description": "Orientation de la caméra, sens horaire depuis l'avant.",
+        "key": "yaw_deg",
+        "label": "Orientation",
+        "max": 180.0,
+        "min": -180.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": 90.0,
+        "description": "Champ horizontal.",
+        "key": "fov_h_deg",
+        "label": "Champ",
+        "max": 180.0,
+        "min": 10.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": 40.0,
+        "description": "Au-delà, le repère n'est pas cherché.",
+        "key": "max_range_m",
+        "label": "Portée",
+        "max": 100.0,
+        "min": 5.0,
+        "type": "float",
+        "unit": "m"
+      },
+      {
+        "choices": null,
+        "default": 5.0,
+        "description": "Marge de chaque côté du champ.",
+        "key": "margin_deg",
+        "label": "Marge",
+        "max": 30.0,
+        "min": 0.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": 1.0,
+        "description": "Élargissement de chaque plage.",
+        "key": "pad_s",
+        "label": "Élargissement",
+        "max": 10.0,
+        "min": 0.0,
+        "type": "float",
+        "unit": "s"
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "geometry",
+      "camera",
+      "markings",
+      "scope",
+      "orthophoto"
+    ]
+  },
+  "description": "Les instants où au moins un repère connu (passage piéton de l'orthophoto, ligne peinte) est dans le champ horizontal d'une caméra embarquée, à moins d'une portée donnée : pose de la plateforme interpolée, contours densifiés, secteur de la caméra élargi d'une marge. Sert à borner un traitement coûteux (segmentation) aux seules images où le repère est vu.",
+  "key": "landmark_view_spans",
+  "manifest_kind": "function",
+  "name": "Plages où un repère de la carte est dans le champ d'une caméra",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:landmark_view_spans",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

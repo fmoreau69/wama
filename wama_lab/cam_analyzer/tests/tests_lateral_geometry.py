@@ -246,7 +246,13 @@ class CalibrationGeometryTest(SimpleTestCase):
         from wama_lab.cam_analyzer import tasks
         src = inspect.getsource(tasks._run_global_tracking)
         self.assertIn('_stale = stale_calibrations(session)', src)
-        self.assertIn('not _gc or bool(_stale) or', src)
+        # la règle est sortie dans `ground_calib_refresh_needed` (⚑ stable_ground_calib, 2026-12-23) : une
+        # géométrie changée recalibre, la bascule cochée ou non
+        from wama_lab.cam_analyzer.utils.homography_estimator import ground_calib_refresh_needed
+        self.assertIn('ground_calib_refresh_needed(_gc, _desired, _stale,', src)
+        for keep in (False, True):
+            self.assertTrue(ground_calib_refresh_needed({'left': {'source': 'homographie'}}, 'homographie',
+                                                        ['left'], keep_fallbacks=keep))
         from wama_lab.cam_analyzer.utils import homography_estimator as he
         self.assertIn("'geometry': r.get('geometry')", inspect.getsource(he.store_ground_calib))
         self.assertEqual(inspect.getsource(he.estimate_camera).count("'geometry': calibration_geometry(geo)"), 2)

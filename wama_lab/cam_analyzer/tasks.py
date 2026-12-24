@@ -2,6 +2,7 @@
 Celery tasks for Cam Analyzer.
 YOLO detection + tracking pipeline on multi-camera video sessions.
 """
+import bisect
 import gc
 import logging
 import os
@@ -3743,6 +3744,16 @@ def analyze_sam3_only_task(self, session_id: str):
         for cam in targets:
             if not (cam.video_file and os.path.exists(cam.video_file.path)):
                 raise FileNotFoundError(f"Vidéo introuvable pour la caméra {cam.position}")
+        # ⚑ sam3_crossing_scope (2026-12-24) : au lieu des fenêtres d'intersection, les seules images où
+        # un passage piéton de l'orthophoto est dans le champ de la caméra (`ortho_markings.crossing_view_spans`).
+        # Calculée AVANT de charger SAM3 : une session sans passage sur la carte s'arrête tout de suite.
+        from .utils.features import enabled as _feat_on
+        crossing_scope = None
+        if _feat_on(session, 'sam3_crossing_scope'):
+            from .utils.ortho_markings import crossing_view_spans
+            crossing_scope = crossing_view_spans(session, [c.position for c in targets])
+            if crossing_scope.get('reason'):
+                raise ValueError(f"SAM3 sur les passages en vue : {crossing_scope['reason']}")
 
         _console(user_id, f"SAM3 seul : {session.name} — caméra(s) "
                           + ", ".join(c.position for c in targets))
@@ -3752,7 +3763,6 @@ def analyze_sam3_only_task(self, session_id: str):
 
         from .utils.sam3_road_analyzer import SAM3RoadAnalyzer
         _free_memory_before_sam3(user_id)   # libérer la VRAM avant SAM3 (anti-crash)
-        from .utils.features import enabled as _feat_on
         sam3 = SAM3RoadAnalyzer(
             marking_prompts=raw_prompts or None,
             road_fallback=use_fallback,
@@ -3778,6 +3788,11 @@ def analyze_sam3_only_task(self, session_id: str):
                 f"— fallback route IGNORÉ (road_model_path={os.path.basename(profile.road_model_path)} "
                 f"fournit déjà le road_mask). SAM3 limité aux {len(windows)} fenêtre(s) d'intersection"
             )
+        elif crossing_scope is not None:
+            scope_label = (
+                f"  SAM3 chargé — {len(raw_prompts)} prompt(s) marquages, "
+                f"limité aux images où un passage piéton de la carte est en vue (⚑ sam3_crossing_scope)"
+            )
         else:
             scope_label = (
                 f"  SAM3 chargé — {len(raw_prompts)} prompt(s) marquages, "
@@ -3787,6 +3802,8 @@ def analyze_sam3_only_task(self, session_id: str):
 
         # Sous-échantillonnage : 1 frame sur `sam3_stride` — cadence déclarée au profil
         # (défaut 2 img/s ; l'affichage interpole entre keyframes, densifier = dernier recours).
+        # La cadence est lue AU LANCEMENT et rangée au résumé de chaque caméra (`fps`, `stride`) : le
+        # profil peut changer ensuite sans que la passe soit refaite (Fabien, 2026-12-24).
         _sam3_fps = float(getattr(profile, 'sam3_fps', 0) or SAM3_TARGET_FPS)
         totals = {'scanned': 0, 'updated': 0, 'created': 0}
         for cam_i, cam in enumerate(targets):
@@ -3814,9 +3831,17 @@ def analyze_sam3_only_task(self, session_id: str):
             # (revérification du 2026-12-21 — chaque caméra recopiait le cumul des précédentes)
             arbitrated_before = dict(sam3.arbitrated)
             last_progress_frame = 0
+            started_s = time.time()   # durée RÉELLE de la caméra, rangée au résumé (débit de SAM3)
             sam3_stride = max(1, int(round(fps / _sam3_fps)))
-            _console(user_id, f"SAM3 [{cam.position}] ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) "
-                              f"dans les fenêtres")
+            spans = None if crossing_scope is None else (crossing_scope.get(cam.position) or [])
+            span_starts = [a for a, _b in spans] if spans else []
+            if spans is None:
+                _console(user_id, f"SAM3 [{cam.position}] ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) "
+                                  f"dans les fenêtres")
+            else:
+                _console(user_id, f"SAM3 [{cam.position}] ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) là où un "
+                                  f"passage piéton de la carte est en vue : {len(spans)} plage(s), "
+                                  f"{sum(b - a for a, b in spans):.0f} s de vidéo")
 
             frame_idx = -1
             while True:
@@ -3830,9 +3855,13 @@ def analyze_sam3_only_task(self, session_id: str):
                     cap.release()
                     raise InterruptedError("Annulé par l'utilisateur")
 
-                in_window = use_fallback or any(
-                    w['t_enter'] <= timestamp <= w['t_exit'] for w in windows
-                )
+                if spans is not None:
+                    _i = bisect.bisect_right(span_starts, timestamp) - 1
+                    in_window = _i >= 0 and timestamp <= spans[_i][1]
+                else:
+                    in_window = use_fallback or any(
+                        w['t_enter'] <= timestamp <= w['t_exit'] for w in windows
+                    )
                 # Hors fenêtre OU entre deux échantillons → ni décodage ni SAM3.
                 if not in_window or (frame_idx % sam3_stride) != 0:
                     continue
@@ -3897,6 +3926,13 @@ def analyze_sam3_only_task(self, session_id: str):
 
             mark_completed(session, 'sam3_markings', camera=cam, output_summary={
                 'scanned': scanned, 'updated': updated, 'created': created,
+                # ce que la passe a RÉELLEMENT fait — la cadence du lancement, pas celle du profil
+                'fps': _sam3_fps, 'stride': sam3_stride,
+                'elapsed_s': round(time.time() - started_s, 1),
+                'images_per_s': round(scanned / max(time.time() - started_s, 1e-6), 3),
+                'scope': 'windows' if spans is None else 'crossings_in_view',
+                **({} if spans is None else {'spans': len(spans),
+                                             'span_s': round(sum(b - a for a, b in spans), 1)}),
                 'prompts': [p.get('label', '') for p in (profile.sam3_markings_prompts or [])],
                 'fallback': bool(getattr(profile, 'sam3_as_road_fallback', False)),
                 # ⚑ sam3_label_arbitration : ce que l'arbitrage a tranché se COMPTE (A/B)
