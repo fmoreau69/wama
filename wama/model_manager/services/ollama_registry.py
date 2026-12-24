@@ -145,6 +145,58 @@ def tags(nom: str) -> tuple[str, ...] | None:
 
 
 @_kept
+def every_tag(name: str) -> tuple[str, ...] | None:
+    """TOUTES les étiquettes d'un modèle (page `/tags`), quantifications comprises.
+
+    `tags()` lit la page du modèle, qui n'en montre que les principales (mesuré le 2026-12-24 :
+    13 des 51 de `gemma4`, aucune `q8_0`). Elle reste à part : `tag_equivalent` choisit un
+    successeur dans la liste courte, que celle-ci déplacerait."""
+    html = _get(f"{BASE_SITE}/library/{name}/tags")
+    if html is None:
+        return None
+    return tuple(dict.fromkeys(re.findall(_RE_TAG_TMPL.format(re.escape(name)), html)))
+
+
+@_kept
+def tag_facts(name: str, tag: str = 'latest') -> dict | None:
+    """Ce que le registre PUBLIE d'une étiquette, avant tout téléchargement :
+    `{tag, digest, gb, format, quantization, parameters}` — None quand elle ne se tire pas ou n'a
+    pas de poids (une étiquette `cloud` n'a aucune couche).
+
+    `format` (`gguf`, `safetensors`), `quantization` (`Q4_K_M`, `BF16`…) et `parameters` viennent de la
+    couche de configuration : les faits que `/api/show` rend une fois le modèle installé. Une
+    configuration illisible les laisse vides — l'inconnu ne condamne rien."""
+    import hashlib
+    import json
+
+    import requests
+    from wama.common.utils.http_proxy import outbound_proxies
+    raw = _raw_manifest(name, tag)
+    if not raw:
+        return None
+    try:
+        manifest = json.loads(raw)
+        total = sum(int(layer.get('size') or 0) for layer in manifest.get('layers') or [])
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not total:
+        return None
+    config = {}
+    try:
+        answer = requests.get(f"{BASE_REGISTRY}/v2/library/{name}/blobs/{manifest['config']['digest']}",
+                              timeout=15, proxies=outbound_proxies())
+        if answer.ok:
+            config = answer.json()
+    except Exception as exc:
+        logger.info("[ollama_registry] configuration de %s:%s illisible : %s", name, tag, exc)
+    config = config if isinstance(config, dict) else {}
+    return {'tag': tag, 'digest': hashlib.sha256(raw).hexdigest(), 'gb': round(total / 1024 ** 3, 2),
+            'format': str(config.get('model_format') or ''),
+            'quantization': str(config.get('file_type') or ''),
+            'parameters': str(config.get('model_type') or '')}
+
+
+@_kept
 def existe(nom: str, tag: str = 'latest') -> bool:
     """Le couple `nom:tag` est-il RÉELLEMENT tirable ? (manifeste du registre, 200 vs 404)."""
     import requests

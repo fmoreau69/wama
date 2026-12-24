@@ -466,6 +466,150 @@ class VisionProjectorTest(TestCase):
         self.assertNotIn('own_gguf', cand.extra_info['prospect'])
 
 
+class WhatIsNotAModelFileTest(TestCase):
+    """2026-12-24, Mistral 5 Nano: WAMA RECOMMENDED `imatrix.gguf` (0.5 GB, "fits the card") in one
+    repository and the second shard of a 56 GB BF16 (14 GB, "fits") in another."""
+
+    SHARDS = [{'file': f'BF16/M-BF16-0000{i}-of-00002.gguf', 'gb': gb} for i, gb in ((1, 41.5), (2, 14.3))]
+
+    def test_an_importance_matrix_is_neither_offered_nor_accepted(self):
+        cand = _gguf_repo_candidate(TWO_FILES + [{'file': 'imatrix.gguf', 'gb': 0.1}])
+        self.assertEqual([f['file'] for f in TWO_FILES],
+                         [o['file'] for o in p.install_options(cand)['options']])
+        self.assertIsNone(p.spec_for_choice(cand, cand.hf_repo, 'imatrix.gguf'))
+
+    def test_the_shards_of_a_file_are_one_choice_at_their_total_weight_that_ollama_cannot_pull(self):
+        cand = _gguf_repo_candidate(self.SHARDS + TWO_FILES)
+        out = p.install_options(cand)
+        sharded = out['options'][0]
+        self.assertEqual((3, self.SHARDS[0]['file'], 55.8, False),
+                         (len(out['options']), sharded['file'], sharded['disk_gb'], sharded['runnable']))
+        self.assertIn('morceaux', sharded['reason'])
+        self.assertTrue(out['options'][out['recommended']]['runnable'])
+        self.assertIsNone(p.spec_for_choice(cand, cand.hf_repo, self.SHARDS[1]['file']), 'a lone shard')
+
+    def test_a_sharded_choice_is_refused_even_asked_again(self):
+        from wama.model_manager.services import model_installer as mi
+        cand = _gguf_repo_candidate(self.SHARDS + TWO_FILES)
+        with patch.object(mi, 'dispatch_install', return_value=SimpleNamespace(id='t')) as dispatch, \
+                patch.object(mi, 'disk_space_guard', return_value=None):
+            # A first valid choice turns the descriptor into an Ollama one: the next is still judged.
+            self.assertTrue(mi.request_install(cand.model_key, variant_ref=cand.hf_repo,
+                                               variant_file=TWO_FILES[0]['file'])['started'])
+            out = mi.request_install(cand.model_key, variant_ref=cand.hf_repo,
+                                     variant_file=self.SHARDS[0]['file'])
+        self.assertEqual((1, 'not_runnable'), (dispatch.call_count, out['reason']))
+
+    def test_a_hub_download_takes_and_weighs_every_shard(self):
+        from wama.model_manager.services import model_installer as mi
+        cand = _candidate('text-to-music')           # read by no Ollama backend: a Hub download
+        prospect = cand.extra_info['prospect']
+        prospect['quant_variants'] = [{'repo_id': 'org/M-GGUF', 'disk_gb': 60.0, 'files': self.SHARDS}]
+        spec = p.spec_for_choice(cand, 'org/M-GGUF', self.SHARDS[0]['file'])
+        self.assertIn('BF16/M-BF16-*-of-00002.gguf', spec['allow_patterns'])
+        self.assertEqual(55.8, mi._choice_weight_gb(cand, 'org/M-GGUF', self.SHARDS[0]['file']))
+
+    def test_a_repository_with_nothing_to_install_says_so_with_its_options(self):
+        cand = _gguf_repo_candidate(TWO_FILES, projector=False)
+        self.assertIn('mmproj', p.install_options(cand)['refusal'])
+        self.assertNotIn('refusal', p.install_options(_candidate('ocr')), 'counter-check')
+
+
+def _facts(tag, digest, gb, fmt='gguf', quantization='Q4_K_M'):
+    return {'tag': tag, 'digest': digest, 'gb': gb, 'format': fmt, 'quantization': quantization,
+            'parameters': ''}
+
+
+#: Shapes read on the registry on 2026-12-24 (`mistral-5-nano`, `gemma4`), shortened.
+LIBRARY = {f['tag']: f for f in (
+    _facts('latest', 'A', 6.1), _facts('e4b', 'A', 6.1), _facts('e4b-it-q4_K_M', 'A', 6.1),
+    _facts('e4b-it-q8_0', 'B', 11.0, quantization='Q8_0'),
+    _facts('e4b-it-bf16', 'C', 17.0, quantization='BF16'),
+    _facts('e4b-nvfp4', 'D', 9.0, fmt='safetensors', quantization=''),
+    _facts('e4b-coding-mtp-bf16', 'E', 18.0, quantization='BF16'),
+    _facts('12b', 'F', 8.0), _facts('12b-it-q8_0', 'G', 13.0, quantization='Q8_0'))}
+
+
+class OllamaLibraryQuantisationTest(TestCase):
+    """Fabien, 2026-12-24: « quand je veux installer un modèle via ollama, je n'ai pas le choix de la
+    quantification » — an Ollama proposal answered no option at all."""
+
+    def setUp(self):
+        from wama.model_manager.services import ollama_registry as reg
+        self.listed = patch.object(reg, 'every_tag', return_value=(*LIBRARY, '31b-cloud')).start()
+        self.read = patch.object(reg, 'tag_facts', side_effect=lambda n, t: LIBRARY.get(t)).start()
+        patch('wama.common.services.resource_governor.fits_alone', side_effect=lambda gb: gb < 22).start()
+        self.addCleanup(patch.stopall)
+        self.cand = AIModel.objects.create(
+            model_key='proposed:ollama:gemma4:latest', name='gemma4:latest', model_type='llm',
+            source='ollama', is_proposed=True, proposal_kind='new', disk_gb=6.1,
+            capabilities={'task': 'text-generation'}, extra_info={'prospect': {'kind': 'new'}})
+
+    def _install(self, **choice):
+        from wama.model_manager.services import model_installer as mi
+        with patch.object(mi, 'dispatch_install', return_value=SimpleNamespace(id='t')), \
+                patch.object(mi, 'disk_space_guard', return_value=None) as guard:
+            out = mi.request_install(self.cand.model_key, **choice)
+        self.cand.refresh_from_db()
+        return out, guard
+
+    def test_the_quantisations_of_the_same_model_are_offered_once_per_content(self):
+        out = p.install_options(self.cand)
+        shown = {o['ref']: o for o in out['options']}
+        self.assertEqual({'gemma4:latest', 'gemma4:e4b-it-q8_0', 'gemma4:e4b-it-bf16',
+                          'gemma4:e4b-nvfp4', 'gemma4:e4b-coding-mtp-bf16'}, set(shown),
+                         'another size (12b) is another model; a cloud tag has no weights')
+        self.assertTrue(out['choice'])
+        self.assertIn('gemma4:e4b-it-q4_K_M', shown['gemma4:latest']['aliases'])
+        self.assertEqual('BF16', shown['gemma4:e4b-it-bf16']['quantization'])
+
+    def test_what_the_host_engine_cannot_read_is_greyed_and_another_model_never_recommended(self):
+        out = p.install_options(self.cand)
+        shown = {o['ref']: o for o in out['options']}
+        self.assertFalse(shown['gemma4:e4b-nvfp4']['runnable'])
+        self.assertIn('MLX', shown['gemma4:e4b-nvfp4']['reason'])
+        self.assertEqual('family', shown['gemma4:e4b-coding-mtp-bf16']['kind'])
+        # 18 × 1.2 and 17 × 1.2 GB: the heaviest that fits is the BF16 of the model asked for.
+        self.assertEqual('gemma4:e4b-it-bf16', out['options'][out['recommended']]['ref'])
+
+    def test_the_chosen_quantisation_is_the_one_weighed_and_pulled(self):
+        from wama.model_manager.services import model_installer as mi
+        p.install_options(self.cand)
+        out, guard = self._install(variant_ref='gemma4:e4b-it-q8_0')
+        self.assertTrue(out['started'])
+        self.assertEqual(11.0, guard.call_args.kwargs['needed_gb'])
+        self.assertEqual(11.0, mi.install_weight_gb(self.cand), 'the progress expects that weight too')
+        with patch.object(mi, 'pull_ollama_model', return_value={'ok': True}) as pull, \
+                patch.object(mi, 'record_provenance', return_value={}) as record:
+            mi.install_candidate(self.cand)
+        self.assertEqual('gemma4:e4b-it-q8_0', pull.call_args.args[0])
+        self.assertEqual('text-generation', record.call_args.args[0]['task'])
+
+    def test_a_tag_never_offered_or_unreadable_here_is_refused(self):
+        self.assertEqual('unknown_variant', self._install(variant_ref='gemma4:12b')[0]['reason'])
+        self.assertEqual('unknown_variant', self._install(variant_ref='llama9:latest')[0]['reason'])
+        self.assertEqual('not_runnable', self._install(variant_ref='gemma4:e4b-nvfp4')[0]['reason'])
+
+    def test_without_a_choice_the_proposed_tag_is_pulled_and_the_library_not_read(self):
+        out, _ = self._install()
+        self.assertTrue(out['started'])
+        self.listed.assert_not_called()
+        self.assertNotIn('chosen_variant', self.cand.extra_info['prospect'])
+
+    def test_a_silent_library_keeps_the_last_reading(self):
+        first = [o['ref'] for o in p.install_options(self.cand)['options']]
+        self.listed.return_value = None
+        self.assertEqual(first, [o['ref'] for o in p.install_options(self.cand)['options']])
+
+    def test_the_tag_says_the_size_the_precision_or_another_model(self):
+        for tag, size, words in (('95b-a7b-gguf-bf16', '95b', []), ('e4b-it-qat', 'e4b', []),
+                                 ('35b-a3b-dflash2-nvfp4', '35b', ['dflash2']), ('latest', '', []),
+                                 ('8x7b-instruct-v0.1-q4_0', '8x7b', ['v0.1']),
+                                 ('7b-base-q4_0', '7b', ['base'])):
+            with self.subTest(tag=tag):
+                self.assertEqual((size, words), (p._tag_size(tag), p._tag_words(tag)))
+
+
 class InstallWithoutVariantTest(TestCase):
 
     def test_several_files_are_refused_with_the_way_to_choose(self):

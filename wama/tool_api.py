@@ -2648,6 +2648,9 @@ def get_install_options(user, model_key: str) -> dict:
     `kind: 'family'` options are OTHER models the author links to this one (its card, its
     collections): never recommended by size — the card says which is better; `family` counts
     them (`members`, `installed`, `offered`, `fitting`; `read: false` = the Hub did not answer).
+    `kind: 'library_tag'` options are the QUANTISATIONS the Ollama library publishes of an Ollama
+    proposal (`quantization`: Q4_K_M, BF16…): pass its `ref` as variant_ref, no variant_file.
+    `refusal`: nothing in this repository can be installed, and why.
 
     Then call install_model(model_key, variant_ref=<ref>, variant_file=<file>) with the chosen
     option (or no variant for full weights). The first call reads the Hub (a few requests), the
@@ -2655,13 +2658,13 @@ def get_install_options(user, model_key: str) -> dict:
 
     Returns:
         {"choice": bool, "recommended": int | null,
-         "options": [{"kind","ref","file","disk_gb","driver","label","runnable","reason",
-                      "vram_estimated_gb","fits"}],
+         "options": [{"kind","ref","file","disk_gb","driver","label","quantization","runnable",
+                      "reason","vram_estimated_gb","fits"}],
          "disk": {"free_gb", "drive", "margin_gb"},
          "pulls": {"ref", "disk_gb", "reclaim_gb", "left_gb", "passes", "refusal"}} — `disk` = free
         space NOW on the models volume: compare it to `disk_gb` and to any budget the user gave.
-        `pulls` (when there is no option to choose — an Ollama proposal, or full weights only): what
-        the installation WILL download, by the very path of the install and its disk guard;
+        `pulls` (an Ollama proposal, or no option to choose): what the installation WILL download
+        when no variant is named, by the very path of the install and its disk guard;
         `reclaim_gb` = what the model it replaces frees, `left_gb` = free space after it, `passes` =
         the guard's verdict (`refusal`: its words). Never estimate a size yourself: absent `pulls`,
         the size is unknown.
@@ -2685,11 +2688,14 @@ def get_install_options(user, model_key: str) -> dict:
     found = {'choice': res.get('choice', False), 'recommended': res.get('recommended'),
              'family': res.get('family'),
              'options': [{k: o.get(k) for k in ('kind', 'ref', 'file', 'disk_gb', 'driver', 'label',
-                                                'runnable', 'reason', 'vram_estimated_gb', 'fits')}
+                                                'quantization', 'runnable', 'reason',
+                                                'vram_estimated_gb', 'fits')}
                          for o in (res.get('options') or [])],
+             **({'refusal': res['refusal']} if res.get('refusal') else {}),
              **_models_disk()}
-    if not found['options']:
-        # Sans option, ce que l'installation tirera : le poids et le verdict de LA garde d'espace,
+    if not res.get('refusal') and (cand.source == 'ollama' or not found['options']):
+        # Sans variante nommée (une proposition Ollama a un défaut : la sienne), ce que
+        # l'installation tirera : le poids et le verdict de LA garde d'espace,
         # par le chemin même de `request_install` (`install_weight_gb`, remplacement compris —
         # `replaced_model`). Le 2026-12-05 (qwen4, Ollama), la réponse ne portait que l'espace
         # libre — l'assistant a INVENTÉ « ~20 Go » pour 34,4 Go que la garde aurait refusés.
@@ -2745,8 +2751,8 @@ def install_model(user, model_key: str, force: bool = False,
         model_key: candidate key ('proposed:hf:org/name') or catalogue key — both are shown
             by list_ai_models (use include_proposed=True for candidates).
         force: install despite the disk-space refusal (last resort, says so to the user).
-        variant_ref: install a QUANTISED variant repository instead of full weights — read the
-            choices with get_install_options.
+        variant_ref: install a QUANTISED variant instead of the default — a repository, or for an
+            Ollama proposal another tag ('name:tag'). Read the choices with get_install_options.
         variant_file: single weight file inside `variant_ref` (GGUF repositories hold
             several quantisation levels — installing the repository would pull them all).
 

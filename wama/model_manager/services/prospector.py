@@ -1138,6 +1138,10 @@ def install_options(cand, with_family: bool = True) -> dict:
     plate, prête pour l'UI.
     """
     prospect = dict((cand.extra_info or {}).get('prospect') or {})
+    if cand.source == 'ollama':
+        options = _judged(_library_options(cand), cand)
+        return {'choice': len(options) > 1, 'options': options,
+                'recommended': recommended_option(options)}
     if hub_spec(prospect).get('kind') != 'hf':
         return {'choice': False, 'options': [], 'recommended': None}
 
@@ -1243,7 +1247,7 @@ def install_options(cand, with_family: bool = True) -> dict:
         # Un dépôt GGUF n'a jamais de « poids pleins » ; sans projecteur exigé, aucune option.
         own_ok = prospect.get('own_projector') or not needs_projector
         options = [_gguf_option(cand.hf_repo, f, by_ollama, None)
-                   for f in sorted(own_gguf, key=lambda x: x['gb'], reverse=True)] if own_ok else []
+                   for f in _gguf_choices(own_gguf)] if own_ok else []
     else:
         options = [{
             'ref': cand.hf_repo, 'file': None,
@@ -1254,13 +1258,13 @@ def install_options(cand, with_family: bool = True) -> dict:
             'quant_method': prospect.get('own_quant_method') or '',
         }]
     for v in enrichies:
-        ggufs = [f for f in (v.get('files') or []) if _is_model_gguf(f['file'])]
+        ggufs = _gguf_choices(v.get('files'))
         if ggufs and needs_projector \
                 and not _has_projector(f['file'] for f in (v.get('files') or [])):
             continue                         # dépôt sans projecteur : un modèle aveugle
         if ggufs:
             # Une ligne PAR fichier gguf : c'est le fichier qu'on installe, pas le dépôt.
-            for f in sorted(ggufs, key=lambda x: x['gb'], reverse=True):
+            for f in ggufs:
                 options.append(_gguf_option(v['repo_id'], f, by_ollama, v.get('downloads')))
         else:
             options.append({
@@ -1291,12 +1295,36 @@ def install_options(cand, with_family: bool = True) -> dict:
         # le lancement demandera. Un Hub muet n'écrit rien (on repassera).
         from .prospect_agents import _attach_weights
         _attach_weights(cand)
+    _judged(options, cand)
+    offered = [o for o in options if o['kind'] == 'family']
+    # Savoir si l'on a vu le MEILLEUR de la famille (levier 5) : ce que l'auteur relie, ce qui en
+    # est déjà installé, ce qui est proposé et ce qui tient — `read` faux = le Hub n'a pas répondu.
+    coverage = {'read': family_read, 'members': len(family),
+                'installed': sum(1 for m in family if m['repo_id'].lower() in installed),
+                'offered': len(offered), 'fitting': sum(1 for o in offered if o['fits'])}
+    refusal = '' if options else no_option_reason(cand)
+    return {'choice': len(options) > 1, 'options': options,
+            'recommended': recommended_option(options), 'family': coverage,
+            **({'refusal': refusal} if refusal else {})}
+
+
+def no_option_reason(cand) -> str:
+    """Pourquoi un dépôt GGUF n'offre RIEN à installer. Dit avec les options (2026-12-24) : la page
+    ouvrait « Installer ce modèle ? » et le refus n'arrivait qu'après le clic."""
+    return (f"« {cand.name} » n'a aucun fichier exécutable par Ollama : son dépôt ne porte pas le "
+            "projecteur de vision (mmproj) qu'exige sa tâche — installer une autre proposition.")
+
+
+def _judged(options, cand) -> list:
+    """Chaque option dit si elle est celle qu'on a DEMANDÉE (`own`), si elle TOURNE ici et si elle
+    TIENT sur la carte — un jugement, quelle que soit la source (Hub, bibliothèque Ollama)."""
     from wama.common.services.resource_governor import fits_alone
     card_gb = _gpu_total_gb()
+    asked = str((cand.name if cand.source == 'ollama' else cand.hf_repo) or '').lower()
     for o in options:
         # Le dépôt du candidat LUI-MÊME (ses poids pleins, ses fichiers GGUF) : celui qu'on a
         # demandé, que `recommended_option` préfère à poids égal à une copie d'un tiers.
-        o['own'] = str(o.get('ref') or '').lower() == str(cand.hf_repo or '').lower()
+        o['own'] = str(o.get('ref') or '').lower() == asked
         o['reason'] = _runtime_gap(o, cand)
         o['runnable'] = not o['reason']
         o['vram_estimated_gb'] = _option_vram_gb(o, cand)
@@ -1314,14 +1342,119 @@ def install_options(cand, with_family: bool = True) -> dict:
         elif o['fits'] is False and not o['vram_note']:
             o['vram_note'] = (f"VRAM estimée {o['vram_estimated_gb']:.1f} Go : ne tient pas sur la "
                               f"carte ({card_gb:.0f} Go) sans quantisation ni déchargement")
-    offered = [o for o in options if o['kind'] == 'family']
-    # Savoir si l'on a vu le MEILLEUR de la famille (levier 5) : ce que l'auteur relie, ce qui en
-    # est déjà installé, ce qui est proposé et ce qui tient — `read` faux = le Hub n'a pas répondu.
-    coverage = {'read': family_read, 'members': len(family),
-                'installed': sum(1 for m in family if m['repo_id'].lower() in installed),
-                'offered': len(offered), 'fitting': sum(1 for o in offered if o['fits'])}
-    return {'choice': len(options) > 1, 'options': options,
-            'recommended': recommended_option(options), 'family': coverage}
+    return options
+
+
+#: Premier mot d'une étiquette Ollama qui dit la TAILLE du modèle : `95b`, `e4b`, `270m`, `8x7b`.
+_TAG_SIZE = re.compile(r'(?:e?\d+(?:\.\d+)?[bm]|\d+x\d+(?:\.\d+)?b)', re.I)
+#: Mots d'étiquette qui disent la PRÉCISION ou l'emballage, jamais un autre modèle.
+_TAG_PRECISION = re.compile(rf'(?:{PRECISION_LABEL}|(?:nv|mx)?fp\d+|int\d+|gguf|mlx|qat)', re.I)
+
+
+def _tag_size(tag: str) -> str:
+    first = (tag or '').split('-')[0]
+    return first.lower() if _TAG_SIZE.fullmatch(first) else ''
+
+
+def _tag_words(tag: str) -> list:
+    """Ce qu'une étiquette dit AU-DELÀ de la taille et de la précision : `31b-it-q8_0` → [],
+    `31b-coding-mtp-bf16` → ['coding', 'mtp'] — un autre modèle, pas une quantification."""
+    from .benchmark_sync import CONDITIONING_WORDS
+    silent = (CONDITIONING_WORDS - {'base'}) | {'latest'}
+    return [w for w in (tag or '').lower().split('-')
+            if w and w not in silent and not _TAG_SIZE.fullmatch(w)
+            and not re.fullmatch(r'a\d+(?:\.\d+)?b', w) and not _TAG_PRECISION.fullmatch(w)]
+
+
+def _library_tags(name: str, tag: str) -> list | None:
+    """Les étiquettes que la bibliothèque Ollama publie pour le MÊME modèle que `name:tag`, une par
+    CONTENU : `[{tag, aliases, digest, gb, format, quantization, parameters}]`, la plus lourde d'abord.
+    None quand la bibliothèque ne répond pas.
+
+    Le même modèle = la même TAILLE : `gemma4:12b` n'est pas une quantification de `gemma4:e4b`.
+    `latest` ne dit pas la sienne : c'est celle de l'étiquette de taille au même contenu (digest).
+    Plusieurs étiquettes nomment souvent un même contenu (`latest` = `95b-a7b` = `95b-a7b-q4_K_M`) :
+    une option, sous l'étiquette demandée si elle en est, sinon la plus explicite."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import ollama_registry as reg
+    listed = reg.every_tag(name)
+    if listed is None:
+        return None
+    # Une étiquette servie par le nuage d'Ollama n'a pas de poids : rien à télécharger.
+    listed = [t for t in dict.fromkeys([tag, *listed]) if 'cloud' not in t.lower().split('-')]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        def read(tags):
+            return {f['tag']: f for f in pool.map(lambda t: reg.tag_facts(name, t), tags) if f}
+        size = _tag_size(tag)
+        facts = read([tag])
+        if not size and any(_tag_size(t) for t in listed):
+            plain = read([t for t in listed if _tag_size(t) and not _tag_words(t)
+                          and not any(_TAG_PRECISION.fullmatch(w) for w in t.split('-'))])
+            facts.update(plain)
+            asked = (facts.get(tag) or {}).get('digest')
+            size = next((_tag_size(t) for t, f in plain.items() if f['digest'] == asked), None)
+        # `size` None : la taille de l'étiquette demandée est inconnue — elle seule est offerte.
+        same = [tag] if size is None else [t for t in listed if t == tag or _tag_size(t) == size]
+        facts.update(read([t for t in same if t not in facts]))
+    groups: dict = {}
+    for t in same:
+        if t in facts:
+            groups.setdefault(facts[t]['digest'], []).append(t)
+    out = []
+    for names in groups.values():
+        shown = tag if tag in names else max(names, key=len)
+        out.append({**facts[shown], 'aliases': [t for t in names if t != shown]})
+    return sorted(out, key=lambda f: f['gb'], reverse=True)
+
+
+def _library_options(cand) -> list:
+    """Les QUANTIFICATIONS qu'Ollama publie d'une proposition de sa bibliothèque (demande de Fabien,
+    2026-12-24 : « je n'ai pas le choix de la quantification » — le manque relevé le 2026-12-05).
+
+    Relues à chaque ouverture (une étiquette se republie ; le registre garde sa réponse dix
+    minutes) et rangées sur la proposition (`library_tags`) : c'est là que `spec_for_choice` vérifie
+    le choix. Bibliothèque muette : le dernier relevé, sinon aucune option — l'installation tire
+    alors l'étiquette proposée, comme avant."""
+    name, _, tag = (cand.name or '').partition(':')
+    if not name or '/' in name:
+        return []                           # `hf.co/…`, un espace d'utilisateur : hors bibliothèque
+    info = dict(cand.extra_info or {})
+    prospect = dict(info.get('prospect') or {})
+    tags = _library_tags(name, tag or 'latest')
+    if not tags:
+        tags = prospect.get('library_tags') or []
+    elif tags != prospect.get('library_tags'):
+        prospect['library_tags'] = tags
+        cand.extra_info = {**info, 'prospect': prospect}
+        cand.save(update_fields=['extra_info'])
+    options = []
+    for f in tags:
+        same = f" (= {', '.join(f['aliases'])})" if f.get('aliases') else ''
+        options.append({
+            'ref': f"{name}:{f['tag']}", 'file': None,
+            'label': ' — '.join(x for x in (f"{name}:{f['tag']}{same}", f.get('quantization')) if x),
+            'aliases': [f'{name}:{t}' for t in f.get('aliases') or []],
+            'disk_gb': f['gb'], 'vram_note': '', 'downloads': None,
+            # Une étiquette qui porte un autre mot (`-coding-mtp-`) est un AUTRE modèle : montrée,
+            # jamais recommandée au poids — la règle de la famille d'un auteur du Hub.
+            'kind': 'family' if _tag_words(f['tag']) else 'library_tag',
+            'driver': 'ollama', 'format': f.get('format') or '',
+            'quantization': f.get('quantization') or '',
+        })
+    return options
+
+
+def _library_spec(cand, variant_ref: str) -> dict | None:
+    """Le descripteur de l'étiquette CHOISIE d'une proposition Ollama, None si elle ne lui a pas été
+    offerte (`library_tags`, alias compris). La sienne se demande toujours."""
+    name = (cand.name or '').partition(':')[0]
+    offered = {f"{name}:{t}" for f in ((cand.extra_info or {}).get('prospect') or {}).get('library_tags') or []
+               for t in (f['tag'], *(f.get('aliases') or []))}
+    if variant_ref != cand.name and variant_ref not in offered:
+        return None
+    return {'kind': 'ollama', 'ref': variant_ref, 'task': _candidate_task(cand),
+            'note': f"étiquette Ollama choisie par l'utilisateur : {variant_ref}"}
 
 
 def _option_vram_gb(option, cand=None) -> float:
@@ -1434,8 +1567,18 @@ def _runtime_gap(option, cand) -> str:
         se charge par rien ici ;
       • une quantification dont la librairie n'est pas installée (FP8 `compressed-tensors`…) :
         elle s'installe d'abord par la route des librairies, puis l'option tourne.
-    Un GGUF exécuté par Ollama tourne : Ollama le lit."""
+    Un GGUF exécuté par Ollama tourne : Ollama le lit — sauf deux faits (2026-12-24) :
+      • un GGUF DÉCOUPÉ du Hub : son registre refuse de le servir à Ollama (400, « Ollama does not
+        yet support pulling sharded GGUF via the registry ») ;
+      • une étiquette de la bibliothèque publiée en `safetensors` (`-mlx`, `-nvfp4`) : c'est le moteur
+        MLX d'Ollama qui la lit, et l'Ollama de l'hôte n'embarque que llama.cpp (GGUF)."""
     if option.get('driver') == 'ollama':
+        if option.get('sharded'):
+            return ("fichier GGUF découpé en morceaux : Ollama ne sait pas le télécharger depuis le "
+                    "Hub — choisir un dépôt qui le publie en un seul fichier")
+        if option.get('format') not in (None, '', 'gguf'):
+            return (f"poids « {option['format']} » : ils se lisent par le moteur MLX d'Ollama, que "
+                    "cette machine n'a pas (GGUF seulement)")
         return ''
     import importlib.util
 
@@ -1531,9 +1674,40 @@ def _has_projector(names) -> bool:
 def _is_model_gguf(name: str) -> bool:
     """Un fichier GGUF de MODÈLE. Le projecteur de vision (`mmproj`) n'est pas une variante :
     le proposer comme fichier à installer seul était faux (relevé le 2026-10-10 sur
-    PaddleOCR-VL-1.6 : trois `mmproj` listés comme des niveaux de quantification)."""
+    PaddleOCR-VL-1.6 : trois `mmproj` listés comme des niveaux de quantification). Une matrice
+    d'importance (`imatrix.gguf`, ce qui a SERVI à quantifier) non plus : 0,5 Go, elle « tenait sur
+    la carte » et WAMA la RECOMMANDAIT pour Mistral 5 Nano (2026-12-24)."""
     low = name.lower()
-    return low.endswith('.gguf') and 'mmproj' not in low
+    return low.endswith('.gguf') and 'mmproj' not in low and 'imatrix' not in low
+
+
+def _gguf_shard(name: str):
+    """`(base, total)` d'un MORCEAU de GGUF (`…-00001-of-00002.gguf`), None pour un fichier entier —
+    le découpage que lit l'installeur (`model_installer._SHARD_RE`)."""
+    from .model_installer import _SHARD_RE
+    m = _SHARD_RE.match(re.sub(r'(?i)\.gguf$', '', name or ''))
+    return (m.group('base'), m.group('total')) if m else None
+
+
+def _gguf_choices(files) -> list:
+    """`[{file, gb[, parts]}]` — un choix par MODÈLE GGUF d'un dépôt, le plus lourd d'abord. Les
+    morceaux d'un même fichier ne font qu'UN choix, au poids de l'ensemble, désigné par son premier
+    morceau (2026-12-24 : chacun était une option, et le second morceau d'un BF16 de 56 Go, 14 Go,
+    était recommandé)."""
+    whole, parts = [], {}
+    for f in files or []:
+        if not _is_model_gguf(f['file']):
+            continue
+        shard = _gguf_shard(f['file'])
+        if shard is None:
+            whole.append({'file': f['file'], 'gb': f['gb']})
+        else:
+            parts.setdefault(shard, []).append(f)
+    for shards in parts.values():
+        first = min(shards, key=lambda x: x['file'])
+        whole.append({'file': first['file'], 'gb': round(sum(x['gb'] or 0 for x in shards), 1),
+                      'parts': len(shards)})
+    return sorted(whole, key=lambda x: x['gb'] or 0, reverse=True)
 
 
 def _gguf_files(repo_files) -> list:
@@ -1546,7 +1720,9 @@ def _gguf_option(repo: str, f: dict, by_ollama: bool, downloads) -> dict:
     """UNE option d'installation par fichier GGUF : c'est le fichier qu'on installe, pas le dépôt."""
     return {
         'ref': repo, 'file': f['file'],
-        'label': f"{repo} — {f['file']}" + (" (par Ollama)" if by_ollama else ""),
+        'label': (f"{repo} — {f['file']}" + (f" ({f['parts']} morceaux)" if f.get('parts') else "")
+                  + (" (par Ollama)" if by_ollama else "")),
+        'sharded': bool(f.get('parts')),
         'disk_gb': f['gb'],
         'vram_note': f"VRAM ≈ {f['gb']:.1f} Go (+ marge de contexte)",
         'downloads': downloads, 'kind': 'variant_file',
@@ -1571,6 +1747,8 @@ def spec_for_choice(cand, variant_ref: str, variant_file: str | None) -> dict | 
     poids pleins qu'ils remplacent, désinstallables l'un comme l'autre.
     """
     prospect = (cand.extra_info or {}).get('prospect') or {}
+    if cand.source == 'ollama':
+        return _library_spec(cand, variant_ref) if variant_ref and not variant_file else None
     base = hub_spec(prospect)
     if base.get('kind') != 'hf' or not variant_ref:
         return None
@@ -1597,6 +1775,9 @@ def spec_for_choice(cand, variant_ref: str, variant_file: str | None) -> dict | 
         projector = _has_projector(files)
     if variant_file and variant_file not in files:
         return None
+    if variant_file and variant_file.lower().endswith('.gguf') \
+            and variant_file not in {f['file'] for f in _gguf_choices({'file': n, 'gb': 0} for n in files)}:
+        return None                            # un projecteur, une matrice, un morceau isolé
     if variant_file and variant_file.lower().endswith('.gguf') and not projector \
             and _needs_projector(cand):
         return None                            # un modèle aveugle : jamais installé
@@ -1619,8 +1800,10 @@ def spec_for_choice(cand, variant_ref: str, variant_file: str | None) -> dict | 
     spec['family'] = cand.name
     if variant_file:
         # Le fichier choisi + les petits fichiers de bord (config/tokenizer) — jamais les
-        # autres niveaux de quantisation du dépôt.
-        spec['allow_patterns'] = [variant_file, '*.json', '*.txt', 'tokenizer*']
+        # autres niveaux de quantisation du dépôt. Un fichier DÉCOUPÉ se tire en entier.
+        shard = _gguf_shard(variant_file)
+        wanted = f'{shard[0]}-*-of-{shard[1]}.gguf' if shard else variant_file
+        spec['allow_patterns'] = [wanted, '*.json', '*.txt', 'tokenizer*']
     spec['note'] = (f"variante quantisée choisie par l'utilisateur : {variant_ref}"
                     + (f" / {variant_file}" if variant_file else ""))
     return spec

@@ -6517,8 +6517,9 @@ marge. Il rend désormais `pulls` quand il n'y a rien à choisir — ce que l'in
 poids, l'espace restant et le verdict de la garde, par le chemin même de `request_install`
 (`install_weight_gb`, `replaced_model`, `disk_space_guard` — l'espace d'un modèle remplacé compte ;
 corrigé le 2026-12-06 à la revérification : la première version relisait le descripteur et rejouait
-la marge à côté de la garde) (`tests_install_recommendation`, contre-épreuve faite). ⏳ Restent, à décider : les étiquettes
-Ollama en options d'installation (avec poids et « tourne ici ») ; les dépôts GGUF + projecteur pour
+la marge à côté de la garde) (`tests_install_recommendation`, contre-épreuve faite). ✅ Les étiquettes
+Ollama en options d'installation (avec poids et « tourne ici ») : livré le 2026-12-24, session en fin
+de fichier. ⏳ Reste, à décider : les dépôts GGUF + projecteur pour
 un modèle qui voit hors OCR.
 
 ## Session du 2026-12-06 — un modèle que plus rien n'utilise est PROPOSÉ à la désinstallation
@@ -8269,3 +8270,32 @@ Sinon comment ? »*) : UNE définition de « même modèle ». Aujourd'hui il y 
   pas : ils relient une ligne à un banc, pas deux lignes entre elles. Mesure avant/après : les
   tirages (`draw_snapshot`) et les appariements de bancs.
 
+## Session du 2026-12-24 — la QUANTIFICATION se choisit aussi pour une proposition Ollama
+
+Demande de Fabien, devant Mistral 5 Nano : *« quand je veux installer un modèle via ollama, je n'ai pas
+le choix de la quantification »*. Mesuré sur ses six propositions, avant d'écrire :
+- **bibliothèque Ollama** : `install_options` ne lisait que le Hub — zéro option. Le registre publie
+  pourtant tout avant téléchargement : le poids (manifeste) et, dans la couche de configuration, le
+  format (`gguf` / `safetensors`) et la quantification ;
+- **dépôts GGUF du Hub** : WAMA RECOMMANDAIT `imatrix.gguf` (0,5 Go, la matrice qui a servi à
+  quantifier) dans l'un, et le SECOND MORCEAU d'un BF16 découpé (14,3 Go sur 55,8) dans un autre ; un
+  dépôt sans projecteur ne le disait qu'après le clic.
+
+**Livré** :
+- `ollama_registry.every_tag` (page `/tags`, complète : 51 étiquettes de `gemma4` contre 13 par
+  `tags()`, qui reste à `tag_equivalent`) et `tag_facts` ; `prospector._library_options` : les
+  étiquettes du MÊME modèle (même taille ; `latest` tient la sienne de l'étiquette de même contenu), une
+  option par contenu, la quantification, le poids, le verdict. Un autre mot dans l'étiquette
+  (`-coding-mtp-`) = un autre modèle : montré « famille », jamais recommandé. Le choix se range en
+  `prospect.library_tags` et passe par `spec_for_choice`, `request_install` et la garde de disque, comme
+  une variante du Hub. Sans choix : l'étiquette proposée, comme avant ;
+- **grisé avec sa raison** : une étiquette `safetensors` (`-mlx`, `-nvfp4`), que lit le moteur MLX
+  d'Ollama, absent de l'installation de l'hôte (relevé de son dossier `lib/ollama` : llama.cpp
+  seul) ; un GGUF DÉCOUPÉ, que le registre du Hub refuse de servir à Ollama (HTTP 400, « does not
+  yet support pulling sharded GGUF ») — ses morceaux font UNE option, au poids de l'ensemble ;
+- un dépôt sans rien d'installable le dit à l'ouverture (`refusal`), à la page et à l'assistant.
+
+Relevé après : Mistral 5 Nano propose Q4_K_M (49,4 Go), BF16 (55,8 Go) et deux étiquettes MLX
+grisées. **Aucune ne tient sur les 24 Go de la carte** : Ollama en laisserait la moitié en mémoire
+centrale. Gardes : `tests_ollama_hub_gguf` (`WhatIsNotAModelFileTest`, `OllamaLibraryQuantisationTest`),
+geste navigateur `model_manager.install_choice.ui`.

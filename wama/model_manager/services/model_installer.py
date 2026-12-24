@@ -2042,12 +2042,18 @@ def _choice_gap(cand, variant_ref: str, variant_file: str) -> str:
     sinon (`prospector._runtime_gap`, lu sur l'option que la page et l'assistant ont vue). Sans
     variante, le choix est celui des poids pleins. Un choix absent des options ne se juge pas ici :
     `spec_for_choice` le refuse (`unknown_variant`)."""
-    from .prospector import install_options
-    if ((cand.extra_info or {}).get('prospect') or {}).get('spec', {}).get('kind') != 'hf':
+    from .prospector import hub_spec, install_options
+    if cand.source == 'ollama':
+        if not variant_ref:
+            return ''               # l'étiquette proposée : tirable, vérifié à la proposition
+    # `hub_spec`, pas `spec` (2026-12-24) : après un premier choix par Ollama, `spec` dit « ollama »
+    # et la demande suivante n'était plus jugée.
+    elif hub_spec((cand.extra_info or {}).get('prospect') or {}).get('kind') != 'hf':
         return ''
     ref, file = variant_ref or cand.hf_repo, variant_file or None
     for option in install_options(cand, with_family=False).get('options') or []:
-        if option.get('ref') == ref and (option.get('file') or None) == file:
+        if ref in (option.get('ref'), *(option.get('aliases') or ())) \
+                and (option.get('file') or None) == file:
             return option.get('reason') or ''
     return ''
 
@@ -2084,6 +2090,11 @@ def _choice_weight_gb(cand, variant_ref: str, variant_file: str):
     """Le poids en Go d'un choix de variante du candidat (None = inconnu) — celui que la garde
     d'espace compte (`_persist_variant_choice`) et que la mesure attend (`install_weight_gb`)."""
     prospect = (cand.extra_info or {}).get('prospect') or {}
+    if cand.source == 'ollama':
+        tag = variant_ref.partition(':')[2] or 'latest'
+        return next((f['gb'] for f in prospect.get('library_tags') or []
+                     if tag in (f['tag'], *(f.get('aliases') or []))), None) \
+            or weight_for_spec({'kind': 'ollama', 'ref': variant_ref})
     # Un membre de la FAMILLE de l'auteur (`prospector.family_members`) se pèse comme une variante.
     variantes = {v['repo_id']: v for v in (prospect.get('family') or [])
                  + (prospect.get('quant_variants') or [])}
@@ -2091,7 +2102,10 @@ def _choice_weight_gb(cand, variant_ref: str, variant_file: str):
         # Un fichier du dépôt du candidat lui-même (dépôt GGUF) ou d'une variante.
         chosen_files = (prospect.get('own_gguf') if variant_ref == cand.hf_repo
                         else variantes.get(variant_ref, {}).get('files'))
+        from .prospector import _gguf_choices
         tailles = {f['file']: f['gb'] for f in (chosen_files or [])}
+        # Un GGUF découpé pèse l'ensemble de ses morceaux, pas le premier.
+        tailles.update({f['file']: f['gb'] for f in _gguf_choices(chosen_files)})
         return tailles.get(variant_file) or None
     if variant_ref != cand.hf_repo:
         return (variantes.get(variant_ref) or {}).get('disk_gb') or None
@@ -2139,7 +2153,7 @@ def install_weight_gb(row):
     son relevé, sinon le descripteur dérivé de sa déclaration."""
     if row.is_proposed:
         prospect = (row.extra_info or {}).get('prospect') or {}
-        chosen = prospect.get('chosen_variant') if row.source != 'ollama' else None
+        chosen = prospect.get('chosen_variant')
         gb = (_choice_weight_gb(row, chosen.get('ref') or '', chosen.get('file') or '')
               if chosen and chosen.get('ref') else row.disk_gb)
         return gb or weight_for_spec(prospect.get('spec') or {'kind': 'ollama', 'ref': row.name})
@@ -2214,15 +2228,13 @@ def request_install(model_key: str, *, force: bool = False, variant_ref: str = '
             # Un candidat SANS choix par défaut (dépôt GGUF servi par Ollama, 2026-10-11) : une
             # seule option la prend d'office, plusieurs se choisissent — installer « tel quel »
             # tirait le dépôt entier par le Hub, vers un dossier que rien ne lit.
-            from .prospector import install_options, needs_variant_choice
+            from .prospector import install_options, needs_variant_choice, no_option_reason
             if needs_variant_choice(cand):
                 offered = install_options(cand, with_family=False)
                 options = offered['options']
                 if not options:
                     return {'ok': False, 'reason': 'not_installable',
-                            'error': f"« {cand.name} » n'a aucun fichier exécutable par Ollama : "
-                                     "son dépôt ne porte pas le projecteur de vision (mmproj) "
-                                     "qu'exige sa tâche — installer une autre proposition."}
+                            'error': no_option_reason(cand)}
                 if len(options) > 1:
                     best = (options[offered['recommended']]
                             if offered.get('recommended') is not None else None)
@@ -2235,7 +2247,7 @@ def request_install(model_key: str, *, force: bool = False, variant_ref: str = '
                                      "lire les options (get_install_options) et passer "
                                      "variant_ref (+ variant_file pour un fichier)." + advice}
                 variant_ref, variant_file = options[0]['ref'], options[0]['file']
-        gap = _choice_gap(cand, variant_ref, variant_file) if cand.source != 'ollama' else ''
+        gap = _choice_gap(cand, variant_ref, variant_file)
         if gap:
             # Des poids que rien ne lirait ici ne s'installent pas (2026-10-29) : la page grise
             # l'option, ce refus tient la même règle pour l'assistant et toute autre entrée.
@@ -2243,7 +2255,7 @@ def request_install(model_key: str, *, force: bool = False, variant_ref: str = '
                     'error': f"« {cand.name} » : ce choix ne tournerait pas sur cette machine — "
                              f"{gap}. Lire les options (get_install_options) : `recommended` "
                              "désigne celle que WAMA recommande."}
-        if variant_ref and cand.source != 'ollama':
+        if variant_ref:
             choisi = _persist_variant_choice(cand, variant_ref, variant_file)
             if choisi is False:
                 return {'ok': False, 'reason': 'unknown_variant',

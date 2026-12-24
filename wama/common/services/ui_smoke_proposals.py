@@ -115,9 +115,128 @@ def check_proposals_accepts():
     return (not faults), ' · '.join(faults or steps)
 
 
+#: Ce que le serveur rend pour une proposition de la bibliothèque Ollama (`prospector._library_options`,
+#: relevé du 2026-12-24 sur `mistral-5-nano`), une étiquette porteuse de balises en plus.
+INSTALL_OPTIONS = {
+    'success': True, 'choice': True, 'recommended': 1, 'after_install': [], 'can_follow': False,
+    'options': [
+        {'kind': 'library_tag', 'ref': 'probe:95b-bf16', 'file': None, 'label': 'probe:95b-bf16 — <b>BF16</b>',
+         'quantization': 'BF16', 'disk_gb': 55.78, 'downloads': None, 'runnable': True, 'reason': ''},
+        {'kind': 'library_tag', 'ref': 'probe:latest', 'file': None, 'label': 'probe:latest (= 95b) — Q4_K_M',
+         'quantization': 'Q4_K_M', 'disk_gb': 49.38, 'downloads': None, 'runnable': True, 'reason': ''},
+        {'kind': 'library_tag', 'ref': 'probe:95b-nvfp4', 'file': None, 'label': 'probe:95b-nvfp4',
+         'quantization': '', 'disk_gb': 50.11, 'downloads': None, 'runnable': False,
+         'reason': "poids « safetensors » : moteur MLX absent"}]}
+#: La card que le scénario sert : le geste ne dépend pas de ce que le catalogue propose ce soir-là.
+PROPOSED_CARD = {'id': 'proposed:ollama:probe:latest', 'model_key': 'proposed:ollama:probe:latest',
+                 'name': 'probe:latest', 'type': 'llm', 'source': 'ollama', 'description': 'sonde',
+                 'format': 'gguf', 'is_proposed': True, 'proposal_kind': 'new', 'extra_info': {}}
+REFUSAL = "« probe » n'a aucun fichier exécutable par Ollama"
+
+JS_CHOICES = """() => [...document.querySelectorAll('#mmVariantModal label')].map(l => ({
+    text: l.innerText, markup: l.querySelectorAll('b').length,
+    checked: !!(l.querySelector('input:checked')), disabled: !!(l.querySelector('input:disabled'))}))"""
+
+
+def check_install_choice():
+    """(ok, détail) — « Installer » sur une proposition Ollama : ses quantifications se choisissent, et
+    c'est celle qu'on a choisie qui part ; un dépôt sans rien d'installable le dit d'emblée."""
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+
+    url = f"{BASE_URL.rstrip('/')}{reverse('model_manager:index')}"
+    options_path = reverse('model_manager:api_prospect_install_options')
+    install_path = reverse('model_manager:api_prospect_install')
+    models_path = reverse('model_manager:api_models_db')
+    sessions_before = _session_keys()
+    granted = _admin_session()
+    if granted is None:
+        raise SkipScenario("compte de test absent")
+    user, previous_tier, session = granted
+    faults, steps, js_errors, posted, said = [], [], [], [], []
+    answer = dict(INSTALL_OPTIONS)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                page.on('dialog', lambda d: (said.append(d.message), d.dismiss()))
+                # Rien ne s'installe : la demande est interceptée, et l'échec simulé referme le geste.
+                page.route(lambda u: u.split('?')[0].endswith(install_path), lambda route: (
+                    posted.append(json.loads(route.request.post_data or '{}')),
+                    route.fulfill(status=200, content_type='application/json',
+                                  body=json.dumps({'success': False, 'error': 'sonde'}))))
+                page.route(lambda u: options_path in u, lambda route: route.fulfill(
+                    status=200, content_type='application/json', body=json.dumps(answer)))
+                page.route(lambda u: u.split('?')[0].endswith(models_path), lambda route: route.fulfill(
+                    status=200, content_type='application/json',
+                    body=json.dumps({'success': True, 'models': [PROPOSED_CARD]})))
+                resp = page.goto(url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, resp, url)
+                if wrong:
+                    return wrong
+                button = '.btn-prospect-install'
+                page.wait_for_selector(button, state='attached', timeout=30000)
+
+                page.eval_on_selector(button, 'b => b.click()')
+                page.wait_for_selector('#mmVariantModal.show', timeout=15000)
+                rows = page.evaluate(JS_CHOICES)
+                if len(rows) != 3 or [r['checked'] for r in rows] != [False, True, False]:
+                    faults.append(f"choix affichés : {rows}")
+                elif rows[0]['markup'] or 'BF16' not in rows[0]['text']:
+                    faults.append("une étiquette a été rendue en HTML, ou sa quantification manque")
+                elif not rows[2]['disabled'] or 'MLX' not in rows[2]['text']:
+                    faults.append("ce que cette machine ne lit pas n'est pas grisé avec sa raison")
+                else:
+                    steps.append('3 quantifications, la recommandée cochée, l\'illisible grisée')
+                page.wait_for_timeout(500)          # fin de la transition d'ouverture de Bootstrap
+                page.locator('#mmVariantModal input[value="0"]').check()
+                page.locator('#mmVariantGo').click()
+                page.wait_for_selector('#mmVariantModal', state='detached', timeout=15000)
+                page.wait_for_timeout(500)
+                if [d.get('variant_ref') for d in posted] != ['probe:95b-bf16']:
+                    faults.append(f"demande envoyée : {posted}")
+                else:
+                    steps.append('la quantification choisie est celle demandée')
+
+                answer.clear()
+                answer.update(success=True, choice=False, options=[], recommended=None, refusal=REFUSAL)
+                said.clear()
+                page.eval_on_selector(button, 'b => b.click()')
+                page.wait_for_timeout(1500)
+                if said != [REFUSAL] or page.locator('#mmVariantModal').count() or len(posted) != 1:
+                    faults.append(f"dépôt sans rien d'installable : {said}, {len(posted)} demande(s)")
+                else:
+                    steps.append('rien d\'installable : dit avant tout clic')
+            finally:
+                browser.close()
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def register_proposals_scenarios():
-    """Enregistre `model_manager.proposals_accepts.ui`."""
+    """Enregistre `model_manager.proposals_accepts.ui` et `model_manager.install_choice.ui`."""
     from wama.common.services.nightly_tests import register
+    register(
+        id="model_manager.install_choice.ui", app="model_manager", stage="ui",
+        description=("« Installer » sur une proposition Ollama : ses quantifications se choisissent "
+                     "(recommandée cochée, illisible grisée avec sa raison), la choisie est celle "
+                     "demandée ; un dépôt sans rien d'installable le dit d'emblée — réponses servies par "
+                     "le scénario, rien n'est installé, zéro erreur JS"),
+        run=lambda ctx: check_install_choice(),
+        timeout_s=150, vram_gb=0.0,
+    )
     register(
         id="model_manager.proposals_accepts.ui", app="model_manager", stage="ui",
         description=("File « Propositions à valider » du registre des librairies : ce que valider fait "

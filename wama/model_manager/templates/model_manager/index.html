@@ -1469,6 +1469,8 @@ document.addEventListener('DOMContentLoaded', function() {
             opts = await r.json();
         } catch (err) { /* réseau HF indisponible : installation simple ci-dessous */ }
         hideLoading();
+        // Rien d'installable dans ce dépôt : dit ICI, pas après le clic « Installer ».
+        if (opts && opts.success && opts.refusal) { alert(opts.refusal); return; }
         const single = opts && opts.success && (opts.options || []).length === 1 ? opts.options[0] : null;
         if (single && single.runnable === false) {
             alert('Ce modèle ne tournerait pas sur cette machine : ' + single.reason);
@@ -1509,18 +1511,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 <input class="form-check-input mt-1" type="radio" name="mmVariantChoice" value="${i}"
                        ${i === preselect ? 'checked' : ''} ${o.runnable === false ? 'disabled' : ''}>
                 <span class="flex-grow-1">
-                    <span class="d-block">${o.label}</span>
+                    <span class="d-block">${WamaApp.escapeHtml(o.label)}</span>
                     <span class="small text-muted">
                         ${o.disk_gb != null ? `${Number(o.disk_gb).toFixed(1)} Go disque` : 'taille inconnue'}
                         ${o.vram_estimated_gb ? ` · VRAM estimée ${Number(o.vram_estimated_gb).toFixed(1)} Go` : ''}
                         ${o.vram_note ? ' · ' + o.vram_note : ''}
                         ${o.downloads != null ? ` · ${o.downloads.toLocaleString()} téléchargements` : ''}
                     </span>
-                    ${o.runnable === false ? `<span class="d-block small text-warning-emphasis">${o.reason}</span>` : ''}
+                    ${o.runnable === false ? `<span class="d-block small text-warning-emphasis">${WamaApp.escapeHtml(o.reason)}</span>` : ''}
                 </span>
                 ${i === recommended ? '<span class="badge bg-primary">recommandé</span>' : ''}
                 ${o.kind === 'full' ? '<span class="badge bg-secondary">canonique</span>'
                   : o.kind === 'family' ? '<span class="badge bg-info text-dark">famille</span>'
+                  : o.kind === 'library_tag'
+                      ? `<span class="badge bg-success">${WamaApp.escapeHtml(o.quantization || 'Ollama')}</span>`
                                         : '<span class="badge bg-success">quantisé</span>'}
             </label>`).join('');
         const el = document.createElement('div');
@@ -1554,7 +1558,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>
                 <div class="modal-footer">
                   <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
-                  <button type="button" class="btn btn-primary" id="mmVariantGo">
+                  <button type="button" class="btn btn-primary" id="mmVariantGo"
+                          ${options.length && options.every(o => o.runnable === false) ? 'disabled' : ''}>
                     <i class="fas fa-download me-1"></i>${options.length ? 'Installer la sélection' : 'Installer'}</button>
                 </div>
               </div>

@@ -404,6 +404,7 @@ class TheInstallRouteHoldsTheSameRuleTest(TestCase):
         # (size, space the replaced model frees, guard verdict) — the guard's own path, replacement included.
         for size, reclaim, passes in ((34.44, 0.0, False), (20.0, 0.0, True), (34.44, 22.2, True)):
             with patch.object(ollama_registry, 'size_gb', return_value=size) as asked, \
+                    patch.object(ollama_registry, 'every_tag', return_value=None), \
                     patch.object(mi, 'replaced_model', return_value=('qwen3.6:35b' if reclaim else None, reclaim)), \
                     patch('wama.common.services.system_monitor.SystemMonitor.get_disk_info', return_value=disk):
                 pulls = tool_api.get_install_options(user, cand.model_key)['pulls']
@@ -411,7 +412,8 @@ class TheInstallRouteHoldsTheSameRuleTest(TestCase):
             self.assertEqual(('qwen4:latest', round(size, 1), round(43.3 + reclaim - size, 1), passes),
                              (pulls['ref'], pulls['disk_gb'], pulls['left_gb'], pulls['passes']))
             self.assertEqual(not passes, 'refusal' in pulls, 'a refusal is said in the words of the guard')
-        with patch.object(ollama_registry, 'size_gb', return_value=None):
+        with patch.object(ollama_registry, 'size_gb', return_value=None), \
+                patch.object(ollama_registry, 'every_tag', return_value=None):
             self.assertNotIn('pulls', tool_api.get_install_options(user, cand.model_key), 'unknown is not guessed')
 
 

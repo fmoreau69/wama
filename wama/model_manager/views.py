@@ -1936,7 +1936,8 @@ def api_prospect_install(request):
 def api_prospect_install_options(request):
     """Options d'installation d'un candidat HF (poids pleins + variantes quantisées, tailles
     disque/VRAM) — à montrer AVANT d'installer. `?model_id=<model_key>`. Relevés réseau payés
-    une fois (persistés au candidat). Candidat Ollama → {'choice': false} (pas de variantes).
+    une fois (persistés au candidat). Candidat de la bibliothèque Ollama : les quantifications
+    qu'elle publie du même modèle (2026-12-24). `refusal` : rien d'installable, et pourquoi.
     Une ligne du CATALOGUE non téléchargée aussi (2026-12-04) : ses poids sont déclarés, sans choix ;
     ce que la route demandera ensuite se MESURE (souvent rien : son moteur est déjà là)."""
     from .models import AIModel
