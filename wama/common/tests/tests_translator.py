@@ -310,7 +310,7 @@ class DefaultTranslatorTest(SimpleTestCase):
     31B on ILaaS, for a KNOWN account. 2026-12-20 (decision of Fabien, once the translation notes
     existed — chrF on FLORES+, `WAMA_QUALITE §10.13`): the default is the COMMON draw of the
     `translation` task for that account (`llm_utils.drawn_llm(task=…)`, the remotes its profile
-    opens). Unchanged: translategemma local without an account or an empty draw, and the local one
+    opens). Unchanged: translategemma local for a visitor or an empty draw, and the local one
     takes over when the drawn model is refused or silent. 2026-12-22 (Fabien : « il n'y a pas à
     avoir de refus ») : a translator that does not answer hands over to the common draw replayed
     without it, designated or not, until one answers."""
@@ -318,13 +318,18 @@ class DefaultTranslatorTest(SimpleTestCase):
     def _service(self, **kw):
         return translator.TranslatorService(use_cache=False, **kw)
 
-    def test_a_known_account_gets_the_task_draw_and_an_unknown_one_the_local(self):
+    def test_an_account_and_the_system_get_the_task_draw_and_a_visitor_the_local(self):
         with mock.patch.object(llm_utils, 'drawn_llm', return_value='ilaas:gemma-4-31b') as draw:
             self.assertEqual('ilaas:gemma-4-31b', self._service(user=_User()).model)
-            # Without an account the instance key would leave unguarded: the local translator.
-            self.assertEqual(translator.LOCAL_MODEL, self._service().model)
-            self.assertEqual(translator.LOCAL_MODEL, translator.TranslatorService(user=None).model)
-        draw.assert_called_once()
+            # 2026-12-24 (Fabien : « ILaaS pour une utilisation par le système ») : no account is
+            # the SYSTEM, which draws with the shared instance keys ; a visitor never does.
+            self.assertEqual('ilaas:gemma-4-31b', self._service().model)
+            self.assertIsNone(draw.call_args.args[0])
+
+            class _Visitor:
+                is_authenticated = False
+            self.assertEqual(translator.LOCAL_MODEL, self._service(user=_Visitor()).model)
+        self.assertEqual(2, draw.call_count)
         self.assertEqual(translator.TRANSLATION_TASK, draw.call_args.kwargs['task'])
         self.assertFalse(hasattr(translator, 'DEFAULT_MODEL'))       # no second, frozen way
         with mock.patch.object(llm_utils, 'drawn_llm', return_value=''):

@@ -1673,6 +1673,23 @@ lui-même. Coût : un tirage par service construit (~50 ms sans distant, ~0,7 s 
 `tests_translator.DefaultTranslatorTest`, `tests_llm_adoption` (tirage d'une tâche), contre-épreuves
 rouges. ⏳ Le multilingue au-delà de fr↔en (Fabien, même jour : « plus tard ») : des paires de plus
 dans la référence, aucun code.
+**2026-12-24 — le SYSTÈME tire avec ILaaS** (Fabien : « oui ILaaS pour une utilisation par le
+système »). « Sans compte » = un tirage où aucun utilisateur n'est passé (`user=None`) : un service
+lancé par l'ordonnanceur ou une brique commune appelée hors d'une requête, et la ligne « system »
+de la photo des tirages. Il restait LOCAL : `allowed_cloud_keys(None)` rendait l'ensemble vide,
+`drawn_llm` et le traducteur s'arrêtaient sur « pas de compte » (motif d'alors : « la clé de
+l'instance ne part jamais »). Désormais le système ouvre les modèles des clés d'instance PARTAGÉES
+(`cloud_models.system_cloud_keys` — une source `shareable`, ILaaS seule à ce jour, avec sa clé
+d'application), bornées comme un compte « cloud autorisé » au plafond par défaut (souverain) : ni
+abonnement, ni facturé à l'usage, ni gratuit servi contre la réutilisation des données ; le quota se
+compte à l'instance (`drop_unavailable(None, …)`), et l'appel prend la même clé
+(`api_keys.key_for(None, …)`). Un VISITEUR non connecté ne tire toujours rien (le traducteur reste
+local pour lui). Mesuré par A/B à levier neutralisé, même processus (1 401 tirages « system », 45
+vides et 0 erreur des deux côtés) : **31 changent** — l'assistant (général et code) passe de
+qwen3.5:4b / qwen3.8 / qwen4 locaux à `ilaas:qwen-3.8-27b` —, le traducteur reste translategemma
+mais tiré (étage changé) tant que les notes FLORES+ d'ILaaS ne sont pas rangées
+(`WAMA_QUALITE §10.13`). Gardes : `tests_api_keys.InstanceKeyTest.test_the_system_draws_with_the_shared_instance_keys_only`
+(contre-épreuve rouge), `tests_llm_adoption`, `tests_translator.DefaultTranslatorTest`.
 **2026-12-21 — le traducteur d'une GLU est un modèle d'étape** (Fabien : « il faut aligner, c'est un
 reste de portage ») : le Describer déclare un select `translation_model` (tâche `translation`),
 surveillé par `describe` — menu dans le ⚙ de l'étape, tirage du lancement pour le compte, route

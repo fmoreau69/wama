@@ -389,6 +389,23 @@ class InstanceKeyTest(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(set(), allowed_cloud_keys(self.user, automatic=False))
 
+    def test_the_system_draws_with_the_shared_instance_keys_only(self):
+        """2026-12-24 (Fabien : « oui ILaaS pour une utilisation par le système ») : no account
+        (`user=None`) is WAMA drawing for itself — it opens the models of the SHARED instance keys
+        (ILaaS, its application key), never a key kept by the instance alone, and the call uses that
+        same key. Before, `allowed_cloud_keys(None)` was empty and such draws stayed local."""
+        from wama.accounts.models import InstanceApiKey
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        InstanceApiKey.objects.create(source='ilaas', api_key='k-ilaas', shared=True,
+                                      open_models=['ilaas:mistral-small-4-119b'])
+        InstanceApiKey.objects.create(source='albert', api_key='k-albert',
+                                      open_models=['albert:gpt-oss-120b'])
+        self.assertEqual({'ilaas:mistral-small-4-119b'}, allowed_cloud_keys(None))
+        self.assertEqual({'ilaas:mistral-small-4-119b'}, allowed_cloud_keys(None, automatic=False))
+        self.assertEqual('k-ilaas', api_keys.key_for(None, 'ilaas'))
+        InstanceApiKey.objects.filter(source='ilaas').update(shared=False)
+        self.assertEqual(set(), allowed_cloud_keys(None), 'an unshared key opens nothing')
+
     def test_the_sources_page_shows_the_key_panel_to_an_admin_only(self):
         self.client.force_login(self.admin)
         self.assertIn('wama-key-field.js', self.client.get('/common/sources/').content.decode())

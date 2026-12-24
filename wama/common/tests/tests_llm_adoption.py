@@ -160,7 +160,18 @@ class RemoteCallForTheUserTest(SimpleTestCase):
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
                    return_value=set()):
             self.assertEqual('', llm_utils.drawn_llm(_User()))
-        self.assertEqual('', llm_utils.drawn_llm(None))
+
+        class _Visitor:
+            is_authenticated = False
+        self.assertEqual('', llm_utils.drawn_llm(_Visitor()), 'a visitor draws nothing')
+        # 2026-12-24 (Fabien : « ILaaS pour une utilisation par le système ») : no account is the
+        # SYSTEM's draw, with the remotes it opens (`allowed_cloud_keys(None)`).
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                   return_value={'ilaas:sys-test'}) as opened, \
+                patch('wama.common.utils.auto_model.resolve_model_choice',
+                      return_value='ilaas:sys-test'):
+            self.assertEqual('ilaas:sys-test', llm_utils.drawn_llm(None))
+        self.assertIsNone(opened.call_args.args[0])
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
                    return_value={'albert:gpt-test'}), \
                 patch('wama.common.utils.auto_model.resolve_model_choice',
@@ -226,7 +237,14 @@ class RemoteCallForTheUserTest(SimpleTestCase):
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \
                 patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
             self.assertEqual('', llm_utils.drawn_llm(_User(), task='translation'))
-        self.assertEqual('', llm_utils.drawn_llm(None, task='translation'))
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                   return_value={'ilaas:gemma-4-31b'}), \
+                patch('wama.model_manager.services.cloud_models.saturation_cloud_keys',
+                      return_value=set()), \
+                patch('wama.common.utils.auto_model.resolve_model_choice',
+                      return_value='ilaas:gemma-4-31b') as draw:
+            self.assertEqual('ilaas:gemma-4-31b', llm_utils.drawn_llm(None, task='translation'))
+        self.assertEqual(['ilaas:gemma-4-31b'], draw.call_args.kwargs['cloud_keys'])
 
     def test_the_card_model_is_named_to_the_route_a_local_one_without_waiting_for_room(self):
         """2026-12-13 : `card_llm_choice` nomme le modèle de langage de la card à la ligne du process

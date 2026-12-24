@@ -2,8 +2,8 @@
 TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
 
 Traduit du texte — par défaut le modèle que le tirage COMMUN retient pour la tâche `translation` et
-le compte (`llm_utils.drawn_llm(user, task=…)`, 2026-12-20), translategemma local sans compte et en
-repli (`LOCAL_MODEL`) — avec :
+le compte (`llm_utils.drawn_llm(user, task=…)`, 2026-12-20) — ou pour le SYSTÈME, aucun compte
+(2026-12-24) —, translategemma local pour un visiteur non connecté et en repli (`LOCAL_MODEL`) — avec :
 - **passthrough** si langue source == cible (zéro appel) ;
 - **cache** (Django cache) pour ne pas retraduire ;
 - **glossaire do-not-translate** (termes métier Lescot) injecté en consigne ;
@@ -42,8 +42,11 @@ _CHUNK_CHARS = 4000  # ~ sous la fenêtre de traduction effective de translatege
 #: La TÂCHE par laquelle le traducteur se tire (`ModelTask.TRANSLATION`, nommée ici en clair : ce
 #: module s'importe sans Django).
 TRANSLATION_TASK = 'translation'
-#: Le traducteur LOCAL — le REPLI du tirage : compte inconnu (la clé de l'instance ne part jamais),
-#: catalogue muet, modèle tiré qui ne répond pas. C'est lui que sert le service de traduction
+#: Le traducteur LOCAL — le REPLI du tirage : visiteur non connecté (la clé de l'instance ne part
+#: jamais pour lui), catalogue muet, modèle tiré qui ne répond pas. ⚠ Jusqu'au 2026-12-24 « sans
+#: compte » (`user=None`) le rendait aussi ; c'est désormais le tirage du SYSTÈME, qui emprunte les
+#: clés d'instance partagées (décision de Fabien : « ILaaS pour une utilisation par le système »,
+#: `cloud_models.system_cloud_keys`). C'est lui que sert le service de traduction
 #: (`wama/common/translation/service.py`).
 #: Le défaut d'un compte connu était FIGÉ du 2026-12-19 au 2026-12-20 (`DEFAULT_MODEL`,
 #: `ilaas:gemma-4-31b`, sur une mesure de 22 requêtes, `WAMA_LLM.md §2bis`) ; il est TIRÉ depuis que
@@ -81,14 +84,17 @@ def refusal_reply(source: str, reply: str) -> bool:
             and not _REFUSAL_SUBJECT.search(source or ''))
 
 
-def _known(user) -> bool:
-    return user is not None and bool(getattr(user, 'is_authenticated', False))
+def _draws(user) -> bool:
+    """Le traducteur se TIRE-t-il pour `user` ? Pour un compte connecté, et pour le système (`None`,
+    2026-12-24) ; jamais pour un visiteur non connecté."""
+    return user is None or bool(getattr(user, 'is_authenticated', False))
 
 
 def drawn_translator(user, report: dict = None, exclude=()) -> str:
     """Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
     la tâche `translation` (`llm_utils.drawn_llm`, distants que son profil ouvre au tirage
-    automatique) ; `LOCAL_MODEL` sans compte ou quand le tirage ne rend rien. Mesuré à l'écriture
+    automatique) — et pour le système (`user=None`, ses clés d'instance partagées, 2026-12-24) ;
+    `LOCAL_MODEL` pour un visiteur non connecté ou quand le tirage ne rend rien. Mesuré à l'écriture
     (2026-12-20, 22 comptes actifs) : il rend à chacun le modèle qui le servait déjà — le distant
     figé pour les 4 comptes que la garde acceptait, le local pour les 18 en « 100 % local », qui
     n'essaient plus d'abord un distant refusé. `report` : celui du tirage (la photo des tirages,
@@ -96,7 +102,7 @@ def drawn_translator(user, report: dict = None, exclude=()) -> str:
     `TranslatorService.translate`) — le local n'est rendu que s'il n'y est pas, '' sinon."""
     exclude = set(exclude or ())
     drawn = ''
-    if _known(user):
+    if _draws(user):
         from wama.common.utils.llm_utils import drawn_llm
         drawn = drawn_llm(user, task=TRANSLATION_TASK, report=report, exclude=exclude)
     if drawn and drawn not in exclude:

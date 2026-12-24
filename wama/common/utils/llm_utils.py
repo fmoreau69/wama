@@ -217,8 +217,11 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     comme celui de l'assistant (`assistant_engine._failover_target`).
     `relieve=False` (2026-12-24, sous un select) : le tirage d'une LECTURE (`launch_key`) — sans le
     relais « cloud si WAMA est saturé », qui est la décision d'un lancement et se dit à la console
-    de la card."""
-    if user is None or not getattr(user, 'is_authenticated', False):
+    de la card.
+    `user=None` (2026-12-24, décision de Fabien : « ILaaS pour une utilisation par le système ») : le
+    tirage du SYSTÈME, avec les distants qu'il ouvre (`cloud_models.system_cloud_keys`, les clés
+    d'instance partagées) ; un visiteur non connecté, lui, ne tire rien."""
+    if user is not None and not getattr(user, 'is_authenticated', False):
         return ''
     try:
         from wama.common.utils.auto_model import AUTO, is_auto, resolve_model_choice
