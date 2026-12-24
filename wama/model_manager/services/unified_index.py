@@ -834,9 +834,11 @@ def family_language(family: str) -> str:
 
 
 #: La règle d'ÉGALITÉ de l'étage (2026-12-20, décision de Fabien sur l'avis du concile — chapeau noir,
-#: k = 1) : deux capacités ne se distinguent pas quand leur écart reste sous le plus grand de leurs
-#: écarts-types ET de la dérive de leur famille (`stability`, ce qu'un retrait de ponts déplace un
-#: modèle). Une paire indiscernable se départage comme à la mesure WAMA : le moins coûteux reste,
+#: k = 1) : deux capacités ne se distinguent pas quand leur écart reste sous l'écart-type de leur
+#: DIFFÉRENCE (√(σa² + σb²), décision de Fabien du 2026-12-24 : « si les écart-types se superposent,
+#: ils seraient considérés égaux […] la façon statistique me va bien » — jusque-là le plus grand des
+#: deux ; la façon statistique est plus stricte que la superposition des barres, σa + σb), la dérive de leur famille (`stability`, ce qu'un retrait de ponts déplace un modèle) restant
+#: un plancher. Une paire indiscernable se départage comme à la mesure WAMA : le moins coûteux reste,
 #: l'autre s'efface (`model_selector._without_costlier_twins`, décision du 2026-12-01) — jamais au
 #: hasard.
 TIE_FACTOR = 1.0
@@ -875,25 +877,27 @@ def lot_capacities(pool, language: str = '') -> LotCapacities:
     if family is None:
         return LotCapacities('', {}, None)
     rows = entries[family]
-    ties = noise_ties({k: (u['capacity'], (u.get('se'), u.get('drift'))) for k, u in rows.items()})
+    ties = noise_ties({k: (u['capacity'], u.get('se'), u.get('drift')) for k, u in rows.items()})
     any_row = next(iter(rows.values()))
     return LotCapacities(family, by_family[family], tuple(any_row['range']) if any_row.get('range')
                          else None, ties)
 
 
 def noise_ties(rows: dict) -> frozenset:
-    """Les paires indiscernables de `rows` (`{clé: (valeur, (marges…))}` — écart-type, dérive…) :
-    deux valeurs dont l'écart reste sous `TIE_FACTOR` × la plus grande de leurs marges. LA règle
-    d'égalité du tirage (décision du 2026-12-20, k = 1), écrite une fois : les capacités de l'indice
-    unifié (`lot_capacities`) et, depuis le 2026-12-24, les notes d'une seule échelle dont la source
-    publie l'écart-type (`model_selector._quality_ladder`, l'Arena). Une marge absente ne compte pas ;
-    sans aucune marge, rien n'est égal (rien ne dit le bruit)."""
+    """Les paires indiscernables de `rows` (`{clé: (valeur, écart-type, plancher)}`) : deux valeurs
+    dont l'écart reste sous `TIE_FACTOR` × l'écart-type de leur DIFFÉRENCE, √(σa² + σb²), ou sous le
+    plus grand de leurs planchers (la dérive d'une famille de l'indice). LA règle d'égalité du tirage
+    (décision du 2026-12-20, k = 1 ; l'écart-type de la différence le 2026-12-24), écrite une fois : les
+    capacités de l'indice unifié (`lot_capacities`) et, depuis le 2026-12-24, les notes d'une seule
+    échelle dont la source publie l'écart-type (`model_selector._quality_ladder`, l'Arena). Un
+    écart-type absent compte zéro ; sans aucun, ni plancher, rien n'est égal (rien ne dit le bruit)."""
     ties = set()
     ids = sorted(rows)
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
-            (va, ma), (vb, mb) = rows[a], rows[b]
-            margin = TIE_FACTOR * max([float(x or 0) for x in (*ma, *mb)] or [0.0])
+            (va, sa, fa), (vb, sb, fb) = rows[a], rows[b]
+            margin = TIE_FACTOR * max(math.hypot(float(sa or 0), float(sb or 0)),
+                                      float(fa or 0), float(fb or 0))
             if abs(float(va) - float(vb)) < margin:
                 ties.add(frozenset((a, b)))
     return frozenset(ties)

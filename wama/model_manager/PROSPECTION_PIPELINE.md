@@ -7733,6 +7733,10 @@ noté par l'indice (flux-1-dev) : l'étage ne compare rien et passe la main.
   `sigma` reste ⏳* ;
 - **les LLM** (cas déclencheur) : une seule famille de capacité, un seul banc (AA) — une seconde
   source de capacité ou la mesure interne (M7) ; **la vidéo** : 8 modèles communs, instable.
+  → *✅ les LLM servis depuis la version 2 de l'indice (2026-12-21) : les deux versions de l'indice
+  d'AA (v5 retenue, v5.1 publiée) se relient par 19 modèles communs et ancrent la famille
+  `text-generation/capacity` (`unified_index.ANCHORS`) ; constat ajouté le 2026-12-24. La vidéo
+  reste non servie.*
 
 ⏳ **Et relevés par le relecteur à contexte neuf de la même revérification** (confirmés au code ; les
 écarts de forme sont réglés : une capacité par famille, règle d'égalité et note périmée lues à leur
@@ -7800,8 +7804,12 @@ langues […] la card n'a qu'à tirer les infos ») et **construits le jour mêm
   il n'est pas de l'ancrage, la famille reste servie (la crainte de Fabien, « un nouveau modèle […]
   ferait tomber toute la famille » : non, voir la cascade ci-dessous).
 - **Égalités, k = 1** (`unified_index.TIE_FACTOR`, `LotCapacities.ties`) : deux capacités dont
-  l'écart reste sous le plus grand de leurs écarts-types et de la dérive de leur famille ne se
-  distinguent pas ; la synchro écrit la dérive avec chaque capacité (`entry_capacity`, `drift`). Le
+  l'écart reste sous l'écart-type de leur DIFFÉRENCE, √(σa² + σb²), ou sous la dérive de leur
+  famille (un plancher) ne se distinguent pas — *le plus grand des deux écarts-types jusqu'au
+  2026-12-24, décision de Fabien ce jour-là : « si les écart-types se superposent, ils seraient
+  considérés égaux […] la façon statistique me va bien » ; la règle est écrite une fois,
+  `unified_index.noise_ties`, et vaut aussi aux étages d'un seul banc dont la source publie
+  l'écart-type (l'Arena, WAMA_QUALITE §10.13)* ; la synchro écrit la dérive avec chaque capacité (`entry_capacity`, `drift`). Le
   tirage les départage comme à la mesure WAMA : le moins coûteux reste, l'autre s'efface
   (`model_selector._without_costlier_twins`, décision du 2026-12-01) — jamais au hasard.
 - **La langue de la card** (`select_model(language=)`, affinage `language` d'`auto_model`

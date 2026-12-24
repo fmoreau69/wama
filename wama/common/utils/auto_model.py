@@ -896,8 +896,11 @@ def chosen_model_relays(model_key: str, user=None) -> list:
     Jamais un AUTRE modèle — ce choix-là reste celui de l'utilisateur. Les distants passent avant les
     locaux (un local est souvent une quantification), et ceux qu'une note de saturation écarte en
     dernier (`source_quota.saturation_reason`). Sans compte, aucun distant : le profil ne dit rien.
-    Le consentement porte sur le COÛT du modèle choisi : un jumeau facturé à l'usage ou sur
-    abonnement n'entre que si le choix l'était déjà (Fabien : « OpenRouter si gratuit »)."""
+    Le consentement porte sur le COÛT du modèle choisi : un jumeau d'un autre coût que le choix et
+    non gratuit — facturé, sur abonnement, ou de coût inconnu (le pire, `model_selector`) — n'entre
+    que si l'admission AUTOMATIQUE l'ouvrirait (Fabien : « OpenRouter si gratuit ») : c'est elle qui
+    arbitre le coût (`allowed_cloud_keys` : `cloud_metered_auto`, jamais l'abonnement), aucune
+    règle de plus ici (relevé par la revérification du 2026-12-24)."""
     twins = [key for key in same_model_keys(model_key) if key != model_key]
     if not twins:
         return [model_key] if model_key else []
@@ -908,6 +911,7 @@ def chosen_model_relays(model_key: str, user=None) -> list:
         allowed = allowed_cloud_keys(user, automatic=False) if user is not None else set()
         rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=[model_key, *twins])}
         chosen_cost = getattr(rows.get(model_key), 'cost_tier', '')
+        automatic = []
 
         def admitted(key):
             row = rows.get(key)
@@ -915,8 +919,13 @@ def chosen_model_relays(model_key: str, user=None) -> list:
                 return False
             if row.execution != EXECUTION_CLOUD:
                 return bool(row.is_downloaded)
-            paid = row.cost_tier in ('metered', 'subscription') and row.cost_tier != chosen_cost
-            return key in allowed and not paid
+            if key not in allowed:
+                return False
+            if row.cost_tier == 'free' or row.cost_tier == chosen_cost:
+                return True
+            if not automatic:   # lue une fois, au premier jumeau d'un autre coût
+                automatic.append(allowed_cloud_keys(user, automatic=True, available_only=False))
+            return key in automatic[0]
         usable = [k for k in twins if admitted(k)]
 
         def order(key):

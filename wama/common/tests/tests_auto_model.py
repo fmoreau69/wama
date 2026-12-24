@@ -1484,18 +1484,29 @@ class ChosenModelServedElsewhereTest(TestCase):
                                    is_available=True, is_downloaded=downloaded)
         self.twins = list(rows)
         self.allowed = {k for k, (cloud, _c, _d) in rows.items() if cloud and k != 'albert:not-allowed'}
+        self.automatic = set()   # what the AUTOMATIC admission opens (no metered consent)
 
     def _relays(self, saturated=()):
         from wama.common.utils import auto_model
         with mock.patch.object(auto_model, 'same_model_keys', return_value=self.twins), \
                 mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
-                           return_value=self.allowed) as allowed, \
+                           side_effect=lambda user, automatic=True, **kw: (
+                               self.automatic if automatic else self.allowed)) as allowed, \
                 mock.patch('wama.common.services.source_quota.saturation_reason',
                            side_effect=lambda user, source, model: (
                                'limite de débit' if f'{source}:{model}' in saturated else '')):
             out = auto_model.chosen_model_relays(self.CHOSEN, user=object())
-        self.assertFalse(allowed.call_args.kwargs['automatic'])   # the manual admission
+        self.assertFalse(allowed.call_args_list[0].kwargs['automatic'])   # the manual admission
         return out
+
+    def test_a_costlier_twin_enters_only_where_the_automatic_admission_opens_it(self):
+        """The admission arbitrates the cost (`allowed_cloud_keys` : `cloud_metered_auto`, never the
+        subscription) — no second rule : a metered twin of a free choice enters when the profile
+        consents to metered models drawn automatically ; a twin of unknown cost is the worst."""
+        self.automatic = {'openrouter:google/gemma-4-31b-it'}
+        self.assertIn('openrouter:google/gemma-4-31b-it', self._relays())
+        AIModel.objects.filter(model_key='albert:gemma-4-31b-it').update(cost_tier='')
+        self.assertNotIn('albert:gemma-4-31b-it', self._relays())
 
     def test_the_same_model_elsewhere_follows_at_the_cost_consented_remotes_first(self):
         self.assertEqual([self.CHOSEN, 'albert:gemma-4-31b-it', 'openrouter:google/gemma-4-31b-it:free',

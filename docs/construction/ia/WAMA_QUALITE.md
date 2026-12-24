@@ -4592,13 +4592,29 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   parquet → `se`, `load_arena`), sur l'échelle qui le porte (`scales[*].se`) ; les étages qui
   comparent les notes d'UNE échelle (banc unique, échelle commune, échelle la plus partagée) en
   tirent leurs égalités par LA règle de l'indice unifié, écrite une fois (`unified_index.noise_ties`,
-  k = 1 : écart sous le plus grand des écarts-types), départagées comme à la mesure WAMA (le moins
+  k = 1 : écart sous l'écart-type de la DIFFÉRENCE, √(σa² + σb²), la dérive de famille en plancher —
+  règle du soir, ci-dessous ; le matin, le plus grand des écarts-types), départagées comme à la mesure WAMA (le moins
   coûteux reste). AA, l'Open ASR et MTEB ne publient pas d'écart-type : rien n'y est dit égal. Le
-  cas qui l'a demandé ne bascule PAS sous la règle décidée : vision 1279,45 ± 2,74 contre
-  1275,69 ± 3,45 (écart 3,76 > 3,45), texte 1443,36 ± 3,78 contre 1437,99 ± 2,18 (5,37 > 3,78). ⏳
-  **À trancher (Fabien)** : l'écart-type de la DIFFÉRENCE (√(σa² + σb²) — 4,40 en vision, qui rendrait
-  le cas égal) au lieu du plus grand des deux ; la règle de l'indice unifié changerait avec. Mesuré
-  en lecture seule sur les données de la nuit : la règle ne change AUCUN des 5 604 tirages ; entre la
+  cas qui l'a demandé ne basculait PAS sous la règle du 2026-12-20 (le plus grand des deux
+  écarts-types) : vision 1279,45 ± 2,74 contre 1275,69 ± 3,45 (écart 3,76 > 3,45), texte 1443,36 ±
+  3,78 contre 1437,99 ± 2,18 (5,37 > 3,78). ✅ **Tranché le même jour (Fabien : « si les écart-types
+  se superposent, ils seraient considérés égaux […] la façon statistique me va bien ; pour une note
+  proche, considérée égale, retenir le plus léger/rapide »)** : l'écart-type de la DIFFÉRENCE,
+  √(σa² + σb²), pour l'indice unifié comme pour les étages d'un seul banc, la dérive de famille
+  restant un plancher — en vision le cas devient égal (3,76 < 4,40), en texte non (5,37 > 4,36).
+  Gardes : `tests_unified_index.LotCapacitiesTest.test_the_error_of_the_difference_combines_both_errors`,
+  `NoiseTiesOnABenchScaleTest.test_the_measured_vision_case_is_a_tie_by_the_error_of_the_difference`
+  — deux contre-épreuves rouges (le plus grand des deux ; le plancher retiré). ⚠ C'est la façon
+  STATISTIQUE que Fabien a retenue, plus stricte que la superposition des barres (σa + σb) : 4,5 d'écart
+  avec 2,74 et 3,45 se superposent (6,19) sans être égaux (4,40). **Mesuré à entrées FIGÉES**
+  (revérification du soir ; rejeu à l'identique : 0 différence sur 5 604) : la règle seule change
+  **64** tirages, tous en légende d'image (Describer et tâche `captioning`, 4 comptes) — aux curseurs
+  85 et 100, Gemma 4 31B QAT → qwen3.8 (l'effet voulu) ; aux curseurs 15 et 50 machine au repos,
+  Gemma 4 31B QAT → **BLIP, sans note** : Gemma écarté comme jumeau plus coûteux, il ne reste qu'UN
+  modèle noté, et Q10 n'a plus d'échelle (`unrated_verdicts` : `q_hi == q_lo` → l'inconnu borné par
+  ce seul modèle, les bornes de la population ignorées) — BLIP « gagne même au pire » sous w = 2/3.
+  ⏳ Cas dégénéré de Q10, à trancher par Fabien (borner par la population de l'échelle). Mesuré
+  le matin, sous la PREMIÈRE règle (le plus grand des deux) : elle ne changeait AUCUN des 5 604 tirages ; entre la
   photo de 01:26 et la synchro de 01:27, 192 tirages ont changé sans elle (séparation de sources et
   PII : l'étage `vram` cède à l'étage `benchmark` ; assistant aux curseurs 85 et 100 : gemma4:e4b →
   qwen3.8 à l'indice unifié). Gardes :

@@ -364,10 +364,11 @@ class CommonScaleTest(TestCase):
 class NoiseTiesOnABenchScaleTest(TestCase):
     """2026-12-24 (Fabien : « commence par l'égalité dans le bruit ») : les étages qui comparent des
     notes d'UNE échelle (banc unique, échelle commune, échelle la plus partagée) disent indiscernables
-    deux notes plus proches que le plus grand de leurs écarts-types, quand la source les publie
-    (l'Arena) — la règle de l'indice unifié (`unified_index.noise_ties`, k = 1). Le moins coûteux
-    reste, comme pour la mesure WAMA (`_without_costlier_twins`). Le cas qui l'a demandé : la
-    légende d'image, Gemma 4 31B (Arena vision 1279,45 ± 2,74) contre Qwen3.8-27B (1275,69 ± 3,45)."""
+    deux notes plus proches que l'écart-type de leur différence, quand la source les publie (l'Arena)
+    — la règle de l'indice unifié (`unified_index.noise_ties`, k = 1). Le moins coûteux reste, comme
+    pour la mesure WAMA (`_without_costlier_twins`). Le cas qui l'a demandé : la légende d'image,
+    Gemma 4 31B (Arena vision 1279,45 ± 2,74) contre Qwen3.8-27B (1275,69 ± 3,45) — égaux depuis
+    l'écart-type de la différence (décision de Fabien, le même jour : 3,76 < 4,40)."""
 
     @staticmethod
     def _rated(key, elo, se, vram, carrier='arena_elo_vision'):
@@ -385,10 +386,17 @@ class NoiseTiesOnABenchScaleTest(TestCase):
         self.assertEqual('cheap', self._best(self._rated('dear', 1279.0, 2.7, 18.0),
                                              self._rated('cheap', 1277.0, 3.4, 17.0)))
 
+    def test_the_measured_vision_case_is_a_tie_by_the_error_of_the_difference(self):
+        # Vision : 3,76 d'écart, √(2,74² + 3,45²) = 4,40 — égaux, le moins coûteux reste. Sous
+        # l'ancienne règle (le plus grand des deux, 3,45), Gemma passait devant.
+        self.assertEqual('qwen', self._best(self._rated('gemma', 1279.45, 2.74, 18.0),
+                                            self._rated('qwen', 1275.69, 3.45, 17.0)))
+
     def test_a_gap_wider_than_the_noise_still_tells_them_apart(self):
-        # Le cas mesuré : 3,76 d'écart, 3,45 de plus grand écart-type — distingués.
-        self.assertEqual('gemma', self._best(self._rated('gemma', 1279.45, 2.74, 18.0),
-                                             self._rated('qwen', 1275.69, 3.45, 17.0)))
+        # Texte : 5,37 d'écart, √(3,78² + 2,18²) = 4,36 — distingués.
+        self.assertEqual('gemma', self._best(
+            self._rated('gemma', 1443.36, 3.78, 18.0, carrier='arena_elo_text'),
+            self._rated('qwen', 1437.99, 2.18, 17.0, carrier='arena_elo_text')))
 
     def test_a_scale_without_a_published_error_says_no_tie(self):
         self.assertEqual('dear', self._best(self._rated('dear', 1279.0, None, 18.0),
@@ -402,7 +410,7 @@ class NoiseTiesOnABenchScaleTest(TestCase):
             {'scale': 'aa_intelligence_index_v5', 'value': 20.1, 'direction': 'higher'},
             {'scale': 'arena_elo_text', 'value': 1443.0, 'direction': 'higher', 'se': 3.8}]
         arena = self._rated('arena', 1440.0, 2.2, 17.0, carrier='arena_elo_text')
-        self.assertEqual('arena', self._best(aa, arena), 'within 3.8 : the cheaper stays')
+        self.assertEqual('arena', self._best(aa, arena), 'within sqrt(3.8² + 2.2²) = 4.39 : the cheaper stays')
         aa.benchmark_meta['scales'][1].pop('se')
         arena.benchmark_meta['scales'][0].pop('se')
         arena.benchmark_meta.pop('se')

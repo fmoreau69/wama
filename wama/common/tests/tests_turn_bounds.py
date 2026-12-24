@@ -234,3 +234,18 @@ class InventedTurnRetryTest(TestCase):
                 total_usage={}, history=[], domain=None, surface='web', on_event=None,
                 escalated_from=None, bounds=bounds)
         self.assertEqual(bounds, {k: retry.call_args.kwargs[k] for k in bounds})
+
+    def test_a_chosen_model_that_invented_is_never_replaced_by_another(self):
+        """2026-12-24 (Fabien : « un modèle choisi manuellement, quel qu'il soit, doit rester le
+        même ») : a CHOSEN model that invented a result is not resumed by a stronger model — the
+        turn says no action ran, and the notice invites the user to choose."""
+        with mock.patch('wama.common.services.development_models.escalation_model',
+                        return_value='ollama:big') as escalation, \
+                mock.patch.object(assistant_engine, 'run_assistant_turn') as retry:
+            result = assistant_engine._invented_turn(
+                None, 'q', provider='ollama', llm_model='m', local=True, etiquette='e',
+                total_usage={}, history=[], domain=None, surface='web', on_event=None,
+                escalated_from=None, bounds={}, drawn=False)
+        retry.assert_not_called()
+        escalation.assert_not_called()
+        self.assertEqual(assistant_engine._INVENTED_TURN_NOTICE, result['response'])

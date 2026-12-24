@@ -1633,7 +1633,7 @@ pas laisser 2 chemins parallèles »). Relevé : imports de `translator`, appels
 librairies de traduction tierces, dans `wama/`, `wama_lab/`, `wama_data/`, `wama-dev-ai/`.
 | où | ce qui est traduit | par quoi |
 |---|---|---|
-| pipeline de prompts (`prompt_pipeline.py:180`), donc toutes les apps de `PROMPT_TARGETS`, les concepts de détection (`kind='concept'`) et la demande de l'assistant vers un modèle local (`assistant_engine._prepare_local_model` → `process_prompt_for`) | le prompt, vers la langue que le modèle gère | `TranslatorService(user=…)` ✅ |
+| pipeline de prompts (`prompt_pipeline.py:180`), donc toutes les apps de `PROMPT_TARGETS`, les concepts de détection (`kind='concept'`) et la demande de l'assistant vers tout modèle du tour, local ou distant (`assistant_engine._route_asked_language` → `process_prompt_for` ; *jusqu'au 2026-12-24 `_prepare_local_model`, retiré, `REMOVAL_LEDGER R321`*) | le prompt, vers la langue que le modèle gère | `TranslatorService(user=…)` ✅ |
 | recherche de la médiathèque (`media_index.py:248`) | la requête, vers la langue de l'index | `TranslatorService` ✅ |
 | outil de l'assistant `translate_text` (`tool_api.py:1710`) | un texte | `TranslatorService` ✅ |
 | app Translator et OCR préalable (`translate_text` / `translate_document`, `ocr_process.py`) | texte et documents | `TranslatorService` ✅ |
@@ -1748,7 +1748,9 @@ traducteur bascule jusqu'à un modèle qui répond — ci-dessous)* ; sur une ca
 traducteur ne change rien tant que la génération ne se rejoue pas (sa photo ne le porte pas) ; au
 portage de l'anonymizer, `keep_processed_prompt` (concepts) et `keep_sent` écrivent la même entrée
 de `prompt_trace` — le premier la remplace entière : les réunir alors. ⏳ L'assistant : la même pipeline, aujourd'hui appelée pour un modèle LOCAL seul
-(`assistant_engine._prepare_local_model`).
+(`assistant_engine._prepare_local_model`). *(Constat daté : depuis le 2026-12-22 la langue est
+routée pour tout modèle, `_route_asked_language` — ci-dessous ; la fonction est retirée le
+2026-12-24, `REMOVAL_LEDGER R321`.)*
 **2026-12-22 — l'entrée et le harnais séparés, l'assistant routé modèle par modèle** (décisions de
 Fabien : « ça mélange l'entrée Prompt/consigne et le harnais qui s'y applique » ; « on passe par les
 langues des modèles », le routage par modèle pour le concile) :
@@ -2761,6 +2763,11 @@ Deux contrôles, dans `assistant_engine` et `development_models` (commit `a79088
    la reprise invente aussi, la réponse ENTIÈRE est remplacée par un aveu (« je n'ai exécuté aucune
    action »). Le signal est mesuré, pas deviné dans la langue — un tour sans outil qui ne cite rien
    (« bonjour ») n'est pas visé.
+   *Depuis le 2026-12-24, un modèle TIRÉ seul (`_invented_turn(drawn=…)`) : un modèle CHOISI
+   n'est jamais remplacé par un autre (Fabien : « un modèle choisi manuellement, quel qu'il soit,
+   doit rester le même ») — le tour avoue, et l'avis invite à choisir un modèle plus capable.
+   Relevé par le relecteur neuf de la revérification du jour ; garde
+   `tests_turn_bounds.InventedTurnRetryTest.test_a_chosen_model_that_invented_is_never_replaced_by_another`.*
 ⚠ Limite connue : « je lance l'anonymisation » SANS lien ni outil n'est pas attrapé par (2) —
 c'est le plancher (1) qui le prévient, a priori.
 ⚠⚠ **RÉFUTÉ le 2026-10-05** (§ suivant) : le plancher ne prévenait rien — un modèle bien
@@ -3140,7 +3147,9 @@ Le fil a été éprouvé par l'assistant : prospecter, puis installer trois OCR.
      historique, outils déjà joués. Ne change que ce qui se règle par modèle : outils natifs,
      réflexion, étiquette. Un relais vers le LOCAL est préparé comme un départ local
      (`assistant_engine._prepare_local_model` : fenêtre de contexte, et traduction de la demande
-     si le modèle ne déclare pas la langue) ; le dernier appel, après la limite d'outils, bascule
+     si le modèle ne déclare pas la langue — *depuis le 2026-12-24 (`REMOVAL_LEDGER R321`) : la
+     langue par `_route_asked_language` pour tout relais, la fenêtre par `_window_relay`, qui ne
+     change que de modèle TIRÉ*) ; le dernier appel, après la limite d'outils, bascule
      aussi. Au journal : `[cloud] … noté saturé` et `[cloud] écartées du tirage`. ⚠ Avant de
      soupçonner un quota, lire le COMPTE du tour : le 13/10, un tour « passé en local » venait
      d'un compte de démonstration réglé en local seul. Gardes : `tests_cloud_failover` (dont le

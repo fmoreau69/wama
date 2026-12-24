@@ -3231,7 +3231,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     `tests_mecanismes_scan.OneFileOneOwnerTest` rouge par l'entrée `overlay_layers`
     (`4a191c099`, qui annexe `surfaces.py`, `volet.py` et `wama-preview-overlay.js`, déjà
     comptés ailleurs) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
-    `user_datasets.py:134`).
+    `user_datasets.py` l. 134, citation soldée par `4c907bd68`).
 - ✅ **Marche 2 — LÂCHER SUR UNE FRONTIÈRE JOINTE INSÈRE ENTRE LES DEUX — 2026-12-20** (Fabien :
   « poursuis avec l'insertion sur frontière »). gridstack, au lâcher, pose une brique par-dessus et
   pousse vers le BAS ; la règle est dans l'interface, pure :

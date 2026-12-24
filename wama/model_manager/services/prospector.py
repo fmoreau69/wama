@@ -1464,7 +1464,7 @@ def _runtime_gap(option, cand) -> str:
 def recommended_option(options) -> int | None:
     """L'option que WAMA RECOMMANDE, par son indice : parmi celles qui tournent ici et dont le
     poids est connu, la plus PRÉCISE (le plus gros poids) qui tient sur la carte ; à poids égal
-    (au Go près), le dépôt du CANDIDAT lui-même (`own` : ses poids pleins, ou ses fichiers quand il
+    (arrondi au Go entier — 16,4 et 16,6 Go diffèrent, 15,6 et 16,4 Go sont égaux), le dépôt du CANDIDAT lui-même (`own` : ses poids pleins, ou ses fichiers quand il
     est un dépôt GGUF), puis la plus téléchargée. Si aucune ne tient, la plus légère qui tourne —
     la seule chance de tenir —, avec la même préférence à poids égal : le 2026-12-23, le GGUF officiel
     de Gemma 4 31B (16,4 Go, Google) cédait la recommandation à une copie republiée par un tiers

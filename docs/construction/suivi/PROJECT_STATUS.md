@@ -34366,7 +34366,7 @@ repères d'une tuile et la règle « un raccourci lié à une option absente n'e
 mise à jour nocturne, vérifiés conformes au catalogue (`manifest_export --check`, WSL).
 
 **Contrôles mesurés à la clôture** : `check_docs` 3 cassées / 1 périmée sur 5170, aucune de cette
-session (la périmée : `WAMA_COLLABORATION` l.930, `user_datasets.py:134`) ; `check_redundancy` 164
+session (la périmée : `WAMA_COLLABORATION` l.930, `user_datasets.py` l. 134, citation soldée par `4c907bd68`) ; `check_redundancy` 164
 trouvailles, 0 dans les fichiers de la session (`surfaces.py:1968` date du 13/11) ;
 `manifest_export --check` : corpus PÉRIMÉ de 10 manifestes, aucun de la session et non régénérés ici
 (`describer:blip`, deux détecteurs de données personnelles, SheetSage2, Kokoro ONNX, deux modèles
@@ -34404,7 +34404,7 @@ au dernier repère, `bindCardKeys` ↔ `init`). Hérités : les 10 manifestes p�
 **Contrôles mesurés dans la session** (après la dernière écriture de code) :
 - 360 tests du gouverneur OK, et 261 tests (gardes transverses, nuit, pont wama-dev-ai) OK, sous WSL.
 - 17 contre-épreuves rouges (9 au premier commit, 8 à la revérification).
-- `check_docs` : 0 cassée, 2 périmées (`user_datasets.py:134`, pas de cette session).
+- `check_docs` : 0 cassée, 2 périmées (`user_datasets.py` l. 134, citation soldée par `4c907bd68`, pas de cette session).
 - `check_redundancy` : 0 trouvaille dans les fichiers de la session.
 - `check_skills` : 0 défaut franc.
 - `doc_facts --check` : `dev-briques` est périmé par le WIP d'autres sessions ; ma ligne est commitée.
@@ -34489,7 +34489,7 @@ d'initialisation de torch et les processus enfants ; reste `WAMA_CUDA_CAP_FRACTI
 `tests_boot_cost.CudaCapFollowsTorchTest`, `tests_vram_ledger`, `tests_identifier_language`,
 `tests_install_route`, `tests_hf_cache_routing`, `tests_test_layout`) ; contre-épreuves rouges :
 7 pour `89599e25c`, 4 pour `aa0ebdd6f`. `check_docs` : 0 cassée, 3 périmées sur 5 253 (toutes
-`user_datasets.py:134`, d'une autre session). `doc_facts --check` : 2 blocs (la doc des briques —
+`user_datasets.py` l. 134, citation soldée par `4c907bd68`, d'une autre session). `doc_facts --check` : 2 blocs (la doc des briques —
 lignes d'autres sessions —, et la cellule de décompte du gouverneur de `WAMA_MECANISMES`, laissée
 à qui régénère). `check_redundancy` : 179, aucune dans mes symboles. `check_skills` : 0 défaut.
 
@@ -34552,7 +34552,7 @@ simultanées d'un service, facteur entier, glues qui chronomètrent aussi). Aucu
   `tests_tool_effects` (`measure_model`, `set_my_assistant_model`), `tests_mecanismes_scan`
   (`overlay_layers`, `instruction_process`, déjà dans HEAD) ;
 - 17 contre-épreuves par mutation EN MÉMOIRE, 17 rouges, les gardiens sans mutation verts (168) ;
-- `check_docs` 0 cassée, 4 périmées (`user_datasets.py:134`, pas à moi) ; `doc_facts --check` à jour.
+- `check_docs` 0 cassée, 4 périmées (`user_datasets.py` l. 134, citation soldée par `4c907bd68`, pas à moi) ; `doc_facts --check` à jour.
 
 **Pendings système**
 - 🔴 **Relancer gunicorn, TOUS les workers, beat et les services.** Cela sert la règle neuve, le relais
@@ -34614,7 +34614,7 @@ réel ; le raccourcir passerait par le plancher de l'estimateur, au prix d'un te
 - navigateur (serveur jetable, port propre, arrêté par son PID) : « bouton de la gestion des
   utilisateurs · sous-menu Admin → la page · 50 % refusé · 450 % posé, lu 4.5 fois · règle
   retirée », zéro erreur JS ;
-- `check_docs` 0 cassée, 5 périmées (`user_datasets.py:134`, pas à moi) ; `doc_facts` : mes seules
+- `check_docs` 0 cassée, 5 périmées (`user_datasets.py` l. 134, citation soldée par `4c907bd68`, pas à moi) ; `doc_facts` : mes seules
   lignes générées commitées (3 dans `docs/dev/briques.md`, 1 description dans `WAMA_MECANISMES`) ;
   `check_redundancy` : 0 trouvaille dans mes changements ; `check_skills` : 0 défaut franc.
 

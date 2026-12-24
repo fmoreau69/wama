@@ -390,8 +390,9 @@ class LotCapacitiesTest(SimpleTestCase):
         self.assertEqual('i/preference', ui.lot_capacities(neutral, 'fr').family)
 
     def test_capacities_within_the_noise_are_ties(self):
-        """Two capacities closer than the largest of their standard errors and of the family drift
-        do not tell (`TIE_FACTOR`, council's black hat, k = 1) — the draw lets the cheaper one stay."""
+        """Two capacities closer than the standard error of their difference or the family drift
+        do not tell (`TIE_FACTOR`, council's black hat, k = 1 ; the error of the difference since
+        2026-12-24) — the draw lets the cheaper one stay."""
         v = ui.INDEX_VERSION
         u = lambda c, se, drift: {'family': 't/c/fr', 'capacity': c, 'se': se, 'drift': drift,
                                   'range': [-3, 3], 'version': v}
@@ -401,6 +402,22 @@ class LotCapacitiesTest(SimpleTestCase):
         ties = ui.lot_capacities(lot).ties
         self.assertIn(frozenset((id(lot[0]), id(lot[1]))), ties)
         self.assertNotIn(frozenset((id(lot[0]), id(lot[2]))), ties, '0.32 apart : told apart')
+
+    def test_the_error_of_the_difference_combines_both_errors(self):
+        """2026-12-24 (Fabien : « la façon statistique me va bien ») : 0.5 apart, errors 0.4 and
+        0.4 — under the larger one (0.4) they were told apart, under √(0.4² + 0.4²) = 0.57 they tie."""
+        v = ui.INDEX_VERSION
+        u = lambda c: {'family': 't/c/fr', 'capacity': c, 'se': 0.4, 'drift': 0.1,
+                       'range': [-3, 3], 'version': v}
+        model = lambda cap: type('Model', (), {'benchmark_meta': {'benchmarks': [
+            {'category': 'c', 'unified': [cap]}]}})()
+        lot = [model(u(1.0)), model(u(0.5))]
+        self.assertIn(frozenset((id(lot[0]), id(lot[1]))), ui.lot_capacities(lot).ties)
+        # The family drift stays a floor : 0.25 apart, errors 0.05 (√ = 0.07), drift 0.3 — a tie.
+        w = lambda c: {'family': 't/c/fr', 'capacity': c, 'se': 0.05, 'drift': 0.3,
+                       'range': [-3, 3], 'version': v}
+        lot = [model(w(1.0)), model(w(0.75))]
+        self.assertIn(frozenset((id(lot[0]), id(lot[1]))), ui.lot_capacities(lot).ties)
 
     def test_another_version_and_a_stale_note_are_never_read(self):
         v = ui.INDEX_VERSION

@@ -475,7 +475,7 @@ def _context_chars(messages: list) -> int:
 
 
 def _wider_model(user, model_key: str, needed: int, domain=None) -> tuple | None:
-    """(fournisseur, modèle) qui RELAIE un tour distant dont la conversation (`needed` caractères)
+    """(fournisseur, modèle) qui RELAIE un tour TIRÉ, local ou distant, dont la conversation (`needed` caractères)
     dépasse la fenêtre de `model_key` : le tirage du tour REJOUÉ (`resolve_model_choice`, même lot
     au plancher de l'assistant outillé, mêmes distants ouverts par le profil, même domaine et même
     curseur), borné aux modèles dont la fenêtre CONNUE tient la conversation. None sans candidat :
@@ -484,7 +484,9 @@ def _wider_model(user, model_key: str, needed: int, domain=None) -> tuple | None
     BASCULE DE FENÊTRE, côté DISTANT (2026-12-14). Décidée par Fabien le 2026-09-23 « en local et
     sur le cloud » (`WAMA_HARNESS §9` chantier 1) ; seule la borne des résultats d'outils l'avait
     été pour les deux, la bascule restait sous `if local`. Un local et un distant se jugent ici à la
-    même fenêtre, lue au catalogue (`_window_chars`)."""
+    même fenêtre, lue au catalogue (`_window_chars`). Depuis le 2026-12-24 (`REMOVAL_LEDGER R321`),
+    c'est la SEULE bascule de fenêtre, appelée par `_window_relay` pour un modèle tiré : un modèle
+    choisi garde son modèle."""
     if user is None:
         return None
     try:
@@ -1603,7 +1605,7 @@ _INVENTED_TURN_NOTICE = (
 
 
 def _invented_turn(user, message, *, provider, llm_model, local, etiquette, total_usage,
-                   history, domain, surface, on_event, escalated_from, bounds):
+                   history, domain, surface, on_event, escalated_from, bounds, drawn=True):
     """Un tour SANS AUCUN appel d'outil dont la réponse citait un résultat (lien retiré par
     `_strip_unsourced_urls`) : le modèle a INVENTÉ une action. Contrôle, pas consigne (29/09).
 
@@ -1622,6 +1624,11 @@ def _invented_turn(user, message, *, provider, llm_model, local, etiquette, tota
     (`development_models.escalation_model`) ; sans lui, ou si la reprise invente aussi,
     dire qu'aucune action n'a été exécutée — jamais relayer la fabrication.
 
+    `drawn` (2026-12-24, Fabien : « un modèle choisi manuellement, quel qu'il soit, doit rester le
+    même ») : seul un modèle TIRÉ est repris par un autre ; un modèle CHOISI dit qu'aucune action
+    n'a été exécutée, et l'avis invite à choisir un modèle plus capable — le choix reste à
+    l'utilisateur (relevé par la revérification du jour : la reprise ne regardait pas le choix).
+
     `bounds` : les bornes du tour repris (outils permis, itérations, échéance, profondeur) — la
     reprise d'un sous-agent reste un sous-agent, avec les mêmes outils.
     """
@@ -1632,7 +1639,7 @@ def _invented_turn(user, message, *, provider, llm_model, local, etiquette, tota
     logger.warning("[ai_chat] tour inventé (aucun outil, résultat cité) par %s%s",
                    etiquette, f" — reprise de {escalated_from}" if escalated_from else '')
 
-    key = escalation_model(user, current_key) if escalated_from is None else None
+    key = escalation_model(user, current_key) if escalated_from is None and drawn else None
     if key:
         src, _, model_id = str(key).partition(':')
         if on_event is not None:
@@ -3539,7 +3546,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
                                       local=local, etiquette=etiquette, total_usage=total_usage,
                                       history=history, domain=domain, surface=surface,
                                       on_event=on_event, escalated_from=escalated_from,
-                                      bounds=bounds)
+                                      bounds=bounds, drawn=drawn)
             unanswered = not clean_text.strip()
             if unanswered:
                 # RÉPONSE VIDE (2026-10-10, fil web n° 37) : la prospection avait tourné, et le tour

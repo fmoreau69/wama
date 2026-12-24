@@ -1425,7 +1425,7 @@ caméra qui a bougé ou chuté se voit à l'écart), elle ne se partage pas.
   navette). Puis confrontation avec l'écartement des garés : deux mesures indépendantes par caméra.
 · *Fausses détections* : rien n'a changé dans la détection (stockage à 10 %, `tasks.py:1052` ; filtre des
   reflets inchangé depuis octobre). Le curseur d'affichage part de 0 (`base.html:147`) et le seuil du profil
-  (25 %) n'est appliqué qu'à l'export CSV (`views.py:1839`) : 23 à 28 % des boîtes sont sous 25 %. Les reflets
+  (25 %) n'est appliqué qu'à l'export CSV (`wama_lab/cam_analyzer/views.py:1839`) : 23 à 28 % des boîtes sont sous 25 %. Les reflets
   qui clignotent (un reflet intérieur revient au même endroit, de même forme) échappent au filtre, qui exige
   10 s d'immobilité continue — ⏳ proposition : récurrence d'une même boîte d'image sur toute la session.
 ⏳ Ordre convenu le 2026-12-24 : SAM3 sur toutes les images utiles → mesure des latérales → cocher les deux
