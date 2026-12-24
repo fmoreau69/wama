@@ -15,8 +15,8 @@ from pathlib import Path
 
 from wama.common.manifests.builtin.dataset import validate_dataset_body
 
-from .dataset import (Discrepancy, _prefix_hint, coordinate_attributes, declared_axes,
-                      load, path, declared_signals, locate, verify)
+from .dataset import (Discrepancy, _prefix_hint, coordinate_attributes, declared_axes, draft,
+                      load, path, declared_signals, locate, verify, verify_lots)
 
 
 def _csv(dossier: Path, name: str, rows) -> Path:
@@ -362,3 +362,96 @@ class IndiceDePrefixeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ConnectedCorpusTest(unittest.TestCase):
+    """Le manifeste et N bases CONNECTÉES (question de Fabien du 2026-12-20) : le brouillon tiré
+    d'une connexion, et l'écart entre un manifeste existant et ces bases. L'exemple : une petite
+    expérimentation, deux participants, deux scénarios, une passation qui manque."""
+
+    AXES = [{'key': 'participant', 'role': 'observation', 'source_key': 'participant_id'},
+            {'key': 'scenario', 'role': 'factor', 'crosses': 'participant'},
+            {'key': 'groupe', 'role': 'factor', 'contains': 'participant'}]
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self._base('P01', 'ville', 'jeunes', cardiac=True)
+        self._base('P01', 'route', 'jeunes')
+        self._base('P02', 'ville', 'seniors')
+
+    def _base(self, participant, scenario, group, cardiac=False):
+        from .containers import Context, write
+        from .core.temporal import Signal, SignalMeta, TemporalReferential
+        ref = TemporalReferential(name=f'{participant}_{scenario}')
+        for name in ['vitesse'] + ['ecg'] * cardiac:
+            ref.add(Signal(SignalMeta(name=name, data_type='timeseries'), [0.0, 0.1],
+                           lambda i0, i1: [{'time': 0.0, 'v': 1.0}, {'time': 0.1, 'v': 2.0}][i0:i1]))
+        write(ref, self.root / f'{participant}_{scenario}.wdat', context=Context(attributes={
+            'participant_id': participant, 'scenario': scenario, 'groupe': group}))
+
+    def _lots(self):
+        from .functions.io.connector import connect
+        return connect(self.root)
+
+    def test_a_draft_is_a_valid_manifest_that_opens_its_own_bases(self):
+        from wama.common.manifests.ingest import validate
+        proposal = draft(self._lots(), 'essai', axes=self.AXES)
+        self.assertEqual(validate(proposal.manifest), [])
+        body = proposal.manifest['body']
+        self.assertEqual({a['key']: a.get('levels') for a in body['axes']},
+                         {'participant': None, 'scenario': ['route', 'ville'],
+                          'groupe': ['jeunes', 'seniors']})
+        # Le flux que toutes ne portent pas est déclaré, et compté.
+        self.assertEqual(proposal.partial_streams, {'ecg': 1})
+        self.assertEqual(proposal.untyped, ())
+
+    def test_a_draft_counts_the_attributes_and_gives_none_a_role(self):
+        proposal = draft(self._lots(), 'essai')
+        self.assertEqual(proposal.attributes['participant_id'], {'P01': 2, 'P02': 1})
+        self.assertNotIn('axes', proposal.manifest['body'])
+
+    def test_an_axis_no_base_locates_is_refused_with_what_they_carry(self):
+        with self.assertRaisesRegex(ValueError, 'age.*participant_id'):
+            draft(self._lots(), 'essai', axes=[{'key': 'age', 'role': 'attribute'}])
+
+    def test_the_missing_session_is_named(self):
+        body = draft(self._lots(), 'essai', axes=self.AXES).manifest['body']
+        gap = verify_lots({**body, 'signals': [{'id': 'vitesse', 'data_type': 'timeseries'}]},
+                          self._lots())
+        self.assertEqual(gap.missing_crossings, (('P02', 'scenario', 'route'),))
+        # Une expérimentation en cours reste conforme : le manque se dit, il ne bloque pas.
+        self.assertTrue(gap.compliant, gap.render())
+        self.assertIn('P02', gap.render())
+
+    def test_a_base_that_leaves_the_manifest_is_named(self):
+        body = draft(self._lots(), 'essai', axes=self.AXES).manifest['body']
+        self._base('P02', 'nuit', 'jeunes')
+        gap = verify_lots(body, self._lots())
+        self.assertEqual(gap.unknown_levels, (('scenario', 'nuit', 'P02_nuit'),))
+        self.assertEqual(gap.contradictions, (('P02', 'groupe', ('jeunes', 'seniors')),))
+        self.assertFalse(gap.compliant)
+
+    def test_an_axis_no_base_locates_expects_no_crossing(self):
+        # Une fenêtre d'analyse indexe des lignes, pas des bases : rien à compter.
+        window = {'key': 'fenetre', 'role': 'factor', 'crosses': 'participant', 'levels': ['0_15']}
+        gap = verify_lots({'axes': [self.AXES[0], window]}, self._lots())
+        self.assertEqual(gap.missing_crossings, ())
+
+    def test_the_command_proposes_and_confronts(self):
+        import io
+        import json
+        from django.core.management import call_command
+        out = io.StringIO()
+        call_command('draft_dataset', str(self.root), key='essai', stdout=out, stderr=io.StringIO(),
+                     axis=['participant:observation:participant_id', 'scenario:factor'])
+        manifest = json.loads(out.getvalue())
+        self.assertEqual(manifest['key'], 'essai')
+        self._base('P03', 'nuit', 'jeunes')
+        with tempfile.TemporaryDirectory() as d:
+            existing = Path(d) / 'essai.json'
+            existing.write_text(json.dumps(manifest), encoding='utf-8')
+            out = io.StringIO()
+            call_command('draft_dataset', str(self.root), against=str(existing), stdout=out)
+        self.assertIn('nuit', out.getvalue())

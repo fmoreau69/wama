@@ -141,6 +141,9 @@ class SourceInfo:
     attributes: Dict[str, Any] = field(default_factory=dict)
     media: List[Dict[str, Any]] = field(default_factory=list)
     notes: str = ''
+    #: `{flux: DataType}` — les seuls types que la source DIT sans être lue (catalogue du `.wdat`,
+    #: famille d'une table `.trip`). Un flux absent d'ici n'est pas typé : jamais un type supposé.
+    data_types: Dict[str, str] = field(default_factory=dict)
 
 
 class SourceReader:

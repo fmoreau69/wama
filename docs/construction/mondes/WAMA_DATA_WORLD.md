@@ -4737,6 +4737,35 @@ n'avons qu'un espace, donc il faut le nommer.
 
 ---
 
+### 13.20 ✅ LE MANIFESTE ET LES BASES CONNECTÉES — l'exemple concret (2026-12-24)
+
+> Questions de Fabien (2026-12-20) : *« tu parles de redéposer un manifeste de dataset du même nom
+> qu'un autre ou de connecter des bdd dont un manifeste de dataset existe déjà ? »* et *« un manifeste
+> dataset se construit-il à partir de bdd connectées ? »*
+
+**L'exemple.** Un dossier de trois bases : `P01_ville`, `P01_route`, `P02_ville`. Chacune porte dans
+ses attributs `participant_id`, `scenario` et `groupe`.
+
+| geste | ce qui se passe | code |
+|---|---|---|
+| **connecter** le dossier | trois bases inventoriées, aucune donnée lue ; aucun manifeste n'est nécessaire | `connector.connect` |
+| **en tirer un manifeste** | un BROUILLON : flux et types lus des bases, attributs rendus avec leurs effectifs (`participant_id : P01 (2), P02 (1)`). L'humain dit quels attributs sont des axes et leur rôle ; les niveaux des facteurs se complètent seuls | `wama_data.dataset.draft` |
+| **confronter** à un manifeste existant | ce que seul l'ensemble montre : « P02 : aucune base pour scenario=route » (manque nommé, non bloquant) ; un scénario non déclaré ; un participant dans deux groupes (erreur) | `wama_data.dataset.verify_lots` |
+| **redéposer** un manifeste sous la même clé | un autre sujet, sans base connectée : le corps du sien est remplacé, la portée gardée, sans montrer ce qui change (reste de D16) | `user_datasets.save` |
+
+- **Le brouillon ne devine aucun rôle** (§13.6) : aucun compte ne dit si `participant_id` nomme une
+  personne ou une passation (§13.15 ①). La licence reste à renseigner, un flux sans type est listé.
+- L'inventaire DIT désormais le type des flux sans les lire (`SourceInfo.data_types` : catalogue du
+  `.wdat`, famille de table du `.trip`).
+- ⚠ **Défaut corrigé** : le lecteur `.trip` ne lisait que `MetaTripDatas` ; les attributs du
+  PARTICIPANT (`MetaParticipantDatas` : âge, groupe) étaient ignorés. À clé égale, l'essai prime.
+- **Mesuré** sur la base réelle de 2019 : connexion en 0,11 s, 28 flux tous typés, brouillon valide ;
+  le manifeste écrit à la main en août lui est conforme.
+- **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut]] [--against <manifeste>]`,
+  lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer) et l'outil de
+  l'assistant : le substrat ne cite pas un monde, et un monde n'a pas encore de voie pour déclarer
+  un outil à `tool_api`. ⏳ Le relevé en tâche de fond (§11.8bis, point 2).
+
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant
 
 > Question de Fabien (2026-08-26) : un **registre RGPD** (cycle et traitement des données) est à
@@ -5204,6 +5233,10 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 
 ## Journal
 
+- **2026-12-24** — **le manifeste et les bases connectées** : brouillon tiré d'une connexion et écart
+  d'un ensemble de bases (`draft`, `verify_lots`), types des flux à l'inventaire, attributs du
+  participant lus dans un `.trip` → §13.20. Gardes : `tests_dataset.ConnectedCorpusTest`,
+  `tests_sources.TripSynthetiqueTest`.
 - **2026-12-07** — **la PISTE DE VITESSE automatique d'un alignement** : `pulse_speed_track`
   (TRANSFORM, `EVENTS` « match » → `EVENTS` « keyframe »), cœur `core/pulses.speed_keys`. Les paires
   de `pulse_alignment` relues comme les marqueurs de calage des stations audio (une vitesse par

@@ -60,8 +60,9 @@ class WdatReader(SqliteSourceReader):
     # ── Inventaire ────────────────────────────────────────────────────────────────────────────
     def probe(self, path: Path) -> SourceInfo:
         with self._open(path) as con:
-            stream = [r[0] for r in con.execute(
-                'SELECT name FROM "WamaStreams" ORDER BY name')]
+            catalogue = con.execute(
+                'SELECT name, data_type FROM "WamaStreams" ORDER BY name').fetchall()
+            stream = [name for name, _ in catalogue]
             attributs = dict(con.execute('SELECT key, value FROM "WamaMeta"'))
             medias = [{'file': f, 'offset': o, 'description': d} for f, o, d in con.execute(
                 'SELECT file, offset, description FROM "WamaMedia"')]
@@ -71,6 +72,7 @@ class WdatReader(SqliteSourceReader):
         return SourceInfo(
             format=self.format, path=str(path), streams=stream,
             attributes=attributs, media=medias,
+            data_types={name: kind for name, kind in catalogue if kind},
             notes=(f"{len(stream)} flux ; {len(medias)} média(s) lié(s) ; "
                    f"{len(protocoles)} protocole(s) embarqué(s)"
                    + (f" ({', '.join(protocoles[:3])})" if protocoles else '')

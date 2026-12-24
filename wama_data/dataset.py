@@ -232,9 +232,15 @@ def verify(body: Mapping[str, Any], root: Optional[Any] = None) -> Discrepancy:
                             f"(formats enregistrés : {', '.join(sorted(READERS)) or '—'})",))
 
     info = probe(p)
-    present = set(info.streams)
+    return _confront(body, info.streams, info.attributes or {}, reader.format)
+
+
+def _confront(body: Mapping[str, Any], streams: Sequence[str], attributes: Mapping[str, Any],
+              reader: str) -> Discrepancy:
+    """L'écart d'UNE base déjà inventoriée — la règle de `verify`, que `verify_lots` partage."""
+    present = set(streams)
     declared = declared_signals(body)
-    coords, without = locate(declared_axes(body), info.attributes or {})
+    coords, without = locate(declared_axes(body), attributes)
     missing = tuple(s for s in declared if s not in present)
 
     return Discrepancy(
@@ -242,7 +248,7 @@ def verify(body: Mapping[str, Any], root: Optional[Any] = None) -> Discrepancy:
         undeclared=tuple(sorted(present - set(declared))),
         coordinates=tuple(sorted(coords.items())),
         axes_without_coordinate=tuple(without),
-        reader=reader.format,
+        reader=reader,
         notes=_prefix_hint(missing, present),
     )
 
@@ -307,3 +313,167 @@ def load(body: Mapping[str, Any], root: Optional[Any] = None, *,
     requested = [s for s in declared_signals(body) if s not in discrepancy.missing]
     ref = load_source(p, streams=requested, timestampers=timestampers, name=name or p.stem)
     return ref, discrepancy
+
+
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 3. N BASES CONNECTÉES — l'écart d'un corpus, et le brouillon tiré d'une connexion
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+#
+# Question de Fabien (2026-12-20) : « connecter des bdd dont un manifeste de dataset existe déjà »,
+# et « un manifeste dataset se construit-il à partir de bdd connectées ? ». Les deux gestes lisent
+# ce que `connect()` rend — les `ConnectedLot`, un inventaire — et n'ouvrent aucun flux.
+
+@dataclass(frozen=True)
+class LotsDiscrepancy:
+    """Ce qu'un manifeste DÉCLARE face à N bases connectées (`WAMA_DATA_WORLD §13.6`) : l'écart de
+    chaque base, et ce que seul l'ENSEMBLE montre — le plan d'expérience compté."""
+
+    #: `(nom de la base, son écart)`, dans l'ordre de la connexion.
+    bases: Tuple[Tuple[str, Discrepancy], ...] = ()
+    #: `(unité d'observation, facteur croisé, niveau)` attendus par le plan, trouvés dans aucune base.
+    missing_crossings: Tuple[Tuple[str, str, str], ...] = ()
+    #: `(facteur, valeur, base)` : une valeur que le manifeste ne déclare pas parmi les niveaux.
+    unknown_levels: Tuple[Tuple[str, str, str], ...] = ()
+    #: `(unité, axe, valeurs)` : la même unité sous deux valeurs d'un axe qui n'en admet qu'une
+    #: (un participant dans deux groupes). Une ERREUR du corpus, pas un écart.
+    contradictions: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = ()
+
+    @property
+    def compliant(self) -> bool:
+        """Vrai quand aucune promesse n'est rompue. Un croisement absent n'en rompt pas : une
+        expérimentation en cours est un corpus partiel légitime — il se NOMME."""
+        return (all(gap.compliant for _, gap in self.bases)
+                and not self.unknown_levels and not self.contradictions)
+
+    def render(self) -> str:
+        parts = [f"« {unit} » a plusieurs valeurs de « {axis} » : {', '.join(values)}"
+                 for unit, axis, values in self.contradictions]
+        parts += [f"« {base} » : « {value} » n'est pas un niveau déclaré de « {axis} »"
+                  for axis, value, base in self.unknown_levels]
+        parts += [f"« {unit} » : aucune base pour {axis}={level}"
+                  for unit, axis, level in self.missing_crossings]
+        parts += [f"« {name} » : signaux déclarés absents : {', '.join(gap.missing)}"
+                  for name, gap in self.bases if gap.missing]
+        return '\n'.join(parts) or f"{len(self.bases)} base(s) conforme(s) au manifeste"
+
+
+def _declared_levels(axis: Mapping[str, Any], body: Mapping[str, Any]) -> Tuple[str, ...]:
+    """Les niveaux déclarés d'un facteur, `ref:<table>` résolu. Vide : aucun n'est déclaré."""
+    levels = axis.get('levels')
+    if isinstance(levels, str):
+        table = (body.get('reference_tables') or {}).get(levels[len('ref:'):]) or {}
+        levels = table.get('values') or list(table.get('mapping') or ())
+    return tuple(str(v) for v in (levels or ()))
+
+
+def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy:
+    """Confronte un manifeste EXISTANT à des bases connectées, sans lire leurs données."""
+    axes = declared_axes(body)
+    bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format)) for lot in lots)
+    located = [(name, {k: v for k, v in gap.coordinates if v}) for name, gap in bases]
+
+    unknown, contradictions, crossings = [], [], []
+    for axis in axes:
+        levels = _declared_levels(axis, body)
+        if levels:
+            unknown += [(axis['key'], coords[axis['key']], name) for name, coords in located
+                        if coords.get(axis['key'], levels[0]) not in levels]
+
+    units = [a['key'] for a in axes if a.get('role') == 'observation']
+    for unit in units:
+        seen: Dict[str, Dict[str, set]] = {}
+        for _, coords in located:
+            if unit in coords:
+                values = seen.setdefault(coords[unit], {})
+                for key, value in coords.items():
+                    values.setdefault(key, set()).add(value)
+        for axis in axes:
+            key = axis['key']
+            if key == unit:
+                continue
+            # Une seule valeur par unité : le facteur qui la CONTIENT (un groupe), l'attribut qui
+            # s'y rattache (un âge — rattachement sous-entendu quand l'unité est seule).
+            single = axis.get('contains') == unit or (
+                axis.get('role') == 'attribute'
+                and axis.get('attached_to', unit if len(units) == 1 else None) == unit)
+            if single:
+                contradictions += [(value, key, tuple(sorted(found[key])))
+                                   for value, found in sorted(seen.items())
+                                   if len(found.get(key, ())) > 1]
+            elif axis.get('crosses') == unit:
+                observed = {v for found in seen.values() for v in found.get(key, ())}
+                # Un facteur qu'aucune base ne situe indexe des LIGNES (une fenêtre d'analyse) :
+                # son croisement ne se compte pas en bases.
+                for level in (_declared_levels(axis, body) or sorted(observed)) if observed else ():
+                    crossings += [(value, key, level) for value, found in sorted(seen.items())
+                                  if level not in found.get(key, ())]
+    return LotsDiscrepancy(bases=bases, missing_crossings=tuple(sorted(crossings)),
+                           unknown_levels=tuple(unknown), contradictions=tuple(contradictions))
+
+
+@dataclass(frozen=True)
+class DatasetDraft:
+    """Un BROUILLON de manifeste, et les effectifs qui permettent à un humain de le juger."""
+
+    manifest: Dict[str, Any]
+    #: `{attribut: {valeur: nombre de bases}}` — ce qui PEUT devenir un axe ; aucun rôle supposé.
+    attributes: Dict[str, Dict[str, int]]
+    #: `{flux: nombre de bases}` pour ceux que toutes les bases ne portent pas.
+    partial_streams: Dict[str, int]
+    #: Flux dont aucune base ne dit le type, ou dont deux bases disent un type différent : à déclarer.
+    untyped: Tuple[str, ...] = ()
+
+
+def draft(lots: Sequence[Any], key: str, name: str = '',
+          axes: Sequence[Mapping[str, Any]] = ()) -> DatasetDraft:
+    """Propose le manifeste `dataset` de bases connectées. N'écrit rien, n'enregistre rien.
+
+    ⚠ LA MACHINE COMPTE, L'HUMAIN NOMME (`WAMA_DATA_WORLD §13.6`) : les flux et leurs types se
+    lisent des bases ; les AXES viennent de l'appelant (`axes`, au format du manifeste). Aucun
+    compte ne dit si `participant_id` nomme une personne ou une passation (§13.15) : les attributs
+    trouvés sont donc rendus avec leurs effectifs, sans rôle. D'un axe donné, le brouillon ne
+    complète que les niveaux d'un facteur, lus dans les bases.
+
+    Un axe qu'aucune base ne situe est refusé en nommant ce qu'elles portent."""
+    if not lots:
+        raise ValueError("aucune base connectée : rien à décrire")
+    attributes: Dict[str, Dict[str, int]] = {}
+    streams: Dict[str, int] = {}
+    kinds: Dict[str, set] = {}
+    for lot in lots:
+        for attribute, value in lot.meta.items():
+            counts = attributes.setdefault(str(attribute), {})
+            counts[str(value)] = counts.get(str(value), 0) + 1
+        for stream in lot.streams:
+            streams[stream] = streams.get(stream, 0) + 1
+            kinds.setdefault(stream, set()).add(lot.data_types.get(stream, ''))
+
+    declared = []
+    for axis in axes:
+        found = sorted({coords[axis['key']] for lot in lots
+                        for coords in [locate([axis], lot.meta)[0]] if coords.get(axis['key'])})
+        if not found:
+            raise ValueError(f"axe « {axis['key']} » : aucune base ne le situe "
+                             f"(attributs trouvés : {', '.join(sorted(attributes)) or '— aucun'})")
+        axis = dict(axis)
+        if axis.get('role') == 'factor':
+            axis.setdefault('levels', found)
+        declared.append(axis)
+
+    untyped = tuple(sorted(s for s, found in kinds.items() if len(found) != 1 or '' in found))
+    signals = [{'id': s} if s in untyped else {'id': s, 'data_type': next(iter(kinds[s]))}
+               for s in sorted(streams)]
+    home = str(lots[0].home)
+    body: Dict[str, Any] = {
+        'source': {'ref': home, 'license': '',
+                   'license_origin': "brouillon tiré d'une connexion : licence à renseigner",
+                   'splits': {'bases': {'role': 'experiment', 'count': len(lots)}}},
+        'signals': signals}
+    if declared:
+        body['axes'] = declared
+    return DatasetDraft(
+        manifest={'manifest_kind': 'dataset', 'key': key, 'schema_version': '1.0',
+                  'name': name or key, 'world': 'data', 'visibility': 'private',
+                  'source': {'type': 'folder', 'ref': home}, 'body': body},
+        attributes=attributes, untyped=untyped,
+        partial_streams={s: n for s, n in sorted(streams.items()) if n < len(lots)})

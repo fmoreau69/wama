@@ -40,6 +40,8 @@ class ConnectedLot:
     #: viennent les données » de la règle d'export (§11.1) : pour un dossier connecté, ce dossier,
     #: pas celui du premier fichier trouvé dedans.
     root: str = ''
+    #: `{flux: DataType}`, pour les flux dont la base DIT le type (`SourceInfo.data_types`).
+    data_types: Dict[str, str] = field(default_factory=dict)
 
     @property
     def home(self) -> Path:
@@ -81,7 +83,8 @@ def _lot(path: Path, root: Path) -> ConnectedLot:
     meta = dict(info.attributes or {})
     meta.setdefault('trip_id', path.stem)
     return ConnectedLot(name=path.stem, path=str(path), format=info.format,
-                        streams=list(info.streams), meta=meta, root=str(root))
+                        streams=list(info.streams), meta=meta, root=str(root),
+                        data_types=dict(info.data_types))
 
 
 def connect(path) -> List[ConnectedLot]:

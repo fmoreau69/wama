@@ -109,14 +109,20 @@ class TripReader(SqliteSourceReader):
     # ── Inventaire ────────────────────────────────────────────────────────────────────────────
     def probe(self, path: Path) -> SourceInfo:
         with self._open(path) as con:
-            stream = sorted(self._index_des_flux(con))
+            index = self._index_des_flux(con)
+            stream = sorted(index)
+            # Un nom porté par deux familles n'a pas UN type : il reste non typé.
+            data_types = {name: _TYPE_DE_FAMILLE[_PREFIXES[tables[0].split('_', 1)[0] + '_']]
+                          for name, tables in index.items() if len(tables) == 1}
 
+            # Les attributs du PARTICIPANT (âge, groupe…) vivent dans leur propre table ; `.wdat` a
+            # réuni les deux (`WAMA_DATA_WORLD §13.5bis`). Lus d'abord : à clé égale, l'essai prime.
             attributs: Dict[str, Any] = {}
-            try:
-                attributs = {k: v for k, v in con.execute(
-                    'SELECT key, value FROM "MetaTripDatas"')}
-            except sqlite3.Error:
-                pass
+            for table in ('MetaParticipantDatas', 'MetaTripDatas'):
+                try:
+                    attributs.update(con.execute(f'SELECT key, value FROM "{table}"'))
+                except sqlite3.Error:
+                    pass
 
             medias: List[Dict[str, Any]] = []
             try:
@@ -136,7 +142,7 @@ class TripReader(SqliteSourceReader):
 
         return SourceInfo(
             format=self.format, path=str(path), streams=stream,
-            attributes=attributs, media=medias,
+            attributes=attributs, media=medias, data_types=data_types,
             notes=(f"{len(stream)} flux ; {len(medias)} média(s) lié(s) ; "
                    f"{len(declares)} déclaration(s) MetaDatas"),
         )

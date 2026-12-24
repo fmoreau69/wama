@@ -349,6 +349,24 @@ class TripSynthetiqueTest(unittest.TestCase):
         ref = sources.load(self.trip)
         self.assertEqual(sorted(ref.names), naming)
 
+    def test_the_inventory_states_the_type_that_reading_gives(self):
+        ref = sources.load(self.trip)
+        self.assertEqual(sources.probe(self.trip).data_types,
+                         {name: ref.get(name).meta.data_type for name in ref.names})
+
+    def test_participant_attributes_are_read_and_the_trip_wins(self):
+        # `MetaParticipantDatas` (âge, groupe) était ignorée ; `.wdat` a réuni les deux tables.
+        import sqlite3
+        con = sqlite3.connect(self.trip)
+        for table, rows in (('MetaTripDatas', [('scenario', 'ville'), ('note', 'essai')]),
+                            ('MetaParticipantDatas', [('groupe', 'jeunes'), ('note', 'personne')])):
+            con.execute(f'CREATE TABLE "{table}" (key TEXT, value TEXT)')
+            con.executemany(f'INSERT INTO "{table}" VALUES (?,?)', rows)
+        con.commit()
+        con.close()
+        self.assertEqual(sources.probe(self.trip).attributes,
+                         {'scenario': 'ville', 'groupe': 'jeunes', 'note': 'essai'})
+
     def test_la_forme_PREFIXEE_reste_acceptee_en_lecture(self):
         """Un correctif qui casse ses propres appelants n'en est pas un : le nom de table reste
         une graphie valide, le nom de catalogue devient la forme canonique."""
