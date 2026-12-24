@@ -643,6 +643,31 @@ def remove_from_rag(user, source_id):
     return n
 
 
+def erase_items_from_rag(instances) -> int:
+    """L'EFFACEMENT RGPD d'un élément (2026-12-24, décision de Fabien : « le propriétaire efface
+    partout ») : les documents du RAG tirés de `instances` — leur référence `<clé>:<pk>`, celle que
+    pose `add_item_to_rag`, sous chaque clé qui déclare leur modèle (`DetailRegistry`) —, CHEZ TOUT
+    LE MONDE, pas seulement chez le propriétaire (un administrateur indexe aussi l'élément d'un
+    autre). Les partages qui les visaient se closent (`close_all`). Rend le nombre de documents."""
+    from ..models import RagChunk, RagDocument
+    from ..services.access_requests import close_all
+    from ..utils.detail_registry import DetailRegistry
+
+    keys = [(name, DetailRegistry.get(name)['model']) for name in DetailRegistry.registered_apps()]
+    sources = [f'{name}:{o.pk}' for o in instances for name, model in keys if model is type(o)]
+    if not sources:
+        return 0
+    RagChunk.objects.filter(source_id__in=sources).delete()
+    documents = list(RagDocument.objects.filter(source_id__in=sources).select_related('user'))
+    for document in documents:
+        close_all(document, document.user)
+        document.delete()
+    if documents:
+        logger.info('[memory.index] effacement : %s retiré(s) du RAG (%d documents)',
+                    ', '.join(sources), len(documents))
+    return len(documents)
+
+
 def set_rag_level(user, source_id, *, level, org_unit='', project=''):
     """Change le NIVEAU d'un document déjà au RAG (2026-11-26, demande de Fabien : « je ne peux
     pas le remonter au niveau du labo » ; projet et public depuis le 2026-12-01). Les mêmes règles

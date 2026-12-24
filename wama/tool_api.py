@@ -7222,12 +7222,14 @@ def list_usage_limits(user) -> dict:
     Read the limits that apply to the user's account: how long cards and temporary files are kept,
     how many versions of a card are kept, and what the administration imposes. An administrator also
     gets every rule in force, for everyone, by role, unit, project or account, and the instance
-    settings (window and intervals of the automatic tests), set for everyone only.
+    settings (window and intervals of the automatic tests, how each family of notifications is
+    e-mailed and the hour of the daily digest), set for everyone only. A setting with `choices` takes
+    one of their values (a family: 0 no e-mail, 1 at once, 2 in the daily digest).
 
     Returns:
         {"mine": [{"key", "label", "unit", "choice", "imposed"}], "rules"?: [{"subject_type",
-         "subject", "key", "value"}], "instance"?: [{"key", "label", "unit", "value", "default"}],
-         "page", "link"} or {"error"} — 0 means no limit.
+         "subject", "key", "value"}], "instance"?: [{"key", "label", "unit", "value", "default",
+         "choices"?}], "page", "link"} or {"error"} — 0 means no limit.
     """
     if refusal := _signed_in_refusal(user, "Lecture des limites"):
         return refusal
@@ -7241,7 +7243,9 @@ def list_usage_limits(user) -> dict:
               'value': cell['value']} for section in limits.table() for row in section['rows']
              for cell in row['cells'] if cell['value'] is not None]
     instance = [{'key': row['key'], 'label': row['label'], 'unit': row['unit'], 'value': row['value'],
-                 'default': row['inherited']} for row in limits.instance_rows()]
+                 'default': row['inherited'],
+                 **({'choices': {str(v): label for v, label in row['choices']}} if row['choices'] else {})}
+                for row in limits.instance_rows()]
     return {'mine': mine, 'rules': rules, 'instance': instance, **_page_link('accounts:usage-limits')}
 
 
@@ -8663,7 +8667,7 @@ def list_my_shares(user) -> dict:
 def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
                batch: bool = False, copy_connected: bool = False, consent: bool = False,
                remove_for_all: bool = False, confirm: bool = False, unshare: str = '',
-               until: str = '', cancel_request: str = '') -> dict:
+               until: str = '', cancel_request: str = '', erase: bool = False) -> dict:
     """
     SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
     scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
@@ -8681,6 +8685,12 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     tous… »): a level share answers through an administrator, each other person themselves; a refusal
     or silence goes to an administrator. Nothing is deleted before every share agreed — what some
     keep stays with them. Say so, get the user's agreement, then call with confirm=true.
+
+    `erase=true` is the owner's RIGHT TO ERASURE (GDPR, « Effacer partout (RGPD)… », 2026-12-24): the
+    item goes from everyone who received it, from the RAG, with its files — nobody's consent is asked,
+    each holder is told. An administrator validates it, unless the owner is one or nobody else ever
+    used the item (then it is erased at once). Only the dated trace of its shares stays. Say so, get
+    the user's agreement, then call with confirm=true.
 
     Taking a share BACK is asked too (« Retirer le partage », 2026-12-23): `unshare='all'` asks every
     share, `unshare='<username>'` one person, `unshare='grant:<id>'` one share line as list_my_shares
@@ -8706,7 +8716,8 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         copy_connected: copy into WAMA the files read in the user's connected folders.
         consent:        the user validated the consent statement of an item that shows a person.
         remove_for_all: ask every share to consent to deleting the item (with confirm=true).
-        confirm:        the user agreed to `remove_for_all`.
+        confirm:        the user agreed to `remove_for_all` or `erase`.
+        erase:          erase the item everywhere (GDPR right to erasure, with confirm=true).
         unshare:        take shares back: 'all', the username of ONE person it is shared with, or
                         'grant:<id>' for one share line.
         until:          end date of a share to `person`, 'YYYY-MM-DD' (none: no end).
@@ -8715,6 +8726,7 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     Returns:
         {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
         {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
+        {"app","id","batch","ok","erasure_requested","erased","message"} for `erase`;
         {"app","id","batch","ok","withdrawn","unshare_requested","parties","message"} for `unshare`
         or a narrowing `scope`; {"app","id","batch","ok","cancelled","message"} for `cancel_request`;
         {"app","id","batch","ok", "libelle", "copying": files being copied, "persons"?} once shared;
@@ -8726,6 +8738,19 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         return refusal
     nature = 'lot' if batch else 'element'
     head = {'app': app, 'id': pk, 'batch': bool(batch)}
+    if _truthy(erase):
+        # « Effacer partout (RGPD)… » (2026-12-24) : la même vue que le bouton de la page Partages.
+        if not _truthy(confirm):
+            return _unconfirmed(f"Effacer {app}#{pk} partout (RGPD), chez ceux qui l'ont reçu compris",
+                                app=app, id=pk)
+        failure, payload = _page_view(user, 'common:api_partage', 'Effacement (RGPD)',
+                                      args=[app, nature, pk], data={'erase': '1'})
+        if failure:
+            return failure
+        payload = payload or {}
+        if payload.get('ok') is False:
+            return {'error': payload.get('reason') or 'Effacement refusé.'}
+        return {**head, **payload}
     if _truthy(remove_for_all):
         # « Supprimer pour tous… » (2026-12-23, marche M2) : la même vue, une demande par partage.
         if not _truthy(confirm):

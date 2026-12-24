@@ -362,6 +362,18 @@ def share_answer_deadlines_task():
     return summary
 
 
+@shared_task(name='common.send_notification_digests')
+def send_notification_digests_task():
+    """Chaque heure : à l'heure réglée (« Seuils et limites »), le RÉSUMÉ DU JOUR des notifications
+    non lues que leur famille ou le profil met au résumé (`notifications.send_daily_digests`,
+    2026-12-24)."""
+    from wama.common.utils.notifications import send_daily_digests
+    summary = send_daily_digests()
+    if summary['digests_sent']:
+        logger.info("[notifications] résumés du jour : %s", summary)
+    return summary
+
+
 @shared_task(name='common.sync_docs_corpus')
 def sync_docs_corpus_task(dry_run=False):
     """Projection nocturne de la doc DÉCLARÉE vers le corpus système de l'assistant

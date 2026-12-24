@@ -694,8 +694,9 @@ def theme_charter_save(request):
 @login_required
 @require_POST
 def notifications_update(request):
-    """AJAX: enregistre les préférences de notification — quand notifier, par e-mail, et le son
-    dans WAMA (2026-10-06). Une préférence absente de la requête garde sa valeur."""
+    """AJAX: enregistre les préférences de notification — quand notifier, par e-mail, le son dans
+    WAMA (2026-10-06) et le résumé du jour (2026-12-24). Une préférence absente de la requête garde
+    sa valeur."""
     try:
         data = json.loads(request.body)
     except json.JSONDecodeError:
@@ -710,9 +711,11 @@ def notifications_update(request):
     profile.notify_email = bool(data.get('notify_email', True))
     profile.notify_on = notify_on
     profile.notify_sound = bool(data.get('notify_sound', profile.notify_sound))
-    profile.save(update_fields=['notify_email', 'notify_on', 'notify_sound'])
+    profile.notify_digest = bool(data.get('notify_digest', profile.notify_digest))
+    profile.save(update_fields=['notify_email', 'notify_on', 'notify_sound', 'notify_digest'])
     return JsonResponse({'success': True, 'notify_email': profile.notify_email,
-                         'notify_on': profile.notify_on, 'notify_sound': profile.notify_sound})
+                         'notify_on': profile.notify_on, 'notify_sound': profile.notify_sound,
+                         'notify_digest': profile.notify_digest})
 
 
 @login_required

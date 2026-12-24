@@ -46,7 +46,11 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
     {% comment %}Une PROPOSITION de partage (2026-12-01) : l'auteur propose, le destinataire
     répond — `is_owner` désigne ici celui qui décide, le destinataire.{% endcomment %}
     <dl class="mb-3">
-      {% if removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
+      {% if erase %}{# L'EFFACEMENT RGPD (2026-12-24, `share_removal.request_erasure`) : un administrateur le valide. #}
+      <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
+      <dt>Ce qui est demandé</dt><dd>Effacer « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %} partout (RGPD)</dd>
+      <dt>Pourquoi</dt><dd>Son propriétaire exerce son droit à l'effacement : l'élément part de chez tous ceux qui l'ont reçu, du RAG, avec ses fichiers ; chacun en est prévenu. Seule reste la trace de ses partages (qui, quand), sans contenu. Un administrateur valide ; refuser le lui laisse. Sans décision sous {{ erasure_days }} jours, l'effacement se fait.</dd>
+      {% elif removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
       <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
       <dt>Partage concerné</dt><dd>{{ party }}</dd>
       {% comment %}`unshare` : le RETRAIT D'UN PARTAGE (2026-12-23 au soir) — l'élément reste chez son
@@ -100,7 +104,7 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
     {% elif not is_owner and grant.state == 'offered' %}
     <p class="small text-body-secondary mb-0">{% if removal %}Votre demande de retrait attend la réponse de ce partage.{% else %}Votre proposition attend la réponse de son destinataire.{% endif %}</p>
     {% elif not is_owner and removal and grant.state == 'requested' %}
-    <p class="small text-body-secondary mb-0">Ce retrait attend la décision d'un administrateur.</p>
+    <p class="small text-body-secondary mb-0">{% if erase %}Cet effacement attend la validation d'un administrateur.{% else %}Ce retrait attend la décision d'un administrateur.{% endif %}</p>
     {% elif not is_owner and grant.state == 'requested' %}
     <p class="small text-body-secondary mb-0">Votre demande attend la réponse {% if promotion %}d'un administrateur{% elif app_grant %}{{ waiting|default:"du créateur de l'app ou d'un administrateur" }}{% else %}du propriétaire{% endif %}.</p>
     {% endif %}

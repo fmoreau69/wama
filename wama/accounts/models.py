@@ -297,6 +297,12 @@ class UserProfile(models.Model):
     #: `db_default` : le code EN SERVICE crée encore des profils sans connaître la colonne.
     notify_sound = models.BooleanField(default=True, db_default=True,
                                        verbose_name='Son des notifications')
+    #: Tout recevoir en UN RÉSUMÉ PAR JOUR au lieu d'un e-mail à chaque fois (2026-12-24, décision
+    #: de Fabien — l'option `digest` prévue par `WAMA_COLLABORATION §5.1`) : ce que les familles
+    #: enverraient aussitôt part dans le résumé du matin (`notifications.send_daily_digests`).
+    #: `notify_email` reste au-dessus : sans e-mail, pas de résumé. `db_default` : le code en service.
+    notify_digest = models.BooleanField(default=False, db_default=False,
+                                        verbose_name='Résumé quotidien des e-mails')
 
     # Rétention des médias (purge automatique). 0 = illimité ; bornée par la règle imposée au compte.
     media_retention_days = models.PositiveIntegerField(

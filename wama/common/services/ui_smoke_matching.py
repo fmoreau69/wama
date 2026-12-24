@@ -790,6 +790,118 @@ def check_remove_shared_for_all():
     return _bilan(verdicts)
 
 
+def check_erase_shared():
+    """EFFACER PARTOUT (RGPD) une card partagée (2026-12-24, décisions de Fabien : « le propriétaire
+    efface partout », « un administrateur » valide). (ok, detail)
+
+    Le geste RÉEL, à deux comptes de test déclarés : le propriétaire clique « Effacer partout
+    (RGPD)… » sur la page « Partages » et confirme. Une card que celui qui l'a reçue n'a jamais
+    utilisée est effacée AUSSITÔT ; une card qu'il a utilisée attend la validation d'un
+    administrateur — rien n'est effacé avant —, puis le second compte, le niveau administrateur
+    prêté le temps du geste, ouvre la demande et clique « Accepter » : elle est effacée partout."""
+    from playwright.sync_api import sync_playwright
+    from wama.accounts.permissions import set_account_tier, user_tier
+    from wama.common.models import ObjectGrant
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user, get_test_user
+    from wama.common.services.sharing import share_with_person
+    from wama.converter.models import ConversionBatch, ConversionJob
+
+    from .ui_smoke import _in_plain_thread, accept_dialogs, open_session
+
+    owner, admin = get_test_user(), get_test_dev_user()
+    if owner is None or admin is None or owner.pk == admin.pk:
+        raise SkipScenario('il faut deux comptes de test distincts')
+    cards = []
+    for name in ('wama_probe_erase_now.png', 'wama_probe_erase_validated.png'):
+        lot = ConversionBatch.objects.create(user=owner, total=1)
+        job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
+        share_with_person(owner, job, ConversionJob, admin, 'read', surface='converter')
+        cards.append(job)
+    mark_used(admin, cards[1])                 # la seconde a servi : un administrateur valide
+    previous_tier = user_tier(admin)
+    sessions = [open_session(owner), open_session(admin)]
+    verdicts, rows = [], []
+
+    def exists(card):
+        return ConversionJob.objects.filter(pk=card.pk).exists()
+
+    def request_of(card):
+        return ObjectGrant.objects.filter(object_type=ConversionBatch._meta.label,
+                                          object_id=card.batch_id,
+                                          level=ObjectGrant.LEVEL_ERASE).first()
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                ctx.add_cookies(_cookie(sessions[0].session_key))
+                page = ctx.new_page()
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                accept_dialogs(page, delete_files=False)
+                page.goto(BASE_URL + '/common/shares/', wait_until='domcontentloaded')
+                for card, said in zip(cards, ('Effacé partout', "Demande d'effacement")):
+                    button = (f'[data-erase][data-surface="converter"]'
+                              f':is([data-nature="lot"][data-pk="{card.batch_id}"],'
+                              f'[data-nature="element"][data-pk="{card.pk}"])')
+                    page.wait_for_selector(button, state='attached', timeout=30000)
+                    page.locator(button).first.click(timeout=15000)
+                    page.wait_for_selector(button, state='detached', timeout=30000)
+                    toast = page.locator('.wama-toast').all_inner_texts()
+                    verdicts.append((any(said in t for t in toast), f'la page dit « {said} » ({toast[:1]})'))
+                verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
+                verdicts.append((not _in_plain_thread(exists, cards[0]),
+                                 'jamais utilisée par qui l’a reçue : effacée aussitôt'))
+                row = _in_plain_thread(request_of, cards[1])
+                verdicts.append((row is not None and row.state == ObjectGrant.STATE_REQUESTED
+                                 and _in_plain_thread(exists, cards[1]),
+                                 'utilisée : la demande attend un administrateur, rien n’est effacé'))
+                if row is not None:
+                    _in_plain_thread(set_account_tier, admin, 'admin')
+                    admin_ctx = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    admin_ctx.add_cookies(_cookie(sessions[1].session_key))
+                    admin_page = admin_ctx.new_page()
+                    admin_page.on('pageerror', lambda e: errors.append(str(e)))
+                    admin_page.goto(BASE_URL + f'/common/requests/{row.pk}/',
+                                    wait_until='domcontentloaded')
+                    shown = admin_page.locator('dl').first.inner_text()
+                    verdicts.append(('RGPD' in shown, 'la page de la demande dit l’effacement'))
+                    with admin_page.expect_navigation(timeout=15000):
+                        admin_page.click('[data-request-answer="1"]')
+                    verdicts.append((not errors, f'erreurs JS (administrateur) : {errors[:1]}'))
+            finally:
+                browser.close()
+        verdicts.append((not _in_plain_thread(exists, cards[1]),
+                         'validée par un administrateur : effacée partout'))
+    finally:
+        def cleanup():
+            from django.db.models import Q
+            from wama.common.models import Notification
+            set_account_tier(admin, previous_tier)
+            for card in cards:
+                drop_usage(admin, card)
+                for name, pk in (('ConversionJob', card.pk), ('ConversionBatch', card.batch_id)):
+                    Notification.objects.filter(Q(kind__startswith='erasure_') | Q(kind='access_revoked')
+                                                | Q(kind__startswith='share_'),
+                                                object_type=name, object_id=str(pk)).delete()
+                Notification.objects.filter(recipient__in=(owner, admin),
+                                            kind__in=('erasure_done', 'access_revoked'),
+                                            title__contains=card.input_filename).delete()
+                job = ConversionJob.objects.filter(pk=card.pk).first()
+                for obj in (job, ConversionBatch.objects.filter(pk=card.batch_id).first()):
+                    if obj is not None:
+                        _drop_request_notices(obj)
+                        type(obj).objects.filter(pk=obj.pk).delete()
+                for label, pk in ((ConversionJob._meta.label, card.pk),
+                                  (ConversionBatch._meta.label, card.batch_id)):
+                    ObjectGrant.objects.filter(object_type=label, object_id=pk).delete()
+            for s in sessions:
+                s.delete()
+        _in_plain_thread(cleanup)
+    return _bilan(verdicts)
+
+
 def check_unshare_person():
     """RETIRER LE PARTAGE fait à une personne (2026-12-23 au soir, Fabien : « l'accord aussi pour
     Retirer le partage »). (ok, detail)
@@ -1008,6 +1120,10 @@ def register_voice_library_scenarios():
              description='« Supprimer pour tous… » une card partagée : chaque partage y consent, '
                          'elle est supprimée ; refusée, elle reste et passe à un administrateur',
              run=lambda ctx: check_remove_shared_for_all(), timeout_s=180)
+    register(id='converter.erase_shared', app='converter', stage='ui',
+             description='« Effacer partout (RGPD)… » une card partagée : jamais utilisée, effacée '
+                         'aussitôt ; utilisée, un administrateur valide, puis effacée partout',
+             run=lambda ctx: check_erase_shared(), timeout_s=180)
     register(id='converter.unshare_person', app='converter', stage='ui',
              description='« retirer » le partage fait à une personne : la demande attend son accord ; '
                          'acceptée, le partage part et la card reste ; refusée, il reste (arbitrage)',

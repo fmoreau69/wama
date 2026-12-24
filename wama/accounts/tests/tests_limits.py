@@ -267,7 +267,7 @@ class InstanceSettingTest(_Base):
     def test_it_is_set_for_everyone_and_refused_for_any_other_subject(self):
         for key in limits.INSTANCE:
             with self.subTest(limit=key):
-                # Dans ses bornes : un interrupteur (`switch`) ne vaut que 0 ou 1.
+                # Dans ses bornes : une liste de choix (`choices`) ne vaut que l'une de ses valeurs.
                 value = min(max(limits.LIMITS[key].minimum, 3), limits.LIMITS[key].maximum)
                 self._rule('everyone', None, key, value)
                 self.assertEqual(value, limits.general_rule(key))
@@ -348,19 +348,31 @@ class LimitsPageTest(_Base):
         html = self.client.get(reverse('accounts:usage-limits')).content.decode()
         self.assertEqual([s['key'] for s in rendered],
                          [k for k in declared if f'data-section="{k}"' in html])
-        self.assertIn('limit-switch', html, 'an on/off setting is a switch, not a number')
+        self.assertIn('limit-choice', html, 'a setting with named values is a list, not a number')
 
-    def test_each_notification_family_has_its_e_mail_switch(self):
+    def test_each_notification_family_has_its_e_mail_choice(self):
         """Le gestionnaire des cas d'envoi (2026-12-23, « par famille ») : chaque famille déclarée
-        (`notifications.NOTIFICATION_FAMILIES`) a son interrupteur d'e-mail, dérivé — aucune liste
-        à recopier — dans la section Notifications."""
+        (`notifications.NOTIFICATION_FAMILIES`) a son réglage d'e-mail, dérivé — aucune liste à
+        recopier — dans la section Notifications : pas d'e-mail, aussitôt, ou dans le résumé du jour
+        (2026-12-24 ; une famille sans résumé n'offre que les deux premiers). La page le rend en
+        liste, chaque choix nommé."""
         from wama.common.utils.notifications import NOTIFICATION_FAMILIES
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse('accounts:usage-limits')).content.decode()
         for family in NOTIFICATION_FAMILIES:
             limit = limits.LIMITS[limits.NOTIFY_EMAIL_PREFIX + family.key]
-            self.assertEqual(('notifications', True, 0, 1, family.setting),
-                             (limit.section, limit.switch, limit.minimum, limit.maximum, limit.setting))
-            self.assertIn(limits.describe(limit.key, 1), ('oui',))
-            self.assertEqual('non', limits.describe(limit.key, 0))
+            with self.subTest(family=family.key):
+                self.assertEqual(('notifications', family.modes, 0, 2 if family.digest else 1,
+                                  family.setting),
+                                 (limit.section, limit.choices, limit.minimum, limit.maximum,
+                                  limit.setting))
+                self.assertEqual(["Pas d'e-mail", 'Aussitôt'] + (['Dans le résumé du jour']
+                                                                 if family.digest else []),
+                                 [limits.describe(limit.key, v) for v, _l in limit.choices])
+                select = html.split(f'data-key="{limit.key}"', 1)[1].split('</select>', 1)[0]
+                self.assertEqual(len(limit.choices), select.count('<option'))
+        hour = limits.LIMITS[limits.NOTIFY_DIGEST_HOUR]
+        self.assertEqual(('notifications', True, 23), (hour.section, hour.clock, hour.maximum))
 
     def test_setting_a_rule_tells_what_the_others_inherit(self):
         self.client.force_login(self.admin)

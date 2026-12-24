@@ -114,7 +114,12 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
              tuile).{% endcomment %}
           {% if not s.pending.removal %}<button type="button" class="btn btn-sm btn-outline-danger py-0" data-remove-for-all
                   data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
-                  title="Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé">Supprimer pour tous…</button>{% endif %}
+                  title="Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé">Supprimer pour tous…</button>
+          {% comment %}L'EFFACEMENT RGPD (2026-12-24, `share_removal.request_erasure`) : partout, sans
+             l'accord de ceux qui l'ont reçu — un administrateur le valide.{% endcomment %}
+          <button type="button" class="btn btn-sm btn-outline-danger py-0" data-erase
+                  data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
+                  title="Droit à l'effacement : effacer partout, chez ceux qui l'ont reçu compris">Effacer partout (RGPD)…</button>{% endif %}
           {% endif %}
         {% endif %}
       </div>
@@ -232,6 +237,20 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
                   okLabel: 'Demander le retrait' }).then(function (answer) {
       if (!answer.ok) return;
       post(shareUrl(b), { remove_for_all: '1' }).then(function (res) {
+        if (res && res.ok) { b.closest('.wama-cat-card').remove(); say(res.message, 'success'); }
+        else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
+      });
+    });
+  });
+  // EFFACER PARTOUT (RGPD, 2026-12-24, `share_removal.request_erasure`) : sans l'accord de ceux qui
+  // l'ont reçu ; un administrateur le valide, sauf quand personne d'autre ne s'en est servi.
+  gesture('[data-erase]', function (b) {
+    WamaApp.ask({ text: "Effacer cet élément PARTOUT (droit à l'effacement, RGPD) ? Il disparaît de chez "
+                  + "tous ceux qui l'ont reçu, du RAG, avec ses fichiers — chacun en est prévenu. Un "
+                  + "administrateur valide la demande, sauf si personne d'autre ne s'en est servi.",
+                  okLabel: "Demander l'effacement" }).then(function (answer) {
+      if (!answer.ok) return;
+      post(shareUrl(b), { erase: '1' }).then(function (res) {
         if (res && res.ok) { b.closest('.wama-cat-card').remove(); say(res.message, 'success'); }
         else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
       });

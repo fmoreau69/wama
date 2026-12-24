@@ -460,26 +460,31 @@ def check_usage_limits(screenshot=None):
                     faults.append("la case vidée n'a pas retiré la règle")
                 steps.append('règle retirée')
 
-                # 5. Les sections, dans l'ordre déclaré, puis un interrupteur de famille.
+                # 5. Les sections, dans l'ordre déclaré, puis le choix d'e-mail d'une famille (pas
+                #    d'e-mail / aussitôt / dans le résumé du jour, 2026-12-24).
                 declared = [section_key for section_key, _label, _icon in limits.SECTIONS]
                 shown = page.eval_on_selector_all(
                     'details.limits-section', 'els => els.map(e => e.dataset.section)')
                 if len(shown) < 2 or shown != [k for k in declared if k in shown]:
                     faults.append(f"sections affichées {shown}, déclarées {declared}")
-                switch = page.locator(f'.limit-switch[data-key="{switch_key}"]')
-                if not switch.count():
-                    faults.append(f"pas d'interrupteur « {switch_key} » sur la page")
+                choice = page.locator(f'.limit-choice[data-key="{switch_key}"]')
+                if not choice.count():
+                    faults.append(f"pas de liste « {switch_key} » sur la page")
                 else:
-                    was_on = switch.is_checked()
-                    switch.click()
+                    offered = choice.locator('option').count()
+                    if offered != len(limits.LIMITS[switch_key].choices):
+                        faults.append(f"« {switch_key} » offre {offered} choix")
+                    was = int(choice.input_value() or 0)
+                    wanted = 1 if was != 1 else 2
+                    choice.select_option(str(wanted))
                     page.wait_for_function(
                         "() => /Enregistré/.test(document.getElementById('limitsMsg').textContent)",
                         timeout=15000)
                     stored = _in_plain_thread(lambda: UsageLimit.objects.filter(**switch_rule)
                                               .values_list('value', flat=True).first())
-                    if stored != (0 if was_on else 1):
-                        faults.append(f"interrupteur basculé : en base {stored}")
-                    steps.append(f'{len(shown)} sections · interrupteur « {switch_key} » écrit')
+                    if stored != wanted:
+                        faults.append(f"choix {wanted} posé : en base {stored}")
+                    steps.append(f'{len(shown)} sections · « {switch_key} » : {offered} choix, {wanted} écrit')
             finally:
                 browser.close()
     finally:
@@ -503,15 +508,80 @@ def check_usage_limits(screenshot=None):
     return (not faults), ' · '.join(faults or steps)
 
 
+def check_profile_digest():
+    """(ok, détail) de « Tout en un seul résumé par jour » du profil (2026-12-24, décision de Fabien :
+    « famille + profil »).
+
+    Le geste RÉEL, sur le compte de test : cocher l'interrupteur, « Enregistrer » — le profil le garde
+    en base et la page rechargée le montre coché ; le décocher l'enlève. Le réglage d'avant est
+    rétabli. Zéro erreur JS."""
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.accounts.models import UserProfile
+    from wama.common.services.nightly_tests import SkipScenario
+
+    user = get_user_model().objects.filter(username=ACCOUNT, is_active=True).first()
+    if user is None:
+        raise SkipScenario(f"compte de test `{ACCOUNT}` absent")
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    before = profile.notify_digest
+    url = f"{BASE_URL.rstrip('/')}{reverse('accounts:profile')}"
+    sessions_before = _session_keys()
+    session = open_session(user)
+    faults, steps, js_errors = [], [], []
+
+    def stored():
+        return UserProfile.objects.filter(user=user).values_list('notify_digest', flat=True).first()
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                for wanted in (True, False):
+                    resp = page.goto(url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                    wrong = _exiger_la_page(page, resp, url)
+                    if wrong:
+                        return wrong
+                    switch = page.locator('#notifyDigest')
+                    switch.scroll_into_view_if_needed()
+                    switch.set_checked(wanted)
+                    page.click('#saveNotifyBtn')
+                    page.wait_for_function(
+                        "() => /enregistr/i.test(document.getElementById('notifyMsg').textContent)",
+                        timeout=15000)
+                    if _in_plain_thread(stored) is not wanted:
+                        faults.append(f"résumé {'coché' if wanted else 'décoché'} : en base {_in_plain_thread(stored)}")
+                    page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                    if page.locator('#notifyDigest').is_checked() is not wanted:
+                        faults.append(f"la page rechargée ne montre pas le résumé {'coché' if wanted else 'décoché'}")
+                    steps.append(f"résumé {'coché' if wanted else 'décoché'}, gardé")
+            finally:
+                browser.close()
+    finally:
+        UserProfile.objects.filter(user=user).update(notify_digest=before)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def register_account_scenarios():
-    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui` et `accounts.usage_limits.ui`."""
+    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui`, `accounts.usage_limits.ui` et
+    `accounts.profile_digest.ui`."""
     from wama.common.services.nightly_tests import register
     register(
         id="accounts.usage_limits.ui", app="accounts", stage="ui",
         description=("Seuils et limites : bouton de la gestion des utilisateurs, entrée du sous-menu "
                      "Admin, durée max d'un traitement posée en % (en base, lue par la règle du "
                      "gouverneur, montrée au rechargement), case vidée = règle retirée, sections "
-                     "dans l'ordre déclaré, interrupteur d'e-mail d'une famille écrit en base — "
+                     "dans l'ordre déclaré, choix d'e-mail d'une famille écrit en base — "
                      "zéro erreur JS ; les règles d'avant rétablies"),
         run=lambda ctx: check_usage_limits(),
         timeout_s=120, vram_gb=0.0,
@@ -533,4 +603,11 @@ def register_account_scenarios():
                      "JS, aucun POST"),
         run=lambda ctx: check_constellation(),
         timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="accounts.profile_digest.ui", app="accounts", stage="ui",
+        description=("Profil : « Tout en un seul résumé par jour » coché puis décoché, enregistré en "
+                     "base et montré au rechargement — zéro erreur JS ; le réglage d'avant rétabli"),
+        run=lambda ctx: check_profile_digest(),
+        timeout_s=120, vram_gb=0.0,
     )

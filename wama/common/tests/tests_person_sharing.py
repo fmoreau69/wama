@@ -680,6 +680,7 @@ class RelinquishingASharedElementTest(TestCase):
         self.assertEqual({'reminded': 0, 'expired': 1, 'given_back': 0, 'removal_reminded': 0,
                           'removal_escalated': 0, 'removal_kept_by_level': 0,
                           'arbitration_reminded': 0, 'arbitration_expired': 0,
+                          'erasure_reminded': 0, 'erasure_done': 0,
                           'shares_expired': 0}, answer_deadlines())
         self.assertEqual(ObjectGrant.STATE_REVOKED, self._offers().get(pk=offer.pk).state,
                          'the silence is never an agreement')
@@ -1283,6 +1284,179 @@ class LighterSharingTest(TestCase):
                          'one share, one notification — whatever the lines it covers')
         self.assertEqual(1, Notification.objects.filter(recipient=self.owner, kind='share_expired').count())
         self.assertEqual(0, answer_deadlines()['shares_expired'], 'told once')
+
+
+class GdprErasureTest(TestCase):
+    """L'EFFACEMENT RGPD par le propriétaire (2026-12-24, décisions de Fabien : « le propriétaire
+    efface partout », « un administrateur » valide) — ni accord des destinataires, ni héritier ; la
+    card, ses fichiers et les documents du RAG tirés d'elle partent de chez tout le monde, chacun
+    prévenu ; aussitôt quand personne d'autre ne s'en est servi ou que son propriétaire est
+    administrateur ; un mois sans décision, il se fait (`share_removal.request_erasure`)."""
+
+    def setUp(self):
+        from unittest import mock
+
+        from django.core.files.base import ContentFile
+        self.owner = User.objects.create_user('ge_owner', password='x')
+        self.bob = User.objects.create_user('ge_bob', password='x')
+        self.eve = User.objects.create_user('ge_eve', password='x')
+        self.admin = User.objects.create_user('ge_admin', password='x', email='ge_admin@ex.org',
+                                              is_staff=True, is_superuser=True)
+        self.second = User.objects.create_user('ge_admin2', password='x', email='ge_admin2@ex.org',
+                                               is_staff=True, is_superuser=True)
+        patch = mock.patch('wama.accounts.permissions.administrators',
+                           return_value=[self.admin, self.second])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.batch = _batch(self.owner)
+        self.job = _job(self.owner, batch=self.batch)
+        self.job.input_file.save('witness.png', ContentFile(b'gdpr'), save=True)
+
+    def _erase_rows(self, **filters):
+        return ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_ERASE, **filters)
+
+    def _hidden(self) -> bool:
+        """L'entrée a-t-elle quitté la file de son propriétaire ?"""
+        return self.batch.pk in {int(r['object_id']) for r in ObjectGrant.relinquished_ids(
+            self.owner, type(self.batch))}
+
+    def _index(self, person):
+        """`person` a indexé la card dans son RAG (`add_item_to_rag` : `<app>:<pk>`)."""
+        from wama.common.models import RagChunk, RagDocument
+        source = f'converter:{self.job.pk}'
+        RagDocument.objects.create(user=person, source_id=source)
+        RagChunk.objects.create(content='texte', content_hash=f'ge{person.pk}', source_kind='doc',
+                                source_id=source, user=person, ordinal=person.pk)
+
+    def _rag_left(self):
+        from wama.common.models import RagChunk, RagDocument
+        source = f'converter:{self.job.pk}'
+        return (RagDocument.objects.filter(source_id=source).count(),
+                RagChunk.objects.filter(source_id=source).count())
+
+    def _erase(self, user=None):
+        from wama.common.services.share_removal import request_erasure
+        return request_erasure(user or self.owner, self.batch, _job_model())      # son entrée de file
+
+    def _file(self):
+        import os
+        from django.conf import settings
+        return os.path.join(settings.MEDIA_ROOT, self.job.input_file.name)
+
+    def test_what_nobody_else_used_is_erased_at_once_everywhere_with_its_file_and_rag(self):
+        import os
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        self._index(self.owner)
+        self._index(self.bob)
+        path = self._file()
+        self.assertTrue(os.path.isfile(path))
+        report = self._erase()
+        self.assertEqual((True, 1, 2, 1), (report['erased'], report['persons'],
+                                           report['rag_documents'], report['files']))
+        self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertFalse(os.path.isfile(path), 'its file is deleted, not only released')
+        self.assertEqual((0, 0), self._rag_left(), "everyone's RAG documents drawn from it go")
+        self.assertIn('RGPD', Notification.objects.get(recipient=self.bob, kind='access_revoked').body)
+        self.assertTrue(Notification.objects.filter(recipient=self.owner, kind='erasure_done').exists())
+        self.assertFalse(self._erase_rows().exists(), 'nothing was asked')
+        self.assertTrue(ObjectGrant.objects.filter(beneficiary=self.bob, level='read').exists(),
+                        'the dated trace of its shares stays, without content')
+
+    def test_a_used_element_waits_for_one_administrator_then_goes_everywhere(self):
+        from wama.common.services.access_requests import AccessRequestRefused, answer_any
+        from wama.common.services.share_removal import ERASURE_KIND, pending_state
+        for person in (self.bob, self.eve):
+            share_with_person(self.owner, self.job, _job_model(), person)
+            _use(person, self.job)
+        report = self._erase()
+        self.assertEqual((True, False), (report['erasure_requested'], report['erased']))
+        [row] = self._erase_rows(state=ObjectGrant.STATE_REQUESTED)
+        self.assertIsNone(row.beneficiary_id, 'nobody who received it is asked')
+        self.assertTrue(self._hidden(), "it leaves its owner's file while it waits")
+        self.assertTrue(pending_state(self.batch)['cancellable'])
+        self.assertTrue(_sees(self.bob, self.job), 'nothing is erased before the validation')
+        self.assertEqual({self.admin.pk, self.second.pk}, set(Notification.objects.filter(
+            kind=ERASURE_KIND).values_list('recipient_id', flat=True)))
+        self.assertTrue(self._erase()['already'])
+        with self.assertRaises(AccessRequestRefused):
+            answer_any(self.owner, row, True)                  # pas son auteur
+        report = answer_any(self.admin, row, True)
+        self.assertTrue(report['erased'])
+        self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertEqual({self.bob.pk, self.eve.pk}, set(Notification.objects.filter(
+            kind='access_revoked').values_list('recipient_id', flat=True)))
+        self.assertIn('ge_admin', Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
+        self.assertFalse(Notification.objects.filter(kind=ERASURE_KIND, read_at__isnull=True).exists(),
+                         'the first who answers decides: nothing waits for the other one')
+
+    def test_an_administrator_declining_gives_it_back_to_its_owner(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import pending_state
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        self._erase()
+        answer_any(self.second, self._erase_rows().get(), False)
+        self.assertTrue(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertTrue(_sees(self.bob, self.job))
+        self.assertFalse(self._hidden())
+        self.assertIn('ge_admin2', Notification.objects.get(recipient=self.owner,
+                                                            kind='erasure_refused').title)
+        self.assertEqual('', pending_state(self.batch)['label'])
+
+    def test_the_owner_cancels_the_erasure_and_the_administrators_have_nothing_left(self):
+        from wama.common.services.share_removal import ERASURE_KIND, cancel_request
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        self._erase()
+        self.assertIn('rien n\'est effacé', cancel_request(self.owner, self.batch, _job_model())['message'])
+        self.assertEqual(ObjectGrant.STATE_REVOKED, self._erase_rows().get().state)
+        self.assertFalse(Notification.objects.filter(kind=ERASURE_KIND, read_at__isnull=True).exists())
+        self.assertFalse(self._hidden())
+
+    def test_a_month_without_decision_reminds_once_then_erases(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.services.share_removal import ERASURE_REMINDER_KIND, removal_deadlines
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        self._erase()
+        now = timezone.now()
+        self.assertEqual(0, removal_deadlines(now)['erasure_done'])
+        self.assertEqual(1, removal_deadlines(now + timedelta(days=16))['erasure_reminded'])
+        self.assertEqual(0, removal_deadlines(now + timedelta(days=17))['erasure_reminded'], 'once')
+        self.assertEqual(2, Notification.objects.filter(kind=ERASURE_REMINDER_KIND).count())
+        self.assertEqual(1, removal_deadlines(now + timedelta(days=31))['erasure_done'])
+        self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertIn('délai', Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
+
+    def test_only_the_owner_asks_and_an_administrator_owner_erases_at_once(self):
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        with self.assertRaises(RefusDePartage):
+            self._erase(self.bob)
+        job = _job(self.admin, name='admin.png')
+        share_with_person(self.admin, job, _job_model(), self.bob)
+        _use(self.bob, job)
+        from wama.common.services.share_removal import request_erasure
+        self.assertTrue(request_erasure(self.admin, job, _job_model())['erased'])
+        self.assertFalse(_job_model().objects.filter(pk=job.pk).exists())
+
+    def test_the_share_route_and_the_assistant_ask_the_same_erasure(self):
+        from wama.tool_api import execute_tool
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        self.client.force_login(self.owner)
+        url = reverse('common:api_partage', args=['converter', 'lot', self.batch.pk])
+        answer = self.client.post(url, {'erase': '1'}).json()
+        self.assertEqual((True, True, False), (answer['ok'], answer['erasure_requested'],
+                                               answer['erased']))
+        self.assertTrue(self.client.post(url, {'erase': '1'}).json()['already'])
+        unconfirmed = execute_tool('share_item', {'app': 'converter', 'pk': self.batch.pk,
+                                                  'batch': True, 'erase': True}, self.owner)
+        self.assertNotIn('erased', unconfirmed, 'the assistant asks the user first')
+        done = execute_tool('share_item', {'app': 'converter', 'pk': self.batch.pk, 'batch': True,
+                                           'erase': True, 'confirm': True}, self.owner)
+        self.assertTrue(done.get('already'), done)
 
 
 class PeopleSuggestionTest(TestCase):

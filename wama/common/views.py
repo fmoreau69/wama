@@ -2599,6 +2599,11 @@ def api_partage(request, surface: str, nature: str, pk: int):
                 launch_connected_copy(request.user, surface, nature, cible.pk)
             return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons'],
                                  'copying': copying})
+        if request.POST.get('erase') == '1':
+            # EFFACER PARTOUT (RGPD, 2026-12-24) : un administrateur le valide, sauf quand rien ne
+            # l'exige (`share_removal.request_erasure`).
+            from wama.common.services.share_removal import request_erasure
+            return JsonResponse({'ok': True, **request_erasure(request.user, cible, modele_element)})
         if request.POST.get('remove_for_all') == '1':
             # RETIRER POUR TOUS (2026-12-23, marche M2) : une demande d'accord par partage.
             from wama.common.services.share_removal import request_removal
@@ -2895,12 +2900,14 @@ def access_request_page(request, pk: int):
         return render(request, 'common/access_request.html', {
             'grant': grant, 'is_owner': decider, 'offer': True, 'removal': removal,
             'unshare': grant.level == getattr(ObjectGrant, 'LEVEL_UNSHARE', 'unshare'),
+            'erase': grant.level == getattr(ObjectGrant, 'LEVEL_ERASE', 'erase'),
             'party': party_label(grant, obj, request.user) if removal else '',
             'element_label': _label(obj) if obj is not None else '(élément supprimé)',
             'element_app': _family_label(obj) if obj is not None else '',
             # Les délais d'une reprise et d'un retrait (2026-12-23, `card_transfer.answer_deadlines`).
             'answer_days': limits.general_rule(limits.SHARE_ANSWER_DAYS),
             'arbitration_days': limits.general_rule(limits.SHARE_ARBITRATION_DAYS),
+            'erasure_days': limits.general_rule(limits.ERASURE_ANSWER_DAYS),
             'volet': VOLET_AUCUN,
         })
     is_owner = obj is not None and getattr(obj, 'user_id', None) == request.user.pk

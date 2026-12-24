@@ -147,8 +147,9 @@ def _share_offer_actions(notification, user) -> list:
 
 
 def _removal_arbitration_actions(notification, user) -> list:
-    """« Retirer / Laisser » un retrait EN ARBITRAGE — à un autre administrateur que son auteur, tant
-    qu'il attend (`share_removal.answer_removal`)."""
+    """« Retirer / Laisser » un retrait EN ARBITRAGE, « Effacer / Refuser » un effacement RGPD à
+    valider (2026-12-24) — à un autre administrateur que son auteur, tant qu'il attend
+    (`share_removal.answer_removal`)."""
     match = _REQUEST_URL.match(notification.url or '')
     if not match:
         return []
@@ -159,11 +160,15 @@ def _removal_arbitration_actions(notification, user) -> list:
     if grant is None or not may_arbitrate(user, grant):
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
+    if grant.level == ObjectGrant.LEVEL_ERASE:
+        accept, keep = ('Effacer', 'Effacement validé'), ('Refuser', 'Effacement refusé')
+    else:
+        accept, keep = ('Retirer', 'Retrait accordé'), ('Laisser', 'Retrait refusé')
     return [
-        {'label': 'Retirer', 'icon': 'fa-check', 'tone': 'success',
-         'post': url, 'data': {'accept': '1'}, 'done': 'Retrait accordé'},
-        {'label': 'Laisser', 'icon': 'fa-times', 'tone': 'danger',
-         'post': url, 'data': {'accept': '0'}, 'done': 'Retrait refusé'},
+        {'label': accept[0], 'icon': 'fa-check', 'tone': 'success',
+         'post': url, 'data': {'accept': '1'}, 'done': accept[1]},
+        {'label': keep[0], 'icon': 'fa-times', 'tone': 'danger',
+         'post': url, 'data': {'accept': '0'}, 'done': keep[1]},
     ]
 
 
@@ -180,6 +185,8 @@ ACTIONS_BY_KIND = {
     'removal_reminder': _share_offer_actions,
     'removal_arbitration': _removal_arbitration_actions,
     'removal_arbitration_reminder': _removal_arbitration_actions,
+    'erasure_requested': _removal_arbitration_actions,
+    'erasure_reminder': _removal_arbitration_actions,
 }
 
 

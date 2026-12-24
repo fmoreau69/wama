@@ -1109,6 +1109,13 @@ if ENABLE_CELERY:
             'schedule': crontab(hour=1, minute=52),
             'options': {'queue': 'default'},  # requêtes en base, aucun modèle
         },
+        # Le RÉSUMÉ DU JOUR des notifications (2026-12-24) : la tâche passe chaque heure et n'envoie
+        # qu'à l'heure réglée sur « Seuils et limites », une fois par jour (`send_daily_digests`).
+        'notification-digests': {
+            'task': 'common.send_notification_digests',
+            'schedule': crontab(minute=5),
+            'options': {'queue': 'default'},  # requêtes en base et e-mails, aucun modèle
+        },
         # Corpus système de l'assistant : la doc déclarée, reprojetée chaque nuit (lecture de
         # fichiers, aucun modèle — `common/memory/docs_corpus.py`).
         'docs-corpus-sync': {
@@ -1244,16 +1251,23 @@ if ENABLE_CELERY:
     # Le délai d'un ARBITRAGE (2026-12-23, décision de Fabien : 30 jours, réglable) : un retrait que
     # personne n'a consenti et qu'aucun administrateur n'a tranché à temps est REFUSÉ — l'accès reste.
     WAMA_SHARE_ARBITRATION_DAYS = int(os.environ.get('WAMA_SHARE_ARBITRATION_DAYS', '30') or 30)
+    # L'EFFACEMENT RGPD d'un élément partagé (2026-12-24, décision de Fabien) : le délai d'un
+    # administrateur pour le valider — le mois du RGPD (art. 12.3) ; au-delà, il se fait.
+    WAMA_ERASURE_ANSWER_DAYS = int(os.environ.get('WAMA_ERASURE_ANSWER_DAYS', '30') or 30)
     # Les FAMILLES de notifications envoyées AUSSI par e-mail (2026-12-23, décision de Fabien ;
     # `common.utils.notifications.NOTIFICATION_FAMILIES`, réglables sur « Seuils et limites ») :
-    # 1 = oui. Les arbitrages et les issues restent dans WAMA (« ne pas être submergé »).
+    # 0 = pas d'e-mail, 1 = aussitôt, 2 = dans le résumé du jour (2026-12-24). Les arbitrages et les
+    # issues vont au résumé (« ne pas être submergé » ; l'exemple de Fabien le 24/12).
     WAMA_NOTIFY_EMAIL_SHARES = int(os.environ.get('WAMA_NOTIFY_EMAIL_SHARES', '1') or 0)
     WAMA_NOTIFY_EMAIL_REQUESTS = int(os.environ.get('WAMA_NOTIFY_EMAIL_REQUESTS', '1') or 0)
     WAMA_NOTIFY_EMAIL_REMINDERS = int(os.environ.get('WAMA_NOTIFY_EMAIL_REMINDERS', '1') or 0)
-    WAMA_NOTIFY_EMAIL_ARBITRATIONS = int(os.environ.get('WAMA_NOTIFY_EMAIL_ARBITRATIONS', '0') or 0)
-    WAMA_NOTIFY_EMAIL_OUTCOMES = int(os.environ.get('WAMA_NOTIFY_EMAIL_OUTCOMES', '0') or 0)
+    WAMA_NOTIFY_EMAIL_ARBITRATIONS = int(os.environ.get('WAMA_NOTIFY_EMAIL_ARBITRATIONS', '2') or 0)
+    WAMA_NOTIFY_EMAIL_OUTCOMES = int(os.environ.get('WAMA_NOTIFY_EMAIL_OUTCOMES', '2') or 0)
     WAMA_NOTIFY_EMAIL_JOBS = int(os.environ.get('WAMA_NOTIFY_EMAIL_JOBS', '1') or 0)
     WAMA_NOTIFY_EMAIL_OPERATIONS = int(os.environ.get('WAMA_NOTIFY_EMAIL_OPERATIONS', '1') or 0)
+    # L'heure du RÉSUMÉ DU JOUR (2026-12-24, décision de Fabien : « chaque matin, à une heure réglée
+    # sur la page ») — `notifications.send_daily_digests`.
+    WAMA_NOTIFY_DIGEST_HOUR = int(os.environ.get('WAMA_NOTIFY_DIGEST_HOUR', '7') or 0)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

@@ -919,12 +919,18 @@ class ObjectGrant(models.Model):
     #: partage ») : les mêmes lignes et la même règle de consentement que `remove`, pour UN partage —
     #: accordée, elle retire ce partage-là ; l'élément reste à son propriétaire.
     LEVEL_UNSHARE = 'unshare'
+    #: L'EFFACEMENT RGPD (art. 17) d'un élément partagé (2026-12-24, décision de Fabien) : son
+    #: propriétaire (`granted_by`) le demande, UN administrateur le valide — ni consentement des
+    #: destinataires, ni héritier, ni délai de partage. UNE ligne, sans `beneficiary`, posée d'emblée
+    #: `requested` (en arbitrage) ; accordée, l'élément est effacé partout (`share_removal.erase`).
+    LEVEL_ERASE = 'erase'
     LEVEL_CHOICES = [(LEVEL_READ, 'Lecture seule'), (LEVEL_FORK, 'Modification'),
                      (LEVEL_COLLABORATE, 'Collaboration'), (LEVEL_OWN, 'Propriété'),
                      (LEVEL_SYSTEM, 'Système'), (LEVEL_REMOVE, 'Retrait'),
-                     (LEVEL_UNSHARE, 'Retrait du partage')]
-    #: Les demandes de retrait qui attendent un ACCORD (`share_removal`).
-    REMOVAL_LEVELS = (LEVEL_REMOVE, LEVEL_UNSHARE)
+                     (LEVEL_UNSHARE, 'Retrait du partage'), (LEVEL_ERASE, 'Effacement (RGPD)')]
+    #: Les demandes de retrait qui attendent un ACCORD (`share_removal`) — l'effacement compris, que
+    #: tranche un administrateur.
+    REMOVAL_LEVELS = (LEVEL_REMOVE, LEVEL_UNSHARE, LEVEL_ERASE)
     STATE_REQUESTED, STATE_GRANTED, STATE_REFUSED = 'requested', 'granted', 'refused'
     #: Un droit ACCORDÉ puis retiré par le propriétaire (E5, 2026-10-03) — effet immédiat sur les
     #: gestes suivants ; distinct d'un refus, qui répond à une demande.
@@ -1001,11 +1007,13 @@ class ObjectGrant(models.Model):
         d'un héritier (`card_transfer.relinquish`). Supprimer un élément partagé ne retire que SON
         accès : la branche du propriétaire de `scoped_visible_q` les écarte, jusqu'à ce qu'un
         héritier le reprenne — ou que personne ne le reprenne, et il lui revient. De même pendant
-        qu'il en demande le RETRAIT POUR TOUS (marche M2, `share_removal`), arbitrage compris."""
+        qu'il en demande le RETRAIT POUR TOUS (marche M2, `share_removal`), arbitrage compris, ou
+        l'EFFACEMENT RGPD (2026-12-24)."""
         from django.db.models import Q
         return cls.objects.filter(
             Q(level=cls.LEVEL_OWN, state=cls.STATE_OFFERED)
-            | Q(level=cls.LEVEL_REMOVE, state__in=(cls.STATE_OFFERED, cls.STATE_REQUESTED)),
+            | Q(level__in=(cls.LEVEL_REMOVE, cls.LEVEL_ERASE),
+                state__in=(cls.STATE_OFFERED, cls.STATE_REQUESTED)),
             object_type=model._meta.label, granted_by=user, offered=True).values('object_id')
 
 

@@ -57,18 +57,33 @@ def notify_user(user, subject, body, html=None):
     return notify_emails([getattr(user, 'email', '') or ''], subject, body, html)
 
 
+#: Ce que fait une famille par e-mail (réglage d'instance, page « Seuils et limites ») : rien,
+#: aussitôt, ou dans le RÉSUMÉ DU JOUR (2026-12-24, décision de Fabien).
+EMAIL_NEVER, EMAIL_NOW, EMAIL_DIGEST = 0, 1, 2
+EMAIL_MODES = ((EMAIL_NEVER, "Pas d'e-mail"), (EMAIL_NOW, 'Aussitôt'),
+               (EMAIL_DIGEST, 'Dans le résumé du jour'))
+
+
 class NotificationFamily:
     """Une FAMILLE de notifications : ce qu'elle regroupe (ses types, `Notification.kind`) et le
     réglage d'instance qui dit si elle part AUSSI par e-mail (Fabien, 2026-12-23 : « un gestionnaire
-    des cas d'envoi de notifications » sur la page « Seuils et limites », une ligne par famille).
-    La notification DANS WAMA part toujours ; l'e-mail seulement si la famille l'envoie ET si la
-    personne en reçoit (son profil, `notify_email`, reste au-dessus). Le réglage se déclare dans
-    `settings.py` (`WAMA_NOTIFY_EMAIL_<CLÉ>`, 1 ou 0), comme tout réglage d'instance : la page lit
-    `accounts.limits`, qui dérive une ligne de chaque famille."""
-    __slots__ = ('key', 'label', 'help', 'kinds')
+    des cas d'envoi de notifications » sur la page « Seuils et limites », une ligne par famille) —
+    aussitôt, ou dans le résumé du jour (2026-12-24). La notification DANS WAMA part toujours ;
+    l'e-mail seulement si la famille l'envoie ET si la personne en reçoit (son profil, `notify_email`,
+    reste au-dessus ; `notify_digest` y fait tout passer au résumé). Le réglage se déclare dans
+    `settings.py` (`WAMA_NOTIFY_EMAIL_<CLÉ>`, un `EMAIL_MODES`), comme tout réglage d'instance : la
+    page lit `accounts.limits`, qui dérive une ligne de chaque famille. `digest` faux : la famille
+    n'a pas de résumé (l'exploitation part à des adresses fonctionnelles, pas à des comptes)."""
+    __slots__ = ('key', 'label', 'help', 'kinds', 'digest')
 
-    def __init__(self, key, label, help, kinds):
+    def __init__(self, key, label, help, kinds, digest=True):
         self.key, self.label, self.help, self.kinds = key, label, help, tuple(kinds)
+        self.digest = digest
+
+    @property
+    def modes(self) -> tuple:
+        """Les choix de son réglage d'e-mail."""
+        return EMAIL_MODES if self.digest else EMAIL_MODES[:2]
 
     @property
     def setting(self) -> str:
@@ -91,12 +106,14 @@ NOTIFICATION_FAMILIES = (
                        ('removal_reminder', 'ownership_reminder')),
     NotificationFamily('arbitrations', "Arbitrages",
                        "Pour les administrateurs : un retrait refusé ou resté sans réponse, à "
-                       "trancher — un seul arbitrage par élément.",
-                       ('removal_arbitration', 'removal_arbitration_reminder', 'removal_level_admin')),
+                       "trancher — un seul arbitrage par élément —, et un effacement RGPD à valider.",
+                       ('removal_arbitration', 'removal_arbitration_reminder', 'removal_level_admin',
+                        'erasure_requested', 'erasure_reminder')),
     NotificationFamily('outcomes', "Issues",
                        "La réponse à une demande, un partage retiré, un élément qui revient.",
                        ('removal_answered', 'removal_done', 'removal_kept', 'ownership_returned',
-                        'access_revoked', 'removal_cancelled', 'share_expired')),
+                        'access_revoked', 'removal_cancelled', 'share_expired', 'erasure_done',
+                        'erasure_refused')),
     NotificationFamily('jobs', "Fins de traitement",
                        "Un traitement terminé ou en échec — sur une card à soi ou en collaboration "
                        "(chaque personne choisit en plus, dans son profil, lesquelles elle reçoit).",
@@ -104,35 +121,131 @@ NOTIFICATION_FAMILIES = (
     NotificationFamily('operations', "Exploitation",
                        "Pour l'équipe technique : un service arrêté, une décision d'infrastructure "
                        "à prendre — envoyé aux adresses fonctionnelles (wama-admin, wama-dev).",
-                       ()),
+                       (), digest=False),
 )
 #: `{type: famille}` — un type absent n'appartient à aucune famille (l'appelant décide).
 FAMILY_OF_KIND = {kind: family for family in NOTIFICATION_FAMILIES for kind in family.kinds}
 OPERATIONS_FAMILY = 'operations'
 
 
-def family_sends_email(kind: str = '', *, family: str = '') -> bool:
-    """La famille de `kind` (ou `family`) envoie-t-elle aussi par e-mail ? Le réglage d'instance
-    (`accounts.limits`, page « Seuils et limites »), sinon celui de `settings.py`. Un type d'aucune
-    famille : oui — c'est son appelant qui décide (une annonce de suppression, un compte activé)."""
+def family_email_mode(kind: str = '', *, family: str = '') -> int:
+    """Ce que la famille de `kind` (ou `family`) fait par e-mail — un `EMAIL_MODES` : le réglage
+    d'instance (`accounts.limits`, page « Seuils et limites »), sinon celui de `settings.py`. Un type
+    d'aucune famille : aussitôt — c'est son appelant qui décide (une annonce de suppression, un compte
+    activé)."""
     found = (next((f for f in NOTIFICATION_FAMILIES if f.key == family), None) if family
              else FAMILY_OF_KIND.get(kind))
     if found is None:
-        return True
+        return EMAIL_NOW
     try:
         from wama.accounts.limits import NOTIFY_EMAIL_PREFIX, general_rule
-        return bool(general_rule(NOTIFY_EMAIL_PREFIX + found.key))
+        mode = int(general_rule(NOTIFY_EMAIL_PREFIX + found.key) or 0)
     except Exception as e:  # pragma: no cover — un réglage illisible n'arrête aucun envoi
-        logger.warning("family_sends_email(%s) : réglage illisible (%s)", found.key, e)
-        return True
+        logger.warning("family_email_mode(%s) : réglage illisible (%s)", found.key, e)
+        return EMAIL_NOW
+    return mode if mode in dict(found.modes) else EMAIL_NOW
+
+
+def family_sends_email(kind: str = '', *, family: str = '') -> bool:
+    """La famille de `kind` (ou `family`) envoie-t-elle l'e-mail AUSSITÔT ? (l'exploitation, qui part
+    à des adresses fonctionnelles)."""
+    return family_email_mode(kind, family=family) == EMAIL_NOW
+
+
+def email_mode(user, kind: str) -> str:
+    """Comment `user` reçoit par e-mail une notification de type `kind` : `'now'` (aussitôt),
+    `'digest'` (dans son résumé du jour) ou `''` (pas d'e-mail). Son profil reste au-dessus : sans
+    `notify_email`, rien ; avec `notify_digest`, tout ce que sa famille envoie passe au résumé — un
+    type d'aucune famille n'a pas de résumé, son appelant l'envoie."""
+    profile = getattr(user, 'profile', None)
+    if profile is not None and not getattr(profile, 'notify_email', True):
+        return ''
+    mode = family_email_mode(kind)
+    if mode == EMAIL_NEVER:
+        return ''
+    if mode == EMAIL_DIGEST or (kind in FAMILY_OF_KIND and getattr(profile, 'notify_digest', False)
+                                and FAMILY_OF_KIND[kind].digest):
+        return 'digest'
+    return 'now'
 
 
 def wants_email(user, kind: str) -> bool:
-    """`user` reçoit-il par e-mail une notification de type `kind` ? Sa famille l'envoie
-    (`family_sends_email`) ET son profil en reçoit (`notify_email`)."""
-    profile = getattr(user, 'profile', None)
-    return (family_sends_email(kind)
-            and (profile is None or bool(getattr(profile, 'notify_email', True))))
+    """`user` reçoit-il AUSSITÔT par e-mail une notification de type `kind` ? (`email_mode`)"""
+    return email_mode(user, kind) == 'now'
+
+
+#: Le RÉSUMÉ DU JOUR (2026-12-24, décision de Fabien ; idée du concile, `WAMA_COLLABORATION §4.8`) :
+#: un e-mail par personne, chaque matin à l'heure réglée (`accounts.limits.NOTIFY_DIGEST_HOUR`), qui
+#: reprend les notifications des 24 dernières heures restées NON LUES dans WAMA et que son
+#: `email_mode` mettait au résumé. Une notification déjà lue n'y entre pas : elle a été vue.
+DIGEST_WINDOW_HOURS = 24
+DIGEST_SENT_KEY = 'notifications:digest_sent:{day}'
+
+
+def digest_entries(user, now=None) -> list:
+    """Les notifications qui entrent dans le résumé du jour de `user` (les plus anciennes d'abord)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from wama.common.models import Notification
+    now = now or timezone.now()
+    rows = Notification.objects.filter(
+        recipient=user, read_at__isnull=True, kind__in=list(FAMILY_OF_KIND),
+        created_at__gt=now - timedelta(hours=DIGEST_WINDOW_HOURS), created_at__lte=now,
+    ).order_by('created_at')
+    return [n for n in rows if email_mode(user, n.kind) == 'digest']
+
+
+def digest_text(user, entries) -> str:
+    """Le corps du résumé : les notifications rangées par famille, chacune avec son lien."""
+    from wama.common.services.navigation import absolute_url
+    lines = [f"Bonjour {user.username},", "",
+             f"Voici ce qui vous attend dans WAMA ({len(entries)} notification(s) non lue(s)) :"]
+    for family in NOTIFICATION_FAMILIES:
+        mine = [n for n in entries if n.kind in family.kinds]
+        if not mine:
+            continue
+        lines += ["", f"{family.label} :"]
+        for n in mine:
+            link = absolute_url(n.url) if n.url else ''
+            lines.append(f"  • {n.title}" + (f" — {link}" if link else ''))
+    lines += ["", "Ces notifications restent dans WAMA (cloche de l'en-tête). Votre profil règle ce "
+              "résumé ; « Seuils et limites », ce qu'y met chaque famille.", "", "— WAMA"]
+    return "\n".join(lines)
+
+
+def send_daily_digests(now=None, *, force=False) -> dict:
+    """Envoie le résumé du jour à chaque personne qui en a un — à l'heure réglée, une fois par jour
+    (la tâche passe toutes les heures, `common.send_notification_digests`) ; `force` : maintenant,
+    sans regarder l'heure ni le jour (commande, test). Rend `{'digests_sent', 'notifications'}`."""
+    from django.contrib.auth import get_user_model
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from wama.accounts.limits import NOTIFY_DIGEST_HOUR, general_rule
+    from wama.common.models import Notification
+    now = now or timezone.now()
+    done = {'digests_sent': 0, 'notifications': 0}
+    if not force:
+        local = timezone.localtime(now)
+        if local.hour != int(general_rule(NOTIFY_DIGEST_HOUR)):
+            return done
+        if not cache.add(DIGEST_SENT_KEY.format(day=local.date().isoformat()), 1, 26 * 3600):
+            return done                                      # déjà envoyé aujourd'hui
+    from datetime import timedelta
+    recipients = set(Notification.objects.filter(
+        read_at__isnull=True, kind__in=list(FAMILY_OF_KIND),
+        created_at__gt=now - timedelta(hours=DIGEST_WINDOW_HOURS)).values_list('recipient_id', flat=True))
+    for user in get_user_model().objects.filter(pk__in=recipients, is_active=True).exclude(email=''):
+        entries = digest_entries(user, now)
+        if not entries:
+            continue
+        if notify_user(user, f"[WAMA] Résumé du jour — {len(entries)} notification(s)",
+                       digest_text(user, entries)):
+            done['digests_sent'] += 1
+            done['notifications'] += len(entries)
+    return done
 
 
 #: Les types de notification qui SONNENT dans WAMA, et le son de chacun (2026-10-06, décision de
@@ -352,7 +465,8 @@ def notify_job(user, app_label, item_name, success, detail='', url=''):
         prof = getattr(user, 'profile', None)
         if prof is None or not prof.wants_notification(success):
             return False
-        if not family_sends_email('job_done' if success else 'job_failed'):
+        # Aussitôt seulement : au résumé du jour, la notification dans WAMA y entrera.
+        if email_mode(user, 'job_done' if success else 'job_failed') != 'now':
             return False
 
         state = 'terminé' if success else 'a échoué'

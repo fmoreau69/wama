@@ -128,8 +128,9 @@ class NotificationFamiliesTest(TestCase):
 
     def test_every_kind_a_share_sends_by_e_mail_belongs_to_a_family(self):
         """Les envois du partage passent par `sharing._tell_person` : chaque type qu'on lui passe —
-        une chaîne, une constante du module, ou les deux branches d'un choix — est dans une famille,
-        sinon la page ne saurait pas le couper."""
+        une chaîne, une constante du module, les deux branches d'un choix, ou un nom de la fonction
+        qui appelle, lu à ses affectations (2026-12-24 : `_tell_arbiters` choisit son type selon la
+        demande) — est dans une famille, sinon la page ne saurait pas le couper."""
         import ast
         from wama.common.utils.notifications import FAMILY_OF_KIND
 
@@ -150,20 +151,32 @@ class NotificationFamiliesTest(TestCase):
                             found[name.id] = value.value
             return found
 
-        def kinds_of(arg, names):
+        def enclosing(tree, line):
+            functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef,
+                                                                       ast.AsyncFunctionDef))
+                         and n.lineno <= line <= n.end_lineno]
+            return min(functions, key=lambda n: n.end_lineno - n.lineno, default=None)
+
+        def kinds_of(arg, names, function=None):
             if isinstance(arg, ast.Constant):
                 return [arg.value]
             if isinstance(arg, ast.Name):
-                return [names.get(arg.id, f'?{arg.id}')]
+                if arg.id in names:
+                    return [names[arg.id]]
+                values = [n.value for n in ast.walk(function) if isinstance(n, ast.Assign)
+                          for target in n.targets
+                          if isinstance(target, ast.Name) and target.id == arg.id] if function else []
+                return ([k for v in values for k in kinds_of(v, names)] if values
+                        else [f'?{arg.id}'])
             if isinstance(arg, ast.IfExp):
-                return kinds_of(arg.body, names) + kinds_of(arg.orelse, names)
+                return kinds_of(arg.body, names, function) + kinds_of(arg.orelse, names, function)
             return [f'?{ast.dump(arg)[:40]}']
 
         seen, outside = set(), []
         for path, call, tree in _calls('_tell_person'):
             if len(call.args) < 2:
                 continue
-            for kind in kinds_of(call.args[1], constants(tree)):
+            for kind in kinds_of(call.args[1], constants(tree), enclosing(tree, call.lineno)):
                 seen.add(kind)
                 if kind not in FAMILY_OF_KIND:
                     outside.append(f'{path.name}:{call.lineno} {kind}')
@@ -261,6 +274,77 @@ class NotificationFamiliesTest(TestCase):
         self.assertFalse(sent)
         self.assertFalse(notify_job(self.owner, 'Describer', 'témoin', True))
         self.assertEqual([], mail.outbox)
+
+    def _digest_mails(self):
+        return [m for m in mail.outbox if 'Résumé du jour' in m.subject]
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_SHARES=2)
+    def test_a_family_set_to_the_digest_waits_for_the_morning_mail_with_its_unread_ones(self):
+        """Le RÉSUMÉ DU JOUR (2026-12-24, décision de Fabien « famille + profil ») : une famille
+        réglée « dans le résumé » n'envoie rien aussitôt ; le résumé reprend ses notifications des 24
+        dernières heures restées NON LUES, rangées par famille, et seulement elles."""
+        from django.utils import timezone
+
+        from wama.common.services.sharing import _tell_person
+        from wama.common.utils.notifications import send_daily_digests
+        _tell_person(self.bob, 'share_received', 'Partage à lire', 'Corps', '/x/', self.job)
+        _tell_person(self.bob, 'share_received', 'Partage déjà vu', 'Corps', '', self.job)
+        self.assertEqual([], mail.outbox, 'nothing is sent at once')
+        Notification.objects.filter(recipient=self.bob, title='Partage déjà vu').update(
+            read_at=timezone.now())
+        done = send_daily_digests(force=True)
+        self.assertEqual({'digests_sent': 1, 'notifications': 1}, done)
+        [digest] = self._digest_mails()
+        self.assertEqual(['nf_bob@test.local'], digest.to)
+        self.assertTrue(digest.subject.startswith('[WAMA] Résumé du jour — 1'))
+        self.assertIn('Partage à lire', digest.body)
+        self.assertNotIn('Partage déjà vu', digest.body, 'a notification read in WAMA was seen')
+        from wama.common.utils.notifications import FAMILY_OF_KIND
+        self.assertIn(f"{FAMILY_OF_KIND['share_received'].label} :", digest.body, 'grouped by family')
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_SHARES=2)
+    def test_the_digest_goes_out_once_a_day_at_the_hour_set(self):
+        from datetime import timedelta
+
+        from django.core.cache import cache
+        from django.utils import timezone
+
+        from wama.accounts.limits import NOTIFY_DIGEST_HOUR, general_rule
+        from wama.common.services.sharing import _tell_person
+        from wama.common.utils.notifications import DIGEST_SENT_KEY, send_daily_digests
+        _tell_person(self.bob, 'share_received', 'Partage à lire', 'Corps', '', self.job)
+        hour = int(general_rule(NOTIFY_DIGEST_HOUR))
+        local = timezone.localtime().replace(hour=hour, minute=5)
+        cache.delete(DIGEST_SENT_KEY.format(day=local.date().isoformat()))
+        self.assertEqual(0, send_daily_digests(local - timedelta(hours=1))['digests_sent'],
+                         'not before the hour set')
+        self.assertEqual(1, send_daily_digests(local)['digests_sent'])
+        self.assertEqual(0, send_daily_digests(local + timedelta(minutes=30))['digests_sent'],
+                         'once a day')
+        cache.delete(DIGEST_SENT_KEY.format(day=local.date().isoformat()))
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_SHARES=1, WAMA_NOTIFY_EMAIL_JOBS=1)
+    def test_the_profile_can_put_every_family_in_the_digest(self):
+        """« Tout en un seul résumé » (le profil) : ce que les familles enverraient aussitôt part au
+        résumé — sauf ce qui n'a pas de résumé ; sans e-mail au profil, rien du tout."""
+        from wama.common.services.sharing import _tell_person
+        from wama.common.utils.notifications import email_mode, notify_job, send_daily_digests
+        self.assertEqual('now', email_mode(self.bob, 'share_received'), 'counter-check')
+        profile = self.bob.profile
+        profile.notify_digest = True
+        profile.save()
+        self.assertEqual('digest', email_mode(self.bob, 'share_received'))
+        self.assertEqual('now', email_mode(self.bob, 'account_activated'), 'no family, no digest')
+        _tell_person(self.bob, 'share_received', 'Partage à lire', 'Corps', '', self.job)
+        self.assertFalse(notify_job(self.bob, 'Describer', 'témoin', True))
+        self.assertEqual([], mail.outbox)
+        self.assertEqual(1, send_daily_digests(force=True)['digests_sent'])
+        profile.notify_email = False
+        profile.save()
+        self.assertEqual('', email_mode(self.bob, 'share_received'), "the person's choice on top")
 
 
 @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
@@ -461,6 +545,11 @@ class NotificationSoundTest(TestCase):
         self.client.post(url, json.dumps(body), content_type='application/json')
         self.user.profile.refresh_from_db()
         self.assertFalse(self.user.profile.notify_sound, 'an absent preference keeps its value')
+        self.client.post(url, json.dumps({**body, 'notify_digest': True}),
+                         content_type='application/json')
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.notify_digest, 'the daily digest is a profile choice')
+        self.assertContains(self.client.get(reverse('accounts:profile')), 'id="notifyDigest"')
 
     def test_the_profile_page_offers_the_switch(self):
         page = self.client.get(reverse('accounts:profile'))

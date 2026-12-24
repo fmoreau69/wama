@@ -56,13 +56,13 @@ grisé dit de quoi.{% endcomment %}
                         <td title="{{ row.help }}" style="cursor:help;">{{ row.label }}
                             <small class="text-body-secondary d-block">{{ row.help }}</small></td>
                         <td style="width:12rem;">
-                            {% if row.switch %}
-                            <div class="form-check form-switch mb-0">
-                                <input type="checkbox" role="switch" class="form-check-input limit-cell limit-switch"
-                                       {% if row.current %}checked{% endif %} aria-label="{{ row.label }}"
-                                       data-subject-type="everyone" data-subject-id="0" data-key="{{ row.key }}">
-                                <small class="text-body-secondary">par défaut : {{ row.inherited }}</small>
-                            </div>
+                            {% if row.choices %}
+                            <select class="form-select form-select-sm bg-body text-body-emphasis border-secondary limit-cell limit-choice"
+                                    aria-label="{{ row.label }}"
+                                    data-subject-type="everyone" data-subject-id="0" data-key="{{ row.key }}">
+                                {% for value, label in row.choices %}<option value="{{ value }}"{% if value == row.current %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                            </select>
+                            <small class="text-body-secondary">par défaut : {{ row.inherited }}</small>
                             {% else %}
                             <div class="input-group input-group-sm">
                                 <input type="number" min="{{ row.min }}" max="{{ row.max }}" step="1"
@@ -134,13 +134,14 @@ document.addEventListener('DOMContentLoaded', () => {
         message.className = 'small mb-2 ' + (failed ? 'text-danger' : 'text-success');
     };
     const cells = document.querySelectorAll('.limits-scope .limit-cell');
-    // Un interrupteur écrit 1 ou 0 ; une case numérique, sa valeur (vide = la règle est retirée).
-    const valueOf = (cell) => (cell.type === 'checkbox' ? (cell.checked ? '1' : '0') : cell.value);
+    // Une liste de choix écrit la valeur choisie ; une case numérique, sa valeur (vide = la règle est retirée).
+    const valueOf = (cell) => cell.value;
+    const isChoice = (cell) => cell.tagName === 'SELECT';
     cells.forEach((cell) => {
         let saved = valueOf(cell);
         const url = cell.closest('.limits-scope').dataset.url;
         cell.addEventListener('change', async () => {
-            if (cell.type !== 'checkbox' && !cell.checkValidity()) {
+            if (!isChoice(cell) && !cell.checkValidity()) {
                 say(`Un nombre entier entre ${cell.min} et ${cell.max} est attendu.`, true);
                 return;
             }
@@ -154,13 +155,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!answer.success) throw new Error(answer.error || 'Enregistrement refusé');
                 saved = valueOf(cell);
                 cells.forEach((other) => {
-                    if (other.type === 'checkbox') return;
+                    if (isChoice(other)) return;
                     const d = other.dataset;
                     other.placeholder = answer.inherited[`${d.subjectType}:${d.subjectId}:${d.key}`] || '';
                 });
                 say('✓ Enregistré' + (answer.value === null ? ' : la règle est retirée.' : '.'));
             } catch (error) {
-                if (cell.type === 'checkbox') cell.checked = saved === '1'; else cell.value = saved;
+                cell.value = saved;
                 say(error.message || 'Erreur réseau', true);
             }
         });

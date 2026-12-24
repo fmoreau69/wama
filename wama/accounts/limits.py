@@ -45,7 +45,8 @@ cet ordre, repliables.
 
 LES FAMILLES DE NOTIFICATIONS (2026-12-23) : un réglage d'instance par famille déclarée
 (`common.utils.notifications.NOTIFICATION_FAMILIES`) — l'envoie-t-elle AUSSI par e-mail ? — dérivé
-ici, jamais recopié. Un interrupteur (`Limit.switch`, 1 = oui).
+ici, jamais recopié : pas d'e-mail, aussitôt, ou dans le résumé du jour (`Limit.choices`,
+2026-12-24).
 """
 from __future__ import annotations
 
@@ -74,6 +75,10 @@ TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
 UPSTREAM_ASK_SECONDS = 'upstream_ask_seconds'
 SHARE_ANSWER_DAYS, SHARE_REMINDER_DAYS = 'share_answer_days', 'share_reminder_days'
 SHARE_ARBITRATION_DAYS = 'share_arbitration_days'
+#: L'effacement RGPD d'un élément partagé (2026-12-24) : le délai d'un administrateur pour le valider.
+ERASURE_ANSWER_DAYS = 'erasure_answer_days'
+#: L'heure du résumé quotidien des notifications (2026-12-24).
+NOTIFY_DIGEST_HOUR = 'notify_digest_hour'
 #: La clé du réglage « e-mail » d'une famille de notifications : ce préfixe + la clé de la famille.
 NOTIFY_EMAIL_PREFIX = 'notify_email_'
 
@@ -104,8 +109,9 @@ class Limit:
     moins de 100 % arrêterait une étape avant la durée qu'elle devait avoir — 2026-12-23).
     `instance` : un réglage d'INSTANCE — seule la règle de tout le monde existe, rien ne se pose par
     sujet ni ne se choisit au profil. `clock` : la valeur est une HEURE (0 = minuit, pas « sans »).
-    `section` : sa section de la page (`SECTIONS`). `switch` : un INTERRUPTEUR (0 ou 1), rendu en case
-    à cocher."""
+    `section` : sa section de la page (`SECTIONS`). `choices` : des valeurs NOMMÉES (`((valeur,
+    libellé), …)`), rendues en liste de choix — l'envoi d'une famille de notifications (2026-12-24 ;
+    elles remplacent l'interrupteur oui/non du 23)."""
     key: str
     label: str
     unit: str
@@ -119,7 +125,7 @@ class Limit:
     instance: bool = False
     clock: bool = False
     section: str = ''
-    switch: bool = False
+    choices: tuple = ()
 
 
 LIMITS = {limit.key: limit for limit in (
@@ -268,13 +274,30 @@ LIMITS = {limit.key: limit for limit in (
           "administrateurs sont relancés une fois, au délai de relance.",
           setting='WAMA_SHARE_ARBITRATION_DAYS', erases=False, minimum=1, maximum=365,
           instance=True, section='sharing'),
+    # 2026-12-24, décision de Fabien : l'EFFACEMENT RGPD d'un élément partagé, demandé par son
+    # propriétaire, est validé par un administrateur — le mois que le RGPD donne pour répondre
+    # (art. 12.3). Passé ce délai sans décision, l'effacement se fait : c'est le droit de la
+    # personne qui l'a demandé, pas l'accord d'un tiers.
+    Limit(ERASURE_ANSWER_DAYS, "Partage : délai de validation d'un effacement RGPD", 'jours',
+          "Un effacement demandé par le propriétaire d'un élément partagé attend qu'un administrateur "
+          "le valide ; les administrateurs sont relancés une fois, au délai de relance, et au-delà de "
+          "ce délai l'effacement se fait (le RGPD donne un mois pour répondre).",
+          setting='WAMA_ERASURE_ANSWER_DAYS', erases=False, minimum=1, maximum=365,
+          instance=True, section='sharing'),
     # 2026-12-23, décision de Fabien (« un gestionnaire des cas d'envoi de notifications », par
-    # famille) : une ligne par famille déclarée, jamais recopiée — 1 = l'e-mail part aussi.
-    *(Limit(NOTIFY_EMAIL_PREFIX + family.key, f"« {family.label} » : envoyer aussi par e-mail",
-            'oui/non', f"{family.help} La notification dans WAMA part toujours ; l'e-mail, si la "
-            "personne en reçoit (son profil).", setting=family.setting, erases=False, maximum=1,
-            instance=True, section='notifications', switch=True)
+    # famille) : une ligne par famille déclarée, jamais recopiée — pas d'e-mail, aussitôt, ou dans
+    # le résumé du jour (2026-12-24).
+    *(Limit(NOTIFY_EMAIL_PREFIX + family.key, f"« {family.label} » : par e-mail", '',
+            f"{family.help} La notification dans WAMA part toujours ; l'e-mail, si la "
+            "personne en reçoit (son profil, qui peut aussi tout mettre au résumé).",
+            setting=family.setting, erases=False, maximum=max(dict(family.modes)),
+            instance=True, section='notifications', choices=family.modes)
       for family in NOTIFICATION_FAMILIES),
+    Limit(NOTIFY_DIGEST_HOUR, "Résumé du jour : heure d'envoi", 'heure',
+          "Chaque jour à cette heure, chacun reçoit un e-mail qui reprend ses notifications des 24 "
+          "dernières heures restées non lues et mises au résumé (par leur famille, ou par son profil).",
+          setting='WAMA_NOTIFY_DIGEST_HOUR', erases=False, maximum=23, instance=True, clock=True,
+          section='notifications'),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
 ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)
@@ -546,9 +569,9 @@ def _announce(user, fresh: dict, now) -> bool:
 
 def describe(key: str, value) -> str:
     """« 30 jours », « sans limite » — « sans seuil » pour un seuil, « 02:00 » pour une heure,
-    « oui » / « non » pour un interrupteur."""
-    if LIMITS[key].switch:
-        return 'oui' if value else 'non'
+    le libellé d'un choix nommé (`Limit.choices`)."""
+    if LIMITS[key].choices:
+        return dict(LIMITS[key].choices).get(int(value or 0), str(value))
     if LIMITS[key].clock:
         return f"{int(value or 0):02d}:00"
     if not value:
@@ -628,14 +651,14 @@ def table(keys=None) -> list:
 
 def instance_rows() -> list:
     """Les réglages d'INSTANCE, une ligne chacun : la valeur posée (None = aucune) et celle du
-    réglage de `settings.py`, qui vaut tant qu'aucune n'est posée ; leur section, et pour un
-    interrupteur la valeur qui vaut (`current`)."""
+    réglage de `settings.py`, qui vaut tant qu'aucune n'est posée ; leur section, et pour une liste
+    de choix ses choix et la valeur qui vaut (`current`)."""
     rules = load_rules()
     posed = rules.get((EVERYONE, 0), {})
     return [{'key': key, 'label': LIMITS[key].label, 'unit': LIMITS[key].unit,
              'help': LIMITS[key].help, 'value': posed.get(key), 'max': LIMITS[key].maximum,
              'min': _lowest(key), 'inherited': describe(key, general_rule(key, Rules())),
-             'section': LIMITS[key].section, 'switch': LIMITS[key].switch,
+             'section': LIMITS[key].section, 'choices': LIMITS[key].choices,
              'current': general_rule(key, rules)}
             for key in INSTANCE]
 
