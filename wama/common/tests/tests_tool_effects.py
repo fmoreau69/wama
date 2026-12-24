@@ -178,6 +178,8 @@ class DevelopmentSurfaceEffectsTest(TestCase):
 #: l'accord qu'elle attend (`tool_effect(approval=…)`) ou prendre `confirm` ; les triades (ajouter,
 #: lancer) sont directes par décision de Fabien (2026-12-01).
 DIRECT_WRITES = {
+    # Ranger dans SES classeurs et filtrer l'affichage : un lien, défait du même geste, aucun droit.
+    'file_in_binder', 'filter_by_binder',
     # ranger, régler, copier, arrêter ses propres cards
     'duplicate_item', 'duplicate_batch', 'launch_batch', 'start_process_on_batch', 'stop_item',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',

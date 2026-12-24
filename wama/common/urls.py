@@ -13,6 +13,7 @@ from . import scene_views
 from . import surface_views
 from . import version_views
 from . import history_views
+from . import binder_views
 from . import views
 from . import panel_views
 from .vectors import views as vector_views
@@ -57,6 +58,14 @@ urlpatterns = [
     # `undo_item_gestures`. Ce ne sont pas les versions.
     path('api/card/<str:app_name>/<item:pk>/history/', history_views.card_history,
          name='api_card_history'),
+    # Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`) : leur page, l'état d'une file, les coches de
+    # « Classer dans… », les gestes. Jumeaux des outils `list_my_binders`, `read_binder`,
+    # `manage_my_binder` et `file_in_binder`.
+    path('binders/', binder_views.binders_page, name='binders'),
+    path('binders/<int:pk>/', binder_views.binders_page, name='binder'),
+    path('api/binders/', binder_views.state, name='api_binders'),
+    path('api/binders/filed/', binder_views.filed, name='api_binders_filed'),
+    path('api/binders/act/', binder_views.act, name='api_binders_act'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app

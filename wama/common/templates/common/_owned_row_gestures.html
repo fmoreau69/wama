@@ -22,6 +22,8 @@
     delete_confirm  — la question avant de supprimer (ce que le retrait emporte, dit par la page)
     promote_confirm — la question avant de rendre système
   « Copier » porte `data-action` : la page le relie à SON geste propre.
+  « Classer dans… » (2026-12-24) ouvre le même sous-menu que la card (`wama-binders.js`) : une ligne qu'on
+  voit se classe, même reçue ou système — classer n'accorde aucun droit.
 {% endcomment %}
 {% if row.can_share %}
 <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-wama-share="{{ registry }}"
@@ -29,6 +31,9 @@
         {% if row.share_prepare %}data-share-prepare="{% url 'common:registry_gestures' registry %}" data-share-key="{{ row.share_prepare }}"{% endif %}
         title="Portée (unité, projet, public) ou personne nommée">Partager…</button>
 {% endif %}
+{% if row.pk and registry and user.is_authenticated %}<button type="button" class="btn btn-sm btn-outline-secondary py-0"
+        data-binder-file="{{ registry }}" data-pk="{{ row.pk }}"
+        title="Ranger dans vos classeurs, sans le déplacer">Classer dans…</button>{% endif %}
 {% if row.can_copy %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="copy">{{ copy_label }}</button>{% endif %}
 {% if row.can_request_promotion and promotion_api %}<button type="button" class="btn btn-sm btn-outline-success py-0"
         data-promotion-request="{{ promotion_api }}" data-registry="{{ registry }}" data-pk="{{ row.pk }}"

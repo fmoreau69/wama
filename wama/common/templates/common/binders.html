@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+
+{% comment %}
+MES CLASSEURS — la page du registre `binders` (`WAMA_COLLABORATION §4.9`, étape 1, 2026-12-24).
+
+Sans classeur ouvert : l'arbre, en tuiles. Un classeur ouvert (`/common/binders/<pk>/`) : son fil
+d'Ariane, ses sous-classeurs, puis ce qu'il contient PAR FAMILLE (`services/binders.contents`) — chaque
+élément ouvert là où il vit, retiré sans être supprimé. Les gestes passent par `WamaBinders`
+(`wama-binders.js`), la brique du volet gauche et du menu des cards ; la page se recharge après chacun :
+elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label|default:'Mes classeurs' }} — WAMA{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="bdPage">
+  {% if opened %}
+  <nav aria-label="Classeurs" class="mb-2">
+    <a href="{% url 'common:binders' %}">Mes classeurs</a>
+    {% for b in trail %}› <a href="{% url 'common:binder' b.pk %}">{{ b.name }}</a> {% endfor %}› <b>{{ opened.name }}</b>
+  </nav>
+  <div class="wama-cat-header d-flex align-items-center flex-wrap gap-2 mb-3"
+       data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}">
+    <h2 class="mb-0 text-body-emphasis"><i class="wama-binder-dot"></i> {{ opened.name }}</h2>
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-new="{{ opened.pk }}">Nouveau sous-classeur</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="rename">Renommer</button>
+    <span class="wama-binder-tones" role="group" aria-label="Teinte">
+      {% for key, label in tones %}<button type="button" data-binder-act="tone" data-binder-tone="{{ key }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{% if key == opened.tone %}true{% else %}false{% endif %}"><i class="wama-binder-dot"></i></button>{% endfor %}
+    </span>
+    <button type="button" class="btn btn-sm btn-outline-danger py-0" data-binder-act="delete">Supprimer</button>
+  </div>
+  {% else %}
+  {% include 'common/_catalog_header.html' with registre='binders' %}
+  <div class="wama-cat-hero">
+    <p class="mb-0">Un <b>classeur</b> range sans déplacer&nbsp;: cards, lots, jeux de données, fonctions,
+      discussions… Un même élément peut être dans plusieurs classeurs&nbsp;; l'en retirer, ou supprimer le
+      classeur, ne le supprime jamais. Classez par le menu «&nbsp;…&nbsp;» d'un élément, ou en déposant une
+      card sur un classeur du volet gauche.</p>
+  </div>
+  <p><button type="button" class="btn btn-sm btn-outline-emphasis" data-binder-new>Nouveau classeur</button></p>
+  {% endif %}
+
+  {% if missing %}<div class="wama-cat-empty">{{ missing }}</div>{% endif %}
+
+  {% if not opened and not missing %}
+  <div class="wama-cat-grid" style="--cat-card-min: 260px;">
+    {% for b in tree %}
+    <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
+      <h4><i class="wama-binder-dot"></i> {{ b.name }}</h4>
+      <div class="wama-cat-desc">{% if b.depth %}{{ b.path }} — {% endif %}{{ b.count }} élément{{ b.count|pluralize }}</div>
+      <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if not tree %}<div class="wama-cat-empty">Aucun classeur pour l'instant.</div>{% endif %}
+  {% endif %}
+
+  {% if inside %}
+  <h3 class="h6 mt-3">Sous-classeurs</h3>
+  <div class="wama-cat-grid" style="--cat-card-min: 260px;">
+    {% for b in inside %}
+    <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
+      <h4><i class="wama-binder-dot"></i> {{ b.name }}</h4>
+      <div class="wama-cat-desc">{{ b.count }} élément{{ b.count|pluralize }}</div>
+      <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% for group in groups %}
+  <h3 class="h6 mt-3">{{ group.label }} <span class="wama-cat-badge">{{ group.items|length }}</span></h3>
+  <div class="wama-cat-grid" style="--cat-card-min: 260px;" data-wama-inspecte=".wama-cat-card"
+       data-wama-inspecte-actif="wama-cat-active">
+    {% for item in group.items %}
+    <div class="wama-cat-card" data-id="{{ item.family }}:{{ item.nature }}:{{ item.element_id }}"
+         data-family="{{ item.family }}" data-nature="{{ item.nature }}" data-element="{{ item.element_id }}">
+      <h4>{{ item.label }}{% if item.nature == 'lot' %} <span class="wama-cat-badge">Lot</span>{% endif %}</h4>
+      <div class="wama-cat-actions btn-group-actions">
+        {% if item.url %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ item.url }}">Voir où il est</a>{% endif %}
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="unfile"
+                title="Le retirer de ce classeur ; il reste où il est">Retirer du classeur</button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% if opened and not groups and not inside %}<div class="wama-cat-empty">Ce classeur est vide.</div>{% endif %}
+</div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const page = document.getElementById('bdPage'), head = page.querySelector('[data-name]');
+    const home = '{% url "common:binders" %}';
+    page.addEventListener('click', function (ev) {
+        const b = ev.target.closest('[data-binder-act]');
+        if (!b || !head) return;
+        const binder = {pk: Number(head.dataset.pk), name: head.dataset.name};
+        const reload = done => { if (done) location.reload(); };
+        if (b.dataset.binderAct === 'rename') WamaBinders.rename(binder).then(reload);
+        if (b.dataset.binderAct === 'tone') WamaBinders.act({action: 'update', pk: binder.pk, tone: b.dataset.binderTone}).then(reload);
+        if (b.dataset.binderAct === 'delete') WamaBinders.remove(binder).then(done => { if (done) location.href = home; });
+        if (b.dataset.binderAct === 'unfile') {
+            const card = b.closest('[data-element]');
+            WamaBinders.act({action: 'unfile', pk: binder.pk,
+                             elements: [[card.dataset.family, card.dataset.nature, card.dataset.element]]}).then(reload);
+        }
+    });
+    // Un classeur né d'un bouton « Nouveau » — de la page ou du volet : elle se relit.
+    document.addEventListener('wama:binder-created', () => location.reload());
+});
+</script>
+{% endblock %}

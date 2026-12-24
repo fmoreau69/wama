@@ -7211,7 +7211,10 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > card : aucune table, aucun champ du lot. C'est un champ de GESTE, comme `scope` : jamais un
 > réglage enregistré dans `BatchSettings` (`batch_views.GESTURE_FIELDS`).
 >
-> **Les types de lots** (domiciles : `WAMA_CONCEPTS §4`, `WAMA_QUALITE`, `WAMA_COLLABORATION §7`) :
+> **Ce que l'ordonnanceur fait de chaque lot** (domiciles : `WAMA_CONCEPTS §4`, `WAMA_QUALITE`,
+> `WAMA_COLLABORATION §7`). ⚠ Ces lignes ne sont PAS des types : il y en a quatre (Fabien, 2026-12-24 —
+> organisation, variation, extraits, pistes, `WAMA_CONCEPTS §4`). Le regroupement est le lot d'organisation ;
+> évaluation et reproductibilité sont des variations ; « répété » est une façon de lancer, « imbriqué » une place :
 >
 > | lot | ce que fait l'ordonnanceur |
 > |---|---|
@@ -7223,7 +7226,7 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > | lot imbriqué | les variations d'une famille comptent dans les cycles du lot parent |
 > | lot d'évaluation | regroupement ou plan d'essais, selon l'entrée |
 >
-> Le classement est une vue, pas un lot. Une card seule est un lot d'un : ses passages suivent la
+> Le classement est une vue, pas un lot (ranger, c'est le CLASSEUR, `WAMA_COLLABORATION §4.9`). Une card seule est un lot d'un : ses passages suivent la
 > même règle, par le même chemin.
 >
 > **Le lot répété.** Le passage est une unité DU LOT : une card qui finit le passage n ne

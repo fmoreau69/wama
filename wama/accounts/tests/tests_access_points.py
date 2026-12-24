@@ -464,12 +464,14 @@ class RegistriesAccessTests(TestCase):
         # 2026-12-06 : « Agencements » — any account arranges its pages and proposes an agencement.
         # 2026-12-07 : « Thèmes » — any account chooses its theme and imports a charter.
         # 2026-12-23 : « Mes discussions » — any account manages its discussions with the assistant.
+        # 2026-12-24 : « Mes classeurs » — any account files its own elements.
         self.assertEqual({reverse('common:ui_bricks_catalog'), reverse('common:apps_catalog'),
                           reverse('common:memories'), reverse('common:rag'),
                           reverse('common:datasets_catalog'),
                           reverse('common:page_layouts_catalog'),
                           reverse('common:themes_catalog'),
-                          reverse('common:discussions_catalog')}, set(own))
+                          reverse('common:discussions_catalog'),
+                          reverse('common:binders')}, set(own))
         self.assertEqual(sorted(p.strip('/') for p in own), sorted(account_page_prefixes()))
         bricks, other = reverse('common:ui_bricks_catalog'), reverse('common:sources_catalog')
         visitor = self.client.get(bricks)

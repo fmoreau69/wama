@@ -81,6 +81,7 @@ CARD_MENU_TOOLS = {
     'data-result-import-url': 'set_item_result_file',
     'data-card-active-url': 'set_card_active',
     'data-card-versions-url': 'set_item_versions',
+    'data-binders-url': 'file_in_binder',
 }
 #: Card-menu gestures without a tool. The value of the measure ; LOWER it in the commit that adds a
 #: tool. 7 on 2026-11-18, when the menu entered the guard : the queue gestures (reorder, move to /

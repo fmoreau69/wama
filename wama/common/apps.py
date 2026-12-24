@@ -234,6 +234,9 @@ class CommonConfig(AppConfig):
             # du chat, à renommer, reprendre, supprimer et partager en lecture.
             page('discussions', section='mine', label='Mes discussions', icon='fa-comments',
                  tone='info', access='account', url_name='common:discussions_catalog', order=55)
+            # Les CLASSEURS (registre `binders`, 2026-12-24) : ranger sans déplacer.
+            page('binders', section='mine', label='Mes classeurs', icon='fa-folder-tree',
+                 tone='success', access='account', url_name='common:binders', order=57)
             page('shares', section='mine', label='Mes partages', icon='fa-share-nodes',
                  color='#c4b5fd', access='account', url_name='common:shares', order=60,
                  description="Ce que vous avez partagé et ce qu'on vous a partagé, avec les "

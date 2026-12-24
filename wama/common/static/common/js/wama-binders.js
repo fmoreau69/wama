@@ -1,0 +1,386 @@
+/**
+ * Les CLASSEURS dans la page (`WAMA_COLLABORATION §4.9`, étape 1, 2026-12-24) — ranger sans déplacer.
+ *
+ *   • « Classer dans… » : UNE entrée de menu (`entry`), la même pour une card, un lot, une sélection
+ *     (`wama-card-menu.js`) et une ligne de registre (`[data-binder-file]`). La coche dit « déjà classé »,
+ *     un second clic retire — le geste de « Ajouter à la médiathèque… ».
+ *   • La PASTILLE d'une card ou d'un lot classé : une teinte ET le nom, jamais la couleur seule.
+ *   • Le FILTRE d'une file : il masque des entrées, le DIT au-dessus de la file, et se lève d'un clic.
+ *   • L'ARBRE du volet gauche (`[data-wama-binders]`) : un clic filtre, un dépôt classe, un classeur
+ *     déposé sur un autre s'y range.
+ *
+ * Glisser une card sur une card forme un LOT (`wama-queue-dnd.js`) : classer n'est donc jamais un geste
+ * à l'intérieur de la file. Aucune décision ici : le serveur (`services/binders.py`) dit ce qui est
+ * classé, ce qui se voit et le filtre en vigueur.
+ */
+(function (global) {
+    'use strict';
+
+    var API = '/common/api/binders/';
+    var DRAG_TYPE = 'application/x-wama-binder';
+    var HIDDEN = 'wama-binder-hidden';
+    var states = new Map();                        // file → l'état rendu par le serveur
+
+    function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+    function queues() { return $$('[data-wama-dnd][data-binders-url]'); }
+    function surfaceOf(queue) {
+        return new URL(queue.dataset.bindersUrl, location.href).searchParams.get('surface') || '';
+    }
+    function say(text, level) { if (global.WamaApp && WamaApp.toast) WamaApp.toast(text, level || 'info'); }
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+    function icon(name) { return el('i', 'fas ' + name); }
+
+    function readJson(response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+            if (!response.ok) throw new Error(data.error || 'le serveur a répondu ' + response.status);
+            return data;
+        });
+    }
+    function post(url, payload) {
+        return fetch(url, { method: 'POST', credentials: 'same-origin', body: JSON.stringify(payload),
+                            headers: { 'Content-Type': 'application/json',
+                                       'X-CSRFToken': WamaApp.csrfToken() } }).then(readJson);
+    }
+
+    /** UN geste, puis la page relue ; `null` et le motif affiché si le serveur refuse. */
+    function act(payload) {
+        return post(API + 'act/', payload).then(function (done) { refresh(); return done; },
+                                                function (error) { say(error.message, 'danger'); return null; });
+    }
+
+    // ── « Classer dans… » ────────────────────────────────────────────────────────────────────────
+
+    /** Les coordonnées `[famille, nature, clé]` de cards — une card mère vaut son LOT. */
+    function coordsOf(cards) {
+        return cards.map(function (card) {
+            var c = card.classList.contains('is-batch') ? WamaShare.coordonneesDuLot(card)
+                                                        : WamaShare.coordonnees(card);
+            return c && [c.surface, c.nature || 'element', String(c.pk)];
+        }).filter(Boolean);
+    }
+
+    function askName(text, value) {
+        return WamaApp.ask({ text: text, okLabel: 'Valider', danger: false,
+                             input: { label: 'Nom', value: value || '' } })
+            .then(function (answer) { return answer.ok && answer.value ? answer.value : null; });
+    }
+
+    function filingLines(coords) {
+        return post(API + 'filed/', { elements: coords }).then(function (data) {
+            var lines = data.binders.map(function (binder) {
+                var all = binder.filed === coords.length, some = binder.filed > 0 && !all;
+                return {
+                    icone: all ? 'fas fa-check wama-cm-coche' : some ? 'fas fa-minus' : 'far fa-folder',
+                    libelle: binder.path + (some ? ' (' + binder.filed + ' sur ' + coords.length + ')' : ''),
+                    agir: function () {
+                        act({ action: all ? 'unfile' : 'file', pk: binder.pk, elements: coords })
+                            .then(function (done) {
+                                if (done) say((all ? 'Retiré de « ' : 'Classé dans « ') + binder.name + ' ».', 'success');
+                            });
+                    },
+                };
+            });
+            if (lines.length) lines.push({ separateur: true });
+            lines.push({ icone: 'fas fa-folder-plus', libelle: 'Nouveau classeur…',
+                         agir: function () { create(null, coords); } });
+            return lines;
+        });
+    }
+
+    function entry(coords) {
+        return { icone: 'fas fa-folder-tree',
+                 libelle: coords.length > 1 ? 'Classer ' + coords.length + ' éléments dans…' : 'Classer dans…',
+                 sous: [{ chargement: true }], videLibelle: 'Classeurs indisponibles',
+                 charger: function () { return filingLines(coords); } };
+    }
+
+    function openFiling(button) {
+        var box = button.getBoundingClientRect();
+        var coords = [[button.dataset.binderFile, 'element', button.dataset.pk]];
+        WamaCardMenu.ouvrir(box.left, box.bottom + 4, [{
+            chargement: true, charger: function () { return filingLines(coords); } }], 'Classer dans…');
+    }
+
+    function create(parent, coords) {
+        return askName('Nouveau classeur').then(function (name) {
+            return name && act({ action: 'create', name: name, parent: parent, elements: coords || [] });
+        }).then(function (done) {
+            if (done) document.dispatchEvent(new CustomEvent('wama:binder-created'));
+            return done;
+        });
+    }
+
+    // ── La file : pastilles et filtre ────────────────────────────────────────────────────────────
+
+    function byKey(state) {
+        var found = {};
+        state.binders.forEach(function (binder) { found[binder.pk] = binder; });
+        return found;
+    }
+
+    /** La pastille d'une card (ou d'une mère) — réécrite seulement si elle change : l'observateur de la
+     *  file voit chaque ajout de nœud, une réécriture sans fin s'y nourrirait d'elle-même. */
+    function paintChips(card, pks, binders) {
+        var shown = (pks || []).map(function (pk) { return binders[pk]; }).filter(Boolean);
+        var signature = shown.map(function (b) { return b.pk + b.tone + b.name; }).join('|');
+        var box = card.querySelector('.wama-binder-chips');
+        if (((box && box.dataset.signature) || '') === signature) return;
+        if (box) box.remove();
+        if (!shown.length) return;
+        box = el('span', 'wama-binder-chips');
+        box.dataset.signature = signature;
+        shown.forEach(function (binder) {
+            var chip = el('span', 'wama-chip wama-binder-chip');
+            chip.dataset.binderTone = binder.tone;
+            chip.title = 'Classeur : ' + binder.path;
+            chip.appendChild(el('i', 'wama-binder-dot'));
+            chip.appendChild(el('span', 'wama-chip-label', binder.name));
+            box.appendChild(chip);
+        });
+        var host = card.querySelector('.wcv3-sec--settings .wcv3-out')
+            || card.querySelector('[data-batch-field="title"]');
+        if (host && host.hasAttribute('data-batch-field')) host.closest('.filename').after(box);
+        else (host || card).appendChild(box);
+    }
+
+    function paint(queue) {
+        var state = states.get(queue);
+        if (!state) return;
+        var binders = byKey(state), kept = (state.filter.includes || []), masked = 0;
+        function within(pks) { return (pks || []).some(function (pk) { return kept.indexOf(pk) !== -1; }); }
+        $$('.wama-card[data-id]:not(.is-batch)', queue).forEach(function (card) {
+            paintChips(card, state.items[card.dataset.id], binders);
+        });
+        $$('.batch-group[data-batch-id]', queue).forEach(function (group) {
+            var mother = group.querySelector('.wama-card.is-batch');
+            if (mother) paintChips(mother, state.batches[group.dataset.batchId], binders);
+        });
+        // Une ENTRÉE se garde entière : le lot classé, ou une seule de ses cards (dérivées comprises).
+        Array.prototype.forEach.call(queue.children, function (item) {
+            var own = item.dataset.batchId || item.dataset.entryBatchId;
+            if (!own) return;
+            var stays = !kept.length || within(state.batches[own])
+                || $$('.wama-card[data-id]:not(.is-batch)', item).some(function (card) {
+                    return within(state.items[card.dataset.id]);
+                })
+                || $$('[data-batch-id].batch-group', item).some(function (group) {
+                    return within(state.batches[group.dataset.batchId]);
+                });
+            item.classList.toggle(HIDDEN, !stays);
+            if (!stays) masked += 1;
+        });
+        paintBanner(queue, state.filter, masked);
+    }
+
+    function paintBanner(queue, filter, masked) {
+        var banner = queue.previousElementSibling;
+        if (!banner || !banner.classList.contains('wama-binder-banner')) banner = null;
+        if (!filter.binder) { if (banner) banner.remove(); return; }
+        if (!banner) {
+            banner = el('div', 'wama-binder-banner');
+            banner.setAttribute('role', 'status');
+            queue.before(banner);
+        }
+        banner.textContent = '';
+        banner.appendChild(icon('fa-filter'));
+        banner.appendChild(el('span', '', 'Classeur « ' + filter.name + ' », sous-classeurs compris'
+            + (filter.level === 'everywhere' ? ' (partout)' : '') + ' — '
+            + (masked ? masked + (masked > 1 ? ' entrées masquées' : ' entrée masquée') : 'rien de masqué')));
+        var all = el('button', 'btn btn-link btn-sm p-0', 'Tout afficher');
+        all.type = 'button';
+        all.addEventListener('click', function () {
+            // Un filtre qui vaut partout se lève ICI sans se lever ailleurs.
+            act({ action: 'filter', surface: surfaceOf(queue), pk: filter.level === 'everywhere' ? 0 : null });
+        });
+        banner.appendChild(all);
+    }
+
+    function read(queue) {
+        return fetch(queue.dataset.bindersUrl, { credentials: 'same-origin' }).then(readJson)
+            .then(function (state) { states.set(queue, state); paint(queue); return state; })
+            .catch(function () { /* état non lu : la file garde ce qu'elle montre */ });
+    }
+
+    // ── L'arbre du volet gauche ──────────────────────────────────────────────────────────────────
+
+    function pageFilter(pk) {
+        var here = queues();
+        if (!here.length) return act({ action: 'filter', pk: pk });
+        return Promise.all(here.map(function (queue) {
+            return post(API + 'act/', { action: 'filter', surface: surfaceOf(queue), pk: pk });
+        })).then(refresh, function (error) { say(error.message, 'danger'); });
+    }
+
+    function treeMenu(binder, tree, state, x, y) {
+        var page = tree.dataset.pageUrl;
+        var others = state.binders.filter(function (b) {
+            return b.pk !== binder.pk && b.pk !== binder.parent
+                && (b.path + ' › ').indexOf(binder.path + ' › ') !== 0;
+        });
+        var targets = others.map(function (b) {
+            return { icone: 'far fa-folder', libelle: b.path,
+                     agir: function () { act({ action: 'move', pk: binder.pk, parent: b.pk }); } };
+        });
+        if (binder.parent) targets.unshift({ icone: 'fas fa-arrow-up', libelle: 'À la racine',
+            agir: function () { act({ action: 'move', pk: binder.pk }); } });
+        var entries = [{ icone: 'fas fa-folder-open', libelle: 'Ouvrir',
+                         agir: function () { location.href = page + binder.pk + '/'; } }];
+        if (queues().length) entries.push({ icone: 'fas fa-filter', libelle: 'Filtrer cette page',
+            agir: function () { pageFilter(binder.pk); } });
+        entries.push(
+            { icone: 'fas fa-globe', libelle: 'Filtrer partout',
+              agir: function () { act({ action: 'filter', pk: binder.pk }); } },
+            { separateur: true },
+            { icone: 'fas fa-folder-plus', libelle: 'Nouveau sous-classeur…',
+              agir: function () { create(binder.pk); } },
+            { icone: 'fas fa-pen', libelle: 'Renommer…', agir: function () { rename(binder); } });
+        if (targets.length) entries.push({ icone: 'fas fa-folder-tree', libelle: 'Ranger dans…', sous: targets });
+        entries.push({ separateur: true },
+            { icone: 'fas fa-trash', libelle: 'Supprimer le classeur…', danger: true,
+              agir: function () { remove(binder); } });
+        WamaCardMenu.ouvrir(x, y, entries, binder.name);
+    }
+
+    function rename(binder) {
+        return askName('Renommer le classeur', binder.name).then(function (name) {
+            return name && act({ action: 'update', pk: binder.pk, name: name });
+        });
+    }
+
+    function remove(binder) {
+        return WamaApp.ask({ text: 'Supprimer le classeur « ' + binder.name + ' » ? Ce qu\'il contient reste '
+                                 + 'où il est ; ses sous-classeurs remontent d\'un cran.',
+                             okLabel: 'Supprimer', danger: true })
+            .then(function (answer) { return answer.ok ? act({ action: 'delete', pk: binder.pk }) : null; });
+    }
+
+    /** Ce qu'on tient au-dessus de l'arbre : un classeur, ou les cards de la file d'où part le geste. */
+    function carriedCards() {
+        var queue = document.querySelector('.wama-dnd-active[data-binders-url]');
+        return queue ? coordsOf(WamaQueueDnd.selectedCards(queue).map(function (card) {
+            return card.nodeType === 1 ? card
+                : queue.querySelector('.wama-card[data-id="' + card + '"]:not(.is-batch)');
+        }).filter(Boolean)) : [];
+    }
+    function isBinderDrag(ev) {
+        return Array.prototype.indexOf.call(ev.dataTransfer.types || [], DRAG_TYPE) !== -1;
+    }
+
+    function treeRow(binder, tree, state) {
+        var row = el('div', 'wama-binder-row');
+        row.style.setProperty('--binder-depth', binder.depth);
+        row.dataset.binderTone = binder.tone;
+        var name = el('button', 'wama-binder-name');
+        name.type = 'button';
+        name.draggable = true;
+        name.title = binder.path;
+        var on = state.filter.binder === binder.pk;
+        name.setAttribute('aria-pressed', on ? 'true' : 'false');
+        name.appendChild(el('i', 'wama-binder-dot'));
+        name.appendChild(el('span', '', binder.name));
+        name.appendChild(el('small', '', String(binder.count)));
+        name.addEventListener('click', function () {
+            if (!queues().length) { location.href = tree.dataset.pageUrl + binder.pk + '/'; return; }
+            pageFilter(!on ? binder.pk : state.filter.level === 'everywhere' ? 0 : null);
+        });
+        name.addEventListener('dragstart', function (ev) {
+            ev.dataTransfer.effectAllowed = 'move';
+            ev.dataTransfer.setData(DRAG_TYPE, String(binder.pk));
+        });
+        var more = el('button', 'wama-binder-more');
+        more.type = 'button';
+        more.title = 'Gestes du classeur';
+        more.setAttribute('aria-label', 'Gestes du classeur ' + binder.name);
+        more.appendChild(icon('fa-ellipsis'));
+        more.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            var box = more.getBoundingClientRect();
+            treeMenu(binder, tree, state, box.left, box.bottom + 4);
+        });
+        row.addEventListener('contextmenu', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            treeMenu(binder, tree, state, ev.clientX, ev.clientY);
+        });
+        row.addEventListener('dragover', function (ev) {
+            if (!isBinderDrag(ev) && !carriedCards().length) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            ev.dataTransfer.dropEffect = 'move';
+            row.classList.add('is-over');
+        });
+        row.addEventListener('dragleave', function () { row.classList.remove('is-over'); });
+        row.addEventListener('drop', function (ev) {
+            row.classList.remove('is-over');
+            var moved = isBinderDrag(ev) ? Number(ev.dataTransfer.getData(DRAG_TYPE)) : 0;
+            var coords = moved ? [] : carriedCards();
+            if (!moved && !coords.length) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (moved === binder.pk) return;
+            if (moved) { act({ action: 'move', pk: moved, parent: binder.pk }); return; }
+            act({ action: 'file', pk: binder.pk, elements: coords }).then(function (done) {
+                if (done) say(done.added ? done.added + ' classé' + (done.added > 1 ? 's' : '') + ' dans « '
+                                           + binder.name + ' ».' : 'Déjà dans « ' + binder.name + ' ».', 'success');
+            });
+        });
+        row.append(name, more);
+        return row;
+    }
+
+    function paintTree(tree, state) {
+        var host = tree.querySelector('[data-binder-tree]');
+        host.textContent = '';
+        if (!state.binders.length) {
+            host.appendChild(el('p', 'wama-binder-empty', 'Aucun classeur. Rangez-y cards, lots et éléments sans les déplacer.'));
+            return;
+        }
+        state.binders.forEach(function (binder) { host.appendChild(treeRow(binder, tree, state)); });
+        var open = el('a', 'wama-binder-open', 'Mes classeurs');
+        open.href = tree.dataset.pageUrl;
+        host.appendChild(open);
+    }
+
+    // ── Lecture ──────────────────────────────────────────────────────────────────────────────────
+
+    function refresh() {
+        var here = queues(), trees = $$('[data-wama-binders]');
+        var reads = here.map(read);
+        if (!trees.length) return Promise.all(reads);
+        var first = here.length ? reads[0]
+            : fetch(API, { credentials: 'same-origin' }).then(readJson).catch(function () { return null; });
+        return first.then(function (state) {
+            if (state) trees.forEach(function (tree) { paintTree(tree, state); });
+        });
+    }
+
+    function start() {
+        queues().forEach(function (queue) {
+            WamaCardMenu.followQueue(queue, function () { read(queue); }, function () { paint(queue); });
+        });
+        $$('[data-wama-binders]').forEach(function (tree) {
+            tree.open = localStorage.getItem('wama-binders-open') !== '0';
+            tree.addEventListener('toggle', function () {
+                localStorage.setItem('wama-binders-open', tree.open ? '1' : '0');
+            });
+        });
+        document.addEventListener('click', function (ev) {
+            var filing = ev.target.closest && ev.target.closest('[data-binder-file]');
+            if (filing) { ev.preventDefault(); ev.stopPropagation(); openFiling(filing); return; }
+            var fresh = ev.target.closest && ev.target.closest('[data-binder-new]');
+            if (fresh) { ev.preventDefault(); create(Number(fresh.dataset.binderNew) || null); }
+        });
+        refresh();
+    }
+
+    global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,
+                           remove: remove, refresh: refresh };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+})(window);

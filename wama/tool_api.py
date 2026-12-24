@@ -8276,6 +8276,7 @@ def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str =
             else {**done, 'action': action, 'thread': key})
 
 
+@tool_effect(READ)
 def read_discussion(user, discussion_id: int, limit: int = 40) -> dict:
     """
     Read a discussion with you that the user can see — one of theirs, or one someone shared with
@@ -8309,6 +8310,131 @@ def read_discussion(user, discussion_id: int, limit: int = 40) -> dict:
                           **({'model': e['model']} if e.get('model') else {})}
                          for e in user_discussions.transcript(user, row.pk, limit=limit)
                          if e['type'] in ('user', 'assistant')]}
+
+
+# ── Les CLASSEURS du compte (2026-12-24, `WAMA_COLLABORATION §4.9`) — jumeaux de `binder_views` ──
+
+def _binder_call(user, action: str, call):
+    """Un geste de classeur : le refus motivé du service, rendu tel quel."""
+    if refusal := _signed_in_refusal(user, action):
+        return refusal
+    from wama.common.services import binders
+    try:
+        return call(binders)
+    except binders.BinderRefused as exc:
+        return {'error': str(exc)}
+
+
+@tool_effect(READ)
+def list_my_binders(user) -> dict:
+    """
+    List the user's binders (« classeurs »): what they file cards, batches and other elements in,
+    without moving them. A binder can be inside another (`parent`, `path`).
+
+    Returns:
+        {"binders": [{"id", "name", "path", "parent", "tone", "count"}], "filter"} — `count`: elements
+        filed in it, its sub-binders aside; `filter`: the binder that filters every page, if any.
+    """
+    return _binder_call(user, 'Lecture', lambda binders: {
+        'binders': [{'id': b['pk'], **{k: b[k] for k in ('name', 'path', 'parent', 'tone', 'count')}}
+                    for b in binders.tree(user)],
+        'filter': binders.current_filter(user)})
+
+
+@tool_effect(READ)
+def read_binder(user, binder_id: int) -> dict:
+    """
+    What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
+    functions, discussions...). Each element stays where it lives: `url` is that page.
+
+    Args:
+        binder_id: the `id` from list_my_binders.
+
+    Returns:
+        {"id", "name", "groups": [{"family", "label", "items": [{"nature", "element_id", "label",
+        "url"}]}], "inside": [sub-binders]} or {"error"}
+    """
+    def read(binders):
+        row = binders.binder_of(user, binder_id)
+        return {'id': row.pk, 'name': row.name, 'groups': binders.contents(user, row.pk),
+                'inside': [{'id': b['pk'], 'name': b['name']} for b in binders.tree(user)
+                           if b['parent'] == row.pk]}
+    return _binder_call(user, 'Lecture', read)
+
+
+@tool_effect(WRITE, approval='Supprimer le classeur', when=lambda args, user: args.get('action') == 'delete')
+def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', parent_id: int = 0,
+                     tone: str = '') -> dict:
+    """
+    Create, rename, recolour, move or delete one of the user's binders. Deleting a binder never deletes
+    what it contains; its sub-binders move up one level.
+
+    Args:
+        action:    'create', 'update' (name and/or tone), 'move' or 'delete'.
+        binder_id: the `id` from list_my_binders (every action but 'create').
+        name:      its name ('create', 'update').
+        parent_id: the binder to put it in ('create', 'move'); 0 = at the root.
+        tone:      'blue', 'orchid', 'amber', 'green', 'coral' or 'grey' ('create', 'update').
+
+    Returns:
+        {"done": true, "id", "name"} or {"error"}
+    """
+    def manage(binders):
+        if action == 'create':
+            row = binders.create(user, name, parent=parent_id or None, tone=tone)
+        elif action == 'update':
+            row = binders.update(user, binder_id, name=name or None, tone=tone or None)
+        elif action == 'move':
+            row = binders.move(user, binder_id, parent_id or None)
+        elif action == 'delete':
+            return {'done': True, 'id': binder_id, **binders.delete(user, binder_id)}
+        else:
+            return {'error': f"Action inconnue : {action!r} (create, update, move, delete)."}
+        return {'done': True, 'id': row.pk, 'name': row.name}
+    return _binder_call(user, 'Action', manage)
+
+
+@tool_effect(WRITE)
+def file_in_binder(user, binder_id: int, family: str, ids: list, nature: str = 'element',
+                   remove: bool = False) -> dict:
+    """
+    File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
+    deleted: only the link changes, and an element can be in several binders.
+
+    Args:
+        binder_id: the `id` from list_my_binders.
+        family:    an app ('composer', 'enhancer.audio'...) for its cards and batches, or a registry
+                   ('datasets', 'functions', 'discussions', 'skills'...).
+        ids:       their ids in that family.
+        nature:    'element', or 'lot' for batches of an app.
+        remove:    true takes them out of the binder.
+
+    Returns:
+        {"added", "already"} or {"removed"} or {"error"}
+    """
+    keys = ids if isinstance(ids, (list, tuple)) else [ids]
+    coords = [(family, nature or 'element', str(key)) for key in keys]
+    return _binder_call(user, 'Action', lambda binders: (
+        {'removed': binders.unfile(user, binder_id, coords)} if remove
+        else binders.file(user, binder_id, coords)))
+
+
+@tool_effect(WRITE)
+def filter_by_binder(user, binder_id: int = 0, app: str = '', show_all: bool = False) -> dict:
+    """
+    Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
+    display and changes no right. The page says it, and offers to show everything again.
+
+    Args:
+        binder_id: the `id` from list_my_binders; 0 lifts the filter.
+        app:       one app's queue; empty = everywhere. An app's own filter wins over the general one.
+        show_all:  with `app`: show everything there, even when a filter applies everywhere.
+
+    Returns:
+        {"filter": {"binder", "name", "level"}} — empty when nothing is filtered — or {"error"}
+    """
+    return _binder_call(user, 'Action', lambda binders: {'filter': binders.set_filter(
+        user, binders.SHOW_ALL if show_all else (binder_id or None), surface=app or '')})
 
 
 # ── Les pages du COMPTE, lues (2026-10-14, demande de Fabien) ──────────────────────────────
@@ -9038,6 +9164,11 @@ TOOL_REGISTRY = {
     'list_my_memories': list_my_memories,
     'list_my_discussions': list_my_discussions,
     'manage_my_discussion': manage_my_discussion,
+    'list_my_binders': list_my_binders,
+    'read_binder': read_binder,
+    'manage_my_binder': manage_my_binder,
+    'file_in_binder': file_in_binder,
+    'filter_by_binder': filter_by_binder,
     'read_discussion': read_discussion,
     'set_my_assistant_model': set_my_assistant_model,
     # Ce que le navigateur du compte a vu échouer (T4, 2026-12-01) — `common/services/page_errors`.
@@ -9291,6 +9422,11 @@ TOOL_APP_OVERRIDE = {
     'get_my_calendar':       None,
     'list_my_discussions':   None,
     'manage_my_discussion':  None,
+    'list_my_binders':       None,
+    'read_binder':           None,
+    'manage_my_binder':      None,
+    'file_in_binder':        None,
+    'filter_by_binder':      None,
     'read_discussion':       None,
     # The model the assistant thinks with for the caller (2026-12-19, M9) : their own setting.
     'set_my_assistant_model': None,
@@ -11550,6 +11686,7 @@ PAGE_ONLY_ROUTES = {
     'studio:api_entry_card': "la card d'entrée rendue dans la fenêtre d'une entrée du Studio",
     'studio:api_entry_lot': "ce qu'un fichier de lot donnera, affiché dans la même fenêtre",
     'studio:api_node_context': "ce que reçoit un nœud, posé sous ses réglages dans l'inspecteur",
+    'common:api_binders_filed': "les coches du sous-menu « Classer dans… », lues à son ouverture",
     'studio:api_unavailable_nodes': "pourquoi un nœud manque à la palette, affiché sur le nœud",
 }
 
@@ -11578,6 +11715,8 @@ ROUTE_TOOLS = {
     'common:api_marks_edit': 'edit_item_marks',
     # The history of an item (2026-12-09) : both sides call `card_history` (GET : `get_item_history`).
     'common:api_card_history': 'undo_item_gestures',
+    'common:api_binders_act': 'manage_my_binder',
+    'common:api_binders': 'list_my_binders',
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',

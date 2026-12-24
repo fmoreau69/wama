@@ -5132,6 +5132,25 @@ MECHANISMS = (
               'wama/common/services/card_activity.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('derived_cards', 'process_pipeline', 'tool_api')),
+    Mechanism('binders', 'Classeurs (ranger des éléments sans les déplacer)',
+              "Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). "
+              "Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un "
+              "élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne "
+              "le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un "
+              "autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE "
+              "(`filing_family`) : toute surface de file (card et lot) et tout registre qui "
+              "déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la "
+              "visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que "
+              "l'affichage, la page passe devant le compte (`current_filter`). Page « Mes "
+              "classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, "
+              "pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, "
+              "`read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. "
+              "⏳ types projet et expérimentation, partage (qui partagera le contenu), « Tout lancer »",
+              'wama/common/services/binders.py',
+              'docs/construction/exploitation/WAMA_COLLABORATION.md',
+              annexes=('wama/common/binder_views.py',
+                       'wama/common/static/common/js/wama-binders.js'),
+              depends_on=('tool_api',), symbol='binders'),
     Mechanism('media_paths', 'Chemins média',
               "Emplacements canoniques des entrées/sorties par app et par utilisateur "
               "(`app_media_dir` : `users/<uid>/<app>/input|output`). ⭐ Depuis le 2026-09-23 la "

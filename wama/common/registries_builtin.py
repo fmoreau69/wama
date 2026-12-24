@@ -336,6 +336,27 @@ register(Registry(
 ))
 
 
+def _count_binders() -> int:
+    from .models import Binder
+    return Binder.objects.count()
+
+
+# Ni `gestures` ni `share_modes` : partager un classeur partagera ce qu'il CONTIENT (Fabien, 2026-12-24),
+# l'étape 3 du chantier (`WAMA_COLLABORATION §4.9`). Les offrir avant montrerait un classeur vide à qui
+# le reçoit.
+register(Registry(
+    key='binders', label='Classeurs', nature=DERIVED,
+    source="Lignes `common.Binder` (un auteur) et leurs liens d'appartenance (`common.BinderEntry`)",
+    count=_count_binders,
+    url_name='common:binders', permission='auth', account_page=True,
+    provenance=OWNED, owner_model='common.Binder', owner_key='name',
+    doc='docs/construction/exploitation/WAMA_COLLABORATION.md',
+    description="Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de "
+                "données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs "
+                "classeurs ; l'en retirer, ou supprimer le classeur, ne le supprime jamais.",
+))
+
+
 # ──────────────────────────────────────────────────────────────────────────────────────────────
 # SKILLS DE PROMPT — fichiers `.md` sur disque, lus avec cache
 # ──────────────────────────────────────────────────────────────────────────────────────────────

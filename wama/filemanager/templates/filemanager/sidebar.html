@@ -68,6 +68,18 @@
         </form>
     </div>
 
+    {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`) : l'arbre, rempli et mené par
+       `wama-binders.js`. Un clic filtre la file ; une card ou un classeur s'y dépose. `as` : un
+       serveur pas encore relancé lit ce gabarit sans connaître la route, et ne doit pas tomber.{% endcomment %}
+    {% url 'common:binders' as binders_url %}{% if binders_url %}
+    <details class="wama-binders" data-wama-binders data-page-url="{{ binders_url }}">
+        <summary><i class="fas fa-folder-tree me-1"></i>Classeurs
+            <button type="button" class="btn btn-link btn-sm p-0" data-binder-new title="Nouveau classeur"
+                    aria-label="Nouveau classeur"><i class="fas fa-plus"></i></button>
+        </summary>
+        <div data-binder-tree></div>
+    </details>{% endif %}
+
     <!-- File Tree -->
     <div class="filemanager-tree">
         <div id="filemanager-tree"></div>

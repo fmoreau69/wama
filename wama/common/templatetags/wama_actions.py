@@ -247,6 +247,9 @@ def queue_dnd_attrs(app, domain=None):
         # « Versions ▸ Activer / Désactiver » (2026-12-13) : la route commune, au pk 0, seulement
         # pour une app dont la card porte l'interrupteur.
         ('data-card-versions-url', _card_versions_url(app)),
+        # « Classer dans… », la pastille et le filtre des classeurs (2026-12-24) : la route commune, au
+        # nom de la FILE — pour toute surface de cards, sans déclaration d'app.
+        ('data-binders-url', _binders_url(app, domain)),
     ]
     # « Programmer… » (calendrier, étape 3 — ROUTE §10.6 point 13) : seulement si la file a un
     # OUTIL de lancement dans `tool_api` — c'est lui que le distributeur appellera (dérivation
@@ -270,6 +273,20 @@ def queue_dnd_attrs(app, domain=None):
     if domain:
         presents.append(('data-dnd-domain', domain))
     return format_html_join(' ', '{}="{}"', presents)
+
+
+def _binders_url(app, domain=None) -> str:
+    """L'état des classeurs pour cette file (`binder_views.state`) ; '' si rien ne s'y classe."""
+    from urllib.parse import quote
+
+    from django.urls import reverse
+    from wama.common.services.binders import filing_family
+    from wama.common.utils.app_modes import domain_surface
+    surface = domain_surface(app, domain) if domain else app
+    if filing_family(surface) is None:
+        surface = app
+    return (f"{reverse('common:api_binders')}?surface={quote(surface)}"
+            if filing_family(surface) is not None else '')
 
 
 def _selection_processes(app) -> str:

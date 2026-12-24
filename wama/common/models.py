@@ -1247,6 +1247,61 @@ class PageLayout(ScopedVisibility):
         return f'{self.name} ({self.owner_id or "système"})'
 
 
+class Binder(ScopedVisibility):
+    """Un CLASSEUR (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24) : il
+    RANGE et ne traite rien, là où un lot traite et ne range rien. Ce qu'il contient reste où il vit :
+    seule l'appartenance s'écrit (`BinderEntry`), un même élément peut être dans plusieurs classeurs,
+    et supprimer un classeur ne supprime jamais son contenu.
+
+    Un classeur rangé dans un autre passe par la MÊME table d'appartenance (famille `binders`) : aucun
+    lien du modèle vers lui-même (`tests_marks.DatabaseDoesNotDriftTest`). Objet de TRAVAIL (`user`),
+    privé à sa naissance ; son partage, qui partagera ce qu'il contient, est l'étape 3."""
+    #: Les teintes de la pastille — des jetons du thème (`wama-binders.css`), jamais une couleur écrite.
+    TONES = [('blue', 'Bleu'), ('orchid', 'Orchidée'), ('amber', 'Ambre'), ('green', 'Vert'),
+             ('coral', 'Corail'), ('grey', 'Gris')]
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='binders')
+    name = models.CharField(max_length=120)
+    tone = models.CharField(max_length=16, choices=TONES, default='blue')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ScopedManager()
+
+    class Meta:
+        ordering = ['name', 'pk']
+        verbose_name = 'Classeur'
+
+    def __str__(self):
+        return self.name
+
+
+class BinderEntry(models.Model):
+    """L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
+    une card reçue n'accorde rien à personne, et aucune décision d'accès ne lit cette table.
+
+    `element_id` est une clé en TEXTE, comme `ElementPreference` : une card a un numéro ou un UUID, une
+    fonction système n'a pas de ligne. Un élément disparu laisse un lien que plus rien ne montre
+    (`services/binders.resolve` ne rend que ce que le compte voit)."""
+    NATURE_ELEMENT, NATURE_BATCH = 'element', 'lot'      # le vocabulaire des adresses de partage
+    NATURES = [(NATURE_ELEMENT, 'Élément'), (NATURE_BATCH, 'Lot')]
+    binder = models.ForeignKey(Binder, on_delete=models.CASCADE, related_name='entries')
+    #: La surface d'une file (`composer`, `enhancer.audio`) ou la clé d'un registre (`functions`).
+    family = models.CharField(max_length=64)
+    nature = models.CharField(max_length=8, choices=NATURES, default=NATURE_ELEMENT)
+    element_id = models.CharField(max_length=128)
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['family', '-added_at']
+        unique_together = [('binder', 'family', 'nature', 'element_id')]
+        indexes = [models.Index(fields=['family', 'nature', 'element_id'], name='binder_entry_element')]
+        verbose_name = "Appartenance à un classeur"
+        verbose_name_plural = "Appartenances à un classeur"
+
+    def __str__(self):
+        return f'{self.binder_id} · {self.family}:{self.nature}:{self.element_id}'
+
+
 class PromptSkill(ScopedVisibility):
     """Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
     « tout ce qui entre dans WAMA suit la logique de l'organisation, des rôles, des droits et du

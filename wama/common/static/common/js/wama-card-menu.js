@@ -1258,6 +1258,13 @@
             entrees.push.apply(entrees, entreesGarder(WamaShare.coordonnees(card)));
         }
 
+        // CLASSER DANS… (2026-12-24, `WAMA_COLLABORATION §4.9`) — ranger sans déplacer : une card, une
+        // sélection, ou le LOT. Vaut aussi pour une entrée REÇUE : classer n'accorde aucun droit.
+        if (d.bindersUrl && global.WamaBinders) {
+            var toFile = global.WamaBinders.coordsOf(estLot ? [card] : cibles);
+            if (toFile.length) entrees.push(global.WamaBinders.entry(toFile));
+        }
+
         // PROGRAMMER — le lancement à une autre heure (calendrier, étape 3 — ROUTE §10.6 point 13 ;
         // arbitrage de Fabien, 2026-09-28 : ici et pas sur le ▶, qui garde UNE action). Offert si
         // la file porte `data-schedule-url` (un outil de lancement existe) : une card, la
@@ -2136,6 +2143,8 @@
         NOMINAL: NOMINAL,
         // Le verrou doux d'un élément édité (E4), pour les pages d'édition longues (2026-10-07).
         holdEditLock: holdEditLock,
+        // Lire l'état d'une file, et le relire quand des cards y arrivent (`wama-binders.js`).
+        followQueue: followQueue,
     };
 
     if (document.readyState === 'loading') {

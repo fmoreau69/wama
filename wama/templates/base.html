@@ -72,6 +72,8 @@
     <link href="{% static_v 'common/css/wama-inspector-autofill.css' %}" rel="stylesheet">
     {# Menu contextuel de card/lot + débordement « … » de la rangée (wama-card-menu.js) #}
     <link href="{% static_v 'common/css/wama-card-menu.css' %}" rel="stylesheet">
+    {# Classeurs : pastilles, filtre d'une file, arbre du volet gauche (wama-binders.js) #}
+    <link href="{% static_v 'common/css/wama-binders.css' %}" rel="stylesheet">
     {# Modale de PARTAGE — première interface du mécanisme de visibilité (wama-share.js) #}
     <link href="{% static_v 'common/css/wama-share.css' %}" rel="stylesheet">
     {# Panneau de la cloche — lire et traiter ses notifications sans quitter la page (wama-notifications.js) #}
@@ -512,6 +514,7 @@
     tel quel.{% endcomment %}
     <script src="{% static_v 'common/js/wama-export-options.js' %}"></script>
     <script src="{% static_v 'common/js/wama-card-menu.js' %}"></script>
+    {% if user.is_authenticated %}<script src="{% static_v 'common/js/wama-binders.js' %}"></script>{% endif %}  {# WamaBinders global : « Classer dans… », pastille, filtre, arbre — APRÈS le menu, dont il ouvre les sous-menus #}
     {% comment %}Le VOLET en briques (2026-10-28, `WAMA_VOLETS §3-ter` étape ②) : ses sections
     deviennent des panneaux de la disposition commune quand le compte les dispose. Tant qu'il n'a
     rien disposé, seul ce petit module est chargé — la grille ne l'est qu'au geste « Modifier la
