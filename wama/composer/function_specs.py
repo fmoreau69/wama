@@ -364,7 +364,8 @@ PIPELINE = register_app_pipeline(_APP, (
                 required_by_steps=('extract_score', 'render'),
                 degree=OPTIONAL, toggle='remix_stems', applies=_remix_applies,
                 outputs=('remix_audio',), eta='composer.tasks:remix_eta', cut_inputs=CUT,
-                # Clic droit sur des pistes choisies (2026-11-16) : elles restent, les autres partent.
+                # Clic droit sur des pistes choisies (2026-11-16) : elles restent, les autres partent —
+                # pour ce rendu seul (2026-12-24).
                 from_selection='composer.tasks:remix_from_selection',
                 # L'état de ses cards de pistes EST « Pistes à retirer » (2026-12-02) : désactiver
                 # une card l'y écrit (`card_activity`), un seul fait, réglable aussi d'avance.

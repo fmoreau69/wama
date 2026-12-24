@@ -573,9 +573,10 @@ class StemSeparationTest(_InputProcessCase):
     def test_chosen_stems_are_remixed_from_a_right_click_on_them(self):
         """2026-11-16, Fabien : « sélection multiple des pistes à refusionner et le clic droit ». The
         common route (`api_process_on_selection`) reads what the step DECLARES it takes from a
-        selection (`ProcessSpec.from_selection`) : the stems NOT chosen are written in « Pistes à
-        retirer » (2026-12-02, one fact) — their cards show turned OFF, the chosen ones active
-        (`card_activity`) —, then the ▶ of the step on the ORIGIN card.
+        selection (`ProcessSpec.from_selection`) for THIS launch alone, then the ▶ of the step on the
+        ORIGIN card. Decision of 2026-12-24 (« Ok pour le Composer ») : a selection is no activation —
+        « Pistes à retirer », the levels of the mix and the state of the stem cards stay as they were
+        (they were written, and the stems left out showed turned off). The box of the step alone ticks.
         Refused, and said : cards from two songs, a card that is no stem, every stem chosen, and
         a step that does not start from a selection."""
         from django.urls import reverse
@@ -586,11 +587,11 @@ class StemSeparationTest(_InputProcessCase):
         stems = self._stems(gen)
         self.client.force_login(self.user)
         url = lambda process: reverse('common:api_process_on_selection', args=['composer', process])
-        started = []
-        kept = []
+        started, kept, taken = [], [], []
         with mock.patch.object(process_views, 'start_one_process',
                                side_effect=lambda model, pk, process, **kw: started.append((pk, process))
                                or kept.append(kw.get('keep_upstreams'))
+                               or taken.append(kw.get('launch_settings'))
                                or (ComposerGeneration.objects.get(pk=pk), mock.Mock(id='t1'), None)):
             res = self.client.post(url('remix'), {'ids': [stems['vocals'].pk]})
             self.assertEqual(200, res.status_code, res.content)
@@ -598,10 +599,10 @@ class StemSeparationTest(_InputProcessCase):
             self.assertEqual([True], kept, 'the chosen cards are taken as they are (2026-12-24)')
             gen.refresh_from_db()
             from wama.common.services import card_activity
-            self.assertEqual((True, 'Batterie', None),
+            self.assertEqual((True, '', {'vocals': '0.5'}),
                              (gen.remix_stems, gen.remix_without, gen.remix_levels))
-            # The cards SHOW it : the one left aside is turned off (2026-12-02, one fact).
-            self.assertEqual({'vocals': True, 'drums': False},
+            self.assertEqual([{'remix_without': 'Batterie', 'remix_levels': None}], taken)
+            self.assertEqual({'vocals': True, 'drums': True},
                              {role: card_activity.is_active(ComposerGeneration.objects.get(pk=c.pk))
                               for role, c in stems.items()})
             refused = {
@@ -621,6 +622,56 @@ class StemSeparationTest(_InputProcessCase):
         from wama.common.templatetags.wama_actions import _selection_processes
         offered = json.loads(_selection_processes('composer'))
         self.assertEqual([('remix', url('remix'))], [(p['key'], p['url']) for p in offered])
+
+    def test_the_choice_of_stems_holds_for_its_render_alone(self):
+        """2026-12-24 (Fabien, « Ok pour le Composer ») : the remix of CHOSEN stems renders them as
+        they are, whatever the card sets, and the line of the step says what it took ; the card stays up
+        to date with ITS settings, no stem card is turned off. The ▶ of the step replays the same
+        choice while the card asks for nothing (its output would be lost for a refusal) ; as soon as
+        the card asks for something, the card decides."""
+        import numpy as np
+        from django.urls import reverse
+        from wama.common.services import card_activity
+        from wama.common.services.process_pipeline import LAUNCH_KEY, pipeline_of
+        from wama.common.utils.process_control import begin_processing
+        gen = self._run(separate_stems=True, melody_reference=self._cover())
+        stems = self._stems(gen)
+        self.client.force_login(self.user)
+        mixed = []
+
+        def fake_mix(original, files, gains, kept=None):
+            mixed.append(dict(gains))
+            return np.zeros((2, 64)), 44100
+
+        def replay():
+            begin_processing(ComposerGeneration, gen.pk, user=self.user, process='remix')
+            return self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
+
+        with mock.patch('wama.common.utils.stem_mix.mix', side_effect=fake_mix):
+            with mock.patch.object(tasks.compose_task, 'apply_async',
+                                   return_value=mock.Mock(id='composer-task-test')):
+                res = self.client.post(reverse('common:api_process_on_selection', args=['composer', 'remix']),
+                                       {'ids': [stems['vocals'].pk]})
+            self.assertEqual(200, res.status_code, res.content)
+            gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
+            self.assertEqual({'vocals': 1.0, 'drums': 0.0}, mixed[-1], gen.error_message)
+            line = process_runs.line(gen, 'remix')
+            self.assertEqual({'remix_without': 'Batterie', 'remix_levels': None},
+                             line.output_summary[LAUNCH_KEY])
+            self.assertEqual('Refusion sans Batterie', line.output_summary['label'])
+            self.assertEqual('', gen.remix_without)
+            self.assertEqual({True}, {card_activity.is_active(c) for c in self._stems(gen).values()})
+            pipeline_of(gen).refresh(gen)
+            self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], 'up to date with the card')
+
+            for turn in range(2):
+                gen = replay()
+                self.assertEqual({'vocals': 1.0, 'drums': 0.0}, mixed[-1], 'the same render, again')
+                self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], gen.error_message)
+            card_activity.set_active(self._stems(gen)['vocals'], False)
+            gen = replay()
+        self.assertEqual({'vocals': 0.0, 'drums': 1.0}, mixed[-1], 'the card asks : it decides')
+        self.assertNotIn(LAUNCH_KEY, process_runs.line(gen, 'remix').output_summary)
 
     def test_remixing_chosen_stems_never_separates_again(self):
         """2026-12-24, card #1632 (Fabien : « si je demande une refusion de 2 pistes déjà séparées,

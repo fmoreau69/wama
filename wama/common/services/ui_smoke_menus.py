@@ -2134,6 +2134,89 @@ def _until(ready, page, tries: int = 60):
     return False
 
 
+def check_stem_mixer():
+    """Le mixeur des pistes séparées (Fabien, 2026-12-24) : une piste dont la card est DÉSACTIVÉE n'y est pas
+    listée ; bouger un niveau et « Tout à 100 % » n'écrivent jamais le sien ; toutes désactivées, il le dit.
+    (ok, detail)"""
+    from playwright.sync_api import sync_playwright
+
+    from django.urls import reverse
+
+    from wama.common.services import card_activity
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.utils.media_paths import app_media_dir
+    from wama.composer.models import ComposerGeneration
+    from wama.composer.tasks import derive_stem_cards
+
+    token, uid = _test_session_key('composer'), _test_account_id('composer')
+    if not (token and uid):
+        raise SkipScenario('compte de test absent')
+    folder = f"{app_media_dir('composer', uid, 'input')}/wama_smoke_mixer_{uuid.uuid4().hex[:6]}"
+    root = Path(settings.MEDIA_ROOT) / folder
+    root.mkdir(parents=True)
+    song = _temoin(root, 'song.wav', '.wav')
+    stems = [(key, f"{folder}/{_temoin(root, key + '.wav', '.wav').name}") for key in ('vocals', 'drums', 'bass')]
+    index = root / 'stems.json'
+    index.write_text(json.dumps({'stems': [{'stem': key, 'path': path} for key, path in stems]}), encoding='utf-8')
+    gen = ComposerGeneration.objects.create(
+        user_id=uid, prompt='Témoin mixeur', status='SUCCESS', separate_stems=True, stems_index=f'{folder}/{index.name}',
+        melody_reference=f'{folder}/{song.name}', remix_levels={'drums': '0.4', 'bass': '0.5'})
+    made, before, verdicts = [gen.pk], _session_keys(), []
+    rows = "() => [...document.querySelectorAll('.wama-brick-mixer [data-track]')].map(e => e.dataset.track)"
+    try:
+        cards = {card.derived_role: card for card in derive_stem_cards(gen, stems)}
+        made += [card.pk for card in cards.values()]
+        card_activity.set_active(cards['drums'], False)
+        url = BASE_URL.rstrip('/') + reverse('common:surface', args=['composer', 'score', gen.pk])
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                resp = page.goto(url, wait_until='load', timeout=60000)
+                if not resp or resp.status != 200:
+                    return False, f"la page d'édition rend HTTP {getattr(resp, 'status', None)}"
+                page.wait_for_selector('.wama-brick-mixer [data-track]', state='attached', timeout=30000)
+                listed = page.evaluate(rows)
+                verdicts.append((sorted(listed) == ['bass', 'vocals'], f'la piste désactivée n’est pas listée ({listed})'))
+                sent = []
+                page.on('request', lambda r: sent.append(r.post_data or '') if r.method == 'POST' and 'remix_levels' in
+                        (r.post_data or '') else None)
+                page.evaluate("""() => { const r = document.querySelector('[data-track="vocals"] [data-mixer="level"]');
+                    r.value = '70'; r.dispatchEvent(new Event('input', {bubbles: true})); }""")
+                _until(lambda: len(sent) >= 1, page)
+                page.evaluate("() => document.querySelector('.wama-brick-mixer [data-mixer=\"reset\"]').click()")
+                _until(lambda: len(sent) >= 2, page)
+                page.wait_for_timeout(1500)                  # la réponse du second enregistrement
+                verdicts.append((len(sent) >= 2, f'les deux gestes s’écrivent ({len(sent)})'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+        gen.refresh_from_db()
+        verdicts.append((gen.remix_levels == {'drums': '0.4'},
+                         f'« Tout à 100 % » laisse le niveau de la piste désactivée ({gen.remix_levels})'))
+        for card in cards.values():
+            card_activity.set_active(card, False)
+        with sync_playwright() as p:
+            nav, page, _errors = _ouvrir(p, token)
+            try:
+                page.goto(url, wait_until='load', timeout=60000)
+                page.wait_for_selector('.wama-brick-mixer p', state='attached', timeout=30000)
+                said = page.locator('.wama-brick-mixer').first.text_content().strip()
+                verdicts.append(('désactivées' in said, f'toutes désactivées, il le dit ({said[:70]!r})'))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+        from wama.common.utils.batch_common import batch_of
+        lots = {(type(b), b.pk) for b in (batch_of(c) for c in ComposerGeneration.objects.filter(pk__in=made)) if b}
+        ComposerGeneration.objects.filter(pk__in=made).delete()
+        for model, pk in lots:
+            model.objects.filter(pk=pk).delete()
+        for name in ('song.wav', 'vocals.wav', 'drums.wav', 'bass.wav', index.name):
+            (root / name).unlink(missing_ok=True)
+        root.rmdir()
+    return _bilan(verdicts)
+
+
 def check_dataset_replaced():
     """Redéposer un jeu de données du même nom (`WAMA_DATA_WORLD` D16, 2026-12-24) : la page MONTRE ce qui
     change avant de le remplacer ; refusé, le jeu reste tel quel ; accepté, il est remplacé. (ok, detail)"""
@@ -2561,6 +2644,10 @@ def register_menu_scenarios():
                          "filtre masque et le dit, « Effacer la file » s'y limite, « Type… » crée un projet et sa fiche, retirer laisse "
                          "la card dans sa file",
              run=lambda ctx: check_binders(), timeout_s=240)
+    register(id='composer.stem_mixer', app='composer', stage='ui',
+             description="Mixeur des pistes séparées : une piste désactivée n'est pas listée et garde son "
+                         "niveau ; toutes désactivées, il le dit",
+             run=lambda ctx: check_stem_mixer(), timeout_s=240)
     register(id='common.dataset_replaced', app='common', stage='ui',
              description="Redéposer un jeu de données du même nom : ce qui change est montré avant ; annulé, "
                          "le jeu reste ; accepté, il est remplacé",

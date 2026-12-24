@@ -103,20 +103,25 @@ class ProcessStartViewTest(TestCase):
     def test_a_launch_from_chosen_cards_is_noted_for_its_task_until_any_other_launch(self):
         """2026-12-24 : `keep_upstreams` (a step started from a selection of the cards its upstream
         rendered) travels to the task as a note under the lock of the launch — for THIS step only,
-        read at each delivery, and forgotten by the next launch of the card whatever it is."""
-        from wama.common.utils.process_control import keeps_upstreams
+        read at each delivery, and forgotten by the next launch of the card whatever it is. So do the
+        settings such a launch takes for itself (`launch_settings`) : the card keeps its own."""
+        from wama.common.utils.process_control import keeps_upstreams, launch_settings_of
         from wama.common.utils.process_views import start_one_process
         job = self._job()
         task = SimpleNamespace(apply_async=lambda **kw: SimpleNamespace(id='task-3'))
         _item, _task, refused = start_one_process(AvatarJob, job.pk, 'animate', user=self.user,
-                                                  task_for=lambda job: task, keep_upstreams=True)
+                                                  task_for=lambda job: task, keep_upstreams=True,
+                                                  launch_settings={'quality': 'high'})
         self.assertIsNone(refused)
         self.assertEqual((True, True, False), (keeps_upstreams(job, 'animate'),
                                                keeps_upstreams(job, 'animate'),
                                                keeps_upstreams(job, 'speak')))
+        self.assertEqual([{'quality': 'high'}, {'quality': 'high'}, {}, {}],
+                         [launch_settings_of(job, step) for step in ('animate', 'animate', 'speak', '')])
         AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
         self.assertEqual(200, self._post(self.view, job, 'animate')[0])
         self.assertFalse(keeps_upstreams(job, 'animate'), 'the ▶ of the band replays what is stale')
+        self.assertEqual({}, launch_settings_of(job, 'animate'), 'the ▶ of the band : the settings of the card')
 
     def test_the_answer_given_on_the_page_reaches_the_launch_once(self):
         """2026-12-24, decision of 2026-11-19 (b) : the page asks BEFORE the ▶ of a step

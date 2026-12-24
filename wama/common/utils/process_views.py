@@ -54,7 +54,7 @@ NEEDS_ANSWER = 428
 
 def start_one_process(work_model, pk, process, *, user, task_for,
                       reset_on_start=None, reset_for_process=None, keep_upstreams=None,
-                      ask_upstreams=False):
+                      ask_upstreams=False, keep_answers=False, launch_settings=None):
     """Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
     message))` quand il est refusé. Arguments : ceux de `make_process_start_view` ;
     `keep_upstreams` : un amont périmé qui a rendu sa sortie est repris, pas rejoué
@@ -67,7 +67,12 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     relaie ; quel que soit `keep_upstreams`, qui n'est alors que la réponse PROPOSÉE (un modèle de
     l'assistant la remplit, l'utilisateur l'accorde — 2026-12-24). La page, elle, la pose AVANT le
     clic (`queue-actions.js`) et sa réponse arrive par l'accord à usage unique
-    (`process_control.grant_kept_upstreams`).
+    (`process_control.grant_kept_upstreams`). `keep_answers` : `keep_upstreams` est la RÉPONSE à cette
+    question (l'assistant, le ▶ d'un lot), pas une règle (une sélection) — sans question, il n'y a rien
+    à quoi « garder » réponde : l'amont périmé, peu coûteux, est rejoué comme le fait le ▶ de la page
+    (relecteur neuf du 2026-12-24 : un « garder » rempli par le modèle partait sans accord, et la bande
+    disait l'étape à jour sur un amont périmé). `launch_settings` : ce que l'étape prend pour ce
+    lancement SEUL (une sélection), les réglages de la card restant les siens.
 
     Refusé : étape inconnue — le message nomme celles du pipeline, c'est ce qui les apprend à
     l'assistant (400) ; étape qui n'a pas lieu pour cette card (400) ; élément déjà en cours
@@ -105,7 +110,7 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
     item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process,
-                                 keep_upstreams=keep_upstreams)
+                                 keep_upstreams=keep_upstreams, launch_settings=launch_settings)
     if err:
         return None, None, launch_refusal(err)
     from wama.common.services.resource_governor import requester_options
@@ -282,9 +287,13 @@ def start_on_selection(work_model, ids, process, *, user):
     """Le process `process` de la card d'ORIGINE, lancé depuis une SÉLECTION de ses cards DÉRIVÉES
     (2026-11-16, demande de Fabien : sélectionner les pistes séparées à refusionner, clic droit).
     Le process DÉCLARE ce qu'il prend de la sélection (`ProcessSpec.from_selection` :
-    `(origine, rôles) -> {réglage: valeur}`) ; ces réglages s'écrivent par l'écrivain DÉCLARÉ de
-    l'app (celui de sa ⚙, `write_element_settings`), puis le ▶ de l'étape est celui de la bande
-    (`start_one_process`). Rend `(origine, tâche, None)` ou `(None, None, (statut, message))`.
+    `(origine, rôles) -> {réglage: valeur}`), des réglages qui ne valent que pour CE lancement
+    (`ctx.launch_settings`, gardés sur la ligne de l'étape) : choisir des cards ne change ni les
+    réglages de la card d'origine ni l'activation des autres cards (décision de Fabien du
+    2026-12-24 — ils s'écrivaient, et « refusionner deux pistes » désactivait les autres). Seule la
+    CASE d'une étape optionnelle se coche (`write_element_settings`, l'écrivain de sa ⚙), comme au ▶
+    d'une page ; puis le ▶ est celui de la bande (`start_one_process`). Rend `(origine, tâche, None)`
+    ou `(None, None, (statut, message))`.
 
     Les cards choisies EXISTENT : l'étape les reprend telles qu'elles sont, même quand l'amont qui
     les a rendues n'est plus à jour (`keep_upstreams`, 2026-12-24 — sur #1632, la refusion de deux
@@ -325,14 +334,16 @@ def start_on_selection(work_model, ids, process, *, user):
     try:
         chosen = (resolve_impl(spec.from_selection) if isinstance(spec.from_selection, str)
                   else spec.from_selection)
-        write_element_settings(origin, chosen(origin, [card.derived_role for card in cards]))
+        taken = chosen(origin, [card.derived_role for card in cards])
+        if spec.toggle and not getattr(origin, spec.toggle, True):
+            write_element_settings(origin, {spec.toggle: True})
     except (ValueError, LookupError) as error:
         return None, None, (400, str(error))
     return start_one_process(work_model, origin.pk, process, user=user,
                              task_for=declaration.task_of,
                              reset_on_start=declaration.reset_on_start,
                              reset_for_process=process_reset_for(work_model),
-                             keep_upstreams=True)
+                             keep_upstreams=True, launch_settings=taken)
 
 
 def make_process_start_view(*, work_model, task_for, get_user=request_user,

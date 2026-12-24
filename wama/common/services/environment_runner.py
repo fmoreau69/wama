@@ -207,6 +207,8 @@ def _payload(glue, item, ctx) -> dict:
         'step': ctx.step,
         'snapshot': ctx.snapshot,
         'previous_snapshot': ctx.previous_snapshot,
+        'launch_settings': ctx.launch_settings,
+        'previous_launch_settings': ctx.previous_launch_settings,
         'cut_inputs': list(ctx.cut_inputs or ()),
     }
 
@@ -370,6 +372,8 @@ def _context(payload: dict, item, job):
     ctx.enter_step(payload.get('step'), 0.0, 100.0)
     ctx.snapshot = payload.get('snapshot')
     ctx.previous_snapshot = payload.get('previous_snapshot')
+    ctx.launch_settings = dict(payload.get('launch_settings') or {})
+    ctx.previous_launch_settings = dict(payload.get('previous_launch_settings') or {})
     ctx.cut_inputs = tuple(payload.get('cut_inputs') or ())
     return ctx
 

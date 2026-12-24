@@ -58,6 +58,11 @@ UPSTREAM_KEY = '@upstream'
 #: rejoués (`AppPipeline.refresh`, décision de Fabien du 2026-12-24). Elle s'efface au lancement
 #: suivant de la ligne (`process_runs.start`).
 KEPT_KEY = 'kept_upstreams'
+#: Clé de `output_summary` : les réglages que la ligne a pris pour CE rendu seul, sans ceux de la card
+#: (`ctx.launch_settings` — une sélection de cards, `process_views.start_on_selection`) ; la glu qui
+#: les a employés les rend (`launch_settings`). Ils ne sont pas dans la PHOTO : elle dit les réglages
+#: de la card, et le rendu reste à jour tant que ceux-là ne changent pas.
+LAUNCH_KEY = 'launch_settings'
 #: Clé de la photo d'un process AJOUTÉ par la card qui porte les réglages de son NŒUD (ROUTE §10.6
 #: 3.2bis marche 4) : ils ne sont pas des champs de l'élément, ils vivent dans l'ajout de la card.
 NODE_KEY = '@node'
@@ -380,9 +385,11 @@ class ProcessSpec:
                   l'élément (`derived_cards` : ses pistes séparées), clic droit sur ces cards
                   (2026-11-16, demande de Fabien : « sélectionner les pistes à refusionner »). La
                   fonction dit ce que le process prend des `rôles` choisis (`derived_role`), en
-                  RÉGLAGES de l'élément — écrits par l'écrivain de sa ⚙, puis le ▶ de l'étape
-                  (`process_views.start_on_selection`) ; elle lève `ValueError` pour refuser une
-                  sélection, en le disant. Le menu de card et l'assistant le lisent d'ici.
+                  réglages de CE lancement (`ctx.launch_settings`) — jamais écrits sur l'élément
+                  (décision de Fabien du 2026-12-24 : une sélection n'active ni ne désactive) ;
+                  seule la case du process se coche (`process_views.start_on_selection`). Elle lève
+                  `ValueError` pour refuser une sélection, en le disant. Le menu de card et
+                  l'assistant le lisent d'ici.
       pipeline    la clé du pipeline ENREGISTRÉ qu'un MÉTA-PROCESS référence (un nœud `pipeline`
                   ajouté par la card, ROUTE §10.6 3.2bis, 2026-11-11) — '' pour un process qui est
                   une fonction. Jamais déclaré en code : seul `extended` le pose.

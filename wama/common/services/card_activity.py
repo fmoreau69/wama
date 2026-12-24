@@ -39,12 +39,9 @@ son plan et ses cycles la sautent. Une card hors de tout lot n'a pas de contenan
 désactive pas (refus nommé). Activer n'est JAMAIS l'effet de bord d'un geste sur une sélection
 (Fabien, même jour) : c'est un geste à part, « Activer seulement la sélection » compris
 (`keep_only`).
-⚠ Une exception EXISTANTE, relevée à la revérification du 2026-12-20 : la refusion du composer
-lancée sur une sélection de pistes (`composer.tasks.remix_from_selection`, process
-`from_selection`) ÉCRIT le même réglage (« Pistes à retirer ») — c'est l'un des écrivains du fait
-unique (`ROUTE §10.7.6`, décisions du 2026-12-01/02), pas un second chemin, mais l'activation y
-suit un geste sur une sélection. ⏳ À trancher par Fabien : la garder telle (le geste DIT qu'il
-refusionne la sélection), ou la faire passer par `keep_only` puis la refusion.
+Sans exception depuis le 2026-12-24 (décision de Fabien) : la refusion du composer lancée sur une
+sélection de pistes (`ProcessSpec.from_selection`) écrivait « Pistes à retirer », donc désactivait
+les autres ; elle vaut désormais pour son seul rendu (`process_views.start_on_selection`).
 """
 from __future__ import annotations
 

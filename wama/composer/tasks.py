@@ -658,8 +658,8 @@ def stem_tracks(gen):
     keys = {s['stem']: s['path'] for s in files}
     error = ''
     # Une piste RETIRÉE (« Pistes à retirer », que la désactivation de sa card écrit) se tait dans le
-    # mélange : elle vient avec SON niveau et `active` faux — le mixeur la rend muette, et n'écrit
-    # que des niveaux (revérification du 2026-12-01).
+    # mélange : elle vient avec SON niveau et `active` faux — le mixeur ne la liste pas (2026-12-24),
+    # la retranche de ce qu'on entend, et n'écrit que des niveaux (revérification du 2026-12-01).
     off, levels = [], getattr(gen, 'remix_levels', None)
     try:
         off = removed_stems(keys, getattr(gen, 'remix_without', ''))
@@ -692,16 +692,17 @@ def step_label(key: str) -> str:
 #: Ce que la refusion dit quand elle ne changerait rien (2026-11-19, décision de Fabien : « une
 #: refusion sans piste retirée » est refusée en le disant, comme depuis une sélection) — UNE phrase
 #: pour les deux chemins.
-REMIX_UNCHANGED = ("la refusion rendrait le morceau d'origine — retirer une piste (ou désactiver sa "
-                   "card) ou changer son niveau d'abord.")
+REMIX_UNCHANGED = ("la refusion rendrait le morceau d'origine — retirer une piste (désactiver sa "
+                   "card), changer son niveau, ou choisir les pistes à garder (clic droit) d'abord.")
 
 
 def remix_from_selection(gen, roles) -> dict:
     """La refusion depuis une SÉLECTION de pistes (`ProcessSpec.from_selection`, 2026-11-16, demande
     de Fabien : sélectionner les pistes à refusionner, clic droit) : les pistes CHOISIES restent, les
-    autres se retirent — écrit dans « Pistes à retirer », LE fait que lisent la refusion et l'état des
-    cards de pistes (une card retirée s'y montre désactivée, `card_activity`). Une card choisie qui
-    n'est pas une piste de la séparation est refusée en le disant."""
+    autres se retirent, pour CE rendu (`ctx.launch_settings`) — « Pistes à retirer », les niveaux du
+    mixage et l'état des cards de pistes ne bougent pas (décision de Fabien du 2026-12-24 : une
+    sélection n'est pas une activation). Une card choisie qui n'est pas une piste de la séparation est
+    refusée en le disant."""
     from wama.common.utils.midi_score import instrument_label
     stems = [s['stem'] for s in stem_files(gen)]
     if not stems:
@@ -713,9 +714,14 @@ def remix_from_selection(gen, roles) -> dict:
     if set(stems) <= set(roles):
         # Rien à retirer : ce serait le morceau d'origine.
         raise ValueError("Toutes les pistes sont choisies : " + REMIX_UNCHANGED)
-    # Les choisies restent TELLES QUELLES : les niveaux d'un mixage d'avant ne s'y appliquent plus.
-    return {'remix_stems': True, 'remix_levels': None,
+    # Les choisies restent TELLES QUELLES : les niveaux du mixage de la card ne s'y appliquent pas.
+    return {'remix_levels': None,
             'remix_without': ', '.join(instrument_label(s) for s in stems if s not in roles)}
+
+
+def _named(asked: dict) -> dict:
+    """Les réglages de la refusion, aux noms des arguments de `remix_gains`."""
+    return {'without': asked['remix_without'], 'levels': asked['remix_levels']}
 
 
 def _remix(gen, ctx):
@@ -736,9 +742,19 @@ def _remix(gen, ctx):
     stems = {s['stem']: os.path.join(settings.MEDIA_ROOT, s['path']) for s in stem_files(gen)}
     # Les pistes RETIRÉES (« Pistes à retirer », que la désactivation d'une card de piste écrit)
     # n'entrent pas ; les autres à leur niveau.
-    without = getattr(gen, 'remix_without', '')
-    off = removed_stems(stems, without)
-    gains = remix_gains(stems, without, getattr(gen, 'remix_levels', None))
+    asked = {'remix_without': getattr(gen, 'remix_without', ''),
+             'remix_levels': getattr(gen, 'remix_levels', None)}
+    # Un rendu parti d'une SÉLECTION de pistes prend la sienne, pas ce que la card règle (2026-12-24).
+    # Relancée sans que la card demande rien, l'étape refait le même : ce qu'on relance, c'est lui.
+    chosen = ctx.launch_settings
+    if not chosen and ctx.previous_launch_settings and all(
+            gain == 1.0 for gain in remix_gains(stems, **_named(asked)).values()):
+        chosen = ctx.previous_launch_settings
+        ctx.console("[Composer] Refusion : la card ne retire rien — reprise des pistes choisies au "
+                    "rendu précédent.")
+    asked.update(chosen)
+    off = removed_stems(stems, asked['remix_without'])
+    gains = remix_gains(stems, **_named(asked))
     if all(gain == 1.0 for gain in gains.values()):
         # Rien retiré, aucun niveau changé : le fichier serait l'original (2026-11-19) — refusé,
         # comme depuis une sélection de toutes les pistes, au lieu d'écrire une copie.
@@ -765,6 +781,7 @@ def _remix(gen, ctx):
         'output_ref': rel,
         'label': f'Refusion {label}',
         'console_success': f"✓ Refusion {label} — onglet « {step_label('remix')} » de l'aperçu",
+        'launch_settings': chosen,
         'models': [],
         'eta': remix_eta_key_size(gen),
     }

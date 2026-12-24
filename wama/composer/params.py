@@ -236,7 +236,8 @@ PARAMS = [
     # du 2026-12-01 qui avait privé le Studio, l'assistant et les lots de toute refusion en un seul
     # lancement — R270 annulé) : posé sur la card du morceau, AVANT comme après la séparation ; la
     # désactivation d'une card de piste l'ÉCRIT (`ProcessSpec.composes_derived` le nomme,
-    # `card_activity`), comme la sélection (clic droit) ; l'état de chaque card de piste s'y LIT.
+    # `card_activity`) ; l'état de chaque card de piste s'y LIT. Une SÉLECTION (clic droit) ne
+    # l'écrit plus : elle vaut pour son rendu seul (2026-12-24).
     Param(name="remix_without", type="text", label="Pistes à retirer",
           icon="fa-volume-xmark",
           help="Les pistes à retirer de la refusion, séparées par des virgules (ex. « Batterie, "

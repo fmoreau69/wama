@@ -6263,7 +6263,8 @@ def start_process_on_items(user, app: str, process: str, item_ids=None) -> dict:
     """
     Run a step of the ORIGIN card from a SELECTION of the cards derived from it — the right-click
     gesture on several cards of a batch (e.g. the separated stems of a song: « Refusion des
-    pistes » keeps the chosen stems and removes the others).
+    pistes » keeps the chosen stems and leaves the others out). It holds for THIS render only : no
+    setting changes and no card is turned off (that is `set_card_active`).
 
     The chosen cards must all come from the same card; the step says what it takes from them.
     `get_item_detail` on the origin card names its steps; a step that cannot start from a

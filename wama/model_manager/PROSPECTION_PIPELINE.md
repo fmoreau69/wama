@@ -4821,7 +4821,8 @@ soir avec la card elle-même (décision ci-dessous) : aucune refusion n'avait to
 « Refusion des pistes (N) » — les pistes choisies restent, les autres partent. Générique : un process
 DÉCLARE ce qu'il prend d'une sélection de cards dérivées de sa card (`ProcessSpec.from_selection`,
 ici `composer.tasks:remix_from_selection`), la route commune `common:api_process_on_selection`
-l'exécute (`process_views.start_on_selection` : réglages écrits par l'écrivain de la ⚙, puis le ▶ de
+l'exécute (`process_views.start_on_selection` : réglages de ce SEUL lancement depuis le 2026-12-24,
+`WAMA_DATA_WORLD §11.8bis` point 4 (b) — écrits par l'écrivain de la ⚙ avant —, puis le ▶ de
 l'étape), le menu commun l'offre (`queue_dnd_attrs` → `data-selection-processes`), l'assistant par
 `start_process_on_items` ; exporté au manifeste et rendu par le générateur (trou de glu). Refusé en le
 disant : cards de deux morceaux, card qui n'est pas une piste, toutes les pistes choisies. Joué au

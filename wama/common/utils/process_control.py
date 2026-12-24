@@ -155,6 +155,30 @@ def _note_kept_upstreams(model, pk, process: str) -> None:
         cache.delete(_kept_upstreams_key(model, pk))
 
 
+def _launch_settings_key(model, pk) -> str:
+    return f"wama:launch_settings:{model._meta.label_lower}:{pk}"
+
+
+def _note_launch_settings(model, pk, process: str, settings) -> None:
+    """Les réglages que l'étape `process` prend pour CE lancement seul (une sélection de cards,
+    `process_views.start_on_selection`) — notés pour sa tâche sous le verrou de `begin_processing`,
+    comme l'amont gardé ; tout autre lancement de la card (`settings` vide) les retire."""
+    from django.core.cache import cache
+    if process and settings:
+        cache.set(_launch_settings_key(model, pk), {'process': process, 'settings': dict(settings)},
+                  _PASSES_TTL_S)
+    else:
+        cache.delete(_launch_settings_key(model, pk))
+
+
+def launch_settings_of(item, process: str) -> dict:
+    """Les réglages du seul lancement en cours de l'étape `process` de `item` ; {} sans. Lue par la
+    tâche à CHAQUE livraison, jamais consommée (comme `keeps_upstreams`)."""
+    from django.core.cache import cache
+    held = cache.get(_launch_settings_key(type(item), item.pk)) if process else None
+    return dict(held['settings']) if held and held['process'] == process else {}
+
+
 def _keep_grant_key(model, pk) -> str:
     return f"wama:keep_upstreams_grant:{model._meta.label_lower}:{pk}"
 
@@ -256,7 +280,7 @@ def begin_processing(model, pk, *, user=None, reset=None,
                      status_field: str = "status", task_field: str = "task_id",
                      running_value: str = "RUNNING", passes: dict | None = None,
                      batch_mode: dict | None = None, process: str = '',
-                     keep_upstreams: bool = False):
+                     keep_upstreams: bool = False, launch_settings: dict | None = None):
     """
     Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
     ``start()``, seule implémentation conforme à l'audit 2026-07-06) : transaction +
@@ -290,6 +314,8 @@ def begin_processing(model, pk, *, user=None, reset=None,
                  L'accord posé par la page avant le ▶ d'une étape (`grant_kept_upstreams`) vaut
                  la même chose, pour ce lancement seul : le lanceur d'étape le consomme et le
                  passe ici (`process_views.start_one_process`).
+        launch_settings : les réglages que l'étape `process` prend pour ce lancement SEUL, sans
+                 toucher à ceux de la card (`_note_launch_settings`, `ctx.launch_settings`).
 
     Versions ACTIVÉES (décision 3 du 2026-12-08, `WAMA_COLLABORATION §7.0bis`) : une relance qui
     réécrit le résultat le garde d'abord comme version (`revisions.keep_before_relaunch`), avant que
@@ -362,6 +388,7 @@ def begin_processing(model, pk, *, user=None, reset=None,
         from wama.common.services.batch_plan import note_gesture
         note_gesture(model, pk, batch_mode)
         _note_kept_upstreams(model, pk, process if keep_upstreams else '')
+        _note_launch_settings(model, pk, process, launch_settings)
         # Un accord « ne pas rejouer » resté SANS son lancement (geste abandonné après la réponse)
         # ne sert aucun autre lancement de la card : celui d'une étape l'a déjà pris à son entrée.
         take_keep_grant(model, pk, user, '')

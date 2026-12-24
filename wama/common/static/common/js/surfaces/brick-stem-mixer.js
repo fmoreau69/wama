@@ -11,7 +11,8 @@
  *   • `levels` : le réglage de l'élément où s'écrivent les niveaux (`{piste: gain}`, ceux qui ne
  *     sont pas à 100 %, 0 compris) — par la route commune des réglages, celle de la ⚙. Une piste
  *     se RETIRE en désactivant sa card, qui l'écrit dans « Pistes à retirer » (2026-12-02 : un
- *     seul fait ; chaque piste arrive avec son état, `active`) — la brique ne l'écrit jamais ;
+ *     seul fait ; chaque piste arrive avec son état, `active`) — la brique ne l'écrit jamais, et ne
+ *     LISTE pas une piste désactivée (2026-12-24, décision de Fabien) : elle la retranche seulement ;
  *   • `process` : l'étape qui écrit le fichier du mixage (« Rendre le mixage », `ctx.run`).
  * Le son se fait dans la page (`wama-stem-mix.js`) avec la règle de la refusion : ce qu'on entend
  * est ce que l'étape rendra.
@@ -73,10 +74,16 @@
                 esc(options.empty || 'Aucune piste à mixer pour cet élément.') + '</p>';
             return {};
         }
-        // Une piste dont la card est DÉSACTIVÉE (`active` faux, 2026-12-01) : on ne l'entend pas, son
-        // NIVEAU reste le sien — il s'écrit tel quel, jamais comme un retrait (`values`).
+        // Une piste dont la card est DÉSACTIVÉE (`active` faux, 2026-12-01) : on ne l'entend pas, et le
+        // mixeur ne la liste pas (2026-12-24) ; son NIVEAU reste le sien — il s'écrit tel quel (`values`).
         var off = {};
         data.tracks.forEach(function (t) { if (t.active === false) off[t.key] = true; });
+        var listed = data.tracks.filter(function (t) { return !off[t.key]; });
+        if (!listed.length) {
+            body.innerHTML = '<p class="small text-body-secondary mb-0">Toutes les pistes sont désactivées : ' +
+                'en réactiver une depuis le menu « … » de sa card.</p>';
+            return {};
+        }
         var mix = global.WamaStemMix.create({
             original: data.original, playback: data.playback,
             tracks: data.tracks.map(function (t) { return off[t.key] ? Object.assign({}, t, { gain: 0 }) : t; }),
@@ -113,6 +120,7 @@
             var g = isFinite(t.gain) ? Number(t.gain) : 1;
             levels[t.key] = g;
             lastAudible[t.key] = g > 0 ? g : 1;
+            if (off[t.key]) return;
             var row = document.createElement('div');
             row.className = 'wama-mixer-row d-flex align-items-center gap-2 mb-1';
             row.dataset.track = t.key;
@@ -127,13 +135,6 @@
                 '       data-mixer="level" aria-label="Niveau de ' + esc(t.label) + '" ' +
                 '       title="Niveau de « ' + esc(t.label) + ' » — double-clic : 100 %">' +
                 '<span class="small text-end text-nowrap" style="flex:0 0 3.6em" data-mixer="value"></span>';
-            if (off[t.key]) {
-                // Désactivée : dite, et ses commandes au repos — on la réactive depuis sa card.
-                row.title = '« ' + t.label + ' » est désactivée : elle n’entre pas dans le mixage. '
-                            + 'La réactiver depuis le menu « … » de sa card.';
-                row.querySelectorAll('[data-mixer]').forEach(function (c) { c.disabled = true; });
-                row.querySelector('span.text-truncate').textContent = t.label + ' (désactivée)';
-            }
             rows.appendChild(row);
             show(t.key, g);
         });
@@ -184,8 +185,8 @@
         function hearAll() {
             data.tracks.forEach(function (t) {
                 if (mix.gains()[t.key] !== heard(t.key)) mix.setGain(t.key, heard(t.key));
-                show(t.key, levels[t.key]);
             });
+            listed.forEach(function (t) { show(t.key, levels[t.key]); });
         }
         function listenLive() {
             // Bouger une piste, c'est vouloir l'entendre : la lecture passe au mixage.
@@ -227,7 +228,7 @@
         });
         body.querySelector('[data-mixer="reset"]').addEventListener('click', function () {
             solo = {};
-            data.tracks.forEach(function (t) { set(t.key, 1); });
+            listed.forEach(function (t) { set(t.key, 1); });
         });
         var render = body.querySelector('[data-mixer="render"]');
         if (render) render.addEventListener('click', function () {

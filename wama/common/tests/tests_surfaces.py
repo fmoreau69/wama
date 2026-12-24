@@ -8211,6 +8211,9 @@ class StemMixTest(SimpleTestCase):
         })())'''))
         self.assertEqual([0, 0], turned_off)
         self.assertIn("if (t.active === false) off[t.key] = true;", src)
+        # Nor listed (2026-12-24, Fabien) — the gesture is `composer.stem_mixer` (nightly, in the page).
+        self.assertIn("if (off[t.key]) return;", src)
+        self.assertIn("listed.forEach(function (t) { set(t.key, 1); });", src, '« Tout à 100 % » spares it')
         self.assertIn("var g = isFinite(t.gain) ? Number(t.gain) : 1;", src, 'the level, not what is heard')
         self.assertIn('var g = levels[t.key];', src, 'the written values read the levels, not what is heard')
         self.assertLess(src.index('data-mixer="solo"'), src.index('data-mixer="mute"'), 'S left of the speaker')

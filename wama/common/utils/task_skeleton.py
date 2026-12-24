@@ -56,7 +56,9 @@ Contrat de la glu `process(item, ctx) -> dict | None` :
                          lecture d'OCR coupée au premier passage — `ocr_base.loop_cut_notice`) —
                          gardé sur sa ligne (`output_summary['notices']`), montré en pastille près
                          de la sortie (`process_pipeline.decorate`) ; une liste VIDE efface celles
-                         d'un rendu précédent (2026-10-29) ; optionnel}
+                         d'un rendu précédent (2026-10-29) ; optionnel,
+              'launch_settings': les réglages de ce seul lancement que la glu a EMPLOYÉS
+                         (`ctx.launch_settings`) — gardés sur sa ligne ; optionnel}
   - Un process `optional` qui LÈVE ne fait pas échouer la card : sa ligne passe en échec, la
     console le dit, les process suivants sont joués (règle d'agrégation 4.4). Une ATTENTE
     (`ServiceNotReady`) n'est pas un échec, optionnel ou non : la tâche revient.
@@ -205,6 +207,11 @@ class TaskContext:
         #: réussi (None s'il n'en a jamais eu) — cf. le contrat en tête de module.
         self.snapshot = None
         self.previous_snapshot = None
+        #: Les réglages de CE lancement seul, sans toucher à ceux de la card (une sélection de cards,
+        #: `ProcessSpec.from_selection`, 2026-12-24), et ceux qu'avait pris le dernier rendu du
+        #: process ; {} sans. La glu qui les emploie les rend (`launch_settings`).
+        self.launch_settings = {}
+        self.previous_launch_settings = {}
         self._window = (0.0, 100.0)
         #: La tâche revient-elle d'une attente (re-livraison) ? Posé par le squelette ; lu par
         #: `ensure_model`.
@@ -1402,6 +1409,10 @@ def _line_summary(res: dict, spec=None, item=None, pipeline=None, models=()):
     # (`process_runs.succeed` le complète), donc la clé s'écrit dès que la glu la rend, vide comprise.
     if 'notices' in res:
         summary['notices'] = [dict(n) for n in (res.get('notices') or ()) if isinstance(n, dict)]
+    # Les réglages de ce seul lancement que la glu a employés (une sélection de cards, 2026-12-24).
+    if res.get('launch_settings'):
+        from wama.common.services.process_pipeline import LAUNCH_KEY
+        summary[LAUNCH_KEY] = dict(res['launch_settings'])
     # Ce qui a été APPLIQUÉ là où la card laisse le choix au modèle (2026-12-04) : pas, température…
     if spec is not None and item is not None and pipeline is not None:
         from wama.common.services import process_runs
@@ -1524,8 +1535,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         return
 
     from wama.common.services import batch_plan
+    from wama.common.services.process_pipeline import LAUNCH_KEY
     from wama.common.utils.process_control import (end_passes, hold_between_passes, keeps_upstreams,
-                                                   passes_of, refuse_crash_redelivery)
+                                                   launch_settings_of, passes_of,
+                                                   refuse_crash_redelivery)
     if refuse_crash_redelivery(task, item, error_field=error_field):
         logger.warning(f"[{app_id}] item #{item_id} : reprise après crash refusée — "
                        f"relancer manuellement.")
@@ -1844,6 +1857,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     ctx.snapshot = pipeline.snapshot(spec, item)
                     ctx.previous_snapshot = (dict(prior[spec.key].settings_snapshot or {})
                                              if spec.key in prior else None)
+                    ctx.launch_settings = launch_settings_of(item, spec.key) if only == spec.key else {}
+                    ctx.previous_launch_settings = dict(
+                        (prior[spec.key].output_summary or {}).get(LAUNCH_KEY) or {}
+                        if spec.key in prior else {})
                     ctx.cut_inputs = tuple(spec.cut_inputs)
                 process_runs.safely(
                     process_runs.start, item, node, process_key=process_key,

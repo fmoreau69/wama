@@ -3500,19 +3500,24 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    « Activer seulement la sélection (N) » (`set_many`, `keep_only`), route et outil `set_card_active`
    compris. Une card hors de tout lot ne se désactive pas (refus nommé). Domicile :
    `WAMA_MECANISMES`, entrée `card_activity`.
-   ⏳ **Restes, intentions de Fabien du 2026-12-21** (propositions ; seul (d) est construit) :
+   ⏳ **Restes, intentions de Fabien du 2026-12-21** ((b), (c) et (d) construits le 2026-12-24, (a) attend) :
    (a) **le ▶ d'une card désactivée** reste permis (geste explicite) ; dans un lot d'évaluation il
    produit une sortie de plus à comparer : la règle à construire avec l'ordonnanceur (étapes de lot,
    marches 6-9, `ROUTE §10.6` 4.5) — une étape de lot ne lit que les membres ACTIFS, et sa photo compte
    les membres et leurs sorties (`WAMA_QUALITE §10.12.1`, décision 3, `output_fingerprint`) : la card
    relancée désactivée ne périme rien, la RÉACTIVER (ou relancer une active) périme les étapes du lot ;
-   (b) **sélection ≠ activation, jusqu'au Composer** : « refusionner » une sélection de pistes écrit
-   aujourd'hui « Pistes à retirer », donc DÉSACTIVE les autres pistes (`composer/tasks.py` l.649-668) —
-   à changer : la refusion s'applique à la sélection pour CE rendu et le dit (sa photo garde les pistes
-   prises), l'activation reste un geste à part ; (c) **le mixeur** : MUTE (un niveau à 0, écrit,
-   `brick-stem-mixer.js` l.170-182) et SOLO (une écoute, jamais écrite) restent au mixeur sans lien avec
-   l'activation ; une piste DÉSACTIVÉE n'y est plus proposée — aujourd'hui elle y reste, grisée et
-   « (désactivée) » (l.130-136).
+   (b) ✅ **sélection ≠ activation, jusqu'au Composer** (Fabien, 2026-12-24 : « Ok pour le Composer ») :
+   « refusionner » une sélection vaut pour CE rendu. Le process déclare toujours ce qu'il prend de la
+   sélection (`ProcessSpec.from_selection`) ; ces réglages partent avec le seul lancement
+   (`process_control.launch_settings_of`, lus par la glu à `ctx.launch_settings`) au lieu de s'écrire
+   sur la card, et la ligne de l'étape garde ceux que la glu a employés (`process_pipeline.LAUNCH_KEY`).
+   Ni « Pistes à retirer », ni les niveaux du mixage, ni l'état des cards ne bougent ; le rendu reste à
+   jour tant que les réglages de la card ne changent pas. Relancée par son ▶ quand la card ne demande
+   rien, l'étape reprend le choix précédent et le dit à la console ; dès que la card demande une piste en
+   moins ou un niveau, c'est elle qui décide. (c) ✅ **le mixeur** : MUTE (un niveau à 0, écrit) et SOLO
+   (une écoute, jamais écrite) y restent sans lien avec l'activation ; une piste DÉSACTIVÉE n'y est plus
+   listée, elle reste retranchée de ce qu'on entend et son niveau ne s'écrase pas (« Tout à 100 % »
+   compris) ; toutes désactivées, le mixeur le dit. Geste : `composer.stem_mixer` (nocturne).
    (d) **une source désactivée et ses filles** (question de Fabien du 2026-12-24). Constat : une fille dont la source
    est désactivée l'est TOUJOURS (`card_activity.is_active`, `inactive_ids`) ; la réactiver ne change alors rien. En
    base ce jour-là : 43 filles, toutes des pistes du Composer, aucune source désactivée. Le cas qui casse : un
@@ -3534,7 +3539,8 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    EXISTE, propre au Composer — la REFUSION des pistes séparées. Lu au code : sous-process
    optionnel `remix` de la card qui PORTE le lot des pistes (`composer/function_specs.py:352-361`),
    sortie `remix_audio` posée SUR elle, aucune card neuve (`composer/tasks.py:671-717`, décision du
-   2026-11-17) ; les pistes retenues se choisissent par une SÉLECTION (« refusionner », clic droit,
+   2026-11-17) ; les pistes retenues se choisissent par une SÉLECTION (pour ce rendu seul depuis le
+   2026-12-24, point 4 (b) ; « refusionner », clic droit,
    `ProcessSpec.from_selection` → `remix_from_selection`, l.649-668) ou par la DÉSACTIVATION des cards
    de pistes (`composes_derived='remix_without'`), avec un niveau par piste (`remix_levels`) ;
    l'ORIGINAL n'est jamais réécrit (`common/utils/stem_mix.py` : mélange = original + Σ(gain−1)·piste) ;

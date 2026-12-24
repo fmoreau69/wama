@@ -10735,7 +10735,9 @@ de mots et une piste d'oculométrie).
 >   production entièrement Linux ne change que la liste des environnements. ⏳
 > - *Les pistes du Composer* : ✅ le même soir (décision de Fabien, concile en six chapeaux) — la
 >   séparation reste telle quelle (« Pistes à extraire ») ; la refusion ne prend que les cards de
->   pistes ACTIVES ; « refusionner la sélection » active les choisies et désactive les autres ;
+>   pistes ACTIVES ; « refusionner la sélection » active les choisies et désactive les autres
+>   (*plus depuis le 2026-12-24 : la sélection ne vaut que pour ce rendu, `ctx.launch_settings` —
+>   `WAMA_DATA_WORLD §11.8bis` point 4 (b)*) ;
 >   « Pistes à retirer » (`remix_without`) est retiré (`REMOVAL_LEDGER R270`), sa seule valeur
 >   utile (#1632) reprise en cards désactivées ; un niveau 0 du mixage reste un niveau. ⚠ La
 >   revérification a trouvé une capacité PERDUE : « séparer, puis refusionner sans X » en un seul
