@@ -625,12 +625,39 @@ def write_settled_install(manifest: dict, settled: dict) -> dict:
     answer = settled.get('environment') or {}
     if settled.get('constraints'):
         body['constraints'] = {**(body.get('constraints') or {}), **settled['constraints']}
+        # Ce qu'elle apporte de neuf, posé d'abord, chacun SA librairie (`settle_brought_first`,
+        # 2026-12-24) : le `requires` de l'enveloppe, que `install_library` installe avant elle.
+        refs = [{'key': spec_distribution(pin), 'kind': 'library'}
+                for pin in settled.get('requires') or ()]
+        known = {(r.get('kind'), r.get('key')) for r in manifest.get('requires') or ()
+                 if isinstance(r, dict)}
+        manifest['requires'] = (list(manifest.get('requires') or [])
+                                + [r for r in refs if ('library', r['key']) not in known])
+        if not manifest['requires']:
+            manifest.pop('requires')
     elif answer and pip_spec and not answer.get('refusal'):
         body.setdefault('install', {})['environments'] = {answer['environment']: pip_spec}
     else:
         return manifest
     manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
     return manifest
+
+
+def corpus_library_by_distribution(folder) -> dict:
+    """`{distribution: manifeste}` des librairies du corpus (`folder`), par la distribution de leur
+    `install.pip` — la première déclarée gagne."""
+    import json as _json
+
+    found = {}
+    for path in sorted(folder.glob('*.json')) if folder.is_dir() else ():
+        try:
+            data = _json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        own = spec_distribution(((data.get('body') or {}).get('install') or {}).get('pip') or '')
+        if own:
+            found.setdefault(own, data)
+    return found
 
 
 def companion_manifests(settled: dict) -> tuple:
@@ -642,24 +669,28 @@ def companion_manifests(settled: dict) -> tuple:
     construction refusera de l'écrire tant qu'elle n'est pas déclarée. Comme une dorsale vient avec
     son adaptateur : chacune se valide, et sans elles la pile ne se construit pas."""
     import copy
-    import json as _json
 
     from wama.common.manifests.corpus import corpus_folder
 
     answer = settled.get('environment') or {}
     environment = answer.get('environment') or ''
+    folder = corpus_folder('library')
+    if settled.get('requires'):
+        # Ce qu'elle apporte de neuf dans la RÉFÉRENCE (`settle_brought_first`, 2026-12-24) : des
+        # paquets absents, donc rien à extraire — chacun se déclare par SA proposition, à la version
+        # mesurée ; un manifeste du corpus qui en déclare une autre ne la remplace pas.
+        notes = []
+        for pin in settled['requires']:
+            data = corpus_library_by_distribution(folder).get(spec_distribution(pin))
+            declared = (((data or {}).get('body') or {}).get('install') or {}).get('pip') or ''
+            if declared.partition('==')[2] != pin.partition('==')[2]:
+                notes.append(f"{pin} : à proposer (run_librarian --dist {pin.partition('==')[0]}"
+                             f" --version {pin.partition('==')[2]}) et valider AVANT elle — elle le "
+                             "requiert" + (f" (le corpus déclare {declared})" if declared else ''))
+        return [], notes
     if not environment or answer.get('refusal'):
         return [], []
-    folder = corpus_folder('library')
-    by_distribution = {}
-    for path in sorted(folder.glob('*.json')) if folder.is_dir() else ():
-        try:
-            data = _json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
-        own = spec_distribution(((data.get('body') or {}).get('install') or {}).get('pip') or '')
-        if own:
-            by_distribution.setdefault(own, data)
+    by_distribution = corpus_library_by_distribution(folder)
     manifests, notes = [], []
     for pin in answer.get('companions') or ():
         distribution = spec_distribution(pin)

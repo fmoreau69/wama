@@ -365,6 +365,7 @@ apply_patch(
 | 8 | `site-packages/nv_one_logger/training_telemetry/integration/pytorch_lightning.py` | `save_checkpoint(weights_only: bool)` refusé par `overrides` face à Lightning 2.6 (`Optional[bool]`) : bloquait `import nemo.collections.asr` ; NeMo en `--no-deps` pour ne pas rétrograder lightning/protobuf/fsspec (2026-09-28) |
 | 9 | `site-packages/diffusers/utils/import_utils.py` | `packages_distributions()` appelé À L'IMPORT : 68,5 s sur ce venv (lecture des `RECORD` à travers `/mnt/d`), payés par CHAQUE processus qui importe diffusers ; table module → distribution construite à la demande depuis les `top_level.txt` (2026-09-30, lenteur de MuseTalk) |
 | 10 | `site-packages` : distributions `onnxruntime` + `onnxruntime-gpu` | Vérification seulement — installées ENSEMBLE, la version processeur masque la version GPU et tout moteur ONNX (voix, agrandisseur) retombe sur le processeur en silence ; pip la réinstalle à chaque librairie qui dépend du nom `onnxruntime`. Le script dit la commande de réparation ; garde `tests_onnx_runtime` (2026-10-04) |
+| 11 | `site-packages/audio_separator/separator/uvr_lib_v5/roformer/rotary.py` | audio-separator épingle `rotary-embedding-torch<0.7`, le venv garde la 0.9.1 (décision de Fabien, 2026-12-24 : pas de venv pour une librairie sans avoir tenté la version en place) : la 0.9.1 pré-alloue le cache rotatif (zéros) — angles nuls en silence et `AttributeError` au fp16 natif ; le correctif lit sa longueur valide. Mesuré : écart 0,0 contre la 0.6.5 (BS- et Mel-RoFormer, trois passages) |
 
 ---
 

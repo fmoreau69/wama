@@ -652,8 +652,9 @@ def unread_distribution_reason(dist_name: str, status_of=None) -> str:
             "(réseau/proxy ?).")
 
 
-def pypi_metadata(dist_name: str, fetcher=None):
-    """Ce que PyPI PUBLIE d'une distribution, à sa dernière version (source déclarée `pypi`) :
+def pypi_metadata(dist_name: str, fetcher=None, version: str = ''):
+    """Ce que PyPI PUBLIE d'une distribution, à sa dernière version — ou à `version`, celle qu'une
+    autre librairie requiert (`librarian --version`, 2026-12-24) — (source déclarée `pypi`) :
     `{name, version, requires_python, dependencies, text}` — les FAITS que la chaîne pose
     (`enforce_published_facts`) et le matériau brut du LLM —, None si PyPI ne répond pas.
 
@@ -667,7 +668,7 @@ def pypi_metadata(dist_name: str, fetcher=None):
     La lecture vit dans le substrat depuis le 2026-12-08 (`library_index.published_release`, que la
     route lit aussi pour proposer les mises à jour) ; ce rôle n'y ajoute que son matériau texte."""
     from wama.common.services.library_index import published_release
-    release = published_release(dist_name, fetcher=fetcher or fetch)
+    release = published_release(dist_name, fetcher=fetcher or fetch, version=version)
     if release is None:
         return None
     info = release['info']

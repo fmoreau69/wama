@@ -227,10 +227,12 @@ def _apply_patch(vendor: dict, target: Path) -> None:
 _INSTALLING = contextvars.ContextVar('wama_vendor_installing', default=())
 
 
-def _install_required(key: str, apply: bool, via: str) -> tuple:
+def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
     """Les librairies que `key` REQUIERT (`requires` de son manifeste, 2026-11-13), installées —
     ou planifiées — AVANT elle, par la même route (`install_library`, pip ou vendor). Rend
-    `(résumés, erreur)` ; la première requise qui échoue à l'exécution arrête tout."""
+    `(résumés, erreur)` ; la première requise qui échoue à l'exécution arrête tout. Appelée par les
+    DEUX voies depuis le 2026-12-24 : une librairie pip déclare aussi ce qu'elle apporte de neuf,
+    posé avant elle (`model_installer.settle_brought_first`)."""
     from wama.common.manifests.builtin.library import required_library_keys
 
     from .model_installer import install_library
@@ -253,14 +255,14 @@ def _install_required(key: str, apply: bool, via: str) -> tuple:
 def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
     """Installe (plan/apply) une librairie VENDORISÉE du registre — appelé par
     `model_installer.install_library` quand `Library.vendor` est renseigné. Les librairies
-    qu'elle REQUIERT passent d'abord (`_install_required`)."""
+    qu'elle REQUIERT passent d'abord (`install_required_libraries`)."""
     from .model_installer import PIP_KILL_SWITCH_ENV
 
     key, vendor = lib.key, dict(lib.vendor or {})
     err = vendor_spec_error(vendor)
     if err:
         return {'ok': False, 'library': key, 'error': f"install.vendor : {err}"}
-    required, required_error = _install_required(key, apply, via)
+    required, required_error = install_required_libraries(key, apply, via)
     if required_error:
         return {'ok': False, 'library': key, 'requires': required, 'error': required_error}
     if vendor.get('patch') and not (repo_root() / vendor['patch']).is_file():

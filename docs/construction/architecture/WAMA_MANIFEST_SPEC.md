@@ -1090,6 +1090,22 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    écarte alors — elles seules, et seulement ce que la librairie exige ELLE-MÊME : ce qu'une autre
    distribution exige d'elle reste refusé. Avant, le rôle posait `no_deps` sans rien dire et
    l'installeur refusait ensuite ces mêmes exigences : la route se contredisait.
+   ✅ **Une librairie qui APPORTE des paquets neufs garde aussi les versions installées
+   (2026-12-24, décision de Fabien : « On n'ajoute pas un venv pour une seule librairie sans avoir
+   tenté avant avec la version en place »)** : `no_deps` ne valait que pour une librairie qui
+   n'apporte rien ; celle-ci (audio-separator, qui épingle `rotary-embedding-torch<0.7` face à la
+   0.9.1) passait droit à l'environnement neuf. `settle_brought_first` pose ce qu'elle apporte comme
+   librairies du `requires` de son enveloppe (`{kind: library, key}`, à la version que pip a
+   résolue ; chacune proposée et validée AVANT elle, `run_librarian --dist X --version V`), elle sous
+   `no_deps`, ses épingles sur des paquets installés en `unmet_requirements`. `install_library`
+   installe ce `requires` d'abord, par la même route (`vendor_installer.install_required_libraries`,
+   déjà le geste d'une librairie vendorisée) ; une librairie refusée n'installe aucune de ses
+   requises. Un paquet apporté dont TOUS les modules sont déjà fournis par une distribution installée
+   sous un autre nom (`onnx-weekly` à côté d'`onnx`) ne s'installe pas — il écraserait ses fichiers,
+   ce qu'aucune simulation de pip ne voit — et rejoint `unmet_requirements`
+   (`model_installer.published_modules`, `library_index.module_present`). Une épingle tenue ainsi se
+   MESURE sur la pile, et se corrige au besoin par `patches/apply_patches.py` (n°11, le cache rotatif
+   des RoFormer).
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est

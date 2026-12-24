@@ -72,15 +72,19 @@ def sources_repo(repo, branch_asked=''):
     return f'https://github.com/{repo}', '\n\n'.join(parts), found_branch, packaging
 
 
-def sources_dist(dist_name):
+def sources_dist(dist_name, version=''):
     """Métadonnées du paquet INSTALLÉ, présentées comme matériau brut (pas pré-mâché) — sinon
     celles qu'il PUBLIE sur PyPI (`role_utils.pypi_metadata`, 2026-11-06). Rend aussi `(nom,
-    version)` publiés dans ce second cas : le canal pip se pose d'après eux, pas d'après le LLM."""
+    version)` publiés dans ce second cas : le canal pip se pose d'après eux, pas d'après le LLM.
+    `version` (2026-12-24) : celle qu'une autre librairie requiert (`settle_brought_first`) — lue
+    sur PyPI à cette version quand l'installée est une autre ou manque."""
     import importlib.metadata as im
     try:
         d = im.distribution(dist_name)
+        if version and d.version != version:
+            raise im.PackageNotFoundError(dist_name)
     except im.PackageNotFoundError:
-        published = pypi_metadata(dist_name)
+        published = pypi_metadata(dist_name, version=version)
         if published is None:
             raise SystemExit(unread_distribution_reason(dist_name))
         return f"pypi:{published['name']}=={published['version']}", published['text'], published
@@ -108,6 +112,9 @@ def main():
     ap.add_argument('--branch', default='',
                     help="--repo : la branche à lire (celle qu'une dépendance git désigne) ; "
                          "défaut main puis master — sa tête est mesurée en commit")
+    ap.add_argument('--version', default='',
+                    help="--dist : la version à déclarer (celle qu'une autre librairie requiert, "
+                         "dite par sa proposition) ; défaut : l'installée, sinon la dernière publiée")
     add_llm_arguments(ap, role='dev')
     args = ap.parse_args()
 
@@ -115,7 +122,7 @@ def main():
     if args.repo:
         provenance, matiere, branch, packaging = sources_repo(args.repo, args.branch)
     else:
-        provenance, matiere, published_facts = sources_dist(args.dist)
+        provenance, matiere, published_facts = sources_dist(args.dist, args.version)
     matiere = matiere[:MAX_SOURCE_CHARS]
 
     exemples = '\n\n'.join(f.read_text(encoding='utf-8')

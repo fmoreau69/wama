@@ -598,7 +598,10 @@ class TheVenvIsNotMovedTest(TestCase):
                 with patch('subprocess.run', side_effect=run):
                     settled = settle_library_constraints('probe-lib==1.0')
                 self.assertEqual(wanted, settled['constraints'])
-                self.assertTrue(all('--dry-run' in c for c in calls), 'simulations only')
+                # A brought package's modules are READ in its published archive (`pip download`,
+                # 2026-12-24, `published_modules`) : simulations and reads, never an install.
+                self.assertTrue(all('--dry-run' in c or 'download' in c for c in calls),
+                                'simulations and reads only')
                 self.assertEqual(bool(settled['note']), 'nothing moves' not in case)
         self.assertIn('décision humaine', settled['note'])
 
@@ -638,6 +641,118 @@ class TheVenvIsNotMovedTest(TestCase):
                 self.assertEqual({'no_deps': True, 'unmet_requirements': unmet},
                                  settled['constraints'])
                 self.assertIn('probe-lib 1.0 exige shared-lib>=2', settled['note'])
+
+    def test_a_library_that_brings_new_packages_keeps_the_installed_ones_before_any_environment(self):
+        """2026-12-24 (audio-separator pins `rotary-embedding-torch<0.7`, the venv holds 0.9.1 ;
+        Fabien : « On n'ajoute pas un venv pour une seule librairie sans avoir tenté avant avec la
+        version en place ») — `no_deps` only served a library that brings nothing, this one went
+        straight to a new environment. What it brings is posed first, each its own library
+        (`requires`), at the version pip resolved ; its pin on the installed package is named for
+        the administrator. What it brings moving an installed package is not this step ; what it
+        brings whose modules an installed distribution already serves under another name
+        (`onnx-weekly` beside `onnx`) is not installed — it would overwrite their files — and is
+        named ; a brought package whose modules cannot be read stops the step."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import model_installer as mi
+        dry_run = LibraryUpdatesTest._dry_run_with_report
+        plain = ('1.0', ['shared-lib<0.7', 'new-lib>=2'])
+        shadowing = ('1.0', ['shared-lib<0.7', 'new-lib>=2', 'shadow-lib'])
+        cases = {
+            'the installed version is kept, what it brings comes first':
+                (plain, {'new-lib': ('2.0', [])}, set(), True,
+                 {'no_deps': True, 'unmet_requirements': ['shared-lib']}, ['new-lib==2.0']),
+            'what it brings would break an installed package : not this step':
+                (plain, {'new-lib': ('2.0', ['shared-lib>=3'])}, set(), True, {}, None),
+            'what an installed module already serves is not installed, it is named':
+                (shadowing, {'new-lib': ('2.0', [])}, {'shadow_lib'}, True,
+                 {'no_deps': True, 'unmet_requirements': ['shadow-lib', 'shared-lib']},
+                 ['new-lib==2.0']),
+            'a brought package whose modules cannot be read : not this step':
+                (plain, {'new-lib': ('2.0', [])}, set(), False, {}, None),
+        }
+        for case, (library, brought, present, readable, constraints, requires) in cases.items():
+            with self.subTest(case):
+                def run(cmd, **kwargs):
+                    if 'new-lib==2.0' in cmd:
+                        return dry_run(brought)(cmd)
+                    if '--no-deps' in cmd:
+                        return dry_run({'probe-lib': library})(cmd)
+                    return dry_run({'probe-lib': library, 'shared-lib': ('0.5', []),
+                                    'new-lib': ('2.0', []),
+                                    **({'shadow-lib': ('1.0', [])} if library is shadowing
+                                       else {})})(cmd)
+                with fake_environments(('main', 'linux', {'shared-lib': '1.0'})), \
+                        patch('subprocess.run', side_effect=run), \
+                        patch.object(mi, 'published_modules',
+                                     side_effect=lambda dist, version: (
+                                         frozenset({dist.replace('-', '_')}) if readable else None)), \
+                        patch('wama.common.services.library_index.module_present',
+                              side_effect=lambda module, environment='': module in present), \
+                        patch.object(mi, 'environment_answer',
+                                     return_value={'environment': 'probe_lib', 'new': True,
+                                                   'note': 'measured elsewhere'}):
+                    settled = mi.settle_library_constraints('probe-lib==1.0')
+                self.assertEqual(constraints, settled['constraints'])
+                self.assertEqual(requires, settled.get('requires'))
+                self.assertEqual(requires is None, 'environment' in settled,
+                                 'an environment only when the installed versions cannot be kept')
+                if requires:
+                    self.assertIn('probe-lib 1.0 exige shared-lib<0.7', settled['note'])
+                if present:
+                    self.assertIn('shadow-lib (shadow_lib)', settled['note'])
+
+    def test_what_a_pip_library_requires_is_installed_before_it(self):
+        """2026-12-24 : the `requires` of a pip library (what it brings, posed first) goes through
+        the same route before it — as for a vendored library ; a refused requirement stops it, and
+        a library not allowed installs none of its requirements."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        dry_run = LibraryUpdatesTest._dry_run_with_report
+        for case in ('allowed', 'requirement refused', 'not allowed'):
+            with self.subTest(case):
+                Library.objects.all().delete()
+                Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                       is_allowed=case != 'not allowed', constraints={'no_deps': True})
+                Library.objects.create(key='new-lib', name='new-lib', pip_spec='new-lib==2.0',
+                                       is_allowed=case != 'requirement refused')
+                calls, site = [], []
+
+                def run(cmd, **kwargs):
+                    calls.append(list(cmd))
+                    if '--dry-run' in cmd:
+                        return dry_run({'new-lib': ('2.0', [])} if 'new-lib==2.0' in cmd
+                                       else {'probe-lib': ('1.0', [])})(cmd)
+                    # pip « installs » : the distribution appears in the environment, as pip ranges it.
+                    name, _sep, version = next(a for a in cmd if '==' in a).partition('==')
+                    info = site[0] / f"{name.replace('-', '_')}-{version}.dist-info"
+                    info.mkdir()
+                    (info / 'METADATA').write_text(
+                        f'Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n', encoding='utf-8')
+                    return SimpleNamespace(returncode=0, stderr='', stdout='')
+                with fake_environments(('main', 'linux', {})) as root, \
+                        patch('wama.common.manifests.builtin.library.required_library_keys',
+                              side_effect=lambda key: ['new-lib'] if key == 'probe-lib' else []), \
+                        patch('subprocess.run', side_effect=run), \
+                        patch('wama.model_manager.services.model_installer._replay_patches',
+                              return_value={'ok': True}):
+                    site.append(root / 'venvs' / 'main' / 'lib' / 'python3.12' / 'site-packages')
+                    plan = install_library('probe-lib')
+                    res = install_library('probe-lib', apply=True)
+                installs = [next(a for a in c if '==' in a) for c in calls if '--dry-run' not in c]
+                self.assertEqual(['new-lib'], [r['key'] for r in plan['plan']['requires']])
+                self.assertTrue(plan['would_install'])
+                if case == 'allowed':
+                    self.assertTrue(res['ok'], res.get('error'))
+                    self.assertEqual(['new-lib==2.0', 'probe-lib==1.0'], installs, 'in that order')
+                elif case == 'requirement refused':
+                    self.assertFalse(res['ok'])
+                    self.assertIn('librairie requise « new-lib »', res['error'])
+                    self.assertEqual([], installs)
+                else:
+                    self.assertFalse(res['ok'])
+                    self.assertEqual([], installs, 'nothing required is installed either')
 
 
 class UninstallLibraryTest(TestCase):

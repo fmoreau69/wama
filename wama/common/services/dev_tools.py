@@ -59,7 +59,7 @@ logger = logging.getLogger(__name__)
 #: soulignés ; `bool` = option sans valeur.
 ROLES = {
     'librarian':  {'script': 'run_librarian.py',
-                   'args': {'dist': str, 'repo': str}},
+                   'args': {'dist': str, 'repo': str, 'version': str}},
     'model':      {'script': 'run_model_manifest.py',
                    'args': {'catalog': str, 'hf': str, 'force': bool}},
     # `seed_candidate` / `candidate` (2026-09-29) : les deux options qui branchent le scout et

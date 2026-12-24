@@ -468,6 +468,16 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertEqual(['authored'] * 3, [m['source']['type'] for m in (fits, new, existing)])
         self.assertNotIn('source', nothing)
         self.assertNotIn('source', refused)
+        # 2026-12-24 (`settle_brought_first`) : what it brings, posed first, is its `requires` —
+        # each one its own library, added once, after what the manifest already required.
+        brought = self._manifest({})
+        brought['requires'] = [{'key': 'dacvae', 'kind': 'library'}]
+        brought = write_settled_install(brought, {
+            'constraints': {'no_deps': True, 'unmet_requirements': ['shared-lib']},
+            'requires': ['New_Lib==2.0', 'dacvae==1.0']})
+        self.assertEqual([{'key': 'dacvae', 'kind': 'library'}, {'key': 'new-lib', 'kind': 'library'}],
+                         brought['requires'])
+        self.assertNotIn('requires', fits, 'nothing brought, nothing required')
 
     def test_each_other_library_of_a_new_stack_is_proposed_declared_there(self):
         """`companion_manifests`: the corpus manifest of each companion, declared in the new
@@ -489,6 +499,17 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertEqual('authored', manifests[0]['source']['type'])
         self.assertEqual(1, len(notes))
         self.assertIn('ghost-dist==1.0', notes[0])
+        # 2026-12-24 : what a library brings into the REFERENCE is absent there — nothing to
+        # extract ; each one is said with the version to propose, unless the corpus declares it.
+        brought = {'constraints': {'no_deps': True},
+                   'requires': ['huggingface-hub==0.36.2', 'ghost-dist==1.0', 'other-dist==2.0']}
+        with self._corpus({'huggingface_hub': corpus}), \
+                patch.object(library, 'extract_library', return_value=None):
+            manifests, notes = library.companion_manifests(brought)
+        self.assertEqual([], manifests)
+        self.assertEqual(2, len(notes), notes)
+        self.assertIn('--dist ghost-dist --version 1.0', notes[0])
+        self.assertIn('other-dist==2.0', notes[1])
 
     @staticmethod
     def _corpus(manifests):
@@ -572,6 +593,47 @@ class LibraryWorldTest(TestCase):
             self.assertIn('yaml', library_index.distribution_modules('PyYAML'))
             self.assertIn('PIL', library_index.distribution_modules('pillow'))
             self.assertEqual(frozenset(), library_index.distribution_modules('no-such-distribution-wama'))
+
+    def test_the_modules_an_archive_would_install_and_those_already_there_are_read(self):
+        """2026-12-24 (`onnx-weekly` beside `onnx`) : what a brought package would install is read
+        in its PUBLISHED archive — a wheel by its `top_level.txt` or its top names, a source by its
+        packages and root modules — and a module already importable from an environment is found
+        whatever distribution laid it ; another name is not."""
+        import io
+        import tarfile
+        import tempfile
+        import zipfile
+
+        from wama.common.services import library_index
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.model_installer import archive_modules
+        with tempfile.TemporaryDirectory() as folder:
+            declared = Path(folder) / 'fork_lib-1.0-py3-none-any.whl'
+            with zipfile.ZipFile(declared, 'w') as wheel:
+                wheel.writestr('onnx/__init__.py', '')
+                wheel.writestr('fork_lib-1.0.dist-info/top_level.txt', 'onnx\n')
+            named = Path(folder) / 'plain_lib-1.0-py3-none-any.whl'
+            with zipfile.ZipFile(named, 'w') as wheel:
+                wheel.writestr('plain/__init__.py', '')
+                wheel.writestr('single.py', '')
+                wheel.writestr('plain_lib-1.0.dist-info/METADATA', '')
+            source = Path(folder) / 'src_lib-1.0.tar.gz'
+            with tarfile.open(source, 'w:gz') as archive:
+                for name in ('src_lib-1.0/setup.py', 'src_lib-1.0/src/srclib/__init__.py',
+                             'src_lib-1.0/tool.py', 'src_lib-1.0/srclib/data/x.py'):
+                    info = tarfile.TarInfo(name)
+                    archive.addfile(info, io.BytesIO(b''))
+            self.assertEqual(frozenset({'onnx'}), archive_modules(declared))
+            self.assertEqual(frozenset({'plain', 'single'}), archive_modules(named))
+            self.assertEqual(frozenset({'srclib', 'tool'}), archive_modules(source))
+        with fake_environments(('main', 'linux', {}), ('other', 'linux', {})) as root:
+            site = root / 'venvs' / 'other' / 'lib' / 'python3.12' / 'site-packages'
+            (site / 'onnx').mkdir()
+            (site / 'six.py').write_text('')
+            self.assertTrue(library_index.module_present('onnx', 'other'))
+            self.assertTrue(library_index.module_present('six', 'other'))
+            self.assertFalse(library_index.module_present('onnx_weekly', 'other'))
+            self.assertFalse(library_index.module_present('onnx', 'main'))
 
     def test_a_file_has_the_world_its_app_states_and_a_test_has_none(self):
         from wama.common.app_registry import APP_CATALOG, app_world

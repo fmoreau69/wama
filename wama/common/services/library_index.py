@@ -622,6 +622,26 @@ def environment_distribution(dist: str, environment: str = ''):
     return next(iter(im.distributions(name=dist, path=paths)), None)
 
 
+def module_present(module: str, environment: str = '') -> bool:
+    """Le module de tête `module` est-il déjà importable depuis les dossiers d'installation de
+    `environment` (référence par défaut) — un paquet, un module `.py` ou compilé, quelle que soit la
+    distribution qui l'a posé ?
+
+    POURQUOI (2026-12-24, audio-separator) : il apporte `onnx-weekly`, qui pose le module `onnx` —
+    celui qu'`onnx` 1.20.0 fournit déjà. Deux distributions d'un même module s'ÉCRASENT sans qu'aucune
+    simulation de pip ne le voie (deux noms différents) : le défaut d'`onnxruntime` et
+    d'`onnxruntime-gpu` (`patches/apply_patches.py`, 10)."""
+    paths = environment_paths(environment)
+    if paths is None:
+        paths = [p for p in sys.path if p and p.rstrip('\\/').endswith(('site-packages', 'dist-packages'))]
+    for root in _import_roots(paths):
+        base = Path(root)
+        if ((base / module).is_dir() or (base / f'{module}.py').is_file()
+                or any(base.glob(f'{module}.*.so')) or any(base.glob(f'{module}.*.pyd'))):
+            return True
+    return False
+
+
 def environment_version(dist: str, environment: str = ''):
     """La version de la distribution `dist` installée dans `environment` (référence par défaut),
     ou None."""
@@ -923,8 +943,10 @@ def installed_distributions(environment: str = '') -> dict:
 PYPI_READS = 3
 
 
-def published_release(dist: str, fetcher=None) -> dict | None:
-    """Ce que PyPI PUBLIE d'une distribution, à sa dernière version (source déclarée `pypi`) :
+def published_release(dist: str, fetcher=None, version: str = '') -> dict | None:
+    """Ce que PyPI PUBLIE d'une distribution, à sa dernière version — ou à `version` (2026-12-24 : ce
+    qu'une librairie apporte se déclare à la version que pip a résolue pour elle,
+    `settle_brought_first`) — (source déclarée `pypi`) :
     `{name, version, requires_python, dependencies, info}` — `dependencies` selon la règle du
     manifeste `library` (`dependency_names`), `info` la fiche brute ; None si PyPI ne répond pas.
 
@@ -938,7 +960,7 @@ def published_release(dist: str, fetcher=None) -> dict | None:
 
     if not dist:
         return None
-    path = f'/pypi/{dist}/json'
+    path = f'/pypi/{dist}/{version}/json' if version else f'/pypi/{dist}/json'
     data = None
     for _attempt in range(PYPI_READS):
         try:

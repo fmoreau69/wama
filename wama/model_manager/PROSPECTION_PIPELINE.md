@@ -4728,7 +4728,7 @@ attente) : le verdict nomme une dépendance `git+` (`role_utils.git_requirement`
 clé ; hors GitHub dit refusé) et `run_librarian` l'inscrit au `requires` avec la commande qui la
 propose (`--branch` ajouté) ; une librairie vendorisée REQUIERT les librairies vendorisées qu'elle
 importe — installées d'abord, posées sur le chemin d'import à leur `import_root`
-(`library.required_vendor_roots`, `vendor_installer._install_required`, `import_vendored`,
+(`library.required_vendor_roots`, `vendor_installer.install_required_libraries`, `import_vendored`,
 `missing_packages`). Gardes : `VendorRequiresTest` (deux dépôts git locaux : plan, ordre, refus,
 import, `requires` circulaire), `test_a_git_dependency_is_named_to_vendor_never_skipped` ;
 contre-épreuve : trois neutralisations, six rouges.
@@ -8075,8 +8075,14 @@ publiées dans sa roue) et `bs-roformer-infer` (registre `checkpoints.toml`, url
 | voix / accompagnement | **MelBand-RoFormer big beta 5e** (unwa), ligne 7643 | 12,81 (jeu 0) | 39,5 / 25,9 | 1,48 Go, audio-separator | inconnue |
 | voix / accompagnement, plus léger | BS-RoFormer viperx ep_317 | 12,56 à 12,69 (lignes « viperx » du site, poids exact non confirmé) | — | 639 Mo, audio-separator | inconnue |
 | batterie (piste SEULE) → pièces | **MDX23C DrumSep** (aufr33, jarredou), ligne 8195 | 8,85 (jeu 10) | — | 438 Mo, audio-separator | « Do not assume any license » |
-| mélange → 53 instruments | MVSep Mega 53 (ZFTurbo) | 10,96 (version du site) | — | 1,37 Go, ≥ 16 Go de VRAM, **bs-roformer-infer seul** | « not-reviewed » |
-| film → dialogue, musique, effets | Bandit v2 (multi), ligne 7430 | 10,73 (jeu 8) | 36,9 / 19,4 | dépôt propre (`kwatcharasupat/bandit-v2`) | Apache-2.0 (code) |
+| mélange → 53 instruments | MVSep Mega 53 (ZFTurbo) | 10,96 (version du site) | — | 1,37 Go, ≥ 16 Go de VRAM, **bs-roformer-infer seul** | MIT (l'auteur, issue #245 de `ZFTurbo/Music-Source-Separation-Training`, 2026-09-25 ; il ne garantit pas les droits des données d'entraînement) |
+| film → dialogue, musique, effets | Bandit v2 (multi), ligne 7430 | 10,73 (jeu 8) | 36,9 / 19,4 | dépôt propre (`kwatcharasupat/bandit-v2`) | CC BY-SA 4.0 (poids, Zenodo 12701995) ; Apache-2.0 (code) |
+
+*Licences relues le 2026-12-24 aux sources primaires (API GitHub et Zenodo) pour Mega 53 et Bandit
+v2 ; `KimberleyJSN/melbandroformer` (MelBand voix de Kim) porte `license: mit` sur sa page, historique
+du champ non lisible. « Inconnue » = aucune licence publiée trouvée par une recherche (SW : dépôt
+d'origine supprimé ; unwa, viperx : aucune) — le MIT d'`audio-separator` couvre son CODE, pas les
+poids qu'il télécharge. Un poids sans licence ne s'installe qu'en décision de Fabien.*
 
 - **MDX23C DrumSep 5 pistes** (10,18 dB contre 8,85) : oui, meilleur au SDR sur le même jeu, et sa
   plénitude est plus haute (22,0) ; mais aucun poids PyTorch à origine figée (ni dans
@@ -8116,3 +8122,34 @@ publiées dans sa roue) et `bs-roformer-infer` (registre `checkpoints.toml`, url
   déclarent, celui d'un mélange que ceux qui n'en déclarent aucune ; les pistes de la batterie
   rejoignent alors la famille (imbrication, `ROUTE §10.7`) ; (b) garder l'interdit et faire de la
   DrumSep un modèle choisi à la main sur une card où l'on a versé une piste de batterie.
+
+**Relu le 2026-12-24 — (a) est un pansement, les SOUS-TÂCHES existent.** Fabien : *« La card séparée
+porte déjà le sous-process séparation des pistes mais "sans objet". C'est une déclaration qui le rend
+sans objet ? […] j'ai plutôt l'impression que c'est un pansement. Le jour où je veux séparer main
+droite/main gauche sur du piano, on retombe sur le même problème. […] on a aussi ajouté les
+sous-tâches pour […] spécialiser une tâche lors de l'évaluation, de futurs entraînements […] Ne
+serait-ce pas ce qu'il faudrait réutiliser ? »*
+- **« Sans objet »** vient de `ProcessSpec('separate', …, applies=_separate_applies)`
+  (`composer/function_specs.py:353`) : la bande le déclare, mais la RÈGLE est un prédicat écrit à la
+  main dans l'app (`:99-105`, « `derived_role` posé → faux »), pas une donnée.
+- **Le mécanisme qui existe** : les USAGES (sous-tâches) — `manifests/builtin/dataset.py`,
+  `USAGE_CONSTRAINTS` (l.76-84 : son, locuteurs, chevauchement, fidélité) et `USAGE_PROFILES`
+  (l.93-103 : réunion, entretien, cours, podcast, téléphone) ; un jeu déclare l'usage qu'il sert
+  (`catalog/measures.usage_of`, `serves_usage`, `usage_datasets`, l.131-172) ; la card du Transcriber
+  porte son usage (`transcriber/models.py:95`, choix `usage_choices`) ; le tirage le lit
+  (`auto_model.RESOLUTION_KEYS`, l.314-324) et la mesure interne se restreint aux références des jeux
+  qui le servent (`model_selector._internal_values`, décision 2 de M5). `input_stems` en aurait été un
+  second vocabulaire.
+- **Option (c), proposée** : la SOURCE à séparer comme contrainte d'usage (`source` : mélange,
+  batterie, piano…) et des profils (`drum_kit`, `piano_hands`…) ; le jeu DrumSep de MVSep déclare
+  `drums` ; la card reçoit son usage de son CONTENU (`derived_role`) par un détecteur déclaré, comme
+  la famille de page du Reader (`FAMILY_DETECTORS`, `detected_by`, l.325-335) ; `_separate_applies`
+  devient « un séparateur installé sert l'usage de cette card » ; la mesure et un futur entraînement
+  se rangent par le même usage. Main droite / main gauche = un profil de plus, pas du code.
+- **Ce que (c) exige — mesuré, deux trous** : (1) l'usage CLASSE seulement
+  (`RANKING_RESOLUTION_KEYS`, l.324) ; l'éligibilité passe par `needs` ({capacité: valeur},
+  `need_candidates`, l.482-494), qui rend le domaine ENTIER quand aucun modèle ne répond (règle de
+  l'enhancer) — une card de batterie retomberait alors sur un séparateur de mélange : il faut une
+  éligibilité par usage qui, elle, dit « aucun » ; (2) l'usage n'est un champ que du Transcriber — le
+  Composer le recevrait (champ, migration additive) ou le dériverait sans champ.
+- ⏳ **Décision de Fabien** entre (b) et (c) ; (a) retirée.

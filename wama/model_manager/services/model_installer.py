@@ -3544,41 +3544,105 @@ def release_defines(dist: str, version: str, names, timeout: int = 900) -> dict 
     réponse se MESURE : transformers 5.27.0, publié la veille, définit la classe, 5.26.0 non. Une
     version qui la définit se propose (`library_updates.update_for_classes`) ; on ne la suppose pas
     d'après une date de PR."""
-    import shutil
-    import subprocess
-    import tempfile
     import zipfile
 
     wanted = sorted({str(n) for n in (names or ()) if n})
     if not dist or not version or not wanted:
         return None
-    folder = tempfile.mkdtemp(prefix='wama-pip-wheel-')
-    try:
-        proc = subprocess.run(
-            [_environment_python(_environment('')), '-m', 'pip', 'download', f'{dist}=={version}',
-             '--no-deps',
-             '--only-binary', ':all:', '--no-cache-dir', '-d', folder, '--quiet'],
-            capture_output=True, text=True, timeout=timeout)
-        wheels = sorted(Path(folder).glob('*.whl'))
-        if proc.returncode != 0 or not wheels:
-            logger.info('[release_defines] %s==%s non lue : %s', dist, version,
-                        (proc.stderr or proc.stdout or '').strip()[-300:])
-            return None
+
+    def read(archive):
         pattern = re.compile(rb'^class (' + b'|'.join(re.escape(n.encode()) for n in wanted)
                              + rb')\b', re.MULTILINE)
         found = set()
-        with zipfile.ZipFile(wheels[0]) as wheel:
+        with zipfile.ZipFile(archive) as wheel:
             for member in wheel.namelist():
                 if member.endswith('.py'):
                     found.update(m.decode() for m in pattern.findall(wheel.read(member)))
                     if len(found) == len(wanted):
                         break
         return {name: name in found for name in wanted}
+    return _read_published_archive(dist, version, read, wheel_only=True, timeout=timeout,
+                                   reader='release_defines')
+
+
+def _read_published_archive(dist: str, version: str, read, wheel_only: bool, timeout: int,
+                            reader: str):
+    """`read(chemin)` appliqué à l'archive PUBLIÉE de `dist==version` (`pip download --no-deps`),
+    dans un dossier jetable effacé aussitôt — rien n'est installé, rien ne reste ; None si pip ne la
+    rapporte pas ou si la lecture échoue. `wheel_only` : la roue seule (`--only-binary`) ; sinon la
+    roue si elle existe, la source à défaut."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix='wama-pip-wheel-')
+    try:
+        proc = subprocess.run(
+            [_environment_python(_environment('')), '-m', 'pip', 'download', f'{dist}=={version}',
+             '--no-deps', *(['--only-binary', ':all:'] if wheel_only else []),
+             '--no-cache-dir', '-d', folder, '--quiet'],
+            capture_output=True, text=True, timeout=timeout)
+        archives = sorted(Path(folder).glob('*.whl')) or sorted(
+            p for p in Path(folder).iterdir() if p.name.endswith(('.tar.gz', '.zip')))
+        if proc.returncode != 0 or not archives:
+            logger.info('[%s] %s==%s non lue : %s', reader, dist, version,
+                        (proc.stderr or proc.stdout or '').strip()[-300:])
+            return None
+        return read(archives[0])
     except Exception as e:  # noqa: BLE001 — pip absent, délai : la mesure n'a pas eu lieu
-        logger.info('[release_defines] %s==%s : %s', dist, version, e)
+        logger.info('[%s] %s==%s : %s', reader, dist, version, e)
         return None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def archive_modules(archive) -> frozenset:
+    """Les modules de TÊTE qu'une archive publiée installerait : une roue, par son `top_level.txt`,
+    sinon par les noms de tête de ses fichiers ; une source (`.tar.gz`, `.zip`), par ses paquets
+    (`<racine>/[src/]<nom>/__init__.py`) et ses modules de racine (hors `setup.py`)."""
+    import tarfile
+    import zipfile
+
+    path = str(archive)
+    if path.endswith('.whl'):
+        with zipfile.ZipFile(path) as wheel:
+            names = wheel.namelist()
+            declared = [n for n in names if n.count('/') == 1 and n.endswith('.dist-info/top_level.txt')]
+            if declared:
+                return frozenset(wheel.read(declared[0]).decode('utf-8', 'replace').split())
+        tops = set()
+        for name in names:
+            top, sep, _rest = name.partition('/')
+            if top.endswith(('.dist-info', '.data')):
+                continue
+            tops.add(top if sep else top.split('.', 1)[0])
+        return frozenset(t for t in tops if t.isidentifier())
+    if path.endswith('.zip'):
+        with zipfile.ZipFile(path) as source:
+            names = source.namelist()
+    else:
+        with tarfile.open(path) as source:
+            names = source.getnames()
+    tops = set()
+    for name in names:
+        parts = name.split('/')[1:]  # la racine `<dist>-<version>/`
+        if parts[:1] == ['src']:
+            parts = parts[1:]
+        if len(parts) == 2 and parts[1] == '__init__.py':
+            tops.add(parts[0])
+        elif len(parts) == 1 and parts[0].endswith('.py') and parts[0] != 'setup.py':
+            tops.add(parts[0][:-3])
+    return frozenset(t for t in tops if t.isidentifier())
+
+
+def published_modules(dist: str, version: str, timeout: int = 900):
+    """Les modules de tête que `dist==version` installerait (`archive_modules` de son archive
+    publiée), ou None quand elle ne se lit pas. Une LECTURE : rien n'est installé (2026-12-24,
+    `settle_brought_first` : ce qu'une librairie apporte ne recouvre pas un module installé)."""
+    if not dist or not version:
+        return None
+    return _read_published_archive(dist, version, archive_modules, wheel_only=False,
+                                   timeout=timeout, reader='published_modules')
 
 
 def _pip_report(path) -> dict:
@@ -3832,6 +3896,81 @@ def environment_answer(spec: str, reference_simulation: dict) -> dict:
                         f"principal) : {', '.join(accepted)}" if accepted else ''))}
 
 
+def settle_brought_first(spec: str, first: dict, brings: list, environment: str,
+                         said: str) -> dict:
+    """La librairie APPORTE des paquets neufs ET en déplacerait d'installés : garder les installés,
+    poser d'abord ce qu'elle apporte — chacun SA librairie (`requires`, installée avant elle par
+    `install_library`), à la version que pip a résolue pour elle — puis elle-même sous `no_deps`.
+
+    Décision de Fabien du 2026-12-24 (audio-separator, qui épingle `rotary-embedding-torch<0.7`
+    quand le venv porte la 0.9.1) : « On n'ajoute pas un venv pour une seule librairie sans avoir
+    tenté avant avec la version en place […] quitte à ajouter un patch. » L'étape `no_deps` ne
+    valait que pour une librairie qui n'apporte rien ; celle-ci passait droit à l'environnement neuf.
+    MESURÉ, jamais deviné :
+      • les paquets apportés s'installent ensemble sans rien déplacer ni rompre ;
+      • sous `no_deps`, ce que la librairie exige et que l'état ne tient pas est soit un paquet
+        apporté (tenu dès qu'il est posé), soit une épingle sur un paquet INSTALLÉ, nommée en
+        `unmet_requirements` — à accepter en validant, après l'avoir mesurée sur la pile (un
+        correctif `patches/apply_patches.py` si le code de la librairie en dépend) ;
+      • une exigence qu'une AUTRE distribution poserait arrête l'étape ;
+      • un paquet apporté dont TOUS les modules sont déjà fournis par une distribution installée
+        sous un autre nom (`onnx-weekly` face à `onnx`, 2026-12-24) ne s'installe pas — il
+        écraserait leurs fichiers, ce qu'aucune simulation de pip ne voit (deux noms) : il est
+        nommé en `unmet_requirements`, le module installé le sert. Ses modules se lisent dans son
+        archive publiée (`published_modules`) ; une archive illisible arrête l'étape.
+    Rend `{'constraints', 'requires', 'simulation', 'note'}`, ou {} quand l'étape ne s'applique pas
+    (les versions figées, puis l'environnement à part, se mesurent alors)."""
+    from packaging.utils import canonicalize_name
+
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.services.library_index import module_present
+    own = spec_distribution(spec)
+    brought = {canonicalize_name(item.rpartition('-')[0]) for item in brings}
+    resolved = {canonicalize_name(item.get('name') or key): item
+                for key, item in (first.get('resolved') or {}).items()}
+    if not brought or not brought <= set(resolved):
+        return {}
+    shadowed = {}
+    for name in sorted(brought):
+        modules = published_modules(resolved[name]['name'], resolved[name]['version'])
+        if not modules:
+            return {}
+        if all(module_present(module, environment) for module in modules):
+            shadowed[name] = sorted(modules)
+    kept = sorted(brought - set(shadowed))
+    requires = [f"{resolved[name]['name']}=={resolved[name]['version']}" for name in kept]
+    if requires:
+        # Chacun SA librairie, posée sans ses dépendances : tout ce qu'elles apportent est déjà
+        # dans `requires`, sauf ce qu'un module installé sert.
+        companions = simuler_installation(requires, no_deps=True, environment=environment)
+        if (not companions.get('ok') or moved_packages(companions)
+                or any(r['requires'] not in shadowed
+                       for r in simulated_ruptures(companions, environment, accepted=()))):
+            return {}
+    alone = simuler_installation(spec, no_deps=True, environment=environment)
+    if not alone.get('ok') or moved_packages(alone, spec):
+        return {}
+    ruptures = [r for r in simulated_ruptures(alone, environment, accepted=())
+                if not (r['distribution'] == own and r['requires'] in kept)]
+    if any(r['distribution'] != own for r in ruptures):
+        return {}
+    unmet = sorted({r['requires'] for r in ruptures})
+    note = (f"`constraints.no_deps` posé et `requires` ({', '.join(requires) or 'aucune'}) : les "
+            f"paquets qu'elle apporte s'installent d'abord, chacun sa librairie, sans rien déplacer "
+            f"— résoudre ses dépendances d'un bloc déplacerait {said}")
+    if shadowed:
+        note += (" ; non installé(s), leurs modules étant déjà fournis par une distribution "
+                 "installée sous un autre nom (l'installer écraserait ses fichiers) : "
+                 + ', '.join(f"{resolved[n]['name']} ({', '.join(m)})" for n, m in shadowed.items()))
+    if unmet:
+        from wama.common.services.library_index import said_ruptures
+        note += (f" ; `constraints.unmet_requirements` ({', '.join(unmet)}) : elle exige ce que "
+                 f"l'environnement ne tient pas ({said_ruptures(ruptures)}) — à accepter en "
+                 "validant (décision humaine), après l'avoir mesurée sur la pile")
+    return {'constraints': {'no_deps': True, **({'unmet_requirements': unmet} if unmet else {})},
+            'requires': requires, 'simulation': alone, 'note': note}
+
+
 def settle_library_constraints(spec: str, environment: str = '') -> dict:
     """Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
     calculées par simulation, jamais devinées : `{'constraints': {...}, 'note': str,
@@ -3844,6 +3983,8 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
       1. simuler telle quelle : rien ne bouge → rien à déclarer ;
       2. des paquets bougeraient et la librairie n'apporte AUCUN paquet neuf → `no_deps` (ses
          dépendances sont là, dans d'autres versions que celles qu'un pin d'amont voudrait) ;
+         elle en apporte → les versions installées gardées, ce qu'elle apporte posé d'abord
+         (`settle_brought_first`, `requires` + `no_deps`, 2026-12-24) ;
       3. sinon figer les paquets qui bougeraient à leur version installée (`constraints.pip`) ;
       4. si pip ne résout alors plus, dans l'environnement de RÉFÉRENCE : un ENVIRONNEMENT à part
          (`environment_answer`, multi-venv 2026-12-06), rendu sous `environment` — la décision
@@ -3890,6 +4031,10 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
                          "accepter en validant (décision humaine), après l'avoir mesurée sur la pile")
             return {'constraints': {'no_deps': True, **({'unmet_requirements': unmet} if unmet else {})},
                     'simulation': alone, 'note': note}
+    else:
+        kept = settle_brought_first(spec, first, brings, environment, said)
+        if kept:
+            return kept
     pins = [f"{m['paquet']}=={m['installee']}" for m in moved]
     pinned = simuler_installation(spec, constraints=pins, environment=environment)
     if pinned.get('ok') and not moved_packages(pinned, spec):
@@ -4001,6 +4146,13 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                if library_origin_error(origin) else ''))
     if err:
         return {'ok': False, 'library': key, 'error': err}
+    # Ce qu'elle REQUIERT (`requires` du manifeste : ce qu'elle apporte de neuf, posé d'abord —
+    # `settle_brought_first`, 2026-12-24) passe avant elle, par la même route que la voie vendor.
+    # Une librairie que l'administrateur n'a pas autorisée n'installe pas non plus ses requises.
+    from .vendor_installer import install_required_libraries
+    required, required_error = install_required_libraries(key, apply and lib.is_allowed, via)
+    if required_error:
+        return {'ok': False, 'library': key, 'requires': required, 'error': required_error}
 
     from wama.common.manifests.builtin.library import spec_distribution
     from wama.common.services.library_index import environment_distribution
@@ -4040,6 +4192,8 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
             'elsewhere': {name: version for name in declared_environments() if name != environment
                           for version in [environment_version(nom_dist, name)] if version},
             'post_step': "patches/apply_patches.py rejoué après installation réelle"}
+    if required:
+        plan['requires'] = required
     if unbuilt:
         plan['build'] = build
 
@@ -4063,7 +4217,9 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         # 2026-12-08 : descript-audiotools, présente, se disait « romprait tensorflow »).
         plan['ruptures'] = ([] if plan['already_satisfied']
                             else simulated_ruptures(plan['simulation'], environment))
-        return {'ok': True, 'plan': plan, 'would_install': not plan['already_satisfied']}
+        return {'ok': True, 'plan': plan,
+                'would_install': not plan['already_satisfied']
+                or any(r.get('would_install') for r in required)}
 
     if not lib.is_allowed:
         return {'ok': False, 'library': key, 'plan': plan,

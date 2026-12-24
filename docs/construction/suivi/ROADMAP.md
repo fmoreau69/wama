@@ -4077,7 +4077,7 @@ tout de suite »*) :
   ✅ *2026-11-13 (SAM Audio, question de Fabien : « la route accepte un dépôt git ? »)* : un moteur
   vendorisé qui importe le code d'AUTRES dépôts git les REQUIERT — chacun sa librairie vendorisée,
   liée par le `requires` d'enveloppe, installée d'abord, mise sur le chemin d'import à son
-  `import_root` (`library.required_vendor_roots`, `vendor_installer._install_required`,
+  `import_root` (`library.required_vendor_roots`, `vendor_installer.install_required_libraries`,
   `BaseModelBackend.import_vendored`/`missing_packages`) ; le verdict des dépendances du rôle
   `librarian` nomme une dépendance `git+` au lieu de la sauter (`role_utils.git_requirement`).
   Garde : `tests_vendor_install.VendorRequiresTest`, `tests_dev_ai_bridge`.

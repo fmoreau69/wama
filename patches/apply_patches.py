@@ -550,4 +550,67 @@ else:
     print("  [SKIP] pas de onnxruntime-gpu dans ce venv")
 print()
 
+print("=== 11. audio-separator : cache rotatif des RoFormer face a rotary-embedding-torch 0.9.1 ===")
+# audio-separator 0.49.1 epingle rotary-embedding-torch<0.7 ; le venv porte la 0.9.1, gardee
+# (decision de Fabien, 2026-12-24 : pas de venv pour une librairie sans avoir tente la version en
+# place, quitte a patcher). Son `rotary.py` lit le cache de la librairie comme en 0.6.x (None au
+# depart, longueur = ce qui a ete calcule) ; la 0.9.1 le PRE-ALLOUE (8192 lignes de zeros) et tient
+# sa longueur valide a part (`cached_freqs_seq_len`). Mesure du 2026-12-24 (BS- et Mel-RoFormer,
+# poids aleatoires figes, sortie comparee a la 0.6.5) : SANS patch, angles nuls rendus en silence
+# (ecart max 0,015) et `AttributeError` au chemin fp16 natif (`cached_freqs = None` puis
+# `get_seq_pos`) ; AVEC, ecart 0,0 sur les trois passages (premier, apres remise a zero, en cache).
+roformer_rotary = site / "audio_separator/separator/uvr_lib_v5/roformer/rotary.py"
+if not roformer_rotary.exists():
+    print(f"  [SKIP] {roformer_rotary} not found")
+else:
+    apply_patch(
+        roformer_rotary,
+        search='''    cached_freqs = rotary_embed.cached_freqs if should_cache else None
+
+    if (
+        should_cache
+        and cached_freqs is not None
+        and cached_freqs.dtype == torch.float32
+        and cached_freqs.device == device
+        and seq_len <= cached_freqs.shape[0]
+    ):
+        return cached_freqs[:seq_len].detach()
+
+    positions = rotary_embed.get_seq_pos(seq_len, device=device, dtype=torch.float32)
+''',
+        replace='''    cached_freqs = rotary_embed.cached_freqs if should_cache else None
+    # PATCH WAMA 11: rotary-embedding-torch >= 0.7 pre-allocates `cached_freqs` (zeros) and tracks
+    # its valid length in `cached_freqs_seq_len`; 0.6.x starts from None and caches exactly what
+    # it computed. Read the valid length when the library keeps one.
+    cached_length = getattr(rotary_embed, "cached_freqs_seq_len", None)
+    if cached_freqs is not None and cached_length is None:
+        cached_length = cached_freqs.shape[0]
+
+    if (
+        should_cache
+        and cached_freqs is not None
+        and cached_freqs.dtype == torch.float32
+        and cached_freqs.device == device
+        and seq_len <= cached_length
+    ):
+        return cached_freqs[:seq_len].detach()
+
+    # Same positions as `get_seq_pos` in both versions, without its >= 0.7 read of
+    # `cached_freqs.dtype` (None after the native-fp16 reset of `mdxc_separator`).
+    positions = torch.arange(seq_len, device=device, dtype=torch.float32) / rotary_embed.interpolate_factor
+''',
+        description="11a. audio_separator rotary.py: longueur valide du cache rotatif (rotary-embedding-torch 0.9.1)",
+    )
+    apply_patch(
+        roformer_rotary,
+        search='''        rotary_embed.cached_freqs = frequencies.detach()
+''',
+        replace='''        rotary_embed.cached_freqs = frequencies.detach()
+        if hasattr(rotary_embed, "cached_freqs_seq_len"):  # PATCH WAMA 11
+            rotary_embed.cached_freqs_seq_len = seq_len
+''',
+        description="11b. audio_separator rotary.py: longueur du cache tenue a jour (rotary-embedding-torch 0.9.1)",
+    )
+print()
+
 print("Done.")
