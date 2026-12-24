@@ -60,6 +60,10 @@ class ManifestKind:
     # sans réseau ni disque (export, round-trip, corpus l'appellent par centaines) ; ceci n'est
     # joué que par le geste qui fait entrer une proposition au registre (`proposals.plan/apply`).
     confront: Optional[Callable[[dict], list]] = None
+    # Ce que VALIDER fait accepter (facultatif, 2026-12-24) : manifeste -> [phrases], les décisions
+    # humaines que la proposition porte (une épingle non tenue d'une librairie…) — montrées par la
+    # file à côté du plan, pour qu'on ne les accepte pas sans les voir.
+    accepts: Optional[Callable[[dict], list]] = None
     description: str = ''
 
 

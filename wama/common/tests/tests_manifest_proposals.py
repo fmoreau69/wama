@@ -84,6 +84,7 @@ class ManifestProposalTest(TestCase):
         p = proposals.plan(obj)
         self.assertIn({'path': 'body.identity.license', 'current': 'apache-2.0',
                        'proposed': 'mit'}, p['divergences'])
+        self.assertEqual([], p['accepts'], 'a kind that declares no acceptance shows none')
         proposals.apply(obj)
         self.row.refresh_from_db()
         self.assertEqual('apache-2.0', self.row.license)

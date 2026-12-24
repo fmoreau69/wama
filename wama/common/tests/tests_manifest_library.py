@@ -94,6 +94,24 @@ class ValidateurLibraryTest(SimpleTestCase):
     def test_une_licence_absente_passe(self):
         self.assertEqual(validate_library_body(self._body(None)), [])
 
+    def test_what_validating_accepts_is_said_to_the_administrator(self):
+        """2026-12-24 (Fabien, validating onnx2torch-py313 : « je n'ai rien eu à accepter ») : the
+        human decisions a library proposal carries are shown by the queue (`proposals.plan`,
+        `ManifestKind.accepts`) — an ordinary install shows none."""
+        from wama.common.manifests.kinds import get_kind
+        accepts = get_kind('library').accepts
+        self.assertEqual([], accepts({'body': self._body('MIT')}))
+        said = accepts({
+            'requires': [{'kind': 'library', 'key': 'beartype'}, {'kind': 'model', 'key': 'm'}],
+            'body': {**self._body('MIT'),
+                     'install': {'pip': 'x==1.0', 'environments': {'audio_sep': 'x==1.0'}},
+                     'constraints': {'no_deps': True, 'unmet_requirements': ['onnx-weekly'],
+                                     'pip': ['numpy==2.3.5'], 'build_isolation': False}}})
+        for expected in ('onnx-weekly', 'no_deps', 'numpy==2.3.5', '--no-build-isolation',
+                         '« audio_sep »', 'requises : beartype'):
+            self.assertTrue(any(expected in line for line in said), (expected, said))
+        self.assertFalse(any(line.endswith(', m') for line in said), said)
+
 
 class CorpusLibraryTest(SimpleTestCase):
     """Invariant sur les FICHIERS du dépôt : ce que l'export a écrit doit se projeter."""

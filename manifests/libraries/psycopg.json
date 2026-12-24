@@ -11,6 +11,7 @@
       "author": "Daniele Varrazzo",
       "license": "GNU Lesser General Public License v3 (LGPLv3)",
       "repository": "https://psycopg.org/",
+      "role": "platform",
       "summary": "PostgreSQL database adapter for Python",
       "version": "3.2.10"
     },

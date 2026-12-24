@@ -1109,6 +1109,15 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    l'aurait installée par-dessus `onnx`). Une épingle tenue ainsi se
    MESURE sur la pile, et se corrige au besoin par `patches/apply_patches.py` (n°11, le cache rotatif
    des RoFormer).
+   ✅ **Ce que valider fait accepter est DIT (2026-12-24, Fabien : « J'ai validé onnx2torch, mais je
+   n'ai rien eu à accepter »)** : « un administrateur les ACCEPTE en validant » était vrai du geste,
+   faux de ce qu'il voyait — la file ne montrait que « Comblé : body ». Le kind déclare ce qu'une
+   proposition fait accepter (crochet `ManifestKind.accepts`, à côté de `confront` ; pour une
+   librairie `builtin/library.library_acceptances` : exigences non tenues, `no_deps`, versions
+   figées, `--no-build-isolation`, environnement à part, librairies requises installées d'abord) ;
+   le plan le porte (`proposals.plan` → `accepts`), la file l'affiche (« En validant, vous
+   acceptez : », `wama-proposals.js`) et l'assistant le lit (`tool_api._awaiting_decision`). Geste
+   navigateur : `model_manager.proposals_accepts.ui` (`common/services/ui_smoke_proposals.py`).
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est

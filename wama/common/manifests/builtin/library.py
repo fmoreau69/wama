@@ -769,12 +769,41 @@ def un_write_back_library(manifest: dict, *, apply: bool = False) -> dict:
     return {'library': key, 'removed': True}
 
 
+def library_acceptances(manifest: dict) -> list:
+    """Ce qu'un administrateur ACCEPTE en validant ce manifeste — les écarts à une installation
+    ordinaire que la route a calculés (`settle_library_constraints`) et que seul un humain décide.
+    Montré par la file « Propositions à valider » (`proposals.plan`) : jusqu'au 2026-12-24, « à
+    accepter en validant » ne s'y lisait nulle part (Fabien, en validant onnx2torch-py313 : « je
+    n'ai rien eu à accepter »)."""
+    body = manifest.get('body') or {}
+    constraints = body.get('constraints') if isinstance(body.get('constraints'), dict) else {}
+    install = body.get('install') if isinstance(body.get('install'), dict) else {}
+    said = []
+    for name in constraints.get('unmet_requirements') or ():
+        said.append(f"exigence non tenue : {name} — la librairie le demande, l'environnement garde "
+                    "ce qu'il a (mesurer sur la pile après l'installation)")
+    if constraints.get('no_deps'):
+        said.append("installée sans ses dépendances (`no_deps`) : celles de l'environnement servent")
+    if constraints.get('pip'):
+        said.append(f"versions figées à l'installation : {', '.join(constraints['pip'])}")
+    if constraints.get('build_isolation') is False:
+        said.append("construite contre les paquets de l'environnement (`--no-build-isolation`)")
+    for name in (install.get('environments') or {}):
+        said.append(f"installée dans l'environnement à part « {name} »")
+    required = [ref.get('key') for ref in manifest.get('requires') or ()
+                if isinstance(ref, dict) and ref.get('kind') == 'library']
+    if required:
+        said.append(f"installe d'abord les librairies requises : {', '.join(required)}")
+    return said
+
+
 register_kind(ManifestKind(
     kind='library',
     validate=validate_library_body,
     extract=extract_library,
     write_back=write_back_library,
     un_write_back=un_write_back_library,
+    accepts=library_acceptances,
     description="Brique logicielle externe (dépôt/licence/version/install/entry points). "
                 "Extraite des métadonnées du paquet installé ; les contraintes fines "
                 "relèvent du rôle wama-dev-ai (SPEC §7.4-4). PROJECTION → registre `Library` "

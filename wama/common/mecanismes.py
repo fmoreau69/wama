@@ -2409,7 +2409,9 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_manifest_proposals.py',
                        'wama/common/templates/common/_proposals_queue.html',
                        'wama/common/static/common/js/wama-proposals.js',
-                       'wama/common/tests/tests_proposals_queue.py')),
+                       'wama/common/tests/tests_proposals_queue.py',
+                       # 2026-12-24 — ce que valider fait ACCEPTER (`ManifestKind.accepts`), rendu.
+                       'wama/common/services/ui_smoke_proposals.py')),
     # Entrée créée le 2026-08-31 (audit) : la chaîne était HORS carte — 5 gabarits sur 7 sans
     # domicile ni annexe, dossier hors balayage, donc AUCUN signal possible. 5ᵉ occurrence de
     # la leçon « un dossier hors balayage naît invisible » (cf. doc_facts.py, dossiers_balayes).

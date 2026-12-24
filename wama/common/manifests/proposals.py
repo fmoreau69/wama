@@ -193,8 +193,11 @@ def plan(obj) -> dict:
         projection = write_back(merged, apply=False) if not errors else None
     except Exception as e:
         projection, errors = None, errors + [f"write-back impossible : {type(e).__name__}: {e}"]
+    from .kinds import MANIFEST_KINDS
+    accepts = getattr(MANIFEST_KINDS.get(obj.manifest_kind), 'accepts', None)
     return {'kind': obj.manifest_kind, 'key': obj.key, 'origin': (obj.source or {}).get('ref'),
             'filled': filled, 'divergences': diverged, 'errors': errors,
+            'accepts': list(accepts(merged) or []) if accepts else [],
             'projection': projection}
 
 

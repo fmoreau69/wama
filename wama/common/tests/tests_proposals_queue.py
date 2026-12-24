@@ -96,3 +96,14 @@ class ServedQueueRendersThePlanTest(SimpleTestCase):
         proposal = {'id': 4, 'kind': 'library', 'key': 'rosbags', 'filled': ['body'], 'errors': []}
         self.assertNotIn('disabled', self._html(ctx, proposal))
         self.assertIn('d-flex gap-1 mt-1 d-none', self._html(ctx, proposal, hidden=True))
+
+    def test_what_validating_accepts_is_listed_as_text_and_absent_when_nothing_is_accepted(self):
+        """2026-12-24 (« J'ai validé onnx2torch, mais je n'ai rien eu à accepter ») : le plan porte
+        `accepts`, la file le montre — en texte, et rien quand il est vide."""
+        ctx = self._ctx()
+        proposal = {'id': 5, 'kind': 'library', 'key': 'onnx2torch-py313', 'filled': ['body'],
+                    'errors': [], 'accepts': ['exigence non tenue : <b>onnx-weekly</b>']}
+        html = self._html(ctx, proposal)
+        self.assertIn('En validant, vous acceptez', html)
+        self.assertIn('<li>exigence non tenue : &lt;b&gt;onnx-weekly&lt;/b&gt;</li>', html)
+        self.assertNotIn('En validant', self._html(ctx, dict(proposal, accepts=[])))

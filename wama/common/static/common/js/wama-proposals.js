@@ -89,6 +89,11 @@
                     + '</code> — non appliqué</div>';
             }).join('')
             + errors.map(function (e) { return '<div class="text-danger text-break">' + esc(e) + '</div>'; }).join('')
+            // Ce que « Valider » fait accepter (`proposals.plan` → `accepts`, 2026-12-24).
+            + ((p.accepts || []).length
+                ? '<div class="text-warning text-break">En validant, vous acceptez :<ul class="mb-0 ps-3">'
+                  + p.accepts.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></div>'
+                : '')
             + waiting
             + decisionButtons('data-proposal', p.id, errors.length || !filled.length, title, hidden)
             + '</div>';
