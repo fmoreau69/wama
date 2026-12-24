@@ -179,7 +179,8 @@ class WindowRelayTest(TestCase):
 
     def test_the_wider_draw_keeps_only_models_whose_window_holds_the_conversation(self):
         """`_wider_model` rejoue le tirage du tour sur le lot outillé, borné aux fenêtres connues qui
-        tiennent : ni le modèle du tour, ni une fenêtre inconnue ou trop petite.
+        tiennent : ni le modèle du tour, ni une fenêtre inconnue ou trop petite. Sans compte (le
+        système, 2026-12-24), le même relais, sur ce que ses clés d'instance partagées ouvrent.
 
         Mis à jour le 2026-12-21 : le lot du tour est celui qui RÉPOND sans attendre
         (`development_models.responsive_lot`, décisions de Fabien du 2026-10-14 et du 2026-12-21) —
@@ -197,5 +198,8 @@ class WindowRelayTest(TestCase):
                 mock.patch.object(assistant_engine, '_window_chars',
                                   side_effect=lambda key, **k: windows.get(key)):
             relay = assistant_engine._wider_model(user, 'albert:small', 5_000)
+            self.assertEqual(['albert:big'], draw.call_args.kwargs['candidates'])
+            self.assertEqual(('albert', 'big'),
+                             assistant_engine._wider_model(None, 'albert:small', 5_000))
         self.assertEqual(('albert', 'big'), relay)
         self.assertEqual(['albert:big'], draw.call_args.kwargs['candidates'])

@@ -542,9 +542,9 @@ def _wider_model(user, model_key: str, needed: int, domain=None) -> tuple | None
     été pour les deux, la bascule restait sous `if local`. Un local et un distant se jugent ici à la
     même fenêtre, lue au catalogue (`_window_chars`). Depuis le 2026-12-24 (`REMOVAL_LEDGER R321`),
     c'est la SEULE bascule de fenêtre, appelée par `_window_relay` pour un modèle tiré : un modèle
-    choisi garde son modèle."""
-    if user is None:
-        return None
+    choisi garde son modèle. Sans compte (le SYSTÈME, `user=None`), la même bascule, sur
+    ce que ses clés d'instance partagées ouvrent (`allowed_cloud_keys(None)`, ILaaS) — décision de
+    Fabien du 2026-12-24 : le tour sans compte tirait ILaaS sans pouvoir en sortir quand il sature."""
     try:
         from wama.common.services.development_models import agent_draw
         from wama.common.utils.assistant_skills import resolve_domain
@@ -1064,8 +1064,12 @@ def _failover_target(user, provider, domain, tried, model=None) -> tuple | None:
 
     Le LOCAL bascule aussi depuis le 2026-12-21 (décision de Fabien) : Ollama silencieux 180 s, ou
     injoignable, pose la même note (`_note_local_outage`) — deux tours sur `qwen4:latest` finissaient
-    en erreur pendant qu'Albert et ILaaS répondaient."""
-    if user is None or provider in _SUBSCRIPTION_PROVIDERS:
+    en erreur pendant qu'Albert et ILaaS répondaient.
+
+    Sans compte (le SYSTÈME, `user=None`), la même bascule, sur
+    ce que ses clés d'instance partagées ouvrent (`allowed_cloud_keys(None)`, ILaaS) — décision de
+    Fabien du 2026-12-24 : le tour sans compte tirait ILaaS sans pouvoir en sortir quand il sature."""
+    if provider in _SUBSCRIPTION_PROVIDERS:
         return None
     from wama.common.services.source_quota import saturation_reason
     reason = saturation_reason(user, _provider_source(provider), model or '')
@@ -1082,8 +1086,10 @@ def _twin_target(user, provider, tried, model=None) -> tuple | None:
     """La bascule d'un modèle CHOISI (décision de Fabien, 2026-12-23) : (motif, fournisseur, modèle)
     du MÊME modèle servi ailleurs (`auto_model.chosen_model_relays`) quand le fournisseur — ou son
     seul `model` — vient d'être noté saturé, hors des modèles déjà essayés (`tried`) ; None sinon —
-    le relais par un AUTRE modèle reste alors PROPOSÉ (`_failover_target`)."""
-    if user is None or not model or provider in _SUBSCRIPTION_PROVIDERS:
+    le relais par un AUTRE modèle reste alors PROPOSÉ (`_failover_target`). Sans compte (le SYSTÈME, `user=None`), la même bascule, sur
+    ce que ses clés d'instance partagées ouvrent (`allowed_cloud_keys(None)`, ILaaS) — décision de
+    Fabien du 2026-12-24 : le tour sans compte tirait ILaaS sans pouvoir en sortir quand il sature."""
+    if not model or provider in _SUBSCRIPTION_PROVIDERS:
         return None
     from wama.common.services.source_quota import saturation_reason
     reason = saturation_reason(user, _provider_source(provider), model or '')
@@ -3266,7 +3272,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # canaux, sans qu'aucune surface ne porte de réglage propre.
     # Un modèle TIRÉ peut basculer sur panne ; un modèle CHOISI, seulement vers lui-même servi
     # ailleurs (`_twin_target`, 2026-12-23) — un autre modèle lui est proposé (`_failover_target`).
-    drawn = _turn_is_drawn(user, provider, model) if user is not None else False
+    drawn = _turn_is_drawn(user, provider, model)
     provider, llm_model = resolve_turn_model(user, provider, model, domain=domain)
 
     # ⚠ GARDE DE L'ABONNEMENT — posée ICI, et pas dans la vue de chat. `run_assistant_turn`
@@ -3464,7 +3470,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # relais ; l'option n'est passée que là, l'appel d'un modèle choisi garde sa forme d'avant —
     # sauf quand il est servi ailleurs aussi (`_twin_target`, 2026-12-23) : son jumeau le relaie.
     tried, relays = {turn_model_key(provider, llm_model)}, []
-    relayed = drawn or (user is not None and bool(llm_model) and _has_twin(user, provider, llm_model))
+    relayed = drawn or (bool(llm_model) and _has_twin(user, provider, llm_model))
     no_wait = {'rate_limit_wait': False} if relayed else {}
     # Un tour SANS AUCUN outil (l'arbitre d'un council) le dit au fournisseur : sur l'abonnement, le
     # CLI ne reçoit pas la surface MCP de WAMA. L'appel de tout autre tour garde sa forme.

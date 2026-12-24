@@ -1708,13 +1708,23 @@ au système, partagée ou non, et `cloud_access` ne contrôle rien sans compte c
 n'ouvre rien à un visiteur, mais un APPEL qui désignerait un modèle sans compte connecté
 emprunterait la clé de l'instance. Aucun appelant ne le fait (relevé : la médiathèque, le
 gestionnaire de modèles et l'API v1 passent `request.user`).
-⏳ Second relecteur neuf (sur `08ec8dc96`), confirmé à la lecture, à trancher : deux lectures disent
-encore « sans compte = local » dans le chemin du choix de modèle — `development_models.dev_cloud_keys`
-(« Sans utilisateur (rôle en ligne de commande) : aucun », `development_models.py:179-183`) et les
-relais de l'assistant (`assistant_engine.py:546`, `1068`, `1086`, `3467` : `user is None` → aucun
-relais). Un tour SANS compte qui a tiré ILaaS ne bascule donc pas quand ILaaS sature, et un rôle de
-développement lancé en ligne de commande reste local. Ouvrir les deux à `allowed_cloud_keys(None)`
-étend la décision du 2026-12-24 au-delà du tirage : à décider. La moitié « visiteur » de la règle
+Second relecteur neuf (sur `08ec8dc96`), confirmé à la lecture : deux lectures disaient encore
+« sans compte = local » dans le chemin du choix de modèle. ✅ **Les relais de l'assistant, ouverts le
+soir même** (Fabien : « ouvre aussi la bascule de l'assistant à ILaaS. Mais je pensais que c'était déjà
+le cas ») — le tour sans compte tirait ILaaS depuis `43aa2432b`, mais n'était jamais compté « tiré »
+(`drawn = … if user is not None else False`) et les trois relais s'arrêtaient sur `user is None`
+(`_failover_target`, `_twin_target`, `_wider_model`) : gardes écrites quand le système n'avait aucun
+distant. Retirées ; toutes leurs lectures acceptent déjà `None` (`assistant_settings`, `agent_draw`,
+`saturation_reason`, `chosen_model_relays` ; mesuré : lot de cinq modèles ILaaS, tour tiré sur
+`ilaas:qwen-3.8-27b`). Aucune surface en service ne lance un tour sans compte (web connecté, API
+`request.user`, Discord lié) : l'effet porte sur les tours du système. Gardes : `tests_cloud_failover`
+(tour sans compte tiré puis choisi), `tests_tool_result_budget.WindowRelayTest` (relais de fenêtre) ;
+contre-épreuve rouge (les gardes remises). ⏳ Reste, à décider :
+`development_models.dev_cloud_keys` (« Sans utilisateur (rôle en ligne de commande) : aucun »,
+`development_models.py:179-183`) — un rôle de développement lancé en ligne de commande reste local.
+⚠ Et le tirage du tour sans compte (`resolve_turn_model`, branche `user is None`) ne passe pas par
+`agent_draw` : pas de plancher de l'assistant outillé, quand ses relais le prennent — aujourd'hui
+sans effet mesuré (les deux rendent ILaaS), une seule lecture à faire. La moitié « visiteur » de la règle
 (un visiteur non connecté n'obtient rien, ni au tirage, ni au select, ni à la bascule) est gardée
 depuis par `tests_api_keys.InstanceKeyTest`.
 **2026-12-21 — le traducteur d'une GLU est un modèle d'étape** (Fabien : « il faut aligner, c'est un

@@ -34,10 +34,11 @@ class CloudFailoverTest(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def _turn(self, answers, draws, model_down=False, **kwargs):
+    def _turn(self, answers, draws, model_down=False, account='self', **kwargs):
         """Runs a turn whose LLM calls play `answers` in order; a `None` answer is a refusal that
         notes its provider saturated, as `llm_chat` does — or, `model_down`, that model alone down
-        (a provider that answered with a server error). `draws`: what the draw returns."""
+        (a provider that answered with a server error). `draws`: what the draw returns. `account`:
+        None for a turn WITHOUT account (the system)."""
         calls = []
         answers = iter(answers)
         # The request as each call reads it (the turn may rewrite it for a local model).
@@ -62,7 +63,8 @@ class CloudFailoverTest(TestCase):
         events = []
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=fake_llm), \
                 mock.patch.object(assistant_engine, 'resolve_turn_model', side_effect=draws):
-            result = assistant_engine.run_assistant_turn(self.user, 'bonjour', history=[],
+            result = assistant_engine.run_assistant_turn(self.user if account == 'self' else account,
+                                                         'bonjour', history=[],
                                                          on_event=events.append, **kwargs)
         return result, calls, events
 
@@ -79,6 +81,27 @@ class CloudFailoverTest(TestCase):
         said = ''.join(e['text'] for e in events if e['type'] == 'delta')
         self.assertIn('albert : limite de débit', said)
         self.assertEqual('ilaas:mistral', [e for e in events if e['type'] == 'model'][-1]['model_key'])
+
+    def test_a_turn_without_account_switches_like_any_other(self):
+        """2026-12-24 (Fabien : « ouvre aussi la bascule de l'assistant à ILaaS ») : the SYSTEM turn
+        (no account) draws among the shared instance keys since that day, and switches on a refusal
+        like any drawn turn — before, it was never counted as drawn and ended on its error. Its
+        CHOSEN model passes to itself served elsewhere too (`_twin_target`)."""
+        result, calls, _events = self._turn(
+            [None, 'Réponse du relais.'], [('ilaas', 'qwen-3.8-27b'), ('ilaas', 'gemma-4-31b')],
+            model_down=True, account=None)
+        self.assertEqual([('ilaas', 'qwen-3.8-27b'), ('ilaas', 'gemma-4-31b')],
+                         [(provider, model) for provider, model, _ in calls])
+        self.assertIs(False, calls[0][2].get('rate_limit_wait'))
+        self.assertEqual('Réponse du relais.', result['response'])
+        with mock.patch('wama.common.utils.auto_model.chosen_model_relays',
+                        side_effect=lambda key, user=None: [key, 'albert:gemma-4-31b-it']):
+            result, calls, _events = self._turn(
+                [None, 'Réponse du jumeau.'], [('ilaas', 'gemma-4-31b'), ('ilaas', 'mistral')],
+                account=None, model='ilaas:gemma-4-31b')
+        self.assertEqual([('ilaas', 'gemma-4-31b'), ('albert', 'gemma-4-31b-it')],
+                         [(provider, model) for provider, model, _ in calls])
+        self.assertEqual('Réponse du jumeau.', result['response'])
 
     def test_a_relay_is_never_the_model_already_tried(self):
         """The loop guard: a draw that returns the failed MODEL again ends the turn on its error,
