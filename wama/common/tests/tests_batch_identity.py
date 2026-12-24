@@ -195,6 +195,11 @@ class RenameEndpointTest(_ConverterLot, TestCase):
         from django.test import RequestFactory
         from wama.common.utils.batch_views import make_batch_views
         from wama.converter.models import ConversionBatch, ConversionJob
+        # Les vues du Converter que la fabrique RETIENT sont rendues en sortie : laissées au compte
+        # de ce test, elles faisaient dire « lot introuvable » au lot d'un module joué après lui
+        # (`tests_process_pipeline.ALotTurnsItsCardsOffTest`, 2026-12-24).
+        from wama.common.tests.helpers import give_back_batch_views, retained_batch_views
+        self.addCleanup(give_back_batch_views, retained_batch_views())
         views = make_batch_views(work_model=ConversionJob, batch_model=ConversionBatch,
                                  get_user=lambda r: self.u, batch_attr='batch',
                                  row_field='batch_row_index')

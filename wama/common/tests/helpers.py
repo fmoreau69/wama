@@ -176,3 +176,32 @@ def run_data_migration(function, field: str, rows: dict) -> dict:
     model = type('Model', (), {'objects': _Rows(rows)})
     function(mock.Mock(get_model=lambda app, name: model), None)
     return rows
+
+
+# ── Les vues de lot RETENUES par la fabrique ────────────────────────────────────────────────────
+#
+# `make_batch_views` RETIENT les vues qu'elle construit avec la déclaration de l'élément
+# (`batch_views._ELEMENT_DECLARATIONS[modèle]['batch_views']`, « Les gestes du lot, retenus… ») :
+# c'est par elles que les outils de l'assistant appellent le bouton. Un test qui en construit pour
+# un modèle RÉEL avec son propre `get_user` les laisse en place — le lot d'un module joué après lui
+# se lance alors sous le compte d'un test fini (« lot introuvable » : relevé le 2026-12-24 pour
+# `tests_batch_views`, puis pour `tests_batch_identity`). Qui en construit prend la photo avant, et
+# la rend en sortie.
+def retained_batch_views() -> dict:
+    """`{modèle: vues retenues | None}` — la photo de ce que la fabrique retient maintenant."""
+    from wama.common.utils import batch_views
+    return {model: declared.get('batch_views')
+            for model, declared in batch_views._ELEMENT_DECLARATIONS.items()}
+
+
+def give_back_batch_views(kept: dict) -> None:
+    """Rend à chaque modèle de la photo `kept` les vues qu'il avait (aucune : la clé s'efface)."""
+    from wama.common.utils import batch_views
+    for model, views in kept.items():
+        declared = batch_views._ELEMENT_DECLARATIONS.get(model)
+        if declared is None:
+            continue
+        if views is None:
+            declared.pop('batch_views', None)
+        else:
+            declared['batch_views'] = views

@@ -34998,3 +34998,50 @@ Rouges PRÉEXISTANTS, établis en remettant mes fichiers à l'état de HEAD en m
 **Pendings hérités :** relances (gunicorn, workers, passerelle Discord, MCP : tout sert le code du démarrage
 de 17 h 35) ; Composer — relance de la partition des cinq cards pistes (#1633, #1634, #1636, #1637, #1626)
 avec copie et photo avant/après, à faire carte libre.
+
+## §PALIER — 2026-12-24 dans la nuit, « ORDONNANCEUR DE LOT : RESTE DE LA MARCHE 6 — L'APERÇU AVANCE À CHAQUE FIN D'ÉTAPE, LE VOLET DIT L'ORDRE DU LOT » (`ROUTE §10.6 4.5`) — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers, beat, Discord, MCP), puis le reste de la marche 7
+
+- ✅ **Marche 6 entière** (détail : `ROUTE §10.6 4.5`, bloc « Reste de la marche 6 — fait le soir du 2026-12-24 »).
+  L'aperçu d'une card en cours montre la face de sa DERNIÈRE étape finie (côté réservé `latest`,
+  `preview_utils._latest_side`) et avance quand une étape passe au vert ; une face choisie à la main reste. Le volet
+  du lot sélectionné redit la ligne d'ordre de sa card mère et sa bascule (`queue-actions.js::mirrorBatchOrder`, posé par
+  `wama-inspector.js::showBatchInfo`) : une lecture, deux vues.
+- ✅ **Défaut d'avant, corrigé** : le suiveur « Pendant » d'une surface qui ne publie rien restait tenu pour vivant ;
+  l'aperçu d'une telle card n'était plus rejoué à son changement d'état (sa Sortie n'arrivait qu'au rechargement).
+- **Vérifié** : périmètre de 39 modules (1 823 tests, 17 rouges dont aucun de ce palier — deux établis en
+  route, ci-dessous, les autres nommés plus bas) ; sept contre-épreuves en mémoire rouges (`_latest_side` ×3, l'outil,
+  `advance`, la face choisie, `alive`). Navigateur, serveur jetable : `common.preview_step_end` (neuf) vert, ses deux
+  contre-épreuves rouges ; `<app>.batch_actions` avec l'étape du volet vert sur 27 surfaces (12 d'apps réelles, 15 de
+  jumelles), ses deux contre-épreuves rouges sur le Converter ; `anonymizer.document` et sa jumelle s'arrêtent AVANT
+  l'étape (défaut `ocr_scanned_pages` du palier précédent, toujours à prendre) ; `studio`, `media_library`,
+  `model_manager` sautés (pas de lot). Scénarios voisins de l'aperçu : `preview_chat_job`, `preview_chat_batch`,
+  `preview_layout`, `preview_navigation`, `preview_speed_modes`, `preview_during` verts.
+- ✅ **Corrigé en route** : (1) `common.preview_during` était rouge parce qu'un passage avait laissé une couche de
+  surcouche éteinte au compte de test — le geste part désormais des défauts du compte et reçoit lui-même ses envois ;
+  (2) `tests_batch_identity` laissait RETENUES des vues de lot du Converter construites pour son compte (même défaut que
+  `tests_batch_views` au palier précédent : « lot introuvable » dans `tests_process_pipeline.ALotTurnsItsCardsOffTest`
+  joué après lui) — la photo et la restitution vivent maintenant dans `wama/common/tests/helpers.py`
+  (`retained_batch_views`, `give_back_batch_views`), les deux modules s'en servent.
+- ⏳ **Décision attendue** : la bande d'étapes n'est mise à jour EN PLACE que par cinq apps sur dix (avatarizer,
+  composer, converter, describer, transcriber — une ligne `WamaApp.updateProcessRows` recopiée dans le sondage de
+  chacune) ; dans anonymizer, enhancer, imager, reader et synthesizer, l'aperçu n'avance donc qu'au re-rendu de la card
+  (changement d'état). Proposé : porter la ligne au commun, retirer les cinq copies.
+- ⚠ **Relevés, non traités** : la route des couches de surcouche (`overlay_layers.save_user_layers` : lire, fondre,
+  écrire) perd un envoi quand plusieurs partent ensemble — vrai aussi pour un vrai compte, à la session des surcouches ;
+  `common.preview_time_zone` rouge depuis le 2026-12-15 (outils `earlier` / `later` de `02e87df5e` absents de la liste
+  attendue) ; `enhancer.audio.batch_actions` tombe en ERREUR D'INSTRUMENT sur machine chargée (premier chargement de
+  `/enhancer/?domain=audio` au-delà de 45 s en `networkidle`, ou page rechargée pendant le montage du lot — déjà vu à
+  13:05, avant ce livrable) : rejoué, il est vert.
+- 🔴 **Rouges d'autres sessions, par nom** (périmètre de ce palier) : `tests_downloads` (`dated_words…subtitles`),
+  `tests_volet.PageControlsTest` (`brick-segment-list.js`) et `PagesDeclarantesTest` (page des utilisateurs),
+  `FullTextOnHoverTest` (`wama-queue-depth.js`, `brick-object-tracking.js`), `tests_tool_effects.ApprovalMarkTest`,
+  `tests_surfaces.TrackLanesTest` (`later`), `tests_domain_page…instruments_read_cards_in_the_shown_pane`,
+  `tests_codegen_lot…batch_delete…stale_instance`, `tests_inspecteur_registre` (`_supervision.html`),
+  `tests_unbound_names` (`tests_tool_item_contract.py`), `tests_mecanismes_scan.OneFileOneOwnerTest`,
+  `tests_batch_modal_divergence.ThePanelSpeaksForTheLotTest` (rouge sur HEAD aussi : `wama-inspector.js` porte deux
+  `function deselect()`, lignes 277 et 999 de HEAD, et le test coupe au PREMIER, placé avant `selectBatch`),
+  `SkeletonRunsThePipelineTest` (`transcriber_01`, reste de la marche 7).
+- ⏳ **Docs générées** : seules les deux lignes `batch_plan` et `preview` de `WAMA_MECANISMES.md` sont régénérées dans ce
+  palier ; le reste du bloc attend toujours un moment calme (travail non commité d'autres sessions dans l'arbre).
+- ⏳ **Suite** : reste de la marche 7 (lots d'évaluation existants, jumelles `transcriber_01` / `anonymizer_01`, forme de la
+  card par rôle, Reader et Composer), puis 8 et 9.
