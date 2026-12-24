@@ -105,7 +105,8 @@
    le pied ou un volet n'est plus une erreur à éviter, c'est une place qui n'existe pas. */
 .wama-dock-frame {
   position: fixed; z-index: 1030; pointer-events: none;
-  top: var(--fm-header-height, 50px); bottom: var(--fm-footer-height, 40px);
+  top: calc(var(--fm-header-height, 50px) + var(--wama-top-gutter, 0px));
+  bottom: calc(var(--fm-footer-height, 40px) + var(--wama-bottom-gutter, 0px));
   left: var(--wama-left-gutter, 0px); right: var(--wama-right-gutter, 0px);
   display: grid;
   grid-template: "top top top" auto "left center right" minmax(0, 1fr) "bottom bottom bottom" auto
@@ -275,6 +276,8 @@ body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-layo
 .wama-panel-body { padding: .5rem .6rem; color: inherit; }
 .wama-panel-body > .right-panel-section { margin-bottom: 0; }
 .wama-panel-column.is-frozen .grid-stack-item-content { background: transparent; }
+/* La colonne du volet ne se retaille qu'en hauteur ; le volet en BANDE (2026-12-24), en largeur aussi. */
+.wama-surface-panel:not(.is-row) > .grid-stack-item > .ui-resizable-handle:not(.ui-resizable-s) { display: none !important; }
 /* Le CENTRE d'une page d'app en briques (2026-10-28, étape ④) : la card d'entrée, la progression,
    la barre de la file et la file, chacune déplacée telle quelle dans son panneau. Figée, la grille
    garde l'allure de la page d'avant (ni fond ni cadre) ; modifiable, elle se dessine comme la

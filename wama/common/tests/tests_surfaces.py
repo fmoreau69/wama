@@ -824,11 +824,14 @@ class SurfaceLayoutTest(TestCase):
                                       'collapsed': {'image': True}})
         self.assertEqual(['collapsed'], [entry['key'] for entry in layout_changes(found, closed)])
 
-    def test_the_side_panels_keep_the_width_the_account_gave_them(self):
+    def test_the_side_panels_keep_the_size_and_the_edge_the_account_gave_them(self):
         """The panels of the page are narrow by default and adjustable at will (Fabien, 2026-12-23,
         `WAMA_VOLETS §3-ter`, step 4.3) : a width in px, kept with the layout of the page, served
-        BEFORE the first paint, said among the changes ; alone, it asks no grid."""
-        from wama.common.surfaces import SIDE_PANEL_WIDTHS, SIDE_PANELS, clean_layout, surface
+        BEFORE the first paint, said among the changes ; alone, it asks no grid. Since 2026-12-24 the
+        EDGE of the page where each one is, and its height once it lies along the top or the bottom :
+        one panel per edge, and the right one lying down is a grid like the centre's."""
+        from wama.common.surfaces import (GRID_COLUMNS, SIDE_PANEL_HEIGHTS, SIDE_PANEL_WIDTHS, SIDE_PANELS,
+                                          clean_layout, surface)
         from wama.common.utils.volet import is_arranged, layout_changes
         self.client.force_login(self.user)
         res = self._post({'slots': None, 'frozen': True,
@@ -854,6 +857,30 @@ class SurfaceLayoutTest(TestCase):
                           for entry in layout_changes(found, clean_layout(found, {'frozen': True}), wide)])
         self._post({'slots': None, 'frozen': True, 'side_panels': {}})
         self.assertNotIn('--wama-right-width', self.client.get(self.base).content.decode())
+        low, high = SIDE_PANEL_HEIGHTS
+        for bad in ({'right_panel': {'height': low - 1}}, {'right_panel': {'height': high + 1}},
+                    {'right_panel': {'edge': 'middle'}}, {'right_panel': {'edge': 'left'}},
+                    {'right_panel': {'edge': 'top'}, 'left_panel': {'edge': 'top'}}):
+            self.assertEqual(400, self._post({'slots': None, 'side_panels': bad}).status_code, bad)
+        at_home = self._post({'slots': None, 'frozen': True, 'side_panels': {'right_panel': {'edge': 'right'}}})
+        self.assertEqual({}, at_home.json()['layout']['side_panels'], 'its own edge is not a choice')
+        swapped = {'left_panel': {'edge': 'right'}, 'right_panel': {'edge': 'left'}}
+        self.assertEqual(swapped, clean_layout(found, {'frozen': True, 'side_panels': swapped})['side_panels'])
+        lying = {'right_panel': {'edge': 'bottom', 'height': 240}}
+        place = {'x': 24, 'y': 0, 'w': 24, 'h': 8, 'zone': 'panel'}
+        said = self._post({'slots': {'image': place}, 'columns': GRID_COLUMNS, 'row_height': 11.5, 'frozen': True,
+                           'side_panels': lying}).json()['layout']
+        self.assertEqual((lying, 24, 24), (said['side_panels'], said['slots']['image']['x'], said['slots']['image']['w']))
+        self.assertEqual(400, self._post({'slots': {'image': place}, 'columns': GRID_COLUMNS, 'row_height': 11.5})
+                         .status_code, 'a column has one column')
+        html = self.client.get(self.base).content.decode()
+        head = html[:html.index('</head>')]
+        self.assertIn("right: 'bottom'", head, 'before the first paint')
+        self.assertIn('--wama-right-height: 240px;', head)
+        down = clean_layout(found, {'frozen': True, 'side_panels': lying})
+        self.assertTrue(is_arranged(down), 'its sections go side by side : the grid does it')
+        self.assertEqual([[f"{SIDE_PANELS['right_panel']} : en bas, 240 px de haut"]],
+                         [entry['names'] for entry in layout_changes(found, down)])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
         self.client.force_login(self.user)
@@ -953,8 +980,9 @@ class SurfaceLayoutTest(TestCase):
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
                / 'wama-surface.css').read_text(encoding='utf-8')
         frame = css.split('.wama-dock-frame {', 1)[1].split('}', 1)[0]
-        for bound in ('top: var(--fm-header-height', 'bottom: var(--fm-footer-height',
-                      'left: var(--wama-left-gutter', 'right: var(--wama-right-gutter'):
+        for bound in ('top: calc(var(--fm-header-height', 'bottom: calc(var(--fm-footer-height',
+                      'left: var(--wama-left-gutter', 'right: var(--wama-right-gutter',
+                      'var(--wama-top-gutter', 'var(--wama-bottom-gutter'):
             self.assertIn(bound, frame)
         # 2026-10-27, Fabien: « une garde permanente pour ne jamais avoir d'élément masqué par le
         # header ou le pied de page ». The FRAME is the only fixed element of a surface: a pinned
@@ -1027,8 +1055,9 @@ class SurfaceLayoutTest(TestCase):
         # brick's drag out of its composition (2026-12-22), in the engine; the row grip
         # (2026-10-28) and the pinned panel's drag, common to every engine since 2026-12-15
         # (`WamaLayout.edges`)
-        # … a tab, a part, and since 2026-12-23 the border of two sisters of a composition
-        self.assertEqual(4, engine.count('global.WamaGestures.track('))
+        # … a tab, a part, since 2026-12-23 the border of two sisters of a composition, and since
+        # 2026-12-24 a side panel, by its title
+        self.assertEqual(5, engine.count('global.WamaGestures.track('))
         self.assertEqual(2, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
@@ -2255,16 +2284,71 @@ class LayoutInterfaceTest(SimpleTestCase):
         from wama.common.surfaces import LEGACY_ROW_HEIGHT, ROW_HEIGHT
         self.assertEqual([ROW_HEIGHT, LEGACY_ROW_HEIGHT],
                          self._call(engine, f'[{L}.ROW_HEIGHT, {L}.LEGACY_ROW_HEIGHT]'))
-        # The side panels and the widths they may take : the ones the server keeps.
-        from wama.common.surfaces import SIDE_PANEL_WIDTHS, SIDE_PANELS
-        self.assertEqual([list(SIDE_PANELS), list(SIDE_PANEL_WIDTHS)],
-                         self._call(engine, f'[Object.keys({L}.SIDE_PANELS), {L}.SIDE_PANEL_WIDTHS]'))
+        # The side panels, their edges and the sizes they may take : the ones the server keeps.
+        from wama.common.surfaces import SIDE_PANEL_EDGES, SIDE_PANEL_HEIGHTS, SIDE_PANEL_WIDTHS
+        self.assertEqual([SIDE_PANEL_EDGES, list(SIDE_PANEL_WIDTHS), list(SIDE_PANEL_HEIGHTS)],
+                         self._call(engine, f'[{L}.SIDE_PANELS, {L}.SIDE_PANEL_WIDTHS, {L}.SIDE_PANEL_HEIGHTS]'))
         self.assertEqual([[True, 480], [False, 480], [True, 200], [True, None], [False, None], [False, None]],
                          self._call(engine, "(function () { var layout = {}; return ["
                                     "['right_panel', {w: 480.2}], ['right_panel', {w: 480}], ['right_panel', {w: 20}],"
                                     " ['right_panel', {h: 'content', w: 300}], ['right_panel', {w: 0}], ['queue', {w: 300}]]"
                                     f".map(function (a) {{ return [{L}.sizeSidePanel(layout, a[0], a[1]),"
                                     " (layout.side_panels.right_panel || {}).width || null]; }); })()"))
+        # PINNED to another edge (2026-12-24) : a height there, the width kept for the day it stands
+        # again ; the one already at that edge takes the edge left ; its own edge is not written.
+        self.assertEqual(
+            [[True, {'right_panel': {'width': 480, 'edge': 'bottom'}}],
+             [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
+             [False, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
+             [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'left'}, 'left_panel': {'edge': 'bottom'}}],
+             [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
+             [False, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
+             [False, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}]],
+            self._call(engine, "(function () { var layout = {side_panels: {right_panel: {width: 480}}}; return ["
+                               "['pin', 'right_panel', 'bottom'], ['size', 'right_panel', {h: 60}],"
+                               " ['pin', 'right_panel', 'bottom'], ['pin', 'left_panel', 'bottom'],"
+                               " ['pin', 'left_panel', ''], ['pin', 'queue', 'top'], ['pin', 'right_panel', 'middle']]"
+                               f".map(function (a) {{ var ok = {L}[a[0] + 'SidePanel'](layout, a[1], a[2]);"
+                               " return [ok, JSON.parse(JSON.stringify(layout.side_panels))]; }); })()"))
+        self.assertFalse(self._call(engine, f"{L}.pinSidePanel({{frozen: true}}, 'left_panel', 'top')"))
+        # Lying down, the sections go side by side in their order, in equal shares ; standing again, one
+        # under the other in reading order, their heights kept, nothing overlapping.
+        self.assertEqual([1, 48], self._call(engine, f"[{L}.panelColumns({{}}), "
+                                                     f"{L}.panelColumns({{side_panels: {{right_panel: {{edge: 'top'}}}}}})]"))
+        column = '{b:{x:0,y:9,w:1,h:4,sized:true},a:{x:0,y:0,w:1,h:9},c:{x:0,y:13,w:1,h:2}}'
+        self.assertEqual({'a': {'x': 0, 'y': 0, 'w': 16, 'h': 9}, 'b': {'x': 16, 'y': 0, 'w': 16, 'h': 4, 'sized': True},
+                          'c': {'x': 32, 'y': 0, 'w': 16, 'h': 2}}, self._call(engine, f'{L}.turnPanel({column}, 48)'))
+        self.assertEqual({'a': {'x': 0, 'y': 0, 'w': 1, 'h': 9}, 'b': {'x': 0, 'y': 9, 'w': 1, 'h': 4, 'sized': True},
+                          'c': {'x': 0, 'y': 13, 'w': 1, 'h': 2}},
+                         self._call(engine, f'{L}.turnPanel({L}.turnPanel({column}, 48), 1)'))
+        # What the page HIDES (the preview, until something is chosen) takes no share of the row : it keeps
+        # its rank and the share it will have ; it takes it when it shows, gives it back when it goes.
+        turned = self._call(engine, f"{L}.turnPanel({column}, 48, ['a', 'b', 'c'], function (id) {{ return id === 'b'; }})")
+        self.assertEqual([(0, 0, 24), (24, 9, 16), (24, 0, 24)],
+                         [(turned[k]['x'], turned[k]['y'], turned[k]['w']) for k in 'abc'], 'waiting under the row')
+        upright = self._call(engine, f'{L}.turnPanel({json.dumps(turned)}, 1)')       # …and back at its rank
+        self.assertEqual(list('abc'), sorted(upright, key=lambda k: upright[k]['y']))
+        self.assertEqual([0, 9, 13], [self._call(engine, f"{L}.holdHidden({{a:{{x:0,y:0,w:1,h:9}},c:{{x:0,y:9,w:1,h:2}}}},"
+                                                          f" {{b:{{w:1,h:4}}}}, ['a', 'b', 'c'], 1)")[k]['y'] for k in 'abc'])
+        row = '{a:{x:0,y:0,w:24},c:{x:24,y:0,w:24}}'
+        self.assertEqual({'a': {'x': 0, 'w': 16}, 'b': {'x': 16, 'w': 16}, 'c': {'x': 32, 'w': 16}},
+                         self._call(engine, f"{L}.joinRow({row}, 'b', 'c', 16, 48)"))
+        self.assertEqual({'a': {'x': 0, 'w': 24}, 'c': {'x': 24, 'w': 24}},
+                         self._call(engine, f"{L}.leaveRow({{a:{{x:0,y:0,w:16}},b:{{x:16,y:0,w:16}},c:{{x:32,y:0,w:16}}}}, 'b', 48)"))
+        # …room left empty by hand serves first, and is not filled ; several rows are the grid's.
+        self.assertEqual({'a': {'x': 0, 'w': 10}, 'c': {'x': 10, 'w': 8}, 'b': {'x': 18, 'w': 16}},
+                         self._call(engine, f"{L}.joinRow({{a:{{x:0,y:0,w:10}},c:{{x:20,y:0,w:8}}}}, 'b', '', 16, 48)"))
+        self.assertIsNone(self._call(engine, f"{L}.leaveRow({{a:{{x:0,y:0,w:10}},c:{{x:20,y:0,w:8}}}}, 'c', 48)"))
+        self.assertIsNone(self._call(engine, f"{L}.joinRow({{a:{{x:0,y:0,w:10}},c:{{x:0,y:4,w:8}}}}, 'b', '', 16, 48)"))
+        # There and back gives the row it was, not shares rounded twice (the imager's own widths, 2026-12-24) ;
+        # a hand that sets a width meanwhile makes it forget.
+        there = ("(function (touch) { var row = {a:{x:0,y:0,w:7},i:{x:7,y:0,w:17},s:{x:24,y:0,w:12},t:{x:36,y:0,w:12}},"
+                 f" M = {L}.rowMemory(), lay = function (r) {{ Object.keys(r).forEach(function (k) {{ r[k].y = 0; }}); return r; }},"
+                 " on = lay(M.turn(row, ['a', 'p', 'i', 's', 't'], function () { return %s.joinRow(row, 'p', 'i', 10, 48); }));"
+                 " touch(on); return M.turn(on, ['a', 'i', 's', 't'], function () { return %s.leaveRow(on, 'p', 48); }); })" % (L, L))
+        self.assertEqual({'a': {'x': 0, 'w': 7}, 'i': {'x': 7, 'w': 17}, 's': {'x': 24, 'w': 12}, 't': {'x': 36, 'w': 12}},
+                         self._call(engine, f'{there}(function () {{}})'))
+        self.assertNotEqual(7, self._call(engine, f'{there}(function (on) {{ on.a.w += 4; on.p.x += 4; on.p.w -= 4; }})')['a']['w'])
         self.assertEqual({'a': {'x': 3, 'y': 4, 'w': 9, 'h': 8}, 'p': {'x': 0, 'y': 8, 'w': 1, 'h': 12, 'zone': 'panel'}},
                          self._call(engine, f'{L}.inRows({{a:{{x:3,y:1,w:9,h:2}},p:{{x:0,y:2,w:1,h:3,zone:"panel"}}}})'))
         self.assertEqual({'a': {'x': 3, 'y': 1, 'w': 9, 'h': 2}},
@@ -2776,11 +2860,13 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual({'c': {'x': 0, 'y': 5, 'w': 4, 'h': 2}}, out['south']['moves'])
         self.assertEqual([True, True, False, True, False], out['joined'])
         # The grid engine APPLIES the rule during the resize — on the places taken at its start, in
-        # the width only, a brick the interface does not let move being fixed — and owns none of it.
+        # the width only, a brick the interface does not let move being fixed — and owns none of it. On
+        # every grid of the page (2026-12-24 : the panel lying down is one), a column having no width.
         layout = _js('common/js/wama-brick-layout.js')
         self.assertIn("return alone ? { place: place, moves: {} } : Layout.joints(start, id, start[id], place, {", layout)
         self.assertIn("edges: ['e', 'w'], fixed: function (other) { return !lets(other, 'move'); } });", layout)
-        self.assertIn("onGesture(grid, 'resizestart', function () {", layout)
+        self.assertIn("zones.forEach(function (g) {\n            onGesture(g, 'resizestart', function () {\n"
+                      "                jointStart = isColumn(g) ? null : placesNow(g);", layout)
         # By CHOICE (Fabien, 2026-12-19) : the key the interface names, held during the gesture,
         # unsticks the border — only the dragged edge moves, a neighbour that followed goes back.
         self.assertEqual('shiftKey', self._call(engine, 'window.WamaLayout.DETACH_KEY'))
@@ -2984,7 +3070,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
         for gesture, inner in (('moveGesture', 'moveTo(key'),
-                               ('resizeGesture', 'pulledTo(placesNow(), key,'), ('resizeGesture', 'pins.resize(key, cells)'),
+                               ('resizeGesture', 'pulledTo(placesNow(g), key,'), ('resizeGesture', 'pins.resize(key, cells)'),
                                ('resizeGesture', "if (how.h === 'content') return releaseHeight(key);"),
                                ('resizePartGesture', 'nesting.resize(id, how || {})'),
                                ('insertGesture', 'insertAt(key, seam.plan)'),

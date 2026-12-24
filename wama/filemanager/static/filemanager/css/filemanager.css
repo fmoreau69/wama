@@ -14,6 +14,9 @@
     --fm-sidebar-width: min(var(--wama-left-width, 280px), 40vw);
     --fm-sidebar-width-mobile: 240px;
     --fm-right-panel-width: min(var(--wama-right-width, 360px), 40vw);
+    /* Leur hauteur quand le compte les a mis en haut ou en bas (`--wama-*-height`, 2026-12-24). */
+    --fm-sidebar-height: min(var(--wama-left-height, 220px), 40vh);
+    --fm-right-panel-height: min(var(--wama-right-height, 300px), 40vh);
 }
 
 /* === MAIN HEADER - Aligned with side panels === */
@@ -239,16 +242,8 @@
    Pendant exact du mode simple ci-dessus, à ceci près que la SIDEBAR GAUCHE reste en place.
    ⚠ Vit ici parce que tout le CSS de structure du volet y vit déjà (WAMA_VOLETS §1) ; son
    déplacement vers `common/` est décidé mais hors périmètre (arbitrage Fabien 2026-08-22). */
-body.wama-sans-volet .top_nav {
-    right: 0 !important;
-}
-
-body.wama-sans-volet > .container,
-body.wama-sans-volet > .container-fluid {
-    margin-right: 0 !important;
-    width: calc(100% - var(--wama-left-gutter, var(--fm-sidebar-width))) !important;
-    max-width: calc(100% - var(--wama-left-gutter, var(--fm-sidebar-width))) !important;
-}
+/* (Les règles ont disparu le 2026-12-24 : la marge droite vaut 0 sur une page sans volet —
+   `--wama-right-room`, wama-panel-toggle.css — et l'en-tête comme le corps la lisent ci-dessous.) */
 
 /* === TREE SECTION HEADERS === */
 /* Nodes with type="section" act as collapsible section headers */
@@ -582,10 +577,10 @@ body.wama-sans-volet > .container-fluid {
 /* Marges = `--wama-*-gutter` (largeur du volet s'il occupe sa place, 0 s'il est replié). */
 body > .container,
 body > .container-fluid {
-    margin-top: var(--fm-header-height) !important;
+    margin-top: calc(var(--fm-header-height) + var(--wama-top-gutter, 0px)) !important;
     margin-left: var(--wama-left-gutter, var(--fm-sidebar-width)) !important;
     margin-right: var(--wama-right-gutter, var(--fm-right-panel-width)) !important;
-    margin-bottom: var(--fm-footer-height) !important;
+    margin-bottom: calc(var(--fm-footer-height) + var(--wama-bottom-gutter, 0px)) !important;
     width: calc(100% - var(--wama-left-gutter, var(--fm-sidebar-width)) - var(--wama-right-gutter, var(--fm-right-panel-width))) !important;
     max-width: calc(100% - var(--wama-left-gutter, var(--fm-sidebar-width)) - var(--wama-right-gutter, var(--fm-right-panel-width))) !important;
 }

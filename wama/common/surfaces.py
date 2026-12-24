@@ -145,6 +145,10 @@ DOCK_EDGE_NAMES = {'top': 'en haut', 'bottom': 'en bas', 'left': 'à gauche', 'r
 #: étroit que la feuille leur donne ; l'écran borne le reste, `wama-panel-toggle.js`).
 SIDE_PANELS = {'left_panel': 'volet gauche', 'right_panel': 'volet droit'}
 SIDE_PANEL_WIDTHS = (200, 1600)
+#: Leur bord tant que le compte ne les a pas déplacés (2026-12-24) : un volet s'épingle à tout bord de la
+#: page, comme un panneau ; en haut ou en bas, il est une BANDE, dont se règle la hauteur, en px.
+SIDE_PANEL_EDGES = {'left_panel': 'left', 'right_panel': 'right'}
+SIDE_PANEL_HEIGHTS = (120, 1200)
 #: Clé de la version « Entrée » d'un média lu (`Surface.sources_of`) — hors de l'espace des clés
 #: de process (un identifiant), pour qu'aucun process ne la prenne.
 INPUT_SOURCE = '_input'
@@ -260,7 +264,8 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "contenu. Le triangle d’un titre replie la brique à ce titre, puis la rouvre à sa hauteur. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre. Sans souris, le bouton « Placer au clavier » "
                "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes. "
-               "Tirez la frontière d’un volet pour régler sa largeur.")
+               "Un volet entier va à un autre bord de la page de la même façon, tiré par son titre ou "
+               "par son épingle ; tirez sa frontière pour régler sa taille.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
                    "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "
@@ -1420,7 +1425,7 @@ def clean_layout(surface: Surface, payload) -> dict:
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
     'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool},
-    'side_panels': {volet: {width}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
+    'side_panels': {volet: {width, height, edge}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
     (`collapsed` le 2026-12-23, `_clean_collapsed` ; `docked` le
     2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
     `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
@@ -1451,6 +1456,7 @@ def clean_layout(surface: Surface, payload) -> dict:
                          row_factor(payload.get('row_height')), renamed, lone_groups)
     tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]},
                        renamed, lone_groups)
+    side_panels = _clean_side_panels(payload.get('side_panels'))
     raw = payload.get('slots')
     slots = None
     if raw is not None:
@@ -1466,6 +1472,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         # Et l'unité de ses RANGÉES (2026-12-21, 46 → 11,5 px) : celle que la disposition dit, des
         # rangées de 46 px sinon (`row_factor`) — dans les deux zones.
         rows = row_factor(payload.get('row_height'))
+        in_panel = panel_columns(side_panels)
         for slot_id, place in raw.items():
             if slot_id not in movable:
                 continue
@@ -1476,10 +1483,10 @@ def clean_layout(surface: Surface, payload) -> dict:
                 raise ValueError(f'place illisible : {slot_id}')
             if zone not in ZONES:
                 raise ValueError(f'zone inconnue : {slot_id}')
-            if zone == 'grid':                     # en douzièmes si la disposition ne dit pas son unité
+            columns = in_panel if zone == 'panel' else GRID_COLUMNS
+            if columns == GRID_COLUMNS:            # en douzièmes si la disposition ne dit pas son unité
                 x, w = x * factor, w * factor
             y, h = y * rows, h * rows
-            columns = PANEL_COLUMNS if zone == 'panel' else GRID_COLUMNS
             if x < 0 or w < 1 or x + w > columns or y < 0 or h < 1 or y + h > MAX_LAYOUT_ROWS:
                 raise ValueError(f'place hors de sa zone : {slot_id}')
             slots[slot_id] = {'x': x, 'y': y, 'w': w, 'h': h, 'zone': zone}
@@ -1519,7 +1526,7 @@ def clean_layout(surface: Surface, payload) -> dict:
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
             'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
-            'side_panels': _clean_side_panels(payload.get('side_panels')),
+            'side_panels': side_panels,
             'collapsed': _clean_collapsed(payload.get('collapsed'), {
                 **{s.id: getattr(s, 'collapsed', None) is True for s in surface.slots},
                 **{f'{ADDED_PREFIX}{key}': False for key in added}})}
@@ -1586,8 +1593,10 @@ def _clean_collapsed(raw, declared: dict) -> dict:
 
 def _clean_side_panels(raw) -> dict:
     """Les VOLETS réglés par le compte (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3 ; Fabien : « les
-    volets étant étroits par défaut, mais ajustables à volonté ») : `{volet: {'width': px}}`, les seuls
-    `SIDE_PANELS`, une largeur entière dans `SIDE_PANEL_WIDTHS`. Absent : la largeur de la page."""
+    volets étant étroits par défaut, mais ajustables à volonté ») : `{volet: {'width', 'height', 'edge'}}`,
+    les seuls `SIDE_PANELS` — la largeur qu'il a à gauche ou à droite, la hauteur qu'il a en haut ou en bas
+    (entières, en px, dans `SIDE_PANEL_WIDTHS` et `SIDE_PANEL_HEIGHTS`), et le bord où il est épinglé
+    (2026-12-24). Absent : ce que la page en dit, son bord à lui compris. Un volet par bord."""
     if not raw:
         return {}
     if not isinstance(raw, dict):
@@ -1596,11 +1605,37 @@ def _clean_side_panels(raw) -> dict:
     for panel, said in raw.items():
         if panel not in SIDE_PANELS:
             continue
-        width = said.get('width') if isinstance(said, dict) else None
-        if type(width) is not int or not SIDE_PANEL_WIDTHS[0] <= width <= SIDE_PANEL_WIDTHS[1]:
+        kept = {}
+        for field, (low, high) in (('width', SIDE_PANEL_WIDTHS), ('height', SIDE_PANEL_HEIGHTS)):
+            if isinstance(said, dict) and field in said:
+                if type(said[field]) is not int or not low <= said[field] <= high:
+                    raise ValueError(f'volet illisible : {panel}')
+                kept[field] = said[field]
+        if isinstance(said, dict) and 'edge' in said:
+            if said['edge'] not in DOCK_EDGES:
+                raise ValueError(f'volet illisible : {panel}')
+            kept['edge'] = said['edge']
+        if not kept:
             raise ValueError(f'volet illisible : {panel}')
-        out[panel] = {'width': width}
-    return out
+        out[panel] = kept
+    if len({side_panel_edge(out, panel) for panel in SIDE_PANELS}) < len(SIDE_PANELS):
+        raise ValueError('deux volets au même bord')
+    # Une forme unique : son bord à lui ne se dit pas.
+    out = {panel: {k: v for k, v in kept.items() if k != 'edge' or v != SIDE_PANEL_EDGES[panel]}
+           for panel, kept in out.items()}
+    return {panel: kept for panel, kept in out.items() if kept}
+
+
+def side_panel_edge(side_panels: dict, panel: str) -> str:
+    """Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien."""
+    return ((side_panels or {}).get(panel) or {}).get('edge') or SIDE_PANEL_EDGES[panel]
+
+
+def panel_columns(side_panels: dict) -> int:
+    """Les colonnes de la zone du volet : une, à gauche ou à droite ; celles de la GRILLE quand le volet
+    droit est une bande en haut ou en bas (2026-12-24) — ses sections s'y rangent côte à côte et s'y
+    retaillent, aux mêmes gestes qu'au centre."""
+    return GRID_COLUMNS if side_panel_edge(side_panels, 'right_panel') in ('top', 'bottom') else PANEL_COLUMNS
 
 
 def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:

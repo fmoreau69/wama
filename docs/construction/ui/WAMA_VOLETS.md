@@ -3612,8 +3612,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       existe depuis le 2026-12-23 (`UIBrick.composition`, « Une composition DÉCLARÉE » plus bas), ces
       deux-là dessinent encore le leur ;
     - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
-      ✅ la LARGEUR des deux volets (2026-12-23) et leur BANDE au lieu du repli (2026-12-24), blocs
-      plus bas ; ⏳ le volet déplaçable à un bord, les sections du volet gauche, le centre ;
+      ✅ 4.3 : la LARGEUR des deux volets (2026-12-23), leur BANDE au lieu du repli et leur BORD
+      (2026-12-24), blocs plus bas ; ⏳ 4.4 les sections du volet gauche, 4.5 le centre ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
@@ -3974,11 +3974,41 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         et la page 3D suivent sans une ligne.
       Gardes : `tests_panel_toggle` (les marges, par contexte) ; au navigateur, `_side_panel_gestures`
       dans chaque `<page>.layout`.
-    - ⏳ **Relevé le 2026-12-23, non corrigé** : une brique du volet qui n'a rien à montrer (l'aperçu, les
+    - ✅ **Un VOLET va à tout bord** (2026-12-24 ; B14 : « déplaçables (en dessous, comme Ableton) ») —
+      fin de 4.3, les deux volets des mêmes gestes, sur toute page qui se range :
+      - **les gestes d'une brique** : le volet se tire par son TITRE jusqu'à la zone d'un bord (la même
+        zone, la même pastille « Épingler en bas de la fenêtre ») ; l'ÉPINGLE de son titre en ouvre le
+        menu, au clavier aussi. Figée, la page ne les offre pas ;
+      - **en haut ou en bas, il devient une bande** : la zone centrale reprend toute la largeur ; les
+        sections du volet droit s'y rangent CÔTE À CÔTE et s'y retaillent, comme au centre ; sa frontière
+        règle sa HAUTEUR (120 px au moins, 40 % de la fenêtre au plus, 240 px laissés au centre) ; replié,
+        il se réduit à une bande de 28 px couchée ;
+      - **un seul volet par bord** (choix fait ici, à confirmer par l'usage) : posé sur le bord de
+        l'autre, ils ÉCHANGENT leurs places, et la pastille l'annonce ;
+      - **les sections que la page masque** (l'aperçu, les infos, tant qu'aucune card n'est choisie) ne
+        prennent pas de part de la bande ; celle qui se montre prend la sienne à son rang, et la rend en
+        se retirant (`WamaLayout.joinRow`, `leaveRow`) — au colonne près : les parts arrondies dérivaient
+        d'un cran à chaque card regardée, la rangée se souvient désormais de ce qu'elle était
+        (`rowMemory`, trouvé par la série des 32 pages) ; de retour en colonne, l'ordre d'avant ;
+      - **gardé avec la disposition** : `side_panels: {left_panel|right_panel: {width, height, edge}}`
+        (`surfaces.SIDE_PANEL_EDGES`, un par bord, refus 400 sinon) ; posé avant le premier rendu
+        (`WamaPanelsContext.edges`), donc sans saut ; dit dans « Mes agencements » ;
+      - **`pin` au contrat**, avec un volet pour objet : l'assistant l'a donc aussi
+        (`arrange_page_brick`, `get_page_bricks` → `side_panels[].edge`) ;
+      - **ce qui se cale sur un volet lit une gouttière par BORD** (`--wama-left-gutter`,
+        `--wama-right-gutter`, `--wama-top-gutter`, `--wama-bottom-gutter`) : le centre, les briques
+        épinglées, la palette et la page 3D suivent ;
+      - la card d'entrée dit où est le volet (« Réglages : volet du bas », `data-wama-panel-where`) ;
+      - **sous 992 px**, chaque volet est à son propre bord : l'écran n'a pas la place d'une bande.
+      Gardes : `SurfaceLayoutTest`, `LayoutInterfaceTest` (bornes, échange, rang des sections masquées,
+      accord des deux moteurs), `tests_panel_toggle` (les gouttières), `tests_volet` (l'assistant, sur
+      chaque page) ; au navigateur, `_side_edge_gestures` (11 gestes) dans chaque `<page>.layout`.
+    - ✅ **Corrigé le 2026-12-24, relevé la veille** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :
       `actions` avant `versions`). La page montrée est juste (`rankOf` lit la disposition gardée), mais
-      un geste fait à ce moment garderait ce rang-là.
+      un geste fait à ce moment garderait ce rang-là. Une masquée garde désormais son RANG, à une place
+      que rien n'occupe (`WamaLayout.holdHidden`), dans ce que la page dit comme dans ce qu'elle garde.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

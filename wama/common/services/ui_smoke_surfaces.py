@@ -1143,8 +1143,15 @@ _SAFE_AREA_JS = """() => {
     const header = box('nav.wama-header'), footer = box('body > footer');
     const left = box('#filemanager-sidebar'), right = box('#wama-right-panel');
     const safe = {top: header ? header.bottom : 0, bottom: footer ? footer.top : innerHeight,
-                  left: left ? Math.max(0, left.right) : 0,
-                  right: right ? Math.min(innerWidth, right.left) : innerWidth};
+                  left: 0, right: innerWidth};
+    // Chaque volet affiché retire la place qu'il prend au bord où il EST (2026-12-24 : tout bord).
+    [left, right].filter(Boolean).forEach(r => {
+        if (r.width > r.height * 1.5 && r.width > innerWidth / 2) {
+            if (r.top < innerHeight / 2) safe.top = Math.max(safe.top, r.bottom);
+            else safe.bottom = Math.min(safe.bottom, r.top);
+        } else if (r.left < innerWidth / 2) safe.left = Math.max(safe.left, r.right);
+        else safe.right = Math.min(safe.right, r.left);
+    });
     const faults = [];
     // Ce qui se VOIT d'un panneau épinglé est sa région (une bande trop haute y défile) : c'est
     // elle qui doit tenir dans la zone sûre.
@@ -4334,6 +4341,18 @@ _AT_REST_JS = """async () => {
     return same >= 3; }"""
 
 
+#: Les sections du volet POSÉES : le décompte de la file (« Infos ») n'arrive qu'avec elle, une à deux
+#: secondes après la page — un relevé pris avant se comparerait à une page qui a une section de plus.
+_SECTIONS_SETTLED_JS = """async () => {
+    const shot = () => [...document.querySelectorAll('.right-panel-section')].map(s => s.id + s.style.display + s.hidden).join();
+    let last = shot(), same = 0;
+    for (let i = 0; i < 48 && same < 10; i++) {
+        await new Promise(done => setTimeout(done, 250));
+        const now = shot(); same = now === last ? same + 1 : 0; last = now;
+    }
+    return same >= 10; }"""
+
+
 def _page_drag(page, source, target, where):
     """Glisse le panneau `source`, par son titre, là où `_AIM_JS` dit `where` sur `target` ; rend ce que la
     page montrait avant le lâcher (`_DROP_SHOWN_JS`)."""
@@ -4476,13 +4495,179 @@ def _side_panel_gestures(page, verdict):
             and not back['kept'], f"« Par défaut » rend aux volets la largeur de la page ({back['panels']})")
 
 
+#: Les volets, l'en-tête, le pied et la zone centrale à l'écran, et ce qui s'y recouvre ; le bord où la
+#: page dit chaque volet.
+_SIDE_EDGES_JS = """() => {
+    const box = sel => { const el = document.querySelector(sel), r = el && el.getBoundingClientRect();
+                         return r && r.width && r.height ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null; };
+    const at = {left: box('#filemanager-sidebar'), right: box('#wama-right-panel'), header: box('nav.wama-header'),
+                footer: box('body > footer'), centre: box('.wama-dock-frame')};
+    const names = Object.keys(at).filter(k => at[k]);
+    const over = names.flatMap((a, i) => names.slice(i + 1).filter(b => { const p = at[a], q = at[b];
+        return p[0] < q[2] - 1 && q[0] < p[2] - 1 && p[1] < q[3] - 1 && q[1] < p[3] - 1; }).map(b => a + '/' + b));
+    return {at, over, edges: {left: WamaPanels.edgeOf('left'), right: WamaPanels.edgeOf('right')},
+            where: [...document.querySelectorAll('[data-wama-panel-where="right"]')].map(el => el.textContent), view: [innerWidth, innerHeight]}; }"""
+
+
+#: Montre, puis retire, la première section que la page masque dans le volet en bande ; relève la rangée :
+#: null si toutes se montrent.
+_BAND_ROW_JS = """async () => {
+    const lay = window.WamaLayout.page(), rest = () => new Promise(done => setTimeout(done, 500));
+    const row = () => { const at = lay.places(); return Object.keys(at).filter(k => at[k].zone === 'panel')
+        .sort((a, b) => at[a].x - at[b].x).map(k => [k, at[k].x, at[k].y, at[k].w]); };
+    const full = r => r[0][1] === 0 && r.every((p, i) => p[2] === 0 && p[1] + p[3] === (r[i + 1] ? r[i + 1][1] : 48));
+    const was = row(), shown = was.map(p => p[0]);
+    const all = [...document.querySelectorAll('.wama-brick-parking .wama-brick-section')].map(s => s.dataset.slot);
+    const id = all.find(k => !shown.includes(k) && document.querySelector(`.wama-brick-parking [data-slot="${k}"]`).hidden);
+    if (!id) return null;
+    lay.setShown(id, true); await rest();
+    const on = row();
+    lay.setShown(id, false); await rest();
+    const off = row(), names = on.map(p => p[0]);
+    return {id, was, on, back: off, one: on.length === was.length + 1, full: [full(was), full(on), full(off)],
+            at_rank: names.filter(k => k !== id).join() === shown.join() && (id !== 'preview' || names[0] !== id)}; }"""
+
+
+def _move_side(page, side, edge):
+    """Glisse le volet `side`, par son titre, au bord `edge` de la page ; rend ce qu'elle montrait avant le
+    lâcher (`_DROP_SHOWN_JS`)."""
+    head = page.locator(f"#{'filemanager-sidebar' if side == 'left' else 'wama-right-panel'} [data-wama-panel-head]").bounding_box()
+    f = page.evaluate(_FRAME_BOX_JS)
+    to = {'left': (f['x'] + 12, f['y'] + f['h'] / 2), 'right': (f['x'] + f['w'] - 12, f['y'] + f['h'] / 2),
+          'top': (f['x'] + f['w'] / 2, f['y'] + 12), 'bottom': (f['x'] + f['w'] / 2, f['y'] + f['h'] - 12)}[edge]
+    page.mouse.move(head['x'] + 60, head['y'] + head['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(*to, steps=10)
+    page.wait_for_timeout(120)
+    shown = page.evaluate(_DROP_SHOWN_JS)
+    page.mouse.up()
+    _panels_at_rest(page)
+    page.evaluate(_AT_REST_JS)
+    return shown
+
+
+def _side_edge_gestures(page, verdict):
+    """Un VOLET s'épingle à tout bord (2026-12-24, `WAMA_VOLETS §3-ter`, marche 4.3) : tiré par son titre en
+    bas, il devient une bande ; ses sections se rangent côte à côte et se retaillent comme au centre, qui
+    reprend la largeur laissée ; sa hauteur se règle, un clic le replie à une bande qui le nomme ;
+    l'autre volet tiré au même bord échange avec lui ; le menu de l'épingle le mène à chaque bord, où
+    rien ne se recouvre ; rechargée, la page s'ouvre ainsi ; « Par défaut » la rend."""
+    look = lambda: page.evaluate(_SIDE_EDGES_JS)                                            # noqa: E731
+    lay = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
+    kept = lambda: page.evaluate(_SIDE_PANELS_JS)['kept']                                   # noqa: E731
+    first, was = look(), lay()
+    if not (first['at']['right'] and first['at']['left']):
+        verdict(True, 'page sans volet droit : rien à déplacer')
+        return
+    shown = _move_side(page, 'right', 'bottom')
+    now, bricks = look(), lay()
+    at, view = now['at'], now['view']
+    # Celles que la page montre : une rangée ; celles qu'elle masque attendent dessous, à leur rang.
+    apart = page.evaluate("() => { const p = window.WamaLayout.page().places();"
+                          " return Object.values(p).filter(a => a.zone === 'panel').every(a => a.y === 0); }")
+    verdict(shown['zone'] == 'bottom' and 'en bas' in shown['chip'] and now['edges']['right'] == 'bottom'
+            and at['right'][3] == at['footer'][1] and at['right'][1] >= at['centre'][3] - 1
+            and at['centre'][2] == at['right'][2] == view[0] and not now['over']
+            and set(now['where']) <= {'volet du bas'},                  # la card d'entrée le dit
+            f"le volet droit tiré en bas (« {shown['chip']} ») : une bande sur le pied, le centre reprend sa largeur"
+            f" ({at}, recouvrements {now['over']}, dit {now['where']})")
+    verdict(bricks['bricks'] == was['bricks'] and bricks['panel'] == was['panel'] and not bricks['over']
+            and apart and kept() == {'right_panel': {'edge': 'bottom'}},
+            f"ses sections côte à côte, dans leur ordre, aucune perdue ({was['said']['panel']} → {bricks['said']['panel']}"
+            f"{', recouvrements ' + str(bricks['over']) if bricks['over'] else ''}, gardé {kept()})")
+    if len(bricks['panel']) > 1:
+        a, b = bricks['panel'][:2]
+        spans = """ids => ids.map(id => { const p = window.WamaLayout.page().places()[id]; return [p.x, p.x + p.w]; })"""
+        before = page.evaluate(spans, [a, b])
+        box = page.evaluate("id => { const r = window.WamaLayout.page().elementOf(id).getBoundingClientRect();"
+                            " return [r.right, r.top + Math.min(r.height / 2, 60)]; }", a)
+        page.mouse.move(box[0] - 4, box[1])
+        page.mouse.down()
+        page.mouse.move(box[0] - 120, box[1], steps=8)
+        page.mouse.up()
+        page.evaluate(_AT_REST_JS)
+        after = page.evaluate(spans, [a, b])
+        joined = before[0][1] == before[1][0]
+        verdict(after[0][1] < before[0][1] and (not joined or after[0][1] == after[1][0]) and not lay()['over'],
+                f"« {a} » se retaille en largeur dans la bande, « {b} » suit, comme au centre ({before} → {after})")
+    # Une section que la page masque (l'aperçu, les infos) prend sa part de la rangée en se montrant, à son
+    # rang, et la rend en repartant : la bande est pleine dans les deux cas.
+    rowed = page.evaluate(_BAND_ROW_JS)
+    verdict(rowed is None or (rowed['one'] and rowed['full'] == [True, True, True] and rowed['at_rank']
+                              and rowed['back'] == rowed['was']),
+            f"une section qui se montre prend sa part de la bande, à son rang, puis la rend ({rowed})")
+    pill = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
+    page.mouse.move(pill['x'], pill['y'])
+    page.mouse.down()
+    page.mouse.move(pill['x'], pill['y'] - 60, steps=6)
+    page.mouse.up()
+    _panels_at_rest(page)
+    tall = look()['at']['right']
+    height = at['right'][3] - at['right'][1]
+    verdict(tall[3] - tall[1] == height + 60 and kept().get('right_panel') == {'edge': 'bottom', 'height': height + 60},
+            f"sa frontière tirée règle sa hauteur ({height} → {tall[3] - tall[1]} px, gardé {kept()})")
+    pill = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
+    page.mouse.click(pill['x'], pill['y'])
+    _panels_at_rest(page)
+    shut, box = look(), page.locator('.wama-panel-edge[data-side="right"]').bounding_box()
+    page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    _panels_at_rest(page)
+    again = look()['at']['right']
+    verdict(round(box['height']) == 28 and shut['at']['centre'][3] == view[1] - (view[1] - at['footer'][1]) - 28
+            and again == tall, f"replié d'un clic à sa bande, couchée, puis rouvert ({box['height']} px → {again})")
+    shown = _move_side(page, 'left', 'bottom')
+    now = look()
+    verdict('échangent' in shown['chip'] and now['edges'] == {'left': 'bottom', 'right': 'left'} and not now['over'],
+            f"l'autre volet tiré au même bord : ils échangent (« {shown['chip']} » → {now['edges']}, {now['over']})")
+    seen = {}
+    for side, target in (('left', 'top'), ('right', 'top'), ('left', 'right'), ('right', 'right'), ('right', 'bottom')):
+        page.locator(f"#{'filemanager-sidebar' if side == 'left' else 'wama-right-panel'} .wama-panel-pin").click()
+        page.locator('.wama-card-menu button.wama-cm-item').filter(
+            has_text={'left': 'gauche', 'right': 'droite', 'top': 'haut', 'bottom': 'bas'}[target]).first.click()
+        _panels_at_rest(page)
+        page.evaluate(_AT_REST_JS)
+        now, held = look(), lay()
+        # De retour à son bord, le volet droit retrouve l'ordre de sa colonne, sections masquées comprises.
+        whole = held['said']['panel'] == was['said']['panel'] if target == 'right' and side == 'right' else held['bricks'] == was['bricks']
+        seen[f'{side}→{target}'] = [now['edges'][side] == target, now['over'], held['over'], whole]
+    verdict(all(s == [True, [], [], True] for s in seen.values()),
+            f"par le menu de son épingle, chaque bord : rien ne se recouvre, aucune brique perdue ({seen})")
+    _saved(page)
+    was_edges, was_said = look(), lay()['said']['panel']
+    palette = page.evaluate("() => document.body.classList.contains('wama-palette-docked')")
+    page.reload(wait_until='domcontentloaded', timeout=45000)
+    early = page.evaluate("() => ['left', 'right'].map(s => document.body.getAttribute('data-' + s + '-edge'))")
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+    # La palette, ouverte avant, revient un peu après la page : sa place compte dans celle des volets.
+    page.wait_for_function("on => document.body.classList.contains('wama-palette-docked') === on", arg=palette, timeout=15000)
+    page.evaluate(_SECTIONS_SETTLED_JS)
+    _avatar_here(page)
+    page.evaluate(_AT_REST_JS)
+    now, said = look(), lay()['said']['panel']
+    # La bande, dans son ordre. Une section que la page ne montre que d'un côté (« Infos », le décompte de la
+    # file, selon ce que le compte y a) n'en dit rien.
+    rows = [text.partition('columns(')[2].partition(')')[0].split(',') for text in (was_said, said)]
+    both = [[k for k in row if k in rows[0] and k in rows[1]] for row in rows]
+    verdict(early == [was_edges['edges']['left'], was_edges['edges']['right']] and now['at']['right'] == was_edges['at']['right']
+            and now['at']['left'] == was_edges['at']['left'] and both[0] == both[1] and any(both[0]) and not now['over'],
+            f"rechargée, la page s'ouvre avec ses volets à leur bord ({early}, {now['at']['left']}, {now['at']['right']},"
+            f" {was_said} → {said})")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    _panels_at_rest(page)
+    now, back = look(), lay()
+    verdict(now['at'] == first['at'] and back['said'] == was['said'] and not kept(),
+            f"« Par défaut » rend les volets à leur bord ({now['at']}, {back['said']})")
+
+
 def _page_layout_gestures(page, verdict):
     """LES MÊMES GESTES PARTOUT (décision de Fabien du 2026-12-23) : au centre comme dans le volet, le
     premier panneau d'une zone lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
     (si la moitié de sa LARGEUR porte encore une brique : la seule règle, aucune zone nommée), sur son
     titre ; puis d'une zone à l'autre, dans les deux sens ; au clavier dans le volet ; puis replié et
     rouvert. Chaque geste est annoncé avant le lâcher, ne perd aucune brique, n'en recouvre aucune, et
-    « Par défaut » rend la page. Et la largeur des volets (`_side_panel_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
+    « Par défaut » rend la page. Et les volets : leur largeur (`_side_panel_gestures`), leur bord
+    (`_side_edge_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
     jamais tu."""
     look = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
     first, unplayed = look(), []
@@ -4557,6 +4742,7 @@ def _page_layout_gestures(page, verdict):
                 and abs(back['panel'] - was['panel']) <= 13,
                 f"« {a} » repliée à son titre, puis rouverte à sa hauteur ({was} → {shut} → {back})")
     _side_panel_gestures(page, verdict)
+    _side_edge_gestures(page, verdict)
     faults = page.evaluate(_SAFE_AREA_JS)
     verdict(not faults, f"rien d'épinglé hors de la zone sûre ({faults})")
     return unplayed
@@ -4598,6 +4784,7 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
                 raise SkipScenario(f"{app} : page sans disposition — pas encore portée en briques")
             page.click('#wamaLayoutToggle')
             page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+            page.evaluate(_SECTIONS_SETTLED_JS)
             page.evaluate(_AT_REST_JS)
             try:
                 unplayed = _page_layout_gestures(page, verdict)

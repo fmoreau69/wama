@@ -137,9 +137,17 @@
                    .getPropertyValue('--bs-breakpoint-lg')) || 992) - 0.02) + 'px)',
           narrow: function () { return !!(window.matchMedia && window.matchMedia(panels.query).matches); },
           key: function (side, narrow) { return 'wama_panel_' + side + (narrow ? '_narrow' : ''); },
+          // Le BORD de chaque volet (2026-12-24) : celui que la disposition de la page garde
+          // (`_side_panels.html`), le sien sinon — toujours le sien en étroit. La feuille en déduit
+          // toutes les marges (`data-left-edge`, `data-right-edge`, wama-panel-toggle.css).
+          edges: window.WamaPanelEdges || {},
+          edgeOf: function (side) { return (!panels.narrow() && panels.edges[side]) || side; },
           apply: function () {
             var narrow = panels.narrow(), c = document.body.classList;
             c.toggle('wama-narrow', narrow);
+            ['left', 'right'].forEach(function (side) {
+              document.body.setAttribute('data-' + side + '-edge', panels.edgeOf(side));
+            });
             ['left', 'right'].forEach(function (side) {
               var v = null;
               try { v = localStorage.getItem(panels.key(side, narrow)); } catch (e) { /* stockage indisponible */ }
@@ -253,7 +261,7 @@
     {% if volet.actif %}
     <aside id="wama-right-panel">
         <!-- Header -->
-        <div class="right-panel-header">
+        <div class="right-panel-header" data-wama-panel-head>
             <h5><i class="fas fa-sliders-h me-2"></i>Panneau</h5>
         </div>
 

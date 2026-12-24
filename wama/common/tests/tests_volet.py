@@ -785,6 +785,25 @@ class PanelBricksTest(TestCase):
                 refused = arrange_page_brick(self.account, page, 'unnest', a)
                 self.assertIn('composition', refused.get('error', ''), refused)
                 self.assertTrue(is_arranged(home['layout']()))
+                # A SIDE PANEL goes to another edge of the page and back (2026-12-24, step 4.3) : on
+                # every page too, its bricks kept, the panel that was there taking the edge left.
+                bricks = lambda: sorted(re.findall(r'[^(),]+(?=[,)])', ' '.join(             # noqa: E731
+                    get_page_bricks(self.account, page)['arrangement'].values())))
+                held = bricks()
+                edges = lambda: {side['id']: side['edge'] for side in                 # noqa: E731
+                                 get_page_bricks(self.account, page)['side_panels']}
+                play('pin', 'right_panel', side='bottom')
+                self.assertEqual({'left_panel': 'left', 'right_panel': 'bottom'}, edges())
+                self.assertEqual(held, bricks())
+                play('pin', 'left_panel', side='bottom')
+                self.assertEqual({'left_panel': 'bottom', 'right_panel': 'left'}, edges())
+                play('pin', 'left_panel')
+                self.assertEqual({'left_panel': 'left', 'right_panel': 'bottom'}, edges())
+                play('pin', 'right_panel')
+                self.assertEqual({}, home['layout']()['side_panels'])
+                self.assertEqual(held, bricks())
+                self.assertIn('bord', arrange_page_brick(self.account, page, 'pin', 'right_panel', side='right')
+                              .get('error', ''))
                 reset_page_layout(self.account, page)
                 self.assertFalse(is_arranged(home['layout']()))
         self.assertGreater(played, len(APP_CATALOG))
@@ -817,6 +836,24 @@ class PanelBricksTest(TestCase):
         self.assertEqual(480, sides()['right_panel'], 'another gesture keeps it')
         self.assertNotIn('error', play('transcriber', 'resize', 'right_panel'))
         self.assertIsNone(sides()['right_panel'], 'the width of the page again')
+        # Lying at the bottom : its sections side by side in their order ; a height, then ; upright again,
+        # one under the other.
+        column = get_page_bricks(self.account, 'transcriber')['arrangement']['panel']
+        self.assertTrue(column.startswith('rows('), column)
+        down = play('transcriber', 'pin', 'right_panel', side='bottom')['arrangement']['panel']
+        self.assertEqual(column.replace('rows(', 'columns(', 1), down)
+        self.assertNotIn('error', play('transcriber', 'resize', 'right_panel', width=260))
+        self.assertEqual({'right_panel': {'height': 260, 'edge': 'bottom'}},
+                         layout_of(self.account, 'transcriber')['side_panels'])
+        lead = down[len('columns('):].split(',')[0]
+        # A share of the page, like in the centre : the section it touches gives what it takes.
+        follower = down[len('columns('):].split(',')[1]
+        both = kept()[lead]['w'] + kept()[follower]['w']
+        play('transcriber', 'resize', lead, width=0.2)
+        self.assertEqual((10, both - 10), (kept()[lead]['w'], kept()[follower]['w']))
+        self.assertEqual(column, play('transcriber', 'pin', 'right_panel')['arrangement']['panel'])
+        self.assertEqual({'right_panel': {'height': 260}}, layout_of(self.account, 'transcriber')['side_panels'])
+        play('transcriber', 'resize', 'right_panel')
         # Side by side at mid-width, then a panel of the right column between the two.
         play('transcriber', 'move', 'item_preview', zone='centre')
         self.assertEqual('grid', kept()['preview']['zone'])

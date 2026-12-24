@@ -109,21 +109,34 @@
             if (box.hidden || windowed) return;
             if (global.innerWidth < narrow()) hide(); else if (kept().floating) settle();
         });
+        global.addEventListener('wama:panel-edges', function () { if (!box.hidden && !windowed && !kept().floating) docked(true); });
         gestures();
         carry();
     }
 
     /** RANGÉE (le départ) : à la place du volet gauche, la page s'écartant d'autant (`body`
-     *  `wama-palette-docked`, qui fixe la marge commune `--wama-left-gutter`) ; FLOTTANTE : où on
+     *  `wama-palette-docked`, qui fixe la marge commune de son côté) ; FLOTTANTE : où on
      *  l'a posée. */
     function arrange() {
         if (windowed) return;
         var floating = !!kept().floating;
         box.classList.toggle('is-docked', !floating);
-        document.body.classList.toggle('wama-palette-docked', !floating && !box.hidden);
+        docked(!floating && !box.hidden);
         if (floating) settle();
         else { box.style.left = ''; box.style.top = ''; }
         global.dispatchEvent(new Event('resize'));     // la page a changé de largeur
+    }
+    /** Rangée ou non. Son côté est celui du volet gauche, qu'elle recouvre ; s'il est en haut ou en bas, le
+     *  côté qu'aucun volet ne tient (2026-12-24). */
+    function docked(on) {
+        var body = document.body, context = global.WamaPanelsContext;
+        var left = context ? context.edgeOf('left') : 'left', right = context ? context.edgeOf('right') : 'right';
+        var beside = left === 'left' || left === 'right', edge = beside ? left : right === 'left' ? 'right' : 'left';
+        body.classList.toggle('wama-palette-docked', on);
+        body.classList.toggle('wama-palette-over', on && beside);
+        if (on) body.dataset.paletteEdge = edge;
+        else delete body.dataset.paletteEdge;
+        if (global.WamaPanels) global.WamaPanels.refresh();
     }
     /** Sa place, flottante : celle que ce navigateur a gardée ; toujours entière dans la fenêtre. */
     function settle(x, y) {
@@ -352,7 +365,7 @@
         box.classList.add('is-windowed');
         box.style.left = ''; box.style.top = '';
         opened.carry(box, reattach);
-        document.body.classList.remove('wama-palette-docked');
+        docked(false);
         global.dispatchEvent(new Event('resize'));
         render();
     }
@@ -392,7 +405,7 @@
         box.hidden = true;
         if (windowed) { reattach(); return; }      // revenue cachée : la page ne bouge qu'une fois
         if (document.body.classList.contains('wama-palette-docked')) {
-            document.body.classList.remove('wama-palette-docked');
+            docked(false);
             global.dispatchEvent(new Event('resize'));
         }
     }

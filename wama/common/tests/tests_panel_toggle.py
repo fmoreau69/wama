@@ -112,7 +112,8 @@ var classList = {
 function el() { return { dataset: {}, style: { setProperty: function () {} }, setAttribute: function () {},
                          addEventListener: function () {}, querySelector: function () { return {}; } }; }
 var document = { readyState: 'complete', documentElement: {}, addEventListener: function () {},
-                 body: { classList: classList, appendChild: function () {} },
+                 body: { classList: classList, attrs: {}, appendChild: function () {},
+                         setAttribute: function (k, v) { this.attrs[k] = v; } },
                  querySelectorAll: function (sel) { return sel === '[data-wama-panels-switch]' ? [switchBtn] : []; },
                  getElementById: function (id) { return (id === 'filemanager-sidebar' || id === 'wama-right-panel') ? {} : null; },
                  createElement: el };
@@ -184,6 +185,20 @@ class TwoWidthContextsTest(TestCase):
         s = state()
         self.assertEqual((s['left'], s['right']), (False, True), 'the wide choice is found again')
         self.assertEqual(s['store']['wama_panel_left'], 'collapsed')
+
+    def test_a_panel_stands_at_the_edge_its_layout_keeps_and_at_its_own_on_a_narrow_screen(self):
+        """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.3) : the edge the server says is on <body> before
+        the first paint ; a narrow screen, one panel at a time, keeps each at its own."""
+        import json
+        ctx, _ = self._context(narrow=False, before="window.WamaPanelEdges = {right: 'bottom'};")
+        edges = lambda: json.loads(ctx.eval(                                         # noqa: E731
+            "JSON.stringify([document.body.attrs['data-left-edge'], document.body.attrs['data-right-edge'],"
+            " WamaPanels.edgeOf('right')])"))
+        self.assertEqual(['left', 'bottom', 'bottom'], edges())
+        ctx.eval('setWidth(true)')
+        self.assertEqual(['left', 'right', 'right'], edges())
+        ctx.eval('setWidth(false)')
+        self.assertEqual(['left', 'bottom', 'bottom'], edges())
 
 
     # ── Le bouton de l'en-tête (2026-10-27, Fabien : il remplace « Simplifié ») ──────────────
@@ -278,10 +293,16 @@ class OneSourceForPanelRoomTest(SimpleTestCase):
         too narrow ; a phone has no room for two of them, a page without a panel has none."""
         css = _read(COMMON / 'css' / 'wama-panel-toggle.css')
         for side in ('left', 'right'):
-            self.assertIn(f'body.wama-{side}-collapsed {{ --wama-{side}-gutter: var(--wama-panel-band); }}', css)
-        self.assertIn('body.wama-narrow.wama-left-collapsed { --wama-left-gutter: 0px; }', css)
+            self.assertIn(f'body.wama-{side}-collapsed {{ --wama-{side}-room: var(--wama-panel-band); }}', css)
+        self.assertIn('body.wama-narrow.wama-left-collapsed { --wama-left-room: 0px; }', css)
         self.assertRegex(css, r'body\.wama-narrow\.wama-right-collapsed,\s*body\.wama-sans-volet,\s*'
-                              r'body\.wama-sans-volet\.wama-right-collapsed \{ --wama-right-gutter: 0px; \}')
+                              r'body\.wama-sans-volet\.wama-right-collapsed \{ --wama-right-room: 0px; \}')
+        # The room of a panel goes to the edge where it is, whichever (2026-12-24).
+        for side, own in (('left', 'left'), ('right', 'right')):
+            for edge in ('left', 'right', 'top', 'bottom'):
+                if edge != own:
+                    self.assertRegex(css, rf'body\[data-{side}-edge="{edge}"\]\s+'
+                                          rf'\{{ --wama-{edge}-gutter: var\(--wama-{side}-room\); \}}')
 
     def test_the_central_area_and_the_header_read_the_gutters(self):
         css = _read(BASE / 'wama' / 'filemanager' / 'static' / 'filemanager' / 'css' / 'filemanager.css')
@@ -323,6 +344,8 @@ class PanelEdgeBehaviourTest(SimpleTestCase):
         # « Réglages : volet de droite » pointerait vers un volet replié : la phrase le rouvre.
         hint = _read(BASE / 'wama' / 'common' / 'templates' / 'common' / '_settings_hint.html')
         self.assertIn('data-wama-panel-open="right"', hint)
+        # …and it names the edge the panel is at (2026-12-24) : it may be moved to another one.
+        self.assertIn('data-wama-panel-where="right"', hint)
         css = _read(COMMON / 'css' / 'wama-inspector.css')
         self.assertIn('body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }', css)
         js = _read(COMMON / 'js' / 'wama-panel-toggle.js')

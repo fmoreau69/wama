@@ -2248,7 +2248,7 @@ class InputCardSaysWhereSettingsLiveTest(TestCase):
     every app. In simplified mode the panel is hidden, so the sentence points to the item's ⚙.
     """
 
-    PHRASE = 'Réglages : volet de droite'
+    PHRASE = 'Réglages : <span data-wama-panel-where="right">volet de droite</span>'
 
     def test_both_common_cards_say_it(self):
         from django.template.loader import render_to_string
@@ -2268,7 +2268,7 @@ class InputCardSaysWhereSettingsLiveTest(TestCase):
         offenders = [str(p.relative_to(base)) for root in ('wama', 'wama_lab', 'wama_data')
                      for p in (base / root).rglob('templates/**/*.html')
                      if p.name != '_settings_hint.html'
-                     and self.PHRASE in p.read_text(encoding='utf-8', errors='replace')]
+                     and 'Réglages : volet de droite' in re.sub('<[^>]+>', '', p.read_text(encoding='utf-8', errors='replace'))]
         self.assertEqual([], offenders, 'the sentence belongs to common/_settings_hint.html only')
 
 

@@ -37,7 +37,7 @@ class MediaLibraryPageContractTest(TestCase):
         self.assertIn('id="mlNewItem"', page)
         self.assertIn('id="mlDropZone"', page)
         self.assertNotIn('id="uploadZoneWrap"', page)
-        self.assertNotIn('Réglages : volet de droite', page)
+        self.assertNotIn('data-wama-panel-where', page)
 
     def test_the_asset_card_uses_the_common_action_row_and_menu(self):
         js = (Path(settings.BASE_DIR) / 'wama' / 'media_library' / 'static' / 'media_library'

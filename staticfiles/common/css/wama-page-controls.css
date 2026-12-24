@@ -48,7 +48,7 @@
    survole) et s'efface après quelques secondes ; l'aide de la page les garde. */
 .wama-layout-hint {
     position: fixed;
-    top: calc(var(--fm-header-height, 50px) + 6px);
+    top: calc(var(--fm-header-height, 50px) + var(--wama-top-gutter, 0px) + 6px);
     left: 50%;
     transform: translateX(-50%);
     z-index: 1031;
@@ -112,17 +112,20 @@
    RANGÉE à la place du volet gauche (la page s'en écarte : la marge commune vaut la largeur du volet,
    même replié) ; saisie par son titre, elle flotte. Pendant un glisser elle s'efface : on voit, et on
    vise, ce qu'elle couvre. */
-body.wama-palette-docked,
-body.wama-left-collapsed.wama-palette-docked { --wama-left-gutter: var(--fm-sidebar-width, 280px); }
+body.wama-palette-docked[data-palette-edge="left"] { --wama-left-gutter: var(--fm-sidebar-width, 280px); }
+body.wama-palette-docked[data-palette-edge="right"] { --wama-right-gutter: var(--fm-sidebar-width, 280px); }
 /* La frontière du volet replié suit : au bord de la fenêtre, la palette la recouvrait et le volet ne se
-   rouvrait plus (2026-12-23). */
-body.wama-left-collapsed.wama-palette-docked .wama-panel-edge[data-side="left"] { left: calc(var(--wama-left-gutter) - 1px); }
+   rouvrait plus (2026-12-23). Le volet gauche déplacé (2026-12-24), la palette le suit de l'autre côté ;
+   s'il est en haut ou en bas, elle prend le côté libre (`arrange`). */
+body.wama-palette-over .wama-panel-edge[data-side="left"][data-shut="true"][data-edge="left"] { left: calc(var(--wama-left-gutter) - 1px); }
+body.wama-palette-over .wama-panel-edge[data-side="left"][data-shut="true"][data-edge="right"] { right: calc(var(--wama-right-gutter) - 1px); }
 .wama-palette.is-docked {
     left: 0; top: var(--fm-header-height, 50px); bottom: var(--fm-footer-height, 40px);
     width: var(--fm-sidebar-width, 280px); max-height: none;
     border-radius: 0; border-width: 0 1px 0 0;
     box-shadow: none;
 }
+body[data-palette-edge="right"] .wama-palette.is-docked { left: auto; right: 0; border-width: 0 0 0 1px; }
 .wama-palette.is-docked .wama-palette-head { cursor: grab; }
 .wama-palette.is-docked [data-palette="dock"] { display: none; }
 .wama-palette {

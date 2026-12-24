@@ -1296,15 +1296,18 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  `side`: back in the page), 'resize', 'collapse' (fold to its title), 'expand'
                  (unfold).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
-                 the composition, or the tab, they form, as one block. For 'resize' also a side
-                 panel of the page: 'left_panel' or 'right_panel'.
+                 the composition, or the tab, they form, as one block. For 'resize' and 'pin' also
+                 a side panel of the page: 'left_panel' or 'right_panel' (pinned at the top or the
+                 bottom, its sections stand side by side; the other panel gives way if it was there;
+                 empty `side`: its own edge again).
         target:  the panel id the gesture aims at; several, separated by commas: the composition
                  they form.
         side:    'top', 'bottom', 'left' or 'right'.
         index:   a position (0 first), or -1 / 1 for 'shift'.
         zone:    'centre' or 'panel' (the right column), for 'move' without a target.
         width:   for 'resize': the share of the page width (of its composition for a nested
-                 brick), 0 to 1; for a side panel, its width in pixels (200 to 1600).
+                 brick), 0 to 1; for a side panel, its width in pixels (200 to 1600), its height
+                 when it is at the top or the bottom (120 to 1200).
         rows:    for 'resize': the height in rows of 11.5 px. Neither width nor rows: the brick
                  follows its content again, a side panel takes back the width of the page.
 

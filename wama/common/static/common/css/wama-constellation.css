@@ -84,7 +84,7 @@
   /* Calée sur les volets par leurs MARGES dérivées (`wama-panel-toggle.css`) : l'Explorateur
      ouvert garde sa place, replié il rend la sienne — même rythme que le reste de la page. */
   position: fixed; left: var(--wama-left-gutter, 0px); right: var(--wama-right-gutter, 0px);
-  top: 56px; bottom: 0; z-index: 5;
+  top: calc(56px + var(--wama-top-gutter, 0px)); bottom: var(--wama-bottom-gutter, 0px); z-index: 5;
   transition: left var(--wama-panel-anim, .22s), right var(--wama-panel-anim, .22s);
   overflow: hidden;
   background:

@@ -1,5 +1,7 @@
-{% comment %}La largeur que le compte a donnée aux volets de CETTE page (2026-12-23, `WAMA_VOLETS §3-ter`,
-marche 4.3), posée par le serveur : la page s'ouvre à cette largeur, sans sauter. `sides` : les
-`side_panels` de la disposition gardée (`surfaces.clean_layout`). La feuille en fait la largeur du volet
-(`filemanager.css`), le script la règle (`wama-panel-toggle.js`).{% endcomment %}
-{% if sides %}<style>:root { {% if sides.left_panel %}--wama-left-width: {{ sides.left_panel.width|stringformat:"d" }}px; {% endif %}{% if sides.right_panel %}--wama-right-width: {{ sides.right_panel.width|stringformat:"d" }}px; {% endif %}}</style>{% endif %}
+{% comment %}La taille que le compte a donnée aux volets de CETTE page (2026-12-23, `WAMA_VOLETS §3-ter`,
+marche 4.3) et le bord où il les a épinglés (2026-12-24), posés par le serveur : la page s'ouvre ainsi,
+sans sauter. `sides` : les `side_panels` de la disposition gardée (`surfaces.clean_layout`). La feuille en
+fait la taille du volet (`filemanager.css`), l'amorce de `base.html` pose les bords (`WamaPanelsContext`),
+le script les règle (`wama-panel-toggle.js`).{% endcomment %}
+{% if sides %}<style>:root { {% if sides.left_panel.width %}--wama-left-width: {{ sides.left_panel.width|stringformat:"d" }}px; {% endif %}{% if sides.left_panel.height %}--wama-left-height: {{ sides.left_panel.height|stringformat:"d" }}px; {% endif %}{% if sides.right_panel.width %}--wama-right-width: {{ sides.right_panel.width|stringformat:"d" }}px; {% endif %}{% if sides.right_panel.height %}--wama-right-height: {{ sides.right_panel.height|stringformat:"d" }}px; {% endif %}}</style>
+<script>window.WamaPanelEdges = { {% if sides.left_panel.edge %}left: '{{ sides.left_panel.edge }}', {% endif %}{% if sides.right_panel.edge %}right: '{{ sides.right_panel.edge }}'{% endif %} };</script>{% endif %}
