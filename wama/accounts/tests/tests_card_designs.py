@@ -10,6 +10,7 @@ sans qu'on les touche.
 """
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 from django.conf import settings
@@ -122,3 +123,120 @@ class CardDesignSavingTest(TestCase):
         response = self._post('v1')   # l'ex-« Détaillé », retiré le 2026-09-28
         self.assertEqual(response.status_code, 400)
         self.assertEqual(UserProfile.objects.get(user=self.user).card_design, _default())
+
+
+class _CardParent(HTMLParser):
+    """The classes of the element that holds `.wcv3` in a card template (its Django tags taken out)."""
+    VOID = {'input', 'img', 'br', 'hr', 'source', 'meta', 'link', 'wbr'}
+
+    def __init__(self):
+        super().__init__()
+        self.stack, self.found = [], None
+
+    def handle_starttag(self, tag, attrs):
+        classes = (dict(attrs).get('class') or '').split()
+        if 'wcv3' in classes and self.found is None:
+            self.found = self.stack[-1] if self.stack else []
+        if tag not in self.VOID:
+            self.stack.append(classes)
+
+    def handle_endtag(self, tag):
+        if tag not in self.VOID and self.stack:
+            self.stack.pop()
+
+
+class CardArrangementTest(TestCase):
+    """The card, a COMPOSED brick (2026-12-24, `common/utils/card_layout`, WAMA_VOLETS §3-ter step 6) : its
+    parts are arranged like the bricks of a page, one arrangement for every card, rendered as one stylesheet."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('agencement', password='x')
+        self.client.force_login(self.user)
+
+    def _state(self):
+        from wama.common.utils.card_layout import card_state
+        return card_state(User.objects.get(pk=self.user.pk))
+
+    def _nested(self, tree, **more):
+        from wama.common.surfaces import nest_ids
+        return self.client.post(reverse('common:panel_layout', args=['card']), content_type='application/json',
+                                data=json.dumps({'frozen': True, 'nests': {nest_ids(tree)[0]: tree}, **more}))
+
+    def test_the_parts_are_the_registry_ones_and_every_density_states_what_it_hides(self):
+        from wama.common.surfaces import BRICKS, CARD_BRICK
+        from wama.common.utils.card_layout import CARD_PARTS, DENSITY_HIDES, OWN_DESIGN
+        self.assertEqual(set(BRICKS[CARD_BRICK].contains), set(CARD_PARTS))
+        self.assertEqual(set(DENSITY_HIDES), set(_declared()))
+        css = re.sub(r'/\*.*?\*/', '', (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8'),
+                     flags=re.S)
+        for density, hidden in DENSITY_HIDES.items():        # what is declared is what the stylesheet does
+            self.assertEqual(set(hidden), {
+                part for part, selector in CARD_PARTS.items()
+                for rule in re.findall(r'([^{}]*)\{\s*display:\s*none', css)
+                if f'[data-card-design="{density}"] {selector}' in [one.strip() for one in rule.split(',')]}, density)
+        self.assertNotIn(OWN_DESIGN, _declared(), 'an arrangement is not a density of the profile')
+
+    def test_every_card_template_carries_the_parts_under_a_body_of_its_own(self):
+        """The stylesheet names a part by its class and makes a grid of the element AROUND `.wcv3` : the card
+        itself is the measured container, it cannot be that grid."""
+        from wama.common.utils.card_layout import CARD_PARTS
+        sections = [selector.lstrip('.') for selector in CARD_PARTS.values() if '-sec--' in selector]
+        cards = [path for path in _sources('*.html') if 'wcv3-sec--input' in path.read_text(encoding='utf-8')]
+        self.assertGreaterEqual(len(cards), 11, 'garde à vide')
+        for path in cards:
+            with self.subTest(card=str(path.relative_to(ROOT))):
+                html = path.read_text(encoding='utf-8')
+                self.assertEqual([c for c in sections if c not in html], [])
+                if path.parent.name != 'common':             # the journal has neither steps nor preview
+                    self.assertIn('common/_card_processes.html', html)
+                    self.assertIn('wama-card-preview', html + 'wama-card-preview' * ('_card_preview.html' in html))
+                parent = _CardParent()
+                parent.feed(re.sub(r'\{%.*?%\}|\{\{.*?\}\}|\{#.*?#\}', '',
+                                   re.sub(r'\{% comment.*?endcomment %\}', '', html, flags=re.S), flags=re.S))
+                self.assertTrue(parent.found)
+                self.assertNotIn('wama-card', parent.found)
+
+    def test_an_arrangement_is_kept_once_for_every_card_and_rendered_as_one_sheet(self):
+        self.assertEqual(('v3', '', ''), tuple(self._state()[k] for k in ('design', 'arranged', 'css')))
+        tree = {'rows': [{'columns': [{'brick': 'card_actions', 'size': 1}, {'brick': 'card_input', 'size': 3}], 'size': 1},
+                         {'brick': 'card_state', 'size': 1}]}
+        answer = self._nested(tree, removed=['card_output', 'card_input'], collapsed={'card_settings': True}).json()['card']
+        self.assertEqual(('own', 'stored'), (answer['design'], answer['arranged']))
+        state = self._state()
+        self.assertEqual(state['css'], answer['css'])
+        self.assertEqual(['card_output'], answer['removed'], 'the input of a card is not removable')
+        css = state['css']
+        self.assertIn('.wcv3-sec--output { display: none !important; }', css)
+        self.assertIn('.wcv3-sec--settings > :not(.wcv3-lbl) { display: none !important; }', css)
+        self.assertIn('minmax(0, 0.25fr) minmax(0, 0.75fr)', css, 'the widths chosen')
+        self.assertLess(css.index('.wcv3-sec--actions { grid-area'), css.index('.wcv3-sec--input { grid-area'))
+        for selector in ('.wcv3-sec--settings', '.wcv3-processes', '.wama-card-preview'):
+            self.assertIn(f'{selector} {{ grid-area', css, 'a part the page did not name is not lost')
+        page = self.client.get(reverse('common:journal')).content.decode()
+        self.assertIn(css, page)
+        self.assertIn('data-card-design="own"', page)
+
+    def test_a_density_goes_first_without_losing_the_arrangement(self):
+        self._nested({'rows': [{'brick': 'card_state', 'size': 1}, {'brick': 'card_input', 'size': 1}]})
+        url = reverse('accounts:profile-layout')
+        for value, design in ((_declared()[-1], _declared()[-1]), ('own', 'own')):
+            self.assertEqual(200, self.client.post(url, data=json.dumps({'card_design': value}),
+                                                   content_type='application/json').status_code)
+            self.assertEqual((design, 'stored'), (self._state()['design'], self._state()['arranged']))
+        self.assertIn(UserProfile.objects.get(user=self.user).card_design, _declared())
+        self.client.post(reverse('common:brick_layouts_reset'), {'page': 'card'}, HTTP_ACCEPT='application/json')
+        self.assertEqual((_declared()[-1], ''), (self._state()['design'], self._state()['arranged']))
+
+    def test_the_assistant_arranges_the_cards_by_the_gestures_of_a_page(self):
+        from wama.tool_api import arrange_page_brick, get_page_bricks, remove_page_brick
+        said = get_page_bricks(self.user, 'card')
+        self.assertNotIn('error', said)
+        done = arrange_page_brick(self.user, 'card', 'nest', 'card_state', target='card_input', side='left')
+        self.assertNotIn('error', done)
+        self.assertIn('columns(card_state,card_input', str(get_page_bricks(self.user, 'card')['arrangement']))
+        for gesture in ('pin', 'superpose'):                 # said by the card, not by what the gesture lacks
+            self.assertIn('restent dans la card',
+                          arrange_page_brick(self.user, 'card', gesture, 'card_state', target='card_input', side='left')['error'])
+        self.assertNotIn('error', remove_page_brick(self.user, 'card', 'card_preview'))
+        self.assertIn('.wama-card-preview { display: none', self._state()['css'])
+        self.assertIn('error', remove_page_brick(self.user, 'card', 'card_actions'))

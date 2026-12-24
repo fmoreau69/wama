@@ -21,6 +21,8 @@ ni badges brouillon/corrigé) — l'unification lui redonne tout.
                  supplémentaire.{% endcomment %}
                  data-preview-url="{% url 'common:unified_preview' 'transcriber' elem.id %}"
                  {% if elem.is_realtime %}data-cycle-restart-title="Re-transcrire via le pipeline complet (diarisation, résumé…)" data-cycle-restart-icon="fa-rotate"{% endif %}>
+                <div class="wcv3-body">{% comment %}La part de la card que l'agencement dispose (`card_layout`) : la card elle-même est
+                le conteneur qu'il mesure.{% endcomment %}
                 <div class="wcv3">
                     <!-- File Info -->
                     <div class="wcv3-sec wcv3-sec--input">
@@ -202,4 +204,5 @@ ni badges brouillon/corrigé) — l'unification lui redonne tout.
                 depuis le 2026-10-13, R126). Le plafond de 48 px de l'extrait n'est plus écrit ici :
                 il aurait coupé le lecteur de l'entrée.{% endcomment %}
                 {% include 'common/_card_preview.html' with surface='transcriber' id=elem.id mode='excerpt' max_chars=160 %}
+                </div>
             </div>

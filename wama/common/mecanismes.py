@@ -3987,6 +3987,17 @@ MECHANISMS = (
               "déposer sur le chat de l'assistant et la zone « Mes Fichiers » de l'accueil",
               'wama/common/static/common/js/wama-fm-notify.js', '',
               symbol='WamaFM'),             # global de base.html : compté par son symbole
+    Mechanism('card_layout', "Agencement des cards d'une file",
+              "La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Actions, Étapes, "
+              "Aperçu — `CARD_PARTS`), arrangée par les gestes d'une page : une disposition gardée sous la clé "
+              "de page `card` (`volet.layout_home`), donc partagée, proposée, validée et jouée par l'assistant "
+              "comme les autres. Vaut pour TOUTES les cards d'une file : le serveur la rend en UNE feuille "
+              "(`card_css`), jamais card par card. Une densité en est un préréglage (`DENSITY_HIDES`) ; celle "
+              "que le compte choisit passe devant sans rien perdre (`prefer_density`). Les gestes : "
+              "`wama-card-layout.js`, sur les fonctions de composition de `wama-layout.js`",
+              'wama/common/utils/card_layout.py', 'docs/construction/ui/WAMA_VOLETS.md §3-ter',
+              annexes=('wama/common/static/common/js/wama-card-layout.js',
+                       'wama/accounts/tests/tests_card_designs.py')),
     Mechanism('card_system', 'Card v3',
               "Dimensionnement déclaratif des pistes de card — dépend de l'app, des actions, "
               "des libellés (l'autre moitié vécue de la v3 — densités, pile — vit au front "

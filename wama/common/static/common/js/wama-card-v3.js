@@ -124,12 +124,44 @@
     setTrack(queue, '--wcv3-c-actions', Math.ceil(maxActions + extra + SAFETY));
   }
 
+  /* La bande des étapes tient sur UNE ligne (`wama-card-v3.css`) : `is-tight` dit qu'une étape s'y réduit ou
+     que la ligne défile, et montre le chevron. Ce qu'on a déplié le reste quand la file remplace la card. */
+  var unfolded = new Set();
+  function bandKey(band) {
+    var card = band.closest('[data-id], [data-batch-id]'), queue = band.closest(SEL_QUEUE);
+    return [queue && queue.id, card && (card.dataset.id || 'b' + card.dataset.batchId)].join(':');
+  }
+  function measureBand(band) {
+    var flow = band.querySelector('.wcv3-proc-flow'), open = unfolded.has(bandKey(band));
+    if (!flow || !flow.offsetWidth) return;
+    if (band.classList.contains('is-unfolded') !== open) band.classList.toggle('is-unfolded', open);
+    var tight = !open && (flow.scrollWidth > flow.clientWidth + 1
+      || Array.prototype.some.call(flow.querySelectorAll('.wcv3-proc'), function (step) {
+        var last = step.lastElementChild;
+        return last && last.offsetTop - step.offsetTop >= step.offsetHeight;
+      }));
+    if (band.classList.contains('is-tight') !== tight) band.classList.toggle('is-tight', tight);
+    var button = band.querySelector('.wcv3-proc-unfold');
+    if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  document.addEventListener('click', function (e) {
+    var band = e.target.closest && e.target.closest('.wcv3-processes');
+    if (!band) return;
+    var button = e.target.closest('.wcv3-proc-unfold');
+    if (!button && !(band.classList.contains('is-tight') && e.target.closest('.wcv3-proc')
+                     && !e.target.closest('button, input, a, summary'))) return;
+    var key = bandKey(band);
+    if (unfolded.has(key)) unfolded.delete(key); else unfolded.add(key);
+    measureBand(band);
+  });
+
   var pending = null;
   function schedule() {
     if (pending) return;
     pending = requestAnimationFrame(function () {
       pending = null;
       document.querySelectorAll(SEL_QUEUE).forEach(measure);
+      document.querySelectorAll('.wcv3-processes').forEach(measureBand);
     });
   }
 

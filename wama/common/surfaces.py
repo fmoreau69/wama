@@ -2608,6 +2608,7 @@ register_brick(UIBrick(
                 "plusieurs.",
     mount='common/_queue.html',
     declarations=('app.modes', 'pipeline'),
+    contains=('card',),
     # Au clavier commun (`wama-keys.js`, 2026-10-29) : Ctrl+A est à elle ; ↑/↓ et Échap sont à
     # l'inspecteur, qu'elle SUIT (la pile, la sélection multiple).
     shortcuts=(Shortcut(('Ctrl+a',), 'sélectionner toutes les cards de la file', 'page',
@@ -2820,6 +2821,44 @@ register_brick(UIBrick(
     description="Le volet droit : l'assistant, l'aperçu, les infos, les versions et l'historique de la card "
                 "choisie, ses réglages et ses actions, une brique par section. C'est lui qui défile.",
     mount='base.html', declarations=('app',), contains=tuple(s.brick for s in _PANEL_SLOTS if s.brick)))
+
+# 2026-12-24 (`WAMA_VOLETS §3-ter`, marche 6 ; décisions de Fabien des 10, 13 et 14/12, `CARD_DESIGN §11.8`)
+# — la CARD est une brique COMPOSÉE de ses parts. Une disposition vaut pour toutes les cards d'une file et se
+# rend en CSS (`utils/card_layout`, qui dit aussi la classe portant chaque part). Ce qui dit l'élément, son
+# état et ses gestes ne se retire pas.
+CARD_BRICK = 'card'
+for _key, _name, _mount, _kept, _what in (
+        ('card_input', 'Entrée', 'common/_queue_entry.html', True,
+         "Ce que l'élément reçoit : son nom, sa vignette, les propriétés de son fichier."),
+        ('card_settings', 'Réglages', 'common/_card_chips.html', False,
+         "Les réglages de l'élément, en pastilles."),
+        ('card_output', 'Sortie', 'common/_queue_entry.html', False,
+         "Ce que l'élément rend : son résultat, qui grandit au fil du traitement."),
+        ('card_state', 'État', 'common/_card_state.html', True,
+         "Où en est l'élément : son statut, le temps écoulé et le temps restant."),
+        ('card_actions', 'Actions', 'common/_cycle_button.html', True,
+         "Les gestes de l'élément : régler, lancer, télécharger, dupliquer, supprimer."),
+        ('card_pipeline', 'Étapes', 'common/_card_processes.html', False,
+         "Les étapes de l'élément, sur une ligne : chacune se choisit, se règle et se lance."),
+        ('card_preview', 'Aperçu', 'common/_card_preview.html', False,
+         "L'aperçu du résultat, ou de l'entrée tant qu'il n'y en a pas.")):
+    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=_mount,
+                           declarations=('pipeline',) if _key == 'card_pipeline' else ('app',),
+                           removable=not _kept))
+
+register_brick(UIBrick(
+    key=CARD_BRICK, name='Card',
+    description="Un élément de la file, en parts qui s'arrangent comme les briques d'une page : on organise UNE "
+                "card, toutes celles de la file suivent. Les densités (Détaillé, Affiné, Compact) sont ses "
+                "préréglages.",
+    mount='common/_queue_entry.html', declarations=('app',),
+    contains=('card_input', 'card_settings', 'card_output', 'card_state', 'card_actions', 'card_pipeline',
+              'card_preview'),
+    # Les poids des sections : ceux de la grille de la card (`wama-card-v3.css`).
+    composition={'rows': [{'columns': [{'brick': 'card_input', 'size': 1.25}, {'brick': 'card_settings', 'size': 1.15},
+                                       {'brick': 'card_output', 'size': 1.2}, {'brick': 'card_state', 'size': 0.6},
+                                       {'brick': 'card_actions', 'size': 1.2}]},
+                          {'brick': 'card_pipeline'}, {'brick': 'card_preview'}]}))
 
 # 2026-12-08 (décision de Fabien : « tout doit être déclaré ») — les derniers propriétaires du
 # clavier commun qui prenaient des touches sans les déclarer (`EveryKeyOwnerIsDeclaredTest`). Ceux

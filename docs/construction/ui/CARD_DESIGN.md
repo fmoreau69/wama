@@ -36,8 +36,8 @@
    (réglages item / batch / général — cf. `WAMA_APP_CONVENTIONS §22`). Un résumé lecture-seule des
    réglages-clés peut éventuellement s'afficher, mais le détail vit dans l'inspecteur.
 
-> ⏳ **Décidé par Fabien le 2026-12-10 — la BANDE DES ÉTAPES devient une brique, et la card une
-> composition de briques.** Constat : la bande (`common/_card_processes.html`, et « Étapes du lot »,
+> ✅ **Livré le 2026-12-24** (`common/utils/card_layout.py`, `WAMA_VOLETS §3-ter` marche 6) — **décidé par
+> Fabien le 2026-12-10 : la BANDE DES ÉTAPES devient une brique, et la card une composition de briques.** Constat : la bande (`common/_card_processes.html`, et « Étapes du lot »,
 > `_batch_processes.html`) grandit avec chaque étape et chaque information posée à côté ; quand elle
 > passe à la ligne, la card devient énorme. Les infobulles aident, mais demandent le survol.
 > - **Une seule ligne, toujours** : quand la place manque, une étape se réduit à sa pastille et à une
@@ -49,6 +49,20 @@
 >   haut de la card (informations par sections, actions) ne le sont pas.
 > - **La card, une brique COMPOSÉE** (`UIBrick.contains`, 2026-12-08) de ses parties — haut, aperçu,
 >   bande, actions : des noms d'explication, les clés seront en anglais.
+>
+> **Ce qui est livré** (2026-12-24) :
+> - la brique `card`, dans la file, contient sept parts : Entrée, Réglages, Sortie, État, Actions, Étapes,
+>   Aperçu (`card_layout.CARD_PARTS` : chacune est la classe que tous les gabarits de card portent déjà) ;
+> - **une densité est un préréglage de cet agencement** (décision du 2026-12-14) : le menu des densités gagne
+>   « Mon agencement » et « Organiser les cards ». Choisir une densité ne perd pas l'agencement gardé ;
+> - **on organise UNE card, toutes suivent**, dans toutes les files du compte : le serveur écrit une feuille
+>   de style, rien ne se place card par card en JS ;
+> - la bande tient sur une ligne à toute largeur, lot compris. Le nom d'une étape passe avant ses boutons ;
+>   sur une card étroite, « + n sans objet » se retrouve en dépliant (`wama-card-v3.js`, `measureBand`).
+>
+> **Contrat d'un gabarit de card** : `.wcv3` et l'aperçu vivent dans un élément à eux (`.card-body` ou
+> `.wcv3-body`), jamais directement dans `.wama-card`, qui est le conteneur mesuré. Gardes :
+> `accounts/tests/tests_card_designs.CardArrangementTest`, et `<page>.card_layout` au navigateur.
 
 ### 1bis. Cycle de vie état/progression — NON AMBIGU (la barre se transforme, ne disparaît pas)
 

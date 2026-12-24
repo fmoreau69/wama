@@ -4096,9 +4096,28 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     `test_what_a_page_does_not_carry_stays_in_the_layout_it_shares` ; au navigateur `check_surface_layout`,
     `<page>.layout` (la médiathèque n'est plus sautée ; `_absent_panel_kept`), `accounts.constellation.ui` (dont le
     compte, faux depuis que les pré-inscrits sont masqués, est réparé).
+- ✅ **Marche 6, la card composée** (2026-12-24) — décisions du 2026-12-10 et du 2026-12-14 :
+    - **les mêmes gestes que sur une page**, sur les parts d'une card : glisser une part par son nom vers un côté
+      d'une autre — ou de la brique mère dont c'est aussi le bord (`WamaLayout.levelAt`) —, replier, retirer,
+      remettre, tirer une frontière ; sans glisser, le menu de la part. Côte à côte, une part garde sa largeur.
+      Les prises se montrent par « Organiser les cards » (menu des densités) ou quand le cadenas de la page est
+      ouvert ; une frontière se tire toujours (niveau « redimensionner ») ;
+    - **une seule disposition, un seul chemin** : la card est une « page » de clé `card` (`card_layout.CARD_PAGE`)
+      au même format que les autres. Garder, « Par défaut », partager, proposer, valider et l'outil de
+      l'assistant (`arrange_page_brick(page='card')`) sont ceux de toute page ;
+    - **rendue en CSS par le serveur** (`card_layout.card_css`) : une grille dont les colonnes sont les
+      frontières de l'arbre, les mêmes pour toutes les cards. Une card de 760 px ou moins garde ses paliers :
+      ce qui est retiré ou replié s'y applique, et l'ordre des parts en dessous de 430 px ;
+    - **corrigé dans le commun, en route** : sans écran, `nest` refusait une brique déjà dans la composition
+      visée (`wama-layout-headless.js`) ; `remove_brick` annonçait retirée une brique qui ne se retire pas.
+    Limites écrites : seules les LARGEURS se règlent dans une card ; ni onglets ni épinglage de ses parts ; un
+    agencement parti de « Compact » montre ses étiquettes et son en-tête. ⏳ Une variante par état (décision du
+    2026-12-14 : « peut dire »), l'aperçu en onglets par process, le dessin « Studio » de la bande. Les points
+    « Décision de Fabien attendue » de `CARD_DESIGN §11.8` ne sont pas construits.
+    Gardes : `CardArrangementTest`, `PageBrickTest` ; au navigateur `<page>.card_layout`, un par page à cards.
 - **Ce qui reste du chantier après la marche 5** (constat du 2026-12-24) :
-  - **marche 6** : la card composée, d'abord prévue dans une session DÉDIÉE (2026-12-23), se fait dans la suite
-    de ce chantier (Fabien, 2026-12-24) ; ce qu'elle demandait au moteur est livré (`WamaLayout.composed`, onglets et repli dans une composition) ;
+  - ✅ **marche 6** : la card composée, d'abord prévue dans une session DÉDIÉE (2026-12-23), faite dans la suite
+    de ce chantier (Fabien, 2026-12-24 ; point ci-dessus) ; ce qu'elle demandait au moteur est livré (`WamaLayout.composed`, onglets et repli dans une composition) ;
   - **marche 7, les apps du Lab** : portage dans une session FRAÎCHE (Fabien, 2026-12-24). **Face Analyzer** : ses résultats sont déjà en briques (surface `face_analyzer.analysis`). Ses trois
     pages écrites à la main (accueil, vidéo, temps réel) ne se découpent pas en briques telles quelles : elles
     passent à la file commune et à la page Direct (décisions du 2026-10-29 et du 2026-11-25). C'est un PORTAGE

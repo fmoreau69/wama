@@ -178,6 +178,7 @@
 
         function apply(design, persist) {
             queues.forEach(function (queue) { queue.dataset.cardDesign = design; });
+            if (window.WamaCardLayout) window.WamaCardLayout.designed(design);
             if (persist === false) return;
             fetch('/accounts/profile/layout/', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
@@ -202,6 +203,8 @@
                 });
             });
         });
+        // Un geste sur les cards change de design lui aussi (`wama-card-layout.js`, qui l'a posé et gardé).
+        document.addEventListener('wama:card-design', function (e) { mark(e.detail.design); });
         const initial = sels[0].dataset.design || 'v3';
         mark(initial);
         apply(initial, false);   // état venu du profil : ne pas re-persister

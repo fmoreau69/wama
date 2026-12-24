@@ -21,8 +21,11 @@ def user_role(request):
     card_layout = 'list'
     registry_layout = 'grid'
     card_stacked = False
-    card_design = 'v3'
     inspector_autoplay = False
+    from django.utils.functional import SimpleLazyObject
+
+    from wama.common.utils.card_layout import card_state
+
     from .models import UserProfile
     pile_neighbours = UserProfile.PILE_NEIGHBOURS_DEFAULT
     if user.is_authenticated:
@@ -31,7 +34,6 @@ def user_role(request):
             card_layout = user.profile.card_layout
             registry_layout = user.profile.registry_layout
             card_stacked = user.profile.card_stacked
-            card_design = user.profile.card_design
             inspector_autoplay = user.profile.inspector_autoplay
             pile_neighbours = user.profile.pile_neighbours()
         except Exception:
@@ -314,7 +316,8 @@ def user_role(request):
         'card_stacked': card_stacked,
         'pile_neighbours': pile_neighbours,
         'pile_neighbour_choices': UserProfile.PILE_NEIGHBOURS,
-        'card_design': card_design,
+        # La densité des cards ou l'agencement du compte (2026-12-24) : lu quand un gabarit le demande.
+        'card_state': SimpleLazyObject(lambda: card_state(user)),
         'inspector_autoplay': inspector_autoplay,
         'app_catalog_json': app_catalog_json,
         'nav_apps_grouped': nav_apps_grouped,

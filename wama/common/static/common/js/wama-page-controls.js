@@ -90,6 +90,8 @@
         }
         showBanner(isOpen());
         showPalette(isOpen());
+        // Les cards se rangent aussi quand la disposition est modifiable (`wama-card-layout.js`).
+        document.dispatchEvent(new CustomEvent('wama:arranging', { detail: { open: isOpen() } }));
     }
 
     function setFrozen(on) {

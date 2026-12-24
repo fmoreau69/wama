@@ -973,7 +973,8 @@ def get_page_bricks(user, page: str) -> dict:
 
     Args:
         page: the page key — an application ('transcriber', 'anonymizer'…), 'common' for the
-              journal and calendar — or a correction page as '<app>.<key>' ('transcriber.correct',
+              journal and calendar, 'card' for the CARDS of every queue (their parts: input,
+              settings, output, state, actions, steps, preview) — or a correction page as '<app>.<key>' ('transcriber.correct',
               'anonymizer.review', 'composer.score').
 
     Returns:

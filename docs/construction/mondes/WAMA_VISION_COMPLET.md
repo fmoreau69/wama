@@ -151,7 +151,8 @@ imbrique, poser sur le titre superpose en onglets, tirer une frontière partage 
 que le titre. *« Ce qu'on peut faire sur des briques UI hors composition, on peut aussi le faire dans une
 composition »* (Fabien, 2026-12-23) — à la souris, au clavier et par l'assistant (`WAMA_VOLETS §3-ter`,
 marche 4). Une page DÉCLARE aussi le cadre que WAMA met autour d'elle (en-tête, explorateur, pied) et peut s'en
-passer : c'est le gabarit d'une app montrée seule (marche 5). ⏳ La card composée de briques, la publication
+passer : c'est le gabarit d'une app montrée seule (marche 5). ✅ La card composée de briques (2026-12-24 : ses parts s'arrangent comme celles d'une page, sur une card
+pour toutes). ⏳ La publication
 d'une app à son adresse, les pages du monde Lab.
 
 ## 1.3 L'IA est dans la chaîne, pas à côté 📜

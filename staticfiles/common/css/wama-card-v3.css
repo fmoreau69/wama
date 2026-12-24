@@ -426,15 +426,44 @@
    Une card dont l'app déclare un pipeline montre une ligne par process, sous les cinq sections,
    pleine largeur comme la barre : la grille garde ses pistes. Dot d'état commun + libellé court
    + note (durée, « périmé », « échec »). Partial : common/_card_processes.html. */
-.wcv3-processes { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+/* UNE SEULE LIGNE, toujours (décision de Fabien du 2026-12-10, posée le 2026-12-24) : quand la place manque, une
+   étape tranquille se réduit à son point et au début de son nom — ce qui la suit (modèle, durée, boutons) passe
+   à la ligne d'après, masquée — ; une étape en cours, en échec ou périmée reste entière ; au-delà la ligne
+   défile, fondue au bord. Le chevron, ou un clic sur une étape réduite, déplie le détail (`wama-card-v3.js`). */
+.wcv3-processes { display: flex; align-items: center; gap: .5rem; }
+.wcv3-processes > .wcv3-lbl, .wcv3-processes > .wcv3-proc-more { flex: none; }
 /* L'entrée qui se télécharge encore (`_card_processes.html`, 2026-12-09) : une ligne de la card. */
 .wcv3-ingest { font-size: .8rem; color: var(--wama-text-secondary); }
 .wcv3-ingest--failed { color: var(--bs-danger-text-emphasis, var(--bs-danger)); }
 .wcv3-processes .wcv3-lbl { margin-bottom: 0; }
 /* La même bande sur la card MÈRE d'un lot (2026-11-18, `_batch_processes.html`) : sous sa rangée. */
 .wama-batch-processes { margin-top: .35rem; }
-.wcv3-proc-flow { display: inline-flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
-.wcv3-proc { display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; white-space: nowrap; }
+.wcv3-proc-flow { display: flex; align-items: center; gap: .45rem; flex: 0 1 auto; min-width: 0;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.wcv3-proc-flow::-webkit-scrollbar { display: none; }
+@supports (animation-timeline: scroll()) {
+  .wcv3-proc-flow { animation: wcv3-proc-fade linear both; animation-timeline: scroll(self inline); }
+  @keyframes wcv3-proc-fade {
+    from { mask-image: linear-gradient(to right, black calc(100% - 1.5rem), transparent); }
+    to   { mask-image: linear-gradient(to left, black calc(100% - 1.5rem), transparent); }
+  }
+}
+.wcv3-proc { --wcv3-step: 1.25rem; display: inline-flex; align-items: center; column-gap: .3rem; font-size: .8rem;
+    white-space: nowrap; flex: 0 1 auto; min-width: 4rem; flex-wrap: wrap; height: var(--wcv3-step); overflow: hidden; }
+.wcv3-proc > * { max-width: 100%; }
+.wcv3-proc > :is(.wama-status-dot, .wcv3-proc-toggle) { flex: none; margin-block: calc((var(--wcv3-step) - .85rem) / 2); }
+/* Le nom prend toute la place après la case et le point (2.4rem) : c'est la suite qui passe à la ligne, lui
+   s'abrège sur place ; jamais plus large que son texte, elle reste donc à côté dès qu'il y a la place. */
+.wcv3-proc > .wcv3-proc-name { flex: 1 1 calc(100% - 2.4rem); min-width: 0; max-width: max-content; line-height: var(--wcv3-step); overflow: hidden; text-overflow: ellipsis; }
+.wcv3-proc:has(> .wama-status-dot:is([data-s="RUNNING"], [data-s="PROCESSING"], [data-s="AWAITING_RESOURCES"],
+    [data-s="FAILURE"], [data-s="FAILED"], [data-s="STALE"])) { flex-shrink: 0; flex-wrap: nowrap; }
+.wcv3-proc-unfold { flex: none; border: none; background: none; padding: 0 .25rem; font-size: .7rem;
+    color: var(--wama-text-label); display: none; }
+.wcv3-processes:is(.is-tight, .is-unfolded) > .wcv3-proc-unfold { display: inline-block; }
+.wcv3-processes.is-unfolded > .wcv3-proc-unfold i { transform: rotate(180deg); }
+.wcv3-processes.is-tight .wcv3-proc { cursor: pointer; }
+.wcv3-processes.is-unfolded .wcv3-proc-flow { flex-wrap: wrap; overflow: visible; animation: none; }
+.wcv3-processes.is-unfolded .wcv3-proc { flex-shrink: 0; flex-wrap: nowrap; }
 /* Couleur EXPLICITE : sans elle le nom héritait d'un texte sombre et disparaissait sur la
    card (mesuré au 1er smoke, 2026-10-03 — le piège de contraste récurrent). */
 .wcv3-proc-name { color: var(--wama-text-strong); font-weight: 600; }
@@ -456,8 +485,17 @@
 /* BRANCHES (2026-10-26) : une colonne par profondeur du graphe, comme le studio dispose le sien.
    Seule, une colonne ne se voit pas (la chaîne reste une ligne) ; à plusieurs process, ils
    s'empilent derrière un trait qui dit « en parallèle ». */
-.wcv3-proc-col { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
-.wcv3-proc-col--branches { border-left: 2px solid var(--wama-border-strong); padding-left: .4rem; }
+/* Sur la ligne, une colonne s'efface : ce sont ses étapes qui se serrent, puis défilent. */
+.wcv3-proc-col { display: contents; }
+.wcv3-processes.is-unfolded .wcv3-proc-col { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
+.wcv3-processes.is-unfolded .wcv3-proc-col--branches,
+.wcv3-processes:not(.is-unfolded) .wcv3-proc-col--branches > .wcv3-proc:first-child { border-left: 2px solid var(--wama-border-strong); padding-left: .4rem; }
+/* Card étroite (mosaïque, téléphone) : la ligne est aux étapes ; leur titre et « + n sans objet » se déplient. */
+@container (max-width: 430px) {
+  .wcv3-processes:not(.is-unfolded) > :is(.wcv3-lbl, .wcv3-proc-more) { display: none; }
+  .wcv3-processes:has(> .wcv3-proc-more) > .wcv3-proc-unfold { display: inline-block; }
+  .wcv3-processes.is-unfolded { flex-wrap: wrap; }
+}
 .wcv3-proc-branch { font-size: .65rem; color: var(--wama-text-label); }
 /* ÉTAPES SANS OBJET (2026-11-08, Fabien : « une étape inutile n'a pas lieu d'apparaître ») :
    repliées en fin de bande, une puce qui les déplie — grisées, avec leur raison au survol. */
@@ -478,3 +516,24 @@
 .wama-card[data-status="AWAITING_RESOURCES"] .wcv3-proc-run,
 .wama-card[data-status="RUNNING"] .wcv3-proc-suggest,
 .wama-card[data-status="AWAITING_RESOURCES"] .wcv3-proc-suggest { display: none; }
+
+/* ── ORGANISER LA CARD (2026-12-24, `wama-card-layout.js`, WAMA_VOLETS §3-ter marche 6) ─────────────
+   Les prises se posent par-dessus la card survolée : un cadre et un nom par part. L'agencement lui-même
+   est une feuille écrite par le serveur (`card_layout.card_css`), pas ici. */
+.wama-card-organiser { position: fixed; inset: 0; z-index: 1010; pointer-events: none; }
+.wama-card-part { position: fixed; border: 1px dashed rgba(var(--wama-accent-rgb), .55); border-radius: .3rem; }
+.wama-card-part[hidden], .wama-card-organiser-bar[hidden] { display: none; }
+.wama-card-part.is-dragged { opacity: .55; }
+.wama-card-chip { position: absolute; top: -.35rem; left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; pointer-events: auto; cursor: grab; touch-action: none; border: none; border-radius: .7rem;
+  padding: .05rem .5rem; font-size: .7rem; background: var(--wama-accent); color: var(--wama-text-on-bright); }
+.wama-card-chip:focus-visible { outline: 2px solid var(--wama-text-on-bright); outline-offset: -3px; }
+.wama-card-drop { position: fixed; display: none; align-items: center; justify-content: center; text-align: center;
+  font-size: .75rem; color: var(--wama-text-strong); background: rgba(var(--wama-accent-rgb), .25);
+  border: 2px solid var(--wama-accent); border-radius: .4rem; overflow: hidden; }
+.wama-card-drop.is-shown { display: flex; }
+.wama-card-organiser-bar { position: fixed; display: flex; align-items: center; gap: .4rem; pointer-events: auto;
+  padding: .2rem .5rem; border-radius: .4rem; font-size: .75rem; color: var(--wama-text-strong);
+  background: var(--bs-body-bg); border: 1px solid var(--wama-border-strong); }
+.wama-card-organiser-bar > span:first-child { display: contents; }
+@media (pointer: coarse) { .wama-card-chip { font-size: .85rem; padding: .3rem .7rem; } }

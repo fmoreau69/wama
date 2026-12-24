@@ -47,7 +47,13 @@ def panel_layout(request, page: str):
         layout = keep_layout(request.user, home, json.loads(request.body or b'{}'))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    return JsonResponse({'ok': True, 'layout': layout})
+    # Une disposition de CARDS se rend en CSS, au serveur : la page reçoit la feuille avec elle.
+    from wama.common.utils import card_layout
+    shown = {}
+    if page == card_layout.CARD_PAGE:
+        state = card_layout.card_state(request.user)
+        shown = {'card': {**state['config'], 'css': state['css']}}
+    return JsonResponse({'ok': True, 'layout': layout, **shown})
 
 
 @login_required

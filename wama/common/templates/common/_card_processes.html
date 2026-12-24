@@ -87,5 +87,6 @@ son échec et sa raison (il sera retenté au lancement).
     <span class="wcv3-proc-more-list">{% for p in col.list %}{% include 'common/_card_process_step.html' %}{% endfor %}</span>
   </details>
   {% endif %}{% endfor %}
+  <button type="button" class="wcv3-proc-unfold" aria-expanded="false" title="Déplier ou replier le détail des étapes" aria-label="Déplier ou replier le détail des étapes"><i class="fas fa-chevron-down" aria-hidden="true"></i></button>
 </div>
 {% endif %}

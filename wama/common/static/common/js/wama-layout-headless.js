@@ -296,7 +296,15 @@
             if (!Layout.may(layout, name)) return false;
             if (name === 'move') return api.move(id, cellFor(key, how));
             if (name === 'insert') return api.insert(id, target[0], target[1]);
-            if (name === 'nest') return api.nest(id, target, how.side);
+            if (name === 'nest') {
+                // Déjà dans le panneau visé : elle en sort d'abord, comme quand on la glisse (2026-12-24).
+                var own = keyOf([].concat(target)[0]);
+                for (var up = 0; up < 9 && keyOf([].concat(id)[0]) === own && nestHead([].concat(id)[0]); up++) {
+                    if (id === target || !api.unnest(id)) return false;
+                    own = keyOf([].concat(target)[0]);
+                }
+                return api.nest(id, target, how.side);
+            }
             if (name === 'superpose') return api.superpose(target, id, how.index);
             if (name === 'pin') return api.pin(id, how.side, target);
             if (name === 'shift' || name === 'reorderTab') return api[name](id, how.index);

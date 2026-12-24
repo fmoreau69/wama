@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Clés = ce que `base.html` sait rendre. `actif` est DÉRIVÉE, jamais écrite à la main.
 SECTIONS = ('tete', 'medias', 'parametres', 'actions')
@@ -226,16 +226,29 @@ def left_slots() -> tuple:
 @dataclass(frozen=True)
 class _PanelDeclaration:
     """Ce que `surfaces.clean_layout` lit d'une page de briques : ses emplacements ; et ce que la page
-    laisse faire de ses briques (`surfaces.arranging`)."""
+    laisse faire de ses briques (`surfaces.arranging`). Une brique COMPOSÉE qui s'arrange seule (la card,
+    2026-12-24) y met la composition dont elle part (`nests`) et les seuls gestes qu'elle sait rendre
+    (`gestures` ; vide : tous)."""
     slots: tuple
     arranging: str = 'all'
+    nests: dict = field(default_factory=dict, hash=False, compare=False)
+    gestures: tuple = ()
 
 
 def declaration(page: str) -> _PanelDeclaration:
     """Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
     celles du volet gauche. Ce qu'une page d'app laisse faire de ses briques est la clé `arranging` de
-    l'app (`APP_CATALOG`) ; toute autre page laisse tout faire."""
+    l'app (`APP_CATALOG`) ; toute autre page laisse tout faire. La clé `card_layout.CARD_PAGE` désigne les
+    CARDS des files : leurs parts, dans la composition que la brique « Card » déclare."""
     from wama.common.app_registry import APP_CATALOG
+    from wama.common.utils.card_layout import CARD_GESTURES, CARD_PAGE
+    if page == CARD_PAGE:
+        from wama.common.surfaces import BRICKS, CARD_BRICK, GRID_COLUMNS
+        card = BRICKS[CARD_BRICK]
+        return _PanelDeclaration(
+            tuple(PanelSlot(key, '', i * 8, 8, x=0, w=GRID_COLUMNS, zone='grid', kind=key, brick=key,
+                            title=BRICKS[key].name) for i, key in enumerate(card.contains)),
+            nests={card.contains[0]: card.composition}, gestures=CARD_GESTURES)
     return _PanelDeclaration(PANEL_SLOTS + centre_slots(page) + left_slots(),
                              (APP_CATALOG.get(page) or {}).get('arranging') or 'all')
 
@@ -247,6 +260,9 @@ PAGE_KEY = re.compile(r'^[A-Za-z_][\w-]{0,63}$')
 #: la page : `layout_choice.<page>`. À part des dispositions gardées (`panel_layout`,
 #: `surface_layout.<clé>`) — un choix n'est pas une page disposée (`_stored_pages` ne le lit pas).
 CHOICE_SETTING_PREFIX = 'layout_choice.'
+#: Réglage du compte, sous la clé `card` : il a choisi une DENSITÉ après avoir agencé ses cards — elle passe
+#: devant, son agencement reste gardé (`card_layout.card_state`). Agencer, ou choisir un agencement, le retire.
+DENSITY_FIRST = 'density_first'
 
 
 def page_key(request) -> str:
@@ -265,7 +281,7 @@ def layout_of(user, key: str) -> dict:
     vrai ; à défaut, aucune — FIGÉE : le volet d'avant, tant que rien n'a été disposé."""
     from wama.common.surfaces import clean_layout
     if not key:
-        return _declared()
+        return declared_layout_of(None)
     declared = declaration(key)
     if not lets_arrange(declared, 'resize'):
         return default_layout(key, declared)
@@ -343,7 +359,7 @@ def choose_layout(user, home: dict, pk: int) -> None:
     est retirée (la page le dit avant le geste) et le choix posé — la page le relit désormais
     (`chosen_layout`)."""
     from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
-    clear_user_app_settings(user, home['app'], [home['setting']])
+    clear_user_app_settings(user, home['app'], [home['setting'], DENSITY_FIRST])
     save_user_app_settings(user, home['app'], {f"{CHOICE_SETTING_PREFIX}{home['page']}": int(pk)})
 
 
@@ -393,12 +409,16 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
     if _held(home, 'resize'):
         raise ValueError(_held(home, 'resize'))
     layout = clean_layout(home['declaration'], raw)
+    if getattr(home['declaration'], 'nests', None):
+        from wama.common.utils.card_layout import canonical
+        layout = canonical(home['declaration'], layout)
     if kept_unless_default(home['page'], home['declaration'], layout):
         save_user_app_settings(user, home['app'], {home['setting']: layout})
     else:
         clear_user_app_settings(user, home['app'], [home['setting']])
-    # Disposer sa page quitte l'agencement CHOISI (`chosen_layout`) : c'est la sienne, désormais.
-    clear_user_app_settings(user, home['app'], [f"{CHOICE_SETTING_PREFIX}{home['page']}"])
+    # Disposer sa page quitte l'agencement CHOISI (`chosen_layout`) : c'est la sienne, désormais — et pour
+    # les cards, la densité qui passait devant.
+    clear_user_app_settings(user, home['app'], [f"{CHOICE_SETTING_PREFIX}{home['page']}", DENSITY_FIRST])
     return layout
 
 
@@ -414,9 +434,12 @@ def reset_to(page: str, declared, layout: dict) -> dict | None:
     return {'url': reverse('common:brick_layouts_reset'), 'page': page}
 
 
-def _declared() -> dict:
-    from wama.common.surfaces import declared_layout
-    return declared_layout()
+def declared_layout_of(declared) -> dict:
+    """La disposition que la page `declared` DÉCLARE (`surfaces.declared_layout`), avec la composition dont
+    elle part quand elle en a une (`_PanelDeclaration.nests`, la card)."""
+    from wama.common.surfaces import clean_layout, declared_layout
+    nests = getattr(declared, 'nests', None)
+    return {**declared_layout(), **({'nests': clean_layout(declared, {'nests': nests})['nests']} if nests else {})}
 
 
 def is_arranged(layout: dict) -> bool:
@@ -618,9 +641,11 @@ def page_bricks(page: str, user=None) -> dict | None:
         keys, kind, label = [slot.brick for slot in page_slots(surface)], 'surface', surface.label
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
     else:
-        keys = ([kind for kind, _h in CENTRE_BRICKS] if page in APP_CATALOG else [])
-        keys += [slot.brick for slot in PANEL_SLOTS + left_slots() if slot.brick]
-        keys += [key for key, brick in BRICKS.items() if always_there(brick)]
+        keys = [slot.brick for slot in home['declaration'].slots if home['declaration'].nests]     # une card
+        if not keys:
+            keys = ([kind for kind, _h in CENTRE_BRICKS] if page in APP_CATALOG else [])
+            keys += [slot.brick for slot in PANEL_SLOTS + left_slots() if slot.brick]
+            keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page
         resolved = lambda k: offered(keys_of(k, account_keys))                      # noqa: E731
     # Les briques qui ont LEUR page dans cette app (`own_page` : le canevas du Studio, un lecteur du
@@ -688,7 +713,7 @@ def reset_layout(user, page: str) -> bool:
     if home is None:
         return False
     # L'agencement CHOISI aussi (`chosen_layout`) : « Par défaut » rend le défaut de la page.
-    clear_user_app_settings(user, home['app'], [home['setting'], f'{CHOICE_SETTING_PREFIX}{page}'])
+    clear_user_app_settings(user, home['app'], [home['setting'], f'{CHOICE_SETTING_PREFIX}{page}', DENSITY_FIRST])
     return True
 
 
@@ -812,9 +837,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     défaut défaite), superposées en onglets, repliées à leur titre, dépliées, les volets déplacés ou
     retaillés, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne d'un volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
-    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, SIDE_ZONES, ZONES, declared_layout,
-                                      nest_ids, nest_label, nest_shape, page_slots, side_panel_edge)
-    base = base or declared_layout()
+    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, SIDE_ZONES, ZONES, nest_ids,
+                                      nest_label, nest_shape, page_slots, side_panel_edge)
+    base = base or declared_layout_of(declared)
     slots = {s.id: s for s in page_slots(declared)}
 
     def title(slot_id):
@@ -937,9 +962,8 @@ def default_layout(page: str, declared) -> dict:
     Fabien) : l'AGENCEMENT système le plus récemment validé (`system_layouts`) ; à défaut, la
     déclarée. Toujours FIGÉE, `stored` faux ; `validated` = le pk de celui qui sert. UNE lecture
     pour un compte qui n'a rien disposé, « Par défaut », et la page « Agencements »."""
-    from wama.common.surfaces import declared_layout
     served = system_layouts(page, declared)
-    return served[0] if served else declared_layout()
+    return served[0] if served else declared_layout_of(declared)
 
 
 def system_layouts(page: str, declared) -> list:
@@ -1009,7 +1033,7 @@ def remove_brick(user, page: str, brick: str) -> dict:
     toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`,
     les emplacements que CE geste retire (une brique ajoutée quitte `added`, pas seulement la page),
     ou `{'error'}` ; la palette (`add_brick`) les remet."""
-    from wama.common.surfaces import page_slots
+    from wama.common.surfaces import ADDED_PREFIX, page_slots
     page, brick = (page or '').strip(), (brick or '').strip()
     home = layout_home(page, user)
     if home is None:
@@ -1024,7 +1048,11 @@ def remove_brick(user, page: str, brick: str) -> dict:
         return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
     layout = _keep_bricks(user, home, current,
                           removed=list(current.get('removed') or []) + targets)
-    return layout if 'error' in layout else {'removed': targets}
+    if 'error' in layout:
+        return layout
+    # Ce que la règle commune a gardé : une brique qui ne se retire pas (`UIBrick.removable`) est restée.
+    gone = [i for i in targets if i in layout['removed'] or i.startswith(ADDED_PREFIX)]
+    return {'removed': gone} if gone else {'error': f"« {brick} » ne se retire pas de « {page} »."}
 
 
 def _keep_bricks(user, home, current, **changes) -> dict:
@@ -1111,7 +1139,7 @@ def _arranged_slots(home: dict, current: dict) -> list:
     found = home['declaration']
     if home['surface'] is not None:
         return list(page_slots(found.with_added(current.get('added'))))
-    return [s for s in found.slots if s.zone in SIDE_ZONES or home['page'] in APP_CATALOG]
+    return [s for s in found.slots if s.zone in SIDE_ZONES or found.nests or home['page'] in APP_CATALOG]
 
 
 def arrangement(page: str, user) -> dict:
@@ -1136,7 +1164,7 @@ def arrangement(page: str, user) -> dict:
                         **({'collapsed': True} if s.id in played['collapsed'] else {})} for s in slots],
             'side_panels': [{'id': p, 'name': name, **((current.get('side_panels') or {}).get(p) or {}),
                              'edge': side_panel_edge(current.get('side_panels'), p)}
-                            for p, name in SIDE_PANELS.items()],
+                            for p, name in SIDE_PANELS.items() if not getattr(home['declaration'], 'nests', None)],
             'arrangement': played['said']}
 
 
@@ -1158,6 +1186,10 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
         return {'error': f"Geste inconnu : « {gesture} » ({', '.join(GESTURES)})."}
     if _held(home, 'resize'):
         return {'error': _held(home, 'resize')}
+    known = getattr(home['declaration'], 'gestures', ())
+    if known and gesture not in known:
+        return {'error': f"« {gesture} » ne se fait pas dans une card : ses parts restent dans la card "
+                         f"({', '.join(known)})."}
     current = home['layout']()
     slots = _arranged_slots(home, current)
     ids = {s.id for s in slots}
@@ -1191,6 +1223,8 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
         return {'error': _held(home, 'move') if gesture != 'resize' and _held(home, 'move')
                 else f"Le geste « {gesture} » n'a pas eu lieu : {GESTURE_NEEDS[gesture]}."}
     kept = _keep_bricks(user, home, {**played['layout'], 'frozen': current.get('frozen')})
+    if known and 'error' not in kept and all(kept[k] == current[k] for k in ('nests', 'collapsed')):
+        return {'error': "La part est déjà à cette place."}
     return kept if 'error' in kept else {'arrangement': played['said']}
 
 
@@ -1199,7 +1233,9 @@ def _why_not(surface, key: str, beside=(), keys=None) -> str:
     (`surface` None) n'en reçoit pas : ses briques sont rendues par son gabarit ; on en retire, on
     en remet, on ne lui en invente pas. `beside` : ce que le compte y a déjà ajouté ; `keys` : les
     touches qu'il a réglées (`Surface.fit`)."""
-    from wama.common.surfaces import BRICKS, MOTHER_BRICKS
+    from wama.common.surfaces import BRICKS, CARD_BRICK, MOTHER_BRICKS
+    if key in (CARD_BRICK, *BRICKS[CARD_BRICK].contains):
+        return "Dans chaque card de la file : elle s'y range par « Organiser les cards »."
     if surface is not None:
         return surface.fit(key, beside, keys)[1]
     if not BRICKS[key].is_page:

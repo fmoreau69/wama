@@ -92,7 +92,7 @@ les ré-inclure ici. Seule cette feuille de style reste locale : elle n'est pas 
     {% comment %}UN SEUL conteneur pour toutes les cards : c'est le `queueContainer` que
     `WamaInspector.init` attend (il y délègue la sélection). Les en-têtes de mois vivent
     dedans — l'inspecteur ne s'intéresse qu'aux `.journal-card`.{% endcomment %}
-    <div id="journalListe" class="journal-liste" data-card-design="{{ card_design|default:'v3' }}">
+    <div id="journalListe" class="journal-liste" data-card-design="{% firstof card_state.design card_design|default:'v3' %}">
       {% comment %}⚠ Les en-têtes de mois n'ont de sens QUE sur un tri chronologique.
       `{% templatetag openblock %} regroup {% templatetag closeblock %}` ne groupe que des éléments CONSÉCUTIFS : avec le tri « Nom », on
       obtenait « JUILLET / MARS / JUILLET / JUIN / MARS… », des en-têtes répétés qui ne

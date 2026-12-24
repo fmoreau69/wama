@@ -3649,9 +3649,9 @@ def check_page_controls(page_hook=None):
     l'inspecteur, la visionneuse — lus au registre) et la disposition ; « ? » tapé dans un champ ne
     l'ouvre pas ; le cadenas rend la disposition modifiable : son bandeau prend la place du logo
     DANS l'en-tête et les gestes s'affichent dessous sans prendre le pointeur ; « Figer » le
-    referme et le garde. Sur une page sans disposition (les notifications), pas de cadenas, l'aide
-    reste. Les réglages du compte sont rendus en sortie. `page_hook(page)` : contre-épreuve.
-    La page sans disposition est une page du COMPTE (les notifications, sans volet) : le substrat
+    referme et le garde. Sur une page sans volet droit (les notifications), le cadenas est celui de
+    l'explorateur (2026-12-24, marche 5) et l'aide ne liste que ses briques. Les réglages du compte sont
+    rendus en sortie. `page_hook(page)` : contre-épreuve. La page sans volet est une page du COMPTE (les notifications, sans volet) : le substrat
     ne cite aucun monde (elle était celle du face_analyzer jusqu'à la revérification du 29/10)."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
@@ -3784,10 +3784,11 @@ def check_page_controls(page_hook=None):
                 page.wait_for_timeout(700)
                 s = state()
                 # Ni file ni inspecteur sur cette page : l'aide ne liste que ce qui y est.
-                verdict(not s['lock'] and s['modal'] and names['media_viewer'] in s['groups']
+                # Son cadenas y est depuis le 2026-12-24 (marche 5) : l'explorateur se dispose partout.
+                verdict(s['lock'] and s['modal'] and names['media_viewer'] in s['groups']
                         and names['queue'] not in s['groups']
-                        and names['inspector_panel'] not in s['groups'] and not s['layoutSection'],
-                        f"page sans disposition : pas de cadenas, l'aide ne liste que ses briques ({s})")
+                        and names['inspector_panel'] not in s['groups'],
+                        f"page sans volet : le cadenas de son explorateur, l'aide ne liste que ses briques ({s})")
                 shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
                 verdict(not shown, f"aucune erreur JS ({shown[:3]})")
             finally:
@@ -5142,6 +5143,215 @@ def _assistant_gesture(page, url, app, verdict, arrange):
             f"{app} : réorganisée par l'assistant, elle reste figée et rien ne se recouvre ({seen})")
 
 
+#: Les cards visibles d'une page : la densité de leur file, et le rectangle de chaque part, relatif à sa card.
+_CARDS_JS = """() => {
+    const parts = JSON.parse(document.getElementById('wama-card-layout').textContent).parts;
+    return [...document.querySelectorAll('[data-card-design] .wama-card')].filter(c => c.querySelector('.wcv3') && c.offsetHeight)
+        .map(c => { const b = c.getBoundingClientRect(), out = {design: c.closest('[data-card-design]').dataset.cardDesign, at: {}};
+            parts.forEach(p => { const e = c.querySelector(p.selector), r = e && e.getBoundingClientRect();
+                if (r && r.width && r.height) out.at[p.id] = [r.left - b.left, r.top - b.top, r.width, r.height].map(Math.round); });
+            return out; });
+}"""
+
+
+def check_card_layout(app: str, url_path: str, page_hook=None):
+    """ORGANISER LES CARDS d'une page (2026-12-24, `WAMA_VOLETS §3-ter` marche 6) — (ok, détail). Un scénario par
+    page découverte (`ui_smoke.discoverable_pages`) : les parts viennent du registre, aucune app n'est nommée.
+
+    Par « Organiser les cards » du menu des densités, sur UNE card, toutes suivent : une part glissée à côté
+    d'une autre y passe et garde sa largeur, les autres restent ; repliée, il reste son nom ; retirée puis
+    remise ; prises rangées, une frontière se tire encore ; tout revient au rechargement ; une densité passe
+    devant sans perdre l'agencement ; le cadenas de la page montre les mêmes prises ; « Par défaut » rend la card
+    d'avant. La bande des étapes tient sur UNE ligne et se déplie. L'agencement et la densité du compte de test
+    sont rendus en sortie. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.accounts.models import UserProfile
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.utils.card_layout import CARD_PAGE
+    token, uid = _test_session_key(app), _test_account_id(app)
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    verdicts, errors = [], []
+
+    def verdict(ok, text):
+        verdicts.append((bool(ok), text))
+
+    density = _in_plain_thread(lambda: UserProfile.objects.get(user_id=uid).card_design)
+    with _undisposed(uid, [CARD_PAGE]) as stored, sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            context = browser.new_context(viewport={'width': 1700, 'height': 1400})
+            context.add_cookies(_cookie(token))
+            page = context.new_page()
+            page.set_default_timeout(20000)
+            page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+            if page_hook:
+                page_hook(page)
+            _open_cards(page, BASE_URL.rstrip('/') + url_path)
+            if not page.evaluate("() => !!document.getElementById('wama-card-layout')") or not page.evaluate(_CARDS_JS):
+                raise SkipScenario(f"{app} : aucune card dans la file du compte de test")
+            try:
+                _card_layout_gestures(page, BASE_URL.rstrip('/') + url_path, lambda: stored(CARD_PAGE), verdict)
+            except Exception as error:
+                verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
+        finally:
+            browser.close()
+            _in_plain_thread(lambda: UserProfile.objects.filter(user_id=uid).update(card_design=density))
+    shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
+    verdict(not shown, f"aucune erreur JS ({shown[:3]})")
+    failed = [text for ok, text in verdicts if not ok]
+    return (not failed), (f"cards de {app} : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
+                          + (f" — ÉCHECS : {failed}" if failed else ''))
+
+
+def _open_cards(page, url):
+    """La page `url`, l'onglet de sa file montré et ses lots dépliés : ses cards ont une hauteur."""
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_timeout(900)
+    page.evaluate("""() => { document.querySelectorAll('[data-card-design] .collapse').forEach(c => {
+        if (c.querySelector('.wama-card')) c.classList.add('show'); });
+        const c = [...document.querySelectorAll('[data-card-design] .wama-card')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
+        if (c) c.scrollIntoView({block: 'center'}); }""")
+    page.wait_for_timeout(500)
+
+
+def _card_layout_gestures(page, url, stored, verdict):
+    """Les gestes de `check_card_layout`, dans l'ordre."""
+    def cards():
+        return page.evaluate(_CARDS_JS)
+
+    def settled(act):
+        """`act()`, puis la réponse du serveur posée sur les cards ; leur état."""
+        with page.expect_response(lambda r: '/panel/layout' in r.url or '/profile/layout' in r.url or 'reset' in r.url):
+            act()
+        page.wait_for_timeout(350)
+        return cards()
+
+    def chip(key):
+        return page.locator(f'.wama-card-part[data-part="{key}"] .wama-card-chip')
+
+    def entry(key, label):
+        chip(key).click()
+        page.locator('.wama-card-menu').first.get_by_text(label, exact=True).click()
+
+    def densities():
+        page.locator('.wama-design-select:visible > button').first.click()
+
+    def near(a, b, by=3):
+        return all(abs(x - y) <= by for x, y in zip(a, b, strict=True))
+
+    first = cards()
+    start = first[0]['at']
+    line = [key for key in start if key not in ('card_pipeline', 'card_preview')]
+    head, moved = line[0], line[-1]                   # l'Entrée et les Actions : la première et la dernière
+
+    band = page.evaluate("""() => { const b = [...document.querySelectorAll('.wcv3-processes')].find(b => b.offsetHeight); if (!b) return null;
+        const flow = b.querySelector('.wcv3-proc-flow'), one = flow.querySelector('.wcv3-proc').offsetHeight, h = b.offsetHeight;
+        flow.style.maxWidth = '6rem'; window.WamaCardV3.measure();
+        return new Promise(done => setTimeout(() => { const tight = b.offsetHeight, unfold = b.querySelector('.wcv3-proc-unfold');
+            const at = [...flow.querySelectorAll('.wcv3-proc')].map(s => s.getBoundingClientRect());
+            const seen = !!unfold.offsetWidth, names = at.every((r, i) => r.width > 20 && (!i || r.left >= at[i - 1].right - 1));
+            unfold.click(); const open = b.offsetHeight; unfold.click(); flow.style.maxWidth = ''; window.WamaCardV3.measure();
+            done({one: one, h: h, tight: tight, seen: seen, names: names, open: open, back: b.offsetHeight}); }, 200)); }""")
+    if band and band['seen']:
+        verdict(band['h'] <= band['one'] + 8 and band['tight'] <= band['one'] + 8 and band['names']
+                and band['open'] >= band['tight'] and band['back'] <= band['one'] + 8,
+                f"la bande des étapes tient sur une ligne, à l'étroit aussi sans qu'une étape en couvre une autre, et se déplie ({band})")
+    elif band:
+        verdict(band['h'] <= band['one'] + 8, f"la bande des étapes tient sur une ligne ({band})")
+
+    densities()
+    page.locator('[data-card-organise]:visible').first.click()
+    chip(head).wait_for(state='visible')
+    shown = page.eval_on_selector_all('.wama-card-part:not([hidden])', 'els => els.map(e => e.dataset.part)')
+    # Les places et les largeurs : la hauteur d'un aperçu qui finit de se charger n'est pas un geste.
+    still = cards()[0]['at']
+    verdict(set(start) <= set(shown) and all(near(still[key][::2], start[key][::2]) for key in start),
+            f"« Organiser les cards » : une prise par part, rien ne bouge ({shown})")
+
+    grip, target = chip(moved).bounding_box(), page.locator(f'.wama-card-part[data-part="{line[1]}"]').bounding_box()
+    page.mouse.move(grip['x'] + 12, grip['y'] + 6)
+    page.mouse.down()
+    page.mouse.move(target['x'] + 40, target['y'] + target['height'] / 2, steps=6)
+    page.mouse.move(target['x'] + 8, target['y'] + target['height'] / 2, steps=4)
+    page.wait_for_timeout(100)
+    said = page.locator('.wama-card-drop').inner_text()
+    after = settled(page.mouse.up)
+    at = after[0]['at']
+    between = all(c['at'][head][0] < c['at'][moved][0] < c['at'][line[1]][0] for c in after if {head, moved, line[1]} <= set(c['at']))
+    verdict(between and len(after) == len(first) and {c['design'] for c in after} == {'own'} and 'à gauche de' in said,
+            f"une part glissée entre deux autres : toutes les cards suivent ({said} ; {at})")
+    verdict(abs(at[moved][2] - start[moved][2]) <= 12 and set(start) <= set(at),
+            f"elle garde sa largeur, aucune part ne se perd ({start[moved]} → {at[moved]})")
+    verdict((stored() or {}).get('nests'), "l'agencement est gardé au compte")
+
+    folded = settled(lambda: entry('card_state', 'Replier à son nom'))
+    verdict(all('card_state' in c['at'] for c in folded) and page.evaluate(
+        """() => [...document.querySelectorAll('[data-card-design="own"] .wcv3-sec--state')].filter(s => s.offsetHeight)
+            .every(s => [...s.children].every(k => k.matches('.wcv3-lbl') === !!k.offsetHeight))"""),
+            "repliée, il reste le nom de la part")
+    settled(lambda: entry('card_state', 'Déplier'))
+    gone = settled(lambda: entry('card_output', 'Retirer des cards'))
+    chip(head).click()
+    kept = page.locator('.wama-card-menu').first.inner_text()
+    page.keyboard.press('Escape')
+    back = settled(lambda: page.locator('.wama-card-organiser-bar button', has_text='Sortie').click())
+    verdict(not any('card_output' in c['at'] for c in gone) and near(back[0]['at']['card_output'], at['card_output'])
+            and 'Retirer' not in kept, "retirée de toutes les cards, puis remise à sa place ; l'Entrée ne se retire pas")
+
+    page.locator('.wama-card-organiser-bar button', has_text='Terminer').click()
+    page.wait_for_timeout(150)
+    put_away = not page.locator('.wama-card-organiser').is_visible()
+    # À la MÊME hauteur dans la section : le bord se vise là où aucune autre part ne passe.
+    page.evaluate("() => document.querySelector('[data-card-design] .wama-card .wcv3-sec--output').scrollIntoView({block: 'center'})")
+    edge = page.evaluate("""() => { const c = [...document.querySelectorAll('[data-card-design] .wama-card')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
+        const r = c.querySelector('.wcv3-sec--output').getBoundingClientRect(); return [r.left, r.top + r.height / 2]; }""")
+    page.mouse.move(edge[0] + 25, edge[1])
+    page.wait_for_timeout(150)
+    page.mouse.move(edge[0], edge[1], steps=4)
+    page.wait_for_timeout(150)
+    page.mouse.down()
+    page.mouse.move(edge[0] - 40, edge[1], steps=5)
+    pulled = settled(page.mouse.up)
+    now = pulled[0]['at']
+    verdict(put_away and abs(now['card_output'][2] - at['card_output'][2] - 40) <= 6 and near(now[moved][::2], at[moved][::2]),
+            f"prises rangées ({put_away}), une frontière se tire : deux parts se partagent leur largeur, les autres restent "
+            f"({at['card_output']} → {now['card_output']} ; {at[moved]} → {now[moved]})")
+
+    _open_cards(page, url)
+    verdict(near(cards()[0]['at']['card_output'], now['card_output'], 6) and cards()[0]['design'] == 'own',
+            f"au rechargement, l'agencement est là ({cards()[0]['at']})")
+
+    densities()
+    other = page.locator('.wama-design-opt[data-value]:not(.wama-design-own):visible').last
+    name = other.get_attribute('data-value')
+    dense = settled(other.click)
+    densities()
+    own = settled(page.locator('.wama-design-own:visible').first.click)
+    verdict(dense[0]['design'] == name and own[0]['design'] == 'own' and near(own[0]['at']['card_output'], now['card_output'], 6),
+            f"une densité passe devant, « Mon agencement » revient tel quel ({name} ; {own[0]['at']})")
+
+    if page.is_visible('#wamaLayoutToggle'):
+        page.click('#wamaLayoutToggle')
+        page.wait_for_function("() => { const l = document.querySelector('.wama-card-organiser'); return l && !l.hidden; }", timeout=30000)
+        page.click('#wamaLayoutToggle')
+        page.wait_for_timeout(300)
+        verdict(not page.locator('.wama-card-organiser').is_visible(), "le cadenas montre les mêmes prises, et les range")
+        _open_cards(page, url)
+
+    densities()
+    page.locator('[data-card-organise]:visible').first.click()
+    chip(head).wait_for(state='visible')
+    last = settled(lambda: page.locator('.wama-card-organiser-bar button', has_text='Par défaut').click())
+    verdict(last[0]['design'] != 'own' and not (stored() or {}).get('nests'), f"« Par défaut » rend sa densité ({last[0]['design']})")
+    densities()
+    page.locator(f'.wama-design-opt[data-value="{first[0]["design"]}"]:visible').click()
+    page.wait_for_timeout(500)
+    last = cards()
+    verdict(all(near(last[0]['at'][key], start[key]) for key in start), f"la card d'avant, à l'identique ({last[0]['at']})")
+
+
 #: La partition de l'emplacement `slot` : la note choisie (ses classes de hauteur et de rang, posées
 #: par abcjs), ce qui a le focus, l'horloge du transport.
 _SCORE_STATE_JS = """(slot) => {
@@ -6207,6 +6417,14 @@ def register_surface_scenarios():
             run=(lambda a=label, p=path: (lambda ctx: check_page_layout(a, p)))(),
             timeout_s=180, vram_gb=0.0,
         )
+        register(
+            id=f'{key}.card_layout', app=label, stage='ui',
+            description=(f"Cards de la file {label} : organisées sur une, toutes suivent — une part glissée, repliée, "
+                         f"retirée, remise, une frontière tirée —, gardées par compte ; une densité passe devant "
+                         f"sans rien perdre ; la bande des étapes sur une ligne ; « Par défaut » rend la card"),
+            run=(lambda a=label, p=path: (lambda ctx: check_card_layout(a, p)))(),
+            timeout_s=120, vram_gb=0.0,
+        )
     register(
         id='common.page_controls', app='common', stage='ui',
         description=("Contrôles de page de l'en-tête : le cadenas et l'aide ; la bulle du premier "
@@ -6215,7 +6433,7 @@ def register_surface_scenarios():
                      "visionneuse) et la disposition, mais pas tapé dans un champ ; le cadenas "
                      "met son bandeau dans l'en-tête à la place du logo, les gestes dessous sans "
                      "prendre le pointeur ; « Figer » le referme et le garde ; une page sans "
-                     "disposition n'a pas de cadenas"),
+                     "volet a le cadenas de son explorateur, et l'aide de ses seules briques"),
         run=lambda ctx: check_page_controls(),
         timeout_s=180, vram_gb=0.0,
     )

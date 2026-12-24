@@ -11,8 +11,12 @@ effacer » à la ligne sur les 10 apps. Un bouton-icône tient dans la place d'u
 
 Refonte du 2026-09-28 (CARD_DESIGN §11.6bis) : Détaillé = la v3 (défaut) · Affiné = la v3 sans
 aperçu · Compact = la v2 ; l'ancien Détaillé (v1) est retiré. Les options suivent l'ordre de
-`UserProfile.CARD_DESIGNS` (garde : `accounts/tests/tests_card_designs`).{% endcomment %}
-<div class="btn-group wama-design-select" data-design="{{ card_design|default:'v3' }}">
+`UserProfile.CARD_DESIGNS` (garde : `accounts/tests/tests_card_designs`).
+
+« Mon agencement » et « Organiser les cards » (2026-12-24, `utils/card_layout`, WAMA_VOLETS §3-ter marche 6) :
+une densité est un préréglage de l'agencement de la card ; celui du compte est un choix de plus.
+Les gestes : `wama-card-layout.js`.{% endcomment %}
+<div class="btn-group wama-design-select" data-design="{% firstof card_state.design card_design|default:'v3' %}">
     <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle"
             data-bs-toggle="dropdown" aria-expanded="false"
             title="Densité d'affichage des cards"><i class="fas fa-text-height"></i></button>
@@ -24,5 +28,13 @@ aperçu · Compact = la v2 ; l'ancien Détaillé (v1) est retiré. Les options s
             Affiné <small class="text-muted d-block">le même, sans aperçu</small></button></li>
         <li><button class="dropdown-item wama-design-opt" data-value="v2" type="button">
             Compact <small class="text-muted d-block">une ligne par élément</small></button></li>
+        {% if card_state and user.is_authenticated %}
+        <li{% if not card_state.arranged %} hidden{% endif %} data-card-own><button class="dropdown-item wama-design-opt wama-design-own" data-value="own" type="button">
+            Mon agencement <small class="text-muted d-block">les parts rangées à ma façon</small></button></li>
+        <li><hr class="dropdown-divider"></li>
+        <li><button class="dropdown-item" data-card-organise type="button">
+            <i class="fas fa-object-group me-1"></i> Organiser les cards
+            <small class="text-muted d-block">sur une card, toutes suivent</small></button></li>
+        {% endif %}
     </ul>
 </div>

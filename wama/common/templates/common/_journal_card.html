@@ -26,6 +26,7 @@ Contexte : e = Entree (services/journal.py).
      data-preview-url="{{ e.url_preview }}"
      {% if e.saillance %}data-saillance="{{ e.saillance }}"{% endif %}>
 
+  <div class="wcv3-body">
   <div class="wcv3-head">#{{ e.pk }}<span class="sep">·</span>{{ e.date|date:"d/m H:i" }}</div>
 
   <div class="wcv3">
@@ -82,5 +83,6 @@ Contexte : e = Entree (services/journal.py).
         </button>
       </div>
     </div>
+  </div>
   </div>
 </div>

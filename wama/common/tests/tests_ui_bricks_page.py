@@ -167,7 +167,10 @@ class PageBrickTest(TestCase):
                    'layout_placing',
                    # 2026-12-24 : le volet gauche, brique composée de ses sections (`volet.left_slots`).
                    # … et les deux autres briques mères, la zone centrale et le volet droit (4.5).
-                   'page_centre', 'side_panel', 'file_explorer', 'my_files', 'binders', 'mounted_folders', 'app_files')
+                   'page_centre', 'side_panel', 'file_explorer', 'my_files', 'binders', 'mounted_folders', 'app_files',
+                   # 2026-12-24 : la card d'une file, brique composée, et ses parts (`card_layout.CARD_PARTS`).
+                   'card', 'card_input', 'card_settings', 'card_output', 'card_state', 'card_actions',
+                   'card_pipeline', 'card_preview')
 
     def setUp(self):
         self.client.force_login(get_user_model().objects.create_user('ui-page', password='x'))
