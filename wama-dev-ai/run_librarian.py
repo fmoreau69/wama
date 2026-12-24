@@ -132,7 +132,12 @@ def main():
     keep_alive = local_llm_guard(args.provider, model, force=args.force, wait_max=args.wait_max,
                                  log=lambda m: print(f'[librarian] {m}'))
 
+    # Le vocabulaire FERMÉ de `identity.role`, lu de sa déclaration (2026-12-24 : sans lui, le LLM
+    # inventait `qa`, `conversion`, `tool` — trois propositions invalides de suite).
+    from wama.common.manifests.builtin.library import LIBRARY_ROLES
+    roles = ', '.join(f'{key} ({label})' for key, label in LIBRARY_ROLES.items())
     user_msg = (f'EXEMPLE(S) de manifeste `library` valide :\n{exemples}\n\n'
+                f'`body.identity.role` : une de ces valeurs exactement, ou null — {roles}.\n\n'
                 f'SOURCES du projet à traduire :\n{matiere}\n\n'
                 f'Produis le manifeste `library` de ce projet (JSON seul).')
     reponse = call_llm(args.provider, model, PROMPT, user_msg, keep_alive=keep_alive)
@@ -141,6 +146,12 @@ def main():
     # ── Contrôles MÉCANIQUES (le LLM propose, la chaîne d'ingest juge) ──────────
     # Le CANAL d'installation se pose d'après les faits du dépôt (paquet ou non, tête mesurée).
     notes, deps_verdict = [], None
+    identity = ((manifest.get('body') or {}).get('identity') or {})
+    if identity.get('role') and identity['role'] not in LIBRARY_ROLES:
+        # Un rôle hors du vocabulaire n'est pas une source prouvée (règle 4 du prompt) : null, dit.
+        notes.append(f"identity.role {identity['role']!r} hors vocabulaire → null (à poser en "
+                     "validant)")
+        identity['role'] = None
     if published_facts:
         manifest = enforce_published_facts(manifest, published_facts, notes)
     if args.repo:
