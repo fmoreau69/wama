@@ -693,6 +693,14 @@
                     if (icon) { icon.className = initialIcon; }
                     return;
                 }
+                // RIEN n'est parti parce que toutes les cards sont désactivées (`nothing_to_launch`,
+                // 2026-12-24) : dit, et rien à suivre ni à recharger.
+                if (data.nothing) {
+                    alert(data.nothing);
+                    btn.disabled = false;
+                    if (icon) { icon.className = initialIcon; }
+                    return;
+                }
                 // Les cards que le ▶ n'a PAS lancées, avec leur motif (`errors` de « Tout lancer »,
                 // `left` du ▶ d'un lot, `[{id, error}]`) : une version qui n'a pas pu être gardée
                 // arrête la relance de SA card, les autres partent (relecture du 2026-12-21 : le motif

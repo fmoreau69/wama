@@ -667,6 +667,26 @@
     /** Une card a-t-elle un CONTENANT où l'on peut la désactiver : sa source, ou un lot ? */
     function contained(card) { return !!(card.closest('.wama-derived') || lotDe(card)); }
 
+    /** Une source désactivée garde ses EXTRAITS actifs (décision de Fabien, 2026-12-24) : la page le
+     *  dit et propose de les désactiver aussi. Ses variations et ses parties, elles, la suivent. */
+    function offerExtractsOff(url, queue, extracts) {
+        var n = (extracts || []).length;
+        if (!n) return;
+        if (!window.confirm((n > 1 ? n + ' extraits de cette card restent actifs.'
+                                   : 'Un extrait de cette card reste actif.')
+                            + (n > 1 ? ' Les désactiver aussi ?' : ' Le désactiver aussi ?'))) return;
+        var fd = new FormData();
+        extracts.forEach(function (id) { fd.append('ids', id); });
+        fd.append('active', 'false');
+        fetch(url, { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd })
+            .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
+            .then(function (res) {
+                if (!res || res.error) { dire('Impossible — ' + ((res && res.error) || 'refusé'), 'error'); return; }
+                if (queue) readInactive(queue);
+                dire(res.changed + (res.changed > 1 ? ' extraits désactivés.' : ' extrait désactivé.'), 'ok');
+            });
+    }
+
     function cardActiveEntry(card, d) {
         if (!d.cardActiveUrl || !card.dataset.id || !contained(card)) return null;
         var inactive = card.classList.contains(INACTIVE_CLASS);
@@ -687,6 +707,9 @@
                         dire(res.active ? 'Réactivée : elle entre de nouveau dans ce qui la contient.'
                                         : 'Désactivée : son lot (ou ce que compose sa card) se fait '
                                           + 'sans elle — rien n’est retiré.', 'ok');
+                        // Ses variations et ses parties suivent : la file relit l'état de toutes.
+                        if (queue) readInactive(queue);
+                        offerExtractsOff(d.cardActiveUrl, queue, res.active_extracts);
                     });
             },
         };
@@ -712,6 +735,7 @@
                     var queue = file(held[0]);
                     if (queue) readInactive(queue);
                     dire(ok, 'ok');
+                    offerExtractsOff(d.cardActiveUrl, queue, res.active_extracts);
                 });
         }
         var n = ' (' + held.length + ')';
@@ -1232,6 +1256,13 @@
         if (cibles.length === 1 && !card.classList.contains('is-batch')
                 && global.WamaShare && WamaShare.coordonnees(card)) {
             entrees.push.apply(entrees, entreesGarder(WamaShare.coordonnees(card)));
+        }
+
+        // CLASSER DANS… (2026-12-24, `WAMA_COLLABORATION §4.9`) — ranger sans déplacer : une card, une
+        // sélection, ou le LOT. Vaut aussi pour une entrée REÇUE : classer n'accorde aucun droit.
+        if (d.bindersUrl && global.WamaBinders) {
+            var toFile = global.WamaBinders.coordsOf(estLot ? [card] : cibles);
+            if (toFile.length) entrees.push(global.WamaBinders.entry(toFile));
         }
 
         // PROGRAMMER — le lancement à une autre heure (calendrier, étape 3 — ROUTE §10.6 point 13 ;
@@ -2112,6 +2143,8 @@
         NOMINAL: NOMINAL,
         // Le verrou doux d'un élément édité (E4), pour les pages d'édition longues (2026-10-07).
         holdEditLock: holdEditLock,
+        // Lire l'état d'une file, et le relire quand des cards y arrivent (`wama-binders.js`).
+        followQueue: followQueue,
     };
 
     if (document.readyState === 'loading') {
