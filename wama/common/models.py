@@ -2885,7 +2885,9 @@ class InputProvenance(models.Model):
     ]
 
     #: Cible : même adressage que `RunOutcome`, plus le CHAMP — un élément peut avoir
-    #: plusieurs entrées de provenances différentes.
+    #: plusieurs entrées de provenances différentes. `field` : le nom du FileField, ou, pour une
+    #: entrée de la TABLE des ports, `port:<jeton>:<rang>` (`port_fields.port_provenance_field`,
+    #: 2026-12-24) — un lecteur qui lit le fichier par `getattr` l'ignore.
     app = models.CharField(max_length=64, db_index=True)
     object_type = models.CharField(max_length=64)
     object_id = models.IntegerField(db_index=True)

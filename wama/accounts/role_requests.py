@@ -96,7 +96,7 @@ def request_role(user, role, reason: str = '') -> AccessGrant:
     grant = AccessGrant.objects.create(subject_type=AccessGrant.SUBJECT_USER, subject_id=user.pk,
                                        kind=KIND_ROLE, element_id=role,
                                        reason=(reason or '')[:2000])
-    notify_in_app(administrators(), 'access_request',
+    notify_in_app(administrators(like=user), 'access_request',
                   f"{user.get_username()} demande le rôle « {role_label(role)} »",
                   body="Rôle métier : il ouvre les applications de ce métier. Acceptez ou "
                        "refusez la demande.",

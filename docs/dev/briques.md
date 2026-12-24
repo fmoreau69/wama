@@ -2519,7 +2519,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (34) :
+- **API publique** (35) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None, caches: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_caches() -> dict` — Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`).
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
@@ -2544,6 +2544,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `store_received_ports(request, user, element, app_name: str, ports=None) -> str` — Range sur `element` (déjà créé) ce que la requête de dépôt a reçu sur chacun des ports que
   - `store_by_nature(element, ports, received) -> str` — UNE entrée que plusieurs ports se disputent (l'avatar : photo OU objet 3D) : `received`
   - `release_inputs(element, port=None) -> int` — La card part (ou un port est remplacé) : ses lignes de la table s'oublient, et chacun de
+  - `port_provenance_field(port: str, rank: int) -> str` — L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports :
   - `copy_inputs(source, target, *, own_files: bool=False) -> int` — La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
   - `typed_content_port(model) -> str` — Le port de CONTENU texte (jeton de `kind: 'text'`, rôle `travail` — `app_modes.INPUT_TYPES`)
   - `typed_content_cache(model) -> str` — Le champ TEXTE où l'élément garde le texte de son contenu — un CACHE dérivé de son fichier :
@@ -4600,7 +4601,7 @@ Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du
   - `unit_managers(unit) -> list` — Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
   - `set_managed_units(account, values) -> list` — Pose les unités dont `account` est RESPONSABLE (marche M3) : `values`, des codes qualifiés ou
   - `project_managers(project) -> list` — Les responsables ACTIFS d'un projet : son responsable (`Project.lead`) et ses membres de rôle
-  - `level_managers(obj) -> tuple[list, bool]` — Ceux qui répondent AU NOM DU NIVEAU auquel `obj` est partagé (marche M3, 2026-12-23) : ses
+  - `level_managers(obj, like=None) -> tuple[list, bool]` — Ceux qui répondent AU NOM DU NIVEAU auquel `obj` est partagé (marche M3, 2026-12-23) : ses
   - `set_account_tier(user, tier: str)` — Le SEUL écrivain du niveau d'un compte, drapeaux Django compris ; rend le niveau posé.
   - `user_roles(user)` — Ensemble des clés de rôles métier d'un user (depuis ses Groups 'role:*').
   - `accessible(user, kind, element_id)` — Un user peut-il accéder à cet élément ? Point UNIQUE de décision (nav, vues, studio, outils).

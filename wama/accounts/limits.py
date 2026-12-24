@@ -560,8 +560,13 @@ def _announce(user, fresh: dict, now) -> bool:
     if not notify_in_app([user], NOTICE_KIND, title, body, url=reverse('accounts:profile'),
                          app='accounts'):
         return False
-    if getattr(user.profile, 'notify_email', False):
-        notify_user(user, f"[WAMA] {title}", f"Bonjour {user.username},\n\n{body}\n\n— WAMA")
+    if (getattr(user.profile, 'notify_email', False)
+            and notify_user(user, f"[WAMA] {title}", f"Bonjour {user.username},\n\n{body}\n\n— WAMA")):
+        # Marquée comme tout e-mail parti (`Notification.emailed_at`, 2026-12-24) : la notification
+        # dit qu'elle a été envoyée, et aucun résumé ne la reprendra.
+        from wama.common.models import Notification
+        Notification.objects.filter(recipient=user, kind=NOTICE_KIND, title=title[:255],
+                                    emailed_at__isnull=True).update(emailed_at=timezone.now())
     return True
 
 

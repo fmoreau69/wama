@@ -482,10 +482,12 @@ def _stages(owner, obj) -> list:
     def eligible(users):
         return [u for u in users if u.pk not in excluded and u.pk not in asked_alone]
 
-    admins = eligible(administrators())
+    # Les administrateurs de la MÊME sorte de compte que le propriétaire (`administrators(like=…)`) :
+    # la cession d'un compte de test ne sollicite pas une personne (2026-12-24).
+    admins = eligible(administrators(like=owner))
     # Le niveau répond par ses RESPONSABLES (marche M3, `permissions.level_managers`), à défaut par
     # les administrateurs.
-    level_heirs = (eligible(level_managers(obj)[0]) or admins) if level_shared else []
+    level_heirs = (eligible(level_managers(obj, like=owner)[0]) or admins) if level_shared else []
     stages = ([('level', level_heirs)] if level_shared else []) + [('person', [p]) for p in persons]
     if not level_shared:
         stages.append(('admins', admins))

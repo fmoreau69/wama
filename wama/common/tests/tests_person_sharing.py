@@ -1527,7 +1527,7 @@ class GdprErasureTest(TestCase):
     def test_the_copies_others_made_go_with_it_when_asked_and_their_holders_are_told(self):
         """Décision de Fabien du 2026-12-24 : une case au geste, cochée par défaut ; une copie compte
         comme un usage par autrui — un administrateur valide. Les copies de copies aussi."""
-        from wama.common.services.access_requests import answer_any
+        from wama.common.services.access_requests import _label, answer_any
         from wama.common.services.share_removal import erasure_copies
         share_with_person(self.owner, self.job, _job_model(), self.bob)
         bob_copy = self._copy(self.job, self.bob)
@@ -1535,6 +1535,8 @@ class GdprErasureTest(TestCase):
         eve_copy = self._copy(bob_copy, self.eve)
         self.assertEqual(2, erasure_copies(self.owner, self.batch, _job_model()))
         self.assertEqual(0, erasure_copies(self.bob, self.batch, _job_model()), 'only its owner asks')
+        # Les noms tels que chacun les connaît AVANT l'effacement (celui du lot compte ses cards).
+        told = f"« {_label(bob_copy)} », votre copie de « {_label(self.batch)} », a été effacée"
         report = self._erase()
         self.assertEqual((False, 2), (report['erased'], report['copies']),
                          'nobody used it, but copies were made: an administrator validates')
@@ -1546,10 +1548,60 @@ class GdprErasureTest(TestCase):
         self.assertEqual(2, report['copies'])
         for copy in (self.job, bob_copy, eve_copy):
             self.assertFalse(_job_model().objects.filter(pk=copy.pk).exists(), copy.pk)
+        # Le titre la nomme comme son titulaire la connaît, puis son original (relecture du 2026-12-24).
         self.assertTrue(Notification.objects.filter(recipient=self.bob, kind='access_revoked',
-                                                    title__startswith='Votre copie de').exists())
+                                                    title=told).exists(),
+                        list(Notification.objects.filter(recipient=self.bob).values_list('title',
+                                                                                         flat=True)))
         self.assertIn("2 copie(s)", Notification.objects.get(recipient=self.owner,
                                                              kind='erasure_done').body)
+
+    def test_a_copy_whose_entry_lives_in_the_port_table_is_found_too(self):
+        """Décision de Fabien du 2026-12-24 : la recopie d'une entrée de la TABLE des ports chez le
+        titulaire d'une copie garde l'adresse de l'original (`port_fields.copy_inputs`,
+        `port:<jeton>:<rang>`) — elle était introuvable, faute de provenance."""
+        from django.core.files.base import ContentFile
+
+        from wama.common.models import ElementInput, InputProvenance
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.process_runs import address
+        from wama.common.services.share_removal import erasure_copies
+        from wama.common.utils.port_fields import input_rows, port_provenance_field
+        from wama.common.utils.provenance import provenance_of
+        entry = ElementInput(**address(self.job), port='context_document', rank=0,
+                             original_name='notes.txt', user_id=self.owner.pk)
+        entry.file.save('notes.txt', ContentFile(b'contexte'), save=True)
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        bob_copy = self._copy(self.job, self.bob)
+        [copied] = input_rows(bob_copy)
+        self.assertNotEqual(entry.file.name, copied.file.name, 'recopied at its holder')
+        trace = provenance_of(bob_copy, port_provenance_field('context_document', 0))
+        self.assertEqual(('app', entry.file.name), (trace.kind, trace.ref))
+        # Seule l'entrée de port la relie à l'original : la trace de sa colonne n'y est plus.
+        InputProvenance.objects.filter(object_id=bob_copy.pk).exclude(
+            field__startswith='port:').delete()
+        self.assertEqual(1, erasure_copies(self.owner, self.batch, _job_model()))
+        self._erase()
+        answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertFalse(_job_model().objects.filter(pk=bob_copy.pk).exists())
+
+    def test_a_running_copy_is_stopped_before_it_goes_and_its_holder_is_told(self):
+        """Relecture du 2026-12-24 : une copie EN COURS s'effaçait sans que sa tâche s'arrête ni que
+        son titulaire le lise."""
+        from unittest import mock
+
+        from wama.common.models import JOB_RUNNING
+        from wama.common.services.access_requests import answer_any
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        bob_copy = self._copy(self.job, self.bob)
+        _job_model().objects.filter(pk=bob_copy.pk).update(status=JOB_RUNNING, task_id='ge-task')
+        self._erase()
+        with mock.patch('celery.current_app.control.revoke') as revoke:
+            answer_any(self.admin, self._erase_rows().get(), True)
+        revoke.assert_called_once_with('ge-task', terminate=True, signal='SIGTERM')
+        self.assertFalse(_job_model().objects.filter(pk=bob_copy.pk).exists())
+        self.assertIn('Son traitement en cours a été arrêté', Notification.objects.get(
+            recipient=self.bob, kind='access_revoked', title__contains='votre copie').body)
 
     def test_a_copy_that_resists_is_told_to_the_owner(self):
         from unittest import mock

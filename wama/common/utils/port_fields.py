@@ -501,6 +501,13 @@ def release_inputs(element, port=None) -> int:
     return released
 
 
+def port_provenance_field(port: str, rank: int) -> str:
+    """L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports :
+    `port:<jeton>:<rang>` — un port peut tenir plusieurs fichiers, là où une colonne n'en tient qu'un.
+    Ce n'est pas un nom de champ : les lecteurs qui lisent le fichier par `getattr` l'ignorent."""
+    return f'port:{port}:{int(rank or 0)}'
+
+
 def copy_inputs(source, target, *, own_files: bool = False) -> int:
     """La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
     la copie — le MÊME fichier, partagé comme celui d'une colonne ; `own_files` (la copie d'une card
@@ -524,6 +531,13 @@ def copy_inputs(source, target, *, own_files: bool = False) -> int:
                 # Le fichier est recopié sous un autre nom : ses gestes le suivent.
                 if new.edits.get('file') == row.file.name:
                     new.edits['file'] = new.file.name
+                # La recopie garde l'adresse de l'original, comme celle d'une colonne
+                # (`queue_duplication._copy_files_to`, `kind='app'`) : l'effacement « copies
+                # comprises » la retrouve (`share_removal.copies_by_others`, décision de Fabien du
+                # 2026-12-24 — elle était introuvable).
+                from wama.common.utils.provenance import record_provenance
+                record_provenance(target, port_provenance_field(row.port, row.rank), kind='app',
+                                  ref=row.file.name, original_name=row.original_name)
             else:
                 new.file = row.file.name
             if not row.file and row.edits and row.edits.get('file') == _use_file(source, row.port, row.rank):

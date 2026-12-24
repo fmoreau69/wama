@@ -173,7 +173,7 @@ def _level_voice(owner, entry) -> tuple[bool, list, bool]:
     n'a pas besoin de validation, c'est lui qui valide »). Sinon le niveau répond par ses responsables,
     à défaut par les administrateurs — le premier qui répond tranche pour tous."""
     from wama.accounts.permissions import is_admin_tier, level_managers
-    users, managers = level_managers(entry)
+    users, managers = level_managers(entry, like=owner)
     if is_admin_tier(owner) or (managers and any(u.pk == owner.pk for u in users)):
         return True, [], managers
     return False, [u for u in users if u.pk != owner.pk], managers
@@ -1222,7 +1222,7 @@ def _answer_erasure(user, grant, accept: bool, reason: str = '') -> dict:
 
 
 def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
-          origin: str = '') -> dict:
+          origin: str = '', stopped: bool = False) -> dict:
     """EFFACER `entry` partout (2026-12-24) : les demandes qui l'attendaient se closent ; chacun de
     ceux qui l'avaient le perd et en est prévenu ; les documents du RAG tirés de lui partent chez
     tout le monde (`memory.index.erase_items_from_rag`) ; l'entrée part par le geste de retrait de
@@ -1234,7 +1234,8 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
     (`erase_items_from_rag(paths=…)`) et les notifications qui le désignaient, chez tout le monde
     (`_forget_notifications`) — seuls restent les avis de cet effacement. `copies` : les copies faites
     par d'autres (`copies_by_others`) sont effacées ensuite, chacune par ce même geste, au nom de
-    l'élément d'origine (`origin`) ; une copie qui résiste se dit au journal. Rend
+    l'élément d'origine (`origin`) ; une copie qui résiste se dit au journal ; `stopped` : la copie
+    était en cours, son traitement a été arrêté (`_erase_copies`). Rend
     `{'erased', 'persons', 'rag_documents', 'files', 'copies'}`."""
     from wama.common.memory.index import erase_items_from_rag
     from wama.common.models import ObjectGrant
@@ -1281,10 +1282,14 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
                             "dans WAMA."), url='', app=app)
     if origin:
         # Une COPIE effacée avec son origine : son titulaire n'a rien demandé, il en est prévenu.
-        notify_in_app([owner], 'access_revoked', f"Votre copie de « {origin} » a été effacée",
+        # Son titre la nomme comme son titulaire la connaît (relecture du 2026-12-24 : il ne nommait
+        # que l'original).
+        notify_in_app([owner], 'access_revoked',
+                      f"« {label} », votre copie de « {origin} », a été effacée",
                       body=(f"{family} : « {label} » était une copie de « {origin} », dont l'auteur a "
                             "demandé l'effacement (RGPD), copies comprises. Elle n'existe plus dans "
-                            "WAMA."), url='', app=app)
+                            "WAMA." + (" Son traitement en cours a été arrêté." if stopped else '')),
+                      url='', app=app)
         return {'erased': True, 'persons': len(persons), 'rag_documents': rag,
                 'files': len(deleted), 'copies': 0}
     how = (f"validé par {_who(by)}, administrateur" if by is not None
@@ -1312,6 +1317,8 @@ def _erase_copies(copies, origin: str) -> int:
     n'arrête pas les autres. Rend combien sont parties."""
     from django.contrib.auth import get_user_model
     from wama.common.models import owner_id_of
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.process_control import stop_instance
     done = 0
     for copy in copies:
         holder = get_user_model().objects.filter(pk=owner_id_of(copy)).first()
@@ -1319,7 +1326,13 @@ def _erase_copies(copies, origin: str) -> int:
             continue
         try:
             with transaction.atomic():
-                erase(holder, copy, type(copy), origin=origin)
+                # Une copie EN COURS s'arrête d'abord, par le geste ⏹ (`stop_instance`) : sa tâche ne
+                # survit pas à son élément, et son titulaire le lit (relecture du 2026-12-24).
+                running = getattr(copy, 'status', '') in OPEN_STATES
+                if running:
+                    stop_instance(copy, error_field='error_message' if hasattr(copy, 'error_message')
+                                  else None)
+                erase(holder, copy, type(copy), origin=origin, stopped=running)
             done += 1
         except Exception:
             logger.exception('[erasure] copie %s#%s de « %s » non effacée', copy._meta.label, copy.pk,

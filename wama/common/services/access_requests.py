@@ -450,12 +450,13 @@ def pending_promotion(row):
                                       state=ObjectGrant.STATE_REQUESTED).first()
 
 
-def promotion_validators() -> list:
+def promotion_validators(like=None) -> list:
     """Les comptes qui VALIDENT une promotion : les administrateurs — la demande n'arrive qu'à
     ceux qui peuvent y répondre. La lecture commune (`permissions.administrators`), celle de la
-    modération des comptes aussi depuis l'unification du 2026-10-21."""
+    modération des comptes aussi depuis l'unification du 2026-10-21. `like` : l'auteur de la
+    demande — seuls les administrateurs de sa sorte de compte (2026-12-24)."""
     from wama.accounts.permissions import administrators
-    return administrators()
+    return administrators(like=like)
 
 
 def request_page_url(grant) -> str:
@@ -464,8 +465,9 @@ def request_page_url(grant) -> str:
 
 
 def request_promotion(user, row) -> ObjectGrant:
-    """L'AUTEUR demande que sa ligne devienne système ; TOUS les administrateurs sont prévenus,
-    la notification mène à la demande. Une demande déjà en attente est rendue, pas recréée."""
+    """L'AUTEUR demande que sa ligne devienne système ; les administrateurs de sa sorte de compte
+    sont prévenus (`promotion_validators(like=…)`), la notification mène à la demande. Une demande
+    déjà en attente est rendue, pas recréée."""
     from wama.common.utils.notifications import notify_in_app
     registry = promotion_family(row)
     if registry is None:
@@ -480,7 +482,7 @@ def request_promotion(user, row) -> ObjectGrant:
     object_type, object_id = target_of(row)
     grant = ObjectGrant.objects.create(object_type=object_type, object_id=object_id,
                                        beneficiary=user, level=ObjectGrant.LEVEL_SYSTEM)
-    notify_in_app(promotion_validators(), 'promotion_requested',
+    notify_in_app(promotion_validators(like=user), 'promotion_requested',
                   f"{user.get_username()} demande la promotion de « {_label(row)} »",
                   body=(f"{registry.label} : le rendre système le partage à tous, sans "
                         "propriétaire ; son auteur reste cité. Inspectez puis validez ou refusez."),

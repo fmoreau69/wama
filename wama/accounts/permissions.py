@@ -571,11 +571,12 @@ def project_managers(project) -> list:
     return out
 
 
-def level_managers(obj) -> tuple[list, bool]:
+def level_managers(obj, like=None) -> tuple[list, bool]:
     """Ceux qui répondent AU NOM DU NIVEAU auquel `obj` est partagé (marche M3, 2026-12-23) : ses
     responsables — d'une unité (et, à défaut, de ses parentes), d'un projet —, sinon les
     administrateurs (un partage public n'a pas d'autre responsable). Rend `(comptes, responsables)`,
-    le booléen vrai quand ce sont des responsables du niveau."""
+    le booléen vrai quand ce sont des responsables du niveau. `like` : l'auteur de la demande — les
+    administrateurs de repli sont de sa sorte de compte (`administrators(like=…)`, 2026-12-24)."""
     from wama.common.models import OrgUnit, Project, ScopedVisibility, scope_ids
     visibility = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE)
     unit_id, project_id = scope_ids(obj)
@@ -586,7 +587,7 @@ def level_managers(obj) -> tuple[list, bool]:
     elif visibility == ScopedVisibility.VIS_PROJECT and project_id:
         project = Project.objects.filter(pk=project_id).first()
         managers = project_managers(project) if project is not None else []
-    return (managers, True) if managers else (administrators(), False)
+    return (managers, True) if managers else (administrators(like=like), False)
 
 
 def set_account_tier(user, tier: str):

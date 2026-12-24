@@ -87,6 +87,20 @@ class OneDefinitionTest(TestCase):
         like_person = {u.pk for u in administrators(like=person)}
         self.assertTrue({tiered.pk, root.pk} <= like_person)
         self.assertNotIn(test_admin.pk, like_person)
+        # …et chaque demande qui les prévient passe son auteur (relecture du 2026-12-24 : promotion,
+        # repli d'un niveau sans responsable, demande de rôle — la cession, `card_transfer._stages`,
+        # lit les mêmes).
+        from wama.accounts import role_requests
+        from wama.accounts.permissions import level_managers
+        from wama.common.models import Notification
+        from wama.common.services.access_requests import promotion_validators
+        self.assertEqual({test_admin.pk}, {u.pk for u in promotion_validators(like=probe)})
+        self.assertEqual({test_admin.pk}, {u.pk for u in level_managers(User(), like=probe)[0]})
+        role_requests.request_role(person, 'recherche')
+        asked = set(Notification.objects.filter(kind='access_request').values_list('recipient_id',
+                                                                                  flat=True))
+        self.assertTrue({tiered.pk, root.pk} <= asked)
+        self.assertNotIn(test_admin.pk, asked, "a person's request never reaches a test administrator")
 
 
 class AlignAccountTiersTest(TestCase):

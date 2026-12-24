@@ -143,6 +143,27 @@ class NoticeBeforeDeletionTest(_Base):
         for key in limits.ERASING:
             self.assertEqual(30, limits.applied(self.user, key))
 
+    def test_the_notice_mailed_at_once_is_marked_like_every_sent_email(self):
+        """Relecture du 2026-12-24 : le préavis envoie son e-mail lui-même — il pose la marque des
+        envois (`Notification.emailed_at`), et seulement quand l'e-mail est parti."""
+        from unittest import mock
+        self.user.email = 'notice@example.org'
+        self.user.save(update_fields=['email'])
+        self.user.profile.notify_email = True
+        self.user.profile.save(update_fields=['notify_email'])
+        now, key = timezone.now(), limits.ERASING[0]
+        self._rule('everyone', None, key, 30)
+        with mock.patch('wama.common.utils.notifications.notify_user', return_value=False):
+            limits.settle(now)
+        notice = Notification.objects.get(recipient=self.user, kind=limits.NOTICE_KIND)
+        self.assertIsNone(notice.emailed_at, 'an e-mail that did not leave is not marked')
+        self._rule('everyone', None, key, 5)                       # un second préavis
+        with mock.patch('wama.common.utils.notifications.notify_user', return_value=True) as sent:
+            limits.settle(now + timedelta(days=1))
+        self.assertIn(self.user, [call.args[0] for call in sent.call_args_list])
+        self.assertIsNotNone(Notification.objects.filter(recipient=self.user, kind=limits.NOTICE_KIND)
+                             .latest('created_at').emailed_at)
+
     def test_removing_a_wider_exception_waits_too(self):
         """The trap: 365 days for one account, 30 for everyone; removing the 365 must not delete
         eleven months of media the next night."""
