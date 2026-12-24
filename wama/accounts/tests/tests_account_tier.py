@@ -14,7 +14,6 @@ jour même : deux administrateurs au niveau « utilisateur », un compte du grou
   • toute demande qui prévient des administrateurs passe son auteur, `like=` (garde AST, 2026-12-24).
 """
 import ast
-import functools
 import warnings
 from io import StringIO
 from pathlib import Path
@@ -185,18 +184,19 @@ class NoDecisionReadsADjangoFlagTest(TestCase):
                 yield node.value.lineno
 
     def test_no_decision_reads_a_django_flag(self):
-        found = [f'{rel}:{line}' for rel, tree in _code_trees() if rel not in self.ALLOWED
+        found = [f'{rel}:{line}' for rel, tree in _code_trees(*self.FLAGS) if rel not in self.ALLOWED
                  for line in self._reads(tree)]
         self.assertEqual([], found, "une décision relit un drapeau Django (is_staff, is_superuser) "
                                     "— lire `permissions.is_admin_tier` (le niveau du profil)")
 
 
-@functools.lru_cache(maxsize=1)
-def _code_trees() -> tuple:
+def _code_trees(*names):
     """`(chemin relatif, arbre AST)` de chaque module de code de `wama/`, `wama_lab/`, `wama_data/`,
-    hors tests et migrations — le parcours des gardes AST de ce fichier, lu UNE fois pour elles."""
+    hors tests et migrations, dont le TEXTE porte l'un des `names` — le parcours des gardes AST de ce
+    fichier. Un nom que l'AST relève figure dans le texte : le filtre ne fait que sauter les modules
+    sans objet (seconde relecture du 2026-12-24 : garder les 2 319 arbres coûtait ~870 Mio à la
+    suite). Un arbre à la fois, jamais retenu."""
     base = Path(settings.BASE_DIR)
-    trees = []
     for root in ('wama', 'wama_lab', 'wama_data'):
         for path in (base / root).rglob('*.py'):
             rel = path.relative_to(base).as_posix()
@@ -205,12 +205,18 @@ def _code_trees() -> tuple:
                     or path.name == 'tests.py':
                 continue
             try:
+                source = path.read_text(encoding='utf-8')
+            except UnicodeDecodeError:
+                continue
+            if names and not any(name in source for name in names):
+                continue
+            try:
                 with warnings.catch_warnings():
                     warnings.simplefilter('ignore', SyntaxWarning)
-                    trees.append((rel, ast.parse(path.read_text(encoding='utf-8'))))
-            except (SyntaxError, UnicodeDecodeError):
+                    tree = ast.parse(source)
+            except SyntaxError:
                 continue
-    return tuple(trees)
+            yield rel, tree
 
 
 class EveryNoticeToAdministratorsNamesItsAuthorTest(SimpleTestCase):
@@ -221,15 +227,21 @@ class EveryNoticeToAdministratorsNamesItsAuthorTest(SimpleTestCase):
     administrateurs sans l'argument nommé `like`, hors de ceux DÉCLARÉS ci-dessous avec leur raison
     (liste qui ne peut que baisser)."""
 
+    #: Les lectures des administrateurs qui répondent à une DEMANDE d'un compte. Hors de leur
+    #: famille, délibérément : `notify_admins` (`common/utils/notifications.py`), le canal
+    #: d'EXPLOITATION — un worker mort, une relance de processus, un environnement à construire
+    #: (une annonce par environnement pour toutes les tâches qui le demandent) : aucune n'est la
+    #: demande d'un compte.
     READERS = ('administrators', 'promotion_validators', 'level_managers', 'granters_of',
-               'account_moderators', '_moderator_emails')
+               'account_moderators', '_moderator_emails', 'ask_administrators_to_install')
 
     #: `(module, fonction qui appelle)` → pourquoi l'auteur n'y est pas passé.
     DECLARED_GAPS = {
         ('wama/accounts/directory.py', 'report_reconciliation'):
             "aucun auteur : un relevé de l'annuaire par l'instance",
         ('wama/common/manifests/proposals.py', 'announce'):
-            "l'auteur d'une proposition n'y est qu'un libellé (`origin`), pas un compte",
+            "les rôles qui proposent (librarian, manifeste de modèle, qualité) n'y passent aucun "
+            "compte, seulement un libellé (`origin`) — `propose(user=…)` l'accepterait",
         ('wama/common/memory/store.py', 'announce_review'):
             "le compte d'une FILE par administrateur, mis à jour à la baisse : pas une demande",
     }
@@ -249,7 +261,7 @@ class EveryNoticeToAdministratorsNamesItsAuthorTest(SimpleTestCase):
 
     def test_every_reader_of_the_administrators_is_told_the_author(self):
         found, seen = [], set()
-        for rel, tree in _code_trees():
+        for rel, tree in _code_trees(*self.READERS):
             for owner, line in self._calls(tree):
                 if (rel, owner) in self.DECLARED_GAPS:
                     seen.add((rel, owner))

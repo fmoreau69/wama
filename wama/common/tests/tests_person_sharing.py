@@ -1553,6 +1553,9 @@ class GdprErasureTest(TestCase):
                                                     title=told).exists(),
                         list(Notification.objects.filter(recipient=self.bob).values_list('title',
                                                                                          flat=True)))
+        # Une copie jamais lancée (PENDING, l'état d'une card neuve) n'avait rien en cours : on ne
+        # dit pas à son titulaire qu'un traitement a été arrêté (seconde relecture du 2026-12-24).
+        self.assertNotIn('arrêté', Notification.objects.get(recipient=self.bob, title=told).body)
         self.assertIn("2 copie(s)", Notification.objects.get(recipient=self.owner,
                                                              kind='erasure_done').body)
 

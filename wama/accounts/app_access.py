@@ -118,7 +118,8 @@ def can_develop(user, app_id) -> bool:
 def granters_of(app_id, like=None) -> list:
     """Ceux qu'une demande prévient : les développeurs de l'app qui le sont encore, et les
     administrateurs — de la même sorte de compte que `like`, l'auteur de la demande
-    (`administrators(like=…)`, 2026-12-24)."""
+    (`administrators(like=…)`, 2026-12-24). Les développeurs de l'app ne sont pas filtrés : ce sont
+    ses auteurs, comme le propriétaire d'un élément partagé."""
     from wama.accounts.permissions import administrators, is_developer
     found = list(administrators(like=like))
     for developer in reversed(developers_of(app_id)):

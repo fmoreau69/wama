@@ -1317,7 +1317,8 @@ def _erase_copies(copies, origin: str) -> int:
     au nom de son titulaire, chacune dans sa transaction : une copie qui résiste se dit au journal et
     n'arrête pas les autres. Rend combien sont parties."""
     from django.contrib.auth import get_user_model
-    from wama.common.models import owner_id_of
+    from wama.common.models import JOB_PENDING, owner_id_of
+    from wama.common.services.process_runs import OPEN_STATES
     from wama.common.utils.item_views import stop_element
     done = 0
     for copy in copies:
@@ -1330,8 +1331,12 @@ def _erase_copies(copies, origin: str) -> int:
                 # (`item_views.stop_element`) : sa tâche ne survit pas à son élément, et son titulaire
                 # le lit. La tâche n'est tuée qu'à la VALIDATION (`stop_instance`) : une copie qui
                 # résiste garde la sienne (relecture du 2026-12-24).
+                # PENDING est l'état d'une card neuve ou dupliquée, au repos : elle n'a rien en cours
+                # sauf si une tâche lui est confiée (seconde relecture du 2026-12-24).
                 before = getattr(copy, 'status', '')
-                running = stop_element(copy) != before
+                busy = before in OPEN_STATES or (before == JOB_PENDING
+                                                 and bool(getattr(copy, 'task_id', None)))
+                running = busy and stop_element(copy) != before
                 erase(holder, copy, type(copy), origin=origin, stopped=running)
             done += 1
         except Exception:
