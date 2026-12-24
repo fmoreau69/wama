@@ -1137,7 +1137,10 @@ def _remote_first(models: list, cloud_keys) -> list:
     jusqu'ici l'a été : le local ne départage plus contre lui, il reste le recours quand aucun
     distant n'est admis, et la relève quand celui-ci tombe (bascule de la tâche). Mesuré le jour
     même : 42 tirages sur 402 où un distant était admis retenaient qwen4 ou qwen3.8 locaux. Une
-    fonction à part pour qu'une photo des tirages la neutralise (`draw_snapshot`).
+    fonction à part pour qu'une photo des tirages la neutralise, sur le même arbre
+    (`mock.patch.object(model_selector, '_remote_first', …)` autour de `draw_snapshot` — skill
+    `implementation` §2). Un palier de PRIORITÉ explicite (`priority`) passe avant elle : un palier
+    qui ne porte que des locaux ne voit pas de distant (préférence déclarée d'une app).
     ⚠ Elle s'applique au GAGNANT du lot entier, jamais au lot avant classement (`select_model._pick`) :
     retirer les locaux d'abord retirait aussi les modèles MESURÉS par WAMA qui faisaient comparer
     l'étage de la mesure interne — la photo, règle seule neutralisée, a montré 84 tirages d'OCR du
@@ -1347,7 +1350,11 @@ def select_model(
         remotes = _remote_first(pool, cloud_keys)
         if remotes is pool or is_cloud(_as_model(best)):
             return best
-        return _ranked(remotes)
+        chosen = _ranked(remotes)
+        if report is not None:
+            # Le tirage DIT qu'un local a cédé sa place (le classement décrit, lui, celui des distants).
+            report['remote_over_local'] = getattr(_as_model(best), 'model_key', '')
+        return chosen
 
     def _ranked(pool):
         # keep_loaded prioritaire, puis meilleur compromis — SAUF au-delà du seuil de

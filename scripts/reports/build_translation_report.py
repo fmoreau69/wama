@@ -22,7 +22,8 @@ from wama.model_manager.services.internal_quality import scale_name
 # Par la racine du projet, pas par le répertoire courant : le banc lance ce script depuis son processus
 # (`runpy`), et `manage.py shell` l'exécute avec les globales de Django (son `__file__` n'est pas celui-ci).
 HERE = Path(settings.BASE_DIR) / 'scripts' / 'reports'
-sys.path.insert(0, str(HERE))
+if str(HERE) not in sys.path:      # rejoué par le banc dans un processus long : une fois suffit
+    sys.path.insert(0, str(HERE))
 from shell_page import date_fr, esc, fill_shell, nb, num  # noqa: E402
 
 OUT = HERE.parents[1] / 'wama/templates/includes/wama_rapport_translation.html'

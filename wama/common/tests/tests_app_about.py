@@ -318,9 +318,9 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
                          'a new report : say here whether it evaluates models')
 
     def test_a_report_that_reads_a_scale_is_rebuilt_by_its_declared_builder(self):
-        """2026-12-24 (Fabien : a report « qui se complète au fur et à mesure ») : the bench rebuilds
-        the reports that READ the scale it just recorded — by their declared builder, which exists ; a
-        builder that fails is logged and never stops the measure."""
+        """2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure ») : le banc régénère
+        les rapports qui LISENT l'échelle qu'il vient de ranger — par leur générateur déclaré, qui
+        existe ; un générateur en échec se dit au journal et n'arrête jamais la mesure."""
         from wama.common import reports
         readers = {slug: e for slug, e in reports.REPORTS.items() if e.get('reads')}
         self.assertIn('translation', readers)

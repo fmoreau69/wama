@@ -1504,12 +1504,15 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # `WAMA_GPU_SAFE_MODE` (revérification du 2026-12-20 : seul banc local qui ne le lisait pas).
     if entry.execution != EXECUTION_CLOUD and gpu_safe_mode():
         raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de traduction refusé")
-    if record and pairs and limit:
-        raise ValueError("une mesure de quelques paires rangée porte des paires ENTIÈRES : "
-                         "l'échantillon par paire dépend du nombre de paires demandées (sans --limit)")
+    if record and limit:
+        raise ValueError("une note de traduction rangée porte des paires ENTIÈRES (elle se complète "
+                         "paire par paire) : ranger sans --limit, ou mesurer un échantillon sans --record")
     ref = read_translation_reference(sample)
     # Les paires de la RÉFÉRENCE, avant que `pairs` ne la restreigne : la note dit ce qui lui reste.
     ref['pairs_declared'] = sorted(f'{s}-{t}' for s, t in ref['pairs'])
+    # L'ordre DÉCLARÉ des phrases (paires, puis fichier) : l'empreinte de la population les suit, comme
+    # avant la note complétée paire par paire — mêmes phrases, même empreinte qu'une note d'avant.
+    declared_order = {e['path']: i for i, e in enumerate(ref['entries'])}
     if record:
         kept = _translation_line_kept(entry, ref)
         if kept is None:
@@ -1558,8 +1561,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
         line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref)
-        # La population : les phrases mesurées (sens et identifiant, triées), le jugement et sa version.
-        digest = hashlib.sha256('\n'.join(sorted(line['per_item'])).encode('utf-8'))
+        # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
+        ordered = sorted(line['per_item'], key=lambda p: (declared_order.get(p, len(declared_order)), p))
+        digest = hashlib.sha256('\n'.join(ordered).encode('utf-8'))
         digest.update(f'{ref["format"]}:{TRANSLATION_SCORER}:{chrf.get_signature()}'.encode('utf-8'))
         ResultEvaluation.objects.update_or_create(
             app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=entry.pk,
@@ -1580,8 +1584,10 @@ def _translation_line_kept(entry: AIModel, ref: dict):
     """Le `detail` de la note de traduction rangée du modèle que la mesure COMPLÈTE : celle de la même
     référence, ou celle d'un autre jeu dont toutes les phrases sont des phrases de `ref` (même
     racine, même format, mêmes identifiants — le jeu fr↔en de FLORES+ dans le pivot anglais qui
-    l'accueille, 2026-12-24) : elle est reprise, rien ne se perd. `{}` sans note ; None quand la
-    note vient d'un jeu que `ref` ne contient pas — `keep_other_set` refuse alors, comme avant."""
+    l'accueille, 2026-12-24) : elle est reprise, rien ne se perd. `{}` sans note, ou une note de la
+    même référence sous un autre protocole (ses phrases ne se jugent pas de la même façon : rien
+    n'est repris) ; None quand la note vient d'un autre jeu que `ref` ne contient pas, ou d'un autre
+    protocole — `keep_other_set` refuse alors, comme avant."""
     from wama.common.models import ResultEvaluation
     from wama.model_manager.services.internal_quality import PER_ITEM_KEY
     row = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type=TRANSLATION_OBJECT,
@@ -1590,11 +1596,13 @@ def _translation_line_kept(entry: AIModel, ref: dict):
     if row is None:
         return {}
     detail = row.detail or {}
+    if row.protocol != TRANSLATION_PROTOCOL:
+        return None if row.reference_name != ref.get('name') else {}
     if row.reference_name == ref.get('name'):
         return detail
     paths = {e['path'] for e in ref['entries']}
     items = detail.get(PER_ITEM_KEY) or {}
-    if row.protocol == TRANSLATION_PROTOCOL and items and set(items) <= paths:
+    if items and set(items) <= paths:
         return detail
     return None
 
@@ -1612,7 +1620,13 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     merged.update(per_item)
     merged_scores = {g: s for g, s in (kept.get('scores') or {}).items() if g not in fresh}
     merged_scores.update(scores)
-    by_pair = {g: n for g, n in (kept.get('failures_by_pair') or {}).items() if g not in fresh}
+    # Une note d'avant le détail par paire ne dit que son TOTAL d'échecs : il est gardé sous la clé de
+    # SES paires (« fr-en+en-fr »), tant qu'aucune d'elles n'est remesurée — on ne sait pas à
+    # laquelle il revient.
+    by_pair = dict(kept.get('failures_by_pair') or {})
+    if 'failures_by_pair' not in kept and kept.get('failures'):
+        by_pair['+'.join(sorted(kept.get('scores') or {}))] = int(kept['failures'])
+    by_pair = {g: n for g, n in by_pair.items() if not fresh & set(g.split('+'))}
     for path in failures:
         group = path.split('/', 1)[0]
         by_pair[group] = by_pair.get(group, 0) + 1
@@ -1837,15 +1851,17 @@ def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
     if protocol in SWEEPING:
         options['sweep'] = False
     if protocol == ModelTask.TRANSLATION.value:
-        options['limit'] = 0
         options['pairs'] = translation_pairs_in_common(benchmark)
     return run_bench(protocol, benchmark_reference(benchmark), models=[model_key], **options)
 
 
 def translation_pairs_in_common(benchmark: str) -> list:
     """Les paires de langues que TOUTES les notes rangées sur `benchmark` couvrent — celles qu'un
-    modèle qui entre dans l'ensemble mesure pour se comparer aux autres (une note se complète paire
-    par paire, 2026-12-24). Vide sans note : la référence entière."""
+    modèle qui entre dans l'ensemble mesure (une note se complète paire par paire, 2026-12-24). Vide
+    sans note : la référence entière. ⚠ Le tirage ne compare deux notes que sur la MÊME empreinte
+    (les mêmes phrases) : une note qui couvre plus que ces paires communes ne se compare pas encore
+    à celle du modèle entré — la comparaison sur les phrases communes attend une décision
+    (`WAMA_QUALITE`, bloc FLORES+ du 2026-12-24)."""
     from wama.common.models import ResultEvaluation
     covered = [set((d or {}).get('scores') or {}) for d in ResultEvaluation.objects.filter(
         app=RECALL_APP, object_type=TRANSLATION_OBJECT, metric=TRANSLATION_METRIC,

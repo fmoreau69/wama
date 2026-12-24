@@ -331,7 +331,7 @@ def set_chat_model(user, model_key: str) -> dict:
 #: Combien de temps l'assistant GARDE le modèle qu'il a tiré (`kept_turn_model`). Décision de
 #: Fabien du 2026-12-24 : *« c'est surtout là que les modèles doivent rester les mêmes pour des
 #: questions de performance et rapidité de réponse »*. Mesuré le jour même : sans modèle chargé, le
-#: lot de l'assistant de fmoreau gardait qwen3.8 (20,02 Go) ou non selon ce que la carte pouvait
+#: lot de l'assistant d'un compte réel gardait qwen3.8 (20,02 Go) ou non selon ce que la carte pouvait
 #: libérer à l'instant (`responsive_lot` → `fits_alone`, 2 Go de marge) — 1 tirage sur 10, puis 10
 #: sur 10, au même curseur. Une journée au plus : un tirage fait dans un creux de la carte ne fixe
 #: pas le petit modèle pour toujours.
@@ -422,7 +422,10 @@ def resolve_turn_model(user, provider=None, model=None, domain=None, quality_int
                 relief_only = set(saturation) - set(cloud)
                 kept_key = _kept_turn_key(user, family, intent)
                 kept = kept_turn_model(kept_key)
-                if kept and kept in lot and kept not in relief_only:
+                # Un local gardé ne ferme pas la porte à un distant admis du lot : « un distant admis
+                # gagne sur un local » (2026-12-24) vaut aussi pour le modèle gardé.
+                remote_waits = kept not in cloud and any(k in cloud for k in lot)
+                if kept and kept in lot and kept not in relief_only and not remote_waits:
                     # L'assistant GARDE le modèle qu'il a tiré tant qu'il reste admissible (au
                     # plancher, pas en panne, servi sans attendre : `responsive_lot`) — décision de
                     # Fabien du 2026-12-24. Les distants « si saturé » restent pour la relève.

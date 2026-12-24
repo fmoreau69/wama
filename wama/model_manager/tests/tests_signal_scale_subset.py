@@ -225,12 +225,12 @@ class UnknownQualityIsBoundedTest(TestCase):
         self.assertEqual({'u': 'undetermined'}, self._verdicts(lot, 40))
 
     def test_the_verdict_does_not_depend_on_the_spread_of_the_rated_models(self):
-        """2026-12-24 (Fabien : « stabiliser la règle ») — the measured captioning case. The unit
-        of quality was the spread of the RATED models of the lot : two rated 3.76 points apart
-        (Gemma 4 31B, qwen3.8) made BLIP « undetermined », one left (Gemma set aside as a tied
-        twin) made it « wins ». Variant 2 (Fabien's choice) keeps the unit of the lot : one rated
-        model (or rated models tied) on a scale whose population is known leaves the unknown
-        undetermined — the rated model is kept, the same verdict either way, at every cursor."""
+        """2026-12-24 (Fabien : « stabiliser la règle ») — le cas mesuré du sous-titrage. L'unité de
+        qualité était l'écart des modèles NOTÉS du lot : deux notés à 3,76 points (Gemma 4 31B,
+        qwen3.8) rendaient BLIP « indéterminé », un seul restant (Gemma écarté comme jumeau à
+        égalité) le rendait « gagnant ». La variante 2 (choix de Fabien) garde l'unité du lot : un
+        modèle noté (ou des notés à égalité) sur une échelle dont la population est connue laisse
+        l'inconnu indéterminé — le noté est gardé, même verdict dans les deux cas, à tout curseur."""
         from wama.model_manager.services.model_selector import QualityLadder, unrated_verdicts
         gemma = _row('gemma', benchmark_index=1279.45, scale='arena', vram=18.0)
         qwen = _row('qwen', benchmark_index=1275.69, scale='arena', vram=17.0)
@@ -684,7 +684,8 @@ class LocalAndCloudAreDistinctTest(TestCase):
 
     def test_a_cloud_model_costs_nothing_on_this_card(self):
         """Ce SCORE n'arbitre pas local/distant : `cloud_policy` admet, et depuis le 2026-12-24 un
-        distant admis écarte les locaux en amont (`model_selector._remote_first`). Un distant admis
+        local que le classement retient cède ENSUITE au meilleur distant admis
+        (`model_selector._remote_first`, lue par `select_model._pick`). Un distant admis
         jusqu'ici ne prend rien sur cette carte — au curseur « Rapide », à qualité égale, c'est une
         mesure, pas une faveur."""
         batch = [_row('distant', vram=0, cloud=True, quality_index=50.0),

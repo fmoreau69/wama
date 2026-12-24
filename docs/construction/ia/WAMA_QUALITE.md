@@ -184,6 +184,12 @@ que l'assistant suivait déjà (`development_models.responsive_lot`). Le local r
 distant admis (100 % local, « cloud si saturé » tant que rien ne sature) et la relève d'un distant
 qui tombe. Mesuré le jour même avant la règle : 42 tirages sur les 402 où un distant était admis
 retenaient un local (qwen4, qwen3.8 aux curseurs 85 et 100 — describer, reader, transcriber, writer).
+Revérification à neuf du soir (2026-12-24) : le tirage DIT désormais quel local a cédé
+(`report['remote_over_local']`, porté à la photo des tirages) ; et le modèle que l'assistant GARDE
+(`assistant_engine.kept_turn_model`) n'est plus repris quand c'est un local et qu'un distant admis est
+au lot (garde `tests_assistant_surfaces.ChoixDuModeleTest.test_the_kept_model_stays_unless_an_admitted_remote_waits_for_a_kept_local`).
+⚠ Un palier de PRIORITÉ explicite d'une app (`priority`) passe avant la règle : un palier qui ne
+porte que des locaux ne voit pas de distant — une préférence DÉCLARÉE, laissée telle quelle.
 
 ⭐ **LE RANG CENTILE EST BRANCHÉ (2026-09-26, demande de Fabien)** — c'est l'étage qui
 permet de comparer un modèle local et un distant sans rien inventer. `percentile_rank` était
@@ -4638,7 +4644,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      se complète, le rapport « Évaluation des modèles de traduction » aussi). La référence pivot
      accueille le français (28 paires, copie de l'ancienne gardée au scratchpad de la session) : la
      note fr↔en déjà rangée de chaque modèle y est REPRISE, rien ne se perd
-     (`bench._translation_line_kept`). Modèles à mesurer, distants souverains gratuits : ILaaS
+     (`bench._translation_line_kept`). Revérification à neuf du soir : l'empreinte de la population
+     suit l'ORDRE DÉCLARÉ des phrases (la première écriture les triait, ce qui rompait la comparaison
+     avec les notes d'avant — mesuré : gemma-4-31b, fr↔en, retrouve l'empreinte `2a3b061a` de
+     translategemma) ; une note rangée est faite de paires ENTIÈRES (`--record --limit` refusé) ; le
+     total d'échecs d'une note d'avant le détail par paire est gardé. ⏳ **Décision attendue** : le
+     tirage ne compare deux notes que sur la MÊME population ; une note qui couvre plus de paires que
+     sa voisine ne se compare donc pas encore à elle (comparaison sur les phrases communes proposée).
+     Modèles à mesurer, distants souverains gratuits : ILaaS
      gemma-4-31b, qwen-3.8-27b, mistral-small-4-119b, mistral-medium, llama-3.1-8b ; Albert
      deepseek-v4-flash, gpt-oss-120b, ministral-3-8b (gemma-4-31b-it d'Albert est le même modèle que
      celui d'ILaaS). OpenRouter gratuit écarté : non souverain. ⏳ translategemma:12b (local) après le

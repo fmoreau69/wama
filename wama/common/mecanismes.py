@@ -3617,7 +3617,10 @@ MECHANISMS = (
               "2026-12-21 : leurs SCHÉMAS explicatifs ont une grammaire commune (`schema_drawing.py` : "
               "vue de côté et perspective, symboles, cotes, légende, couleurs = jetons `--sch-*` de "
               "l'enveloppe) ; une app déclare les siens dans `<app>_schemas.SCHEMAS`, chacun avec ce "
-              "qu'il explique (passes, familles de bascules, résultats)",
+              "qu'il explique (passes, familles de bascules, résultats). 2026-12-24 : un rapport "
+              "qui lit une échelle de mesure DÉCLARE laquelle (`reads`) et son générateur "
+              "(`builder`) ; le banc le régénère après chaque mesure rangée "
+              "(`rebuild_reports_reading`) — il se complète au fil des mesures",
               'wama/common/reports.py',
               "docs/construction/ia/WAMA_QUALITE.md §Rapports d'évaluation GÉNÉRÉS",
               annexes=('scripts/reports/schema_drawing.py', 'scripts/reports/report_shell.html')),

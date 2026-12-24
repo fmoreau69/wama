@@ -2,6 +2,7 @@
 reference only points at it (relative paths — it survives the move of the datasets tree), and
 each model is matched greedily at IoU 0.5 — what the dataset marks unusable is neither a miss nor
 a false alarm. The detectors are loaded ONCE for the whole set."""
+import hashlib
 import json
 import os
 import shutil
@@ -730,9 +731,11 @@ class TranslationBenchTest(TestCase):
                                                               user=account)['per_item'])
 
     def test_a_recorded_note_is_completed_pair_by_pair(self):
-        """2026-12-24 (Fabien : a report « qui se complète au fur et à mesure des traductions ») :
-        `--record --pairs` completes the model's note ; a pair measured again REPLACES its sentences ;
-        a note of another set whose sentences are all in the reference is carried, not erased."""
+        """2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure des traductions ») :
+        `--record --pairs` complète la note du modèle ; une paire remesurée REMPLACE ses phrases ; la
+        note d'un autre jeu dont toutes les phrases sont dans la référence est reprise, ses échecs
+        comptés compris ; l'empreinte suit l'ordre DÉCLARÉ des phrases, celle d'une note faite d'un
+        seul passage (relecture neuve du soir : triée, elle ne se comparait plus aux notes d'avant)."""
         try:
             import sacrebleu  # noqa: F401
         except ImportError:
@@ -761,9 +764,11 @@ class TranslationBenchTest(TestCase):
                 metric=bench.TRANSLATION_METRIC, model_key='ollama:translator', value=0.5,
                 direction='lower', protocol=bench.TRANSLATION_PROTOCOL, reference_name='fr_set',
                 detail={PER_ITEM_KEY: {'fr-en/1': [0.0, 100.0], 'fr-en/2': [100.0, 100.0]},
-                        'scores': {'fr-en': {'chrf': 50.0, 'sentences': 2}}, 'ms_per_sentence': 1000.0})
+                        'scores': {'fr-en': {'chrf': 50.0, 'sentences': 2}}, 'ms_per_sentence': 1000.0,
+                        'failures': 1})
             bench._bench_translation(entry, self.reference, record=True, pairs=['en-fr'])
             first = row()
+            self.assertEqual(1, first.detail['failures'], 'a note before the per-pair count keeps its total')
             self.assertEqual(('tr_set', 4, ['en-fr', 'fr-en']),
                              (first.reference_name, first.detail['sentences'], sorted(first.detail['scores'])))
             self.assertEqual([100.0, 100.0], first.detail[PER_ITEM_KEY]['fr-en/2'], 'carried as it was')
@@ -778,10 +783,19 @@ class TranslationBenchTest(TestCase):
             self.assertLess(second.value, first.value)
             self.assertEqual(first.reference_sha256, second.reference_sha256,
                              'same sentences, same population : the digest is the sentences measured')
+            self.assertEqual(0, second.detail['failures'], 'its pair measured again : the old total goes')
+            from sacrebleu.metrics import CHRF
+            chrf = CHRF()
+            chrf.sentence_score('a', ['a'])
+            one_pass = hashlib.sha256('\n'.join(['fr-en/1', 'fr-en/2', 'en-fr/1', 'en-fr/2']).encode('utf-8'))
+            one_pass.update(f'flores_jsonl:{bench.TRANSLATION_SCORER}:{chrf.get_signature()}'.encode('utf-8'))
+            self.assertEqual(one_pass.hexdigest(), second.reference_sha256,
+                             'the declared order : the digest of the same sentences measured in one pass')
             self.assertEqual(['en-fr', 'fr-en'], bench.translation_pairs_in_common('tr_set'))
-            # A recorded sample of a few pairs would depend on how many pairs were asked : refused.
-            with self.assertRaisesRegex(ValueError, 'limit'):
-                bench._bench_translation(entry, self.reference, record=True, pairs=['fr-en'], limit=1)
+            # A recorded note is made of WHOLE pairs : a sample is refused, with or without pairs.
+            for asked in ({'pairs': ['fr-en']}, {}):
+                with self.assertRaisesRegex(ValueError, 'limit'):
+                    bench._bench_translation(entry, self.reference, record=True, limit=1, **asked)
         # Counter-check : a note of a set this reference does NOT contain is still protected.
         ResultEvaluation.objects.filter(model_key='ollama:translator').update(
             reference_name='de_set', detail={PER_ITEM_KEY: {'de-en/1': [0.0, 100.0]}})

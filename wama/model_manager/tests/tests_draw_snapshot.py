@@ -51,9 +51,10 @@ class DrawSnapshotTest(TestCase):
         self.assertEqual('synthesizer:light', self._chosen(shot, 'rest', 0))
 
     def test_the_card_and_the_model_the_assistant_kept_are_set_too(self):
-        """2026-12-24 (Fabien's question on the assistant) : what the card can free right now and a
-        model the assistant kept decided its lot — fmoreau's turn drew qwen3.8 or not from one
-        photo to the next. Inside the photo, the card is the declared one and nothing is kept."""
+        """2026-12-24 (question de Fabien sur l'assistant) : ce que la carte peut libérer à l'instant
+        et le modèle que l'assistant garde décidaient de son lot — le tour d'un compte réel tirait
+        qwen3.8 ou non d'une photo à l'autre. Dans la photo, la carte est celle déclarée et rien
+        n'est gardé."""
         from wama.common.services import assistant_engine, resource_governor, source_quota
         with mock.patch.object(resource_governor, 'card_ceiling_gb', return_value=2.0), \
                 mock.patch.object(resource_governor, 'total_vram_gb', return_value=8.0), \

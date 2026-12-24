@@ -772,6 +772,28 @@ class ChoixDuModeleTest(TestCase):
         self.assertIn(provider, ('wama-dev-ai', 'ollama'))
         self.assertNotEqual('dev', modele)
 
+    def test_the_kept_model_stays_unless_an_admitted_remote_waits_for_a_kept_local(self):
+        """2026-12-24 : l'assistant GARDE le modèle qu'il a tiré (`kept_turn_model`) — sauf un LOCAL
+        gardé quand un distant admis est au lot : « un distant admis gagne sur un local » vaut aussi
+        pour lui (relecture neuve du soir : le local gardé fermait la porte au distant 24 h)."""
+        from wama.common.services import assistant_engine
+        lot = ['ollama:local', 'albert:far']
+
+        def candidates(kept, cloud):
+            with mock.patch('wama.common.services.development_models.agent_draw',
+                            return_value=(lot, set(cloud), set())), \
+                    mock.patch.object(assistant_engine, 'kept_turn_model', return_value=kept), \
+                    mock.patch.object(assistant_engine, 'keep_turn_model'), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               return_value='') as draw:
+                assistant_engine.resolve_turn_model(self.user)
+            return draw.call_args.kwargs.get('candidates')
+
+        self.assertEqual(['albert:far'], candidates('albert:far', {'albert:far'}), 'a kept remote stays')
+        self.assertEqual(lot, candidates('ollama:local', {'albert:far'}), 'a kept local cedes the lot')
+        self.assertEqual(['ollama:local'], candidates('ollama:local', set()),
+                         'no admitted remote : the kept local stays')
+
     def test_ce_que_la_surface_impose_prime(self):
         from wama.common.services.assistant_engine import resolve_turn_model
         self.assertEqual(('claude-abo', None), resolve_turn_model(self.user, provider='claude-abo'))

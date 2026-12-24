@@ -287,6 +287,9 @@ def take(accounts=None, families=None, states=None, cursors=CURSOR_POSITIONS) ->
                         shots[label] = {'chosen': chosen or '', 'stage': report.get('stage', ''),
                                         'basis': report.get('basis', ''),
                                         'considered': considered}
+                        if report.get('remote_over_local'):
+                            # Le local que le classement retenait, et qui a cédé à un distant admis.
+                            shots[label]['remote_over_local'] = report['remote_over_local']
                         if report.get('error'):
                             # Un tirage qui lève SOUS une brique qui retombe sur son repli (le
                             # traducteur commun) : le repli est noté, et l'erreur avec lui.

@@ -479,22 +479,30 @@ class NonRegressionTest(TestCase):
         self.assertEqual(self.cloud, self._tirage(cloud_keys={self.cloud.model_key}))
 
     def test_an_admitted_remote_wins_over_a_better_local(self):
-        """2026-12-24 (Fabien : « Dans tous les cas, un distant gagne sur un local ») — at every
-        cursor, even against a better rated local ; without authorization, the local stays."""
+        """2026-12-24 (Fabien : « Dans tous les cas, un distant gagne sur un local ») — à tout
+        curseur, même face à un local mieux noté, et le tirage dit quel local a cédé ; sans
+        autorisation, le local reste."""
         AIModel.objects.filter(pk=self.local.pk).update(quality_index=99.0)
         AIModel.objects.filter(pk=self.cloud.pk).update(quality_index=10.0)
         for intent in (0, 50, 100):
+            report = {}
             self.assertEqual(self.cloud, select_model(
                 model_type='llm', candidates=[self.local.model_key, self.cloud.model_key],
                 prefer_loaded=False, vram_budget_gb=24.0, quality_intent=intent,
-                cloud_keys={self.cloud.model_key}), intent)
+                cloud_keys={self.cloud.model_key}, report=report), intent)
+            # At « Qualité » the better rated local wins the lot and cedes ; lower, the remote (cost 0)
+            # may win it outright — then no local ceded anything.
+            self.assertEqual(self.local.model_key if intent == 100 else report.get('remote_over_local'),
+                             report.get('remote_over_local'), f'the draw says which local ceded ({intent})')
+            self.assertIn(report.get('remote_over_local'), (None, self.local.model_key))
         self.assertEqual(self.local, self._tirage())
 
     def test_a_remote_that_wins_the_whole_lot_is_kept(self):
-        """The WHOLE lot is ranked first ; the rule only replaces a LOCAL winner. Removing the locals
-        before ranking took away the models WAMA measured, and the ranking between remotes changed
-        stage (84 OCR draws of the Reader, 2026-12-24 : LightOnOCR, winner of the WAMA measure,
-        replaced by Gemma 4 31B on third-party percentiles). Here a ranking that depends on the lot."""
+        """Le lot ENTIER est classé d'abord ; la règle ne remplace qu'un gagnant LOCAL. Retirer les
+        locaux avant le classement retirait les modèles que WAMA a mesurés, et le classement entre
+        distants changeait d'étage (84 tirages d'OCR du Reader, 2026-12-24 : LightOnOCR, gagnant de
+        la mesure WAMA, remplacé par Gemma 4 31B sur les centiles des bancs tiers). Ici, un
+        classement qui dépend du lot."""
         from wama.model_manager.services import model_selector
         other = AIModel.objects.create(
             model_key='albert:autre', name='autre', model_type='llm', source='albert',
