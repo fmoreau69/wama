@@ -54,9 +54,9 @@
 
   var SIDES = {
     left:  { panel: 'filemanager-sidebar', cls: 'wama-left-collapsed',  other: 'right',
-             what: 'l’explorateur', closeIcon: 'fa-chevron-left',  openIcon: 'fa-chevron-right' },
+             name: 'Explorateur', what: 'l’explorateur', closeIcon: 'fa-chevron-left',  openIcon: 'fa-chevron-right' },
     right: { panel: 'wama-right-panel',    cls: 'wama-right-collapsed', other: 'left',
-             what: 'le panneau',     closeIcon: 'fa-chevron-right', openIcon: 'fa-chevron-left' },
+             name: 'Panneau', what: 'le panneau',     closeIcon: 'fa-chevron-right', openIcon: 'fa-chevron-left' },
   };
   var ANIM_MS = 240;   // un peu plus que la transition CSS (.22 s)
   var edges = {};
@@ -68,6 +68,7 @@
   var SCREEN_SHARE = 0.4;  // jamais plus de la fenêtre (la borne de la feuille)
   var SNAP = 10;           // à ce peu de la largeur de la page, on la reprend
   var KEY_STEP = 16;
+  var BAND_AT = 120;       // tirée en deçà, la frontière réduit le volet à sa bande ; au-delà, elle le rouvre
   var keeper = null;       // la disposition de la page (`follow`)
 
   function adjustable() { return !!keeper && !isNarrow() && !!keeper.adjustable(); }
@@ -91,7 +92,9 @@
   /** `px` dans ce que l'écran permet ; 0 près de la largeur de la page (`own`). */
   function fitting(side, px, own) {
     var other = SIDES[side].other, view = document.documentElement.clientWidth;
-    var taken = !document.getElementById(SIDES[other].panel) || isCollapsed(other) ? 0 : shownWidth(other);
+    // Ce que l'autre bord occupe vraiment : son volet, sa bande, ou la palette rangée à sa place.
+    var centre = document.querySelector('body > .container, body > .container-fluid');
+    var taken = centre ? parseFloat(getComputedStyle(centre)[other === 'left' ? 'marginLeft' : 'marginRight']) || 0 : 0;
     var most = Math.max(WIDTH_MIN, Math.min(view * SCREEN_SHARE, view - taken - CENTRE_MIN));
     px = Math.round(Math.min(Math.max(px, WIDTH_MIN), most));
     return Math.abs(px - own) <= SNAP ? 0 : px;
@@ -114,19 +117,25 @@
       touchAction: false,
       start: function () {
         pulled = false;
-        if (!adjustable() || isCollapsed(side)) return false;
-        return { from: shownWidth(side), own: pageWidth(side), was: document.documentElement.style.getPropertyValue('--wama-' + side + '-width') };
+        if (!adjustable()) return false;
+        return { from: isCollapsed(side) ? edge.offsetWidth : shownWidth(side), shut: isCollapsed(side), own: pageWidth(side), was: document.documentElement.style.getPropertyValue('--wama-' + side + '-width') };
       },
       move: function (ev, c, d) {
         pulled = true;
         document.body.classList.add('wama-panel-resizing');
-        c.px = fitting(side, c.from + sign * d.dx, c.own);
-        paintWidth(side, c.px);
+        var wide = c.from + sign * d.dx;
+        c.band = wide < BAND_AT;
+        document.body.classList.toggle(SIDES[side].cls, c.band);
+        if (!c.band) { c.px = fitting(side, wide, c.own); paintWidth(side, c.px); }
       },
       end: function (ev, c, how) {
         document.body.classList.remove('wama-panel-resizing');
-        if (how.moved && !how.cancelled && c.px != null) { keeper.keep(side, c.px); return; }
-        if (c.px == null) return;
+        if (c.band == null) return;                      // pas tirée : le clic décide
+        var kept = how.moved && !how.cancelled;
+        document.body.classList.toggle(SIDES[side].cls, c.shut);
+        if (kept) setCollapsed(side, c.band);
+        if (kept && !c.band) { keeper.keep(side, c.px); return; }
+        // Réduit à sa bande, il garde la largeur d'avant : c'est à elle qu'il se rouvre d'un clic.
         if (c.was) document.documentElement.style.setProperty('--wama-' + side + '-width', c.was);
         else document.documentElement.style.removeProperty('--wama-' + side + '-width');
       },
@@ -158,7 +167,7 @@
     if (!edge) return;
     var s = SIDES[side], collapsed = isCollapsed(side);
     var label = (collapsed ? 'Afficher ' : 'Masquer ') + s.what;
-    edge.title = label + (!collapsed && adjustable() ? ' — tirez pour régler sa largeur' : '');
+    edge.title = label + (adjustable() ? ' — tirez pour régler sa largeur' : '');
     edge.setAttribute('aria-label', label);
     edge.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     edge.querySelector('i').className = 'fas ' + (collapsed ? s.openIcon : s.closeIcon);
@@ -256,7 +265,8 @@
     edge.className = 'wama-panel-edge wama-reveal-host';
     edge.dataset.side = side;
     edge.setAttribute('aria-controls', s.panel);
-    edge.innerHTML = '<span class="wama-panel-edge-pill wama-reveal" aria-hidden="true"><i></i></span>';
+    edge.innerHTML = '<span class="wama-panel-edge-name">' + s.name + '</span>' +
+                     '<span class="wama-panel-edge-pill wama-reveal" aria-hidden="true"><i></i></span>';
     // La pastille suit le pointeur le long de la frontière : elle apparaît là où l'on regarde.
     edge.addEventListener('pointermove', function (e) {
       var r = edge.getBoundingClientRect();

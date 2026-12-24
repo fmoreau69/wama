@@ -4,10 +4,12 @@
  * gros bouton déjà essayé puis retiré parce qu'il polluait l'UI ». La frontière entre un volet et
  * la zone centrale existe déjà à l'écran : c'est elle qui devient le geste. Au repos, rien de
  * plus que le liseré d'aujourd'hui ; au survol, une ligne et une pastille à chevron, là où est le
- * pointeur. Volet replié : une trace fine reste au bord de la fenêtre pour le rouvrir.
+ * pointeur. Volet replié : il n'en reste que sa BANDE, son nom écrit à la verticale, comme toute brique
+ * réduite (2026-12-24, `WAMA_VOLETS §3-ter`, marche 4.3) ; sur un écran étroit, une trace fine.
  *
  * LA SOURCE UNIQUE : deux marges dérivées. `--wama-left-gutter` / `--wama-right-gutter` valent la
- * largeur du volet quand il occupe sa place, 0 sinon (replié, page sans volet).
+ * largeur du volet quand il occupe sa place, celle de sa bande replié, 0 sinon (écran étroit, page
+ * sans volet).
  * Le corps, l'en-tête et toute barre fixe calée sur les volets (éditeur du transcriber,
  * cam_analyzer) lisent CES marges — jamais plus la largeur du volet elle-même, qui ne dit pas
  * s'il est là. `filemanager.css` porte encore la structure (WAMA_VOLETS §1) et lit ces marges.
@@ -16,10 +18,15 @@
     --wama-left-gutter: var(--fm-sidebar-width, 280px);
     --wama-right-gutter: var(--fm-right-panel-width, 360px);
     --wama-panel-anim: .22s cubic-bezier(.2, .7, .2, 1);
+    --wama-panel-band: 28px;             /* la barre de titre d'une brique, couchée */
 }
-body.wama-left-collapsed { --wama-left-gutter: 0px; }
-body.wama-right-collapsed,
-body.wama-sans-volet { --wama-right-gutter: 0px; }
+body.wama-left-collapsed { --wama-left-gutter: var(--wama-panel-band); }
+body.wama-right-collapsed { --wama-right-gutter: var(--wama-panel-band); }
+/* Un téléphone n'a pas la place de deux bandes. */
+body.wama-narrow.wama-left-collapsed { --wama-left-gutter: 0px; }
+body.wama-narrow.wama-right-collapsed,
+body.wama-sans-volet,
+body.wama-sans-volet.wama-right-collapsed { --wama-right-gutter: 0px; }
 
 /* ── Le volet glisse hors de la fenêtre ; il devient invisible APRÈS l'animation (ni focus
       clavier ni lecteur d'écran dans un volet replié), et visible AVANT celle d'ouverture. */
@@ -93,7 +100,8 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
    volet ; un clic la replie toujours. Pendant qu'on tire, rien n'anime : le volet suit le pointeur. */
 body.wama-panels-adjustable .wama-panel-edge { cursor: ew-resize; touch-action: none; }
 body.wama-left-collapsed  .wama-panel-edge[data-side="left"],
-body.wama-right-collapsed .wama-panel-edge[data-side="right"] { --edge-in: 1px; cursor: pointer; }
+body.wama-right-collapsed .wama-panel-edge[data-side="right"] { --edge-in: 1px; }
+body.wama-narrow .wama-panel-edge { cursor: pointer; }
 body.wama-panel-resizing, body.wama-panel-resizing * { transition: none !important; }
 body.wama-panel-resizing { cursor: ew-resize; user-select: none; }
 
@@ -102,8 +110,8 @@ body.wama-panel-resizing { cursor: ew-resize; user-select: none; }
 .wama-panel-edge:hover::before,
 .wama-panel-edge:focus-visible::before { opacity: .75; transition-delay: .12s; }
 
-/* Volet REPLIÉ : la frontière se colle au bord de la fenêtre et garde une trace discrète —
-   on sait qu'un volet est là sans qu'il prenne de place. La pastille rentre dans la fenêtre. */
+/* Volet REPLIÉ : la frontière se colle au bord de la fenêtre — sa bande, ou sur un écran étroit une
+   trace discrète. La pastille rentre dans la fenêtre. */
 body.wama-left-collapsed  .wama-panel-edge[data-side="left"]  { left: 0; }
 body.wama-right-collapsed .wama-panel-edge[data-side="right"] { right: 0; }
 body.wama-left-collapsed  .wama-panel-edge[data-side="left"]::before,
@@ -126,4 +134,27 @@ body.wama-right-collapsed .wama-panel-edge[data-side="right"] .wama-panel-edge-p
     #filemanager-sidebar, #wama-right-panel, .top_nav, .wama-panel-edge,
     body > .container, body > .container-fluid { transition: none !important; }
 }
+
+/* ── La BANDE d'un volet replié (2026-12-24, B14 ; Fabien : « une brique trop étroite se réduit à son seul
+      onglet, comme le volet des plugins d'Ableton »). C'est la frontière elle-même, élargie : un clic la
+      rouvre, et tant que la disposition se modifie on la TIRE pour rouvrir le volet à la largeur voulue.
+      La palette rangée prend la place du volet gauche : il n'y a alors pas de bande à montrer. */
+.wama-panel-edge-name { display: none; }
+body.wama-left-collapsed:not(.wama-narrow):not(.wama-palette-docked) .wama-panel-edge[data-side="left"],
+body.wama-right-collapsed:not(.wama-narrow) .wama-panel-edge[data-side="right"] {
+    top: 0; width: var(--wama-panel-band);
+    display: flex; justify-content: center; align-items: flex-start; padding-top: .6rem;
+    background: linear-gradient(180deg, var(--wama-page-bg-start) 0%, var(--wama-page-bg-end) 100%);
+    border: 0 solid var(--wama-fm-border);
+}
+body.wama-left-collapsed:not(.wama-narrow):not(.wama-palette-docked) .wama-panel-edge[data-side="left"] { border-right-width: 1px; }
+body.wama-right-collapsed:not(.wama-narrow) .wama-panel-edge[data-side="right"] { border-left-width: 1px; }
+body.wama-left-collapsed:not(.wama-narrow):not(.wama-palette-docked) .wama-panel-edge[data-side="left"] .wama-panel-edge-name,
+body.wama-right-collapsed:not(.wama-narrow) .wama-panel-edge[data-side="right"] .wama-panel-edge-name {
+    display: block; writing-mode: vertical-rl; white-space: nowrap;
+    font-size: .78rem; font-weight: 600; color: var(--wama-text-ui);
+}
+/* La ligne qui s'allume, du côté du centre. */
+body.wama-left-collapsed:not(.wama-narrow):not(.wama-palette-docked) .wama-panel-edge[data-side="left"]::before { left: auto; right: 0; }
+body.wama-right-collapsed:not(.wama-narrow) .wama-panel-edge[data-side="right"]::before { right: auto; left: 0; }
 @media print { .wama-panel-edge { display: none; } }

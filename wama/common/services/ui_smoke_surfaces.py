@@ -4364,7 +4364,8 @@ _SIDE_PANELS_JS = """() => {
         if (!panel || !edge) continue;
         const r = panel.getBoundingClientRect(), e = edge.getBoundingClientRect();
         out[side] = {width: Math.round(r.width), x: e.left + e.width / 2, y: e.top + e.height / 2,
-                     edge: Math.round(side === 'left' ? r.right : r.left), shut: WamaPanels.isCollapsed(side)};
+                     edge: Math.round(side === 'left' ? r.right : r.left), shut: WamaPanels.isCollapsed(side),
+                     band: Math.round(e.width), name: edge.querySelector('.wama-panel-edge-name').offsetHeight > 0};
     }
     const main = document.querySelector('body > .container, body > .container-fluid').getBoundingClientRect();
     const over = document.elementFromPoint(main.right - 5, innerHeight / 2);
@@ -4413,8 +4414,10 @@ def _pull_side(page, edge, by):
 
 def _side_panel_gestures(page, verdict):
     """La largeur des VOLETS (décision de Fabien du 2026-12-23 : « ajustables à volonté ») : leur frontière
-    se tire, la zone centrale suit, la disposition la garde ; un clic replie toujours et rouvre à cette
-    largeur ; au clavier aussi ; « Par défaut » rend celle de la page. Le même geste pour les deux."""
+    se tire, la zone centrale suit, la disposition la garde ; un clic replie toujours, à sa BANDE qui le
+    nomme (2026-12-24, B14), et rouvre à cette largeur ; tirée trop loin elle le réduit à sa bande, et la
+    bande tirée le rouvre ; au clavier aussi ; « Par défaut » rend celle de la page. Le même geste pour
+    les deux. La palette rangée tient la place du volet gauche : le sien n'a pas de bande."""
     look = lambda: page.evaluate(_SIDE_PANELS_JS)                                            # noqa: E731
     first = look()
     verdict(not first['bar'], "la barre de défilement du centre n'est sous aucune frontière de volet")
@@ -4428,10 +4431,16 @@ def _side_panel_gestures(page, verdict):
                 and wide['kept'].get(name) == {'width': now['width']},
                 f"le volet {side} tiré de 80 px ({was['width']} → {now['width']} px, zone centrale au bord,"
                 f" gardé {wide['kept'].get(name)})")
-        for _ in range(2):
-            now = look()['panels'][side]
-            page.mouse.click(now['x'], now['y'])
-            _panels_at_rest(page)
+        page.mouse.click(now['x'], now['y'])
+        _panels_at_rest(page)
+        shut = look()
+        now, view = shut['panels'][side], page.viewport_size['width']
+        bare = side == 'left' and page.evaluate("() => document.body.classList.contains('wama-palette-docked')")
+        reach = shut['centre'][0] if side == 'left' else view - shut['centre'][1]
+        verdict(now['shut'] and (bare or (now['name'] and reach == now['band'] == 28)),
+                f"le volet {side} replié : sa bande, nommée, la zone centrale contre elle ({reach} px, {now})")
+        page.mouse.click(now['x'], now['y'])
+        _panels_at_rest(page)
         now = look()['panels'][side]
         verdict(not now['shut'] and now['width'] == was['width'] + 80,
                 f"le volet {side} replié d'un clic puis rouvert à sa largeur ({now['width']} px)")
@@ -4439,12 +4448,22 @@ def _side_panel_gestures(page, verdict):
         page.keyboard.press('ArrowRight' if side == 'left' else 'ArrowLeft')
         now = look()['panels'][side]
         verdict(now['width'] == was['width'] + 96, f"… et au clavier, d'un pas ({now['width']} px)")
+    side, way = 'right', -1
+    if side in first['panels']:
+        was = look()['panels'][side]
+        _pull_side(page, was, -way * (was['width'] - 60))
+        band = look()['panels'][side]
+        _pull_side(page, band, way * 300)
+        now = look()['panels'][side]
+        verdict(band['shut'] and not now['shut'] and 300 <= now['width'] <= 330,
+                f"le volet {side} tiré jusqu'à sa bande, et sa bande tirée le rouvre là où on la lâche"
+                f" ({was['width']} → bande → {now['width']} px)")
     view = page.viewport_size['width']
     for side in first['panels']:                       # l'autre à sa largeur : le centre garde la sienne
         now = look()['panels'][side]
         _pull_side(page, now, view / 2 * (1 if side == 'left' else -1))
         most = look()
-        _pull_side(page, most['panels'][side], -view / 2 * (1 if side == 'left' else -1) + 20)
+        _pull_side(page, most['panels'][side], (150 - most['panels'][side]['width']) * (1 if side == 'left' else -1))
         least = look()['panels'][side]['width']
         room = most['centre'][1] - most['centre'][0]
         verdict(now['width'] < most['panels'][side]['width'] <= view * 0.4 + 1 and room >= 359 and least == 200,

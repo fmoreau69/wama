@@ -37,7 +37,7 @@
 | Pont apps | `common/app_modern_base.html:273-295` | Redéclare les blocs et ouvre `app_right_panel_*` |
 | ~~Masquage global~~ | — | ~~`body.wama-simple #wama-right-panel { display:none }`~~ — **retiré le 2026-10-27 avec le mode simplifié** (§7) ; le bouton de l'en-tête replie les deux volets par `WamaPanels.setAll` |
 | **Repli par la frontière** (2026-10-10) | `common/js/wama-panel-toggle.js` + `common/css/wama-panel-toggle.css` | `WamaPanels` : un clic sur la frontière d'un volet le replie / le rouvre, sur toute page — voir §9 ② |
-| **Place des volets** (2026-10-10) | `wama-panel-toggle.css` | marges dérivées `--wama-left-gutter` / `--wama-right-gutter` (largeur du volet, ou 0 replié / sans volet) : SEULE source que lisent le corps, l'en-tête et les barres fixes — jamais plus `--fm-*-width` (`tests_panel_toggle`) |
+| **Place des volets** (2026-10-10) | `wama-panel-toggle.css` | marges dérivées `--wama-left-gutter` / `--wama-right-gutter` (largeur du volet, sa bande replié — 2026-12-24 —, 0 sur écran étroit ou sans volet) : SEULE source que lisent le corps, l'en-tête et les barres fixes — jamais plus `--fm-*-width` (`tests_panel_toggle`) |
 | **Contextes de largeur** (2026-10-12) | `base.html` (amorce `WamaPanelsContext`) + `wama-panel-toggle.js` | sous le `lg` de Bootstrap : classe `wama-narrow`, volets repliés d'office, un seul ouvert, mémoire `wama_panel_<côté>_narrow` — voir §9 ⑤ |
 | **Barre du haut et pied** (2026-10-12) | `includes/header.html`, `base.html`, `filemanager.css` | grilles `1fr auto 1fr` ; la barre est un CONTENEUR (`wama-header`) dont les libellés `.wama-header-label` s'effacent derrière leur icône — §9 ⑤ |
 | Scripts inspecteur | `base.html:423-424` | `wama-inspector.js` + `-autofill.js` chargés **globalement** depuis le 2026-08-20 |
@@ -3612,8 +3612,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       existe depuis le 2026-12-23 (`UIBrick.composition`, « Une composition DÉCLARÉE » plus bas), ces
       deux-là dessinent encore le leur ;
     - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
-      ✅ la LARGEUR des deux volets (2026-12-23, bloc « La largeur d'un volet se règle » plus bas) ;
-      ⏳ la bande au lieu du repli, le volet déplaçable à un bord, les sections du volet gauche, le centre ;
+      ✅ la LARGEUR des deux volets (2026-12-23) et leur BANDE au lieu du repli (2026-12-24), blocs
+      plus bas ; ⏳ le volet déplaçable à un bord, les sections du volet gauche, le centre ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
@@ -3959,6 +3959,21 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       Gardes : `SurfaceLayoutTest` et `LayoutInterfaceTest` (la forme gardée, les bornes, l'accord des deux
       moteurs), `tests_volet` (l'assistant) ; au navigateur, `_side_panel_gestures` dans chaque
       `<page>.layout`, et dans `centre_layout` la largeur au rechargement et la frontière d'une page figée.
+    - ✅ **La BANDE d'un volet replié** (2026-12-24, B14 : « réduits en bande ») — replié, un volet ne
+      disparaît plus : il se réduit à une bande de 28 px qui porte son nom à la verticale, comme une brique
+      trop étroite :
+      - **c'est la frontière elle-même, élargie** : le clic, le clavier, le bouton de l'en-tête et la
+        mémoire par navigateur sont ceux d'avant. Disposition déverrouillée, tirer la frontière en deçà de
+        120 px réduit le volet à sa bande ; tirer la bande le rouvre à la largeur où on la lâche ;
+      - ⚠ **B14 disait aussi « le repli par la frontière disparaît »** : le CLIC est gardé. Figée, la
+        frontière est le seul geste qui replie un volet ; le retirer aurait enlevé un usage ;
+      - **sur un écran étroit** (sous 992 px), pas de bande : deux prendraient 56 px des 390 d'un
+        téléphone ; la trace fine reste ;
+      - la palette rangée tient la place du volet gauche : il n'a pas de bande tant qu'elle y est ;
+      - la marge commune vaut la bande (`--wama-panel-band`) : le centre, l'en-tête, les briques épinglées
+        et la page 3D suivent sans une ligne.
+      Gardes : `tests_panel_toggle` (les marges, par contexte) ; au navigateur, `_side_panel_gestures`
+      dans chaque `<page>.layout`.
     - ⏳ **Relevé le 2026-12-23, non corrigé** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :

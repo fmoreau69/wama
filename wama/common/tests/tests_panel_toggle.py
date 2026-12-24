@@ -273,10 +273,15 @@ class HeaderAndFooterDoNotOverlapTest(SimpleTestCase):
 
 class OneSourceForPanelRoomTest(SimpleTestCase):
 
-    def test_the_gutters_drop_to_zero_whenever_a_panel_leaves_the_screen(self):
+    def test_a_collapsed_panel_leaves_its_band_and_nothing_on_a_narrow_screen(self):
+        """2026-12-24 (`WAMA_VOLETS §3-ter`, B14) : folded, a panel is reduced to its BAND, like any brick
+        too narrow ; a phone has no room for two of them, a page without a panel has none."""
         css = _read(COMMON / 'css' / 'wama-panel-toggle.css')
-        self.assertIn('body.wama-left-collapsed { --wama-left-gutter: 0px; }', css)
-        self.assertRegex(css, r'body\.wama-right-collapsed,\s*body\.wama-sans-volet \{ --wama-right-gutter: 0px; \}')
+        for side in ('left', 'right'):
+            self.assertIn(f'body.wama-{side}-collapsed {{ --wama-{side}-gutter: var(--wama-panel-band); }}', css)
+        self.assertIn('body.wama-narrow.wama-left-collapsed { --wama-left-gutter: 0px; }', css)
+        self.assertRegex(css, r'body\.wama-narrow\.wama-right-collapsed,\s*body\.wama-sans-volet,\s*'
+                              r'body\.wama-sans-volet\.wama-right-collapsed \{ --wama-right-gutter: 0px; \}')
 
     def test_the_central_area_and_the_header_read_the_gutters(self):
         css = _read(BASE / 'wama' / 'filemanager' / 'static' / 'filemanager' / 'css' / 'filemanager.css')

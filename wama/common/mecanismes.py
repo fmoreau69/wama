@@ -4144,10 +4144,10 @@ MECHANISMS = (
     Mechanism('panel_toggle', "Repli des volets latéraux par leur frontière",
               "Un clic sur la FRONTIÈRE d'un volet (explorateur, panneau) le replie ou le rouvre, "
               "sur toute page : au repos rien de plus que le liseré, au survol une ligne et une "
-              "pastille à chevron qui suit le pointeur ; volet replié, une trace fine au bord de la "
-              "fenêtre. État par NAVIGATEUR (localStorage), appliqué avant le premier rendu. La "
+              "pastille à chevron qui suit le pointeur ; volet replié, sa BANDE de 28 px qui le nomme "
+              "(2026-12-24), une trace fine sur écran étroit. État par NAVIGATEUR (localStorage), appliqué avant le premier rendu. La "
               "place des volets a une SOURCE UNIQUE : les marges `--wama-left-gutter` / "
-              "`--wama-right-gutter` (0 replié ou sans volet) que lisent le "
+              "`--wama-right-gutter` (la bande replié, 0 sur écran étroit ou sans volet) que lisent le "
               "corps, l'en-tête et les barres fixes des pages ; une règle qui se calerait sur la "
               "largeur brute d'un volet est refusée par `tests_panel_toggle`. Au doigt (tablette), "
               "la pastille reste visible. Après chaque bascule : `resize` + `wama:panels`. DEUX "
