@@ -3068,13 +3068,17 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      traduits). Une image rendue par un outil externe est JOINTE au message si le modèle du tour voit et
      si l'utilisateur envoie tout tel quel à ce fournisseur (`assistant_engine._takes_pictures` : la porte
      de confidentialité ne lit pas les images) ; sinon le modèle de vision LOCAL la décrit, par la passe de
-     `look_at_image`. Le base64 n'entre jamais au fil. Mesuré : `ilaas:qwen-3.8-27b`, le modèle tiré, ne
-     voit pas ; vue et description, 17 à 22 s. ⚠ La description locale (`qwen3.5:4b`) donne l'ensemble,
+     `look_at_image`. Le base64 n'entre jamais au fil. Le modèle tiré, `ilaas:qwen-3.8-27b`,
+     est donné aveugle par le catalogue (à tort, ci-dessous) : sa vue est décrite, 17 à 22 s. ⚠ La description locale (`qwen3.5:4b`) donne l'ensemble,
      pas le détail : les panneaux disjoints d'un traîneau lui échappent, et elle prend une poignée de
      déplacement pour un objet. Le résultat le dit au modèle : mesurer avant de corriger.
-     ⏳ Trois modèles d'ILaaS VOIENT (essai du 2026-12-24, cercle rouge et rectangle bleu décrits à leur
-     place : `gemma-4-31b`, `mistral-medium-latest`, `mistral-small-4-119b`) et le catalogue dit non :
-     les déclarer (`cloud_models.FAMILLES_DISTANTES`, `vision`), photo des tirages avant et après.
+     ⏳ QUATRE modèles d'ILaaS VOIENT et le catalogue dit non : `gemma-4-31b`, `qwen-3.8-27b`,
+     `mistral-medium-latest`, `mistral-small-4-119b` (essais du 2026-12-24 sur images fabriquées ; jetons
+     d'entrée comptés : 21 sans image, environ 300 avec). ⚠ Qwen avait d'abord été dit aveugle ici : la
+     question d'essai proposait « AUCUNE IMAGE » comme réponse, il l'a prise 4 fois sur 8, et 0 sur 8 avec
+     une question neutre — un essai de vision ne souffle pas la réponse. Sur 28 images à réponse connue :
+     Gemma 26, Qwen 23 (pièce détachée d'un ensemble : 7/8 contre 4/8, 0,6 s contre 12 s). Les déclarer
+     (`cloud_models.FAMILLES_DISTANTES`, `vision`), photo des tirages avant et après.
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
      `common/utils/oauth_client.py`) ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.
