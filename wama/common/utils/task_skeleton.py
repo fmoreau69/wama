@@ -1458,8 +1458,24 @@ def _await_variations(task, ctx, item, app_id, pipeline, error_field, model_key)
     return False
 
 
+def _say_kept_upstreams(ctx, pipeline, item, resolved_key, only, steps) -> None:
+    """Dit, dans la console de la card, les amonts périmés que ce lancement REPREND au lieu de les
+    rejouer (`AppPipeline.steps_to_run(keep_upstreams=)`) — une reprise ne se fait pas en silence :
+    l'utilisateur sait que l'étape part de ce qui existe, et quelle étape relancer pour le refaire."""
+    played = {node for node, *_rest in steps}
+    try:
+        left = [spec.label or spec.key for spec in pipeline.steps_to_run(item, resolved_key, only=only)
+                if spec.key not in played]
+    except ValueError:
+        return
+    for label in left:
+        ctx.console(f"[{ctx.app_id}] « {label} » n'est plus à jour : étape NON relancée — les "
+                    f"éléments choisis sont repris tels qu'ils sont. Pour les refaire, relancer "
+                    f"« {label} ».")
+
+
 def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, only=None,
-                    again=False, resuming=False) -> list:
+                    again=False, resuming=False, keep_upstreams=False) -> list:
     """Les process que CE lancement joue : `[(nœud, clé de process, glu, spec|None)]`.
 
     Une app à un seul process : sa glu, sur le nœud `main`. Une app qui DÉCLARE un pipeline
@@ -1471,7 +1487,8 @@ def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, on
     from wama.common.services import process_runs
     if pipeline is None:
         return [(process_runs.MAIN_NODE, app_id, process, None)]
-    specs = pipeline.steps_to_run(item, resolved_key, only=only, again=again, resuming=resuming)
+    specs = pipeline.steps_to_run(item, resolved_key, only=only, again=again, resuming=resuming,
+                                  **({'keep_upstreams': True} if keep_upstreams else {}))
     if not specs:
         # La source d'un plan d'essais dont tout varie : ses variations jouent tout, elle les attend.
         if resuming or pipeline.played_by_variations(item):
@@ -1507,8 +1524,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         return
 
     from wama.common.services import batch_plan
-    from wama.common.utils.process_control import (end_passes, hold_between_passes, passes_of,
-                                                   refuse_crash_redelivery)
+    from wama.common.utils.process_control import (end_passes, hold_between_passes, keeps_upstreams,
+                                                   passes_of, refuse_crash_redelivery)
     if refuse_crash_redelivery(task, item, error_field=error_field):
         logger.warning(f"[{app_id}] item #{item_id} : reprise après crash refusée — "
                        f"relancer manuellement.")
@@ -1701,8 +1718,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 planned_here = planned_by_this_task()
             again = (pipeline is not None and only is None and bool(passes_of(item, app_id))
                      and not planned_here)
+            # Parti d'une SÉLECTION de cards (`process_views.start_on_selection`), le ▶ d'une étape
+            # reprend ce que ses amonts ont rendu, même périmés — et le DIT (2026-12-24).
+            kept = pipeline is not None and only is not None and keeps_upstreams(item, only)
             steps = _selected_steps(app_id, item, process, pipeline, processes, resolved_key,
-                                    only=only, again=again, resuming=resuming)
+                                    only=only, again=again, resuming=resuming, keep_upstreams=kept)
+            if kept:
+                _say_kept_upstreams(ctx, pipeline, item, resolved_key, only, steps)
             # La SOURCE d'un plan d'essais (`WAMA_QUALITE §10.12.1` point 5) : ses variations jouent
             # les étapes qui varient ; elle, son amont commun, puis elle les attend (après la boucle).
             awaiting = (pipeline is not None and only is None

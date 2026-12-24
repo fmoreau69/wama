@@ -1796,7 +1796,7 @@ class AppPipeline:
             return set()
 
     def steps_to_run(self, item, model_key=None, only: str | None = None, again: bool = False,
-                     resuming: bool = False) -> list:
+                     resuming: bool = False, keep_upstreams: bool = False) -> list:
         """Les process qu'un lancement joue, dans l'ordre : ceux qui ne sont pas à jour, et tout
         leur aval. Tous à jour → tous (l'utilisateur redemande un résultat) ; `again` : tous, à jour ou
         non (le passage d'une répétition).
@@ -1811,6 +1811,15 @@ class AppPipeline:
         amonts qui ne le sont plus (de proche en proche) — jamais son aval, qui se périmera de
         lui-même à la relecture (sa sortie d'amont aura changé). Un process inconnu ou sans objet
         pour cet élément est refusé en le disant.
+
+        `keep_upstreams` (avec `only`, 2026-12-24) : le lancement part d'une SÉLECTION de cards que
+        ses amonts ont rendues (`process_views.start_on_selection`) — un amont PÉRIMÉ qui a rendu,
+        et dont la sortie est encore là, est REPRIS tel quel. Vécu sur la card #1632 (2026-11-19) :
+        deux pistes choisies, clic droit, « Refusion » — la séparation, périmée par un réglage de
+        lot, a été rejouée avec un autre modèle (7 min 36), a rendu d'autres pistes que celles
+        choisies, et la refusion a échoué sur une piste qui n'existait plus. Choisir des cards,
+        c'est désigner CE qui existe (Fabien : « ce n'est pas pour relancer la séparation »). Un
+        amont jamais joué, en échec ou à la sortie perdue se joue toujours.
 
         ⚠ « Tous à jour » se lit sur les ÉTATS, avant de regarder les fichiers : le lanceur a
         déjà retiré l'ancienne sortie de la card quand la tâche pose cette question (`reset` de
@@ -1836,12 +1845,17 @@ class AppPipeline:
             if only not in by_key:
                 raise ValueError(f"process « {only} » : inconnu, ou sans objet pour cet élément")
             needed, pending = {only}, list(self.read_upstreams(by_key[only], item))
+            rendered = ({key: row for key, row in self.rows(item).items()
+                         if row.status in process_runs.RENDERED_STATES
+                         and not process_runs.output_lost(row)} if keep_upstreams else {})
             while pending:
                 key = pending.pop()
                 if key in needed or key not in by_key:
                     continue
                 if (key in fresh and not process_runs.output_lost(fresh[key])) or key in held:
                     continue                      # un amont encore valable est REPRIS
+                if key in rendered:
+                    continue                      # périmé, mais c'est LUI que la sélection désigne
                 needed.add(key)
                 pending.extend(self.read_upstreams(by_key[key], item))
             return [spec for spec in steps if spec.key in needed]

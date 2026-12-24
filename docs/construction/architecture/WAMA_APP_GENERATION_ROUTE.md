@@ -6510,6 +6510,15 @@ panneau parle `JOB_*`).
 >   (b) **un amont COÛTEUX n'est jamais rejoué en silence** — `steps_to_run(only=…)` rejoue les
 >   amonts périmés (« Rendre le mixage » relancerait Demucs) : le geste le DEMANDE avant, jamais
 >   après. Rien d'écrit à cette date.
+>   🔄 **2026-12-24 — (b) tenu pour UN geste, le lancement depuis une SÉLECTION de cards**
+>   (`process_views.start_on_selection`) : les cards choisies existent, l'étape les reprend telles
+>   qu'elles sont même quand l'amont qui les a rendues est périmé — `steps_to_run(only=,
+>   keep_upstreams=True)`, noté pour la tâche sous le verrou du lancement
+>   (`process_control._note_kept_upstreams`, la forme de `note_gesture`), dit dans la console de la
+>   card (`task_skeleton._say_kept_upstreams`). Un amont jamais joué, en échec ou à la sortie perdue
+>   se joue toujours. Cas d'origine relu en base : card #1632, `PROSPECTION_PIPELINE` « Lot 904,
+>   relu le 2026-12-24 ». ⏳ Restent : le ▶ d'une étape sur la bande et « Rendre le mixage », qui
+>   rejouent encore un amont périmé sans le demander ; (a), non écrit.
 > - **Le squelette joue N process dans UNE tâche** : `run_item_task(pipeline=…,
 >   processes={clé: glu})`. Chaque glu garde le contrat d'un process ; ses `fields` sont écrits
 >   dès qu'elle a rendu (la suivante les lit sur `item`, et ils survivent à l'échec d'un aval) ;

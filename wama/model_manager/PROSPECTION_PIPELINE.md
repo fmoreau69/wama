@@ -5090,6 +5090,60 @@ correctifs `torchcodec` exportés sous `patches/` et déclarés ; backend `Sourc
 (jeton passé, empreinte publiée par le Hub). Alternative si la voie vendor ne suffit pas : un
 environnement à part (socle multi-venv du 2026-11-11).
 
+### Lot 904, relu le 2026-12-24 (message de Fabien du 2026-11-19, laissé de côté depuis)
+
+**Mesuré en base** (lecture seule, lignes `ProcessRun` de #1632 et #1859) :
+- *Ce qui s'est passé le 19/11 sur #1632* : clic droit « Refusion » sur les cards Batterie et Basse →
+  `remix_without = « Autres, Voix, Guitare, Piano »` (les quatre autres pistes de `htdemucs_6s`). La
+  séparation était PÉRIMÉE (la ⚙ du lot avait écrit `separation_model = auto` le 14/11) :
+  `steps_to_run(only='remix')` l'a rejouée, « auto » a tiré `sam-audio-small` au curseur 50 —
+  456 s, 8 pistes, sans piste « Autres » (ligne 5913). La refusion a échoué 0,05 s plus tard
+  (ligne 6966) : « Pistes à retirer inconnues : Autres ». Les pistes Demucs de #1632 ont été
+  remplacées par celles de SAM Audio ; la card « Autres » (#1635, fichier `htdemucs_6s`) est restée,
+  trois cards neuves (#1856–1858 : cordes, cuivres, synthé solo).
+- ✅ **Corrigé le 2026-12-24** : une étape lancée depuis une SÉLECTION de cards reprend ces cards
+  telles qu'elles sont, sans rejouer l'amont périmé qui les a rendues, et le dit dans la console
+  (`ROUTE §10.6`, décision (b) du 19/11, tenue pour ce geste). Gardes :
+  `tests_process_pipeline…test_a_launch_from_chosen_cards_takes_its_stale_upstream_as_it_is`,
+  `tests_process_views…noted_for_its_task_until_any_other_launch`,
+  `composer.tests_parts…test_remixing_chosen_stems_never_separates_again` (le cas de #1632).
+- *Le curseur sert-il chaque étape ?* Oui par construction : chaque tirage d'étape passe la card
+  (`model_choice.py:137,150,166,178` → `auto_model.model_for_task(item=)` →
+  `quality_intent_of`, `auto_model.py:585-586`). Mesuré pour la séparation, sur #1859 :
+  0 et 50 → `demucs:htdemucs_ft` ; 85 et 100 → `sam-audio-small`.
+- *Pourquoi SAM Audio small à 100* : aucun des quatre séparateurs n'a de note en base
+  (`benchmark_index` vide) — sans note, c'est la TAILLE qui départage, et SAM Audio est le plus
+  gros (11,5 Go contre 1). Il n'est pas meilleur : MVSep note le SAM Audio LARGE à 2,10 / 6,47 /
+  7,26 dB (voix, batterie, basse) contre 8,33 / 11,24 / 12,05 pour `htdemucs_ft` (bloc « MVSep »
+  du 2026-12-23). Les notes MVSep sont codées (`603d4a61d`, 23 h 52) mais pas encore en base : les
+  workers en service datent de 20 h 37. ⏳ Relancer, puis `sync_benchmarks` — d'après la mesure à
+  blanc du 23/12, le tirage passe alors à `htdemucs_ft` aux curseurs 85 et 100 aussi.
+- *De « meilleurs » SAM Audio* : seul `small` est au catalogue ; `large` (14,9 Go) n'a jamais été
+  servi. Au vu des notes ci-dessus, il n'apporterait rien sur les pistes que Demucs sait rendre.
+
+**Propositions de Fabien (même message), ⏳ à trancher — rien d'écrit** :
+- *Demucs par défaut, SAM Audio en complément* pour les seuls instruments que l'utilisateur nomme
+  et que Demucs ne rend pas ; jamais deux fois le même instrument par deux modèles, sauf pour une
+  évaluation comparative (c'est le plan d'essais, `WAMA_QUALITE §10.12`). Les mesures vont dans ce
+  sens. C'est un chantier : une étape `separate` à deux modèles, et sur quel audio passe le
+  complément (l'entrée, ou la piste « Autres » de Demucs).
+- *Le champ « Pistes à extraire »* : toujours montré, ou seulement sous un modèle qui sépare sur
+  demande ? Si le complément ci-dessus est retenu, le champ devient ce qui le DÉCLENCHE (vide :
+  Demucs seul) et reste donc toujours montré.
+- *Comparer Demucs et le meilleur SAM Audio* sur un même morceau : #1859 (`htdemucs_6s`) et #1632
+  (`sam-audio-small`) portent déjà les deux séparations de « Plus d'eau ».
+
+**Paroles de #1632 (et #1859, identiques)** — mesuré dans `…_lyrics_qwen3-asr-1.7b_1632.json` :
+`language = 'en'` pour TOUT le morceau, alors que la chanson est en français ; ses 12 premiers mots
+(0 → 28,65 s) sont du français entendu en anglais (« Soon our path, the earth cracks… »). Deux
+effets : la première ligne est fausse, et « aucun aligneur pour la langue « en » » — les 250 mots
+ont une heure ESTIMÉE, alors qu'un aligneur français est au catalogue. La ligne manque dans
+« Paroles » ; cause probable, non mesurée : son heure estimée tombe dans une section où la
+partition tait la voix (`lyrics.lyrics_from_segments`, `sings`). ⏳ Piste : décider la langue du
+morceau sur le TEXTE entendu (majorité, `detect_text_language`), puis réécouter dans cette langue
+le passage qui s'en écarte — dans l'écoute commune (`whisper_utils.transcribe_audio`), pas dans le
+composer.
+
 ### Décisions de Fabien et livraison (2026-11-08, suite de la session ci-dessus)
 
 Décisions : *« SpessaSynth pour 2, FluidSynth oui. Pour 2, on pourrait tester les 2 pour voir ce qui

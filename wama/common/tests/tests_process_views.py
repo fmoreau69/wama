@@ -100,6 +100,24 @@ class ProcessStartViewTest(TestCase):
         self.assertEqual(200, self._post(view, job, 'animate')[0])
         self.assertEqual([(job.pk, 'animate')], seen)
 
+    def test_a_launch_from_chosen_cards_is_noted_for_its_task_until_any_other_launch(self):
+        """2026-12-24 : `keep_upstreams` (a step started from a selection of the cards its upstream
+        rendered) travels to the task as a note under the lock of the launch — for THIS step only,
+        read at each delivery, and forgotten by the next launch of the card whatever it is."""
+        from wama.common.utils.process_control import keeps_upstreams
+        from wama.common.utils.process_views import start_one_process
+        job = self._job()
+        task = SimpleNamespace(apply_async=lambda **kw: SimpleNamespace(id='task-3'))
+        _item, _task, refused = start_one_process(AvatarJob, job.pk, 'animate', user=self.user,
+                                                  task_for=lambda job: task, keep_upstreams=True)
+        self.assertIsNone(refused)
+        self.assertEqual((True, True, False), (keeps_upstreams(job, 'animate'),
+                                               keeps_upstreams(job, 'animate'),
+                                               keeps_upstreams(job, 'speak')))
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+        self.assertFalse(keeps_upstreams(job, 'animate'), 'the ▶ of the band replays what is stale')
+
     def test_a_model_known_only_at_launch_leaves_the_decision_to_the_task(self):
         """Under « auto » the composer does not know which processes take place before the task
         draws the model (`requested_model` gives None) : the view does not refuse on a guess."""

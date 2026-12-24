@@ -564,6 +564,26 @@ class WhatALaunchReplaysTest(TestCase):
         item.prompt = 'a fast drum solo'           # plan stale → render asked alone replays it first
         self.assertEqual(['plan', 'render'], _keys(pipeline.steps_to_run(item, only='render')))
 
+    def test_a_launch_from_chosen_cards_takes_its_stale_upstream_as_it_is(self):
+        """2026-12-24 (card #1632, Fabien : « ce n'est pas pour relancer la séparation ») : a step
+        started from a SELECTION of the cards its upstream rendered (`keep_upstreams`) resumes
+        from that upstream even stale — replaying it would render other cards than the chosen
+        ones. An upstream whose output is gone, or that never rendered, is still played."""
+        pipeline, item = _two_steps(), _Element()
+        self._both_played(pipeline, item)
+        item.prompt = 'a fast drum solo'
+        self.assertEqual(['plan', 'render'], _keys(pipeline.steps_to_run(item, only='render')))
+        self.assertEqual(['render'],
+                         _keys(pipeline.steps_to_run(item, only='render', keep_upstreams=True)))
+        (Path(self.tmp) / f'score{item.pk}.abc').unlink()
+        self.assertEqual(['plan', 'render'],
+                         _keys(pipeline.steps_to_run(item, only='render', keep_upstreams=True)),
+                         'a lost output is replayed, chosen or not')
+        never = _Element()
+        self.assertEqual(['plan', 'render'],
+                         _keys(pipeline.steps_to_run(never, only='render', keep_upstreams=True)),
+                         'an upstream that never rendered is played')
+
     def test_a_process_asked_alone_must_exist_and_apply(self):
         pipeline, item = _two_steps(applies=lambda item, model_key: False), _Element()
         with self.assertRaisesMessage(ValueError, 'plan'):

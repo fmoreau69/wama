@@ -42,9 +42,11 @@ def process_reset_for(work_model):
 
 
 def start_one_process(work_model, pk, process, *, user, task_for,
-                      reset_on_start=None, reset_for_process=None):
+                      reset_on_start=None, reset_for_process=None, keep_upstreams=False):
     """Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
-    message))` quand il est refusé. Arguments : ceux de `make_process_start_view`.
+    message))` quand il est refusé. Arguments : ceux de `make_process_start_view` ;
+    `keep_upstreams` : le lancement part d'une sélection (`start_on_selection`) — un amont périmé
+    qui a rendu ses cards est repris, pas rejoué (`begin_processing`).
 
     Refusé : étape inconnue — le message nomme celles du pipeline, c'est ce qui les apprend à
     l'assistant (400) ; étape qui n'a pas lieu pour cette card (400) ; élément déjà en cours
@@ -73,7 +75,8 @@ def start_one_process(work_model, pk, process, *, user, task_for,
 
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
-    item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process)
+    item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process,
+                                 keep_upstreams=keep_upstreams)
     if err:
         return None, None, launch_refusal(err)
     from wama.common.services.resource_governor import requester_options
@@ -139,6 +142,11 @@ def start_on_selection(work_model, ids, process, *, user):
     l'app (celui de sa ⚙, `write_element_settings`), puis le ▶ de l'étape est celui de la bande
     (`start_one_process`). Rend `(origine, tâche, None)` ou `(None, None, (statut, message))`.
 
+    Les cards choisies EXISTENT : l'étape les reprend telles qu'elles sont, même quand l'amont qui
+    les a rendues n'est plus à jour (`keep_upstreams`, 2026-12-24 — sur #1632, la refusion de deux
+    pistes choisies relançait la séparation avec un autre modèle, puis échouait sur des pistes qui
+    n'étaient plus celles de la sélection). La tâche le dit dans la console de la card.
+
     Refusé : des cards qui ne sont pas toutes dérivées d'une MÊME card ; un process qui ne se
     lance pas depuis une sélection ; une sélection que l'app refuse (`ValueError`, dite) ; la card
     d'origine en cours (409, AVANT d'écrire ses réglages). Une card que `user` ne peut pas
@@ -179,7 +187,8 @@ def start_on_selection(work_model, ids, process, *, user):
     return start_one_process(work_model, origin.pk, process, user=user,
                              task_for=declaration.task_of,
                              reset_on_start=declaration.reset_on_start,
-                             reset_for_process=process_reset_for(work_model))
+                             reset_for_process=process_reset_for(work_model),
+                             keep_upstreams=True)
 
 
 def make_process_start_view(*, work_model, task_for, get_user=request_user,

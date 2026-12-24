@@ -570,12 +570,15 @@ class StemSeparationTest(_InputProcessCase):
         self.client.force_login(self.user)
         url = lambda process: reverse('common:api_process_on_selection', args=['composer', process])
         started = []
+        kept = []
         with mock.patch.object(process_views, 'start_one_process',
                                side_effect=lambda model, pk, process, **kw: started.append((pk, process))
+                               or kept.append(kw.get('keep_upstreams'))
                                or (ComposerGeneration.objects.get(pk=pk), mock.Mock(id='t1'), None)):
             res = self.client.post(url('remix'), {'ids': [stems['vocals'].pk]})
             self.assertEqual(200, res.status_code, res.content)
             self.assertEqual([(gen.pk, 'remix')], started, 'the step of the ORIGIN card')
+            self.assertEqual([True], kept, 'the chosen cards are taken as they are (2026-12-24)')
             gen.refresh_from_db()
             from wama.common.services import card_activity
             self.assertEqual((True, 'Batterie', None),
@@ -601,6 +604,43 @@ class StemSeparationTest(_InputProcessCase):
         from wama.common.templatetags.wama_actions import _selection_processes
         offered = json.loads(_selection_processes('composer'))
         self.assertEqual([('remix', url('remix'))], [(p['key'], p['url']) for p in offered])
+
+    def test_remixing_chosen_stems_never_separates_again(self):
+        """2026-12-24, card #1632 (Fabien : « si je demande une refusion de 2 pistes déjà séparées,
+        ce n'est pas pour relancer la séparation ») : the ⚙ of the lot had written another
+        separator, so the separation was STALE ; the right click on two stems replayed it (7 min 36,
+        another model, other stems) and the remix failed on a stem that no longer existed. Started
+        from chosen cards, the step takes them AS THEY ARE and the console says so ; the ▶ of the
+        step on the band, with no selection, still replays the stale separation first."""
+        import numpy as np
+        from django.urls import reverse
+        gen = self._run(separate_stems=True, melody_reference=self._cover())
+        stems, separated = self._stems(gen), len(_Separator.calls)
+        self.assertNotEqual(SEPARATOR, gen.separation_model, 'separated under « auto »')
+        ComposerGeneration.objects.filter(pk=gen.pk).update(separation_model=SEPARATOR)
+        self.client.force_login(self.user)
+        said = []
+        with mock.patch.object(tasks.compose_task, 'apply_async',
+                               return_value=mock.Mock(id='composer-task-test')):
+            res = self.client.post(reverse('common:api_process_on_selection', args=['composer', 'remix']),
+                                   {'ids': [stems['vocals'].pk]})
+        self.assertEqual(200, res.status_code, res.content)
+        with mock.patch('wama.common.utils.stem_mix.mix',
+                        side_effect=lambda *a, **kw: (np.zeros((2, 64)), 44100)), \
+                mock.patch('wama.common.utils.console_utils.push_console_line',
+                           side_effect=lambda user_id, line, **kw: said.append(line)):
+            gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
+        self.assertEqual(separated, len(_Separator.calls), 'the chosen stems are taken as they are')
+        self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], gen.error_message)
+        self.assertTrue(any('NON relancée' in line and 'Séparation des pistes' in line for line in said),
+                        said)
+        # Any other launch forgets it : the ▶ of the step replays the stale separation first.
+        from wama.common.utils.process_control import begin_processing
+        begin_processing(ComposerGeneration, gen.pk, user=self.user, process='remix')
+        with mock.patch('wama.common.utils.stem_mix.mix',
+                        side_effect=lambda *a, **kw: (np.zeros((2, 64)), 44100)):
+            self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
+        self.assertEqual(separated + 1, len(_Separator.calls))
 
     def test_the_remix_takes_the_stems_left_in_at_their_levels(self):
         """« Pistes à retirer » is THE fact (2026-12-02 : the turned-off card of a stem writes it) :

@@ -139,6 +139,29 @@ def _note_passes(model, pk, passes) -> None:
         cache.delete(_passes_key(model, pk))
 
 
+def _kept_upstreams_key(model, pk) -> str:
+    return f"wama:kept_upstreams:{model._meta.label_lower}:{pk}"
+
+
+def _note_kept_upstreams(model, pk, process: str) -> None:
+    """Le lancement de l'étape `process` REPREND ses amonts périmés au lieu de les rejouer — il part
+    d'une sélection de cards qu'ils ont rendues (`process_views.start_on_selection`, 2026-12-24).
+    Notée pour sa tâche sous le verrou de `begin_processing`, comme le geste d'un lot
+    (`batch_plan.note_gesture`) ; tout autre lancement de la card (`process` vide) la retire."""
+    from django.core.cache import cache
+    if process:
+        cache.set(_kept_upstreams_key(model, pk), process, _PASSES_TTL_S)
+    else:
+        cache.delete(_kept_upstreams_key(model, pk))
+
+
+def keeps_upstreams(item, process: str) -> bool:
+    """Le lancement en cours de `item` reprend-il les amonts périmés de l'étape `process` ? Lue par
+    la tâche à CHAQUE livraison (jamais consommée : re-livrée, elle poursuit le même plan)."""
+    from django.core.cache import cache
+    return bool(process) and cache.get(_kept_upstreams_key(type(item), item.pk)) == process
+
+
 def end_passes(item, *, durable: bool = True) -> None:
     """Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise. La note du
     passage en vol part ; une card RÉUSSIE entre deux passages quitte aussi le compte durable — sa
@@ -203,7 +226,8 @@ def launch_refusal(err) -> tuple:
 def begin_processing(model, pk, *, user=None, reset=None,
                      status_field: str = "status", task_field: str = "task_id",
                      running_value: str = "RUNNING", passes: dict | None = None,
-                     batch_mode: dict | None = None, process: str = ''):
+                     batch_mode: dict | None = None, process: str = '',
+                     keep_upstreams: bool = False):
     """
     Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
     ``start()``, seule implémentation conforme à l'audit 2026-07-06) : transaction +
@@ -231,6 +255,9 @@ def begin_processing(model, pk, *, user=None, reset=None,
         batch_mode : le GESTE d'un lot qui lance (`batch_plan.gesture` : son mode, AUTO ou
                  optimisé) ; sans lui, la card joue séquentiel — tout autre lancement efface la note.
         process : l'étape que relance un ▶ de process ; vide, la card entière.
+        keep_upstreams : le ▶ de `process` part d'une sélection de cards que ses amonts ont
+                 rendues — sa tâche les reprend même périmés (`_note_kept_upstreams`,
+                 `AppPipeline.steps_to_run(keep_upstreams=)`) ; tout autre lancement efface la note.
 
     Versions ACTIVÉES (décision 3 du 2026-12-08, `WAMA_COLLABORATION §7.0bis`) : une relance qui
     réécrit le résultat le garde d'abord comme version (`revisions.keep_before_relaunch`), avant que
@@ -302,6 +329,7 @@ def begin_processing(model, pk, *, user=None, reset=None,
         _note_passes(model, pk, passes)
         from wama.common.services.batch_plan import note_gesture
         note_gesture(model, pk, batch_mode)
+        _note_kept_upstreams(model, pk, process if keep_upstreams else '')
     # E3 (« le journal garde qui a relancé ») : déjà tenu — le middleware de capture note la
     # relance avec `request.user`, donc avec le collaborateur (`common/middleware.py`). L'écrire
     # ici la compterait deux fois dans la saillance.
