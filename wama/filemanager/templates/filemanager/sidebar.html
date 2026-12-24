@@ -82,7 +82,13 @@
 
     <!-- File Tree -->
     <div class="filemanager-tree">
-        <div id="filemanager-tree"></div>
+        {% comment %}Un arbre par SECTION (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : l'identifiant est celui
+           de la racine que rend `build_file_tree`.{% endcomment %}
+        <div id="filemanager-tree">
+            <div data-fm-section="section_user"></div>
+            <div data-fm-section="section_mounts"></div>
+            <div data-fm-section="section_apps"></div>
+        </div>
     </div>
 </aside>
     {% endif %}

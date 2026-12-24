@@ -134,8 +134,10 @@ def _app_folders_config(user_id):
 
 def build_file_tree(user):
     """
-    Build a file tree structure for jstree with two collapsible sections:
-    - Mes fichiers : temp folder + user-mounted folders
+    Build a file tree structure for jstree with three collapsible sections, each shown by its own
+    tree (`sidebar.html`, `[data-fm-section]`; 2026-12-24, `WAMA_VOLETS §3-ter`, 4.4):
+    - Mes fichiers : temp folder
+    - Dossiers connectés : user-mounted folders
     - Applications : app-specific input/output folders
     """
     media_root = Path(settings.MEDIA_ROOT)
@@ -153,8 +155,10 @@ def build_file_tree(user):
     if temp_node:
         user_children.append(temp_node)
 
+    # ── Section 2 : Dossiers connectés ───────────────────────────────────
+    mount_children = []
     for mount in MountedFolder.objects.filter(user=user).order_by('name'):
-        user_children.append({
+        mount_children.append({
             'id': f'mount_{mount.id}',
             'text': mount.name,
             'icon': 'fa fa-plug text-info',
@@ -164,7 +168,7 @@ def build_file_tree(user):
                      'place_outputs': mount.place_outputs},
         })
 
-    # ── Section 2 : Applications ─────────────────────────────────────────
+    # ── Section 3 : Applications ─────────────────────────────────────────
     app_folders_config = _app_folders_config(user_id)
 
     app_children = []
@@ -181,6 +185,15 @@ def build_file_tree(user):
             'type': 'section',
             'state': {'opened': True},
             'children': user_children,
+            'data': {},
+        },
+        {
+            'id': 'section_mounts',
+            'text': 'Dossiers connectés',
+            'icon': 'fa fa-plug text-info',
+            'type': 'section',
+            'state': {'opened': True},
+            'children': mount_children,
             'data': {},
         },
         {

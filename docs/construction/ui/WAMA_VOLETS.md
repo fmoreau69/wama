@@ -3613,7 +3613,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       deux-là dessinent encore le leur ;
     - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
       ✅ 4.3 : la LARGEUR des deux volets (2026-12-23), leur BANDE au lieu du repli et leur BORD
-      (2026-12-24), blocs plus bas ; ⏳ 4.4 les sections du volet gauche, 4.5 le centre ;
+      (2026-12-24), blocs plus bas ; 🔄 4.4 les sections du volet gauche ((a) un arbre par section,
+      2026-12-24, bloc plus bas), ⏳ 4.5 le centre ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
@@ -4003,6 +4004,23 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       Gardes : `SurfaceLayoutTest`, `LayoutInterfaceTest` (bornes, échange, rang des sections masquées,
       accord des deux moteurs), `tests_panel_toggle` (les gouttières), `tests_volet` (l'assistant, sur
       chaque page) ; au navigateur, `_side_edge_gestures` (11 gestes) dans chaque `<page>.layout`.
+    - 🔄 **4.4, les sections du volet GAUCHE en briques** (décision de Fabien du 2026-12-17, plus haut),
+      en trois pas prouvés séparément :
+      - ✅ **(a) un arbre par section** (2026-12-24) — l'explorateur était UN arbre jsTree : une section n'en
+        était qu'un nœud, qu'aucune disposition ne pouvait prendre. Chaque racine que rend le serveur
+        (`filemanager/views.py::build_file_tree`) a le sien, dans le conteneur que le gabarit lui donne
+        (`[data-fm-section]`) : « Mes fichiers », « Dossiers connectés » (jusque-là rangés dans « Mes
+        fichiers »), « Applications ». `FileManager.tree` répond pour tous sous les noms de jsTree. L'usage
+        ne change pas : un seul appel pour le squelette, une seule sélection (Ctrl en garde plusieurs,
+        d'une section à l'autre ; Maj reste dans la sienne), la recherche retire une section qui ne trouve
+        rien quand une autre trouve, rien ne se glisse d'une section à l'autre, l'état plié gardé par le
+        navigateur est repris. Gestes de nuit : `check_tree_send_to_menus` (`_section_verdicts`) ;
+      - ⏳ (b) le moteur d'agencement accepte une zone par volet ;
+      - ⏳ (c) les sections en briques, avec leurs gestes de nuit ;
+      - ⏳ la section « **médiathèque** », citée par la décision, n'existe PAS dans l'explorateur
+        (constat du 2026-12-24 : `build_file_tree` rend trois racines, aucune médiathèque) : elle est à
+        construire, comme « Projets » (`WAMA_COLLABORATION §4.9`). Les « Classeurs » s'y sont ajoutés le
+        2026-12-24.
     - ✅ **Corrigé le 2026-12-24, relevé la veille** : une brique du volet qui n'a rien à montrer (l'aperçu, les
       versions, l'historique, sans card choisie) garde la rangée qu'elle avait en se retirant, alors
       que les autres remontent ; `describe` et `layoutNow` la rangent donc trop bas (avatarizer :

@@ -1019,7 +1019,7 @@ def check_preview_navigation():
 
                 # ── GESTIONNAIRE DE FICHIERS : les fichiers du dossier ─────────────────────────
                 opened = page.evaluate("""() => new Promise(res => {
-                    const t = window.$ && $('#filemanager-tree').jstree && $('#filemanager-tree').jstree(true);
+                    const t = window.FileManager && FileManager.tree;
                     if (!t) return res(false);
                     t.open_node('section_user', () => t.open_node('temp', () => {
                         const f = (t.get_node('temp').children || []).find(id => /smoke_preview_nav/.test(id));

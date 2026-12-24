@@ -247,8 +247,7 @@
 
 /* === TREE SECTION HEADERS === */
 /* Nodes with type="section" act as collapsible section headers */
-#filemanager-tree li#section_user > .jstree-anchor,
-#filemanager-tree li#section_apps > .jstree-anchor {
+[data-fm-section] li[id^="section_"] > .jstree-anchor {
     font-weight: 700;
     font-size: 0.7rem;
     text-transform: uppercase;
@@ -258,13 +257,14 @@
     padding-bottom: 4px;
     margin-top: 2px;
 }
-#filemanager-tree li#section_user > .jstree-anchor:hover,
-#filemanager-tree li#section_apps > .jstree-anchor:hover {
+[data-fm-section] li[id^="section_"] > .jstree-anchor:hover {
     color: var(--wama-text-small) !important;
     background: transparent !important;
 }
-/* Separator line above Applications section */
-#filemanager-tree li#section_apps {
+/* Une section où la recherche ne trouve rien, quand une autre trouve. */
+[data-fm-section].is-unmatched { display: none; }
+/* Separator line above each section but the first */
+[data-fm-section] li[id^="section_"]:not(#section_user) {
     border-top: 1px solid var(--wama-border);
     margin-top: 4px;
     padding-top: 2px;

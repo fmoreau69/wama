@@ -643,6 +643,10 @@ def _image_temoin(ext: str) -> bytes:
 #: élément, et l'inclure fausserait tout comptage d'items. Elle ne porte pas `data-id`
 #: aujourd'hui (`_batch_card.html`), donc le filtre est défensif — mais il énonce l'intention,
 #: et c'est ce qui empêchera la prochaine divergence.
+#: L'explorateur : ses sections se chargent chacune à son tour, la première ligne visible n'est pas
+#: forcément la bonne — celle des fichiers temporaires est là quand ceci est vrai.
+TEMP_READY = "() => !!(window.FileManager && FileManager.tree.get_node('temp'))"
+
 IDS_CARDS_JS = ("[...(document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card[data-id]:not(.is-batch)')]"
                 ".map(c => c.dataset.id)")
 
@@ -1891,8 +1895,8 @@ def check_app_send_to(app: str, url_path: str):
                 # l'ÉCHAFAUDAGE, pas le geste : le geste mesuré est le clic droit et le
                 # sous-menu. Ouvrir un dossier par l'API évite de dépendre du rang du nœud
                 # dans un arbre dont le contenu varie d'une nuit à l'autre.
-                page.evaluate("() => { const t = window.jQuery && jQuery('#filemanager-tree');"
-                              " if (t && t.jstree) t.jstree(true).open_node('temp'); }")
+                page.wait_for_function(TEMP_READY, timeout=20000)
+                page.evaluate("() => FileManager.tree.open_node('temp')")
                 cible = f'{ARBRE} .jstree-anchor:text-is("{temoin.name}")'
                 try:
                     page.wait_for_selector(cible, timeout=15000)

@@ -481,6 +481,9 @@ class DerivedAppTreeTests(TestCase):
         self.client.force_login(user)
         from django.urls import reverse
         tree = self.client.get(reverse('filemanager:api_tree')).json()
+        # Chaque racine a son arbre sur la page (`sidebar.html`), sinon elle ne s'y verrait pas.
+        page = (REPO / 'wama/filemanager/templates/filemanager/sidebar.html').read_text(encoding='utf-8')
+        self.assertEqual([n['id'] for n in tree], re.findall(r'data-fm-section="(\w+)"', page))
         apps_section = next(n for n in tree if n['id'] == 'section_apps')
         nodes = {n['id']: n for n in apps_section['children']}
         self.assertTrue(nodes['transcriber']['app_node'])

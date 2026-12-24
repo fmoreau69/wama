@@ -15,7 +15,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _drop_new_sessions, _exiger_la_page,
+from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, TEMP_READY, _drop_new_sessions, _exiger_la_page,
                        _fichier_temoin, _in_plain_thread, _session_keys, _test_account_id,
                        _test_session_key, accept_dialogs, set_delete_files)
 from .ui_smoke_matching import _bilan, _cookie, _retirer
@@ -68,10 +68,55 @@ def _attendre_sous(page):
 
 def _arbre_pret(page, noms):
     page.wait_for_selector(f'{ARBRE} .jstree-anchor', timeout=30000)
-    page.evaluate("() => jQuery('#filemanager-tree').jstree(true).open_node('temp')")
+    page.wait_for_function(TEMP_READY, timeout=30000)
+    page.evaluate("() => FileManager.tree.open_node('temp')")
     for nom in noms:
-        page.wait_for_selector(f'{ARBRE} .jstree-anchor:text-is("{nom}")', timeout=15000)
+        page.wait_for_selector(f'{ARBRE} .jstree-anchor:text-is("{nom}")', timeout=40000)
     page.wait_for_timeout(600)          # fin de l'animation d'ouverture du dossier
+
+
+def _section_verdicts(page, name) -> list:
+    """Les SECTIONS de l'explorateur, un arbre chacune (`[data-fm-section]`), répondent comme un seul : chaque
+    racine du serveur a la sienne ; choisir dans l'une lâche l'autre, sauf avec Ctrl ; chercher `name` ne
+    laisse que la section qui le porte ; un fichier temporaire glissé sur Applications n'y va pas."""
+    out, tree = [], '[data-fm-section="{}"]'.format
+    picked = "() => FileManager.tree.get_selected(true).map(n => n.text)"
+    roots = page.evaluate("""async () => {
+        const said = await (await fetch(FILEMANAGER_CONFIG.apiTreeUrl)).json();
+        return [said.map(n => n.id), [...document.querySelectorAll('[data-fm-section]')]
+            .map(e => (e.querySelector('li.jstree-node') || {}).id || '')]; }""")
+    out.append((roots[0] == roots[1], f"une section par racine du serveur ({roots[0]}, à l'écran {roots[1]})"))
+    page.evaluate("() => FileManager.tree.open_node('section_apps')")
+    page.wait_for_timeout(500)
+    app = f"{tree('section_apps')} li[id=\"section_apps\"] > ul > li > .jstree-anchor"
+    file = f"{tree('section_user')} .jstree-anchor:text-is(\"{name}\")"
+    label = page.locator(app).first.inner_text().strip()
+    page.click(file)
+    page.locator(app).first.click()
+    alone = page.evaluate(picked)
+    page.click(file, modifiers=['Control'])
+    both = page.evaluate(picked)
+    out.append((alone == [label] and sorted(both) == sorted([label, name]),
+                f"une seule sélection d'une section à l'autre ({alone}), Ctrl en garde deux ({both})"))
+    where = "() => FileManager.tree.get_node(FileManager.tree.get_selected()[0]).parent"
+    page.click(file)
+    home = page.evaluate(where)
+    page.locator(file).drag_to(page.locator(app).first)
+    page.wait_for_timeout(400)
+    kept = page.locator(file).count()
+    page.click(file)
+    out.append((kept == 1 and page.evaluate(where) == home,
+                f"glissé sur « {label} », le fichier temporaire reste chez lui ({kept})"))
+    page.fill('#filemanager-tree-filter', name)
+    page.wait_for_timeout(700)
+    shown = [s for s in roots[0] if page.locator(tree(s)).is_visible()]
+    page.fill('#filemanager-tree-filter', '')
+    page.wait_for_timeout(700)
+    back = [s for s in roots[0] if page.locator(tree(s)).is_visible()]
+    out.append((shown == ['section_user'] and back == roots[0],
+                f"chercher « {name} » ne laisse que sa section ({shown}), vider la recherche les rend ({back})"))
+    page.evaluate("() => FileManager.tree.deselect_all()")
+    return out
 
 
 def _fermer_menus(page):
@@ -219,7 +264,7 @@ def check_tree_send_to_menus():
     attendu_fichier = [d['libelle'] for d in destinations(user, [rel(t_png)])]
     attendu_selection = [f"{d['libelle']} ({len(d['acceptes'])}/2 fichiers)"
                          for d in destinations(user, [rel(t_png), rel(t_wav)], partiel=True)]
-    attendu_dossier = [d['libelle'] for d in destinations_dossier(user)]
+    attendu_dossier = [d['libelle'] for d in destinations_dossier(user, f'users/{uid}/temp')]
     before, verdicts = _session_keys(), []
     try:
         with sync_playwright() as p:
@@ -240,10 +285,10 @@ def check_tree_send_to_menus():
                                  f'fichier .png : menu {vu} / serveur {attendu_fichier}'))
                 _fermer_menus(page)
 
-                page.evaluate("""([a, b]) => { const t = jQuery('#filemanager-tree').jstree(true);
+                page.evaluate("""([a, b]) => { const t = FileManager.tree;
                     const id = n => [...document.querySelectorAll('#filemanager-tree .jstree-anchor')]
                         .find(x => x.textContent.trim() === n).closest('.jstree-node').id;
-                    t.deselect_all(); t.select_node([id(a), id(b)]); }""", [t_png.name, t_wav.name])
+                    t.deselect_all(); [a, b].forEach(n => t.select_node(id(n))); }""", [t_png.name, t_wav.name])
                 page.click(a_png, button='right')
                 page.wait_for_timeout(200)
                 entree = page.evaluate("""() => [...document.querySelectorAll('.wama-card-menu .wama-cm-item')]
@@ -258,6 +303,7 @@ def check_tree_send_to_menus():
                                  f'sélection png+wav (partiel ANNONCÉ) : menu {vu} / serveur {attendu_selection}'))
                 _fermer_menus(page)
 
+                verdicts += _section_verdicts(page, t_png.name)
                 page.click(f'{ARBRE} .jstree-anchor:text-is("Temporaires")', button='right')
                 page.hover('.wama-card-menu .wama-cm-item:has-text("Envoyer dossier vers")')
                 _attendre_sous(page)
@@ -563,7 +609,7 @@ def check_tree_item_menu():
 
                 # ② L'arbre : le fichier de sortie, dans Converter › Output (chargé à la demande).
                 _arbre_pret(page, [temoin_temp.name, rag_witness.name])
-                page.evaluate("""() => { const t = jQuery('#filemanager-tree').jstree(true);
+                page.evaluate("""() => { const t = FileManager.tree;
                     t.open_node('converter', () => t.open_node('converter_output')); }""")
                 ancre = f'{ARBRE} .jstree-anchor:text-is("{sortie.name}")'
                 page.wait_for_selector(ancre, timeout=20000)
@@ -731,6 +777,14 @@ def check_tree_delete_in_use():
         utilise = 'utilisent ce fichier' in d.message
         d.dismiss() if (utilise and refuser_le_second) else d.accept()
 
+    def _settled(page, done):
+        """Attend la réponse du serveur, pas un délai : une machine chargée la rend plus tard."""
+        for _ in range(60):
+            page.wait_for_timeout(250)
+            if done():
+                break
+        page.wait_for_timeout(500)
+
     try:
         with sync_playwright() as p:
             nav = p.chromium.launch()
@@ -753,7 +807,7 @@ def check_tree_delete_in_use():
                 # ① REFUS : deux dialogues, le second dit combien de cards, et rien ne part.
                 page.click(ancre, button='right')
                 page.click('.wama-card-menu .wama-cm-item:has-text("Supprimer")')
-                page.wait_for_timeout(1500)
+                _settled(page, lambda: len(dialogues) > 1)
                 prevenu = [m for m in dialogues if 'utilisent ce fichier' in m]
                 verdicts.append((bool(prevenu), f'prévenu : {prevenu[:1] or dialogues}'))
                 verdicts.append((temoin.exists(), 'refus : le fichier reste sur le disque'))
@@ -763,7 +817,8 @@ def check_tree_delete_in_use():
                 dialogues.clear()
                 page.click(ancre, button='right')
                 page.click('.wama-card-menu .wama-cm-item:has-text("Supprimer")')
-                page.wait_for_timeout(2000)
+                # Le nœud quitte l'arbre quand le serveur a FINI : fichier effacé ET cards détachées.
+                _settled(page, lambda: page.locator(ancre).count() == 0)
                 verdicts.append((not temoin.exists(), 'confirmé : le fichier est supprimé'))
                 verdicts.append((len(dialogues) >= 2,
                                  f'{len(dialogues)} dialogue(s) à la confirmation'))

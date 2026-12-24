@@ -9,7 +9,53 @@
     const csrfToken = config.csrfToken || '';
 
     // State
-    let tree = null;
+    // Un arbre par SECTION (2026-12-24, `WAMA_VOLETS §3-ter`, marche 4.4 : chaque section du gestionnaire
+    // devient une brique) : le gabarit en dit les conteneurs (`[data-fm-section]`, l'identifiant de la racine
+    // que rend `api_tree`). `tree` répond pour tous, sous les noms de jsTree ; le nœud dit son arbre.
+    const trees = [];
+    const ownerOf = ref => trees.find(t => t.get_node(ref));
+    const tree = {
+        get_node: ref => { const t = ownerOf(ref); return t ? t.get_node(ref) : false; },
+        get_selected: full => [].concat(...trees.map(t => t.get_selected(full))),
+        /** Une section où rien ne répond à la recherche se retire quand une autre répond ; seule, une
+         *  section sans réponse reste entière (jsTree). */
+        search: function (query) {
+            const found = trees.map(t => {
+                let count = 0;
+                const note = (e, data) => { count = data.res.length; };
+                t.element.on('search.jstree', note);
+                t.search(query);
+                t.element.off('search.jstree', note);
+                return count;
+            });
+            const any = found.some(Boolean);
+            trees.forEach((t, i) => t.element.toggleClass('is-unmatched', any && !found[i]));
+        },
+        refresh: () => trees.forEach(t => t.refresh()),
+        deselect_all: () => trees.forEach(t => t.deselect_all()),
+    };
+    ['is_selected', 'select_node', 'activate_node', 'is_open', 'open_node', 'close_node', 'open_all', 'close_all',
+     'delete_node'].forEach(name => {
+        tree[name] = function (ref) {
+            const t = ownerOf(ref);
+            return t ? t[name].apply(t, arguments) : false;
+        };
+    });
+    /** Le squelette (`api_tree`), lu UNE fois pour les sections qui le demandent ensemble. */
+    let skeleton = null;
+    function loadSkeleton() {
+        skeleton = skeleton || $.getJSON(config.apiTreeUrl || '/filemanager/api/tree/')
+            .always(() => { skeleton = null; });
+        return skeleton;
+    }
+    /** Ce que le navigateur gardait de l'arbre unique, rendu à chaque section : rien ne se replie. */
+    const STATE_KEY = 'wama_filemanager_state';
+    function inheritState(keys) {
+        const kept = $.vakata.storage.get(STATE_KEY);
+        if (!kept) return;
+        keys.forEach(key => { if (!$.vakata.storage.get(key)) $.vakata.storage.set(key, kept); });
+        $.vakata.storage.del(STATE_KEY);
+    }
 
     // Preview navigation state
     let currentPreviewNode = null;
@@ -55,9 +101,16 @@
     }
 
     function initJstree() {
-        const treeContainer = document.getElementById('filemanager-tree');
-        if (!treeContainer) return;
+        const containers = Array.from(document.querySelectorAll('[data-fm-section]'));
+        const stateKey = el => STATE_KEY + '.' + el.dataset.fmSection;
+        inheritState(containers.map(stateKey));
+        containers.forEach(el => initSection(el, el.dataset.fmSection, stateKey(el)));
+        bindVakataDrag();
+        // Setup external drag & drop
+        setupExternalDragDrop();
+    }
 
+    function initSection(treeContainer, section, stateKey) {
         $(treeContainer).jstree({
             'core': {
                 'themes': {
@@ -73,24 +126,23 @@
                 'data': function(node, cb) {
                     // Root (#): load the skeleton tree (folder structure, no files).
                     // Any other node: lazy-load its children (files + subfolders) on expand.
-                    const url = (node.id === '#')
-                        ? (config.apiTreeUrl || '/filemanager/api/tree/')
-                        : (config.apiChildrenUrl || '/filemanager/api/children/') +
-                          '?path=' + encodeURIComponent((node.data && node.data.path) || '');
+                    if (node.id === '#') {
+                        loadSkeleton().done(data => cb(data.filter(root => root.id === section)))
+                                      .fail(() => cb([]));
+                        return;
+                    }
+                    const url = (config.apiChildrenUrl || '/filemanager/api/children/') +
+                                '?path=' + encodeURIComponent((node.data && node.data.path) || '');
                     $.getJSON(url, function(data) { cb(data); })
                       .fail(function() { cb([]); });
                 },
                 'check_callback': function(operation, node, parent, position, more) {
                     // Allow move only within temp folder (for internal tree moves)
                     if (operation === 'move_node') {
-                        // Get tree instance from the container, not from the node
-                        const treeContainer = document.getElementById('filemanager-tree');
-                        const inst = treeContainer ? $.jstree.reference(treeContainer) : null;
-
-                        if (!inst) {
-                            console.warn('[FileManager] Could not get tree instance for move check');
-                            return false;
-                        }
+                        // D'une section à l'autre, rien ne se déplace : tout le dossier temporaire
+                        // tient dans la sienne.
+                        if (more && more.is_multi) return false;
+                        const inst = tree;
 
                         // Check if source is in temp folder
                         const sourcePath = node.data?.path || '';
@@ -162,7 +214,7 @@
             // contrairement à l'ancienne restauration manuelle). La section
             // "Mes fichiers" conserve ainsi son état entre apps et rafraîchissements.
             'state': {
-                'key': 'wama_filemanager_state',
+                'key': stateKey,
                 // Ne restaure QUE la section "Mes fichiers" + l'app courante.
                 // Sinon le plugin rouvre tous les dossiers jamais dépliés de TOUTES
                 // les apps → un api_children par dossier → cascade de requêtes (~10 s
@@ -218,8 +270,15 @@
             }
         });
 
-        tree = $(treeContainer).jstree(true);
-        console.log('[FileManager] jstree initialized, plugins:', tree.settings.plugins);
+        const own = $(treeContainer).jstree(true);
+        trees.push(own);
+        console.log('[FileManager] jstree initialized:', section);
+        // UNE sélection pour tout l'explorateur : choisir ici, sans Ctrl ni Maj, lâche les autres sections.
+        $(treeContainer).on('activate_node.jstree', function(e, data) {
+            const ev = data.event;
+            if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) return;
+            trees.forEach(t => { if (t !== own && t.get_selected().length) t.deselect_all(); });
+        });
 
         // Event handlers
         bindContextMenu(treeContainer);
@@ -231,14 +290,16 @@
         // la copie locale qui écrivait le texte de CHAQUE nœud dans `title` est retirée le
         // 2026-11-13. L'état plié/déplié est persisté par le plugin 'state' ; quand il a fini de
         // restaurer l'arbre, on force l'expansion de l'app courante (sans toucher la section
-        // utilisateur).
+        // utilisateur) — quand la sienne est prête, pas à chaque section.
         $(treeContainer).on('state_ready.jstree', function() {
-            autoExpandCurrentAppFolder();
+            if (own.get_node('section_apps')) autoExpandCurrentAppFolder();
         });
 
         // Handle internal move (drag & drop within tree)
         $(treeContainer).on('move_node.jstree', handleMoveNode);
+    }
 
+    function bindVakataDrag() {
         // Handle vakata dnd events for external drops
         // vakata.dnd doesn't use native HTML5 drag events, so we need to track the dragged data globally
         $(document).on('dnd_start.vakata', function(e, data) {
@@ -283,9 +344,6 @@
                 window._fileManagerDragData = null;
             }, 500);
         });
-
-        // Setup external drag & drop
-        setupExternalDragDrop(treeContainer);
     }
 
     // « ENVOYER VERS… » — plus AUCUN calcul de destinations ici (2026-09-14).
@@ -521,20 +579,18 @@
     // created sibling file becomes visible.
     function refreshParentOfPath(filePath) {
         try {
-            const tree = $('#filemanager-tree');
-            if (!tree.length || !tree.jstree(true)) return;
             const parentPath = filePath.replace(/\/[^/]+$/, '');
-            const jst = tree.jstree(true);
             // Find a node whose data.path matches the parent dir; refresh it.
-            const all = jst.get_json('#', { flat: true });
-            for (const n of all) {
-                const full = jst.get_node(n.id);
-                if (full && full.data && full.data.path === parentPath) {
-                    jst.refresh_node(n.id);
-                    return;
+            for (const jst of trees) {
+                for (const n of jst.get_json('#', { flat: true })) {
+                    const full = jst.get_node(n.id);
+                    if (full && full.data && full.data.path === parentPath) {
+                        jst.refresh_node(n.id);
+                        return;
+                    }
                 }
             }
-            jst.refresh();  // fallback: full refresh
+            tree.refresh();  // fallback: full refresh
         } catch (_) { /* non-fatal */ }
     }
 
@@ -646,7 +702,7 @@
         const isMount = !!(nodePath && nodePath.startsWith('mounts/'));
 
         // Multi-selection: get all selected nodes
-        const selectedNodes = $('#filemanager-tree').jstree('get_selected', true);
+        const selectedNodes = tree.get_selected(true);
         const isMultiSelect = selectedNodes.length > 1;
 
         if (node.type === 'file') {
@@ -950,8 +1006,6 @@
     }
 
     function autoExpandCurrentAppFolder() {
-        if (!tree) return;
-
         // Get current app from URL pathname (e.g., /anonymizer/ -> anonymizer)
         const pathParts = window.location.pathname.split('/').filter(p => p);
         let currentApp = pathParts[0];
@@ -995,14 +1049,13 @@
 
     let _refreshTimer = null;
     function refreshTree() {
-        if (!tree) return;
         // Debounce : des événements rapprochés (media:processed émis à CHAQUE
         // tâche terminée pendant un batch) déclenchaient autant de tree.refresh()
         // complets — chacun rechargeant le squelette + relançant le lazy-load de
         // tous les dossiers ouverts → plusieurs secondes de latence. On coalesce.
         clearTimeout(_refreshTimer);
         _refreshTimer = setTimeout(function () {
-            if (tree) tree.refresh();
+            tree.refresh();
         }, 600);
     }
 
@@ -1052,7 +1105,7 @@
     function updatePreviewSiblings(node) {
         // Get parent node to find siblings
         const parentId = node.parent;
-        if (!parentId || !tree) {
+        if (!parentId) {
             previewSiblings = [node];
             previewIndex = 0;
             return;
@@ -1654,9 +1707,7 @@
             const query = this.value.trim();
 
             searchTimeout = setTimeout(function() {
-                if (tree) {
-                    tree.search(query);
-                }
+                tree.search(query);
             }, 300);
         });
     }
@@ -1844,7 +1895,7 @@
 
     // === EXTERNAL DRAG & DROP ===
 
-    function setupExternalDragDrop(treeContainer) {
+    function setupExternalDragDrop() {
         // Track the current drop zone element during vakata drag
         let currentDropZone = null;
 
@@ -2397,6 +2448,8 @@
 
     // Expose to global scope
     window.FileManager = {
+        // L'arbre, toutes sections comprises (`get_node`, `open_node`, `get_selected`…).
+        tree: tree,
         refresh: refreshTree,
         triggerRefresh: triggerRefresh,
         importToApp: importToApp,
