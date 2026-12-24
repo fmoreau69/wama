@@ -1,0 +1,34 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "backports.zoneinfo",
+      "typing-extensions",
+      "tzdata"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Daniele Varrazzo",
+      "license": "GNU Lesser General Public License v3 (LGPLv3)",
+      "repository": "https://psycopg.org/",
+      "summary": "PostgreSQL database adapter for Python",
+      "version": "3.2.10"
+    },
+    "install": {
+      "pip": "psycopg==3.2.10",
+      "requires_python": ">=3.8"
+    }
+  },
+  "description": "PostgreSQL database adapter for Python",
+  "key": "psycopg",
+  "manifest_kind": "library",
+  "name": "psycopg",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:psycopg==3.2.10",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}
