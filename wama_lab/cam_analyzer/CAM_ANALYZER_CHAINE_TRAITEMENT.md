@@ -1279,6 +1279,11 @@ garés, ou pose ajustée PAR IMAGE au lieu d'une par fenêtre ; (b) la mesure «
 derrière » (second dessin du schéma du repère), qui en découle ; (c) seulement ensuite, corriger la pose
 par ces mesures (comme `ortho_correction` le fait déjà avec la seule caméra avant) puis mesurer
 l'inclinaison des caméras sur une pose sûre, rattachée au montage et non à la session.
+*(Corrigé le 2026-12-24 : « rattachée au montage et non à la session » était une lecture FAUSSE, de la
+session, de la question de Fabien du 23/12 — « pourquoi l'inclinaison est réestimée à chaque
+traitement ? » : mesurée une fois par session sur un repère sûr, pas refaite à chaque calcul. Le partage
+entre sessions d'une même expérimentation n'a jamais été demandé ; la mesure reste par session,
+`models.py:386-388`.)*
 
 **Pourquoi la navette est mal placée le long de la route, d'un passage à l'autre (2026-12-22)** — question
 de Fabien (« Pourquoi ces écarts de placement de la navette en vue de dessus ? On peut le corriger ? »).
@@ -1388,8 +1393,43 @@ l'ancre ; le calcul suivant proposerait gauche 20 → 18°, droite 19 → 14,75�
 servir) ; (2) le recalage par la voie et le placement monde des marquages gardent l'inclinaison de la
 calibration, comme sous l'écartement des garés ; (3) la hauteur des caméras (2,3-2,5 m, grille de la
 calibration) et la largeur des passages sont à confronter à une mesure terrain (navette Navya) ; (4)
-« rattachée au montage » : la mesure vit par session (décision de `models.py:386-388`) — la partager entre
-sessions d'un même montage est une décision de Fabien. ⏳ Fabien : cocher les deux bascules sur `4da52df3`.
+~~« rattachée au montage »~~ — retiré le 2026-12-24 (lecture fausse, cf. plus haut) : la mesure vit par
+session (`models.py:386-388`) ; d'une session à l'autre d'une même expérimentation, elle se COMPARE (une
+caméra qui a bougé ou chuté se voit à l'écart), elle ne se partage pas.
+
+**Revu avec Fabien le 2026-12-24 — quatre constats mesurés (sondes en lecture seule), avant la suite :**
+· *La correction ortho n'atteint que 10,4 % du temps analysé* (7 ancres « au niveau », ±60 s chacune —
+  `trajectory_offset.PASS_REACH_S`, `offset_at` sans extrapolation ; session analysée en entier, 8 376 s).
+  Remarque de Fabien : *« le passage pour piéton sert à calibrer sur toute la session, pas seulement quand il
+  est visible »*. Ce qui est CONSTANT se calibre sur toute la session (l'inclinaison : ⚑ `marking_pitch` ;
+  une part de l'erreur de pose) ; ce qui change en minutes (l'erreur GNSS) ne se corrige qu'au voisinage
+  d'un repère, ou par le recalage par la voie (80 % des fixes corrigés, latéral seulement). Les 7 passages
+  au niveau, écart le long de la marche : vers le nord +4,4 / +2,4 / +1,15 m, vers le sud −0,2 / −1,2 /
+  +1,55 / −0,53 m — une part commune ≈ +1,3 m et une part selon le sens ≈ ±1,4 m, constantes candidates à
+  une correction de TOUTE la session ; reste ≈ 1-1,4 m d'un passage à l'autre. ⚠ `decompose_passes` range
+  la médiane en « biais caméra » et ne l'applique pas — pertinent pour la caméra avant (biais de distance),
+  à réexaminer pour des mesures au niveau, où ce biais s'annule (sauf le lacet des latérales). Un seul
+  carrefour (Roumanille-Poincaré) : une part « selon le sens » peut aussi être le géoréférencement LOCAL de
+  la carte — l'étendre à la session est une hypothèse à éprouver sur d'autres carrefours.
+· *SAM3 nomme les bandes au hasard d'une image à l'autre* (droite, images 6270-6312 : toutes « dents de
+  requin » à 6270, toutes « passage piéton » à 6276, mêlées à 6288) ; la mesure de l'inclinaison ne prend que
+  « passage piéton ». Décision de Fabien : REFAIRE la segmentation SAM3 sur TOUTES les images, là seulement où
+  un passage de l'orthophoto est en vue, avant de changer la règle (sinon une segmentation fausse
+  s'introduirait dans l'auto-calibration). La passe lit la cadence au profil AU LANCEMENT (`tasks.py:3790`) ;
+  ⏳ elle ne la RANGE pas dans son résumé (`tasks.py:3898`) et `sam3_fps` n'est pas dans ses champs
+  surveillés (`pass_tracking.py:91-93`) : un changement au profil ne la marque pas à refaire.
+· *Les latérales* : pour elles, l'inclinaison se lit dans l'ESPACEMENT des bandes (elles se succèdent en
+  s'éloignant), pas dans leur longueur — compter les bandes vues et leur pas, confronté à l'orthophoto
+  (proposition de Fabien) ; et pour un passage sur une rue transversale, la longueur redevient la bonne
+  mesure, dans l'axe de la CAMÉRA (le code suppose aujourd'hui un passage en travers de la route de la
+  navette). Puis confrontation avec l'écartement des garés : deux mesures indépendantes par caméra.
+· *Fausses détections* : rien n'a changé dans la détection (stockage à 10 %, `tasks.py:1052` ; filtre des
+  reflets inchangé depuis octobre). Le curseur d'affichage part de 0 (`base.html:147`) et le seuil du profil
+  (25 %) n'est appliqué qu'à l'export CSV (`views.py:1839`) : 23 à 28 % des boîtes sont sous 25 %. Les reflets
+  qui clignotent (un reflet intérieur revient au même endroit, de même forme) échappent au filtre, qui exige
+  10 s d'immobilité continue — ⏳ proposition : récurrence d'une même boîte d'image sur toute la session.
+⏳ Ordre convenu le 2026-12-24 : SAM3 sur toutes les images utiles → mesure des latérales → cocher les deux
+bascules et relancer la chaîne (photo avant/après). ⏳ Fabien : cocher les deux bascules sur `4da52df3`.
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
 des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».
