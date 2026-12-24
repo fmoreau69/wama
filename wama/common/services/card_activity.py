@@ -28,8 +28,12 @@ même, élargie à l'autre contenant d'une card : CE QUI CONTIENT une card dit s
   • une card dérivée dont la source COMPOSE ses parties : le réglage déclaré de la source (ci-dessus) ;
   • toute autre card d'un lot : le LOT, qui retient ses membres désactivés (`BatchActivity`, table
     commune adressée comme `BatchSettings`) ;
-  • IMBRIQUÉE : une card dérivée d'une source désactivée l'est aussi — désactiver une card, c'est
-    laisser de côté ce qu'elle porte.
+  • IMBRIQUÉE, selon sa NATURE (décision de Fabien du 2026-12-24, après le concile ;
+    `derived_cards.role_kind`) : une VARIATION et une PARTIE suivent leur source — elles n'ont de
+    sens que par elle ; un EXTRAIT garde son propre état — c'est un média à part entière, on
+    désactive souvent le long enregistrement POUR ne travailler que sur ses extraits. Désactiver une
+    source DIT combien d'extraits restent actifs (`active_extracts`) et propose de les désactiver
+    aussi : ni oubli muet, ni effet caché.
 Une card désactivée garde sa place, ses réglages et ses fichiers ; « Tout lancer », le ▶ du lot,
 son plan et ses cycles la sautent. Une card hors de tout lot n'a pas de contenant : elle ne se
 désactive pas (refus nommé). Activer n'est JAMAIS l'effet de bord d'un geste sur une sélection
@@ -51,9 +55,12 @@ logger = logging.getLogger(__name__)
 
 def composing_setting(card) -> tuple:
     """`(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
-    compose les parties (`ProcessSpec.composes_derived`) ; `(None, '')` sinon."""
+    compose les parties (`ProcessSpec.composes_derived`) ; `(None, '')` sinon. Une PARTIE seulement :
+    un extrait ou une variation de la même source n'entre pas dans ce qu'elle compose, c'est son lot
+    qui le tient."""
+    from wama.common.utils.derived_cards import PART, role_kind
     source = getattr(card, 'derived_from', None) if getattr(card, 'derived_from_id', None) else None
-    if source is None:
+    if source is None or role_kind(getattr(card, 'derived_role', '')) != PART:
         return None, ''
     # Le pipeline DÉCLARÉ par l'app, pas celui de la card (`pipeline_of`) : ce qu'une card ajoute à
     # son pipeline ne peut pas composer (`process_pipeline._NOT_ADDABLE`), et lire l'ajout de chaque
@@ -115,12 +122,23 @@ def _own_active(card, lot_inactive=None) -> bool:
     return str(card.pk) not in known.get(tuple(address(lot).values()), set())
 
 
+def _followed_source(card):
+    """La card source dont `card` SUIT l'état — une variation, une partie ; None pour un extrait, qui
+    garde le sien, et pour une card qui ne dérive de rien."""
+    from wama.common.utils.derived_cards import SEGMENT, role_kind
+    if not getattr(card, 'derived_from_id', None):
+        return None
+    if role_kind(getattr(card, 'derived_role', '')) == SEGMENT:
+        return None
+    return getattr(card, 'derived_from', None)
+
+
 def is_active(card, _depth: int = 0) -> bool:
     """La card est-elle active ? Active dans son contenant (le réglage de la source qui compose ses
-    parties, ou son lot), et — imbriquée — la card dont elle dérive l'est aussi."""
+    parties, ou son lot), et — variation ou partie — la card dont elle dérive l'est aussi."""
     if not _own_active(card):
         return False
-    source = getattr(card, 'derived_from', None) if getattr(card, 'derived_from_id', None) else None
+    source = _followed_source(card)
     if source is None or _depth >= _MAX_DEPTH:
         return True
     return is_active(source, _depth + 1)
@@ -141,7 +159,7 @@ def inactive_ids(items) -> set:
         if not _own_active(item, known):
             out.add(str(item.pk))
             continue
-        source = getattr(item, 'derived_from', None) if getattr(item, 'derived_from_id', None) else None
+        source = _followed_source(item)
         if source is not None and not is_active(source, 1):
             out.add(str(item.pk))
     return out
@@ -153,6 +171,34 @@ def active_only(items) -> list:
     items = list(items or ())
     off = inactive_ids(items)
     return [item for item in items if str(item.pk) not in off]
+
+
+def active_extracts(cards, user) -> list:
+    """Les EXTRAITS encore actifs des cards `cards` que `user` peut modifier : ce que la désactivation
+    d'une source laisse actif, et que la page propose de désactiver aussi."""
+    from django.db.models import Q
+
+    from wama.common.utils.derived_cards import SEGMENT_ROLE, SEGMENTS_ROLE
+    from wama.common.utils.scoping import can_edit
+    cards = [card for card in cards or () if hasattr(card, 'derived_from_id')]
+    if not cards:
+        return []
+    chosen = {card.pk for card in cards}
+    extracts = (type(cards[0]).objects.filter(derived_from__in=chosen).exclude(pk__in=chosen)
+                .filter(Q(derived_role__startswith=SEGMENT_ROLE)
+                        | Q(derived_role__startswith=SEGMENTS_ROLE)).order_by('pk'))
+    return [card for card in active_only(extracts) if can_edit(user, card)]
+
+
+def nothing_to_launch(items) -> str:
+    """Pourquoi un lancement n'a rien lancé quand TOUTES ses cards sont désactivées ; '' sinon. Dit par
+    le ▶ d'un lot et par « Tout lancer » : un geste sans effet ne se tait pas (2026-12-24)."""
+    items = list(items or ())
+    if not items or active_only(items):
+        return ''
+    return ("Rien n'est lancé : la card est désactivée." if len(items) == 1 else
+            f"Rien n'est lancé : les {len(items)} cards sont désactivées.") \
+        + " Réactivez celles à traiter (menu « … »)."
 
 
 def _write_lot(lot, ids, active: bool) -> int:

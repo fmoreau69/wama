@@ -512,8 +512,14 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                                                    scope=scope)
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
+        why = ''
+        if skipped and not started and not errors:
+            # Rien n'est parti : si c'est parce que TOUT est désactivé, le bouton le dit.
+            from wama.common.services.card_activity import nothing_to_launch
+            why = nothing_to_launch(work_model.objects.filter(pk__in=skipped))
         return JsonResponse({'success': True, 'started': started, 'count': len(started),
-                             'errors': errors, 'skipped': skipped})
+                             'errors': errors, 'skipped': skipped,
+                             **({'nothing': why} if why else {})})
 
     @require_POST
     def clear_all(request):

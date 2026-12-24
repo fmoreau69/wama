@@ -4069,24 +4069,70 @@ class ALotTurnsItsCardsOffTest(TestCase):
         with self.assertRaisesMessage(RuntimeError, "n'est dans aucun lot"):
             card_activity.set_active(alone, False)
 
-    def test_a_card_derived_from_a_card_turned_off_is_off_too(self):
-        """« même imbriquées » : turning a card off leaves aside what it carries."""
+    def test_what_follows_a_source_turned_off_depends_on_its_kind(self):
+        """Fabien, 2026-12-24 : a variation and a part follow their source ; an extract is a medium of
+        its own and keeps its state. The gesture SAYS which extracts it leaves active — by the route
+        and by the tool. Read on every surface whose cards derive from one another."""
+        from django.urls import reverse
+        from wama import tool_api
         from wama.common.services import card_activity
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.derived_cards import (PART, SEGMENT, VARIATION, role_kind,
+                                                     segment_role, segments_role, variation_role)
+        roles = {'nested part': False, variation_role('some-model'): False,
+                 segment_role(1, 2): True, segments_role([(1, 2), (4, 5)]): True}
+        self.assertEqual([PART, VARIATION, SEGMENT, SEGMENT], [role_kind(r) for r in roles])
         surfaces = [(app, model) for app, model in _lot_surfaces()
                     if any(f.name == 'derived_from' for f in model._meta.get_fields())]
-        if not surfaces:
-            self.skipTest('no surface whose cards derive from one another')
-        app, model = surfaces[0]
-        _lot, (source, _other, _third) = self._lot(model)
-        from wama.common.tests.tests_queue_delete_contract import _instance
-        part = _instance(model, self.user)
-        model.objects.filter(pk=part.pk).update(derived_from=source, derived_role='nested part')
-        part = model.objects.get(pk=part.pk)
-        self.assertTrue(card_activity.is_active(part))
-        card_activity.set_active(source, False)
-        part = model.objects.get(pk=part.pk)
-        self.assertFalse(card_activity.is_active(part))
-        self.assertIn(str(part.pk), card_activity.inactive_ids([part]))
+        self.assertTrue(surfaces, 'no surface whose cards derive from one another')
+        for app, model in surfaces:
+            with self.subTest(app=app):
+                _lot, (source, _other, _third) = self._lot(model)
+                daughters = {}
+                for role in roles:
+                    card = _instance(model, self.user)
+                    model.objects.filter(pk=card.pk).update(derived_from=source, derived_role=role)
+                    daughters[role] = card.pk
+                fresh = lambda: {role: model.objects.get(pk=pk) for role, pk in daughters.items()}
+                self.assertEqual(set(), card_activity.inactive_ids(fresh().values()))
+                self.client.force_login(self.user)
+                said = self.client.post(reverse('common:api_card_active', args=[app, source.pk]),
+                                        {'active': 'false'}).json()
+                extracts = [daughters[role] for role, stays in roles.items() if stays]
+                self.assertEqual(extracts, said.get('active_extracts'), said)
+                cards = fresh()
+                self.assertEqual(roles, {r: card_activity.is_active(c) for r, c in cards.items()})
+                self.assertEqual({str(daughters[r]) for r, stays in roles.items() if not stays},
+                                 card_activity.inactive_ids(cards.values()))
+                self.assertEqual(extracts, tool_api.set_card_active(
+                    self.user, app, source.pk, False).get('active_extracts'))
+                back = tool_api.set_card_active(self.user, app, source.pk, True)
+                self.assertNotIn('active_extracts', back, 'turning on leaves nothing to say')
+
+    def test_a_launch_whose_cards_are_all_off_says_so(self):
+        """Fabien, 2026-12-24 : a lot whose cards are all off launches nothing AND says why — the ▶
+        of the lot, « Tout lancer » and the assistant."""
+        from django.urls import NoReverseMatch, reverse
+        from wama import tool_api
+        from wama.common.services import card_activity
+        asked = 0
+        for app, model in _lot_surfaces():
+            with self.subTest(app=app):
+                lot, cards = self._lot(model)
+                card_activity.set_many(cards, False)
+                refused = tool_api.launch_batch(self.user, app, lot.pk)
+                self.assertIn('désactivées', refused.get('error', ''), refused)
+                self.assertNotIn('started', refused)
+                try:
+                    url = reverse(f'{app}:start_all')
+                except NoReverseMatch:
+                    continue
+                self.client.force_login(self.user)
+                said = self.client.post(url).json()
+                self.assertEqual([], said.get('started'), said)
+                self.assertIn('désactivées', said.get('nothing', ''), said)
+                asked += 1
+        self.assertGreater(asked, 5, 'the queues asked')
 
     def test_the_route_and_the_tool_take_a_selection(self):
         from django.urls import reverse

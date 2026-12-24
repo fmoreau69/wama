@@ -995,10 +995,11 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         repeated = batch_plan.repetition(passes, user, mode, keep)
         started, left = [], []
         # Une card DÉSACTIVÉE dans le lot (`card_activity`, 2026-12-20) garde sa place et ne part pas.
-        from wama.common.services.card_activity import active_only
+        from wama.common.services.card_activity import active_only, nothing_to_launch
         from wama.common.services.resource_governor import requester_options
         from wama.common.utils.process_control import ALREADY_RUNNING, NOT_FOUND
-        for item in active_only(_members(request, b)):
+        members = list(_members(request, b))
+        for item in active_only(members):
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
             if start_only_pending and passes == 1 and getattr(item, 'status', '') != 'PENDING':
                 continue
@@ -1021,8 +1022,10 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             locked.save(update_fields=['task_id'])
             started.append(locked.id)
         batch_plan.gesture_sent(chosen)
+        why = nothing_to_launch(members) if not started else ''
         return JsonResponse({'success': True, 'started': started, 'count': len(started),
                              'batch_mode': mode, **({'left': left} if left else {}),
+                             **({'nothing': why} if why else {}),
                              **({'passes': passes, 'keep_versions': keep} if passes > 1 else {})})
 
     def _posted_settings(request, item):

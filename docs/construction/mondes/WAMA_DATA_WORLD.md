@@ -3494,13 +3494,13 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    ✅ **Décidé et construit le 2026-12-20** (Fabien : « oui pour l'activation portée par le lot […]
    un fonctionnement général et commun dans tout WAMA, pour toutes les cards, même imbriquées ») :
    une card qui n'est pas une partie composée a pour contenant son LOT, qui retient ses membres
-   désactivés (`common.BatchActivity`, adressée comme `BatchSettings`) ; une card dérivée d'une
-   source désactivée l'est aussi ; « Tout lancer » et le ▶ du lot sautent les désactivées
+   désactivés (`common.BatchActivity`, adressée comme `BatchSettings`) ; ce qui suit une
+   source désactivée dépend de sa nature (point d) ; « Tout lancer » et le ▶ du lot sautent les désactivées
    (`card_activity.active_only`) ; gestes de sélection « Désactiver (N) », « Réactiver (N) »,
    « Activer seulement la sélection (N) » (`set_many`, `keep_only`), route et outil `set_card_active`
    compris. Une card hors de tout lot ne se désactive pas (refus nommé). Domicile :
    `WAMA_MECANISMES`, entrée `card_activity`.
-   ⏳ **Restes, intentions de Fabien du 2026-12-21** (propositions, rien de construit) :
+   ⏳ **Restes, intentions de Fabien du 2026-12-21** (propositions ; seul (d) est construit) :
    (a) **le ▶ d'une card désactivée** reste permis (geste explicite) ; dans un lot d'évaluation il
    produit une sortie de plus à comparer : la règle à construire avec l'ordonnanceur (étapes de lot,
    marches 6-9, `ROUTE §10.6` 4.5) — une étape de lot ne lit que les membres ACTIFS, et sa photo compte
@@ -3524,7 +3524,9 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    extraits partiraient. **Avis (Claude)** : la règle par sorte, sans dialogue — variations et PARTIES suivent (le lot
    des pistes a déjà son propre ▶ : vouloir la partition d'une voix ne demande pas de désactiver le morceau), les
    extraits gardent leur état, et la désactivation le DIT (« 3 extraits restent actifs — les désactiver aussi ») ; un ▶
-   sans card active ne lance rien et dit pourquoi. ⏳ Décision de Fabien.
+   sans card active ne lance rien et dit pourquoi. ✅ **Décidé (Fabien : « Ok pour les points 2 et 3 ») et construit le
+   2026-12-24** : `card_activity._followed_source`, `active_extracts`, `nothing_to_launch` ; gardes dans
+   `tests_process_pipeline.ALotTurnsItsCardsOffTest`.
 5. **Assembler des bases = un geste explicite de FUSION** des cards sélectionnées ou actives (pas
    une concaténation implicite du lot). Mesuré : aucun geste de fusion de cards (le `merge` du
    glisser-déposer forme un lot, `queue_manipulation.py:330-361`).

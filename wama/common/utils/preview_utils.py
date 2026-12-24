@@ -1304,6 +1304,11 @@ def card_active(request, app_name: str, pk):
         raw = request.POST.get(name, body.get(name))
         return raw if isinstance(raw, bool) else _ACTIVE_WORDS.get(str(raw).strip().lower())
 
+    def _left_active(cards):
+        # Les extraits d'une source gardent leur état (décision du 2026-12-24) : ceux qui restent
+        # actifs se DISENT, et la page propose de les désactiver aussi.
+        return {'active_extracts': [c.pk for c in card_activity.active_extracts(cards, _viewer(request))]}
+
     ids = [i for i in (request.POST.getlist('ids') or body.get('ids') or []) if str(i).strip()][:500]
     if ids:
         # Une SÉLECTION : `only` = activer seulement elle ; sinon `active` pour chacune.
@@ -1318,7 +1323,8 @@ def card_active(request, app_name: str, pk):
         except RuntimeError as refused:
             return JsonResponse({'app': app_name, 'error': str(refused)}, status=400)
         return JsonResponse({'app': app_name, 'ids': [c.pk for c in cards], 'only': bool(only),
-                             'active': True if only else active, 'changed': changed})
+                             'active': True if only else active, 'changed': changed,
+                             **({} if only or active else _left_active(cards))})
     instance = _editable(pk)
     active = _flag('active')
     if active is None:
@@ -1330,7 +1336,8 @@ def card_active(request, app_name: str, pk):
         # Rien ne compose cette card : une demande sans objet, pas une panne (le 503 datait de la
         # table de la première forme, qui pouvait manquer avant une relance).
         return JsonResponse({**result, 'error': str(refused)}, status=400)
-    return JsonResponse({**result, 'active': active, 'changed': changed})
+    return JsonResponse({**result, 'active': active, 'changed': changed,
+                         **({} if active else _left_active([instance]))})
 
 
 def unified_preview(request, app_name: str, pk: int):

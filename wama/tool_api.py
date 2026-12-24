@@ -5524,8 +5524,10 @@ def set_card_active(user, app: str, pk=0, active: bool = True, ids: list = None,
     """
     Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
     leaves what the batch runs (« run all », the batch ▶, its plan) ; a separated track of the
-    composer leaves the mix, a layer leaves what its holder composes ; an item derived from an item
-    turned off is off too. The item keeps its place, its settings and its files ; turning it back
+    composer leaves the mix, a layer leaves what its holder composes. What derives from an item
+    turned off follows it when it is a VARIATION or a PART ; an EXTRACT (a segment made into its own
+    item) keeps its own state : the ones left active come back in `active_extracts` — tell the user
+    and offer to turn them off too (same call, with `ids`). The item keeps its place, its settings and its files ; turning it back
     on brings it back. For a derived item whose holder composes its parts, this state IS a setting
     of the holder (the composer's `remix_without`, « Pistes à retirer »), which can be given ahead
     (add_to_<app>) ; for any other item, its batch keeps the items it leaves aside. An item in no
@@ -5541,7 +5543,8 @@ def set_card_active(user, app: str, pk=0, active: bool = True, ids: list = None,
 
     Returns:
         {"app","id","active","changed"} for one item ; {"app","ids","active","only","changed":
-        number of items whose state changed} for a selection ; or {"error"}
+        number of items whose state changed} for a selection ; plus, when turning off,
+        "active_extracts": [ids] the extracts still active ; or {"error"}
     """
     if refusal := _refus_app(user, app):
         return refusal
@@ -5567,12 +5570,15 @@ def set_card_active(user, app: str, pk=0, active: bool = True, ids: list = None,
         if ids:
             changed = (card_activity.keep_only(cards) if only
                        else card_activity.set_many(cards, bool(active)))
-            return {'app': app, 'ids': [c.pk for c in cards], 'only': bool(only),
-                    'active': True if only else bool(active), 'changed': changed}
-        changed = card_activity.set_active(cards[0], bool(active))
+            result = {'app': app, 'ids': [c.pk for c in cards], 'only': bool(only),
+                      'active': True if only else bool(active), 'changed': changed}
+        else:
+            result = {'app': app, 'id': pk, 'active': bool(active),
+                      'changed': card_activity.set_active(cards[0], bool(active))}
     except RuntimeError as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}
-    return {'app': app, 'id': pk, 'active': bool(active), 'changed': changed}
+    left = [] if active or only else card_activity.active_extracts(cards, user)
+    return {**result, **({'active_extracts': [c.pk for c in left]} if left else {})}
 
 
 def _versioned_item(user, app: str, pk, *, write: bool):
@@ -6433,6 +6439,8 @@ def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: 
     if passes != 1:
         data = {'passes': passes, 'keep_versions': '1' if keep_versions else '0'}
     failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement', data=data)
+    if not failure and payload.get('nothing'):      # toutes ses cards sont désactivées : dit
+        return {'error': payload['nothing'], 'app': app, 'batch_id': batch_id}
     return failure or {'started': True, 'app': app, 'batch_id': batch_id,
                        **({'passes': payload['passes'], 'keep_versions': payload.get('keep_versions')}
                           if payload.get('passes') else {}),
