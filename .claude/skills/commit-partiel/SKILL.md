@@ -272,6 +272,12 @@ mais c'est défaire son geste dans son dos.
   temporaire ; un fichier de plus est un changement d'autrui défait.
   ⭐ *Un index isolé protège de l'index des autres, pas de leurs commits.*
 
+- 🔴 **2026-12-24 — hunks choisis par un MOTIF : le compte était juste, les hunks non.** Le motif
+  devait en trouver deux et en a trouvé deux — un des miens, et 107 lignes d'une autre session qui
+  citaient le même sélecteur (`932220aa2`, ramené par `5ad7256ca`). ✅ Un motif se vérifie sur le
+  CONTENU avant de commiter : imprimer la première ligne et la taille (`+n −m`) de chaque hunk
+  retenu ; après, `git show --stat` se lit en LIGNES par fichier, pas seulement en nombre de fichiers.
+
 - ⚠ **2026-10-01 — « hunks=0, patch VIDE » alors que le fichier porte bien mes lignes : le
   répertoire COURANT n'était pas la racine du dépôt.** Les scripts de ce skill appellent `git`
   dans le cwd (le terminal de la session était dans un sous-dossier, `manifests/apps`) : le diff
