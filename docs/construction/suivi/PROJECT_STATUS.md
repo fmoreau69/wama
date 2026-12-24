@@ -34775,3 +34775,109 @@ servi ; la brique JS l'est dès que les statiques sont relus) ; régénérer la 
 **Artefacts** : dans le scratchpad de la session, jetables — les copies des partitions et des
 paroles d'avant relance des trois cards, les suivis de temps mis en cache pour la mesure, les
 scripts de mesure et de relance ; le serveur jetable est arrêté ; aucun compte ni élément semé.
+
+## §PALIER — 2026-12-24 au soir, « COMPOSER : RÉPONSES DE FABIEN AUX QUATRE QUESTIONS — ÉTAPE TENUE À JOUR, QUESTION D'AMONT AU LOT ET À L'ASSISTANT, ONGLET DES PISTES, PISTE CALÉE SUR SON ORIGINE » — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers), puis rouvrir l'onglet « Séparation des pistes » de #1859 et dire si les formes d'onde par piste sont voulues
+
+**Demande (Fabien, 2026-12-24, en réponse au bloc de clôture ci-dessus)** : (a) « il faut la tenir à
+jour en js local, comme pour le reste, pas la page » ; une piste non modifiée « devrait suivre la card
+source, la même durée et permettre le switch de source de lecture » ; l'onglet « Séparation des
+pistes » ne montre rien, « Ouvrir » ouvre un JSON ; (c) « ce n'est pas normal et je croyais qu'on
+l'avait traité » ; (d) « avant d, on termine d'installer tout ce qui peut permettre d'améliorer la
+qualité des séparations. Mais oui, l'idée c'est SAM3 en complément ».
+
+**Livré** (`194c5ea92`, index construit hunk par hunk ; domicile : `ROUTE §10.6`, blocs « ✅ 2026-12-24
+(soir) », `§F3b` et la note de grille ; `PROSPECTION_PIPELINE`, bloc « Lot 904 ») :
+
+- **(a) une étape rendue sur un amont GARDÉ reste à jour.** Sa ligne retient quelle exécution de
+  chaque amont elle a reprise (`process_pipeline.KEPT_KEY`) ; tant que cet amont reste périmé de
+  cette exécution-là, sa péremption ne l'atteint pas (`process_runs.stale_nodes(kept=)`). Rejoué,
+  l'amont la périme par sa sortie ; rejoué puis périmé de nouveau, l'accord est fini. L'état arrive
+  à la card par le rafraîchissement en place déjà là (`updateProcessRows`), sans recharger la page.
+- **(c) la question « rejouer un amont coûteux ? » est posée à toutes les portes.** Le ▶ d'une
+  étape sur un LOT : le serveur ne lance rien et rend UNE question pour le lot (428), la page la
+  pose dans la fenêtre du ▶ d'une card et repart avec la réponse. L'assistant : `start_<app>` avec
+  `process` et `start_process_on_batch` rendent un geste À CONFIRMER, que la porte tient jusqu'à
+  l'accord de l'utilisateur. La doc disait la règle (`ROUTE §10.6`, décision du 2026-11-19) ; le
+  code ne la tenait pas à ces deux portes — c'est la doc qui avait raison, et ses deux « ⏳ Restent »
+  sont soldés.
+- **Onglet d'une étape.** Les briques que la page y pose (`BrickSlot.face` — le mixeur des pistes)
+  se montent aussi dans l'aperçu de la card et dans le volet (`media-preview.js`, `renderInline`) ;
+  seule la visionneuse le faisait, l'aperçu montrait un lien vers l'index JSON.
+- **(b) une piste non coupée suit sa card d'origine.** Sa partition prend la grille de temps de
+  l'origine (`pulse_path`, `derived_cards.time_origin`) ; la page de partition offre « Card
+  d'origine » comme source d'écoute, sur le même axe (`ORIGIN_SOURCE`, `axis_of`). Un index JSON
+  d'étape n'est plus offert à l'écoute.
+- **(d)** consigné, rien d'écrit : l'idée est confirmée, elle attend la fin des installations qui
+  améliorent la séparation.
+
+**Mesures.** Périmètre large : 2 066 tests, 13 rouges, aucun sur une ligne de ce palier (liste
+ci-dessous). Gardes neuves et modifiées : vertes (49 puis 64 tests rejoués après les dernières
+écritures). Contre-épreuves en mémoire : 23 sur 23 rouges — quatre étaient d'abord restées vertes
+(deux visaient la copie servie d'un JS que la garde lit à la source ; deux gardes ne passaient pas
+par le cas neutralisé, complétées : l'amont périmé hors de la lecture de la card, la piste coupée
+elle-même).
+Gestes navigateur, sur un serveur jetable : `transcriber.batch_step_upstream_question` (neuf) et
+`composer.score.face_bricks` (neuf) verts, leurs contre-épreuves rouges (la question retirée du JS
+servi : « la question d'avant le lancement manque » ; la branche retirée de l'aperçu : « l'onglet
+de la card ne monte pas stem_mixer ») ; voisins verts : `transcriber.step_upstream_question`,
+`transcriber.process_check_relaunch`, `composer.batch_actions`, `transcriber.batch_actions`,
+`transcriber.preview` — plusieurs au second essai, la machine étant chargée (chargements de page
+au-delà de 90 s). ⚠ `composer.preview` rouge (« sortie : aucune visionneuse ne s'ouvre ») : il
+l'est à CHAQUE passage nocturne depuis le 2026-12-09, avant ce palier — à reprendre par qui porte
+l'aperçu. ⚠ `composer.family_gestures` NON CONCLU : cinq essais finis en délai de chargement ou en
+navigation interrompue, aucun sur une assertion (charge moyenne de la machine : 13 à 15, plusieurs
+sessions en tests) ; son dernier vert, le matin, précède ce palier — à rejouer machine au repos.
+
+**Rouges du périmètre large, tous d'autres chantiers** (établi par : fichier lu par le test sans
+modification de ce palier, sonde en mémoire, ou lecture seule de la base) :
+- `tests_downloads…test_every_step_of_dated_words_is_offered_as_subtitles_by_the_card_and_the_lot`
+  et `tests_process_pipeline.SkeletonRunsThePipelineTest.test_the_fusion_is_one_common_step…` —
+  les jumelles `composer_01` et `transcriber_01`. Pour `composer_01`, la cause est lue : ses
+  surfaces ne se chargent plus (« brique(s) inconnue(s) » : `surface_actions`,
+  `revision_history`), donc aucune de ses sorties texte n'est offerte. À régénérer par le chantier
+  qui a retiré ces briques.
+- `tests_tool_effects…test_every_write_is_either_held_or_listed_as_direct` — `measure_model` et
+  `set_my_assistant_model` (commités le 2026-12-19) ne sont ni tenus ni listés. ⚠ Ce rouge arrête
+  le test avant ses deux dernières assertions : le retrait de `start_process_on_batch` des
+  écritures directes n'y est vérifié que par lecture.
+- `tests_task_skeleton_contract…test_no_glue_composes_its_output_place_by_hand`
+  (avatarizer, `_restore_face`) ; `tests_volet.PageControlsTest.test_a_button_says_its_key…`
+  (liste des segments) ; `tests_volet.PagesDeclarantesTest.test_une_page_sans_section…` (rouge
+  aussi en isolé ; gabarit de base modifié dans l'arbre) ; `tests_surfaces.TrackLanesTest…`
+  (« earlier », « later ») ; `tests_preview_entry.FullTextOnHoverTest…` (deux JS) ;
+  `tests_process_watched` (imager `negative_prompt`, composer `cover_from_remix`) ;
+  `tests_identifier_language` (code 2532 pour 2531 : aucun identifiant relevé ne tombe sur une
+  ligne ajoutée des fichiers de ce palier).
+
+**Limites de ce palier (à lui)** :
+- une étape rendue sur un amont gardé AVANT ce commit n'a pas la marque : elle reste « périmée »
+  jusqu'à sa relance ;
+- les partitions déjà écrites des pistes ne sont pas relancées (#1633, #1634, #1636, #1637 sous
+  #1632 ; #1626 sous #1625) : leur mesure 1 reste où l'ancienne règle l'a mise — relance sur
+  copie, avec photo avant/après, à l'accord de Fabien ;
+- le geste navigateur de l'onglet monte le mixeur sur une card témoin SANS pistes : il prouve que
+  la brique se monte, pas ses curseurs ;
+- contrat des outils changé : `upstreams` n'est plus qu'une réponse proposée tant que `confirm`
+  n'est pas vrai — un client de l'API REST ou du MCP qui relançait avec `upstreams` seul reçoit
+  désormais la demande d'accord ;
+- `docs/dev/briques.md` et la table de `WAMA_MECANISMES.md` : mes seules lignes sont posées
+  (index construit ligne par ligne) ; le décompte de consommateurs de ma ligne de la table est
+  resté celui de HEAD, la régénération complète revenant à qui commitera le reste de ces fichiers.
+
+**À décider par Fabien** :
+1. **formes d'onde par piste dans le mixeur** — vœu NEUF (jamais consigné avant ce jour) : le
+   mixeur montre aujourd'hui un curseur par piste, pas sa forme d'onde ;
+2. relancer la partition des cinq cards pistes ci-dessus ;
+3. (d) reste ouverte, à sa condition.
+
+**Consignations retrouvées sur le mixeur** (« reprends bien les consignations ») : mixeur dans
+l'onglet décidé le 2026-11-17, livré le 2026-11-19 pour la visionneuse seule (complété ce jour) ;
+⏳ mixage rapide aux potentiomètres depuis l'aperçu d'une partition ; 🐞 sélections perdues quand
+l'aperçu s'ouvre en fenêtre ; ⏳ mixeur du MIDI ; ⏳ partition défilante.
+
+**Lenteur de la page de partition** : notée, non traitée. Côté serveur, 0,6 à 1,6 s à chaud et 34 s
+à froid (imports) ; le temps passé dans le navigateur n'est pas mesuré — `/audit-lenteurs` le fera.
+
+🔚 **Point d'entrée** : relancer gunicorn et TOUS les workers (le code Python et les JS de ce palier
+ne sont pas servis), puis ouvrir #1859, onglet « Séparation des pistes », et lancer une refusion
+« ne pas rejouer » pour voir l'étape rester à jour.

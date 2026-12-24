@@ -336,7 +336,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `step_load_seconds(spec, item) -> float | None` — Ce que dure, APPRIS, un chargement du modèle d'un process (`eta_estimator.switch_seconds`,
   - `launch_steps(pipeline, item, rows) -> list` — Les process que joue le lancement EN COURS d'une card, dans l'ordre : ceux que `plan` a
   - `launch_eta(item) -> float | None` — Durée TOTALE estimée du lancement d'une card à process : la somme de ses process — ceux
-  - `stale_nodes(states: dict, depends_on: dict, snapshots: dict | None=None, current: dict | None=None) -> set` — Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
+  - `stale_nodes(states: dict, depends_on: dict, snapshots: dict | None=None, current: dict | None=None, kept: dict | None=None) -> set` — Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
   - `mark_stale(item, node_ids) -> int` — Passe `STALE` les lignes `SUCCESS` des nœuds donnés. Rend le nombre de lignes changées.
   - `aggregate(processes) -> str` — État d'une CARD déduit de ses process — la règle du point 4.4, validée telle quelle le
 
@@ -3110,7 +3110,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
   - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
-  - `start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
+  - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
   - `delete_batch(user, app: str, batch_id: int, confirm: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
@@ -3505,14 +3505,16 @@ Inventaire des moteurs de WAMA, dérivé À CHAQUE AFFICHAGE des déclarations `
 
 ### ▶ d'un process (fabrique commune)
 
-La vue `start/<pk>/<process>/` d'une app à pipeline — `make_process_start_view` (2026-10-04) : process connu, ayant lieu pour cette card (`AppPipeline.applicable`), anti-course (`begin_processing`), tâche lancée bornée à ce process. Écrite à la main dans six apps avec trois formes de refus ; mêmes crochets que `make_batch_views` (`task_for`, `reset_on_start`). Le pipeline se lit de l'app de l'élément (`pipeline_of`), il n'est pas un argument. Le geste est `start_one_process` : la vue et l'outil `start_<app>(…, process=…)` de l'assistant l'appellent tous deux (2026-10-14). 2026-11-18 (décision de Fabien : relancer un sous-process sur toutes les cards filles) : le MÊME ▶ joué sur chaque card d'un LOT (`start_on_batch`, route commune `api_process_on_batch`, outil `start_process_on_batch`), depuis la bande « Étapes du lot » de la card mère (`_batch_processes.html`, lignes lues sur celles des filles, `batch_process_rows`) ; une fille où l'étape n'a pas lieu ou déjà en cours est passée et dite
+La vue `start/<pk>/<process>/` d'une app à pipeline — `make_process_start_view` (2026-10-04) : process connu, ayant lieu pour cette card (`AppPipeline.applicable`), anti-course (`begin_processing`), tâche lancée bornée à ce process. Écrite à la main dans six apps avec trois formes de refus ; mêmes crochets que `make_batch_views` (`task_for`, `reset_on_start`). Le pipeline se lit de l'app de l'élément (`pipeline_of`), il n'est pas un argument. Le geste est `start_one_process` : la vue et l'outil `start_<app>(…, process=…)` de l'assistant l'appellent tous deux (2026-10-14). 2026-11-18 (décision de Fabien : relancer un sous-process sur toutes les cards filles) : le MÊME ▶ joué sur chaque card d'un LOT (`start_on_batch`, route commune `api_process_on_batch`, outil `start_process_on_batch`), depuis la bande « Étapes du lot » de la card mère (`_batch_processes.html`, lignes lues sur celles des filles, `batch_process_rows`) ; une fille où l'étape n'a pas lieu ou déjà en cours est passée et dite. 2026-12-24 : rejouer un amont périmé et coûteux se DEMANDE avant, à toute porte — la bande d'une card (accord à usage unique), le lot (le serveur rend la question, `batch_upstream_question`, une réponse pour toutes les filles), l'assistant (demande d'accord tenue, `upstreams_gesture`) ; une étape rendue sur un amont GARDÉ reste à jour tant qu'il n'est pas rejoué (`process_pipeline.KEPT_KEY`)
 
 - **Domicile** : `wama/common/utils/process_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — La vue « ▶ d'UN process » d'une card : fabrique commune (`make_process_start_view`).
-- **API publique** (6) :
+- **API publique** (8) :
   - `process_reset_for(work_model)` — La remise à zéro par process que l'app de `work_model` déclare à sa fabrique, ou None.
   - `start_one_process(work_model, pk, process, *, user, task_for, reset_on_start=None, reset_for_process=None, keep_upstreams=None, ask_upstreams=False)` — Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
-  - `start_on_batch(work_model, elements, process, *, user)` — Le ▶ d'UNE étape sur chaque élément d'un LOT (2026-11-18, décision de Fabien : « le plus
+  - `upstreams_gesture(question: dict, answer: str='') -> str` — Ce qu'une porte SANS page montre à l'utilisateur avant de lancer une étape dont un amont
+  - `batch_upstream_question(elements, process, *, user) -> dict` — Ce que le ▶ de l'étape `process` d'un LOT doit DEMANDER avant de partir — la question d'UNE
+  - `start_on_batch(work_model, elements, process, *, user, upstreams='', ask=None)` — Le ▶ d'UNE étape sur chaque élément d'un LOT (2026-11-18, décision de Fabien : « le plus
   - `selection_specs(pipeline) -> list` — Les process de `pipeline` qui se lancent depuis une SÉLECTION de cards dérivées
   - `start_on_selection(work_model, ids, process, *, user)` — Le process `process` de la card d'ORIGINE, lancé depuis une SÉLECTION de ses cards DÉRIVÉES
   - `make_process_start_view(*, work_model, task_for, get_user=request_user, reset_on_start=None, reset_for_process=None)` — La vue `start_process(request, pk, process)` d'une app à pipeline.
@@ -3543,7 +3545,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
-- **API publique** (19) :
+- **API publique** (20) :
   - `role_kind(role) -> str` — La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
   - `variation_role(model_key: str='', settings=None) -> str` — Le rôle d'une variation : `variation:<clé du modèle>`, puis `&<réglage>=<valeur>` pour chaque
   - `segment_role(start: float, end: float) -> str` — Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde).
@@ -3554,6 +3556,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
   - `part_names(text) -> list` — Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
   - `names_part(name, role, label='') -> bool` — Ce nom tapé désigne-t-il cette partie ? Il égale son RÔLE (`derived_role`, la clé que le
   - `origin_of(card)` — La card d'ORIGINE d'une card dérivée — sa source, remontée jusqu'à celle qui n'en a pas ;
+  - `time_origin(card)` — La card d'ORIGINE dont `card` tient ENCORE le temps, à l'échantillon près — None sinon. Une
   - `family_lot(source, derived)` — Le lot qui reçoit une card dérivée NEUVE de `source` — `derived` : ses cards dérivées déjà
   - `family_in_one_lot(lot, model)` — `(source, [cards dérivées])` quand `lot` est une famille rangée ENSEMBLE — une seule card
   - `split_family(lot, model) -> int` — Donne LEUR lot aux cards dérivées d'une famille rangée ensemble (`family_in_one_lot`) : la
@@ -6129,7 +6132,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
   - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
-  - `start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
+  - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
   - `delete_batch(user, app: str, batch_id: int, confirm: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
