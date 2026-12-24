@@ -10,28 +10,24 @@
     #tokenInput { font-family: monospace; letter-spacing: 0.05em; }
     .profile-keys h6 { color: var(--wama-text-body); font-size: .85rem; font-weight: 600; margin: 1rem 0 .4rem; }
     .profile-keys h6:first-child { margin-top: 0; }
-    .profile-keys .key-row { border-bottom: 1px solid var(--wama-night-border); padding: .5rem 0; }
     /* La pastille d'un thème (`.wama-theme-swatch`) : `wama-catalog.css`, que lit aussi « Thèmes » */
     #themeAccentInput { width: 44px; height: 30px; padding: 2px; }
 </style>
 {% endblock %}
 
 {% comment %}
-  VOLET DROIT (2026-09-15, consigne de Fabien) : TOUT ce qui touche aux clés vit ici — le jeton
-  d'API WAMA, les clés des fournisseurs LLM et celles des connecteurs de la médiathèque. Mécanisme
-  commun du volet (`common/utils/volet.py` + blocs de `base.html`) : la vue déclare
-  `volet(medias=False, actions=False)` et la page REMPLIT la section Paramètres.
-  Les deux listes de clés ont la même forme JSON et se rendent avec le même code (plus bas).
+  VOLET DROIT : le jeton d'API WAMA et le moteur de recherche. Les clés, les dossiers distants et les
+  canaux de discussion, qui s'y empilaient, ont leur page depuis le 2026-12-24 : « Mes connexions »
+  (`accounts/connections.py`). `as` : ce gabarit est relu avant le code, en production.
 {% endcomment %}
-{% block right_panel_settings_title %}<i class="fas fa-key me-1"></i> Clés d'API{% endblock %}
+{% block right_panel_settings_title %}<i class="fas fa-key me-1"></i> Jeton d'API et recherche{% endblock %}
 {% block right_panel_settings %}
 <div class="profile-keys">
-    {% if not secret_storage_available %}
-    <div class="alert alert-warning small py-2">
-        <i class="fas fa-triangle-exclamation me-1"></i>
-        Enregistrement des clés indisponible : <code>DJANGO_SECRET_KEY</code> n'est pas définie
-        sur ce serveur.
-    </div>
+    {% url 'accounts:connections' as connections_url %}{% if connections_url %}
+    <a class="btn btn-outline-info btn-sm w-100 mb-2" href="{{ connections_url }}" id="connectionsLink">
+        <i class="fas fa-plug me-1"></i>Mes connexions
+    </a>
+    <p class="text-body-secondary small mb-3">Vos clés d'API, dossiers distants et canaux de discussion.</p>
     {% endif %}
 
     <h6><i class="fas fa-code me-1"></i>Token API WAMA</h6>
@@ -68,14 +64,6 @@
     </button>
     <div id="tokenMsg" class="mt-2" style="display:none;"></div>
 
-    <h6><i class="fas fa-robot me-1"></i>Fournisseurs d'IA et moteurs de recherche</h6>
-    <p class="text-body-secondary small mb-1">
-        Votre clé personnelle, chiffrée en base et jamais réaffichée.
-    </p>
-    <div id="llmKeysList">
-        <div class="text-body-secondary small"><i class="fas fa-spinner fa-spin me-1"></i>Chargement…</div>
-    </div>
-
     {% comment %}Choix du moteur de recherche de l'assistant (2026-09-26). Les options viennent
     du REGISTRE des sources : ajouter un moteur n'ajoute pas une ligne ici. Un moteur dont la
     clé n'est pas posée reste VISIBLE mais désactivé, avec sa raison — un choix absent laisse
@@ -91,7 +79,7 @@
         alors qu'il n'en demande aucune — le libellé mentait sur le geste à faire.{% endcomment %}
         {% for e in search_engines %}
         <option value="{{ e.slug }}"{% if e.slug == profile.search_engine %} selected{% endif %}
-                {% if not e.usable %}disabled title="{% if e.needs_key %}Posez votre clé ci-dessus pour l'activer{% else %}Déclarez l'adresse de votre instance ({{ e.slug|upper }}_URL) pour l'activer{% endif %}"{% else %}title="{{ e.usage }}"{% endif %}>
+                {% if not e.usable %}disabled title="{% if e.needs_key %}Posez votre clé dans « Mes connexions » pour l'activer{% else %}Déclarez l'adresse de votre instance ({{ e.slug|upper }}_URL) pour l'activer{% endif %}"{% else %}title="{{ e.usage }}"{% endif %}>
             {{ e.label }}{% if not e.usable %}{% if e.needs_key %} — clé requise{% else %} — instance à déclarer{% endif %}{% endif %}
         </option>
         {% endfor %}
@@ -99,16 +87,6 @@
     <div id="searchEngineMsg" class="mt-1" style="display:none;"></div>
     {% endif %}
 
-    <h6>
-        <i class="fas fa-plug me-1"></i>Connecteurs Médiathèque
-        <a href="{% url 'media_library:index' %}?tab=search"
-           class="btn btn-outline-secondary btn-sm ms-1 py-0" title="Rechercher des médias">
-            <i class="fas fa-search"></i>
-        </a>
-    </h6>
-    <div id="providersList">
-        <div class="text-body-secondary small"><i class="fas fa-spinner fa-spin me-1"></i>Chargement…</div>
-    </div>
 </div>
 {% endblock %}
 
@@ -665,78 +643,6 @@
                 </div>
             </div>
 
-            {% comment %}
-              ── Canaux de discussion (passerelle — ROADMAP §19) ──────────────────────
-              C'est l'écran qui SCELLE l'appariement : le canal ne fait que proposer un
-              code, c'est CETTE session authentifiée qui apporte la preuve d'identité et
-              détermine le compte lié. D'où l'avertissement explicite sur le code : le
-              communiquer revient à donner l'accès à son propre compte.
-            {% endcomment %}
-            <div class="card bg-body border-secondary mb-4">
-                <div class="card-header border-secondary">
-                    <h5 class="mb-0"><i class="fas fa-comments me-2"></i>Canaux de discussion</h5>
-                </div>
-                <div class="card-body">
-                    <p class="text-muted small mb-3">
-                        Reliez votre compte à Discord ou Tchap pour piloter WAMA depuis une
-                        conversation. Envoyez <code class="text-body-emphasis">!lier</code> au bot,
-                        puis saisissez ici le code qu'il vous répond.
-                    </p>
-                    {% comment %}
-                      Pourquoi ceci ET le token API — la distinction n'est pas évidente, et
-                      Fabien l'a posée le 22/08. Le token authentifie UN CLIENT qui n'agit
-                      que pour vous (votre script). Le bot, lui, est UN SEUL programme
-                      partagé par TOUT le laboratoire : il doit distinguer qui lui écrit,
-                      parmi N personnes. Un token ne peut pas jouer ce rôle sans que chacun
-                      colle son secret permanent dans une messagerie.
-                    {% endcomment %}
-                    <p class="text-muted small mb-3">
-                        <i class="fas fa-circle-info me-1"></i>
-                        Le bot est <strong>partagé par tout le laboratoire</strong> : l'appariement
-                        lui permet de savoir que c'est bien vous qui écrivez, sans que vous ayez
-                        à lui confier votre token. Le code est temporaire et à usage unique —
-                        c'est ce qui le rend inoffensif s'il traîne dans une conversation.
-                    </p>
-
-                    {% if channel_links %}
-                    <ul class="list-group list-group-flush mb-3">
-                        {% for lien in channel_links %}
-                        <li class="list-group-item bg-body text-body-emphasis border-secondary d-flex justify-content-between align-items-center px-0">
-                            <span>
-                                <i class="fas fa-link text-success me-2"></i>
-                                <strong>{{ lien.get_channel_display }}</strong>
-                                — {{ lien.external_label|default:lien.external_id }}
-                            </span>
-                            <button class="btn btn-outline-danger btn-sm channel-unlink-btn"
-                                    data-channel="{{ lien.channel }}"
-                                    data-external-id="{{ lien.external_id }}">
-                                <i class="fas fa-unlink me-1"></i> Délier
-                            </button>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                    {% else %}
-                    <p class="text-muted small fst-italic mb-3">Aucun canal relié.</p>
-                    {% endif %}
-
-                    <div class="input-group">
-                        <input type="text" id="channelCodeInput" maxlength="16"
-                               class="form-control bg-body text-body-emphasis border-secondary text-uppercase"
-                               placeholder="Code d'appariement (ex. K7M2P9QR)"
-                               autocomplete="one-time-code" style="letter-spacing:0.12em;">
-                        <button class="btn btn-outline-primary" type="button" id="channelLinkBtn">
-                            <i class="fas fa-link me-1"></i> Relier
-                        </button>
-                    </div>
-                    <div class="form-text text-muted">
-                        Le code expire au bout de 15 minutes.
-                        <strong>Ne le communiquez à personne</strong> : qui le saisit relie
-                        ce canal à SON compte.
-                    </div>
-                    <div id="channelMsg" class="mt-2" style="display:none;"></div>
-                </div>
-            </div>
-
             <!-- ── Mot de passe (comptes locaux uniquement) ─────────── -->
             {% if not is_ldap %}
             <div class="card bg-body border-secondary mb-4">
@@ -915,7 +821,6 @@ rien : le panneau reviendra à la prochaine connexion.{% endcomment %}
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static_v 'common/js/wama-key-field.js' %}"></script>  {# WamaKeyField : champ de clé d'API commun (profil + page Sources externes) #}
 <script src="{% static_v 'common/js/wama-promotion.js' %}"></script>  {# « Demander la promotion » : la route commune (§29 6a) #}
 {% if directory_data %}<script src="{% static_v 'accounts/js/directory-consent.js' %}"></script>{% endif %}  {# Mes données d'annuaire : carte du profil + panneau d'accueil #}
 <script>
@@ -932,12 +837,6 @@ const RETENTION_URL      = "{% url 'accounts:profile-retention' %}";
 const CHANGE_PWD_URL     = "{% url 'accounts:change-password' %}";
 {% endif %}
 const TOKEN_REGEN_URL = "{% url 'accounts:token-regenerate' %}";
-const CHANNEL_LINK_URL   = "{% url 'accounts:channel-link' %}";
-const CHANNEL_UNLINK_URL = "{% url 'accounts:channel-unlink' %}";
-const PROVIDER_KEYS_URL = "{% url 'media_library:api_provider_keys' %}";
-const PROVIDER_KEY_SAVE_URL = "{% url 'media_library:api_provider_key_save' slug='SLUG' %}";
-const LLM_KEYS_URL = "{% url 'accounts:profile-api-keys' %}";
-const LLM_KEY_SAVE_URL = "{% url 'accounts:profile-api-key-save' slug='SLUG' %}";
 const CLOUD_POLICY_URL = "{% url 'accounts:profile-cloud-policy' %}";
 const SEARCH_ENGINE_URL = "{% url 'accounts:profile-search-engine' %}";
 const CSRF_TOKEN      = "{{ csrf_token }}";
@@ -958,67 +857,6 @@ async function postJson(url, body) {
     });
     return resp.json();
 }
-
-// ── Canaux de discussion (passerelle — ROADMAP §19) ─────────────────────────
-const channelLinkBtn = document.getElementById('channelLinkBtn');
-if (channelLinkBtn) {
-    const codeInput = document.getElementById('channelCodeInput');
-    const msg = document.getElementById('channelMsg');
-
-    async function relier() {
-        const code = (codeInput.value || '').trim().toUpperCase();
-        if (!code) { showMsg(msg, 'Saisissez le code donné par le bot.', true); return; }
-        channelLinkBtn.disabled = true;
-        try {
-            const data = await postJson(CHANNEL_LINK_URL, { code });
-            if (data.error) { showMsg(msg, data.error, true); return; }
-            showMsg(msg, `✓ ${data.channel} relié (${data.label}) — rechargement…`);
-            // Rechargement : la liste des liaisons est rendue côté serveur.
-            setTimeout(() => window.location.reload(), 900);
-        } catch (e) {
-            showMsg(msg, 'Erreur réseau', true);
-        } finally {
-            channelLinkBtn.disabled = false;
-        }
-    }
-
-    channelLinkBtn.addEventListener('click', relier);
-    // Entrée vaut clic : on tape un code, on valide — sans chercher le bouton.
-    codeInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); relier(); }
-    });
-
-    // Arrivée par le QR d'appariement (?link_code=…, joint par le bot) : on PRÉREMPLIT,
-    // on n'envoie JAMAIS automatiquement. Un lien forgé qui lierait le compte au simple
-    // chargement de la page serait exactement le détournement que « le canal propose,
-    // WAMA dispose » interdit : le geste qui scelle reste un clic délibéré dans la
-    // session authentifiée.
-    const linkCode = new URLSearchParams(window.location.search).get('link_code');
-    if (linkCode) {
-        codeInput.value = linkCode.trim().toUpperCase().slice(0, 16);
-        channelLinkBtn.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        codeInput.focus();
-    }
-}
-
-document.querySelectorAll('.channel-unlink-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-        const msg = document.getElementById('channelMsg');
-        btn.disabled = true;
-        try {
-            const data = await postJson(CHANNEL_UNLINK_URL, {
-                channel: btn.dataset.channel,
-                external_id: btn.dataset.externalId,
-            });
-            if (data.error) { showMsg(msg, data.error, true); btn.disabled = false; return; }
-            showMsg(msg, '✓ Liaison supprimée — rechargement…');
-            setTimeout(() => window.location.reload(), 900);
-        } catch (e) {
-            showMsg(msg, 'Erreur réseau', true);
-            btn.disabled = false;
-        }
-    });
-});
 
 // ── Langue ──────────────────────────────────────────────────────────────────
 document.getElementById('saveLanguageBtn').addEventListener('click', async () => {
@@ -1327,78 +1165,6 @@ if (searchEngineSelect) {
         } catch (e) { showMsg(msg, 'Erreur réseau', true); }
     });
 }
-
-// ── Clés d'API du volet : fournisseurs d'IA ET connecteurs de la médiathèque ────
-// Les deux listes ont la MÊME forme JSON ({slug, name, api_key_label, api_key_help_url, has_key}) :
-// un seul rendu, seules les adresses diffèrent. La clé ne revient jamais du serveur.
-const KEY_GROUPS = {
-    llm:   { list: LLM_KEYS_URL,      save: LLM_KEY_SAVE_URL,      container: 'llmKeysList',   empty: 'Aucun fournisseur disponible.' },
-    media: { list: PROVIDER_KEYS_URL, save: PROVIDER_KEY_SAVE_URL, container: 'providersList', empty: 'Aucun connecteur disponible.' },
-};
-
-async function loadKeys(group) {
-    const cfg = KEY_GROUPS[group];
-    const container = document.getElementById(cfg.container);
-    try {
-        const data = await (await fetch(cfg.list)).json();
-        const providers = data.providers || [];
-        if (providers.length === 0) {
-            container.innerHTML = `<div class="text-body-secondary small">${cfg.empty}</div>`;
-            return;
-        }
-        // Sous-titre quand la FAMILLE change (`kind_label` vient du registre) : depuis le
-        // 2026-09-26 cette liste mêle fournisseurs d'IA et moteurs de recherche, et une liste
-        // plate ne dirait plus à quoi chaque clé sert. Les connecteurs de la médiathèque n'ont
-        // pas de famille — la ligne saute alors, sans rien changer pour eux.
-        let famille = null;
-        container.innerHTML = providers.map(p => {
-            let titre = '';
-            if (p.kind_label && p.kind_label !== famille) {
-                famille = p.kind_label;
-                titre = `<div class="text-info small fw-bold mt-2 mb-1">${p.kind_label}</div>`;
-            }
-            // Le champ vient de la brique COMMUNE (`WamaKeyField`, 2026-10-07) : la page
-            // « Sources externes » pose les clés de l'instance avec le même.
-            // Clé d'instance PARTAGÉE par l'admin : « fournie par l'établissement » plutôt que
-            // « non configuré » — la vôtre, posée, prime.
-            const status = p.has_key ? null
-                : (p.shared_available ? { text: "✓ Fournie par l'établissement", cls: 'bg-info' } : null);
-            // Où partent les données et ce que coûte le fournisseur (`origin`, calculé par le
-            // serveur comme l'intitulé des sélecteurs) — sous le nom, avant de poser une clé.
-            const origin = p.origin
-                ? `<div class="small text-body-secondary mt-1">${WamaApp.escapeHtml(p.origin)}</div>` : '';
-            return titre + WamaKeyField.render({
-                id: `${group}-${p.slug}`, name: p.name, hasKey: p.has_key, status: status,
-                label: p.api_key_label, helpUrl: p.api_key_help_url,
-                data: { group: group, slug: p.slug }, extra: origin,
-            });
-        }).join('');
-    } catch(e) {
-        container.innerHTML = '<div class="text-danger small">Erreur de chargement.</div>';
-    }
-}
-
-async function sendKey(group, slug, key, btn) {
-    const msgOf = () => document.getElementById(`msg-${group}-${slug}`);
-    const data = await WamaKeyField.send({
-        url: KEY_GROUPS[group].save.replace('SLUG', slug), body: { api_key: key }, btn: btn,
-        msgEl: msgOf(), csrfToken: CSRF_TOKEN,
-        pending: key ? 'Enregistrement et lecture des modèles ouverts…' : 'Suppression…',
-    });
-    if (!data.success) return;
-    // Rendu à neuf : le badge et le bouton de suppression suivent l'état réel du serveur.
-    await loadKeys(group);
-    const [text, isError] = WamaKeyField.savedMessage(data, key);
-    WamaKeyField.showMsg(msgOf(), text, isError);
-}
-
-WamaKeyField.bind(document, {
-    onSave: (btn, key) => sendKey(btn.dataset.group, btn.dataset.slug, key, btn),
-    onDelete: (btn) => sendKey(btn.dataset.group, btn.dataset.slug, '', btn),
-});
-
-loadKeys('llm');
-loadKeys('media');
 
 {% if not is_ldap %}
 // ── Changement de mot de passe ──────────────────────────────────────────────

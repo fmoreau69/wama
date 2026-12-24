@@ -1,0 +1,249 @@
+{% extends 'base.html' %}
+{% load wama_static %}
+{% load wama_catalog %}
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+
+{% comment %}
+  « MES CONNEXIONS » (2026-12-24, demande de Fabien) : une card par service auquel le compte relie WAMA
+  — clés d'API, dossiers distants, canaux de discussion. Les lignes viennent d'`accounts/connections.py`
+  (une famille se déclare par l'app qui la porte) ; la page ne connaît aucune famille : elle offre les
+  GESTES que la ligne porte (`gesture`), chacun par la route qui existait déjà. Même ossature que « Sources
+  externes », qui reste la vue de l'INSTANCE.
+{% endcomment %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
+<style>
+  .xc-connected { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
+  .xc-provided  { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
+  .xc-available { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+  {% include 'common/_catalog_header.html' %}
+
+  <div class="wama-cat-hero">
+    <p class="mb-0">Les services que vous reliez à WAMA. Vos clés et vos mots de passe sont chiffrés et ne
+      sont jamais réaffichés ; vous seul voyez cette page.</p>
+  </div>
+
+  {% if not secret_storage_available %}
+  <div class="alert alert-warning small py-2">
+    <i class="fas fa-triangle-exclamation me-1"></i>
+    Enregistrement des clés indisponible : <code>DJANGO_SECRET_KEY</code> n'est pas définie sur ce serveur.
+  </div>
+  {% endif %}
+  {% for label in unread %}
+  <div class="alert alert-warning small py-2" data-unread-family>« {{ label }} » : lecture impossible pour le moment.</div>
+  {% endfor %}
+
+  {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='state:asc' placeholder='Rechercher (service, usage, compte…)' %}
+
+  <div class="wama-cat-grid mt-3" id="connectionsGrid" style="--cat-card-min: 300px;">
+    {% for r in rows %}
+    <div class="wama-cat-card" data-id="{{ r.id }}" data-f-famille="{{ r.family }}" data-f-type="{{ r.kind }}"
+         data-f-etat="{{ r.state }}" data-s-state="{{ r.rank }}" data-s-label="{{ r.label }}"
+         data-s-since="{{ r.since|date:'U' }}">
+      <h4><i class="{{ r.icon }} me-1"></i>{{ r.label }}
+        <span class="wama-cat-badge xc-{{ r.state }}" data-state-badge>{{ r.state_label }}</span></h4>
+      <div class="wama-cat-desc">{{ r.description }}</div>
+      <div class="wama-cat-meta">{{ r.kind }}{% for fact in r.facts %} · {{ fact.0 }} : {{ fact.1 }}{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{{ rows|json_script:"connections-data" }}
+{{ states|json_script:"connections-states" }}
+{% endblock %}
+
+{% block right_panel_settings_title %}Connexion{% endblock %}
+{% block right_panel_settings %}
+{% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-plug text-info' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
+<div id="inspectorActions">
+  <p class="text-body-secondary small mb-0"><i class="fas fa-hand-pointer me-1"></i>Cliquez une card pour connecter le service, ou le régler.</p>
+</div>
+{% endblock %}
+
+{% block right_panel_actions_title %}Actions{% endblock %}
+{% block right_panel_actions %}
+<div id="inspectorActionButtons" class="d-flex flex-wrap gap-2"><span class="text-body-secondary small">—</span></div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script src="{% static_v 'common/js/wama-key-field.js' %}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const grid = document.getElementById('connectionsGrid');
+  const host = document.getElementById('inspectorActions');
+  const buttons = document.getElementById('inspectorActionButtons');
+  if (!grid || !host || !window.WamaInspector || !window.WamaDetails) return;
+  const HINT = host.innerHTML, NO_ACTION = buttons.innerHTML;
+  const esc = WamaApp.escapeHtml;
+  const STATES = JSON.parse(document.getElementById('connections-states').textContent);
+  const RANKS = Object.keys(STATES);
+  const byId = {};
+  JSON.parse(document.getElementById('connections-data').textContent).forEach(function (r) { byId[r.id] = r; });
+  const params = new URLSearchParams(window.location.search);
+  let current = null;
+
+  const cardOf = function (r) { return grid.querySelector('.wama-cat-card[data-id="' + CSS.escape(r.id) + '"]'); };
+  const message = function (text, isError) { WamaKeyField.showMsg(document.getElementById('msg-connection'), text, isError); };
+  const post = function (url, body, btn, pending) {
+    return WamaKeyField.send({ url: url, body: body, btn: btn, pending: pending,
+                               msgEl: document.getElementById('msg-connection') });
+  };
+  // Une connexion apparue ou partie : la liste est celle du serveur, la fiche `id` se rouvre.
+  const reload = function (id) {
+    window.location.href = window.location.pathname + (id ? '?open=' + encodeURIComponent(id) : '');
+  };
+
+  // ── Les gestes : chacun n'existe que si la ligne le porte ─────────────────────────────────
+  function keyPanel(r) {
+    if (!r.gesture.save_url) return '';
+    return '<div class="mt-3">' + WamaKeyField.render({
+      id: 'connection', name: r.gesture.key_label, hasKey: r.state === 'connected', label: r.gesture.key_label,
+      status: { text: r.state_label, cls: r.state === 'connected' ? 'bg-success' : r.state === 'provided' ? 'bg-info' : 'bg-secondary' },
+      helpUrl: r.gesture.help_url,
+      extra: r.state === 'provided' ? '<div class="small text-body-secondary mt-1">Votre clé, posée ici, servira à la place de celle de l\'établissement.</div>' : '',
+    }) + '</div>';
+  }
+
+  function folderPanel(r) {
+    return (r.gesture.mounts_url ? '<button type="button" class="btn btn-sm btn-info mt-3" data-connect-folder><i class="fas fa-plug me-1"></i>Connecter un dossier…</button>' : '') +
+      (r.gesture.outputs_url ? '<div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" id="placeOutputs"' +
+        (r.gesture.place_outputs ? ' checked' : '') + '><label class="form-check-label small" for="placeOutputs">Déposer une copie des résultats à côté des fichiers d\'entrée</label></div>' : '');
+  }
+
+  // Le canal ne fait que PROPOSER un code : c'est cette session, et un clic, qui scellent la liaison.
+  function channelPanel(r) {
+    if (!r.gesture.link_url) return '';
+    return '<div class="mt-3"><div class="text-info small fw-bold mb-1">' + (r.state === 'connected' ? 'Relier une autre identité' : 'Relier') + '</div>' +
+      '<p class="small text-body-secondary mb-2">Envoyez <code>!lier</code> au bot, puis saisissez ici le code qu\'il vous répond. Il expire au bout de 15 minutes.</p>' +
+      '<div class="input-group input-group-sm"><input type="text" id="channelCodeInput" maxlength="16" class="form-control text-uppercase" placeholder="Code (ex. K7M2P9QR)" autocomplete="one-time-code">' +
+      '<button type="button" class="btn btn-outline-primary" id="channelLinkBtn"><i class="fas fa-link me-1"></i>Relier</button></div>' +
+      '<p class="small text-body-secondary mt-2 mb-0"><strong>Ne communiquez ce code à personne</strong> : qui le saisit relie ce canal à SON compte. ' +
+      'Le bot est partagé par tout le laboratoire ; c\'est ce code qui lui dit que c\'est vous qui écrivez.</p></div>';
+  }
+
+  const ACTIONS = [
+    { label: 'Démonter', icon: 'fas fa-eject', cls: 'btn btn-sm btn-outline-danger',
+      when: function (r) { return !!r.gesture.delete_url; },
+      onClick: function (r) {
+        WamaApp.ask({ text: 'Démonter « ' + r.label + ' » ? Vos fichiers restent à leur place.', okLabel: 'Démonter' }).then(function (a) {
+          if (a.ok) post(r.gesture.delete_url, {}, null, 'Démontage…').then(function (d) { if (d.success) reload(); });
+        });
+      } },
+    { label: 'Délier', icon: 'fas fa-unlink', cls: 'btn btn-sm btn-outline-danger',
+      when: function (r) { return !!r.gesture.unlink_url; },
+      onClick: function (r) {
+        WamaApp.ask({ text: 'Délier « ' + r.label + ' » ? Le bot ne vous reconnaîtra plus.', okLabel: 'Délier' }).then(function (a) {
+          if (a.ok) post(r.gesture.unlink_url, r.gesture.unlink, null, 'Suppression…').then(function (d) { if (d.success) reload(); });
+        });
+      } },
+  ];
+
+  function show(r) {
+    current = r;
+    host.innerHTML = WamaDetails.renderSections(r, [
+      { badges: function () { return ['<span class="badge bg-secondary">' + esc(r.kind) + '</span>', '<span class="badge xc-' + r.state + '">' + esc(r.state_label) + '</span>']; } },
+      { description: 'description' },
+      { section: 'Détail', rows: r.facts.map(function (f) { return { k: f[0], get: function () { return f[1]; } }; })
+          .concat([{ k: 'Depuis', get: function () { return r.since ? new Date(r.since).toLocaleDateString('fr-FR') : ''; } }]) },
+    ]) + keyPanel(r) + folderPanel(r) + channelPanel(r) +
+      // Le champ de clé porte déjà sa ligne de retour (`msg-<id>`) : une seule par fiche.
+      (r.gesture.save_url ? '' : '<div id="msg-connection" class="mt-2 small" style="display:none;"></div>');
+    const rendered = WamaDetails.renderActions(r, ACTIONS);
+    buttons.innerHTML = rendered.html || NO_ACTION;
+    rendered.wire(buttons);
+  }
+
+  function saveKey(btn, key) {
+    const r = current;
+    post(r.gesture.save_url, { api_key: key }, btn,
+         key ? (r.gesture.reads_models ? 'Enregistrement et lecture des modèles ouverts…' : 'Enregistrement…') : 'Suppression…')
+      .then(function (data) {
+        if (!data.success) return;
+        // Sur place : la recherche et la sélection en cours restent. Clé retirée d'une source que
+        // l'établissement partage : c'est la sienne qui reprend.
+        r.state = key ? 'connected' : (r.gesture.shared ? 'provided' : 'available');
+        r.state_label = STATES[r.state];
+        r.since = key ? new Date().toISOString() : null;
+        const card = cardOf(r), badge = card.querySelector('[data-state-badge]');
+        badge.className = 'wama-cat-badge xc-' + r.state;
+        badge.textContent = r.state_label;
+        card.dataset.fEtat = r.state;
+        card.dataset.sState = RANKS.indexOf(r.state);
+        show(r);
+        const said = WamaKeyField.savedMessage(data, key);
+        message(said[0], said[1]);
+      });
+  }
+  WamaKeyField.bind(host, { onSave: saveKey, onDelete: function (btn) { saveKey(btn, ''); } });
+
+  // ── Dossiers : la fenêtre de l'explorateur, et elle seule ─────────────────────────────────
+  const mountModal = document.getElementById('mountModal');
+  if (mountModal) mountModal.addEventListener('hidden.bs.modal', function () {
+    const entry = Object.values(byId).find(function (r) { return r.gesture.mounts_url; });
+    if (!entry) return;
+    fetch(entry.gesture.mounts_url).then(function (r) { return r.json(); }).then(function (data) {
+      const added = (data.mounts || []).find(function (m) { return !byId[entry.family + ':' + m.id]; });
+      if (added) reload(entry.family + ':' + added.id);
+    }).catch(function () { /* la liste se relira au prochain affichage */ });
+  });
+
+  function linkChannel() {
+    const code = document.getElementById('channelCodeInput').value.trim().toUpperCase();
+    if (!code) { message('Saisissez le code donné par le bot.', true); return; }
+    post(current.gesture.link_url, { code: code }, document.getElementById('channelLinkBtn'), 'Liaison…')
+      .then(function (d) { if (d.success) reload(); });
+  }
+
+  host.addEventListener('click', function (e) {
+    if (e.target.closest('[data-connect-folder]')) {
+      const opener = document.getElementById('btnAddMount');
+      if (opener) opener.click(); else message("L'explorateur de fichiers n'est pas affiché sur cette page.", true);
+    } else if (e.target.closest('#channelLinkBtn')) { linkChannel(); }
+  });
+  host.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.id === 'channelCodeInput') { e.preventDefault(); linkChannel(); }
+  });
+  host.addEventListener('change', function (e) {
+    if (e.target.id !== 'placeOutputs') return;
+    const r = current, box = e.target;
+    post(r.gesture.outputs_url, { enabled: box.checked }).then(function (d) {
+      if (!d.success) { box.checked = !box.checked; return; }
+      r.gesture.place_outputs = d.place_outputs;
+      message('✓ Enregistré', false);
+    });
+  });
+
+  WamaInspector.init({
+    queueContainer: grid, cardSelector: '.wama-cat-card', highlightClass: 'wama-cat-active',
+    itemLabel: function (id) { return byId[id] ? byId[id].label : id; },
+    renderItemActions: function (h, card) { if (byId[card.dataset.id]) show(byId[card.dataset.id]); },
+  });
+  const close = document.getElementById('inspectorDeselect');
+  if (close) close.addEventListener('click', function () { host.innerHTML = HINT; buttons.innerHTML = NO_ACTION; });
+
+  // Arrivée par le QR d'appariement (`?link_code=`) : on PRÉREMPLIT, on n'envoie JAMAIS — un lien forgé
+  // qui lierait le compte au chargement serait le détournement que l'appariement interdit.
+  const code = params.get('link_code');
+  const wanted = code ? Object.values(byId).filter(function (r) { return r.gesture.link_url; })
+                          .sort(function (a, b) { return RANKS.indexOf(b.state) - RANKS.indexOf(a.state); })[0]
+                      : byId[params.get('open')];
+  if (wanted) {
+    const card = cardOf(wanted);
+    card.click();
+    card.scrollIntoView({ block: 'center' });
+    if (code) {
+      const input = document.getElementById('channelCodeInput');
+      input.value = code.trim().toUpperCase().slice(0, 16);
+      input.focus();
+    }
+  }
+});
+</script>
+{% endblock %}

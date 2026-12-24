@@ -9175,6 +9175,41 @@ def get_my_profile(user) -> dict:
     }
 
 
+@tool_effect(READ)
+def list_my_connections(user, query: str = '', state: str = '') -> dict:
+    """
+    List the services the user has linked to WAMA, and those they could link ("Mes connexions"): API
+    keys (AI providers, search engines, media banks), remote folders, chat channels (Discord, Tchap).
+
+    Use it for "is my X key set?", "which folders are connected?", "what can I connect?". A key, a
+    password or a pairing code is NEVER read nor set through a conversation: send the user to `page`.
+
+    Args:
+        query: only the services whose name, type or description contains this text.
+        state: `connected`, `provided` (the institution's key serves the user) or `available`.
+
+    Returns:
+        {"connections": [{"label","family","type","state","description","facts","since"}], "page",
+         "unread"?: [families that could not be read]} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from django.urls import reverse
+
+    from wama.accounts.connections import STATES, connections
+    if state and state not in STATES:
+        return {'error': f"État inconnu : {state!r} (attendu : {', '.join(STATES)})."}
+    rows, unread = connections(user)
+    wanted = query.strip().lower()
+    found = [{'label': r['label'], 'family': r['family_label'], 'type': r['kind'], 'state': r['state_label'],
+              'description': r['description'], 'facts': dict(r['facts']),
+              'since': r['since'].isoformat() if r['since'] else None}
+             for r in rows if (not state or r['state'] == state)
+             and wanted in f"{r['label']} {r['kind']} {r['description']}".lower()]
+    return {'connections': found, 'page': reverse('accounts:connections'),
+            **({'unread': unread} if unread else {})}
+
+
 def _memory_kinds() -> tuple:
     """Natures qu'un souvenir PROPOSÉ peut prendre — celles du modèle, pas une liste de plus
     (`MemoryItem.KIND_CHOICES` : fait, événement, procédure)."""
@@ -9396,6 +9431,7 @@ TOOL_REGISTRY = {
     'read_rag_document':     read_rag_document,
     'read_document_text':    read_document_text,
     'get_my_profile':        get_my_profile,
+    'list_my_connections':   list_my_connections,
     # Mémoire & RAG — LECTURE SEULE et scopée (jalon 8, WAMA_MEMORY.md). Transverse : ce que
     # l'assistant retrouve, c'est ce que SON utilisateur possède, dans n'importe quelle app.
     'memory_recall':  memory_recall,
@@ -9651,6 +9687,7 @@ TOOL_APP_OVERRIDE = {
     # saisie qu'il reproduit — toute card l'offre ; la lisibilité est dans la vue (désignation).
     'read_document_text':    None,
     'get_my_profile':        None,
+    'list_my_connections':   None,
     # Mémoire : transverse par nature (elle agrège les 12 apps) et LECTURE SEULE, scopée par
     # `scoped_visible_q`. La garder derrière une app la rendrait inutile depuis les autres.
     'memory_recall':       None,
@@ -11909,13 +11946,10 @@ PAGE_ONLY_ROUTES = {
     'common:api_edit_lock': "le verrou doux d'une fenêtre de réglages ouverte",
     'filemanager:api_validate_path': "la vérification du chemin saisi dans la fenêtre de connexion",
     'filemanager:api_mount_login_flow_poll': "l'attente d'une connexion accordée dans le navigateur",
-    'filemanager:api_mount_oauth_callback': "le retour du fournisseur dans l'onglet de l'accord",
     'filemanager:api_upload': "l'envoi des octets d'un fichier par le navigateur",
     'filemanager:api_preview': "l'aperçu affiché par la page",
     'media_library:api_counts': "les compteurs des onglets de la page",
     'media_library:api_estimate': "les attributs proposés dans la fenêtre d'ajout, avant l'ajout",
-    'media_library:api_provider_keys': "les clés des banques d'images : jamais par une conversation",
-    'media_library:api_provider_key_save': "les clés des banques d'images : jamais par une conversation",
     'studio:api_entry_card': "la card d'entrée rendue dans la fenêtre d'une entrée du Studio",
     'studio:api_entry_lot': "ce qu'un fichier de lot donnera, affiché dans la même fenêtre",
     'studio:api_node_context': "ce que reçoit un nœud, posé sous ses réglages dans l'inspecteur",

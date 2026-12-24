@@ -524,7 +524,8 @@ class UserApiKey(ProviderKey):
     (10 requêtes/min chez Albert sur certains modèles) serait épuisée par quelques personnes d'un
     même labo. La clé d'instance ne sert qu'aux usages SANS utilisateur — sauf chez une source
     qui se déclare `shareable` et dont l'admin a partagé la clé (`InstanceApiKey.shared`).
-    Forme reprise de `media_library.UserProviderConfig` (clés des connecteurs de la médiathèque).
+    Les clés des connecteurs de la médiathèque y sont aussi depuis le 2026-12-24 (elles avaient
+    leur table).
     """
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='api_keys')
 

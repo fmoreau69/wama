@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from django.conf import settings
-from django.http import JsonResponse, FileResponse, HttpResponse, HttpResponseBadRequest
+from django.http import JsonResponse, FileResponse, HttpResponseBadRequest
 from django.views.decorators.http import require_POST, require_GET, require_http_methods
 from django.core.files.storage import default_storage
 from django.utils.http import content_disposition_header
@@ -2508,7 +2508,7 @@ def _save_remote_mount(user, name, config, password):
                          'already': True})
 
 
-#: Connexions PAR LE NAVIGATEUR en cours (Login Flow de Nextcloud, OAuth), gardées dans la
+#: Connexions PAR LE NAVIGATEUR en cours (Login Flow de Nextcloud), gardées dans la
 #: SESSION : leurs jetons ne quittent jamais le serveur, et un utilisateur ne voit que les siennes.
 _LOGIN_FLOWS_KEY = 'filemanager_login_flows'
 
@@ -2553,92 +2553,36 @@ def api_mount_login_flow(request):
     return JsonResponse({'flow_id': flow_id, 'login_url': flow['login']})
 
 
-def _oauth_redirect_uri(request):
-    """L'adresse de RETOUR déclarée chez le fournisseur : celle de l'instance quand elle est
-    posée (`WAMA_PUBLIC_URL` — derrière un relais, l'adresse vue par Django peut différer),
-    sinon celle de la requête."""
-    from django.urls import reverse
-    path = reverse('filemanager:api_mount_oauth_callback')
-    base = (getattr(settings, 'WAMA_PUBLIC_URL', '') or '').strip().rstrip('/')
-    return f'{base}{path}' if base else request.build_absolute_uri(path)
-
-
 @require_POST
 def api_mount_oauth(request):
     """Démarre la connexion à un stockage OAuth (Google Drive, OneDrive) : rend la page du
-    fournisseur où l'utilisateur accorde l'accès. `remote_mounts.oauth_start`."""
-    import time
-    from wama.common.utils import secret_crypto
-    from wama.filemanager import remote_mounts
+    fournisseur où l'utilisateur accorde l'accès. La mécanique est commune (`oauth_client`) ; ce
+    qui se monte à l'accord est `storage_granted`."""
+    from wama.common.utils import oauth_client, secret_crypto
 
     try:
         data = json.loads(request.body)
     except (json.JSONDecodeError, ValueError):
         return JsonResponse({'error': 'JSON invalide'}, status=400)
-    key = (data.get('type') or '').strip()
-    st = remote_mounts.storage_type(key)
-    if not st or not st.oauth:
-        return JsonResponse({'error': 'Stockage inconnu.'}, status=400)
     if not secret_crypto.storage_available():
         return _secret_storage_missing()
-
-    flow, error = remote_mounts.oauth_start(key, _oauth_redirect_uri(request))
-    if not flow:
-        return JsonResponse({'error': error}, status=400)
-    flows = _live_flows(request)
-    flows[flow['state']] = {'kind': 'oauth', 'type': key, 'verifier': flow['verifier'],
-                            'redirect_uri': flow['redirect_uri'], 'started': time.time(),
-                            'name': (data.get('name') or '').strip()}
-    request.session[_LOGIN_FLOWS_KEY] = flows
-    return JsonResponse({'flow_id': flow['state'], 'login_url': flow['login']})
+    flow, error = oauth_client.start(request, 'storage', (data.get('type') or '').strip(),
+                                     name=(data.get('name') or '').strip())
+    return JsonResponse(flow) if flow else JsonResponse({'error': error}, status=400)
 
 
-@require_GET
-def api_mount_oauth_callback(request):
-    """Le RETOUR du fournisseur, dans l'onglet ouvert pour l'accord : le code reçu est échangé
-    contre un jeton, le dossier monté puis enregistré. L'issue est rangée dans la connexion en
-    cours, que la fenêtre de WAMA interroge (`api_mount_login_flow_poll`) ; l'onglet ne montre
-    qu'une ligne et peut se fermer.
-
-    ⚠ `state` doit désigner une connexion ouverte PAR CETTE SESSION : c'est ce qui empêche un
-    tiers de faire monter son propre stockage dans le compte d'un autre.
-    """
-    from django.utils.html import format_html
+def storage_granted(request, key, token, name):
+    """L'accès à un stockage est accordé : `(corps, statut)` du dossier monté puis enregistré
+    (usage « storage » d'`oauth_client`, déclaré par `FilemanagerConfig.ready`)."""
     from wama.filemanager import remote_mounts
 
-    flows = _live_flows(request)
-    state = request.GET.get('state', '')
-    flow = flows.get(state)
-    if not flow or flow.get('kind') != 'oauth' or 'result' in flow:
-        return HttpResponse(format_html('<p>{}</p>', 'Connexion inconnue ou expirée — '
-                                        'recommencez depuis WAMA.'), status=400)
-
-    def finish(body, status):
-        flow['result'] = {'body': body, 'status': status}
-        request.session[_LOGIN_FLOWS_KEY] = flows
-        text = (f"« {body.get('name')} » est connecté : vous pouvez fermer cet onglet."
-                if status == 200 else body.get('error') or 'Connexion refusée.')
-        return HttpResponse(format_html('<p style="font-family:sans-serif">{}</p>', text),
-                            status=200 if status == 200 else 400)
-
-    if request.GET.get('error') or not request.GET.get('code'):
-        return finish({'error': "L'accès n'a pas été accordé."}, 400)
-    token, error = remote_mounts.oauth_exchange(flow, request.GET['code'])
-    if not token:
-        return finish({'error': error}, 400)
-
     user = get_user(request)
-    st = remote_mounts.storage_type(flow['type'])
-    config = {'type': st.key, 'owner': user.id if user else '',
-              **remote_mounts.oauth_account(st.key, token)}
-    if st.key == 'onedrive' and not config.get('drive_id'):
-        remote_mounts.release_credentials(config, token)
-        return finish({'error': 'Aucun espace OneDrive trouvé pour ce compte.'}, 400)
-    name = flow.get('name') or remote_mounts.display_name(config)
-    response = _save_remote_mount(user, name, config, token)
-    if response.status_code != 200:
-        remote_mounts.release_credentials(config, token)   # pas d'accès orphelin
-    return finish(json.loads(response.content), response.status_code)
+    config = {'type': key, 'owner': user.id if user else '',
+              **remote_mounts.oauth_account(key, token)}
+    if key == 'onedrive' and not config.get('drive_id'):
+        return {'error': 'Aucun espace OneDrive trouvé pour ce compte.'}, 400
+    response = _save_remote_mount(user, name or remote_mounts.display_name(config), config, token)
+    return json.loads(response.content), response.status_code
 
 
 @require_POST
@@ -2647,8 +2591,13 @@ def api_mount_login_flow_poll(request, flow_id):
     une fois accordé, le dossier est monté et enregistré avec le secret reçu (mot de passe
     d'application de Nextcloud, jeton OAuth)."""
     import time
+    from wama.common.utils import oauth_client
     from wama.filemanager import remote_mounts
 
+    # Un stockage OAuth s'est monté au RETOUR du fournisseur (`storage_granted`).
+    answer = oauth_client.outcome(request, flow_id)
+    if answer:
+        return JsonResponse(answer[0], status=answer[1])
     flows = request.session.get(_LOGIN_FLOWS_KEY, {})
     flow = flows.get(flow_id)
     if not flow:
@@ -2657,14 +2606,6 @@ def api_mount_login_flow_poll(request, flow_id):
         flows.pop(flow_id)
         request.session[_LOGIN_FLOWS_KEY] = flows
         return JsonResponse({'error': 'Délai dépassé — recommencez la connexion.'}, status=410)
-
-    if flow.get('kind') == 'oauth':
-        # Le montage s'est fait au RETOUR du fournisseur (`api_mount_oauth_callback`).
-        if 'result' not in flow:
-            return JsonResponse({'status': 'pending'})
-        flows.pop(flow_id)
-        request.session[_LOGIN_FLOWS_KEY] = flows
-        return JsonResponse(flow['result']['body'], status=flow['result']['status'])
 
     status, payload = remote_mounts.login_flow_poll(flow)
     if status == 'pending':

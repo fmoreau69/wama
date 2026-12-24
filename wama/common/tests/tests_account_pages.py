@@ -107,9 +107,11 @@ class AccountMenuTest(TestCase):
         self.assertEqual([('Mon espace', False), ('Mon atelier', True), ('WAMA', True),
                           ('Admin', True)], [(s['label'], s['submenu']) for s in menu])
         # 2026-12-23 : « Mes discussions », the page of the `discussions` registry (Fabien :
-        # « Famille + page »).
+        # « Famille + page »). 2026-12-24 : « Mes connexions » (Fabien) ; « Mes classeurs », declared
+        # on 2026-12-20, was missing here.
         self.assertEqual(['Mon calendrier', 'Mon journal', 'Mon RAG', 'Mes souvenirs',
-                          'Mes discussions', 'Mes partages', 'Mon profil'],
+                          'Mes discussions', 'Mes classeurs', 'Mes partages', 'Mes connexions',
+                          'Mon profil'],
                          [p['label'] for p in menu[0]['pages']])
         self.assertTrue(all(p['label'].startswith(('Mon ', 'Ma ', 'Mes ')) for p in menu[0]['pages']))
         # 2026-12-06 : « Mes pages » (Mon espace) and « Interfaces » merged into « Agencements ».
@@ -435,13 +437,13 @@ class AccountReadingToolsTest(TestCase):
 
     def test_each_reading_refuses_a_visitor(self):
         for tool in ('get_my_calendar', 'list_my_notifications', 'list_my_shares', 'list_my_rag',
-                     'get_my_profile'):
+                     'get_my_profile', 'list_my_connections'):
             with self.subTest(tool=tool):
                 self.assertIn('error', getattr(tool_api, tool)(AnonymousUser()))
 
     def test_each_reading_is_registered_and_answers_without_arguments(self):
         for tool in ('get_my_calendar', 'list_my_notifications', 'list_my_shares', 'list_my_rag',
-                     'get_my_profile'):
+                     'get_my_profile', 'list_my_connections'):
             with self.subTest(tool=tool):
                 self.assertIn(tool, tool_api.TOOL_REGISTRY)
                 self.assertIsNone(tool_api.app_id_for_tool(tool), 'no app guards it')

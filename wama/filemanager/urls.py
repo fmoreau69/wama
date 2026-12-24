@@ -33,8 +33,6 @@ urlpatterns = [
     path('api/mounts/login-flow/<str:flow_id>/', views.api_mount_login_flow_poll,
          name='api_mount_login_flow_poll'),
     path('api/mounts/oauth/', views.api_mount_oauth, name='api_mount_oauth'),
-    path('api/mounts/oauth/callback/', views.api_mount_oauth_callback,
-         name='api_mount_oauth_callback'),
     path('api/mounts/<int:pk>/delete/', views.api_mount_delete, name='api_mount_delete'),
     path('api/mounts/<int:pk>/place-outputs/', views.api_mount_place_outputs,
          name='api_mount_place_outputs'),

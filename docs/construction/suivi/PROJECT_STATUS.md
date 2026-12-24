@@ -14862,6 +14862,7 @@ générateur — à confronter à ce que Fabien entend par « régénéré plusi
    **L'exclusion tient jusqu'à sa décision.** ⚠ Si oui : deux tables de clés d'utilisateur coexisteraient
    (`UserApiKey` pour les LLM, `UserProviderConfig` chiffrée pour la médiathèque) — les unifier est une
    migration de secrets, décision à part.
+   ✅ *Unifiées le 2026-12-24* (page « Mes connexions », `PROFILES_PERMISSIONS §1.13`, `R324`).
    ⚠ **Voix partagées × droits (vérifié 22/09)** : aligné sur `WAMA_COLLABORATION §3` (lecture par
    `visible_to`, le fichier employé en place, jamais copié, mutations au seul propriétaire). Deux écarts qui
    ne viennent pas du geste : le destinataire n'est PAS prévenu (les notifications n'existent pas encore,

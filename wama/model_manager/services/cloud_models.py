@@ -1075,7 +1075,6 @@ def cloud_access(user, source: str, model_id: str = '') -> str:
                                      f"{external_sources.get(source).label}.", 403)
     api_key = key_for(user, source)
     if not api_key:
-        raise CloudAccessRefused(f"Aucune clé d'API {external_sources.get(source).label} dans "
-                                 "votre profil : ajoutez-la dans le volet « Clés d'API » de la "
-                                 "page Profil.", 400)
+        raise CloudAccessRefused(f"Aucune clé d'API {external_sources.get(source).label} : "
+                                 "posez-la dans « Mes connexions ».", 400)
     return api_key

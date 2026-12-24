@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import UserAsset, SystemAsset, MediaProvider, UserProviderConfig
+from .models import UserAsset, SystemAsset, MediaProvider
 
 
 @admin.register(UserAsset)
@@ -23,13 +23,3 @@ class MediaProviderAdmin(admin.ModelAdmin):
     list_display  = ['name', 'slug', 'supported_types', 'requires_api_key', 'is_active']
     list_filter   = ['requires_api_key', 'is_active']
     search_fields = ['name', 'slug']
-
-
-@admin.register(UserProviderConfig)
-class UserProviderConfigAdmin(admin.ModelAdmin):
-    list_display  = ['user', 'provider', 'is_active', 'updated_at']
-    list_filter   = ['provider', 'is_active']
-    search_fields = ['user__username']
-    readonly_fields = ['updated_at']
-    # La clé est chiffrée en base ; l'afficher en clair dans un formulaire d'admin la ressortirait.
-    exclude = ['api_key']

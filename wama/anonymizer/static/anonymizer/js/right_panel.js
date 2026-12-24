@@ -23,7 +23,7 @@
     // ========================================
 
     // Pastille d'état SAM3 — UNE fonction, partagée avec la modale (`AnonSam3Badge`). Prêt =
-    // paquet présent ET poids sur le disque ; sinon elle dit quoi faire et RENVOIE au profil,
+    // paquet présent ET poids sur le disque ; sinon elle dit quoi faire et RENVOIE à « Mes connexions »,
     // où se pose le jeton HuggingFace de chacun (le téléchargement se fait avec lui).
     function renderSam3Badge(badge, data) {
         if (!badge) return;
@@ -46,7 +46,7 @@
         set('bg-warning text-dark',
             '<i class="fas fa-exclamation-triangle"></i> Poids à installer —' + link,
             "Installer SAM3 depuis le gestionnaire de modèles, avec votre jeton HuggingFace posé " +
-            "au profil." + gated);
+            "dans « Mes connexions »." + gated);
     }
     window.AnonSam3Badge = {
         render: renderSam3Badge,
@@ -146,7 +146,7 @@
     // zones du partial commun _intent_slider.html (Rapide/Équilibré/Qualité tricolores),
     // mises à jour par la liaison DÉLÉGUÉE de wama-params.js — plus rien à faire ici.
 
-    // (Configuration du jeton HuggingFace RETIRÉE le 2026-09-27 : il se pose au profil.)
+    // (Configuration du jeton HuggingFace RETIRÉE le 2026-09-27 : il se pose dans « Mes connexions ».)
 
     // ========================================
     // Reset Global Settings Handler

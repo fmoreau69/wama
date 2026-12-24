@@ -69,7 +69,7 @@ def request_link(channel: str, external_id: str, external_label: str = '') -> Ch
 
 def pairing_url(code: str) -> str:
     """
-    URL que le QR d'appariement encode : la page de profil, code prérempli.
+    URL que le QR d'appariement encode : la page « Mes connexions », code prérempli.
 
     Rien d'autre — surtout PAS un jeton de connexion : la page exige la session
     authentifiée et le clic « Relier », le QR ne fait qu'épargner la retape du code
@@ -94,7 +94,7 @@ def pairing_url(code: str) -> str:
     base = (getattr(settings, 'WAMA_PUBLIC_URL', '') or '').strip().rstrip('/')
     if not base:
         return ''
-    return f"{base}{reverse('accounts:profile')}?link_code={code}"
+    return f"{base}{reverse('accounts:connections')}?link_code={code}"
 
 
 def confirm_link(user, code: str) -> ChannelLink:

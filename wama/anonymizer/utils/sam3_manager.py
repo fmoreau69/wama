@@ -5,7 +5,7 @@ SAM3 Model Manager — état et prompts de SAM3 (Segment Anything Model 3) dans 
 l'écrivait dans le dossier personnel (`HfFolder.save_token`) — ce que le socle a retiré partout
 ailleurs le 07/09 — et `check_hf_auth` faisait dire « Config HF requise » à tout utilisateur,
 alors qu'un SAM3 installé se charge par chemin local, SANS jeton (`sam3_processor`,
-`load_from_HF=False`). Le jeton ne sert qu'au TÉLÉCHARGEMENT : il se pose au profil (règle
+`load_from_HF=False`). Le jeton ne sert qu'au TÉLÉCHARGEMENT : il se pose dans « Mes connexions » (règle
 commune des clés, source `huggingface`) et c'est celui de la personne qui installe.
 """
 
@@ -92,7 +92,7 @@ def get_sam3_status() -> Dict:
 
     PRÊT = le paquet `sam3` est importable ET les poids sont sur le disque : c'est tout ce que
     le chargement demande. Sinon, la pastille dit quoi faire — installer le modèle depuis le
-    gestionnaire de modèles, avec SON jeton HuggingFace posé au profil (`profile_url`) : le
+    gestionnaire de modèles, avec SON jeton HuggingFace posé dans « Mes connexions » (`profile_url`) : le
     dépôt est « sur approbation » chez Meta (`gated`, lu au catalogue), l'accès se demande sur
     `access_url` avec le même compte.
 
@@ -118,7 +118,7 @@ def get_sam3_status() -> Dict:
     }
     try:
         from django.urls import reverse
-        status['profile_url'] = reverse('accounts:profile')
+        status['profile_url'] = reverse('accounts:connections')
     except Exception:
         pass
     try:
@@ -137,7 +137,7 @@ def get_sam3_status() -> Dict:
     status['ready'] = bool(status['models_cached'])
     if not status['ready']:
         status['error'] = ("Poids SAM3 absents — à installer depuis le gestionnaire de modèles, "
-                           "avec votre jeton HuggingFace posé au profil.")
+                           "avec votre jeton HuggingFace posé dans « Mes connexions ».")
     return status
 
 
@@ -201,7 +201,7 @@ def get_sam3_requirements() -> Dict:
             '2. Activer l\'environnement: conda activate sam3',
             '3. Installer PyTorch: pip install torch==2.7.0 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126',
             '4. Installer SAM3: pip install sam3',
-            "5. Poser son jeton HuggingFace au profil (Clés d'API), puis installer le modèle "
+            "5. Poser son jeton HuggingFace dans « Mes connexions », puis installer le modèle "
             "depuis le gestionnaire de modèles",
         ],
         'platform_ref': SAM3_PLATFORM_REF,

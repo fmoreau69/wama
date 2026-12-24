@@ -58,7 +58,7 @@ RELATIF, et il est remonté à l'appelant pour ça.
 crédit partagé, pas par un « 1 $ le message » qui n'est vrai qu'à froid.
 
 ⭐ JETON PERSONNEL (2026-09-15, même règle que les clés d'API — Fabien) : un utilisateur connecté
-utilise SON abonnement, par le jeton `claude setup-token` enregistré au profil (source
+utilise SON abonnement, par le jeton `claude setup-token` enregistré sur « Mes connexions » (source
 `claude_code`, chiffré). Sans jeton, `demander()` REFUSE avant de lancer le CLI : sinon le CLI
 retomberait sur les identifiants de la machine, c'est-à-dire l'abonnement d'une autre personne.
 Le jeton du `.env` et les identifiants de la machine ne servent qu'aux appels SANS utilisateur.
@@ -253,9 +253,8 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
         from wama.accounts.api_keys import key_for, key_shape_error
         oauth_token = key_for(user, SUBSCRIPTION_SOURCE)
         if not oauth_token:
-            return {'error': "Aucun jeton d'abonnement Claude dans votre profil : générez-le avec "
-                             "`claude setup-token`, puis collez-le dans le volet « Clés d'API » "
-                             "de la page Profil."}
+            return {'error': "Aucun jeton d'abonnement Claude enregistré : générez-le avec "
+                             "`claude setup-token`, puis collez-le dans « Mes connexions »."}
         # Un jeton déposé AVANT le contrôle de forme (2026-10-26) peut être tronqué : le dire
         # ici plutôt que de laisser l'API répondre « 401 Invalid bearer token ».
         if key_shape_error(SUBSCRIPTION_SOURCE, oauth_token):
@@ -264,8 +263,8 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
             prefix = external_sources.get(SUBSCRIPTION_SOURCE).api_key_prefix
             return {'error': "Le jeton d'abonnement Claude de votre profil est incomplet (il ne "
                              f"commence pas par « {prefix} ») : régénérez-le avec "
-                             "`claude setup-token`, puis recollez-le EN ENTIER dans le volet "
-                             "« Clés d'API » de la page Profil."}
+                             "`claude setup-token`, puis recollez-le EN ENTIER dans "
+                             "« Mes connexions »."}
     cli = chemin_cli()
     commande = [cli, '-p', prompt, '--output-format', 'json']
     if model and model != 'default':
@@ -413,8 +412,7 @@ def _failure_message(code: int, stdout: str, stderr: str) -> str:
         reason = (stderr or '').strip()[:500] or 'aucun détail'
     if any(mark in reason for mark in AUTH_REFUSED_MARKS):
         reason += (" — le jeton d'abonnement transmis est refusé : régénérez-le avec "
-                   "`claude setup-token`, puis recollez-le dans le volet « Clés d'API » de la "
-                   "page Profil.")
+                   "`claude setup-token`, puis recollez-le dans « Mes connexions ».")
     return f"Claude Code a échoué (code {code}) : {reason}"
 
 

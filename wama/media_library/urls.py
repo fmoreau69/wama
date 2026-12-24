@@ -34,8 +34,6 @@ urlpatterns = [
 
     # Providers — Phase 3
     path('api/providers/',                views.api_providers_list,   name='api_providers_list'),
-    path('api/providers/keys/',           views.api_provider_keys,    name='api_provider_keys'),
-    path('api/providers/<slug:slug>/key/', views.api_provider_key_save, name='api_provider_key_save'),
     path('api/search/',                   views.api_provider_search,  name='api_provider_search'),
     path('api/search/download/',          views.api_provider_download, name='api_provider_download'),
 ]

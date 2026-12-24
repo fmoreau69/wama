@@ -152,14 +152,14 @@ def _handle(msg: IncomingMessage) -> Reply:
         lien = request_link(msg.channel, msg.external_id, msg.external_label)
         texte = (
             f"🔑 Code d'appariement : **{lien.code}**\n"
-            "Connectez-vous à WAMA, puis saisissez ce code dans votre profil.\n"
+            "Connectez-vous à WAMA, puis saisissez ce code dans « Mes connexions ».\n"
             "_Il expire dans 15 minutes. Ne le communiquez à personne : c'est la session "
             "WAMA qui saisit le code qui obtiendra l'accès à ce compte de discussion._"
         )
         pieces = _pairing_qr(lien.code)
         if pieces:
             texte += (
-                "\n_Ou scannez le QR joint : il ouvre votre page de profil avec le code "
+                "\n_Ou scannez le QR joint : il ouvre « Mes connexions » avec le code "
                 "prérempli — la validation reste le bouton « Relier », connecté à WAMA._"
             )
         return Reply(private=True, text=texte, attachments=pieces)
@@ -299,7 +299,7 @@ def _pairing_qr(code: str) -> list:
     """
     QR joint au code d'appariement — même geste, retape en moins.
 
-    Le QR encode l'URL de la page de profil avec le code prérempli (`pairing_url`) : le
+    Le QR encode l'URL de « Mes connexions » avec le code prérempli (`pairing_url`) : le
     smartphone qui le scanne arrive sur la page, l'utilisateur SE CONNECTE, et c'est
     toujours le clic « Relier » de la session authentifiée qui scelle — le QR ne change
     RIEN au modèle « le canal propose, WAMA dispose ».

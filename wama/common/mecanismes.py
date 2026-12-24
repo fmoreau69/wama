@@ -4406,14 +4406,14 @@ MECHANISMS = (
               "plateforme = une entrée. ⚠ Ne déclare JAMAIS le client : chaque source a sa "
               "forme (JSON authentifié, parquet, HTML scrapé), le parseur reste chez le "
               "consommateur. La CLÉ peut être celle de l'instance (`api_key_env`) ou celle de "
-              "CHACUN, posée au profil (`user_key`) : depuis le 2026-09-22 (décision de Fabien) "
+              "CHACUN, posée sur « Mes connexions » (`user_key`) : depuis le 2026-09-22 (décision de Fabien) "
               "les connecteurs de la médiathèque y sont déclarés (famille `media`) — adresse, "
               "proxy et sonde d'ici, clé de chaque utilisateur. Depuis le 2026-10-07 (décision "
               "de Fabien), la clé d'INSTANCE se pose par un admin sur la page « Sources "
               "externes » (`accounts.InstanceApiKey`, chiffrée) et prime sur le `.env`, qui "
               "reste le repli ; une source `shareable` (clés d'application : ILaaS) peut la "
               "PARTAGER avec les comptes sans clé — la clé personnelle prime toujours. Le champ "
-              "de saisie est UNE brique (`WamaKeyField`) pour le profil et la page. Une clé "
+              "de saisie est UNE brique (`WamaKeyField`) pour les deux pages. Une clé "
               "FACULTATIVE (`api_key_optional`, 2026-10-12 : le jeton de `github_api`) "
               "relève un quota sans rendre la source « non configurée » quand elle manque. La "
               "FORME des clés se déclare aussi (`api_key_prefix`, 2026-10-26, mesurée sur des "
@@ -4434,6 +4434,29 @@ MECHANISMS = (
                        'wama/media_library/providers/base.py',
                        'wama/accounts/api_keys.py',
                        'wama/common/static/common/js/wama-key-field.js')),
+    Mechanism('connections', 'Mes connexions',
+              "Tout ce à quoi un compte relie WAMA, une card par service (2026-12-24, demande de "
+              "Fabien) : clés d'API de toute famille (la médiathèque comprise, un seul domicile : "
+              "`accounts.UserApiKey`), dossiers distants, canaux de discussion. Une FAMILLE se "
+              "DÉCLARE par l'app qui la porte (`register_family`, dans son `ready()`) : la page, son "
+              "inspecteur et l'outil `list_my_connections` la montrent sans une ligne de plus. Une "
+              "ligne ne porte jamais un secret, et lire la liste ne touche aucun service (un montage "
+              "mort bloquerait la page). « Sources externes » reste la vue de l'INSTANCE",
+              'wama/accounts/connections.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
+              annexes=('wama/filemanager/connections.py', 'wama/gateway/connections.py',
+                       'wama/common/services/ui_smoke_connections.py'),
+              depends_on=('external_sources',)),
+    Mechanism('oauth_client', "Connexion d'un utilisateur par OAuth 2",
+              "UNE mécanique pour tout service où l'utilisateur accorde un accès dans SON navigateur "
+              "(sortie du gestionnaire de fichiers le 2026-12-24) : demande (code d'autorisation + "
+              "PKCE), attente en session, RETOUR à une adresse unique pour tous les usages "
+              "(`/common/oauth/callback/`), échange, renouvellement, révocation d'un accès dont l'app "
+              "n'a rien fait. L'app déclare ce qu'elle demande (`OAuthAccess`) et ce qu'elle fait du "
+              "jeton (`register_purpose`). Le client OAuth est celui de l'instance (page Sources "
+              "externes, `identifiant:secret`). Premier usage : Google Drive et OneDrive",
+              'wama/common/utils/oauth_client.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama/common/oauth_views.py',),
+              depends_on=('external_sources', 'source_client')),
     Mechanism('search_engines', 'Moteurs de recherche web',
               "Un adaptateur par moteur (Exa, Staan, SearXNG, DuckDuckGo) derrière UN contrat : "
               "l'inventaire vient des sources `kind='recherche'` du registre, jamais d'une liste "

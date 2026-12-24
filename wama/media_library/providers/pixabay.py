@@ -24,7 +24,7 @@ class PixabayProvider(BaseProvider):
     def search(self, query: str, asset_type: str, page: int = 1, per_page: int = 20) -> dict:
         if not self.api_key:
             return {'results': [], 'total': 0, 'has_more': False,
-                    'error': 'Clé API Pixabay manquante — ajoutez-la dans votre profil'}
+                    'error': 'Clé API Pixabay manquante — ajoutez-la dans « Mes connexions »'}
 
         if asset_type == 'image':
             endpoint = self.base_url() + self._IMAGE_PATH

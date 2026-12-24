@@ -22,6 +22,24 @@ Ce qui reste au connecteur : le chemin, les paramètres, la forme de la réponse
 from __future__ import annotations
 
 
+#: Délai d'une requête isolée vers une source (s).
+REQUEST_TIMEOUT_S = 20
+
+
+def declared_request(method: str, url: str, source: str, **kwargs):
+    """UNE requête vers une adresse que le compte ou l'instance a posée, au nom de la source `source` :
+    son proxy, et la garde de sortie commune — chaque saut jugé AVANT d'être envoyé, les identifiants
+    jamais emportés chez un autre hôte (`guarded_request`). Le réseau privé est admis : le nuage ou
+    l'annuaire d'un établissement y vivent. Lève `UrlRefusee` sur une cible interdite.
+
+    Sortie des dossiers connectés le 2026-12-24, quand la connexion OAuth est devenue commune."""
+    from wama.common.external_sources import proxies_for
+    from wama.common.utils.url_guard import guarded_request
+    kwargs.setdefault('timeout', REQUEST_TIMEOUT_S)
+    kwargs.setdefault('headers', {}).setdefault('User-Agent', 'WAMA')
+    return guarded_request(method, url, allow_private=True, proxies=proxies_for(source), **kwargs)
+
+
 class SourceUnavailable(RuntimeError):
     """La source a répondu, mais pas avec ce qu'on lui demandait (clé refusée, quota atteint,
     réponse illisible) — distinct d'une réponse VIDE, qui est un résultat légitime."""
@@ -101,7 +119,7 @@ class SourceClient:
         if resp.status_code in (401, 403):
             raise self.unavailable(
                 f"{self.label} a refusé la clé d'API (HTTP {resp.status_code}) — "
-                f"vérifier celle posée au profil")
+                f"vérifier celle posée dans « Mes connexions »")
         from wama.common.services import source_quota
         if resp.status_code == 429:
             # Brique commune des services externes (`ROADMAP §8d` étape 3) : le refus se note et

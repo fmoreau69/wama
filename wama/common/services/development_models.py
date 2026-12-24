@@ -301,9 +301,9 @@ def development_refusal(user=None, source: str = '', requested: str = '') -> str
         return (f"Aucun modèle de niveau développement chez « {source} » pour ce compte ({rule}) "
                 ": choisir un autre fournisseur, ou laisser le tirage choisir.")
     return (f"Aucun modèle de niveau développement disponible ({rule}) : installez un modèle "
-            "local qui l'atteint, ou ouvrez Albert "
-            "dans votre profil (le niveau « cloud si WAMA est saturé » suffit pour le "
-            "développement).")
+            "local qui l'atteint, ou posez votre clé "
+            "Albert dans « Mes connexions » (au profil, le niveau « cloud si WAMA est saturé » "
+            "suffit pour le développement).")
 
 
 # ── Plancher de l'assistant OUTILLÉ (2026-09-29) ─────────────────────────────────────────────

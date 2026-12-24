@@ -119,9 +119,9 @@ smoke.{% endcomment %}
           {% if l.shared %}<span class="wama-cat-badge xs-cle-ok">partagée</span>{% endif %}
         {% endif %}
         </span>
-        {% comment %}Clé de CHACUN (22/09) : jamais « configurée » ici — elle se pose au profil.{% endcomment %}
+        {% comment %}Clé de CHACUN (22/09) : jamais « configurée » ici — elle se pose sur « Mes connexions ».{% endcomment %}
         {% if l.mcp.added %}<span class="wama-cat-badge xs-type">ajouté sur cette page</span>{% endif %}
-        {% if l.user_key %}<a class="wama-cat-badge xs-type" href="{{ profile_url }}" title="Chaque utilisateur pose sa propre clé, au profil">clé par utilisateur → profil</a>{% endif %}
+        {% if l.user_key %}<a class="wama-cat-badge xs-type" href="{{ connections_url }}" title="Chaque utilisateur pose sa propre clé, sur « Mes connexions »">clé par utilisateur → Mes connexions</a>{% endif %}
       </h4>
       <div class="wama-cat-desc">{{ l.usage }}</div>
       <div class="xs-url">{% if l.mcp.by_command %}lancé par commande (<code>{{ l.mcp.command_env }}</code>){% elif l.mcp.command_env and not l.address_origin %}<span class="wama-cat-badge xs-cle-ko">à configurer</span> <code>{{ l.mcp.command_env }}</code> dans le <code>.env</code>{% else %}{{ l.url }}{% endif %}{% if l.mcp.command_env %}{% elif l.address_origin == 'stored' %} <span class="wama-cat-badge xs-cle-ok">adresse posée ici</span>{% elif l.address_required and not l.address_origin %} <span class="wama-cat-badge xs-cle-ko">adresse à poser</span>{% endif %}</div>
@@ -129,7 +129,7 @@ smoke.{% endcomment %}
         {% if l.setting %}réglage <code>{{ l.setting }}</code>{% endif %}
         {% if l.env %}{% if l.setting %} · {% endif %}env <code>{{ l.env }}</code>{% endif %}
         {% if l.api_key_env %}{% if l.setting or l.env %} · {% endif %}clé <code>{{ l.api_key_env }}</code>{% endif %}
-        {% if l.user_key %}{% if l.setting or l.env or l.api_key_env %} · {% endif %}{{ l.api_key_label|default:"Clé d'API" }} au <a href="{{ profile_url }}">profil</a>{% if l.api_key_help_url %} (<a href="{{ l.api_key_help_url }}" target="_blank" rel="noopener">l'obtenir</a>){% endif %}{% endif %}
+        {% if l.user_key %}{% if l.setting or l.env or l.api_key_env %} · {% endif %}{{ l.api_key_label|default:"Clé d'API" }} : <a href="{{ connections_url }}">Mes connexions</a>{% if l.api_key_help_url %} (<a href="{{ l.api_key_help_url }}" target="_blank" rel="noopener">l'obtenir</a>){% endif %}{% endif %}
       </div>
       {% if l.attribution %}<div class="xs-attrib">Attribution : {{ l.attribution }}</div>{% endif %}
       {% if l.terms_url %}<div class="xs-attrib">Conditions d'usage : <a href="{{ l.terms_url }}" target="_blank" rel="noopener">{{ l.terms_url }}</a></div>{% endif %}
@@ -200,7 +200,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 : s.api_key_optional ? '<span class="badge bg-secondary">clé facultative</span>'
                 : '<span class="badge bg-danger">clé absente</span>');
             if (s.shared) b.push('<span class="badge bg-success">partagée avec tous les comptes</span>');
-            if (s.user_key) b.push('<span class="badge bg-info">clé par utilisateur (profil)</span>');
+            if (s.user_key) b.push('<span class="badge bg-info">clé par utilisateur</span>');
             return b;
         } },
         { description: 'usage' },
@@ -221,7 +221,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 return s.api_key_env ? (KEY_ORIGINS[s.key_origin]
                     || (s.api_key_optional ? 'facultative — non posée' : 'absente')) : ''; } },
             { k: "Clé de chaque utilisateur", get: function (s) {
-                return s.user_key ? ((s.api_key_label || "Clé d'API") + ' — au profil') : ''; } },
+                return s.user_key ? ((s.api_key_label || "Clé d'API") + ' — sur « Mes connexions »') : ''; } },
         ] },
         { section: 'Sonde (dernier rapport)', rows: [
             { k: 'État', get: function (s) {
@@ -265,9 +265,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<input class="form-check-input" type="checkbox" id="share-' + s.key + '" data-share-key="' + s.key + '"' +
                 (s.shared ? ' checked' : '') + (ik ? '' : ' disabled') + '>' +
                 '<label class="form-check-label small" for="share-' + s.key + '">Partager avec tous les comptes' +
-                '<span class="text-body-secondary"> — elle sert à qui n\'a pas posé sa clé au profil</span></label></div>';
+                '<span class="text-body-secondary"> — elle sert à qui n\'a pas posé la sienne</span></label></div>';
         } else if (s.user_key) {
-            share = '<div class="small text-body-secondary mt-2">Non partageable : chacun pose sa clé au profil ' +
+            share = '<div class="small text-body-secondary mt-2">Non partageable : chacun pose sa clé sur « Mes connexions » ' +
                     '(celle-ci ne sert qu\'aux tâches sans utilisateur).</div>';
         }
         return '<div class="mt-3"><div class="text-info small fw-bold mb-1">Clé de l\'instance</div>' +

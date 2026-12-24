@@ -306,7 +306,7 @@ def _run_tool_api_lectures(ctx):
                  'list_my_items', 'list_registries', 'get_my_access', 'list_my_memories',
                  # Les autres pages du compte (2026-10-14).
                  'get_my_calendar', 'list_my_notifications', 'list_my_shares', 'list_my_rag',
-                 'get_my_profile',
+                 'get_my_profile', 'list_my_connections',
                  'list_datasets']
     echecs, refus, ok = [], [], 0
     for tool in lectures:

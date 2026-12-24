@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**285 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**288 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -64,16 +64,14 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
 
 - **Domicile** : `wama/filemanager/remote_mounts.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : remote_mounts — dossiers DISTANTS montés par rclone sous le « dossier connecté » du filemanager : nuage de fichiers (WebDAV, Nextcloud), partage réseau (SMB), Google Drive, OneDrive.
-- **API publique** (33) :
+- **API publique** (28) :
   - `class Field` — Un champ de la fenêtre « Connecter un dossier ».
-  - `class OAuth` — Connexion OAuth 2 (code d'autorisation + PKCE) : l'utilisateur accorde l'accès dans un
   - `class StorageType`
   - `storage_type(key: str) -> StorageType | None`
   - `rclone_binary() -> str | None` — Le binaire rclone : réglage `WAMA_RCLONE_BIN`, puis le PATH, puis `~/.local/bin` (où il
   - `rclone_providers() -> dict` — {stockage: {option: métadonnée}} décrits par le rclone INSTALLÉ, ou {} sans rclone.
   - `backend_available(backend: str) -> bool` — Le rclone installé connaît-il ce stockage ?
   - `storage_form(key: str, values: dict | None=None) -> dict` — Ce que la fenêtre « Connecter un dossier » affiche pour un type : ses champs (libellé
-  - `oauth_client(key: str) -> tuple[str, str]` — `(identifiant, secret)` du client OAuth que l'instance a déclaré pour un type, ou
   - `oauth_types_offered() -> list[dict]` — Les stockages à connexion OAuth que l'instance PROPOSE : client OAuth posé, stockage
   - `is_remote_url(text: str) -> bool` — Le chemin saisi désigne-t-il un dossier DISTANT (adresse web) plutôt qu'un chemin ?
   - `webdav_config(url: str, username: str='') -> dict` — La configuration d'un montage WebDAV, tirée de l'adresse SAISIE.
@@ -93,11 +91,8 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
   - `login_flow_poll(flow: dict)` — `('pending' | 'granted' | 'error', données)` — l'utilisateur a-t-il accordé l'accès ?
   - `nextcloud_user_id(server: str, login: str, password: str) -> str` — L'identifiant qui figure dans l'adresse WebDAV. Il peut différer du nom de connexion
   - `revoke_app_password(config: dict, password: str) -> bool` — Révoque le mot de passe d'application que WAMA a obtenu par le navigateur : un dossier
-  - `oauth_start(key: str, redirect_uri: str)` — `(flux | None, erreur)` — la page où l'utilisateur accorde l'accès (`flux['login']`) ;
-  - `oauth_exchange(flow: dict, code: str)` — `(jeton rclone | None, erreur)` — échange le code reçu au retour contre un jeton.
+  - `oauth_access(key: str) -> OAuthAccess | None` — L'accès que demande un type de stockage — None s'il ne se connecte pas par OAuth.
   - `oauth_account(key: str, token: str) -> dict` — Ce que la configuration doit savoir du compte connecté : son nom (le point de montage et
-  - `refresh_oauth_token(config: dict, secret: str) -> str | None` — Un jeton renouvelé (au format rclone), ou None. Appelé avant un remontage : le jeton
-  - `revoke_oauth_token(config: dict, secret: str) -> bool` — Révoque le jeton chez le fournisseur qui le permet (Google). Microsoft n'a pas de
 
 ### ETA auto-apprenante
 
@@ -291,7 +286,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `api_mounts(request)` — GET: list user's mounted folders. POST: add a new mount.
   - `api_mount_login_flow(request)` — Démarre la connexion à un nuage PAR LE NAVIGATEUR (Nextcloud Login Flow v2) et rend la
   - `api_mount_oauth(request)` — Démarre la connexion à un stockage OAuth (Google Drive, OneDrive) : rend la page du
-  - `api_mount_oauth_callback(request)` — Le RETOUR du fournisseur, dans l'onglet ouvert pour l'accord : le code reçu est échangé
+  - `storage_granted(request, key, token, name)` — L'accès à un stockage est accordé : `(corps, statut)` du dossier monté puis enregistré
   - `api_mount_login_flow_poll(request, flow_id)` — Interroge une connexion par le navigateur : `pending` tant que l'accès n'est pas accordé ;
   - `remount_shares() -> dict` — Remonte les dossiers connectés au démarrage : partages réseau INVITÉS (CIFS) et dossiers
   - `api_mount_delete(request, pk)` — Remove a mounted folder.
@@ -564,7 +559,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (39) :
+- **API publique** (40) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -602,6 +597,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `recorded_protocol(entry, object_type: str)` — Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
   - `replay_options(protocol: str, reference: str, details: list) -> tuple` — `(échantillon, seuil, refus)` pour rejouer `protocol` sur `reference` COMME les mesures déjà
   - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None, deadline=None) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
+  - `translation_pairs_in_common(benchmark: str) -> list` — Les paires de langues que TOUTES les notes rangées sur `benchmark` couvrent — celles qu'un
   - `available_tasks() -> list` — Taches pour lesquelles un protocole existe — les autres restent a ecrire.
   - `run_bench(task: str, sample: str, *, models: Optional[list]=None, **options) -> list` — Passe chaque modele de `tache` sur `echantillon` et rend des mesures comparables.
 
@@ -1071,7 +1067,7 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
 
 - **Domicile** : `wama/model_manager/services/prospector.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Prospection de modèles — version DÉTERMINISTE (sans LLM, sans scraping).
-- **API publique** (55) :
+- **API publique** (56) :
   - `hf_task_to_wama(pipeline_tag: str, tags=())` — (tâche NÔTRE, model_type) d'un dépôt HF, d'après son tag de pipeline ET les tags de sa
   - `card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str='') -> dict` — Ce que la CARTE HuggingFace dit d'un modèle, traduit en faits WAMA — MÉCANIQUEMENT, jamais
   - `declared_languages(language) -> list` — Les langues qu'un ÉDITEUR déclare (`language` de la carte du Hub, `general.languages` des
@@ -1093,6 +1089,7 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
   - `fold_repacks(rows) -> tuple` — Le regroupement à la LECTURE d'un ensemble montré : (les lignes sans les reconditionnements
   - `proposed_repacks_of(cand) -> list` — Les propositions qui reconditionnent la proposition `cand` (`repack_proposals`).
   - `install_options(cand, with_family: bool=True) -> dict` — Options d'installation EXPLICITES d'un candidat HF : poids pleins + variantes quantisées,
+  - `no_option_reason(cand) -> str` — Pourquoi un dépôt GGUF n'offre RIEN à installer. Dit avec les options (2026-12-24) : la page
   - `hub_raw_file(repo_id: str, filename: str, timeout=(5, 20))` — La réponse HTTP d'UN fichier d'un dépôt du Hub, lu par son adresse `raw` (`hf_hub_url`) —
   - `recommended_option(options) -> int | None` — L'option que WAMA RECOMMANDE, par son indice : parmi celles qui tournent ici et dont le
   - `needs_variant_choice(cand) -> bool` — Le candidat n'a-t-il AUCUN choix par défaut ? — vrai quand ses options ne portent pas de
@@ -1630,7 +1627,7 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
 
 - **Domicile** : `wama/common/services/mcp_client.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Client MCP du moteur de l'assistant — la surface « wama-dev » vue DEPUIS l'assistant (ROADMAP §8d Phase 3, étape 5, moitié « outils de dev » ; demande de Fabien du 2026-09-22 : « améliorer WAMA depuis l'assistant, sans forcément passer par Claude, uniquement pour les rôles admin et dev »).
-- **API publique** (9) :
+- **API publique** (10) :
   - `is_dev_tool(name: str) -> bool`
   - `surface_url(surface: str) -> str` — Adresse de l'endpoint MCP d'une surface (`mcp_server.SURFACE_WAMA` / `SURFACE_DEV`) — le
   - `dev_surface_url() -> str` — Adresse de l'endpoint MCP de la surface dev.
@@ -1639,6 +1636,7 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
   - `dev_surface_unreachable(user) -> bool` — Le compte est développeur et la surface n'a pas répondu à sa dernière lecture
   - `tools_block(tools: list, unreachable: bool=False) -> str` — Bloc de prompt des outils de dev — MÊME forme que `tool_api.build_tools_list`
   - `call_dev_tool(user, name: str, arguments) -> dict` — Relaie UN appel d'outil de dev à la surface, et rend son résultat comme `execute_tool`
+  - `result_dict(result) -> dict` — Un résultat d'appel MCP comme `execute_tool` le rend. Une image ou un son n'entre pas au
   - `surface_tool_names(user, surface: str) -> list` — Les noms des outils qu'une surface du serveur ANNONCE à `user`, lus par le protocole MCP
 
 ### L'assistant, client MCP de programmes EXTERNES (Blender…)
@@ -1767,7 +1765,7 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
-- **API publique** (31) :
+- **API publique** (32) :
   - `abilities_for(task: str, remote_type: str='') -> dict` — Drapeaux `ModelAbility` qu'une TÂCHE distante garantit — ceux que `select_model(requires=…)`
   - `declared_family(model_key: str) -> dict` — Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}.
   - `served_identity(model_key: str, item: dict)` — L'identité d'un modèle distant : le dépôt que sa liste NOMME (`provenance.cloud_identity`),
@@ -1792,6 +1790,7 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
   - `data_reuse_accepted(user) -> bool` — `user` accepte-t-il qu'un hébergeur garde ou réutilise ses requêtes ? Le dernier cran de
   - `cloud_refusal(user, source: str='') -> str` — Motif de refus d'un appel distant pour `user`, sinon ''. Sans utilisateur : ''.
   - `allowed_cloud_keys(user, automatic: bool=True, available_only: bool=True, when_saturated: bool=False) -> set` — `model_key` des modèles distants que `user` autorise — à passer à `select_model(cloud_keys=…)`.
+  - `system_cloud_keys(automatic: bool=True, available_only: bool=True) -> set` — Les distants que WAMA ouvre quand il tire POUR LUI-MÊME — aucun compte (`user=None`) : un
   - `saturation_wait_s(user) -> float` — L'attente que `user` accepte avant que ses données sortent (`cloud_saturation_wait_min`),
   - `saturation_cloud_keys(user, available_only: bool=True) -> set` — Les distants que le niveau « cloud si WAMA est saturé » de `user` admet au tirage automatique
   - `local_is_saturated(model_key, wait_s: float=SATURATION_WAIT_S, own=None) -> bool` — WAMA est-il SATURÉ pour le modèle LOCAL `model_key` ? La définition de Fabien (2026-10-14,
@@ -2272,9 +2271,9 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
-  - `card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str='llm_model') -> str` — La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
+  - `card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str='llm_model', relieve: bool=True) -> str` — La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
   - `card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str='llm_model', owner: str='Cette application', auto=None, requested=None) -> tuple` — `(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
-  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None, exclude=()) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
+  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None, exclude=(), relieve: bool=True) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
   - `llm_catalog_key(model: str, provider) -> str` — La clé de catalogue d'un modèle de langage appelé — ce que la ligne d'exécution du process
   - `llm_of_key(key: str) -> tuple` — `(nom, fournisseur)` d'une clé de catalogue de modèle de langage — `('', None)` pour une clé
   - `chat_for_user(messages: list, *, model=None, provider=None, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=No…` — L'appel des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
@@ -2314,7 +2313,7 @@ Relie une identité Matrix/Discord à un compte WAMA par code prouvé hors canal
 - **API publique** (7) :
   - `class PairingError(Exception)` — Refus d'appariement — le message est destiné à l'utilisateur final.
   - `request_link(channel: str, external_id: str, external_label: str='') -> ChannelLink` — Enregistre (ou renouvelle) une demande de liaison et rend la ligne portant le code.
-  - `pairing_url(code: str) -> str` — URL que le QR d'appariement encode : la page de profil, code prérempli.
+  - `pairing_url(code: str) -> str` — URL que le QR d'appariement encode : la page « Mes connexions », code prérempli.
   - `confirm_link(user, code: str) -> ChannelLink` — Scelle la liaison au profit de `user` — appelé DEPUIS WAMA, session authentifiée.
   - `account_for(channel: str, external_id: str)` — Compte WAMA d'une identité de canal, ou None.
   - `linked_identity(user, channel: str)` — L'identité CONFIRMÉE de ce compte sur ce canal (`external_id`), ou None. L'inverse de
@@ -2510,7 +2509,7 @@ Chaque étape d'outil porte son verdict (`ok`) et sa durée (`seconds`), écrits
   - `step_held(entry: dict) -> bool` — L'étape attend-elle l'accord de l'utilisateur (`pending_actions.hold`) ? Ni faite, ni refusée.
   - `step(tool: str, args, result, *, started: float | None=None, **extra) -> dict` — Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds]}` et ce
   - `step_ok(entry: dict) -> bool` — L'étape a-t-elle abouti ? Son champ `ok` ; pour une étape écrite avant lui, la même règle.
-  - `family(tool: str) -> str` — La famille d'un outil : `development` (surface de développement, `dev_*`), `delegation`
+  - `family(tool: str) -> str` — La famille d'un outil : `development` (surface de développement, `dev_*`), `external` (un
   - `callable_tools() -> set` — Les outils que l'assistant peut appeler : le registre, la surface de développement, et le
   - `usage(days: int | None=None) -> dict` — Ce que les fils persistés disent des outils, sur les `days` derniers jours (tout, sinon).
 
@@ -2562,7 +2561,7 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
 
 - **Domicile** : `wama/common/services/assistant_engine.py`
 - **Module** : Moteur de l'assistant IA — boucle agentique multi-surface (chantier « passerelle de canaux », étape 0).
-- **API publique** (18) :
+- **API publique** (20) :
   - `web_voice_prompt(user, surface: str) -> str` — La consigne de voix et d'avatar de la surface web, avec l'état de CET utilisateur —
   - `surface_attaches_files(surface: str) -> bool` — La réponse de cette surface est-elle publiée par un ADAPTATEUR qui joint les fichiers ?
   - `turn_model_key(provider, llm_model) -> str` — Clé de CATALOGUE du modèle d'un tour (`albert:…`, `ollama:…`) — '' sans modèle nommé.
@@ -2570,6 +2569,8 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
   - `assistant_settings(user) -> dict` — Réglages DURABLES de l'assistant pour `user` (brique commune `user_settings`, app
   - `check_chat_model(user, model_key: str) -> tuple` — Un modèle de conversation est-il CHOISISSABLE par `user` ? `(None, 0)` si oui, sinon
   - `set_chat_model(user, model_key: str) -> dict` — Change le modèle de conversation de `user` — le réglage durable `assistant.model`.
+  - `kept_turn_model(key: str) -> str` — Le modèle que l'assistant a tiré sous `key` (cache PARTAGÉ : web, API, canaux, workers),
+  - `keep_turn_model(key: str, model_key: str) -> None` — Retient `model_key` comme le modèle tiré sous `key`, pour `KEPT_TURN_MODEL_SECONDS`.
   - `resolve_turn_model(user, provider=None, model=None, domain=None, quality_intent=None, report=None) -> tuple` — (fournisseur, modèle) d'un tour — le fournisseur SE DÉRIVE du modèle, comme partout
   - `thinking_wanted(quality_intent) -> bool` — La réflexion du modèle est-elle demandée pour ce réglage de curseur ?
   - `delegation_wanted(settings: dict) -> bool` — Les sous-agents sont-ils proposés au modèle ? Le geste commun « auto + curseur + manuel » :
@@ -2977,7 +2978,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (223) :
+- **API publique** (226) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2985,6 +2986,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
   - `tool_param_schema(tool_name: str) -> list` — Le schéma (liste de dicts) des arguments que lit l'outil : celui qu'il déclare
+  - `creator_domains(tool_name: str, app_id: str) -> list` — Les domaines que SERT l'outil d'ajout d'une app, dans l'ordre déclaré : TOUS ceux de l'app
   - `opens_to_sub_agents(marker) -> bool` — La marque d'un outil (`tool_effect`) l'ouvre-t-elle à un sous-agent ? Une LECTURE, sauf
   - `sub_agent_tools() -> frozenset` — Les outils qu'un sous-agent peut appeler — DÉRIVÉS des marques, jamais recopiés : les
   - `marker_annotations(marker) -> dict` — Les annotations MCP qu'une marque d'effet (`tool_effect`) publie — MCP tient un outil non
@@ -3109,7 +3111,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
-  - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
+  - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True, order: str='') -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
+  - `set_batch_order(user, app: str, batch_id: int, mode: str) -> dict` — Switch the order of a RUNNING batch — the button of the batch card's order line. Takes effect
   - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
@@ -3150,7 +3153,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
-  - `save_my_dataset(user, manifest: str) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
+  - `save_my_dataset(user, manifest: str, confirm: bool=False) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `manage_registry_entry(user, registry: str, entry: str, action: str, scope: str='', pk: int=0) -> dict` — Share, remove or make system one entry of a registry that accounts write to (`list_registries`
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
@@ -3176,6 +3179,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `read_rag_document(user, document_id: int) -> dict` — Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
   - `read_document_text(user, file_path: str) -> dict` — Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document
   - `get_my_profile(user) -> dict` — Read the user's profile ("Profil"): identity, preferences (language, interface mode,
+  - `list_my_connections(user, query: str='', state: str='') -> dict` — List the services the user has linked to WAMA, and those they could link ("Mes connexions"): API
   - `remember_fact(user, content: str, kind: str='semantic', subject: str='') -> dict` — Save something the user wants WAMA to remember — a fact, a correction, a preference, the
   - `job_progress(user, family: str, pk) -> dict | None` — Où en est UN élément de `user` lancé depuis l'assistant — la barre de progression de
   - `creator_derivable(label: str) -> bool` — `label` (app du bac à sable installée) a-t-il un outil de création dérivé ? — la règle de
@@ -3525,14 +3529,16 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
 
 - **Domicile** : `wama/common/utils/item_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les vues d'ÉLÉMENT et de FILE : ▶ d'une card, ▶ de la file, 🗑 de la file (`make_item_views`, `WAMA_APP_GENERATION_ROUTE.md §11 #39`) ; puis les autres gestes d'une card, ⏹ ⬇ 🗑 ⧉ ⚙ (2026-11-01, `§11 #42` ④), lus à la déclaration que l'app donne déjà à sa fabrique de lot (`batch_views.element_declaration`) — l'enhancer les écrivait deux fois, une par domaine.
-- **API publique** (10) :
+- **API publique** (12) :
   - `stale_only(queryset)` — Les éléments PÉRIMÉS de `queryset` — réussis dont une ligne de process est périmée : la
   - `narrowed(queryset, scope_filter)` — `queryset` borné par le filtre d'un périmètre — colonnes (dict) ou fonction.
+  - `shown_ids(request)` — Les cards que la page montre (`SHOWN` : liste JSON, ou clés séparées par des virgules dans un
+  - `only_shown(queryset, shown)` — `queryset` borné aux cards montrées — inchangé quand la page ne dit rien (`None`).
   - `queue_scopes(action: str) -> list` — Les entrées du menu ▾ d'une action de file (`start` | `clear`) : `{key, label, counter}` —
   - `class ItemStart` — Ce qu'une app déclare de son ▶ — lu par les vues ET par l'outil de l'assistant.
   - `declaration_for(work_model)` — La déclaration du ▶ de `work_model`, ou None. Inscrite au chargement des vues de son app :
   - `start_one_item(declaration, pk, *, user, reset=None, passes=None, batch_mode=None)` — Le ▶ d'UN élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP, message))`.
-  - `start_queue(declaration, user, *, settings=None, apply_settings=None, on_queue_settings=None, scope: str='')` — « Tout lancer » : chaque élément que la déclaration retient, par le geste du ▶.
+  - `start_queue(declaration, user, *, settings=None, apply_settings=None, on_queue_settings=None, scope: str='', shown=None)` — « Tout lancer » : chaque élément que la déclaration retient, par le geste du ▶.
   - `make_card_view(*, work_model, template: str, decorate=None, get_user=request_user)` — La vue `card_html(request, pk)` d'une app : la card d'UN élément rendue par le serveur
   - `discard_element(item, *, progress_key='', on_delete=None)` — Retirer UN élément de la file : révoquer sa tâche en file, ce que l'app sait de lui
   - `make_item_views(*, work_model, app_id: str, task=None, task_for=None, get_user=request_user, reset_on_start=None, startable=None, unstartable_message: str='',…` — Les vues `start(request, pk)`, `start_all(request)` et `clear_all(request)` d'une app.
@@ -3709,7 +3715,7 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
   - `wants_email(user, kind: str) -> bool` — `user` reçoit-il AUSSITÔT par e-mail une notification de type `kind` ? (`email_mode`)
   - `digest_entries(user, now=None) -> list` — Les notifications qui entrent dans le résumé du jour de `user` (les plus anciennes d'abord).
   - `digest_text(user, entries) -> str` — Le corps du résumé : les notifications rangées par famille, chacune avec son lien.
-  - `send_daily_digests(now=None, *, force=False) -> dict` — Envoie le résumé du jour à chaque personne qui en a un — à l'heure réglée, une fois par jour
+  - `send_daily_digests(now=None, *, force=False) -> dict` — Envoie le résumé du jour à chaque personne qui en a un — une fois par jour, au premier passage
   - `notification_sound(notification, user) -> str` — Le son d'une notification pour cet utilisateur : `'done'`, `'failed'`, ou `''` (muette —
   - `notify_in_app(users, kind, title, body='', url='', *, app='', item=None, object_type='', object_id='', emailed: bool=False)` — Crée une notification DANS WAMA pour chaque utilisateur (`common.Notification`, badge de
   - `notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool=True, **element) -> int` — UNE notification NON LUE par destinataire et par type : la suivante la MET À JOUR (titre,
@@ -3797,11 +3803,11 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 ### Plan d'exécution d'un lot et ordonnanceur (commun / varie, cycles de lot)
 
-Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. Le MODE voyage avec le geste du ▶ du lot (`gesture`, `note_gesture`, `retain_gesture` : séquentiel, optimisé, AUTO) ; AUTO se tranche une fois pour le geste (`decide_auto`) contre deux SEUILS du registre des limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie (`wait_lost`). Le LOT RÉPÉTÉ : le passage est une unité du lot — à chaque issue (`repetition_issue`), une répétition dont plus aucune card n'est en vol lance le passage suivant de toutes ses cards d'un geste (`_next_pass`), chaque passage gardé en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` auquel la révision se rattache (`pass_detail`, `_counted_passes` : il lit aussi les révisions) ; une répétition restée sans issue reprend au chargement de la file (`resume_repetitions`). Le PLAN D'ESSAIS (marche 7, 2026-12-21) : une card qui tient un réglage en plusieurs valeurs joue l'amont commun, dérive ses VARIATIONS, leur prête cet amont et les lance (`await_variations`), puis cède jusqu'à l'issue de la dernière (`_wake_source`) ; le process qui les FUSIONNE (`ProcessSpec.fuses_variations`) ferme ce qui varie — lui et son aval sont joués par la source (`variation_steps`), sur ses membres actifs et réussis, la variation trop isolée écartée à 2 écarts-types (`fusion_members`, `wama_data/functions/fusion/versions`). ✅ marches 2, 3a, 3b (2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot répété) ; 🔄 marche 7 (plan d'essais, paliers 1-4, 2026-12-21) ; ⏳ le geste à l'écran (marche 6)
+Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. Le MODE voyage avec le geste du ▶ du lot (`gesture`, `note_gesture`, `retain_gesture` : séquentiel, optimisé, AUTO) ; AUTO se tranche une fois pour le geste (`decide_auto`) contre deux SEUILS du registre des limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie (`wait_lost`). Le LOT RÉPÉTÉ : le passage est une unité du lot — à chaque issue (`repetition_issue`), une répétition dont plus aucune card n'est en vol lance le passage suivant de toutes ses cards d'un geste (`_next_pass`), chaque passage gardé en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` auquel la révision se rattache (`pass_detail`, `_counted_passes` : il lit aussi les révisions) ; une répétition restée sans issue reprend au chargement de la file (`resume_repetitions`). Le PLAN D'ESSAIS (marche 7, 2026-12-21) : une card qui tient un réglage en plusieurs valeurs joue l'amont commun, dérive ses VARIATIONS, leur prête cet amont et les lance (`await_variations`), puis cède jusqu'à l'issue de la dernière (`_wake_source`) ; le process qui les FUSIONNE (`ProcessSpec.fuses_variations`) ferme ce qui varie — lui et son aval sont joués par la source (`variation_steps`), sur ses membres actifs et réussis, la variation trop isolée écartée à 2 écarts-types (`fusion_members`, `wama_data/functions/fusion/versions`). ✅ marches 2, 3a, 3b (2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot répété) ; 🔄 marche 7 (plan d'essais, paliers 1-4, 2026-12-21). CE QUE LE LOT DIT (marche 6, 2026-12-24) : `lot_progress` recalcule à chaque lecture, sans tirer de modèle ni rien écrire, son ordre et ce qu'AUTO a pesé, le cycle en cours, les cards qui attendent, le passage d'une répétition et les cards qui l'ont quittée ; une adresse commune du lot le sert et le bascule (`common:api_batch_order`, outil `set_batch_order`), la card mère l'écrit sous elle et offre le choix du mode accolé à son ▶ (`mode_choices`, `queue-actions.js`) ; AUTO est le défaut du ▶ d'un lot. ⏳ l'aperçu d'une card à chaque fin d'étape, l'ordre du lot dans le volet
 
 - **Domicile** : `wama/common/services/batch_plan.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Le PLAN D'EXÉCUTION d'un lot et son ORDONNANCEUR — `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (décisions de Fabien du 2026-12-10 au 2026-12-13).
-- **API publique** (45) :
+- **API publique** (48) :
   - `class LotStep` — Une ÉTAPE DU LOT : UN process, sur les cards où il a lieu, rangées par modèle.
   - `varying(values: list) -> set` — Les réglages dont la valeur DIFFÈRE entre les cards — `values` : un `{réglage: valeur}` par
   - `varies_because(pipeline, changed, model_varies: bool) -> dict` — `{étape: (ce qui la fait varier, …)}` — LA règle de ce qui varie (`WAMA_QUALITE §10.12.1`) :
@@ -3820,12 +3826,12 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `step_model(pipeline, spec, card, facts: dict, *, app_id: str='', card_model=None)` — La clé de catalogue du modèle que l'étape `spec` charge pour `card`, CONNUE avant qu'elle
   - `card_steps(pipeline, card, facts: dict, *, app_id: str='', card_model=None) -> list` — Les étapes que `card` doit encore jouer dans son lancement en cours, dans l'ordre — celles
   - `lot_cards(item) -> list` — Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches.
-  - `lot_state(item, app_id: str, card_model=None) -> tuple` — `(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
+  - `lot_state(item, app_id: str, card_model=None, *, draw: bool=True) -> tuple` — `(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
   - `waiting_message(rounds, position: int) -> str` — Ce que dit une card qui attend son cycle de lot : « En attente dans le lot : cycle de lot 2
   - `must_yield(item, app_id: str, next_step: str, card_model=None) -> str` — La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
   - `yield_card(task, ctx, item, *, error_field: str, message: str, queue: str='') -> bool` — La card CÈDE à la frontière de deux étapes : en attente (`AWAITING_RESOURCES`), le message
   - `card_issue(item, app_id: str, outcome: str, card_model=None) -> str` — L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
-  - `mode_asked(value) -> str` — Le mode que demande `value` (un champ du geste qui lance) ; '' → SÉQUENTIEL, l'ordre
+  - `mode_asked(value) -> str` — Le mode que demande `value` (un champ du geste qui lance) ; '' → AUTO, le défaut du ▶ d'un
   - `gesture(mode: str, user) -> dict` — Le GESTE d'un clic qui lance des cards : son mode, un id partagé par toutes, le compte qui
   - `gesture_sent(chosen) -> None` — Le geste a lancé TOUTES ses cards (appelé par la vue après sa boucle) : AUTO peut trancher.
   - `note_gesture(model, pk, chosen) -> None` — Le geste qui lance la card, noté pour sa tâche (`process_control.begin_processing`, sous son
@@ -3847,6 +3853,9 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `waiting_pass(item, app_id: str) -> dict` — Le passage qu'une card RÉUSSIE a fini dans une répétition qui n'est pas finie — ce qui la montre
   - `repetition_issue(item, app_id: str, outcome: str) -> str` — Le LOT RÉPÉTÉ à l'issue d'une card (`card_issue` : réussite ou fin) — le passage est une unité DU
   - `resume_repetitions(work_model, user=None) -> int` — REPREND les répétitions restées sans issue — ce que la page de la file fait à son chargement, à côté
+  - `mode_choices() -> list` — Les modes qu'offre le ▶ d'un lot, dans l'ordre du menu : `[{value, label, hint, default}]` —
+  - `card_mode(app_id: str, card, facts: dict=None) -> str` — Le mode que joue le lancement OUVERT de `card` : celui que sa mémoire de lancement a retenu,
+  - `lot_progress(item, app_id: str) -> dict` — CE QUE LE LOT DIT de son avancement — pour la card mère, le volet et l'assistant (`ROUTE
 
 ### Réglages de référence d'un lot (promotion fille ↔ mère)
 
@@ -4036,11 +4045,11 @@ data-* du ⚙ DÉRIVÉS du schéma (contrat cardSettings de l'inspecteur, qui li
 
 ### Domaines → modes
 
-Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un domaine NOMME son schéma de réglages (`params_schema`), sa surface est la clé de son modèle d'élément et le domaine d'un élément se dérive (`element_domain`), et se cherche en base par la même déclaration (`domain_filter`, 2026-11-01) ; un mode est un RÉGLAGE (`mode_param`) qui borne le menu de modèles (`options_mode`) ; une page à plusieurs domaines montre les volets de UN domaine (`_domain_tabs.html`, `WamaModes.domainTabs` : volets de file, réglages du volet, 2026-11-01) — celui que le SOCLE choisit depuis le 2026-11-12 : l'adresse (`?domain=`), sinon le compte (`navigation.page_domain`), le titre de la page en sélecteur (`_page_domain.html`), plus d'onglets ; chaque domaine déclare ce qu'il fait (`description`) et l'À propos, la Console et le compte de la file sont ceux du domaine de la page ; un fichier arrivé hors de sa card rejoint le domaine dont la CARD prend sa NATURE (`arrival_domain` sur `app_registry.card_work_natures`, 2026-12-15 — la lecture de la card, `card_input_ports`, que la card rend elle-même ; `file_nature`, `surface_file_nature` — la lecture propre d'un domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine pour la page de l'app (2026-11-01) ; un format de lot qu'aucune card ne prend en fichier est un LOT de saisies, qui va au premier domaine prenant une saisie (`sent_file_domain`, 2026-12-15 — la réponse de l'import, l'importeur de l'imager et les gestes nocturnes lisent cette règle) ; un fichier déjà reçu (URL, ligne de lot) se lit sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent par domaine par `batch_common.batches_by_domain` (2026-11-15 : le premier élément du lot dit son domaine, la règle de la card — anonymizer, imager) ; l'outil d'ajout de l'assistant est UN par app et sert tous les domaines où arrive un fichier (`arrival_domains`, 2026-11-25 : l'enhancer avait un second créateur pour l'audio), la réunion de leurs schémas annoncée (`param_schema.schema_union`), celui du domaine qui reçoit appliqué ; une jumelle reçoit les surfaces de domaine de sa source (`sandbox.surface_pairs`). Un domaine se NOMME `app.domaine` (2026-12-14, ROUTE §10.6 4.5 D1) ; ce que l'ancienne forme `<préfixe>_<app>` avait écrit se réaligne par `services/domain_realignment.realign` (migration locale `common/0069`)
+Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un domaine NOMME son schéma de réglages (`params_schema`), sa surface est la clé de son modèle d'élément et le domaine d'un élément se dérive (`element_domain`), et se cherche en base par la même déclaration (`domain_filter`, 2026-11-01) ; un mode est un RÉGLAGE (`mode_param`) qui borne le menu de modèles (`options_mode`) ; une page à plusieurs domaines montre les volets de UN domaine (`_domain_tabs.html`, `WamaModes.domainTabs` : volets de file, réglages du volet, 2026-11-01) — celui que le SOCLE choisit depuis le 2026-11-12 : l'adresse (`?domain=`), sinon le compte (`navigation.page_domain`), le titre de la page en sélecteur (`_page_domain.html`), plus d'onglets ; chaque domaine déclare ce qu'il fait (`description`) et l'À propos, la Console et le compte de la file sont ceux du domaine de la page ; un fichier arrivé hors de sa card rejoint le domaine dont la CARD prend sa NATURE (`arrival_domain` sur `app_registry.card_work_natures`, 2026-12-15 — la lecture de la card, `card_input_ports`, que la card rend elle-même ; `file_nature`, `surface_file_nature` — la lecture propre d'un domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine pour la page de l'app (2026-11-01) ; un format de lot qu'aucune card ne prend en fichier est un LOT de saisies, qui va au premier domaine prenant une saisie (`sent_file_domain`, 2026-12-15 — la réponse de l'import, l'importeur de l'imager et les gestes nocturnes lisent cette règle) ; un fichier déjà reçu (URL, ligne de lot) se lit sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent par domaine par `batch_common.batches_by_domain` (2026-11-15 : le premier élément du lot dit son domaine, la règle de la card — anonymizer, imager) ; l'outil d'ajout de l'assistant est UN par app et sert tous ses domaines (`tool_api.creator_domains` : ceux où arrive un fichier — `arrival_domains`, 2026-11-25, l'enhancer avait un second créateur pour l'audio — et ceux que l'appel nomme, 2026-12-24, la vidéo de l'imager), la réunion de leurs schémas annoncée (`param_schema.schema_union`), celui du domaine qui reçoit appliqué ; une jumelle reçoit les surfaces de domaine de sa source (`sandbox.surface_pairs`). Un domaine se NOMME `app.domaine` (2026-12-14, ROUTE §10.6 4.5 D1) ; ce que l'ancienne forme `<préfixe>_<app>` avait écrit se réaligne par `services/domain_realignment.realign` (migration locale `common/0069`)
 
 - **Domicile** : `wama/common/utils/app_modes.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : Schéma déclaratif DOMAINES → MODES des apps — clé de voûte UX (voir MODES_QUEUE_UX.md).
-- **API publique** (38) :
+- **API publique** (39) :
   - `get_app_modes(app: str) -> dict` — Schéma {domains:[…]} d'une app, ou {} si non déclaré.
   - `get_domains(app: str) -> list`
   - `has_domain_tabs(app: str) -> bool` — True si l'app a PLUSIEURS domaines : sa page se choisit par domaine — le titre du socle en
@@ -4050,6 +4059,7 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
   - `route_prefix(app: str, domain_id: str) -> str` — Préfixe des routes de ce domaine (`audio` → `audio_batch_delete`), '' par défaut.
   - `surface_name(app: str, prefix: str='') -> str` — La clé de la famille de routes `prefix` de l'app : `<app>.<domaine>` du domaine qui DÉCLARE
   - `domain_surface(app: str, domain_id: str) -> str` — La clé de ce domaine au registre de détail : `<app>.<domaine>` pour un domaine qui a son
+  - `domain_names(app: str) -> list` — Les NOMS sous lesquels une app se présente là où le domaine se choisit AVANT l'élément : un
   - `surface_app(surface: str) -> str` — L'app qui PORTE cette clé — la lecture inverse de `domain_surface` : `enhancer.audio` →
   - `surface_domain(surface: str) -> str | None` — Le domaine que NOMME cette clé (`enhancer.audio` → `audio`), None pour une app.
   - `surface_routes(surface: str) -> tuple` — `(app, préfixe)` sous lesquels une clé sert ses routes : `enhancer.audio` →
@@ -4311,11 +4321,12 @@ Les rapports servis à `/reports/<slug>/` (évaluations de modèles, analyses) s
 
 - **Domicile** : `wama/common/reports.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §Rapports d'évaluation GÉNÉRÉS](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Les RAPPORTS publiés par WAMA — une déclaration, lue par tous ceux qui les montrent.
-- **API publique** (5) :
+- **API publique** (6) :
   - `published_pages() -> list` — Les pages PUBLIÉES de l'accueil, dans l'ordre de son menu : présentations, rapports,
   - `report_date(slug: str) -> str` — La date du rapport telle que son générateur l'a écrite (« généré le 16 octobre 2026 »),
   - `report_evaluations(slug: str) -> dict` — Ce que le rapport évalue, lu dans la page : `{clé de modèle: [échelle interne, …]}` — vide
   - `reports_for(app_key: str) -> list` — Les rapports qui parlent de l'app (sa clé de déclaration) : `[{slug, label, date, url}]`.
+  - `rebuild_reports_reading(metric: str) -> list` — Régénère les rapports qui lisent cette échelle (`REPORTS[…]['reads']`, par leur `builder`),
   - `reports_evaluating(model_keys) -> dict` — Les rapports qui évaluent chacun de ces modèles : `{clé: [{slug, label, date, url,
 
 ### Repli des volets latéraux par leur frontière
@@ -4381,7 +4392,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `empty_choice_label(p) -> str` — Ce que VIDE veut dire pour un réglage d'`EMPTY_IS_NONE_TYPES` — les mots de l'écran de réglage
   - `coerce_params(schema, data, caps=None)` — Borne UNIQUE des paramètres numériques = le SCHÉMA (`params.py`). Source de vérité serveur.
   - `schema_for_app(app_id: str) -> List[dict]` — Schéma de params d'une app, résolu depuis le REGISTRE (`wama/<app>/params.py`).
-  - `groups_for_app(app_id: str) -> List[dict]` — Groupes d'affichage (`ParamGroup`) du schéma PRINCIPAL d'une app — le pendant de
+  - `groups_for_app(app_id: str, schema_name: str='') -> List[dict]` — Groupes d'affichage (`ParamGroup`) du schéma PRINCIPAL d'une app — le pendant de
   - `declared_param_schemas(app_id: str)` — TOUS les schémas de params déclarés par le module de l'app — pas seulement l'attribut
   - `schema_model_kwargs(app_id: str, params: dict) -> dict` — Sous-ensemble de `params` qui est À LA FOIS déclaré au schéma de l'app ET un champ
   - `schema_extra_params(app_id: str, params: dict) -> dict` — Symétrique de `schema_model_kwargs` : les params DÉCLARÉS au schéma qui ne sont PAS des
@@ -4810,11 +4821,11 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 ### Classeurs (ranger des éléments sans les déplacer)
 
-Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). ⏳ partage (celui de tout WAMA, il partagera le contenu), « Tout lancer »
+Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). ⏳ partage (celui de tout WAMA, il partagera le contenu), « Tout lancer »
 
 - **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Étape 1 : les classeurs PERSONNELS.
-- **API publique** (20) :
+- **API publique** (21) :
   - `class BinderRefused(Exception)` — Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
   - `binders_of(user)` — Les classeurs du compte ; aucun pour un visiteur.
   - `binder_of(user, pk) -> Binder`
@@ -4826,6 +4837,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
   - `move(user, pk, parent=None) -> Binder` — Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
   - `delete(user, pk) -> dict` — Supprimer LE classeur : ce qu'il contenait reste où il vit, et ses sous-classeurs remontent d'un
   - `class FilingFamily` — Une famille CLASSABLE : comment lire, parmi des clés, ce que le compte voit.
+  - `filing_registry(key)` — Le registre partageable `key`, ou None (une file).
   - `filing_family(key) -> FilingFamily | None` — La famille classable `key` — une surface de file, ou un registre partageable ; None sinon.
   - `resolve(user, coords) -> dict` — `{(famille, nature, clé): objet}` — ce que le compte VOIT parmi ces coordonnées. Une famille
   - `file(user, pk, coords) -> dict` — CLASSER ces éléments : `{added, already}`. Un élément que le compte ne voit pas est refusé, et
@@ -4835,6 +4847,27 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
   - `set_filter(user, pk=None, *, surface: str='') -> dict` — Ne montrer que ce que contient le classeur `pk`, sous-classeurs compris — sur la file `surface`,
   - `current_filter(user, surface: str='') -> dict` — Le filtre en vigueur : `{binder, name, level: 'page' | 'everywhere', includes: [classeurs]}`,
   - `queue_state(user, surface: str='') -> dict` — Ce que la page d'une file montre des classeurs, en UNE lecture : l'arbre, le filtre en vigueur, et
+
+### Connexion d'un utilisateur par OAuth 2
+
+UNE mécanique pour tout service où l'utilisateur accorde un accès dans SON navigateur (sortie du gestionnaire de fichiers le 2026-12-24) : demande (code d'autorisation + PKCE), attente en session, RETOUR à une adresse unique pour tous les usages (`/common/oauth/callback/`), échange, renouvellement, révocation d'un accès dont l'app n'a rien fait. L'app déclare ce qu'elle demande (`OAuthAccess`) et ce qu'elle fait du jeton (`register_purpose`). Le client OAuth est celui de l'instance (page Sources externes, `identifiant:secret`). Premier usage : Google Drive et OneDrive
+
+- **Domicile** : `wama/common/utils/oauth_client.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : La connexion d'un utilisateur à un service qui parle OAuth 2 — UNE mécanique pour tous.
+- **API publique** (13) :
+  - `class OAuthAccess` — Ce qu'une app demande à un fournisseur : chez qui, et pour quoi faire.
+  - `client_of(access: OAuthAccess) -> tuple[str, str]` — `(identifiant, secret)` du client OAuth de l'instance, ou `('', '')`.
+  - `is_offered(access: OAuthAccess) -> bool` — L'instance a-t-elle posé son client ? Sinon rien à proposer à l'utilisateur.
+  - `exchange(access: OAuthAccess, code: str, verifier: str, redirect_uri: str)` — `(jeton | None, erreur)` — échange le code reçu au retour contre un jeton.
+  - `refresh(access: OAuthAccess, token: str) -> str | None` — Un jeton renouvelé, ou None. À garder à la place de l'ancien : certains fournisseurs en
+  - `revoke(access: OAuthAccess, token: str) -> bool` — Révoque le jeton chez le fournisseur qui le permet (Google). Microsoft n'a pas de révocation
+  - `read_json(access: OAuthAccess, token: str, url: str) -> dict` — Une lecture au nom de l'utilisateur ({} si le fournisseur ne répond pas, ou refuse).
+  - `class Purpose`
+  - `register_purpose(key: str, *, access_of: Callable, granted: Callable) -> None` — Déclare un usage — au `ready()` de l'app qui s'en sert. Idempotent.
+  - `redirect_uri(request) -> str` — L'adresse de RETOUR à déclarer chez le fournisseur : celle de l'instance quand elle est posée
+  - `start(request, purpose: str, target: str, name: str='')` — `({flow_id, login_url} | None, erreur)` — la page du fournisseur à ouvrir, et l'identifiant à
+  - `complete(request)` — Le RETOUR du fournisseur : `(corps, statut)`, ou None si `state` n'est pas une demande de cette
+  - `outcome(request, flow_id: str)` — `(corps, statut)` de la demande `flow_id`, ou None si ce n'en est pas une de cette session.
 
 ### Copie de lecture des vidéos et des audios
 
@@ -4867,11 +4900,11 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
 
 ### Coupe d'une entrée (le média tel que la card l'emploie)
 
-Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son moteur, qui les taille dans SA commande (`cut_graph` : une entrée ffmpeg par plage, `trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ✅ 2026-12-01 : un moteur qui lit image par image prend les images gardées (`kept_frames`, à leur rang dans la source : la détection de l'anonymizer, YOLO compris) et le rendu commun n'écrit qu'elles (`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un moteur qui lit un tableau de son décode les plages bout à bout (`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` passent un temps d'un axe à l'autre, `source_ranges` / `kept_spans` un intervalle (les tours des locuteurs, la couverture de la parole). Même jour : la transcription (chaque plage comme un morceau, ses sondes sur l'axe gardé — `audio_decode.kept_window_decoder`), la description (ses deux extractions ffmpeg) et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier, `audio_decode.write_kept` ; la fréquence et les canaux d'origine, ou le refus, une seule fois pour tous les moteurs : `native_audio`). ✅ 2026-12-14, la coupe ORDONNÉE : une piste réordonnée donne l'ordre du montage (`catalog/marks.cut_order`, `ordered_kept` y range ce qui est gardé) — l'axe enchaîne les morceaux dans cet ordre (`setCut(hidden, montage)`) et le transport dit le temps du montage (`editedTime`, bascule « fichier entier ») ; `cut_graph` concatène dans l'ordre reçu, le rendu image par image remet ses morceaux dans l'ordre (`video_render._in_montage_order`). ✅ même jour, la MÉMOIRE VIVE de `cut_graph` : une entrée par plage au lieu d'un flux taillé N fois (1080p, deux plages : 0,5 Go au lieu de 4,2 sur 60 s et de 13 sur 180 s — la mémoire suit le nombre de plages, ~20 Mo chacune, plus la durée ; même sortie, mesurée — ROUTE ⑳) ; la règle d'ouverture d'une plage vit une fois (`range_input`), la fenêtre d'`audio_decode.decode_window` l'emprunte. ⏳ la ligne de temps en temps du montage ; le double encodage du rendu réordonné ; une borne du nombre de plages ; la visionneuse
+Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son moteur, qui les taille dans SA commande (`cut_graph` : une entrée ffmpeg par plage, `trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ✅ 2026-12-01 : un moteur qui lit image par image prend les images gardées (`kept_frames`, à leur rang dans la source : la détection de l'anonymizer, YOLO compris) et le rendu commun n'écrit qu'elles (`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un moteur qui lit un tableau de son décode les plages bout à bout (`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` passent un temps d'un axe à l'autre, `source_ranges` / `kept_spans` un intervalle (les tours des locuteurs, la couverture de la parole). Même jour : la transcription (chaque plage comme un morceau, ses sondes sur l'axe gardé — `audio_decode.kept_window_decoder`), la description (ses deux extractions ffmpeg) et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier, `audio_decode.write_kept` ; la fréquence et les canaux d'origine, ou le refus, une seule fois pour tous les moteurs : `native_audio`). ✅ 2026-12-14, la coupe ORDONNÉE : une piste réordonnée donne l'ordre du montage (`catalog/marks.cut_order`, `ordered_kept` y range ce qui est gardé) — l'axe enchaîne les morceaux dans cet ordre (`setCut(hidden, montage)`) et le transport dit le temps du montage (`editedTime`, bascule « fichier entier ») ; `cut_graph` concatène dans l'ordre reçu, le rendu image par image remet ses morceaux dans l'ordre (`video_render._in_montage_order`). ✅ même jour, la MÉMOIRE VIVE de `cut_graph` : une entrée par plage au lieu d'un flux taillé N fois (1080p, deux plages : 0,5 Go au lieu de 4,2 sur 60 s et de 13 sur 180 s — la mémoire suit le nombre de plages, ~20 Mo chacune, plus la durée ; même sortie, mesurée — ROUTE ⑳) ; la règle d'ouverture d'une plage vit une fois (`range_input`), la fenêtre d'`audio_decode.decode_window` l'emprunte. ✅ 2026-12-24 : sous `kept_frames`, la LECTURE commune `read_frames(capture, pick)` (seules les images choisies sont converties), que prend aussi une passe qui choisit ses images autrement — la passe SAM3 du cam_analyzer : fenêtres d'intersection, puis zones de reprise par ligne. ⏳ la ligne de temps en temps du montage ; le double encodage du rendu réordonné ; une borne du nombre de plages ; la visionneuse
 
 - **Domicile** : `wama/common/utils/media_cut.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : LA COUPE D'UNE ENTRÉE — ce qu'un traitement garde d'un média que la card a coupé.
-- **API publique** (10) :
+- **API publique** (11) :
   - `class CutRefused(ValueError)` — Une coupe qui ne peut pas se recevoir — sa raison se DIT sur la card (le squelette en fait
   - `range_input(source: str, low: float, high: Optional[float]=None, threads: Optional[int]=None) -> tuple` — L'ENTRÉE ffmpeg qui lit `[low, high]` de `source` (secondes ; `high` None : jusqu'à la fin)
   - `cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audio: bool, video_filters: Sequence[str]=(), audio_filters: Sequence[str]=()) -> List[…` — Les arguments ffmpeg — ENTRÉES comprises — qui gardent les plages `kept` (`[[début, fin],
@@ -4881,6 +4914,7 @@ Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de 
   - `source_ranges(kept: Iterable[Iterable[float]], start: float, end: Optional[float]=None) -> List[List[float]]` — Les plages de la SOURCE que couvre `[start, end]` de l'axe de ce qui est gardé (`end`
   - `kept_spans(spans: Iterable[Iterable[float]], kept: Iterable[Iterable[float]]) -> List[List[float]]` — Des intervalles de la SOURCE (`[(début, fin)]`, les segments d'un résultat daté) placés sur
   - `kept_frames(capture, kept=None, step: int=1)` — Les images qu'un moteur ANALYSE d'une vidéo ouverte (`cv2.VideoCapture`) : `(rang, image)`,
+  - `read_frames(capture, pick)` — La LECTURE commune d'une vidéo ouverte (`cv2.VideoCapture`) dont un moteur n'analyse que
   - `card_kept(card, port: str, rank: int=0) -> dict` — Ce que la card GARDE de l'entrée du port `port` : `{'kept', 'duration', 'kept_duration'}` —
 
 ### Des lignes datées en sous-titres : SRT, WebVTT
@@ -5050,7 +5084,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (60) :
+- **API publique** (62) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -5073,6 +5107,8 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
   - `app_ports_carried_elsewhere(app_id) -> dict` — Ports que la card d'ENTRÉE de l'app ne montre pas, parce qu'un AUTRE geste les porte —
   - `card_input_ports(app_id, domain=None) -> list` — Les ports que la card d'ENTRÉE de l'app montre — l'inventaire du Studio (`studio_node_ports`)
+  - `output_for_domain(app_id, domain, output) -> dict` — La sortie d'un nœud, restreinte à un DOMAINE de l'app : les natures que son NOM dit
+  - `node_ports(name)` — Les ports du NŒUD que nomme `name` (`app_modes.domain_names`) : une app — ses ports
   - `card_work_natures(app_id, domain) -> set` — Les natures que la card de ce DOMAINE prend en fichier de TRAVAIL — ses ports de travail qui
   - `is_content_token(token) -> bool` — Le jeton est-il un CONTENU texte — un texte que l'app TRAITE (`kind: 'text'`, rôle
   - `is_text_port(port) -> bool` — Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
@@ -5207,7 +5243,8 @@ Le client d'une source du registre `external_sources` : adresse et proxy lus au 
 
 - **Domicile** : `wama/common/utils/source_client.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Le client HTTP d'une source DÉCLARÉE au registre des sources externes.
-- **API publique** (2) :
+- **API publique** (3) :
+  - `declared_request(method: str, url: str, source: str, **kwargs)` — UNE requête vers une adresse que le compte ou l'instance a posée, au nom de la source `source` :
   - `class SourceUnavailable(RuntimeError)` — La source a répondu, mais pas avec ce qu'on lui demandait (clé refusée, quota atteint,
   - `class SourceClient` — Une source déclarée, interrogée en JSON (ou en texte) : son protocole, et rien d'autre.
 
@@ -5281,6 +5318,20 @@ Les événements et les segments d'une card lus sous UN vocabulaire dans les tro
   - `span_of(mark: dict, key: str='', rank: Optional[int]=None) -> dict` — La PLAGE que pose une marque : ses bornes (`end` None = ouverte ; un événement pose une
   - `bounded(marks: Iterable[dict], start: float, end: Optional[float]=None, tolerance: float=TOLERANCE) -> List[dict]` — Les marques d'une piste qui sont DANS la plage `[start, end[` ou la traversent, dans l'ordre
   - `read_span(card, start: Optional[float]=None, end: Optional[float]=None, *, key: str='', rank: Optional[int]=None, tracks: Optional[Iterable[Track]]=None, edits…` — Toutes les pistes d'une card BORNÉES à une plage : `(plage, {clé: [{'rank', 'mark',
+
+### Mes connexions
+
+Tout ce à quoi un compte relie WAMA, une card par service (2026-12-24, demande de Fabien) : clés d'API de toute famille (la médiathèque comprise, un seul domicile : `accounts.UserApiKey`), dossiers distants, canaux de discussion. Une FAMILLE se DÉCLARE par l'app qui la porte (`register_family`, dans son `ready()`) : la page, son inspecteur et l'outil `list_my_connections` la montrent sans une ligne de plus. Une ligne ne porte jamais un secret, et lire la liste ne touche aucun service (un montage mort bloquerait la page). « Sources externes » reste la vue de l'INSTANCE
+
+- **Domicile** : `wama/accounts/connections.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
+- **Module** : « Mes connexions » — tout ce à quoi un compte relie WAMA, en UNE liste (2026-12-24, demande de Fabien : « une file de cards comme pour le reste où chaque utilisateur configure chaque source, connexion… plutôt que dans le volet droit »).
+- **API publique** (6) :
+  - `class Family`
+  - `register_family(key: str, *, label: str, order: int, rows: Callable, app: str='') -> None` — Déclare une famille de connexions. Idempotent.
+  - `families() -> list[Family]`
+  - `row(name, *, kind: str, label: str, state: str, icon: str, description: str='', facts: tuple=(), since=None, gesture: dict | None=None) -> dict` — Une connexion. `name` : son identifiant dans sa famille. `facts` : `[(libellé, valeur)]`, les
+  - `connections(user) -> tuple[list, list]` — `(lignes, familles illisibles)`. Une famille en panne n'emporte pas les autres — et se DIT :
+  - `key_rows(user) -> list` — La famille des CLÉS D'API personnelles : une ligne par source déclarée à clé de chacun.
 
 ### Moteurs de recherche web
 
@@ -5647,7 +5698,7 @@ Durée/codec/dimensions/pages d'un média pour les propriétés de card (via ffm
 
 ### Sources externes
 
-Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la surcharge, variable portant la clé d'API, attribution exigée par la licence, et surtout la PORTÉE (service local ou Internet) — d'où le traitement du proxy est DÉRIVÉ au lieu d'être choisi à la main par chaque appelant. Ajouter une plateforme = une entrée. ⚠ Ne déclare JAMAIS le client : chaque source a sa forme (JSON authentifié, parquet, HTML scrapé), le parseur reste chez le consommateur. La CLÉ peut être celle de l'instance (`api_key_env`) ou celle de CHACUN, posée au profil (`user_key`) : depuis le 2026-09-22 (décision de Fabien) les connecteurs de la médiathèque y sont déclarés (famille `media`) — adresse, proxy et sonde d'ici, clé de chaque utilisateur. Depuis le 2026-10-07 (décision de Fabien), la clé d'INSTANCE se pose par un admin sur la page « Sources externes » (`accounts.InstanceApiKey`, chiffrée) et prime sur le `.env`, qui reste le repli ; une source `shareable` (clés d'application : ILaaS) peut la PARTAGER avec les comptes sans clé — la clé personnelle prime toujours. Le champ de saisie est UNE brique (`WamaKeyField`) pour le profil et la page. Une clé FACULTATIVE (`api_key_optional`, 2026-10-12 : le jeton de `github_api`) relève un quota sans rendre la source « non configurée » quand elle manque. La FORME des clés se déclare aussi (`api_key_prefix`, 2026-10-26, mesurée sur des clés réelles) : une clé tronquée est refusée au dépôt (`api_keys.key_shape_error`, dans `store_key`, le geste des deux écrans). Un service distant déclare la page de ses CONDITIONS D'USAGE (`terms_url`, 2026-11-15) : le service gère la licence des poids, WAMA tient ses conditions (audit des licences, page des sources). Une PLATEFORME de modèles déclare la fiche d'un modèle (`model_page`, 2026-10-22) : `model_platforms()` est le vocabulaire de `AIModel.platform_ref`, `model_page_url()` en rend la page (lien de card, validation du manifeste `model`), `hf_repo()` en tire le dépôt du Hub — la seule lecture du dépôt d'un modèle depuis le 2026-10-27 (`hf_id` ne se lit plus) ; un fournisseur distant se DIT par `remote_origin_label` — hébergement · fournisseur · coût — partout où il est nommé
+Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la surcharge, variable portant la clé d'API, attribution exigée par la licence, et surtout la PORTÉE (service local ou Internet) — d'où le traitement du proxy est DÉRIVÉ au lieu d'être choisi à la main par chaque appelant. Ajouter une plateforme = une entrée. ⚠ Ne déclare JAMAIS le client : chaque source a sa forme (JSON authentifié, parquet, HTML scrapé), le parseur reste chez le consommateur. La CLÉ peut être celle de l'instance (`api_key_env`) ou celle de CHACUN, posée sur « Mes connexions » (`user_key`) : depuis le 2026-09-22 (décision de Fabien) les connecteurs de la médiathèque y sont déclarés (famille `media`) — adresse, proxy et sonde d'ici, clé de chaque utilisateur. Depuis le 2026-10-07 (décision de Fabien), la clé d'INSTANCE se pose par un admin sur la page « Sources externes » (`accounts.InstanceApiKey`, chiffrée) et prime sur le `.env`, qui reste le repli ; une source `shareable` (clés d'application : ILaaS) peut la PARTAGER avec les comptes sans clé — la clé personnelle prime toujours. Le champ de saisie est UNE brique (`WamaKeyField`) pour les deux pages. Une clé FACULTATIVE (`api_key_optional`, 2026-10-12 : le jeton de `github_api`) relève un quota sans rendre la source « non configurée » quand elle manque. La FORME des clés se déclare aussi (`api_key_prefix`, 2026-10-26, mesurée sur des clés réelles) : une clé tronquée est refusée au dépôt (`api_keys.key_shape_error`, dans `store_key`, le geste des deux écrans). Un service distant déclare la page de ses CONDITIONS D'USAGE (`terms_url`, 2026-11-15) : le service gère la licence des poids, WAMA tient ses conditions (audit des licences, page des sources). Une PLATEFORME de modèles déclare la fiche d'un modèle (`model_page`, 2026-10-22) : `model_platforms()` est le vocabulaire de `AIModel.platform_ref`, `model_page_url()` en rend la page (lien de card, validation du manifeste `model`), `hf_repo()` en tire le dépôt du Hub — la seule lecture du dépôt d'un modèle depuis le 2026-10-27 (`hf_id` ne se lit plus) ; un fournisseur distant se DIT par `remote_origin_label` — hébergement · fournisseur · coût — partout où il est nommé
 
 - **Domicile** : `wama/common/external_sources.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : external_sources — registre DÉCLARATIF des sources externes joignables par WAMA.
@@ -5703,7 +5754,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (60) :
+- **API publique** (62) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -5726,6 +5777,8 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
   - `app_ports_carried_elsewhere(app_id) -> dict` — Ports que la card d'ENTRÉE de l'app ne montre pas, parce qu'un AUTRE geste les porte —
   - `card_input_ports(app_id, domain=None) -> list` — Les ports que la card d'ENTRÉE de l'app montre — l'inventaire du Studio (`studio_node_ports`)
+  - `output_for_domain(app_id, domain, output) -> dict` — La sortie d'un nœud, restreinte à un DOMAINE de l'app : les natures que son NOM dit
+  - `node_ports(name)` — Les ports du NŒUD que nomme `name` (`app_modes.domain_names`) : une app — ses ports
   - `card_work_natures(app_id, domain) -> set` — Les natures que la card de ce DOMAINE prend en fichier de TRAVAIL — ses ports de travail qui
   - `is_content_token(token) -> bool` — Le jeton est-il un CONTENU texte — un texte que l'app TRAITE (`kind: 'text'`, rôle
   - `is_text_port(port) -> bool` — Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
@@ -5978,11 +6031,16 @@ Passerelle générique (token+session) sur TOOL_REGISTRY : lister/exécuter, gat
 
 ### Runner générique du studio
 
-Exécute une app par son CONTRAT (triade tool_api normalisée) — zéro logique par app
+Exécute une app par son CONTRAT (triade tool_api normalisée) — zéro logique par app ; une app à plusieurs domaines a UN NŒUD PAR DOMAINE, nommé `app.domaine` (`app_modes.domain_names`, 2026-12-24) : ports, sortie, réglages, nom et card d'entrée se lisent à la déclaration du domaine (`app_registry.node_ports`), l'outil reste celui de l'app, le domaine en argument
 
 - **Domicile** : `wama/studio/services/generic_runner.py` · **doc** : [docs/construction/mondes/STUDIO_VISION.md](../construction/mondes/STUDIO_VISION.md)
 - **Module** : Studio — runner GÉNÉRIQUE piloté par le CONTRAT d'app (STUDIO_VISION « principe directeur », 2026-07-12). Zéro logique par app : tout vient des sources uniques.
-- **API publique** (9) :
+- **API publique** (14) :
+  - `node_app(key) -> str` — L'app d'un nœud (`enhancer.audio` → `enhancer`).
+  - `node_domain(key)` — Le domaine que NOMME un nœud (`enhancer.audio` → `audio`), None pour le nœud d'une app.
+  - `node_key(app, domain=None) -> str` — Le nœud de `domain` dans `app` : `<app>.<domaine>` quand l'app a plusieurs domaines, l'app
+  - `node_keys() -> list` — Les nœuds d'app que le Studio sait exécuter, dans l'ordre du registre : un par app, un par
+  - `node_conf(key)` — La déclaration d'un nœud, ou None : celle de l'app (`GENERIC_APPS`) pour un nœud d'app — et
   - `primary_ports(app_id, ports=None) -> set` — Les ports par lesquels arrive l'ENTRÉE PRINCIPALE du nœud (transmise par `create`).
   - `port_argument_name(app_id, port_id, accepted=None)` — L'argument de l'outil où ARRIVE le port `port_id` : celui du MÊME NOM ; à défaut, le CHAMP
   - `work_arguments(app_id) -> set` — Les arguments de `add_to_<app>` où arrivent PLUSIEURS fichiers ensemble
@@ -5991,7 +6049,7 @@ Exécute une app par son CONTRAT (triade tool_api normalisée) — zéro logique
   - `unwired_ports(app_id) -> list` — Les ports du nœud que l'outil de l'app ne LIT pas encore — le portage qui reste.
   - `unwired_ports_report(measure=None)` — (ok, détail) — la liste MESURÉE des ports non lus confrontée au budget, dans les deux
   - `port_arguments(app_id, inputs) -> dict` — Les liens reçus sur les ports NON principaux, en arguments nommés de l'outil.
-  - `build_generic_runner(app_id)`
+  - `build_generic_runner(app_id)` — Le runner du nœud `app_id` (`node_keys`) : l'outil est celui de son APP, et le nœud d'un
 
 ### Surface d'outils
 
@@ -5999,7 +6057,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (223) :
+- **API publique** (226) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -6007,6 +6065,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
   - `tool_param_schema(tool_name: str) -> list` — Le schéma (liste de dicts) des arguments que lit l'outil : celui qu'il déclare
+  - `creator_domains(tool_name: str, app_id: str) -> list` — Les domaines que SERT l'outil d'ajout d'une app, dans l'ordre déclaré : TOUS ceux de l'app
   - `opens_to_sub_agents(marker) -> bool` — La marque d'un outil (`tool_effect`) l'ouvre-t-elle à un sous-agent ? Une LECTURE, sauf
   - `sub_agent_tools() -> frozenset` — Les outils qu'un sous-agent peut appeler — DÉRIVÉS des marques, jamais recopiés : les
   - `marker_annotations(marker) -> dict` — Les annotations MCP qu'une marque d'effet (`tool_effect`) publie — MCP tient un outil non
@@ -6131,7 +6190,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
-  - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
+  - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True, order: str='') -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
+  - `set_batch_order(user, app: str, batch_id: int, mode: str) -> dict` — Switch the order of a RUNNING batch — the button of the batch card's order line. Takes effect
   - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
@@ -6172,7 +6232,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
-  - `save_my_dataset(user, manifest: str) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
+  - `save_my_dataset(user, manifest: str, confirm: bool=False) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `manage_registry_entry(user, registry: str, entry: str, action: str, scope: str='', pk: int=0) -> dict` — Share, remove or make system one entry of a registry that accounts write to (`list_registries`
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
@@ -6198,6 +6258,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `read_rag_document(user, document_id: int) -> dict` — Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
   - `read_document_text(user, file_path: str) -> dict` — Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document
   - `get_my_profile(user) -> dict` — Read the user's profile ("Profil"): identity, preferences (language, interface mode,
+  - `list_my_connections(user, query: str='', state: str='') -> dict` — List the services the user has linked to WAMA, and those they could link ("Mes connexions"): API
   - `remember_fact(user, content: str, kind: str='semantic', subject: str='') -> dict` — Save something the user wants WAMA to remember — a fact, a correction, a preference, the
   - `job_progress(user, family: str, pk) -> dict | None` — Où en est UN élément de `user` lancé depuis l'assistant — la barre de progression de
   - `creator_derivable(label: str) -> bool` — `label` (app du bac à sable installée) a-t-il un outil de création dérivé ? — la règle de

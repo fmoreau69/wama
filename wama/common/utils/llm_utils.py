@@ -702,7 +702,7 @@ def provider_error_text(label: str, model: str, exc) -> str:
     if _rate_limited(exc):
         what = PROVIDER_RATE_LIMITED_TEXT
     elif status in (401, 403) or type(exc).__name__ in ('AuthenticationError', 'PermissionDeniedError'):
-        what = "refuse la clé : vérifiez-la dans votre profil (carte « Modèles cloud »)"
+        what = "refuse la clé : vérifiez-la dans « Mes connexions »"
     elif _unknown_model(exc):
         what = "ne connaît pas ce modèle"
     elif type(exc).__name__ == 'ContextWindowExceededError':

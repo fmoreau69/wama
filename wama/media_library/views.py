@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 from wama.common.services.released_files import count_unused
 from wama.common.utils.volet import VOLET_AUCUN
 
-from .models import (UserAsset, SystemAsset, MediaProvider, UserProviderConfig, PromptKeyword,
+from .models import (UserAsset, SystemAsset, MediaProvider, PromptKeyword,
                      ASSET_TYPE_CATEGORY, ASSET_TYPES, ALLOWED_EXTENSIONS, TYPE_GROUPS)
 from .natures import natures_as_json
 from .providers.registry import ensure_provider_rows, get_provider, provider_row
@@ -591,14 +591,10 @@ def api_providers_list(request):
     else:
         qs = list(qs)
 
-    # Which providers does this user have a key for?
-    configured = set()
-    if user.is_authenticated:
-        configured = set(
-            UserProviderConfig.objects.filter(user=user, is_active=True)
-            .exclude(api_key='')
-            .values_list('provider_id', flat=True)
-        )
+    # Les clés personnelles ont UN domicile (`accounts.api_keys`) ; le slug d'un connecteur est la
+    # clé de sa source.
+    from wama.accounts.api_keys import configured_sources
+    configured = configured_sources(user) if user.is_authenticated else set()
 
     result = []
     for p in qs:
@@ -610,10 +606,17 @@ def api_providers_list(request):
             'requires_api_key': p.requires_api_key,
             'api_key_help_url': p.api_key_help_url,
             'api_key_label':    p.api_key_label,
-            'has_key':          (not p.requires_api_key) or (p.id in configured),
+            'has_key':          (not p.requires_api_key) or (p.slug in configured),
         })
 
     return JsonResponse({'providers': result})
+
+
+def _provider_for(user, provider_obj):
+    """Le connecteur, armé de la clé de `user` quand il en demande une."""
+    from wama.accounts.api_keys import key_for
+    key = key_for(user, provider_obj.slug) if provider_obj.requires_api_key else ''
+    return get_provider(provider_obj.slug, api_key=key)
 
 
 @login_required
@@ -636,18 +639,7 @@ def api_provider_search(request):
     except MediaProvider.DoesNotExist:
         return JsonResponse({'error': f'Provider inconnu : {slug}'}, status=404)
 
-    # Résoudre la clé API : clé user en priorité, sinon pas de clé
-    api_key = ''
-    if provider_obj.requires_api_key:
-        user = _get_user(request)
-        if user.is_authenticated:
-            try:
-                cfg = UserProviderConfig.objects.get(user=user, provider=provider_obj)
-                api_key = cfg.api_key or ''
-            except UserProviderConfig.DoesNotExist:
-                pass
-
-    provider = get_provider(slug, api_key=api_key)
+    provider = _provider_for(_get_user(request), provider_obj)
     if provider is None:
         return JsonResponse({'error': f'Provider non implémenté : {slug}'}, status=501)
 
@@ -709,16 +701,7 @@ def api_provider_download(request):
     except MediaProvider.DoesNotExist:
         return JsonResponse({'error': f'Provider inconnu : {slug}'}, status=404)
 
-    # Récupérer la clé API
-    api_key = ''
-    if provider_obj.requires_api_key:
-        try:
-            cfg = UserProviderConfig.objects.get(user=user, provider=provider_obj)
-            api_key = cfg.api_key or ''
-        except UserProviderConfig.DoesNotExist:
-            pass
-
-    provider = get_provider(slug, api_key=api_key)
+    provider = _provider_for(user, provider_obj)
     if provider is None:
         return JsonResponse({'error': f'Provider non implémenté : {slug}'}, status=501)
 
@@ -804,72 +787,6 @@ def api_provider_download(request):
         logger.warning("Banque %s non prévenue de l'import de %s : %s", slug, provider_id, exc)
 
     return JsonResponse(_serialize_user_asset(asset, user))
-
-
-# ---------------------------------------------------------------------------
-# API — Gestion des clés provider (profil utilisateur)
-# ---------------------------------------------------------------------------
-
-@login_required
-def api_provider_keys(request):
-    """GET /media-library/api/providers/keys/
-    Retourne la liste des providers avec indication si une clé est configurée.
-    (Jamais la clé elle-même.)
-    """
-    providers = MediaProvider.objects.filter(is_active=True, requires_api_key=True)
-    configured = {
-        cfg.provider_id: True
-        for cfg in UserProviderConfig.objects.filter(
-            user=request.user, is_active=True
-        ).exclude(api_key='')
-    }
-    result = []
-    for p in providers:
-        result.append({
-            'slug':             p.slug,
-            'name':             p.name,
-            'api_key_label':    p.api_key_label,
-            'api_key_help_url': p.api_key_help_url,
-            'has_key':          p.id in configured,
-        })
-    return JsonResponse({'providers': result})
-
-
-@login_required
-@require_POST
-def api_provider_key_save(request, slug: str):
-    """POST /media-library/api/providers/<slug>/key/
-    Sauvegarde ou efface la clé API d'un provider pour l'utilisateur courant.
-    Body JSON: {api_key: '...'} — vide = supprime la clé
-    """
-    try:
-        provider_obj = MediaProvider.objects.get(slug=slug, is_active=True)
-    except MediaProvider.DoesNotExist:
-        return JsonResponse({'error': 'Provider introuvable'}, status=404)
-
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
-
-    api_key = data.get('api_key', '').strip()
-    if len(api_key) > 500:
-        return JsonResponse({'error': 'Clé trop longue (500 caractères au plus)'}, status=400)
-    from wama.common.utils.secret_crypto import SecretStorageUnavailable, storage_available
-    if api_key and not storage_available():
-        return JsonResponse({'error': "Enregistrement des clés indisponible : DJANGO_SECRET_KEY "
-                                      "n'est pas définie sur ce serveur."}, status=503)
-    cfg, _ = UserProviderConfig.objects.get_or_create(
-        user=request.user, provider=provider_obj,
-    )
-    cfg.api_key  = api_key
-    cfg.is_active = True
-    try:
-        cfg.save(update_fields=['api_key', 'is_active', 'updated_at'])
-    except SecretStorageUnavailable as exc:
-        return JsonResponse({'error': str(exc)}, status=503)
-
-    return JsonResponse({'success': True, 'has_key': bool(api_key)})
 
 
 # ── Mots-clés de prompt (système + ceux d'un auteur, `keywords.py`, ROADMAP §29) ────────

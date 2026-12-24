@@ -253,6 +253,11 @@ def _search_engine_options(user) -> list:
 @login_required
 def profile_view(request):
     """Unified profile page: user info + preferred language + API token."""
+    if request.GET.get('link_code'):
+        # Un QR d'appariement émis avant que les canaux n'aient leur page (2026-12-24).
+        from urllib.parse import urlencode
+        return redirect(f"{reverse('accounts:connections')}?"
+                        + urlencode({'link_code': request.GET['link_code']}))
     from rest_framework.authtoken.models import Token
     from wama.common import theme_charter
     from wama.common.tts.constants import LANGUAGE_CHOICES
@@ -261,15 +266,6 @@ def profile_view(request):
 
     token_obj, _ = Token.objects.get_or_create(user=request.user)
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
-
-    # Liaisons de canal (passerelle Discord/Tchap — ROADMAP §19). Import tardif et
-    # défensif : la page de profil ne doit pas tomber si l'app passerelle est absente.
-    try:
-        from wama.gateway.models import ChannelLink
-        liaisons = list(ChannelLink.objects.filter(user=request.user)
-                        .exclude(confirmed_at__isnull=True).order_by('channel'))
-    except Exception:
-        liaisons = []
 
     from wama.accounts.limits import profile_rows
     return render(request, 'accounts/profile.html', {
@@ -296,7 +292,6 @@ def profile_view(request):
         # « Demander la promotion » d'un thème de charte : la route commune (§29 6a).
         'promotion_api': reverse('common:api_promotion_request'),
         'is_ldap': _is_ldap_user(request),
-        'channel_links': liaisons,
         'rattachement': rattachement_institutionnel(profile),
         # Mes données d'annuaire (`directory_consent`) : la carte n'existe que pour un compte
         # d'annuaire ; elle lit son état par sa route. `welcome` : première venue, le panneau
@@ -321,23 +316,41 @@ def profile_view(request):
         # rang sur l'échelle (la page grise ce que le plafond exclut) et le geste effectif.
         'privacy_rows': _privacy_rows(profile),
         'privacy_gestures': _privacy_gestures(),
-        'secret_storage_available': storage_available(),
         # Moteurs de recherche : l'inventaire vient du REGISTRE (sources `recherche` ayant un
         # adaptateur), jamais d'une liste écrite au gabarit — ajouter un moteur ne touche
         # donc ni cette vue ni la page.
         'search_engines': _search_engine_options(request.user),
-        # 2026-09-15 (Fabien) : TOUT ce qui touche aux clés — jeton d'API, fournisseurs LLM,
-        # connecteurs de la médiathèque — vit dans la section Paramètres du volet droit, pour ne
-        # pas allonger la page. Médias et Actions n'y ont rien à montrer.
+        # Le jeton d'API de WAMA et le moteur de recherche au volet droit ; les CONNEXIONS (clés,
+        # dossiers, canaux) ont leur page depuis le 2026-12-24 (`connections_view`).
         'volet': volet(medias=False, actions=False),
     })
 
 
 @login_required
-def api_keys_list(request):
-    """GET : fournisseurs LLM et présence d'une clé personnelle — jamais la clé elle-même."""
-    from .api_keys import listing
-    return JsonResponse({'providers': listing(request.user)})
+def connections_view(request):
+    """« Mes connexions » : une card par service auquel le compte relie WAMA (`connections.py`)."""
+    from wama.common.services.journal import TRIS
+
+    from .connections import STATES, connections
+    rows, unread = connections(request.user)
+    ranks = {state: rank for rank, state in enumerate(STATES)}
+    for r in rows:
+        r['rank'] = ranks[r['state']]
+    present = {r['state'] for r in rows}
+    return render(request, 'accounts/connections.html', {
+        'rows': rows, 'unread': unread, 'states': STATES,
+        'facettes': [
+            {'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes',
+             'valeur': request.GET.get('family') or 'all',
+             'options': {r['family']: r['family_label'] for r in rows}},
+            {'cle': 'type', 'label': 'Type', 'tous': 'Tous',
+             'options': {kind: kind for kind in sorted({r['kind'] for r in rows})}},
+            {'cle': 'etat', 'label': 'État', 'tous': 'Tous',
+             'options': {k: v for k, v in STATES.items() if k in present}}],
+        'sort_options': [('state:asc', "Connectés d'abord"), ('label:asc', TRIS['name']),
+                         ('since:desc', TRIS['recent'])],
+        'secret_storage_available': storage_available(),
+        'volet': volet(medias=False)})
 
 
 @login_required
@@ -345,7 +358,7 @@ def api_keys_list(request):
 def api_key_save(request, slug):
     """POST {api_key} : enregistre (chiffrée) ou efface (vide) la clé personnelle d'un fournisseur."""
     # Toute source à clé personnelle, plus les seuls LLM (2026-09-26) : les moteurs de
-    # recherche posent leur clé par le MÊME écran et la MÊME route.
+    # recherche — et depuis le 2026-12-24 les banques de médias — posent leur clé par la MÊME route.
     from .api_keys import forget_opened_models, is_keyed_source, store_key
     from .models import UserApiKey
 
@@ -361,7 +374,7 @@ def api_key_save(request, slug):
         UserApiKey.objects.filter(user=request.user, source=slug).delete()
         forget_opened_models(slug)
         return JsonResponse({'success': True, 'has_key': False})
-    # Le geste COMMUN aux deux écrans de clés (profil, page Sources externes) : longueur,
+    # Le geste COMMUN aux deux écrans de clés (« Mes connexions », page Sources externes) : longueur,
     # stockage chiffré disponible, enregistrement, lecture des modèles ouverts.
     row = (UserApiKey.objects.filter(user=request.user, source=slug).first()
            or UserApiKey(user=request.user, source=slug))

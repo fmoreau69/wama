@@ -85,7 +85,7 @@
   }
 
   // ── Pastille d'état SAM3 dans le titre du groupe « Mode de détection » — la MÊME que celle
-  // du volet (`AnonSam3Badge`, right_panel.js) : mêmes états, même renvoi au profil. ──
+  // du volet (`AnonSam3Badge`, right_panel.js) : mêmes états, même renvoi. ──
   function appendSam3Badge(host) {
     const title = host.querySelector('[data-group="mode"] .wama-param-group-title');
     if (!title || !window.AnonSam3Badge) return;

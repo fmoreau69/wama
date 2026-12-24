@@ -38,7 +38,7 @@ vingtaine**, et surtout le défaut n'était pas seulement la dispersion, c'étai
 pexels, openverse, jamendo, freesound) sont des SOURCES COMMUNES de ce registre — mais chacun y
 pose SA propre clé, exactement comme pour les fournisseurs LLM distants.** Ils y sont déclarés
 en famille `media`, avec `user_key=True` : l'adresse, la portée (donc le proxy) et la sonde
-viennent d'ici ; la clé reste celle de l'utilisateur, saisie au profil.
+viennent d'ici ; la clé reste celle de l'utilisateur, saisie sur « Mes connexions ».
 
 L'historique, gardé parce qu'il dit pourquoi la frontière a bougé :
   • 2026-09-01 — exclusion écrite ici : « ce registre couvre les sources dont la configuration
@@ -46,7 +46,7 @@ L'historique, gardé parce qu'il dit pourquoi la frontière a bougé :
     stockée en base », les y rapatrier aurait été « uniformiser ce qui n'est pas pareil ».
   • 2026-09-15 — le CONSTAT qui fondait l'exclusion cesse d'être vrai : les fournisseurs `llm`
     (Albert, API Anthropic, abonnement Claude Code) entrent ici alors que leur clé est PAR
-    UTILISATEUR, stockée en base (`accounts/api_keys.py`), et rendue au profil par le MÊME code
+    UTILISATEUR, stockée en base (`accounts/api_keys.py`), et rendue à la même page par le MÊME code
     que les clés de la médiathèque (`api_keys.listing`). Le registre porte donc déjà des sources à
     clé d'utilisateur — relevé le 2026-09-21, décision rouverte, tranchée le 22/09.
   ⭐ Ce qui sépare vraiment les deux cas n'est pas la SOURCE mais le DÉTENTEUR DE LA CLÉ : c'est
@@ -356,7 +356,7 @@ class ExternalSource:
     #: default_cloud_model`, 2026-10-07 — ex-entrée de `CLOUD_DEFAULT_MODELS`, chantier 5 de
     #: `WAMA_HARNESS.md`). ⚠ Un nom de modèle vieillit : le fournisseur le retire.
     default_model: str = ''
-    #: Libellé du champ de saisie au profil ('' = « Clé d'API »).
+    #: Libellé du champ de saisie sur « Mes connexions » ('' = « Clé d'API »).
     api_key_label: str = ''
     #: Début de toute clé que délivre ce fournisseur ('' = forme inconnue, rien n'est contrôlé).
     #: Une clé saisie qui ne commence pas ainsi est refusée au dépôt (`api_keys.key_shape_error`) :
@@ -365,7 +365,7 @@ class ExternalSource:
     #: l'API (401) dès qu'il a enfin atteint le CLI. N'y écrire qu'un préfixe MESURÉ sur des clés
     #: réelles, et le plus court qui les distingue (la version qui suit peut changer).
     api_key_prefix: str = ''
-    #: La clé est posée par CHAQUE UTILISATEUR, au profil (2026-09-22). Indépendant de
+    #: La clé est posée par CHAQUE UTILISATEUR, sur « Mes connexions » (2026-09-22). Indépendant de
     #: `api_key_env`, qui dit la clé de l'INSTANCE : une source `llm` porte les deux (l'instance
     #: ne sert qu'aux usages sans utilisateur), un connecteur de la médiathèque seulement la
     #: sienne. Sans ce champ, une source sans `api_key_env` passait pour ANONYME — donc
@@ -598,7 +598,7 @@ SOURCES: tuple[ExternalSource, ...] = (
     # 2026-10-07 : ILaaS, fédération d'inférence de l'ESR (MESRE, CINES ; datacenters labellisés
     # ESR), protocole OpenAI. Il délivre des clés d'APPLICATION (une par service, validée par
     # un admin ILaaS) : d'où `shareable` — l'admin WAMA la pose sur la page Sources externes et
-    # la partage ; un compte qui a sa clé individuelle ILaaS la pose au profil, elle prime.
+    # la partage ; un compte qui a sa clé individuelle ILaaS la pose sur « Mes connexions », elle prime.
     # ⚠ `default_remote_type` : MESURÉ le 2026-10-12 avec la vraie clé, leur `/models` ne porte
     # que `id`, `object`, `owned_by` — aucune tâche. `text-generation` vaut donc pour les 6
     # modèles : il sous-déclare la vision éventuelle de certains plutôt que de la prêter à ceux
@@ -775,7 +775,7 @@ SOURCES: tuple[ExternalSource, ...] = (
     # faire — et qu'il vaut mieux lire ici qu'à l'usage :
     #   • **chaque utilisateur doit accepter les conditions du jeu de données SUR LE SITE**
     #     avant que sa clé n'ouvre quoi que ce soit ; l'acceptation par l'API seule n'est pas
-    #     prévue. Une clé posée au profil ne suffit donc pas : ce prérequis se dit à l'écran.
+    #     prévue. Une clé posée ne suffit donc pas : ce prérequis se dit à l'écran.
     #     ✅ VÉRIFIÉ sur l'API réelle le 2026-09-27 : sans clé, `POST /api/datasets/<id>/download`
     #     rend `401 Authentication required` ; avec la clé de Fabien, `403 Terms must be accepted
     #     before downloading: <url du jeu>`. L'API nomme elle-même la page où cliquer — c'est ce
@@ -1111,7 +1111,7 @@ SOURCES: tuple[ExternalSource, ...] = (
     # d'`api_key_env`. L'adresse est la BASE que chaque connecteur complète de son chemin ;
     # `media_library/providers/*` la lit ici (`base_url`), et son proxy suit la portée déclarée
     # (`proxies_for`). Libellé et page de la clé repris des lignes `MediaProvider` (migrations
-    # 0005 et 0007) — la saisie, elle, reste au profil.
+    # 0005 et 0007) — la saisie, elle, est sur « Mes connexions ».
     ExternalSource(
         'wikimedia', 'Wikimedia Commons', 'https://commons.wikimedia.org/w/api.php',
         "Images et médias libres (CC, domaine public) — recherche de la médiathèque, sans clé",
@@ -1128,10 +1128,10 @@ SOURCES: tuple[ExternalSource, ...] = (
         api_key_label='Clé API Pexels'),
     ExternalSource(
         'openverse', 'Openverse', 'https://api.openverse.org/v1',
-        "Moteur Creative Commons (images, musiques) — recherche de la médiathèque ; jeton optionnel",
-        kind='media', user_key=True,
-        api_key_help_url='https://api.openverse.org/v1/auth_tokens/register/',
-        api_key_label='Token Openverse (optionnel)'),
+        # Son jeton facultatif expire en quelques heures : aucun écran ne l'a jamais proposé, et la
+        # recherche s'en passe — la source ne se dit donc pas « à clé » (2026-12-24).
+        "Moteur Creative Commons (images, musiques) — recherche de la médiathèque, sans clé",
+        kind='media'),
     ExternalSource(
         'jamendo', 'Jamendo', 'https://api.jamendo.com/v3.0',
         "Musiques Creative Commons — recherche de la médiathèque",
@@ -1171,7 +1171,7 @@ SOURCES: tuple[ExternalSource, ...] = (
     # Drive, etc. ») — montés par rclone comme le nuage (`remote_mounts.STORAGE_TYPES`). La clé
     # d'instance est le CLIENT OAuth que l'établissement déclare chez le fournisseur, posé sur la
     # page sous la forme `identifiant:secret` ; l'adresse de retour à y déclarer est
-    # `<adresse de WAMA>/filemanager/api/mounts/oauth/callback/`. Le jeton de CHAQUE utilisateur
+    # `<adresse de WAMA>/common/oauth/callback/`. Le jeton de CHAQUE utilisateur
     # est gardé chiffré sur son montage. Sans client posé, le stockage n'est pas proposé.
     ExternalSource(
         'google_drive', 'Google Drive', 'https://www.googleapis.com',

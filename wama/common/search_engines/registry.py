@@ -111,7 +111,7 @@ def engine_for(user) -> BaseSearchEngine:
 
     Lève `SearchEngineUnavailable` avec un motif LISIBLE quand aucun moteur n'est utilisable —
     c'est le cas le plus fréquent d'une installation neuve (aucune clé posée), et il mérite
-    mieux qu'une liste vide : l'utilisateur doit savoir qu'il faut aller au profil.
+    mieux qu'une liste vide : l'utilisateur doit savoir où aller.
     """
     slug = preferred_slug(user)
     if not slug:

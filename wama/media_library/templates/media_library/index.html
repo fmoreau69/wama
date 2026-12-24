@@ -312,7 +312,7 @@
                 <div id="providerButtons" class="d-flex flex-wrap gap-2">
                     <span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Chargement…</span>
                 </div>
-                <a href="{% url 'accounts:profile' %}" class="btn btn-outline-secondary btn-sm ms-auto">
+                {% url 'accounts:connections' as connections_url %}<a href="{{ connections_url|default:'/accounts/profile/' }}?family=key" class="btn btn-outline-secondary btn-sm ms-auto">
                     <i class="fas fa-key me-1"></i>Gérer mes clés API
                 </a>
             </div>

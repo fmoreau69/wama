@@ -266,7 +266,7 @@ class RegistreSondeTest(TestCase):
     def test_une_source_a_cle_d_utilisateur_renvoie_au_profil_et_n_est_jamais_dite_configuree(self):
         """Décision de Fabien (22/09) : les connecteurs de la médiathèque sont des sources
         COMMUNES, mais chacun y pose SA clé. La page ne peut donc pas répondre « configurée » —
-        elle ne sait pas pour QUI —, elle renvoie au profil, comme pour les fournisseurs LLM."""
+        elle ne sait pas pour QUI —, elle renvoie à « Mes connexions », comme pour les fournisseurs LLM."""
         user = get_user_model().objects.create_user('sources_cle_test', password='x')
         self.client.force_login(user)
         with mock.patch.object(es, 'last_report', return_value=None):
@@ -281,7 +281,7 @@ class RegistreSondeTest(TestCase):
             self.assertIsNone(row['cle_posee'], source.key)
             if source.user_key:
                 self.assertTrue(row['user_key'], source.key)
-        self.assertContains(r, reverse('accounts:profile'))
+        self.assertContains(r, reverse('accounts:connections'))
 
     def test_le_registre_designe_bien_cette_page(self):
         from wama.common.registries import overview

@@ -21,3 +21,10 @@ class GatewayConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
     name = 'wama.gateway'
     verbose_name = 'Passerelle de canaux'
+
+    def ready(self):
+        # Les canaux reliés, dans « Mes connexions ».
+        from wama.accounts.connections import register_family
+
+        from .connections import channel_rows
+        register_family('channel', label='Canal de discussion', order=30, rows=channel_rows)

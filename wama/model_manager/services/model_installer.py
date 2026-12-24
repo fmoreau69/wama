@@ -132,7 +132,7 @@ _TYPE_CATEGORY = {
 #: l'accès n'a pas été accordé à son compte) — il dit où agir, jamais la clé.
 GATED_REFUSAL = ("Ce dépôt HuggingFace est soumis à conditions (« gated ») : son téléchargement "
                  "se fait avec VOTRE jeton, et votre compte HuggingFace doit avoir obtenu l'accès "
-                 "sur la page du modèle. Posez votre jeton dans Profil → Clés d'API.")
+                 "sur la page du modèle. Posez votre jeton dans « Mes connexions ».")
 
 
 def _is_access_refusal(exc) -> bool:

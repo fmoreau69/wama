@@ -251,7 +251,7 @@ class CoeurPasserelleTests(TestCase):
 
 class QrAppariementTests(TestCase):
     """Le QR joint au code d'appariement — un confort qui ne change RIEN au modèle
-    « le canal propose, WAMA dispose » : il encode la page de profil code prérempli,
+    « le canal propose, WAMA dispose » : il encode « Mes connexions », code prérempli,
     jamais un jeton qui connecterait le scanneur."""
 
     def _lier(self):
@@ -282,7 +282,7 @@ class QrAppariementTests(TestCase):
         self.assertTrue(reply.private, "le QR est aussi secret que le code")
         self.assertEqual(len(reply.attachments), 1)
 
-        # Décodé comme le ferait un smartphone : la cible est la page de profil avec le
+        # Décodé comme le ferait un smartphone : la cible est « Mes connexions » avec le
         # code prérempli — et rien d'autre (pas de jeton, pas de connexion automatique).
         lien = ChannelLink.objects.get(channel=CANAL, external_id=EXT_ID)
         image = cv2.imdecode(np.frombuffer(reply.attachments[0].content, np.uint8),
@@ -290,7 +290,7 @@ class QrAppariementTests(TestCase):
         contenu, _, _ = cv2.QRCodeDetector().detectAndDecode(image)
         self.assertEqual(
             contenu,
-            f"https://wama.exemple.fr{reverse('accounts:profile')}?link_code={lien.code}")
+            f"https://wama.exemple.fr{reverse('accounts:connections')}?link_code={lien.code}")
 
     @override_settings(WAMA_PUBLIC_URL='https://wama.exemple.fr')
     def test_le_qr_absent_ne_prive_jamais_du_code(self):

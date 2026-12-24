@@ -234,25 +234,6 @@ class MediaProvider(models.Model):
         return self.name
 
 
-class UserProviderConfig(models.Model):
-    """Clé API personnelle d'un utilisateur pour un provider donné."""
-    user     = models.ForeignKey(User, on_delete=models.CASCADE, related_name='provider_configs')
-    provider = models.ForeignKey(MediaProvider, on_delete=models.CASCADE, related_name='user_configs')
-    # Chiffrée au repos depuis le 2026-09-15 (elle l'était en CLAIR). Les vues lisent toujours
-    # `cfg.api_key` en clair : le champ déchiffre. Aucune recherche sur la valeur, sauf le vide.
-    api_key  = EncryptedTextField(blank=True)
-    is_active   = models.BooleanField(default=True)
-    updated_at  = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        verbose_name = 'Config provider utilisateur'
-        verbose_name_plural = 'Configs providers utilisateurs'
-        unique_together = [['user', 'provider']]
-
-    def __str__(self):
-        return f"{self.user.username} — {self.provider.name}"
-
-
 class PromptKeyword(ScopedVisibility):
     """
     Mot-clé réutilisable pour enrichir un prompt (chips cliquables).

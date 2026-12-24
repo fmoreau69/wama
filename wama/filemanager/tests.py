@@ -1076,7 +1076,7 @@ class StorageTypeTests(SimpleTestCase):
             known = providers.get(st.backend)
             self.assertTrue(known, f'{st.backend} inconnu du rclone installé')
             config, secret = samples[st.key]
-            with patch.object(remote_mounts, 'oauth_client', return_value=('id', 'secret')):
+            with patch('wama.common.utils.oauth_client.client_of', return_value=('id', 'secret')):
                 options = remote_mounts._OPTIONS[st.key](config, secret)
             self.assertFalse(set(options) - set(known), st.key)
             self.assertFalse({f.option for f in st.fields} - set(known), st.key)
@@ -1148,7 +1148,10 @@ class SmbByRcloneTests(FakeRcloneMixin, TestCase):
 
 class OAuthStorageTests(FakeRcloneMixin, TestCase):
     """Google Drive et OneDrive : l'accès s'accorde dans le navigateur (OAuth), le jeton est
-    gardé chiffré et prêté à rclone (2026-10-11). Le fournisseur est simulé (`_http`)."""
+    gardé chiffré et prêté à rclone (2026-10-11). Le fournisseur est simulé (`oauth_client._request`) :
+    la mécanique est commune depuis le 2026-12-24, retour compris (`tests_oauth_client`)."""
+
+    CALLBACK = '/common/oauth/callback/'
 
     def setUp(self):
         super().setUp()
@@ -1163,7 +1166,7 @@ class OAuthStorageTests(FakeRcloneMixin, TestCase):
             from types import SimpleNamespace
             return SimpleNamespace(status_code=status, ok=status < 400, json=lambda: data or {})
 
-        def http(method, url, **kwargs):
+        def http(method, url, source, **kwargs):
             self.http.append((method, url, kwargs))
             if url.endswith('/token'):
                 return reply(200, {'access_token': 'at', 'refresh_token': 'refresh-xyz',
@@ -1175,7 +1178,7 @@ class OAuthStorageTests(FakeRcloneMixin, TestCase):
                                    'owner': {'user': {'email': 'jane@example.org'}}})
             return reply(200)
 
-        patcher = patch('wama.filemanager.remote_mounts._http', side_effect=http)
+        patcher = patch('wama.common.utils.oauth_client._request', side_effect=http)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1188,8 +1191,7 @@ class OAuthStorageTests(FakeRcloneMixin, TestCase):
         from urllib.parse import parse_qs, urlsplit
         started = self._start(kind)
         query = parse_qs(urlsplit(started['login_url']).query)
-        r = self.client.get('/filemanager/api/mounts/oauth/callback/',
-                            {'state': query['state'][0], 'code': 'the-code'})
+        r = self.client.get(self.CALLBACK, {'state': query['state'][0], 'code': 'the-code'})
         return started, query, r
 
     def test_a_storage_is_offered_only_once_its_client_is_set(self):
@@ -1207,7 +1209,7 @@ class OAuthStorageTests(FakeRcloneMixin, TestCase):
         started, query, r = self._grant('drive')
         self.assertEqual(query['client_id'], ['gid'])
         self.assertEqual(query['code_challenge_method'], ['S256'])
-        self.assertTrue(query['redirect_uri'][0].endswith('/filemanager/api/mounts/oauth/callback/'))
+        self.assertTrue(query['redirect_uri'][0].endswith(self.CALLBACK))
         self.assertEqual(r.status_code, 200)
         exchange = next(kw for m, u, kw in self.http if u.endswith('/token'))
         self.assertEqual(exchange['data']['code'], 'the-code')
@@ -1236,8 +1238,7 @@ class OAuthStorageTests(FakeRcloneMixin, TestCase):
     def test_a_return_with_an_unknown_state_mounts_nothing(self):
         from wama.filemanager.models import MountedFolder
         self._start('drive')
-        r = self.client.get('/filemanager/api/mounts/oauth/callback/',
-                            {'state': 'forged', 'code': 'x'})
+        r = self.client.get(self.CALLBACK, {'state': 'forged', 'code': 'x'})
         self.assertEqual(r.status_code, 400)
         self.assertEqual(self.http, [])
         self.assertFalse(MountedFolder.objects.exists())
@@ -1246,8 +1247,7 @@ class OAuthStorageTests(FakeRcloneMixin, TestCase):
         from urllib.parse import parse_qs, urlsplit
         started = self._start('drive')
         state = parse_qs(urlsplit(started['login_url']).query)['state'][0]
-        self.client.get('/filemanager/api/mounts/oauth/callback/',
-                        {'state': state, 'error': 'access_denied'})
+        self.client.get(self.CALLBACK, {'state': state, 'error': 'access_denied'})
         r = self.client.post(f"/filemanager/api/mounts/login-flow/{started['flow_id']}/")
         self.assertEqual(r.status_code, 400)
         self.assertIn('accordé', r.json()['error'])

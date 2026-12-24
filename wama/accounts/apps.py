@@ -28,7 +28,14 @@ class AccountsConfig(AppConfig):
                               tone='primary', access='account', url_name='accounts:profile',
                               order=70,
                               description="Votre compte : identité, langue, apparence (thème), "
-                                          "usage des modèles distants, clés, rattachement.")
+                                          "usage des modèles distants, jeton d'API, rattachement.")
+        register_account_page('connections', section='mine', label='Mes connexions', icon='fa-plug',
+                              tone='info', access='account', url_name='accounts:connections',
+                              order=65,
+                              description="Les services reliés à WAMA : clés d'API, dossiers "
+                                          "distants, canaux de discussion.")
+        from .connections import key_rows, register_family
+        register_family('key', label="Clé d'API", order=10, rows=key_rows)
         register_account_page('users', section='admin', label='Users', icon='fa-users-cog',
                               tone='warning', access='admin', url_name='accounts:user-management',
                               order=90,

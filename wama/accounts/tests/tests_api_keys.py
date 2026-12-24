@@ -1,5 +1,5 @@
 """
-Clés d'API personnelles et volet droit du profil — ROADMAP §8d Phase 3, étape 4a (2026-09-15).
+Clés d'API personnelles — ROADMAP §8d Phase 3, étape 4a (2026-09-15).
 
 ⚠ CE QUE CES GARDES PROTÈGENT :
 - une clé enregistrée est CHIFFRÉE en base (la colonne ne contient jamais le clair) et relue en
@@ -8,7 +8,7 @@ Clés d'API personnelles et volet droit du profil — ROADMAP §8d Phase 3, éta
   répartis, décision de Fabien) ;
 - une rotation de `SECRET_KEY` RECHIFFRE les clés stockées : sans elle, une clé devient illisible
   à la 4ᵉ rotation, sans erreur ;
-- tout ce qui touche aux clés est rendu dans la section Paramètres du volet droit.
+- les clés ont UN domicile et UNE page, « Mes connexions » (`tests_connections`).
 """
 import json
 import os
@@ -59,10 +59,10 @@ class ClesLlmTest(TestCase):
 
     def test_la_liste_expose_albert_sans_jamais_la_cle(self):
         self._enregistrer()
-        r = self.client.get(reverse('accounts:profile-api-keys'))
-        albert = next(p for p in r.json()['providers'] if p['slug'] == 'albert')
-        self.assertTrue(albert['has_key'])
-        self.assertTrue(albert['api_key_help_url'])
+        r = self.client.get(reverse('accounts:connections'))
+        albert = next(c for c in r.context['rows'] if c['id'] == 'key:albert')
+        self.assertEqual('connected', albert['state'])
+        self.assertTrue(albert['gesture']['help_url'])
         self.assertNotIn(CLAIR, r.content.decode())
 
     def test_la_cle_est_chiffree_en_base_et_relue_en_clair(self):
@@ -105,7 +105,7 @@ class ClesLlmTest(TestCase):
         with override_settings(SECRET_KEY=CLE_B, SECRET_KEY_FALLBACKS=[]):
             self.assertEqual('', UserApiKey.objects.get(user=self.user).api_key)
             self.client.force_login(self.user)          # session signée par la clé courante
-            self.assertEqual(200, self.client.get(reverse('accounts:profile')).status_code)
+            self.assertEqual(200, self.client.get(reverse('accounts:connections')).status_code)
 
 
 class NiveauCloudTest(TestCase):
@@ -182,23 +182,6 @@ class NiveauCloudTest(TestCase):
         self.assertEqual('third_party_all', UserProfile.objects.get(user=self.user).cloud_hosting_max)
 
 
-@override_settings(SECRET_KEY=CLE_A, SECRET_KEY_FALLBACKS=[])
-class ClesMediathequeTest(TestCase):
-    """Les clés des connecteurs de la médiathèque étaient stockées en CLAIR jusqu'au 2026-09-15."""
-
-    def test_la_cle_d_un_connecteur_est_chiffree(self):
-        from wama.media_library.models import MediaProvider, UserProviderConfig
-        user = get_user_model().objects.create_user('cles_media', password='x')
-        self.client.force_login(user)
-        MediaProvider.objects.create(slug='connecteur-test', name='Connecteur test')
-        r = self.client.post(reverse('media_library:api_provider_key_save', args=['connecteur-test']),
-                             data=json.dumps({'api_key': CLAIR}), content_type='application/json')
-        self.assertEqual(200, r.status_code)
-        cfg = UserProviderConfig.objects.get(user=user)
-        self.assertNotIn(CLAIR, _colonne_brute(UserProviderConfig, cfg.pk))
-        self.assertEqual(CLAIR, cfg.api_key)
-
-
 class RotationRechiffreTest(TestCase):
 
     def test_apres_rotation_la_seule_nouvelle_cle_lit_les_cles_stockees(self):
@@ -231,26 +214,9 @@ class RotationRechiffreTest(TestCase):
             self.assertEqual(CLAIR, UserApiKey.objects.get(user=user).api_key)
 
 
-class VoletDuProfilTest(TestCase):
-
-    def test_les_cles_sont_dans_la_section_parametres_du_volet(self):
-        user = get_user_model().objects.create_user('volet_profil', password='x')
-        self.client.force_login(user)
-        html = self.client.get(reverse('accounts:profile')).content.decode()
-        self.assertIn('id="settings-section"', html)
-        self.assertNotIn('id="media-section"', html)
-        self.assertNotIn('id="actions-section"', html)
-        debut_volet = html.index('id="settings-section"')
-        for marqueur in ('id="tokenInput"', 'id="llmKeysList"', 'id="providersList"'):
-            self.assertIn(marqueur, html)
-            self.assertGreater(html.index(marqueur), debut_volet,
-                               f"{marqueur} rendu hors du volet droit")
-        self.assertIn('id="cloudPolicySelect"', html)
-
-
 @override_settings(SECRET_KEY=CLE_A, SECRET_KEY_FALLBACKS=[])
 class HuggingFaceKeyTest(TestCase):
-    """The HuggingFace token is set in the profile like any personal key (2026-09-27)."""
+    """The HuggingFace token is set like any personal key (2026-09-27)."""
 
     def setUp(self):
         self.user = get_user_model().objects.create_user('cle_hf', password='x')

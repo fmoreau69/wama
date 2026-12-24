@@ -1132,7 +1132,7 @@ def external_sources_view(request, kind=''):
             'cle_posee': bool(origin) if s.api_key_env else None,
             # Clé FACULTATIVE (2026-10-12) : absente, la source répond quand même — rien à poser.
             'api_key_optional': s.api_key_optional,
-            # Clé posée par CHAQUE utilisateur, au profil (22/09) — jamais « configurée » ici.
+            # Clé posée par CHAQUE utilisateur, sur « Mes connexions » (22/09) — jamais « configurée » ici.
             'user_key': s.user_key,
             'api_key_label': s.api_key_label, 'api_key_help_url': s.api_key_help_url,
             'attribution': s.attribution,
@@ -1180,7 +1180,7 @@ def external_sources_view(request, kind=''):
         'nb_locales': sum(1 for l in lignes if l['locale']),
         'nb_a_cle': sum(1 for l in lignes if l['api_key_env'] or l['user_key']),
         'user_key_count': sum(1 for l in lignes if l['user_key']),
-        'profile_url': reverse('accounts:profile'),
+        'connections_url': reverse('accounts:connections'),
         'facettes_sources': facettes,
         'can_manage_keys': admin,
         # Inspecteur au clic sur une carte (volet droit : Paramètres = fiche, Actions =
@@ -1241,7 +1241,7 @@ def external_source_instance_key(request, key):
             return JsonResponse({'error': 'Rien à enregistrer'}, status=400)
         if not source.shareable:
             return JsonResponse({'error': f"{source.label} ne délivre pas de clé partageable : "
-                                          "chacun pose la sienne au profil."}, status=400)
+                                          "chacun pose la sienne dans « Mes connexions »."}, status=400)
         if row is None or not row.api_key:
             return JsonResponse({'error': "Posez d'abord la clé de l'instance."}, status=400)
         row.shared, row.updated_by = bool(data['shared']), request.user

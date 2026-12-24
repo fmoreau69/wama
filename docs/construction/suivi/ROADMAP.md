@@ -409,7 +409,7 @@ Bloc d'état 2026-07-11 archivé (`docs/construction/archive/ROADMAP_ARCHIVE_202
   `tests_download_guard.ImportProvenanceTest`.
   ✅ *2026-12-15, décision de Fabien sur la clé d'Unsplash* : « pour le moment une clé par
   utilisateur » — comme les quatre banques à clé (Pexels, Pixabay, Freesound, Jamendo :
-  `UserProviderConfig`, chiffrée, saisie par chacun). ⏳ Une clé d'APPLICATION pour tout WAMA
+  `UserProviderConfig`, chiffrée, saisie par chacun — `accounts.UserApiKey` depuis le 2026-12-24). ⏳ Une clé d'APPLICATION pour tout WAMA
   viendra si WAMA obtient sa propre adresse e-mail pour s'inscrire chez Unsplash ; aucune banque
   n'a aujourd'hui de clé d'instance (`MediaProvider` n'en porte pas). ⏳ Le connecteur lui-même.
   ✅ *Même jour, décision de Fabien* : l'import passe par LE geste d'ajout commun
@@ -2145,7 +2145,8 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
   `api_key_label`, `api_key_help_url`, section dédiée du profil), pas une brique à réutiliser telle
   quelle. Le commentaire de `settings.py:587` induit la même erreur et reste à corriger.
   ✅ *Résolu le 2026-09-15* (`de1180d6`) : `accounts.UserApiKey` (chiffrée) ; `UserProviderConfig`
-  chiffré lui aussi ; commentaire de `settings.py` corrigé.
+  chiffré lui aussi ; commentaire de `settings.py` corrigé. *Une seule table depuis le 2026-12-24*
+  (`UserApiKey`, page « Mes connexions » : `PROFILES_PERMISSIONS §1.13`).
 - **Ce qui marche DÉJÀ** : LiteLLM lit les clés **nativement depuis l'environnement**
   (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY`…). Passer `api_key=` n'est pas requis, et
   aucun appelant ne le fait. Preuve outillée : `python manage.py llm_gateway_check`
@@ -2801,7 +2802,7 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    (`accounts/api_keys.key_for`, l.79-87 — règle du 15/09 ci-dessus), sauf une clé d'instance
    PARTAGÉE d'une source `shareable` (`shared_instance_row`, l.90-99 — exception du 07/10, ILaaS
    seule, `external_sources.py:543`) ; sans clé, `cloud_models.cloud_access` refuse (« Aucune clé
-   d'API … ajoutez-la dans le volet « Clés d'API » de la page Profil », sans lien) ; aucun compte
+   d'API … ajoutez-la » — à la page « Mes connexions » depuis le 2026-12-24 —, sans lien) ; aucun compte
    par utilisateur sur une clé d'instance (`source_quota`, portée = la clé).
    **Les briques que la construction prolongerait** (aucune neuve) : une portée par utilisateur
    SUR la clé d'instance dans `source_quota` (à côté de `instance`) ; un quota d'essai DÉCLARÉ
@@ -3049,8 +3050,11 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      ceux qui ne font que lire ; la validation porte l'EMPREINTE de l'outil et de l'adresse, elle tombe si
      le serveur les change. Une COMMANDE reste au `.env`. Aucun outil de l'assistant ne fait ces gestes :
      il lèverait la limite qui le tient.
-     ⏳ OAuth (la clé fixe seule est lue) ; l'installation du serveur Blender (hors PyPI et GitHub : la route
-     `library` ne l'admet pas — décision de Fabien) ; montrer une capture d'écran au modèle (dite
+     ✅ Serveur Blender officiel installé (2026-12-24, accord de Fabien) dans un environnement Python À LUI,
+     hors des venvs de WAMA, sa commande au `.env` (`WAMA_BLENDER_MCP_COMMAND`) : 26 outils lus par le
+     client de WAMA, dont 8 qui demandent l'accord.
+     ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
+     `common/utils/oauth_client.py`) ; montrer une capture d'écran au modèle (dite
      « reçue, non montrée ») ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.
    **Précisé le 2026-09-30 (mesure du code, question de Fabien « on utilise déjà Albert, Ollama
@@ -8006,12 +8010,12 @@ ce terrain (un document sans source WAMA), ne pas concurrencer ces outils ; Pres
        d'une installation sans rclone. Les deux partages existants (montés par le noyau) ne
        changent pas ; un partage RE-connecté passe par rclone.
      - **Google Drive, OneDrive** (OAuth 2, code + PKCE) : l'utilisateur accorde l'accès dans un
-       onglet du fournisseur, le retour (`api/mounts/oauth/callback/`) échange le code, monte et
+       onglet du fournisseur, le retour (`/common/oauth/callback/`, commun depuis le 2026-12-24) échange le code, monte et
        enregistre ; la fenêtre de WAMA interroge la même route que le Login Flow. Le jeton est
        gardé chiffré, renouvelé avant chaque remontage, révoqué au retrait (Google ; Microsoft
        n'a pas de révocation par jeton). Le CLIENT OAuth est celui de l'établissement, posé par
        un admin sur la page Sources externes (sources `google_drive`, `onedrive`, clé
-       `identifiant:secret` ; adresse de retour `<WAMA>/filemanager/api/mounts/oauth/callback/`,
+       `identifiant:secret` ; adresse de retour `<WAMA>/common/oauth/callback/`,
        `WAMA_PUBLIC_URL` d'abord) ; sans client posé, le stockage n'est pas proposé. OneDrive :
        l'adresse de la source porte le tenant de l'établissement.
      - Tests : `StorageTypeTests` (3, dont « chaque option passée à rclone existe dans le rclone

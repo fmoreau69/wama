@@ -29,8 +29,9 @@ urlpatterns = [
     path('profile/cloud-policy/', views.cloud_policy_update, name='profile-cloud-policy'),
     # Moteur de recherche web de l'assistant (2026-09-26) — préférence sur le défaut d'instance.
     path('profile/search-engine/', views.search_engine_update, name='profile-search-engine'),
-    # Clés d'API personnelles (LLM et moteurs de recherche, chiffrées) — ROADMAP §8d Phase 3, 4a.
-    path('profile/api-keys/', views.api_keys_list, name='profile-api-keys'),
+    # « Mes connexions » (2026-12-24) : clés, dossiers distants, canaux — une card par service.
+    path('connections/', views.connections_view, name='connections'),
+    # Clés d'API personnelles, toutes familles, chiffrées — ROADMAP §8d Phase 3, 4a.
     path('profile/api-keys/<slug:slug>/', views.api_key_save, name='profile-api-key-save'),
     path('manage/app-access/', views.app_access_matrix, name='app-access-matrix'),
     path('manage/limits/', views.usage_limits, name='usage-limits'),

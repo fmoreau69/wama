@@ -541,7 +541,7 @@ register(Registry(
     doc='docs/construction/architecture/WAMA_MECANISMES.md',
     description="Sonde chaque source déclarée : clé d'API de l'instance posée ? adresse "
                 "joignable (proxy UGE compris) ? Une clé de CHAQUE utilisateur (fournisseurs LLM, "
-                "banques de médias) se pose au profil, pas ici. La déclaration, elle, ne "
+                "banques de médias) se pose sur « Mes connexions », pas ici. La déclaration, elle, ne "
                 "s'actualise pas — elle vit en code, sauf un serveur MCP, qu'un administrateur "
                 "peut ajouter sur la page. "
                 "Réservé au staff : la sonde émet des requêtes sortantes et écrit un rapport.",

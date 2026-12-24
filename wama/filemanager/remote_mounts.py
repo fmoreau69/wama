@@ -24,20 +24,20 @@ même règle que tout appel sortant de WAMA, jamais un choix de l'appelant. Un t
 """
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import logging
 import os
 import re
-import secrets as _secrets
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from django.conf import settings
+
+from wama.common.utils import oauth_client
+from wama.common.utils.oauth_client import OAuthAccess
 
 logger = logging.getLogger(__name__)
 
@@ -85,22 +85,6 @@ class Field:
 
 
 @dataclass(frozen=True)
-class OAuth:
-    """Connexion OAuth 2 (code d'autorisation + PKCE) : l'utilisateur accorde l'accès dans un
-    onglet du fournisseur, WAMA reçoit un jeton qu'il garde chiffré et prête à rclone."""
-
-    #: `{base}` = adresse de la source au registre (le tenant Microsoft se pose sur la page
-    #: Sources externes : `https://login.microsoftonline.com/<tenant>`).
-    authorize_url: str
-    token_url: str
-    scope: str
-    #: Paramètres ajoutés à la demande d'accès (ex. Google : accès hors ligne).
-    params: tuple = ()
-    #: Adresse de révocation du jeton, quand le fournisseur en a une.
-    revoke_url: str = ''
-
-
-@dataclass(frozen=True)
 class StorageType:
     key: str
     label: str
@@ -114,7 +98,7 @@ class StorageType:
     guest: bool = False
     #: 'login_flow' (Nextcloud) ou 'oauth' : un bouton « Se connecter par le navigateur ».
     browser_login: str = ''
-    oauth: OAuth | None = None
+    oauth: OAuthAccess | None = None
 
 
 STORAGE_TYPES: tuple[StorageType, ...] = (
@@ -133,17 +117,18 @@ STORAGE_TYPES: tuple[StorageType, ...] = (
     StorageType(
         'drive', 'Google Drive', 'drive', 'fab fa-google-drive', source='google_drive',
         browser_login='oauth',
-        oauth=OAuth('https://accounts.google.com/o/oauth2/v2/auth',
-                    'https://oauth2.googleapis.com/token',
-                    'https://www.googleapis.com/auth/drive',
-                    params=(('access_type', 'offline'), ('prompt', 'consent')),
-                    revoke_url='https://oauth2.googleapis.com/revoke')),
+        oauth=OAuthAccess(
+            'google_drive', 'https://accounts.google.com/o/oauth2/v2/auth',
+            'https://oauth2.googleapis.com/token', 'https://www.googleapis.com/auth/drive',
+            params=(('access_type', 'offline'), ('prompt', 'consent')),
+            revoke_url='https://oauth2.googleapis.com/revoke')),
     StorageType(
         'onedrive', 'OneDrive / SharePoint', 'onedrive', 'fas fa-cloud', source='onedrive',
         browser_login='oauth',
-        oauth=OAuth('{base}/oauth2/v2.0/authorize', '{base}/oauth2/v2.0/token',
-                    'offline_access Files.ReadWrite.All Sites.Read.All',
-                    params=(('prompt', 'select_account'),))),
+        oauth=OAuthAccess(
+            'onedrive', '{base}/oauth2/v2.0/authorize', '{base}/oauth2/v2.0/token',
+            'offline_access Files.ReadWrite.All Sites.Read.All',
+            params=(('prompt', 'select_account'),))),
 )
 
 _TYPES = {t.key: t for t in STORAGE_TYPES}
@@ -223,24 +208,12 @@ def storage_form(key: str, values: dict | None = None) -> dict:
             'guest': st.guest, 'browser_login': st.browser_login}
 
 
-def oauth_client(key: str) -> tuple[str, str]:
-    """`(identifiant, secret)` du client OAuth que l'instance a déclaré pour un type, ou
-    `('', '')`. Posé par un admin sur la page Sources externes, sous la forme
-    `identifiant:secret` (la clé d'instance de la source)."""
-    st = storage_type(key)
-    if not st or not st.oauth or not st.source:
-        return '', ''
-    from wama.common import external_sources
-    client_id, _, client_secret = external_sources.api_key(st.source).strip().partition(':')
-    return (client_id, client_secret) if client_id and client_secret else ('', '')
-
-
 def oauth_types_offered() -> list[dict]:
     """Les stockages à connexion OAuth que l'instance PROPOSE : client OAuth posé, stockage
     connu du rclone installé."""
     offered = []
     for st in STORAGE_TYPES:
-        if st.oauth and all(oauth_client(st.key)) and backend_available(st.backend):
+        if st.oauth and oauth_client.is_offered(st.oauth) and backend_available(st.backend):
             offered.append({'key': st.key, 'label': st.label, 'icon': st.icon})
     return offered
 
@@ -404,10 +377,10 @@ def _options_oauth(config: dict, secret: str) -> dict:
     """Stockage à jeton OAuth : le client de l'instance, le jeton de l'utilisateur, et les
     adresses du fournisseur (rclone renouvelle le jeton d'accès lui-même pendant le montage)."""
     st = storage_type(config['type'])
-    client_id, client_secret = oauth_client(st.key)
+    client_id, client_secret = oauth_client.client_of(st.oauth)
     options = {'client_id': client_id, 'client_secret': client_secret, 'token': secret,
-               'auth_url': _oauth_url(st, st.oauth.authorize_url),
-               'token_url': _oauth_url(st, st.oauth.token_url)}
+               'auth_url': st.oauth.url(st.oauth.authorize_url),
+               'token_url': st.oauth.url(st.oauth.token_url)}
     if st.key == 'drive':
         options['scope'] = 'drive'
     if st.key == 'onedrive':
@@ -617,7 +590,7 @@ def ensure_mounted(mounted_folder) -> bool:
         return True
     secret = mounted_folder.remote_secret or ''
     if st.oauth and secret:
-        fresh = refresh_oauth_token(config, secret)
+        fresh = oauth_client.refresh(st.oauth, secret)
         if fresh and fresh != secret:
             mounted_folder.remote_secret = secret = fresh
             mounted_folder.save(update_fields=['remote_secret'])
@@ -638,7 +611,7 @@ def release_credentials(config: dict, secret: str) -> bool:
     de passe SAISI, qui peut être celui du compte."""
     st = storage_type((config or {}).get('type'))
     if st and st.oauth:
-        return revoke_oauth_token(config, secret)
+        return oauth_client.revoke(st.oauth, secret)
     return revoke_app_password(config or {}, secret)
 
 
@@ -652,9 +625,7 @@ def release_credentials(config: dict, secret: str) -> bool:
 #: Nom sous lequel WAMA apparaît dans « Appareils & sessions » du nuage.
 LOGIN_FLOW_CLIENT = 'WAMA'
 #: Durée de vie d'un flux côté Nextcloud (20 min) : au-delà, l'interrogation rend 404 à jamais.
-#: Vaut aussi pour une demande d'accès OAuth en attente.
 LOGIN_FLOW_LIFETIME_S = 20 * 60
-HTTP_TIMEOUT_S = 20
 
 LOGIN_FLOW_UNAVAILABLE = ("Ce serveur ne propose pas la connexion par le navigateur — "
                           "saisissez l'identifiant et le mot de passe.")
@@ -670,16 +641,12 @@ def server_root(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}{prefix.rstrip('/')}"
 
 
-def _http(method: str, url: str, source: str = SOURCE_KEY, **kwargs):
-    """Une requête vers le nuage SAISI : sous la garde de sortie commune, chaque saut jugé avant
-    d'être envoyé et les identifiants jamais emportés chez un autre hôte (`guarded_request`), en
-    mode réseau privé admis (`target_refusal`). Lève `UrlRefusee` sur une cible interdite."""
-    from wama.common import external_sources
-    from wama.common.utils.url_guard import guarded_request
-    kwargs.setdefault('timeout', HTTP_TIMEOUT_S)
+def _http(method: str, url: str, **kwargs):
+    """Une requête vers le nuage SAISI (`source_client.declared_request`) : garde de sortie commune,
+    proxy de la source, réseau privé admis comme pour le montage (`target_refusal`)."""
+    from wama.common.utils.source_client import declared_request
     kwargs.setdefault('headers', {}).setdefault('User-Agent', LOGIN_FLOW_CLIENT)
-    return guarded_request(method, url, allow_private=True,
-                           proxies=external_sources.proxies_for(source), **kwargs)
+    return declared_request(method, url, SOURCE_KEY, **kwargs)
 
 
 def login_flow_start(url: str):
@@ -750,133 +717,31 @@ def revoke_app_password(config: dict, password: str) -> bool:
 
 
 # ── Connexion PAR LE NAVIGATEUR, OAuth 2 (Google Drive, OneDrive) ──────────────────────────
-# Même geste que le Login Flow de Nextcloud : l'utilisateur accorde l'accès dans un onglet du
-# fournisseur, WAMA ne voit jamais son mot de passe. Le fournisseur renvoie l'onglet vers WAMA
-# (`views.api_mount_oauth_callback`) avec un code, échangé contre un jeton que WAMA garde CHIFFRÉ
-# et prête à rclone. Le client OAuth est celui de l'INSTANCE (page Sources externes) : il se
-# déclare chez le fournisseur avec l'adresse de retour de WAMA.
+# Même geste que le Login Flow de Nextcloud. La demande, le retour, l'échange, le renouvellement et la
+# révocation sont la mécanique COMMUNE (`common/utils/oauth_client.py`, sortie d'ici le 2026-12-24) ;
+# reste ici ce qui est propre au stockage : quel accès demander (`StorageType.oauth`), et quoi monter.
 
-def _oauth_url(st: StorageType, template: str) -> str:
-    from wama.common import external_sources
-    return template.format(base=external_sources.base_url(st.source))
-
-
-def _pkce_pair() -> tuple[str, str]:
-    verifier = _secrets.token_urlsafe(48)
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
-    return verifier, challenge.decode().rstrip('=')
-
-
-def oauth_start(key: str, redirect_uri: str):
-    """`(flux | None, erreur)` — la page où l'utilisateur accorde l'accès (`flux['login']`) ;
-    `state` et `verifier` restent côté serveur (session)."""
+def oauth_access(key: str) -> OAuthAccess | None:
+    """L'accès que demande un type de stockage — None s'il ne se connecte pas par OAuth."""
     st = storage_type(key)
-    if not st or not st.oauth:
-        return None, 'Ce stockage ne se connecte pas par le navigateur.'
-    client_id, _ = oauth_client(key)
-    if not client_id:
-        return None, (f"{st.label} n'est pas configuré sur ce serveur : un administrateur doit "
-                      "poser le client OAuth sur la page Sources externes.")
-    state, (verifier, challenge) = _secrets.token_urlsafe(24), _pkce_pair()
-    query = {'client_id': client_id, 'response_type': 'code', 'redirect_uri': redirect_uri,
-             'scope': st.oauth.scope, 'state': state, 'code_challenge': challenge,
-             'code_challenge_method': 'S256', **dict(st.oauth.params)}
-    login = _oauth_url(st, st.oauth.authorize_url) + '?' + urlencode(query)
-    return {'type': key, 'state': state, 'verifier': verifier, 'redirect_uri': redirect_uri,
-            'login': login}, None
-
-
-def _rclone_token(data: dict) -> str:
-    """Le jeton au format qu'attend rclone (celui de la bibliothèque OAuth de Go)."""
-    from datetime import datetime, timedelta, timezone
-    expiry = datetime.now(timezone.utc) + timedelta(seconds=int(data.get('expires_in') or 3600))
-    return json.dumps({'access_token': data.get('access_token', ''),
-                       'token_type': data.get('token_type') or 'Bearer',
-                       'refresh_token': data.get('refresh_token', ''),
-                       'expiry': expiry.strftime('%Y-%m-%dT%H:%M:%SZ')})
-
-
-def oauth_exchange(flow: dict, code: str):
-    """`(jeton rclone | None, erreur)` — échange le code reçu au retour contre un jeton."""
-    st = storage_type(flow.get('type'))
-    client_id, client_secret = oauth_client(st.key)
-    try:
-        r = _http('POST', _oauth_url(st, st.oauth.token_url), source=st.source, data={
-            'grant_type': 'authorization_code', 'code': code,
-            'redirect_uri': flow['redirect_uri'], 'client_id': client_id,
-            'client_secret': client_secret, 'code_verifier': flow['verifier']})
-        data = r.json()
-    except Exception as e:
-        return None, f'{st.label} ne répond pas : {e}'
-    if not r.ok or not data.get('access_token') or not data.get('refresh_token'):
-        reason = data.get('error_description') or data.get('error') or r.status_code
-        return None, f"{st.label} a refusé l'échange ({reason})."
-    return _rclone_token(data), None
+    return st.oauth if st else None
 
 
 def oauth_account(key: str, token: str) -> dict:
     """Ce que la configuration doit savoir du compte connecté : son nom (le point de montage et
     le nom proposé en dépendent) et, pour OneDrive, le lecteur que rclone exige (`drive_id`,
     `drive_type`). {} si le fournisseur ne répond pas."""
-    st = storage_type(key)
-    headers = {'Authorization': f"Bearer {json.loads(token)['access_token']}"}
-    try:
-        if key == 'drive':
-            r = _http('GET', 'https://www.googleapis.com/drive/v3/about?fields=user',
-                      source=st.source, headers=headers)
-            user = r.json().get('user', {}) if r.ok else {}
-            return {'account': user.get('emailAddress', '')} if user else {}
-        if key == 'onedrive':
-            r = _http('GET', 'https://graph.microsoft.com/v1.0/me/drive', source=st.source,
-                      headers=headers)
-            data = r.json() if r.ok else {}
-            if not data.get('id'):
-                return {}
-            owner = (data.get('owner') or {}).get('user') or {}
-            return {'drive_id': data['id'], 'drive_type': data.get('driveType', ''),
-                    'account': owner.get('email') or owner.get('displayName', '')}
-    except Exception as e:
-        logger.info('[remote_mounts] compte %s illisible : %s', key, e)
+    access = oauth_access(key)
+    if key == 'drive':
+        data = oauth_client.read_json(
+            access, token, 'https://www.googleapis.com/drive/v3/about?fields=user')
+        user = data.get('user') or {}
+        return {'account': user.get('emailAddress', '')} if user else {}
+    if key == 'onedrive':
+        data = oauth_client.read_json(access, token, 'https://graph.microsoft.com/v1.0/me/drive')
+        if not data.get('id'):
+            return {}
+        owner = (data.get('owner') or {}).get('user') or {}
+        return {'drive_id': data['id'], 'drive_type': data.get('driveType', ''),
+                'account': owner.get('email') or owner.get('displayName', '')}
     return {}
-
-
-def refresh_oauth_token(config: dict, secret: str) -> str | None:
-    """Un jeton renouvelé (au format rclone), ou None. Appelé avant un remontage : le jeton
-    gardé en base reste vivant même quand le fournisseur en change à chaque renouvellement."""
-    st = storage_type(config.get('type'))
-    try:
-        refresh = json.loads(secret).get('refresh_token', '')
-    except (ValueError, AttributeError):
-        return None
-    client_id, client_secret = oauth_client(st.key)
-    if not (refresh and client_id):
-        return None
-    try:
-        r = _http('POST', _oauth_url(st, st.oauth.token_url), source=st.source, data={
-            'grant_type': 'refresh_token', 'refresh_token': refresh,
-            'client_id': client_id, 'client_secret': client_secret})
-        data = r.json() if r.ok else {}
-    except Exception as e:
-        logger.info('[remote_mounts] renouvellement du jeton %s impossible : %s', st.key, e)
-        return None
-    if not data.get('access_token'):
-        return None
-    data.setdefault('refresh_token', refresh)   # Google ne le renvoie pas : on garde l'ancien
-    return _rclone_token(data)
-
-
-def revoke_oauth_token(config: dict, secret: str) -> bool:
-    """Révoque le jeton chez le fournisseur qui le permet (Google). Microsoft n'a pas de
-    révocation par jeton : l'accès se retire depuis le compte (applications autorisées)."""
-    st = storage_type(config.get('type'))
-    if not (st and st.oauth and st.oauth.revoke_url and secret):
-        return False
-    try:
-        token = json.loads(secret).get('refresh_token', '')
-    except (ValueError, AttributeError):
-        return False
-    try:
-        return _http('POST', st.oauth.revoke_url, source=st.source, data={'token': token}).ok
-    except Exception as e:
-        logger.warning('[remote_mounts] révocation impossible : %s', e)
-        return False

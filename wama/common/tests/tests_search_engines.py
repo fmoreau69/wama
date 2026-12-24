@@ -201,17 +201,12 @@ class ProfileOffersTheKeysOfBothFamiliesTest(TestCase):
 
         served = {row['slug'] for row in listing(self.user)}
         expected = {s.key for s in external_sources.SOURCES
-                    if s.user_key and s.kind != 'media' and not s.developer_only}
+                    if s.user_key and not s.developer_only}
         self.assertTrue(expected <= served,
                         f'jamais proposées au profil : {expected - served}')
-        self.assertIn('corpus', {row['kind'] for row in listing(self.user)},
-                      'un corpus à clé de chacun se pose au MÊME endroit que les autres')
-
-    def test_media_connectors_never_appear_twice(self):
-        """Contre-épreuve : les connecteurs de la médiathèque ont leur PROPRE écran et leur
-        propre stockage — les lister ici les afficherait deux fois, chacun écrivant ailleurs."""
-        from wama.accounts.api_keys import listing
-        self.assertNotIn('media', {row['kind'] for row in listing(self.user)})
+        # The media banks had their own table and list until 2026-12-24.
+        self.assertTrue({'corpus', 'media', 'llm'} <= {row['kind'] for row in listing(self.user)},
+                        'toute famille à clé de chacun se pose au MÊME endroit')
 
     def test_saving_a_search_engine_key_is_accepted(self):
         """La route refusait toute source non-LLM avant le 2026-09-26."""
@@ -229,16 +224,14 @@ class ProfileOffersTheKeysOfBothFamiliesTest(TestCase):
 
     def test_the_listing_fields_are_all_consumed_by_the_page(self):
         """Garde anti-champ MORT : `kind_label` a été ajouté au payload « pour grouper par
-        famille » et n'était consommé par rien — une intention écrite dans un docstring, pas
-        dans la page. Le profil mêle désormais deux familles de clés : sans le sous-titre, une
-        liste plate ne dit plus à quoi chaque clé sert."""
+        famille » et n'était consommé par rien. Le lecteur est `connections.key_rows` depuis le
+        2026-12-24 (« Mes connexions »)."""
         from pathlib import Path
 
         from django.conf import settings
         from wama.accounts.api_keys import listing
-        page = (Path(settings.BASE_DIR) / 'wama' / 'accounts' / 'templates' / 'accounts'
-                / 'profile.html').read_text(encoding='utf-8')
+        reader = (Path(settings.BASE_DIR) / 'wama' / 'accounts' / 'connections.py').read_text(encoding='utf-8')
         for field in listing(self.user)[0]:
-            if field in ('slug', 'kind'):      # identifiants internes, jamais affichés
+            if field in ('kind', 'name', 'has_key'):      # read on the source and on the key row
                 continue
-            self.assertIn(field, page, f'`{field}` est servi au profil mais rien ne le lit')
+            self.assertIn(f"['{field}']", reader, f'`{field}` est servi mais rien ne le lit')

@@ -416,7 +416,7 @@ def acquire(key: str, *, user=None, apply: bool = False, corpus: dict = None, ro
         if _is_access_refusal(e):
             return {'ok': False, 'reason': 'gated', 'staging': str(staging),
                     'error': f"{repo} est à accès contrôlé : le compte du jeton doit avoir accepté "
-                             f"ses conditions sur {hub_datasets()}{repo} (jeton : Profil → Clés d'API)"}
+                             f"ses conditions sur {hub_datasets()}{repo} (jeton : « Mes connexions »)"}
         return {'ok': False, 'staging': str(staging), 'error': f"{type(e).__name__}: {e}"}
     received = _received(staging)
     wrong, unknown = published_mismatches(staging, received, published)
