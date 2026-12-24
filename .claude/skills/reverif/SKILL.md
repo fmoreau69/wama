@@ -63,6 +63,14 @@ les étapes suivantes. Un fichier de l'arbre qui n'est pas à moi se laisse, se 
   derrière un geste abandonné). Une correction est un livrable comme un autre : quand elle touche
   une décision qui ne se voit pas à l'usage (accord, verrou, tirage), relancer le relecteur sur
   SON sha, avec la même consigne, avant de la dire close.
+- 🔴 **La chaîne des relectures a une FIN, et deux lectures opposées sont une DÉCISION** (vécu le
+  2026-12-24, cinq relecteurs sur quatre commits) : chaque correction a ramené des écarts au relecteur
+  suivant, dont deux INTRODUITS par la correction précédente (« garder » étendu à tout un lot, puis
+  ramené à la règle par fille ; une variation traversée partout, puis au départ seulement). ✅ Quand un
+  relecteur défait ce que le précédent a fait écrire, ne pas tenter un troisième sens : retenir celui
+  qui ne rend aucun résultat faux, écrire les DEUX lectures au domicile, et le porter à Fabien. Et
+  arrêter la chaîne quand un tour ne rend plus que des cas de bord gardés par mutation — en DISANT quel
+  commit n'a pas été relu à neuf.
 - **Depuis l'assistant de WAMA** (Fabien, 2026-12-01 : « une belle amélioration y compris ici
   pour le développement de WAMA ») : le relecteur neuf est un SOUS-AGENT (`delegate`), qui reçoit
   la demande, les règles par domicile, les commits (shas) et la liste des fichiers ET DES
