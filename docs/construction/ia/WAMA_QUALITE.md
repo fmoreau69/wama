@@ -2349,17 +2349,24 @@ derniers — décision à prendre à ce moment-là, pas avant.
 > | la MESURE par tâche (contrat, entrée d'un modèle, installation / nuit / bouton / assistant, ETA, usage, dominé → retrait, indice des notes tierces) | §10.13, M1 à M9 | ✅ M1-M6, M8, M9 ; 🔄 M7 (code : une note rangée) | cases périmées, « céder la place », la supervision (④ T4), les restes de M5 et de M8 |
 > | le PLAN D'ESSAIS d'une card (plusieurs valeurs → variations → fusion → meilleure version mesurée) | §10.12 et §10.12.1, bloc « Construit le 2026-12-21 » ; exécution : `ROUTE §10.6` 4.5, marche 7 | ✅ Transcriber et Anonymizer | forme d'une card selon son rôle (livrable 5, partie 2) ; générateur, jumelles, outil de l'assistant (livrable 6) ; le script de conversion des lots existants (`align_variation_lots`, non écrit) ; le Reader (la Seconde lecture y est toujours, `reader/params.py:238`) ; la refusion du Composer ; l'accord MOT À MOT et les alternatives au clic ; le tirage d'un lot de comparaison (« Mise en concurrence ») |
 > | l'ORDONNANCEUR de lot | `ROUTE §10.6` 4.5, « Où en est l'ordonnanceur » | ✅ marches 1-5, 🔄 7 | préalables ⑦ ⑧, marches 6, 8, 9 |
-> | l'évaluation AVEC RÉFÉRENCE dans un lot (`EvaluationSpec`) | §10.8 (le producteur porte sa capacité de mesure, l'app en fait l'union) | ⏳ | une seule déclaration, par APP : `transcriber/apps.py:148`. Ni l'Anonymizer (détection), ni le Reader n'en ont ; la règle du producteur et le port de référence dérivé ne sont pas construits ; les autres tâches ne sont mesurées que par le banc (`bench.PROTOCOLS`, une commande et son rattrapage), jamais par un lot que l'utilisateur compose |
-> | les mondes Lab et Data | §10.11 (le contrat au commun, « le Lab et Data en déclarent aussi ») | ⏳ | aucune mesure déclarée (motifs `catalog.measures`, `register_evaluation`, `ResultEvaluation`, `bench.PROTOCOLS` : aucun fichier de `wama_lab/` ni de `wama_data/`) |
-> | l'ENTRAÎNEMENT et le finetuning depuis les évaluations | §4.3 ; `WAMA_APPRENTISSAGE.md` §2-§3 (un CADRE, « pas un chantier ouvert ») | ⏳ | A2 (réel / synthétique), A3 (`trained_from`, dont le `split` tenu à l'écart), A4 (régime d'exécution) : non déclarés (`trained_from` absent du code) ; aucune marche n'est écrite pour « un lot d'évaluation devient un jeu d'entraînement » |
-> | l'apprentissage du monde Data | `WAMA_DATA_WORLD §13` (plan d'expérience `axes[]`, ✅) ; `WAMA_APPRENTISSAGE §5` | ⏳ | le plan d'essais d'une card et le plan d'expérience partagent le mot `factor`, pas un mécanisme ; statistiques : rien |
+> | la mesure portée par le PRODUCTEUR, réunie par l'app (décision du 2026-11-19, §10.8) | §10.8 ; construite en §10.13, M1 à M3 (2026-12-19) | ✅ par la TÂCHE | `common/catalog/measures.py:5-8` : une mesure est attachée à une tâche, jamais à une app. Un ensemble de mesure prend la tâche de son protocole ou de ses modèles (`:226-232`, `:312-314`) ; un modèle y entre par toute tâche qu'il exerce (`entry_task`, `:175-184`) ; l'app ne déclare rien, son menu de modèle qui propose la tâche suffit (`field_for_task`, `:347-353`). Le tirage lit ces notes par modèle, quelle que soit l'app (`model_selector._internal_values`). Mesuré le 2026-12-24, en lecture seule : 29 ensembles pour 8 tâches — transcription 19 lots (12 modèles), détection 2 bancs (26), agrandissement 2 (7), profondeur 2 (2), lecture de documents 1 (6), débruitage 1 (3), traduction 1 (2), code 1 (1). ⏳ Restes : la voie LOT (la card porte sa référence) n'a qu'une surface (`evaluable_surfaces()` rend le seul Transcriber) et sa lecture de référence reste une déclaration d'app (`EvaluationSpec`, table du §10.8) ; les capacités plus fines que la tâche (locuteurs, horodatage) n'ouvrent pas encore une mesure ; les autres tâches n'ont aucun ensemble |
+> | les mondes Lab et Data | §10.2 (inventaire) ; §10.11 (décision du 2026-11-29 : le contrat commun absorbe l'`INDICATOR`) | 🔄 | leurs mesures SONT déclarées, au catalogue des fonctions : catégorie `INDICATOR` et facette estimateur (`wama_lab/cam_analyzer/function_specs.py`, 9 mentions ; `wama_data/functions/`, 16 dans 6 fichiers — placement, géométrie, accord de deux codages). ⏳ Reste, d'après §10.2 et §10.9 Q3 bis (non remesuré ce jour) : leurs valeurs restent dans le résumé de session, sans être rangées comme les mesures de modèles ; le raccord décidé le 29/11 n'est pas construit |
+> | la base pour l'ENTRAÎNEMENT et le finetuning | `WAMA_APPRENTISSAGE.md` §2-§3 (cadre : WAMA déclare, déclenche, réingère) ; §8bis à §8quater (les jeux) | 🔄 côté jeux | ✅ le registre des jeux (kind `dataset`, §8quater) : rôle de chaque découpage (entraînement ou évaluation), modèles qui ont vu le jeu (`trained_models`), fuites entre découpages et entre jeux contrôlées chaque nuit, avertissement du banc ; ✅ un ensemble de mesure nomme son jeu (`measures.dataset_of_reference`, `:115-128`). ⏳ A2, A3, A4 tels que §3 les écrit (non relus au code ce jour) ; le déclenchement d'un entraînement et « un lot d'évaluation devient un jeu d'entraînement » n'ont pas de marche écrite |
+> | l'apprentissage du monde Data | `WAMA_DATA_WORLD §13` (plan d'expérience `axes[]`, ✅) ; `WAMA_APPRENTISSAGE §5` | 🔄 | le plan d'essais d'une card et le plan d'expérience sont le MÊME type par décision (D-a du 2026-12-08, le mot `factor`, §10.12.1) ; les calculs communs vivent déjà dans `wama_data/functions` et sont lus par le tirage et par la fusion (`uncertainty.paired_rate_difference`, `fusion/versions`). ⏳ Non relu au code ce jour : le plan d'essais d'une card rangé comme les `axes[]` d'un jeu |
 >
-> **Lecture** : chaque pièce est identifiée et a son domicile ; le plan d'ENSEMBLE n'existait pas —
-> trois plans écrits à trois dates, sans ordre commun. Ce qui manque pour qu'il soit UN : (1) la
-> déclaration de la mesure par le PRODUCTEUR, qui fait d'un lot d'évaluation le même objet dans toute
-> app (aujourd'hui les lots mesurent la transcription, le banc mesure le reste) ; (2) les marches qui
-> relient une évaluation à un entraînement (A2-A4, le découpage tenu à l'écart) ; (3) l'entrée du Lab
-> et de Data. ⏳ Ordre à décider par Fabien.
+> **Lecture** : chaque pièce a son domicile. Les trois plans (mesure par tâche, plan d'essais,
+> ordonnanceur) ont été écrits à trois dates ; ce qui les relie existe déjà en partie — la mesure
+> suit la tâche du modèle et le tirage la lit dans toute app. ⏳ Ce qui manque pour que le plan soit
+> UN : (1) qu'un lot avec référence soit le même objet dans toute app (aujourd'hui le Transcriber
+> seul, les autres tâches passent par le banc) ; (2) le raccord des mesures du Lab et de Data ;
+> (3) les marches qui mènent d'une évaluation à un entraînement. Ordre à décider par Fabien.
+>
+> ⚠ *Corrigé le 2026-12-24 au soir (Fabien : « tu as juste survolé les consignations […] c'est
+> construit depuis longtemps et la cascade l'utilise »)* : la première version de ce tableau, écrite
+> le matin, disait « non construit » pour la règle du producteur, « aucune mesure déclarée » pour le
+> Lab et Data, et « `trained_from` absent du code » pour l'entraînement. Les trois étaient conclus de
+> recherches par motif trop étroites (`register_evaluation(`, un nom de champ), sans ouvrir
+> `common/catalog/measures.py`, le catalogue des fonctions ni le registre des jeux.
 
 ### 10.1 Garde de la démarche — ce qui ne bouge PAS
 
@@ -3467,12 +3474,33 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       dit. Ce que la card combinera est prévu sous le menu dans les deux cas
 >       (`tasks.classes_forecast`). Un modèle DÉSIGNÉ que la couverture complète prend un modèle
 >       par classe manquante.
->       *Corrigé le 2026-12-24 (relu au code, `tasks._detection_kwargs`, « should_check_parallel ») :
->       les deux phrases ci-dessus étaient inexactes. Un modèle désigné qui ne voit pas TOUS les
->       objets spéciaux cochés (visage, plaque) n'est pas « complété » : la couverture le REMPLACE
->       pour tous les objets (existant, dit à la console). Cette couverture suit maintenant le défaut
->       (un détecteur par objet) au lieu du curseur ; « Auto (plusieurs modèles) » rend exactement
->       l'avant de ce cas, puisque le modèle désigné n'y tournait pas. Rien à corriger.*
+>       *Corrigé le 2026-12-24 au soir — la dernière phrase ci-dessus était inexacte, et une première
+>       correction du matin l'était encore (Fabien : « on a toujours eu le choix du modèle
+>       indépendamment des classes sélectionnées […] ce qui a changé récemment, c'est la combinaison
+>       de modèles […] c'est exactement ce qu'il ne faut pas perdre »). Relu en entier
+>       (`tasks._detection_kwargs`, l. 584-770 ; `utils/model_selector.py:101` ;
+>       `model_coverage.couvrir_classes`). Ce qui tourne selon le menu « Modèle », en mode Classes :*
+>       - *un modèle CHOISI tourne seul, quels que soient les objets cochés (`:734-741`). La page grise
+>         les objets qu'il ne voit pas (`views._class_coverage_meta`), et le lancement le refuse s'il
+>         n'en voit aucun (`_refuse_blind_model`). Un seul cas le remplace par la couverture : un
+>         visage ou une plaque coché qu'il ne voit pas (`:669-670`, garde ancienne, resserrée le
+>         2026-10-15, dite à la console) — 0 card sur 53 dans ce cas, mesuré le 2026-12-24 ;*
+>       - *« Auto (un modèle) », le défaut : le meilleur détecteur par objet coché. Des objets qui
+>         demandent des détecteurs différents (visage, plaque, voiture) tournent ENSEMBLE dans la
+>         même tâche, zones unies image par image (`:689-705`) — cette combinaison n'a pas bougé ;*
+>       - *« Auto (plusieurs modèles) » : en plus, PLUSIEURS détecteurs par objet selon le curseur
+>         (1 jusqu'à 33, 2 jusqu'à 66, 3 au-delà — `model_config.MODELS_PER_CLASS_STEPS`). C'est ce
+>         que « auto » faisait avant le 23/12, à l'identique (photo ci-dessous) ;*
+>       - *plusieurs modèles COCHÉS : une variation par modèle, puis la fusion (plan d'essais).*
+>
+>       *En mode Description, « auto » passe par le routeur (`_routed_description`) : un concept
+>       qu'un détecteur dédié couvre suit la même règle (un ou plusieurs par objet), le reste va à
+>       SAM3 ; un modèle à description choisi cherche tout, seul.*
+>       ⚠ *Ce que le 23/12 a changé pour l'EXISTANT, mesuré le 2026-12-24 (lecture seule) : les 38
+>       cards restées sur « auto » (17 en Classes, 21 en Description) ont toutes un curseur ≥ 50 ;
+>       relancées, elles passent de 2 ou 3 détecteurs par objet à 1. La capacité n'est pas perdue,
+>       mais ces cards ne la retrouvent qu'en passant à « Auto (plusieurs modèles) ». ⏳ À trancher
+>       par Fabien : les convertir (elles ont été réglées sous l'ancien sens d'« auto ») ou non.*
 >       Hors de la card, la couverture garde la combinaison : le floutage d'AFFICHAGE du
 >       cam_analyzer (`display_anonymization.detectors_for`, son profil n'a pas le réglage) et le
 >       tableau des crans du rapport (`build_anonymizer_report.selection_rows`) passent `several=True`
@@ -3485,14 +3513,35 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       cascade s'abstient (« UNE échelle ou aucune ») là où l'ancienne lecture prenait le groupe le
 >       plus peuplé. Aucune classe n'est dans ce cas aujourd'hui (visages en boîtes, plaques en
 >       contenant) ; le jour où une plaque passe au banc des boîtes, la classe perd son classement.
->       *Précisé le 2026-12-24 (`internal_quality.internal_scores`, l. 183-223) : c'est la règle « une
->       POPULATION » de la cascade, commune à toute app, et elle vaut aussi pour un second JEU de
->       références du même banc — les lignes d'un modèle s'additionnent, et deux modèles ne se
->       comparent que mesurés sur exactement les mêmes références. Un jeu ajouté pour une classe et
->       passé sur une PARTIE des détecteurs fait deux populations, et la classe n'est plus classée
->       par la mesure. Conséquence pour les lots d'évaluation : un jeu neuf se passe sur TOUS les
->       modèles de la tâche (le lot de nuit), ou la cascade doit dire laquelle des populations
->       compte — décision commune, pas une règle de l'Anonymizer.*
+>       *Remesuré le 2026-12-24 au soir (lecture seule) : le cas n'existe pas dans les données. Les 19
+>       détecteurs de visages installés sont tous mesurés sur UNE population (`boxes_iou50_v1`), les
+>       16 de plaques sur UNE autre (`containment_v1`) ; `measured_recalls` les classe tous. Une
+>       précision du matin (« un jeu ajouté fait deux populations ») décrivait un risque à venir.*
+>       **L'alignement sur la cascade, demandé par Fabien le 2026-12-24** (*« Au lieu de laisser
+>       changer de niveau de cascade, on prend les modèles qui sont au niveau le plus élevé de la
+>       cascade et on complète si d'autres modèles ont des notes de comparaison a priori sur de
+>       nouveaux modèles qui n'ont pas d'évaluation interne […] C'est ce principe qui règle le
+>       problème. Vérifie bien que c'est aligné »*). Relu au code et mesuré :
+>       - la couverture a déjà cette FORME : les mesurés d'abord, les autres à leur suite
+>         (`couvrir_classes._measured_recall`, `model_coverage.py:435-441`) ;
+>       - ⏳ mais « les autres » n'y sont pas rangés par la cascade. Pour un objet sans mesure WAMA
+>         (personne, voiture : 13 candidats, 0 mesuré), la couverture départage par la préférence du
+>         curseur (segmentation, lettre de taille) puis par l'a priori ou la mémoire (`_departage`,
+>         `:404-411`). Elle ne lit pas les notes tierces que la cascade lit : 6 des 13 portent une
+>         note COCO en boîtes (l'étage « échelle la plus partagée » les classe), 5 une note en
+>         masques (autre échelle), 2 aucune. Écart à ramener : ranger les non mesurés par les étages
+>         suivants de la cascade ;
+>       - ⏳ dans le sélecteur commun, le principe n'est pas construit sous cette forme. Un seul étage
+>         classe (`model_selector._quality_ladder`, « un étage classe s'il compare ») ; un modèle
+>         qu'il ne note pas est seulement BORNÉ (`unrated_verdicts`), tiré s'il gagne même au pire.
+>         Le complément — ce que les étages inférieurs disent de lui et des modèles classés — est
+>         consigné « proposé, non construit » depuis le 2026-12-20 (`PROSPECTION_PIPELINE`, « La
+>         CASCADE »). Mesuré sur la photo des tirages du 2026-12-24 (5 604 tirages) : Gemma 4 31B
+>         est tiré en légende d'image par sa note tierce (règle des tâches secondaires du 18/12 ;
+>         aucune mesure WAMA de cette tâche), en traduction par sa mesure WAMA (FLORES+, 20/12), pour
+>         la seconde lecture du Reader par l'indice unifié ou le rang centile, pour les rôles de
+>         développement par un banc tiers — jamais « en complément » de modèles mesurés. À
+>         construire au sélecteur commun, photo avant/après ; la couverture le lira ensuite.
 >       ⚠ Le manifeste de l'app et la jumelle `anonymizer_01` ne portent ni `several` ni
 >       `auto_combines` : la projection manifeste → générateur → jumelle reste au livrable 6.
 >       **Photo avant/après** (transaction annulée, base inchangée à l'empreinte près) : sur 45
