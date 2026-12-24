@@ -354,8 +354,11 @@ def check_usage_limits(screenshot=None):
        n'arrive en base ; une valeur acceptée arrive en base, la règle du gouverneur la lit (450 % =
        4,5 fois), la page rechargée la montre ;
     4. vider la case retire la règle ;
-    et zéro erreur JS. La règle de tout le monde est rétablie telle qu'elle était (valeur et auteur),
-    dans le `finally`."""
+    5. les SECTIONS déclarées (`limits.SECTIONS`, 2026-12-24) s'affichent dans leur ordre, et
+       l'interrupteur d'e-mail d'une famille de notifications (`notify_email_<famille>`) s'écrit en
+       base quand on le bascule ;
+    et zéro erreur JS. Les règles de tout le monde touchées sont rétablies telles qu'elles étaient
+    (valeur et auteur), dans le `finally`."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
@@ -367,6 +370,9 @@ def check_usage_limits(screenshot=None):
     key = limits.TASK_ETA_PERCENT
     rule = dict(subject_type=limits.EVERYONE, subject_id=0, key=key)
     before = UsageLimit.objects.filter(**rule).values_list('value', 'set_by_id').first()
+    switch_key = limits.NOTIFY_EMAIL_PREFIX + 'arbitrations'
+    switch_rule = dict(subject_type=limits.EVERYONE, subject_id=0, key=switch_key)
+    switch_before = UsageLimit.objects.filter(**switch_rule).values_list('value', 'set_by_id').first()
     probe = _probe_percent(gov.task_time_rule().factor * 100)
     users_url = f"{BASE_URL.rstrip('/')}{reverse('accounts:user-management')}"
     limits_path = reverse('accounts:usage-limits')
@@ -453,13 +459,35 @@ def check_usage_limits(screenshot=None):
                 if _in_plain_thread(lambda: UsageLimit.objects.filter(**rule).exists()):
                     faults.append("la case vidée n'a pas retiré la règle")
                 steps.append('règle retirée')
+
+                # 5. Les sections, dans l'ordre déclaré, puis un interrupteur de famille.
+                declared = [section_key for section_key, _label, _icon in limits.SECTIONS]
+                shown = page.eval_on_selector_all(
+                    'details.limits-section', 'els => els.map(e => e.dataset.section)')
+                if len(shown) < 2 or shown != [k for k in declared if k in shown]:
+                    faults.append(f"sections affichées {shown}, déclarées {declared}")
+                switch = page.locator(f'.limit-switch[data-key="{switch_key}"]')
+                if not switch.count():
+                    faults.append(f"pas d'interrupteur « {switch_key} » sur la page")
+                else:
+                    was_on = switch.is_checked()
+                    switch.click()
+                    page.wait_for_function(
+                        "() => /Enregistré/.test(document.getElementById('limitsMsg').textContent)",
+                        timeout=15000)
+                    stored = _in_plain_thread(lambda: UsageLimit.objects.filter(**switch_rule)
+                                              .values_list('value', flat=True).first())
+                    if stored != (0 if was_on else 1):
+                        faults.append(f"interrupteur basculé : en base {stored}")
+                    steps.append(f'{len(shown)} sections · interrupteur « {switch_key} » écrit')
             finally:
                 browser.close()
     finally:
         from wama.accounts.permissions import set_account_tier
-        UsageLimit.objects.filter(**rule).delete()
-        if before is not None:
-            UsageLimit.objects.create(**rule, value=before[0], set_by_id=before[1])
+        for touched, previous in ((rule, before), (switch_rule, switch_before)):
+            UsageLimit.objects.filter(**touched).delete()
+            if previous is not None:
+                UsageLimit.objects.create(**touched, value=previous[0], set_by_id=previous[1])
         set_account_tier(user, previous_tier)
         session.delete()
         _drop_new_sessions(sessions_before)
@@ -482,8 +510,9 @@ def register_account_scenarios():
         id="accounts.usage_limits.ui", app="accounts", stage="ui",
         description=("Seuils et limites : bouton de la gestion des utilisateurs, entrée du sous-menu "
                      "Admin, durée max d'un traitement posée en % (en base, lue par la règle du "
-                     "gouverneur, montrée au rechargement), case vidée = règle retirée — zéro "
-                     "erreur JS ; la règle d'avant rétablie"),
+                     "gouverneur, montrée au rechargement), case vidée = règle retirée, sections "
+                     "dans l'ordre déclaré, interrupteur d'e-mail d'une famille écrit en base — "
+                     "zéro erreur JS ; les règles d'avant rétablies"),
         run=lambda ctx: check_usage_limits(),
         timeout_s=120, vram_gb=0.0,
     )

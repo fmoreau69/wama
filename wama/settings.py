@@ -1239,6 +1239,16 @@ if ENABLE_CELERY:
     # Le délai d'un ARBITRAGE (2026-12-23, décision de Fabien : 30 jours, réglable) : un retrait que
     # personne n'a consenti et qu'aucun administrateur n'a tranché à temps est REFUSÉ — l'accès reste.
     WAMA_SHARE_ARBITRATION_DAYS = int(os.environ.get('WAMA_SHARE_ARBITRATION_DAYS', '30') or 30)
+    # Les FAMILLES de notifications envoyées AUSSI par e-mail (2026-12-23, décision de Fabien ;
+    # `common.utils.notifications.NOTIFICATION_FAMILIES`, réglables sur « Seuils et limites ») :
+    # 1 = oui. Les arbitrages et les issues restent dans WAMA (« ne pas être submergé »).
+    WAMA_NOTIFY_EMAIL_SHARES = int(os.environ.get('WAMA_NOTIFY_EMAIL_SHARES', '1') or 0)
+    WAMA_NOTIFY_EMAIL_REQUESTS = int(os.environ.get('WAMA_NOTIFY_EMAIL_REQUESTS', '1') or 0)
+    WAMA_NOTIFY_EMAIL_REMINDERS = int(os.environ.get('WAMA_NOTIFY_EMAIL_REMINDERS', '1') or 0)
+    WAMA_NOTIFY_EMAIL_ARBITRATIONS = int(os.environ.get('WAMA_NOTIFY_EMAIL_ARBITRATIONS', '0') or 0)
+    WAMA_NOTIFY_EMAIL_OUTCOMES = int(os.environ.get('WAMA_NOTIFY_EMAIL_OUTCOMES', '0') or 0)
+    WAMA_NOTIFY_EMAIL_JOBS = int(os.environ.get('WAMA_NOTIFY_EMAIL_JOBS', '1') or 0)
+    WAMA_NOTIFY_EMAIL_OPERATIONS = int(os.environ.get('WAMA_NOTIFY_EMAIL_OPERATIONS', '1') or 0)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

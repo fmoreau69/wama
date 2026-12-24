@@ -1297,7 +1297,7 @@ def check_received_card_readonly_and_request():
 
 
 #: Les notifications d'un retrait de partage demandé puis accepté (`share_removal`), au ménage.
-UNSHARE_KINDS = ('removal_requested', 'removal_answered')
+UNSHARE_KINDS = ('removal_requested', 'removal_answered', 'removal_cancelled')
 
 
 def _answer_unshare(person, *objects) -> bool:
@@ -1419,6 +1419,9 @@ def check_collaboration_cycle():
                     verdicts.append(_console(errors))
                 finally:
                     nav.close()
+            # La collaboratrice s'en est SERVIE : retirer lui demande son accord (2026-12-24).
+            from .ui_smoke_matching import mark_used
+            mark_used(requester, item)
             with sync_playwright() as p:
                 nav, page, errors = _ouvrir(p, owner_token)
                 try:
@@ -1441,6 +1444,8 @@ def check_collaboration_cycle():
                 finally:
                     nav.close()
     finally:
+        from .ui_smoke_matching import drop_usage
+        drop_usage(requester, item)
         _drop_new_sessions(before)
         partager(owner, item, 'private')
         ObjectGrant.objects.filter(beneficiary=requester, object_id__in=[item.pk, owner_batch.pk]).delete()
@@ -1466,6 +1471,12 @@ def check_person_share_cycle():
     Depuis le 2026-12-22, l'entrée de la card vient d'un DOSSIER CONNECTÉ du propriétaire, donc POINTÉE
     (`MEDIA_STORAGE_TIERING §8.8.1`) : la modale propose de la copier dans WAMA, le propriétaire coche,
     et le fichier à l'adresse de la card devient une copie (le lien part, la proposition aussi).
+
+    Depuis le 2026-12-24 (étape 1 du partage allégé, `WAMA_COLLABORATION §4.8`) : le partage porte une
+    DATE DE FIN, posée dans la modale (le droit la garde, la modale la dit) ; le destinataire s'est
+    servi de la card, donc « retirer » lui DEMANDE son accord ; le propriétaire ANNULE cette demande
+    (« annuler » sur la pastille : rien n'est retiré, le destinataire est prévenu), puis la refait,
+    et le destinataire l'accepte.
     """
     import shutil
     import tempfile
@@ -1524,6 +1535,8 @@ def check_person_share_cycle():
     label_js = f"() => getComputedStyle(document.querySelector(\"{card}\"), '::before').content"
     from django.utils import timezone
     started = timezone.now()
+    import datetime
+    until = (started + datetime.timedelta(days=30)).date()
     before, verdicts = _session_keys(), []
     try:
         with sync_playwright() as p:
@@ -1552,10 +1565,12 @@ def check_person_share_cycle():
                     page.check(f'{modal} [data-copy-connected]')
                 page.fill(f'{modal} [data-person-input]', recipient.username)
                 page.select_option(f'{modal} [data-person-mode]', 'read')
+                page.fill(f'{modal} [data-person-until]', until.isoformat())
                 page.click(f'{modal} [data-person-add]')
                 page.wait_for_selector(f'{modal} [data-person-row]', timeout=15000)
-                verdicts.append((recipient.username in page.inner_text(f'{modal} [data-person-list]'),
-                                 'la personne s’inscrit dans la modale'))
+                listed = page.inner_text(f'{modal} [data-person-list]')
+                verdicts.append((recipient.username in listed, 'la personne s’inscrit dans la modale'))
+                verdicts.append(("jusqu'au" in listed, 'la modale dit la date de fin du partage'))
                 verdicts.append((page.locator(f'{modal} [data-connected]').count() == 0,
                                  'copie lancée : la proposition quitte la modale'))
                 verdicts.append(_console(errors))
@@ -1579,6 +1594,9 @@ def check_person_share_cycle():
         verdicts.append((lines.filter(object_id=item.pk).exists()
                          and lines.filter(object_id=owner_batch.pk).exists(),
                          'une ligne accordée sur la card ET son lot'))
+        ends = {g.expires_at and timezone.localtime(g.expires_at).date()
+                for g in lines.filter(object_id__in=[item.pk, owner_batch.pk])}
+        verdicts.append((ends == {until}, f'le partage s’arrête à la date posée ({ends})'))
         note = Notification.objects.filter(recipient=recipient, kind='share_received',
                                            created_at__gte=started).order_by('-pk').first()
         verdicts.append((note is not None, 'le destinataire est prévenu (share_received)'))
@@ -1605,18 +1623,40 @@ def check_person_share_cycle():
                 nav.close()
         batch_line = lines.filter(object_id=owner_batch.pk).first()
         if batch_line is not None:
+            # Le destinataire s'est SERVI de la card : retirer le partage lui demande son accord.
+            from .ui_smoke_matching import mark_used
+            mark_used(recipient, item)
+            pending = f'[data-person="{batch_line.pk}"] [data-unshare-pending]'
             with sync_playwright() as p:
                 nav, page, errors = _ouvrir(p, owner_token)
                 try:
                     page.goto(BASE_URL + '/common/shares/', wait_until='networkidle', timeout=60000)
                     pill = page.locator(f'[data-person="{batch_line.pk}"]')
-                    verdicts.append((pill.count() == 1 and 'depuis le' in pill.inner_text(),
-                                     '« Mes partages » : la personne, depuis quand'))
+                    verdicts.append((pill.count() == 1 and 'depuis le' in pill.inner_text()
+                                     and "jusqu'au" in pill.inner_text(),
+                                     '« Mes partages » : la personne, depuis quand, jusqu’à quand'))
                     page.click(f'[data-revoke="{batch_line.pk}"]')
-                    # Retirer un partage en vigueur se DEMANDE (2026-12-23) : la pastille reste,
-                    # marquée, jusqu'à l'accord de la personne.
-                    page.wait_for_selector(f'[data-person="{batch_line.pk}"] [data-unshare-pending]',
-                                           state='attached', timeout=15000)
+                    # Retirer un partage en vigueur et SERVI se DEMANDE (2026-12-23) : la pastille
+                    # reste, marquée, jusqu'à l'accord de la personne.
+                    page.wait_for_selector(pending, state='attached', timeout=15000)
+                    # « annuler » : la demande est reprise, rien n'est retiré (2026-12-24).
+                    page.click(f'{pending} [data-cancel-grant]')
+                    page.wait_for_selector(pending, state='detached', timeout=15000)
+                    # L'ORM hors de la boucle de Playwright (`_in_plain_thread`).
+                    verdicts.append((_in_plain_thread(lambda: not ObjectGrant.objects.filter(
+                        beneficiary=recipient, level=ObjectGrant.LEVEL_UNSHARE,
+                        state=ObjectGrant.STATE_OFFERED,
+                        object_id__in=[item.pk, owner_batch.pk]).exists()
+                        and ObjectGrant.in_force().filter(pk=batch_line.pk).exists()),
+                        '« annuler » : la demande est reprise, le partage reste'))
+                    verdicts.append((_in_plain_thread(lambda: Notification.objects.filter(
+                        recipient=recipient, kind='removal_cancelled', created_at__gte=started).exists()),
+                        'le destinataire est prévenu de l’annulation'))
+                    # La demande, refaite après rechargement, attend son accord.
+                    page.reload(wait_until='networkidle', timeout=60000)
+                    page.click(f'[data-revoke="{batch_line.pk}"]')
+                    page.wait_for_selector(pending, state='attached', timeout=15000)
+                    verdicts.append(_console(errors))
                 finally:
                     nav.close()
             verdicts.append((_answer_unshare(recipient, item, owner_batch), 'la personne accepte le retrait'))
@@ -1634,6 +1674,8 @@ def check_person_share_cycle():
                     nav.close()
     finally:
         _drop_new_sessions(before)
+        from .ui_smoke_matching import drop_usage
+        drop_usage(recipient, item)
         ObjectGrant.objects.filter(beneficiary=recipient,
                                    object_id__in=[item.pk, owner_batch.pk]).delete()
         Notification.objects.filter(recipient__in=[owner, recipient], created_at__gte=started,

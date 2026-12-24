@@ -1418,12 +1418,15 @@ class VerbesDeCycleTest(TestCase):
     def test_removing_a_shared_item_for_all_is_confirmed_then_asked_of_each_share(self):
         """« Supprimer pour tous… » par l'outil de partage (2026-12-23, marche M2) : un geste que la
         page fait confirmer — sans `confirm`, rien n'est demandé ; avec, la vue pose une demande à
-        chaque partage, et l'élément reste tant qu'ils n'ont pas consenti."""
+        chaque partage, et l'élément reste tant qu'ils n'ont pas consenti. Depuis le 2026-12-24, seul
+        qui s'en est SERVI est sollicité (`share_removal.used_by`) : l'autre compte le télécharge."""
         from wama.common.models import ObjectGrant
+        from wama.common.services import run_outcome
         from wama.common.services.sharing import share_with_person
         from wama.imager.models import ImageGeneration
         item = _item(self.moi)
         share_with_person(self.moi, item, ImageGeneration, self.autre, surface='imager')
+        run_outcome.record('imager', item, 'telecharge', user=self.autre)
         waiting = T.share_item(self.moi, 'imager', item.pk, remove_for_all=True)
         self.assertTrue(waiting.get('awaiting_confirmation'), waiting)
         self.assertFalse(ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_REMOVE).exists())
@@ -1435,12 +1438,21 @@ class VerbesDeCycleTest(TestCase):
     def test_taking_back_one_share_line_asks_its_holder_through_the_page_route(self):
         """« retirer » UNE ligne de partage (2026-12-23) : `unshare='grant:<id>'` poste la route de
         la page Partages — la seule voie vers un partage transmis, dont le nom reste caché ; le
-        partage reste jusqu'à l'accord de qui l'a reçu. Une ligne d'autrui est refusée."""
+        partage reste jusqu'à l'accord de qui l'a reçu — s'il s'en est SERVI (2026-12-24,
+        `share_removal.used_by`) ; sinon il part aussitôt. Une ligne d'autrui est refusée."""
         from wama.common.models import ObjectGrant
+        from wama.common.services import run_outcome
         from wama.common.services.sharing import share_with_person
         from wama.imager.models import ImageGeneration
+        unused = _item(self.moi)
+        share_with_person(self.moi, unused, ImageGeneration, self.autre, surface='imager')
+        quiet = ObjectGrant.objects.get(object_id=unused.pk, beneficiary=self.autre,
+                                        object_type=unused._meta.label)
+        out = T.share_item(self.moi, 'imager', unused.pk, unshare=f'grant:{quiet.pk}')
+        self.assertEqual((1, False), (out.get('withdrawn'), out.get('unshare_requested')), out)
         item = _item(self.moi)
         share_with_person(self.moi, item, ImageGeneration, self.autre, surface='imager')
+        run_outcome.record('imager', item, 'telecharge', user=self.autre)
         line = ObjectGrant.objects.get(object_id=item.pk, beneficiary=self.autre,
                                        object_type=item._meta.label)
         out = T.share_item(self.moi, 'imager', item.pk, unshare=f'grant:{line.pk}')

@@ -134,14 +134,19 @@
         }
         return persons.map(function (p) {
             var since = p.since ? new Date(p.since).toLocaleDateString('fr-FR') : '';
+            var until = p.until ? new Date(p.until).toLocaleDateString('fr-FR') : '';
             return '<div class="d-flex justify-content-between align-items-center small mb-1" data-person-row>'
                 + '<span>' + echapper(p.mode.icon) + ' <b>' + echapper(p.name) + '</b> · '
                 + echapper(p.mode.label)
                 + (p.pending ? ' · en attente de sa réponse' : (since ? ' · depuis le ' + echapper(since) : ''))
+                + (until ? ' · jusqu\'au ' + echapper(until) : '')
                 + '</span>'
                 // Retirer un partage en vigueur se DEMANDE à qui l'a reçu (2026-12-23), partage
-                // TRANSMIS compris — désigné par sa ligne, son nom restant caché.
-                + (p.unshare_pending ? '<span class="text-body-secondary" data-unshare-pending>retrait demandé</span>'
+                // TRANSMIS compris — désigné par sa ligne, son nom restant caché. La demande qui
+                // attend se reprend (« annuler la demande », par la même ligne).
+                + (p.unshare_pending ? '<span class="text-body-secondary" data-unshare-pending>retrait demandé · '
+                      + '<button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-cancel-grant="'
+                      + echapper(p.grant) + '">annuler la demande</button></span>'
                     : '<button type="button" class="btn btn-link btn-sm p-0" style="color:#fca5a5;" '
                       + (p.transmitted ? 'data-grant-revoke="' + echapper(p.grant) + '"'
                          : 'data-person-revoke="' + echapper(p.user_id) + '"') + '>retirer</button>')
@@ -161,6 +166,9 @@
             + '<input type="text" class="form-control form-control-sm" data-person-input autocomplete="off" '
             + 'placeholder="identifiant ou adresse e-mail">'
             + '<select class="form-select form-select-sm w-auto" data-person-mode>' + options + '</select>'
+            // L'ÉCHÉANCE, facultative (2026-12-23) : au-delà, l'accès prend fin et les deux sont prévenus.
+            + '<input type="date" class="form-control form-control-sm w-auto" data-person-until '
+            + 'title="Jusqu\'au (facultatif) : l\'accès prend fin à cette date" aria-label="Jusqu\'au">'
             + '<button type="button" class="btn btn-sm btn-outline-info" data-person-add>Partager</button>'
             + '</div></div>';
     }
@@ -423,6 +431,7 @@
         var list = enveloppe.querySelector('[data-person-list]');
         var input = enveloppe.querySelector('[data-person-input]');
         var mode = enveloppe.querySelector('[data-person-mode]');
+        var until = enveloppe.querySelector('[data-person-until]');
         if (!list || !input || !mode) return;
         attachPeople(input);
 
@@ -432,6 +441,7 @@
             var who = (input.value || '').trim();
             if (!who) { dire('Indiquez l\'identifiant ou l\'adresse e-mail de la personne', 'error'); return; }
             var fields = { person: who, mode: mode.value };
+            if (until && until.value) fields.until = until.value;
             if (consent) fields.consent = '1';
             postShare(surface, pk, nature, copyFields(enveloppe, fields)).then(function (res) {
                 if (res && res.consent_required && global.WamaApp && WamaApp.ask) {
@@ -448,6 +458,7 @@
                     return;
                 }
                 input.value = '';
+                if (until) until.value = '';
                 redraw(res.persons);
                 dire((res.pending
                     ? 'Proposé à ' + res.person + ' (' + res.libelle + ') — en attente de sa réponse'
@@ -461,6 +472,20 @@
             if (ev.key === 'Enter') { ev.preventDefault(); share(false); }
         });
         list.addEventListener('click', function (ev) {
+            var c = ev.target.closest('[data-cancel-grant]');
+            if (c) {
+                // « Annuler la demande » (2026-12-23) : la demande de retrait faite à cette ligne.
+                postShare(surface, pk, nature, { cancel_request: '1', cancel_grant: c.dataset.cancelGrant })
+                    .then(function (res) {
+                        if (!res || res.ok === false) {
+                            dire('Annulation impossible — ' + ((res && res.reason) || 'refusée'), 'error');
+                            return;
+                        }
+                        redraw(res.persons);
+                        dire(res.message || 'Demande annulée', 'success');
+                    });
+                return;
+            }
             var g = ev.target.closest('[data-grant-revoke]');
             if (g) {
                 // Un partage TRANSMIS : par sa ligne (`api_grant_revoke`), le même service.

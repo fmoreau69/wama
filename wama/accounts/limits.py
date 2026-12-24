@@ -39,7 +39,13 @@ repli (le réglage d'instance de `settings.py`), même page — dans son bloc, s
 
 AJOUTER UNE LIMITE (un quota) = une entrée de `LIMITS`, et son champ de profil si la personne peut
 la choisir : la page « Seuils et limites » (ex-« Limites », renommée le 2026-12-14 à la demande de
-Fabien), la carte du profil et l'assistant la lisent d'ici.
+Fabien), la carte du profil et l'assistant la lisent d'ici. Chaque limite DÉCLARE sa section
+(`SECTIONS`, 2026-12-23, Fabien : « des sections claires sur cette page ») : la page les rend dans
+cet ordre, repliables.
+
+LES FAMILLES DE NOTIFICATIONS (2026-12-23) : un réglage d'instance par famille déclarée
+(`common.utils.notifications.NOTIFICATION_FAMILIES`) — l'envoie-t-elle AUSSI par e-mail ? — dérivé
+ici, jamais recopié. Un interrupteur (`Limit.switch`, 1 = oui).
 """
 from __future__ import annotations
 
@@ -47,6 +53,8 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cached_property
+
+from wama.common.utils.notifications import NOTIFICATION_FAMILIES
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +73,20 @@ TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
 SHARE_ANSWER_DAYS, SHARE_REMINDER_DAYS = 'share_answer_days', 'share_reminder_days'
 SHARE_ARBITRATION_DAYS = 'share_arbitration_days'
+#: La clé du réglage « e-mail » d'une famille de notifications : ce préfixe + la clé de la famille.
+NOTIFY_EMAIL_PREFIX = 'notify_email_'
+
+#: Les SECTIONS de la page « Seuils et limites », dans leur ordre (2026-12-23, décision de Fabien :
+#: « par domaine »). Chaque limite déclare la sienne (`Limit.section`).
+SECTIONS = (
+    ('conservation', 'Conservation', 'fa-box-archive'),
+    ('models', 'Modèles et concile', 'fa-brain'),
+    ('processing', 'Lots et traitements', 'fa-layer-group'),
+    ('tests', 'Tests automatiques', 'fa-vial'),
+    ('development', 'Développement', 'fa-code'),
+    ('sharing', 'Partage', 'fa-share-nodes'),
+    ('notifications', 'Notifications', 'fa-bell'),
+)
 
 
 @dataclass(frozen=True)
@@ -80,7 +102,9 @@ class Limit:
     SOUS ce minimum, et veut dire « sans limite » (la durée max d'un traitement : 0 = aucune, et
     moins de 100 % arrêterait une étape avant la durée qu'elle devait avoir — 2026-12-23).
     `instance` : un réglage d'INSTANCE — seule la règle de tout le monde existe, rien ne se pose par
-    sujet ni ne se choisit au profil. `clock` : la valeur est une HEURE (0 = minuit, pas « sans »)."""
+    sujet ni ne se choisit au profil. `clock` : la valeur est une HEURE (0 = minuit, pas « sans »).
+    `section` : sa section de la page (`SECTIONS`). `switch` : un INTERRUPTEUR (0 ou 1), rendu en case
+    à cocher."""
     key: str
     label: str
     unit: str
@@ -93,33 +117,36 @@ class Limit:
     zero_off: bool = False
     instance: bool = False
     clock: bool = False
+    section: str = ''
+    switch: bool = False
 
 
 LIMITS = {limit.key: limit for limit in (
     Limit(MEDIA_DAYS, 'Cards des applications et leurs fichiers', 'jours',
-          "Au-delà, la card et ses fichiers sont supprimés.", setting='WAMA_MAX_RETENTION_DAYS'),
+          "Au-delà, la card et ses fichiers sont supprimés.", setting='WAMA_MAX_RETENTION_DAYS',
+          section='conservation'),
     Limit(TEMP_DAYS, 'Dossier temporaire', 'jours',
           "Au-delà, les fichiers du dossier temporaire qu'aucune card n'utilise sont supprimés.",
-          setting='WAMA_MAX_RETENTION_DAYS'),
+          setting='WAMA_MAX_RETENTION_DAYS', section='conservation'),
     Limit(KEPT_VERSIONS, "Versions gardées d'une card", 'versions',
           "Au-delà, le contenu des versions les plus anciennes est supprimé à la version suivante ; "
-          "les versions publiées sont toujours gardées."),
+          "les versions publiées sont toujours gardées.", section='conservation'),
     # 2026-12-14, demande de Fabien : les avis du concile s'arrêtaient au plafond d'un tour
     # ordinaire (4 096 jetons, réflexion comprise — `assistant_engine.REPLY_TOKENS`).
     Limit(COUNCIL_REPLY_TOKENS, "Longueur d'une réponse du concile", 'jetons',
           "Chaque avis et la conclusion de l'arbitre, réflexion du modèle comprise ; au-delà, la "
           "réponse est coupée (elle demande d'abord sa suite).",
-          setting='WAMA_COUNCIL_REPLY_TOKENS', erases=False),
+          setting='WAMA_COUNCIL_REPLY_TOKENS', erases=False, section='models'),
     # 2026-12-14, ordonnanceur de lot (`ROUTE §10.6` 4.5, marche 4) : les deux seuils du mode AUTO.
     Limit(BATCH_GAIN_SHARE, "Lot automatique : gain minimal (part du lot)", '%',
           "En mode « auto », un lot ne joue dans l'ordre optimisé (un modèle sert toutes ses étapes "
           "du lot avant d'en charger un autre) que si le temps gagné atteint cette part de sa durée "
           "estimée — et les minutes ci-contre.", setting='WAMA_BATCH_GAIN_SHARE', erases=False,
-          threshold=True, maximum=100),
+          threshold=True, maximum=100, section='processing'),
     Limit(BATCH_GAIN_MINUTES, "Lot automatique : gain minimal (minutes)", 'minutes',
           "En mode « auto », un lot ne joue dans l'ordre optimisé que si le temps gagné atteint "
           "ces minutes — et la part ci-contre.", setting='WAMA_BATCH_GAIN_MINUTES', erases=False,
-          threshold=True, maximum=24 * 60),
+          threshold=True, maximum=24 * 60, section='processing'),
     # 2026-12-14, demande de Fabien (« régler un seuil de qualité pour avoir un meilleur modèle ») :
     # les PLANCHERS DE MODÈLE, jusque-là des constantes de `common/services/development_models.py`.
     # Le rang d'admission d'un modèle (`benchmark_sync.admission_percentile_values`, 0 à 100) sous
@@ -128,12 +155,14 @@ LIMITS = {limit.key: limit for limit in (
           "Le tirage automatique d'un tour de l'assistant ne retient qu'un modèle classé au moins à ce "
           "rang par les bancs publics ; un modèle sans rang n'entre que s'il est déclaré. 0 = sans "
           "seuil : seul un modèle que sa note condamne est écarté.",
-          setting='WAMA_ASSISTANT_RANK_FLOOR', erases=False, threshold=True, maximum=100),
+          setting='WAMA_ASSISTANT_RANK_FLOOR', erases=False, threshold=True, maximum=100,
+          section='models'),
     Limit(DEVELOPMENT_RANK_FLOOR, "Développement et concile : niveau minimal du modèle", 'sur 100',
           "Travail sur le code, avis et arbitre du concile : seul un modèle classé au moins à ce rang "
           "par les bancs publics est tiré (une note « coding » récente, quand elle existe, décide à sa "
           "place). 0 = sans seuil.",
-          setting='WAMA_DEVELOPMENT_RANK_FLOOR', erases=False, threshold=True, maximum=100),
+          setting='WAMA_DEVELOPMENT_RANK_FLOOR', erases=False, threshold=True, maximum=100,
+          section='models'),
     # 2026-12-21, décision de Fabien (`MEDIA_STORAGE_TIERING §8.8.1`) : un fichier de dossier connecté
     # se POINTE par défaut (`light_inputs.point`) ; un plafond réglable fait copier les petits — un
     # seuil : au même niveau le plus bas l'emporte, et 0 pointe tout.
@@ -141,28 +170,30 @@ LIMITS = {limit.key: limit for limit in (
           "Un fichier de dossier connecté jusqu'à cette taille est COPIÉ dans WAMA quand une card le "
           "reçoit ; au-delà, la card le lit dans le dossier, sans copie (le dossier doit rester "
           "connecté). 0 = ne rien copier.",
-          setting='WAMA_MOUNT_COPY_MB', erases=False, threshold=True),
+          setting='WAMA_MOUNT_COPY_MB', erases=False, threshold=True, section='conservation'),
     # 2026-12-15, décision de Fabien (`WAMA_VERIFICATION §12.9`) : la plage MAXIMALE des tests
     # automatiques, « 2h-8h par nuit », « le week-end plus large, 2 à 10h » — une borne, pas une
     # réservation : le planificateur n'en prend que ce que les tests dus demandent.
     Limit(TESTS_START_HOUR, "Tests automatiques : début de la plage", 'heure',
           "Les tests automatiques ne commencent pas avant cette heure, ni avant la fin de la "
           "maintenance de la nuit (sauvegardes, purge) qui tombe dans la plage.",
-          setting='WAMA_TESTS_WINDOW_START_HOUR', erases=False, maximum=23, instance=True, clock=True),
+          setting='WAMA_TESTS_WINDOW_START_HOUR', erases=False, maximum=23, instance=True, clock=True,
+          section='tests'),
     Limit(TESTS_END_HOUR_WEEKDAY, "Tests automatiques : fin de la plage en semaine", 'heure',
           "Du lundi au vendredi, aucun test ne part s'il ne peut finir avant cette heure ; ce qui "
           "n'entre pas passe une nuit suivante.",
-          setting='WAMA_TESTS_WINDOW_END_HOUR', erases=False, maximum=23, instance=True, clock=True),
+          setting='WAMA_TESTS_WINDOW_END_HOUR', erases=False, maximum=23, instance=True, clock=True,
+          section='tests'),
     Limit(TESTS_END_HOUR_WEEKEND, "Tests automatiques : fin de la plage le week-end", 'heure',
           "Le samedi et le dimanche matin, la même règle avec cette heure de fin.",
           setting='WAMA_TESTS_WINDOW_END_HOUR_WEEKEND', erases=False, maximum=23, instance=True,
-          clock=True),
+          clock=True, section='tests'),
     # L'intervalle maximal sans verdict, par criticité (`nightly_plan.scenario_criticality`) : un
     # test critique passe chaque nuit, un test bas une fois par mois — la périodicité en découle.
     *(Limit(key, f"Tests automatiques {label} : intervalle maximal", 'nuits',
             f"{detail} Un test qui dépasse son intervalle faute de place dans la plage est signalé.",
             setting=f'WAMA_TESTS_INTERVAL_{criticality.upper()}', erases=False, minimum=1,
-            maximum=365, instance=True)
+            maximum=365, instance=True, section='tests')
       for criticality, key, label, detail in (
           ('critical', TESTS_INTERVAL['critical'], 'critiques',
            "Sécurité, droits, garde des médias, cohérence."),
@@ -180,7 +211,7 @@ LIMITS = {limit.key: limit for limit in (
           "(l'accord que porte une tâche de développement) ; en mode dépannage, il renonce au-delà. "
           "Une card attend sans plafond. 0 = n'attend pas.",
           setting='WAMA_DEVELOPMENT_CARD_WAIT_MINUTES', erases=False, maximum=24 * 60,
-          instance=True),
+          instance=True, section='development'),
     # 2026-12-22, décision de Fabien : la durée max d'un traitement est un DÉTECTEUR de tâche morte,
     # « calculée et non fixe, proportionnelle à l'ETA, hors temps de chargement du modèle »
     # (`resource_governor.TaskTimeRule`, gardée étape par étape par `task_skeleton._time_guard`).
@@ -193,17 +224,17 @@ LIMITS = {limit.key: limit for limit in (
           "pas compté : il est jugé à part, sur la même règle appliquée à sa durée de chargement "
           "mesurée. 0 = aucune durée max ; sinon au moins 100 %.",
           setting='WAMA_TASK_ETA_PERCENT', erases=False, minimum=100, zero_off=True,
-          maximum=10_000, instance=True),
+          maximum=10_000, instance=True, section='processing'),
     Limit(TASK_FLOOR_MINUTES, "Traitements : durée max, jamais moins de", 'minutes',
           "Une étape courte a au moins ce temps avant d'être jugée bloquée.",
           setting='WAMA_TASK_FLOOR_MINUTES', erases=False, minimum=1, maximum=24 * 60,
-          instance=True),
+          instance=True, section='processing'),
     Limit(TASK_FALLBACK_MINUTES, "Traitements : durée max quand la durée prévue est inconnue",
           'minutes',
           "Une étape dont la durée n'a encore jamais été mesurée (premier passage d'un modèle) est "
           "jugée bloquée au-delà de ce temps de travail — un chargement jamais mesuré aussi.",
           setting='WAMA_TASK_FALLBACK_MINUTES', erases=False, minimum=1, maximum=7 * 24 * 60,
-          instance=True),
+          instance=True, section='processing'),
     # 2026-12-23, décision de Fabien (`WAMA_COLLABORATION §4.8`, règle 3) : le délai de réponse à
     # une proposition qui ne se tranche pas d'elle-même — reprendre un élément dont le propriétaire
     # se dessaisit (`card_transfer.answer_deadlines`). 30 jours et une relance à 15 : le mois que le
@@ -212,24 +243,35 @@ LIMITS = {limit.key: limit for limit in (
           "Une proposition qui attend sa réponse — reprendre un élément partagé dont le propriétaire "
           "se dessaisit — passe à la personne suivante au-delà de ce délai ; le silence ne vaut "
           "jamais accord.", setting='WAMA_SHARE_ANSWER_DAYS', erases=False, minimum=1,
-          maximum=365, instance=True),
+          maximum=365, instance=True, section='sharing'),
     Limit(SHARE_REMINDER_DAYS, "Partage : relance d'une proposition sans réponse", 'jours',
           "Après ce délai, la personne qui n'a pas encore répondu est relancée, une fois.",
           setting='WAMA_SHARE_REMINDER_DAYS', erases=False, minimum=1, maximum=365,
-          instance=True),
+          instance=True, section='sharing'),
     # 2026-12-23, décision de Fabien : un ARBITRAGE (`share_removal`) a lui aussi son délai.
     Limit(SHARE_ARBITRATION_DAYS, "Partage : délai d'un arbitrage", 'jours',
           "Un retrait qu'une personne a refusé, ou laissé sans réponse, attend qu'un administrateur le "
           "tranche ; au-delà de ce délai sans décision, il est refusé et l'accès reste. Les "
           "administrateurs sont relancés une fois, au délai de relance.",
           setting='WAMA_SHARE_ARBITRATION_DAYS', erases=False, minimum=1, maximum=365,
-          instance=True),
+          instance=True, section='sharing'),
+    # 2026-12-23, décision de Fabien (« un gestionnaire des cas d'envoi de notifications », par
+    # famille) : une ligne par famille déclarée, jamais recopiée — 1 = l'e-mail part aussi.
+    *(Limit(NOTIFY_EMAIL_PREFIX + family.key, f"« {family.label} » : envoyer aussi par e-mail",
+            'oui/non', f"{family.help} La notification dans WAMA part toujours ; l'e-mail, si la "
+            "personne en reçoit (son profil).", setting=family.setting, erases=False, maximum=1,
+            instance=True, section='notifications', switch=True)
+      for family in NOTIFICATION_FAMILIES),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
 ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)
-#: Celles qui se posent PAR SUJET (rôle, entité, projet, compte), et les réglages d'INSTANCE.
-PER_SUBJECT = tuple(key for key, limit in LIMITS.items() if not limit.instance)
-INSTANCE = tuple(key for key, limit in LIMITS.items() if limit.instance)
+_SECTION_ORDER = {key: rank for rank, (key, _label, _icon) in enumerate(SECTIONS)}
+#: Celles qui se posent PAR SUJET (rôle, entité, projet, compte), et les réglages d'INSTANCE —
+#: rangées par section (l'ordre de `SECTIONS`), puis dans l'ordre de leur déclaration.
+PER_SUBJECT = tuple(sorted((key for key, limit in LIMITS.items() if not limit.instance),
+                           key=lambda key: _SECTION_ORDER.get(LIMITS[key].section, len(SECTIONS))))
+INSTANCE = tuple(sorted((key for key, limit in LIMITS.items() if limit.instance),
+                        key=lambda key: _SECTION_ORDER.get(LIMITS[key].section, len(SECTIONS))))
 
 #: Le sujet « tout le monde » — les quatre autres sont ceux d'`AccessGrant`.
 EVERYONE = 'everyone'
@@ -490,7 +532,10 @@ def _announce(user, fresh: dict, now) -> bool:
 # ── Lire et poser (page des seuils et limites, profil, assistant)────────────────────────────────────────
 
 def describe(key: str, value) -> str:
-    """« 30 jours », « sans limite » — « sans seuil » pour un seuil, « 02:00 » pour une heure."""
+    """« 30 jours », « sans limite » — « sans seuil » pour un seuil, « 02:00 » pour une heure,
+    « oui » / « non » pour un interrupteur."""
+    if LIMITS[key].switch:
+        return 'oui' if value else 'non'
     if LIMITS[key].clock:
         return f"{int(value or 0):02d}:00"
     if not value:
@@ -542,10 +587,12 @@ def _subjects() -> list:
             (AccessGrant.SUBJECT_USER, 'Comptes', people)]
 
 
-def table() -> list:
+def table(keys=None) -> list:
     """Toutes les règles, section par section : pour chaque sujet et chaque limite, la valeur POSÉE
     (None = aucune) et celle dont il HÉRITE. Un rôle ou un projet hérite de la générale ; une entité,
-    de ses parents ; un compte, de tout ce qui le couvre."""
+    de ses parents ; un compte, de tout ce qui le couvre. `keys` : ces seules limites (les colonnes
+    d'une section de la page), sinon toutes celles qui se posent par sujet."""
+    keys = PER_SUBJECT if keys is None else tuple(keys)
     from .models import AccessGrant
     rules = load_rules()
     accounts = {u.pk: u for u in _accounts()}
@@ -562,18 +609,39 @@ def table() -> list:
         {'id': pk, 'label': name, 'detail': detail, 'cells': [
             {'key': key, 'value': rules.get((kind, pk), {}).get(key), 'max': LIMITS[key].maximum,
              'min': _lowest(key),
-             'inherited': describe(key, inherited(kind, pk, above, key))} for key in PER_SUBJECT]}
+             'inherited': describe(key, inherited(kind, pk, above, key))} for key in keys]}
         for pk, name, detail, above in rows]} for kind, label, rows in _subjects()]
 
 
 def instance_rows() -> list:
     """Les réglages d'INSTANCE, une ligne chacun : la valeur posée (None = aucune) et celle du
-    réglage de `settings.py`, qui vaut tant qu'aucune n'est posée."""
-    posed = load_rules().get((EVERYONE, 0), {})
+    réglage de `settings.py`, qui vaut tant qu'aucune n'est posée ; leur section, et pour un
+    interrupteur la valeur qui vaut (`current`)."""
+    rules = load_rules()
+    posed = rules.get((EVERYONE, 0), {})
     return [{'key': key, 'label': LIMITS[key].label, 'unit': LIMITS[key].unit,
              'help': LIMITS[key].help, 'value': posed.get(key), 'max': LIMITS[key].maximum,
-             'min': _lowest(key), 'inherited': describe(key, general_rule(key, Rules()))}
+             'min': _lowest(key), 'inherited': describe(key, general_rule(key, Rules())),
+             'section': LIMITS[key].section, 'switch': LIMITS[key].switch,
+             'current': general_rule(key, rules)}
             for key in INSTANCE]
+
+
+def page_sections() -> list:
+    """La page « Seuils et limites », section par section (`SECTIONS`) : ses réglages d'instance
+    (`instance_rows`) et ses limites PAR SUJET (des colonnes du tableau). Une section sans rien est
+    omise."""
+    rows = instance_rows()
+    found = []
+    for key, label, icon in SECTIONS:
+        mine = [row for row in rows if row['section'] == key]
+        columns = [LIMITS[k] for k in PER_SUBJECT if LIMITS[k].section == key]
+        if mine or columns:
+            found.append({'key': key, 'label': label, 'icon': icon, 'instance_rows': mine,
+                          'columns': columns,
+                          'subjects': table([c.key for c in columns]) if columns else [],
+                          'ncols': len(columns) + 1})
+    return found
 
 
 def _lowest(key: str) -> int:

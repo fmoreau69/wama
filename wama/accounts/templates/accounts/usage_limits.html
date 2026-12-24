@@ -3,8 +3,9 @@
 
 {% block title %}Seuils et limites — WAMA{% endblock %}
 
-{% comment %}Les limites et les sujets viennent de `accounts.limits` (déclaration + règles posées) : aucune
-colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte grisé dit de quoi.{% endcomment %}
+{% comment %}Les limites, leurs SECTIONS et les sujets viennent de `accounts.limits` (déclaration + règles
+posées, `page_sections`) : aucune colonne, ligne ni section n'est écrite ici. Une case vide HÉRITE ; son texte
+grisé dit de quoi.{% endcomment %}
 {% block content %}
 <div class="container-fluid py-4">
     <div class="d-flex align-items-center justify-content-between mb-3">
@@ -16,6 +17,8 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
                 Une personne peut se limiter davantage dans son profil, jamais dépasser ce qui est fixé ici.
                 Un <b>seuil</b> (« Lot automatique », « niveau minimal du modèle ») dit à partir de quand
                 WAMA agit de lui-même : 0 = sans seuil, et au même niveau le plus bas l'emporte.
+                Chaque section se replie ; les <b>notifications</b> disent quelles familles partent aussi
+                par e-mail (la notification dans WAMA part toujours).
             </small>
         </div>
         <a href="{% url 'accounts:user-management' %}" class="btn btn-outline-secondary btn-sm">
@@ -32,77 +35,95 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
 
     <div id="limitsMsg" class="small mb-2" role="status" style="min-height:1.25rem;"></div>
 
-    {% comment %}Les réglages de l'INSTANCE (`limits.instance_rows`) : une valeur pour tout le monde, une
-    ligne chacun. Même écriture que les cases du tableau (`.limit-cell`, sujet « everyone »).{% endcomment %}
-    {% if instance_rows %}
-    <div class="limits-scope mb-4" data-url="{% url 'accounts:usage-limit-set' %}">
-        <h6 class="text-body-emphasis mb-1"><i class="fas fa-server me-2"></i>Réglages de l'instance</h6>
-        <small class="text-body-secondary d-block mb-2">Ils valent pour tout le monde. Une case vide
-            garde la valeur par défaut (texte grisé).</small>
-        <table class="table table-sm align-middle border-secondary mb-0" style="max-width:60rem;">
-            <tbody>
-                {% for row in instance_rows %}
-                <tr>
-                    <td title="{{ row.help }}" style="cursor:help;">{{ row.label }}
-                        <small class="text-body-secondary d-block">{{ row.help }}</small></td>
-                    <td style="width:12rem;">
-                        <div class="input-group input-group-sm">
-                            <input type="number" min="{{ row.min }}" max="{{ row.max }}" step="1"
-                                   class="form-control bg-body text-body-emphasis border-secondary limit-cell"
-                                   value="{{ row.value|default_if_none:'' }}" placeholder="{{ row.inherited }}"
-                                   aria-label="{{ row.label }}"
-                                   data-subject-type="everyone" data-subject-id="0" data-key="{{ row.key }}">
-                            <span class="input-group-text">{{ row.unit }}</span>
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% include 'common/_filter_bar.html' with cible='.limit-row' mode='client' placeholder='Rechercher une entité, un projet, un compte…' %}
+    {% include 'common/_filter_bar.html' with cible='.limit-row' mode='client' placeholder='Rechercher un réglage, une entité, un projet, un compte…' %}
     <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
 
-    <div class="table-responsive limits-scope" data-url="{% url 'accounts:usage-limit-set' %}">
-        <table class="table table-hover align-middle border-secondary" id="limitsTable">
-            <thead>
-                <tr>
-                    <th>Pour</th>
-                    {% for limit in limits %}
-                    <th title="{{ limit.help }}" style="cursor:help;">{{ limit.label }}
-                        <small class="text-body-secondary fw-normal d-block">{{ limit.unit }}</small></th>
+    {% comment %}Une SECTION par domaine déclaré (`limits.SECTIONS`, `Limit.section`), repliable : ses réglages
+    d'INSTANCE (une valeur pour tout le monde, une ligne chacun ; un interrupteur se coche), puis le tableau de
+    ses limites PAR SUJET. Même écriture partout (`.limit-cell`).{% endcomment %}
+    {% for section in page_sections %}
+    <details class="limits-section mb-3 border border-secondary rounded" open data-section="{{ section.key }}">
+        <summary class="px-3 py-2 fw-semibold text-body-emphasis" style="cursor:pointer;">
+            <i class="fas {{ section.icon }} me-2"></i>{{ section.label }}</summary>
+        <div class="px-3 pb-3 limits-scope" data-url="{% url 'accounts:usage-limit-set' %}">
+            {% if section.instance_rows %}
+            <small class="text-body-secondary d-block mb-1">Pour tout le monde. Une case vide garde la valeur
+                par défaut (texte grisé).</small>
+            <table class="table table-sm align-middle border-secondary mb-3" style="max-width:60rem;">
+                <tbody>
+                    {% for row in section.instance_rows %}
+                    <tr class="limit-row">
+                        <td title="{{ row.help }}" style="cursor:help;">{{ row.label }}
+                            <small class="text-body-secondary d-block">{{ row.help }}</small></td>
+                        <td style="width:12rem;">
+                            {% if row.switch %}
+                            <div class="form-check form-switch mb-0">
+                                <input type="checkbox" role="switch" class="form-check-input limit-cell limit-switch"
+                                       {% if row.current %}checked{% endif %} aria-label="{{ row.label }}"
+                                       data-subject-type="everyone" data-subject-id="0" data-key="{{ row.key }}">
+                                <small class="text-body-secondary">par défaut : {{ row.inherited }}</small>
+                            </div>
+                            {% else %}
+                            <div class="input-group input-group-sm">
+                                <input type="number" min="{{ row.min }}" max="{{ row.max }}" step="1"
+                                       class="form-control bg-body text-body-emphasis border-secondary limit-cell"
+                                       value="{{ row.value|default_if_none:'' }}" placeholder="{{ row.inherited }}"
+                                       aria-label="{{ row.label }}"
+                                       data-subject-type="everyone" data-subject-id="0" data-key="{{ row.key }}">
+                                <span class="input-group-text">{{ row.unit }}</span>
+                            </div>
+                            {% endif %}
+                        </td>
+                    </tr>
                     {% endfor %}
-                </tr>
-            </thead>
-            {% for section in sections %}
-            <tbody data-f-groupe="{{ section.kind }}">
-                {% if section.kind != 'everyone' %}
-                <tr><td colspan="{{ ncols }}" class="fw-bold text-info py-1"
-                        style="background:rgba(var(--wama-link-rgb), .08);">{{ section.label }}</td></tr>
-                {% endif %}
-                {% for row in section.rows %}
-                <tr class="limit-row">
-                    <td class="{% if section.kind != 'everyone' %}ps-4{% else %}fw-semibold{% endif %}">{{ row.label }}
-                        {% if row.detail %}<small class="text-body-secondary d-block">{{ row.detail }}</small>{% endif %}</td>
-                    {% for cell in row.cells %}
-                    <td>
-                        <input type="number" min="{{ cell.min }}" max="{{ cell.max }}" step="1"
-                               class="form-control form-control-sm bg-body text-body-emphasis border-secondary limit-cell"
-                               style="max-width:11rem;" value="{{ cell.value|default_if_none:'' }}"
-                               placeholder="{{ cell.inherited }}" aria-label="{{ row.label }}"
-                               data-subject-type="{{ section.kind }}" data-subject-id="{{ row.id }}" data-key="{{ cell.key }}">
-                    </td>
+                </tbody>
+            </table>
+            {% endif %}
+            {% if section.columns %}
+            <small class="text-body-secondary d-block mb-1">Par rôle, entité, projet ou compte : la règle la plus
+                précise l'emporte ; une case vide hérite du niveau au-dessus.</small>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle border-secondary mb-0">
+                    <thead>
+                        <tr>
+                            <th>Pour</th>
+                            {% for limit in section.columns %}
+                            <th title="{{ limit.help }}" style="cursor:help;">{{ limit.label }}
+                                <small class="text-body-secondary fw-normal d-block">{{ limit.unit }}</small></th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    {% for subject in section.subjects %}
+                    <tbody data-f-groupe="{{ subject.kind }}">
+                        {% if subject.kind != 'everyone' %}
+                        <tr><td colspan="{{ section.ncols }}" class="fw-bold text-info py-1"
+                                style="background:rgba(var(--wama-link-rgb), .08);">{{ subject.label }}</td></tr>
+                        {% endif %}
+                        {% for row in subject.rows %}
+                        <tr class="limit-row">
+                            <td class="{% if subject.kind != 'everyone' %}ps-4{% else %}fw-semibold{% endif %}">{{ row.label }}
+                                {% if row.detail %}<small class="text-body-secondary d-block">{{ row.detail }}</small>{% endif %}</td>
+                            {% for cell in row.cells %}
+                            <td>
+                                <input type="number" min="{{ cell.min }}" max="{{ cell.max }}" step="1"
+                                       class="form-control form-control-sm bg-body text-body-emphasis border-secondary limit-cell"
+                                       style="max-width:11rem;" value="{{ cell.value|default_if_none:'' }}"
+                                       placeholder="{{ cell.inherited }}" aria-label="{{ row.label }}"
+                                       data-subject-type="{{ subject.kind }}" data-subject-id="{{ row.id }}" data-key="{{ cell.key }}">
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="{{ section.ncols }}" class="ps-4 small text-body-secondary">Aucun pour le moment.</td></tr>
+                        {% endfor %}
+                    </tbody>
                     {% endfor %}
-                </tr>
-                {% empty %}
-                <tr><td colspan="{{ ncols }}" class="ps-4 small text-body-secondary">Aucun pour le moment.</td></tr>
-                {% endfor %}
-            </tbody>
-            {% endfor %}
-        </table>
-    </div>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+    </details>
+    {% endfor %}
 </div>
 
 <script>
@@ -113,11 +134,13 @@ document.addEventListener('DOMContentLoaded', () => {
         message.className = 'small mb-2 ' + (failed ? 'text-danger' : 'text-success');
     };
     const cells = document.querySelectorAll('.limits-scope .limit-cell');
+    // Un interrupteur écrit 1 ou 0 ; une case numérique, sa valeur (vide = la règle est retirée).
+    const valueOf = (cell) => (cell.type === 'checkbox' ? (cell.checked ? '1' : '0') : cell.value);
     cells.forEach((cell) => {
-        let saved = cell.value;
+        let saved = valueOf(cell);
         const url = cell.closest('.limits-scope').dataset.url;
         cell.addEventListener('change', async () => {
-            if (!cell.checkValidity()) {
+            if (cell.type !== 'checkbox' && !cell.checkValidity()) {
                 say(`Un nombre entier entre ${cell.min} et ${cell.max} est attendu.`, true);
                 return;
             }
@@ -125,18 +148,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 const response = await WamaApp.csrfFetch(url, WamaApp.csrfToken(), {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ subject_type: cell.dataset.subjectType, subject_id: cell.dataset.subjectId,
-                                           key: cell.dataset.key, value: cell.value }),
+                                           key: cell.dataset.key, value: valueOf(cell) }),
                 });
                 const answer = await response.json();
                 if (!answer.success) throw new Error(answer.error || 'Enregistrement refusé');
-                saved = cell.value;
+                saved = valueOf(cell);
                 cells.forEach((other) => {
+                    if (other.type === 'checkbox') return;
                     const d = other.dataset;
                     other.placeholder = answer.inherited[`${d.subjectType}:${d.subjectId}:${d.key}`] || '';
                 });
                 say('✓ Enregistré' + (answer.value === null ? ' : la règle est retirée.' : '.'));
             } catch (error) {
-                cell.value = saved;
+                if (cell.type === 'checkbox') cell.checked = saved === '1'; else cell.value = saved;
                 say(error.message || 'Erreur réseau', true);
             }
         });

@@ -81,6 +81,188 @@ class NotificationBrickTest(TestCase):
         self.assertIsNone(other.read_at)
 
 
+def _calls(name_suffix):
+    """Chaque appel du code de WAMA (hors tests) à une fonction dont le nom finit par `name_suffix` :
+    `[(chemin, nœud Call, arbre du module)]`, lus par AST."""
+    import ast
+    from pathlib import Path
+    from django.conf import settings
+    found = []
+    for path in Path(settings.BASE_DIR, 'wama').rglob('*.py'):
+        if 'tests' in path.parts or path.name.startswith('tests') or 'migrations' in path.parts:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for node in ast.walk(tree):
+            func = getattr(node, 'func', None)
+            name = getattr(func, 'id', None) or getattr(func, 'attr', None) or ''
+            if isinstance(node, ast.Call) and name.endswith(name_suffix):
+                found.append((path, node, tree))
+    return found
+
+
+class NotificationFamiliesTest(TestCase):
+    """Le GESTIONNAIRE DES CAS D'ENVOI (Fabien, 2026-12-23 : « par famille ») : chaque famille
+    déclarée (`notifications.NOTIFICATION_FAMILIES`) dit, sur la page « Seuils et limites », si
+    elle part AUSSI par e-mail ; la notification dans WAMA part toujours, et le choix de chacun
+    (son profil) reste au-dessus. Tout e-mail porte « [WAMA] » en tête de son sujet — le filtre de
+    messagerie qui les range à part."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.owner = User.objects.create_user('nf_owner', 'nf_owner@test.local', 'x')
+        self.bob = User.objects.create_user('nf_bob', 'nf_bob@test.local', 'x')
+        from wama.converter.models import ConversionJob
+        self.job = ConversionJob.objects.create(user=self.owner, input_filename='witness.png')
+
+    def test_families_are_disjoint_and_each_has_its_setting(self):
+        from django.conf import settings
+        from wama.common.utils.notifications import FAMILY_OF_KIND, NOTIFICATION_FAMILIES
+        kinds = [k for f in NOTIFICATION_FAMILIES for k in f.kinds]
+        self.assertEqual(len(kinds), len(set(kinds)), 'a kind belongs to one family')
+        self.assertEqual(set(kinds), set(FAMILY_OF_KIND))
+        for family in NOTIFICATION_FAMILIES:
+            self.assertTrue(hasattr(settings, family.setting), family.setting)
+
+    def test_every_kind_a_share_sends_by_e_mail_belongs_to_a_family(self):
+        """Les envois du partage passent par `sharing._tell_person` : chaque type qu'on lui passe —
+        une chaîne, une constante du module, ou les deux branches d'un choix — est dans une famille,
+        sinon la page ne saurait pas le couper."""
+        import ast
+        from wama.common.utils.notifications import FAMILY_OF_KIND
+
+        def constants(tree):
+            # `A = 'x'` comme `A, B = 'x', 'y'` (la forme de `card_transfer`, `share_removal`).
+            found = {}
+            for n in tree.body:
+                if not isinstance(n, ast.Assign):
+                    continue
+                for target in n.targets:
+                    pairs = ([(target, n.value)] if isinstance(target, ast.Name) else
+                             list(zip(target.elts, n.value.elts))
+                             if isinstance(target, ast.Tuple) and isinstance(n.value, ast.Tuple)
+                             else [])
+                    for name, value in pairs:
+                        if (isinstance(name, ast.Name) and isinstance(value, ast.Constant)
+                                and isinstance(value.value, str)):
+                            found[name.id] = value.value
+            return found
+
+        def kinds_of(arg, names):
+            if isinstance(arg, ast.Constant):
+                return [arg.value]
+            if isinstance(arg, ast.Name):
+                return [names.get(arg.id, f'?{arg.id}')]
+            if isinstance(arg, ast.IfExp):
+                return kinds_of(arg.body, names) + kinds_of(arg.orelse, names)
+            return [f'?{ast.dump(arg)[:40]}']
+
+        seen, outside = set(), []
+        for path, call, tree in _calls('_tell_person'):
+            if len(call.args) < 2:
+                continue
+            for kind in kinds_of(call.args[1], constants(tree)):
+                seen.add(kind)
+                if kind not in FAMILY_OF_KIND:
+                    outside.append(f'{path.name}:{call.lineno} {kind}')
+        self.assertTrue(seen, 'the scan reads the calls')
+        self.assertEqual([], outside)
+
+    def test_every_e_mail_subject_starts_with_the_wama_tag(self):
+        """A subject is a literal, an f-string or a choice of literals that starts with « [WAMA] » ;
+        a NAME is read from its assignments in the function that sends. A PARAMETER of that
+        function is followed to its callers — `notify_user` relays to `notify_emails`, whose own
+        callers are already read ; any other wrapper (`sharing._tell_person`) has its calls read in
+        turn. Anything else cannot be checked and is listed. Counter-check of 2026-12-24 : a subject
+        passed as `_tell_person`'s `title` went unseen twice before this rule."""
+        import ast
+
+        def tagged(node) -> bool:
+            if isinstance(node, ast.JoinedStr):
+                return bool(node.values) and tagged(node.values[0])
+            if isinstance(node, ast.Constant):
+                return str(node.value).startswith('[WAMA]')
+            if isinstance(node, ast.IfExp):
+                return tagged(node.body) and tagged(node.orelse)
+            return False
+
+        def enclosing(tree, line):
+            found = None
+            for f in ast.walk(tree):
+                if (isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and f.lineno <= line <= f.end_lineno
+                        and (found is None or f.lineno > found.lineno)):
+                    found = f
+            return found
+
+        def argument(call, index, name):
+            if len(call.args) > index:
+                return call.args[index]
+            return next((k.value for k in call.keywords if k.arg == name), None)
+
+        senders = {'notify_user', 'notify_emails'}
+        queue = [(name, 1, 'subject') for name in sorted(senders)]
+        seen, loose = set(), []
+        while queue:
+            function_name, index, param = queue.pop()
+            if (function_name, index) in seen:
+                continue
+            seen.add((function_name, index))
+            for path, call, tree in _calls(function_name):
+                subject = argument(call, index, param)
+                if subject is None:
+                    continue
+                if isinstance(subject, ast.Name):
+                    function = enclosing(tree, call.lineno)
+                    params = ([a.arg for a in (*function.args.posonlyargs, *function.args.args,
+                                               *function.args.kwonlyargs)] if function else [])
+                    if subject.id in params:
+                        if function.name not in senders:      # follow the wrapper to its callers
+                            queue.append((function.name, params.index(subject.id), subject.id))
+                        continue
+                    values = [n.value for n in ast.walk(function or tree)
+                              if isinstance(n, ast.Assign) for target in n.targets
+                              if isinstance(target, ast.Name) and target.id == subject.id]
+                    if values and all(tagged(v) for v in values):
+                        continue
+                elif tagged(subject):
+                    continue
+                loose.append(f'{path.name}:{call.lineno}')
+        self.assertEqual([], loose, 'a mail filter on « [WAMA] » must catch every e-mail')
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_SHARES=0)
+    def test_a_family_switched_off_sends_no_e_mail_but_still_notifies_in_wama(self):
+        from wama.common.services.sharing import _tell_person
+        _tell_person(self.bob, 'share_received', 'Titre', 'Corps', '', self.job)
+        self.assertEqual([], mail.outbox)
+        self.assertTrue(Notification.objects.filter(recipient=self.bob, kind='share_received').exists())
+        with override_settings(WAMA_NOTIFY_EMAIL_SHARES=1):
+            _tell_person(self.bob, 'share_received', 'Titre', 'Corps', '', self.job)
+        self.assertEqual([['nf_bob@test.local']], [m.to for m in mail.outbox], 'counter-check')
+        self.assertTrue(mail.outbox[0].subject.startswith('[WAMA]'))
+        profile = self.bob.profile
+        profile.notify_email = False
+        profile.save()
+        with override_settings(WAMA_NOTIFY_EMAIL_SHARES=1):
+            _tell_person(self.bob, 'share_received', 'Titre', 'Corps', '', self.job)
+        self.assertEqual(1, len(mail.outbox), "the person's own choice stays on top")
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_ADMIN_EMAILS=[], WAMA_DEV_EMAILS=[], WAMA_NOTIFY_EMAIL_OPERATIONS=0,
+                       WAMA_NOTIFY_EMAIL_JOBS=0)
+    def test_operations_and_job_ends_follow_their_family(self):
+        from wama.common.utils.notifications import notify_job
+        get_user_model().objects.create_superuser('nf_admin', 'nf_admin@test.local', 'x')
+        created, sent = notify_admins('worker_died', 'Worker arrêté', 'détail')
+        self.assertGreaterEqual(created, 1, 'in WAMA, always')
+        self.assertFalse(sent)
+        self.assertFalse(notify_job(self.owner, 'Describer', 'témoin', True))
+        self.assertEqual([], mail.outbox)
+
+
 @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                    WAMA_ADMIN_EMAILS=[], WAMA_DEV_EMAILS=[], WAMA_SUPPORT_EMAIL='')
 class StaffAddressesTest(TestCase):

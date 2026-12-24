@@ -304,6 +304,25 @@ class ASystemAssetIsNeverDeletedHereTest(TestCase):
         delete_asset(a)
         self.assertFalse(UserAsset.objects.filter(pk=a.pk).exists())
 
+    def test_deleting_a_shared_asset_closes_its_shares_and_tells_the_persons(self):
+        """2026-12-23 (cartographie du partage) : ses partages restaient ouverts jusqu'au balayage
+        de la nuit, sans que personne le sache — ils se closent au geste, comme le retrait d'une card
+        (`access_requests.close_all`), la ligne GARDÉE pour la mémoire."""
+        from wama.common.models import Notification, ObjectGrant
+        from wama.media_library.services import delete_asset
+        owner = get_user_model().objects.create_user('del_owner', password='x')
+        bob = get_user_model().objects.create_user('del_bob', password='x')
+        a = UserAsset(user=owner, name='partage', asset_type='voice')
+        a.file.save('partage.wav', self._file('partage.wav'), save=False)
+        a.save()
+        grant = ObjectGrant.objects.create(object_type=a._meta.label, object_id=a.pk, beneficiary=bob,
+                                           level='read', state=ObjectGrant.STATE_GRANTED, granted_by=owner)
+        delete_asset(a)
+        grant.refresh_from_db()
+        self.assertEqual(ObjectGrant.STATE_REVOKED, grant.state)
+        self.assertTrue(Notification.objects.filter(recipient=bob, kind='access_revoked').exists())
+        self.assertFalse(Notification.objects.filter(recipient=owner).exists(), "l'auteur du geste n'est pas prévenu")
+
 
 class TheCardRendersWhatTheNatureStatesTest(SimpleTestCase):
     """Le rendu JS des attributs, exécuté sous V8 avec la VRAIE déclaration (2026-09-27).

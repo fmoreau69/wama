@@ -183,7 +183,7 @@ def split_text(texte, taille=CHUNK_SIZE, recouvrement=CHUNK_OVERLAP):
 
 
 def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
-                   niveau='user', org_unit=None, project=None):
+                   niveau=None, org_unit=None, project=None):
     """
     Ajoute UN document au RAG, au niveau choisi par l'utilisateur. Rend un résumé `{...}`.
 
@@ -199,11 +199,15 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
     Le document a son ANCRE (`RagDocument`, 2026-12-01) : la portée s'y pose par le geste commun
     de partage (`_share`), et descend aux fragments. Le `niveau` rendu est le niveau du RAG
     (`user`, `unit`, `project`, `public`), quelle que soit la forme reçue.
+
+    SANS niveau (`niveau` vide — un geste qui n'en choisit pas : le nœud du Studio, un re-ajout), un
+    document DÉJÀ au RAG GARDE le sien ; un nouveau entre en privé (2026-12-23 : un re-ajout sans
+    niveau rendait privé, en silence, un document partagé à l'unité).
     """
     from django.db import transaction
 
     from ..models import RagChunk, RagDocument
-    from ..services.sharing import RefusDePartage, _verifier_cible
+    from ..services.sharing import RefusDePartage, _verifier_cible, scope_value
     from .store import content_hash
 
     texte = (texte or '').strip()
@@ -211,18 +215,21 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
         return {'erreur': 'utilisateur requis', 'fragments': 0}
     if not texte:
         return {'erreur': 'texte vide', 'fragments': 0}
-    visibility, unit_id, project_id, reason = _scope_of(user, niveau, org_unit, project)
+    # `adhoc:` inclut l'utilisateur : la contrainte d'unicité porte sur (source_kind, source_id,
+    # ordinal) GLOBALEMENT — deux utilisateurs ajoutant le même texte collisionneraient sinon.
+    source_id = source_id or f'adhoc:{user.pk}:{content_hash(texte)[:12]}'
+    chosen = niveau
+    if not (chosen or '').strip():
+        known = RagDocument.objects.filter(user=user, source_id=source_id).first()
+        chosen = scope_value(known) if known is not None else 'user'
+    visibility, unit_id, project_id, reason = _scope_of(user, chosen, org_unit, project)
     if visibility is None:
         return {'erreur': reason, 'fragments': 0}
     try:                                     # refuser AVANT d'écrire le moindre fragment
         unit_id, project_id = _verifier_cible(user, visibility, unit_id, project_id)
     except (RefusDePartage, ValueError) as denial:
         return {'erreur': str(denial), 'fragments': 0}
-    level = parse_level(niveau)[0]
-
-    # `adhoc:` inclut l'utilisateur : la contrainte d'unicité porte sur (source_kind, source_id,
-    # ordinal) GLOBALEMENT — deux utilisateurs ajoutant le même texte collisionneraient sinon.
-    source_id = source_id or f'adhoc:{user.pk}:{content_hash(texte)[:12]}'
+    level = parse_level(chosen)[0]
 
     fragments = split_text(texte)
     empreintes = [content_hash(f) for f in fragments]
@@ -329,11 +336,12 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
     text, origin = item_text(entry['adapter'](instance) or {})
     if not text:
         return _refusal("cet élément ne porte pas de texte à indexer")
+    chosen = bool((level or '').strip())
     level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text,
                      # Référence CITABLE : c'est elle que le rappel affiche à côté de l'extrait.
                      source_ref=f'{app_name}:{pk}', source_id=f'{app_name}:{pk}',
-                     source_kind=app_name, niveau=level, org_unit=unit,
+                     source_kind=app_name, niveau=level if chosen else None, org_unit=unit,
                      project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
@@ -439,9 +447,11 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
     if rejection:
         return rejection
 
+    chosen = bool((level or '').strip())
     level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text, source_ref=rel, source_id=_file_source_id(user, rel),
-                     source_kind='doc', niveau=level, org_unit=unit, project=project)
+                     source_kind='doc', niveau=level if chosen else None, org_unit=unit,
+                     project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'fichier'
@@ -498,9 +508,10 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
     d'`add_to_rag` (`adhoc:<uid>:<empreinte>`), donc le même texte re-ajouté ne se duplique pas."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
+    chosen = bool((level or '').strip())
     level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
-                     niveau=level, org_unit=unit, project=project)
+                     niveau=level if chosen else None, org_unit=unit, project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'texte'
@@ -532,6 +543,7 @@ def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     url = (url or '').strip()
     if not is_remote(url):
         return _refusal("une adresse web commence par http:// ou https://")
+    chosen = bool((level or '').strip())
     level, unit = gesture_level(user, level, org_unit)
     if parse_level(level)[0] not in write_levels():
         return _refusal(f"niveau non ouvert : {level}")
@@ -550,7 +562,8 @@ def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     fingerprint = hashlib.sha256(url.encode('utf-8')).hexdigest()[:16]
     res = add_to_rag(user, text, source_ref=page.get('final_url') or url,
                      source_id=f'url:{user.pk}:{fingerprint}', source_kind='doc',
-                     niveau=level, org_unit=unit, project=project)
+                     niveau=level if chosen else None, org_unit=unit,
+                     project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'page web'

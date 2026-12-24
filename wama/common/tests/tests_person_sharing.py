@@ -20,6 +20,15 @@ from wama.common.services.sharing import (RefusDePartage, partager, persons_of, 
 User = get_user_model()
 
 
+def _use(person, obj):
+    """`person` se SERT de `obj` (un téléchargement, au journal des faits `RunOutcome`) : c'est ce
+    qui fait DEMANDER son accord avant de le lui reprendre (2026-12-23, `share_removal.used_by`) ;
+    sans usage, le partage se retire aussitôt."""
+    from wama.common.models import RunOutcome
+    RunOutcome.objects.create(app=obj._meta.app_label, object_type=type(obj).__name__,
+                              object_id=obj.pk, user=person, signal='telecharge')
+
+
 def _consent_to_unshare(person) -> int:
     """`person` accepte les demandes de retrait d'un partage qui l'attendent ; rend leur nombre."""
     from wama.common.services.access_requests import answer_any
@@ -34,6 +43,7 @@ def _unshare_with_consent(owner, target, person) -> dict:
     """« Retirer » le partage de `person` sur `target` — le geste du propriétaire, puis l'ACCORD de
     la personne (2026-12-23, décision de Fabien : « l'accord aussi pour Retirer le partage »)."""
     from wama.common.services.access_requests import answer_any
+    _use(person, target)
     report = request_unshare(owner, target, _job_model(), persons=[person])
     row = ObjectGrant.objects.get(level=ObjectGrant.LEVEL_UNSHARE, beneficiary=person,
                                   state=ObjectGrant.STATE_OFFERED, object_id=target.pk,
@@ -165,6 +175,7 @@ class UnsharingAPersonTest(TestCase):
         batch = _batch(self.owner)
         job = _job(self.owner, batch=batch)
         share_with_person(self.owner, job, _job_model(), self.bob)
+        _use(self.bob, job)
         report = request_unshare(self.owner, job, _job_model(), persons=[self.bob])
         self.assertTrue(report['unshare_requested'])
         self.assertEqual(0, report['withdrawn'])
@@ -195,6 +206,7 @@ class UnsharingAPersonTest(TestCase):
         admin = User.objects.create_superuser('pu_admin', password='x')
         job = _job(self.owner)
         share_with_person(self.owner, job, _job_model(), self.bob)
+        _use(self.bob, job)
         request_unshare(self.owner, job, _job_model(), persons=[self.bob])
         row = ObjectGrant.objects.get(level=ObjectGrant.LEVEL_UNSHARE)
         answer_any(self.bob, row, False)
@@ -348,7 +360,9 @@ class PersonSharingSurfacesTest(TestCase):
         self.assertEqual(['pv_bob'], [p['name'] for p in rep.json()['persons']])
         self.assertTrue(_sees(self.bob, job))
         self.assertEqual(['pv_bob'], [p['name'] for p in self.client.get(url).json()['etat']['persons']])
-        # « retirer » DEMANDE l'accord (2026-12-23 au soir) : la pastille dit « retrait demandé ».
+        # « retirer » DEMANDE l'accord (2026-12-23 au soir) de qui s'en est servi : la pastille dit
+        # « retrait demandé ».
+        _use(self.bob, job)
         rep = self.client.post(url, {'revoke_person': self.bob.pk}).json()
         self.assertTrue(rep['unshare_requested'])
         self.assertEqual([True], [p['unshare_pending'] for p in rep['persons']])
@@ -366,6 +380,7 @@ class PersonSharingSurfacesTest(TestCase):
     def test_unsharing_everything_from_the_shares_page_removes_the_persons_too(self):
         job = _job(self.owner, batch=_batch(self.owner))
         share_with_person(self.owner, job, _job_model(), self.bob)
+        _use(self.bob, job)
         url = reverse('common:api_partage', args=['converter', 'element', job.id])
         rep = self.client.post(url, {'visibility': 'private', 'unshare_persons': '1'})
         self.assertEqual(200, rep.status_code, rep.content[:300])
@@ -479,6 +494,7 @@ class CatalogueRowsShareLikeCardsTest(TestCase):
         self.assertEqual((True, ['cs_bob']), (shared[0]['page'], [p['name'] for p in shared[0]['persons']]))
         (received,) = [r for r in shares_overview(self.bob)['received'] if r['pk'] == self.skill.pk]
         self.assertEqual('cs_owner', received['owner'])
+        _use(self.bob, self.skill)
         answer = self.client.post(self.url, {'revoke_person': self.bob.pk})
         self.assertTrue(answer.json()['unshare_requested'])
         self.assertTrue(self._bob_sees(), 'nothing is withdrawn before consent')
@@ -627,7 +643,8 @@ class RelinquishingASharedElementTest(TestCase):
         self.assertEqual({(True, None)}, {(r['transmitted'], r['user_id']) for r in rows})
         self.assertNotIn('rq_reader', ' '.join(r['name'] for r in rows), 'their names stay hidden')
         # Retirer un partage transmis se DEMANDE, comme tout partage en vigueur depuis le 2026-12-23
-        # au soir : rien n'est retiré avant l'accord de qui l'a reçu.
+        # au soir : rien n'est retiré avant l'accord de qui l'a reçu (et s'en est servi).
+        _use(self.reader, self.job)
         asked = request_unshare(self.admin, self.job, _job_model(), persons=[self.reader])
         self.assertTrue(asked['unshare_requested'])
         self.assertNotIn('rq_reader', asked['message'] + ' '.join(asked['parties']),
@@ -662,7 +679,8 @@ class RelinquishingASharedElementTest(TestCase):
         ObjectGrant.objects.filter(pk=offer.pk).update(created_at=timezone.now() - timedelta(days=31))
         self.assertEqual({'reminded': 0, 'expired': 1, 'given_back': 0, 'removal_reminded': 0,
                           'removal_escalated': 0, 'removal_kept_by_level': 0,
-                          'arbitration_reminded': 0, 'arbitration_expired': 0}, answer_deadlines())
+                          'arbitration_reminded': 0, 'arbitration_expired': 0,
+                          'shares_expired': 0}, answer_deadlines())
         self.assertEqual(ObjectGrant.STATE_REVOKED, self._offers().get(pk=offer.pk).state,
                          'the silence is never an agreement')
         self.assertEqual(self.reader.pk,
@@ -730,6 +748,8 @@ class RemovingASharedElementForAllTest(TestCase):
         self.job = _job(self.owner, batch=self.batch)
         share_with_person(self.owner, self.job, _job_model(), self.reader, 'read')
         share_with_person(self.owner, self.job, _job_model(), self.collaborator, 'collaborate')
+        _use(self.reader, self.job)
+        _use(self.collaborator, self.job)
 
     def _request(self):
         from wama.common.services.share_removal import request_removal_of_element
@@ -809,6 +829,7 @@ class RemovingASharedElementForAllTest(TestCase):
         other = User.objects.create_user('rm_other_admin', password='x', is_staff=True,
                                          is_superuser=True)
         share_with_person(self.owner, self.job, _job_model(), other, 'read')
+        _use(other, self.job)
         self._request()
         self._answer(other, other, False)                   # il refuse : l'arbitrage s'ouvre
         with self.assertRaises(AccessRequestRefused):
@@ -1038,6 +1059,7 @@ class LevelManagersAndUnshareTest(TestCase):
         from wama.common.services.card_transfer import answer_deadlines
         from wama.common.services.share_removal import request_unshare
         share_with_person(self.owner, self.job, _job_model(), self.reader)
+        _use(self.reader, self.job)
         request_unshare(self.owner, self.job, _job_model(), persons=[self.reader])
         row = self._rows(beneficiary=self.reader).get()
         answer_any(self.reader, row, False)
@@ -1055,6 +1077,7 @@ class LevelManagersAndUnshareTest(TestCase):
     def test_the_shares_page_shows_what_is_pending_on_an_element(self):
         from wama.common.services.share_removal import request_removal_of_element, request_unshare
         share_with_person(self.owner, self.job, _job_model(), self.reader)
+        _use(self.reader, self.job)
         request_unshare(self.owner, self.job, _job_model(), persons=[self.reader])
         self.assertTrue([p for p in persons_of(self.job) if p['unshare_pending']])
         self.client.force_login(self.owner)
@@ -1082,6 +1105,184 @@ class LevelManagersAndUnshareTest(TestCase):
         said = tool_api.set_account_managed_units(self.admin, 'lm_head', ['LM_TEAM'])
         self.assertEqual(['LM_TEAM'], said['managed_units'])
         self.assertIn('error', tool_api.set_account_managed_units(self.reader, 'lm_head', []))
+
+
+class LighterSharingTest(TestCase):
+    """L'ÉTAPE 1 DU PARTAGE ALLÉGÉ (Fabien, 2026-12-23 au soir : « autant commencer le plus léger
+    possible quitte à ajouter des demandes de confirmations plus tard ») — l'accord ne se demande
+    que pour reprendre à une personne ce qu'elle a UTILISÉ ; un administrateur ne se demande jamais
+    son accord ; un niveau sans responsable se tranche par UN administrateur, le premier qui répond ;
+    un arbitrage par dossier ; « Annuler la demande » ; un mode qui change se dit comme un
+    changement ; l'échéance d'un partage (`WAMA_COLLABORATION §4.8`)."""
+
+    def setUp(self):
+        from unittest import mock
+        self.owner = User.objects.create_user('ls_owner', password='x')
+        self.bob = User.objects.create_user('ls_bob', password='x')
+        self.eve = User.objects.create_user('ls_eve', password='x')
+        self.admin = User.objects.create_user('ls_admin', password='x', email='ls_admin@ex.org',
+                                              is_staff=True, is_superuser=True)
+        self.second = User.objects.create_user('ls_admin2', password='x', email='ls_admin2@ex.org',
+                                               is_staff=True, is_superuser=True)
+        patch = mock.patch('wama.accounts.permissions.administrators',
+                           return_value=[self.admin, self.second])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.batch = _batch(self.owner)
+        self.job = _job(self.owner, batch=self.batch)
+
+    def _unshare_rows(self, **filters):
+        return ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_UNSHARE, offered=True, **filters)
+
+    def _removal_rows(self, **filters):
+        return ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_REMOVE, offered=True, **filters)
+
+    def _share_and_use(self, *persons):
+        for person in persons:
+            share_with_person(self.owner, self.job, _job_model(), person)
+            _use(person, self.job)
+
+    def test_a_person_who_never_used_it_loses_it_at_once_and_is_told(self):
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        report = request_unshare(self.owner, self.job, _job_model(), persons=[self.bob])
+        self.assertEqual((1, False), (report['withdrawn'], report['unshare_requested']))
+        self.assertIn('ls_bob', report['message'])
+        self.assertFalse(_sees(self.bob, self.job))
+        self.assertFalse(self._unshare_rows().exists(), 'nothing is asked')
+        self.assertIn('pas servi', Notification.objects.get(recipient=self.bob, kind='access_revoked').body)
+        # Contre-épreuve : qui s'en est servi est DEMANDÉ, et le garde jusqu'à son accord.
+        self._share_and_use(self.eve)
+        self.assertTrue(request_unshare(self.owner, self.job, _job_model(),
+                                        persons=[self.eve])['unshare_requested'])
+        self.assertTrue(_sees(self.eve, self.job))
+
+    def test_removing_for_all_what_nobody_used_removes_it_at_once(self):
+        from wama.common.services.share_removal import request_removal_of_element
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        report = request_removal_of_element(self.job)
+        self.assertEqual([], report['requested'])
+        self.assertFalse(self._removal_rows().exists())
+        self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.bob, kind='access_revoked').exists())
+
+    def test_an_administrator_owner_withdraws_a_level_without_asking(self):
+        job = _job(self.admin, name='admin.png')
+        partager(self.admin, job, 'public')
+        report = request_unshare(self.admin, job, _job_model(), persons=[], level=True)
+        self.assertEqual((1, False), (report['withdrawn'], report['unshare_requested']))
+        self.assertIn('vous êtes administrateur', report['message'])
+        job.refresh_from_db()
+        self.assertEqual(ScopedVisibility.VIS_PRIVATE, job.visibility)
+        self.assertFalse(self._unshare_rows().exists())
+
+    def test_a_level_without_managers_is_answered_by_the_first_administrator_for_all(self):
+        from django.core import mail
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import LEVEL_ADMIN_KIND
+        partager(self.owner, self.job, 'public')
+        mail.outbox.clear()
+        self.assertTrue(request_unshare(self.owner, self.job, _job_model(), persons=[],
+                                        level=True)['unshare_requested'])
+        rows = self._unshare_rows(state=ObjectGrant.STATE_OFFERED)
+        self.assertEqual({self.admin.pk, self.second.pk}, set(rows.values_list('beneficiary_id', flat=True)))
+        self.assertEqual(2, Notification.objects.filter(kind=LEVEL_ADMIN_KIND).count())
+        self.assertEqual([], [m.to for m in mail.outbox], 'in WAMA only: its family sends no e-mail')
+        answer_any(self.admin, rows.get(beneficiary=self.admin), True)
+        self.job.refresh_from_db()
+        self.assertEqual(ScopedVisibility.VIS_PRIVATE, self.job.visibility)
+        self.assertEqual(ObjectGrant.STATE_REVOKED, self._unshare_rows().get(beneficiary=self.second).state,
+                         'the first who answers decides for all')
+        self.assertFalse(Notification.objects.filter(recipient=self.second, kind=LEVEL_ADMIN_KIND,
+                                                     read_at__isnull=True).exists(),
+                         'the question no longer waits for the other administrator')
+
+    def test_one_arbitration_per_case_decided_once_for_all(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import ARBITRATION_KIND, request_removal_of_element
+        self._share_and_use(self.bob, self.eve)
+        request_removal_of_element(self.job)
+        for person in (self.bob, self.eve):
+            answer_any(person, self._removal_rows().get(beneficiary=person), False)
+        self.assertEqual(1, Notification.objects.filter(recipient=self.admin, kind=ARBITRATION_KIND).count(),
+                         'one arbitration per case, not one per person')
+        answer = answer_any(self.admin, self._removal_rows().get(beneficiary=self.bob), True)
+        self.assertEqual(2, answer['decided'])
+        self.assertFalse(self._removal_rows(state=ObjectGrant.STATE_REQUESTED).exists())
+        self.assertFalse(Notification.objects.filter(kind=ARBITRATION_KIND, read_at__isnull=True).exists(),
+                         'the dossier is closed for the other administrator too')
+        self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
+
+    def test_the_author_cancels_a_removal_and_those_asked_are_told(self):
+        from wama.common.services.share_removal import (cancel_request, pending_state,
+                                                        request_removal_of_element)
+        self._share_and_use(self.bob, self.eve)
+        request_removal_of_element(self.job)
+        self.assertTrue(pending_state(self.batch)['cancellable'])
+        with self.assertRaises(RefusDePartage):
+            cancel_request(self.bob, self.batch, _job_model())          # pas son auteur
+        self.assertEqual(2, cancel_request(self.owner, self.batch, _job_model())['cancelled'])
+        self.assertFalse(self._removal_rows(state__in=(ObjectGrant.STATE_OFFERED,
+                                                       ObjectGrant.STATE_REQUESTED)).exists())
+        self.assertEqual({self.bob.pk, self.eve.pk}, set(Notification.objects.filter(
+            kind='removal_cancelled').values_list('recipient_id', flat=True)))
+        self.assertFalse(Notification.objects.filter(kind='removal_requested', read_at__isnull=True).exists(),
+                         'the question no longer waits')
+        self.assertTrue(_sees(self.bob, self.job))
+        self.assertEqual(('', False), (pending_state(self.batch)['label'],
+                                       pending_state(self.batch)['cancellable']))
+        with self.assertRaises(RefusDePartage):
+            cancel_request(self.owner, self.batch, _job_model())        # plus rien n'attend
+
+    def test_the_route_cancels_the_request_made_to_one_person(self):
+        self._share_and_use(self.bob, self.eve)
+        request_unshare(self.owner, self.job, _job_model(), persons=[self.bob, self.eve])
+        self.client.force_login(self.owner)
+        url = reverse('common:api_partage', args=['converter', 'element', self.job.pk])
+        line = ObjectGrant.in_force().get(object_type=self.job._meta.label, object_id=self.job.pk,
+                                          beneficiary=self.bob, level='read')
+        answer = self.client.post(url, {'cancel_request': '1', 'cancel_grant': line.pk}).json()
+        self.assertEqual((True, 1), (answer['ok'], answer['cancelled']))
+        self.assertEqual(ObjectGrant.STATE_REVOKED, self._unshare_rows().get(beneficiary=self.bob).state)
+        self.assertEqual(ObjectGrant.STATE_OFFERED, self._unshare_rows().get(beneficiary=self.eve).state,
+                         "the other person's request still waits")
+        self.assertEqual(400, self.client.post(url, {'cancel_request': '1',
+                                                     'cancel_grant': line.pk}).status_code,
+                         'nothing waits for this person any more: refused, saying why')
+
+    def test_a_mode_change_is_told_as_a_change(self):
+        share_with_person(self.owner, self.job, _job_model(), self.bob, 'collaborate')
+        share_with_person(self.owner, self.job, _job_model(), self.bob, 'read')
+        titles = list(Notification.objects.filter(recipient=self.bob, kind='share_received')
+                      .order_by('pk').values_list('title', flat=True))
+        self.assertEqual(2, len(titles))
+        self.assertIn('vous partage', titles[0])
+        self.assertIn('change votre accès', titles[1])
+
+    def test_a_share_ends_at_its_date_and_both_are_told_once(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.services.card_transfer import answer_deadlines
+        from wama.common.services.sharing import share_until
+        with self.assertRaises(RefusDePartage):
+            share_until('31/12/2026')
+        with self.assertRaises(RefusDePartage):
+            share_with_person(self.owner, self.job, _job_model(), self.bob,
+                              until=share_until('2000-01-01'))
+        day = (timezone.localdate() + timedelta(days=3)).isoformat()
+        report = share_with_person(self.owner, self.job, _job_model(), self.bob, until=share_until(day))
+        self.assertTrue(report['until'])
+        self.assertIn('jusqu', Notification.objects.get(recipient=self.bob, kind='share_received').body)
+        self.assertEqual(1, len([p for p in persons_of(self.job) if p['until']]))
+        self.assertEqual(0, answer_deadlines()['shares_expired'])
+        lines = ObjectGrant.objects.filter(beneficiary=self.bob, state=ObjectGrant.STATE_GRANTED)
+        n = lines.count()
+        lines.update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(n, answer_deadlines()['shares_expired'])
+        self.assertFalse(_sees(self.bob, self.job))
+        self.assertEqual(1, Notification.objects.filter(recipient=self.bob, kind='share_expired').count(),
+                         'one share, one notification — whatever the lines it covers')
+        self.assertEqual(1, Notification.objects.filter(recipient=self.owner, kind='share_expired').count())
+        self.assertEqual(0, answer_deadlines()['shares_expired'], 'told once')
 
 
 class PeopleSuggestionTest(TestCase):

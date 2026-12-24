@@ -744,4 +744,7 @@ def answer_deadlines(now=None) -> dict:
     from wama.common.services.share_removal import removal_deadlines
     for key, count in removal_deadlines(now).items():
         done[key] = done.get(key, 0) + count
+    # Et l'ÉCHÉANCE des partages à une personne (2026-12-23, `sharing.expire_shares`).
+    from wama.common.services.sharing import expire_shares
+    done.update(expire_shares(now))
     return done

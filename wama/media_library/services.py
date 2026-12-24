@@ -795,6 +795,11 @@ def delete_asset(asset) -> None:
         )
 
     source_app, source_pk = asset.source_app, asset.source_pk
+    # Ses PARTAGES se closent, et chaque personne qui le recevait est prévenue — comme le retrait
+    # d'un élément de famille (`access_requests.close_all`). Ils restaient ouverts jusqu'au balayage
+    # de la nuit, sans que personne le sache (cartographie du partage, 2026-12-23).
+    from wama.common.services.access_requests import close_all
+    close_all(asset, getattr(asset, 'user', None))
     if not _move_back_to_origin(asset):
         delete_file_unless_shared(asset, 'file')
     asset.delete()

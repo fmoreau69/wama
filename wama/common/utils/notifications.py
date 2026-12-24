@@ -57,6 +57,84 @@ def notify_user(user, subject, body, html=None):
     return notify_emails([getattr(user, 'email', '') or ''], subject, body, html)
 
 
+class NotificationFamily:
+    """Une FAMILLE de notifications : ce qu'elle regroupe (ses types, `Notification.kind`) et le
+    réglage d'instance qui dit si elle part AUSSI par e-mail (Fabien, 2026-12-23 : « un gestionnaire
+    des cas d'envoi de notifications » sur la page « Seuils et limites », une ligne par famille).
+    La notification DANS WAMA part toujours ; l'e-mail seulement si la famille l'envoie ET si la
+    personne en reçoit (son profil, `notify_email`, reste au-dessus). Le réglage se déclare dans
+    `settings.py` (`WAMA_NOTIFY_EMAIL_<CLÉ>`, 1 ou 0), comme tout réglage d'instance : la page lit
+    `accounts.limits`, qui dérive une ligne de chaque famille."""
+    __slots__ = ('key', 'label', 'help', 'kinds')
+
+    def __init__(self, key, label, help, kinds):
+        self.key, self.label, self.help, self.kinds = key, label, help, tuple(kinds)
+
+    @property
+    def setting(self) -> str:
+        return f'WAMA_NOTIFY_EMAIL_{self.key.upper()}'
+
+
+#: LES familles, dans l'ordre de la page. Un type de notification neuf qui peut partir par e-mail
+#: se range dans l'une d'elles (garde : `tests_notification_families`). Tous les e-mails portent
+#: « [WAMA] » en tête du sujet : un filtre de messagerie sur ce préfixe les range à part.
+NOTIFICATION_FAMILIES = (
+    NotificationFamily('shares', "Partages reçus",
+                       "Un élément qu'on vous partage, ou qu'on vous propose de recevoir.",
+                       ('share_received', 'share_offered')),
+    NotificationFamily('requests', "Demandes à répondre",
+                       "Une demande qui attend votre réponse : retirer un partage, reprendre un "
+                       "élément dont son propriétaire se dessaisit, répondre au nom d'un niveau.",
+                       ('removal_requested', 'ownership_offered')),
+    NotificationFamily('reminders', "Relances",
+                       "Une demande restée sans réponse, relancée une fois.",
+                       ('removal_reminder', 'ownership_reminder')),
+    NotificationFamily('arbitrations', "Arbitrages",
+                       "Pour les administrateurs : un retrait refusé ou resté sans réponse, à "
+                       "trancher — un seul arbitrage par élément.",
+                       ('removal_arbitration', 'removal_arbitration_reminder', 'removal_level_admin')),
+    NotificationFamily('outcomes', "Issues",
+                       "La réponse à une demande, un partage retiré, un élément qui revient.",
+                       ('removal_answered', 'removal_done', 'removal_kept', 'ownership_returned',
+                        'access_revoked', 'removal_cancelled', 'share_expired')),
+    NotificationFamily('jobs', "Fins de traitement",
+                       "Un traitement terminé ou en échec — sur une card à soi ou en collaboration "
+                       "(chaque personne choisit en plus, dans son profil, lesquelles elle reçoit).",
+                       ('job_done', 'job_failed')),
+    NotificationFamily('operations', "Exploitation",
+                       "Pour l'équipe technique : un service arrêté, une décision d'infrastructure "
+                       "à prendre — envoyé aux adresses fonctionnelles (wama-admin, wama-dev).",
+                       ()),
+)
+#: `{type: famille}` — un type absent n'appartient à aucune famille (l'appelant décide).
+FAMILY_OF_KIND = {kind: family for family in NOTIFICATION_FAMILIES for kind in family.kinds}
+OPERATIONS_FAMILY = 'operations'
+
+
+def family_sends_email(kind: str = '', *, family: str = '') -> bool:
+    """La famille de `kind` (ou `family`) envoie-t-elle aussi par e-mail ? Le réglage d'instance
+    (`accounts.limits`, page « Seuils et limites »), sinon celui de `settings.py`. Un type d'aucune
+    famille : oui — c'est son appelant qui décide (une annonce de suppression, un compte activé)."""
+    found = (next((f for f in NOTIFICATION_FAMILIES if f.key == family), None) if family
+             else FAMILY_OF_KIND.get(kind))
+    if found is None:
+        return True
+    try:
+        from wama.accounts.limits import NOTIFY_EMAIL_PREFIX, general_rule
+        return bool(general_rule(NOTIFY_EMAIL_PREFIX + found.key))
+    except Exception as e:  # pragma: no cover — un réglage illisible n'arrête aucun envoi
+        logger.warning("family_sends_email(%s) : réglage illisible (%s)", found.key, e)
+        return True
+
+
+def wants_email(user, kind: str) -> bool:
+    """`user` reçoit-il par e-mail une notification de type `kind` ? Sa famille l'envoie
+    (`family_sends_email`) ET son profil en reçoit (`notify_email`)."""
+    profile = getattr(user, 'profile', None)
+    return (family_sends_email(kind)
+            and (profile is None or bool(getattr(profile, 'notify_email', True))))
+
+
 #: Les types de notification qui SONNENT dans WAMA, et le son de chacun (2026-10-06, décision de
 #: Fabien : les fins de traitement seulement — ce sont celles qu'on attend ; une demande d'accès
 #: ou la mort d'un worker restent muettes). Lu par la route que relève la cloche du web
@@ -189,7 +267,8 @@ def notify_admins(kind, subject, body, url='', audiences=('admin', 'dev')):
         logger.warning("notify_admins : destinataires illisibles (%s)", e)
         return 0, False
     created = notify_in_app(admins, kind, subject, body, url)
-    sent = notify_emails(emails, f"[WAMA] {subject}", body)
+    sent = (notify_emails(emails, f"[WAMA] {subject}", body)
+            if family_sends_email(family=OPERATIONS_FAMILY) else False)
     return created, sent
 
 
@@ -272,6 +351,8 @@ def notify_job(user, app_label, item_name, success, detail='', url=''):
             return False
         prof = getattr(user, 'profile', None)
         if prof is None or not prof.wants_notification(success):
+            return False
+        if not family_sends_email('job_done' if success else 'job_failed'):
             return False
 
         state = 'terminé' if success else 'a échoué'

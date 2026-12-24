@@ -86,10 +86,17 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
         {% if s.scope %}<span class="share-pill">{{ s.scope }} · {{ scope_mode.icon }} {{ scope_mode.label }}{% if s.scope_since %} · depuis le {{ s.scope_since|date:'d/m/Y' }}{% endif %}</span>{% endif %}
         {% comment %}Retirer un partage en vigueur se DEMANDE à qui l'a reçu, partage transmis compris
            (2026-12-23) ; une proposition sans réponse se retire aussitôt.{% endcomment %}
-        {% for p in s.persons %}<span class="share-pill" data-person="{{ p.grant }}" title="Depuis le {{ p.since|date:'d/m/Y H:i' }}">{{ p.mode.icon }} {{ p.name }} · {{ p.mode.label }}{% if p.pending %} · en attente de sa réponse{% else %} · depuis le {{ p.since|date:'d/m/Y' }}{% endif %}
-          {% if p.unshare_pending %}<span data-unshare-pending> · retrait demandé</span>{% else %}<button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
-                  data-revoke="{{ p.grant }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="{% if p.pending %}Retirer la proposition faite à {{ p.name }}{% else %}Demander à {{ p.name }} d'accepter le retrait de ce partage{% endif %}">retirer</button>{% endif %}</span>{% endfor %}
+        {% for p in s.persons %}<span class="share-pill" data-person="{{ p.grant }}" title="Depuis le {{ p.since|date:'d/m/Y H:i' }}">{{ p.mode.icon }} {{ p.name }} · {{ p.mode.label }}{% if p.pending %} · en attente de sa réponse{% else %} · depuis le {{ p.since|date:'d/m/Y' }}{% endif %}{% if p.until %} · jusqu'au {{ p.until|date:'d/m/Y' }}{% endif %}
+          {% if p.unshare_pending %}<span data-unshare-pending> · retrait demandé <button type="button" class="btn btn-link btn-sm p-0 ms-1" style="font-size:.72rem;"
+                  data-cancel-grant="{{ p.grant }}" data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
+                  title="Reprendre la demande de retrait faite à {{ p.name }} : le partage reste en place">annuler</button></span>{% else %}<button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
+                  data-revoke="{{ p.grant }}" data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="{% if p.pending %}Retirer la proposition faite à {{ p.name }}{% else %}Demander à {{ p.name }} d'accepter le retrait de ce partage{% endif %}">retirer</button>{% endif %}</span>{% endfor %}
         {% if s.pending.label %}<span class="share-pill" data-pending-state>⏳ {{ s.pending.label }}</span>{% endif %}
+        {% comment %}« ANNULER LA DEMANDE » (2026-12-23, décision de Fabien) : l'auteur reprend une demande de retrait
+           qui attend — pour tous, ou au niveau.{% endcomment %}
+        {% if s.pending.cancellable and s.direction == 'Partagé par moi' %}<button type="button" class="btn btn-sm btn-outline-secondary py-0 ms-1" data-cancel-request
+                data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
+                title="Reprendre la demande : rien n'est retiré, ceux qu'elle sollicitait sont prévenus">Annuler la demande</button>{% endif %}
       </div>
       {# La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
          le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage). #}
@@ -136,19 +143,33 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
   }
   // RETIRER un partage (2026-12-23, `share_removal.request_unshare`) : une proposition sans réponse
   // part aussitôt ; un partage en vigueur reçoit une demande d'accord, et reste en place en attendant.
+  // La marque « retrait demandé » posée par le geste est CELLE du gabarit, « annuler » compris
+  // (2026-12-24 : le geste navigateur l'a trouvée sans bouton jusqu'au rechargement) ; annuler
+  // remet « retirer ».
   function marked(b) {
     const mark = document.createElement('span');
     mark.setAttribute('data-unshare-pending', '');
-    mark.textContent = ' · retrait demandé';
+    mark.append(' · retrait demandé ');
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn btn-link btn-sm p-0 ms-1';
+    cancel.style.fontSize = '.72rem';
+    cancel.title = "Reprendre la demande de retrait : le partage reste en place";
+    cancel.textContent = 'annuler';
+    Object.assign(cancel.dataset, { cancelGrant: b.dataset.revoke, surface: b.dataset.surface || '',
+                                    nature: b.dataset.nature || '', pk: b.dataset.pk || '' });
+    cancel.addEventListener('click', function (ev) { ev.stopPropagation(); cancelGrant(cancel, b); });
+    mark.append(cancel);
     b.replaceWith(mark);
   }
-  gesture('[data-revoke]', function (b) {
+  function revoke(b) {
     post(b.dataset.revokeUrl || ('/common/api/grants/' + b.dataset.revoke + '/revoke/')).then(function (res) {
       if (res && res.requested) { marked(b); say(res.message, 'info'); }
       else if (res && res.done) { b.closest('[data-person]').remove(); say('Partage retiré pour cette personne.', 'success'); }
       else say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error');
     });
-  });
+  }
+  gesture('[data-revoke]', revoke);
   function unshared(b, res) {
     if (!(res && res.ok)) { say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error'); return; }
     if (res.unshare_requested) {
@@ -169,6 +190,40 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
   gesture('[data-unshare]', function (b) {
     post(shareUrl(b), { visibility: 'private', unshare_persons: '1' }).then(function (res) { unshared(b, res); });
   });
+  // ANNULER LA DEMANDE (2026-12-23, `share_removal.cancel_request`) : la demande de retrait qui attend
+  // se reprend — toute (bouton de la tuile), ou celle faite à une personne (sa pastille).
+  function cancelled(b, res) {
+    if (!(res && res.ok)) { say('Impossible — ' + ((res && res.reason) || 'refusé'), 'error'); return false; }
+    say(res.message || 'Demande annulée.', 'success');
+    return true;
+  }
+  gesture('[data-cancel-request]', function (b) {
+    post(shareUrl(b), { cancel_request: '1' }).then(function (res) {
+      if (!cancelled(b, res)) return;
+      const tile = b.closest('.wama-cat-card');
+      tile.querySelectorAll('[data-pending-state], [data-unshare-pending]').forEach(function (m) { m.remove(); });
+      b.remove();
+    });
+  });
+  // `revokeButton` : le « retirer » qu'elle remplaçait (geste de la page) ; sinon on le refait.
+  function cancelGrant(b, revokeButton) {
+    post(shareUrl(b), { cancel_request: '1', cancel_grant: b.dataset.cancelGrant }).then(function (res) {
+      if (!cancelled(b, res)) return;
+      let again = revokeButton;
+      if (!again) {
+        again = document.createElement('button');
+        again.type = 'button';
+        again.className = 'btn btn-link btn-sm p-0 ms-1';
+        again.style.cssText = 'color:var(--wama-danger-softer);font-size:.72rem;';
+        again.textContent = 'retirer';
+        Object.assign(again.dataset, { revoke: b.dataset.cancelGrant, surface: b.dataset.surface,
+                                       nature: b.dataset.nature, pk: b.dataset.pk });
+        again.addEventListener('click', function (ev) { ev.stopPropagation(); revoke(again); });
+      }
+      b.closest('[data-unshare-pending]').replaceWith(again);
+    });
+  }
+  gesture('[data-cancel-grant]', function (b) { cancelGrant(b, null); });
   // SUPPRIMER POUR TOUS (2026-12-23, `share_removal`) : rien ne part sans l'accord de chaque partage.
   gesture('[data-remove-for-all]', function (b) {
     WamaApp.ask({ text: "Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé ? "

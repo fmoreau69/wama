@@ -919,11 +919,15 @@ def _notify_project_members(owner, obj, project_id) -> int:
 
 
 def share_with_person(user, target, element_model, recipient, level: str = 'read', *,
-                      nature: str = 'element', surface: str = '', consent: bool = False) -> dict:
+                      nature: str = 'element', surface: str = '', consent: bool = False,
+                      until=None) -> dict:
     """Partage `target` (un élément, ou un lot si `nature='lot'`) avec UNE personne, dans un mode
     déclaré (`SHARE_MODES`, disponible). Le destinataire est prévenu (N1) : dans WAMA, et par
     e-mail selon son profil — un partage à UNE personne est le seul qui envoie un e-mail
-    (`WAMA_COLLABORATION §5.2`). Rend un compte-rendu."""
+    (`WAMA_COLLABORATION §5.2`). `until` : son ÉCHÉANCE (un `datetime`, 2026-12-23, décision de
+    Fabien : « câbler l'échéance ») — au-delà, `ObjectGrant.in_force` ne le lit plus, et le passage
+    de nuit le clôt en prévenant les deux (`expire_shares`) ; donnée sur un partage déjà en vigueur
+    dans le même mode, elle le prolonge ou l'abrège. Rend un compte-rendu."""
     from django.db import transaction
     from django.utils import timezone
     from wama.common.models import ObjectGrant, owner_id_of
@@ -950,6 +954,9 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     if family is not None and getattr(family, 'share_needs_acceptance', False):
         return _offer_to_person(user, target, recipient, mode, surface, family)
     now = timezone.now()
+    if until is not None and until <= now:
+        raise RefusDePartage("l'échéance d'un partage est une date à venir")
+    changed = None                      # le mode d'avant, quand un partage en vigueur change de mode
     with transaction.atomic():
         for obj in objects:
             lines = ObjectGrant.objects.filter(object_type=obj._meta.label, object_id=obj.pk,
@@ -957,20 +964,25 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
             current = ObjectGrant.in_force().filter(pk__in=lines.values('pk'),
                                                     level__in=ObjectGrant.VISIBLE_LEVELS)
             if current.filter(level=level).exists():
+                if until is not None:
+                    current.filter(level=level).update(expires_at=until)
                 continue
+            before = current.values_list('level', flat=True).first()
+            if before and (type(obj), obj.pk) == (type(target), target.pk):
+                changed = before
             # Changer de mode RETIRE l'ancienne ligne : la mémoire garde les deux.
             current.update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
             # Une DEMANDE en attente de ce niveau devient le droit : la même ligne (§4.3).
             pending = lines.filter(level=level, state=ObjectGrant.STATE_REQUESTED).first()
             if pending is not None:
-                pending.state, pending.granted_by, pending.answered_at = (
-                    ObjectGrant.STATE_GRANTED, user, now)
-                pending.save(update_fields=['state', 'granted_by', 'answered_at'])
+                pending.state, pending.granted_by, pending.answered_at, pending.expires_at = (
+                    ObjectGrant.STATE_GRANTED, user, now, until)
+                pending.save(update_fields=['state', 'granted_by', 'answered_at', 'expires_at'])
             else:
                 ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
                                            surface=surface, beneficiary=recipient, level=level,
                                            state=ObjectGrant.STATE_GRANTED, granted_by=user,
-                                           answered_at=now)
+                                           answered_at=now, expires_at=until)
         for obj in objects:
             if subjects.get(obj.pk):
                 _record_consent(user, obj, PERSON_SCOPE, None, None, subjects[obj.pk])
@@ -979,22 +991,87 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
             "propriétaire" if level == ObjectGrant.LEVEL_COLLABORATE else
             "vous pouvez le consulter" if instance_registry(target) is not None else
             "vous pouvez le voir, le télécharger et le dupliquer")
-    title = f"{user.username} vous partage « {_label(target)} »"
-    body = (f"{_family_label(target)} — {mode['icon']} {mode['label']} : {what}. "
-            f"Vous le retrouvez {_where(target)}, et dans « Mes partages ».")
+    # Un MODE qui change (collaborer → lire, ou l'inverse) vaut aussitôt ; la personne le lit comme
+    # un changement, pas comme un partage de plus (revérification du 2026-12-23, point 5).
+    title = (f"{user.username} change votre accès à « {_label(target)} » : {mode['label']}"
+             if changed else f"{user.username} vous partage « {_label(target)} »")
+    body = (f"{_family_label(target)} — {mode['icon']} {mode['label']} : {what}"
+            + (f", jusqu'au {timezone.localtime(until):%d/%m/%Y}" if until else '')
+            + f". Vous le retrouvez {_where(target)}, et dans « Mes partages ».")
     _tell_person(recipient, 'share_received', title, body, _job_url(target, surface), target)
     return {'person': recipient.username, 'mode': mode['key'], 'libelle': mode['label'],
-            'objects': len(objects)}
+            'objects': len(objects), 'until': until.isoformat() if until else None}
+
+
+def share_until(day):
+    """L'échéance saisie d'un partage (« AAAA-MM-JJ », le champ date de la modale ou l'outil de
+    l'assistant) : la FIN de ce jour, heure locale ; None sans date. Lève `RefusDePartage` sur une
+    date illisible."""
+    import datetime as dt
+    from django.utils import timezone
+    if not day:
+        return None
+    try:
+        date = dt.date.fromisoformat(str(day).strip()[:10])
+    except ValueError:
+        raise RefusDePartage(f"date d'échéance illisible : {day!r} (AAAA-MM-JJ)") from None
+    return timezone.make_aware(dt.datetime.combine(date, dt.time(23, 59, 59)))
+
+
+def expire_shares(now=None) -> dict:
+    """Chaque nuit (`card_transfer.answer_deadlines`) : un partage à une personne arrivé à son
+    ÉCHÉANCE (`ObjectGrant.expires_at`) se CLÔT — `in_force` ne le lisait déjà plus ; ses lignes
+    passent « retirées » (la trace reste), son rangement chez la personne part, et les deux sont
+    prévenus, UNE fois par partage : un partage couvre plusieurs lignes (l'élément et son lot, ou le
+    lot et ses éléments — `_person_objects`), regroupées par entrée de file. Rend
+    `{'shares_expired': n lignes}`."""
+    from django.utils import timezone
+    from wama.common.models import ObjectGrant, ReceivedEntry
+    from wama.common.services.access_requests import _label, entry_of, target
+    from wama.common.utils.notifications import _job_url, notify_in_app
+    now = now or timezone.now()
+    done, shares = 0, {}
+    for grant in (ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, expires_at__lte=now,
+                                             beneficiary__isnull=False,
+                                             level__in=ObjectGrant.VISIBLE_LEVELS)
+                  .select_related('beneficiary', 'granted_by')):
+        obj = target(grant)
+        ObjectGrant.objects.filter(pk=grant.pk).update(state=ObjectGrant.STATE_REVOKED,
+                                                       answered_at=grant.expires_at)
+        done += 1
+        if obj is None:
+            continue
+        ReceivedEntry.objects.filter(recipient=grant.beneficiary, object_type=grant.object_type,
+                                     object_id=grant.object_id).delete()
+        entry = entry_of(obj)
+        key = (grant.beneficiary_id, grant.granted_by_id, entry._meta.label, entry.pk)
+        shares.setdefault(key, (grant, entry, []))[2].append(obj)
+    for grant, entry, objects in shares.values():
+        # L'élément partagé seul avec son lot se nomme par lui ; un lot partagé, par le lot.
+        cards = [o for o in objects if (o._meta.label, o.pk) != (entry._meta.label, entry.pk)]
+        obj = cards[0] if len(cards) == 1 else entry
+        day = timezone.localtime(grant.expires_at).strftime('%d/%m/%Y')
+        element = {'app': obj._meta.app_label, 'item': obj}
+        notify_in_app([grant.beneficiary], 'share_expired',
+                      f"Votre accès à « {_label(obj)} » a pris fin",
+                      body=f"{_family_label(obj)} : le partage courait jusqu'au {day}.", url='',
+                      **element)
+        if grant.granted_by is not None:
+            notify_in_app([grant.granted_by], 'share_expired',
+                          f"Le partage de « {_label(obj)} » avec {grant.beneficiary.username} a pris fin",
+                          body=f"{_family_label(obj)} : il courait jusqu'au {day}.",
+                          url=_job_url(obj, obj._meta.app_label), **element)
+    return {'shares_expired': done}
 
 
 def _tell_person(recipient, kind, title, body, url, target) -> None:
-    """Prévenir UNE personne d'un partage qui la vise : dans WAMA, et par e-mail selon son profil
-    — un partage à une personne est le seul qui envoie un e-mail (`WAMA_COLLABORATION §5.2`)."""
-    from wama.common.utils.notifications import notify_in_app, notify_user
+    """Prévenir UNE personne d'un partage qui la vise : dans WAMA, et par e-mail si la FAMILLE de
+    `kind` en envoie (page « Seuils et limites ») et si son profil en reçoit — `wants_email`
+    (`WAMA_COLLABORATION §5.2`)."""
+    from wama.common.utils.notifications import notify_in_app, notify_user, wants_email
     notify_in_app([recipient], kind, title, body=body, url=url, app=target._meta.app_label,
                   item=target)
-    profile = getattr(recipient, 'profile', None)
-    if profile is None or getattr(profile, 'notify_email', True):
+    if wants_email(recipient, kind):
         notify_user(recipient, f"[WAMA] {title}", body)
 
 
@@ -1067,7 +1144,7 @@ def persons_of(obj) -> list:
                      'transmitted': hidden,
                      'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
                      'pending': g.state == offered_state,
-                     'unshare_pending': g.beneficiary_id in asked})
+                     'unshare_pending': g.beneficiary_id in asked, 'until': g.expires_at})
     return rows
 
 

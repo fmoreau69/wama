@@ -545,6 +545,23 @@ def check_share_consent(nature: str = 'voice'):
     return _bilan(verdicts)
 
 
+def mark_used(person, *objects) -> None:
+    """`person` SE SERT de chaque élément (un téléchargement, écrit par la brique du journal des faits,
+    `run_outcome.record`) : c'est ce qui fait DEMANDER son accord avant de le lui reprendre
+    (2026-12-24, `share_removal.used_by`) ; sans usage, le partage se retire aussitôt."""
+    from wama.common.services import run_outcome
+    for obj in objects:
+        run_outcome.record(obj._meta.app_label, obj, 'telecharge', user=person)
+
+
+def drop_usage(person, *objects) -> None:
+    """Au ménage : les usages que `mark_used` a écrits pour `person` sur ces éléments."""
+    from wama.common.models import RunOutcome
+    for obj in objects:
+        RunOutcome.objects.filter(user=person, object_type=type(obj).__name__,
+                                  object_id=obj.pk).delete()
+
+
 def _drop_request_notices(obj) -> None:
     """Au ménage d'un scénario de partage : les notifications que ses demandes ont envoyées — aux
     comptes de test, ET aux ADMINISTRATEURS réels appelés à arbitrer —, retrouvées par l'adresse de la
@@ -683,6 +700,8 @@ def check_remove_shared_for_all():
         lot = ConversionBatch.objects.create(user=owner, total=1)
         job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
         share_with_person(owner, job, ConversionJob, heir, 'read', surface='converter')
+        # Qui l'a reçue s'en est SERVIE : son accord est demandé (2026-12-24, `share_removal.used_by`).
+        mark_used(heir, job)
         cards.append(job)
     sessions = [open_session(owner), open_session(heir)]
     verdicts = []
@@ -752,6 +771,7 @@ def check_remove_shared_for_all():
         def cleanup():
             from wama.common.models import Notification
             for card in cards:
+                drop_usage(heir, card)
                 # Une card retirée pour tous n'est plus là : ses notifications, par leur élément.
                 for name, pk in (('ConversionJob', card.pk), ('ConversionBatch', card.batch_id)):
                     Notification.objects.filter(kind__startswith='removal_', object_type=name,
@@ -780,7 +800,7 @@ def check_unshare_person():
     propriétaire. Contre-épreuve : une seconde card, dont la demande est REFUSÉE, reste partagée (la
     demande passe à un administrateur)."""
     from playwright.sync_api import sync_playwright
-    from wama.common.models import ObjectGrant
+    from wama.common.models import Notification, ObjectGrant
     from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user, get_test_user
     from wama.common.services.sharing import share_with_person
     from wama.converter.models import ConversionBatch, ConversionJob
@@ -791,11 +811,15 @@ def check_unshare_person():
     if owner is None or heir is None or owner.pk == heir.pk:
         raise SkipScenario('il faut deux comptes de test distincts')
     cards = []
-    for name in ('wama_probe_unshare.png', 'wama_probe_unshare_kept.png'):
+    for name in ('wama_probe_unshare.png', 'wama_probe_unshare_kept.png', 'wama_probe_unshare_unused.png'):
         lot = ConversionBatch.objects.create(user=owner, total=1)
         job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
         share_with_person(owner, job, ConversionJob, heir, 'read', surface='converter')
         cards.append(job)
+    # Les deux premières ont SERVI à qui les a reçues (son accord est demandé) ; la troisième jamais :
+    # son partage se retire aussitôt, elle en est prévenue (2026-12-24, `share_removal.used_by`).
+    used, unused = cards[:2], cards[2]
+    mark_used(heir, *used)
     sessions = [open_session(owner), open_session(heir)]
     verdicts = []
 
@@ -834,10 +858,20 @@ def check_unshare_person():
                             f'[data-nature="element"][data-pk="{card.pk}"]))')
                     page.wait_for_selector(f'{tile} [data-revoke]', state='attached', timeout=30000)
                     page.locator(f'{tile} [data-revoke]').first.click(timeout=15000)
-                    page.wait_for_selector(f'{tile} [data-unshare-pending]', state='attached',
-                                           timeout=30000)
+                    if card is unused:
+                        # Jamais servie : retirée à l'instant, la pastille part.
+                        page.wait_for_selector(f'{tile} [data-person]', state='detached', timeout=30000)
+                    else:
+                        page.wait_for_selector(f'{tile} [data-unshare-pending]', state='attached',
+                                               timeout=30000)
                 verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
-                rows = [_in_plain_thread(request_of, c) for c in cards]
+                verdicts.append((not _in_plain_thread(shared_with_heir, unused)
+                                 and _in_plain_thread(request_of, unused) is None
+                                 and _in_plain_thread(lambda: Notification.objects.filter(
+                                     recipient=heir, kind='access_revoked',
+                                     object_id__in=[str(unused.pk), str(unused.batch_id)]).exists()),
+                                 'jamais servie : retirée aussitôt, sans demande, la personne prévenue'))
+                rows = [_in_plain_thread(request_of, c) for c in used]
                 verdicts.append((all(r is not None and r.state == ObjectGrant.STATE_OFFERED for r in rows),
                                  'une demande de retrait attend la réponse de qui l’a reçue'))
                 verdicts.append((_in_plain_thread(shared_with_heir, cards[0]),
@@ -866,10 +900,14 @@ def check_unshare_person():
     finally:
         def cleanup():
             for card in cards:
+                drop_usage(heir, card)
                 job = ConversionJob.objects.filter(pk=card.pk).first()
                 for obj in (job, ConversionBatch.objects.filter(pk=card.batch_id).first()):
                     if obj is not None:
                         _drop_request_notices(obj)
+                        Notification.objects.filter(recipient=heir, kind='access_revoked',
+                                                    object_type=type(obj).__name__,
+                                                    object_id=str(obj.pk)).delete()
                         ObjectGrant.objects.filter(object_type=obj._meta.label,
                                                    object_id=obj.pk).delete()
                         type(obj).objects.filter(pk=obj.pk).delete()

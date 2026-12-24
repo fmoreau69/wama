@@ -1234,12 +1234,13 @@ def usage_limits(request):
     """Les LIMITES des comptes (2026-12-02, demande de Fabien) : pour chaque limite déclarée
     (`accounts.limits.LIMITS`), la règle de tout le monde, puis celles qui la surchargent par rôle,
     entité, projet et compte. Une case vide hérite ; elle montre de quoi. Les réglages d'INSTANCE
-    (2026-12-15 : plage et intervalles des tests automatiques) ont leur bloc, une ligne chacun."""
+    (2026-12-15 : plage et intervalles des tests automatiques) valent pour tout le monde, une ligne
+    chacun. Depuis le 2026-12-23 (Fabien : « des sections claires »), la page se lit par SECTION
+    déclarée (`limits.page_sections`) : ses réglages d'instance, puis le tableau de ses limites par
+    sujet."""
     from wama.accounts import limits
     return render(request, 'accounts/usage_limits.html', {
-        'limits': [limits.LIMITS[key] for key in limits.PER_SUBJECT], 'sections': limits.table(),
-        'instance_rows': limits.instance_rows(),
-        'ncols': len(limits.PER_SUBJECT) + 1,
+        'page_sections': limits.page_sections(),
         'notice_days': limits.notice_days(),
         'volet': VOLET_AUCUN,                   # tableau pleine largeur, cf. la matrice d'accès
     })

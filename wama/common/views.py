@@ -2577,10 +2577,24 @@ def api_partage(request, surface: str, nature: str, pk: int):
         # de fond une fois le partage fait (décision de Fabien du 2026-12-22) — un refus ne copie rien.
         if request.POST.get('copy_connected') == '1' and not request.POST.get('revoke_person'):
             copying = check_connected_copy(cible, modele_element, nature)
+        if request.POST.get('cancel_request') == '1':
+            # « ANNULER LA DEMANDE » (2026-12-23) : l'auteur reprend sa demande de retrait — toute,
+            # ou celle faite à la personne d'UNE ligne de partage (`cancel_grant`, nom caché compris).
+            from wama.common.services.share_removal import cancel_request
+            who = None
+            if request.POST.get('cancel_grant'):
+                from wama.common.models import ObjectGrant
+                line = get_object_or_404(ObjectGrant, pk=request.POST.get('cancel_grant'),
+                                         object_type=cible._meta.label, object_id=cible.pk)
+                who = line.beneficiary
+            report = cancel_request(request.user, cible, modele_element, person=who)
+            return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons']})
         if recipient is not None:
+            from wama.common.services.sharing import share_until
             report = share_with_person(request.user, cible, modele_element, recipient,
                                        request.POST.get('mode') or 'read', nature=nature,
-                                       surface=surface, consent=consent)
+                                       surface=surface, consent=consent,
+                                       until=share_until(request.POST.get('until')))
             if copying:
                 launch_connected_copy(request.user, surface, nature, cible.pk)
             return JsonResponse({'ok': True, **report, 'persons': etat(cible)['persons'],

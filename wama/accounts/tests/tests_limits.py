@@ -267,14 +267,16 @@ class InstanceSettingTest(_Base):
     def test_it_is_set_for_everyone_and_refused_for_any_other_subject(self):
         for key in limits.INSTANCE:
             with self.subTest(limit=key):
-                value = max(limits.LIMITS[key].minimum, 3)
+                # Dans ses bornes : un interrupteur (`switch`) ne vaut que 0 ou 1.
+                value = min(max(limits.LIMITS[key].minimum, 3), limits.LIMITS[key].maximum)
                 self._rule('everyone', None, key, value)
                 self.assertEqual(value, limits.general_rule(key))
                 self.assertEqual(value, limits.rule_for(self.user, key))
                 for kind, subject in (('role', self.role), ('orgunit', self.team),
                                       ('project', self.project), ('user', self.user)):
                     with self.assertRaises(limits.LimitRefused):
-                        self._rule(kind, subject, key, value + 1)
+                        self._rule(kind, subject, key,
+                                   min(value + 1, limits.LIMITS[key].maximum))
                 with self.assertRaises(limits.LimitRefused):
                     limits.choose(self.user, {key: 1})
 
@@ -294,8 +296,9 @@ class InstanceSettingTest(_Base):
     def test_the_page_answers_what_an_instance_setting_now_reads(self):
         self.client.force_login(self.admin)
         key = limits.INSTANCE[0]
+        value = min(max(limits.LIMITS[key].minimum, 5), limits.LIMITS[key].maximum)  # dans ses bornes
         answer = self.client.post(reverse('accounts:usage-limit-set'), json.dumps(
-            {'subject_type': 'everyone', 'subject_id': 0, 'key': key, 'value': 5}),
+            {'subject_type': 'everyone', 'subject_id': 0, 'key': key, 'value': value}),
             content_type='application/json').json()
         self.assertTrue(answer['success'])
         self.assertIn(f'everyone:0:{key}', answer['inherited'])
@@ -328,6 +331,36 @@ class LimitsPageTest(_Base):
                     self.assertIn(cell, html)
                 else:
                     self.assertNotIn(cell, html)
+
+    def test_every_limit_sits_in_one_declared_section_and_the_page_renders_them_in_order(self):
+        """Les SECTIONS de la page (Fabien, 2026-12-23 : « des sections claires ») : chaque limite
+        déclare la sienne (`Limit.section`), la page les rend dans l'ordre de `SECTIONS`, chaque
+        limite une fois."""
+        declared = [key for key, _label, _icon in limits.SECTIONS]
+        self.assertEqual(set(), {l.section for l in limits.LIMITS.values()} - set(declared))
+        rendered = limits.page_sections()
+        self.assertEqual([k for k in declared if any(l.section == k for l in limits.LIMITS.values())],
+                         [s['key'] for s in rendered])
+        keys = [r['key'] for s in rendered for r in s['instance_rows']] + [
+            c.key for s in rendered for c in s['columns']]
+        self.assertEqual(sorted(limits.LIMITS), sorted(keys), 'every limit once, in its section')
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse('accounts:usage-limits')).content.decode()
+        self.assertEqual([s['key'] for s in rendered],
+                         [k for k in declared if f'data-section="{k}"' in html])
+        self.assertIn('limit-switch', html, 'an on/off setting is a switch, not a number')
+
+    def test_each_notification_family_has_its_e_mail_switch(self):
+        """Le gestionnaire des cas d'envoi (2026-12-23, « par famille ») : chaque famille déclarée
+        (`notifications.NOTIFICATION_FAMILIES`) a son interrupteur d'e-mail, dérivé — aucune liste
+        à recopier — dans la section Notifications."""
+        from wama.common.utils.notifications import NOTIFICATION_FAMILIES
+        for family in NOTIFICATION_FAMILIES:
+            limit = limits.LIMITS[limits.NOTIFY_EMAIL_PREFIX + family.key]
+            self.assertEqual(('notifications', True, 0, 1, family.setting),
+                             (limit.section, limit.switch, limit.minimum, limit.maximum, limit.setting))
+            self.assertIn(limits.describe(limit.key, 1), ('oui',))
+            self.assertEqual('non', limits.describe(limit.key, 0))
 
     def test_setting_a_rule_tells_what_the_others_inherit(self):
         self.client.force_login(self.admin)

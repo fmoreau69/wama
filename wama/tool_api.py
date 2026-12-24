@@ -8522,10 +8522,11 @@ def list_my_shares(user) -> dict:
 
 @tool_effect(WRITE, approval='Partager un élément',
              when=lambda args, user: bool(args.get('scope') or args.get('person')
-                                          or args.get('unshare')))
+                                          or args.get('unshare') or args.get('cancel_request')))
 def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode: str = 'read',
                batch: bool = False, copy_connected: bool = False, consent: bool = False,
-               remove_for_all: bool = False, confirm: bool = False, unshare: str = '') -> dict:
+               remove_for_all: bool = False, confirm: bool = False, unshare: str = '',
+               until: str = '', cancel_request: str = '') -> dict:
     """
     SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
     scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
@@ -8551,6 +8552,12 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     ANOTHER level is refused: that level consents first, then share again. An offer not yet accepted
     is withdrawn at once; a share in force stays until its holder agrees — the level through its
     managers, else an administrator; a person's refusal goes to an administrator. Tell the user so.
+    A person who never used the item (no download, correction, relaunch, setting or drop recorded)
+    loses it at once, without being asked; an administrator owner never needs the level's consent.
+
+    `cancel_request` takes back a removal request still waiting (« Annuler la demande »): 'all' every
+    request the user made on the item, or 'grant:<id>' the one made to that share line. `until`
+    (YYYY-MM-DD) gives a share to a person an end date: past it the access ends, both are told.
 
     Args:
         app:            app id of the item (a domain key such as 'enhancer.audio' too).
@@ -8565,12 +8572,14 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         confirm:        the user agreed to `remove_for_all`.
         unshare:        take shares back: 'all', the username of ONE person it is shared with, or
                         'grant:<id>' for one share line.
+        until:          end date of a share to `person`, 'YYYY-MM-DD' (none: no end).
+        cancel_request: take back a waiting removal request: 'all', or 'grant:<id>'.
 
     Returns:
         {"app","id","batch","label","state","scopes","modes","connected"} when only reading;
         {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
         {"app","id","batch","ok","withdrawn","unshare_requested","parties","message"} for `unshare`
-        or a narrowing `scope`;
+        or a narrowing `scope`; {"app","id","batch","ok","cancelled","message"} for `cancel_request`;
         {"app","id","batch","ok", "libelle", "copying": files being copied, "persons"?} once shared;
         {"error", "consent_required"?, "statement"?} otherwise.
     """
@@ -8588,6 +8597,24 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         failure, payload = _page_view(user, 'common:api_partage', 'Retrait pour tous',
                                       args=[app, nature, pk], data={'remove_for_all': '1'})
         return failure or {**head, **(payload or {})}
+    if cancel_request:
+        # « Annuler la demande » (2026-12-23) : la même vue que le bouton de la page Partages.
+        line = cancel_request.strip().lower()
+        data = {'cancel_request': '1'}
+        if line.startswith('grant:'):
+            data['cancel_grant'] = line.partition(':')[2].strip()
+            if not data['cancel_grant'].isdigit():
+                return {'error': f"ligne de partage inconnue : {cancel_request!r}"}
+        elif line != 'all':
+            return {'error': "cancel_request : 'all' ou 'grant:<id>'."}
+        failure, payload = _page_view(user, 'common:api_partage', 'Annuler la demande',
+                                      args=[app, nature, pk], data=data)
+        if failure:
+            return failure
+        payload = payload or {}
+        if payload.get('ok') is False:
+            return {'error': payload.get('reason') or 'Annulation refusée.'}
+        return {**head, **{k: v for k, v in payload.items() if k != 'persons'}}
     if unshare:
         # « Retirer le partage » (2026-12-23) : la même vue, une demande d'accord par partage en vigueur.
         line = unshare.strip()
@@ -8631,6 +8658,8 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
                 'scopes': flat_scopes(payload.get('portees')), 'modes': payload.get('modes'),
                 'connected': payload.get('connected')}
     data = {'person': person, 'mode': mode or 'read'} if person else {}
+    if person and until:
+        data['until'] = until
     if not person:
         # LA lecture de la forme `unit:<id>` / `project:<id>` (`sharing.scope_parts`, celle de `share_scope`).
         from wama.common.models import ScopedVisibility

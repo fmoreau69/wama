@@ -449,6 +449,22 @@ class SurfacesDuGesteTests(TestCase):
         chunk.refresh_from_db()
         self.assertEqual(chunk.visibility, ScopedVisibility.VIS_UNIT, 'contre-épreuve : le niveau du geste')
 
+    def test_adding_again_without_a_level_keeps_the_level_of_the_document(self):
+        """2026-12-23 (cartographie du partage) : un re-ajout SANS niveau — le nœud « Ajouter au
+        RAG » du Studio, un second clic — rendait privé, en silence, un document partagé à l'unité.
+        Sans niveau, le document garde le sien ; un nouveau entre en privé."""
+        from wama.common.memory.index import add_text_to_rag
+        _affilier(self.u, 'LAB-SURF')
+        OrgUnit.objects.create(code='LAB-SURF', name='Labo', unit_type='labo')
+        self.client.post('/common/api/rag/ajouter/', {'app': 'apptest', 'pk': self.item.pk, 'niveau': 'unit'})
+        self._ajouter(self.item.pk)                                   # sans niveau
+        self.assertEqual({ScopedVisibility.VIS_UNIT}, set(RagChunk.objects.filter(
+            user=self.u, source_id=f'apptest:{self.item.pk}').values_list('visibility', flat=True)))
+        fresh = add_text_to_rag(self.u, 'Un texte neuf pour le rappel.', source_ref='neuf')
+        self.assertEqual({ScopedVisibility.VIS_PRIVATE}, set(RagChunk.objects.filter(
+            user=self.u, source_id=fresh['source_id']).values_list('visibility', flat=True)),
+            'un document NOUVEAU sans niveau entre en privé')
+
     def test_preference_de_rappel_distingue_JAMAIS_CHOISI_de_RIEN(self):
         """L'invariant qui a failli être manqué : `null` et `[]` ne veulent pas dire pareil.
 
@@ -1249,13 +1265,12 @@ class RagSharingTest(TestCase):
                              if d['source_id'] == 'doc:share:1'][0]['persons'])
         r = self.client.post(self._url(), {'revoke_person': self.outsider.pk})
         self.assertEqual(200, r.status_code, r.content)
-        # Withdrawn with its recipient's consent (2026-12-23 au soir) : recalled until then.
-        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
-        from wama.common.models import ObjectGrant
-        from wama.common.services.access_requests import answer_any
-        answer_any(self.outsider, ObjectGrant.objects.get(level=ObjectGrant.LEVEL_UNSHARE,
-                                                          beneficiary=self.outsider), True)
+        # Withdrawn AT ONCE, without asking (2026-12-23, Fabien : « le RAG n'a pas besoin de
+        # confirmation » — un rappel n'est pas un usage, `share_removal.used_by`), and told.
         self.assertEqual(set(), self._recalled(self.outsider))
+        from wama.common.models import Notification, ObjectGrant
+        self.assertFalse(ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_UNSHARE).exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.outsider, kind='access_revoked').exists())
 
     def test_removing_a_document_takes_its_anchor_and_its_shares_with_it(self):
         from wama.common.memory.index import remove_from_rag
