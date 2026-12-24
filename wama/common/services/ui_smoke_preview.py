@@ -2126,6 +2126,29 @@ JS_OVERLAY_DISPLAY = """() => {
 }"""
 
 
+def _overlay_choice_back_to_defaults(token: str) -> dict:
+    """Rend au compte de la session les couches de surcouche de ses DÉFAUTS, et rend ce qu'il
+    avait posé. Le geste de la surcouche éteint ses couches puis les rallume par quatre envois
+    partis dans le même instant : la route fond chaque envoi dans le choix du compte (lire, fondre,
+    écrire — `overlay_layers.save_user_layers`), deux envois simultanés se recouvrent, et le compte
+    de test restait avec une couche éteinte (2026-12-24 : rouge à chaque passage suivant, « tout
+    n'est pas montré par défaut »)."""
+    from importlib import import_module
+
+    from django.conf import settings
+    from django.contrib.auth import get_user_model
+
+    from wama.common.utils.overlay_layers import save_user_layers, user_layers
+    store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=token)
+    user = get_user_model().objects.filter(pk=store.get('_auth_user_id')).first()
+    if user is None:
+        return {}
+    had = user_layers(user)
+    if had:
+        save_user_layers(user, {key: None for key in had})
+    return had
+
+
 def overlay_display_fault(seen) -> str:
     """Ce qu'une surcouche d'aperçu doit montrer de ses couches (2026-11-28, couches déclarées
     depuis le 2026-12-19) : celles que le document porte, allumées, des détections dessinées, puis
@@ -2178,6 +2201,10 @@ def check_preview_during():
     host_html = _card_host_html('during_probe', 1)
     state = {'running': True, 'turns': 0}
     faults, seen = [], []
+    # Le compte part de ses défauts, et ce que le geste éteint ne dure que la page : ses envois
+    # sont reçus ICI (comptés — le choix est bien posté au compte), jamais écrits au compte de test.
+    _in_plain_thread(_overlay_choice_back_to_defaults, token)
+    layer_posts = []
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -2190,6 +2217,11 @@ def check_preview_during():
                 page.route(f'**{_DURING_ITEM}**', lambda route: route.fulfill(
                     content_type='application/json',
                     body=json.dumps(_during_payload(route.request.url, base, state))))
+
+                def layers_kept_in_the_page(route):
+                    layer_posts.append(route.request.post_data or '')
+                    route.fulfill(content_type='application/json', body='{"ok": true}')
+                page.route('**/common/bricks/overlay/**', layers_kept_in_the_page)
                 page.goto(f"{BASE_URL.rstrip('/')}{apps[0][1]}", wait_until='networkidle',
                           timeout=PAGE_TIMEOUT_MS)
                 page.evaluate(JS_DURING_CARD, [_DURING_ITEM, host_html])
@@ -2252,6 +2284,11 @@ def check_preview_during():
                         fault = overlay_display_fault(page.evaluate(JS_OVERLAY_DISPLAY))
                     except Exception as error:
                         fault = f"la face Pendant n'a pas de surcouche dessinée ({str(error)[:120]})"
+                    if not fault:
+                        page.wait_for_timeout(300)
+                        if not any('"boxes"' in body for body in layer_posts):
+                            fault = (f"les bascules de la surcouche ne postent pas le choix au compte "
+                                     f"({len(layer_posts)} envoi(s) reçus)")
                     if fault:
                         faults.append(fault)
                     else:
@@ -2283,6 +2320,220 @@ def check_preview_during():
     return True, (f"face Pendant montrée par la CARD en cours, puis suivie en direct dans la "
                   f"visionneuse ({' → '.join(seen)}, {state['turns']} tours servis), puis la Sortie "
                   "d'elle-même à la fin")
+
+
+#: L'élément FICTIF à ÉTAPES du geste « l'aperçu avance à chaque fin d'étape » : trois étapes, une
+#: surface qui ne publie rien pendant son calcul.
+_STEP_ITEM = '/common/preview/step_probe/1/'
+_STEP_ROWS = (('detect', 'Détection'), ('track', 'Suivi'), ('blur', 'Floutage'))
+
+JS_STEP_CARD = """([host, band, quiet]) => {
+    const pane = document.createElement('div');
+    pane.className = 'tab-pane active';
+    pane.id = 'wamaStepProbe';
+    pane.style.cssText = 'position:fixed;left:40%;top:30%;z-index:1040;background:#fff;padding:8px;';
+    // Une card EN COURS : son hôte d'aperçu et sa bande d'étapes, tels que les gabarits communs
+    // les rendent. Et une VOISINE en cours que personne ne touche (aucun onglet cliqué) : son
+    // aperçu ne tient que par l'état de sa card.
+    pane.innerHTML = `<div class="wama-card" data-id="step1" data-status="RUNNING">` + host + band + `</div>`
+        + `<div class="wama-card" data-id="step2" data-status="RUNNING">` + quiet + `</div>`;
+    document.body.prepend(pane);
+}"""
+
+JS_STEP_QUIET = """() => {
+    const h = document.querySelector('#wamaStepProbe .wama-card[data-id="step2"] [data-card-preview]');
+    const img = h && h.querySelector('img');
+    return img ? img.src.split('/').pop() : '';
+}"""
+
+JS_STEP_SHOWN = """() => {
+    const h = document.querySelector('#wamaStepProbe [data-card-preview]');
+    const img = h && h.querySelector('img');
+    const bars = h ? h.querySelectorAll('.wama-face-tabs') : [];
+    return {src: img ? img.src.split('/').pop() : '',
+            tabs: h ? Array.from(h.querySelectorAll('.wama-face-tab')).map(b => b.getAttribute('data-side')) : [],
+            bars: bars.length};
+}"""
+
+#: Ce que la progression commune rend d'une card (`processes`), posé par LA brique qui met la bande
+#: à jour en place (`WamaApp.updateProcessRows`) — aucun point d'état n'est écrit à la main.
+JS_STEP_ROWS = """(rows) => window.WamaApp.updateProcessRows(
+    document.querySelector('#wamaStepProbe .wama-card'), rows)"""
+
+
+def _step_band_html() -> str:
+    """La bande d'étapes d'une card, telle que le gabarit COMMUN la rend (`_card_processes.html`)."""
+    from django.template.loader import render_to_string
+    rows = [{'key': key, 'label': label, 'status': 'RUNNING' if index == 0 else 'PENDING',
+             'state': 'active', 'degree': 'required', 'column': index}
+            for index, (key, label) in enumerate(_STEP_ROWS)]
+    return render_to_string('common/_card_processes.html', {'processes': rows})
+
+
+def _step_payload(url: str, base: str, state: dict) -> dict:
+    """Ce que sert l'aperçu commun d'un élément à étapes : `?side=latest` rend la face de sa
+    dernière étape FINIE (l'Entrée tant qu'aucune ne l'est) et la NOMME, comme le serveur
+    (`preview_utils._latest_side`) ; ses onglets sont les étapes finies ; rien n'est publié pendant
+    le calcul (`during_capable` faux)."""
+    done, finished = list(state['done']), state['finished']
+    faces = [{'key': key, 'label': dict(_STEP_ROWS)[key], 'icon': 'fa-eye'}
+             for key in done if key != 'blur']
+    sides = {'has_input': True, 'has_output': finished, 'during_capable': False,
+             'has_during': False, 'faces': faces}
+    asked = url.split('side=')[-1].split('&')[0] if 'side=' in url else 'input'
+    state['asked'].append(asked)
+    side = (faces[-1]['key'] if faces else 'input') if asked == 'latest' else asked
+    if side == 'output' and finished:
+        name = 'o'
+    elif any(face['key'] == side for face in faces):
+        name = side
+    else:
+        side, name = 'input', 'i'
+    return {'url': f'{base}{name}.png', 'mime_type': 'image/png', 'name': f'{name}.png',
+            'side': side, 'sides': sides}
+
+
+def _step_witnesses(folder: str):
+    from PIL import Image
+    os.makedirs(folder, exist_ok=True)
+    for k, name in enumerate(('i', 'detect', 'track', 'o')):
+        Image.new('RGB', (320, 180), (60 + 45 * k, 90, 150)).save(os.path.join(folder, f'{name}.png'))
+
+
+#: Les règles que la contre-épreuve retire de la brique servie (`neutralize`).
+_STEP_RULES = {
+    'advance': ('} else if (stepped && _isOpen(_cardStatus(card))) viewer.advance();', '}'),
+    'following': ('following: function () { return !!during && during.alive(); }',
+                  'following: function () { return !!during; }'),
+}
+
+
+def check_preview_step_end(neutralize: str = ''):
+    """L'aperçu d'une card AVANCE à chaque fin d'étape (2026-12-24, `ROUTE §10.6` 4.5 : « l'aperçu
+    d'une card se rafraîchit à chaque fin d'étape »). Une card fictive EN COURS, à trois étapes,
+    d'une surface qui ne publie rien : elle montre son Entrée ; sa première étape finit (la bande
+    commune, mise à jour par `WamaApp.updateProcessRows`) → l'aperçu montre la face de cette étape,
+    qui a son onglet ; l'Entrée CHOISIE à la main reste quand l'étape suivante finit, seuls les
+    onglets se complètent ; la card finie, sa Sortie — et celle d'une voisine que personne n'a
+    touchée, dont le suiveur s'était arrêté de lui-même.
+    `neutralize` : la brique servie SANS la règle nommée — `advance` (l'étape finie n'avance plus
+    l'aperçu) ou `following` (le suiveur arrêté de lui-même reste tenu pour vivant : la Sortie ne
+    vient plus) —, les contre-épreuves, qui doivent échouer. (ok, détail)."""
+    import json
+    import shutil
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+
+    apps = list(discoverable_apps())
+    token = _test_session_key(apps[0][0]) if apps else None
+    if not token:
+        raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
+    folder, base = _witness_folder(token, 'smoke_preview_steps')
+    _in_plain_thread(_step_witnesses, folder)
+    host_html = _card_host_html('step_probe', 1)
+    quiet_html = _card_host_html('step_probe', 2)
+    band_html = _in_plain_thread(_step_band_html)
+    state = {'done': [], 'finished': False, 'asked': []}
+    faults, seen = [], []
+
+    def served(route):
+        response = route.fetch()
+        body = response.text()
+        old, new = _STEP_RULES[neutralize]
+        if old not in body:
+            faults.append(f"contre-épreuve « {neutralize} » : la règle à retirer n'est plus dans la brique")
+        route.fulfill(response=response, body=body.replace(old, new))
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1400, 'height': 900})
+                context.add_cookies(_cookie(token))
+                page = context.new_page()
+                js_errors = []
+                page.on('pageerror', lambda e: js_errors.append(str(e)[:160]))
+                page.route('**/common/preview/step_probe/**', lambda route: route.fulfill(
+                    content_type='application/json',
+                    body=json.dumps(_step_payload(route.request.url, base, state))))
+                if neutralize:
+                    page.route('**/common/js/media-preview.js*', served)
+                page.goto(f"{BASE_URL.rstrip('/')}{apps[0][1]}", wait_until='networkidle',
+                          timeout=PAGE_TIMEOUT_MS)
+                page.evaluate(JS_STEP_CARD, [host_html, band_html, quiet_html])
+
+                def shows(name: str, what: str, tab: str = '') -> bool:
+                    """Attend que l'aperçu montre le témoin `name` (et l'onglet `tab`) ; sinon le dit."""
+                    try:
+                        page.wait_for_function(
+                            """([name, tab]) => { const h = document.querySelector('#wamaStepProbe [data-card-preview]');
+                                const img = h && h.querySelector('img');
+                                return !!(img && img.src.split('/').pop() === name + '.png'
+                                          && (!tab || h.querySelector('.wama-face-tab[data-side="' + tab + '"]'))); }""",
+                            arg=[name, tab], timeout=8000)
+                        return True
+                    except Exception:
+                        faults.append(f"{what} (vu {page.evaluate(JS_STEP_SHOWN)}, demandé {state['asked']})")
+                        return False
+
+                # En cours, aucune étape finie : son Entrée, demandée comme la face la plus avancée.
+                if shows('i', "la card en cours ne montre pas son entrée"):
+                    if 'latest' not in state['asked']:
+                        faults.append(f"une card en cours ne demande pas sa face la plus avancée "
+                                      f"(demandé {state['asked']})")
+                    seen.append('entrée')
+                # Sa première étape finit — la bande commune le dit : l'aperçu montre sa face.
+                state['done'] = ['detect']
+                page.evaluate(JS_STEP_ROWS, [{'key': 'detect', 'status': 'SUCCESS', 'duration_text': '3 s'},
+                                             {'key': 'track', 'status': 'RUNNING'}])
+                if shows('detect', "la première étape finie, l'aperçu ne montre pas sa face", 'detect'):
+                    seen.append('Détection')
+                if not faults:
+                    # L'Entrée choisie à la main : l'étape suivante finit, elle reste, ses onglets
+                    # se complètent.
+                    page.locator('#wamaStepProbe [data-card-preview] .wama-face-tab[data-side="input"]'
+                                 ).first.click(timeout=4000)
+                    if shows('i', "l'onglet Entrée ne montre pas l'entrée"):
+                        state['done'] = ['detect', 'track']
+                        page.evaluate(JS_STEP_ROWS, [{'key': 'track', 'status': 'SUCCESS', 'duration_text': '5 s'},
+                                                     {'key': 'blur', 'status': 'RUNNING'}])
+                        if shows('i', "l'étape suivante finie, la face choisie n'a pas son onglet", 'track'):
+                            now = page.evaluate(JS_STEP_SHOWN)
+                            if now['bars'] != 1 or now['tabs'] != ['input', 'detect', 'track']:
+                                faults.append(f"les onglets de la face choisie ne sont pas ceux des "
+                                              f"étapes finies, une seule fois (vu {now})")
+                            else:
+                                seen.append('Entrée gardée, onglet Suivi')
+                # La card finit : sa Sortie — d'une surface qui n'a rien publié pendant son calcul.
+                state['done'], state['finished'] = ['detect', 'track', 'blur'], True
+                page.evaluate("() => document.querySelectorAll('#wamaStepProbe .wama-card')"
+                              ".forEach(card => card.setAttribute('data-status', 'SUCCESS'))")
+                if shows('o', "la card finie ne montre pas sa Sortie"):
+                    seen.append('Sortie')
+                # … et la voisine, que personne n'a touchée : son suiveur s'était arrêté de lui-même
+                # (rien de publié) — son état qui change rejoue quand même son aperçu.
+                try:
+                    page.wait_for_function(
+                        "() => { const h = document.querySelector('#wamaStepProbe .wama-card[data-id=\"step2\"] "
+                        "[data-card-preview]'); const img = h && h.querySelector('img');"
+                        " return !!(img && img.src.split('/').pop() === 'o.png'); }", timeout=8000)
+                    seen.append('Sortie de la voisine')
+                except Exception:
+                    faults.append("une card finie dont la surface n'a rien publié ne montre pas sa "
+                                  f"Sortie sans geste (vu « {page.evaluate(JS_STEP_QUIET)} »)")
+                if js_errors:
+                    faults.append(f"JS en erreur : {' | '.join(js_errors)}")
+                context.close()
+            finally:
+                browser.close()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, (f"l'aperçu d'une card en cours avance à chaque fin d'étape ({' → '.join(seen)}), "
+                  f"faces demandées : {', '.join(state['asked'])}")
 
 
 #: La ligne de job FICTIVE de l'échange, celle que la brique du chat bâtit d'un `job_progress`.
@@ -2739,6 +2990,15 @@ def register_preview_scenarios():
                      "partiel s'y affiche sans geste, et l'élément terminé elle passe d'elle-même à "
                      "sa Sortie — élément fictif servi par la page, aucun traitement"),
         run=lambda ctx: check_preview_during(),
+        timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="common.preview_step_end", app="common", stage="ui",
+        description=("Card : l'aperçu AVANCE à chaque fin d'étape — une card en cours montre son "
+                     "entrée, puis la face de l'étape qui vient de finir (bande d'étapes commune) ; "
+                     "une face choisie à la main reste, ses onglets se complètent ; finie, sa Sortie "
+                     "— élément fictif servi par la page, aucun traitement"),
+        run=lambda ctx: check_preview_step_end(),
         timeout_s=180, vram_gb=0.0,
     )
     register(

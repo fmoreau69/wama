@@ -2848,7 +2848,9 @@ class PreviewModalTest(SimpleTestCase):
     def test_a_running_card_follows_its_pending_face_then_shows_its_output(self):
         """2026-10-20 (Fabien : « la card doit suivre la face Pendant ») : the input first, then
         THE follower's frames, rendered by THE inline renderer — what the describer alone wrote in
-        its card by hand ; when the card is done, its output."""
+        its card by hand ; when the card is done, its output.
+        2026-12-24 : a card IN FLIGHT asks the furthest face it holds (`?side=latest`, the server
+        answers its input while no step is done) — the address changed, not what is shown here."""
         v8 = self._follower_v8()
         v8.eval(self.CARD_HOST)
         out = v8.eval("""(function () {
@@ -2869,7 +2871,7 @@ class PreviewModalTest(SimpleTestCase):
         self.assertEqual('Un chat noir dort sur un canapé', out[1])
         self.assertEqual('/common/preview/describer/5/?side=during', out[2])
         self.assertEqual('Un chat noir dort.', out[3])
-        self.assertEqual(['/common/preview/describer/5/?side=input']
+        self.assertEqual(['/common/preview/describer/5/?side=latest']
                          + ['/common/preview/describer/5/?side=during'] * 2
                          + ['/common/preview/describer/5/?side=output'], list(out[4]))
         self.assertFalse(out[5], 'nothing followed once the card is done')
@@ -2914,7 +2916,7 @@ class PreviewModalTest(SimpleTestCase):
         self.assertEqual('Bonjour', out[1])
         self.assertEqual('Bonjour à tous.', out[2])
         self.assertEqual(['/common/preview/transcriber/9/?side=output',
-                          '/common/preview/transcriber/9/?side=input',
+                          '/common/preview/transcriber/9/?side=latest',
                           '/common/preview/transcriber/9/?side=during',
                           '/common/preview/transcriber/9/?side=output'], list(out[3]))
 
@@ -2958,8 +2960,10 @@ class PreviewModalTest(SimpleTestCase):
             var asked = calls.length;
             // The card rendered again, same state : a blank host at the same address.
             function render(status) {
+                // (the card's preview hosts ; its band of steps holds none here)
                 var card = {dataset: {status: status},
-                            querySelectorAll: function () { return [host]; }};
+                            querySelectorAll: function (sel) {
+                                return sel.indexOf('wama-status-dot') >= 0 ? [] : [host]; }};
                 var blank = cardHost(addr, card);
                 blank.replaceWith = function (kept) {
                     kept.closest = function () { return card; };
@@ -2992,8 +2996,12 @@ class PreviewModalTest(SimpleTestCase):
         self.assertIn('_cardOf(host) !== card', watcher)
         self.assertIn('if (!viewer.following()) viewer.refresh();', watcher)
         observe = self._body('media-preview.js', 'function _watchCardPreviews')
-        self.assertIn("attributeOldValue: true, attributeFilter: ['data-status']", observe)
+        # 2026-12-24 : the state dot of a STEP (`data-s`, changed in place by
+        # `WamaApp.updateProcessRows`) is watched too — a step that ends advances the preview.
+        self.assertIn("attributeOldValue: true, attributeFilter: ['data-status', 'data-s']", observe)
         self.assertIn('m.oldValue !== _cardStatus(m.target)', observe)
+        self.assertIn("if (m.oldValue !== m.target.getAttribute('data-s')) _cardStatusChanged(_cardOf(m.target));",
+                      observe)
         # 2026-12-09 (revérification) : the download of the card's entry REPLAYS the preview
         # (`_cardShown`), but the viewer's `status()` stays the card's state — a card launched while
         # its URL still downloads is RUNNING, and its Pending face is followed.
@@ -3004,6 +3012,58 @@ class PreviewModalTest(SimpleTestCase):
                       self._body('media-preview.js', 'function mountCardFaces'))
         self.assertIn('host._wamaFacesStatus = _cardShown(', self._body('media-preview.js', 'function mountCardFaces'))
         self.assertIn('const status = _cardShown(card);', watcher)
+
+    def test_a_step_that_ends_advances_the_preview_of_a_card_in_flight(self):
+        """2026-12-24 (`ROUTE §10.6` 4.5 : « l'aperçu d'une card se rafraîchit à chaque fin
+        d'étape ») : the steps DONE of a card are read from ITS common band ; one more, the card
+        still in flight → its preview asks the furthest face it holds, once. The same band again
+        asks nothing ; a card that is not in flight is not advanced (its state plays its preview) ;
+        and when the state changes at the same time, the state alone plays — one request."""
+        v8 = self._follower_v8()
+        v8.eval(self.CARD_HOST)
+        out = v8.eval("""(function () {
+            var P = window.WamaMediaPreview, addr = {'data-card-preview': '/common/preview/transcriber/9/'};
+            function cardOf(status) {
+                var card = {dataset: {status: status}, done: [], host: null,
+                    querySelectorAll: function (sel) {
+                        if (sel.indexOf('wama-status-dot') < 0) return [card.host];
+                        return card.done.map(function (key) { return {
+                            closest: function () { return card; },
+                            parentNode: {getAttribute: function () { return key; }}}; }); }};
+                card.host = cardHost(addr, card);
+                return card;
+            }
+            var quiet = {sides: {during_capable: false}};
+            var card = cardOf('RUNNING');
+            payloads = [{mime_type: 'text/plain', content: 'entrée', sides: {has_input: true}}, quiet];
+            mount(card.host);
+            var before = calls.length;
+            card.done = ['transcribe'];
+            payloads = [{mime_type: 'text/plain', content: 'Bonjour.', side: 'output'}];
+            P.cardStatusChanged(card);
+            var advanced = [calls.length - before, calls[calls.length - 1], shownText(card.host)];
+            P.cardStatusChanged(card);                       // the same band : nothing asked
+            var same = calls.length - before;
+            card.done = ['transcribe', 'diarize']; card.dataset.status = 'SUCCESS';
+            payloads = [{mime_type: 'text/plain', content: 'Fini.', side: 'output'}];
+            P.cardStatusChanged(card);                       // state AND step : the state plays, once
+            var ended = [calls.length - before, calls[calls.length - 1]];
+            var idle = cardOf('FAILURE');
+            payloads = [{mime_type: 'text/plain', content: 'entrée', sides: {has_input: true}}];
+            mount(idle.host);
+            var mark = calls.length;
+            idle.done = ['transcribe'];
+            P.cardStatusChanged(idle);
+            return [advanced, same, ended, calls.length - mark];
+        })()""")
+        self.assertEqual([1, '/common/preview/transcriber/9/?side=latest', 'Bonjour.'], list(out[0]))
+        self.assertEqual(1, out[1], 'the same steps done ask nothing again')
+        self.assertEqual([2, '/common/preview/transcriber/9/?side=output'], list(out[2]))
+        self.assertEqual(0, out[3], 'a card that is not in flight is not advanced')
+        done = self._body('media-preview.js', 'function _cardStepsDone')
+        self.assertIn('if (_cardOf(dot) === card)', done, "a batch child's steps are not its mother's")
+        self.assertIn('[data-processes] .wcv3-proc[data-process] > .wama-status-dot[data-s="SUCCESS"]',
+                      (JS / 'media-preview.js').read_text(encoding='utf-8'))
 
     def test_both_consumers_hand_their_host_to_the_follower(self):
         self.assertIn('host: function () { return host; }',
@@ -3042,6 +3102,8 @@ class FaceViewerTest(SimpleTestCase):
                    removeAttribute: function (k) { delete this.attrs[k]; },
                    appendChild: function (c) { this.children.push(c); c.parentNode = this; return c; },
                    insertBefore: function (c) { this.children.unshift(c); c.parentNode = this; return c; },
+                   removeChild: function (c) { this.children = this.children.filter(function (k) { return k !== c; });
+                                               c.parentNode = null; return c; },
                    addEventListener: function (t, f) { (this.on = this.on || {})[t] = f; },
                    querySelector: function () { return null; },
                    querySelectorAll: function () { return []; },
@@ -3085,7 +3147,7 @@ class FaceViewerTest(SimpleTestCase):
         self.assertEqual([True, ['input', 'during']], out[0], 'the face being built, with its tabs')
         self.assertTrue(out[1], 'the output once done')
         self.assertEqual(['input', 'compare', 'output'], out[2])
-        self.assertEqual(['/common/preview/imager/4/?side=input', '/common/preview/imager/4/?side=during',
+        self.assertEqual(['/common/preview/imager/4/?side=latest', '/common/preview/imager/4/?side=during',
                           '/common/preview/imager/4/?side=output'], list(out[3]))
         self.assertEqual(['function', 'Double-clic : plein écran'], [out[4], out[5]],
                          'a double-click opens the viewer, as in the side panel')
@@ -3168,6 +3230,45 @@ class FaceViewerTest(SimpleTestCase):
         })()""")), 'a surface that publishes nothing : told apart from an end')
         self.assertIn('onNone: failed', self._body('media-preview.js', 'function follow('))
 
+    def test_a_step_that_ends_shows_the_furthest_face_unless_one_was_chosen(self):
+        """2026-12-24 (`ROUTE §10.6` 4.5) : a step of the item ends, the item is not done →
+        `advance()` shows the furthest face it holds (`?side=latest`, the server names it). A face
+        CHOSEN by hand stays : its tabs alone are brought up to date (the step done has its own) ;
+        the item's state changing (`refresh`) gives the default back."""
+        v8 = self._v8()
+        out = json.loads(v8.eval("""JSON.stringify((function () {
+            var host = el('div');
+            function sides(keys) { return {has_input: true, during_capable: false,
+                faces: keys.map(function (k) { return {key: k, label: k, icon: 'fa-eye'}; })}; }
+            var quiet = {sides: {during_capable: false}};
+            payloads = [face('input', 'in.jpg', sides([])), quiet];
+            var viewer = window.WamaMediaPreview.faceViewer(host, '/common/preview/anonymizer/4/', {
+              compact: true, status: function () { return 'RUNNING'; }});
+            viewer.refresh();
+            var out = [[host.innerHTML.indexOf('in.jpg') >= 0, viewer.following()]];
+            payloads = [face('detect', 'det.jpg', sides(['detect']))];
+            viewer.advance();
+            out.push([host.innerHTML.indexOf('det.jpg') >= 0, tabs(host), calls[calls.length - 1]]);
+            payloads = [face('input', 'in.jpg', sides(['detect']))];
+            host.children[0].children[0].on.click();          // « Entrée », chosen by hand
+            payloads = [face('track', 'track.jpg', sides(['detect', 'track']))];
+            viewer.advance();
+            out.push([host.innerHTML.indexOf('in.jpg') >= 0, tabs(host), calls[calls.length - 1],
+                      host.children.filter(function (c) { return c.className && c.className.indexOf('wama-face-tabs') >= 0; }).length]);
+            payloads = [face('track', 'track.jpg', sides(['detect', 'track'])), quiet];
+            viewer.refresh();                                  // the state changed : the default back
+            payloads = [face('blur', 'blur.jpg', sides(['detect', 'track']))];
+            viewer.advance();
+            out.push(host.innerHTML.indexOf('blur.jpg') >= 0);
+            return out;
+        })())"""))
+        self.assertEqual([True, False], out[0], 'nothing published : the face asked stays, not followed')
+        self.assertEqual([True, ['input', 'detect'], '/common/preview/anonymizer/4/?side=latest'], out[1])
+        self.assertEqual([True, ['input', 'detect', 'track'],
+                          '/common/preview/anonymizer/4/?side=latest', 1], out[2],
+                         'the chosen face stays ; one tab bar, with the step that ended')
+        self.assertTrue(out[3], 'after a change of state the next step shows again')
+
     def test_a_host_gone_from_the_page_follows_nothing(self):
         """The assistant's thread cleared : its job lines leave the page — their follow ends."""
         v8 = self._v8()
@@ -3182,7 +3283,7 @@ class FaceViewerTest(SimpleTestCase):
             tick(); tick();
             return calls.slice();
         })())"""))
-        self.assertEqual(['/common/preview/imager/4/?side=input', '/common/preview/imager/4/?side=during'],
+        self.assertEqual(['/common/preview/imager/4/?side=latest', '/common/preview/imager/4/?side=during'],
                          list(out), 'no request once its host has left the page')
 
 

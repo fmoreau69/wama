@@ -3245,8 +3245,11 @@ MECHANISMS = (
               "qui attendent, le passage d'une répétition et les cards qui l'ont quittée ; une "
               "adresse commune du lot le sert et le bascule (`common:api_batch_order`, outil "
               "`set_batch_order`), la card mère l'écrit sous elle et offre le choix du mode accolé à "
-              "son ▶ (`mode_choices`, `queue-actions.js`) ; AUTO est le défaut du ▶ d'un lot. ⏳ "
-              "l'aperçu d'une card à chaque fin d'étape, l'ordre du lot dans le volet",
+              "son ▶ (`mode_choices`, `queue-actions.js`) ; AUTO est le défaut du ▶ d'un lot. Le "
+              "VOLET du lot sélectionné redit cet ordre et sa bascule (2026-12-24) : un miroir de "
+              "la ligne de la card mère, tenu par la brique qui la lit (`mirrorBatchOrder`) — une "
+              "lecture, deux vues ; l'aperçu d'une card avance à chaque fin d'étape (mécanisme "
+              "`preview`, face `latest`)",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
               depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',
@@ -3523,7 +3526,13 @@ MECHANISMS = (
               "la card, `faceViewer.open` du volet et de l'échange) lui passe ce qu'il tient — "
               "position, lecture en cours, audio écouté d'une partition (`_heldBy`, `_openHeld`) —, "
               "le passage que la visionneuse fait déjà d'une face à l'autre ; l'horloge d'un hôte "
-              "se lit au lecteur audio COMMUN avant tout `<audio>` du DOM (`_hostMedia`)",
+              "se lit au lecteur audio COMMUN avant tout `<audio>` du DOM (`_hostMedia`). "
+              "2026-12-24 (ordonnanceur de lot, `ROUTE §10.6` 4.5) : l'aperçu d'une card AVANCE à "
+              "chaque fin d'étape — le côté réservé `latest` rend la face de la dernière étape "
+              "finie et à jour de la chaîne (`_latest_side`, lue de `AppPipeline.up_to_date`), une "
+              "card en cours la demande au lieu de son Entrée, et le point d'état d'une étape qui "
+              "passe au vert (`data-s`) la fait redemander (`faceViewer.advance`) ; une face "
+              "choisie à la main reste, ses onglets se complètent (geste `common.preview_step_end`)",
               'wama/common/utils/preview_registry.py', '',
               annexes=('wama/common/utils/preview_utils.py',
                        'wama/common/static/common/js/media-preview.js',

@@ -1120,6 +1120,38 @@
             line.appendChild(btn);
         }
         line.hidden = !lines.length;
+        if (orderMirror && orderMirror.group === group) fillOrderMirror();
+    }
+
+    // Le VOLET d'un lot sélectionné dit le même ordre (« bande et volet », `ROUTE §10.6` 4.5) : un
+    // MIROIR de la ligne de sa card mère — une lecture, deux vues, comme ses actions (clone des
+    // boutons de la card, clic rendu au vrai bouton : `wama-inspector.js`, `cloneActions`). `host`
+    // reçoit ce que la ligne dit maintenant, puis chaque nouvelle lecture ; un seul miroir à la
+    // fois (le volet montre un lot), oublié dès que son hôte a quitté la page.
+    let orderMirror = null;                  // { group, host }
+    function fillOrderMirror() {
+        const mirror = orderMirror;
+        if (!mirror) return;
+        if (mirror.host.isConnected === false) { orderMirror = null; return; }
+        const line = mirror.group.querySelector('.batch-group-header [data-batch-order]');
+        mirror.host.textContent = '';
+        mirror.host.hidden = !line || line.hidden;
+        if (!line) return;
+        Array.prototype.forEach.call(line.childNodes, function (node) {
+            const copy = node.cloneNode(true);
+            mirror.host.appendChild(copy);
+            if (!copy.matches || !copy.matches('.batch-order-switch')) return;
+            // La bascule du volet EST celle de la card : le clic va au vrai bouton, une fois.
+            copy.addEventListener('click', function (e) {
+                e.stopPropagation();
+                node.click();
+                copy.disabled = node.disabled;
+            });
+        });
+    }
+    function mirrorBatchOrder(group, host) {
+        orderMirror = group && host ? { group: group, host: host } : null;
+        fillOrderMirror();
     }
 
     function readBatchOrder(group) {
@@ -1165,11 +1197,15 @@
         post(url, body).then(readResponse).then(function (told) {
             if (told.error) {
                 btn.disabled = false;
+                if (orderMirror && orderMirror.group === group) fillOrderMirror();
                 if (window.WamaApp && WamaApp.toast) WamaApp.toast(told.error, 'danger'); else alert(told.error);
                 return;
             }
             renderBatchOrder(group, told);
-        }).catch(function () { btn.disabled = false; });
+        }).catch(function () {
+            btn.disabled = false;
+            if (orderMirror && orderMirror.group === group) fillOrderMirror();
+        });
     });
 
     // Au chargement : les lots qui tournent déjà disent leur ordre sans attendre un changement.
@@ -1440,6 +1476,8 @@
 
     window.WamaQueueActions = { onSettings: onSettings, onDeleted: onDeleted,
                                 applyBatchState: applyBatchState,
+                                // L'ordre du lot, redit dans le volet (`wama-inspector.js`).
+                                mirrorBatchOrder: mirrorBatchOrder,
                                 // Les cards d'une entrée SANS celles des lots rangés dessous : ce
                                 // que lisent le menu d'un lot et le volet (`wama-card-menu.js`,
                                 // `wama-inspector.js`) pour agir sur les filles d'un lot.

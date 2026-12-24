@@ -155,9 +155,9 @@ class ProcessFacesTest(_MediaRootMixin, TestCase):
         self.request = RequestFactory().get('/')
         self.user = get_user_model().objects.create_user('pipeline_faces_owner', password='x')
 
-    def _faces(self, app, item, input_data=None, output_data=None):
+    def _faces(self, app, item, input_data=None, output_data=None, same_as=None):
         from wama.common.utils.preview_utils import _process_faces
-        return _process_faces(app, item, self.request, input_data, output_data)
+        return _process_faces(app, item, self.request, input_data, output_data, same_as)
 
     def _face_of(self, rel):
         from wama.common.utils.preview_utils import _media_face
@@ -331,6 +331,35 @@ class ProcessFacesTest(_MediaRootMixin, TestCase):
         self.assertEqual({'name': 'Premier', 'mime_type': 'text/plain', 'content': 'un texte'},
                          faces['first'][1])
 
+    def test_the_furthest_step_done_is_the_latest_side_even_when_a_side_shows_it_already(self):
+        """2026-12-24 (`ROUTE §10.6` 4.5 : « l'aperçu d'une card se rafraîchit à chaque fin
+        d'étape ») : `?side=latest` is the furthest step of the pipeline that is DONE and up to date
+        (`AppPipeline.up_to_date` — the rows decide, an old result still on the disk is not the one
+        of the run in flight) and shows something : its face, or the side that already shows what
+        it produced (`same_as` — a step that IS the Output). Nothing done, or no pipeline : ''."""
+        from wama.common.services.process_pipeline import AppPipeline, ProcessSpec
+        from wama.common.utils.preview_utils import RESERVED_SIDES, _latest_side
+
+        pipe = AppPipeline('demo_faces', (
+            ProcessSpec('first', label='Premier', result=lambda item: 'un texte'),
+            ProcessSpec('main', depends_on=('first',), result=lambda item: 'la sortie'),
+            ProcessSpec('again', depends_on=('main',), result=lambda item: 'un texte'),
+            ProcessSpec('mute', depends_on=('again',), result=lambda item: ''),
+        ), label='Demo')
+        same_as = {}
+        with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=pipe):
+            faces = self._faces('demo_faces', self.user, output_data={'content': 'la sortie'},
+                                same_as=same_as)
+            self.assertEqual(['first'], list(faces))
+            self.assertEqual({'main': 'output', 'again': 'first'}, same_as)
+            for done, expected in (((), ''), (('mute',), ''), (('first',), 'first'),
+                                   (('first', 'main'), 'output'),
+                                   (('first', 'main', 'again', 'mute'), 'first')):
+                with mock.patch.object(AppPipeline, 'up_to_date', return_value=dict.fromkeys(done)):
+                    self.assertEqual(expected, _latest_side(self.user, faces, same_as), done)
+        self.assertEqual('', _latest_side(self.user, {}, {}), 'no pipeline : the caller serves the input')
+        self.assertIn('latest', RESERVED_SIDES, 'never the key of a process face')
+
     def test_a_markdown_result_is_served_formatted_and_neutralized(self):
         # 2026-10-13 : the Describer's own modal formatted its summary, the common face showed
         # the raw `##`. The process DECLARES the form ; the text stays under `content` (Copy).
@@ -484,6 +513,22 @@ class TranscriberFacesTest(_MediaRootMixin, TestCase):
         measure = self._preview(t, 'evaluation')
         self.assertEqual(('evaluation', True), (measure['side'], measure['evaluation']['pending']))
         self.assertIn('ref.txt', measure['content'])
+
+    def test_the_latest_side_is_served_by_name_and_falls_back_on_the_input(self):
+        """The endpoint : `?side=latest` answers the face it resolved and NAMES it (`side`) — the
+        Output for a step that is the Output, the face of a later step, the Input while no step is
+        done (content alone does not make a step done) ; a broken reading falls back on the Input."""
+        from wama.common.services.process_pipeline import AppPipeline
+        from wama.transcriber.models import TranscriptSegment
+        t = self._transcript()
+        TranscriptSegment.objects.create(transcript=t, speaker_id='SPEAKER_00', start_time=0,
+                                         end_time=1, text='Bonjour à tous.')
+        self.assertEqual('input', self._preview(t, 'latest')['side'], 'no row : no step done')
+        for done, expected in ((('transcribe',), 'output'), (('transcribe', 'diarize'), 'diarize')):
+            with mock.patch.object(AppPipeline, 'up_to_date', return_value=dict.fromkeys(done)):
+                self.assertEqual(expected, self._preview(t, 'latest')['side'], done)
+        with mock.patch.object(AppPipeline, 'up_to_date', side_effect=RuntimeError('boom')):
+            self.assertEqual('input', self._preview(t, 'latest')['side'])
 
     def test_before_its_optional_processes_it_has_no_face(self):
         sides = self._preview(self._transcript())['sides']

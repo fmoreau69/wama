@@ -4981,7 +4981,9 @@ def get_item_preview(user, app: str, pk: int, side: str = 'input', variant: str 
         app:      app id the item belongs to (as returned by `list_my_items`).
         pk:       item id.
         side:     'input' (default), 'output', 'during' (job in progress), 'compare' (the source
-                  next to the result), or a key of `sides.faces` / `sides.after`.
+                  next to the result), 'latest' (the furthest step the item has finished so far —
+                  what its card shows between two steps ; the answer's `side` names it), or a key
+                  of `sides.faces` / `sides.after`.
         variant:  for 'during' only — one of the `variants` it lists (e.g. detection / blur).
         look:     true = describe the image(s) of this face with the vision model.
         question: what to look for, in the user's language (with look=true).
@@ -5004,10 +5006,11 @@ def get_item_preview(user, app: str, pk: int, side: str = 'input', variant: str 
             face['error'] += (f" Faces : {', '.join(RESERVED_SIDES)}, ou une clé de "
                               "`sides.faces` / `sides.after`.")
         return face
-    if face.get('side') != side:
+    if face.get('side') != side and side != 'latest':
         # Le serveur REPLIE sur une autre face quand celle demandée n'existe pas (l'entrée,
         # le plus souvent) : le dire, plutôt que faire passer l'une pour l'autre — avec les
-        # faces que `sides` annonce À CET INSTANT.
+        # faces que `sides` annonce À CET INSTANT. `latest` n'est pas un repli : le serveur y
+        # répond par la face la plus avancée, dont `side` dit le nom.
         s = face.get('sides') or {}
         present = ((['input'] if s.get('has_input') else [])
                    + [f.get('key') for f in s.get('faces') or []]

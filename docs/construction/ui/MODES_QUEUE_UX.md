@@ -476,6 +476,12 @@ l'avatarizer) — toujours pas un domaine ni un mode.
 > le volet ; un message dans l'état de chaque card et du lot (« En attente dans le lot : cycle de
 > lot 2 sur 3 — Whisper, cards 2 à 5 ») ; l'aperçu rafraîchi à chaque fin d'étape. Le choix est un
 > geste de lancement, pas un réglage : il ne va pas dans la ⚙ du lot.
+> ✅ *Construit le 2026-12-24 (marche 6 de l'ordonnanceur, `ROUTE §10.6` 4.5, blocs « Marche (6) »
+> et « Reste de la marche 6 ») : la ligne d'ordre sous la card mère et sa bascule, le menu accolé au
+> ▶ du lot, le même ordre et la même bascule redits dans le VOLET du lot sélectionné, et l'aperçu
+> d'une card qui avance à chaque fin d'étape. Le ⏳ de tête vaut encore pour le « grisé quand aucun
+> modèle n'est partagé » : le menu offre toujours ses trois modes (`batch_plan.mode_choices` ne
+> rend aucun choix grisé).*
 
 - **Existant (rappel)** : les paramètres de la card mère s'appliquent à toutes les filles, SAUF si
   un paramètre a été modifié individuellement sur une fille (l'override la détache).

@@ -1232,6 +1232,17 @@ class GetItemPreviewTest(TestCase):
     def test_refuse_un_side_invalide_en_nommant_les_valides(self):
         out = T.get_item_preview(self.moi, 'imager', 1, side='nawak')
         self.assertIn('during', out['error'])
+        self.assertIn('latest', out['error'])
+
+    def test_latest_is_answered_by_the_face_it_resolved_not_as_a_missing_side(self):
+        """2026-12-24 : `side='latest'` (the furthest step the item has finished) is a resolution,
+        not a fallback — the tool hands the face the server chose and its `side` names it, where any
+        other side answered by another face is told as missing."""
+        item = _item(self.moi)
+        out = T.get_item_preview(self.moi, 'imager', item.pk, side='latest')
+        self.assertNotIn('error', out)
+        self.assertEqual(out['side'], T.get_item_preview(self.moi, 'imager', item.pk)['side'],
+                         'no step done : what the item starts from')
 
     def test_app_inconnue_sans_lever(self):
         self.assertIn('error', T.get_item_preview(self.moi, 'pasunapp', 1))

@@ -798,7 +798,14 @@
         + '<button type="button" class="btn btn-sm btn-link text-body-secondary p-0 ms-auto wama-info-deselect" title="Fermer la sélection"><i class="fas fa-xmark"></i></button></div>'
         + '<small class="text-body-secondary d-block mb-1" data-batch-field="identity">#' + escapeHtml(bid)
         + (created ? ' · <i class="fas fa-calendar-alt"></i> créé le ' + escapeHtml(created) : '') + '</small>'
-        + _renderAggInfo('<i class="fas fa-layer-group text-info"></i> ' + c.total + ' élément' + (c.total > 1 ? 's' : ''), c);
+        + _renderAggInfo('<i class="fas fa-layer-group text-info"></i> ' + c.total + ' élément' + (c.total > 1 ? 's' : ''), c)
+        // L'ORDRE du lot qui tourne et sa bascule (2026-12-24, `ROUTE §10.6` 4.5 : « bande et
+        // volet ») : le miroir de la ligne de la card mère, tenu par la brique qui la lit
+        // (`queue-actions.js`) — le volet ne relit ni ne recalcule rien.
+        + '<div class="wama-batch-order" data-batch-order-mirror hidden></div>';
+      if (global.WamaQueueActions && global.WamaQueueActions.mirrorBatchOrder) {
+        global.WamaQueueActions.mirrorBatchOrder(group, infoHost.querySelector('[data-batch-order-mirror]'));
+      }
       if (infoSection) infoSection.style.display = '';
       var banner = $(ids.banner); if (banner) banner.style.display = 'none';
       var db = infoHost.querySelector('.wama-info-deselect');

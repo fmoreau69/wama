@@ -5008,6 +5008,43 @@ BATCH_ORDER_JS = """(id) => {
 }"""
 
 
+#: What the RIGHT PANEL says of the order of the selected lot (2026-12-24) : the mirror of the line
+#: of its mother card (`[data-batch-order-mirror]`, filled by `queue-actions.js`). `null` : the
+#: panel shows no lot (no panel on this page, or nothing selected).
+BATCH_ORDER_PANEL_JS = """() => {
+    const info = document.getElementById('inspectorInfo');
+    if (!info || !info.querySelector('[data-batch-field="identity"]')) return null;
+    const mirror = info.querySelector('[data-batch-order-mirror]');
+    const offered = mirror && mirror.querySelector('.batch-order-switch');
+    return {
+        mirror: !!mirror,
+        shown: !!mirror && !mirror.hidden && mirror.getBoundingClientRect().height > 0,
+        text: mirror ? mirror.textContent.replace(/\\s+/g, ' ').trim() : '',
+        offered: offered ? offered.dataset.batchOrderSwitch : '',
+    };
+}"""
+
+#: The rules the counter-tests of the panel remove from the served `queue-actions.js`
+#: (`check_app_batch_actions(neutralize=…)`) : `mirror` — the panel no longer follows the line ;
+#: `switch` — the switch of the panel no longer reaches the real button.
+BATCH_ORDER_RULES = {
+    'mirror': ("        if (orderMirror && orderMirror.group === group) fillOrderMirror();\n    }\n",
+               "    }\n"),
+    'switch': ("                node.click();\n                copy.disabled = node.disabled;",
+               "                copy.disabled = true;"),
+}
+
+
+def _lot_launch_modes(kept) -> list:
+    """The mode each launch memory of `kept` holds NOW (read only)."""
+    from django.core.cache import cache
+
+    from wama.common.services import batch_plan
+    from wama.common.utils.task_skeleton import _launch_key
+    return [((cache.get(_launch_key(row['key'], row['pk'])) or {}).get('facts') or {}).get(batch_plan.MODE)
+            for row in kept]
+
+
 def _lot_running_in_optimized_order(app: str, ids) -> list:
     """Put the cards `ids` in the state of a lot RUNNING in the optimized order — each RUNNING on a
     task no live worker answers for (`_start_on_a_dead_process` : the page cannot settle it), its
@@ -5038,10 +5075,8 @@ def _lot_back_at_rest(app: str, kept) -> list:
     from wama.common.services import batch_plan
     from wama.common.utils.task_skeleton import _launch_key
     model = _element_model(app)
-    modes = []
+    modes = _lot_launch_modes(kept)
     for row in kept:
-        held = cache.get(_launch_key(row['key'], row['pk'])) or {}
-        modes.append((held.get('facts') or {}).get(batch_plan.MODE))
         model.objects.filter(pk=row['pk']).update(status=row['status'], task_id=row['task_id'])
         cache.delete(_launch_key(row['key'], row['pk']))
         try:
@@ -5058,7 +5093,10 @@ def _batch_order_round_trip(page, app: str, batch_id, failures) -> tuple:
          choice is the ▶ itself launched in that mode : the request it sends is INTERCEPTED (nothing
          starts), and must carry `batch_mode` ;
       2. while cards of the lot are open, the mother card SAYS its order and offers the switch ; the
-         switch changes what every open card holds, and the line says the new order.
+         switch changes what every open card holds, and the line says the new order ;
+      3. the RIGHT PANEL of the selected lot says the same order as its mother card, follows the
+         switch, and ITS switch is the one of the card (2026-12-24, `ROUTE §10.6` 4.5 : « bande et
+         volet ») — a page with no panel says so, nothing is failed for it.
     The cards are put in flight by hand and restored whatever happens ; no task is sent."""
     from wama.common.services import batch_plan
     read = lambda: page.evaluate(BATCH_ORDER_JS, str(batch_id))          # noqa: E731
@@ -5111,6 +5149,34 @@ def _batch_order_round_trip(page, app: str, batch_id, failures) -> tuple:
     if len(seen['cards']) < 2:
         return f" ; ordre : menu du ▶ ({len(seen['modes'])} modes) — moins de deux cards à mettre en vol", ''
     kept, modes, broken = _in_plain_thread(_lot_running_in_optimized_order, app, seen['cards']), [], ''
+    final, panel_said = batch_plan.SEQUENTIAL, ' ; pas de volet de lot sur cette page'
+
+    def line_says(mode: str) -> dict:
+        try:
+            page.wait_for_function(
+                """(a) => { const l = """ + PAGE_ROOT_JS + """.querySelector(
+                            '.batch-group[data-batch-id="' + a[0] + '"] .batch-group-header [data-batch-order]');
+                            return l && l.dataset.batchOrderMode === a[1]; }""",
+                arg=[str(batch_id), mode], timeout=12000)
+        except Exception:
+            pass
+        return read() or {}
+
+    def panel_says(line: dict, offered: str, when: str) -> str:
+        """'' when the panel says what the line says and offers `offered` ; else what is wrong."""
+        try:
+            page.wait_for_function(
+                """(a) => { const m = document.querySelector('#inspectorInfo [data-batch-order-mirror]');
+                            const b = m && m.querySelector('.batch-order-switch');
+                            return !!(m && !m.hidden && b && b.dataset.batchOrderSwitch === a); }""",
+                arg=offered, timeout=6000)
+        except Exception:
+            pass
+        said = page.evaluate(BATCH_ORDER_PANEL_JS) or {}
+        if said.get('shown') and said.get('text') == line.get('text') and said.get('offered') == offered:
+            return ''
+        return (f"lot #{batch_id} {when} : le volet dit « {said.get('text', '')[:110]} » (bascule offerte "
+                f"« {said.get('offered') or 'aucune'} ») quand sa card mère dit « {line.get('text', '')[:110]} »")
     try:
         # `load`, pas `networkidle` : des cards en vol sont suivies par la page, le réseau ne se
         # tait pas (sur une machine chargée, le rechargement dépassait son délai — 2026-12-24).
@@ -5135,19 +5201,43 @@ def _batch_order_round_trip(page, app: str, batch_id, failures) -> tuple:
             broken = (f"lot #{batch_id} en ordre optimisé : la bascule offerte est "
                       f"« {told['offered'] or 'aucune'} » au lieu du retour à l'ordre séquentiel")
         else:
-            page.locator(f'.batch-group[data-batch-id="{batch_id}"] .batch-order-switch').first.click(timeout=8000)
-            try:
-                page.wait_for_function(
-                    """(a) => { const l = """ + PAGE_ROOT_JS + """.querySelector(
-                                '.batch-group[data-batch-id="' + a[0] + '"] .batch-group-header [data-batch-order]');
-                                return l && l.dataset.batchOrderMode === a[1]; }""",
-                    arg=[str(batch_id), batch_plan.SEQUENTIAL], timeout=12000)
-            except Exception:
-                pass
-            after = read() or {}
-            if after.get('mode') != batch_plan.SEQUENTIAL or after.get('offered') != batch_plan.OPTIMIZED:
-                broken = (f"lot #{batch_id} : après la bascule, la card mère dit « {after.get('text', '')[:120]} » "
-                          f"(mode « {after.get('mode')} », bascule offerte « {after.get('offered')} »)")
+            # 3. Le lot SÉLECTIONNÉ : son volet dit le même ordre. Clic DOM sur l'hôte — des cards
+            # en vol re-rendent la file en continu (`_clic_de_selection`) ; l'atteignabilité au
+            # pointeur d'une card mère est mesurée par `<app>.inspector_actions`.
+            page.evaluate(_CLIC_DOM, {'portee': 'lot', 'id': str(batch_id)})
+            page.wait_for_timeout(700)
+            in_panel = page.evaluate(BATCH_ORDER_PANEL_JS) is not None
+            if in_panel:
+                broken = panel_says(told, batch_plan.SEQUENTIAL, "sélectionné, en ordre optimisé")
+            if not broken:
+                page.locator(f'.batch-group[data-batch-id="{batch_id}"] .batch-group-header '
+                             '.batch-order-switch').first.click(timeout=8000)
+                after = line_says(batch_plan.SEQUENTIAL)
+                if after.get('mode') != batch_plan.SEQUENTIAL or after.get('offered') != batch_plan.OPTIMIZED:
+                    broken = (f"lot #{batch_id} : après la bascule, la card mère dit « {after.get('text', '')[:120]} » "
+                              f"(mode « {after.get('mode')} », bascule offerte « {after.get('offered')} »)")
+                elif in_panel:
+                    broken = panel_says(after, batch_plan.OPTIMIZED, "après la bascule de sa card mère")
+                    held = _in_plain_thread(_lot_launch_modes, kept)
+                    if not broken and set(held) != {batch_plan.SEQUENTIAL}:
+                        broken = (f"lot #{batch_id} : la bascule est dite à l'écran, mais les lancements "
+                                  f"des cards retiennent {held}")
+                    if not broken:
+                        # La bascule DU VOLET est celle de la card : elle ramène l'ordre optimisé.
+                        try:
+                            page.locator('#inspectorInfo [data-batch-order-mirror] .batch-order-switch'
+                                         ).first.click(timeout=8000)
+                        except Exception as exc:
+                            broken = f"lot #{batch_id} : la bascule du volet ne se clique pas ({str(exc)[:120]})"
+                    if not broken:
+                        back = line_says(batch_plan.OPTIMIZED)
+                        final = batch_plan.OPTIMIZED
+                        if back.get('mode') != batch_plan.OPTIMIZED or back.get('offered') != batch_plan.SEQUENTIAL:
+                            broken = (f"lot #{batch_id} : la bascule du volet cliquée, la card mère dit "
+                                      f"« {back.get('text', '')[:120]} » (mode « {back.get('mode')} »)")
+                        else:
+                            broken = panel_says(back, batch_plan.SEQUENTIAL, "après la bascule de son volet")
+                    panel_said = ' ; le volet dit le même ordre, le suit, et sa bascule est celle de la card'
     finally:
         modes = _in_plain_thread(_lot_back_at_rest, app, kept)
         try:
@@ -5160,14 +5250,14 @@ def _batch_order_round_trip(page, app: str, batch_id, failures) -> tuple:
                 raise
     if broken:
         return '', broken
-    if set(modes) != {batch_plan.SEQUENTIAL}:
-        return '', (f"lot #{batch_id} : la bascule est dite à l'écran, mais les lancements des cards "
-                    f"retiennent {modes}")
+    if set(modes) != {final}:
+        return '', (f"lot #{batch_id} : la bascule est dite à l'écran (« {final} »), mais les lancements "
+                    f"des cards retiennent {modes}")
     return (f" ; ordre du lot : menu du ▶ ({len(seen['modes'])} modes, « {batch_plan.OPTIMIZED} » posté), "
-            f"ligne « modèle après modèle » dite puis basculée ({len(kept)} cards)"), ''
+            f"ligne « modèle après modèle » dite puis basculée ({len(kept)} cards){panel_said}"), ''
 
 
-def check_app_batch_actions(app: str, url_path: str):
+def check_app_batch_actions(app: str, url_path: str, neutralize: str = ''):
     """Les actions de LOT (⧉ puis 🗑) agissent-elles vraiment ? (ok, detail).
 
     Geste 4 de la grille FONCTIONNELLE, et le premier qui porte sur le LOT et non sur
@@ -5189,6 +5279,9 @@ def check_app_batch_actions(app: str, url_path: str):
 
     Non destructif par construction : on ne supprime QUE le lot que l'on vient de créer,
     identifié par différence d'ids — jamais un lot préexistant de l'utilisateur.
+
+    `neutralize` : la brique `queue-actions.js` servie SANS la règle nommée de `BATCH_ORDER_RULES`
+    — les contre-épreuves du volet (3 bis), qui doivent échouer.
     """
     from wama.common.services.nightly_tests import SkipScenario
     from playwright.sync_api import sync_playwright
@@ -5223,6 +5316,16 @@ def check_app_batch_actions(app: str, url_path: str):
             page = contexte.new_page()
             accept_dialogs(page)   # 🗑 confirme (natif ou confirmation commune des retraits)
             echecs = []
+            if neutralize:
+                def _served_without_the_rule(route):
+                    response = route.fetch()
+                    body = response.text()
+                    old, new = BATCH_ORDER_RULES[neutralize]
+                    if old not in body:
+                        echecs.append(f"contre-épreuve « {neutralize} » : la règle à retirer n'est plus "
+                                      "dans la brique")
+                    route.fulfill(response=response, body=body.replace(old, new))
+                page.route('**/common/js/queue-actions.js*', _served_without_the_rule)
             page.on('response', lambda r: (
                 echecs.append(f"{r.status} {r.url.split('?')[0]}")
                 if r.request.method == 'POST' and r.status >= 400 else None))

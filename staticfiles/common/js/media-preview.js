@@ -1039,6 +1039,19 @@
         const ingest = card && card.querySelector && card.querySelector('[data-ingest-pending]');
         return _cardStatus(card) + (ingest ? '|' + ingest.getAttribute('data-ingest-pending') : '');
     }
+    // Les ÉTAPES FINIES d'une card, lues de SA bande commune (`common/_card_processes.html` : le
+    // point d'état de chaque étape, `data-s`) — celles d'une fille de lot ne sont pas celles de sa
+    // mère. Ce qui fait AVANCER l'aperçu d'une card en vol (2026-12-24, `ROUTE §10.6` 4.5 :
+    // « l'aperçu d'une card se rafraîchit à chaque fin d'étape »).
+    const STEP_DONE = '[data-processes] .wcv3-proc[data-process] > .wama-status-dot[data-s="SUCCESS"]';
+    function _cardStepsDone(card) {
+        const dots = card && card.querySelectorAll ? card.querySelectorAll(STEP_DONE) : [];
+        const keys = [];
+        Array.prototype.forEach.call(dots, function (dot) {
+            if (_cardOf(dot) === card) keys.push(dot.parentNode.getAttribute('data-process'));
+        });
+        return keys.join(',');
+    }
     function mountCardFaces(host) {
         if (!host || host._wamaFaces) return host ? host._wamaFaces : null;
         const base = _itemAddress(host.getAttribute('data-card-preview'));
@@ -1063,6 +1076,7 @@
         });
         host._wamaFaces = viewer;
         host._wamaFacesStatus = _cardShown(_cardOf(host));
+        host._wamaFacesSteps = _cardStepsDone(_cardOf(host));
         viewer.refresh();
         return viewer;
     }
@@ -1076,16 +1090,23 @@
     // aperçu rejoue la face par défaut — sauf pendant qu'il suit la face Pendant, qui passe d'elle-
     // même à la Sortie quand le calcul finit. L'aperçu d'une fille de lot appartient à la fille :
     // l'état de la mère n'y touche pas.
+    // Une ÉTAPE qui finit sans que l'état de la card change (un traitement à plusieurs étapes, ou
+    // une card qui attend son tour dans un lot joué étape par étape) : l'aperçu AVANCE
+    // (`viewer.advance`) — tant que la card est en vol ; finie, c'est son état qui le rejoue.
     function _cardStatusChanged(card) {
         const status = _cardShown(card);
+        const steps = _cardStepsDone(card);
         const hosts = card && card.querySelectorAll ? card.querySelectorAll(PREVIEW_HOST) : [];
         Array.prototype.forEach.call(hosts, function (host) {
             if (_cardOf(host) !== card) return;
             const viewer = host._wamaFaces;
             if (!viewer) { mountCardFaces(host); return; }
-            if (host._wamaFacesStatus === status) return;
-            host._wamaFacesStatus = status;
-            if (!viewer.following()) viewer.refresh();
+            const stepped = host._wamaFacesSteps !== steps;
+            host._wamaFacesSteps = steps;
+            if (host._wamaFacesStatus !== status) {
+                host._wamaFacesStatus = status;
+                if (!viewer.following()) viewer.refresh();
+            } else if (stepped && _isOpen(_cardStatus(card))) viewer.advance();
         });
     }
 
@@ -1145,9 +1166,13 @@
                 let added = false;
                 for (let i = 0; i < muts.length; i++) {
                     const m = muts[i];
-                    // L'état d'une card (`data-status`, que toutes les apps écrivent) a changé.
+                    // L'état d'une card (`data-status`, que toutes les apps écrivent) a changé — ou le
+                    // point d'état d'une de ses ÉTAPES (`data-s`, que `WamaApp.updateProcessRows`
+                    // change en place pendant le traitement).
                     if (m.type === 'attributes') {
-                        if (m.oldValue !== _cardStatus(m.target)) _cardStatusChanged(m.target);
+                        if (m.attributeName === 'data-s') {
+                            if (m.oldValue !== m.target.getAttribute('data-s')) _cardStatusChanged(_cardOf(m.target));
+                        } else if (m.oldValue !== _cardStatus(m.target)) _cardStatusChanged(m.target);
                         continue;
                     }
                     for (let j = 0; !added && m.addedNodes && j < m.addedNodes.length; j++) {
@@ -1156,7 +1181,7 @@
                 }
                 if (added) hydrateCardPreviews(document);
             }).observe(document.body, { childList: true, subtree: true, attributes: true,
-                                        attributeOldValue: true, attributeFilter: ['data-status'] });
+                                        attributeOldValue: true, attributeFilter: ['data-status', 'data-s'] });
         } catch (e) { /* très vieux navigateur (ou banc V8) : hydratation au chargement seulement */ }
     }
 
@@ -1423,7 +1448,8 @@
     // qui ne publie rien, ou une réponse en erreur : arrêt, sans fin annoncée (`onNone`). La modale en avait sa copie (2026-10-05,
     // retirée le lendemain à la question de Fabien « rien réinventé ? »).
     //   opts = { variant, isRunning(), onFrame(données), onEnd(données|null), every, host() }
-    //   rend { stop(), choose(variante) }
+    //   rend { stop(), choose(variante), alive() } — `alive` : il interroge encore (ni arrêté, ni
+    //   fini, ni « rien à suivre »).
     // `host()` : l'élément où `onFrame` rend la face. Un son ou une vidéo qui GRANDIT y reprend, d'un
     // partiel au suivant, la position et l'état de lecture du précédent (`takeClock`/`giveClock`,
     // 2026-10-20) — chaque tour le faisait repartir de 0.
@@ -1466,6 +1492,7 @@
         return {
             stop: stop,
             choose: function (variant) { state.variant = variant; state.sig = ''; poller.poke('during'); },
+            alive: function () { return !state.stopped; },
         };
     }
 
@@ -1483,15 +1510,18 @@
     //            n'ont pas de card dans la page : les filles d'un lot dans l'échange, 2026-11-05),
     //            autoplay, pageGesture (le double-clic est celui de la page : une card),
     //            onShown(données), onEmpty() }
-    //   rend { refresh(), show(face), open(), stop(), following() } — `refresh` rejoue la face par
-    //   défaut, à appeler quand l'élément CHANGE d'état (un élément en attente qui démarre, ou qui
-    //   finit) ; `following` dit s'il suit la face Pendant.
+    //   rend { refresh(), advance(), show(face), open(), stop(), following() } — `refresh` rejoue la
+    //   face par défaut, à appeler quand l'élément CHANGE d'état (un élément en attente qui démarre,
+    //   ou qui finit) ; `advance`, quand une de ses ÉTAPES finit sans que lui ait fini ; `following`
+    //   dit s'il suit la face Pendant.
     function faceViewer(host, baseUrl, opts) {
         opts = opts || {};
         _previewKeys(host);         // le clavier du magnéto, quand l'aperçu a la main
         // `turn` : la demande en cours. Une réponse qui arrive après une autre (un onglet quitté
         // pendant qu'il chargeait, une Entrée derrière le premier partiel) n'écrase plus la face.
-        let during = null, clock = null, last = null, turn = 0;
+        // `chosen` : la face montrée a été CHOISIE à la main (un onglet) — une étape qui finit ne
+        // la remplace pas ; l'état de l'élément qui change la rend au choix par défaut (`refresh`).
+        let during = null, clock = null, last = null, turn = 0, chosen = false, tabsBar = null;
         function status() { return (opts.status && opts.status()) || ''; }
         // Un hôte qui a quitté la page (fil de l'échange effacé) ne suit plus rien.
         function running() {
@@ -1532,6 +1562,7 @@
             const bar = sidesBar(d, {
                 compact: !!opts.compact,
                 go: function (side) {
+                    chosen = true;
                     stopDuring();
                     clock = takeClock(host, baseUrl, clock);
                     _faceLoading(bar, host, side);
@@ -1539,6 +1570,7 @@
                     else fetchSide(side, missing);
                 },
                 compare: function () {
+                    chosen = true;
                     stopDuring();
                     clock = takeClock(host, baseUrl, clock);
                     _faceLoading(bar, host, 'compare');
@@ -1551,6 +1583,7 @@
                 giveClock(host, clock, baseUrl);
             };
             if (bar) host.insertBefore(bar, host.firstChild);
+            tabsBar = bar;
         }
         // `failed` : un onglet qu'on vient de cliquer et qui ne vient pas le DIT, l'hôte garde sa face
         // (sans lui — la face par défaut —, `onEmpty` vide la zone).
@@ -1565,7 +1598,8 @@
                 // une face à URL (média), à CONTENU inline (texte) OU à PICS (son en cours)
                 if (!d || (!d.url && !d.content && !(d.peaks && d.peaks.length))) { nothing(); return; }
                 d._baseUrl = baseUrl;      // une vignette de la grille ouvre l'élément sur son fichier
-                if (!d.side) d.side = side;
+                // `latest` : le serveur dit la face qu'il a retenue ; sans réponse de sa part, l'Entrée.
+                if (!d.side) d.side = side === 'latest' ? 'input' : side;
                 renderInline(host, d, !!opts.autoplay);
                 // Un son qu'on a DEMANDÉ dessine son onde sans attendre la lecture.
                 if (failed) _wakeSound(host);
@@ -1638,15 +1672,42 @@
         function show(side) {
             if (side === 'during') follow(); else fetchSide(side);
         }
-        // La face par défaut, et la face Pendant suivie si l'élément tourne (elle remplace l'Entrée
-        // dès son premier partiel ; une app qui ne publie rien garde l'Entrée).
+        // La face par défaut : la Sortie d'un élément fini ; d'un élément EN VOL, la face la plus
+        // avancée qu'il porte à jour (`?side=latest` — sa dernière étape finie, l'Entrée tant
+        // qu'aucune ne l'est ; 2026-12-24, `ROUTE §10.6` 4.5) ; l'Entrée sinon. Et la face Pendant
+        // suivie si l'élément tourne (elle prend la place dès son premier partiel ; une app qui ne
+        // publie rien garde ce qui est montré).
         function refresh() {
+            chosen = false;
             stopDuring();
-            fetchSide(status() === 'SUCCESS' ? 'output' : 'input');
+            fetchSide(status() === 'SUCCESS' ? 'output' : running() ? 'latest' : 'input');
             if (running()) follow();
         }
-        const api = { refresh: refresh, show: show, open: open, stop: stopDuring,
-                      following: function () { return !!during; } };
+        // Une ÉTAPE de l'élément vient de finir, lui non : la face la plus avancée qu'il porte — la
+        // face Pendant, si elle est suivie, reprend la main à son prochain partiel. Une face CHOISIE
+        // à la main reste où elle est : seuls ses onglets se complètent (l'étape finie y a le sien).
+        function advance() {
+            if (!chosen) {
+                // Un média écouté reprend, sur la face qui arrive, où il en était (comme d'un onglet
+                // à l'autre).
+                clock = takeClock(host, baseUrl, clock);
+                fetchSide('latest');
+                return;
+            }
+            const mine = turn;
+            _json(faceUrl(baseUrl, 'latest')).then(function (d) {
+                if (mine !== turn || !last || !d || !d.sides) return;
+                if (tabsBar && tabsBar.parentNode === host) host.removeChild(tabsBar);
+                last.sides = d.sides;
+                sides({ side: last._face || last.side, sides: d.sides });
+            }).catch(function () { /* les onglets restent ceux d'avant */ });
+        }
+        // `following` : un suiveur qui s'est ARRÊTÉ de lui-même (une surface qui ne publie rien :
+        // `onNone`) ne suit plus rien — il restait tenu pour vivant, et l'état d'une telle card qui
+        // changeait ne rejouait pas son aperçu (sa Sortie n'arrivait qu'au rechargement de la page ;
+        // relevé le 2026-12-24).
+        const api = { refresh: refresh, advance: advance, show: show, open: open, stop: stopDuring,
+                      following: function () { return !!during && during.alive(); } };
         host._wamaFaceViewer = api;     // le ⛶ d'un média de l'hôte ouvre la visionneuse (`_fullViewer`)
         return api;
     }
@@ -3534,7 +3595,7 @@
         // faces
         sidesBar: sidesBar, viewerKind: viewerKind, compareFaces: compareFaces, compareView: compareView,
         variantToggle: variantToggle, followDuring: followDuring, mountCardFaces: mountCardFaces,
-        keepMountedHosts: _keepMountedHosts,
+        keepMountedHosts: _keepMountedHosts, cardStatusChanged: _cardStatusChanged,
         faceViewer: faceViewer, textPane: _textPane,
         takeClock: takeClock, giveClock: giveClock, releaseMedia: _releaseHost,
         playOnAxis: playOnAxis, axisOf: axisOf, soundOnAxis: _soundOnAxis, videoWithStrip: _videoWithStrip,

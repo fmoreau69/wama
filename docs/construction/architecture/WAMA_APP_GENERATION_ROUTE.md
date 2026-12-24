@@ -7464,7 +7464,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ✅ *Marche 6 (2026-12-24), bloc « Marche (6) » plus bas : l'état du lot, la bascule, le choix à côté
 > du ▶, AWAITING dans `lot_overview`, l'outil. L'état du LOT ne passe pas par `progress_views` (le
 > sondage de chaque card) mais par une adresse commune du lot, lue quand une fille change d'état.
-> ⏳ L'aperçu rafraîchi à chaque fin d'étape et le volet du lot.*
+> ✅ L'aperçu qui avance à chaque fin d'étape et l'ordre du lot dans le volet : le soir du
+> 2026-12-24, bloc « Reste de la marche 6 » plus bas.*
 >
 > **La mesure.** Chargement et déchargement mesurés UNE fois, dans l'enveloppe commune de
 > chargement des backends (`backends/base.py`). Aujourd'hui le chargement n'est isolé que dans
@@ -8022,9 +8023,52 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   (« lot introuvable » : `ALotTurnsItsCardsOffTest`, le lot répété du contrat de squelette, le suivi
 >   de l'assistant) ; il les rend en sortie. Et l'étape commune de fusion (`best_version`, marche 7)
 >   n'avait ni durée estimée ni exemption dite à `tests_process_eta` depuis le 2026-12-21.
-> ⏳ **Reste de la marche 6** : l'aperçu d'une card rafraîchi à chaque fin d'étape (le re-rendu
-> n'arrive qu'en fin de tâche, `wama-app-base.js::updateProcessRows`) ; l'ordre du lot dans le VOLET
-> (« bande et volet » : `wama-inspector.js::showBatchInfo` ne montre que les comptes).
+>
+> ✅ **Reste de la marche 6 — fait le soir du 2026-12-24.**
+> - **L'aperçu d'une card AVANCE à chaque fin d'étape.** Le serveur répond au côté réservé
+>   `?side=latest` (`preview_utils._latest_side`) par la face de la DERNIÈRE étape finie et à jour de
+>   la chaîne — lue de `AppPipeline.up_to_date`, donc de l'ÉTAT des lignes et non de la présence
+>   d'un fichier (un lancement complet ne vide pas les sorties d'avant : la glu les remplace quand
+>   elle rejoue). Sa face propre ; celle qui montre déjà le même contenu quand l'étape n'a pas
+>   d'onglet (`same_as` : identique à l'Entrée, à la Sortie ou à une face d'avant) ; la Sortie pour
+>   le process commun `output` ; l'Entrée quand aucune étape n'est finie, pour une version, ou sans
+>   chaîne. Dans la page (`media-preview.js`) : une card en cours demande `latest` au lieu de son
+>   Entrée ; l'observateur des cards suit aussi le point d'état d'une étape (`data-s`, que
+>   `WamaApp.updateProcessRows` change en place) et les étapes finies d'une card re-rendue
+>   (`_cardStepsDone`), puis `faceViewer.advance()` ; une face CHOISIE à la main reste, seuls ses
+>   onglets se complètent ; « Pendant » garde la main tant que la surface publie. Même afficheur,
+>   donc même règle, pour la card, le volet et l'échange de l'assistant ; l'outil
+>   `get_item_preview(side='latest')` rend la face résolue.
+> - **Défaut d'avant, trouvé en route et corrigé.** Le suiveur « Pendant » d'une surface qui ne
+>   publie rien s'arrête de lui-même, mais restait tenu pour vivant (`following()` rendait
+>   `!!during`) : l'aperçu d'une telle card n'était plus rejoué quand son état changeait — sa Sortie
+>   n'arrivait qu'au rechargement de la page, depuis que la card re-rendue garde son hôte monté
+>   (`_keepMountedHosts`, 2026-12-07). `followDuring` dit `alive()`.
+> - **L'ordre du lot dans le VOLET.** `wama-inspector.js::showBatchInfo` pose un miroir
+>   (`[data-batch-order-mirror]`) que `queue-actions.js` tient (`mirrorBatchOrder`) : la ligne de la
+>   card mère recopiée à chaque lecture, et la bascule du volet rendue au vrai bouton — le moule des
+>   actions du volet (`cloneActions`). Une lecture, deux vues : le volet ne lit ni ne calcule rien.
+> - **Gardes.** `tests_pipeline_faces` (la face la plus avancée même quand un autre côté la montre
+>   déjà ; servie par son nom, repli sur l'Entrée), `tests_cap_from_js` (V8 : une étape finie avance
+>   la card, la face choisie est gardée ; quatre adresses d'élément en cours passées de `input` à
+>   `latest`), `tests_tool_api_lectures`. Gestes navigateur : `common.preview_step_end`, neuf
+>   (`ui_smoke_preview.py` : entrée → face de l'étape finie → Entrée gardée, onglet ajouté → Sortie,
+>   et la Sortie d'une voisine que personne n'a touchée), contre-épreuves `advance` et `following`
+>   rouges ; `<app>.batch_actions` étendu (3 bis, point 3 : le volet dit le même ordre, le suit, sa
+>   bascule est celle de la card), contre-épreuves `mirror` et `switch` rouges.
+> - **Relevés en route.** (a) ⏳ La bande d'étapes n'est mise à jour EN PLACE que par cinq apps
+>   (avatarizer, composer, converter, describer, transcriber — une ligne `WamaApp.updateProcessRows`
+>   recopiée dans le sondage de chacune, et dans leurs jumelles) ; anonymizer, enhancer, imager,
+>   reader et synthesizer ne la bougent qu'au re-rendu de la card, c'est-à-dire à un changement
+>   d'état : leur aperçu avance donc à chaque cession d'un lot optimisé, pas entre deux étapes d'un
+>   même passage. La ligne est à porter au commun (où : décision attendue). (b) Le geste
+>   `common.preview_during` était rouge parce qu'un passage avait laissé une couche de surcouche
+>   éteinte au compte de test : la route des couches fond chaque envoi dans le choix du compte
+>   (`overlay_layers.save_user_layers` : lire, fondre, écrire) et quatre envois partis ensemble se
+>   recouvrent. Le geste part désormais des défauts du compte et reçoit lui-même ses envois (vérifiés,
+>   jamais écrits au compte de test) ; la course de l'enregistrement reste entière pour un vrai
+>   compte. (c) `common.preview_time_zone` est rouge depuis le 2026-12-15 (outils `earlier` et
+>   `later` de `02e87df5e`, absents de la liste que le geste attend) — autre chantier, non traité.
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
@@ -8049,12 +8093,12 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > | (4) modes, AUTO, seuils | ✅ 14/12 | `6502f0c4e` | l'attente de service perdue avec Redis, non traitée (bloc (4)) |
 > | (5) lot répété | ✅ 14/12 | `84f09ba11`, `e23837721` | les « limites connues » du bloc (5) |
 > | préalable à (6) : domaines `app.domaine` (D1-D6) | ✅ 24/12 | ①-④ `8f577eae7`, ⑤ `11fe75eaa`, ⑥ `465365331` (écarts `bd66fe09e`, `ccd51adee`) | ✅ ⑦ le 2026-12-24, un nœud du Studio par domaine (bloc « ⑦ » ci-dessus) ; ✅ ⑧ le 2026-12-24, la lecture tolérante retirée (`REMOVAL_LEDGER R323`, bloc « ⑧ » ci-dessus) ; D5 en piste à part |
-> | (6) ce que l'utilisateur voit | 🔄 24/12 | `ce7e3c655` | fait : l'état du lot, la bascule, le choix à côté du ▶, AUTO par défaut, AWAITING dans `lot_overview`, l'outil de bascule (bloc « Marche (6) ») ; reste : l'aperçu d'une card à chaque fin d'étape, l'ordre du lot dans le volet |
+> | (6) ce que l'utilisateur voit | ✅ 24/12 | `ce7e3c655`, puis le reste le soir même | l'état du lot, la bascule, le choix à côté du ▶, AUTO par défaut, AWAITING dans `lot_overview`, l'outil de bascule (bloc « Marche (6) »), l'aperçu d'une card à chaque fin d'étape et l'ordre du lot dans le volet (bloc « Reste de la marche 6 ») ; reste : la bande d'étapes mise à jour en place par cinq apps sur dix (relevé (a) du même bloc) |
 > | (7) types de lots | 🔄 21/12 | plan d'essais, paliers 1-4 : `63ff644fd`, `ff8141366`, `b27eabee1`, `cd01f9018`, puis la fusion (palier 4, `076c56089`) devenue UNE étape commune qui tire la sous-fonction du type de donnée (`fusion_process`, accord mot à mot — palier 4 bis), la piste déclarée « Accord des versions », puis l'Anonymizer porté au plan d'essais, ses détections réunies par la même étape (l'union de `DetectorSet` devenue la sous-fonction du type « détections ») — détail `WAMA_QUALITE §10.12.1`, bloc « Construit le 2026-12-21 » | plan d'essais : les restes du palier 4 (mesure de la meilleure version, select multiple, jumelles `transcriber_01` et `anonymizer_01`) et la transformation des lots d'évaluation existants, Transcriber compris, par un script d'alignement non écrit ; composition, imbrication |
 > | (8) assistant, générateur, navigateur | ⏳ | — | ~~l'outil de bascule~~ (fait à la marche 6, `set_batch_order`) ; le générateur et les jumelles régénérées ; une garde au navigateur du dialogue « Lancer plusieurs passages… » |
 > | (9) les 7 étapes de glu | ⏳ | — | déclarer la tâche qu'elles tirent (liste au « calcul de l'ordre ») |
 >
-> 🔚 **Reprise** : ⑦, ⑧ puis l'essentiel de la marche 6 faits le 2026-12-24 ; suivent le reste de la marche 6 (aperçu à chaque fin d'étape, volet du lot), puis 7, 8, 9. Relire d'abord ce bloc, les marches (4) à (6), les
+> 🔚 **Reprise** : ⑦, ⑧ puis la marche 6 entière faits le 2026-12-24 ; suivent le reste de la marche 7, puis 8, 9. Relire d'abord ce bloc, les marches (4) à (6), les
 > pièges ci-dessous et `WAMA_QUALITE §10.12.1` ; remesurer avant d'écrire (`batch_plan.lot_state` sur
 > un lot réel, `legacy_surface` par grep). Gardes déjà en place (celles qui nomment `batch_plan` :
 > `tests_task_skeleton_contract`, `tests_process_views`, `tests_process_runs`, `tests_process_eta`,

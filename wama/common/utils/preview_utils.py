@@ -683,7 +683,9 @@ def _during_preview_data(app_name, instance, request):
 #: Les côtés que `unified_preview` sert par leur NOM : une face de process ne les prend jamais. Le
 #: process commun des réglages de sortie s'appelle `output` (`output_process.OUTPUT_KEY`) — sa face
 #: EST la Sortie. `evaluation` : la mesure de la Sortie contre sa référence (`_evaluation_face`).
-RESERVED_SIDES = ('input', 'output', 'during', 'compare', 'evaluation')
+#: `latest` : la face la plus AVANCÉE que l'élément porte à jour (`_latest_side`) — ce que montre un
+#: élément en vol entre deux étapes.
+RESERVED_SIDES = ('input', 'output', 'during', 'compare', 'evaluation', 'latest')
 
 #: Ce qu'on AFFICHE d'une face de process : l'icône du TYPE de ce qu'elle rend (premier port de
 #: sortie de son `FunctionSpec` — nature média ou type de donnée). Les types produits aujourd'hui ;
@@ -999,7 +1001,7 @@ def _score_sound_banks() -> dict:
     return page_banks()
 
 
-def _process_faces(app_name, instance, request, input_data, output_data) -> dict:
+def _process_faces(app_name, instance, request, input_data, output_data, same_as=None) -> dict:
     """Les faces ENTRE Entrée et Sortie : les PROCESS du pipeline de la card, dans l'ordre du
     graphe — `{clé du process: (méta {key, label, icon}, données)}` (`ROUTE §F3b`, 2026-10-12,
     demande de Fabien : « le pipeline étant l'unité commune à tout WAMA, la preview pourrait
@@ -1011,12 +1013,18 @@ def _process_faces(app_name, instance, request, input_data, output_data) -> dict
     — retirée (`REMOVAL_LEDGER R119`). Une app à un seul process (pas de pipeline) garde
     Entrée | Sortie. Une face qui montre ce que montre déjà l'Entrée, la Sortie ou une face
     précédente n'est pas une étape de plus (le rendu que la sortie a gardé tel quel, la
-    transcription qui EST la Sortie du transcriber). Une face qui casse n'emporte pas les autres."""
+    transcription qui EST la Sortie du transcriber) — `same_as`, quand l'appelant le donne, reçoit
+    alors `{clé du process: le côté qui montre déjà ce qu'il produit}` (`_latest_side`). Une face qui
+    casse n'emporte pas les autres."""
     from wama.common.services.process_pipeline import pipeline_of
     pipeline = pipeline_of(instance)
     if pipeline is None:
         return {}
-    shown = [_face_identity(input_data), _face_identity(output_data)]
+    shown = {}
+    for side, data in (('input', input_data), ('output', output_data)):
+        identity = _face_identity(data)
+        if identity is not None:
+            shown.setdefault(identity, side)
     faces = {}
     for spec in pipeline.ordered():
         if spec.key in RESERVED_SIDES:
@@ -1035,13 +1043,43 @@ def _process_faces(app_name, instance, request, input_data, output_data) -> dict
                            f"« {spec.key} » indisponible : {exc}")
             data = None
         identity = _face_identity(data)
-        if identity is None or identity in shown:
+        if identity is None:
             continue
-        shown.append(identity)
+        if identity in shown:
+            if same_as is not None:
+                same_as[spec.key] = shown[identity]
+            continue
+        shown[identity] = spec.key
         faces[spec.key] = ({'key': spec.key, 'label': spec.label or spec.key,
                             'icon': FACE_ICONS.get(pipeline.output_type(spec), FACE_ICON_DEFAULT)},
                            data)
     return faces
+
+
+def _latest_side(instance, faces, same_as) -> str:
+    """Le côté qui montre le résultat le plus AVANCÉ que l'élément porte À JOUR (`?side=latest`,
+    2026-12-24, `ROUTE §10.6` 4.5 : « l'aperçu d'une card se rafraîchit à chaque fin d'étape ») : la
+    dernière étape de son pipeline, dans l'ordre du graphe, RÉUSSIE et que rien n'a périmée
+    (`AppPipeline.up_to_date`) et qui montre quelque chose — sa face, ou le côté qui montre déjà ce
+    qu'elle produit (`same_as` : la transcription EST la Sortie). '' : aucune étape finie, ou pas de
+    pipeline — l'appelant sert alors l'Entrée.
+
+    L'ÉTAT des lignes décide ici, pas le contenu présent : un lancement complet ne retire pas les
+    anciens résultats au clic (c'est la glu qui les remplace quand elle rejoue), et un résultat
+    périmé ne se montre pas comme celui du traitement en cours."""
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(instance)
+    if pipeline is None:
+        return ''
+    done = pipeline.up_to_date(instance)
+    for spec in reversed(pipeline.ordered()):
+        if spec.key not in done:
+            continue
+        # Le process commun des réglages de sortie s'appelle `output` : sa face EST la Sortie.
+        side = spec.key if spec.key in faces or spec.key == 'output' else same_as.get(spec.key)
+        if side:
+            return side
+    return ''
 
 
 def at_version(request, app_name, instance):
@@ -1387,8 +1425,9 @@ def unified_preview(request, app_name: str, pk: int):
         has_output = bool(output_data)
         # Faces ENTRE Entrée et Sortie : les PROCESS du pipeline de la card (2026-10-12) —
         # l'anonymizer « Détection », le transcriber « Locuteurs », « Résumé », « Cohérence ».
+        same_as = {}
         faces = _process_faces(app_name, instance, request,
-                               preview_data if has_input else None, output_data)
+                               preview_data if has_input else None, output_data, same_as)
         # … et APRÈS la Sortie, ce qui la mesure (l'évaluation contre la référence). Une face
         # ou un menu qui casse n'emporte pas le reste de l'aperçu.
         try:
@@ -1426,6 +1465,15 @@ def unified_preview(request, app_name: str, pk: int):
             'has_during': bool(during_data),
         }
         side = (request.GET.get('side') or 'input').lower()
+        if side == 'latest':
+            # La face la plus avancée, à jour — d'une VERSION, rien : elle se regarde telle quelle.
+            try:
+                side = ('' if version else _latest_side(instance, faces, same_as)) or 'input'
+            except Exception as exc:
+                logger.warning(f"Preview {app_name}/{pk} : face la plus avancée indisponible : {exc}")
+                side = 'input'
+            if side == 'output' and not has_output:
+                side = 'input'
         if side in faces or side in after:
             data = dict((faces.get(side) or after[side])[1])
             data['side'] = side
