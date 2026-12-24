@@ -257,6 +257,13 @@ class LyricsProcessesTest(TestCase):
         self.assertIs(False, self.listened[0][1]['vad_filter'])
         self.assertEqual([EAR], self.unloaded)
 
+    def test_the_ear_is_given_the_task_so_that_the_language_is_the_one_of_the_whole_song(self):
+        """2026-12-24 (« Plus d'eau », a French song whose first 30 s came back in English) : with
+        the task context, the common listening takes the transcriber's language plan — the probe
+        hears the whole song — instead of letting each passage detect its own."""
+        self._run(self._cover())
+        self.assertTrue(hasattr(self.listened[0][1].get('ctx'), 'ensure_model'))
+
     def test_lyrics_already_there_are_never_rewritten(self):
         """C'est ce qui garde une correction de l'utilisateur. Depuis le 2026-11-08 l'entrée est
         écoutée quand même : ses paroles HORODATÉES vont sous les notes de la partition."""

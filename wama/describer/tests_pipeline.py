@@ -692,6 +692,39 @@ class TranscriptionBrickTest(SimpleTestCase):
         backend.load.assert_called_once_with('Qwen3-ASR-0.6B')
         self.assertEqual(4000.0, cut.call_args[0][2])
 
+    def _heard_with(self, cap, **options):
+        """What the engine receives, and how many times the language probe listened."""
+        from wama.common.utils import spoken_language, whisper_utils
+        from wama.transcriber.backends.manager import TranscriberBackendManager
+        backend = self._backend()
+        backend.max_audio_seconds = cap
+        with mock.patch('wama.transcriber.backends.manager.get_backend', return_value=backend), \
+                mock.patch.object(TranscriberBackendManager, 'model_for_request', return_value='x'), \
+                mock.patch.object(spoken_language, 'probe_languages',
+                                  return_value=[('en', 0.4), ('fr', 0.9), ('fr', 0.9)]) as probe, \
+                mock.patch('wama.transcriber.workers._transcribe_maybe_chunked',
+                           return_value=backend.transcribe.return_value) as cut:
+            whisper_utils.transcribe_audio('song.mp3', model_key='transcriber:qwen3-asr-1.7b',
+                                           user=object(), duration=221.5, **options)
+        return cut.call_args[0][3], probe.call_count
+
+    def test_an_engine_that_hears_by_passages_gets_the_language_of_the_whole_audio(self):
+        """2026-12-24 : each 30 s passage detected its own language — the first of a French song
+        came back in English. With the task, the transcriber's probe decides for all of them, and
+        its model is asked to the route first."""
+        task = mock.Mock()
+        sent, probed = self._heard_with(30, ctx=task)
+        self.assertEqual(('fr', 1), (sent['language'], probed))
+        task.ensure_model.assert_called_once()
+
+    def test_counter_proof_the_probe_only_listens_when_it_decides_something(self):
+        self.assertEqual((None, 0), (lambda sent, n: (sent['language'], n))(*self._heard_with(30)),
+                         'without a task : as before, a language per passage')
+        self.assertEqual((None, 0), (lambda sent, n: (sent['language'], n))(
+            *self._heard_with(None, ctx=mock.Mock())), 'an engine that hears the whole file decides alone')
+        self.assertEqual(('de', 0), (lambda sent, n: (sent['language'], n))(
+            *self._heard_with(30, ctx=mock.Mock(), language='de')), 'an imposed language is kept')
+
     def test_a_remote_model_without_a_user_is_refused(self):
         from wama.common.utils import whisper_utils
         from wama.transcriber.backends.manager import TranscriberBackendManager

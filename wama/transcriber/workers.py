@@ -458,9 +458,10 @@ def transcribe_without_preprocessing(self, transcript_id: int, process: str = No
 def _probed(t, kept) -> tuple:
     """`(durée, decode)` qu'une sonde de l'audio écoute : sous une coupe (`kept`), la durée gardée
     et un décodeur qui lit l'axe gardé (`audio_decode.kept_window_decoder`) — la sonde répartit
-    ses fenêtres sur ce que la card garde, jamais sur une plage masquée ; sinon l'audio entier."""
+    ses fenêtres sur ce que la card garde, jamais sur une plage masquée ; sinon l'audio entier.
+    `t` : la card, ou la durée (s) de l'audio d'une écoute sans card."""
     if not kept:
-        return float(t.duration_seconds or 0), None
+        return float((t if isinstance(t, (int, float)) else t.duration_seconds) or 0), None
     from wama.common.utils.audio_decode import kept_window_decoder
     from wama.common.utils.intervals import total_length
     return total_length(kept), kept_window_decoder(kept)
@@ -528,37 +529,66 @@ def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None, ct
     passage — il est demandé à la ROUTE avant, HORS de l'essai : attendre son installation n'est pas
     un échec de la sonde. Un REFUS, lui, en est un (dit, et le comportement d'avant ce réglage).
     """
-    mode = getattr(t, 'language_mode', 'auto') or 'auto'
+    return language_plan(audio_path, backend, mode=getattr(t, 'language_mode', 'auto') or 'auto',
+                         duration=float(t.duration_seconds or 0), kept=kept,
+                         key=lambda: language_identifier(t, ctx), ensure_model=ensure_model,
+                         say=lambda text, level=None: _console(t.user_id, text, level=level))
+
+
+def language_plan(audio_path: str, backend, *, mode: str = 'auto', duration: float = 0.0, kept=None,
+                  key=None, ensure_model=None, say=None) -> tuple:
+    """Le plan des langues d'une ÉCOUTE, avec ou sans card — le corps de `_language_plan`, qui en
+    lit les réglages sur sa card. Sans card (2026-12-24, les paroles du composer : la 1re tranche
+    de « Plus d'eau », chanson française, était rendue en anglais — Qwen3-ASR redétectait la langue
+    de chaque tranche de 30 s, la sonde, elle, n'entend que « fr ») : `whisper_utils.transcribe_audio`
+    l'appelle en « auto », avec le modèle de sonde d'avant le select (`spoken_language.MODEL_KEY`).
+
+    `key` : le modèle de la sonde, ou de quoi le tirer (un appelable, résolu seulement si la sonde
+    écoute). `say(texte, level=)` : la console de l'appelant."""
+    from wama.common.utils.spoken_language import MODEL_KEY, languages_heard, probe_languages
+    say = say or (lambda text, level=None: None)
     cap = getattr(backend, 'max_audio_seconds', None)
     in_passes = isinstance(cap, (int, float)) and cap > 0
     if (mode == 'multi' or mode == 'single') and not in_passes:
         return mode, None, None
-    key = language_identifier(t, ctx)
+    key = (key() if callable(key) else key) or MODEL_KEY
     if ensure_model is not None:
         from wama.common.utils.model_readiness import ModelInstallRefused
         try:
             ensure_model(key)
         except ModelInstallRefused as exc:
-            _console(t.user_id, f"Sonde des langues impossible ({exc}) — une langue par passage.",
-                     level='warning')
+            say(f"Sonde des langues impossible ({exc}) — une langue par passage.", level='warning')
             return ('multi' if mode == 'multi' else 'single'), None, None
     try:
-        from wama.common.utils.spoken_language import languages_heard, probe_languages
-        duration, decode = _probed(t, kept)
+        duration, decode = _probed(duration, kept)
         heard = languages_heard(probe_languages(audio_path, duration, model_key=key,
                                                 **({'decode': decode} if decode else {})))
     except Exception as exc:
-        _console(t.user_id, f"Sonde des langues impossible ({exc}) — une langue par passage.",
-                 level='warning')
+        say(f"Sonde des langues impossible ({exc}) — une langue par passage.", level='warning')
         return ('multi' if mode == 'multi' else 'single'), None, None
     fallback = heard[0] if heard else None
     if mode == 'multi':
         return 'multi', None, fallback
     if mode == 'auto' and len(heard) >= 2:
-        _console(t.user_id, f"Plusieurs langues entendues ({', '.join(heard)}) : chaque passage "
-                            "est transcrit dans la sienne.")
+        say(f"Plusieurs langues entendues ({', '.join(heard)}) : chaque passage "
+            "est transcrit dans la sienne.")
         return 'multi', None, fallback
     return 'single', (fallback if in_passes else None), fallback
+
+
+def language_options(plan: tuple) -> dict:
+    """Le plan des langues (`language_plan`) → ce que le moteur reçoit. Offert à TOUT moteur, comme
+    le texte édité : celui qui ne les lit pas les ignore (les noms `whisper` et `nemo` étaient
+    écrits dans la glu jusqu'au 2026-12-04)."""
+    mode, forced, fallback = plan
+    options = {}
+    if mode == 'multi':
+        options['multilingual'] = True
+    elif forced:
+        options['language'] = forced
+    if fallback and not forced:
+        options['fallback_language'] = fallback
+    return options
 
 
 # ── LE PIPELINE DU TRANSCRIBER : process déclarés, une tâche (ROUTE §10.6 P4 — 2026-10-03) ───
@@ -824,16 +854,8 @@ def _transcribe_step(t, ctx):
         # `whisper` — Albert le reçoit depuis le 2026-10-01 (même jumeau que la diarisation).
         if getattr(backend, 'supports_vad_filter', False):
             transcribe_kwargs['vad_filter'] = _vad_filter_for(t, cleaned_path, kept)
-        language_mode, forced_language, fallback_language = _language_plan(
-            t, cleaned_path, backend, ensure_model=ctx.ensure_model, kept=kept, ctx=ctx)
-        # Offerts à TOUT moteur, comme le texte édité : celui qui ne les lit pas les ignore (les noms
-        # `whisper` et `nemo` étaient écrits ici jusqu'au 2026-12-04).
-        if language_mode == 'multi':
-            transcribe_kwargs['multilingual'] = True
-        elif forced_language:
-            transcribe_kwargs['language'] = forced_language
-        if fallback_language and not forced_language:
-            transcribe_kwargs['fallback_language'] = fallback_language
+        transcribe_kwargs.update(language_options(_language_plan(
+            t, cleaned_path, backend, ensure_model=ctx.ensure_model, kept=kept, ctx=ctx)))
         # Le modèle qui écoute les langues (2026-12-14) : le moteur qui réécoute passage par
         # passage (NeMo) écoute avec celui de la card — offert à tout moteur, comme ci-dessus.
         transcribe_kwargs['language_model'] = language_identifier(t, ctx)

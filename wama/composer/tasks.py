@@ -1003,8 +1003,10 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     duration = float(probe_media(audio_abs).get('duration') or 0)
     ctx.console(f"[Composer] Écoute des paroles : {key} — {os.path.basename(audio_abs)}")
     try:
+        # `ctx` : la langue est celle que la SONDE du transcriber entend sur tout le morceau, pas
+        # celle que chaque tranche redétecte (2026-12-24 : une intro rendue en anglais).
         heard = transcribe_audio(audio_abs, model_key=key, user=gen.user, duration=duration,
-                                 vad_filter=False, kept=list(kept) or None)
+                                 vad_filter=False, kept=list(kept) or None, ctx=ctx)
     except Exception:
         ctx.reset_progress()
         raise

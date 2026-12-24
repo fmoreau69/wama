@@ -69,6 +69,31 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
         with self.assertRaises(ServiceNotReady):
             self._plan(ensure=wait)
 
+    def test_a_listening_without_a_card_gets_the_same_plan(self):
+        """2026-12-24 : the plan no longer needs a card (`language_plan`) — the composer's lyrics
+        are heard through it, on the model the probe had before the card's select."""
+        steps, said = [], []
+        backend = SimpleNamespace(max_audio_seconds=30)
+
+        def probe(path, duration, model_key=None):
+            steps.append(f'probe {model_key} {duration}')
+            return [('en', 0.49), ('fr', 0.9), ('fr', 0.9), ('fr', 0.95)]
+        with mock.patch.object(spoken_language, 'probe_languages', side_effect=probe):
+            plan = workers.language_plan('song.mp3', backend, duration=221.5,
+                                         ensure_model=steps.append,
+                                         say=lambda text, level=None: said.append(text))
+        key = spoken_language.MODEL_KEY
+        self.assertEqual([key, f'probe {key} 221.5'], steps)
+        self.assertEqual(('single', 'fr', 'fr'), plan, 'an unsure window of the intro does not vote')
+        self.assertEqual([], said)
+
+    def test_the_plan_reaches_the_engine_as_its_options(self):
+        self.assertEqual({'language': 'fr'}, workers.language_options(('single', 'fr', 'fr')))
+        self.assertEqual({'fallback_language': 'fr'}, workers.language_options(('single', None, 'fr')))
+        self.assertEqual({'multilingual': True, 'fallback_language': 'fr'},
+                         workers.language_options(('multi', None, 'fr')))
+        self.assertEqual({}, workers.language_options(('single', None, None)))
+
     def test_counter_proof_no_probe_no_ask(self):
         """Whisper in « multi » decides alone, window by window: nothing to ask."""
         plan, steps = self._plan(mode='multi', cap=None)

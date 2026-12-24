@@ -64,6 +64,7 @@ def transcribe_audio(
     user=None,
     duration: float = 0.0,
     kept=None,
+    ctx=None,
 ) -> WhisperResult:
     """
     Transcrit un fichier audio/vidéo VIA un backend de transcription du transcriber.
@@ -87,6 +88,12 @@ def transcribe_audio(
                          `TaskContext.kept_ranges`) : seules ces plages sont entendues, par la
                          route du transcriber sous une coupe (`workers._transcribe_maybe_chunked`), et les
                          segments rendus sont sur l'axe de la SOURCE. None : le fichier entier.
+        ctx:             Le contexte de la tâche qui écoute (`TaskContext`) : sans `language`, un
+                         moteur qui transcrit par PASSAGES (Qwen3-ASR, Canary) reçoit alors le plan
+                         des langues du transcriber (`workers.language_plan` : la sonde écoute tout
+                         l'audio, son modèle demandé à la route) — sinon chaque passage redétecte
+                         la sienne (2026-12-24 : la 1re tranche d'une chanson française rendue en
+                         anglais). None : comme avant, une langue par passage.
 
     Returns:
         WhisperResult avec .text, .language, .duration, .segments.
@@ -111,7 +118,13 @@ def transcribe_audio(
             raise RuntimeError(f"Chargement du modèle « {model_key} » impossible")
         # Le découpage d'un audio plus long que le moteur ne l'accepte, et la coupe de la card : la
         # règle du transcriber, reprise telle quelle (un moteur illimité — Whisper — passe en direct).
-        from wama.transcriber.workers import _transcribe_maybe_chunked
+        from wama.transcriber.workers import (_transcribe_maybe_chunked, language_options,
+                                              language_plan)
+        if not language and ctx is not None and getattr(backend, 'max_audio_seconds', None):
+            kwargs.update(language_options(language_plan(
+                audio_path, backend, duration=float(duration or 0), kept=kept,
+                ensure_model=ctx.ensure_model,
+                say=lambda text, level=None: ctx.console(text, level=level))))
         res = _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs,
                                         kept=kept)
     else:

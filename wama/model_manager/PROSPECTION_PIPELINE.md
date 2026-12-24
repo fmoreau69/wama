@@ -5139,10 +5139,27 @@ environnement à part (socle multi-venv du 2026-11-11).
 effets : la première ligne est fausse, et « aucun aligneur pour la langue « en » » — les 250 mots
 ont une heure ESTIMÉE, alors qu'un aligneur français est au catalogue. La ligne manque dans
 « Paroles » ; cause probable, non mesurée : son heure estimée tombe dans une section où la
-partition tait la voix (`lyrics.lyrics_from_segments`, `sings`). ⏳ Piste : décider la langue du
-morceau sur le TEXTE entendu (majorité, `detect_text_language`), puis réécouter dans cette langue
-le passage qui s'en écarte — dans l'écoute commune (`whisper_utils.transcribe_audio`), pas dans le
-composer.
+partition tait la voix (`lyrics.lyrics_from_segments`, `sings`).
+
+⚠ **Corrigé le jour même — ce paragraphe finissait par une « piste » comme si rien n'était fait.**
+Les HEURES étaient déjà réglées depuis le 2026-12-04 (`acoustic_alignment.language_to_align` :
+l'aligneur se choisit sur la langue du TEXTE ; `ROADMAP`, paroles et sous-titres) : les fichiers
+de #1632 (14/11) et #1859 (19/11) datent d'avant, leur étape « Paroles de l'entrée » n'a pas été
+relancée. Restait la première ligne, et sa cause est mesurée : Qwen3-ASR redétecte la langue de
+CHAQUE tranche de 30 s (l'écoute des paroles ne lui en donnait aucune), alors que la sonde du
+transcriber, sur le même audio, n'entend que « fr » (14 fenêtres sûres sur 22, les fenêtres de
+l'intro et de la fin sous 0,5).
+✅ **Livré le 2026-12-24** : le plan des langues du transcriber se lit sans card
+(`transcriber.workers.language_plan`, corps de `_language_plan` ; `language_options`), et l'écoute
+commune l'emprunte pour un moteur qui transcrit par passages (`whisper_utils.transcribe_audio(ctx=)`,
+passé par `composer.tasks._heard_lyrics`) — le modèle de la sonde est demandé à la route. Essai sur
+processeur (carte prise), deux premières tranches de #1859 : en français imposé, texte français et
+langue « fr » (« Sous nos pas, la terre craque, les puissants creusent, le ciel se déchire. ») ;
+sans langue, la tranche est dite « en » — et, sur la carte le 19/11, écrite en anglais. Gardes :
+`tests_language_model_route` (plan sans card, options), `describer.tests_pipeline.
+TranscriptionBrickTest` (l'écoute commune), `composer.tests_lyrics` (la tâche passée à l'écoute).
+⏳ Relancer « Paroles de l'entrée » sur #1632 et #1859 (geste de Fabien, workers relancés d'abord) :
+c'est elle qui donnera la preuve sur la carte, et des heures au mot.
 
 ### Décisions de Fabien et livraison (2026-11-08, suite de la session ci-dessus)
 
