@@ -34924,19 +34924,24 @@ témoin d'un passage interrompu ; ses noms sont désormais propres à chaque pas
   jetable (334 tests) : aucun rouge de cette marche. Navigateur, serveur jetable, scénarios joués un par un : les onze
   `<app>.batch_actions` des apps réelles verts avec l'étape de l'ordre (menu, ligne, bascule), `converter.batch_processing`
   (un vrai lancement par le ▶, AUTO par défaut : 2/2 réussis), `batch_extract`, `delete_from_batch`, `inspector_actions`,
-  `queue_scopes`, `common.lot.output_menu` ; jumelles vertes au relevé : `anonymizer_01.image_video`, `avatarizer_01`,
-  `composer_01`, `imager_01` (deux domaines), `translator_01.text` — les autres n'ont pas rendu de verdict (machine chargée,
-  pages hors délai), à rejouer au calme. Deux contre-épreuves navigateur rouges (le script servi qui ne poste plus le mode,
-  le serveur qui n'offre plus la bascule).
+  `queue_scopes`, `common.lot.output_menu` ; les seize `<jumelle>.batch_actions` verts avec l'étape de l'ordre, sauf
+  `anonymizer_01.document` (ci-dessous) ; `studio`, `media_library`, `model_manager` sautés (pas de lot sur ces pages). Deux
+  contre-épreuves navigateur rouges (le script servi qui ne poste plus le mode, le serveur qui n'offre plus la bascule).
 - ✅ **Corrigé en route** : `tests_batch_views` laissait RETENUES des vues de lot construites pour son propre compte (les
   modules joués après lui lançaient leurs lots sous un compte fini : « lot introuvable ») ; l'étape commune de fusion
   `best_version` (marche 7) n'avait ni durée estimée ni exemption dite à `tests_process_eta` — exemptée avec sa raison
   (réversible : une estimation commune, que la règle de la garde n'admet pas aujourd'hui).
 - ⚠ **Relevés, non traités** : `batch_common.status_counts` compte `running_count` sur RUNNING seul quand la page recompte la
-  card mère sur les états ouverts (deux comptes du même chiffre) ; `anonymizer.*.batch_actions` et `anonymizer.image_video.import`
-  sont SAUTÉS sur le serveur en service comme sur le jetable (« aucune card d'entrée sur cette surface » : état de la page
-  du compte de test, cause non établie — verts au rapport du 2026-12-19) ; `anonymizer(_01).document.batch_actions` échoue
-  sur un sélecteur vide (`ui_smoke._modal_behaviour`, `'[name=""], #'`) dans les rapports depuis le 2026-12-15.
+  card mère sur les états ouverts (deux comptes du même chiffre).
+- ✅ **Gestes de l'Anonymizer, sautés l'après-midi** (« aucune card d'entrée sur cette surface ») : cause trouvée et réparée
+  par la session des briques UI (des scénarios d'agencement interrompus avaient laissé la page DISPOSÉE pour le compte de
+  test) ; `anonymizer.image_video.batch_actions` rejoué vert, étape de l'ordre comprise.
+- 🔴 **Le ⚙ de lot des DOCUMENTS de l'Anonymizer n'enregistre pas `ocr_scanned_pages`** — verdict du geste
+  `anonymizer.document.batch_actions` et de sa jumelle (« vaut « true » après rechargement au lieu de « false » — rien n'a
+  été enregistré », et l'inverse sur la jumelle), cause non établie. Il était MASQUÉ depuis le 2026-12-15 par une erreur de
+  l'instrument (`ui_smoke.CHANGE_A_SETTING_JS` modifiait un contrôle sans `name` ni `id`, que la relecture ne savait pas
+  nommer : « '[name=""], #' is not a valid selector ») — instrument corrigé, le contrôle sans nom est passé. À prendre par le
+  chantier de l'Anonymizer ; l'étape de l'ordre n'est donc pas jouée sur ce domaine (le geste s'arrête avant).
 - ⚠ **Un worktree ne porte pas les jumelles** (aucune n'est versionnée) : `tests_tool_api_coverage.EveryCreatorTakesAnAddressTest`
   (2 tests, seuil de dix créateurs) y est rouge et vert dans l'arbre — troisième famille d'artefacts de worktree, à côté des
   deux d'`AGENTS.md`.

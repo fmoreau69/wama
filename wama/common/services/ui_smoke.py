@@ -3925,9 +3925,13 @@ CHANGE_A_SETTING_JS = """() => {
     if (!m) return { ok: false, why: 'modale fermée' };
     // Un SELECT à ≥2 options est le contrôle le plus sûr à modifier : pas de
     // validation de format, pas de borne, et la valeur se relit telle quelle.
+    // Un contrôle SANS `name` ni `id` ne se relit pas (et n'est pas un champ que le formulaire
+    // enregistre) : le modifier rendait un nom vide, et la relecture levait « '[name=""], #' is
+    // not a valid selector » au lieu d'un verdict (lot des documents de l'Anonymizer, rapports du
+    // 2026-12-15 au 2026-12-24).
     for (const s of m.querySelectorAll('select')) {
         const opts = [...s.options].filter(o => !o.disabled && o.value !== '');
-        if (opts.length < 2 || s.offsetParent === null) continue;
+        if (opts.length < 2 || s.offsetParent === null || !(s.name || s.id)) continue;
         const before = s.value;
         // Une valeur PRÉCISE d'abord : « auto » délègue, et un réglage peut la RÉSOUDRE à
         // l'enregistrement (format du converter, `format_router.output_format_for`) — la
@@ -3941,7 +3945,7 @@ CHANGE_A_SETTING_JS = """() => {
                  kind: 'select' };
     }
     for (const c of m.querySelectorAll('input[type=checkbox]')) {
-        if (c.offsetParent === null || c.disabled) continue;
+        if (c.offsetParent === null || c.disabled || !(c.name || c.id)) continue;
         const before = c.checked;
         c.checked = !before;
         c.dispatchEvent(new Event('change', { bubbles: true }));
