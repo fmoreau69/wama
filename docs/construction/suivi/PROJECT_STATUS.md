@@ -35078,3 +35078,84 @@ s'est SERVI de l'élément. Test à mettre à jour par le chantier du partage.
   palier ; le reste du bloc attend toujours un moment calme (travail non commité d'autres sessions dans l'arbre).
 - ⏳ **Suite** : reste de la marche 7 (lots d'évaluation existants, jumelles `transcriber_01` / `anonymizer_01`, forme de la
   card par rôle, Reader et Composer), puis 8 et 9.
+
+## §CLÔTURE — 2026-12-24 au soir, « REVÉRIFICATION À NEUF : ANONYMIZER, FIL DISCORD N° 43, COMPOSER » — commité, non poussé, NON servi — 🔚 relancer TOUS les services (le worker `gpu` d'abord : il sert le code de 17 h 36), puis rejouer la DÉTECTION des cards #6857 et #6858 et finir la relance des cinq cards pistes
+
+> Demande de Fabien : relancer ce qui devait l'être (cinq cards pistes du Composer, deux cards de
+> l'Anonymizer), puis `/reverif` et `/cloture`. La revérification a été faite par CINQ relecteurs à
+> contexte neuf (deux sur les commits d'origine, puis un sur chaque commit qui corrigeait les écarts du
+> précédent — `/reverif §0 bis` : la correction d'un relecteur se relit à neuf). Aucun n'a rendu de
+> bloquant. ⚠ Le dernier commit, `afd327a1c` (trois corrections étroites, chacune avec sa
+> contre-épreuve), n'a PAS été relu à neuf : la chaîne s'arrête là, et c'est dit.
+
+**Commits de la passe (index privé, sans pathspec, sur fichiers co-édités).**
+- `7afb1da65` — écarts des deux premiers relecteurs (sur `fb944d790` et `194c5ea92`) : la borne « compte de
+  test » prise à la différence d'ids elle-même (`ui_smoke._born_since`, dix sites — le scénario `<app>.add`
+  et celui des couleurs d'état effaçaient TOUT ce qui naissait pendant leur passage, tous comptes confondus :
+  coupable le plus probable des cards #6854 et #6855) ; l'heure qui glisse retirée de la DONNÉE lue par
+  l'assistant ; la pastille dit « début non prévisible » ; bornes de la réécriture « 16 h 38:55 » ; message
+  du floutage quand le contenant décrit n'est prouvé que sur une partie des images ; la piste d'un extrait
+  sur la grille de son extrait (`derived_cards.part_source`) ; « garder l'amont » réponse à une question.
+- `f50d7d75b` — écarts du relecteur sur `7afb1da65` : le calendrier de l'assistant (`get_my_calendar`) ne
+  donne plus l'heure qui glisse (`global_queue.start_unknown`, relayé par `calendar`) ; une tâche en cours
+  n'est plus dite « début imprévisible » ; un « keep » qui n'a rien gardé est DIT par l'outil (`note`) ;
+  espaces insécables de l'heure.
+- `a81a64c26` — écarts du relecteur sur `f50d7d75b` : une variation ne tient lieu de sa source qu'au départ
+  de la remontée (celle d'un morceau garde SA coupe) ; « garder » sur un lot revenu à la règle par fille ;
+  fin d'une tâche en cours illisible non annoncée (`end_unknown`) ; `blur_selection` n'a qu'un appelant.
+- `afd327a1c` — écarts du relecteur sur `a81a64c26`, mineurs : la variation d'une piste dont le morceau a
+  été retiré reste elle-même ; `end_unknown` réservé à une tâche qui tourne (pas à celle qui attend en
+  file) ; le ▶ de lot dit « keep » d'après ce qui est PARTI et nomme les filles qui ont gardé (`kept`).
+
+**Prouvé.** Tests du périmètre après la dernière écriture de code : 222 joués, 2 rouges —
+`tests_global_queue.AutoPlacementTest` (`test_a_manual_time_whose_duration_overflows_is_refused`,
+`test_no_task_overflows_onto_a_reserved_window`), ANTÉRIEURS : rejoués avec le module du calendrier puis
+celui de la file ramenés à HEAD en mémoire, mêmes rouges. Six autres rouges de la même famille (la plage
+réservée des tests nocturnes n'est plus trouvée) dans `tests_scheduled_actions` — `PlacementTest` (3),
+`BatchFileScheduleTest`, `ScheduleRoutesTest`, `ScheduleToolsTest` (1 chacun) : même preuve, ils ne passent
+par aucune de mes lignes ; cause non cherchée (la base de test ne porte aucune règle d'instance qui
+traînerait), à la session du calendrier ou du plan nocturne. Contre-épreuves par mutation en mémoire :
+13 + 11 + 5 + 4, toutes rouges. Photo avant/après de l'origine d'écriture sur les 43 cards dérivées
+réelles du Composer : aucune ne change, aux quatre tours.
+Contrôles : `check_docs` 0 cassée, 0 périmée sur 5 355 ; `check_skills` aucun défaut franc ;
+`check_redundancy` 184 trouvailles, aucune sur un symbole de la passe (quatre antérieures dans mes
+fichiers : `RENDER_MODES`, `_output` ×2, `_model_key`, `_render`) ; `doc_facts --check` : un bloc périmé,
+celui du monde Data, d'une autre session ; `manifest_export --check` : 78 manifestes périmés (modèles des
+fournisseurs distants, et les manifestes d'app de TOUTES les apps) — aucun ne vient d'une déclaration
+touchée ici, rien n'a été régénéré.
+
+**Relances — état réel, rien n'est fini.**
+- Cards pistes du Composer : #1633 lancée (étape des partitions de pistes), en file GPU derrière une tâche
+  système du Cam Analyzer en cours depuis 19 h 53 et une quinzaine d'autres ; #1634, #1636, #1637 (sous
+  #1632) et #1626 (sous #1625) NON lancées — le script les lance une à une et vit avec la session.
+  Copies d'avant relance des cinq partitions et photo « avant » : dossier des journaux, sous-dossier des
+  sauvegardes de relance daté du 2026-12-24 (hors dépôt). La photo « après » de #1633 reste à prendre.
+- Anonymizer #6857 et #6858 : NON relancées. Le plan d'une demande s'écrit à la DÉTECTION, et le worker
+  `gpu` sert le code d'avant `fb944d790` : les relancer aurait rejoué l'ancienne règle.
+
+**Restes, à moi (limites de ce qui est livré), chacun à son domicile.**
+- ⏳ À TRANCHER par Fabien : sur un lot, « ne pas rejouer » vaut-il pour les seules filles où la question se
+  pose (retenu : aucun résultat périmé), ou pour toutes ? Deux relecteurs l'ont lu en sens inverse
+  (`ROUTE §10.6`, paragraphe de la question d'amont). Et le périmètre de la marque `described`
+  (`ROADMAP §17quater`, limite 3), déjà ouvert.
+- La page du calendrier et l'export iCalendar gardent leurs heures (la marque est dans l'événement, non
+  montrée) ; « quelles heures retirer » est écrit deux fois (ligne de file, événement) ; une tâche différée à
+  une échéance connue est dite « début imprévisible » dès qu'une tâche dépasse (`WAMA_LLM`, fil n° 43).
+- La garde AST des nettoyages de scénario ne reconnaît que les formes écrites ce jour ; deux sites hors
+  borne restent (traces de provenance d'une card disparue ; deux règles de limite de TOUS les comptes
+  écrites puis rétablies pendant un scénario) — `WAMA_VERIFICATION §3quater`.
+- `time_origin` (l'écoute) et `part_source` (l'écriture) sont deux remontées de même nature, et elles ne
+  disent pas la même chose de la variation d'une piste ; `part_source`, brique commune, n'est gardée que par
+  un test du Composer ; la piste tirée d'une variation non coupée d'une piste lit sa pulsation sur une piste
+  seule ; ⚠ non vérifié : un morceau coupé APRÈS sa séparation ; la page ne lit ni `upstreams` ni `kept`
+  rendus par le ▶ de lot (`ROUTE`).
+- Calendrier lu par l'assistant : une tâche en attente sans rien d'en cours devant elle reçoit un début à
+  « maintenant », relu à chaque question ; deux outils ne disent pas la même chose de la fin d'une tâche en
+  cours illisible (`WAMA_LLM`).
+- La réponse (a) de Fabien — « tenir à jour en js local, pas la page » — n'est tenue qu'à moitié : la page se
+  recharge encore en entier quand une étape fait naître des cards dérivées (`ROUTE`, déjà écrit).
+
+**Pendings hérités.** Relance de tous les services (aucun ne sert `7afb1da65` et la suite ; les quatre
+commits ne changent aucun modèle de base) ; onglet « séparation des pistes » sans formes d'onde ni mixeur ;
+(d) SAM en complément de Demucs après les installations en cours ; page de partition lente ; écoute de
+#1859 par Fabien ; poussée.
