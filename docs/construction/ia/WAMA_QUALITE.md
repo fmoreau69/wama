@@ -3442,7 +3442,13 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       avec des modèles cochés, c'est une variation de plus, qui combine. La note sous le menu le
 >       dit. Ce que la card combinera est prévu sous le menu dans les deux cas
 >       (`tasks.classes_forecast`). Un modèle DÉSIGNÉ que la couverture complète prend un modèle
->       par classe manquante (aucun réglage n'y rend l'avant : écart dit à Fabien).
+>       par classe manquante.
+>       *Corrigé le 2026-12-24 (relu au code, `tasks._detection_kwargs`, « should_check_parallel ») :
+>       les deux phrases ci-dessus étaient inexactes. Un modèle désigné qui ne voit pas TOUS les
+>       objets spéciaux cochés (visage, plaque) n'est pas « complété » : la couverture le REMPLACE
+>       pour tous les objets (existant, dit à la console). Cette couverture suit maintenant le défaut
+>       (un détecteur par objet) au lieu du curseur ; « Auto (plusieurs modèles) » rend exactement
+>       l'avant de ce cas, puisque le modèle désigné n'y tournait pas. Rien à corriger.*
 >       Hors de la card, la couverture garde la combinaison : le floutage d'AFFICHAGE du
 >       cam_analyzer (`display_anonymization.detectors_for`, son profil n'a pas le réglage) et le
 >       tableau des crans du rapport (`build_anonymizer_report.selection_rows`) passent `several=True`
@@ -3455,6 +3461,14 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       cascade s'abstient (« UNE échelle ou aucune ») là où l'ancienne lecture prenait le groupe le
 >       plus peuplé. Aucune classe n'est dans ce cas aujourd'hui (visages en boîtes, plaques en
 >       contenant) ; le jour où une plaque passe au banc des boîtes, la classe perd son classement.
+>       *Précisé le 2026-12-24 (`internal_quality.internal_scores`, l. 183-223) : c'est la règle « une
+>       POPULATION » de la cascade, commune à toute app, et elle vaut aussi pour un second JEU de
+>       références du même banc — les lignes d'un modèle s'additionnent, et deux modèles ne se
+>       comparent que mesurés sur exactement les mêmes références. Un jeu ajouté pour une classe et
+>       passé sur une PARTIE des détecteurs fait deux populations, et la classe n'est plus classée
+>       par la mesure. Conséquence pour les lots d'évaluation : un jeu neuf se passe sur TOUS les
+>       modèles de la tâche (le lot de nuit), ou la cascade doit dire laquelle des populations
+>       compte — décision commune, pas une règle de l'Anonymizer.*
 >       ⚠ Le manifeste de l'app et la jumelle `anonymizer_01` ne portent ni `several` ni
 >       `auto_combines` : la projection manifeste → générateur → jumelle reste au livrable 6.
 >       **Photo avant/après** (transaction annulée, base inchangée à l'empreinte près) : sur 45
