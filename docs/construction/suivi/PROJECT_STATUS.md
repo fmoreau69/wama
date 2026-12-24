@@ -32303,7 +32303,8 @@ la plage nocturne) ; `check_docs` : 0 cassée, 1 périmée qui n'est pas de ce p
   changer aucun stockage ;
 - toujours ouverts du 23/11 : `manifests/apps/composer.json` non réexporté (travail en cours d'une
   autre session sur les surfaces de partition) ; décisions du 19/11 approuvées et pas encore
-  écrites — (3) un « auto » qui tire le même modèle ne périme pas, un amont coûteux se demande ;
+  écrites — (3) un « auto » qui tire le même modèle ne périme pas, un amont coûteux se demande
+  (→ ✅ (3) livré le 2026-12-24, `WAMA_APP_GENERATION_ROUTE §10.6`, avec ce qui reste à trancher) ;
   (4) pistes disparues marquées orphelines ; (5) partitions applicables par instrument, onglets de
   partition regroupés par nature ; durées des textes de console encore en secondes brutes ;
 - `wama-inspector.js` porte des lignes non commitées d'une autre session (« bug #1532 », avec
