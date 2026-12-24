@@ -34692,3 +34692,77 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
   depuis HEAD ; les deux domaines de `translator_01` ont les mêmes ports et leurs éléments ne se distinguent pas
   (`app_modes.domain_filters`).
 - ⏳ **Suite, dans l'ordre de D6** : marche 6, puis le reste de 7, 8, 9 (table de `ROUTE §10.6 4.5`).
+
+## §CLÔTURE — 2026-12-24, « COMPOSER : SYNCHRO DE LA PARTITION, LANGUE DES PAROLES, QUESTION D'AMONT » — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers), puis écouter #1859 (partition complète, paroles sous les notes, métronome) et trancher les quatre décisions ci-dessous
+
+**Périmètre** : `wama/composer` (partition complète, paroles de l'entrée) et le lanceur d'étape commun
+(`process_control`, `process_views`, `process_pipeline`, `queue-actions.js`, la surface). D'autres
+sessions travaillaient en même temps sur les lots, les cards, l'agencement et le tirage : aucun de
+leurs fichiers n'a été commité ici (index construit hunk par hunk sur les fichiers co-édités).
+
+**Livré (sept commits, plus celui de cette clôture)** :
+- `8b50914cf` — une étape lancée depuis une SÉLECTION de cards les reprend telles quelles (le
+  lot #904 relançait la séparation) ;
+- `ad9d771ae` — la grille de temps de la partition complète tient sur TOUS ses temps (elle
+  s'ancrait sur le premier temps fort de la librairie, à un temps de la mesure sur #1859) ;
+- `e6e8aa2ac` — l'écoute des paroles prend la langue que la sonde du transcriber entend (la
+  première ligne de #1859 sortait en anglais, sans aligneur) ;
+- `0d2faf698` — décisions du 2026-11-19 : (a) un select de modèle remis sur « auto » qui tire le
+  MÊME modèle ne périme pas l'étape ; (b) le ▶ d'une étape DEMANDE avant de rejouer un amont
+  périmé coûteux ;
+- `5dec79823` puis `c9794685b` — deux relectures à contexte neuf, la seconde sur la correction de
+  la première : treize écarts ramenés en tout (la question tenue à toutes ses portes, l'accord à
+  usage unique posé au DERNIER moment et retiré par tout lancement de la card, la question aussi
+  sur une card en cours, le tirage d'une LECTURE sans le relais « cloud si saturé », modèles de
+  langage compris) ; `a3f76b5f4` marque la décision (3) du 19/11 livrée.
+
+**Relance sur les cards réelles (accord de Fabien, copie et photo avant)** — des 12 cards du compte
+qui portent une partition complète écrite, l'ancienne et la nouvelle règle, rejouées en lecture
+seule sur les temps suivis de chacune, ne diffèrent que pour #1632 et #1859. Relancées par le ▶
+d'étape (l'outil de l'assistant, le même lanceur que le bouton), cinq étapes sur cinq réussies :
+- #1859 et #1632, « Partition complète » : 84 barres à 0 ms de la grille (100 % à moins de 40 ms),
+  premières barres 0,31 / 2,97 / 5,64 s (elles étaient à 1,08 / 3,74 / 6,41) ; les quatre pistes
+  séparées de #1632 s'y retrouvent à 29 ms (elles en étaient à 742 ms) ;
+- #1859 et #1632, « Paroles de l'entrée » : français au lieu d'anglais, 271 mots (250 avant),
+  tous recalés par l'aligneur acoustique, premier mot à 24,6 s (il était posé à 0 s) ; le champ
+  « Paroles », déjà rempli, n'est pas réécrit ;
+- #880, « Partition complète » : écrite avant les repères de synchro, elle en a 79, à 0 ms.
+Aucune autre étape n'a changé d'état sur ces trois cards.
+
+**Contrôles mesurés** : 289 tests verts sur onze modules après la dernière écriture ; vingt
+contre-épreuves en mémoire, toutes rouges (onze le matin, neuf sur la seconde correction) ; gestes
+navigateur `transcriber.step_upstream_question` et `transcriber.process_check_relaunch` verts sur
+un serveur jetable (le premier passage à froid dépasse le délai de chargement, vert rejoué) ;
+`check_docs` 0 cassée sur 5331 ; `check_skills` 0 défaut franc ; `check_redundancy` 184 trouvailles
+au total, aucune dans les fichiers de la session.
+Rouges vus dans un passage plus large (570 tests), aucun de cette session :
+`tests_process_pipeline.SkeletonRunsThePipelineTest.test_the_fusion_is_one_common_step_that_draws_the_function_of_the_data_type`
+(jumelle `transcriber_01`) ; `tests_auto_model.PreviewSaysWhatItCouldNotCompareTest`, deux tests
+rouges en suite large et verts dans leur module (dépendance d'ordre, chantier du tirage).
+`doc_facts --check` : trois blocs périmés par d'autres chantiers ; de cette session, deux
+signatures de la doc dérivée des briques (`card_llm_key`, `drawn_llm`) suivront à sa prochaine
+régénération.
+
+**À trancher par Fabien** (détail : `ROUTE §10.6`, blocs du 2026-12-24) :
+1. une étape rendue sur un amont GARDÉ se montre périmée au rafraîchissement suivant (un amont
+   périmé périme son aval) — la laisser ainsi, ou la tenir pour à jour tant que l'amont n'est pas
+   rejoué ;
+2. une card PISTE prend-elle sa mesure 1 de son ORIGINE ? La piste de voix seule #1636 n'a que 28
+   temps suivis ; la règle neuve y placerait la mesure 1 sur un autre temps que #1632 — non
+   relancée ;
+3. le ▶ d'étape d'un LOT rejoue ses amonts sans demander ; la porte de l'assistant rend la
+   question sans la tenir ;
+4. Demucs par défaut et SAM Audio en complément au-delà de six pistes : reporté à la demande de
+   Fabien (modèles en cours d'évaluation).
+
+**Limites de ce que la session a construit** : un accord posé dont le lancement n'arrive pas vit
+120 s pour la même étape ; la porte de la barre de la page est tenue par l'écriture, pas par un
+geste joué ; la latence de sortie du métronome n'est pas retranchée (à écouter après la relance) ;
+la piste de batterie #1626 a ses barres à une demi-mesure de son origine #1625 (antérieur) ; les
+partitions « du rendu » de #880 et #3199 n'ont pas été relancées (leur ▶ rejouerait un rendu).
+
+**Pendings système** : relancer gunicorn et les workers (le code Python de `c9794685b` n'est pas
+servi ; la brique JS l'est dès que les statiques sont relus) ; régénérer la jumelle `composer_01`.
+**Artefacts** : dans le scratchpad de la session, jetables — les copies des partitions et des
+paroles d'avant relance des trois cards, les suivis de temps mis en cache pour la mesure, les
+scripts de mesure et de relance ; le serveur jetable est arrêté ; aucun compte ni élément semé.

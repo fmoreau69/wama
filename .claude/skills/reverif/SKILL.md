@@ -56,6 +56,13 @@ les étapes suivantes. Un fichier de l'arbre qui n'est pas à moi se laisse, se 
   confirmées, deux consignées, trois dites dans le message seul ; retrouvées à la clôture
   suivante parce que le balayage les cherchait dans les docs et ne les y trouvait pas). Un
   message se lit une fois ; ce qui n'est écrit qu'en lui est perdu à la session suivante.
+- 🔴 **La CORRECTION des écarts d'un relecteur se relit elle aussi à neuf** (vécu le 2026-12-24,
+  question posée avant le ▶ d'une étape) : sept écarts ramenés et commités après la première
+  relecture ; un SECOND relecteur neuf, sur ce seul commit, en a trouvé six de plus — dont un
+  introduit par la correction elle-même (l'accord posé avant la question suivante, donc laissé
+  derrière un geste abandonné). Une correction est un livrable comme un autre : quand elle touche
+  une décision qui ne se voit pas à l'usage (accord, verrou, tirage), relancer le relecteur sur
+  SON sha, avec la même consigne, avant de la dire close.
 - **Depuis l'assistant de WAMA** (Fabien, 2026-12-01 : « une belle amélioration y compris ici
   pour le développement de WAMA ») : le relecteur neuf est un SOUS-AGENT (`delegate`), qui reçoit
   la demande, les règles par domicile, les commits (shas) et la liste des fichiers ET DES

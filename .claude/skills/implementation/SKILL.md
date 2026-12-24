@@ -83,6 +83,13 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   script, dont l'annulation avait tenu. Avant de conclure « mon script a écrit », lire `logs/celery-*.log`
   à l'heure des lignes (`synced_at`, `updated_at`) ; et avant de modifier un module qu'une tâche planifiée
   importe, savoir qu'il servira dès son prochain passage.
+- **Avant de relancer « ce qu'un correctif rend juste », rejouer l'ancienne et la nouvelle règle sur
+  CHAQUE entrée réelle, en lecture seule — et confronter chaque card à ses cards LIÉES** (vécu le
+  2026-12-24, grille des temps d'une partition) : des douze partitions écrites, deux seulement
+  changeaient ; et la règle neuve, juste pour le morceau, aurait placé la mesure 1 d'une de ses
+  pistes séparées (la voix seule) sur un autre temps que son origine. La comparaison card par card
+  ne le montrait pas ; celle de la piste à son origine, si. Ce qui s'écarte de sa card liée ne se
+  relance pas : il se consigne, avec la mesure.
 - **Un calcul qui relit sa propre sortie ne se compare JAMAIS à son passage précédent** (même jour :
   le tracking applique l'inclinaison mesurée au calcul d'avant, deux calculs de suite différaient
   plus que la bascule étudiée). L'A/B se fait à entrées FIGÉES — deux rejeux annulés, seul le levier
