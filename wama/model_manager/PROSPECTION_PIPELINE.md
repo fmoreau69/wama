@@ -8156,7 +8156,14 @@ annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.
    2026-11-12), ou (b) la route comblée : proposer au catalogue les modèles qu'une LIBRAIRIE de
    moteur publie avec leurs empreintes (`models.json` + `model-checksums.json` d'audio-separator),
    ce qui ferait entrer d'un geste les RoFormer de voix, de dé-réverbération, de débruitage… ;
-2. la librairie `audio-separator` : rôle `librarian`, puis `install_library` SIMULÉ d'abord ;
+   → *Corrigé le 2026-12-24 (Fabien : « on a fait 1 seule route d'installation des modèles ») : il
+   n'y a pas deux portes. Une ligne entre au catalogue par la proposition d'un manifeste `model`
+   (fichiers déclarés à origine figée, ici la version GitHub d'audio-separator), qu'un
+   administrateur valide, puis le pilote `files` l'installe — (a) et (b) ne sont pas un choix.
+   Reste à MESURER si la prospection sait proposer un modèle publié sur une version GitHub (⏳).*
+2. ✅ la librairie `audio-separator` (2026-12-24) : 0.49.2 installée par la route avec ses quatre
+   requises, correctif n°11 rejoué, moteur essayé sur poids figés (`WAMA_MANIFEST_SPEC §7.4`,
+   « Une demande d'installation autorise ses librairies requises ») — ⏳ relancer les workers ;
 3. le backend (contrat `SourceSeparationBackend`, pistes dans `capabilities.stems`) : rôle `backend`,
    un administrateur valide ;
 4. la recette à deux étages du Composer (mélange → batterie Demucs → DrumSep), une DrumSep attendant

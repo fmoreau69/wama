@@ -248,14 +248,24 @@ class VendorRequiresTest(TestCase):
         self.assertFalse(self.vendor_root.exists())
 
     def test_the_required_library_is_installed_first_and_its_refusal_stops_everything(self):
+        """2026-12-24 (Fabien : « une demande d'installation autorise ses librairies requises ») :
+        installing an allowed library allows and installs what it requires ; a library not allowed
+        installs nothing, its requirements included ; a requirement its own route refuses stops
+        everything."""
+        refused = install_library('fake_engine', apply=True)
+        self.assertFalse(refused['ok'])
+        self.assertFalse(self.vendor_root.exists(), 'nothing without the decision')
+        self.assertFalse(Library.objects.get(key='fake_dep').is_allowed)
         Library.objects.filter(key='fake_engine').update(is_allowed=True)
+        Library.objects.filter(key='fake_dep').update(vendor={**self.vendors['fake_dep'], 'commit': 'main'})
         refused = install_library('fake_engine', apply=True)
         self.assertFalse(refused['ok'])
         self.assertIn('fake_dep', refused['error'])
         self.assertFalse((self.vendor_root / 'fake_engine').exists(), "rien sans sa requise")
-        Library.objects.filter(key='fake_dep').update(is_allowed=True)
+        Library.objects.filter(key='fake_dep').update(vendor=self.vendors['fake_dep'])
         res = install_library('fake_engine', apply=True)
         self.assertTrue(res['ok'], res.get('error'))
+        self.assertTrue(Library.objects.get(key='fake_dep').is_allowed, 'allowed by the request')
         for key, vendor in self.vendors.items():
             self.assertEqual(vendor['commit'], _git(self.vendor_root / key, 'rev-parse', 'HEAD'))
 

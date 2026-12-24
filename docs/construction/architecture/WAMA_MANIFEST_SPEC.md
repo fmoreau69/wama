@@ -1136,6 +1136,30 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    aussi la lecture de `follow_authored` et de `follow_measured_library`, qui la refaisaient
    chacun. Mesuré : seules les trois librairies validées le 24/12 (beartype, diffq, samplerate)
    n'ont aucune extraction parmi les manifestes système du magasin.
+   ✅ **Une demande d'installation autorise ses librairies requises — quand elles s'installent
+   PROPREMENT (2026-12-24, décisions de Fabien : « une demande d'installation autorise ses
+   librairies requises, comble la route », puis « pas si ça casse quelque chose ou change la
+   version d'une librairie. Dans ce cas, on doit investiguer, tester en bac à sable, s'assurer que
+   ça passe avec ou sans patch avant d'installer »)**. Vécu : audio-separator validé, ses quatre
+   requises validées aussi, l'installation depuis l'interface s'arrêtait sur la première
+   (`is_allowed=False`, `model_installer.install_library`) — `request_library_action` n'autorise
+   que la librairie demandée. Désormais `vendor_installer.install_required_libraries`, pour une
+   librairie AUTORISÉE (les voies pip et vendor lui passent `apply and lib.is_allowed`), SIMULE
+   d'abord chaque requise non autorisée et ne l'autorise que si son plan est propre
+   (`_unclean_plan` : ni refus de la route, ni paquet installé déplacé — `moved_refusal` —, ni
+   exigence rompue — `rupture_refusal` —, ses propres requises encore absentes exceptées) ; sinon
+   rien n'est autorisé ni installé, et la raison dit « à investiguer (bac à sable, avec et sans
+   correctif) ». La validation les a déjà montrées (« installe d'abord… », `library_acceptances`).
+   Gardes : `tests_library_install` (`…_requires_is_installed_before_it`, cas « requise pas encore
+   autorisée » et « déplacerait une version ») et `tests_vendor_install`
+   (`test_the_required_library_is_installed_first_and_its_refusal_stops_everything`) ;
+   contre-épreuves rouges (simulation neutralisée ; autorisation retirée).
+   Première installation qui l'a demandé : audio-separator 0.49.2 et ses quatre requises
+   (`install_library … --allow` sur chacune, avant le correctif), cinq paquets ajoutés au venv,
+   aucune version déplacée, correctif n°11 rejoué. Essai du moteur installé (poids RoFormer
+   aléatoires figés, entrée figée, contre rotary-embedding-torch 0.6.5) : écart 0,0 au processeur,
+   ~3·10⁻⁷ sur la carte en fp32, ~5·10⁻⁴ en fp16 (amplitude 0,5), pour BS- et Mel-RoFormer, sur les
+   trois passages (premier, cache remis à zéro, en cache).
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est

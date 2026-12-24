@@ -227,19 +227,78 @@ def _apply_patch(vendor: dict, target: Path) -> None:
 _INSTALLING = contextvars.ContextVar('wama_vendor_installing', default=())
 
 
+def _unclean_plan(res: dict) -> str:
+    """Ce qui empêche le PLAN `res` d'`install_library` d'être une installation propre — '' sinon :
+    un refus de la route, un paquet déjà installé que la simulation déplacerait, une librairie
+    présente qu'elle romprait (les deux lectures de l'exécuteur, `pip_install_packages`)."""
+    from packaging.utils import canonicalize_name
+
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.models import Library
+
+    from .model_installer import moved_refusal, rupture_refusal
+    if not res.get('ok'):
+        return res.get('error') or 'refusée par la route'
+    plan = res.get('plan') or {}
+    simulation = plan.get('simulation')
+    moved = moved_refusal(simulation, plan.get('spec', '')) if simulation is not None else ''
+    if moved:
+        return moved
+    # Une exigence de la librairie ELLE-MÊME que ses propres requises poseront d'abord n'est pas une
+    # rupture : au plan, elles ne sont pas encore là (vécu : audio-separator « rompait » beartype,
+    # diffq…, qu'il requiert).
+    supplied = set()
+    for row in Library.objects.filter(key__in=[r['key'] for r in plan.get('requires') or []]):
+        supplied.add(canonicalize_name(row.key))
+        if row.pip_spec:
+            supplied.add(canonicalize_name(spec_distribution(row.pip_spec)))
+    own = canonicalize_name(spec_distribution(plan.get('spec') or '')) if plan.get('spec') else ''
+    ruptures = [r for r in plan.get('ruptures') or []
+                if not (canonicalize_name(str(r.get('distribution') or '')) == own
+                        and r.get('found') is None
+                        and canonicalize_name(str(r.get('requires') or '')) in supplied)]
+    return rupture_refusal(ruptures)
+
+
 def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
     """Les librairies que `key` REQUIERT (`requires` de son manifeste, 2026-11-13), installées —
     ou planifiées — AVANT elle, par la même route (`install_library`, pip ou vendor). Rend
     `(résumés, erreur)` ; la première requise qui échoue à l'exécution arrête tout. Appelée par les
     DEUX voies depuis le 2026-12-24 : une librairie pip déclare aussi ce qu'elle apporte de neuf,
-    posé avant elle (`model_installer.settle_brought_first`)."""
+    posé avant elle (`model_installer.settle_brought_first`).
+
+    `apply` n'est vrai que pour une librairie AUTORISÉE (`is_allowed`, les deux voies le passent
+    ainsi) : la demande d'installer `key` autorise alors ce qu'elle requiert — décision de Fabien,
+    2026-12-24 : « une demande d'installation autorise ses librairies requises » (vécu : audio-separator,
+    ses quatre requises validées, l'installation s'arrêtait sur la première, `is_allowed=False`). La
+    validation les a déjà dites à l'administrateur (« En validant, vous acceptez : installe d'abord… »,
+    `library_acceptances`). Une requise que sa propre route refuse (spécification, origine…) arrête
+    toujours tout.
+    ⚠ Et seulement quand elle s'installe PROPREMENT (Fabien, le même jour : « pas si ça casse
+    quelque chose ou change la version d'une librairie. Dans ce cas, on doit investiguer, tester en
+    bac à sable, s'assurer que ça passe avec ou sans patch avant d'installer ») : son plan est
+    SIMULÉ d'abord, et une requise qui déplacerait une version ou romprait une librairie présente
+    n'est pas autorisée — tout s'arrête, et la raison le dit (`_unclean_plan`)."""
     from wama.common.manifests.builtin.library import required_library_keys
+    from wama.common.models import Library
 
     from .model_installer import install_library
     done, stack = [], _INSTALLING.get()
     for required in required_library_keys(key):
         if required in stack:
             return done, f"requires circulaire : {' → '.join((*stack, key, required))}"
+        token = _INSTALLING.set((*stack, key))
+        try:
+            if apply and Library.objects.filter(key=required, is_allowed=False).exists():
+                unclean = _unclean_plan(install_library(required, apply=False,
+                                                        via=via or f'requires:{key}'))
+                if unclean:
+                    return done, (f"librairie requise « {required} » non autorisée par la demande : "
+                                  f"{unclean} — à investiguer (bac à sable, avec et sans correctif) "
+                                  "avant toute installation")
+                Library.objects.filter(key=required).update(is_allowed=True)
+        finally:
+            _INSTALLING.reset(token)
         token = _INSTALLING.set((*stack, key))
         try:
             res = install_library(required, apply=apply, via=via or f'requires:{key}')
@@ -262,7 +321,9 @@ def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
     err = vendor_spec_error(vendor)
     if err:
         return {'ok': False, 'library': key, 'error': f"install.vendor : {err}"}
-    required, required_error = install_required_libraries(key, apply, via)
+    # Une librairie que l'administrateur n'a pas autorisée n'installe pas ses requises (la voie pip
+    # passe la même condition) : c'est sa demande qui les autorise.
+    required, required_error = install_required_libraries(key, apply and lib.is_allowed, via)
     if required_error:
         return {'ok': False, 'library': key, 'requires': required, 'error': required_error}
     if vendor.get('patch') and not (repo_root() / vendor['patch']).is_file():
