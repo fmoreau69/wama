@@ -35159,3 +35159,25 @@ touchée ici, rien n'a été régénéré.
 commits ne changent aucun modèle de base) ; onglet « séparation des pistes » sans formes d'onde ni mixeur ;
 (d) SAM en complément de Demucs après les installations en cours ; page de partition lente ; écoute de
 #1859 par Fabien ; poussée.
+
+## §SUITE — 2026-12-25, 0 h 25, « PISTES DU COMPOSER RELANCÉES : LES CINQ PARTITIONS SUR LA GRILLE DE LEUR ORIGINE » — corrige la §CLÔTURE du 24/12 au soir, qui les disait non lancées — 🔚 rejouer la DÉTECTION de #6857 et #6858 après relance du worker `gpu`
+
+> Le script de relance a fini après l'écriture de la clôture. Les cinq cards pistes ont leur étape des
+> partitions de pistes rejouée, une à la fois, par la file (aucune erreur) : #1633 (attente comprise,
+> trois heures derrière le Cam Analyzer), #1634, #1636, #1637 sous #1632 ; #1626 sous #1625.
+
+**Photo avant / après (lecture seule), chaque piste contre sa card d'origine.**
+- #1633, #1634, #1636, #1637 : premières mesures à 0,424 s / 3,088 s / 5,735 s avant ; à −2,354 s / 0,310 s /
+  2,974 s après — celles de #1632, à l'identique sur les six premières. #1633 et #1634 : 84 repères et
+  dernière mesure à 218,761 s, comme #1632.
+- #1626 : premières mesures à 1,493 s avant, à 0,200 s après — celles de #1625 ; 136 repères et dernière
+  mesure à 349,174 s, comme #1625. La demi-mesure d'écart relevée le 24/12 n'y est plus.
+- ⚠ Observé, non expliqué : #1636 finit à 208,105 s avec 80 repères et #1637 à 221,425 s avec 85, quand
+  #1632 finit à 218,761 s avec 84. L'écart de fin existait avant la relance (79 et 84 repères) ; le début
+  de la grille, lui, est celui de l'origine.
+- #1632 et #1625 : partitions inchangées (mêmes empreintes).
+- Les copies d'avant relance restent dans le dossier des journaux, sous-dossier des sauvegardes de relance
+  du 2026-12-24 ; elles peuvent être retirées une fois #1859 et ces pistes écoutées.
+
+**Reste.** Les paroles de ces quatre pistes sont marquées périmées (elles l'étaient avant la relance) :
+non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, worker `gpu` de 17 h 36.
