@@ -5176,7 +5176,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let intersections = [];  // [{name, lat, lon, radius_m}, ...]
     let editingIntersectionIdx = null;
-    let sam3Prompts = [];  // [{label, prompt}, ...]
+    let sam3Prompts = [];  // [{label, prompt, resample_step?, resample_zones?}, ...]
 
     // ── Mini-map state ────────────────────────────────────────────────────────
     let intersectionMap = null;
@@ -5380,6 +5380,19 @@ document.addEventListener('DOMContentLoaded', function () {
                            const idx = ${i};
                            window._sam3PromptChange && window._sam3PromptChange(idx, el.value);
                        })(this)">
+                <input type="number" min="1" step="1" class="form-control form-control-sm bg-body text-body-emphasis border-secondary flex-shrink-0"
+                       style="width:62px;" value="${p.resample_step || ''}" placeholder="1/N"
+                       title="Reprise dans ses zones : une image sur N de la vidéo source (1 = toutes). Vide = pas de reprise — la ligne n'est segmentée qu'à la cadence SAM3. Une image reprise interroge toutes les lignes."
+                       onchange="window._sam3FieldChange && window._sam3FieldChange(${i}, 'resample_step', parseInt(this.value, 10) || null)">
+                ${['detected', 'map'].map(z => `
+                <div class="form-check form-check-inline mb-0 me-0 small" title="${z === 'detected'
+                        ? 'Zones de reprise : là où la segmentation de base a trouvé cette ligne'
+                        : 'Zones de reprise : là où un passage piéton de la carte (orthophoto) est dans le champ de la caméra'}">
+                    <input class="form-check-input" type="checkbox" id="sam3Zone-${i}-${z}"
+                           ${(p.resample_zones || ['detected']).includes(z) ? 'checked' : ''}
+                           onchange="window._sam3ZoneToggle && window._sam3ZoneToggle(${i}, '${z}', this.checked)">
+                    <label class="form-check-label" for="sam3Zone-${i}-${z}">${z === 'detected' ? 'détectée' : 'carte'}</label>
+                </div>`).join('')}
                 <button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window._sam3Remove && window._sam3Remove(${i})">
                     <i class="fas fa-times"></i>
                 </button>
@@ -5390,6 +5403,18 @@ document.addEventListener('DOMContentLoaded', function () {
     window._sam3LabelChange = (idx, val) => { if (sam3Prompts[idx]) sam3Prompts[idx].label = val; };
     window._sam3PromptChange = (idx, val) => { if (sam3Prompts[idx]) sam3Prompts[idx].prompt = val; };
     window._sam3Remove = (idx) => { sam3Prompts.splice(idx, 1); renderSam3PromptsList(); };
+    // Reprise par ligne (2026-12-24) : une image sur N de la source dans les zones de la ligne.
+    window._sam3FieldChange = (idx, key, val) => {
+        if (!sam3Prompts[idx]) return;
+        if (val === null || val === '') delete sam3Prompts[idx][key]; else sam3Prompts[idx][key] = val;
+    };
+    window._sam3ZoneToggle = (idx, zone, on) => {
+        const row = sam3Prompts[idx];
+        if (!row) return;
+        const zones = new Set(row.resample_zones || ['detected']);
+        if (on) zones.add(zone); else zones.delete(zone);
+        row.resample_zones = ['detected', 'map'].filter(z => zones.has(z));
+    };
 
     function toggleSam3Config() {
         const enabled = document.getElementById('sam3MarkingsEnabled').checked;
@@ -5680,7 +5705,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     sam3_markings_prompts: sam3Prompts,
                     sam3_as_road_fallback: document.getElementById('sam3AsRoadFallback').checked,
                     sam3_fps: parseFloat((document.getElementById('sam3FpsInput') || {}).value) || 2.0,
-                    sam3_crossing_fps: parseFloat((document.getElementById('sam3CrossingFpsInput') || {}).value) || 0,
                     // Caméras SAM3 (2026-12-19) : envoyées seulement quand les cases existent
                     ...(document.querySelector('.sam3-position')
                         ? { sam3_positions: [...document.querySelectorAll('.sam3-position')]
@@ -5865,8 +5889,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     document.getElementById('sam3AsRoadFallback').checked = !!profile.sam3_as_road_fallback;
                     const _sfi = document.getElementById('sam3FpsInput');
                     if (_sfi) _sfi.value = profile.sam3_fps || 2.0;
-                    const _scfi = document.getElementById('sam3CrossingFpsInput');
-                    if (_scfi) _scfi.value = profile.sam3_crossing_fps || 0;
                     const _sam3Pos = Array.isArray(profile.sam3_positions) && profile.sam3_positions.length
                         ? profile.sam3_positions : ['front'];
                     document.querySelectorAll('.sam3-position').forEach(c => {

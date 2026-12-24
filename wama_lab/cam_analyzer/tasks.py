@@ -2653,6 +2653,8 @@ CROSSING_DEFAULT_LENGTH_M = 2.5   # profondeur le long de la route (axe Y)
 # d'analyser à 12 fps : ~2 fps suffit largement pour détecter/calibrer, et divise
 # la charge GPU (durée + risque de crash système) d'un ordre de grandeur.
 SAM3_TARGET_FPS = 2.0
+#: ⚑ sam3_shared_encoding : images de chaque caméra calculées aussi à l'ancienne (A/B, 2026-12-24).
+SHARED_ENCODING_CHECK_FRAMES = 20
 
 
 def _polygon_area(poly) -> float:
@@ -3744,21 +3746,21 @@ def analyze_sam3_only_task(self, session_id: str):
         for cam in targets:
             if not (cam.video_file and os.path.exists(cam.video_file.path)):
                 raise FileNotFoundError(f"Vidéo introuvable pour la caméra {cam.position}")
-        # Cadence sur les passages piétons EN VUE (profil `sam3_crossing_fps`, 2026-12-24 — proposition de
-        # Fabien : « laisser 2 i/s au profil, mais ajouter une option 12 i/s pour les passages d'intérêt ») :
-        # en plus des fenêtres à la cadence générale, les images où un passage piéton de l'orthophoto est dans
-        # le champ de la caméra (`ortho_markings.crossing_view_spans`), à leur cadence. Calculée AVANT de
-        # charger SAM3 ; sans passage sur la carte, la passe le dit et garde la cadence générale.
+        # REPRISE par ligne SAM3 (2026-12-24, Fabien : « en une seule passe, par détection automatique des zones
+        # d'intérêt et repassage image par image […] la fréquence de la source ou une décimation à régler […] et
+        # pas forcément que les passages piétons ») : une ligne de prompts peut demander que ses ZONES soient
+        # reprises à une image sur N de la source (`resample_lines`). Les zones « carte » se calculent AVANT de
+        # charger SAM3 ; sans repère sur la carte, la passe le dit et reprend les seules zones détectées.
         from .utils.features import enabled as _feat_on
-        _crossing_fps = float(getattr(profile, 'sam3_crossing_fps', 0) or 0)
-        crossing_scope = None
-        if _crossing_fps > 0:
+        from .utils.sam3_road_analyzer import resample_lines, resample_zones
+        lines = resample_lines(raw_prompts)
+        map_scope = {}
+        if any('map' in ln['zones'] for ln in lines):
             from .utils.ortho_markings import crossing_view_spans
-            crossing_scope = crossing_view_spans(session, [c.position for c in targets])
-            if crossing_scope.get('reason'):
-                _console(user_id, f"SAM3 : cadence des passages piétons en vue non appliquée — "
-                                  f"{crossing_scope['reason']}")
-                crossing_scope = None
+            map_scope = crossing_view_spans(session, [c.position for c in targets])
+            if map_scope.get('reason'):
+                _console(user_id, f"SAM3 : zones « carte » non disponibles — {map_scope['reason']}")
+                map_scope = {}
 
         _console(user_id, f"SAM3 seul : {session.name} — caméra(s) "
                           + ", ".join(c.position for c in targets))
@@ -3772,6 +3774,7 @@ def analyze_sam3_only_task(self, session_id: str):
             marking_prompts=raw_prompts or None,
             road_fallback=use_fallback,
             arbitrate=_feat_on(session, 'sam3_label_arbitration'),
+            shared_image=_feat_on(session, 'sam3_shared_encoding'),
         )
         sam3.load()
         # Log des prompts RÉELLEMENT utilisés (vérifier langue/forme : SAM3 attend
@@ -3806,6 +3809,8 @@ def analyze_sam3_only_task(self, session_id: str):
         # profil peut changer ensuite sans que la passe soit refaite (Fabien, 2026-12-24).
         _sam3_fps = float(getattr(profile, 'sam3_fps', 0) or SAM3_TARGET_FPS)
         totals = {'scanned': 0, 'updated': 0, 'created': 0}
+        from wama.common.utils.intervals import total_length
+        from wama.common.utils.media_cut import read_frames
         for cam_i, cam in enumerate(targets):
             video_path = cam.video_file.path
             cap = cv2.VideoCapture(video_path)
@@ -3824,52 +3829,49 @@ def analyze_sam3_only_task(self, session_id: str):
             }
 
             new_frames = []
-            updated = 0
-            created = 0
-            scanned = 0
+            counts = {'scanned': 0, 'updated': 0, 'created': 0, 'last_progress': 0}
             # l'analyseur cumule ses arbitrages sur toutes les caméras : la part de CELLE-CI est la différence
             # (revérification du 2026-12-21 — chaque caméra recopiait le cumul des précédentes)
             arbitrated_before = dict(sam3.arbitrated)
-            last_progress_frame = 0
             started_s = time.time()   # durée RÉELLE de la caméra, rangée au résumé (débit de SAM3)
+            # ⚑ sam3_shared_encoding : l'A/B sur les premières images analysées (les deux encodages,
+            # confrontés et chronométrés), rangé au résumé — pas de lancement à part.
+            encoding_ab = {'frames': 0, 'identical': 0, 'score_diff': 0.0, 'noise_identical': 0,
+                           'noise_score_diff': 0.0, 'separate_s': 0.0, 'shared_s': 0.0, 'kept': True}
             sam3_stride = max(1, int(round(fps / _sam3_fps)))
-            spans = None if crossing_scope is None else (crossing_scope.get(cam.position) or [])
-            span_starts = [a for a, _b in spans] if spans else []
-            crossing_stride = max(1, int(round(fps / _crossing_fps))) if spans is not None else None
+            shared_requested = bool(sam3.shared_image)
+            found = {}   # label → instants où la lecture de BASE l'a trouvé (zones « détectée »)
             _console(user_id, f"SAM3 [{cam.position}] ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) dans les fenêtres"
-                              + ('' if spans is None else
-                                 f" ; ~{_crossing_fps:g} fps (1 frame/{crossing_stride}) là où un passage piéton "
-                                 f"de la carte est en vue : {len(spans)} plage(s), "
-                                 f"{sum(b - a for a, b in spans):.0f} s de vidéo"))
+                              + (f" ; reprise de {', '.join(ln['label'] for ln in lines)} dans leurs zones"
+                                 if lines else ''))
 
-            frame_idx = -1
-            while True:
-                ok = cap.grab()          # avance SANS décoder → skip peu coûteux hors zone
-                if not ok:
-                    break
-                frame_idx += 1
-                timestamp = frame_idx / fps
-
-                if frame_idx % 200 == 0 and _is_cancelled(user_id):
-                    cap.release()
+            def _analyse(frame_idx, frame_bgr, share):
+                """SAM3 sur une image, écrite sur sa DetectionFrame ; `share` = part de la progression."""
+                if counts['scanned'] % 20 == 0 and _is_cancelled(user_id):
                     raise InterruptedError("Annulé par l'utilisateur")
-
-                in_window = use_fallback or any(
-                    w['t_enter'] <= timestamp <= w['t_exit'] for w in windows
-                )
-                take = in_window and (frame_idx % sam3_stride) == 0
-                if not take and spans:
-                    _i = bisect.bisect_right(span_starts, timestamp) - 1
-                    take = _i >= 0 and timestamp <= spans[_i][1] and (frame_idx % crossing_stride) == 0
-                # Hors fenêtre et hors passage en vue, OU entre deux échantillons → ni décodage ni SAM3.
-                if not take:
-                    continue
-
-                ok2, frame_bgr = cap.retrieve()   # décodage UNIQUEMENT ici
-                if not ok2:
-                    continue
-
-                scanned += 1
+                counts['scanned'] += 1
+                if sam3.shared_image and encoding_ab['frames'] < SHARED_ENCODING_CHECK_FRAMES:
+                    try:
+                        _ab = sam3.compare_encoding(frame_bgr)
+                        encoding_ab['frames'] += 1
+                        encoding_ab['identical'] += int(bool(_ab.get('identical')))
+                        encoding_ab['score_diff'] = max(encoding_ab['score_diff'], _ab.get('score_diff', 0.0))
+                        encoding_ab['noise_identical'] += int(bool(_ab.get('noise_identical')))
+                        encoding_ab['noise_score_diff'] = max(encoding_ab['noise_score_diff'],
+                                                              _ab.get('noise_score_diff', 0.0))
+                        encoding_ab['separate_s'] += _ab.get('separate_s', 0.0)
+                        encoding_ab['shared_s'] += _ab.get('shared_s', 0.0)
+                    except Exception as exc:
+                        logger.debug(f"[SAM3-only] A/B encodage {cam.position} frame {frame_idx}: {exc}")
+                    # REPLI : le partage s'écarte plus que le rejeu de l'ancienne forme → la caméra finit à
+                    # l'ancienne (un levier de vitesse n'a pas le droit de changer un résultat).
+                    if encoding_ab['frames'] == SHARED_ENCODING_CHECK_FRAMES and (
+                            encoding_ab['identical'] < encoding_ab['noise_identical']
+                            or encoding_ab['score_diff'] > encoding_ab['noise_score_diff']):
+                        sam3.shared_image = False
+                        encoding_ab['kept'] = False
+                        _console(user_id, f"SAM3 [{cam.position}] ⚑ encodage partagé ÉCARTÉ : il diffère plus "
+                                          f"que le rejeu de l'ancienne forme — suite à l'encodage par ligne")
                 try:
                     markings = sam3.analyze_frame(frame_bgr)
                 except Exception as exc:
@@ -3889,39 +3891,90 @@ def analyze_sam3_only_task(self, session_id: str):
                     ]
                     df.detections = kept + markings
                     df.save(update_fields=['detections'])
-                    updated += 1
+                    counts['updated'] += 1
                 else:
                     new_frames.append(DetectionFrame(
                         camera=cam,
                         frame_number=frame_idx,
-                        timestamp=round(timestamp, 4),
+                        timestamp=round(frame_idx / fps, 4),
                         detections=markings,
                     ))
-                    created += 1
+                    counts['created'] += 1
                     if len(new_frames) >= 500:
                         DetectionFrame.objects.bulk_create(new_frames)
-                        new_frames = []
+                        new_frames.clear()
 
                 # Libère périodiquement la VRAM (évite l'accumulation → crash) +
                 # log de progression dans celery-gpu.log (aucun log intermédiaire avant).
-                if scanned % 50 == 0:
+                if counts['scanned'] % 50 == 0:
                     try:
                         import torch
                         torch.cuda.empty_cache()
                     except Exception:
                         pass
                     logger.info(f"[SAM3] {cam.position} {frame_idx}/{total_frames} balayées, "
-                                f"{scanned} analysées ({updated} maj, {created} créées)")
+                                f"{counts['scanned']} analysées ({counts['updated']} maj, {counts['created']} créées)")
 
-                if frame_idx - last_progress_frame >= 50 and total_frames > 0:
-                    pct = 1 + (cam_i + frame_idx / total_frames) / len(targets) * 98
+                if frame_idx - counts['last_progress'] >= 50 and total_frames > 0:
+                    done = share[0] + share[1] * frame_idx / total_frames
+                    pct = 1 + (cam_i + done) / len(targets) * 98
                     set_session_progress(session_id, pct,
                                          f"SAM3 {cam.position} frame {frame_idx}/{total_frames}")
-                    last_progress_frame = frame_idx
+                    counts['last_progress'] = frame_idx
+                return markings
 
-            cap.release()
+            def _base_pick(i):
+                t = i / fps
+                return (i % sam3_stride) == 0 and (use_fallback or any(
+                    w['t_enter'] <= t <= w['t_exit'] for w in windows))
+
+            # 1) Lecture de BASE : les fenêtres, à la cadence générale, toutes les lignes.
+            base_share = (0.0, 0.5 if lines else 1.0)
+            try:
+                for frame_idx, frame_bgr, _choice in read_frames(cap, _base_pick):
+                    for m in _analyse(frame_idx, frame_bgr, base_share):
+                        if m.get('type') == 'sam3_marking':
+                            found.setdefault(m.get('label'), []).append(frame_idx / fps)
+            finally:
+                cap.release()
+            base_scanned = counts['scanned']
+
+            # 2) REPRISE : les zones des lignes qui la demandent, chacune à son pas ; une image reprise
+            # interroge TOUTES les lignes (aucun lecteur des marquages ne voit d'image incomplète).
+            resample_summary, plans = [], []
+            for ln in lines:
+                zones = resample_zones(ln, found.get(ln['label'], ()), sam3_stride / fps,
+                                       map_scope.get(cam.position) or ())
+                plans.append((ln['step'], zones, [a for a, _b in zones]))
+                resample_summary.append({'label': ln['label'], 'step': ln['step'], 'zones': ln['zones'],
+                                         'spans': len(zones), 'span_s': round(total_length(zones), 1)})
+
+            def _resample_pick(i):
+                if _base_pick(i):
+                    return False
+                t = i / fps
+                for step, zones, starts in plans:
+                    if i % step:
+                        continue
+                    k = bisect.bisect_right(starts, t) - 1
+                    if k >= 0 and t <= zones[k][1]:
+                        return True
+                return False
+
+            if any(zones for _step, zones, _starts in plans):
+                for row in resample_summary:
+                    _console(user_id, f"SAM3 [{cam.position}] reprise « {row['label']} » 1 image sur "
+                                      f"{row['step']} : {row['spans']} zone(s), {row['span_s']:g} s "
+                                      f"({' + '.join(row['zones'])})")
+                cap = cv2.VideoCapture(video_path)
+                try:
+                    for frame_idx, frame_bgr, _choice in read_frames(cap, _resample_pick):
+                        _analyse(frame_idx, frame_bgr, (0.5, 0.5))
+                finally:
+                    cap.release()
             if new_frames:
                 DetectionFrame.objects.bulk_create(new_frames)
+            scanned, updated, created = counts['scanned'], counts['updated'], counts['created']
 
             mark_completed(session, 'sam3_markings', camera=cam, output_summary={
                 'scanned': scanned, 'updated': updated, 'created': created,
@@ -3929,9 +3982,10 @@ def analyze_sam3_only_task(self, session_id: str):
                 'fps': _sam3_fps, 'stride': sam3_stride,
                 'elapsed_s': round(time.time() - started_s, 1),
                 'images_per_s': round(scanned / max(time.time() - started_s, 1e-6), 3),
-                **({} if spans is None else {'crossing_fps': _crossing_fps, 'crossing_stride': crossing_stride,
-                                             'spans': len(spans),
-                                             'span_s': round(sum(b - a for a, b in spans), 1)}),
+                **({'resampled': scanned - base_scanned, 'resample': resample_summary} if lines else {}),
+                **({'shared_encoding': {**encoding_ab, 'separate_s': round(encoding_ab['separate_s'], 2),
+                                        'shared_s': round(encoding_ab['shared_s'], 2)}}
+                   if shared_requested else {}),
                 'prompts': [p.get('label', '') for p in (profile.sam3_markings_prompts or [])],
                 'fallback': bool(getattr(profile, 'sam3_as_road_fallback', False)),
                 # ⚑ sam3_label_arbitration : ce que l'arbitrage a tranché se COMPTE (A/B)
@@ -3941,8 +3995,17 @@ def analyze_sam3_only_task(self, session_id: str):
             })
             for k, v in (('scanned', scanned), ('updated', updated), ('created', created)):
                 totals[k] += v
-            _console(user_id, f"SAM3 [{cam.position}] — {scanned} frame(s) analysée(s), "
-                              f"{updated} mises à jour, {created} créée(s)")
+            _console(user_id, f"SAM3 [{cam.position}] — {scanned} frame(s) analysée(s)"
+                              + (f" dont {scanned - base_scanned} reprise(s)" if lines else '')
+                              + f", {updated} mises à jour, {created} créée(s)")
+            if encoding_ab['frames']:
+                _console(user_id, f"SAM3 [{cam.position}] ⚑ encodage partagé — A/B sur {encoding_ab['frames']} "
+                                  f"image(s) : {encoding_ab['identical']} identique(s) (rejeu de l'ancienne forme : "
+                                  f"{encoding_ab['noise_identical']}), écart de score max {encoding_ab['score_diff']:g} "
+                                  f"(rejeu : {encoding_ab['noise_score_diff']:g}), {encoding_ab['separate_s']:.1f} s "
+                                  f"par ligne contre {encoding_ab['shared_s']:.1f} s partagé"
+                                  + ('' if encoding_ab['kept'] else ' — ÉCARTÉ'))
+            sam3.shared_image = shared_requested   # la caméra suivante refait son propre contrôle
 
             # ── Auto-calibration homographie depuis les passages piétons détectés ──
             # Si un passage exploitable est trouvé : calibre H (cœur partagé) puis

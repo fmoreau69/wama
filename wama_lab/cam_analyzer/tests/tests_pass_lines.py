@@ -256,7 +256,7 @@ class PassLinesTest(TestCase):
             def release(self):
                 pass
 
-        sam3 = mock.MagicMock(arbitrated={})
+        sam3 = mock.MagicMock(arbitrated={}, shared_image=False)
 
         def analyze(frame):
             # l'analyseur CUMULE ses arbitrages sur toutes les caméras (`SAM3RoadAnalyzer.arbitrated`)
@@ -302,6 +302,99 @@ class PassLinesTest(TestCase):
             marking_world.aggregate_markings(self.session)
         self.assertEqual([c.args[0].position for c in read.call_args_list], ['front'])
         self.assertEqual(DetectionFrame.objects.filter(camera=self.front).count(), 4)
+
+    def test_one_sam3_run_resamples_the_zones_of_the_lines_that_ask_with_every_line(self):
+        """Reprise par ligne (2026-12-24) : une seule tâche, la lecture de base (fenêtres, cadence générale) puis
+        la reprise des zones « détectée » de la ligne qui la demande, une image sur N de la SOURCE ; une image
+        reprise interroge toutes les lignes ; le résumé dit ce qui a été repris, et l'A/B de l'encodage partagé
+        (⚑ sam3_shared_encoding) y est rangé. Vidéo à 12 img/s, cadence SAM3 2 img/s (une image sur 6)."""
+        import os
+        from django.conf import settings
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.models import DetectionFrame
+        path = os.path.join(settings.MEDIA_ROOT, self.front.video_file.name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not os.path.exists(path):
+            open(path, 'wb').close()
+            self.addCleanup(os.remove, path)
+        self.profile.sam3_markings_enabled = True
+        self.profile.sam3_markings_prompts = [
+            {'label': 'crossing', 'prompt': 'zebra crossing', 'resample_step': 1, 'resample_zones': ['detected']},
+            {'label': 'stop_line', 'prompt': 'stop line'}]
+        self.profile.sam3_fps = 2.0
+        self.profile.save()
+        self.session.intersection_windows = [{'t_enter': 0.0, 't_exit': 1.0}]
+        self.session.save()
+
+        class Video:
+            def __init__(self, path):
+                self.at = -1
+
+            def isOpened(self):
+                return True
+
+            def get(self, prop):
+                return 36 if prop == tasks.cv2.CAP_PROP_FRAME_COUNT else 12.0
+
+            def grab(self):
+                self.at += 1
+                return self.at < 36
+
+            def retrieve(self):
+                return True, self.at
+
+            def release(self):
+                pass
+
+        seen = []
+
+        def analyze(frame):
+            seen.append(frame)
+            found = [{'type': 'sam3_marking', 'label': 'stop_line'}]
+            return found + ([{'type': 'sam3_marking', 'label': 'crossing'}] if frame == 0 else [])
+        sam3 = mock.MagicMock(arbitrated={}, shared_image=True)
+        sam3.analyze_frame.side_effect = analyze
+        sam3.compare_encoding.return_value = {'identical': True, 'score_diff': 0.0, 'noise_identical': True,
+                                              'noise_score_diff': 0.0, 'separate_s': 0.3, 'shared_s': 0.1}
+        self._play_sam3(sam3, Video)
+        # base : 0, 6, 12 (fenêtre 0-1 s) ; le passage trouvé à 0 s ouvre la zone ±0,5 s → 1 à 5, toutes
+        self.assertEqual(seen, [0, 6, 12, 1, 2, 3, 4, 5])
+        summary = self.line('sam3_markings', self.front).output_summary
+        self.assertEqual(summary['resampled'], 5)
+        self.assertEqual(summary['resample'], [{'label': 'crossing', 'step': 1, 'zones': ['detected'],
+                                                'spans': 1, 'span_s': 1.0}])
+        self.assertEqual(summary['shared_encoding'],
+                         {'frames': 8, 'identical': 8, 'score_diff': 0.0, 'noise_identical': 8,
+                          'noise_score_diff': 0.0, 'separate_s': 2.4, 'shared_s': 0.8, 'kept': True})
+        # une image reprise porte TOUTES les lignes (la ligne d'arrêt aussi)
+        frame3 = DetectionFrame.objects.get(camera=self.front, frame_number=3)
+        self.assertEqual([d['label'] for d in frame3.detections], ['stop_line'])
+        self.assertAlmostEqual(frame3.timestamp, 0.25, places=3)
+
+        # REPLI : le partage diffère plus que le rejeu de l'ancienne forme → la caméra finit à l'ancienne
+        sam3.compare_encoding.return_value = {'identical': False, 'score_diff': 0.02, 'noise_identical': True,
+                                              'noise_score_diff': 0.0, 'separate_s': 0.3, 'shared_s': 0.1}
+        flags = []
+        sam3.analyze_frame.side_effect = lambda frame: flags.append(sam3.shared_image) or []
+        with mock.patch.object(tasks, 'SHARED_ENCODING_CHECK_FRAMES', 2):
+            self._play_sam3(sam3, Video)
+        # le contrôle précède l'analyse : l'image où l'écart est constaté est déjà analysée à l'ancienne
+        self.assertEqual(flags[:3], [True, False, False])
+        self.assertIs(False, self.line('sam3_markings', self.front).output_summary['shared_encoding']['kept'])
+        self.assertIs(True, sam3.shared_image, 'la caméra suivante refait son propre contrôle')
+
+    def _play_sam3(self, sam3, video):
+        from wama_lab.cam_analyzer import tasks
+        with mock.patch('wama_lab.cam_analyzer.utils.sam3_road_analyzer.SAM3RoadAnalyzer', return_value=sam3), \
+                mock.patch.object(tasks.cv2, 'VideoCapture', video), \
+                mock.patch('wama.common.utils.prompt_enrichment.enrich_on_demand',
+                           side_effect=lambda text, **k: text), \
+                mock.patch.object(tasks, 'close_old_connections'), \
+                mock.patch.object(tasks, '_free_memory_before_sam3'), \
+                mock.patch.object(tasks, 'set_session_progress'), \
+                mock.patch.object(tasks, '_console'), \
+                mock.patch.object(tasks, '_auto_calibrate_from_crossings', return_value=None):
+            tasks.analyze_sam3_only_task.run(str(self.session.id))
 
     def test_duplicating_a_session_copies_its_lines_and_deleting_it_forgets_them(self):
         from wama_lab.cam_analyzer import views

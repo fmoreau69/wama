@@ -65,8 +65,7 @@ class RegistreTest(unittest.TestCase):
         self.assertEqual(pt._WATCHED['yolo_detect'], ['model_path', 'iou_threshold', 'tracker'])
         # + les deux cadences le 2026-12-24 (Fabien : une cadence réglée au profil après la passe la périme)
         self.assertEqual(pt._WATCHED['sam3_markings'],
-                         ['sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps',
-                          'sam3_crossing_fps'])
+                         ['sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps'])
         self.assertEqual(pt._WATCHED['temporal_segments'], ['target_classes', 'confidence'])
         self.assertEqual(pt._DEPENDS_ON['indicators'], ['global_tracking', 'distance'])
         self.assertEqual(pt._DEPENDS_ON['conflicts'], ['lane_events', 'distance'])

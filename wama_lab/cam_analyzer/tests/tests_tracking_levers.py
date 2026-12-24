@@ -836,14 +836,14 @@ class MovedAssociationPiecesTest(SimpleTestCase):
 
 
 
-class Sam3CrossingScopeTest(SimpleTestCase):
-    """Cadence SAM3 sur les passages piétons EN VUE (profil `sam3_crossing_fps`, 2026-12-24 — demande de Fabien :
-    « relancer SAM3 sur toutes les images uniquement pour ce qui est localisé et utile », puis « laisser 2 i/s
-    au profil, mais ajouter une option 12 i/s pour les passages d'intérêt ») : en plus des fenêtres à la
-    cadence générale, les images où un passage piéton de l'orthophoto est dans le champ de la caméra, à leur
-    cadence ; les deux cadences sont LUES AU LANCEMENT et rangées au résumé.
-    Pose simulée : la navette roule plein nord à 1 m/s, temps GPS = temps vidéo + 100 s ; un passage de
-    8 m × 4 m à 49-53 m du départ."""
+class Sam3ResampleZonesTest(SimpleTestCase):
+    """REPRISE par ligne SAM3 (2026-12-24 — Fabien : « en une seule passe, par détection automatique des zones
+    d'intérêt et repassage image par image […] la fréquence de la source ou une décimation à régler […] et pas
+    forcément que les passages piétons ») : une ligne de prompts demande que ses zones soient reprises à une
+    image sur N de la source ; ses zones viennent de la lecture de base (« détectée ») et/ou de la carte (un
+    passage piéton de l'orthophoto en vue). Remplace le réglage de profil `sam3_crossing_fps` du matin.
+    Pose simulée pour les zones « carte » : la navette roule plein nord à 1 m/s, temps GPS = temps vidéo +
+    100 s ; un passage de 8 m × 4 m à 49-53 m du départ."""
 
     CROSSING = [[49.0, -4.0], [49.0, 4.0], [53.0, 4.0], [53.0, -4.0]]   # (lat, lon) ↦ (nord, est)
 
@@ -876,13 +876,35 @@ class Sam3CrossingScopeTest(SimpleTestCase):
                 mock.patch.object(lv, 'landmark_view_spans', side_effect=spy):
             return om.crossing_view_spans(session, ['front', 'rear', 'left']), seen
 
-    def test_off_by_default_and_declared_as_a_scope_reader_of_the_sam3_pass(self):
+    def test_a_row_asks_for_resampling_with_a_step_and_its_zone_sources(self):
+        from wama_lab.cam_analyzer.utils.sam3_road_analyzer import resample_lines
+        rows = [{'label': 'crossing', 'prompt': 'zebra crossing', 'resample_step': '1',
+                 'resample_zones': ['map', 'detected', 'other']},
+                {'label': 'shark_teeth', 'prompt': 'triangles', 'resample_step': 3},
+                {'label': 'stop_line', 'prompt': 'stop line'},                       # pas de reprise
+                {'label': 'empty', 'prompt': ' ', 'resample_step': 1},               # sans prompt
+                {'label': 'bad', 'prompt': 'x', 'resample_step': 'n'}]
+        self.assertEqual(resample_lines(rows), [
+            {'label': 'crossing', 'step': 1, 'zones': ['map', 'detected']},
+            {'label': 'shark_teeth', 'step': 3, 'zones': ['detected']}])
+
+    def test_zones_surround_the_detections_and_join_the_map_spans(self):
+        from wama_lab.cam_analyzer.utils.sam3_road_analyzer import resample_zones
+        detected = {'label': 'crossing', 'step': 1, 'zones': ['detected']}
+        self.assertEqual(resample_zones(detected, [10.5, 10.0, 20.0], 0.5, [[30.0, 31.0]]),
+                         [[9.5, 11.0], [19.5, 20.5]])
+        both = {**detected, 'zones': ['detected', 'map']}
+        self.assertEqual(resample_zones(both, [10.0], 0.5, [[10.4, 12.0], [30.0, 31.0]]),
+                         [[9.5, 12.0], [30.0, 31.0]])
+        self.assertEqual(resample_zones({**detected, 'zones': ['map']}, [10.0], 0.5), [])
+
+    def test_the_map_zones_are_a_declared_scope_reader_and_the_rows_are_watched(self):
         from wama_lab.cam_analyzer.models import AnalysisProfile
         from wama_lab.cam_analyzer.utils import pass_tracking as pt
-        self.assertEqual(AnalysisProfile._meta.get_field('sam3_crossing_fps').default, 0.0)
         sam3 = {p.key: p for p in pt.PASSES}['sam3_markings']
         self.assertEqual(sam3.scope_readers, ('crossing_view_spans',))
-        self.assertIn('sam3_crossing_fps', pt._WATCHED['sam3_markings'])
+        self.assertIn('sam3_markings_prompts', pt._WATCHED['sam3_markings'])
+        self.assertNotIn('sam3_crossing_fps', {f.name for f in AnalysisProfile._meta.get_fields()})
 
     def test_spans_are_in_video_time_per_camera_and_the_crossings_are_deduplicated(self):
         # le même passage porté par deux fenêtres d'un carrefour ne compte qu'une fois
@@ -899,37 +921,10 @@ class Sam3CrossingScopeTest(SimpleTestCase):
         self.assertIn('reason', self._run({'3': [{'poly_latlon': self.CROSSING}]}, track_len=1)[0])
         self.assertIn('reason', self._run({'3': [{'poly_latlon': [[1, 2]]}]})[0])
 
-    def test_the_task_records_the_cadence_it_used_and_the_profile_cadence_is_watched(self):
-        from wama_lab.cam_analyzer import tasks
-        from wama_lab.cam_analyzer.utils import pass_tracking as pt
-        src = inspect.getsource(tasks.analyze_sam3_only_task)
-        self.assertIn("_crossing_fps = float(getattr(profile, 'sam3_crossing_fps', 0) or 0)", src)
-        self.assertIn('crossing_view_spans(session,', src)
-        self.assertIn("'fps': _sam3_fps, 'stride': sam3_stride", src)
-        self.assertIn("{'crossing_fps': _crossing_fps, 'crossing_stride': crossing_stride", src)
-        # les fenêtres restent à la cadence générale ; les passages en vue s'y AJOUTENT à la leur
-        self.assertIn("take = in_window and (frame_idx % sam3_stride) == 0", src)
-        self.assertIn("(frame_idx % crossing_stride) == 0", src)
-        self.assertIn("'elapsed_s': round(time.time() - started_s, 1)", src)
-        # la portée se calcule AVANT de charger le modèle
-        self.assertLess(src.index('crossing_view_spans(session,'), src.index('sam3.load()'))
-        self.assertIn('sam3_fps', pt._WATCHED['sam3_markings'])
-
-    def test_the_profile_form_reads_writes_and_bounds_the_crossing_cadence(self):
+    def test_the_profile_rows_edit_the_step_and_the_zone_sources(self):
         from pathlib import Path
         from wama_lab.cam_analyzer import views
-        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': '12'}), 12.0)
-        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': 20}), 12.0)
-        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': 0.2}), 0.5)
-        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': ''}), 0.0)
-        self.assertEqual(views._crossing_fps({'sam3_crossing_fps': -3}), 0.0)
-        self.assertEqual(views._crossing_fps({}), 0.0)
-        src = inspect.getsource(views.save_profile)
-        self.assertIn('profile.sam3_crossing_fps = _crossing_fps(data)', src)      # mise à jour
-        self.assertIn('sam3_crossing_fps=_crossing_fps(data)', src)                 # création
-        root = Path(views.__file__).parent
-        self.assertIn('id="sam3CrossingFpsInput"',
-                      (root / 'templates/cam_analyzer/index.html').read_text(encoding='utf-8'))
-        js = (root / 'static/cam_analyzer/js/index.js').read_text(encoding='utf-8')
-        self.assertIn("sam3_crossing_fps: parseFloat((document.getElementById('sam3CrossingFpsInput')", js)
-        self.assertIn('_scfi.value = profile.sam3_crossing_fps || 0', js)
+        js = (Path(views.__file__).parent / 'static/cam_analyzer/js/index.js').read_text(encoding='utf-8')
+        self.assertIn("window._sam3FieldChange(${i}, 'resample_step', parseInt(this.value, 10) || null)", js)
+        self.assertIn("window._sam3ZoneToggle(${i}, '${z}', this.checked)", js)
+        self.assertIn("row.resample_zones = ['detected', 'map'].filter(z => zones.has(z));", js)

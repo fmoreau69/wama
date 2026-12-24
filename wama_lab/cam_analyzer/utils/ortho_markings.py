@@ -186,7 +186,7 @@ def ortho_polygons(ortho, window_index, to_local):
 
 def crossing_view_spans(session, positions, max_range_m=None):
     """Plages de TEMPS VIDÉO où un passage piéton de l'orthophoto est dans le champ de chaque caméra
-    (réglage de profil `sam3_crossing_fps`, 2026-12-24 — demande de Fabien : « relancer SAM3 sur toutes les images
+    (zones « carte » de la reprise par ligne SAM3, 2026-12-24 — demande de Fabien : « relancer SAM3 sur toutes les images
     uniquement pour ce qui est localisé et utile »). La géométrie est la brique pure
     `landmark_visibility.landmark_view_spans` ; ici, ce que le cam_analyzer sait : la pose EFFECTIVE de la
     navette (`effective_gps_track`, point d'accès unique), les passages segmentés sur l'orthophoto

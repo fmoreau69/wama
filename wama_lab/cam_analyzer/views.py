@@ -1387,7 +1387,6 @@ def list_profiles(request):
         'sam3_markings_prompts': p.sam3_markings_prompts,
         'sam3_as_road_fallback': p.sam3_as_road_fallback,
         'sam3_fps': p.sam3_fps,
-        'sam3_crossing_fps': p.sam3_crossing_fps,
         'sam3_positions': sam3_positions(p),
         'restrict_to_intersection_windows': p.restrict_to_intersection_windows,
         # servi depuis le 2026-12-19 : la modale le relit, et sans lui l'enregistrer le remettait à OFF
@@ -1508,10 +1507,6 @@ def save_profile(request):
                 profile.sam3_fps = max(0.5, min(12.0, float(data.get('sam3_fps') or 2.0)))
             except (TypeError, ValueError):
                 pass
-            try:
-                profile.sam3_crossing_fps = _crossing_fps(data)
-            except (TypeError, ValueError):
-                pass
             profile.restrict_to_intersection_windows = restrict_to_intersection_windows
             profile.yolopv2_all_views = yolopv2_all_views
             profile.analyzed_positions = analyzed_positions
@@ -1535,7 +1530,6 @@ def save_profile(request):
                 sam3_markings_prompts=sam3_markings_prompts,
                 sam3_as_road_fallback=sam3_as_road_fallback,
                 sam3_fps=max(0.5, min(12.0, float(data.get('sam3_fps') or 2.0))),
-                sam3_crossing_fps=_crossing_fps(data),
                 restrict_to_intersection_windows=restrict_to_intersection_windows,
                 yolopv2_all_views=yolopv2_all_views,
                 analyzed_positions=analyzed_positions,
@@ -1581,7 +1575,6 @@ def save_profile(request):
                 'sam3_markings_prompts': profile.sam3_markings_prompts,
                 'sam3_as_road_fallback': profile.sam3_as_road_fallback,
                 'sam3_fps': profile.sam3_fps,
-                'sam3_crossing_fps': profile.sam3_crossing_fps,
                 'sam3_positions': sam3_positions(profile),
                 'restrict_to_intersection_windows': profile.restrict_to_intersection_windows,
                 'yolopv2_all_views': profile.yolopv2_all_views,
@@ -1633,12 +1626,6 @@ def save_anonymize_threshold(request, profile_id):
         except Exception:
             logger.debug('recompute_stale', exc_info=True)
     return JsonResponse({'success': True, **_anonymize_fields(profile)})
-
-
-def _crossing_fps(data):
-    """Cadence SAM3 sur les passages piétons en vue : 0 (la cadence générale) ou 0,5 à 12 images/s."""
-    value = float(data.get('sam3_crossing_fps') or 0.0)
-    return 0.0 if value <= 0 else max(0.5, min(12.0, value))
 
 
 def _anonymize_fields(profile):

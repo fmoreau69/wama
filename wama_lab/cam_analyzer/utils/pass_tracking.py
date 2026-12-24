@@ -94,8 +94,7 @@ PASSES: tuple = (
     Pass('yolopv2_lanes', label='Drivable + lanes (YOLOPv2)', stage='analyse', depends_on=('extraction',),
          watched=('road_model_path',), per_camera=True, gpu=True),
     Pass('sam3_markings', label='Marquages SAM3', stage='analyse', depends_on=('extraction', 'intersection_windows'),
-         watched=('sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps',
-                  'sam3_crossing_fps'),
+         watched=('sam3_markings_enabled', 'sam3_markings_prompts', 'sam3_as_road_fallback', 'sam3_fps'),
          per_camera=True, task='analyze_sam3_only_task', gpu=True, eta_size='windows',
          scope_readers=('crossing_view_spans',)),
     # Profondeur (Depth Pro) : lit les bbox (profondeur de contact) → dépend de la détection.

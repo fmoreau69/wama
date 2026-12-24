@@ -190,19 +190,35 @@ def kept_frames(capture, kept=None, step: int = 1):
     kept = [list(span) for span in kept or ()]
     step = max(1, int(step or 1))
     step_ms = 1000.0 / float(capture.get(cv2.CAP_PROP_FPS) or 25.0)
+
+    def _pick(index):
+        if index % step:
+            return False
+        if not kept:
+            return True
+        position = capture.get(cv2.CAP_PROP_POS_MSEC)
+        at_ms = position if position or index == 0 else index * step_ms
+        return kept_time(at_ms / 1000.0, kept) is not None
+
+    for index, image, _choice in read_frames(capture, _pick):
+        yield index, image
+
+
+def read_frames(capture, pick):
+    """La LECTURE commune d'une vidéo ouverte (`cv2.VideoCapture`) dont un moteur n'analyse que
+    certaines images : `(rang, image, choix)` pour chaque rang que `pick(rang)` choisit (une valeur
+    vraie, rendue telle quelle) ; les autres sont lues sans être converties (`grab` sans `retrieve`).
+    Celle de `kept_frames` (une décimation, une coupe) et des passes qui choisissent leurs images
+    autrement — le cam_analyzer : fenêtres d'intersection, puis zones de reprise par ligne SAM3
+    (2026-12-24, Fabien : « à réutiliser, ne pas réinventer »)."""
     index = 0
     while capture.grab():
-        if not index % step:
-            masked = False
-            if kept:
-                position = capture.get(cv2.CAP_PROP_POS_MSEC)
-                at_ms = position if position or index == 0 else index * step_ms
-                masked = kept_time(at_ms / 1000.0, kept) is None
-            if not masked:
-                ok, image = capture.retrieve()
-                if not ok:
-                    return
-                yield index, image
+        choice = pick(index)
+        if choice:
+            ok, image = capture.retrieve()
+            if not ok:
+                return
+            yield index, image, choice
         index += 1
 
 

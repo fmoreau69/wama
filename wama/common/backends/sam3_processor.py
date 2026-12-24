@@ -115,6 +115,85 @@ def sam3_image_processor(image_model, confidence_threshold: float):
     return Sam3Processor(image_model, confidence_threshold=float(confidence_threshold))
 
 
+def segment_prompts(processor, pil_image, prompts, *, shared_image: bool = False, strict: bool = False) -> list:
+    """Les sorties de SAM3 (`masks`, `scores`, `boxes`) de CHAQUE prompt sur UNE image — une liste
+    alignée sur `prompts`, None pour un prompt en échec (journalisé). La seule boucle « une image,
+    plusieurs prompts » (2026-12-24) : l'anonymizer (`SAM3Processor._segment`, un concept par appel)
+    et le cam_analyzer (`SAM3RoadAnalyzer.analyze_frame`, une ligne par marquage) l'écrivaient
+    chacun.
+
+    `shared_image` : l'image n'est ENCODÉE qu'une fois (`set_image`, la dorsale), puis chaque prompt
+    n'interroge que sa partie texte — la librairie le prévoit (`set_text_prompt` « will erase the
+    previous text prompt », `reset_all_prompts` retire prompts et résultats en gardant l'image).
+    Défaut False : un encodage par prompt, la forme historique ; le partage s'active quand son A/B
+    (`compare_shared_image`) a montré des sorties identiques chez l'appelant.
+
+    `strict` : une erreur REMONTE (l'anonymizer : son image entière échoue, et sa boucle commune le
+    dit) ; sinon le prompt en échec rend None et les suivants continuent (le cam_analyzer)."""
+    outputs, state = [], None
+    for prompt in prompts:
+        try:
+            if state is None or not shared_image:
+                state = processor.set_image(pil_image)
+            else:
+                processor.reset_all_prompts(state)
+            found = processor.set_text_prompt(state=state, prompt=prompt)
+            # une copie des RÉFÉRENCES : le prompt suivant réassigne les clés de l'état partagé
+            outputs.append({key: found.get(key) for key in ('masks', 'scores', 'boxes')})
+        except Exception as error:
+            if strict:
+                raise
+            logger.debug("[SAM3] prompt %r : %s", prompt, error)
+            outputs.append(None)
+            state = None
+    return outputs
+
+
+def _same_outputs(first, second):
+    """`(identiques ?, plus grand écart de score)` de deux sorties de `segment_prompts`."""
+    identical, score_diff = True, 0.0
+    for one, other in zip(first, second):
+        if one is None or other is None:
+            identical = identical and one is None and other is None
+            continue
+        masks_a, masks_b = one.get('masks'), other.get('masks')
+        if masks_a is None or masks_b is None or tuple(masks_a.shape) != tuple(masks_b.shape):
+            identical = identical and masks_a is None and masks_b is None
+            continue
+        identical = identical and bool(torch.equal(masks_a, masks_b))
+        scores_a, scores_b = one.get('scores'), other.get('scores')
+        if scores_a is not None and scores_b is not None and len(scores_a):
+            score_diff = max(score_diff, float((scores_a.float() - scores_b.float()).abs().max()))
+    return identical, score_diff
+
+
+def compare_shared_image(processor, pil_image, prompts) -> dict:
+    """L'A/B de l'encodage partagé sur UNE image : les deux formes de `segment_prompts`, chronométrées,
+    et leurs sorties confrontées prompt par prompt — `identical` (mêmes masques au pixel, mêmes
+    nombres de détections), `score_diff` (plus grand écart de score), `separate_s` / `shared_s`.
+    Le BRUIT d'abord : la forme historique rejouée à l'identique (`noise_identical`,
+    `noise_score_diff`) — un écart du partage ne se lit qu'au-delà de celui du rejeu."""
+    import time
+
+    def _timed(shared):
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        start = time.perf_counter()
+        found = segment_prompts(processor, pil_image, prompts, shared_image=shared)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        return found, time.perf_counter() - start
+
+    separate, separate_s = _timed(False)
+    replayed, _replayed_s = _timed(False)
+    shared, shared_s = _timed(True)
+    noise_identical, noise_diff = _same_outputs(separate, replayed)
+    identical, score_diff = _same_outputs(separate, shared)
+    return {'identical': identical, 'score_diff': round(score_diff, 6),
+            'noise_identical': noise_identical, 'noise_score_diff': round(noise_diff, 6),
+            'separate_s': round(separate_s, 4), 'shared_s': round(shared_s, 4)}
+
+
 class SAM3Processor(FrameDetectionBackend):
     """
     SAM3-based processor for prompt-driven object segmentation and blurring.
@@ -313,10 +392,12 @@ class SAM3Processor(FrameDetectionBackend):
         """Masques de TOUS les concepts du prompt sur une image — un appel SAM3 par concept.
         Rend `(masques, scores, concepts)` : le concept est le libellé de la détection."""
         masks, scores, labels = [], [], []
-        for concept in self.concepts():
-            state = self.image_processor.set_image(pil_image)
-            output = self.image_processor.set_text_prompt(state=state, prompt=concept)
-            found = output.get("masks", [])
+        concepts = self.concepts()
+        for concept, output in zip(concepts, segment_prompts(self.image_processor, pil_image, concepts,
+                                                                    strict=True)):
+            found = output.get("masks")
+            if found is None:
+                found = []
             raw_scores = output.get("scores")
             values = list(raw_scores) if raw_scores is not None else []
             for i, mask in enumerate(found):

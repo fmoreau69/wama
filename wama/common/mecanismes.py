@@ -4998,7 +4998,10 @@ MECHANISMS = (
               "plages : 0,5 Go au lieu de 4,2 sur 60 s et de 13 sur 180 s — la mémoire suit le "
               "nombre de plages, ~20 Mo chacune, plus la durée ; même sortie, mesurée — ROUTE "
               "⑳) ; la règle d'ouverture d'une plage vit une fois (`range_input`), la fenêtre "
-              "d'`audio_decode.decode_window` l'emprunte. "
+              "d'`audio_decode.decode_window` l'emprunte. ✅ 2026-12-24 : sous `kept_frames`, la "
+              "LECTURE commune `read_frames(capture, pick)` (seules les images choisies sont "
+              "converties), que prend aussi une passe qui choisit ses images autrement — la passe "
+              "SAM3 du cam_analyzer : fenêtres d'intersection, puis zones de reprise par ligne. "
               "⏳ la ligne de temps en temps du montage ; le double encodage du rendu réordonné ; "
               "une borne du nombre de plages ; la visionneuse",
               'wama/common/utils/media_cut.py',

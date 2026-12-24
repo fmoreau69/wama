@@ -144,6 +144,45 @@ def arbitrate_labels(entries, masks, min_overlap=0.5):
 
 # ─── Main class ──────────────────────────────────────────────────────────────
 
+#: Sources des zones de REPRISE d'une ligne SAM3 (2026-12-24) : là où la passe de base l'a trouvée
+#: (`detected`), là où un repère de la carte est dans le champ de la caméra (`map` — aujourd'hui les
+#: passages piétons segmentés sur l'orthophoto, `ortho_markings.crossing_view_spans`).
+RESAMPLE_ZONE_SOURCES = ('detected', 'map')
+
+
+def resample_lines(prompts) -> list:
+    """Les lignes de prompts qui demandent une REPRISE (Fabien, 2026-12-24 : « la fréquence de la
+    source ou une décimation à régler pour les zones d'intérêt, et pas forcément que les passages
+    piétons ») : `[{'label', 'step', 'zones'}]` — `step` = une image sur N de la SOURCE (1 = toutes),
+    `zones` ⊂ `RESAMPLE_ZONE_SOURCES` (« détectée » par défaut). Une ligne sans pas n'en demande pas :
+    c'est ce qui épargne les lignes coûteuses et inutiles image par image."""
+    out = []
+    for pd in prompts or ():
+        try:
+            step = int(pd.get('resample_step') or 0)
+        except (TypeError, ValueError):
+            step = 0
+        if step < 1 or not (pd.get('prompt') or '').strip():
+            continue
+        zones = [z for z in (pd.get('resample_zones') or ['detected']) if z in RESAMPLE_ZONE_SOURCES]
+        out.append({'label': pd.get('label', 'marking'), 'step': step, 'zones': zones or ['detected']})
+    return out
+
+
+def resample_zones(line, found_times, margin_s, map_spans=()) -> list:
+    """Les zones de reprise d'UNE ligne, en secondes de la source, fusionnées : autour de chaque
+    instant où la passe de base l'a trouvée (± `margin_s`, l'écart entre deux images de base —
+    `wama_data.core.segmentation.around`), et les plages où un repère de la carte est en vue."""
+    from wama.common.utils.intervals import merge_intervals
+    from wama_data.core.segmentation import around
+    spans = []
+    if 'detected' in line['zones']:
+        spans += [[s['start'], s['end']] for s in around(sorted(found_times), -margin_s, margin_s)]
+    if 'map' in line['zones']:
+        spans += [list(span) for span in map_spans or ()]
+    return merge_intervals(spans, tol=1e-6)
+
+
 class SAM3RoadAnalyzer:
     """
     Wraps the SAM3 image model for road-marking and road-area detection.
@@ -157,14 +196,17 @@ class SAM3RoadAnalyzer:
         arbitrate       : ⚑ sam3_label_arbitration — one marking claimed by two prompts keeps
                           the most confident label (`arbitrate_labels`). Counts accumulate in
                           `self.arbitrated` for the console.
+        shared_image    : ⚑ sam3_shared_encoding — the frame is encoded ONCE for all prompts
+                          (`common.backends.sam3_processor.segment_prompts`).
     """
 
     def __init__(self, marking_prompts=None, road_fallback: bool = False,
-                 device: str = 'cuda', arbitrate: bool = True):
+                 device: str = 'cuda', arbitrate: bool = True, shared_image: bool = False):
         self.marking_prompts = marking_prompts or DEFAULT_MARKING_PROMPTS
         self.road_fallback   = road_fallback
         self.device          = device
         self.arbitrate       = arbitrate
+        self.shared_image    = shared_image
         self.arbitrated      = {}     # {(kept label, dropped label): n}, all frames together
         self._processor      = None   # Sam3ImageProcessor instance
 
@@ -203,6 +245,28 @@ class SAM3RoadAnalyzer:
 
     # ── Inference ─────────────────────────────────────────────────────────────
 
+    def _lines(self) -> list:
+        """Les lignes de prompts interrogées : celles qui portent un prompt."""
+        return [pd for pd in self.marking_prompts if (pd.get('prompt') or '').strip()]
+
+    def _texts(self) -> list:
+        """Les prompts texte de l'image, la route en dernier quand elle est demandée."""
+        texts = [pd['prompt'].strip() for pd in self._lines()]
+        if self.road_fallback:
+            texts.append(DEFAULT_ROAD_PROMPT)
+        return texts
+
+    def compare_encoding(self, frame_bgr: np.ndarray) -> dict:
+        """⚑ sam3_shared_encoding — l'A/B sur UNE image (`compare_shared_image`) : encodage par
+        prompt contre encodage partagé, sorties confrontées et chronométrées."""
+        if self._processor is None:
+            return {}
+        from PIL import Image
+        from wama.common.backends.sam3_processor import compare_shared_image
+        self._processor.set_confidence_threshold(CONFIDENCE_THRESHOLD)
+        pil_frame = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+        return compare_shared_image(self._processor, pil_frame, self._texts())
+
     def analyze_frame(self, frame_bgr: np.ndarray, min_confidence: float = None) -> list:
         """
         Run SAM3 on a single BGR frame (numpy array).
@@ -238,17 +302,19 @@ class SAM3RoadAnalyzer:
         results    = []
         masks_kept = []   # alignés sur `results` (marquages) — pour l'arbitrage entre prompts
 
+        # Une seule boucle « une image, plusieurs prompts » (brique commune) : l'image encodée une
+        # fois pour toutes les lignes sous ⚑ sam3_shared_encoding, sinon une fois par ligne.
+        from wama.common.backends.sam3_processor import segment_prompts
+        lines = self._lines()
+        outputs = segment_prompts(self._processor, pil_frame, self._texts(),
+                                  shared_image=self.shared_image)
+
         # ── Road markings ──────────────────────────────────────────────────
-        for pd in self.marking_prompts:
+        for pd, output in zip(lines, outputs):
             label  = pd.get('label', 'marking')
-            prompt = pd.get('prompt', '').strip()
-            if not prompt:
-                continue
-            try:
-                state  = self._processor.set_image(pil_frame)
-                output = self._processor.set_text_prompt(state=state, prompt=prompt)
-            except Exception as e:
-                logger.debug(f"[SAM3RoadAnalyzer] prompt '{label}' failed: {e}")
+            prompt = pd['prompt'].strip()
+            if output is None:
+                logger.debug(f"[SAM3RoadAnalyzer] prompt '{label}' failed")
                 continue
 
             masks  = _as_seq(output.get('masks'))
@@ -283,7 +349,7 @@ class SAM3RoadAnalyzer:
                 })
                 masks_kept.append(mask_np > 127)
 
-        if self.arbitrate and len(self.marking_prompts) > 1 and len(results) > 1:
+        if self.arbitrate and len(lines) > 1 and len(results) > 1:
             results, dropped = arbitrate_labels(results, masks_kept)
             for k, n in dropped.items():
                 self.arbitrated[k] = self.arbitrated.get(k, 0) + n
@@ -291,10 +357,9 @@ class SAM3RoadAnalyzer:
         # ── Road mask fallback ─────────────────────────────────────────────
         if self.road_fallback:
             try:
-                state  = self._processor.set_image(pil_frame)
-                output = self._processor.set_text_prompt(
-                    state=state, prompt=DEFAULT_ROAD_PROMPT
-                )
+                output = outputs[len(lines)]
+                if output is None:
+                    raise RuntimeError('road prompt failed')
                 masks  = _as_seq(output.get('masks'))
                 scores = _as_seq(output.get('scores'))
                 for i, mask in enumerate(masks):

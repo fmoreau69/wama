@@ -463,6 +463,14 @@ FEATURES = [
             "SAM3 (à relancer).",
             default=True, scope='compute',
             processes=('sam3_markings',)),
+    Feature('sam3_shared_encoding', 'SAM3 : une image encodée une seule fois',
+            "SAM3 encodait l'image entière pour CHAQUE ligne de prompts (trois lignes, trois "
+            "encodages). Activé : l'image est encodée une fois, puis chaque ligne n'interroge que sa "
+            "partie texte. Les 20 premières images de chaque caméra sont aussi calculées à l'ancienne "
+            "et confrontées (masques identiques ?, écart de score, temps des deux) : le résultat est "
+            "au résumé de la passe et en console. Agit à la passe SAM3 (à relancer).",
+            default=False, scope='compute',
+            processes=('sam3_markings',)),
     Feature('map_road_zones', 'Chaussée IGN sur la carte',
             "Dessine l'emprise de la CHAUSSÉE autour de la navette : axes BD TOPO élargis de leur "
             "largeur puis unis — bords de voie, carrefours et giratoires ouverts. Remplace les "
@@ -696,7 +704,8 @@ FEATURE_FAMILIES = (
                    'heading_row_spacing'),
                   "Vers où un objet est tourné, qu'il roule ou qu'il soit à l'arrêt."),
     FeatureFamily('markings', 'Marquages au sol',
-                  ('marking_axis_snap', 'world_markings', 'sam3_interp', 'sam3_label_arbitration'),
+                  ('marking_axis_snap', 'world_markings', 'sam3_interp', 'sam3_label_arbitration',
+                   'sam3_shared_encoding'),
                   "Les passages piétons et lignes d'arrêt segmentés, placés dans le monde."),
     FeatureFamily('prediction', 'Prédiction (TTC / PET)',
                   ('prediction_ground', 'prediction_offset_pitch', 'prediction_causal_smoothing',
