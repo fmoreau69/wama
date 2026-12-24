@@ -8226,3 +8226,30 @@ serait-ce pas ce qu'il faudrait réutiliser ? »*
   éligibilité par usage qui, elle, dit « aucun » ; (2) l'usage n'est un champ que du Transcriber — le
   Composer le recevrait (champ, migration additive) ou le dériverait sans champ.
 - ⏳ **Décision de Fabien** entre (b) et (c) ; (a) retirée.
+
+## Session du 2026-12-24 — « même modèle » : deux définitions qui divergent (constat, rien de corrigé)
+
+Question de Fabien sur le point 8 (*« Pour 8, oui je suis d'accord. Comment fait-on ? Les alias ?
+Sinon comment ? »*) : UNE définition de « même modèle ». Aujourd'hui il y en a deux.
+- **Le relais** (`auto_model.same_model_keys`, « un modèle choisi reste le même » servi ailleurs)
+  lit `AIModel.hub_repos()` : `hf_repo` et `quantized_base`, en minuscules — les dépôts du Hub
+  DÉCLARÉS. 288 lignes ouvertes sur 604 en déclarent un.
+- **Les bancs** (`benchmark_sync`) apparient par la même lecture des dépôts, PLUS une heuristique de
+  nom (`_identity`) et des alias confirmés à la main (`ALIAS`, clé de catalogue → entrée de banc).
+- **Mesuré (lecture seule)** : sur 28 entrées de banc qui réunissent plusieurs lignes, **11** sont
+  séparées par le relais — Gemma 4 31B (QAT local, ILaaS, Albert, OpenRouter : le QAT déclare
+  `…-qat-q4_0-gguf` / `…-qat-q4_0-unquantized`, les autres `google/gemma-4-31b-it`), Qwen3.8-27B
+  (ILaaS et Ollama ne déclarent aucun dépôt), Qwen4 35B-A3B (Ollama sans dépôt), bge-m3 (Ollama par
+  alias)… ; certaines à raison (Qwen2.5-VL 72B rangé sous Qwen2.5-72B, Qwen3-Coder et Qwen3-VL sous
+  Qwen3-30B-A3B : l'heuristique de nom réunit des modèles DIFFÉRENTS). À l'inverse, **3** dépôts
+  réunis par le relais sont séparés par les bancs (FLUX.1-dev et son GGUF, Mistral Small 4 et sa
+  version `:batch`, Qwen3.6 27B et `:tee`).
+- **Proposition (à trancher)** : UNE fonction d'identité sur `AIModel`, lue par le relais ET par
+  l'appariement des bancs — la lignée DÉCLARÉE (`extra_info.base_model` /
+  `base_model_relation`, aujourd'hui sur 17 lignes seulement ; `quantized_base`) remontée jusqu'au
+  dépôt racine, les dépôts de `platform_ref`, et `ALIAS` repris comme identité DÉCLARÉE des lignes
+  sans lignée (Ollama, ILaaS) ; l'heuristique de nom ne servirait plus qu'à TROUVER l'entrée de banc
+  d'une identité, jamais à dire que deux lignes sont le même modèle. Les alias seuls ne suffisent
+  pas : ils relient une ligne à un banc, pas deux lignes entre elles. Mesure avant/après : les
+  tirages (`draw_snapshot`) et les appariements de bancs.
+

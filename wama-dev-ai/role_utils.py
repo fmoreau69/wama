@@ -1391,10 +1391,13 @@ def resolve_model(provider, role, model=None):
         # plancher que le tirage, et il est REFUSÉ s'il ne l'a pas — jamais remplacé (décision de
         # Fabien, 2026-12-24). Il passait sans contrôle : un rôle lancé à la main sur un petit
         # modèle échappait au niveau développement. Catalogue injoignable : le nom, comme avant.
+        # Un rôle lancé pour MESURER ce modèle (le banc de code) n'y est pas soumis.
         try:
             from wama.common.services.development_models import (
-                development_model, development_refusal, role_user)
+                development_model, development_refusal, role_measures, role_user)
             from wama.common.utils.model_keys import catalog_key
+            if role_measures():
+                return model
             user = role_user()
             requested = catalog_key(model, provider)
             key = development_model(user, requested, source=provider)

@@ -204,8 +204,8 @@ def role_command(role: str, args=None, provider: str = '', model: str = '') -> l
 
 
 def role_model(user, provider: str = '', model: str = '') -> dict:
-    """Le modèle d'un rôle, TIRÉ pour le compte qui le lance : `{'key', 'provider', 'model',
-    'note'}` — `provider`/`model` sont ce que le rôle reçoit en `--provider`/`--model`.
+    """Le modèle d'un rôle, TIRÉ pour le compte qui le lance : `{'key', 'provider', 'model'}` —
+    `provider`/`model` sont ce que le rôle reçoit en `--provider`/`--model`.
 
     POURQUOI ICI (2026-10-13). Le rôle est un process détaché : il ne connaît pas le compte, et
     son propre tirage (`role_utils.resolve_model`) se faisait donc SANS lui — local seulement, le
@@ -582,7 +582,8 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     composants), validation au model manager, PUIS backend (il exige le moteur déclaré).
     Modèle : laisser vide = tirage du niveau développement pour ton compte (local, ou souverain
     selon ton profil). provider borne ce tirage à un fournisseur (ollama = local, charge le GPU ;
-    albert…) ; model est un choix précis, remplacé s'il n'a pas le niveau. Tout rôle admet
+    albert…) ; model est un choix précis, REFUSÉ (jamais remplacé) s'il n'a pas le niveau — la
+    raison nomme les modèles du niveau. Tout rôle admet
     llm_timeout = délai d'attente de la réponse du modèle en secondes (défaut du rôle, 600 à
     1800 ; 0 = aucune limite) — à relever pour un modèle local lent — et num_ctx = fenêtre
     d'un modèle LOCAL en jetons (16 384 ou 32 768 selon le rôle ; coûte de la VRAM). Rend job_id et le

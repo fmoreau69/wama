@@ -1719,7 +1719,8 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
 
 - **Domicile** : `wama/common/services/development_models.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Modèles de NIVEAU DÉVELOPPEMENT — le bridage « qualité max » du travail sur le code (2026-09-22).
-- **API publique** (14) :
+- **API publique** (15) :
+  - `role_measures() -> bool` — Ce process de rôle mesure-t-il le modèle nommé (`ROLE_MEASURES_ENV`) ?
   - `role_user()` — Le compte pour lequel ce process de rôle travaille (`ROLE_USER_ENV`), ou None.
   - `coding_score(model, fresh: bool=False) -> float | None` — Sous-indice coding du banc tiers, ou None s'il n'est pas mesuré. `fresh` : None aussi
   - `rank_floor(user, key: str) -> float` — Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
@@ -1727,7 +1728,7 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
   - `dev_cloud_keys(user, available_only: bool=True) -> set` — Modèles distants admis au tirage de DÉVELOPPEMENT pour `user` : la règle commune
   - `development_candidates(user, source: str='') -> list` — `model_key` des modèles de conversation de niveau dev que `user` peut lancer : locaux
   - `development_model(user, requested: str=None, source: str='', report: dict=None) -> str | None` — Le modèle de niveau dev pour ce travail — `model_key` complet (`ollama:…`, `albert:…`), ou
-  - `development_refusal(user=None, source: str='') -> str` — La raison, lisible, quand aucun modèle de niveau dev n'est disponible.
+  - `development_refusal(user=None, source: str='', requested: str='') -> str` — La raison, lisible, quand aucun modèle de niveau dev n'est disponible — ou quand le modèle
   - `is_agent_grade(model, rank: float | None=None, floor: float=0.0) -> bool` — Ce modèle peut-il servir un tour outillé ? Une note coding SOUS `AGENT_CODING_FLOOR`
   - `agent_candidates(user, cloud_keys=None) -> list` — `model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer, à SON
   - `agent_draw(user) -> tuple` — (lot, distants admis, distants « si saturé ») d'un tirage de l'assistant outillé — UNE
@@ -1832,7 +1833,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `jobs_dir() -> Path`
   - `outputs_dir() -> Path`
   - `role_command(role: str, args=None, provider: str='', model: str='') -> list`
-  - `role_model(user, provider: str='', model: str='') -> dict` — Le modèle d'un rôle, TIRÉ pour le compte qui le lance : `{'key', 'provider', 'model',
+  - `role_model(user, provider: str='', model: str='') -> dict` — Le modèle d'un rôle, TIRÉ pour le compte qui le lance : `{'key', 'provider', 'model'}` —
   - `sandbox_manifest(path: str) -> str` — Le manifeste d'où une app naît DE ZÉRO — un brouillon du corpus (`manifests/app_drafts/`)
   - `sandbox_command(action: str, app: str='', target: str='', owner: str='', manifest: str='') -> list`
   - `regen_check_command(app: str) -> list` — `--force` n'est JAMAIS ajouté : la garde du harnais (refus sur dev/main) reste entière.

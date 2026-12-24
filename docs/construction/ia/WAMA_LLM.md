@@ -2126,6 +2126,34 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   n'ouvre ses modèles — gratuits compris, le coût s'arbitrant par source — qu'avec
   `cloud_metered_auto`. ⚠ À la pose d'une clé, ~450 lignes entrent au catalogue et ~170
   manifestes au corpus (provenance) : à décider s'il faut une liste restreinte.
+- **« freeLLM » : un relais de clés gratuites, pas une source — 2026-12-20, repris le 2026-12-24**
+  (consigné ici le 24/12 : l'analyse du 20/12 n'avait été notée qu'en mémoire de session, et une
+  recommandation du 24 au matin l'a contredite sans la relire). Question de Fabien le 20/12 :
+  *« un provider automatique de modèles cloud commerciaux gratuits à analyser pour wama : freeLLM »*.
+  Relevé de veille du 20/12 (non revérifié depuis) : aucun produit unique sous ce nom ; deux projets
+  libres — **FreeLLMAPI** (relais local compatible OpenAI, licence MIT, qui bascule d'un fournisseur
+  gratuit à l'autre avec la clé de l'utilisateur chez chacun) et **FreeLLM** (une dizaine de
+  fournisseurs derrière des modèles virtuels, « free-smart »). Les deux visent un **usage
+  personnel** : servi par un serveur de labo partagé, il enfreindrait les conditions de plusieurs
+  fournisseurs — Gemini gratuit entraîne sur les requêtes et son quota gratuit est réservé au
+  développement en Europe (relevé du 05/12, `PROSPECTION_PIPELINE` « Modèles distants gratuits ») ;
+  OpenRouter et Groq interdisent les comptes multiples ; l'accès gratuit de NVIDIA (NIM, build.nvidia.com)
+  est réservé à l'évaluation. Verdict du 20/12 : **le relais, non** (et ce serait un chemin parallèle
+  aux sources déclarées d'`external_sources`) ; ce qui peut servir, c'est la LISTE des points d'accès
+  gratuits et de leurs limites, à confronter aux sources déjà déclarées.
+  ⚠ **24/12, recommandation retirée** : une veille du matin proposait de déclarer NVIDIA build puis
+  Groq comme sources du niveau développement — elle n'avait pas relu ce verdict, et l'accès de
+  NVIDIA réservé à l'évaluation l'exclut d'un usage de travail.
+  ⏳ **Demande de Fabien du 2026-12-24, ouverte** : *« trouver une voie distante pour accéder à de
+  meilleurs modèles gratuitement […] même si pas souverain pour du code sans accès aux données,
+  ça peut être admissible à condition de bien borner »* (le meilleur modèle de code est aujourd'hui
+  Qwen4, en local seulement). Ce qui est DÉJÀ en place et répond en partie : OpenRouter `:free`
+  (clé d'instance, 50 requêtes/jour, aucun crédit — décision du 19/12 : pas d'achat ; GLM, Gemma 4
+  31B, Nemotron 3 Ultra parmi les gratuits), borné par le cran d'hébergement du profil et la porte
+  de confidentialité. Restent à trancher par Fabien : quelle source gratuite admettre au niveau
+  développement (conditions d'usage lues pour un serveur de labo, pas pour une personne), et la
+  borne « code sans accès aux données » — aujourd'hui aucune déclaration ne distingue un appel de
+  développement (code seul) d'un appel qui porte des données d'utilisateur.
 - **Le coût se dit, calculé — 2026-10-10** (demande de Fabien : on distinguait local / distant /
   souverain, jamais gratuit / payant, sauf par accident dans le nom « Claude Code
   (abonnement) »). UN libellé, `external_sources.remote_origin_label` : *hébergement · fournisseur

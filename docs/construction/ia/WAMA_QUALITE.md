@@ -286,6 +286,28 @@ tirage deepseek → `albert:gemma-4-31b-it`. Le plancher des tours OUTILLÉS gar
 EXCLUT (une mesure ne devient pas bonne parce que son site l'a retirée) : inchangé sur les 18 comptes.
 Gardes : `tests_development_models.AdmissionReadsTheWidestPopulationTest`,
 `…AgentFloorTest.test_a_retired_measure_still_excludes`.
+🔄 **2026-12-24 — plancher STRICT, et le même trou revenu avec Qwen4** (Fabien : *« utiliser les
+quelques meilleurs modèles pour les tâches de dev avec un plancher strict. Le minimum est du niveau
+de qwen 3.8, qwen 4, gemma-4-31b […] je ne veux pas perdre du temps à générer du code si c'est pour
+qu'il soit à revoir systématiquement »* ; option (a) : *« un modèle choisi reste le même »*).
+✅ Livré (`2aaee70bb`, revérifié le jour même) : un modèle CHOISI sous le niveau est REFUSÉ en le
+disant (il était remplacé par le tirage) — à la surface (`dev_tools.role_model`) et en ligne de
+commande (`role_utils.resolve_model`, qui ne contrôlait pas un modèle nommé) ; la raison dit la
+VRAIE cause (sous le plancher, non lançable pour ce compte, source en panne) et nomme les modèles du
+niveau. Un rôle lancé pour MESURER le modèle nommé (le banc de code, `code_bench.attempt_task`,
+`development_models.ROLE_MEASURES_ENV`) n'y est pas soumis : sinon un modèle sans score ne serait
+jamais mesuré — trouvé par le relecteur neuf de la revérification.
+⏳ **Mesuré le 24/12 (fmoreau et `system`, 7 modèles lançables, tous locaux)** : seuls gemma-4-31B
+QAT (rang 78,7, Arena texte, population 314) et qwen3.8 (74,8, Arena) passent ; **Qwen4 est EXCLU**
+(rang 15,1 : noté par AA v5.1 seul, population de 93 modèles frontière, valeur 24,0), alors que
+l'indice unifié le place DEVANT qwen3.8 (−0,945 contre −2,168). C'est la comparaison de rangs de
+deux populations que le correctif du 06/12 croyait close : elle tenait tant que chaque modèle avait
+une échelle large ; Qwen4 n'en a qu'une étroite. Proposition à trancher : l'admission lit l'échelle
+COMMUNE (l'indice unifié, étage `unified` de la cascade), le seuil calibré pour que qwen3.8, Qwen4 et
+gemma-4-31b passent — un nombre à mesurer avant d'être proposé. Restent hors du plancher strict,
+signalés par le relecteur : un catalogue injoignable laisse passer le modèle nommé
+(`role_utils.resolve_model`, repli assumé depuis le 22/09), et un fournisseur distant nommé à la main
+sans modèle prend son modèle par défaut (décision du 2026-10-13, `WAMA_LLM.md`).
 🗳 **Avis du concile du 2026-12-15 sur A, et sur « quelle tâche exige un meilleur modèle »** (Fabien :
 *« comment régler le sous-indice coding ? […] Comment définir qu'une tâche nécessite un modèle
 supérieur ? »*). Six chapeaux, cinq agents distants (faits : Albert deepseek-v4-flash ; ressenti :
@@ -4577,6 +4599,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`sources/flores_plus/678db6d4/devtest/`, mesuré ce jour — `arb_Arab`, `cmn_Hans`…) ; c'est
      une référence de plus (`pairs`, `files`), pas du code. Son passage coûte du GPU ou des appels
      distants : lancé sur décision.
+     🔄 **Lancé le 2026-12-24** (Fabien : *« lance FLORES+ sur translategemma:12b et
+     ilaas:gemma-4-31b »*, petit échantillon d'abord, la bascule vers « le même modèle ailleurs »
+     acceptée, vagues ILaaS complétées par Albert et OpenRouter gratuit, découpage par langue) :
+     ✅ `translategemma:12b` fini — chrF **58,56** sur 26 312 phrases, 1 échec (en-pl).
+     ⏳ `ilaas:gemma-4-31b` : quatre paires en échec à rejouer (zh-en, en-ar, en-cs, en-de) —
+     **après le passage SAM3 de la session sœur** (Fabien, 24/12 : « on attend le passage SAM3 de la
+     session sœur avant de relancer FLORES+ ») ; Gemma 4 31B QAT local en `--limit 260` quand la
+     carte est libre.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases
@@ -4624,7 +4654,24 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   Gemma 4 31B QAT → **BLIP, sans note** : Gemma écarté comme jumeau plus coûteux, il ne reste qu'UN
   modèle noté, et Q10 n'a plus d'échelle (`unrated_verdicts` : `q_hi == q_lo` → l'inconnu borné par
   ce seul modèle, les bornes de la population ignorées) — BLIP « gagne même au pire » sous w = 2/3.
-  ⏳ Cas dégénéré de Q10, à trancher par Fabien (borner par la population de l'échelle). Mesuré
+  ⏳ Cas dégénéré de Q10, à trancher par Fabien (borner par la population de l'échelle).
+  🔄 **2026-12-24, accord de Fabien « stabiliser la règle » — deux unités essayées, NON commitées,
+  la décision lui revient.** (1) *Unité de la population* (qualité normalisée sur l'étendue de
+  l'échelle, l'inconnu large de w) : l'intervalle de l'inconnu ne dépend plus de l'écart entre les
+  notés, mais son plancher (1−w)(1−coût) ne dépend plus des bornes — une population large AIDE
+  l'inconnu. Mesuré à entrées figées (bruit : 9 tirages de l'assistant qui oscillent) : **64
+  tirages changent** — 36 voix (coqui-xtts → Kokoro-82M-ONNX, sans note, curseurs 15/50), 24 LLM
+  au curseur 50 (qwen3.8 → qwen3.5:4b, placé par a priori), 4 légendes (qwen3.8 → BLIP). Et elle
+  rougit `tests_signal_scale_subset.test_the_population_of_the_scale_widens_the_unknown`, la
+  correction du concile du 2026-11-12 (l'inconnu ne gagne plus à coup sûr à 40). (2) *Unité du lot,
+  cas dégénéré cohérent* (un seul noté, ou des notés égaux, sur une échelle à population connue :
+  l'inconnu est indéterminé dès que w > 0) : **36 tirages changent**, tous du modèle sans note vers
+  le noté — 16 légendes (BLIP → qwen3.8), 12 voix (Kokoro-82M-ONNX → coqui-xtts), 8 transcriptions
+  (linto-stt → qwen3-asr-0.6b) ; le test du concile reste vert. Recommandée à Fabien le 24/12 :
+  elle ne fait jamais gagner un modèle dont on ne sait rien contre un noté. Relevé par le relecteur neuf : les
+  coûts restent normalisés sur le LOT, donc écarter un jumeau coûteux déplace encore le seuil de
+  quelques points de curseur (vérifié à la main : w < 0,526 contre w < 0,510).
+  Mesuré
   le matin, sous la PREMIÈRE règle (le plus grand des deux) : elle ne changeait AUCUN des 5 604 tirages ; entre la
   photo de 01:26 et la synchro de 01:27, 192 tirages ont changé sans elle (séparation de sources et
   PII : l'étage `vram` cède à l'étage `benchmark` ; assistant aux curseurs 85 et 100 : gemma4:e4b →

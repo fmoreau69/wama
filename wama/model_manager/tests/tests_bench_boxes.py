@@ -959,9 +959,14 @@ class CodeFixBenchTest(TestCase):
                     mock.patch.object(cb, 'shown_scope', return_value=['wama/a/x.py']), \
                     mock.patch.object(cb.subprocess, 'run', return_value=mock.Mock(
                         returncode=0, stdout='[task] → wama-dev-ai/outputs/task_x.json\n'
-                                             '[task] verdict : clean\n', stderr='')), \
+                                             '[task] verdict : clean\n', stderr='')) as run, \
                     mock.patch.object(cb, 'repo_root', return_value=Path('/r')):
                 self.assertEqual(verdict, cb.attempt_task(task, 'ilaas:m')['verdict'])
+                # 2026-12-24 : the bench MEASURES the named model — the development floor, which
+                # refuses a named model below it, must not stop the measure that would place it.
+                from wama.common.services.development_models import ROLE_MEASURES_ENV
+                role_call = next(c for c in run.call_args_list if '--model' in c.args[0])
+                self.assertEqual('1', role_call.kwargs['env'][ROLE_MEASURES_ENV])
 
 
     def test_a_local_model_is_refused_under_the_gpu_safe_mode(self):

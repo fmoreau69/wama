@@ -1,5 +1,6 @@
 """
-Fiche de COMPLÉTUDE des modèles INSTALLÉS — ce que le catalogue ne sait pas encore d'eux.
+Fiche de COMPLÉTUDE des modèles INSTALLÉS — ce que le catalogue ne sait pas encore d'eux (l'axe
+`quality_unknown` compte aussi les distants ouverts, tirables sans être installés).
 
     python manage.py check_model_completeness           # carte des trous
     python manage.py check_model_completeness --json
@@ -188,13 +189,18 @@ class Command(BaseCommand):
         from wama.model_manager.services.quality_facts import internal_readings, strongest_signal
         remote = list(AIModel.objects.filter(is_available=True, is_proposed=False)
                       .exclude(execution=EXECUTION_LOCAL).order_by('model_key'))
-        drawable = [m for m in all_rows if m.is_available] + remote
+        # Tirable comme le sélecteur l'entend, hors compte : un local grisé faute de backend n'est
+        # jamais tiré (`backend_missing`, la règle des selects) ; un distant compte dès qu'il est
+        # ouvert au catalogue — l'admission par compte (`cloud_keys`) n'a pas de sens sans compte.
+        drawable = [m for m in all_rows if m.is_available and m.execution == EXECUTION_LOCAL
+                    and not backend_missing(m)] + remote
         internal = internal_readings([m.model_key for m in drawable])
         quality_unknown = [m for m in drawable
                            if strongest_signal(m, internal.get(m.model_key) or []) == 'none']
         axes += (
             ('quality_unknown', quality_unknown,
-             "TIRABLE sans aucune information de qualité à aucun étage de la cascade (mesure WAMA, "
+             "TIRABLE (local servi par un backend, ou distant ouvert au catalogue — avant l'admission "
+             "par compte) sans aucune information de qualité à aucun étage de la cascade (mesure WAMA, "
              "indice unifié, banc tiers, a priori) — ni placé ni comparé, seulement borné par "
              "l'hypothèse des modèles sans note. Remède : un a priori déclaré, un banc apparié, ou "
              "une mesure d'entrée (WAMA_QUALITE §0 ③)"),

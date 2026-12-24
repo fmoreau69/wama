@@ -58,6 +58,14 @@ class DevelopmentGradeTest(TestCase):
         refusal = dm.development_refusal(self.user, requested='ollama:small:4b')
         self.assertIn('ollama:small:4b', refusal)
         self.assertIn('ollama:big:8b', refusal)
+        self.assertIn("n'a pas le niveau", refusal)
+        # The TRUE reason : a choice that has the level but cannot be launched (not installed) is
+        # refused, and not said to be below the floor.
+        _model('ollama:absent:70b', coding=80.0, downloaded=False, vram=40.0)
+        self.assertIsNone(dm.development_model(self.user, requested='ollama:absent:70b'))
+        absent = dm.development_refusal(self.user, requested='ollama:absent:70b')
+        self.assertIn('lançable', absent)
+        self.assertNotIn("n'a pas le niveau", absent)
         self.assertEqual('ollama:big:8b', dm.development_model(self.user, requested='ollama:big:8b'))
         self.assertEqual('ollama:big:8b', dm.development_model(self.user))
 
@@ -558,6 +566,11 @@ class DevelopmentRoleModelTest(TestCase):
             role_utils.resolve_model('ollama', 'codegen', model='small:4b')
         self.assertIn('ollama:small:4b', str(refused.exception))
         self.assertIn('ollama:big:8b', str(refused.exception))
+        # A role launched to MEASURE the named model (the code bench) is not held by the floor :
+        # it would forbid ever measuring what has no score yet.
+        from wama.common.services.development_models import ROLE_MEASURES_ENV
+        with mock.patch.dict('os.environ', {ROLE_MEASURES_ENV: '1'}):
+            self.assertEqual('small:4b', role_utils.resolve_model('ollama', 'codegen', model='small:4b'))
 
     def test_a_role_stops_when_no_development_grade_model_is_available(self):
         self.big.delete()

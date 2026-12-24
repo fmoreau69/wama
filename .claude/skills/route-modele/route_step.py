@@ -49,7 +49,11 @@ def run_role(role: str, key: str, login: str, wanted: str = '') -> int:
         print(resolved)
         return 2
     provider, _, model = wanted.partition(':')
-    chosen = dev_tools.role_model(user, provider, model) if wanted else dev_tools.role_model(user)
+    try:
+        chosen = dev_tools.role_model(user, provider, model) if wanted else dev_tools.role_model(user)
+    except dev_tools.DevToolError as e:     # un choix sous le niveau est REFUSÉ, la raison le dit
+        print('refusé :', e)
+        return 2
     print('modèle du rôle :', chosen)
     args = {'catalog': resolved['key'], **({'compact': True} if role == 'backend' else {})}
     argv = dev_tools.role_command(role, args, chosen.get('provider') or '', chosen.get('model') or '')

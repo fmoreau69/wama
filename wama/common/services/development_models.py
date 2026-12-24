@@ -108,6 +108,20 @@ DEV_TOOL_PREFIX = 'dev_'
 ROLE_USER_ENV = 'WAMA_DEV_AI_USER_ID'
 
 
+# Le rôle est lancé pour MESURER le modèle nommé, pas pour développer avec lui (le banc de code,
+# `code_bench.attempt_task`) : le plancher ne s'applique pas — il interdirait de mesurer ce qui n'a
+# pas encore de score, donc de jamais l'atteindre. Posé par l'appelant dans l'environnement du
+# process, comme le compte.
+ROLE_MEASURES_ENV = 'WAMA_DEV_AI_MEASURES'
+
+
+def role_measures() -> bool:
+    """Ce process de rôle mesure-t-il le modèle nommé (`ROLE_MEASURES_ENV`) ?"""
+    import os
+
+    return os.environ.get(ROLE_MEASURES_ENV, '').strip() == '1'
+
+
 def role_user():
     """Le compte pour lequel ce process de rôle travaille (`ROLE_USER_ENV`), ou None."""
     import os
@@ -270,7 +284,19 @@ def development_refusal(user=None, source: str = '', requested: str = '') -> str
         candidates = development_candidates(user, source=source)
         offer = (f" Modèles de ce niveau ouverts à ce compte : {', '.join(candidates)} — ou laisser "
                  "le tirage choisir.") if candidates else ''
-        return f"« {requested} » n'a pas le niveau développement ({rule}).{offer}"
+        # La raison VRAIE : un choix hors du lot n'est pas forcément sous le plancher — il peut
+        # n'être pas lançable pour ce compte, ou venir d'une source notée en panne (mêmes lectures
+        # que `development_candidates`).
+        possible = dev_cloud_keys(user, available_only=False)
+        launchable = {m.model_key for m in _launchable(possible, user)}
+        if requested not in launchable:
+            why = ("n'est pas lançable pour ce compte (absent du catalogue, non installé, ou "
+                   "distant non admis à ce compte)")
+        elif requested in possible and requested not in dev_cloud_keys(user):
+            why = "vient d'une source notée en panne"
+        else:
+            why = f"n'a pas le niveau développement ({rule})"
+        return f"« {requested} » {why}.{offer}"
     if source:
         return (f"Aucun modèle de niveau développement chez « {source} » pour ce compte ({rule}) "
                 ": choisir un autre fournisseur, ou laisser le tirage choisir.")

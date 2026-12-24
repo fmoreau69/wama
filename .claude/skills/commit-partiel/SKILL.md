@@ -421,6 +421,13 @@ qui n'était à personne, sur une ligne au contenu identique. ✅ `git hash-obje
 <fichier>` pour poser les octets exacts (`--stdin` sans `--path` les garde déjà : c'est la forme de
 `stage_by_oldlines.py`). Le contrôle qui l'a vu : exiger le `--numstat` attendu de chaque fichier
 recomposé avant le `commit-tree`.
+🔴 **Et l'inverse : `--no-filters` sur un fichier de l'ARBRE pose ses CRLF dans un blob LF** (vécu le
+2026-12-24, `ec7f50036`, remplacé avant toute publication par `2aaee70bb`). Trois fichiers de
+l'arbre Windows en CRLF, HEAD en LF : le commit annonçait 2 265 / 2 164 lignes pour 133 / 32. La garde
+`git diff --numstat $BASE -- <f>` faite sur l'ARBRE ne l'a pas vu, git normalisant à la comparaison.
+✅ Les octets se posent selon HEAD : CRLF → LF quand le blob de HEAD n'a aucun `\r\n`, sinon tels
+quels ; et le `--numstat` attendu s'exige sur l'INDEX privé (`git diff --cached --numstat $BASE`),
+jamais sur l'arbre.
 ⚠⚠ **Mais un worktree n'a pas ce qui est NON VERSIONNÉ, et deux docs générées le lisent**
 (vécu le 2026-10-14, deux fois de suite) : la table de `WAMA_MECANISMES.md` y sortait des
 DÉCOMPTES de consommateurs différents sur toute la table (22 au lieu de 33, 362 au lieu de 419 —

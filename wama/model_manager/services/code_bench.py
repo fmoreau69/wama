@@ -490,9 +490,12 @@ def attempt_task(task: dict, model_key: str, user_id=None) -> dict:
     root = repo_root()
     provider, model = _provider_and_model(model_key)
     env = _clean_env()
+    from wama.common.services.development_models import ROLE_MEASURES_ENV, ROLE_USER_ENV
     if user_id:
-        from wama.common.services.development_models import ROLE_USER_ENV
         env[ROLE_USER_ENV] = str(user_id)
+    # Le banc MESURE ce modèle : le plancher du niveau développement ne s'applique pas à lui
+    # (`role_utils.resolve_model`), sans quoi un modèle sans score ne serait jamais mesuré.
+    env[ROLE_MEASURES_ENV] = '1'
     runner = role_runner()
     with DisposableTree(task['parent'], f"{task['id']}-{re.sub(r'[^a-z0-9]+', '-', model_key.lower())}") as tree:
         tree.put(task['sha'], task['test'])
