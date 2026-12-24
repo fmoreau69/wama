@@ -3694,6 +3694,25 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
   rôles calculés par la fonction de (3) — un ▶ ne redérive rien ; rien n'est effacé, mesures et
   révisions restent sur leurs cards.
 
+> ⚠ **Mesuré le 2026-12-24 sur la base réelle, AVANT d'écrire le script (lecture seule) — ⏳ décision de
+> Fabien.** Le plan d'essais ne porte aujourd'hui que le réglage de MODÈLE : `Param.several` est déduit
+> d'un `select` gardé en colonne JSON (`param_schema.py:536`), et seuls `Transcript.backend` et
+> `Media.model_to_use` le sont ; `Param.factor` (D-a) n'existe plus dans le code. Or les lots
+> d'évaluation existants varient d'AUTRES réglages : sur les 109 lots du Transcriber, 35 portent
+> plusieurs cards d'une même entrée, et AUCUN ne tient dans un plan « modèle seul » — 28 diffèrent par
+> `level_speech`, `vad_mode`, `preprocess_audio` ou `language_mode` (colonnes à une valeur,
+> `transcriber/models.py:43, 57, 116, 122`), dont 11 où le modèle ne varie même pas ; 5 par un réglage
+> hors de `config_params` (`enable_diarization`, `generate_summary`, `verify_coherence`) ; 1 est fait de
+> copies. 28 des 35 sont au compte du corpus d'évaluation (`asr_eval_corpus`, qui crée un lot par
+> fichier). Anonymizer : 4 lots d'une même entrée sur 27, tous différents hors plan. Le script, écrit
+> tel que spécifié ci-dessus (« d'un réglage hors plan : listés, pas transformés »), ne transformerait
+> donc RIEN. Trois voies : (a) élargir d'abord le plan aux réglages de `config_params` (plusieurs valeurs
+> pour un booléen ou un choix : colonnes, lecteurs, ⚙), puis le script et `asr_eval_corpus` — 28 lots
+> deviennent transformables, s'ils forment bien le PRODUIT de leurs valeurs (non mesuré) ; (b) écrire le
+> script tel quel, qui liste sans transformer ; (c) laisser les lots existants dans leur forme — ils sont
+> déjà mesurés et comparés par la même ligne « Évaluation » — et ne faire naître en plan que les lots
+> neufs où seul le modèle varie. Rien n'est écrit en attendant.
+
 **Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,
 `text_proposals.py:27-28`, `TRANSCRIBER_CORRECTION §8.4` : à trancher) ; 6 — la version lisible.
