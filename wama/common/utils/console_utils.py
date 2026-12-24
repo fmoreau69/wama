@@ -93,7 +93,7 @@ def set_line_domain(domain) -> None:
 
 def line_address(app_id: str, item=None) -> tuple:
     """`(app, domaine)` d'une ligne écrite pour une tâche ou une card : l'APP de sa surface
-    (`app_modes.surface_app` — `audio_enhancer` → `enhancer`) et, pour une app à plusieurs domaines,
+    (`app_modes.surface_app` — `enhancer.audio` → `enhancer`) et, pour une app à plusieurs domaines,
     le domaine de la card (`element_domain`), '' sinon. La Console d'une page se lit par app ET
     domaine (`get_console_lines`) : une ligne écrite sous la surface n'était montrée sur AUCUNE page
     (revérification du 2026-12-14 — le squelette écrivait `app=audio_enhancer`, sans domaine)."""

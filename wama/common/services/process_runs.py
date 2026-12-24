@@ -501,8 +501,7 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
 
 def _element_model(app: str, object_type: str):
     """Le modèle d'élément désigné par `(app, type)` — `app` est une app Django, ou une clé de
-    domaine qui déclare ce modèle (`enhancer.audio`, ou l'ancienne `audio_enhancer` d'une ligne
-    écrite avant le 2026-12-14). None s'il est introuvable ici."""
+    domaine qui déclare ce modèle (`enhancer.audio`). None s'il est introuvable ici."""
     from django.apps import apps
 
     from wama.common.utils.detail_registry import DetailRegistry

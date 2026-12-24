@@ -531,7 +531,7 @@ class PortedAppsSayWhatTheirAdaptersSaidTest(SimpleTestCase):
         name = audio_only[0]
         field = __import__('wama.enhancer.models', fromlist=['AudioEnhancement']).AudioEnhancement._meta.get_field(name)
         value = True if field.get_internal_type() == 'BooleanField' else 'w'
-        detail = self._detail('audio_enhancer', input_file='a/x.wav', engine='deepfilternet', **{name: value})
+        detail = self._detail('enhancer.audio', input_file='a/x.wav', engine='deepfilternet', **{name: value})
         self.assertEqual(('audio', 'deepfilternet'), (detail['source_type'], detail['engine']))
         labels = {p['name']: p['label'] for p in AUDIO_PARAMS_JSON}
         self.assertEqual(value, (detail.get('extra') or {}).get(labels[name]))

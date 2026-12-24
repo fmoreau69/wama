@@ -131,8 +131,8 @@ class ArrivalDomainIsTheFileNatureTest(SimpleTestCase):
 
     def test_a_surface_takes_only_what_its_domains_accept(self):
         self.assertIsNone(surface_file_nature('enhancer', 'enhancer', 'voice.wav'))
-        self.assertEqual('audio', surface_file_nature('enhancer', 'audio_enhancer', 'voice.wav'))
-        self.assertIsNone(surface_file_nature('enhancer', 'audio_enhancer', 'photo.png'))
+        self.assertEqual('audio', surface_file_nature('enhancer', 'enhancer.audio', 'voice.wav'))
+        self.assertIsNone(surface_file_nature('enhancer', 'enhancer.audio', 'photo.png'))
         self.assertEqual('image', surface_file_nature('enhancer', 'enhancer', 'photo.heif'))
 
     def test_a_source_says_its_nature_before_its_file_arrives(self):

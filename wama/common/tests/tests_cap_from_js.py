@@ -2881,7 +2881,7 @@ class PreviewModalTest(SimpleTestCase):
         v8 = self._follower_v8()
         v8.eval(self.CARD_HOST)
         out = v8.eval("""(function () {
-            var host = cardHost({'data-card-preview': '/common/preview/audio_enhancer/4/'},
+            var host = cardHost({'data-card-preview': '/common/preview/enhancer.audio/4/'},
                                 {dataset: {status: 'RUNNING'}});
             payloads = [{mime_type: 'text/plain', content: 'entrée', sides: {has_input: true}},
                         {sides: {during_capable: false, has_during: false}}];

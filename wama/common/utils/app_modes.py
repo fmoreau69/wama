@@ -592,40 +592,22 @@ def domain_surface(app: str, domain_id: str) -> str:
     return f'{app}{DOMAIN_SEPARATOR}{domain_id}' if route_prefix(app, domain_id) else app
 
 
-def legacy_surface(surface: str) -> str | None:
-    """`<app>.<domaine>` d'une clé écrite sous l'ANCIENNE forme `<préfixe>_<app>`
-    (`audio_enhancer` → `enhancer.audio`), None pour toute autre clé. Lecture TOLÉRANTE (D3,
-    2026-12-14) : une adresse ou une ligne écrite avant le réalignement reste lisible."""
-    from wama.common.app_registry import APP_CATALOG
-    parts = (surface or '').split('_')
-    for i in range(1, len(parts)):
-        prefix, app = '_'.join(parts[:i]), '_'.join(parts[i:])
-        if app in APP_CATALOG:
-            domain = next((d.get('id') for d in get_domains(app)
-                           if d.get('route_prefix') == prefix), None)
-            if domain:
-                return f'{app}{DOMAIN_SEPARATOR}{domain}'
-    return None
-
-
 def surface_app(surface: str) -> str:
     """L'app qui PORTE cette clé — la lecture inverse de `domain_surface` : `enhancer.audio` →
-    `enhancer`. Une clé qui est une app, ou que rien ne déclare, se rend elle-même ; l'ancienne
-    forme (`audio_enhancer`) se lit encore (`legacy_surface`). Lu au NOM, jamais en balayant le
-    catalogue (balayer coûtait ~60 s à la liste des modèles sous gunicorn, 2026-11-18)."""
+    `enhancer`. Une clé qui est une app, ou que rien ne déclare, se rend elle-même. Lu au NOM,
+    jamais en balayant le catalogue (balayer coûtait ~60 s à la liste des modèles sous gunicorn,
+    2026-11-18).
+
+    L'ancienne forme `<préfixe>_<app>` (`audio_enhancer`) ne se lit PLUS depuis le 2026-12-24
+    (étape ⑧ de D1-D6, `REMOVAL_LEDGER R323`) : plus rien ne l'écrit depuis le 14/12, et la base
+    réelle n'en porte plus aucune (mesuré avant le retrait)."""
     surface = surface or ''
-    if DOMAIN_SEPARATOR in surface:
-        return surface.split(DOMAIN_SEPARATOR, 1)[0]
-    from wama.common.app_registry import APP_CATALOG
-    if surface in APP_CATALOG:
-        return surface
-    legacy = legacy_surface(surface)
-    return legacy.split(DOMAIN_SEPARATOR, 1)[0] if legacy else surface
+    return surface.split(DOMAIN_SEPARATOR, 1)[0] if DOMAIN_SEPARATOR in surface else surface
 
 
 def surface_domain(surface: str) -> str | None:
     """Le domaine que NOMME cette clé (`enhancer.audio` → `audio`), None pour une app."""
-    surface = legacy_surface(surface) or surface or ''
+    surface = surface or ''
     return surface.split(DOMAIN_SEPARATOR, 1)[1] if DOMAIN_SEPARATOR in surface else None
 
 
@@ -648,9 +630,7 @@ def route_prefixes() -> list:
 
 def surface_domains(app: str, surface: str) -> list:
     """Les domaines de l'app que cette surface sert — un seul, sauf quand deux domaines
-    partagent un modèle d'élément (imager : image et vidéo, surface `imager`). Une clé de
-    l'ancienne forme (`audio_enhancer`) se lit encore (`legacy_surface`)."""
-    surface = legacy_surface(surface) or surface
+    partagent un modèle d'élément (imager : image et vidéo, surface `imager`)."""
     return [d.get('id') for d in get_domains(app) if domain_surface(app, d.get('id')) == surface]
 
 

@@ -604,8 +604,14 @@ class ARowStoredUnderADomainKeyCarriesItsAppTest(TestCase):
             seen += 1
         self.assertGreater(seen, 0, 'no domain with its own element model : the guard would run empty')
 
-    def test_a_key_written_before_the_realignment_is_still_read(self):
-        """Tolerant reading until step ⑧ : a row or an address of the old form."""
+    def test_a_key_of_the_old_form_names_nothing_any_more(self):
+        """Step ⑧ (2026-12-24) : the tolerant reading is gone — one name per domain. The old form
+        `<prefix>_<app>` leads to no app, no detail entry, no preview entry and no tool family ;
+        the key of the rule still leads to all of them (what is left in its place)."""
+        from wama import tool_api
+        from wama.common.utils.preview_registry import PreviewRegistry
+        self.assertFalse(hasattr(app_modes, 'legacy_surface'), 'the tolerant reading is back')
+        seen = 0
         for app, dom in _domains():
             key = domain_surface(app, dom)
             prefix = app_modes.route_prefix(app, dom)
@@ -613,10 +619,23 @@ class ARowStoredUnderADomainKeyCarriesItsAppTest(TestCase):
                 continue
             with self.subTest(key=key):
                 old = f'{prefix}_{app}'
-                self.assertEqual(key, app_modes.legacy_surface(old))
-                self.assertEqual(app, app_modes.surface_app(old))
-                self.assertEqual(key, DetailRegistry.key(old))
-        self.assertIsNone(app_modes.legacy_surface('reader'))
+                self.assertEqual(old, app_modes.surface_app(old))
+                self.assertIsNone(app_modes.surface_domain(old))
+                self.assertEqual([], app_modes.surface_domains(app, old))
+                self.assertEqual(old, DetailRegistry.key(old))
+                self.assertIsNone(DetailRegistry.get(old))
+                self.assertIsNone(PreviewRegistry.get(old))
+                self.assertEqual(old, tool_api.tool_family(f'start_{old}'))
+                self.assertIsNone(tool_api.job_progress(None, old, 1))
+                # What stays : the key of the rule reads as before.
+                self.assertEqual(app, app_modes.surface_app(key))
+                self.assertEqual(dom, app_modes.surface_domain(key))
+                self.assertEqual([dom], app_modes.surface_domains(app, key))
+                self.assertIsNotNone(DetailRegistry.get(key))
+                if PreviewRegistry.list_registered():
+                    self.assertEqual(DetailRegistry.get(key)['model'], PreviewRegistry.get_model(key))
+            seen += 1
+        self.assertGreater(seen, 0, 'no domain with its own element model : the guard would run empty')
 
     def test_the_realignment_rewrites_the_rows_moves_the_files_and_has_nothing_left_to_do_after(self):
         """D3 (step ⑤, 2026-12-15): what the old form left — rows, a programmed tool, a projected memory, a

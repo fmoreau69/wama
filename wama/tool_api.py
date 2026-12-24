@@ -183,9 +183,10 @@ def tool_schema(provider):
 
 def tool_param_schema(tool_name: str) -> list:
     """Le schéma (liste de dicts) des arguments que lit l'outil : celui qu'il déclare
-    (`tool_schema`) ; sinon celui de la SURFACE qui le garde — le schéma du domaine qu'elle sert
-    quand elle n'est pas l'app (`start_audio_enhancer` → le domaine audio de l'enhancer,
-    `app_modes.domain_schema`), le schéma principal de l'app sinon ; [] pour un outil transverse.
+    (`tool_schema`) ; sinon le schéma principal de l'app qui le garde ; [] pour un outil
+    transverse. (La lecture « par la surface de l'outil » est retirée le 2026-12-24 avec la lecture
+    tolérante de l'ancienne clé : depuis D1 un outil est celui de son APP, aucun outil du registre
+    n'a une famille autre que son app — mesuré, 0.)
 
     L'outil d'AJOUT d'une app sert TOUS les domaines où arrive un fichier (`app_modes.arrival_domains`,
     2026-11-25 — l'enhancer avait un second créateur pour l'audio) : à partir de deux, il annonce la
@@ -205,13 +206,7 @@ def tool_param_schema(tool_name: str) -> list:
         if not app_id:
             return []
         schema = schema_for_app(app_id)
-        family = tool_family(tool_name)
-        if family and family != app_id:
-            from wama.common.utils.app_modes import domain_schema, surface_domains
-            domains = surface_domains(app_id, family)
-            if len(domains) == 1:
-                schema = domain_schema(app_id, domains[0])
-        elif tool_role(tool_name) == 'add':
+        if tool_role(tool_name) == 'add':
             schema = _creator_schema(tool_name, app_id) or schema
     return [p if isinstance(p, dict) else p.to_dict() for p in schema or []]
 
@@ -424,9 +419,8 @@ def _domain_settings(app_label: str, domain: str, given: dict):
     return posted, None
 
 
-# `start_enhancer` / `get_enhancer_status`, `start_audio_enhancer` / `get_audio_enhancer_status` :
-# construits depuis TRIAD_SPECS, une triade par SURFACE (marche A4) — un élément s'identifie par
-# la surface que la création rend.
+# `start_enhancer` / `get_enhancer_status` : construits depuis TRIAD_SPECS, UNE triade par APP
+# (D1, 2026-12-14 — le domaine en argument) ; un élément s'identifie par la clé que la création rend.
 
 
 
@@ -9879,9 +9873,7 @@ def job_progress(user, family: str, pk) -> dict | None:
     famille déclarée, ou pour un élément qui n'est pas à `user` (même borne que le statut)."""
     from django.utils.module_loading import import_string
     from wama.common.services import job_families
-    from wama.common.utils.app_modes import legacy_surface
 
-    family = legacy_surface(family) or family     # un fil d'avant le 2026-12-14 (`audio_enhancer`)
     spec = TRIAD_SPECS.get(family)
     if spec is None:
         # Un élément qui n'est pas une card (une installation, un run du Studio — 2026-11-06) :
@@ -10704,9 +10696,9 @@ def app_id_for_tool(tool_name):
 
 def tool_family(tool_name):
     """La FAMILLE d'un outil : la clé d'adapter de détail (`DetailRegistry`) des éléments qu'il
-    crée, lance ou suit — l'app de l'outil (`start_enhancer` → `enhancer`) ; un outil d'avant le
-    2026-12-14, relu dans un fil (`start_audio_enhancer`), rend la clé du domaine
-    (`enhancer.audio`). Les créateurs historiques (`create_image`…) ont la famille de leur app.
+    crée, lance ou suit — l'app de l'outil (`start_enhancer` → `enhancer`). Les créateurs
+    historiques (`create_image`…) ont la famille de leur app. (Un outil d'avant le 2026-12-14,
+    `start_audio_enhancer`, ne se relit plus : aucun fil de la base n'en porte, mesuré le 24/12.)
     None pour un outil transverse. ⚠ L'élément d'un domaine à modèle propre se lit à l'argument
     `domain` d'un lancement (`items_of_step`) et à la clé que rend une création
     (`created_surface`), pas ici."""
@@ -10715,9 +10707,7 @@ def tool_family(tool_name):
     for _role, prefix, suffix in _TRIAD:
         if tool_name.startswith(prefix) and tool_name.endswith(suffix) and \
                 len(tool_name) > len(prefix) + len(suffix):
-            from wama.common.utils.app_modes import legacy_surface
-            name = tool_name[len(prefix):len(tool_name) - len(suffix) or None]
-            return legacy_surface(name) or name
+            return tool_name[len(prefix):len(tool_name) - len(suffix) or None]
     return None
 
 

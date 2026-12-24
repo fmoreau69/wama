@@ -77,7 +77,7 @@ class ExportTest(TestCase):
         """Et il REND les candidats : une erreur qui n'aide pas à se corriger est un cul-de-sac
         pour un menu comme pour l'assistant."""
         ae = _audio_ameliore(self.moi)
-        out = export_item_to_library(self.moi, 'audio_enhancer', ae.pk)
+        out = export_item_to_library(self.moi, 'enhancer.audio', ae.pk)
         self.assertIn('error', out)
         self.assertEqual(set(out['candidates']), {'voice', 'speech', 'audio_music', 'audio_sfx'})
         self.assertEqual(UserAsset.objects.filter(user=self.moi).count(), 0)
@@ -169,7 +169,7 @@ class VueExportTest(TestCase):
         """C'est ce qui REMPLIT le sous-menu : sans libellés, le menu afficherait des clés
         techniques ; sans candidats, il proposerait des rôles que le POST refuserait."""
         ae = _audio_ameliore(self.moi)
-        r = self.client.get(self._url('audio_enhancer', ae.pk))
+        r = self.client.get(self._url('enhancer.audio', ae.pk))
         self.assertEqual(r.status_code, 200)
         d = r.json()
         self.assertEqual(set(d['candidates']), {'voice', 'speech', 'audio_music', 'audio_sfx'})
@@ -187,7 +187,7 @@ class VueExportTest(TestCase):
         """400 et pas 500 : « précisez le rôle » est une réponse, pas une panne — et le menu
         doit pouvoir la distinguer d'un refus de droit."""
         ae = _audio_ameliore(self.moi)
-        r = self.client.post(self._url('audio_enhancer', ae.pk))
+        r = self.client.post(self._url('enhancer.audio', ae.pk))
         self.assertEqual(r.status_code, 400)
         self.assertIn('candidates', r.json())
 
@@ -384,10 +384,10 @@ class RoleDeclareParLAppTest(TestCase):
         from wama.enhancer.models import AudioEnhancement
         ae = AudioEnhancement.objects.create(user=self.moi)
         ae.output_file.save('ameliore.wav', ContentFile(b'\x00\x01'), save=True)
-        r = self.client.get(self._url('audio_enhancer', ae.pk))
+        r = self.client.get(self._url('enhancer.audio', ae.pk))
         self.assertEqual(r.status_code, 200, r.content[:200])
         self.assertEqual(set(r.json()['candidates']), {'voice', 'speech', 'audio_music', 'audio_sfx'})
-        out = export_item_to_library(self.moi, 'audio_enhancer', ae.pk)
+        out = export_item_to_library(self.moi, 'enhancer.audio', ae.pk)
         self.assertIn('Précisez', out.get('error', ''))
 
     def test_la_forme_map_de_la_spec_traduit_la_categorie_en_role(self):

@@ -69,14 +69,10 @@ class PreviewRegistry:
 
     @classmethod
     def _entry(cls, app_name: str) -> Optional[Dict[str, Any]]:
-        """L'inscription d'une clé — et celle qu'une ANCIENNE clé de domaine désigne
-        (`audio_enhancer` → `enhancer.audio`, `app_modes.legacy_surface`) : une adresse d'aperçu ou
-        un partage enregistrés avant le 2026-12-14 (D1) retrouvent leur modèle."""
-        reg = cls._registry.get(app_name)
-        if reg is None and app_name:
-            from .app_modes import legacy_surface
-            reg = cls._registry.get(legacy_surface(app_name) or '')
-        return reg
+        """L'inscription d'une clé. L'ANCIENNE clé d'un domaine (`audio_enhancer`) ne se relit
+        plus depuis le 2026-12-24 (étape ⑧ de D1-D6) : les adresses et les partages enregistrés
+        ont été réalignés le 15/12, la base n'en porte plus aucune."""
+        return cls._registry.get(app_name)
 
     @classmethod
     def get(cls, app_name: str) -> Optional[Dict[str, Any]]:

@@ -493,11 +493,11 @@ class EndpointDePartageTest(TestCase):
         self.assertIn('unité', rep.json()['reason'])
 
     def test_les_deux_surfaces_de_l_enhancer_sont_distinctes(self):
-        """La clé est la SURFACE : `enhancer` et `audio_enhancer` ont deux modèles différents.
+        """La clé est la SURFACE : `enhancer` et `enhancer.audio` ont deux modèles différents.
         Une route indexée sur l'APP aurait confondu les deux files de la même page."""
         from wama.common.utils.preview_registry import PreviewRegistry
         m1 = PreviewRegistry.get_model('enhancer')
-        m2 = PreviewRegistry.get_model('audio_enhancer')
+        m2 = PreviewRegistry.get_model('enhancer.audio')
         self.assertIsNotNone(m1)
         self.assertIsNotNone(m2)
         self.assertIsNot(m1, m2)

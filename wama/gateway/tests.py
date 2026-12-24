@@ -875,7 +875,7 @@ class JobFollowUpTests(TestCase):
         """Deux modèles, deux numérotations : l'élément n° N d'une autre famille n'est pas celui-ci."""
         self._thread_with('add_to_enhancer', {},
                           {'audio_enhancement_id': self.card.pk, 'item_id': self.card.pk,
-                           'surface': 'audio_enhancer'})
+                           'surface': 'enhancer.audio'})
         self._end()
         self.assertEqual([], core.collect_job_follow_ups(CANAL))
 

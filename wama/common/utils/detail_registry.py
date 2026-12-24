@@ -53,17 +53,13 @@ class DetailRegistry:
 
     @classmethod
     def key(cls, name) -> str:
-        """La clé du registre que désigne `name` : elle-même, l'ANCIENNE forme d'une clé de domaine
-        relue (`audio_enhancer` → `enhancer.audio`, lecture tolérante d'une adresse écrite avant le
-        2026-12-14), ou le NOM d'un domaine qui partage le modèle de son app (`imager.video` →
-        `imager`) — un domaine se nomme `<app>.<domaine>` partout (D1)."""
+        """La clé du registre que désigne `name` : elle-même, ou le NOM d'un domaine qui partage
+        le modèle de son app (`imager.video` → `imager`) — un domaine se nomme `<app>.<domaine>`
+        partout (D1). L'ancienne forme (`audio_enhancer`) ne se relit plus (étape ⑧, 2026-12-24)."""
         name = str(name or '')
         if name in cls._registry:
             return name
-        from wama.common.utils.app_modes import DOMAIN_SEPARATOR, legacy_surface
-        legacy = legacy_surface(name)
-        if legacy and legacy in cls._registry:
-            return legacy
+        from wama.common.utils.app_modes import DOMAIN_SEPARATOR
         app = name.split(DOMAIN_SEPARATOR, 1)[0]
         return app if DOMAIN_SEPARATOR in name and app in cls._registry else name
 

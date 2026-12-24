@@ -7587,7 +7587,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   `ProcessRun`, `InputProvenance`), et `DetailRegistry.key_for(app, object_type)` en rend la clé ;
 >   une ADRESSE sans `object_type` porte la clé `app.domaine` (l'aperçu `/common/preview/<clé>/<pk>/`,
 >   `MediaVector.surface`, `ObjectGrant.surface`), et les registres d'aperçu et de détail lisent
->   encore l'ancienne (`app_modes.legacy_surface`) jusqu'à l'étape ⑧.
+>   encore l'ancienne (`app_modes.legacy_surface`) jusqu'à l'étape ⑧ (✅ retirée le 2026-12-24,
+>   ci-dessous).
 > - **D2 — retrait** de la règle `<préfixe>_<app>` (`REMOVAL_LEDGER`) ; le `route_prefix` reste ce
 >   qu'il déclare : la famille de ROUTES d'un domaine (`enhancer:audio_delete`).
 > - **D3 — l'existant se réaligne** : lignes réécrites (comptes avant / après par table), fichiers
@@ -7704,6 +7705,24 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > `prompt_parser` et sa syntaxe JSON/YAML sont retirés, `batch_file_refusal` n'a plus d'`extra`, et les
 > formats d'un lot n'ont qu'UNE déclaration, lue par toutes les voies (`BATCH_FORMAT`, « Formats
 > acceptés » ; `REMOVAL_LEDGER R299`).
+> ✅ **⑧ le 2026-12-24 — la lecture tolérante est retirée** (`REMOVAL_LEDGER R323`). Mesuré AVANT, en
+> lecture seule sur la base réelle : le réalignement à blanc ne trouve rien (aucune ligne, action
+> programmée, souvenir ni fichier) ; aucune colonne texte ou JSON ne porte l'ancienne clé comme valeur,
+> famille ou adresse — les 120 mentions restantes de `audio_enhancer` sont des NOMS de fichiers de
+> résultat (que D3 ne réécrit pas), des titres de notification et le module du moteur
+> (`backends/audio_enhancer.py`) ; aucun fil de l'assistant ne nomme un outil de l'ancienne clé ; aucune
+> clé de l'ancienne forme dans `TRIAD_SPECS`, `DetailRegistry` ni `PreviewRegistry`. Retirés :
+> `app_modes.legacy_surface` et ses huit lectures (`surface_app`, `surface_domain`, `surface_domains`,
+> `DetailRegistry.key`, `PreviewRegistry._entry`, `views_gen`, `tool_api.job_progress`,
+> `tool_api.tool_family`), et la branche « schéma par la surface de l'outil » de
+> `tool_api.tool_param_schema`, que seule cette lecture atteignait (0 outil du registre a une famille
+> autre que son app). « Anciennes fonctions » : il n'en restait pas d'autre — les outils
+> `start_audio_enhancer` / `get_audio_enhancer_status` étaient partis à ①-④. Ce qui se perd, dit : une
+> adresse d'aperçu de l'ancienne forme gardée HORS de WAMA (un favori) ne répond plus. Garde :
+> `tests_domain_declaration` (`test_a_key_of_the_old_form_names_nothing_any_more` : l'ancienne forme ne
+> mène à aucune app, entrée de détail, entrée d'aperçu ni famille d'outil, ET la clé de la règle mène
+> toujours à toutes) ; onze tests de huit fichiers, qui passaient encore par l'ancien nom, écrivent la
+> clé de la règle.
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
@@ -7727,13 +7746,13 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > | (3b) tirage retenu | ✅ 13/12 | `58d16bd56`, `361a5dbbe`, `c3c61e2b9` | les quatre écarts de jumelles et de l'`audio_enhancer` du bloc (3b) |
 > | (4) modes, AUTO, seuils | ✅ 14/12 | `6502f0c4e` | l'attente de service perdue avec Redis, non traitée (bloc (4)) |
 > | (5) lot répété | ✅ 14/12 | `84f09ba11`, `e23837721` | les « limites connues » du bloc (5) |
-> | préalable à (6) : domaines `app.domaine` (D1-D6) | 🔄 | ①-④ `8f577eae7`, ⑤ `11fe75eaa`, ⑥ `465365331` (écarts `bd66fe09e`, `ccd51adee`) | ⏳ ⑦ le nœud du Studio par domaine (`§11 #42`) ; ⏳ ⑧ retrait de la lecture tolérante (`app_modes.legacy_surface`, encore lue par le générateur et les registres de détail et d'aperçu) ; D5 en piste à part |
+> | préalable à (6) : domaines `app.domaine` (D1-D6) | 🔄 | ①-④ `8f577eae7`, ⑤ `11fe75eaa`, ⑥ `465365331` (écarts `bd66fe09e`, `ccd51adee`) | ⏳ ⑦ le nœud du Studio par domaine (`§11 #42`) ; ✅ ⑧ le 2026-12-24, la lecture tolérante retirée (`REMOVAL_LEDGER R323`, bloc « ⑧ » ci-dessus) ; D5 en piste à part |
 > | (6) ce que l'utilisateur voit | ⏳ | — | l'état du lot (« cycle de lot 2 sur 3 », « passage 2 sur 3 : 4 cards sur 6 ») par la progression commune ; le choix du mode et le bouton de bascule (`set_mode`) à côté du ▶ du lot ; l'échec d'envoi du passage suivant dit dans l'état du lot |
 > | (7) types de lots | 🔄 21/12 | plan d'essais, paliers 1-4 : `63ff644fd`, `ff8141366`, `b27eabee1`, `cd01f9018`, puis la fusion (palier 4, `076c56089`) devenue UNE étape commune qui tire la sous-fonction du type de donnée (`fusion_process`, accord mot à mot — palier 4 bis), la piste déclarée « Accord des versions », puis l'Anonymizer porté au plan d'essais, ses détections réunies par la même étape (l'union de `DetectorSet` devenue la sous-fonction du type « détections ») — détail `WAMA_QUALITE §10.12.1`, bloc « Construit le 2026-12-21 » | plan d'essais : les restes du palier 4 (mesure de la meilleure version, select multiple, jumelles `transcriber_01` et `anonymizer_01`) et la transformation des lots d'évaluation existants, Transcriber compris, par un script d'alignement non écrit ; composition, imbrication |
 > | (8) assistant, générateur, navigateur | ⏳ | — | l'outil de bascule ; le générateur et les jumelles régénérées ; une garde au navigateur du dialogue « Lancer plusieurs passages… » |
 > | (9) les 7 étapes de glu | ⏳ | — | déclarer la tâche qu'elles tirent (liste au « calcul de l'ordre ») |
 >
-> 🔚 **Reprise** : D6 met ⑦ et ⑧ AVANT la marche 6. Relire d'abord ce bloc, les marches (4) et (5), les
+> 🔚 **Reprise** : D6 met ⑦ et ⑧ AVANT la marche 6 (⑧ fait le 2026-12-24 ; reste ⑦). Relire d'abord ce bloc, les marches (4) et (5), les
 > pièges ci-dessous et `WAMA_QUALITE §10.12.1` ; remesurer avant d'écrire (`batch_plan.lot_state` sur
 > un lot réel, `legacy_surface` par grep). Gardes déjà en place (celles qui nomment `batch_plan` :
 > `tests_task_skeleton_contract`, `tests_process_views`, `tests_process_runs`, `tests_process_eta`,

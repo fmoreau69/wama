@@ -354,8 +354,8 @@ class BrowserTest(SimpleTestCase):
         v8.eval(FAKE_DOM)
         v8.eval((JS / 'media-preview.js').read_text(encoding='utf-8'))
         read = lambda url: v8.eval(f'JSON.stringify(window.WamaMediaPreview.elementOf({url!r}))')
-        self.assertEqual(read('/common/preview/audio_enhancer/42/?side=output'),
-                         '{"surface":"audio_enhancer","pk":42}')
+        self.assertEqual(read('/common/preview/enhancer.audio/42/?side=output'),
+                         '{"surface":"enhancer.audio","pk":42}')
         self.assertEqual(read('/common/preview/imager/7/'), '{"surface":"imager","pk":7}')
         self.assertEqual(read('/media/users/1/x.png'), 'null')
 

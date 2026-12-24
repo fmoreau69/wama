@@ -172,10 +172,11 @@ class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):
                 self.assertIn(f'get_{family}_status', tool_api.TOOL_REGISTRY)
 
     def test_the_family_tells_apart_two_models_of_one_app(self):
-        # D1 (2026-12-14) : ONE tool per app, the domain's key names its own model ; a tool name
-        # written in a thread before that day (`start_audio_enhancer`) still reads as its family.
+        # D1 (2026-12-14) : ONE tool per app, the domain's key names its own model. A tool name of
+        # the old form (`start_audio_enhancer`) is no longer read as a domain (step ⑧, 2026-12-24 ;
+        # guarded on the declarations by `tests_domain_declaration`).
         self.assertEqual('enhancer', tool_api.app_id_for_tool('start_enhancer'))
-        self.assertEqual('enhancer.audio', tool_api.tool_family('start_audio_enhancer'))
+        self.assertEqual('enhancer', tool_api.tool_family('start_enhancer'))
         self.assertNotEqual(DetailRegistry.get('enhancer')['model'],
                             DetailRegistry.get('enhancer.audio')['model'])
 

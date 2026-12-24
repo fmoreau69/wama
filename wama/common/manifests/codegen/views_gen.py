@@ -146,7 +146,7 @@ def element_bodies(body: dict, app: str = '') -> list:
                 if isinstance(entry, dict) and entry.get('route_prefix')]
     if not elements:
         return [('', '', body)]
-    from wama.common.utils.app_modes import DOMAIN_SEPARATOR, legacy_surface
+    from wama.common.utils.app_modes import DOMAIN_SEPARATOR
     prefixes = [str(entry['route_prefix']) + '_' for _s, entry in elements]
     own_models = {entry.get('item_model') for _s, entry in elements}
 
@@ -199,8 +199,7 @@ def element_bodies(body: dict, app: str = '') -> list:
         if named:
             ports['inputs'] = [p for p in ports.get('inputs') or [] if p.get('id') in named]
         domain = next(iter(entry.get('domains') or ()), None) or prefix
-        out.append((f'{app}{DOMAIN_SEPARATOR}{domain}' if app
-                    else (legacy_surface(str(surface)) or str(surface)), prefix,
+        out.append((f'{app}{DOMAIN_SEPARATOR}{domain}' if app else str(surface), prefix,
                     {**body, 'processing': own, 'inspector': dict(entry.get('inspector') or {}),
                      'params': params, 'ports': ports,
                      'modes': {**(body.get('modes') or {}), 'domains': domains}}))
