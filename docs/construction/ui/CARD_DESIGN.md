@@ -1092,8 +1092,10 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     lui, à pleine taille, sous un fil d'Ariane qui ramène à chaque étage ; un rechargement y laisse.
     Dès le premier étage, le volet droit dit la lignée de la card choisie (« morceau › piano › »).
     Entré, Ctrl+A, Maj+clic, les flèches et la visionneuse ne prennent que ce qui se voit
-    (`WamaQueue.masked`, qui vaut aussi pour le filtre d'un classeur) ; la BARRE porte toujours sur
-    toute la file. Gardes navigateur : `<app>.family_gestures` (trois étages, ligne et mosaïque) et
+    (`WamaQueue.masked`, qui vaut aussi pour le filtre d'un classeur), ni les gestes de sélection ; la
+    BARRE porte toujours sur toute la file. Un lot entré qui se vide ou disparaît rend la file entière.
+    ⏳ Relevés le 2026-12-24 : une file relue par le suivi peut faire SORTIR du lot entré ; les flèches y
+    entrent mais n'en sortent pas ; un clic du fil d'Ariane perd le focus du clavier. Gardes navigateur : `<app>.family_gestures` (trois étages, ligne et mosaïque) et
     `common.lot.output_menu` (tous les lots ouverts).
   - **Densités — DÉCIDÉ** : *« le compact sert partout, pas de spécificité, et toujours la
     possibilité de revenir à un affichage plus complet avec un simple bouton sur la card. Ça

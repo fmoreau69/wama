@@ -448,6 +448,7 @@
                 // la navigation inutilisable dès qu'un traitement tournait.
                 let back = focusKey && all.find(function (c) { return c.dataset.id === focusKey; });
                 if (!back) back = all.find(function (c) { return c.classList.contains('selected'); });
+                unfocus();
                 (back || all[0]).classList.add('is-stack-focus');
             }
             const cur = all.find(function (c) { return c.classList.contains('is-stack-focus'); });
@@ -518,9 +519,15 @@
             queue.style.setProperty('--wama-pile-room', stackRoom(box.view, box.top, around + 8, ROOM_FLOOR) + 'px');
         }
 
+        /** Ôter le premier plan, cards MASQUÉES comprises : posé avant d'entrer dans un lot, il
+         *  reviendrait en double avec la file entière. */
+        function unfocus() {
+            queue.querySelectorAll('.is-stack-focus').forEach(function (c) { c.classList.remove('is-stack-focus'); });
+        }
+
         function clear() {
-            cards().forEach(function (c) {
-                c.classList.remove('is-stack-focus');
+            unfocus();
+            queue.querySelectorAll('.wama-card').forEach(function (c) {
                 delete c.dataset.stack;
                 if (c.style) c.style.removeProperty('--wama-pile-strip');
             });
@@ -539,7 +546,7 @@
             if (!on()) return;
             const card = ev.target.closest('.wama-card');
             if (!card || card.classList.contains('is-stack-focus')) return;
-            cards().forEach(function (c) { c.classList.remove('is-stack-focus'); });
+            unfocus();
             card.classList.add('is-stack-focus');
             focusKey = card.dataset.id || focusKey;
             syncBatch(card);
@@ -570,7 +577,7 @@
                 : Math.max(0, Math.min(list.length - 1, i + PILE_STEP[ev.key]));
             if (next === i) return;
             if (!owner) ev.preventDefault();
-            list.forEach(function (c) { c.classList.remove('is-stack-focus'); });
+            unfocus();
             list[next].classList.add('is-stack-focus');
             focusKey = list[next].dataset.id || focusKey;
             // Le lot s'ouvre AVANT le scroll : viser une card encore repliée centrerait sur

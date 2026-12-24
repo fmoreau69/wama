@@ -220,11 +220,18 @@ def _entered(page, lot, stem, inner, piece, deep, deepest) -> list:
     verdicts.append((not faults and levels.get(str(lot.pk)) == 1 and levels.get(str(inner.pk)) == 2,
                      f'mosaïque : la ligne dit les étages {levels}, chaque lot est relié à sa source {faults[:2]}'))
     layout(False)
-    page.locator(f'.batch-group[data-batch-id="{deep.pk}"] > .batch-group-header '
-                 f'[data-bs-toggle="collapse"]').first.click(timeout=10000)
+    opener = page.locator(f'.batch-group[data-batch-id="{deep.pk}"] > .batch-group-header '
+                          f'[data-bs-toggle="collapse"]').first
+    chosen = lambda: page.evaluate("() => WamaQueueDnd.selectedCards((document.querySelector('.tab-pane[data-domain].active') "
+                                   "|| document).querySelector('[data-wama-dnd]'))")
+    page.locator(f'.wama-card[data-id="{piece.pk}"]:not(.is-batch)').first.click(position={'x': 6, 'y': 6}, timeout=10000)
+    picked_before = chosen()
+    opener.click(timeout=10000)
     page.wait_for_timeout(800)
     seen = look()
     verdicts += [
+        (picked_before == [str(piece.pk)] and not chosen(),
+         f'une card choisie avant d\'entrer n\'est plus prise par un geste ({picked_before} → {chosen()})'),
         (seen['entered'] and seen['open'] and sorted(seen['shown']) == wanted,
          f'ouvrir le 3ᵉ étage y ENTRE : ses seules cards sont montrées ({seen["shown"]})'),
         (len(seen['crumbs']) == 4 and all(seen['crumbs']), f'le fil d\'Ariane dit le chemin ({seen["crumbs"]})'),
@@ -252,11 +259,37 @@ def _entered(page, lot, stem, inner, piece, deep, deepest) -> list:
     verdicts.append((again['entered'] and sorted(again['shown']) == wanted, 'un rechargement laisse dans le lot'))
     if len(again['crumbs']) != 4:
         return verdicts                     # rien à cliquer : ce qui précède dit déjà pourquoi
+    # Le suivi remplace une card entière : l'étage du fil doit viser la card du moment.
+    page.evaluate("""(id) => { const c = (document.querySelector('.tab-pane[data-domain].active') || document).querySelector(
+                                    '.wama-card[data-id="' + id + '"]:not(.is-batch)');
+                                c.replaceWith(c.cloneNode(true)); }""", str(stem.pk))
     page.locator('.wama-depth-crumbs > button').nth(2).click(timeout=10000)
     page.wait_for_timeout(1000)
     back = look()
     verdicts.append((not back['entered'] and str(stem.pk) in back['shown'] and not back['crumbs'],
                      f'un étage du fil ramène à sa card, dans la file entière ({back["shown"]})'))
+    # Vider le lot où l'on est, card après card (ce que la page fait des réponses du serveur, sans rien
+    # supprimer) : la file entière revient, et le lot AUTOUR reste.
+    page_key = page.locator(f'.batch-group[data-batch-id="{deep.pk}"] > .collapse').first.get_attribute('data-wama-batch-key')
+    opener.click(timeout=10000)
+    page.wait_for_timeout(800)
+    for left, gone in enumerate(reversed(deepest)):
+        page.evaluate("([id, lot, total]) => WamaQueueActions.removeCard(id, null, {id: lot, total: total})",
+                      [str(gone.pk), deep.pk, len(deepest) - 1 - left])
+        page.wait_for_timeout(1500)
+    kept = page.evaluate("""([parent, piece]) => { const q = (document.querySelector('.tab-pane[data-domain].active') || document);
+        return {parent: !!q.querySelector('.batch-group[data-batch-id="' + parent + '"]'),
+                piece: !!q.querySelector('.wama-card[data-id="' + piece + '"]:not(.is-batch)'),
+                entered: !!q.querySelector('[data-queue-entered]')}; }""", [inner.pk, piece.pk])
+    verdicts.append((kept == {'parent': True, 'piece': True, 'entered': False},
+                     f'vider le lot où l\'on est rend la file entière, le lot autour reste ({kept})'))
+    # Un repli retenu « ouvert » ne s'annonce pas ouvert quand le lot profond est rendu replié.
+    page.evaluate("""(key) => localStorage.setItem('wama_batch_' + key, 'open')""",
+                  page_key)
+    page.reload(wait_until='networkidle', timeout=45000)
+    page.wait_for_timeout(1200)
+    told = opener.get_attribute('aria-expanded')
+    verdicts.append((told == 'false', f'un lot profond replié s\'annonce replié (aria-expanded {told})'))
     return verdicts
 
 

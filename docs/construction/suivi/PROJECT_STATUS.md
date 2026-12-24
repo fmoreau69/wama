@@ -34661,6 +34661,14 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
   source est reliée au lot ; le volet dit la lignée. Gestes `<app>.family_gestures` (trois étages, ligne et mosaïque) sur
   composer, transcriber et anonymizer ; cinq contre-épreuves rouges, témoin vert. `<app>.family_gestures` exigeait dans toute
   app un réglage écrit sur la source au geste « Désactiver » : là où l'état est au LOT (`84bb1783c`), il ne l'attend plus.
+- ✅ **Q8, un manifeste depuis des bases connectées** (`fdecbab62`, `WAMA_DATA_WORLD §13.20`) : `manage.py draft_dataset` tire un
+  brouillon, ou confronte un manifeste à N bases, sans rien écrire.
+- ✅ **Revérification du soir, trois relectures à contexte neuf** : la confrontation contrôle les relations DÉCLARÉES du plan et
+  dit ce qu'aucune base ne situe (elle rendait « conforme » sans l'avoir contrôlé) ; un lot entré tient compte de ce qui change
+  sous lui ; classeurs et activation, `WAMA_COLLABORATION §4.9` (« Revérification »). Restes écrits à leurs domiciles.
+  Navigateur, sur WAMA en service : `family_gestures` vert (composer, transcriber), quatre verdicts neufs rouges sur l'ancien
+  JavaScript ; `common.binders` vert. 🔴 *Rouges d'autres sessions* : jumelle locale `transcriber_01` à régénérer (fusion sans
+  fonction), un nom de test français (`tests_mcp_client.py`), `docs/dev/briques.md` à régénérer (un mécanisme sans section).
 - ⏳ **Relevés, pas à cette session** : témoins restés dans les files du compte de test (`wama_nightly_test` : anonymizer
   #6770, #6772, #6773, transcriber #6233, composer #3241, reader #3816…, fichiers absents) — les 404 qu'ils causent rendent
   `anonymizer.family_gestures` rouge à la console ; `composer.preview` rouge depuis le 15/12 au moins.

@@ -58,6 +58,12 @@
         for (var at = root.parentElement; at !== queue; at = at.parentElement) at.classList.add(PATH);
     }
 
+    /** Le lot rangé là : ⧉ peut en mettre plusieurs sous la même source, sa source ne le désigne pas. */
+    function lotOf(derived) {
+        var lot = derived.querySelector('[data-batch-id], [data-entry-batch-id]');
+        return lot ? lot.dataset.batchId || lot.dataset.entryBatchId || '' : '';
+    }
+
     function fold(derived, open) {
         var inside = derived.querySelector(FOLD);
         if (!inside || inside.classList.contains('show') === open || !window.bootstrap) return;
@@ -68,12 +74,17 @@
     function memory(queue) { return 'wama.queue.depth.' + location.pathname + '.' + queue.id; }
     function remember(queue, root) {
         try {
-            if (root) sessionStorage.setItem(memory(queue), root.dataset.derivedOf);
+            if (root) sessionStorage.setItem(memory(queue), lotOf(root));
             else sessionStorage.removeItem(memory(queue));
         } catch (_) { /* stockage indisponible : on revient à toute la file au rechargement */ }
     }
 
     // ── Entrer, sortir ───────────────────────────────────────────────────────────────────────────
+
+    /** La sélection ne vaut que pour ce qu'on voit : la redire au volet quand la file change de vue. */
+    function reannounce(queue) {
+        if (window.WamaQueueDnd && queue.matches('[data-wama-dnd]')) WamaQueueDnd.announce(queue);
+    }
 
     function enter(derived) {
         var queue = queueOf(derived), before = rootOf(queue);
@@ -83,6 +94,7 @@
         remember(queue, derived);
         fold(derived, true);
         paint(queue);
+        reannounce(queue);
     }
 
     function leave(queue) {
@@ -90,6 +102,17 @@
         mark(queue, null);
         remember(queue, null);
         if (before && lineage(before).length > LEVELS) fold(before, false);
+        paint(queue);
+        reannounce(queue);
+    }
+
+    /** Remettre l'affichage d'accord avec ce que la file porte MAINTENANT : une card rafraîchie change de
+     *  nœud et peut changer de nom ; un lot vidé, retiré ou écarté par un classeur rend la file entière. */
+    function settle(queue) {
+        if (!queue.hasAttribute('data-queue-entered')) return;
+        var root = rootOf(queue);
+        if (!root || !root.querySelector('.wama-card') || root.closest('.wama-binder-hidden')) { leave(queue); return; }
+        mark(queue, root);
         paint(queue);
     }
 
@@ -122,15 +145,19 @@
             bar.className = CRUMBS;
             bar.setAttribute('aria-label', 'Où vous êtes dans la file');
         }
+        // Rien à redire : ne pas réécrire (l'observateur de la file rappelle cette fonction).
+        var lots = lineage(root), names = lots.map(function (derived) { return nameOf(sourceOf(derived)); });
+        if (bar.isConnected && bar.dataset.trail === JSON.stringify(names)) return;
+        bar.dataset.trail = JSON.stringify(names);
         bar.textContent = '';
         bar.appendChild(crumb('Toute la file', function () { leave(queue); }));
-        lineage(root).forEach(function (derived) {
-            var source = sourceOf(derived);
-            bar.appendChild(crumb(nameOf(source), derived === root ? null : function () {
+        lots.forEach(function (derived, i) {
+            bar.appendChild(crumb(names[i], derived === root ? null : function () {
+                var source = sourceOf(derived);          // au moment du clic : le suivi remplace les cards
                 if (window.WamaQueue && source) WamaQueue.focusCard(source, { scroll: 'center' });
             }));
         });
-        queue.prepend(bar);
+        if (!bar.isConnected) queue.prepend(bar);
     }
 
     /** La lignée de la card choisie, en tête de son identité dans le volet droit (`WamaInspector`) — jamais
@@ -162,21 +189,19 @@
             try { kept = sessionStorage.getItem(memory(queue)); } catch (_) { /* rien de retenu */ }
             // Un lot trop profond n'est jamais déplié sur place, même si le repli retenu le dit ouvert.
             queue.querySelectorAll(FOLD + '.show').forEach(function (el) {
-                if (levelOf(el, null) > LEVELS) el.classList.remove('show');
+                if (levelOf(el, null) <= LEVELS) return;
+                el.classList.remove('show');
+                var toggle = queue.querySelector('[data-bs-target="#' + el.id + '"]');
+                if (toggle) toggle.setAttribute('aria-expanded', 'false');
             });
             var root = kept && Array.prototype.filter.call(queue.querySelectorAll(DERIVED),
-                function (derived) { return derived.dataset.derivedOf === kept; })[0];
+                function (derived) { return lotOf(derived) === kept; })[0];
             if (root) enter(root); else if (kept) remember(queue, null);
-            // Le lot où l'on était a disparu (retiré, réduit) : la file entière revient.
-            new MutationObserver(function () {
-                if (!queue.hasAttribute('data-queue-entered')) return;
-                var now = rootOf(queue);
-                if (now) mark(queue, now); else leave(queue);
-            }).observe(queue, { childList: true, subtree: true });
+            new MutationObserver(function () { settle(queue); }).observe(queue, { childList: true, subtree: true });
         });
     }
 
-    window.WamaQueueDepth = { enter: enter, leave: leave, reveal: reveal, nameLineage: nameLineage };
+    window.WamaQueueDepth = { enter: enter, leave: leave, reveal: reveal, settle: settle, nameLineage: nameLineage };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();

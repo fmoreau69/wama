@@ -207,6 +207,7 @@
             item.classList.toggle(HIDDEN, !stays);
             if (!stays) masked += 1;
         });
+        if (global.WamaQueueDepth) WamaQueueDepth.settle(queue);
         paintBanner(queue, state.filter, masked);
     }
 
@@ -384,11 +385,13 @@
 
     // ── Lecture ──────────────────────────────────────────────────────────────────────────────────
 
-    function refresh() {
-        var here = queues(), trees = $$('[data-wama-binders]');
-        var reads = here.map(read);
+    function refresh() { return paintTrees(queues().map(read)); }
+
+    /** L'arbre du volet, d'après les lectures des files (`reads`) — la sienne sur une page sans file. */
+    function paintTrees(reads) {
+        var trees = $$('[data-wama-binders]');
         if (!trees.length) return Promise.all(reads);
-        var first = here.length ? reads[0]
+        var first = reads.length ? reads[0]
             : fetch(API, { credentials: 'same-origin' }).then(readJson).catch(function () { return null; });
         return first.then(function (state) {
             if (state) trees.forEach(function (tree) { paintTree(tree, state); });
@@ -396,9 +399,14 @@
     }
 
     function start() {
+        var reads = [], starting = true;               // `followQueue` lit chaque file en la prenant
         queues().forEach(function (queue) {
-            WamaCardMenu.followQueue(queue, function () { read(queue); }, function () { paint(queue); });
+            WamaCardMenu.followQueue(queue, function () {
+                var done = read(queue);
+                if (starting) reads.push(done);
+            }, function () { paint(queue); });
         });
+        starting = false;
         $$('[data-wama-binders]').forEach(function (tree) {
             tree.open = localStorage.getItem('wama-binders-open') !== '0';
             tree.addEventListener('toggle', function () {
@@ -411,7 +419,7 @@
             var fresh = ev.target.closest && ev.target.closest('[data-binder-new]');
             if (fresh) { ev.preventDefault(); create(Number(fresh.dataset.binderNew) || null); }
         });
-        refresh();
+        paintTrees(reads);
     }
 
     global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,

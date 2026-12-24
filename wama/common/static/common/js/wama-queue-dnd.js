@@ -212,15 +212,17 @@
         }
     }
 
-    /** Les cards qu'une sélection GROUPÉE (Ctrl+A, Maj+clic) peut prendre : jamais une card masquée — un
-     *  retrait groupé toucherait ce qu'on ne voit pas. Un lot replié, lui, reste dans la file. */
+    /** Les cards qu'une sélection peut prendre : jamais une card masquée — un geste groupé toucherait
+     *  ce qu'on ne voit pas. Un lot replié, lui, reste dans la file. */
     function selectable(queue) {
         const masked = window.WamaQueue && WamaQueue.masked;
         return masked ? cards(queue).filter(function (c) { return !masked(c); }) : cards(queue);
     }
 
+    /** Les cards choisies qu'on VOIT : ce qui a été choisi avant d'entrer dans un lot, ou de filtrer par
+     *  un classeur, garde sa marque et revient avec la file, mais aucun geste ne le touche d'ici là. */
     function selectedCards(queue) {
-        return cards(queue).filter(function (c) { return c.classList.contains(SEL); });
+        return selectable(queue).filter(function (c) { return c.classList.contains(SEL); });
     }
 
     function selectedIds(queue) {
@@ -814,6 +816,7 @@
     window.WamaQueueDnd = {
         selectedCards: function (queue) { return selectedIds(queue || document.querySelector('[data-wama-dnd]')); },
         clear: function (queue) { clearSelection(queue || document.querySelector('[data-wama-dnd]')); },
+        announce: announce,                 // redire la sélection quand ce que la file MONTRE a changé
     };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

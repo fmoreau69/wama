@@ -345,8 +345,12 @@
         lastRemovalAt = Date.now();
         const card = document.querySelector('.wama-card[data-id="' + id + '"]')
                   || (btn && btn.closest('.wama-card'));
-        const group = card && card.closest('.batch-group');
-        const entry = card && card.closest('.wama-queue-entry');
+        // L'enveloppe la plus PROCHE : une card seule rangée sous une fille de lot (`.wama-derived`) est
+        // dans SON entrée, pas dans le lot autour — la retirer ne dit rien de ce lot-là (2026-12-24).
+        const holder = card && card.closest('.batch-group, .wama-queue-entry');
+        const group = holder && holder.matches('.batch-group') ? holder : null;
+        const entry = holder && !group ? holder : null;
+        const derived = card && card.closest('.wama-derived');
         if (card) card.remove();
         // Card unitaire : son enrobage d'entrée (`data-entry-batch-id`, `_queue_entry.html`) ne
         // désigne plus rien une fois vide — le laisser garderait dans la file une entrée morte.
@@ -994,6 +998,113 @@
             if (step.title !== title) step.title = title;
         });
     }
+    // ── L'ORDRE DU LOT QUI TOURNE (marche 6 de l'ordonnanceur de lot, 2026-12-24) ─────────────
+    //
+    // Sous la card mère, ce que le lot DIT de lui : son ordre et pourquoi, le cycle de modèle en
+    // cours, les cards qui attendent, le passage d'une répétition — et le bouton qui bascule l'ordre.
+    // Le serveur le RECALCULE à chaque lecture (`common:api_batch_order` → `batch_plan.lot_progress`)
+    // et rien n'est gardé ici non plus : la ligne se relit quand l'ÉTAT d'une fille change (une
+    // card qui cède sa place, reprend, finit un passage change d'état), jamais à chaque sondage de
+    // card. Un lot au repos ne lit rien ; une ligne montrée se relit une dernière fois à la fin du
+    // lot, pour se vider.
+    const ORDER_MIN_GAP = 3000;              // ms entre deux lectures d'un même lot
+    const orderSeen = new WeakMap();         // .batch-group → { key, at, timer }
+
+    function batchOrderUrl(group) {
+        const c = window.WamaShare && WamaShare.coordonneesDuLot ? WamaShare.coordonneesDuLot(group) : null;
+        return c ? '/common/api/batch/' + encodeURIComponent(c.surface) + '/'
+                 + encodeURIComponent(c.pk) + '/order/' : '';
+    }
+
+    function renderBatchOrder(group, told) {
+        const line = group.querySelector('.batch-group-header [data-batch-order]');
+        if (!line) return;
+        const lines = (told && told.lines) || [];
+        line.textContent = '';
+        line.dataset.batchOrderMode = (told && told.mode) || '';
+        lines.forEach(function (row, index) {
+            const span = document.createElement('span');
+            span.className = 'wama-batch-order-line' + (row.level === 'warning' ? ' is-warning' : '');
+            if (!index) {
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-layer-group me-1';
+                span.appendChild(icon);
+            }
+            span.appendChild(document.createTextNode(row.text));
+            line.appendChild(span);
+        });
+        const offered = told && told.switch && told.switch.mode ? told.switch : null;
+        if (offered && lines.length) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-sm btn-outline-secondary py-0 px-2 batch-order-switch';
+            btn.dataset.batchOrderSwitch = offered.mode;
+            btn.textContent = offered.label;
+            btn.title = 'Prend effet à la prochaine étape de chaque card : rien n’est interrompu ni perdu.';
+            line.appendChild(btn);
+        }
+        line.hidden = !lines.length;
+    }
+
+    function readBatchOrder(group) {
+        const url = batchOrderUrl(group);
+        if (!url) return;
+        const seen = orderSeen.get(group) || {};
+        seen.at = Date.now();
+        orderSeen.set(group, seen);
+        fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (told) { if (told) renderBatchOrder(group, told); })
+            .catch(function () { /* la ligne garde ce qu'elle disait : relue au prochain changement */ });
+    }
+
+    function syncBatchOrder(group, cards) {
+        const line = group.querySelector('.batch-group-header [data-batch-order]');
+        if (!line) return;
+        const open = cards.some(function (c) { return isOpen((c.dataset.status || '').toUpperCase()); });
+        if (!open && line.hidden) return;                    // lot au repos, rien de montré
+        const key = cards.map(function (c) { return c.dataset.id + ':' + (c.dataset.status || ''); }).join(',');
+        const seen = orderSeen.get(group) || {};
+        if (seen.key === key) return;
+        seen.key = key;
+        orderSeen.set(group, seen);
+        if (seen.timer) return;                              // une lecture est déjà prévue
+        const wait = Math.max(0, ORDER_MIN_GAP - (Date.now() - (seen.at || 0)));
+        seen.timer = setTimeout(function () {
+            seen.timer = null;
+            readBatchOrder(group);
+        }, wait);
+    }
+
+    // La bascule : le POST de la même adresse, qui rend le nouvel état du lot.
+    document.addEventListener('click', function (e) {
+        const btn = e.target.closest ? e.target.closest('.batch-order-switch[data-batch-order-switch]') : null;
+        if (!btn) return;
+        const group = btn.closest('.batch-group');
+        const url = group ? batchOrderUrl(group) : '';
+        if (!url) return;
+        btn.disabled = true;
+        const body = new FormData();
+        body.append('mode', btn.dataset.batchOrderSwitch);
+        post(url, body).then(readResponse).then(function (told) {
+            if (told.error) {
+                btn.disabled = false;
+                if (window.WamaApp && WamaApp.toast) WamaApp.toast(told.error, 'danger'); else alert(told.error);
+                return;
+            }
+            renderBatchOrder(group, told);
+        }).catch(function () { btn.disabled = false; });
+    });
+
+    // Au chargement : les lots qui tournent déjà disent leur ordre sans attendre un changement.
+    function readOpenBatchOrders() {
+        document.querySelectorAll('.batch-group[data-batch-id]').forEach(function (group) {
+            if (group.querySelector('.batch-group-header [data-batch-order]')) syncBatchOrder(group, ownCards(group));
+        });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', readOpenBatchOrders);
+    else readOpenBatchOrders();
+
     if (window.MutationObserver) {
         const pending = new Set();
         let scheduled = false;
