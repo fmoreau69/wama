@@ -3088,6 +3088,11 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `set_my_assistant_model(user, model_key: str) -> dict` — Change the model YOU (the assistant) think with for this user — when the user NAMES the model
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
+  - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
+  - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
+  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='') -> dict` — Create, rename, recolour, move or delete one of the user's binders. Deleting a binder never deletes
+  - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
+  - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
@@ -3675,6 +3680,8 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class UserFunction(ScopedVisibility)` — Fonction de traitement CRÉÉE PAR UN UTILISATEUR (WAMA Data), stockée en BDD, avec
   - `class UserTheme(ScopedVisibility)` — Un thème tiré d'une CHARTE graphique (PDF) — pour un labo, une équipe, un établissement
   - `class PageLayout(ScopedVisibility)` — L'AGENCEMENT d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le niveau
+  - `class Binder(ScopedVisibility)` — Un CLASSEUR (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24) : il
+  - `class BinderEntry(models.Model)` — L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
   - `class Pronunciation(ScopedVisibility)` — Comment la VOIX dit un terme — une entrée du lexique de prononciation qui a un AUTEUR
   - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
@@ -4642,15 +4649,17 @@ Un connecteur par base (OpenAlex, Crossref, HAL, arXiv) derrière UN contrat : u
 
 ### Card désactivée (active / inactive dans ce qui la contient)
 
-Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active` — par l'écrivain de réglages déclaré, `write_element_settings`, et il faut pouvoir modifier la card source), LU sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. GÉNÉRALISÉ le 2026-12-20 (Fabien : « partout et pour toutes les cards, même imbriquées », l'activation PORTÉE PAR LE LOT) : une card qui n'est pas une partie composée a pour contenant son LOT, qui retient ses membres désactivés (`BatchActivity`, adressée comme `BatchSettings` — UNE vérité par card : la source si elle compose, sinon le lot) ; une card dérivée d'une source désactivée l'est aussi ; « Tout lancer » et le ▶ du lot sautent les désactivées (`active_only`), comme le plan et les cycles du lot ; gestes de sélection « Désactiver (N) », « Réactiver (N) », « Activer seulement la sélection » (`set_many`, `keep_only` : les autres cards du MÊME contenant) — jamais l'effet de bord d'un autre geste. Revérification du 2026-12-20 : le ▶ d'une étape sur un lot et la répétition d'un lot sautent aussi les désactivées ; l'état d'un lot part avec lui quel que soit le déclencheur (`BatchMixin.delete`) ; la file le lit en masse (`batch_common.prefetch_batches`) ; l'assistant le LIT (`list_my_items`, `active`). ⏳ les calques (la composition d'un lot), l'export d'un lot, une card hors de tout lot (refus nommé)
+Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active` — par l'écrivain de réglages déclaré, `write_element_settings`, et il faut pouvoir modifier la card source), LU sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. GÉNÉRALISÉ le 2026-12-20 (Fabien : « partout et pour toutes les cards, même imbriquées », l'activation PORTÉE PAR LE LOT) : une card qui n'est pas une partie composée a pour contenant son LOT, qui retient ses membres désactivés (`BatchActivity`, adressée comme `BatchSettings` — UNE vérité par card : la source si elle compose, sinon le lot) ; ce qui suit une source désactivée dépend de sa NATURE (Fabien, 2026-12-24, `role_kind`) : une variation et une partie la suivent, un EXTRAIT garde son état — et le geste dit combien restent actifs (`active_extracts`) ; un lancement dont toutes les cards sont désactivées ne lance rien et le dit (`nothing_to_launch`) ; « Tout lancer » et le ▶ du lot sautent les désactivées (`active_only`), comme le plan et les cycles du lot ; gestes de sélection « Désactiver (N) », « Réactiver (N) », « Activer seulement la sélection » (`set_many`, `keep_only` : les autres cards du MÊME contenant) — jamais l'effet de bord d'un autre geste. Revérification du 2026-12-20 : le ▶ d'une étape sur un lot et la répétition d'un lot sautent aussi les désactivées ; l'état d'un lot part avec lui quel que soit le déclencheur (`BatchMixin.delete`) ; la file le lit en masse (`batch_common.prefetch_batches`) ; l'assistant le LIT (`list_my_items`, `active`). ⏳ les calques (la composition d'un lot), l'export d'un lot, une card hors de tout lot (refus nommé)
 
 - **Domicile** : `wama/common/services/card_activity.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce que sa card source COMPOSE — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 », revue le 2026-12-02.
-- **API publique** (8) :
+- **API publique** (10) :
   - `composing_setting(card) -> tuple` — `(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
   - `is_active(card, _depth: int=0) -> bool` — La card est-elle active ? Active dans son contenant (le réglage de la source qui compose ses
   - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées — les lots et leurs
   - `active_only(items) -> list` — `items` sans ses cards désactivées, dans leur ordre — ce que lancent « Tout lancer » et le
+  - `active_extracts(cards, user) -> list` — Les EXTRAITS encore actifs des cards `cards` que `user` peut modifier : ce que la désactivation
+  - `nothing_to_launch(items) -> str` — Pourquoi un lancement n'a rien lancé quand TOUTES ses cards sont désactivées ; '' sinon. Dit par
   - `forget(lot) -> int` — Le lot disparaît : ce qu'il laissait de côté aussi (appelé avec `batch_settings.forget`).
   - `set_active(card, active: bool) -> bool` — Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
   - `set_many(cards, active: bool) -> int` — Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
@@ -4701,6 +4710,33 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
   - `upload_to_user_input(app_name: str)` — Convenience function to create an UploadToUserPath for input folder.
   - `upload_to_user_output(app_name: str)` — Convenience function to create an UploadToUserPath for output folder.
   - `migrate_file_to_user_path(old_path: Union[str, Path], app_name: str, user_id: Union[int, str], subfolder: str='input', move: bool=True) -> Optional[str]` — Migrate a file from old location to new user-specific location.
+
+### Classeurs (ranger des éléments sans les déplacer)
+
+Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. ⏳ types projet et expérimentation, partage (qui partagera le contenu), « Tout lancer »
+
+- **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
+- **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Étape 1 : les classeurs PERSONNELS.
+- **API publique** (19) :
+  - `class BinderRefused(Exception)` — Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
+  - `binders_of(user)` — Les classeurs du compte ; aucun pour un visiteur.
+  - `binder_of(user, pk) -> Binder`
+  - `tree(user) -> list` — Les classeurs du compte dans l'ordre de l'ARBRE (chacun après celui qui le contient) :
+  - `with_descendants(user, pk) -> set` — Le classeur et tous ceux qu'il contient, à toute profondeur.
+  - `create(user, name, *, parent=None, tone: str='') -> Binder` — Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée.
+  - `update(user, pk, *, name=None, tone=None) -> Binder`
+  - `move(user, pk, parent=None) -> Binder` — Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
+  - `delete(user, pk) -> dict` — Supprimer LE classeur : ce qu'il contenait reste où il vit, et ses sous-classeurs remontent d'un
+  - `class FilingFamily` — Une famille CLASSABLE : comment lire, parmi des clés, ce que le compte voit.
+  - `filing_family(key) -> FilingFamily | None` — La famille classable `key` — une surface de file, ou un registre partageable ; None sinon.
+  - `resolve(user, coords) -> dict` — `{(famille, nature, clé): objet}` — ce que le compte VOIT parmi ces coordonnées. Une famille
+  - `file(user, pk, coords) -> dict` — CLASSER ces éléments : `{added, already}`. Un élément que le compte ne voit pas est refusé, et
+  - `unfile(user, pk, coords) -> int` — RETIRER ces éléments du classeur — le lien seul part ; rend combien l'étaient.
+  - `filed_in(user, coords) -> dict` — `{(famille, nature, clé): [classeurs]}` — où ces éléments sont DÉJÀ classés, par le compte.
+  - `contents(user, pk) -> list` — Ce que le classeur contient et que le compte VOIT, rangé par famille : `[{family, label,
+  - `set_filter(user, pk=None, *, surface: str='') -> dict` — Ne montrer que ce que contient le classeur `pk`, sous-classeurs compris — sur la file `surface`,
+  - `current_filter(user, surface: str='') -> dict` — Le filtre en vigueur : `{binder, name, level: 'page' | 'everywhere', includes: [classeurs]}`,
+  - `queue_state(user, surface: str='') -> dict` — Ce que la page d'une file montre des classeurs, en UNE lecture : l'arbre, le filtre en vigueur, et
 
 ### Copie de lecture des vidéos et des audios
 
@@ -5736,6 +5772,8 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class UserFunction(ScopedVisibility)` — Fonction de traitement CRÉÉE PAR UN UTILISATEUR (WAMA Data), stockée en BDD, avec
   - `class UserTheme(ScopedVisibility)` — Un thème tiré d'une CHARTE graphique (PDF) — pour un labo, une équipe, un établissement
   - `class PageLayout(ScopedVisibility)` — L'AGENCEMENT d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le niveau
+  - `class Binder(ScopedVisibility)` — Un CLASSEUR (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24) : il
+  - `class BinderEntry(models.Model)` — L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
   - `class Pronunciation(ScopedVisibility)` — Comment la VOIX dit un terme — une entrée du lexique de prononciation qui a un AUTEUR
   - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
@@ -6029,6 +6067,11 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `set_my_assistant_model(user, model_key: str) -> dict` — Change the model YOU (the assistant) think with for this user — when the user NAMES the model
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
+  - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
+  - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
+  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='') -> dict` — Create, rename, recolour, move or delete one of the user's binders. Deleting a binder never deletes
+  - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
+  - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's

@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**30 registres**, par ordre alphabétique de libellé.
+**31 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -110,6 +110,16 @@ Le VIVIER des BACKENDS — la méthode qui appelle un moteur, jamais le moteur l
 - **Citable dans une doc** : `WAMA:FAIT(ui_bricks/<clé>/<champ>)`
 
 Les briques dont une page se COMPOSE — une surface d'édition (déplaçables, redimensionnables) ou la page d'une app —, communes à tous les mondes. Déclarées par le code : la liste ne peut pas être périmée, il n'y a rien à actualiser.
+
+### Classeurs
+
+- **Clé** : `binders` — Dérivé à chaque affichage — toujours à jour
+- **Source** : Lignes `common.Binder` (un auteur) et leurs liens d'appartenance (`common.BinderEntry`)
+- **Provenance des éléments** : À son auteur — propriétaire et portée sur chaque élément — portée par `common.Binder`
+- **Page dans WAMA** : `/common/binders/`
+- **Doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
+
+Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs classeurs ; l'en retirer, ou supprimer le classeur, ne le supprime jamais.
 
 ### Discussions
 
