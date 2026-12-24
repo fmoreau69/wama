@@ -817,25 +817,8 @@ def check_erase_shared():
     owner, admin = get_test_user(), get_test_dev_user()
     if owner is None or admin is None or owner.pk == admin.pk:
         raise SkipScenario('il faut deux comptes de test distincts')
-    cards = []
-    for name in ('wama_probe_erase_now.png', 'wama_probe_erase_validated.png',
-                 'wama_probe_erase_refused.png'):
-        lot = ConversionBatch.objects.create(user=owner, total=1)
-        job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
-        share_with_person(owner, job, ConversionJob, admin, 'read', surface='converter')
-        cards.append(job)
-    # La seconde a servi, et celui qui l'a reçue l'a DUPLIQUÉE (son fichier recopié chez lui, avec sa
-    # provenance) : un administrateur valide, et la case des copies est proposée.
-    cards[1].input_file.save(cards[1].input_filename, ContentFile(b'wama probe'), save=True)
-    mark_used(admin, cards[1])
-    copies = [duplicate_instance(cards[1], reset_fields={'status': 'PENDING'}, for_user=admin)]
-    mark_used(admin, cards[2])
+    cards, copies, sessions, verdicts, rows = [], [], [], [], []
     previous_tier = user_tier(admin)
-    # Le niveau administrateur est prêté AVANT le geste : les arbitres d'un compte de test sont des
-    # comptes de test, la demande le prévient lui.
-    set_account_tier(admin, 'admin')
-    sessions = [open_session(owner), open_session(admin)]
-    verdicts, rows = [], []
 
     def exists(card):
         return ConversionJob.objects.filter(pk=card.pk).exists()
@@ -846,6 +829,24 @@ def check_erase_shared():
                                           level=ObjectGrant.LEVEL_ERASE).first()
 
     try:
+        # La mise en place est DANS le `try` (relecture du 2026-12-24) : une exception y passe par le
+        # ménage, qui rend aussi le niveau prêté — jamais un compte de test laissé administrateur.
+        for name in ('wama_probe_erase_now.png', 'wama_probe_erase_validated.png',
+                     'wama_probe_erase_refused.png'):
+            lot = ConversionBatch.objects.create(user=owner, total=1)
+            job = ConversionJob.objects.create(user=owner, batch=lot, input_filename=name)
+            cards.append(job)
+            share_with_person(owner, job, ConversionJob, admin, 'read', surface='converter')
+        # La seconde a servi, et celui qui l'a reçue l'a DUPLIQUÉE (son fichier recopié chez lui,
+        # avec sa provenance) : un administrateur valide, et la case des copies est proposée.
+        cards[1].input_file.save(cards[1].input_filename, ContentFile(b'wama probe'), save=True)
+        mark_used(admin, cards[1])
+        copies.append(duplicate_instance(cards[1], reset_fields={'status': 'PENDING'}, for_user=admin))
+        mark_used(admin, cards[2])
+        # Le niveau administrateur est prêté AVANT le geste : les arbitres d'un compte de test sont
+        # des comptes de test, la demande le prévient lui.
+        set_account_tier(admin, 'admin')
+        sessions.extend([open_session(owner), open_session(admin)])
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
@@ -935,7 +936,8 @@ def check_erase_shared():
                 if job.input_file:
                     job.input_file.delete(save=False)
                 if job.pk in [c.pk for c in copies]:
-                    Notification.objects.filter(object_type='ConversionJob', object_id=str(job.pk)).delete()
+                    Notification.objects.filter(app='converter', object_type='ConversionJob',
+                                                object_id=str(job.pk)).delete()
                     job.delete()
             for card in cards:
                 drop_usage(admin, card)

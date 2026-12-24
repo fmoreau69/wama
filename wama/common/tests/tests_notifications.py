@@ -369,6 +369,24 @@ class NotificationFamiliesTest(TestCase):
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                        WAMA_NOTIFY_EMAIL_SHARES=1, WAMA_NOTIFY_EMAIL_JOBS=1)
+    def test_what_was_mailed_at_once_never_comes_back_in_the_digest(self):
+        """Relecture du 2026-12-24 : l'e-mail « aussitôt » ne posait pas la marque — passer ensuite
+        sa famille au résumé renvoyait jusqu'à sept jours d'e-mails déjà reçus."""
+        from wama.common.services.sharing import _tell_person
+        from wama.common.utils.notifications import notify_job_end, send_daily_digests
+        _tell_person(self.bob, 'share_received', 'Partage déjà envoyé', 'Corps', '', self.job)
+        self.assertEqual(1, len(mail.outbox))
+        notify_job_end(self.job, 'converter', 'Converter', 'witness.png', True)
+        job_mails = [m for m in mail.outbox if 'witness.png' in m.subject]
+        for row in Notification.objects.filter(recipient=self.owner, kind='job_done'):
+            self.assertEqual(bool(job_mails), row.emailed_at is not None, 'marked when its mail left')
+        for person in (self.bob, self.owner):
+            person.profile.notify_digest = True
+            person.profile.save()
+        self.assertEqual(0, send_daily_digests(force=True)['digests_sent'])
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_NOTIFY_EMAIL_SHARES=1, WAMA_NOTIFY_EMAIL_JOBS=1)
     def test_the_profile_can_put_every_family_in_the_digest(self):
         """« Tout en un seul résumé » (le profil) : ce que les familles enverraient aussitôt part au
         résumé — sauf ce qui n'a pas de résumé ; sans e-mail au profil, rien du tout."""

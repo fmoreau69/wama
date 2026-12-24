@@ -147,9 +147,9 @@ def _share_offer_actions(notification, user) -> list:
 
 
 def _removal_arbitration_actions(notification, user) -> list:
-    """« Retirer / Laisser » un retrait EN ARBITRAGE, « Effacer / Refuser » un effacement RGPD à
-    valider (2026-12-24) — à un autre administrateur que son auteur, tant qu'il attend
-    (`share_removal.answer_removal`)."""
+    """« Retirer / Laisser » un retrait EN ARBITRAGE, « Effacer » un effacement RGPD à valider
+    (2026-12-24 ; son refus, motivé, se donne sur la page de la demande) — à un autre administrateur
+    que son auteur, tant qu'il attend (`share_removal.answer_removal`)."""
     match = _REQUEST_URL.match(notification.url or '')
     if not match:
         return []

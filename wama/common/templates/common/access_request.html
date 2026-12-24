@@ -50,7 +50,7 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
       <dt>Ce qui est demandé</dt><dd>Effacer « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %} partout (RGPD)</dd>
       <dt>Pourquoi</dt><dd>Son propriétaire exerce son droit à l'effacement : l'élément part de chez tous ceux qui l'ont reçu, du RAG, avec ses fichiers ; chacun en est prévenu. Seule reste la trace de ses partages (qui, quand), sans contenu. Un administrateur valide ; refuser le lui laisse, en disant pourquoi. Sans décision sous {{ erasure_days }} jours, l'effacement se fait.</dd>
-      <dt>Copies faites par d'autres</dt><dd>{% if grant.with_copies %}Effacées avec lui — chacun de leurs titulaires est prévenu{% else %}Gardées par ceux qui les ont faites{% endif %}</dd>
+      <dt>Copies faites par d'autres</dt><dd data-request-copies>{% if not grant.with_copies %}Gardées par ceux qui les ont faites{% elif erase_copies is None %}Effacées avec lui — chacun de leurs titulaires est prévenu{% elif erase_copies %}{{ erase_copies }} copie(s), effacées avec lui — chacun de leurs titulaires est prévenu{% else %}Aucune à ce jour{% endif %}</dd>
       {% if grant.reason %}<dt>Motif du refus</dt><dd data-request-reason-said>{{ grant.reason }}</dd>{% endif %}
       {% elif removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
       <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>

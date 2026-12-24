@@ -230,22 +230,27 @@ def copies_by_others(objects, owner) -> list:
     """Les COPIES que d'AUTRES ont faites à partir de `objects` (une entrée et ses éléments) — et les
     copies de ces copies : « Dupliquer » une card reçue, « Envoyer vers » une autre app. Retrouvées
     par la PROVENANCE de leurs fichiers (`InputProvenance`, `kind='app'` : la copie garde l'adresse du
-    fichier d'origine, `queue_duplication._copy_files_to`, `media_paths.copy_into_app_input`), seul
-    lien que WAMA écrit entre une copie et sa source : une copie sans fichier ne se retrouve pas.
-    Une copie appartient à un autre que celui dont elle copie (son propre « Envoyer vers » reste à
-    lui). Décision de Fabien du 2026-12-24 : l'effacement RGPD propose de les emporter."""
+    fichier d'origine, `queue_duplication._copy_files_to`, `media_paths.copy_into_app_input`), lue
+    par son index inverse (`provenance.referenced_by`) — seul lien que WAMA écrit entre une copie et
+    sa source : une copie sans fichier ne se retrouve pas, ni celle dont l'entrée vit dans la table
+    commune des ports (`port_fields.copy_inputs` n'écrit pas de provenance).
+    La recherche ne part que des fichiers que l'effacement LIBÈRE (`released_files.freed_by`) : un
+    fichier qu'une autre card garde (sa propre copie, qui le partage) n'emporte pas les copies faites
+    depuis elle (relecture du 2026-12-24). Une copie appartient à un autre que celui dont elle copie,
+    et jamais à celui qui efface — les siennes restent à lui, à tout étage. Décision de Fabien du
+    2026-12-24 : l'effacement RGPD propose de les emporter."""
     from django.apps import apps
-    from wama.common.models import InputProvenance, owner_id_of
-    from wama.common.utils.file_references import card_files
+    from wama.common.models import owner_id_of
+    from wama.common.services.released_files import freed_by
+    from wama.common.utils.provenance import referenced_by
     seen = {(o._meta.label, o.pk) for o in objects}
     found = []
-    frontier = [({rel for o in objects for _field, rel in card_files(o)}, owner.pk)]
+    frontier = [(freed_by(objects), owner.pk)]
     while frontier:
         paths, source_owner = frontier.pop()
-        if not paths:
-            continue
-        for row in (InputProvenance.objects.filter(kind='app', ref__in=sorted(paths))
-                    .exclude(user_id=source_owner).order_by('pk')):
+        # L'index inverse des provenances (`provenance.referenced_by`), chemin par chemin.
+        for row in (r for rel in paths for r in referenced_by('app', rel)
+                    if r.user_id != source_owner):
             try:
                 model = apps.get_model(row.app, row.object_type)
             except LookupError:
@@ -255,10 +260,10 @@ def copies_by_others(objects, owner) -> list:
             seen.add((model._meta.label, row.object_id))
             copy = model._default_manager.filter(pk=row.object_id).first()
             holder = owner_id_of(copy) if copy is not None else None
-            if holder is None or holder == source_owner:
+            if holder is None or holder in (source_owner, owner.pk):
                 continue
             found.append(copy)
-            frontier.append(({rel for _field, rel in card_files(copy)}, holder))
+            frontier.append((freed_by([copy]), holder))
     return found
 
 
@@ -338,7 +343,6 @@ def _tell_arbiters(grant, obj, why: str, *, reminder: bool = False) -> int:
     notification d'arbitrage de cet élément n'en reçoit pas une de plus ; le premier qui tranche
     tranche le dossier (`answer_removal`). Rend combien."""
     from wama.accounts.permissions import administrators
-    from wama.common.models import Notification
     from wama.common.services.access_requests import _label, request_page_url
     from wama.common.models import ObjectGrant
     from wama.common.services.sharing import _family_label, _tell_person
@@ -359,9 +363,8 @@ def _tell_arbiters(grant, obj, why: str, *, reminder: bool = False) -> int:
                 f"retire ; refuser le lui laisse. Sans décision sous {days} jours, le "
                 "retrait est refusé.")
     told = 0
-    waiting = set(Notification.objects.filter(
-        kind=kind, read_at__isnull=True,
-        object_type=type(obj).__name__, object_id=str(obj.pk)).values_list('recipient_id', flat=True))
+    waiting = set(_notifications_of(obj).filter(kind=kind, read_at__isnull=True)
+                  .values_list('recipient_id', flat=True))
     for admin in administrators(like=grant.granted_by):
         if may_arbitrate(admin, grant) and admin.pk not in waiting:
             _tell_person(admin, kind, ("Rappel : " if reminder else "") + title, body,
@@ -636,12 +639,11 @@ ASKING_KINDS = (REQUEST_KIND, REMINDER_KIND, LEVEL_ADMIN_KIND, ARBITRATION_KIND,
 def _read_asking(obj, people) -> int:
     """Marque LUES les notifications qui demandaient une réponse sur `obj` à `people` (ids) : la
     demande ne se répond plus. Rend combien."""
-    from wama.common.models import Notification
     if not people:
         return 0
-    return Notification.objects.filter(
-        kind__in=ASKING_KINDS, read_at__isnull=True, recipient_id__in=list(people),
-        object_type=type(obj).__name__, object_id=str(obj.pk)).update(read_at=timezone.now())
+    return _notifications_of(obj).filter(
+        kind__in=ASKING_KINDS, read_at__isnull=True, recipient_id__in=list(people)).update(
+        read_at=timezone.now())
 
 
 def cancel_request(user, entry, element_model=None, *, person=None) -> dict:
@@ -687,13 +689,26 @@ def cancel_request(user, entry, element_model=None, *, person=None) -> dict:
                         if for_all else "Demande annulée : le partage reste en place.")}
 
 
+def _notifications_of(*objects):
+    """Les notifications qui DÉSIGNENT `objects` : leur app (rangée par `notify_in_app` sous
+    `surface_app`), leur type et leur clé. L'app compte — une jumelle (`converter_01`) porte les
+    mêmes noms de classes que son app et des clés qui se recouvrent (relecture du 2026-12-24)."""
+    from django.db.models import Q
+
+    from wama.common.models import Notification
+    from wama.common.utils.app_modes import surface_app
+    designated = Q(pk__in=[])
+    for o in objects:
+        designated |= Q(app=surface_app(o._meta.app_label), object_type=type(o).__name__,
+                        object_id=str(o.pk))
+    return Notification.objects.filter(designated)
+
+
 def _close_admin_notices(obj, kinds) -> int:
     """Le dossier est clos (tranché, annulé) : les notifications `kinds` encore non lues sur `obj`
     se lisent closes chez TOUS les administrateurs — ils n'ont plus rien à faire."""
-    from wama.common.models import Notification
-    return Notification.objects.filter(
-        kind__in=kinds, read_at__isnull=True,
-        object_type=type(obj).__name__, object_id=str(obj.pk)).update(read_at=timezone.now())
+    return _notifications_of(obj).filter(kind__in=kinds, read_at__isnull=True).update(
+        read_at=timezone.now())
 
 
 def party_label(grant, obj, viewer) -> str:
@@ -1274,17 +1289,21 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
                 'files': len(deleted), 'copies': 0}
     how = (f"validé par {_who(by)}, administrateur" if by is not None
            else "faute de décision d'un administrateur dans le délai" if expired else "")
+    # Une copie qui a résisté se DIT (relecture du 2026-12-24) : elle reste chez son titulaire.
+    left = len(others) - erased_copies
+    resisted = (f" {left} copie(s) n'ont pas pu être effacées : elles restent chez leur titulaire."
+                if left else '')
     notify_in_app([owner], ERASURE_DONE_KIND, f"« {label} » est effacé partout",
                   body=(f"{family} : effacé" + (f" ({how})" if how else '') + f" — chez "
                         f"{len(persons)} personne(s) qui l'avaient reçu, {erased_copies} copie(s) "
                         f"faite(s) par d'autres, {rag} document(s) du RAG, {len(deleted)} fichier(s). "
-                        "Seule reste la trace de ses partages (qui, quand), sans contenu."),
+                        "Seule reste la trace de ses partages (qui, quand), sans contenu." + resisted),
                   url='', app=app)
     logger.info('[erasure] %s#%s effacé (%s) : %d personne(s), %d copie(s), %d document(s) RAG, '
                 '%d fichier(s)', entry._meta.label, entry.pk, how or 'aussitôt', len(persons),
                 erased_copies, rag, len(deleted))
     return {'erased': True, 'persons': len(persons), 'rag_documents': rag, 'files': len(deleted),
-            'copies': erased_copies}
+            'copies': erased_copies, **({'copies_left': left} if left else {})}
 
 
 def _erase_copies(copies, origin: str) -> int:
@@ -1313,11 +1332,4 @@ def _forget_notifications(objects) -> int:
     monde : leur titre nomme un élément effacé, le résumé du lendemain les citerait encore et leur
     lien mène à une page vide (relecture du 2026-12-24). Les avis de l'effacement, écrits après, ne
     désignent plus l'élément. Rend combien."""
-    from django.db.models import Q
-    from wama.common.models import Notification
-    from wama.common.utils.app_modes import surface_app
-    designated = Q(pk__in=[])
-    for o in objects:
-        designated |= Q(app=surface_app(o._meta.app_label), object_type=type(o).__name__,
-                        object_id=str(o.pk))
-    return Notification.objects.filter(designated).delete()[0]
+    return _notifications_of(*objects).delete()[0] if objects else 0

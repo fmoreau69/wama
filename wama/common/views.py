@@ -2850,6 +2850,17 @@ def api_access_request(request):
     return JsonResponse({'requested': True, 'id': grant.pk})
 
 
+def _erasure_copies_pending(grant, obj):
+    """Les copies faites par d'autres qu'emporterait l'effacement en ATTENTE `grant` (case cochée),
+    comptées pour son propriétaire (`share_removal.erasure_copies`) ; `None` hors de ce cas."""
+    from wama.common.models import ObjectGrant
+    if (obj is None or grant.level != getattr(ObjectGrant, 'LEVEL_ERASE', 'erase')
+            or grant.state != ObjectGrant.STATE_REQUESTED or not getattr(grant, 'with_copies', False)):
+        return None
+    from wama.common.services.share_removal import _element_model, erasure_copies
+    return erasure_copies(grant.granted_by, obj, _element_model(grant))
+
+
 @login_required
 def access_request_page(request, pk: int):
     """La DEMANDE, là où la notification renvoie : ce qui est demandé, par qui ; Accepter / Refuser
@@ -2893,15 +2904,19 @@ def access_request_page(request, pk: int):
         # Un RETRAIT : pour tous (M2) ou d'un partage (`unshare`, le même soir) — même page, le
         # gabarit dit lequel (`unshare`).
         removal = grant.level in getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',))
+        from wama.common.services.share_removal import may_arbitrate
         if removal and grant.state == ObjectGrant.STATE_REQUESTED:
             # Un retrait en ARBITRAGE (2026-12-23, marche M2) : un autre administrateur que son
             # auteur le tranche ; la personne concernée suit l'état.
-            from wama.common.services.share_removal import may_arbitrate
             decider = may_arbitrate(request.user, grant)
             if not (decider or grant.beneficiary_id == request.user.pk
                     or grant.granted_by_id == request.user.pk):
                 raise Http404
-        elif not (decider or grant.granted_by_id == request.user.pk):
+        elif not (decider or grant.granted_by_id == request.user.pk or (
+                removal and may_arbitrate(request.user, grant))):
+            # Un retrait ou un effacement TRANCHÉ se relit par qui pouvait le trancher : l'arbitre
+            # qui vient de refuser retrouve son motif (relecture du 2026-12-24 — la page lui
+            # répondait 404 juste après son geste). Les boutons ne s'affichent qu'en attente.
             raise Http404
         from wama.accounts import limits
         from wama.common.services.share_removal import party_label
@@ -2917,6 +2932,9 @@ def access_request_page(request, pk: int):
             'answer_days': limits.general_rule(limits.SHARE_ANSWER_DAYS),
             'arbitration_days': limits.general_rule(limits.SHARE_ARBITRATION_DAYS),
             'erasure_days': limits.general_rule(limits.ERASURE_ANSWER_DAYS),
+            # Combien de copies d'autrui un effacement en attente emporterait : l'arbitre le lit
+            # avant de valider (relecture du 2026-12-24) ; `None` hors de ce cas.
+            'erase_copies': _erasure_copies_pending(grant, obj),
             'volet': VOLET_AUCUN,
         })
     is_owner = obj is not None and getattr(obj, 'user_id', None) == request.user.pk

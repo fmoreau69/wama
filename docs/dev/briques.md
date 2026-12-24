@@ -3683,7 +3683,7 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
   - `digest_text(user, entries) -> str` — Le corps du résumé : les notifications rangées par famille, chacune avec son lien.
   - `send_daily_digests(now=None, *, force=False) -> dict` — Envoie le résumé du jour à chaque personne qui en a un — à l'heure réglée, une fois par jour
   - `notification_sound(notification, user) -> str` — Le son d'une notification pour cet utilisateur : `'done'`, `'failed'`, ou `''` (muette —
-  - `notify_in_app(users, kind, title, body='', url='', *, app='', item=None, object_type='', object_id='')` — Crée une notification DANS WAMA pour chaque utilisateur (`common.Notification`, badge de
+  - `notify_in_app(users, kind, title, body='', url='', *, app='', item=None, object_type='', object_id='', emailed: bool=False)` — Crée une notification DANS WAMA pour chaque utilisateur (`common.Notification`, badge de
   - `notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool=True, **element) -> int` — UNE notification NON LUE par destinataire et par type : la suivante la MET À JOUR (titre,
   - `infrastructure_admins()` — Les comptes qui administrent l'infrastructure : ceux qui GÈRENT le model manager (même
   - `staff_emails(audiences=('admin', 'dev'))` — Adresses d'envoi pour une ou plusieurs audiences du staff : l'adresse FONCTIONNELLE

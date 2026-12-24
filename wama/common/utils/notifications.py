@@ -289,15 +289,19 @@ DEV_JOB_TYPE = 'DevJob'
 
 
 def notify_in_app(users, kind, title, body='', url='', *, app='', item=None, object_type='',
-                  object_id=''):
+                  object_id='', emailed: bool = False):
     """Crée une notification DANS WAMA pour chaque utilisateur (`common.Notification`, badge de
     l'en-tête + page `/common/notifications/`). Fail-safe ; rend le nombre créé.
 
     `app` + `item` : l'ÉLÉMENT dont elle parle (convention `RunOutcome` — type = nom de classe).
     `object_type` + `object_id` : le même élément quand il n'est pas un modèle Django — une tâche
     de développement, désignée par son identifiant de fiche (`dev_tools`, 2026-10-12).
+    `emailed` : son e-mail est déjà parti (`notify_job`) — le résumé du jour ne la reprendra pas,
+    même si la personne y passe ensuite sa famille (relecture du 2026-12-24).
     """
     try:
+        from django.utils import timezone
+
         from wama.common.models import Notification
         from wama.common.utils.app_modes import surface_app
         # La clé d'un domaine (`enhancer.audio`) range l'APP : le domaine se lit sur l'élément
@@ -306,8 +310,9 @@ def notify_in_app(users, kind, title, body='', url='', *, app='', item=None, obj
                    'object_type': type(item).__name__ if item is not None else object_type,
                    'object_id': (str(getattr(item, 'pk', '') or '') if item is not None
                                  else str(object_id or ''))}
+        sent = timezone.now() if emailed else None
         rows = [Notification(recipient=u, kind=kind, title=title[:255], body=body or '',
-                             url=url or '', **element)
+                             url=url or '', emailed_at=sent, **element)
                 for u in (users or []) if getattr(u, 'pk', None)]
         Notification.objects.bulk_create(rows)
     except Exception as e:  # pragma: no cover
@@ -321,14 +326,19 @@ def _mail_now(rows, kind, title, body) -> None:
     """L'e-mail AUSSITÔT d'une notification écrite dans WAMA — décidé ICI pour tout type d'une
     famille (`email_mode`), jamais par chaque appelant (relecture du 2026-12-24 : une famille réglée
     sur « aussitôt » n'envoyait rien quand son appelant ne passait pas par `sharing._tell_person`).
-    Le résumé du jour reprend, lui, ce que `email_mode` y met."""
+    Le résumé du jour reprend, lui, ce que `email_mode` y met ; une notification envoyée ici est
+    marquée (`emailed_at`) : passer ensuite sa famille au résumé ne la renvoie pas."""
+    from django.utils import timezone
+
+    from wama.common.models import Notification
     family = FAMILY_OF_KIND.get(kind)
     if family is None or family.mailed_by_caller:
         return
     for row in rows:
         try:
-            if email_mode(row.recipient, kind) == 'now':
-                notify_user(row.recipient, f"[WAMA] {title}", body or title)
+            if (email_mode(row.recipient, kind) == 'now'
+                    and notify_user(row.recipient, f"[WAMA] {title}", body or title) and row.pk):
+                Notification.objects.filter(pk=row.pk).update(emailed_at=timezone.now())
         except Exception as e:  # pragma: no cover — un e-mail perdu n'efface pas la notification
             logger.warning("notification %s : e-mail non envoyé (%s)", kind, e)
 
@@ -443,13 +453,16 @@ def notify_job_collaborators(item, app_label, item_name, success, detail='', app
         people = [u for u in collaborators_of(item) if u.pk != getattr(item, 'user_id', None)]
         if not people:
             return 0
-        notify_in_app(people, 'job_done' if success else 'job_failed',
-                      _job_title(app_label, item_name, success),
-                      body=(detail or '') + ("\n" if detail else '') +
-                           "Card en collaboration : le résultat est aussi celui de son propriétaire.",
-                      url=_job_url(item, app_id), app=app_id, item=item)
-        for person in people:
-            notify_job(person, app_label, item_name, success, detail=detail)
+        # L'e-mail d'abord : la notification de qui l'a reçu naît marquée (`emailed`).
+        mailed = {p.pk for p in people if notify_job(p, app_label, item_name, success, detail=detail)}
+        for emailed in (True, False):
+            group = [p for p in people if (p.pk in mailed) is emailed]
+            if group:
+                notify_in_app(group, 'job_done' if success else 'job_failed',
+                              _job_title(app_label, item_name, success),
+                              body=(detail or '') + ("\n" if detail else '') +
+                                   "Card en collaboration : le résultat est aussi celui de son propriétaire.",
+                              url=_job_url(item, app_id), app=app_id, item=item, emailed=emailed)
         return len(people)
     except Exception as e:  # pragma: no cover
         logger.warning("notify_job_collaborators a échoué : %s", e)
@@ -470,12 +483,12 @@ def notify_job_end(item, app_id, app_label, item_name, success, detail='', *, us
     """
     try:
         user = user or getattr(item, 'user', None)
-        notify_job(user, app_label, item_name, success, detail=detail)
+        mailed = notify_job(user, app_label, item_name, success, detail=detail)
         profile = getattr(user, 'profile', None)
         if profile is not None and profile.wants_in_app_notification(success):
             notify_in_app([user], 'job_done' if success else 'job_failed',
                           _job_title(app_label, item_name, success), body=detail or '',
-                          url=_job_url(item, app_id), app=app_id, item=item)
+                          url=_job_url(item, app_id), app=app_id, item=item, emailed=bool(mailed))
         notify_job_collaborators(item, app_label, item_name, success, detail=detail or '',
                                  app_id=app_id)
     except Exception as e:  # pragma: no cover

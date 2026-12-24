@@ -1358,6 +1358,10 @@ class GdprErasureTest(TestCase):
                                 source_id='file:ge:witness', source_ref=self.job.input_file.name,
                                 user=self.owner, ordinal=0)
         notify_in_app([self.owner], 'job_done', 'witness.png terminé', app='converter', item=self.job)
+        # Une JUMELLE porte les mêmes noms de classes et des clés qui se recouvrent : la sienne reste.
+        twin = Notification.objects.create(recipient=self.owner, kind='job_done', title='jumelle',
+                                           app='converter_01', object_type=type(self.job).__name__,
+                                           object_id=str(self.job.pk))
         path = self._file()
         self.assertTrue(os.path.isfile(path))
         report = self._erase()
@@ -1366,8 +1370,10 @@ class GdprErasureTest(TestCase):
         self.assertFalse(RagChunk.objects.filter(source_id='file:ge:witness').exists(),
                          'its file indexed for itself keeps no text in the RAG')
         self.assertFalse(Notification.objects.filter(object_type=type(self.job).__name__,
-                                                     object_id=str(self.job.pk)).exists(),
+                                                     object_id=str(self.job.pk)).exclude(
+                                                         pk=twin.pk).exists(),
                          'no notification names it any more: the morning digest would cite it')
+        self.assertTrue(Notification.objects.filter(pk=twin.pk).exists(), "a twin app's is not its own")
         self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
         self.assertFalse(os.path.isfile(path), 'its file is deleted, not only released')
         self.assertEqual((0, 0), self._rag_left(), "everyone's RAG documents drawn from it go")
@@ -1422,6 +1428,12 @@ class GdprErasureTest(TestCase):
         self.assertIn('ge_admin2', Notification.objects.get(recipient=self.owner,
                                                             kind='erasure_refused').title)
         self.assertEqual('', pending_state(self.batch)['label'])
+        # L'arbitre qui vient de refuser relit sa demande et son motif — sans plus de boutons
+        # (relecture du 2026-12-24 : la page lui répondait 404 juste après son geste).
+        self.client.force_login(self.second)
+        page = self.client.get(reverse('common:access_request', args=[self._erase_rows().get().pk]))
+        self.assertContains(page, "enquête en cours")
+        self.assertNotContains(page, 'data-request-answer="0"')
 
     def test_the_owner_cancels_the_erasure_and_the_administrators_have_nothing_left(self):
         from wama.common.services.share_removal import ERASURE_KIND, cancel_request
@@ -1527,6 +1539,9 @@ class GdprErasureTest(TestCase):
         self.assertEqual((False, 2), (report['erased'], report['copies']),
                          'nobody used it, but copies were made: an administrator validates')
         self.assertTrue(self._erase_rows().get().with_copies)
+        self.client.force_login(self.admin)                 # l'arbitre lit combien partiraient
+        page = self.client.get(reverse('common:access_request', args=[self._erase_rows().get().pk]))
+        self.assertContains(page, '2 copie(s), effacées avec lui')
         report = answer_any(self.admin, self._erase_rows().get(), True)
         self.assertEqual(2, report['copies'])
         for copy in (self.job, bob_copy, eve_copy):
@@ -1535,6 +1550,27 @@ class GdprErasureTest(TestCase):
                                                     title__startswith='Votre copie de').exists())
         self.assertIn("2 copie(s)", Notification.objects.get(recipient=self.owner,
                                                              kind='erasure_done').body)
+
+    def test_a_copy_that_resists_is_told_to_the_owner(self):
+        from unittest import mock
+
+        from wama.common.services import share_removal
+        from wama.common.services.access_requests import answer_any
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        bob_copy = self._copy(self.job, self.bob)
+        self._erase()
+        real = share_removal.erase
+
+        def flaky(owner, entry, element_model, **kwargs):
+            if kwargs.get('origin'):
+                raise RuntimeError('copie verrouillée')
+            return real(owner, entry, element_model, **kwargs)
+        with mock.patch.object(share_removal, 'erase', flaky):
+            report = answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertEqual((0, 1), (report['copies'], report['copies_left']))
+        self.assertTrue(_job_model().objects.filter(pk=bob_copy.pk).exists())
+        self.assertIn("1 copie(s) n'ont pas pu être effacées",
+                      Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
 
     def test_unchecked_the_copies_stay_with_who_made_them(self):
         from wama.common.services.access_requests import answer_any
@@ -1547,6 +1583,37 @@ class GdprErasureTest(TestCase):
         answer_any(self.admin, self._erase_rows().get(), True)
         self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
         self.assertTrue(_job_model().objects.filter(pk=bob_copy.pk).exists(), 'his copy stays his')
+
+    def test_only_the_files_the_erasure_frees_lead_to_copies_and_never_the_erasers_own(self):
+        """Relecture du 2026-12-24 : la recherche partait de TOUS les fichiers de l'élément. Le
+        propriétaire qui duplique sa card garde le MÊME fichier : la copie qu'un autre fait de ce
+        double (qui reste) n'est pas une copie de ce qu'il efface. Et une copie revenue chez lui
+        (il duplique la copie qu'un autre lui partage) est la sienne, à tout étage."""
+        from wama.common.services.share_removal import erasure_copies
+        own_double = self._copy(self.job, self.owner)                 # même fichier, partagé
+        own_double.batch = _batch(self.owner)                         # rangé hors du lot effacé
+        own_double.save(update_fields=['batch'])
+        self.assertEqual(self.job.input_file.name, own_double.input_file.name)
+        share_with_person(self.owner, own_double, _job_model(), self.bob)
+        from_double = self._copy(own_double, self.bob)
+        self.assertEqual(0, erasure_copies(self.owner, self.batch, _job_model()),
+                         'the file stays with the double: nothing is copied from what is erased')
+        self.assertTrue(self._erase()['erased'])
+        for kept in (own_double, from_double):
+            self.assertTrue(_job_model().objects.filter(pk=kept.pk).exists(), kept.pk)
+
+    def test_a_copy_that_came_back_to_the_eraser_stays_theirs(self):
+        from wama.common.services.share_removal import erasure_copies
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        bob_copy = self._copy(self.job, self.bob)
+        share_with_person(self.bob, bob_copy, _job_model(), self.owner)
+        back = self._copy(bob_copy, self.owner)
+        self.assertEqual(1, erasure_copies(self.owner, self.batch, _job_model()), "only Bob's")
+        from wama.common.services.access_requests import answer_any
+        self._erase()
+        answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertFalse(_job_model().objects.filter(pk=bob_copy.pk).exists())
+        self.assertTrue(_job_model().objects.filter(pk=back.pk).exists(), 'the eraser keeps theirs')
 
     def test_the_share_route_and_the_assistant_ask_the_same_erasure(self):
         from wama.tool_api import execute_tool

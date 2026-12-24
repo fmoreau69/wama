@@ -8771,7 +8771,7 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     Returns:
         {"app","id","batch","label","state","scopes","modes","connected","copies"} when only reading;
         {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
-        {"app","id","batch","ok","erasure_requested","erased","message"} for `erase`;
+        {"app","id","batch","ok","erasure_requested","erased","copies","message"} for `erase`;
         {"app","id","batch","ok","withdrawn","unshare_requested","parties","message"} for `unshare`
         or a narrowing `scope`; {"app","id","batch","ok","cancelled","message"} for `cancel_request`;
         {"app","id","batch","ok", "libelle", "copying": files being copied, "persons"?} once shared;
