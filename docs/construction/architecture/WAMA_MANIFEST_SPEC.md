@@ -1184,6 +1184,24 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    simulé, retrait neutralisé, exception neutralisée, commit accepté). Coût : le lot est simulé une
    fois de plus, seulement quand une requise attend son autorisation (la première installation après
    une validation).
+   ⚠ **Second relecteur neuf, sur cette correction (`08ec8dc96`)** — confirmés et corrigés : une
+   requise dont l'ENVIRONNEMENT attend sa construction était jugée propre sans rien simuler (son plan
+   porte `build`, pas `simulation`) — la demande d'une autre librairie l'autorisait puis construisait
+   tout un venv ; c'est désormais refusé (le construire reste la décision d'un administrateur), et un
+   `build.refusal` arrête tout ; la simulation du lot prend l'environnement de la librairie demandée
+   (elle prenait le défaut) ; une exception levée par l'installation d'une requise retire aussi son
+   autorisation ; gardes étendues : une requise de requise qui déplacerait une version, le nombre de
+   simulations inchangé quand tout est déjà autorisé, l'environnement à construire (trois
+   contre-épreuves rouges de plus : récursion de `_tree_needs_grant`, descente de `_batch_refusal`,
+   garde de construction neutralisées). ⏳ **Limite assumée, à trancher** : chaque plan du lot est
+   simulé contre l'environnement ACTUEL, librairie par librairie — pas le lot en une seule commande
+   pip, comme le fait `environment_builder.build_plan` pour une construction (« chaque librairie
+   simulée seule annonçait des versions que la construction n'installe pas »). Deux requises qui
+   apportent la même distribution à des versions incompatibles passent la vérification ; à
+   l'exécution, `pip_install_packages` refuse la seconde (rien ne bouge ni ne se rompt dans le venv),
+   mais la première reste autorisée et installée. Simuler le lot en une commande demande de composer
+   les spécifications de toutes les requises de la voie pip (les vendorisées n'ont pas de
+   spécification pip) — une décision de construction, pas un correctif.
    Première installation qui l'a demandé : audio-separator 0.49.2 et ses quatre requises
    (`install_library … --allow` sur chacune, avant le correctif), cinq paquets ajoutés au venv,
    aucune version déplacée, correctif n°11 rejoué. Essai du moteur installé (poids RoFormer

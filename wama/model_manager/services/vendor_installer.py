@@ -244,6 +244,16 @@ def _unclean_plan(res: dict, own_move_allowed: bool = False) -> str:
         return plan['blocked']
     if plan.get('already_satisfied') or (plan.get('route') == 'vendor' and not plan.get('actions')):
         return ''
+    # Un environnement qui attend sa construction : son plan n'a pas de simulation de la librairie
+    # seule, mais celle de la construction entière (`build_plan`). Le construire est la décision de
+    # l'administrateur qui l'a déclaré, jamais l'effet de la demande d'une autre librairie
+    # (relecteur neuf du 2026-12-24, second passage : la requise était jugée propre sans rien simuler).
+    build = plan.get('build') or {}
+    if build.get('refusal'):
+        return build['refusal']
+    if build and not own_move_allowed:
+        return (f"son environnement « {plan.get('environment') or '?'} » n'est pas encore construit : "
+                "le construire est la décision d'un administrateur")
     if not own_move_allowed:
         state = plan.get('state') or {}
         if state.get('verdict') == 'other_commit':
@@ -274,14 +284,18 @@ def _tree_needs_grant(key: str, seen=None) -> bool:
     return False
 
 
-def _batch_refusal(key: str, via: str) -> str:
+def _batch_refusal(key: str, via: str, environment: str = '') -> str:
     """Le LOT ENTIER que la demande d'installer `key` installerait — elle et ses requises, de proche
     en proche — planifié et SIMULÉ avant le premier geste : '' s'il s'installe proprement, sinon la
     première raison (relecteur neuf du 2026-12-24 : la boucle vérifiait puis installait chaque
     requise tour à tour, la librairie demandée n'étant simulée qu'après — une troisième requise qui
-    déplaçait une version laissait les deux premières autorisées et installées)."""
+    déplaçait une version laissait les deux premières autorisées et installées). ⚠ Chaque plan est
+    simulé contre l'environnement ACTUEL, librairie par librairie — pas le lot en une commande (second
+    relecteur, même jour) : deux requises qui apportent la même distribution à des versions
+    incompatibles passent ici ; l'exécution refuse alors la seconde (`pip_install_packages`), après
+    la première. `environment` : celui où la librairie demandée s'installe."""
     from .model_installer import install_library
-    res = install_library(key, apply=False, via=via)
+    res = install_library(key, apply=False, via=via, environment=environment)
     # Les requises d'abord : un refus de leur route est la cause de ce que la librairie demandée dirait.
     pending = list((res.get('plan') or {}).get('requires') or [])
     while pending:
@@ -293,7 +307,7 @@ def _batch_refusal(key: str, via: str) -> str:
     return f"« {key} » : {reason}" if reason else ''
 
 
-def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
+def install_required_libraries(key: str, apply: bool, via: str, environment: str = '') -> tuple:
     """Les librairies que `key` REQUIERT (`requires` de son manifeste, 2026-11-13), installées —
     ou planifiées — AVANT elle, par la même route (`install_library`, pip ou vendor). Rend
     `(résumés, erreur)` ; la première requise qui échoue à l'exécution arrête tout. Appelée par les
@@ -316,14 +330,15 @@ def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
     proche — est SIMULÉ d'abord (`_batch_refusal`) ; une requise qui déplacerait une version,
     romprait une librairie présente ou changerait de version elle-même, et rien n'est autorisé ni
     installé : tout s'arrête, et la raison le dit. Une requise autorisée par la demande dont
-    l'installation échoue ensuite perd son autorisation."""
+    l'installation échoue ensuite — ou lève — perd son autorisation. `environment` : celui de la
+    librairie demandée, pour la simulation du lot (ses requises s'installent dans le leur)."""
     from wama.common.manifests.builtin.library import required_library_keys
     from wama.common.models import Library
 
     from .model_installer import install_library
     done, stack = [], _INSTALLING.get()
     if apply and not stack and _tree_needs_grant(key):
-        refusal = _batch_refusal(key, via)
+        refusal = _batch_refusal(key, via, environment)
         if refusal:
             return done, (f"{refusal} — rien n'est autorisé ni installé : à investiguer (bac à "
                           "sable, avec et sans correctif) avant toute installation")
@@ -335,6 +350,10 @@ def install_required_libraries(key: str, apply: bool, via: str) -> tuple:
         token = _INSTALLING.set((*stack, key))
         try:
             res = install_library(required, apply=apply, via=via or f'requires:{key}')
+        except Exception:
+            if granted:
+                Library.objects.filter(key=required).update(is_allowed=False)
+            raise
         finally:
             _INSTALLING.reset(token)
         summary = {'key': required, 'ok': res.get('ok'), 'error': res.get('error'),

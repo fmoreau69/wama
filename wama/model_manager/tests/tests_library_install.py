@@ -719,7 +719,9 @@ class TheVenvIsNotMovedTest(TestCase):
         anything is allowed or installed (fresh reviewer, same day — the requirement already there
         in another version, the requested library itself moving a version), and a requirement whose
         install then fails loses the allowance. The library's own requirement that its requirement
-        supplies is no rupture of its plan — at the pinned version only."""
+        supplies is no rupture of its plan — at the pinned version only. Second reviewer, same day :
+        the batch reaches a requirement of a requirement, and a batch where everything is already
+        allowed simulates nothing more."""
         from types import SimpleNamespace
         from unittest.mock import patch
         from wama.common.tests.helpers import fake_environments
@@ -728,7 +730,8 @@ class TheVenvIsNotMovedTest(TestCase):
         cases = ('allowed', 'requirement not allowed yet', 'requirement refused', moving,
                  'requirement there in another version', 'the requested library would move a version',
                  'requirement pinned below what the library requires', 'requirement install fails',
-                 'not allowed')
+                 'nested requirement would move a version', 'not allowed')
+        dry_runs = {}
         for case in cases:
             with self.subTest(case):
                 Library.objects.all().delete()
@@ -739,6 +742,9 @@ class TheVenvIsNotMovedTest(TestCase):
                                        pip_spec='new-lib>=2.0' if case == 'requirement refused'
                                        else f'new-lib=={target}',
                                        is_allowed=case == 'allowed')
+                nested = case.startswith('nested')
+                Library.objects.create(key='mid-lib', name='mid-lib', pip_spec='mid-lib==1.0',
+                                       is_allowed=True)
                 installed = {'shared-lib': '0.9',
                              **({'new-lib': '1.5'} if 'another version' in case else {})}
                 calls, site = [], []
@@ -747,9 +753,11 @@ class TheVenvIsNotMovedTest(TestCase):
                     calls.append(list(cmd))
                     if '--dry-run' in cmd:
                         # `moving` : the requirement would bring shared-lib back from 0.9 to 0.6.
+                        if 'mid-lib==1.0' in cmd:
+                            return dry_run({'mid-lib': ('1.0', [])})(cmd)
                         if f'new-lib=={target}' in cmd:
                             return dry_run({'new-lib': (target, []),
-                                            **({'shared-lib': ('0.6', [])} if case == moving
+                                            **({'shared-lib': ('0.6', [])} if case == moving or nested
                                                else {})})(cmd)
                         return dry_run({'probe-lib': ('1.0', ['new-lib>=2']),
                                         **({'shared-lib': ('0.6', [])} if 'would move' in case
@@ -765,7 +773,9 @@ class TheVenvIsNotMovedTest(TestCase):
                     return SimpleNamespace(returncode=0, stderr='', stdout='')
                 with fake_environments(('main', 'linux', installed)) as root, \
                         patch('wama.common.manifests.builtin.library.required_library_keys',
-                              side_effect=lambda key: ['new-lib'] if key == 'probe-lib' else []), \
+                              side_effect=lambda key: (
+                                  (['mid-lib'] if nested else ['new-lib']) if key == 'probe-lib'
+                                  else ['new-lib'] if key == 'mid-lib' and nested else [])), \
                         patch('subprocess.run', side_effect=run), \
                         patch('wama.model_manager.services.model_installer._replay_patches',
                               return_value={'ok': True}):
@@ -773,9 +783,11 @@ class TheVenvIsNotMovedTest(TestCase):
                     plan = install_library('probe-lib')
                     res = install_library('probe-lib', apply=True)
                 installs = [next(a for a in c if '==' in a) for c in calls if '--dry-run' not in c]
-                self.assertEqual(['new-lib'], [r['key'] for r in plan['plan']['requires']])
+                dry_runs[case] = sum('--dry-run' in c for c in calls)
+                self.assertEqual(['mid-lib' if nested else 'new-lib'],
+                                 [r['key'] for r in plan['plan']['requires']])
                 self.assertTrue(plan['would_install'])
-                if target == '2.0' and case != 'requirement refused':
+                if target == '2.0' and case != 'requirement refused' and not nested:
                     self.assertEqual([], plan['plan']['ruptures'],
                                      'what its requirement supplies is no rupture')
                 allowed = Library.objects.get(key='new-lib').is_allowed
@@ -802,8 +814,27 @@ class TheVenvIsNotMovedTest(TestCase):
                     self.assertIn('shared-lib 0.9', res['error'])
                 elif case.startswith('requirement pinned below'):
                     self.assertIn('new-lib>=2', res['error'])
+                elif nested:
+                    self.assertIn('librairie requise « new-lib »', res['error'])
+                    self.assertIn('shared-lib 0.9', res['error'])
                 if case != 'not allowed':
                     self.assertIn('à investiguer', res['error'])
+        # The batch (the requested library and its requirement, planned once more) is simulated only
+        # when a requirement waits for its allowance.
+        self.assertEqual(dry_runs['allowed'] + 2, dry_runs['requirement not allowed yet'])
+
+
+    def test_a_requirement_whose_environment_waits_for_its_build_is_not_allowed_by_another_request(self):
+        """Second reviewer, 2026-12-24 : the plan of a library whose environment is not built yet
+        carries no simulation of its own (`build` instead), and was judged clean — the request of
+        another library allowed it, then built a whole environment. Building it stays the
+        administrator's decision ; the library requested in it keeps its route, refusal included."""
+        from wama.model_manager.services.vendor_installer import _unclean_plan
+        res = {'ok': True, 'plan': {'environment': 'env_probe', 'build': {'moved': [], 'ruptures': []}}}
+        self.assertIn('pas encore construit', _unclean_plan(res))
+        self.assertEqual('', _unclean_plan(res, own_move_allowed=True))
+        res['plan']['build']['refusal'] = 'the build would move numpy'
+        self.assertEqual('the build would move numpy', _unclean_plan(res, own_move_allowed=True))
 
 
 class UninstallLibraryTest(TestCase):

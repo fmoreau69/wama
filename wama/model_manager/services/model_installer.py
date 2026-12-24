@@ -4237,7 +4237,8 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
     # `settle_brought_first`, 2026-12-24) passe avant elle, par la même route que la voie vendor.
     # Une librairie que l'administrateur n'a pas autorisée n'installe pas non plus ses requises.
     from .vendor_installer import install_required_libraries
-    required, required_error = install_required_libraries(key, apply and lib.is_allowed, via)
+    required, required_error = install_required_libraries(key, apply and lib.is_allowed, via,
+                                                          environment)
     if required_error:
         return {'ok': False, 'library': key, 'requires': required, 'error': required_error}
 

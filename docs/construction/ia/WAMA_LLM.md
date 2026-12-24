@@ -1708,6 +1708,15 @@ au système, partagée ou non, et `cloud_access` ne contrôle rien sans compte c
 n'ouvre rien à un visiteur, mais un APPEL qui désignerait un modèle sans compte connecté
 emprunterait la clé de l'instance. Aucun appelant ne le fait (relevé : la médiathèque, le
 gestionnaire de modèles et l'API v1 passent `request.user`).
+⏳ Second relecteur neuf (sur `08ec8dc96`), confirmé à la lecture, à trancher : deux lectures disent
+encore « sans compte = local » dans le chemin du choix de modèle — `development_models.dev_cloud_keys`
+(« Sans utilisateur (rôle en ligne de commande) : aucun », `development_models.py:179-183`) et les
+relais de l'assistant (`assistant_engine.py:546`, `1068`, `1086`, `3467` : `user is None` → aucun
+relais). Un tour SANS compte qui a tiré ILaaS ne bascule donc pas quand ILaaS sature, et un rôle de
+développement lancé en ligne de commande reste local. Ouvrir les deux à `allowed_cloud_keys(None)`
+étend la décision du 2026-12-24 au-delà du tirage : à décider. La moitié « visiteur » de la règle
+(un visiteur non connecté n'obtient rien, ni au tirage, ni au select, ni à la bascule) est gardée
+depuis par `tests_api_keys.InstanceKeyTest`.
 **2026-12-21 — le traducteur d'une GLU est un modèle d'étape** (Fabien : « il faut aligner, c'est un
 reste de portage ») : le Describer déclare un select `translation_model` (tâche `translation`),
 surveillé par `describe` — menu dans le ⚙ de l'étape, tirage du lancement pour le compte, route

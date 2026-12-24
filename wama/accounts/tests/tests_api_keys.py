@@ -369,6 +369,27 @@ class InstanceKeyTest(TestCase):
         self.assertEqual({'ilaas:mistral-small-4-119b'}, allowed_cloud_keys(None))
         self.assertEqual({'ilaas:mistral-small-4-119b'}, allowed_cloud_keys(None, automatic=False))
         self.assertEqual('k-ilaas', api_keys.key_for(None, 'ilaas'))
+        # A VISITOR (not logged in) is not the system : nothing opens, by any reading of the draw
+        # (second reviewer, same day : that half of the rule had no guard).
+        from django.contrib.auth.models import AnonymousUser
+        from wama.common.utils.auto_model import chosen_model_relays, cloud_keys_for
+        from wama.model_manager.models import AIModel
+        visitor = AnonymousUser()
+        self.assertEqual(set(), allowed_cloud_keys(visitor))
+        self.assertEqual(set(), allowed_cloud_keys(visitor, automatic=False))
+        self.assertIsNone(cloud_keys_for(True, visitor, automatic=True))
+        self.assertEqual({'ilaas:mistral-small-4-119b'},
+                         set(cloud_keys_for(True, None, automatic=True)))
+        AIModel.objects.create(model_key='ilaas:mistral-small-4-119b', name='m', model_type='llm',
+                               source='ilaas', execution='cloud', cost_tier='free', is_available=True)
+        AIModel.objects.create(model_key='albert:mistral-small-4-119b', name='m', model_type='llm',
+                               source='albert', execution='cloud', cost_tier='free', is_available=True)
+        with mock.patch('wama.common.utils.auto_model.same_model_keys',
+                        return_value=['albert:mistral-small-4-119b', 'ilaas:mistral-small-4-119b']):
+            self.assertEqual(['albert:mistral-small-4-119b'],
+                             chosen_model_relays('albert:mistral-small-4-119b', user=visitor))
+            self.assertEqual(['albert:mistral-small-4-119b', 'ilaas:mistral-small-4-119b'],
+                             chosen_model_relays('albert:mistral-small-4-119b', user=None))
         InstanceApiKey.objects.filter(source='ilaas').update(shared=False)
         self.assertEqual(set(), allowed_cloud_keys(None), 'an unshared key opens nothing')
 
