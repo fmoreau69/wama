@@ -391,6 +391,83 @@ class RobustTempoTest(SimpleTestCase):
         self.assertEqual(on, list(kept), 'the beats kept are the dominant phase')
 
 
+class TheGridStandsOnAllItsBeatsTest(SimpleTestCase):
+    """2026-12-24, measured on « Plus d'eau » (#1859) : the library anchors the whole constant grid
+    on the FIRST tracked downbeat. That one fell in the intro, a beat away from the bar the 82
+    others designate and 99 ms off the line of the beats — every bar of the full score fell 90 ms
+    after the played beat, the notes were written a sixteenth early, the metronome clicked late.
+    The grid stands on the line of ALL the tracked beats, at the bar phase most downbeats say."""
+
+    STEP = 0.6
+
+    def _tracked(self):
+        """A song at 100 per minute, four beats to the bar, the bars on ranks 3, 7, 11… ; its first
+        beat is tracked 90 ms late and taken for a downbeat."""
+        beats = [0.5 + self.STEP * i for i in range(60)]
+        beats[0] += 0.09
+        return beats, [beats[0]] + beats[3::4]
+
+    def _grid(self, beats, downbeats):
+        import sys
+        import torch
+        from unittest import mock
+        from wama.common.backends import muscriptor_backend as mb
+        # Loaded BEFORE the patch : `patch.dict` forgets on exit what was imported under it, and a
+        # compiled module of the library does not load twice in one process.
+        import muscriptor.utils.beats  # noqa: F401
+        import wama.common.utils.audio_rhythm  # noqa: F401
+        tracker = mock.Mock(return_value=(np.asarray(beats), np.asarray(downbeats)))
+        fake = mock.Mock(Audio2Beats=mock.Mock(return_value=tracker))
+        with mock.patch.dict(sys.modules, {'beat_this': mock.Mock(inference=fake),
+                                           'beat_this.inference': fake}):
+            try:
+                return mb.beat_grid(torch.zeros(1, 2 * mb.SAMPLE_RATE), mb.SAMPLE_RATE, 'ckpt', 'cpu'), tracker
+            except Exception as error:
+                return error, tracker
+
+    def test_a_first_downbeat_tracked_off_the_bar_does_not_move_the_bar_lines(self):
+        beats, downbeats = self._tracked()
+        grid, tracker = self._grid(beats, downbeats)
+        self.assertEqual(4, grid.beats_per_bar)
+        self.assertAlmostEqual(0.5 + 3 * self.STEP, grid.first_downbeat, delta=0.005,
+                               msg='the bar of the majority, on the line of the beats — not the '
+                                   'isolated downbeat of the intro (0.59 s)')
+        self.assertAlmostEqual(100.0, grid.bpm, delta=0.05)
+        self.assertEqual(1, tracker.call_count, 'the song is tracked once')
+
+    def test_a_re_numbered_grid_stands_on_the_beats_it_keeps(self):
+        """The fallback (`robust_tempo`) : a section tracked on the off-beats is set aside, and
+        the grid is anchored on the line of the beats KEPT."""
+        on = [0.5 + self.STEP * i for i in range(45)]
+        off = [0.5 + self.STEP * (45 + i) + 0.29 for i in range(15)]
+        grid, tracker = self._grid(on + off, [on[0] + 0.0] + on[2::4])
+        self.assertEqual(on, list(grid.beats))
+        self.assertAlmostEqual(0.5 + 2 * self.STEP, grid.first_downbeat, delta=0.005)
+        self.assertEqual(1, tracker.call_count, 'the fallback reads the same tracking, never a second one')
+
+    def test_a_song_refused_a_grid_gives_a_downbeat_of_the_bar_of_the_majority(self):
+        """No constant tempo (the beats slow down) : the refusal carries the first downbeat that
+        falls on the bar most downbeats say — the notation sets bar 1 there (`mark_downbeat`)."""
+        from muscriptor.utils.beats import BeatDetectionError
+        beats, moment = [], 0.5
+        for i in range(80):
+            beats.append(moment)
+            moment += 0.5 + 0.004 * i
+        refused, _tracker = self._grid(beats, [beats[0]] + beats[3::4])
+        self.assertIsInstance(refused, BeatDetectionError)
+        self.assertIn('no fixed tempo', str(refused))
+        self.assertEqual(beats[3], refused.first_downbeat)
+
+    def test_without_a_meter_the_grid_starts_on_the_line_of_its_first_beat(self):
+        from wama.common.backends.muscriptor_backend import first_bar_downbeat, grid_anchor
+        beats, _downbeats = self._tracked()
+        self.assertAlmostEqual(0.5, grid_anchor(beats, [], 100.0, None), delta=0.005,
+                               msg='no downbeat : the first beat, where the line puts it')
+        self.assertIsNone(first_bar_downbeat(beats, [], None))
+        self.assertEqual(beats[0], first_bar_downbeat(beats, [beats[0], beats[3]], None),
+                         'two downbeats say no meter : the first tracked one, as before')
+
+
 class ScoreMarksTest(SimpleTestCase):
     """The MARKS of a score (`common/utils/score_timing.py`, 2026-11-15) : where each bar falls in
     the audio it was taken from — written by the notation, read by the score page instead of a

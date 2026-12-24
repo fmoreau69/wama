@@ -1030,6 +1030,25 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         `WamaScore.align` et la chroma (`REMOVAL_LEDGER R237`). ⏳ Les partitions d'avant n'ont pas de
         repères : se calent sur les attaques tant que « Partition extraite / complète » n'est pas
         relancée.
+        🔧 **2026-12-24 — la grille de la partition COMPLÈTE tombait 90 ms après les temps joués**
+        (Fabien, sur #1859 : « la partition est globalement un peu en avance sur l'audio. Si je mets
+        le métronome, lui est en retard »). Mesuré en lecture seule contre les attaques de la piste
+        de batterie : repères de la partition réduite à +5 ms (médiane) ; barres de la complète à
+        −90 ms [−112 ; −64], ses notes écrites 40 ms AVANT leur attaque (5 % à moins de 30 ms).
+        Cause : la librairie (`muscriptor.utils.beats.detect_grid`) pose toute la grille à tempo
+        constant sur le PREMIER temps fort suivi — ici un temps de l'intro, à un temps de la barre
+        que désignent les 82 autres et à 99 ms de la droite des temps (les temps suivis, eux, sont
+        à −7 ms des attaques). Corrigé dans NOTRE enveloppe, sans patch de venv
+        (`muscriptor_backend.beat_grid` : un seul suivi ; `grid_anchor` — la droite de tous les
+        temps gardés, à la phase de mesure de la majorité des temps forts ; `first_bar_downbeat`
+        pour un morceau sans tempo constant, sa métrique comptée en rangs). Rejoué sur le suivi réel
+        de #1859 et la chaîne MIDI → ABC : barres à −13 ms, notes à −8 ms, 86 % à moins de 30 ms, et
+        les barres rejoignent celles de la partition réduite (0,31 / 2,97 / 5,64 s contre 0,34 /
+        3,05 / 5,70 ; elles en étaient à un temps). Garde :
+        `tests_midi_score.TheGridStandsOnAllItsBeatsTest`. ⏳ Les partitions complètes déjà
+        extraites gardent leurs repères : relancer « Partition complète ». ⏳ Non mesurable d'ici :
+        la latence de sortie du métronome (WebAudio) face à l'élément audio — à écouter après la
+        relance, la grille n'étant plus en cause.
       - **Instruments — décision de Fabien** : SheetSage2 ne sait extraire que deux mélodies
         (`Vocal`, `Ins`) et des accords, pas une partie par instrument ; et le composer lui
         demandait la MÉLODIE SEULE (`melody_only=True`, chaîne du cover de la doc du moteur), donc

@@ -163,40 +163,116 @@ def robust_tempo(beats):
     return 60.0 / float(slope), float(residual.std()), len(times) / max(total, 1), times
 
 
-def beat_grid(wav, rate: int, checkpoint: str, device: str):
-    """La grille de temps de MuScriptor (`BeatGrid`), avec un REPLI robuste : la règle de la
-    librairie d'abord (`detect_grid`), et si elle refuse un tempo « non fixe », le même suivi
-    re-numéroté (`robust_tempo`), jugé au MÊME seuil (`MAX_TEMPO_RESIDUAL`). Lève
-    `BeatDetectionError` si les deux refusent — le morceau n'a alors vraiment pas de tempo fixe."""
+def bar_phase(beats, downbeats, per_bar):
+    """`(phase, rangs, instants)` : le rang dans la mesure (0 … `per_bar` − 1, compté sur les RANGS
+    des temps suivis, `audio_rhythm.beat_ranks`) que la MAJORITÉ des temps forts suivis désigne ;
+    None sans métrique ou sans temps fort. Un temps fort isolé qui tombe ailleurs (le premier d'une
+    intro, mesuré le 2026-12-24) ne déplace plus les barres."""
     import numpy as np
-    from muscriptor.utils.beats import (MAX_TEMPO_RESIDUAL, MIN_BEATS, BeatDetectionError,
-                                        BeatGrid, detect_grid, infer_beats_per_bar)
-    try:
-        return detect_grid(wav, rate, checkpoint=checkpoint, device=device)
-    except BeatDetectionError as error:
-        if 'no fixed tempo' not in str(error):
-            raise
-        refused = error
+    from wama.common.utils.audio_rhythm import beat_ranks
+    ranks, times = beat_ranks(beats)
+    downbeats = np.asarray(downbeats, dtype=float)
+    if not per_bar or not len(downbeats) or not len(times):
+        return None, ranks, times
+    phases = [int(ranks[int(np.argmin(np.abs(times - d)))]) % per_bar for d in downbeats]
+    return max(sorted(set(phases)), key=phases.count), ranks, times
+
+
+def grid_anchor(beats, downbeats, bpm: float, per_bar) -> float:
+    """L'instant (s) où la grille à tempo constant pose son premier temps fort : sur la DROITE de
+    tous les temps suivis (au tempo `bpm` ; son ordonnée est la médiane de leurs écarts), à la
+    phase de mesure de la majorité des temps forts (`bar_phase`).
+
+    POURQUOI (mesuré le 2026-12-24 sur « Plus d'eau », card #1859) : la librairie pose la grille
+    sur le PREMIER temps fort suivi (`detect_grid` : `downbeats[0]`), une seule valeur. Il tombait
+    dans l'intro, un temps après la barre que les 82 autres désignent et 99 ms à côté de la droite :
+    chaque barre de la partition complète tombait 90 ms APRÈS le temps joué (les temps suivis, eux,
+    sont à 7 ms des attaques de la batterie), les notes s'écrivaient une double croche trop tôt et
+    le métronome, qui bat ces barres, sonnait en retard. Sans métrique ni temps fort : le premier
+    temps suivi, sur la droite."""
+    import numpy as np
+    phase, ranks, times = bar_phase(beats, downbeats, per_bar)
+    step = 60.0 / bpm
+    first = int(ranks[0])
+    if phase is not None:
+        first += (phase - first) % per_bar
+    return float(np.median(times - step * ranks)) + step * first
+
+
+def ranked_beats_per_bar(beats, downbeats):
+    """Les temps par mesure comptés en RANGS entre deux temps forts suivis (la majorité) ; None
+    sous trois temps forts. Pour un morceau dont le tempo dérive : la règle de la librairie
+    (`infer_beats_per_bar`) divise des DURÉES par l'intervalle médian et n'y trouve aucun accord."""
+    import numpy as np
+    from wama.common.utils.audio_rhythm import beat_ranks
+    ranks, times = beat_ranks(beats)
+    downbeats = np.asarray(downbeats, dtype=float)
+    if len(downbeats) < 3 or not len(times):
+        return None
+    at = [int(ranks[int(np.argmin(np.abs(times - d)))]) for d in downbeats]
+    counts = [b - a for a, b in zip(at, at[1:]) if b - a >= 2]
+    return max(sorted(set(counts)), key=counts.count) if counts else None
+
+
+def first_bar_downbeat(beats, downbeats, per_bar):
+    """Le premier temps fort SUIVI qui tombe sur la phase de la majorité (`bar_phase`) — ce qu'un
+    morceau sans tempo constant donne à la notation pour sa mesure 1 (`midi_score.mark_downbeat`) ;
+    le premier suivi quand la métrique est inconnue, None sans aucun."""
+    import numpy as np
+    downbeats = np.asarray(downbeats, dtype=float)
+    if not len(downbeats):
+        return None
+    per_bar = per_bar or ranked_beats_per_bar(beats, downbeats)
+    phase, ranks, times = bar_phase(beats, downbeats, per_bar)
+    for moment in downbeats:
+        if phase is None or int(ranks[int(np.argmin(np.abs(times - moment)))]) % per_bar == phase:
+            return float(moment)
+    return float(downbeats[0])
+
+
+def beat_grid(wav, rate: int, checkpoint: str, device: str):
+    """La grille de temps de MuScriptor (`BeatGrid`) : UN suivi (Beat This!, le point de contrôle
+    de la librairie), jugé par SA règle (`fit_tempo` et `MAX_TEMPO_RESIDUAL`, celles de son
+    `detect_grid`), puis, si elle refuse un tempo « non fixe », le même suivi re-numéroté
+    (`robust_tempo`), jugé au MÊME seuil. Lève `BeatDetectionError` si les deux refusent — le
+    morceau n'a alors vraiment pas de tempo fixe.
+
+    Le suivi est fait ICI et non par `detect_grid` (2026-12-24) : elle ne rend que le premier
+    temps fort, et c'est sur lui qu'elle ancre la grille — `grid_anchor` a besoin de tous."""
+    import numpy as np
     from beat_this.inference import Audio2Beats
+    from muscriptor.utils.beats import (MAX_TEMPO_RESIDUAL, MIN_BEATS, BeatDetectionError,
+                                        BeatGrid, fit_tempo, infer_beats_per_bar)
+    if wav.shape[-1] < rate:                         # la borne de la librairie : une seconde
+        raise BeatDetectionError(f"Audio de {wav.shape[-1] / rate:.2f} s : trop court pour un tempo")
     signal = wav.mean(dim=0).detach().cpu().numpy()
     beats, downbeats = Audio2Beats(checkpoint_path=checkpoint, device=device, dbn=False)(signal, rate)
     beats, downbeats = np.asarray(beats, dtype=float), np.asarray(downbeats, dtype=float)
-    # Le premier TEMPS FORT (2026-10-26, relevé par Fabien sur #880 : la partition complète
-    # commençait sur le 1er temps, l'anacrouse perdue) : même refusé, le suivi dit où tombe la
-    # mesure 1 — le refus le porte, `extract_midi` l'écrit dans le MIDI (`midi_score.mark_downbeat`).
-    refused.first_downbeat = float(downbeats[0]) if len(downbeats) else None
     if len(beats) < MIN_BEATS:
-        raise refused
-    bpm, residual, share, kept = robust_tempo(beats)
-    if residual > MAX_TEMPO_RESIDUAL * 60.0 / bpm or share < MIN_PHASE_SHARE:
-        raise refused
-    logger.info("[MuScriptor] grille re-numérotée : %.2f bpm (écart %.0f ms, %.0f %% des temps ; %s)",
-                bpm, residual * 1000, share * 100, refused)
+        raise BeatDetectionError(f"{len(beats)} temps suivis, il en faut {MIN_BEATS}")
+    bpm, residual = fit_tempo(beats)
+    kept = beats
+    if residual > MAX_TEMPO_RESIDUAL * 60.0 / bpm:
+        refused = BeatDetectionError(
+            f"The recording has no fixed tempo (beats deviate {residual * 1000:.0f} ms RMS from a "
+            f"constant {bpm:.1f} BPM)")
+        # Le premier TEMPS FORT (2026-10-26, relevé par Fabien sur #880 : la partition complète
+        # commençait sur le 1er temps, l'anacrouse perdue) : même refusé, le suivi dit où tombe la
+        # mesure 1 — le refus le porte, `extract_midi` l'écrit dans le MIDI (`midi_score.mark_downbeat`).
+        refused.first_downbeat = first_bar_downbeat(beats, downbeats, infer_beats_per_bar(beats, downbeats))
+        bpm, residual, share, kept = robust_tempo(beats)
+        if residual > MAX_TEMPO_RESIDUAL * 60.0 / bpm or share < MIN_PHASE_SHARE:
+            raise refused
+        logger.info("[MuScriptor] grille re-numérotée : %.2f bpm (écart %.0f ms, %.0f %% des temps ; %s)",
+                    bpm, residual * 1000, share * 100, refused)
     # Les temps de la PHASE GARDÉE : la librairie y mesure le retard des attaques
     # (`BeatGrid.with_onset_delay`) — des contretemps le fausseraient d'un demi-temps.
-    return BeatGrid(bpm=bpm, beats_per_bar=infer_beats_per_bar(kept, downbeats),
-                    first_downbeat=float(downbeats[0]) if len(downbeats) else float(kept[0]),
-                    beats=kept)
+    per_bar = infer_beats_per_bar(kept, downbeats)
+    anchor = grid_anchor(kept, downbeats, bpm, per_bar)
+    logger.info("[MuScriptor] grille : %.3f bpm, %s, premier temps fort à %.3f s (suivi : %s)",
+                bpm, f"{per_bar}/4" if per_bar else "métrique inconnue", anchor,
+                f"{downbeats[0]:.3f} s" if len(downbeats) else "aucun")
+    return BeatGrid(bpm=bpm, beats_per_bar=per_bar, first_downbeat=anchor, beats=kept)
 
 
 class MuScriptorBackend(MidiExtractionBackend):
