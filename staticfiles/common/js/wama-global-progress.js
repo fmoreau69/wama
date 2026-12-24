@@ -178,7 +178,10 @@
             // Sur une page à plusieurs domaines, la file que l'utilisateur regarde est celle de
             // l'onglet montré : seule sa barre renseigne les compteurs (les deux barres de
             // l'imager les écrivaient à tour de rôle).
-            var pane = statusEl && statusEl.closest ? statusEl.closest('.tab-pane[data-domain]') : null;
+            // Disposée en briques, une barre a QUITTÉ son onglet pour la grille du centre : son
+            // domaine le retrouve (sans quoi les deux barres écrivaient à nouveau tour à tour).
+            var pane = statusEl && statusEl.closest ? statusEl.closest('.tab-pane[data-domain]')
+                || (domain && document.querySelector('.tab-pane[data-domain="' + domain + '"]')) : null;
             if (!pane || pane.classList.contains('active')) {
                 var firstTime = !window.WamaQueueStats;
                 window.WamaQueueStats = { total: total, done: done, running: running, failed: failed,

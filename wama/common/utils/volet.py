@@ -225,14 +225,19 @@ def left_slots() -> tuple:
 
 @dataclass(frozen=True)
 class _PanelDeclaration:
-    """Ce que `surfaces.clean_layout` lit d'une page de briques : ses emplacements."""
+    """Ce que `surfaces.clean_layout` lit d'une page de briques : ses emplacements ; et ce que la page
+    laisse faire de ses briques (`surfaces.arranging`)."""
     slots: tuple
+    arranging: str = 'all'
 
 
 def declaration(page: str) -> _PanelDeclaration:
     """Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
-    celles du volet gauche."""
-    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page) + left_slots())
+    celles du volet gauche. Ce qu'une page d'app laisse faire de ses briques est la clé `arranging` de
+    l'app (`APP_CATALOG`) ; toute autre page laisse tout faire."""
+    from wama.common.app_registry import APP_CATALOG
+    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page) + left_slots(),
+                             (APP_CATALOG.get(page) or {}).get('arranging') or 'all')
 
 #: Le nom du réglage utilisateur (`UserAppSetting`, sous la clé de la page) qui garde la disposition.
 LAYOUT_SETTING = 'panel_layout'
@@ -262,6 +267,8 @@ def layout_of(user, key: str) -> dict:
     if not key:
         return _declared()
     declared = declaration(key)
+    if not lets_arrange(declared, 'resize'):
+        return default_layout(key, declared)
     stored, choice = read_layout_settings(user, key, LAYOUT_SETTING, key)
     if isinstance(stored, dict):
         try:
@@ -273,6 +280,23 @@ def layout_of(user, key: str) -> dict:
     # Rien de disposé : l'agencement qu'il a CHOISI, sinon la disposition par défaut — un agencement
     # validé, sinon la déclarée.
     return chosen_layout(user, key, declared, key, pk=choice) or default_layout(key, declared)
+
+
+def lets_arrange(declared, level: str) -> bool:
+    """La page `declared` laisse-t-elle faire ce que demande le niveau `level` (`surfaces.ARRANGE_LEVELS`),
+    disposition modifiable ? Une page qui ne laisse rien faire montre sa disposition par défaut à tous."""
+    from wama.common.surfaces import ARRANGE_LEVELS, arranging
+    levels = list(ARRANGE_LEVELS)
+    return levels.index(arranging(declared)['open']) >= levels.index(level)
+
+
+def _held(home: dict, level: str) -> str:
+    """Pourquoi un geste de niveau `level` ne se fait pas sur la page `home` ; '' s'il se fait."""
+    from wama.common.surfaces import ARRANGE_LEVELS
+    declared = home['declaration']
+    return '' if lets_arrange(declared, level) else (
+        f"La page « {home['page']} » ne laisse que {ARRANGE_LEVELS[declared.arranging]} de sa disposition."
+        if lets_arrange(declared, 'resize') else f"La disposition de la page « {home['page']} » ne se modifie pas.")
 
 
 def read_layout_settings(user, app: str, setting: str, page: str) -> tuple:
@@ -366,6 +390,8 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
     d'enregistrement en portaient chacune une copie."""
     from wama.common.surfaces import clean_layout
     from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    if _held(home, 'resize'):
+        raise ValueError(_held(home, 'resize'))
     layout = clean_layout(home['declaration'], raw)
     if kept_unless_default(home['page'], home['declaration'], layout):
         save_user_app_settings(user, home['app'], {home['setting']: layout})
@@ -408,7 +434,7 @@ def layout_config(request) -> dict | None:
     """Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée."""
     from django.urls import reverse
 
-    from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS, ROW_HEIGHT
+    from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS, ROW_HEIGHT, arranging
     user = getattr(request, 'user', None)
     key = page_key(request)
     if user is None or not user.is_authenticated or not key:
@@ -418,7 +444,8 @@ def layout_config(request) -> dict | None:
             'palette_url': reverse('common:brick_palette', args=[key]),
             'propose': {'url': reverse('common:page_layout_propose'), 'page': key},
             'reset_to': reset_to(key, declared, layout),
-            'key': f'wama.panel.{key}', 'layout': layout, 'arranged': is_arranged(layout),
+            'key': f'wama.panel.{key}', 'layout': {**layout, 'arranging': arranging(declared)},
+            'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
             'row_height': ROW_HEIGHT, 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
 
@@ -987,6 +1014,8 @@ def remove_brick(user, page: str, brick: str) -> dict:
     home = layout_home(page, user)
     if home is None:
         return {'error': f"Page inconnue : « {page} »."}
+    if _held(home, 'all'):
+        return {'error': _held(home, 'all')}
     found, current = home['declaration'], home['layout']()
     if home['surface'] is not None:                 # une brique que le compte a ajoutée se retire aussi
         found = found.with_added(current.get('added'))
@@ -1026,6 +1055,8 @@ def add_brick(user, page: str, brick: str) -> dict:
     home = layout_home(page, user)
     if home is None:
         return {'error': f"Page inconnue : « {page} »."}
+    if _held(home, 'all'):
+        return {'error': _held(home, 'all')}
     current = home['layout']()
     removed = list(current.get('removed') or [])
     back = [i for i in _slots_of(page_slots(home['declaration']), brick) if i in removed]
@@ -1118,13 +1149,15 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille et
     s'épingle à un autre bord. `how` : `{side, index, zone, width, rows}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
-    from wama.common.surfaces import SIDE_PANELS
+    from wama.common.surfaces import SIDE_PANELS, arranging
     from wama.common.utils.layout_engine import GESTURES, play
     home = layout_home(page, user)
     if home is None:
         return {'error': f"Page inconnue : « {page} »."}
     if gesture not in GESTURES:
         return {'error': f"Geste inconnu : « {gesture} » ({', '.join(GESTURES)})."}
+    if _held(home, 'resize'):
+        return {'error': _held(home, 'resize')}
     current = home['layout']()
     slots = _arranged_slots(home, current)
     ids = {s.id for s in slots}
@@ -1151,10 +1184,12 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
         return {'error': f"« {gesture} » demande `target` : " + ("les deux voisines." if gesture == 'insert'
                                                                  else "la brique visée.")}
     how['target'] = aimed if gesture == 'insert' or len(aimed) > 1 else (aimed or [None])[0]
-    played = play([s.to_dict() for s in slots], {**current, 'frozen': False}, gesture,
+    played = play([s.to_dict() for s in slots],
+                  {**current, 'frozen': False, 'arranging': arranging(home['declaration'])}, gesture,
                   moving if len(moving) > 1 else moving[0], how)
     if not played['done']:
-        return {'error': f"Le geste « {gesture} » n'a pas eu lieu : {GESTURE_NEEDS[gesture]}."}
+        return {'error': _held(home, 'move') if gesture != 'resize' and _held(home, 'move')
+                else f"Le geste « {gesture} » n'a pas eu lieu : {GESTURE_NEEDS[gesture]}."}
     kept = _keep_bricks(user, home, {**played['layout'], 'frozen': current.get('frozen')})
     return kept if 'error' in kept else {'arrangement': played['said']}
 
@@ -1198,7 +1233,7 @@ def palette(page: str, user) -> dict | None:
         shot = thumbnail(brick.key)
         row = {'key': brick.key, 'name': brick.name, 'description': brick.description,
                'thumbnail': shot['url'] if shot else '',
-               'reason': _why_not(surface, brick.key, beside, account_keys), 'add': None}
+               'reason': _held(home, 'all') or _why_not(surface, brick.key, beside, account_keys), 'add': None}
         if not row['reason']:
             # Les touches : le réglage du compte seul — une brique ajoutée n'a pas de préréglage.
             own = account_keys.get(brick.key) or {}

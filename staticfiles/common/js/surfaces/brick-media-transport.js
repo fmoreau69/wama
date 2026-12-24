@@ -243,8 +243,7 @@
         };
     }
 
-    // `dockable` (2026-10-26) : le transport s'épingle à un bord de la fenêtre (le geste est à la
-    // disposition commune, `wama-brick-layout.js`) — il reste sous la main quand la partition défile. Tout panneau
-    // s'épingle disposition modifiable ; `dockable` laisse l'épingle à portée même figée.
-    global.WamaSurface.registerBrick('media_transport', { title: 'Transport', mount: mount, dockable: true });
+    // Il s'épingle à un bord de la fenêtre même disposition figée : sa ligne du registre le déclare
+    // (`UIBrick.dockable`, `surfaces.py`).
+    global.WamaSurface.registerBrick('media_transport', { title: 'Transport', mount: mount });
 })(window);

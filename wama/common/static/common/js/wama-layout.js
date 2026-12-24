@@ -698,7 +698,7 @@
                         row.style.setProperty('--wama-row-size', sizeOf(places[head], edge) + 'px');
                         // La POIGNÉE, au bord intérieur de la ligne (côté page) : on la tire pour
                         // retailler la ligne sur place (2026-10-28).
-                        if (!host.lets || host.lets(head, 'resize')) {
+                        if (may(layout, 'resize') && (!host.lets || host.lets(head, 'resize'))) {
                             var grip = document.createElement('div');
                             grip.className = 'wama-dock-resize';
                             grip.title = 'Glisser pour retailler';
@@ -756,14 +756,14 @@
         }
         /** La ligne qui porte le panneau `key`, retaillée à `cells` cases — disposition modifiable. */
         function resize(key, cells) {
-            var row = layout.frozen ? null : host.elementOf(key).closest('.wama-dock-row');
+            var row = may(layout, 'resize') ? host.elementOf(key).closest('.wama-dock-row') : null;
             return !!row && resizeRow(row.dataset.head, cells);
         }
         if (global.WamaGestures) {
             global.WamaGestures.track(frame, {
                 touchAction: false, threshold: 2,
                 start: function (ev) {
-                    var grip = !layout.frozen && ev.target.closest('.wama-dock-resize');
+                    var grip = may(layout, 'resize') && ev.target.closest('.wama-dock-resize');
                     if (!grip) return false;
                     var row = grip.parentNode, edge = Docks.edgeOf(layout.docked, row.dataset.head);
                     var side = isSide(edge);
@@ -1201,7 +1201,8 @@
             dropChip.style.top = Math.max(0, Math.min(top, f.height - h)) + 'px';
         }
         function startDrop(key, fromDock, size) {
-            if (layout.frozen || !key) return;
+            // (Venue de la palette, elle s'ajoute : le geste d'une page entièrement modifiable.)
+            if (!may(layout, 'move') || !key) return;
             dropping = { key: key, fromDock: fromDock, target: null, size: size || host.placeOf(key),
                          pins: !host.mayPin || host.mayPin(key),
                          mine: host.mineOf ? host.mineOf(key) : [key], places: {}, rooms: {} };
@@ -1278,8 +1279,8 @@
         /** Le glisser d'une brique de la palette : `id`, l'emplacement qu'elle aura ; `label`, son nom ;
          *  `size`, la place qu'elle prendra. `end(bring)` : lâchée sur une cible, `bring()` la pose
          *  (`putBack`, `add`), puis elle va où on l'a lâchée ; ailleurs, rien ne se pose. */
-        function dragIn(id, label, size) {
-            if (layout.frozen || !host.wide()) return null;
+        function dragIn(id, label, size, gesture) {
+            if (!may(layout, gesture || 'dragIn') || !host.wide()) return null;
             startDrop(id, false, size);
             if (!dropping) return null;
             dropping.label = label;
@@ -1319,7 +1320,7 @@
         /** Le glisser d'un PANNEAU entier, de la page ou épinglé, que son appelant mène — au même contrat
          *  que `dragIn`. Sans cible, il reste où il est. */
         function dragPanel(key) {
-            if (layout.frozen || !host.wide()) return null;
+            if (!may(layout, 'move') || !host.wide()) return null;
             startDrop(key, !!Docks.edgeOf(layout.docked, key));
             if (!dropping) return null;
             dropping.label = host.labelOf(key);
@@ -1347,7 +1348,7 @@
         }
         /** Le glisser du volet `id`, nommé `label`, que son appelant mène — au même contrat que `dragIn`. */
         function dragSide(id, label) {
-            if (layout.frozen || !host.wide() || !host.pinSide) return null;
+            if (!may(layout, 'pin') || !host.wide() || !host.pinSide) return null;
             dropping = { key: id, target: null, label: label, led: true, pins: true };
             frame.classList.add('is-dropping');
             var aimed = '';
@@ -1522,7 +1523,7 @@
             global.WamaGestures.track(frame, {
                 touchAction: false, threshold: 6,
                 start: function (ev) {
-                    if (layout.frozen || ev.target.closest('button, select, input, textarea, a')) return false;
+                    if (!may(layout, 'move') || ev.target.closest('button, select, input, textarea, a')) return false;
                     var head = ev.target.closest('.wama-brick-head');
                     // (Le titre d'une brique FILLE la sort de sa composition : le geste du moteur.)
                     if (head && head.classList.contains('is-member')) return false;
@@ -2407,8 +2408,8 @@
             settle(key, rest, { x: t.at.x, y: t.at.y, w: t.at.w, h: kept || restH, sized: !!(t.at.sized || kept) }, t.grid);
             put(own, { x: t.at.x, y: t.at.y + (kept || restH), w: t.at.w, h: goneH, sized: !!(t.at.sized || part.h) }, t.grid);
         }
-        /** La disposition se range-t-elle : modifiable, et sur plusieurs colonnes ? */
-        function open() { return !layout.frozen && !(host.wide && !host.wide()); }
+        /** La disposition se range-t-elle : à ce geste, et sur plusieurs colonnes ? */
+        function open(gesture) { return may(layout, gesture || 'nest') && !(host.wide && !host.wide()); }
         return { treeOf: treeOf, idsOf: idsOf, whole: whole, clear: clear, store: store, put: put, settle: settle,
                  extract: extract, open: open };
     }
@@ -2553,7 +2554,7 @@
         function resize(id, how) {
             var ids = [].concat(id), head = nestHead(ids[0]), tree = head && treeOf(head);
             var path = tree && nestPathOf(tree, ids);
-            if (!panels.open() || !path || !path.length || !host.spanOf) return false;
+            if (!panels.open('resizePart') || !path || !path.length || !host.spanOf) return false;
             while (nestPartAt(tree, path.slice(0, -1)).tabs) path = path.slice(0, -1);
             var mother = nestPartAt(tree, path.slice(0, -1)), kids = mother[nestDir(mother)];
             var index = path[path.length - 1], next = null, held = kids[index].h || 0;
@@ -2864,7 +2865,7 @@
      *  de la page (`h: 'content'` — ce qu'une brique appelle « suivre son contenu » —, 0). Écrit
      *  `layout.side_panels` ; vrai si elle a changé. */
     function sizeSidePanel(layout, id, how) {
-        if (!SIDE_PANELS[id] || layout.frozen) return false;
+        if (!SIDE_PANELS[id] || !may(layout, 'resize')) return false;
         var band = isBand(sidePanelEdge(layout, id)), field = band ? 'height' : 'width';
         var bounds = band ? SIDE_PANEL_HEIGHTS : SIDE_PANEL_WIDTHS, asked = how && (band ? how.h : how.w);
         var px = how && how.h !== 'content' && asked > 0
@@ -2881,7 +2882,7 @@
     function pinSidePanel(layout, id, edge) {
         edge = edge || SIDE_PANELS[id];
         var was = SIDE_PANELS[id] && sidePanelEdge(layout, id);
-        if (!was || layout.frozen || EDGES.indexOf(edge) < 0 || edge === was) return false;
+        if (!was || !may(layout, 'pin') || EDGES.indexOf(edge) < 0 || edge === was) return false;
         var there = Object.keys(SIDE_PANELS).filter(function (o) { return o !== id && sidePanelEdge(layout, o) === edge; })[0];
         var put = function (one, at) {
             keepSidePanel(layout, one, Object.assign({}, (layout.side_panels || {})[one], { edge: at }));
@@ -3236,7 +3237,7 @@
      *  figer, revenir au défaut, la palette, et les GESTES par leur nom :
      *    move(id, {zone, x, y, w?, h?})   placer une brique (son panneau) à une case — le glisser ;
      *                                      épinglée, elle revient dans la page, à cette case ;
-     *    resize(id, {w?, h?, edge?, alone?})   retailler (2026-12-22) — un volet aussi (`SIDE_PANELS` : `w` en px, `h` en
+     *    resize(id, {w?, h?, edge?, alone?})   retailler, disposition figée aussi (2026-12-24, `NEEDS`) — un volet aussi (`SIDE_PANELS` : `w` en px, `h` en
      *                                      px s'il est en haut ou en bas) : en largeur, par son bord `edge`
      *                                      ('e', ou 'w'), les voisines jointes suivent, sauf `alone`
      *                                      (Maj) ; épinglée, sa ligne — les poignées ; `h: 'content'`
@@ -3283,24 +3284,46 @@
     /** Ce qu'une brique PERMET (2026-12-16, proposé par Fabien le 15/12) : chaque geste nommé, et
      *  le réglage de la brique qui peut le refuser. Déclarés au registre (`surfaces.UIBrick`,
      *  oui par défaut), portés par l'emplacement quand ils disent non (`brick_limits`). Retirer
-     *  demande `removable` ; placer, retailler, imbriquer — la brique comme le panneau qui la
-     *  reçoit —, désimbriquer, épingler, ouvrir dans une autre fenêtre demandent `movable`. */
-    var GATES = { remove: 'removable', move: 'movable', nest: 'movable', unnest: 'movable',
-                  pin: 'movable', openWindow: 'movable', superpose: 'movable',
-                  leaveTab: 'movable', resize: 'movable', resizePart: 'movable', insert: 'movable',
-                  shift: 'movable', reorderTab: 'movable' };
+     *  demande `removable` ; retailler, `resizable` ; placer, imbriquer — la brique comme le panneau qui
+     *  la reçoit —, désimbriquer, épingler, ouvrir dans une autre fenêtre demandent `movable` ; et
+     *  l'épingle, que la brique ne la refuse pas (`dockable`). */
+    var GATES = { remove: ['removable'], move: ['movable'], nest: ['movable'], unnest: ['movable'],
+                  pin: ['movable', 'dockable'], openWindow: ['movable', 'dockable'], superpose: ['movable'],
+                  leaveTab: ['movable'], resize: ['resizable'], resizePart: ['resizable'], insert: ['movable'],
+                  shift: ['movable'], reorderTab: ['movable'] };
     /** La brique d'emplacement `slot` permet-elle `gesture` ? Un moteur le lit pour montrer ou
      *  non la croix, la poignée, l'épingle ; `adopt` le fait respecter aux gestes nommés. */
     function allows(slot, gesture) {
-        var flag = GATES[gesture];
-        return !flag || !slot || slot[flag] !== false;
+        return !slot || (GATES[gesture] || []).every(function (flag) { return slot[flag] !== false; });
+    }
+    // ── Ce que la PAGE permet (décision de Fabien du 2026-12-24 : « différents niveaux de manipulation des
+    // briques UI », pas « tout ou rien ») : une échelle, où chaque niveau permet aussi ceux d'avant. La page
+    // dit le sien, disposition FIGÉE (`locked`) et modifiable (`open`) : c'est le serveur qui les calcule
+    // de sa déclaration (`surfaces.arranging`). Dans WAMA, figée, on RETAILLE toujours ; le cadenas ouvre le
+    // reste. `none` : une application finie, dont personne ne range l'interface.
+    var LEVELS = ['none', 'resize', 'move', 'all'];
+    /** Quand la page n'en dit rien (`surfaces.LOCKED_LEVEL`, une garde les compare). */
+    var ARRANGING = { locked: 'resize', open: 'all' };
+    /** Le niveau que demande chaque geste ; ranger (`move`) pour celui qui n'est pas dit. */
+    var NEEDS = { resize: 'resize', resizePart: 'resize',
+                  remove: 'all', putBack: 'all', add: 'all', dragIn: 'all' };
+    /** Le niveau de la disposition `layout` en ce moment. Pure. */
+    function levelOf(layout) {
+        var said = (layout && layout.arranging) || ARRANGING;
+        return said[layout && layout.frozen ? 'locked' : 'open'] || ARRANGING.open;
+    }
+    /** La disposition `layout` permet-elle `gesture` en ce moment ? LA question que posent les poignées, les
+     *  titres, les menus et les gestes nommés, quel que soit le moteur. Pure. */
+    function may(layout, gesture) {
+        return LEVELS.indexOf(levelOf(layout)) >= LEVELS.indexOf(NEEDS[gesture] || 'move');
     }
     /** Ce que la brique d'emplacement `slot` déclare au registre, tel que la liste d'un moteur
-     *  (`bricks()`) le dit : ses deux réglages et sa nature de hauteur — UNE écriture pour tous les
+     *  (`bricks()`) le dit : ses réglages et sa nature de hauteur — UNE écriture pour tous les
      *  moteurs (revérification du 2026-12-16 — chaque moteur les recopiait, et la maquette dockview
      *  les avait oubliés). */
     function limitsOf(slot) {
-        return { removable: allows(slot, 'remove'), movable: allows(slot, 'move'), height: heightOf(slot) };
+        return { removable: allows(slot, 'remove'), movable: allows(slot, 'move'), resizable: allows(slot, 'resize'),
+                 dockable: !slot || slot.dockable !== false, height: heightOf(slot) };
     }
 
     // ── La HAUTEUR d'une brique, par nature (B17 ; décidée le 2026-12-14, règle confirmée par Fabien
@@ -3837,6 +3860,14 @@
                     });
                 });
             },
+            /** Les sections qu'on retaille tant qu'elles n'y sont pas encore (`wama-edge-grip.js`) : le bas de
+             *  la dernière pièce montrée de chacune. */
+            loose: function () {
+                return awake ? [] : found.map(function (slot) {
+                    var seen = pieces[slot.id].filter(function (el) { return el.offsetHeight > 0; });
+                    return { id: slot.id, el: seen[seen.length - 1], sides: ['s'] };
+                });
+            },
             /** Les sections entrent dans leurs briques ; sans effet la seconde fois. */
             wake: function () {
                 if (awake || !this.layout) return;
@@ -3867,6 +3898,7 @@
         fromStored: fromStored, toStored: toStored, COLUMNS: COLUMNS, LEGACY_COLUMNS: LEGACY_COLUMNS,
         inColumns: inColumns,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
+        LEVELS: LEVELS, ARRANGING: ARRANGING, NEEDS: NEEDS, levelOf: levelOf, may: may,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
         follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, putAll: putAll, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf, collapsedOf: collapsedOf,
         narrows: narrows,

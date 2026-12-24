@@ -712,16 +712,18 @@ class SurfaceLayoutTest(TestCase):
         return self.client.post(self.url, json.dumps(payload), content_type='application/json')
 
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
+        # Served with the layout, never kept with it (2026-12-24).
+        levels = {'locked': 'resize', 'open': 'all'}
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': False}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': False, 'arranging': levels}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
         res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
@@ -774,11 +776,12 @@ class SurfaceLayoutTest(TestCase):
 
     def test_back_to_the_declared_layout_keeps_following_the_surface(self):
         self.client.force_login(self.user)
+        levels = {'locked': 'resize', 'open': 'all'}
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, self._config(self.user)['layout'])
 
     def test_a_folded_brick_is_kept_where_it_differs_from_what_the_page_says(self):
         """FOLD a brick to its title, by choice (2026-12-23, `WAMA_VOLETS §3-ter`, first need of the
@@ -955,7 +958,10 @@ class SurfaceLayoutTest(TestCase):
         engine = _js(LAYOUT_JS)
         self.assertIn('docked: layout.docked || {}', engine, 'the pin travels with the layout')
         self.assertIn('rec.dockBtn = toolButton(', engine, 'every panel can be pinned')
-        self.assertIn('dockable: true', _js('common/js/surfaces/brick-media-transport.js'))
+        # Its pin is offered FROZEN too : declared in the registry (2026-12-24), not by its script.
+        from wama.common.surfaces import brick_limits
+        self.assertEqual({'dockable': True}, brick_limits('media_transport'))
+        self.assertNotIn('dockable: true', _js('common/js/surfaces/brick-media-transport.js'))
 
     def test_the_kernel_reads_the_bounds_the_server_applies(self):
         """The row ceiling and the pin edges are served with the surface, never copied in the
@@ -1163,7 +1169,9 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn("return { kind: 'stay', said: dropping.label || host.labelOf(key) };", target)
         self.assertEqual(2, engine.count('            unpinned(key);\n            var el = containerEl(key)'),
                          'placed or inserted, a pinned panel first goes back to its zone')
-        self.assertIn('if (layout.frozen || !key) return;', common, 'a frozen layout does not move')
+        # What a frozen layout allows is asked of the LEVEL (2026-12-24), read in one place.
+        self.assertIn("if (!may(layout, 'move') || !key) return;", common)
+        self.assertEqual(1, common.count('layout.frozen'), 'levelOf')
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
                / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-dock-row.is-shared > .grid-stack-item.is-fit { flex: 0 0 var(--wama-fit-width); }',
@@ -1204,7 +1212,9 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn(": { field: 'h', unit: CELL_HEIGHT, max: MAX_ROWS };", engine)
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
                / 'wama-surface.css').read_text(encoding='utf-8')
-        self.assertIn('.is-frozen .wama-dock-resize { display: none; }', css)
+        # Frozen, a pinned row is still resized (2026-12-24, Fabien) : its border never leaves.
+        self.assertNotIn('.is-frozen .wama-dock-resize', css)
+        self.assertIn('.is-fixed .wama-nest-grip', css, 'a page that lets nothing be resized shows no border')
 
     def test_composed_panels_are_kept_as_one_panel(self):
         """2026-10-26, Fabien: « empiler/imbriquer des briques pour les compacter en une seule,
@@ -1581,7 +1591,8 @@ class SurfaceLayoutTest(TestCase):
 
     def test_the_layout_freezes_both_zones_and_the_actions_offer_it(self):
         engine = _js(LAYOUT_JS)
-        self.assertIn('zones.forEach(function (g) { g.setStatic(layout.frozen); });', engine)
+        self.assertIn('g.setStatic(fixed);', engine)
+        self.assertIn("if (!fixed) g.enableMove(may('move'));", engine, 'frozen, it resizes and does not move')
         self.assertIn("page.classList.toggle('is-frozen'", engine)
         self.assertIn("sideRoots[zone].classList.toggle('is-frozen', on)", engine)
         self.assertIn('if (resetting || building || !onFullGrid()) return;', engine)
@@ -2446,6 +2457,11 @@ class LayoutInterfaceTest(SimpleTestCase):
                           L.pin('f', 'top'), L.openWindow('f'), L.move('r', {})],
                 done: [L.remove('k'), L.move('k', {}), L.nest('k', 'x'), L.remove('r'), L.closeWindow('f')],
                 calls: calls.slice(), page: Lay.page() === L,
+                // Resizing and pinning have their own setting (2026-12-24) : a brick that stays put is
+                // resized ; one that keeps its size is moved ; one without a pin is moved, not pinned.
+                axes: ['move', 'resize', 'resizePart', 'pin', 'openWindow'].map(function (n) {
+                    return [{movable: false}, {resizable: false}, {dockable: false}].map(function (slot) { return Lay.allows(slot, n); });
+                }),
                 // Every gated gesture, on a brick that refuses it ; the brick that RECEIVES is asked too,
                 // each brick of a mother aimed at by her list (2026-12-22).
                 every: Object.keys(Lay.GATES).filter(function (n) { return L[n]('f') !== false; }),
@@ -2459,7 +2475,9 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(['remove k', 'move k,[object Object]', 'nest k,x', 'remove r', 'closeWindow f'],
                          out['calls'], 'a gesture a brick does not allow never reaches the engine')
         self.assertTrue(out['page'])
-        self.assertEqual([], out['every'], 'gated, yet done on a brick that refuses it')
+        self.assertEqual(['resize', 'resizePart'], out['every'], 'gated, yet done on a brick that refuses it')
+        self.assertEqual([[False, True, True], [True, False, True], [True, False, True], [False, True, False],
+                          [False, True, False]], out['axes'])
         self.assertEqual([False, False, False, True], out['received'])
         self.assertEqual([True, True, False, True, True], out['allows'])
         # The grid engine reads the same rule for what it SHOWS : the cross, the pin, the drag and
@@ -2467,8 +2485,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         # superposes) — and its list says each brick's flags.
         grid = _js(LAYOUT_JS)
         for shown in ("Layout.allows(frames[id] && frames[id].slot, gesture)",
-                      "if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark'",
-                      "!lets(id, 'pin')", "if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }",
+                      "if (may('remove') && lets(id, 'remove')) box.appendChild(toolButton('fa-xmark'",
+                      "if (rec && !lets(key, 'move')) at.noMove = true;", "if (rec && !lets(key, 'resize')) at.noResize = true;",
                       "|| !lets(other, 'superpose')) return;",
                       "if (wide && lets(id, 'leaveTab')) tabsOf(id).forEach(function (ids) {",
                       # …and nothing in the titles arranges a page laid out on one column (2026-12-22)
@@ -2488,9 +2506,45 @@ class LayoutInterfaceTest(SimpleTestCase):
         for name, engine_js in (('grid', grid), ('dock', _js('common/js/wama-dock-layout.js'))):
             self.assertIn('Layout.limitsOf(s)', engine_js, name)
             self.assertNotIn('s.removable !== false', engine_js, name)
-        self.assertEqual({'removable': False, 'movable': True, 'height': 'content'},
+        self.assertEqual({'removable': False, 'movable': True, 'resizable': True, 'dockable': True, 'height': 'content'},
                          self._call(engine, 'window.WamaLayout.limitsOf({removable: false})'))
         self.assertEqual('scroll', self._call(engine, 'window.WamaLayout.limitsOf({height: "scroll"})')['height'])
+
+    def test_a_page_says_what_it_lets_be_arranged_frozen_and_open(self):
+        """Fabien, 2026-12-24 : « différents niveaux de manipulation des briques UI » instead of all or
+        nothing — nothing, resize, move, all. The page declares the level of its OPEN layout ; a frozen one
+        allows resizing at most. One ladder, said by the server and read by every engine : the interface
+        knows the same levels and the same default, and every gesture of the contract asks for one."""
+        from unittest import mock
+
+        from wama.common.surfaces import ARRANGE_LEVELS, arranging
+        engine = self._v8()
+        self.assertEqual([list(ARRANGE_LEVELS), arranging(object())],
+                         self._call(engine, '[window.WamaLayout.LEVELS, window.WamaLayout.ARRANGING]'))
+        self.assertEqual({'locked': 'resize', 'open': 'all'}, arranging(object()))
+        self.assertEqual([('none', 'none'), ('resize', 'resize'), ('resize', 'move'), ('resize', 'all')],
+                         [tuple(arranging(mock.Mock(arranging=level)).values()) for level in ARRANGE_LEVELS])
+        with self.assertRaises(ValueError):
+            arranging(mock.Mock(arranging='some'))
+        said = self._call(engine, '''(function () {
+            var L = window.WamaLayout, out = {};
+            ['none', 'resize', 'move', 'all'].forEach(function (level) {
+                out[level] = Object.keys(L.GATES).concat(['putBack', 'add', 'dragIn']).filter(function (gesture) {
+                    return L.may({frozen: false, arranging: {locked: 'none', open: level}}, gesture);
+                }).sort();
+            });
+            // said by nobody (a page served before the levels) : what WAMA lets everywhere
+            out.locked = Object.keys(L.GATES).filter(function (g) { return L.may({frozen: true}, g); }).sort();
+            out.unknown = Object.keys(L.NEEDS).filter(function (g) { return L.CONTRACT.indexOf(g) < 0; });
+            return out;
+        })()''')
+        self.assertEqual([], said['none'])
+        self.assertEqual(['resize', 'resizePart'], said['resize'])
+        self.assertEqual(['resize', 'resizePart'], said['locked'], 'the padlock closed, WAMA still resizes')
+        self.assertEqual({'add', 'dragIn', 'putBack', 'remove'}, set(said['all']) - set(said['move']),
+                         'a brick enters or leaves the page at the last level only')
+        self.assertIn('move', said['move'])
+        self.assertEqual([], said['unknown'], 'a level asked for by a gesture the contract does not name')
 
     def test_a_brick_s_height_nature_bounds_it_in_the_panel_only_when_it_is_not_content(self):
         """B17 (`WAMA_VOLETS §3-ter`, rule confirmed by Fabien on 2026-12-19) : in the PANEL column,
@@ -2882,7 +2936,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         # every grid of the page (2026-12-24 : the panel lying down is one), a column having no width.
         layout = _js('common/js/wama-brick-layout.js')
         self.assertIn("return alone ? { place: place, moves: {} } : Layout.joints(start, id, start[id], place, {", layout)
-        self.assertIn("edges: ['e', 'w'], fixed: function (other) { return !lets(other, 'move'); } });", layout)
+        self.assertIn("edges: ['e', 'w'], fixed: function (other) { return !lets(other, 'move') || !lets(other, 'resize'); } });",
+                      layout)
         self.assertIn("zones.forEach(function (g) {\n            onGesture(g, 'resizestart', function () {\n"
                       "                jointStart = isColumn(g) ? null : placesNow(g);", layout)
         # By CHOICE (Fabien, 2026-12-19) : the key the interface names, held during the gesture,
@@ -3010,14 +3065,16 @@ class LayoutInterfaceTest(SimpleTestCase):
         from dataclasses import replace
         from unittest import mock
 
-        from wama.common.surfaces import ADDED_PREFIX, BRICKS, SURFACES, _clean_added, clean_layout, load_all
+        from wama.common.surfaces import (ADDED_PREFIX, BRICKS, ROW_HEIGHT, SURFACES, _clean_added, clean_layout,
+                                          load_all)
         load_all()
         # Any surface of the registry with two grid places holding different bricks : no app named.
         page, held, free = next((p, a, b) for p in SURFACES.values()
                                 for a, b in [([s for s in p.slots if s.zone == 'grid'] + [None, None])[:2]]
                                 if a and b and a.brick != b.brick)
         place = lambda s: {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h, 'zone': s.zone}
-        arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'columns': 48, 'removed': [held.id],
+        arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'columns': 48,
+                    'row_height': ROW_HEIGHT, 'removed': [held.id],
                     'nests': {free.id: {'rows': [{'brick': free.id}, {'brick': held.id}]}}}
         pinned = {'docked': {'bottom': [[held.id]]}}
         # Counter-proof : by default, everything is kept.
@@ -3030,10 +3087,14 @@ class LayoutInterfaceTest(SimpleTestCase):
         fixed = replace(BRICKS[held.brick], removable=False, movable=False)
         with mock.patch.dict(BRICKS, {held.brick: fixed}):
             kept = clean_layout(page, arranged)
-            self.assertEqual([free.id], list(kept['slots']))
+            self.assertEqual(place(held), {'zone': 'grid', **kept['slots'][held.id]}, 'where the page puts it')
             self.assertEqual([], kept['removed'])
             self.assertEqual({}, kept['nests'], 'a composition of one is no composition')
             self.assertEqual({}, clean_layout(page, pinned)['docked'])
+            # It stays put and keeps the SIZE an account gave it (2026-12-24 : two settings).
+            taller = {**arranged, 'slots': {held.id: {**place(held), 'x': 0, 'y': 90, 'h': held.h + 3, 'sized': True}}}
+            self.assertEqual({**place(held), 'h': held.h + 3, 'sized': True},
+                             {'zone': 'grid', **clean_layout(page, taller)['slots'][held.id]})
             row = held.to_dict()
             self.assertEqual((False, False), (row['removable'], row['movable']))
             self.assertEqual((False, False), (fixed.to_dict()['removable'], fixed.to_dict()['movable']))
@@ -3044,6 +3105,13 @@ class LayoutInterfaceTest(SimpleTestCase):
         fits = type('Page', (), {'fit': staticmethod(lambda key: (None, ''))})()
         self.assertEqual([], _clean_added([held.brick], [f'{ADDED_PREFIX}{held.brick}'], fits),
                          'counter-proof : by default an added brick that is removed goes')
+        # One that cannot be RESIZED goes where an account puts it, at the page's size ; one without a pin
+        # is pinned to no edge.
+        with mock.patch.dict(BRICKS, {held.brick: replace(BRICKS[held.brick], resizable=False, dockable=False)}):
+            kept = clean_layout(page, {'columns': 48, 'row_height': ROW_HEIGHT, 'slots': {held.id: {**place(held), 'y': 90, 'h': held.h + 3, 'sized': True}}})
+            self.assertEqual({**place(held), 'y': 90}, {'zone': 'grid', **kept['slots'][held.id]})
+            self.assertEqual({}, clean_layout(page, pinned)['docked'])
+            self.assertEqual((False, False), (held.to_dict()['resizable'], held.to_dict()['dockable']))
         # The slots of an app page carry them the same way (`volet.PanelSlot`).
         from wama.common.utils.volet import PANEL_SLOTS
         preview = next(s for s in PANEL_SLOTS if s.brick)

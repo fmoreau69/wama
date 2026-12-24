@@ -58,7 +58,7 @@
  *         layout,                  // la disposition gardée : {slots, frozen, stored, nests, tabs,
  *                                  //   docked, removed, added}
  *         url, key,                // la route qui la garde ; la clé du secours du navigateur
- *         defOf(slot),             // ce que la brique déclare : `dockable`, `rowWidth`
+ *         defOf(slot),             // ce que le module de la brique déclare : `rowWidth`
  *         titleOf(slot, def),      // le titre de son panneau
  *         mount(rec),              // monte la brique dans `rec.body` ; ses outils dans `rec.head`,
  *                                  // `rec.hasTools` s'il y en a
@@ -151,7 +151,7 @@
             // Le titre d'une brique FILLE la sort de sa composition (`dragMembers`), il ne tire pas
             // tout le panneau : la grille l'ignore (2026-12-22).
             draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
-            staticGrid: !!layout.frozen, acceptWidgets: !!SIDES.length,
+            acceptWidgets: !!SIDES.length,
             // Téléphone : une colonne, les panneaux dans l'ordre de la grille (option de gridstack).
             // Au-dessus du seuil, gridstack prend `columnMax` — 12 s'il n'est pas dit (relevé le
             // 2026-12-20, la grille passant à 48 : toutes les briques rognées à 12, empilées).
@@ -164,7 +164,7 @@
                 // (Une colonne ne montre que la poignée du bas : la feuille, `.is-row`.)
                 handle: '.wama-brick-head', resizable: { handles: 'e, se, s, sw, w' },
                 draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
-                staticGrid: !!layout.frozen, acceptWidgets: true,
+                acceptWidgets: true,
             }, sideRoots[zone]);
         });
         var zones = [grid].concat(SIDES.map(function (zone) { return sides[zone]; })).filter(Boolean);
@@ -177,6 +177,21 @@
             SIDES.forEach(function (zone) { sideRoots[zone].classList.toggle('is-frozen', on); });
         }
         showFrozen(!!layout.frozen);
+        /** Ce que la page permet en ce moment (`WamaLayout.may`). */
+        function may(gesture) { return Layout.may(layout, gesture); }
+        /** La GRILLE suit : au niveau du moment, on y retaille, on y tire les titres, ou rien. Figée sur une
+         *  colonne (téléphone), rien — un doigt qui fait défiler y prendrait les poignées. */
+        function applyLevel() {
+            var fixed = !may('resize') || (!!layout.frozen && !onFullGrid());
+            zones.forEach(function (g) {
+                g.setStatic(fixed);
+                if (!fixed) g.enableMove(may('move'));
+            });
+            // Rien à tirer : la feuille retire aussi les frontières des briques composées.
+            [page].concat(SIDES.map(function (zone) { return sideRoots[zone]; })).forEach(function (el) {
+                el.classList.toggle('is-fixed', fixed);
+            });
+        }
         /** La zone d'une place : celle qu'elle porte (gardée), sinon celle que l'emplacement
          *  déclare ; une place gardée sans zone date d'avant la colonne : la grille. */
         function zoneOf(slot, place) {
@@ -344,7 +359,8 @@
             var rec = frames[key];
             if (rec && rec.slot.fit && !shells[key]) rec.el.setAttribute('gs-resize-handles', 'e,w');
             // Une brique qui refuse d'être réagencée (`WamaLayout.allows`) : ni glisser ni poignée.
-            if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }
+            if (rec && !lets(key, 'move')) at.noMove = true;
+            if (rec && !lets(key, 'resize')) at.noResize = true;
             return at;
         }
         /** La brique `id` permet-elle ce geste ? La règle est celle de l'interface. */
@@ -457,7 +473,7 @@
             });
         }
         /** La brique `id` se replie-t-elle, disposition figée ? Celle que la page déclare, ou déjà repliée. */
-        function mayFold(id) { return !layout.frozen || folds.declares(id) || folds.has(id); }
+        function mayFold(id) { return may('collapse') || folds.declares(id) || folds.has(id); }
         /** Le CHEVRON du titre, hors des outils de disposition : figée, il reste où la page l'a voulu. */
         function paintFoldBtn(rec, on) {
             var btn = rec.foldBtn, id = rec.slot.id;
@@ -651,7 +667,7 @@
         function syncBands() {
             bandsQueued = false;
             // La page est passée sur une colonne, ou en est revenue : les outils des titres suivent.
-            if (arranged !== null && arranged !== onFullGrid()) syncLayoutTools();
+            if (arranged !== null && arranged !== onFullGrid()) { applyLevel(); syncLayoutTools(); }
             var reduced = {}, narrow = {};
             paintFolds();
             containers().forEach(function (key) {
@@ -987,7 +1003,7 @@
         /** Tire la part `part` de son panneau (`pins.dragIn`), à la souris comme au clavier ; `bring` l'en sort. */
         function pull(part, label, size, bring) {
             pulled = part;
-            var drag = pins.dragIn(part.id, label, size);
+            var drag = pins.dragIn(part.id, label, size, 'unnest');       // sa brique est déjà sur la page
             if (!drag) { pulled = null; return null; }
             return {
                 move: drag.move,
@@ -1005,7 +1021,7 @@
                 touchAction: false, threshold: 6,
                 start: function (ev) {
                     var tab = ev.target.closest('.wama-brick-tab');
-                    if (!tab || layout.frozen || !lets(tab.dataset.tab, 'leaveTab')
+                    if (!tab || !may('leaveTab') || !lets(tab.dataset.tab, 'leaveTab')
                         || windows.has(keyOf(tab.dataset.tab))) return false;
                     return { ids: JSON.parse(tab.dataset.tabIds), drag: null };
                 },
@@ -1033,9 +1049,9 @@
             global.WamaGestures.track(zone, {
                 touchAction: false, threshold: 6,
                 start: function (ev) {
-                    var block = !layout.frozen && ev.target.closest(BLOCK_GRIP);
+                    var block = may('unnest') && ev.target.closest(BLOCK_GRIP);
                     if (block) return { ids: JSON.parse(block.dataset.nestIds), drag: null };
-                    if (layout.frozen || ev.target.closest('button, select, input, textarea, a')) return false;
+                    if (!may('unnest') || ev.target.closest('button, select, input, textarea, a')) return false;
                     var head = ev.target.closest(MEMBER_HEAD), section = head && head.closest('.wama-brick-section');
                     if (head && head.dataset.nestIds) {
                         var group = JSON.parse(head.dataset.nestIds);
@@ -1122,7 +1138,7 @@
          *  « Par défaut », pour toute la page, la leur rendait). */
         function dragBorders(zone) {
             zone.addEventListener('dblclick', function (ev) {
-                if (layout.frozen) return;
+                if (!may('resize')) return;
                 var grip = ev.target.closest('.wama-nest-grip'), handle = ev.target.closest('.ui-resizable-handle');
                 if (grip) {
                     var pair = sistersAt(grip);
@@ -1135,7 +1151,7 @@
             global.WamaGestures.track(zone, {
                 touchAction: false, threshold: 2,
                 start: function (ev) {
-                    var grip = !layout.frozen && onFullGrid() && ev.target.closest('.wama-nest-grip');
+                    var grip = may('resizePart') && onFullGrid() && ev.target.closest('.wama-nest-grip');
                     var c = grip && sistersAt(grip);
                     if (!c || !c.before.every(function (id) { return lets(id, 'resizePart'); })) return false;
                     var el = partEl(c.before);
@@ -1314,7 +1330,7 @@
             box.className = 'wama-brick-layout-tools';
             rec.head.appendChild(box);
             rec.layoutTools = box;
-            if (rec.def.dockable === false) return;
+            if (rec.slot.dockable === false) return;
             // C'est le PANNEAU qui s'épingle : sa tête, celle de son groupe d'onglets aussi.
             rec.dockBtn = toolButton('fa-thumbtack', '', function (b) { pins.menu(keyOf(rec.slot.id), b); });
             rec.dockBtn.classList.add('wama-brick-dock');
@@ -1323,14 +1339,14 @@
 
         /** Le panneau `key` s'épingle-t-il ? Pas quand sa brique dit non (`dockable: false`, ou non
          *  déplaçable) — le menu, le glisser et le geste nommé lisent la même règle. */
-        function mayPin(key) {
-            return !frames[key] || (frames[key].def.dockable !== false && lets(key, 'pin'));
-        }
+        function mayPin(key) { return lets(key, 'pin'); }
+        /** Une brique qui DÉCLARE son épingle (`UIBrick.dockable`, le transport) l'offre figée aussi. */
+        function declaresPin(id) { return frames[id].slot.dockable === true; }
         /** …et disposition FIGÉE ? Une brique qui le déclare (le transport), ou un panneau déjà épinglé
          *  — ce que montre l'épingle de son titre. */
         function keepsFrozen(key) {
-            return !layout.frozen || !!Docks.edgeOf(layout.docked, key)
-                || membersOf(key).some(function (id) { return frames[id].def.dockable; });
+            return may('pin') || (may('resize') && (!!Docks.edgeOf(layout.docked, key)
+                || membersOf(key).some(declaresPin)));
         }
         function openNestMenu(key, btn) {
             // Seuls les panneaux qui se laissent imbriquer (`WamaLayout.allows`) — le glisser vers un
@@ -1376,7 +1392,7 @@
         /** La croix d'un titre : la brique `id` quitte la page — disposition modifiable seulement.
          *  Un panneau dont toutes les briques sont retirées quitte aussi son bord (`undockEmpty`). */
         function removeBrick(id) {
-            if (layout.frozen || isRemoved(id) || !lets(id, 'remove')) return;
+            if (!may('remove') || isRemoved(id) || !lets(id, 'remove')) return;
             layout.removed = layout.removed.concat([id]);
             undockEmpty();
             syncRemoved();
@@ -1391,7 +1407,7 @@
         /** Une brique retirée REVIENT, à son rang — disposition modifiable seulement. Vrai si elle
          *  est revenue. */
         function putBack(id) {
-            if (layout.frozen || !frames[id] || !isRemoved(id)) return false;
+            if (!may('putBack') || !frames[id] || !isRemoved(id)) return false;
             layout.removed = layout.removed.filter(function (other) { return other !== id; });
             syncRemoved();
             syncShown();
@@ -1402,7 +1418,7 @@
          *  serveur l'a composé (`volet.palette`). Déjà ajoutée puis retirée, elle revient. */
         function add(slot) {
             if (frames[slot.id]) return putBack(slot.id);
-            if (layout.frozen || !grid || !onFullGrid()) return false;
+            if (!may('add') || !grid || !onFullGrid()) return false;
             var rec;
             slots.push(slot);
             building = true;                     // sa pose n'est pas un geste : elle se garde à la fin
@@ -1634,7 +1650,7 @@
                 if (takeable(id).length) box.appendChild(toolButton('fa-up-down-left-right', 'Placer au clavier…',
                     function (b) { placeFrom(id, b); })).classList.add('wama-brick-place');
                 // L'épingle : sur la tête du panneau seulement — c'est le panneau qui s'épingle.
-                var dockable = membersOf(key).some(function (one) { return frames[one].def.dockable; });
+                var dockable = membersOf(key).some(declaresPin);
                 var edge = lead ? Docks.edgeOf(layout.docked, key) : '';
                 if (rec.dockBtn) {
                     rec.dockBtn.hidden = !lead || !lets(id, 'pin');
@@ -1646,7 +1662,7 @@
                 // La croix : retirer cette brique de la page (masquée, figée, comme les autres outils).
                 // Seul outil gardé par une brique réduite en bande dans la largeur (Fabien, 2026-12-20 :
                 // « ne laisser que la croix pour pouvoir fermer l'onglet », comme ailleurs).
-                if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark',
+                if (may('remove') && lets(id, 'remove')) box.appendChild(toolButton('fa-xmark',
                     'Retirer de la page (la palette des briques la remet)', function () { removeBrick(id); }))
                     .classList.add('wama-brick-remove');
                 rec.head.classList.toggle('has-tools', !!rec.hasTools || folds.declares(id) || folds.has(id)
@@ -1927,7 +1943,7 @@
                 global.WamaGestures.track(g.el, {
                     touchAction: false, threshold: 0,
                     start: function (ev) {
-                        return !layout.frozen && ev.target.closest('.wama-brick-head') ? {} : false;
+                        return may('move') && ev.target.closest('.wama-brick-head') ? {} : false;
                     },
                     move: function (ev) { if (pins.dropping()) pins.moveDrop(ev.clientX, ev.clientY); },
                 });
@@ -1992,6 +2008,8 @@
         var persistTimer = null, persisting = Promise.resolve();
         function sendLayout() {
             persistTimer = null;
+            // Une page que personne ne range (`none`) ne garde rien : ce qu'on y lit ne dure que la visite.
+            if (Layout.levelOf(layout) === 'none') return Promise.resolve();
             if (!opts.url) { keepHere(layout.slots); return Promise.resolve(); }
             return App.csrfFetch(opts.url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2036,7 +2054,7 @@
         // Le montage des briques ajoute leurs éléments aux zones (`added`) : ce n'est pas un geste.
         var resetting = false, building = false;
         function resetLayout() {
-            if (layout.frozen || !onFullGrid()) return;
+            if (!may('reset') || !onFullGrid()) return;
             layout.slots = null;                 // la disposition DÉCLARÉE, qui suit la page
             away = { slots: {}, nests: {}, tabs: {} };
             // Chaque brique retirée revient ; celles que le compte avait AJOUTÉES s'en vont.
@@ -2096,7 +2114,8 @@
          *  `.is-frozen`) ; le titre d'un panneau qui porte des outils reste, en bande discrète. */
         function setFrozen(on) {
             layout.frozen = !!on;
-            zones.forEach(function (g) { g.setStatic(layout.frozen); });
+            applyLevel();
+            syncLayoutTools();
             showFrozen(layout.frozen);
             refitAll();                          // figée, un titre sans outils se masque
             pins.apply();                        // rendue modifiable, un panneau épinglé reste immobile
@@ -2193,7 +2212,7 @@
          *  voisines jointes suivent, ou aucune (`alone`, la frontière décollée). */
         var pulledTo = function (start, id, place, alone) {
             return alone ? { place: place, moves: {} } : Layout.joints(start, id, start[id], place, {
-                edges: ['e', 'w'], fixed: function (other) { return !lets(other, 'move'); } });
+                edges: ['e', 'w'], fixed: function (other) { return !lets(other, 'move') || !lets(other, 'resize'); } });
         };
         // Au centre comme dans le volet en bande (2026-12-24) : la colonne, elle, n'a pas de largeur à partager.
         zones.forEach(function (g) {
@@ -2260,7 +2279,7 @@
         /** Le panneau qui porte la brique `id` (`panelOf`), null si la page ne la porte pas. */
         function keyOf(id) { return frames[id] ? panelOf(id) : null; }
         function zoneGrid(zone) { return Layout.SIDE_ZONES[zone] ? sides[zone] : grid; }
-        function canArrange(key) { return !!key && !layout.frozen && onFullGrid() && !windows.has(key); }
+        function canArrange(key, gesture) { return !!key && may(gesture || 'move') && onFullGrid() && !windows.has(key); }
         /** Placer la brique `id` (son panneau) en `where` = `{zone: 'centre'|'panel'|'left', x, y, w?, h?}`
          *  — le glisser ; épinglé, il revient dans la page, à cette case. Retailler seul : `resizeGesture`. */
         function moveGesture(id, where) {
@@ -2302,7 +2321,7 @@
             }
             var key = keyOf(id);
             how = how || {};
-            if (!canArrange(key) || hiddenPlaces[key]) return false;
+            if (!canArrange(key, 'resize') || hiddenPlaces[key]) return false;
             if (pins.docked(key)) {
                 var cells = Layout.isSide(Docks.edgeOf(layout.docked, key)) ? how.w : how.h;
                 return cells > 0 && pins.resize(key, cells);
@@ -2339,6 +2358,15 @@
             queueBands();
             emit('resize');
             return true;
+        }
+        /** Retailler le panneau de `id` de `px` pixels par son bord `side` (`s`, `e`, `w`) : ce que tire la
+         *  poignée d'une page qui n'est pas encore en briques (`wama-edge-grip.js`), compté depuis la taille
+         *  que le panneau a une fois posé. */
+        function resizeBy(id, side, px) {
+            var key = keyOf(id), el = key && containerEl(key), node = el && el.gridstackNode;
+            if (!node || !node.grid) return false;
+            if (side === 's') return api.resize(id, { h: Math.max(1, Math.round((el.offsetHeight + px) / CELL_HEIGHT)) });
+            return api.resize(id, { w: Math.max(1, Math.round((el.offsetWidth + px) / node.grid.cellWidth())), edge: side });
         }
         /** Les VOLETS au bord et à la taille de la disposition (`WamaPanels`). */
         function showSidePanels() {
@@ -2402,7 +2430,8 @@
         global.addEventListener('wama:panel-edges', function () { turnPanels(keptPlaces); });
         if (global.WamaPanels) {
             global.WamaPanels.follow({
-                adjustable: function () { return !layout.frozen; },
+                adjustable: function () { return may('resize'); },
+                movable: function () { return may('pin'); },
                 keep: function (side, px) {
                     if (!api.resize(side + '_panel', { w: px, h: px })) showSidePanels();
                 },
@@ -2421,7 +2450,7 @@
                 if (global.WamaGestures) global.WamaGestures.track(head, {
                     touchAction: false, threshold: 6,
                     start: function (ev) {
-                        if (layout.frozen || global.WamaPanels.isNarrow() || ev.target.closest('button, a, input')) return false;
+                        if (!may('pin') || global.WamaPanels.isNarrow() || ev.target.closest('button, a, input')) return false;
                         return {};
                     },
                     move: function (ev, c) {
@@ -2456,7 +2485,7 @@
          *  `resize`) ; `id`, une LISTE : la sous-composition de ces briques. */
         function resizePartGesture(id, how) {
             var first = [].concat(id)[0];
-            if (!canArrange(keyOf(first)) || !nestHead(first) || !nesting.resize(id, how || {})) return false;
+            if (!canArrange(keyOf(first), 'resizePart') || !nestHead(first) || !nesting.resize(id, how || {})) return false;
             settle();
             emit('resize');
             return true;
@@ -2505,7 +2534,7 @@
         }
         /** Retirer la brique `id` de la page (la croix de son titre). */
         function removeGesture(id) {
-            if (layout.frozen || !frames[id] || isRemoved(id)) return false;
+            if (!may('remove') || !frames[id] || isRemoved(id)) return false;
             removeBrick(id);
             return true;
         }
@@ -2571,6 +2600,7 @@
                 building = true;
                 try { buildAll(); }
                 finally { building = false; }
+                applyLevel();
                 syncLayoutTools();
                 paintFolds();
                 refitAll();
@@ -2597,7 +2627,7 @@
             places: livePlaces,
             move: moveGesture, nest: arranging.nest, unnest: arranging.unnest, pin: pinGesture,
             remove: removeGesture, superpose: arranging.superpose, showTab: arranging.showTab, leaveTab: arranging.leaveTab,
-            resize: resizeGesture, resizePart: resizePartGesture, insert: insertGesture, shift: arranging.shift, reorderTab: arranging.reorderTab,
+            resize: resizeGesture, resizeBy: resizeBy, resizePart: resizePartGesture, insert: insertGesture, shift: arranging.shift, reorderTab: arranging.reorderTab,
             collapse: arranging.collapse, expand: arranging.expand,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },

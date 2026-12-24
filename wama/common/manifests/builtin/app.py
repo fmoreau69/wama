@@ -409,6 +409,8 @@ def _capabilities(cat: dict, app_id: str) -> dict:
     for c in DECLARED_ONLY_CAPABILITY_FIELDS:
         if cat.get(c):
             caps[c] = True
+    if cat.get('arranging'):
+        caps['arranging'] = cat['arranging']
     # Accesseur PARTAGÉ app_capabilities(app_id) = point de bascule UNIQUE (contrat multi-instances,
     # REPRISE_2026-07-22) — plus de lecture directe de `conventions`. Repli défensif si indisponible.
     try:
@@ -1199,7 +1201,7 @@ CATALOG_FIELD_ORDER = ('label', 'category', 'world', 'icon', 'url_name', 'descri
                        'input_extensions', 'input_types', 'batch_type', 'has_batch',
                        'has_url_import', 'has_youtube', 'has_result_import',
                        'has_reference_result', 'has_live_input', 'instant_preview',
-                       'has_text_file_input', 'output_types')
+                       'has_text_file_input', 'arranging', 'output_types')
 IDENTITY_FIELDS = ('label', 'category', 'world', 'icon', 'url_name', 'description',
                    'input_extensions')
 PORTS_FIELDS = ('input_types', 'output_types')
@@ -1217,7 +1219,10 @@ RESULT_CAPABILITY_FIELDS = ('has_result_import', 'has_reference_result')
 #: d'entrée MIXTE (`app_registry.entry_form`).
 DECLARED_ONLY_CAPABILITY_FIELDS = RESULT_CAPABILITY_FIELDS + ('has_live_input', 'instant_preview',
                                                               'has_text_file_input')
-CAPABILITY_FIELDS = ('has_batch', 'batch_type', 'has_url_import', 'has_youtube') + DECLARED_ONLY_CAPABILITY_FIELDS
+#: Et ce que la page de l'app laisse faire de ses briques (`arranging`, 2026-12-24 ; un niveau de
+#: `surfaces.ARRANGE_LEVELS`) : absent, tout.
+CAPABILITY_FIELDS = (('has_batch', 'batch_type', 'has_url_import', 'has_youtube', 'arranging')
+                     + DECLARED_ONLY_CAPABILITY_FIELDS)
 _GEN_MARK = '[manifest-gen app:{app_id}]'
 
 
@@ -1263,6 +1268,7 @@ def _capabilities_target(manifest: dict) -> dict:
         'batch_type': caps.get('batch_type'),
         'has_url_import': bool(caps.get('has_url_import')),
         'has_youtube': bool(caps.get('has_youtube')),
+        'arranging': caps.get('arranging'),
         **{c: bool(caps.get(c)) for c in DECLARED_ONLY_CAPABILITY_FIELDS},
     }
 

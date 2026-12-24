@@ -275,11 +275,35 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "Un volet entier va à un autre bord de la page de la même façon, tiré par son titre ou "
                "par son épingle ; tirez sa frontière pour régler sa taille.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
-LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
+LAYOUT_CONTROLS = ("Un panneau, un volet se retaillent à tout moment, par leur bord. Le cadenas de "
+                   "l’en-tête rend la disposition modifiable : on y déplace les panneaux, la croix du titre d’un "
                    "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "
                    "d’autres, quand la page a de quoi les remplir — d’un glisser ou d’un clic. Le "
                    "cadenas la fige ensuite ; elle est gardée pour votre compte, page par page, et "
                    "« Par défaut » la remet telle que la page la déclare.")
+
+#: Ce qu'une page LAISSE faire de ses briques (décision de Fabien du 2026-12-24 : « différents niveaux de
+#: manipulation des briques UI », pas « tout ou rien ») — une échelle, chaque niveau permet aussi ceux d'avant,
+#: et ce que chacun permet, en clair. Déclaré par la page (`Surface.arranging`, `arranging` d'`APP_CATALOG`),
+#: « tout » par défaut ; `none` : une application finie, dont personne ne range l'interface. La règle des gestes
+#: vit dans l'interface d'agencement (`wama-layout.js`, `NEEDS`, `may`).
+ARRANGE_LEVELS = {'none': "ne rien changer", 'resize': "redimensionner",
+                  'move': "redimensionner et déplacer", 'all': "tout"}
+#: Le niveau d'une disposition FIGÉE, au plus : dans WAMA on retaille sans ouvrir le cadenas, qui n'ouvre que le
+#: reste. (Déplacer figé se juge à l'usage — Fabien, le même jour : ce mot est tout ce qu'il y a à changer.)
+LOCKED_LEVEL = 'resize'
+
+
+def arranging(declared) -> dict:
+    """Ce que la page `declared` (une `Surface`, une page d'app) laisse faire de ses briques :
+    `{'locked', 'open'}`, le niveau d'une disposition figée et celui d'une disposition modifiable — égaux, le
+    cadenas n'ouvrirait rien et la page ne l'offre pas. Ce que les moteurs lisent (`WamaLayout.levelOf`)."""
+    levels = list(ARRANGE_LEVELS)
+    level = getattr(declared, 'arranging', 'all')
+    if level not in ARRANGE_LEVELS:
+        raise ValueError(f"niveau de manipulation inconnu : {level!r} ({', '.join(levels)})")
+    return {'locked': min(level, LOCKED_LEVEL, key=levels.index), 'open': level}
+
 
 #: Les PORTÉES d'un raccourci clavier (2026-10-29, décision de Fabien — `WAMA_VOLETS §3-ter`),
 #: de la plus étroite à la plus large ; l'étroite l'emporte : un champ garde ses touches, la
@@ -706,12 +730,18 @@ class UIBrick:
     #: depuis le 2026-12-20, `GRID_COLUMNS` ; des rangées de 11,5 px depuis le 2026-12-21, `ROW_HEIGHT`).
     size: tuple = (24, 24)
     #: Ce que l'utilisateur peut en faire sur une page (2026-12-16, proposé par Fabien le 15/12,
-    #: `WAMA_VOLETS §3-ter`) : la RETIRER de la page (`removable`), la RÉAGENCER — la placer, la
-    #: retailler, l'imbriquer, l'épingler, l'ouvrir dans une autre fenêtre (`movable`). Oui par
-    #: défaut. L'interface d'agencement le fait respecter quel que soit le moteur
-    #: (`wama-layout.js`, `allows`), et la disposition gardée aussi (`clean_layout`).
+    #: `WAMA_VOLETS §3-ter`) : la RETIRER de la page (`removable`), la DÉPLACER — la placer,
+    #: l'imbriquer, l'épingler, l'ouvrir dans une autre fenêtre (`movable`) —, la RETAILLER
+    #: (`resizable`, à part depuis le 2026-12-24). Oui par défaut. L'interface d'agencement le fait
+    #: respecter quel que soit le moteur (`wama-layout.js`, `allows`), et la disposition gardée aussi
+    #: (`clean_layout`).
     removable: bool = True
     movable: bool = True
+    resizable: bool = True
+    #: Son ÉPINGLE (déclarée par son script jusqu'au 2026-12-24) : `True`, offerte figée aussi (le
+    #: transport : il reste sous la main quand la partition défile) ; `False`, jamais ; `None`, quand la
+    #: disposition est modifiable, comme toute brique.
+    dockable: Optional[bool] = None
     #: Sa HAUTEUR, par nature (B17, `WAMA_VOLETS §3-ter` ; décidée le 2026-12-14, la règle confirmée
     #: par Fabien le 2026-12-19) — une des `BRICK_HEIGHTS` :
     #:   `content` : à la hauteur de son contenu, sans borne (un formulaire, des réglages) ;
@@ -805,7 +835,8 @@ class UIBrick:
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
                 'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
                 'contains': list(self.contains), 'composition': self.composition,
-                'removable': self.removable, 'movable': self.movable, 'height': self.height,
+                'removable': self.removable, 'movable': self.movable, 'resizable': self.resizable,
+                'dockable': self.dockable, 'height': self.height,
                 # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
                 'shortcuts': [s.to_dict() for s in keys_of(self)]}
 
@@ -814,17 +845,21 @@ class UIBrick:
 #: emplacement déclaré n'en porte jamais (`register_surface`).
 ADDED_PREFIX = 'added-'
 
-#: Les gestes qu'une brique peut REFUSER (`UIBrick.removable`, `movable`).
-BRICK_LIMITS = ('removable', 'movable')
+#: Les gestes qu'une brique peut REFUSER (`UIBrick.removable`, `movable`, `resizable`, `dockable`).
+BRICK_LIMITS = ('removable', 'movable', 'resizable', 'dockable')
 
 
 def brick_limits(key: str) -> dict:
     """Ce que la brique `key` du registre REFUSE (`{'movable': False}`…) — rien pour une brique
-    qui permet tout, ou qu'aucune ligne du registre ne porte (le bloc de tête du volet). Ce que
+    qui permet tout, ou qu'aucune ligne du registre ne porte (le bloc de tête du volet) —, et l'épingle
+    qu'elle offre toujours (`{'dockable': True}`). Ce que
     portent les emplacements envoyés à la page (`BrickSlot`, `volet.PanelSlot`) : la règle des
     gestes vit dans l'interface d'agencement (`wama-layout.js`, `allows`), la déclaration ici."""
     brick = BRICKS.get(key or '')
-    return {flag: False for flag in BRICK_LIMITS if brick is not None and not getattr(brick, flag)}
+    if brick is None:
+        return {}
+    return {**{flag: False for flag in BRICK_LIMITS if getattr(brick, flag) is False},
+            **({'dockable': True} if brick.dockable else {})}
 
 
 #: Les natures de hauteur d'une brique (`UIBrick.height`) ; la première est celle par défaut.
@@ -999,6 +1034,8 @@ class Surface:
     #: (`ctx.target`) : la déclaration suffit, aucune règle d'app dans le JS. Les autres restent à
     #: un choix. Une DONNÉE (elle passe au manifeste).
     edits_first: tuple = ()
+    #: Ce que la page laisse faire de ses briques, au plus (`ARRANGE_LEVELS`, 2026-12-24).
+    arranging: str = 'all'
 
     def concerns(self, item) -> bool:
         """L'élément est-il de ceux auxquels la surface se réserve (`only`) ?"""
@@ -1494,12 +1531,16 @@ def clean_layout(surface: Surface, payload) -> dict:
     slots_here = page_slots(surface)
     declared = {s.id for s in slots_here} | {f'{ADDED_PREFIX}{key}' for key in added}
     # Ce qu'une brique REFUSE (`brick_limits`, 2026-12-16) : non déplaçable, elle garde sa place
-    # déclarée, n'entre dans aucune composition et ne s'épingle pas ; non retirable, elle reste sur
-    # la page. Une disposition gardée d'avant la déclaration s'y plie à la lecture, sans être refusée.
+    # déclarée, n'entre dans aucune composition et ne s'épingle pas ; non retaillable, elle garde sa
+    # taille ; non retirable, elle reste sur la page. Une disposition gardée d'avant la déclaration s'y
+    # plie à la lecture, sans être refusée.
     brick_of = {s.id: getattr(s, 'brick', '') or getattr(s, 'kind', '') for s in slots_here}
     brick_of.update({f'{ADDED_PREFIX}{key}': key for key in added})
     movable = {i for i in declared if 'movable' not in brick_limits(brick_of.get(i))}
     removable = {i for i in declared if 'removable' not in brick_limits(brick_of.get(i))}
+    resizable = {i for i in declared if 'resizable' not in brick_limits(brick_of.get(i))}
+    dockable = {i for i in movable if brick_limits(brick_of.get(i)).get('dockable') is not False}
+    slot_of = {s.id: s for s in slots_here}
     # Les PANNEAUX d'abord : quand leur tête n'est plus de la page (une brique ajoutée puis retirée),
     # `renamed` dit la brique qui la remplace, et la place, le groupe et l'épinglage du panneau la
     # suivent (2026-12-22 — ils se perdaient au rechargement).
@@ -1527,7 +1568,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         rows = row_factor(payload.get('row_height'))
         columns_of = {'grid': GRID_COLUMNS, **{zone: panel_columns(side_panels, zone) for zone in SIDE_ZONES}}
         for slot_id, place in raw.items():
-            if slot_id not in movable:
+            if slot_id not in movable and slot_id not in resizable:
                 continue
             try:
                 x, y, w, h = (int(place[k]) for k in ('x', 'y', 'w', 'h'))
@@ -1540,12 +1581,19 @@ def clean_layout(surface: Surface, payload) -> dict:
             if columns == GRID_COLUMNS:            # en douzièmes si la disposition ne dit pas son unité
                 x, w = x * factor, w * factor
             y, h = y * rows, h * rows
+            own = slot_of.get(slot_id)
+            if own is not None and slot_id not in movable:             # sa place, à la taille réglée
+                x, y, zone, columns = own.x, own.y, own.zone, columns_of[own.zone]
+                w = min(w, columns - x)
+            elif own is not None and slot_id not in resizable:         # sa taille, là où elle est mise
+                h = own.h
+                w = own.w if own.zone == zone else w
             if x < 0 or w < 1 or x + w > columns or y < 0 or h < 1 or y + h > MAX_LAYOUT_ROWS:
                 raise ValueError(f'place hors de sa zone : {slot_id}')
             slots[slot_id] = {'x': x, 'y': y, 'w': w, 'h': h, 'zone': zone}
             # Une hauteur réglée À LA MAIN (2026-11-18 dans le volet, 2026-12-19 au centre) : la
             # brique ne suit plus son contenu (`wama-brick-layout.js`, `sizedByHand`).
-            if place.get('sized') is True:
+            if place.get('sized') is True and slot_id in resizable:
                 slots[slot_id]['sized'] = True
             # Un panneau REPLIÉ occupe la hauteur de son titre ; celle qu'il a DÉPLIÉ se garde à part
             # (2026-12-23) : la page se remonte à l'identique, et il la retrouve.
@@ -1567,7 +1615,7 @@ def clean_layout(surface: Surface, payload) -> dict:
                  for head, group in tabs.items()}}
     members = {i for ids in groups.values() for i in ids[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
-    docked = _clean_docked(payload.get('docked'), movable, members, renamed)
+    docked = _clean_docked(payload.get('docked'), dockable, members, renamed)
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
     # `wama-brick-layout.js` `undockEmpty`) ; la tête d'une brique composée — ou d'un groupe
     # d'onglets — garde l'épinglage du panneau tant que le groupe montre une autre brique.
@@ -2221,6 +2269,7 @@ register_brick(UIBrick(
     requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-metronome.js',
               'common/js/wama-transport.js'),
     consumes=('audio',),
+    dockable=True,                  # sous la main pendant que la partition défile (2026-10-26)
     # Brique PRIORITAIRE (Fabien, 2026-10-29) : ses touches agissent partout sur la page, hors
     # d'un champ où l'on écrit ; un bouton cliqué ne les garde pas (`wama-axis.js`).
     shortcuts=(Shortcut(('Space',), 'lecture / pause', 'page', targets=('[data-transport="play"]',),

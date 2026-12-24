@@ -142,14 +142,13 @@
 }
 .wama-dock-row.is-shared > .grid-stack-item.is-fit { flex: 0 0 var(--wama-fit-width); }
 /* La POIGNÉE d'une ligne (2026-10-28) : au bord INTÉRIEUR, côté page — on la tire pour retailler
-   la ligne sur place. Discrète au repos, soulignée au survol ; absente d'une disposition figée. */
+   la ligne sur place, disposition figée ou non (2026-12-24). Discrète au repos, soulignée au survol. */
 .wama-dock-resize { position: absolute; z-index: 5; touch-action: none; }
 .wama-dock-region[data-edge="bottom"] .wama-dock-resize { top: -3px; left: 0; right: 0; height: 7px; cursor: ns-resize; }
 .wama-dock-region[data-edge="top"] .wama-dock-resize { bottom: -3px; left: 0; right: 0; height: 7px; cursor: ns-resize; }
 .wama-dock-region[data-edge="left"] .wama-dock-resize { right: -3px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .wama-dock-region[data-edge="right"] .wama-dock-resize { left: -3px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .wama-dock-resize:hover { background: rgba(var(--wama-accent-rgb), .45); }
-.is-frozen .wama-dock-resize { display: none; }
 /* Hors de la grille, les règles de gridstack (`.grid-stack > .grid-stack-item > …`) ne
    s'appliquent plus : le contenu se pose lui-même sur tout le panneau. */
 .wama-dock-row > .grid-stack-item > .grid-stack-item-content {
@@ -207,13 +206,13 @@
 .wama-brick-nest.is-rows > * + :not(.wama-nest-grip) { border-top: 1px solid var(--wama-edit-border); }
 .wama-brick-nest.is-columns > * + :not(.wama-nest-grip) { border-left: 1px solid var(--wama-edit-border); }
 /* La FRONTIÈRE de deux sœurs se tire (décision de Fabien du 2026-12-23), comme la poignée d'une ligne
-   épinglée : discrète au repos, soulignée au survol, absente d'une disposition figée. */
+   épinglée : discrète au repos, soulignée au survol, disposition figée ou non. */
 .wama-brick-nest > .wama-brick-section, .wama-brick-nest > .wama-brick-nest { position: relative; }
 .wama-nest-grip { position: absolute; z-index: 5; touch-action: none; }
 .wama-brick-nest.is-rows > * > .wama-nest-grip { top: -4px; left: 0; right: 0; height: 7px; cursor: ns-resize; }
 .wama-brick-nest.is-columns > * > .wama-nest-grip { left: -4px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .wama-nest-grip:hover { background: rgba(var(--wama-accent-rgb), .45); }
-.is-frozen .wama-nest-grip, body.wama-panel-window .wama-nest-grip { display: none; }
+.is-fixed .wama-nest-grip, body.wama-panel-window .wama-nest-grip { display: none; }
 .wama-nest-block { cursor: grab; touch-action: none; }
 /* Briques SUPERPOSÉES en onglets (2026-12-21, marche 3) : une barre d'onglets — son espace vide est
    la poignée du groupe entier —, une seule section montrée, dont le titre garde ses outils sans son
@@ -289,6 +288,16 @@ body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-layo
 .wama-panel-column.is-frozen .grid-stack-item-content { background: transparent; }
 /* La colonne du volet ne se retaille qu'en hauteur ; le volet en BANDE (2026-12-24), en largeur aussi. */
 .wama-surface-panel:not(.is-row) > .grid-stack-item > .ui-resizable-handle:not(.ui-resizable-s) { display: none !important; }
+/* FIGÉE, une brique se retaille aussi (2026-12-24, décision de Fabien : « on pourrait au moins laisser le
+   redimensionnement »). Ses poignées sont celles de gridstack, tirées dans la GOUTTIÈRE : dans la brique,
+   elles prendraient la barre de défilement et le bord de ce qu'on lit. Pas de coin, l'allure d'une
+   frontière. Au doigt, qui fait défiler, le cadenas les rend. */
+.is-frozen > .grid-stack-item > .ui-resizable-se, .is-frozen > .grid-stack-item > .ui-resizable-sw { display: none !important; }
+.is-frozen > .grid-stack-item > .ui-resizable-e { right: -4px; width: 7px; top: 0; bottom: 4px; }
+.is-frozen > .grid-stack-item > .ui-resizable-w { left: -4px; width: 7px; top: 0; bottom: 4px; }
+.is-frozen > .grid-stack-item > .ui-resizable-s { bottom: -4px; height: 7px; left: 4px; right: 4px; }
+.is-frozen > .grid-stack-item > .ui-resizable-handle:hover { background: rgba(var(--wama-accent-rgb), .45); }
+@media (pointer: coarse) { .is-frozen > .grid-stack-item > .ui-resizable-handle { display: none !important; } }
 /* Le CENTRE d'une page d'app en briques (2026-10-28, étape ④) : la card d'entrée, la progression,
    la barre de la file et la file, chacune déplacée telle quelle dans son panneau. Figée, la grille
    garde l'allure de la page d'avant (ni fond ni cadre) ; modifiable, elle se dessine comme la

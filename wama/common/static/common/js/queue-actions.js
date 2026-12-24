@@ -136,9 +136,11 @@
     //
     // `within` reste accepté en ÉCHAPPATOIRE pour un cas qui ne serait pas un domaine — mais
     // aucun ne l'utilise, et en introduire un doit être un choix motivé, pas un réflexe.
+    // Disposée en briques (`wama-panel-layout.js`), une page à plusieurs domaines a sorti sa barre et
+    // sa file de leur onglet : la marque de brique que leur pièce commune pose dit alors leur domaine.
     function domainOf(el) {
-        const host = el && el.closest('[data-domain]');
-        return host ? host.dataset.domain : null;
+        const host = el && (el.closest('[data-domain]') || el.closest('[data-wama-brick-domain]'));
+        return host ? host.dataset.domain || host.dataset.wamaBrickDomain : null;
     }
 
     function matches(btn, o) {

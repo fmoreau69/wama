@@ -1010,11 +1010,13 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
 
     def settle():
         page.wait_for_timeout(900)                   # la garde part 300 ms après le geste
+        _saved(page)                                 # … et arrive plus tard sur une machine chargée
         return _in_plain_thread(stored)
 
     try:
         state = open_page()
-        verdict(state['static'] and state['frozen'] and state['handles'] == 0
+        # Verrouillée, elle se retaille (décision de Fabien du 2026-12-24) : la grille n'est plus inerte.
+        verdict(state['loose'] and state['frozen'] and state['handles'] > 0
                 and state['freezeText'] == 'Modifier la disposition'
                 and _compared(state['places']) == _compared(_shown(declared, state['places']))
                 and state['parity'],
@@ -1056,16 +1058,18 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         page.click('#wamaLayoutToggle')
         state = page.evaluate(_GRID_STATE_JS)
         kept = settle() or {}
-        verdict(state['static'] and state['frozen'] and state['handles'] == 0
+        verdict(state['loose'] and state['frozen'] and state['handles'] > 0
                 and state['bareHeads'] == 0 and state['resetDisabled']
                 and state['freezeText'] == 'Modifier la disposition' and kept.get('frozen') is True,
                 f"« Figer » : les deux zones figées, titres sans outils masqués ({state}, {kept})")
 
         state = open_page()
-        verdict(state['static'] and state['frozen'] and _unsized(state['places'].get(moved_id)) == target
+        verdict(state['loose'] and state['frozen'] and _unsized(state['places'].get(moved_id)) == target
                 and (state['places'].get(to_panel) or {}).get('zone') == 'panel' and state['parity'],
                 f"rechargement : toujours figée, places et zone gardées, montrées telles que "
                 f"gardées ({state['places']}, parité {state['parity']})")
+        page.evaluate(_SECTIONS_SETTLED_JS)          # ses arbres se chargent, ses briques les suivent
+        page.evaluate(_AT_REST_JS)
         again = page.evaluate(_EXPLORER_JS)
         verdict(again['marked'] and all(kind == brick for kind, brick in again['marked']) and not again['inner'],
                 f"disposée, la page s'ouvre avec son explorateur en briques ({again['marked']})")
@@ -1084,6 +1088,28 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"« Disposition par défaut » : la disposition déclarée, gardée vide, le panneau "
                 f"rendu à sa zone sans être remonté ({kept})")
 
+        page.click('#wamaLayoutToggle')
+        settle()
+        _locked_gestures(page, verdict, moved_id)
+        page.click('#wamaLayoutToggle')
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        page.click('#wamaLayoutToggle')                      # figée au défaut : plus rien de gardé
+        settle()
+        _closed_page(page, url, verdict)
+
+        open_page()
+        page.evaluate(_SECTIONS_SETTLED_JS)
+        asleep = page.evaluate(_EXPLORER_JS)['marked']
+        first = '#filemanager-sidebar [data-wama-brick="my_files"]'
+        _pull_loose(page, first, 's', 58)
+        woken = page.evaluate(_EXPLORER_JS)['marked']
+        sized = ((settle() or {}).get('slots') or {}).get('my_files') or {}
+        verdict(asleep and not any(brick for _kind, brick in asleep) and all(kind == brick for kind, brick in woken)
+                and sized.get('sized') and page.evaluate('() => window.WamaLayout.page().frozen()'),
+                f"cadenas fermé, une section de l'explorateur se retaille : il passe en briques ({asleep} → {woken}, {sized})")
+        page.click('#wamaLayoutToggle')
+        page.click('.wama-layout-banner [data-page-layout="reset"]')
+        settle()
         page.evaluate(_MOVE_JS, [moved_id, target])
         kept_wide = settle()
         page.set_viewport_size({'width': 600, 'height': 900})
@@ -1697,17 +1723,22 @@ def _part_gestures(page, surface, state, settle, open_page, verdict):
             f"un clic sur la poignée détache le bloc, comme le geste nommé ; des briques qui ne forment pas "
             f"une part sont refusées ({done}, {again.get('nests')} → {clicked.get('nests')}, {named.get('nests')})")
 
-    # Figée : ni frontière, ni poignée de bloc.
+    # Figée (2026-12-24, décision de Fabien) : la frontière se tire encore, rien ne sort ni ne se déplace.
     call('nest', b, a, 'bottom')
     settle('avant de figer')
     page.click('#wamaLayoutToggle')
     settle('figer')
-    gone = [page.is_visible(s) for s in (grip(c), block)]
-    refused = [call('resizePart', b, {'h': 30}), call('unnest', [b, c])]
+    shown = [page.is_visible(s) for s in (grip(c), block)]
+    before = page.evaluate(_PARTS_SHOWN_JS, [b, c])
+    pull(grip(c), -60, 0)
+    kept, after = settle('tirer une frontière, figée'), page.evaluate(_PARTS_SHOWN_JS, [b, c])
+    held = call('unnest', [b, c])
     page.click('#wamaLayoutToggle')
     settle('modifiable')
-    verdict(gone == [False, False] == refused,
-            f"figée, une part ne se retaille ni ne se tire (montrées {gone}, gestes {refused})")
+    verdict(shown == [True, False] and not held and kept.get('frozen') and before[b]['w'] - after[b]['w'] > 30
+            and abs(before[b]['w'] + before[c]['w'] - after[b]['w'] - after[c]['w']) <= 2,
+            f"figée, deux parts se partagent encore leur largeur par leur frontière, et aucune ne sort"
+            f" (frontière et poignée de bloc : {shown}, sortie {held}, {before} → {after})")
 
 
 #: Le focus, pendant un placement au clavier : sur la pastille ; après, sur le bouton de sa brique.
@@ -2190,6 +2221,7 @@ def _collapse_gestures(page, state, settle, press, drag, open_page, verdict):
 
     page.click('.wama-layout-banner [data-page-layout="reset"]')       # la disposition déclarée
     settle('« Par défaut » avant de replier')
+    page.evaluate(_SECTIONS_SETTLED_JS)              # l'explorateur chargé : ses hauteurs ne bougent plus
     was, places = look(a), page.evaluate('() => window.WamaLayout.page().places()')
     chevron(a).click()
     kept, shut = settle('replier'), look(a)
@@ -4318,13 +4350,17 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         open_page()
         s = state()
         verdict(not s['grid'] and s['loose'] == order, f"{app} : figée puis rechargée, la page d'avant ({s})")
-        # …au volet droit près, élargi avant de figer : sa largeur revient sans la grille, et ne se tire plus.
+        # …au volet droit près, élargi avant de figer : sa largeur revient sans la grille ; et sa frontière se
+        # tire cadenas fermé (2026-12-24, décision de Fabien : elle ne se tirait plus, figée).
         now = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
-        _pull_side(page, now, -40)
-        after = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
-        verdict(now['width'] == after['width'] == was['width'] + 80,
+        _pull_side(page, now, 40)
+        page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+        page.wait_for_timeout(900)
+        _saved(page)
+        after, frozen = page.evaluate(_SIDE_PANELS_JS)['panels']['right'], page.evaluate('() => window.WamaLayout.page().frozen()')
+        verdict(now['width'] == was['width'] + 80 and after['width'] == now['width'] - 40 and frozen,
                 f"{app} : le volet élargi l'est encore au rechargement ({was['width']} → {now['width']} px),"
-                f" et figé, sa frontière ne se tire plus ({after['width']} px)")
+                f" et figé, sa frontière se tire ({after['width']} px)")
     except Exception as error:
         verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
 
@@ -4753,6 +4789,143 @@ def _explorer_gestures(page, verdict):
             and not back['over'], f"la recherche retire les sections sans résultat, l'effacer les rend à leur place ({gone} → {back['left']})")
 
 
+#: Une brique à l'écran : sa taille (celle de son élément, en briques ou non) et celle de toutes les autres,
+#: et ce que la page dit de sa disposition.
+_LOCKED_JS = """(id) => {
+    const L = window.WamaLayout, lay = L && L.page(), box = el => el && [el.offsetWidth, el.offsetHeight];
+    const kept = lay ? lay.kept().layout : {};
+    const over = [...document.querySelectorAll('.grid-stack')].flatMap(g => {
+        const r = [...g.querySelectorAll(':scope > .grid-stack-item[data-panel]')].filter(e => e.offsetHeight)
+            .map(e => [e.dataset.panel, e.getBoundingClientRect()]);
+        return r.flatMap(([i, p], n) => r.slice(n + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1
+            && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([j]) => i + '/' + j)); });
+    return {bricks: !!lay, frozen: lay ? lay.frozen() : null, size: lay ? box(lay.elementOf(id)) : null,
+            kept: (kept.slots || {})[id] || null, side: kept.side_panels || {}, over};
+}"""
+
+#: Là où la souris prend le bord `side` de la brique `id` d'une page qui n'est pas en briques.
+_LOOSE_EDGE_JS = """([selector, side]) => {
+    const all = [...document.querySelectorAll(selector)].filter(e => e.offsetHeight), el = all[all.length - 1];
+    if (!el) return null;
+    el.scrollIntoView({block: 'nearest'});
+    const r = el.getBoundingClientRect();
+    return side === 's' ? [r.left + r.width / 2, r.bottom - 1] : [r.right - 1, r.top + Math.min(r.height / 2, 60)];
+}"""
+
+
+def _locked_gestures(page, verdict, brick):
+    """Cadenas FERMÉ, une page en briques se retaille et rien d'autre (décision de Fabien du 2026-12-24 : « on
+    pourrait au moins laisser le redimensionnement […] locker/délocker pour l'ajout/retrait ») : la brique
+    `brick` tirée par son bord, la frontière d'un volet ; un déplacement, un retrait, une superposition
+    demandés par leur nom sont refusés."""
+    look = lambda: page.evaluate(_LOCKED_JS, brick)                                          # noqa: E731
+    was = look()
+    page.evaluate("id => window.WamaLayout.page().elementOf(id).scrollIntoView({block: 'nearest'})", brick)
+    page.evaluate(_AT_REST_JS)
+    item = page.locator(f'.grid-stack-item[data-panel="{brick}"]').first
+    held = item.bounding_box()                                # les poignées ne se montrent qu'au survol
+    page.mouse.move(held['x'] + held['width'] / 2, held['y'] + min(held['height'] / 2, 60))
+    grip = item.locator('> .ui-resizable-s').first.bounding_box()
+    x, y = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y + 58, steps=8)
+    page.mouse.up()
+    page.evaluate(_AT_REST_JS)
+    page.wait_for_timeout(500)
+    now = look()
+    verdict(now['frozen'] and abs(now['size'][1] - was['size'][1] - 58) <= 12 and (now['kept'] or {}).get('sized')
+            and not now['over'], f"cadenas fermé, « {brick} » se retaille par son bord et le garde ({was} → {now})")
+    side = page.evaluate(_SIDE_PANELS_JS)['panels'].get('right')
+    if side:
+        _pull_side(page, side, -48)
+        wide = page.evaluate(_SIDE_PANELS_JS)
+        verdict(wide['panels']['right']['width'] == side['width'] + 48 and wide['kept'].get('right_panel'),
+                f"cadenas fermé, le volet se retaille ({side['width']} → {wide['panels']['right']['width']} px)")
+    said = page.evaluate("""id => { const lay = window.WamaLayout.page(), ids = lay.bricks().map(b => b.id);
+        const other = ids.find(k => k !== id), before = JSON.stringify(lay.places());
+        const done = [lay.move(id, {zone: 'grid', x: 0, y: 90}), lay.remove(id), lay.superpose(other, id), lay.pin(id, 'top')];
+        return {done: done.map(Boolean), still: JSON.stringify(lay.places()) === before,
+                titles: [...document.querySelectorAll('.wama-brick-head .fa-xmark')].filter(e => e.offsetHeight).length}; }""", brick)
+    verdict(not any(said['done']) and said['still'] and not said['titles'],
+            f"… et rien d'autre : ni déplacer, ni retirer, ni superposer, ni épingler ({said})")
+
+
+def _pull_loose(page, selector, side, by):
+    """Tire de `by` px le bord `side` d'une brique d'une page qui n'est pas en briques ; rend ce que la page
+    montrait au SURVOL, avant de tirer."""
+    x, y = page.evaluate(_LOOSE_EDGE_JS, [selector, side])
+    page.mouse.move(x, y - 30)
+    page.mouse.move(x, y, steps=3)
+    page.wait_for_timeout(250)
+    near = page.evaluate("() => { const g = document.querySelector('.wama-edge-grip'); return {shown: !!g && g.offsetWidth > 0,"
+                         " side: g && g.dataset.side, bricks: !!(window.WamaLayout && window.WamaLayout.page())}; }")
+    page.mouse.down()
+    page.mouse.move(x + (by if side == 'e' else 0), y + (by if side == 's' else 0), steps=8)
+    page.mouse.up()
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+    page.wait_for_timeout(600)
+    page.evaluate(_AT_REST_JS)
+    return near
+
+
+def _first_edge_gestures(page, verdict):
+    """Une page JAMAIS disposée se retaille sans ouvrir le cadenas (2026-12-24, `wama-edge-grip.js`) : survoler un
+    bord ne change rien à la page ; tirer celui d'une section d'un volet, ou d'une brique du centre, la met
+    en briques à cette taille, figée — les autres gestes attendent toujours le cadenas."""
+    found = page.evaluate("""() => {
+        const sections = [...document.querySelectorAll('#wama-right-panel .right-panel-section')].filter(e => e.offsetHeight && e.id);
+        const queue = document.querySelector('[data-wama-brick="queue"]');
+        return {section: sections.length ? '#' + sections[0].id : null, queue: queue && queue.offsetHeight ? '[data-wama-brick="queue"]' : null}; }""")
+    # Le volet droit, sinon la file, sinon l'explorateur, que toute page porte.
+    selector, side, by = ((found['section'], 's', 58) if found['section'] else (found['queue'], 'e', -200) if found['queue']
+                          else ('#filemanager-sidebar [data-wama-brick="my_files"]', 's', 58))
+    # (Une section de l'explorateur est faite de plusieurs pièces : sa hauteur est la leur.)
+    was = page.evaluate("s => { const a = [...document.querySelectorAll(s)].filter(e => e.offsetHeight);"
+                        " return [a[0].offsetWidth, a.reduce((h, e) => h + e.offsetHeight, 0)]; }", selector)
+    near = _pull_loose(page, selector, side, by)
+    now = page.evaluate("""([s, i]) => { const a = [...document.querySelectorAll(s)].filter(e => e.offsetHeight), e = a[a.length - 1];
+        const item = e.closest('.grid-stack-item'), lay = window.WamaLayout.page(), at = lay.kept().layout.slots || {};
+        return {id: item && item.dataset.panel, size: item && [item.offsetWidth, item.offsetHeight], frozen: lay.frozen(),
+                sized: Object.keys(at).filter(k => at[k].sized), place: item && at[item.dataset.panel]}; }""", [selector, side])
+    axis = 1 if side == 's' else 0
+    # À une rangée (11,5 px) ou une colonne près, plus la gouttière et le titre qu'une brique ajoute.
+    verdict(near == {'shown': True, 'side': side, 'bricks': False} and now['frozen'] and now['id']
+            and abs(now['size'][axis] - was[axis] - by) <= 45,
+            f"jamais disposée, « {selector} » se retaille par son bord : la page passe en briques, figée"
+            f" (survol {near} ; {was} → {now})")
+
+
+def _closed_page(page, url, verdict):
+    """Une page qui ne laisse RIEN faire (`arranging` `none` — une application finie, Fabien, 2026-12-24) : ni
+    cadenas, ni poignée, ni frontière qui se tire, ni geste. La déclaration est posée dans la page servie."""
+    pattern = re.compile(r'^' + re.escape(url) + r'(\?|$)')
+    posed = []
+
+    def close(route):
+        answer = route.fetch()
+        body, count = re.subn(r'"arranging": \{"locked": "resize", "open": "all"\}',
+                              '"arranging": {"locked": "none", "open": "none"}', answer.text())
+        posed.append(count)
+        route.fulfill(response=answer, body=body)
+
+    page.route(pattern, close)
+    try:
+        page.goto(url, wait_until='load', timeout=45000)
+        page.wait_for_function("() => { const l = window.WamaLayout && window.WamaLayout.page();"
+                               " return !!l && l.bricks().length > 0; }", timeout=20000)
+        page.wait_for_timeout(600)
+        seen = page.evaluate("""() => { const lay = window.WamaLayout && window.WamaLayout.page(), id = lay && lay.bricks()[0].id;
+            const lock = document.querySelector('[data-page-control="layout"]');
+            return {padlock: !!lock && !lock.hidden, sides: document.body.classList.contains('wama-panels-adjustable'),
+                    handles: [...document.querySelectorAll('.grid-stack .ui-resizable-handle')].length,
+                    resized: !!lay && !!lay.resize(id, {h: 30})}; }""")
+        verdict(posed == [1] and seen == {'padlock': False, 'sides': False, 'handles': 0, 'resized': False},
+                f"une page qui ne laisse rien faire n'offre rien ({seen}, déclaration posée {posed})")
+    finally:
+        page.unroute(pattern)
+
+
 def _page_layout_gestures(page, verdict):
     """LES MÊMES GESTES PARTOUT (décision de Fabien du 2026-12-23) : au centre comme dans le volet, le
     premier panneau d'une zone (le centre, chaque volet) lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
@@ -4904,9 +5077,19 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
             _avatar_here(page)
             if not page.is_visible('#wamaLayoutToggle'):
                 raise SkipScenario(f"{app} : page sans disposition — pas encore portée en briques")
+            page.evaluate(_SECTIONS_SETTLED_JS)
+            try:
+                _first_edge_gestures(page, verdict)
+                brick = page.evaluate("() => { const l = window.WamaLayout.page(), at = l.kept().layout.slots || {};"
+                                      " return Object.keys(l.places()).find(k => at[k] && at[k].sized) || ''; }")
+                if brick:
+                    _locked_gestures(page, verdict, brick)
+            except Exception as error:
+                verdict(False, f"cadenas fermé, geste interrompu : {(str(error).splitlines() or [''])[0][:200]}")
             page.click('#wamaLayoutToggle')
             page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
             page.evaluate(_SECTIONS_SETTLED_JS)
+            page.click('.wama-layout-banner [data-page-layout="reset"]')
             page.evaluate(_AT_REST_JS)
             try:
                 unplayed = _page_layout_gestures(page, verdict)

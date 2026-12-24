@@ -29,7 +29,8 @@
  * que le volet est ouvert. Aussi aucun voile ni fermeture « au clic dehors ».
  *
  * LA TAILLE (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3 ; Fabien : « les volets étant étroits par
- * défaut, mais ajustables à volonté »). Quand la disposition se modifie (le cadenas), la frontière se
+ * défaut, mais ajustables à volonté »). Tant que la page laisse retailler ses briques (toujours, dans WAMA :
+ * le cadenas n'y est plus pour rien depuis le 2026-12-24), la frontière se
  * TIRE ; sans glisser, le clic replie toujours. Au clavier, les flèches de son axe. Près de la taille
  * de la page, elle la reprend. LE BORD (2026-12-24) : un volet s'épingle à tout bord, comme un panneau ;
  * en haut ou en bas il est une bande, dont se règle la hauteur. Ce module MESURE et montre ; la taille et
@@ -50,7 +51,8 @@
  *   WamaPanels.place(side, {edge, width, height}) — le bord et la taille du volet ; absents : ceux de la page
  *   WamaPanels.edgeOf(side)         — le bord où il est (étroit : le sien)
  *   WamaPanels.panelOf(side)        — son élément
- *   WamaPanels.follow({adjustable(), keep(side, px)}) — la disposition qui garde les tailles
+ *   WamaPanels.follow({adjustable(), movable(), keep(side, px)}) — la disposition qui garde les tailles ;
+ *                                     `movable` : les volets changent-ils de bord en ce moment ?
  *   WamaPanels.refresh()            — le cadenas a changé, ou la palette s'est rangée
  *   événement `wama:panel-edges`    — un volet vient de changer de bord
  */
@@ -142,6 +144,7 @@
   }
   function refresh() {
     document.body.classList.toggle('wama-panels-adjustable', adjustable());
+    document.body.classList.toggle('wama-panels-movable', adjustable() && !!keeper.movable && !!keeper.movable());
     Object.keys(edges).forEach(paint);
   }
   function follow(layout) { keeper = layout; refresh(); }

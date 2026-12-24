@@ -64,6 +64,7 @@
         var stored = readStore(opts.key + '.dock') || {};
         var state = {
             frozen: !!(opts.layout && opts.layout.frozen),
+            arranging: opts.layout && opts.layout.arranging,
             removed: (stored.removed || []).slice(),
             // Les briques composées gardées (`nests`, 2026-12-21 ; une ancienne pile `stacks` relue).
             nests: Layout.cleanNests((opts.layout && opts.layout.nests) || {},
@@ -132,8 +133,8 @@
             createComponent: createComponent,
             // Les onglets cachés gardent leur contenu dans la page : une brique garde son état.
             defaultRenderer: 'always',
-            locked: state.frozen,
-            disableDnd: state.frozen,
+            locked: !Layout.may(state, 'resize'),
+            disableDnd: !Layout.may(state, 'move'),
         });
 
         // ── La HAUTEUR : celle des briques, la PAGE défile d'un bloc (2026-12-15) ────────────────
@@ -445,7 +446,7 @@
         }
         function setFrozen(on) {
             state.frozen = !!on;
-            api.updateOptions({ locked: state.frozen, disableDnd: state.frozen });
+            api.updateOptions({ locked: !Layout.may(state, 'resize'), disableDnd: !Layout.may(state, 'move') });
             showFrozen();
             emit('layout', { frozen: state.frozen });
         }

@@ -357,8 +357,8 @@ palette la brique d'interface qui lui correspond.
 
 **Épingler un panneau en haut ou en bas de la fenêtre — ✅ 2026-10-26** (Fabien : *« locker le
 transport en bas ou en haut de page pour qu'il ne défile pas avec la page »*). Le geste est au
-noyau (`wama-surface.js`, bouton `.wama-brick-dock`), la brique le DÉCLARE (`dockable: true` à son
-`registerBrick` — le transport, `media_transport`, est la première). Le choix se garde avec la
+noyau (`wama-surface.js`, bouton `.wama-brick-dock`), la brique le DÉCLARE (`dockable` ; à son
+`registerBrick` jusqu'au 2026-12-24, au registre `UIBrick` depuis — le transport, `media_transport`, est la première). Le choix se garde avec la
 disposition du compte (`docked: {emplacement: 'top' | 'bottom'}` — quatre bords le soir même,
 ci-dessous —, validé par
 `surfaces.clean_layout` : emplacements déclarés seuls, un bord hors `DOCK_EDGES` refusé). Le
@@ -2821,8 +2821,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   Aucune brique ne refuse quoi que ce soit aujourd'hui : en-tête, volets, centre et pied gardent
   les deux, comme décidé. Gardes : `LayoutInterfaceTest` (faux moteur en V8, et la disposition
   gardée), contre-épreuve faite (règle retirée d'`adopt`, `brick_limits` muet, places gardées :
-  rouge chacun). Restent ouverts : `dockable`, qui vit encore dans le module JS de la brique
-  (`registerBrick`), à ramener au registre à côté des deux autres ; une brique fixe peut encore
+  rouge chacun). Restait ouvert `dockable`, dans le module JS de la brique : ✅ au registre depuis le
+  2026-12-24. Reste : une brique fixe peut encore
   être écartée par la grille quand on pose un autre panneau à sa place (`noMove` ne l'ancre pas,
   `locked` le ferait) — à trancher avec le « cadre ».
   - **Revérification du même jour (relecteur au contexte neuf)**, quatre écarts de ma main,
@@ -3344,7 +3344,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **dockable** (hors dossier, mesuré) : modifiable, toute brique s'épingle ; `dockable: true`,
     déclaré par le seul transport dans son module JS (`brick-media-transport.js`), veut dire
     « épinglable même figée » ; `dockable: false` refuse l'épingle, aucune brique ne le déclare. À
-    porter au registre (`UIBrick`) sous un nom qui dit ce qu'il fait.
+    porter au registre (`UIBrick`) sous un nom qui dit ce qu'il fait. → ✅ Au registre le 2026-12-24, sous le
+    même nom (`UIBrick.dockable`).
   - ⏳ **décision de Fabien attendue** sur les trois questions (le plancher du transport : ✅ décidé et
     livré le 2026-12-20, ci-dessus).
 
@@ -3380,7 +3381,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     disposition : il suit donc l'échelle de validation des agencements (mon choix → projet / unité →
     système → code, `WAMA_COLLABORATION §4.8`) sans mécanisme de plus. `dockable` (seul le transport
     le déclare, dans son JS : son épingle reste offerte page figée) en devient une option, déclarée au
-    registre.
+    registre. → ✅ `dockable` au registre et les NIVEAUX de la page (rien, redimensionner, déplacer, tout)
+    livrés le 2026-12-24, plus bas ; les sources « système » et « utilisateur » restent à construire.
   - **6. B** : les réglages en colonnes automatiques sur la largeur de la BRIQUE, sans plafond de deux ;
     l'app dit seulement si un groupe peut passer en colonnes. Le bouton (D) plus tard, si le besoin se
     fait sentir.
@@ -4095,9 +4097,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     `<page>.layout` (la médiathèque n'est plus sautée ; `_absent_panel_kept`), `accounts.constellation.ui` (dont le
     compte, faux depuis que les pré-inscrits sont masqués, est réparé).
 - **Ce qui reste du chantier après la marche 5** (constat du 2026-12-24) :
-  - **marche 6** : la card composée se fait dans une session DÉDIÉE (décision de Fabien du 2026-12-23) ; ce
-    qu'elle demandait au moteur est livré (`WamaLayout.composed`, onglets et repli dans une composition) ;
-  - **marche 7, Face Analyzer** : ses résultats sont déjà en briques (surface `face_analyzer.analysis`). Ses trois
+  - **marche 6** : la card composée, d'abord prévue dans une session DÉDIÉE (2026-12-23), se fait dans la suite
+    de ce chantier (Fabien, 2026-12-24) ; ce qu'elle demandait au moteur est livré (`WamaLayout.composed`, onglets et repli dans une composition) ;
+  - **marche 7, les apps du Lab** : portage dans une session FRAÎCHE (Fabien, 2026-12-24). **Face Analyzer** : ses résultats sont déjà en briques (surface `face_analyzer.analysis`). Ses trois
     pages écrites à la main (accueil, vidéo, temps réel) ne se découpent pas en briques telles quelles : elles
     passent à la file commune et à la page Direct (décisions du 2026-10-29 et du 2026-11-25). C'est un PORTAGE
     D'APP (`/port-app` : modèle, schéma, file, routes), pas un travail d'agencement ;
@@ -4116,18 +4118,48 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
      gauche, en ONGLET avec l'explorateur par défaut, que les gestes communs mettent dessous, ailleurs ou en
      flottant (la flottante reste la décision du 2026-12-01). À régler alors : l'onglet survolé s'ouvre pendant
      un glisser ;
-  4. **les niveaux de manipulation.** *« Devoir systématiquement cliquer sur lock ou activer le raccourci
-     clavier peut être pénible pour redimensionner […] des modes de permissions, pas seulement tout ou rien. Le
-     rien serait par exemple pour une application finalisée et des utilisateurs finaux […] Dans WAMA, on
-     pourrait au moins laisser le redimensionnement, à voir pour le positionnement aussi et demander de
-     locker/délocker pour l'ajout/retrait »*. C'est l'échelle des AXES du « seul verrou à options » (décision 5
-     du 2026-12-21, plus haut) : rien / redimensionner / positionner / tout. Sa place dans le code :
-     `WamaLayout.GATES`, où chaque geste nommé dit déjà sa permission — `resize` et `resizePart` y sont rangés
-     sous `movable`, à en séparer. Le verrou à options se construit AVEC cette réponse, pas avant.
+  4. ✅ **les niveaux de manipulation** : tranchés le soir même (*« Ok pour les quatre niveaux et le
+     redimensionnement libre »*) et livrés — le point suivant. Reste à JUGER À L'USAGE : le positionnement
+     libre, cadenas fermé (les déplacements accidentels). L'essayer se fait en un mot, `surfaces.LOCKED_LEVEL`
+     (et son jumeau de l'interface, `ARRANGING`, que la garde compare) ;
   **Retour en arrière**, vérifié le 2026-12-24 à sa demande : les sept commits des volets et du centre en briques
   (`5a2f5fdf1` à `1b514fe24`) s'annulent sans conflit sur le HEAD du jour, et le code d'avant relit une
   disposition gardée par celui d'aujourd'hui (les briques qu'il connaît ; il ignore le volet gauche, les bords et
   les tailles). Son verdict à l'essai : *« c'est du bon boulot. ça me plaît dans le fonctionnement. »*
+- ✅ **LES QUATRE NIVEAUX DE MANIPULATION** (2026-12-24, décision de Fabien : *« Différents niveaux de
+  manipulation des briques UI », « pas seulement tout ou rien »*) — le premier usage du seul verrou à options
+  (décision 5 du 2026-12-21) :
+    - **une échelle** : rien, redimensionner, déplacer, tout (`surfaces.ARRANGE_LEVELS`) ; chaque niveau permet
+      aussi les précédents, et seul le dernier fait entrer ou sortir une brique de la page ;
+    - **la PAGE déclare le sien** : `Surface.arranging`, ou `arranging` dans l'entrée de l'app (`APP_CATALOG`),
+      tous deux portés par le manifeste ; sans rien dire, « tout ». « Rien » est pour une application finie : ni
+      cadenas, ni poignée, la disposition par défaut pour tous ;
+    - **cadenas fermé, on redimensionne quand même** (`surfaces.LOCKED_LEVEL`) : bords des briques, frontières
+      d'une composition, lignes épinglées, volets. Déplacer, superposer, épingler, retirer, ajouter demandent le
+      cadenas ouvert ;
+    - **une page JAMAIS disposée se redimensionne aussi**, sans rien changer tant qu'on n'a pas tiré : une poignée
+      se montre au survol d'un bord (`wama-edge-grip.js`) ; au premier bord tiré, la page passe en briques à cette
+      taille, figée. Au doigt, qui fait défiler, on ouvre d'abord le cadenas ;
+    - **une seule règle** : `WamaLayout.NEEDS` dit le niveau que chaque geste demande, `may(layout, geste)` répond
+      pour la grille, la maquette dockview et le moteur sans écran ; au serveur, `volet.lets_arrange` tient les
+      écritures (page, assistant, retrait, ajout, palette) ;
+    - **les réglages d'une BRIQUE sont quatre** : `removable`, `movable`, `resizable` (sorti de `movable`),
+      `dockable` (déclaré par le script du transport jusque-là, au registre désormais). ⏳ L'axe « être poussé »
+      n'a aucun besoin réel à ce jour : il n'est pas construit. ⏳ Le verrou SYSTÈME et celui de l'utilisateur
+      brique par brique non plus : la source d'aujourd'hui est la page.
+    Gardes : `test_a_page_says_what_it_lets_be_arranged_frozen_and_open`,
+    `test_a_page_lets_its_bricks_be_arranged_up_to_the_level_it_says` ; au navigateur, sur toute page
+    (`<page>.layout`) et sur les pages d'édition (`check_surface_layout`) : la première poignée, le cadenas fermé, la
+    page fermée.
+- ✅ **Une page DISPOSÉE à plusieurs domaines ne savait plus quel domaine lire** (2026-12-24, mesuré sur
+  l'anonymizer) : en briques, la barre d'outils, la progression et la file quittent leur onglet, et deux briques
+  communes cherchaient leur domaine PAR l'onglet. Le résumé de la file alternait entre les deux domaines
+  (`wama-global-progress.js`), et « Lancer / Effacer la file » lisait les cards des deux (`queue-actions.js`,
+  `domainOf` : l'aperçu des fichiers libérés, les cards d'un classeur). Elles lisent désormais la marque de brique
+  (`data-wama-brick-domain`). Gardes : `test_an_arranged_page_still_counts_its_shown_domain`,
+  `test_a_button_of_an_arranged_page_only_reads_the_queue_of_its_domain`. Les scénarios nocturnes, eux,
+  supposent une page jamais disposée : celles qu'un geste coupé a laissées au compte de test sont effacées à
+  l'ouverture du suivant (`ui_smoke._drop_left_layouts`).
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

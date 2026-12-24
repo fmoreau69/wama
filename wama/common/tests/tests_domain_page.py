@@ -711,9 +711,60 @@ class BarsStartThemselvesTest(SimpleTestCase):
                          self._js('window.WamaQueueStats'),
                          'the hidden image queue overwrote the counts of the shown one')
 
+    def test_an_arranged_page_still_counts_its_shown_domain(self):
+        """Disposées en briques, les barres ont quitté leur onglet : `closest` ne le trouve plus
+        (2026-12-24 : l'anonymizer disposé écrivait 7, 0, 7, 0… à chaque relevé)."""
+        self.v8.eval("""
+            window.WamaQueueStats = undefined; calls.length = 0;
+            var panes = {image: bars[0].pane, video: bars[1].pane};
+            bars.forEach(function (bar) { bar.closest = function () { return null; }; });
+            document.querySelector = function (sel) {
+                var m = /data-domain="(\\w+)"/.exec(sel); return m ? panes[m[1]] : null; };""")
+        self.v8.eval((JS / 'wama-global-progress.js').read_text(encoding='utf-8'))
+        self.v8.eval("answer({image: {total: 4, done: 1}, video: {total: 2, done: 2}});")
+        self.assertEqual(4, self._js('window.WamaQueueStats').get('total'),
+                         'out of its tab, the hidden queue overwrote the counts of the shown one')
+
+    def test_a_button_of_an_arranged_page_only_reads_the_queue_of_its_domain(self):
+        """« Lancer / Effacer la file » d'une page disposée : barre et file ont quitté leur onglet, leur
+        marque de brique dit leur domaine — sinon le bouton d'un domaine lisait les deux files."""
+        self.v8.eval("""
+            var marked = function (domain) {
+                var host = {dataset: {wamaBrickDomain: domain}};
+                return {domain: domain, dataset: {}, addEventListener: function () {},
+                        closest: function (s) { return s === '[data-wama-brick-domain]' ? host : null; }}; };
+            var queues = [marked('image'), marked('video')];
+            document.addEventListener = document.addEventListener || function () {};
+            document.querySelectorAll = function (s) { return s.indexOf('data-binders-url') >= 0 ? queues : []; };
+            window.WamaBinders = {shown: function (q) { return {name: 'c', ids: [q.domain]}; }};
+            var WamaBinders = window.WamaBinders;""")
+        self.v8.eval((JS / 'queue-actions.js').read_text(encoding='utf-8'))
+        self.assertEqual([['image'], ['video']], self._js(
+            "queues.map(function (q) { return window.WamaQueueActions.shownInQueue(marked(q.domain)).ids; })"))
+
     def test_each_bar_tells_the_count_of_its_domain(self):
         self.assertEqual([{'domain': 'image', 'total': 4}, {'domain': 'video', 'total': 2}],
                          self._js('stats'))
+
+
+class LeftLayoutsOfTheTestAccountTest(TestCase):
+    """2026-12-24 : un geste de disposition coupé laissait la page en briques au compte de test, et les
+    autres gestes, qui lisent une page jamais disposée, se sautaient."""
+
+    def test_a_layout_nobody_touches_any_more_is_dropped_and_a_live_one_is_kept(self):
+        from datetime import timedelta
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from wama.common.models import UserAppSetting
+        from wama.common.services.ui_smoke import _drop_left_layouts
+        account = get_user_model().objects.create_user('left_layouts')
+        rows = [('one', 'panel_layout', 2), ('one', 'surface_layout.page', 2), ('two', 'panel_layout', 0), ('one', 'domain', 2)]
+        for app, name, hours in rows:
+            row = UserAppSetting.objects.create(user=account, app=app, name=name, value={})
+            UserAppSetting.objects.filter(pk=row.pk).update(updated_at=timezone.now() - timedelta(hours=hours))
+        self.assertEqual(2, _drop_left_layouts(account))
+        self.assertEqual({('two', 'panel_layout'), ('one', 'domain')},
+                         set(UserAppSetting.objects.filter(user=account).values_list('app', 'name')))
 
 
 class ConsoleByDomainTest(TestCase):

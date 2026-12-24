@@ -286,6 +286,11 @@ consigne de sa card d'entrée, ce qu'elle rendrait — PENDANT la frappe, sans r
 (le Translator « à la DeepL »). Exige la route `instant` ; détail : `docs/construction/ui/
 CARD_DESIGN.md §11.11 D bis`.
 
+**`arranging` (2026-12-24)** : ce que la page de l'app laisse faire de ses briques d'interface —
+`none` (une app finie, montrée à des utilisateurs finaux), `resize`, `move` ou `all` (sans rien
+dire). Une page d'édition le dit à sa surface (`Surface.arranging`). Échelle et règle :
+`docs/construction/ui/WAMA_VOLETS.md §3-ter`, « Les quatre niveaux de manipulation ».
+
 **`has_result_import` / `has_reference_result` (2026-09-23)** : l'app accepte un résultat produit
 ailleurs (il tient lieu de traitement) / un résultat attendu (la sortie lui est comparée). Ils
 ouvrent les ports `work_result` / `reference_result`, dont la nature est celle de la SORTIE de

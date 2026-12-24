@@ -12,7 +12,7 @@
  *
  * Le rendu par défaut ne change pas : tant que le compte n'a rien disposé, le volet reste celui
  * d'avant et la grille n'est pas même chargée ; elle se monte au geste « Modifier la disposition »
- * (le cadenas de l'en-tête, `wama-page-controls.js`). Le contenu d'une brique DÉFILE en elle (la règle de toutes les
+ * (le cadenas de l'en-tête, `wama-page-controls.js`), ou au premier bord tiré (2026-12-24, `offerEdges`). Le contenu d'une brique DÉFILE en elle (la règle de toutes les
  * briques) ; une section que la page masque — l'aperçu tant que rien n'est sélectionné — retire
  * son panneau sans laisser de trou (`setShown`).
  *
@@ -50,6 +50,8 @@
     var subject = withCentre ? 'de la page' : 'du volet';
 
     var layout = null;              // la disposition commune, une fois montée
+    // Ce que la page laisse faire de ses briques (`surfaces.arranging`) ; absent, ce que WAMA laisse partout.
+    var arranging = (config.layout && config.layout.arranging) || { locked: 'resize', open: 'all' };
 
     // ── Les fichiers de la grille, chargés au premier geste (une page disposée les a déjà),
     // par la plomberie commune (`WamaApp.loadScript`, `loadStyle`).
@@ -220,7 +222,8 @@
     function syncTools() {
         if (global.WamaPageControls) global.WamaPageControls.layoutChanged();
     }
-    if (global.WamaPageControls) {
+    // (Quand il n'ouvrirait rien de plus que ce qu'on fait figé, la page n'a pas de cadenas.)
+    if (global.WamaPageControls && arranging.open !== arranging.locked) {
         global.WamaPageControls.offerLayout({
             subject: subject,
             frozen: function () { return !layout || layout.frozen(); },
@@ -240,8 +243,41 @@
         });
     }
 
+    // ── RETAILLER sans ouvrir le cadenas (2026-12-24, décision de Fabien) : sur une page jamais disposée,
+    // les bords se tirent déjà — celui d'une section d'un volet, d'une brique du centre (`wama-edge-grip.js`),
+    // la frontière d'un volet (`WamaPanels`). La page ne passe en briques qu'au premier bord TIRÉ : survolée,
+    // elle reste celle d'avant.
+    function loose() {
+        if (layout) return [];
+        var out = [];
+        config.slots.forEach(function (slot) {
+            if (slot.zone === 'panel') out.push({ id: slot.id, el: sectionOf(slot), sides: ['s'] });
+            if (slot.zone !== 'left' || !explorer) return;
+            var pieces = Array.prototype.filter.call(explorer.querySelectorAll('[data-wama-brick="' + slot.kind + '"]'),
+                function (el) { return el.offsetHeight > 0; });
+            out.push({ id: slot.id, el: pieces[pieces.length - 1], sides: ['s'] });
+        });
+        centreBricks().forEach(function (b) { out.push({ id: b.slot.id, el: b.el, sides: ['e', 'w'] }); });
+        return out;
+    }
+    function offerEdges() {
+        if (arranging.locked === 'none' || layout) return;
+        if (global.WamaEdgeGrip) global.WamaEdgeGrip.offer({
+            bricks: loose,
+            prepare: arrange,
+            resize: function (id, side, px) { if (layout) layout.resizeBy(id, side, px); },
+        });
+        if (global.WamaPanels) global.WamaPanels.follow({
+            adjustable: function () { return true; },
+            movable: function () { return false; },
+            keep: function (side, px) {
+                arrange().then(function () { if (layout) layout.resize(side + '_panel', { w: px, h: px }); });
+            },
+        });
+    }
+
     // Une page déjà disposée par ce compte s'ouvre telle qu'il l'a laissée.
-    function start() { if (config.arranged) arrange(); }
+    function start() { if (config.arranged) arrange(); else offerEdges(); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 

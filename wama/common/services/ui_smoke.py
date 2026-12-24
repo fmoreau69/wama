@@ -1213,9 +1213,34 @@ def _test_session_key(app: str | None = None):
         for account in {u, *get_user_model().objects.filter(
                 username__in=('wama_nightly_test', 'wama_ui_smoke_v3', 'wama_pw_smoke'))}:
             set_landing_tab(account, 'queue')
+            _drop_left_layouts(account)
     except Exception:
         pass
     return open_session(u).session_key
+
+
+def _drop_left_layouts(account, older_than_s: int = 3600) -> int:
+    """Les pages qu'un scénario COUPÉ a laissées disposées au compte de test `account` : effacées.
+
+    Un geste de disposition rend la page au compte telle qu'elle était (`ui_smoke_surfaces._undisposed`),
+    sauf s'il est tué en route. La page restait alors en briques pour tous les autres gestes, qui lisent
+    une page jamais disposée : ceux de l'anonymizer se SAUTAIENT (« aucune card d'entrée »,
+    2026-12-24). Seules celles que personne n'a touchées depuis une heure : un autre passage peut être
+    en train d'en disposer une."""
+    from datetime import timedelta
+    from django.db.models import Q
+    from django.utils import timezone
+    from wama.common.models import UserAppSetting
+    from wama.common.surface_views import LAYOUT_SETTING_PREFIX
+    from wama.common.utils.user_settings import clear_user_app_settings
+    from wama.common.utils.volet import LAYOUT_SETTING
+
+    left = list(UserAppSetting.objects.filter(
+        Q(name=LAYOUT_SETTING) | Q(name__startswith=LAYOUT_SETTING_PREFIX), user=account,
+        updated_at__lt=timezone.now() - timedelta(seconds=older_than_s)).values_list('app', 'name'))
+    for app, name in left:
+        clear_user_app_settings(account, app, [name])
+    return len(left)
 
 
 def open_session(user):

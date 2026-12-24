@@ -857,6 +857,66 @@ class PanelBricksTest(TestCase):
         self.assertGreater(played, len(APP_CATALOG))
         self.assertEqual({'centre', 'panel', 'left'}, inserted)
 
+    def test_a_page_lets_its_bricks_be_arranged_up_to_the_level_it_says(self):
+        """Fabien, 2026-12-24 (`WAMA_VOLETS §3-ter`) : nothing, resize, move, all — declared by the page
+        (`Surface.arranging`, the app's `arranging` in `APP_CATALOG`), « all » by default. The level is served
+        with the layout and never kept with it ; every WRITER holds it — the page's save, the assistant's
+        gestures, « Ajouter » and « Retirer » — and a page that lets nothing be done shows everyone the default."""
+        import dataclasses
+        from unittest import mock
+
+        from wama.common import app_registry
+        from wama.common.surfaces import ARRANGE_LEVELS, SURFACES, load_all
+        from wama.common.utils import volet
+        load_all()
+        app = next(iter(app_registry.APP_CATALOG))
+        surface = next(iter(SURFACES))
+        request = type('Request', (), {'user': self.account})()
+
+        def declaring(page, level):
+            if page in SURFACES:
+                return mock.patch.dict(SURFACES, {page: dataclasses.replace(SURFACES[page], arranging=level)})
+            return mock.patch.dict(app_registry.APP_CATALOG[page], {'arranging': level})
+
+        def said(answer):
+            return str(answer.get('error', ''))
+
+        held = ('ne laisse que', 'ne se modifie pas')
+        for page in (app, surface):
+            with self.subTest(page=page):
+                home = volet.layout_home(page, self.account)
+                brick = next(s.id for s in home['declaration'].slots if s.zone == 'grid')
+                kept = {**home['layout'](), 'frozen': False, 'collapsed': {brick: True}}
+                allowed = {}
+                for level in ARRANGE_LEVELS:
+                    volet.reset_layout(self.account, page)
+                    with declaring(page, level):
+                        here = volet.layout_home(page, self.account)
+                        try:
+                            volet.keep_layout(self.account, here, kept)
+                            saved = here['layout']()['stored']
+                            self.assertNotIn('arranging', here['layout'](), 'served, never kept')
+                        except ValueError as refusal:
+                            saved = False
+                            self.assertIn(held[1], str(refusal))
+                        answers = {
+                            'resize': volet.arrange_brick(self.account, page, 'resize', brick, rows=30),
+                            'pin': volet.arrange_brick(self.account, page, 'pin', brick, side='bottom'),
+                            'remove': volet.remove_brick(self.account, page, brick),
+                            'add': volet.add_brick(self.account, page, 'no_such_brick')}
+                        allowed[level] = (['keep'] if saved else []) + [
+                            gesture for gesture, answer in answers.items() if not any(w in said(answer) for w in held)]
+                        self.assertEqual(level != 'all', all(row['reason'] and any(w in row['reason'] for w in held)
+                                                             for row in volet.palette(page, self.account)['bricks']))
+                self.assertEqual({'none': [], 'resize': ['keep', 'resize'], 'move': ['keep', 'resize', 'pin'],
+                                  'all': ['keep', 'resize', 'pin', 'remove', 'add']}, allowed)
+                volet.keep_layout(self.account, home, home['default']())       # rien ne reste au compte
+                with declaring(page, 'none'):
+                    self.assertFalse(volet.layout_home(page, self.account)['layout']()['stored'], 'the default, for all')
+        for level, locked in (('all', 'resize'), ('move', 'resize'), ('none', 'none')):
+            with declaring(app, level), mock.patch.object(volet, 'page_key', return_value=app):
+                self.assertEqual({'locked': locked, 'open': level}, volet.layout_config(request)['layout']['arranging'])
+
     def test_the_assistant_names_a_brick_as_the_page_does_and_sizes_it(self):
         """A gesture is asked by the ids `get_page_bricks` gives, or by a registry key the page shows
         once : several copies are listed back. A width is a share of the page, a height is set by

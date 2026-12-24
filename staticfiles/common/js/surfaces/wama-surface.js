@@ -822,6 +822,7 @@
         // Le volet gauche est celui de toute page : l'explorateur en briques (`WamaLayout.explorerBricks`,
         // 2026-12-24), à côté de ce que la surface déclare. La maquette dockview ne dispose que le centre.
         var explorer = engine === global.WamaBrickLayout ? global.WamaLayout.explorerBricks(config.left_slots) : null;
+        var arranging = (config.layout && config.layout.arranging) || global.WamaLayout.ARRANGING;
         var layout = engine.create({
             root: root, page: root.closest('.wama-surface-page') || root,
             panelRoot: document.querySelector('#wama-right-panel .wama-surface-panel'),
@@ -845,7 +846,8 @@
         function offerToPage() {
             var controls = global.WamaPageControls;
             if (!controls) return;
-            controls.offerLayout({
+            // Quand il n'ouvrirait rien de plus que ce qu'on fait figé (`surfaces.arranging`), pas de cadenas.
+            if (arranging.open !== arranging.locked) controls.offerLayout({
                 subject: 'de la page',
                 frozen: function () { return layout.frozen(); },
                 setFrozen: function (on) { layout.setFrozen(on); },
@@ -948,6 +950,11 @@
                 if (explorer) {
                     explorer.follow(layout, !config.arranged);
                     on('layout', function () { if (!layout.frozen()) explorer.wake(); });
+                    // Figée, ses sections se retaillent quand même : la première qu'on tire les met en briques.
+                    if (arranging.locked !== 'none' && global.WamaEdgeGrip) global.WamaEdgeGrip.offer({
+                        bricks: explorer.loose,
+                        resize: function (id, side, px) { explorer.wake(); layout.resizeBy(id, side, px); },
+                    });
                 }
                 offerToPage();
                 // Ce qu'une brique a DIT en se montant (un fichier d'origine perdu, une copie de

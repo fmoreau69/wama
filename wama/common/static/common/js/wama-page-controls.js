@@ -320,8 +320,8 @@
         bubble.setAttribute('role', 'dialog');
         bubble.setAttribute('aria-label', 'Réorganiser cette page');
         bubble.innerHTML =
-            '<p><b>Cette page se réorganise.</b> Le cadenas rend ses panneaux mobiles : ' +
-            'déplacez-les, empilez-les, épinglez-les au bord de la fenêtre.' +
+            '<p><b>Cette page se réorganise.</b> Tirez le bord d’un panneau ou d’un volet pour le retailler. ' +
+            'Le cadenas rend ses panneaux mobiles : déplacez-les, superposez-les, épinglez-les au bord de la fenêtre.' +
             (helpKey ? ' La touche <kbd>' + esc(helpKey) + '</kbd> liste ses raccourcis clavier.' : '') + '</p>' +
             '<div class="wama-page-hint-actions">' +
             '<button type="button" class="btn btn-sm btn-primary" data-hint="show">Me montrer</button>' +

@@ -580,7 +580,10 @@ MECHANISMS = (
               "pas de la grille y passe (15→16/12) — les bords d'épinglage (`edges`), le glisser et la "
               "brique imbriquée (`nests`), les autres fenêtres (`windows`, `popup`) — et la règle "
               "des gestes par brique (`GATES`, `allows`, `limitsOf` : `UIBrick.removable` / "
-              "`movable`, `brick_limits`) : un moteur n'écrit plus que son placement. 2026-12-19→20 "
+              "`movable`, `brick_limits`), ainsi que `resizable` et "
+               "`dockable` depuis le 2026-12-24, et ce que la PAGE laisse faire (rien, "
+               "redimensionner, déplacer, tout : `ARRANGE_LEVELS`, `NEEDS`, `may` ; cadenas fermé, on "
+               "redimensionne, `wama-edge-grip.js` sur une page jamais disposée) : un moteur n'écrit plus que son placement. 2026-12-19→20 "
               "(`WAMA_VOLETS §3-ter`, marches ① et ②, décisions de Fabien) : la HAUTEUR par nature "
               "(`UIBrick.height` content / fill / scroll, `brick_height` ; `follows`, `fitLimit` : au "
               "centre, la hauteur que donne la page tient pour une `scroll` et sert de PLANCHER à une "
@@ -604,6 +607,7 @@ MECHANISMS = (
                        'wama/common/static/common/js/surfaces/wama-surface.js',
                        'wama/common/static/common/js/wama-layout.js',
                        'wama/common/static/common/js/wama-brick-layout.js',
+                       'wama/common/static/common/js/wama-edge-grip.js',
                        'wama/common/static/common/js/wama-layout-headless.js',
                        'wama/common/utils/layout_engine.py',
                        'wama/common/static/common/js/wama-dock-layout.js',

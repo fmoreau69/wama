@@ -41,6 +41,7 @@ from django.shortcuts import render
 from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from wama.common.surfaces import arranging
 from wama.common.surfaces import surface as find_surface
 
 logger = logging.getLogger(__name__)
@@ -146,8 +147,10 @@ def _layout_of(found, user) -> dict:
     rend modifiable) ; seul le mode Simplifié l'était jusque-là. Une disposition gardée qui ne
     change rien laisse passer l'agencement validé (`volet.kept_or_default`)."""
     from wama.common.surfaces import clean_layout, declared_layout
-    from wama.common.utils.volet import read_layout_settings
+    from wama.common.utils.volet import default_layout, lets_arrange, read_layout_settings
     page = f'{found.app}.{found.key}'
+    if not lets_arrange(found, 'resize'):           # personne ne la range : la même pour tous
+        return default_layout(page, found)
     stored, choice = read_layout_settings(user, found.app, _layout_setting(found), page)
     if isinstance(stored, dict):
         # Relue par la validation commune : une disposition gardée sous une forme d'avant (les
@@ -178,7 +181,7 @@ def _layout_of(found, user) -> dict:
         return kept_or_default(f'{found.app}.{found.key}', found, kept)
     # Rien de disposé : l'agencement qu'il a CHOISI (`volet.chosen_layout`, 2026-12-08), sinon la
     # disposition par défaut — un agencement validé, sinon la déclarée (`volet.default_layout`).
-    from wama.common.utils.volet import chosen_layout, default_layout
+    from wama.common.utils.volet import chosen_layout
     return chosen_layout(user, page, found, found.app, pk=choice) or default_layout(page, found)
 
 
@@ -250,7 +253,8 @@ def surface_page(request, app: str, key: str, pk: int):
             # La disposition se garde PAR COMPTE (`surface_layout`) ; la clé du navigateur ne sert
             # plus qu'à reprendre une disposition gardée avant le 2026-10-21, et en secours.
             'layout_key': f'wama.surface.{found.id}',
-            'layout': layout,
+            # … avec ce que la page laisse faire de ses briques (`surfaces.arranging`, 2026-12-24).
+            'layout': {**layout, 'arranging': arranging(found)},
             # Le volet gauche, que toute page porte : ses briques, à côté de celles que la surface déclare
             # (`surfaces.page_slots`, 2026-12-24).
             'left_slots': [s.to_dict() for s in left_slots()],

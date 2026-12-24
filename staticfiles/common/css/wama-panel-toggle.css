@@ -171,9 +171,9 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
 .wama-panel-edge:is([data-edge="top"], [data-edge="bottom"]) .wama-panel-edge-pill { left: var(--y); width: 34px; height: 18px; }
 .wama-panel-edge[data-edge="top"]    .wama-panel-edge-pill { top: 0; transform: translate(-50%, -50%); }
 .wama-panel-edge[data-edge="bottom"] .wama-panel-edge-pill { top: auto; bottom: 0; transform: translate(-50%, 50%); }
-/* La disposition se MODIFIE (cadenas ouvert, 2026-12-23) : la frontière se tire et règle la taille du
-   volet ; un clic la replie toujours. Pendant qu'on tire, rien n'anime : le volet suit le pointeur. Et
-   le volet se DÉPLACE d'un bord à l'autre par son titre, ou par l'épingle de ce titre (2026-12-24). */
+/* La frontière se tire et règle la taille du volet (2026-12-23), cadenas fermé aussi (2026-12-24) ; un clic
+   la replie toujours. Pendant qu'on tire, rien n'anime : le volet suit le pointeur. Disposition modifiable
+   (`wama-panels-movable`), le volet se DÉPLACE d'un bord à l'autre par son titre, ou par l'épingle de ce titre. */
 body.wama-panels-adjustable .wama-panel-edge { cursor: ew-resize; touch-action: none; }
 body.wama-panels-adjustable .wama-panel-edge:is([data-edge="top"], [data-edge="bottom"]) { cursor: ns-resize; }
 .wama-panel-edge[data-shut="true"] { --edge-in: 1px; }
@@ -182,10 +182,20 @@ body.wama-panel-resizing, body.wama-panel-resizing * { transition: none !importa
 body.wama-panel-resizing { cursor: ew-resize; user-select: none; }
 body.wama-panel-resizing.is-tall { cursor: ns-resize; }
 .wama-panel-pin { display: none; color: inherit; }
-body.wama-panels-adjustable .wama-panel-pin { display: inline-block; }
-body.wama-panels-adjustable .filemanager-header,
-body.wama-panels-adjustable .right-panel-header { cursor: grab; touch-action: none; user-select: none; }
+body.wama-panels-movable .wama-panel-pin { display: inline-block; }
+body.wama-panels-movable .filemanager-header,
+body.wama-panels-movable .right-panel-header { cursor: grab; touch-action: none; user-select: none; }
 body.wama-panel-moving, body.wama-panel-moving * { cursor: grabbing !important; }
+
+/* La POIGNÉE d'un bord, sur une page qui n'est pas encore en briques (`wama-edge-grip.js`, 2026-12-24) :
+   invisible au repos, soulignée au survol — l'allure de celle d'une ligne épinglée. Tirée, elle suit le
+   pointeur et montre où ira le bord. */
+.wama-edge-grip { position: fixed; z-index: 1027; display: none; touch-action: none; border-radius: 3px; }
+.wama-edge-grip.is-near { display: block; }
+.wama-edge-grip[data-side="s"] { height: 8px; cursor: ns-resize; }
+.wama-edge-grip:is([data-side="e"], [data-side="w"]) { width: 8px; cursor: ew-resize; }
+.wama-edge-grip:hover, .wama-edge-grip.is-pulled { background: rgba(var(--wama-accent-rgb), .45); }
+.wama-edge-grip.is-pulled { background: rgba(var(--wama-accent-rgb), .8); }
 
 /* Survol : un court délai — un pointeur qui ne fait que PASSER ne fait rien clignoter. */
 .wama-panel-edge { --wama-reveal-delay: .12s; }

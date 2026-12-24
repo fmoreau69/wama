@@ -151,11 +151,11 @@
             grows: function (head) { return !handSized(panelOf(head)); }, folds: folds,
         }));
         var tabbing = Layout.superposing(Object.assign({}, placer, { shown: function () {}, retabbed: sync }));
-        function canArrange(key) { return !!key && !layout.frozen && membersOf(key).some(isShown); }
+        function canArrange(key, gesture) { return !!key && Layout.may(layout, gesture || 'move') && membersOf(key).some(isShown); }
         var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange,
                                      folds: folds, refolded: function () {} });
 
-        function fixed(id) { return !Layout.allows(byId[id], 'move'); }
+        function fixed(id) { return !Layout.allows(byId[id], 'move') || !Layout.allows(byId[id], 'resize'); }
         function unpinned(key) {
             layout.docked = Docks.without(layout.docked, key);
             sync();
@@ -178,7 +178,7 @@
         api.resize = function (id, how) {
             if (Layout.SIDE_PANELS[id]) return Layout.sizeSidePanel(layout, id, how);
             var key = keyOf(id), edge = key && Docks.edgeOf(layout.docked, key);
-            if (!canArrange(key)) return false;
+            if (!canArrange(key, 'resize')) return false;
             if (edge) {
                 var row = layout.docked[edge].filter(function (r) { return r.indexOf(key) >= 0; })[0];
                 var field = Layout.isSide(edge) ? 'w' : 'h';
@@ -214,7 +214,7 @@
             return wide || tall;
         };
         api.resizePart = function (id, how) {
-            return canArrange(keyOf([].concat(id)[0])) && nesting.resize(id, how);
+            return canArrange(keyOf([].concat(id)[0]), 'resizePart') && nesting.resize(id, how);
         };
         /** Insérer le panneau de `id` entre ceux de `left` et `right`, qui se touchent — côte à côte, ou
          *  l'un sous l'autre, au centre comme dans le volet ; l'un des deux vide, au bout de leur colonne. */
@@ -293,6 +293,7 @@
          *  de la largeur, 0 à 1 ; d'un volet, en px), rows (rangées, ou 'content')}`. Vrai s'il a eu lieu. */
         function play(name, id, how) {
             var key = keyOf([].concat(id)[0]), target = how.target;
+            if (!Layout.may(layout, name)) return false;
             if (name === 'move') return api.move(id, cellFor(key, how));
             if (name === 'insert') return api.insert(id, target[0], target[1]);
             if (name === 'nest') return api.nest(id, target, how.side);
