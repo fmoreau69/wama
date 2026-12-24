@@ -528,6 +528,17 @@ def for_user(user, now=None, entries=None) -> list[dict]:
     return own
 
 
+def _without_slipping_times(row: dict, late: bool) -> dict:
+    """`row` sans les heures qui ne sont PAS des estimations : la fin d'une tâche `overrun`, et le début comme
+    la fin de ce qui attend derrière elle (`late`). Pour la lecture de l'assistant (`place_of`) : une heure
+    présente dans la donnée est une heure annoncée, quoi qu'en dise la description de l'outil — relecteur neuf
+    du 2026-12-24 (la consigne n'était écrite que sur un des trois outils qui rendent cette ligne), et la leçon
+    de `WAMA_LLM` (2026-09-23) : ce qui tient est ce que la DONNÉE porte. La pastille des cards et le
+    calendrier (`for_user`, `snapshot`) gardent leurs heures et la marque."""
+    drop = ('expectedStart', 'expectedEnd') if late else ('expectedEnd',) if row.get('overrun') else ()
+    return {key: value for key, value in row.items() if key not in drop}
+
+
 def place_of(obj, viewer, entries=None, seen=None) -> dict | None:
     """Où en est l'élément `obj` dans la file GPU, vu par `viewer` — None s'il n'y est pas.
 
@@ -542,11 +553,15 @@ def place_of(obj, viewer, entries=None, seen=None) -> dict | None:
         if e.model_label == label and str(e.item_id) == str(obj.pk):
             before = _before(e, entries)
             row = _start_unknown(e.as_dict(viewer), before)
+            row = _without_slipping_times(row, bool(row.get('startUnknown')))
             row['ahead'] = len(before)
             shown = before[:BEFORE_SHOWN]
             if seen is None:
                 seen = visible_items(viewer, [(o.model_label, o.item_id) for o in shown])
-            row['before'] = [other.as_dict(viewer, (other.model_label, str(other.item_id)) in seen)
-                             for other in shown]
+            row['before'], late = [], False
+            for other in shown:
+                row['before'].append(_without_slipping_times(
+                    other.as_dict(viewer, (other.model_label, str(other.item_id)) in seen), late))
+                late = late or bool(other.extra.get('overrun'))
             return row
     return None

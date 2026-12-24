@@ -380,18 +380,26 @@ class HeldSnapshotTest(TestCase):
                          (SYSTEM_TITLE, True))
         self.assertEqual(place['before'][0]['startedAt'],
                          (self.now - timedelta(hours=4)).isoformat())
-        self.assertGreater(datetime.fromisoformat(place['expectedStart']), self.now)
         # 2026-12-24 : four hours for a task whose typical duration is long past — its end is « in a minute »,
         # read again at each look ; a card behind a system task was told a start ten minutes away for three
         # hours, to the second. The row says it, and what waits behind too : no time is to be given.
         self.assertEqual((True, True), (place['before'][0].get('overrun'), place.get('startUnknown')))
-        self.assertTrue(Q.for_user(self.owner, entries=entries)[0].get('startUnknown'))
+        chip = Q.for_user(self.owner, entries=entries)[0]
+        self.assertTrue(chip.get('startUnknown'))
+        self.assertGreater(datetime.fromisoformat(chip['expectedStart']), self.now)
+        # …and the line the ASSISTANT reads does not CARRY those times (this test read `expectedStart` on it
+        # until then) : a time present in the data is a time announced, whatever a tool's description says —
+        # the instruction stood on one of the three tools that return this line (fresh reviewer, same day).
+        self.assertEqual([], [key for key in ('expectedStart', 'expectedEnd') if key in place])
+        self.assertNotIn('expectedEnd', place['before'][0])
+        self.assertIn('startedAt', place['before'][0])
         fresh = Q.snapshot(self.now, running=[], ready_at=None,
                            queued=[{'task_id': 'h-mine', 'task_name': 'x'}],
                            held=[_held('sys', self.now - timedelta(seconds=30), SYSTEM_TASK)])
         place = Q.place_of(self.mine, self.owner, fresh)
         self.assertEqual((None, None), (place['before'][0].get('overrun'), place.get('startUnknown')),
                          'within its typical duration : an estimate, said as one')
+        self.assertTrue(place.get('expectedStart') and place['before'][0].get('expectedEnd'))
 
     def test_a_message_delivered_before_the_worker_started_is_an_orphan_and_occupies_nothing(self):
         """Un message resté dans `unacked` après le `kill` de son worker (la campagne révoquée de

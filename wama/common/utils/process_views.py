@@ -103,10 +103,12 @@ def start_one_process(work_model, pk, process, *, user, task_for,
         return None, None, (400, f"« {spec.label} » n'a pas lieu pour cette card"
                                  + (f" : {why}" if why else ''))
 
-    if ask_upstreams:
+    if ask_upstreams or (keep_answers and keep_upstreams):
         question = pipeline.upstream_question(item, process, key)
-        if question:
+        if question and ask_upstreams:
             return None, None, (NEEDS_ANSWER, question['text'], question)
+        if keep_answers and not question:
+            keep_upstreams = False
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
     item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process,
@@ -266,7 +268,8 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
                 # fille ne le sert pas (il est consommé, pas suivi). Sans réponse, une fille dont
                 # la question naîtrait entre la lecture du lot et son lancement est passée en le
                 # disant (`ask_upstreams`), jamais rejouée en silence.
-                keep_upstreams=answer == UPSTREAMS_KEEP, ask_upstreams=not answer)
+                keep_upstreams=answer == UPSTREAMS_KEEP, ask_upstreams=not answer,
+                keep_answers=True)
         except Http404:
             skipped.append({'id': element.pk, 'reason': 'card que ce compte ne peut pas modifier'})
             continue

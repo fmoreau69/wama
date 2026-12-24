@@ -989,21 +989,40 @@ def _held_objects(doc: dict, wanted: dict, object_of: dict) -> dict:
     return held
 
 
-def described_owners_proving_nothing(doc: dict, plan=None) -> list:
-    """Les contenants DÉCRITS d'une demande (`of.described`) qui ne prouvent rien, sur AUCUNE image
-    (`_proving_owners` : trouvés nulle part, sans assurance, ou ne tenant aucun des objets demandés) — leurs
-    concepts, dans l'ordre du plan. Rien ne dit alors à qui sont les objets demandés, et tous restent floutés
-    (`_belongs`) : le floutage le DIT."""
+def described_owners(plan) -> list:
+    """Les concepts des contenants DÉCRITS d'un plan (`of.described`), dans l'ordre et sans doublon — qu'ils
+    soient ou non demandés eux-mêmes : dès qu'il y en a un, la règle du contenant décrit joue (`_belongs`), et
+    le floutage a quelque chose à en DIRE."""
+    wanted, _owners = requested_targets([step for step in plan or () if not step.get('except')])
+    return list(dict.fromkeys(of['concept'] for _label, _k, of in _described_asks(wanted)))
+
+
+def described_owner_proof(doc: dict, plan=None) -> dict:
+    """`{concept: (images où il PROUVE, images qui portent un objet demandé à son sujet)}` par contenant DÉCRIT
+    (`_proving_owners`), dans l'ordre du plan ; de plusieurs demandes au même contenant, la moins prouvée. Sur
+    une image où il ne prouve pas, rien ne dit à qui sont les objets demandés : tous y restent floutés
+    (`_belongs`) — une vidéo que la personne décrite quitte à la dixième seconde floute ensuite tout le monde,
+    et le floutage le DIT (relecteur neuf du 2026-12-24 : il ne le disait que si AUCUNE image ne prouvait)."""
     plan = doc.get('plan') if plan is None else plan
     wanted, _owners = requested_targets([step for step in plan or () if not step.get('except')])
     frames = [(dets, [common_label(d.get('label') or '') for d in dets])
               for dets in (list(frame.get('d') or []) for frame in doc.get('frames') or [])]
-    silent = []
+    proof = {}
     for label, _k, of in _described_asks(wanted):
-        if of['concept'] not in silent and not any(_proving_owners(dets, labels, of, label)
-                                                   for dets, labels in frames):
-            silent.append(of['concept'])
-    return silent
+        seen = (sum(1 for dets, labels in frames if _proving_owners(dets, labels, of, label)),
+                sum(1 for _dets, labels in frames if label in labels))
+        known = proof.get(of['concept'])
+        if known is None or (known[0] and (not seen[0] or seen[1] - seen[0] > known[1] - known[0])):
+            proof[of['concept']] = seen
+    return proof
+
+
+def described_owners_proving_nothing(doc: dict, plan=None) -> list:
+    """Les contenants DÉCRITS d'une demande (`of.described`) qui ne prouvent rien, sur AUCUNE image
+    (`described_owner_proof` : trouvés nulle part, sans assurance, ou ne tenant aucun des objets demandés) —
+    leurs concepts, dans l'ordre du plan. Rien ne dit alors à qui sont les objets demandés, et tous restent
+    floutés (`_belongs`) : le floutage le DIT."""
+    return [concept for concept, (proving, _present) in described_owner_proof(doc, plan).items() if not proving]
 
 
 def described_owner_labels(plan) -> set:

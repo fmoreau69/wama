@@ -1344,6 +1344,20 @@ class QualificationTest(SimpleTestCase):
         dets.add(doc, 1, self._family(([0, 0, 50, 120], 0.9), tracks=('hers', 'left', 'right')))
         kept = [(f['i'], d['track']) for f in dets.within_request(doc, plan)['frames'] for d in f['d']]
         self.assertEqual([(0, 'hers'), (0, 'left'), (1, 'hers'), (1, 'left')], kept)
+        self.assertEqual({'little girl wearing red': (2, 2)}, dets.described_owner_proof(doc, plan))
+        # A third image nobody answers on : nothing says whose the faces are, ALL stay blurred there — and the
+        # count says it (fresh reviewer, 2026-12-24 : a video she leaves blurred everyone without a word).
+        dets.add(doc, 2, self._family(tracks=('hers', 'left', 'right')))
+        kept = [(f['i'], d['track']) for f in dets.within_request(doc, plan)['frames'] for d in f['d']]
+        self.assertEqual([(2, 'hers'), (2, 'left'), (2, 'right')], kept[4:])
+        self.assertEqual({'little girl wearing red': (2, 3)}, dets.described_owner_proof(doc, plan))
+        self.assertEqual([], dets.described_owners_proving_nothing(doc, plan))
+        # The owner asked for ITSELF too is still a described owner (`described_owners`), though no longer one
+        # that is only read (`described_owner_labels`) : the blur has the same things to say about it.
+        asked_too = [plan[0], {'concept': 'little girl wearing red', 'by': ['s']}]
+        self.assertEqual(['little girl wearing red'], dets.described_owners(asked_too))
+        self.assertEqual(set(), dets.described_owner_labels(asked_too))
+        self.assertEqual([], dets.described_owners([{'concept': 'face', 'by': ['k'], 'of': {'concept': 'person'}}]))
 
     def test_a_rank_keeps_the_first_of_the_image_and_all_when_it_is_not_measured(self):
         doc = self._people()

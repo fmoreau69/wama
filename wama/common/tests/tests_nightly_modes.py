@@ -644,3 +644,41 @@ class ScenarioCleanupTest(SimpleTestCase):
                             found.append(f'{path.name}:{call.lineno} {fn.name}')
         self.assertGreater(scanned, 20, 'almost no scenario read: this test would measure nothing')
         self.assertEqual([], found, 'a cleanup after the finally is skipped by an early return or an error')
+
+    def test_what_was_born_during_a_scenario_is_read_through_the_test_account_bound(self):
+        """The photo of ids a scenario takes covers EVERY account (`<Model>.objects.values_list('id')`) :
+        its difference with the ids found afterwards holds the cards a real user created meanwhile. On
+        2026-12-24 two such cards, asked for through Discord, vanished with their queued tasks ; the first
+        fix bounded `_purge_created`, and a fresh reviewer found two cleanups that deleted the difference
+        without it. One reader now (`ui_smoke._born_since`), and by AST no other : no subtraction from an
+        every-account photo, no `.delete()` of a queryset excluding known ids, outside it."""
+        import ast
+        from pathlib import Path
+
+        from wama.common.services import ui_smoke
+
+        def every_account(node):
+            return any(isinstance(call, ast.Call) and getattr(call.func, 'attr', None) == 'values_list'
+                       and getattr(call.func.value, 'attr', None) == 'objects' for call in ast.walk(node))
+
+        def excludes_known(node):
+            return any(isinstance(call, ast.Call) and getattr(call.func, 'attr', None) == 'exclude'
+                       and getattr(call.func.value, 'attr', None) == 'objects'
+                       and {k.arg for k in call.keywords} & {'id__in', 'pk__in'} for call in ast.walk(node))
+
+        found, photos = [], 0
+        for path in sorted(Path(ui_smoke.__file__).parent.glob('ui_smoke*.py')):
+            for fn in ast.parse(path.read_text(encoding='utf-8')).body:
+                if not isinstance(fn, ast.FunctionDef) or fn.name == '_born_since':
+                    continue
+                for node in ast.walk(fn):
+                    photos += isinstance(node, ast.Assign) and every_account(node.value)
+                    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and every_account(node):
+                        found.append(f'{path.name}:{node.lineno} {fn.name} : a difference of ids taken by hand')
+                    if isinstance(node, ast.Call) and getattr(node.func, 'attr', None) == 'difference' \
+                            and every_account(node):
+                        found.append(f'{path.name}:{node.lineno} {fn.name} : a difference of ids taken by hand')
+                    if isinstance(node, (ast.Assign, ast.Expr)) and excludes_known(node.value):
+                        found.append(f'{path.name}:{node.lineno} {fn.name} : every id unknown before, any account')
+        self.assertGreater(photos, 8, 'almost no photo of ids read: this test would measure nothing')
+        self.assertEqual([], found, 'read what was born through `_born_since` : the test accounts alone')

@@ -3441,19 +3441,31 @@ défauts étaient derrière lui.
 1. **Une date rendue en OBJET faisait tomber le tour** : `get_supervision_state` rendait celles de la
    supervision telles quelles, et la lecture des sources du tour (`_turn_sources`) levait « Object of type
    datetime is not JSON serializable » — trois messages de l'utilisateur sans réponse (14:37, 14:41, 14:43).
-   `tool_api._local_times`, par où passe TOUT résultat destiné à un modèle (`execute_tool`), écrit désormais
-   une date en objet dans le fuseau de WAMA ; `_turn_sources` ne tombe plus sur ce qui ne se sérialise pas.
+   `tool_api._local_times`, par où passe le résultat d'un outil APPELÉ PAR un modèle (`execute_tool(model_call=)`),
+   écrit désormais une date en objet dans le fuseau de WAMA (un jour ou une heure seuls aussi) ; un pas que WAMA
+   écrit lui-même dans le fil (`job_follow_ups`, sans `model_call`) n'y passe pas, et un autre objet (`Decimal`,
+   `UUID`) non plus : c'est `_turn_sources` (`default=str`) qui empêche alors le tour de tomber — précision du
+   relecteur à contexte neuf, le soir même ; la ligne disait « TOUT résultat ».
    Gardes : `tests_tool_gate_answers.LocalTimesTest`, `tests_supervision` (le résultat RÉEL de l'outil se
    sérialise), `tests_unsourced_links`.
 2. **Une heure d'attente précise, fausse pendant trois heures** : une tâche système en cours avait dépassé sa
    durée typique ; sa fin valait « dans une minute », relue à chaque question, et la card derrière elle était
    annoncée à dix minutes, à la seconde près (14:55, 15:19, 16:08, 16:38). La file le DIT
-   (`global_queue._running_entry` : `overrun` sur la tâche, `startUnknown` sur ce qui attend derrière), et la
-   description de `get_item_detail` demande de ne plus donner d'heure. Garde : `tests_global_queue`
-   (`HeldSnapshotTest`). ⏳ La pastille des cards lit la même ligne et affiche encore l'heure.
+   (`global_queue._running_entry` : `overrun` sur la tâche, `startUnknown` sur ce qui attend derrière). La
+   consigne « ne donnez pas d'heure » n'était écrite que sur un des trois outils qui rendent cette ligne
+   (relecteur neuf) : c'est désormais la DONNÉE qui ne porte plus l'heure — `global_queue.place_of`, la ligne
+   de l'assistant, rend sans `expectedStart` ni `expectedEnd` ce qui attend derrière une tâche dépassée, et
+   sans `expectedEnd` la tâche dépassée elle-même (`_without_slipping_times`). La pastille (cards, suivi du
+   chat) dit « début non prévisible » (`wama-schedule.js`). Gardes : `tests_global_queue` (`HeldSnapshotTest`),
+   `tests_assistant_job_progress` (V8). ⚠ Restes : le seuil est la durée TYPIQUE sans marge — une tâche sans
+   avancement lisible sur deux sera dite dépassée dans sa fin (pas d'heure annoncée, rien de faux) ; une tâche
+   dont l'avancement est lu mais qui n'avance plus n'est pas dite dépassée (`calendar` extrapole sa fin).
 3. **« 16 h 38:55 »** — l'heure ISO d'un résultat récrite à moitié en unités, à moitié en horloge (relevé de
    Fabien). La réponse finale passe par `_hybrid_clock_to_clock` (dans `_math_symbols_to_text`, hors du code) :
-   « 16:38:55 ». Garde : `tests_assistant_math_symbols`.
+   « 16:38:55 ». Garde : `tests_assistant_math_symbols`. Bornes posées après relecture (cinq réécritures à
+   tort calculées par le relecteur : durée suivie d'une plage, borne d'une plage, durée décimale, paramètre
+   d'une adresse) : une heure de 0 à 23 qui commence un mot et que ne suit pas une plage. ⚠ Reste ambigu, et
+   réécrit : « il reste 2 h 15:30 ». ⚠ Le nom `_math_symbols_to_text` ne dit plus tout ce que la fonction fait.
 4. **Les deux premières cards avaient disparu** (#6854, #6855) : effacées par le nettoyage d'un scénario
    navigateur joué de jour — `WAMA_VERIFICATION §3quater`, note du 2026-12-24. L'assistant les a recréées.
 5. **Le résultat** (tous les visages floutés) : la règle d'appartenance de la sélection, `ROADMAP §17quater`

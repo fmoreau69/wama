@@ -4877,7 +4877,7 @@ def get_item_detail(user, app: str, pk: int, version: int = 0) -> dict:
     ahead of it (a SYSTEM task such as the model evaluation is named; other users' work is not).
     A RUNNING item at 0 % with a `queue` in state `queued` is WAITING, not stuck.
     `startUnknown` true: a task ahead has outlasted its expected duration (`overrun` on its row of
-    `before`) — `expectedStart` and `expectedEnd` are then NOT estimates. Say that the start cannot be
+    `before`) — no `expectedStart` nor `expectedEnd` is given then. Say that the start cannot be
     predicted while that task runs, and since when it runs (`startedAt`); never give a time.
 
     Args:
@@ -10193,7 +10193,7 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
                 item, t, refused = start_one_process(
                     model, item_id, process, user=user, task_for=task_for,
                     reset_on_start=reset, reset_for_process=reset_for_process,
-                    keep_upstreams=answer == UPSTREAMS_KEEP,
+                    keep_upstreams=answer == UPSTREAMS_KEEP, keep_answers=True,
                     ask_upstreams=not _truthy(kwargs.get('confirm')))
             except Http404:
                 return {'error': f'{label} #{item_id} introuvable ou non autorisé.'}
@@ -11743,12 +11743,16 @@ def _local_times(value, depth: int = 0):
 
     Une date rendue en OBJET (2026-12-24, fil Discord n° 43 : `get_supervision_state` rendait celles de la
     supervision telles quelles — trois tours perdus sur « Object of type datetime is not JSON serializable »,
-    l'utilisateur sans réponse) sort d'ici ÉCRITE, dans le même fuseau : ce qui part d'un outil vers un modèle,
-    son fil gardé et ses contrôles de sortie se sérialise toujours."""
-    from datetime import datetime
+    l'utilisateur sans réponse) sort d'ici ÉCRITE, dans le même fuseau ; un jour ou une heure seuls aussi. ⚠ Ce
+    n'est pas « tout se sérialise » : un autre objet (`Decimal`, `UUID`) reste tel quel, et un pas que WAMA
+    écrit lui-même dans le fil (`job_follow_ups`, sans `model_call`) ne passe pas par ici — c'est
+    `assistant_engine._turn_sources` (`default=str`) qui empêche alors le tour de tomber."""
+    from datetime import date, datetime, time
     if isinstance(value, datetime):
         from django.utils import timezone
         return (timezone.localtime(value) if timezone.is_aware(value) else value).isoformat()
+    if isinstance(value, (date, time)):
+        return value.isoformat()
     if depth > 8:
         return value
     if isinstance(value, dict):

@@ -14,8 +14,8 @@ Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_matching` et `ui_smoke
 réutilise les briques et ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright
 (`SynchronousOnlyOperation`).
 """
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _LotRefuse, _drop_new_sessions,
-                       _exiger_la_page, _monter_un_lot_par_gabarit, _session_keys,
+from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _LotRefuse, _born_since, _drop_new_sessions,
+                       _exiger_la_page, _monter_un_lot_par_gabarit, _purge_created, _session_keys,
                        _test_session_key)
 from .ui_smoke_matching import _bilan, _cookie
 
@@ -166,10 +166,9 @@ def check_card_state_colors():
     finally:
         _drop_new_sessions(sessions_avant)
         try:
-            crees = set(ConversionJob.objects.values_list('id', flat=True)) - ids_avant
+            crees = _born_since(ConversionJob, ids_avant)
             if crees:
-                ConversionJob.objects.filter(id__in=crees).delete()
-                nettoyes = len(crees)
+                nettoyes = _purge_created(ConversionJob, crees)
         except Exception:
             pass
 

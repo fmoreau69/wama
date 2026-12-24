@@ -509,6 +509,14 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
                  " b.parts['.wama-progress-fill'].has('active')]"))
         self.assertEqual([], self._read(ctx, 'stopped'), 'still running: still followed')
         self.assertEqual(0, self._read(ctx, 'checked'))
+        # 2026-12-24 : a task ahead has outlasted its expected duration — the line the assistant reads carries
+        # no time then (`global_queue.place_of`), and the chip SAYS so rather than an hour that slips.
+        ctx.eval("""chat.updateJobs('1', [
+            {family: 'describer', id: 1, status: 'PENDING', progress: 0, terminal: false,
+             queue: {state: 'queued', ahead: 1, startUnknown: true}}]);""")
+        chip = self._read(ctx, "a.parts['.wama-queue-chip'] && a.parts['.wama-queue-chip'].innerHTML") or ''
+        self.assertIn('En file · 1 tâche avant · début non prévisible', chip)
+        self.assertNotIn('~', chip, 'no time is shown, and none is computed from a missing one')
         # Once it runs, its chip goes.
         ctx.eval("""chat.updateJobs('1', [
             {family: 'describer', id: 1, status: 'RUNNING', progress: 5, terminal: false,

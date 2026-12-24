@@ -1065,8 +1065,15 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         la grille du temps d'une card PISTE non coupée se lit sur l'audio de son origine
         (`MidiExtractionBackend.extract_midi(pulse_path=, pulse_kept=)`, passés par
         `composer.tasks._pulse` — temps, mesure 1 et métrique ; les notes restent celles de la
-        piste). Une piste COUPÉE garde son propre suivi : son temps n'est plus celui de l'origine
-        (`derived_cards.time_origin`). Gardes : `tests_midi_score…test_a_track_takes_its_time_grid_
+        piste). Une piste COUPÉE garde son propre suivi : son temps n'est plus celui de l'origine.
+        ⚠ Corrigé à la revérification du soir (relecteur à contexte neuf) : cette ligne citait
+        `derived_cards.time_origin`, que l'écriture n'appelle pas (il sert l'ÉCOUTE, `sources_of`) ;
+        l'écriture remontait à la RACINE de la lignée (`origin_of`), donc la piste d'un EXTRAIT
+        recevait la grille du morceau entier, sur un autre axe que le sien, et les temps JOUÉS d'une
+        piste coupée restaient ceux du morceau. L'origine de l'écriture est désormais la card dont
+        la piste a été TIRÉE (`derived_cards.part_source` : on s'arrête à la première card qui a son
+        axe — extrait, variation, partie coupée), et les temps joués suivent la règle de la grille.
+        Gardes : `tests_midi_score…test_a_track_takes_its_time_grid_
         from_its_whole_song`, `composer.tests_parts`. ⏳ Les cards réelles ne sont pas relancées
         (#1633, #1634, #1636, #1637 sous #1632 ; #1626 sous #1625) : accord de Fabien, copie et
         photo avant. La piste de batterie
@@ -6655,7 +6662,8 @@ panneau parle `JOB_*`).
 >   « nommé → auto », n'est jouée que sous doublure du tirage (l'autre sens l'est sans doublure :
 >   `composer/tests_parts`, `describer/tests_pipeline`).
 >   ✅ **2026-12-24 (soir) — décisions (a) et (c) de Fabien, livrées.**
->   **(a) « il faut la tenir à jour »** : une étape rendue sur un amont périmé REPRIS avec
+>   **(a) « il faut la tenir à jour en js local, comme pour le reste, pas la page »** (la phrase
+>   entière — elle était citée tronquée, relevé du relecteur à contexte neuf) : une étape rendue sur un amont périmé REPRIS avec
 >   l'accord de l'utilisateur (« ne pas rejouer », ou une sélection de cards) reste À JOUR tant
 >   que cet amont n'est pas rejoué. Sa ligne retient les amonts repris
 >   (`output_summary[process_pipeline.KEPT_KEY]`, écrit par le squelette à la réussite de l'étape
@@ -6671,7 +6679,12 @@ panneau parle `JOB_*`).
 >   neuf). La card garde son état « périmé » (l'amont l'est) et son ▶ entier rejoue l'amont puis
 >   l'étape : c'est l'étape, sur la bande, qui est dite à jour. L'état arrive à la card par son
 >   rafraîchissement en place (la bande est rendue par `card_rows`, que la relecture d'une card
->   appelle — aucune écriture de page). Gardes : `tests_process_runs.StaleNodesTest`,
+>   appelle — aucune écriture de page). ⏳ **Un rechargement ENTIER de la page subsiste** après le
+>   ▶ d'une étape qui fait NAÎTRE des cards dérivées (la séparation des pistes) : `queue-actions.js`
+>   recharge quand le nombre de cards dérivées montrées ne correspond plus (`derivedOk`) — antérieur
+>   à ce jour, non traité, et c'est la moitié « pas la page » de la phrase de Fabien, qui signale
+>   dans le même message un chargement très long : insérer les cards nées en place est à faire.
+>   Gardes : `tests_process_runs.StaleNodesTest`,
 >   `tests_process_pipeline.WhatALaunchReplaysTest` (la marque, sa fin, la contre-épreuve sans elle).
 >   ⚠ Les étapes rendues AVANT ce jour sur un amont gardé n'ont pas la marque : elles restent
 >   périmées jusqu'à leur prochain lancement (aucune réécriture des lignes en base).
@@ -6689,6 +6702,18 @@ panneau parle `JOB_*`).
 >   `process_views.upstreams_gesture`) que la garde commune tient jusqu'au « oui » de l'utilisateur
 >   (`pending_actions.gate`, qui retire tout `confirm` venu du modèle) ; `upstreams` n'est que la
 >   réponse proposée (« replay » par défaut), l'autre choix se demande à la place du « oui ».
+>   ⚠ Revérification du soir : un « keep » rempli par le MODÈLE partait sans accord quand l'amont
+>   périmé était peu coûteux (aucune question, donc aucune demande) — l'amont n'était pas rejoué et
+>   la bande disait l'étape à jour. « Garder » est une RÉPONSE : sans question, il n'a pas d'effet
+>   et l'amont est rejoué, comme par le ▶ de la page (`start_one_process(keep_answers=)`, passé
+>   par l'outil et par le ▶ de lot ; une sélection garde par RÈGLE). Écarts confirmés, NON
+>   corrigés : la marque des amonts gardés se lit à la FIN de l'étape, pas au lancement — un amont
+>   périmé pendant l'exécution y entre sans accord ; l'écriture de la marque par le squelette n'est
+>   gardée que dans `composer/tests_parts` (le test commun la pose à la main) ; le geste navigateur
+>   du lot nomme les étapes du transcriber, comme son voisin ; `time_origin` tient toute `PART`
+>   pour alignée sur son origine (une propriété des pistes séparées, déduite du rôle, non déclarée
+>   par le process) ; un nœud du Studio ou une action planifiée qui bute sur la question reçoit un
+>   texte écrit pour l'assistant ; `tests_cap_from_js` y lit des chaînes du source, pas un geste.
 >   ⚠ Change le contrat de l'API posé le matin : `upstreams=` seul ne lance plus, un client de
 >   l'API REST ou du MCP passe `confirm=true` avec lui. Gardes : `tests_process_views`
 >   (`BatchStepRunTest`), `tests_tool_api_start`, `tests_relaunch_during_processing`

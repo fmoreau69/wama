@@ -192,6 +192,16 @@
         var div = document.createElement('div');
         div.className = 'wama-schedule-chip wama-queue-chip small mt-1';
         var ahead = entry.ahead === 1 ? '1 tâche avant' : entry.ahead + ' tâches avant';
+        // Une tâche devant a DÉPASSÉ sa durée prévue (`startUnknown`, `global_queue._start_unknown`,
+        // 2026-12-24) : l'heure calculée glisserait à chaque lecture — on ne l'affiche pas, on le dit.
+        // La ligne lue par l'assistant ne porte alors aucune heure (`global_queue.place_of`).
+        if (entry.startUnknown || !entry.expectedStart) {
+            div.innerHTML = '<i class="fas fa-hourglass-half me-1"></i>En file · ' + ahead
+                + ' · début non prévisible';
+            div.title = 'File GPU de WAMA : une tâche devant a dépassé sa durée prévue, '
+                + 'le début ne peut pas être estimé tant qu’elle tourne.';
+            return div;
+        }
         div.innerHTML = '<i class="fas fa-hourglass-half me-1"></i>En file · ' + ahead
             + ' · début ~' + label(entry.expectedStart).split(' ').pop()
             + ' · fin ~' + label(entry.expectedEnd).split(' ').pop();

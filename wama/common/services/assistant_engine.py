@@ -1506,7 +1506,11 @@ def _math_symbols_to_text(text: str) -> str:
 #: Une HEURE écrite à moitié en unités, à moitié en horloge (« 16 h 38:55 », 2026-12-24, fil Discord n° 43 :
 #: qwen-3.8-27b lisant `2026-12-24T16:38:55+01:00`) — ni une heure (« 16:38:55 »), ni une durée dite (« 16 h
 #: 38 min 55 s », `durations.format_duration`). Relevé de Fabien : « cet entre-deux est étrange ».
-_HYBRID_CLOCK = re.compile(r'(?<![\d:])(\d{1,2}) ?h ?([0-5]\d):([0-5]\d)(?![\d:])')
+#: Bornes (relecteur neuf du 2026-12-24, qui a calculé cinq réécritures à tort) : une heure de 0 à 23 qui
+#: commence un mot — ni la fin d'un nombre (« 1,5 h 30:00 »), ni un paramètre d'adresse (« t=1h02:03 »), ni
+#: la borne d'une plage (« 9 h-12 h 14:00 ») — et que ne suit pas une plage (« 3h 10:05-10:20 »). ⚠ Reste
+#: ambigu, et réécrit : une durée suivie d'une heure sans seconde (« il reste 2 h 15:30 »).
+_HYBRID_CLOCK = re.compile(r'(?<![\w:,.=/&?\-–])([01]?\d|2[0-3]) ?h ?([0-5]\d):([0-5]\d)(?![\d:\-–])')
 
 
 def _hybrid_clock_to_clock(text: str) -> str:

@@ -573,6 +573,22 @@ class ExceptionInADescriptionTest(TestCase):
                                            for level, text in said), said)
                 self.assertEqual(sharp, any('laissée(s) nette(s)' in text and 'little girl wearing red' in text
                                             for _level, text in said), said)
+        # The owner asked for ITSELF too (« her face, and her ») : the same rule plays, so the same things are
+        # said — the messages were tied to the owners that are only read (fresh reviewer, 2026-12-24). And a
+        # VIDEO she is found on one image out of two : everyone is blurred on the other, and it is SAID.
+        media.detection_threshold = 0.25
+        asked_too = [plan[0], {'concept': 'little girl wearing red', 'by': ['s']}]
+        for kind, images, used, expected in (('image', 1, asked_too, 'laissée(s) nette(s)'),
+                                             ('video', 2, plan, 'que sur 1 image(s) sur 2')):
+            doc, said = detections.new_document(media=kind, width=300, height=200, fps=25), []
+            for i in range(images):
+                detections.add(doc, i, [detections.detection(box=[80, 20, 110, 50], label='face', track='a'),
+                                        detections.detection(box=[200, 20, 230, 50], label='face', track='b')]
+                               + [detections.detection(box=GIRL[0], label='little girl wearing red', conf=0.83)] * (i == 0))
+            doc['plan'], doc['conf_floor'] = used, 0.05
+            tasks.blur_selection(media, doc, say=lambda text, level='info': said.append((level, text)))
+            with self.subTest(kind=kind):
+                self.assertTrue(any(expected in text for _level, text in said), said)
 
     def test_inverted_the_blur_says_what_it_blurred_for_lack_of_proof(self):
         from wama.anonymizer import tasks

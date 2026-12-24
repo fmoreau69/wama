@@ -397,6 +397,14 @@ def is_test_account(user) -> bool:
     return getattr(user, 'username', None) in TEST_USERNAMES
 
 
+def tester_ids() -> set:
+    """Les clés des comptes de TEST déclarés (`TEST_USERNAMES`) — la borne de tout nettoyage automatique :
+    les fichiers témoins (`sweep_test_witnesses`) et ce qu'un scénario navigateur compte et efface
+    (`ui_smoke._born_since`, `_purge_created`)."""
+    from django.contrib.auth import get_user_model
+    return set(get_user_model().objects.filter(username__in=TEST_USERNAMES).values_list('pk', flat=True))
+
+
 def sweep_test_witnesses() -> int:
     """Efface les FICHIERS témoins restés dans les dossiers média des comptes de TEST.
 
@@ -420,10 +428,8 @@ def sweep_test_witnesses() -> int:
     """
     from pathlib import Path
     from django.conf import settings
-    from django.contrib.auth import get_user_model
 
-    ids = list(get_user_model().objects.filter(username__in=TEST_USERNAMES)
-               .values_list('pk', flat=True))
+    ids = sorted(tester_ids())
     racine = Path(settings.MEDIA_ROOT)
     n = 0
     for uid in ids:

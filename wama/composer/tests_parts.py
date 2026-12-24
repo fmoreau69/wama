@@ -256,6 +256,29 @@ class FullScoreTest(_InputProcessCase):
             self._run(ComposerGeneration.objects.get(pk=track.pk))
             self.assertEqual([[0.5, 1.5]], _Transcriber.calls[-1].get('kept'))
             self.assertNotIn('pulse_path', _Transcriber.calls[-1])
+            # … and its played beats are its own too (fresh reviewer, 2026-12-24 : the rule held for the
+            # engine's grid alone — the notes of a cut track were laid on the beats of the whole song).
+            self.assertEqual((str(Path(settings.MEDIA_ROOT) / voice), [[0.5, 1.5]]),
+                             (str(Path(self.pulses[-1])), self.pulse_cuts[-1]))
+            # The track of an EXTRACT follows its extract, not the root of the line (same review) : the
+            # extract points at the same file with its own kept ranges, and the track was drawn from those.
+            from wama.common.utils.derived_cards import SEGMENT_ROLE, part_source
+            extract = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, melody_reference=mix,
+                derived_from=source, derived_role=SEGMENT_ROLE + 'chorus')
+            cut[extract.pk] = [[3.0, 4.0]]
+            drums = 'users/1/temp/drums.wav'
+            (Path(self.tmp) / drums).write_bytes(b'RIFF' + b'\0' * 64)
+            part = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, status='RUNNING',
+                extract_parts=True, melody_reference=drums, derived_from=extract, derived_role='drums')
+            self.assertEqual((extract.pk, extract.pk, source.pk),
+                             (part_source(part).pk, part_source(extract).pk, part_source(source).pk))
+            self._run(part)
+            self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), [[3.0, 4.0]]),
+                             (str(Path(_Transcriber.calls[-1]['pulse_path'])),
+                              _Transcriber.calls[-1]['pulse_kept']), 'the bars of the EXTRACT')
+            self.assertEqual([[3.0, 4.0]], self.pulse_cuts[-1])
 
     def test_the_climb_to_the_origin_is_bounded(self):
         """2026-11-16 : a test double that makes up a new source at each access (`MagicMock`) sent

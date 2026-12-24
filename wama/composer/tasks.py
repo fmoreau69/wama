@@ -794,9 +794,11 @@ def _parts(gen, ctx):
     if not gen.melody_reference:
         raise RuntimeError("Aucun audio à reprendre : la partition complète se lit sur l'entrée.")
     # Une PISTE séparée tient le temps de son mélange : sa pulsation se lit sur l'entrée de la card
-    # d'origine (`derived_cards.origin_of`, 2026-11-15) — une voix seule n'a pas de batterie.
-    from wama.common.utils.derived_cards import origin_of
-    origin = origin_of(gen)
+    # dont elle a été TIRÉE (2026-11-15) — une voix seule n'a pas de batterie. Cette card-là, pas la
+    # racine de la lignée (`derived_cards.part_source`, 2026-12-24) : la piste d'un EXTRAIT suit son
+    # extrait, pas le morceau entier.
+    from wama.common.utils.derived_cards import part_source
+    origin = part_source(gen)
     audio = _input_path(gen)
     kept = _heard_kept(gen, ctx, audio)
     if origin is gen or not origin.melody_reference:
@@ -870,7 +872,10 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
         except Exception:
             logger.warning("[composer] modèle de partition complète de #%s non déchargé", gen.pk,
                            exc_info=True)
-    grid = (beat_grid(pulse_abs, kept=pulse_kept) if pulse_abs
+    # Les temps JOUÉS suivent la même règle que la grille du moteur (`_pulse`) : ceux du morceau, sauf
+    # pour une piste que sa card COUPE — son MIDI est daté sur son axe coupé (relecteur neuf du
+    # 2026-12-24 : la règle n'était appliquée qu'à l'un des deux lecteurs).
+    grid = (beat_grid(pulse_abs, kept=pulse_kept) if pulse_abs and not kept
             else beat_grid(audio_abs, kept=kept)) or {}
     # Le titre du MORCEAU, pas le numéro de la card (2026-11-13, demande de Fabien).
     text = midi_to_abc(midi, title=gen.work_title or f'#{gen.pk}', beat_times=grid.get('beats'))

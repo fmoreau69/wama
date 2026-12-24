@@ -209,6 +209,16 @@ class StartOneProcessFromTheAssistantTest(TestCase):
                                          confirm=True)
             self.assertEqual('started', result.get('status'), 'yes to the question as put : replay')
             self.assertFalse(keeps_upstreams(self.t, 'summarize'))
+        # Fresh reviewer, 2026-12-24 : with NOTHING to ask (a cheap stale upstream), a « keep » the model
+        # wrote was no answer to anything — it went through without agreement. It has no effect then.
+        with mock.patch.object(views, '_task_for', return_value=task), \
+                mock.patch.object(AppPipeline, 'upstream_question', return_value={}):
+            for written in ({'upstreams': 'keep'}, {'upstreams': 'keep', 'confirm': True}):
+                type(self.t).objects.filter(pk=self.t.pk).update(status='SUCCESS')
+                result = T.start_transcriber(self.user, transcript_id=self.t.pk,
+                                             process='summarize', **written)
+                self.assertEqual('started', result.get('status'), result)
+                self.assertFalse(keeps_upstreams(self.t, 'summarize'), written)
 
     def test_the_door_of_the_assistant_holds_the_question_until_the_user_says_yes(self):
         """2026-12-24 (Fabien : « je croyais qu'on l'avait traité ») — the assistant's gate gave

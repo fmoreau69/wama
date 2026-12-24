@@ -92,11 +92,10 @@ def _purge_created(modele, ids) -> int:
     tourne en fait partie. Vécu le 2026-12-24 : deux cards de l'Anonymizer demandées par Discord (#6854, #6855)
     ont disparu avec leurs tâches en file, sans requête, sans tâche ni trace — les scénarios se jouent aussi de
     JOUR depuis que les sessions de développement les lancent. Ce qui est laissé est DIT."""
-    from django.contrib.auth import get_user_model
     from wama.common.models import owner_id_of
-    from wama.common.services.nightly_tests import TEST_USERNAMES
+    from wama.common.services.nightly_tests import tester_ids
     from wama.common.services.retention import purge_element
-    testers = set(get_user_model().objects.filter(username__in=TEST_USERNAMES).values_list('pk', flat=True))
+    testers = tester_ids()
     purged, left = 0, []
     for obj in modele.objects.filter(id__in=ids):
         if owner_id_of(obj) not in testers:
@@ -108,6 +107,24 @@ def _purge_created(modele, ids) -> int:
         print(f"[nettoyage] {modele._meta.label} : {len(left)} élément(s) né(s) pendant le passage sous un "
               f"autre compte que ceux de test, laissé(s) — {sorted(left)[:10]}")
     return purged
+
+
+def _born_since(model, before) -> set:
+    """Les éléments de `model` nés depuis la photo `before` SOUS UN COMPTE DE TEST : ce qu'un scénario a
+    créé, donc ce qu'il COMPTE et ce qu'il efface. La photo est prise sur tous les comptes ; une card qu'une
+    personne crée dans la même app pendant le passage est née « depuis » elle aussi. Relecteur neuf du
+    2026-12-24 : deux nettoyages (`<app>.add`, les couleurs d'état) effaçaient encore la différence ENTIÈRE par
+    `QuerySet.delete()`, hors de `_purge_created` — toute différence d'ids passe désormais par ici (garde
+    `tests_nightly_modes.ScenarioCleanupTest`). Ce qui est laissé est DIT."""
+    from wama.common.models import owner_id_of
+    from wama.common.services.nightly_tests import tester_ids
+    testers = tester_ids()
+    born = set(model.objects.values_list('id', flat=True)).difference(before)
+    ours = {obj.pk for obj in model.objects.filter(id__in=born) if owner_id_of(obj) in testers}
+    if born - ours:
+        print(f"[scénario] {model._meta.label} : {len(born - ours)} élément(s) né(s) pendant le passage sous un "
+              f"autre compte que ceux de test, ni compté(s) ni effacé(s) — {sorted(born - ours)[:10]}")
+    return ours
 
 
 def _drop_new_sessions(before: set):
@@ -1584,7 +1601,7 @@ def check_app_import(app: str, url_path: str):
         _drop_new_sessions(sessions_before)
         if modele is not None:
             try:
-                crees = set(modele.objects.values_list('id', flat=True)) - ids_avant
+                crees = _born_since(modele, ids_avant)
                 created_count = len(crees)
                 if crees:
                     _purge_created(modele, crees)
@@ -1784,9 +1801,10 @@ def check_app_add(app: str, url_path: str):
         _drop_new_sessions(sessions_before)
         # APRÈS le navigateur : l'ORM est refusé à l'intérieur de `sync_playwright()`.
         try:
-            new = model.objects.filter(pk__in=set(model.objects.values_list('id', flat=True)) - ids_before)
-            created = [(o.pk, str(getattr(o, 'status', '') or '').upper()) for o in new]
-            new.delete()
+            born = _born_since(model, ids_before)
+            created = [(o.pk, str(getattr(o, 'status', '') or '').upper())
+                       for o in model.objects.filter(pk__in=born)]
+            _purge_created(model, born)
         except Exception:
             pass
         # Les témoins se suppriment APRÈS l'envoi : le navigateur relit le fichier à l'envoi.
@@ -2025,7 +2043,7 @@ def check_app_send_to(app: str, url_path: str):
         temoin.unlink(missing_ok=True)
         if modele is not None:
             try:
-                crees = set(modele.objects.values_list('id', flat=True)) - ids_avant
+                crees = _born_since(modele, ids_avant)
                 if crees:
                     # L'import COPIE le fichier dans le dossier d'entrée de l'app : supprimer
                     # la ligne ne suffit pas, la copie resterait sur disque nuit après nuit. La
@@ -3203,7 +3221,7 @@ def check_app_folder_import(app: str, url_path: str):
             # ORM de nouveau accessible, garde pas encore passée : la fenêtre pour compter.
             if modele is not None:
                 try:
-                    crees = len(set(modele.objects.values_list('id', flat=True)) - ids_avant)
+                    crees = len(_born_since(modele, ids_avant))
                 except Exception:
                     crees = None
     except SkipScenario:
@@ -3400,7 +3418,7 @@ def check_app_attach_lot(app: str, url_path: str):
             if unfit:
                 return None, f"« {main['id']} » non mesuré : le témoin ne remplit pas ce que le port exige ({unfit})", len(several)
             return False, f"« {main['id']} » : 2 fichiers, aucun élément ajouté (la page n'a pas rechargé)", len(several)
-        created = list(model.objects.exclude(id__in=known).order_by('id'))
+        created = list(model.objects.filter(id__in=_born_since(model, known)).order_by('id'))
         if len(created) != 2:
             return False, f"« {main['id']} » : 2 fichiers → {len(created)} élément(s) en base", len(several)
         # Le lot de chaque élément par la lecture commune (`batch_of`) : la liaison `batch_item`
@@ -3701,7 +3719,7 @@ def check_app_duplicate_delete(app: str, url_path: str):
         _drop_new_sessions(sessions_before)
         if modele is not None:
             try:
-                restes = set(modele.objects.values_list('id', flat=True)) - ids_avant_orm
+                restes = _born_since(modele, ids_avant_orm)
                 if restes:
                     _purge_created(modele, restes)
                     _nettoyes.append(len(restes - monte))
@@ -4429,7 +4447,7 @@ def check_app_settings(app: str, url_path: str):
         _drop_new_sessions(sessions_before)
         if modele is not None:
             try:
-                restes = set(modele.objects.values_list('id', flat=True)) - ids_avant_orm
+                restes = _born_since(modele, ids_avant_orm)
                 if restes:
                     _purge_created(modele, restes)
                     _nettoyes.append(len(restes))
@@ -4902,7 +4920,7 @@ def _garde_de_montage(app: str, etiquette: str, model=None):
             if _modele is None:
                 continue
             try:
-                restes = set(_modele.objects.values_list('id', flat=True)) - _avant
+                restes = _born_since(_modele, _avant)
                 if restes:
                     # Les FICHIERS avec les lignes. `QuerySet.delete()` ne touche AUCUN
                     # FileField : l'app copie la source dans son dossier d'entrée

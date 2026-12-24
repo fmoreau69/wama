@@ -468,7 +468,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
 
 - **Domicile** : `wama/common/services/nightly_tests.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §Tests fonctionnels nocturnes](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Charpente des tests fonctionnels nocturnes de WAMA. ============================================================================
-- **API publique** (23) :
+- **API publique** (24) :
   - `class SkipScenario(Exception)` — Levée par un `run` quand une dépendance est absente (modèle/lib non installé) :
   - `class Scenario` — Un test fonctionnel déclaratif. `run(ctx) -> (ok: bool, detail: str)` ; peut lever.
   - `class ScenarioResult`
@@ -480,6 +480,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `get_test_user()` — Utilisateur de test DÉDIÉ (jamais le compte réel). Créé si absent.
   - `get_test_dev_user()` — Compte de test DÉVELOPPEUR, dédié aux surfaces dev-gated (jumelles de bac à sable).
   - `is_test_account(user) -> bool` — Un compte de TEST déclaré (`TEST_USERNAMES`) : ce qu'il exécute ne MESURE pas la machine.
+  - `tester_ids() -> set` — Les clés des comptes de TEST déclarés (`TEST_USERNAMES`) — la borne de tout nettoyage automatique :
   - `sweep_test_witnesses() -> int` — Efface les FICHIERS témoins restés dans les dossiers média des comptes de TEST.
   - `free_vram() -> None` — Téardown VRAM best-effort entre scénarios (réutilise le cleaner du model_manager).
   - `scenario_domain(sc: Scenario) -> str` — Le domaine que nomme l'id d'un scénario (`enhancer.audio.preview` → `audio`,
@@ -2828,7 +2829,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 
 - **Domicile** : `wama/common/utils/detections.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les DÉTECTIONS d'un média, sur disque — le type de donnée commun `detections` (`common/catalog/data_types.DataType.DETECTIONS` : objets détectés par frame — frame, bbox, classe, piste).
-- **API publique** (60) :
+- **API publique** (65) :
   - `floor_of(doc: dict)` — Le plancher auquel le document a été détecté (`conf_floor`), ou None pour un document
   - `render_mode_choices()` — Les choix d'un champ de modèle qui garde un mode (Django les lit à la demande).
   - `new_document(*, media: str, width: int, height: int, fps: float=0.0, frame_count: int=1, engine: str='', models=(), classes=(), prompt: str='') -> dict` — Un document vide, prêt à recevoir ses frames (`add`).
@@ -2866,6 +2867,8 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `zone_reference(*spans)` — Le temps (secondes) de l'image où la zone a été définie — `time`, porté par la valeur d'une plage
   - `within_zone(doc: dict, x_span=None, y_span=None, time=None) -> dict` — Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
   - `requested_targets(plan) -> tuple` — Ce qu'un plan du routeur (`detection_ensemble.route_concepts`) DEMANDE, par libellé
+  - `described_owners(plan) -> list` — Les concepts des contenants DÉCRITS d'un plan (`of.described`), dans l'ordre et sans doublon — qu'ils
+  - `described_owner_proof(doc: dict, plan=None) -> dict` — `{concept: (images où il PROUVE, images qui portent un objet demandé à son sujet)}` par contenant DÉCRIT
   - `described_owners_proving_nothing(doc: dict, plan=None) -> list` — Les contenants DÉCRITS d'une demande (`of.described`) qui ne prouvent rien, sur AUCUNE image
   - `described_owner_labels(plan) -> set` — Les libellés des contenants DÉCRITS d'un plan (`of.described`) qui ne sont eux-mêmes demandés nulle
   - `without_described(plan) -> list` — `plan` sans la marque `described` de ses contenants : la sélection d'avant la réponse du modèle à
@@ -3557,7 +3560,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
-- **API publique** (20) :
+- **API publique** (21) :
   - `role_kind(role) -> str` — La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
   - `variation_role(model_key: str='', settings=None) -> str` — Le rôle d'une variation : `variation:<clé du modèle>`, puis `&<réglage>=<valeur>` pour chaque
   - `segment_role(start: float, end: float) -> str` — Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde).
@@ -3568,6 +3571,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
   - `part_names(text) -> list` — Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
   - `names_part(name, role, label='') -> bool` — Ce nom tapé désigne-t-il cette partie ? Il égale son RÔLE (`derived_role`, la clé que le
   - `origin_of(card)` — La card d'ORIGINE d'une card dérivée — sa source, remontée jusqu'à celle qui n'en a pas ;
+  - `part_source(card)` — La card dont `card` est une PARTIE (`PART` : une piste séparée) — celle dont un process l'a TIRÉE,
   - `time_origin(card)` — La card d'ORIGINE dont `card` tient ENCORE le temps, à l'échantillon près — None sinon. Une
   - `family_lot(source, derived)` — Le lot qui reçoit une card dérivée NEUVE de `source` — `derived` : ses cards dérivées déjà
   - `family_in_one_lot(lot, model)` — `(source, [cards dérivées])` quand `lot` est une famille rangée ENSEMBLE — une seule card

@@ -695,7 +695,7 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         from django.conf import settings
         from django.db.models.signals import post_save
         from wama.common.models import ElementInput
-        from wama.common.services.ui_smoke import _purge_created
+        from wama.common.services.ui_smoke import _born_since, _purge_created
         from wama.common.utils.media_paths import designate
         from wama.common.utils.port_fields import input_rows, store_port_inputs
         store_port_inputs(self.card, self.port, [self._received('left.bin')])
@@ -703,9 +703,14 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         self.assertEqual(0, _purge_created(self.model, [self.card.pk]),
                          'born during the scenario under a real account : never the harness\'s to clear')
         self.assertTrue(self.model.objects.filter(pk=self.card.pk).exists() and os.path.isfile(owned))
+        # The difference of ids itself (`_born_since`) : what a scenario COUNTS and clears. Two cleanups
+        # still deleted the whole difference without `_purge_created` (fresh reviewer, 2026-12-24).
+        self.assertEqual(set(), _born_since(self.model, []), 'a real account\'s card is not the scenario\'s')
         testers = mock.patch('wama.common.services.nightly_tests.TEST_USERNAMES', (self.user.username,))
         testers.start()
         self.addCleanup(testers.stop)
+        self.assertEqual({self.card.pk}, _born_since(self.model, []))
+        self.assertEqual(set(), _born_since(self.model, [self.card.pk]), 'known before the scenario : not born')
         library = f'users/{self.user.id}/media_library/assets/kept.bin'
         os.makedirs(os.path.dirname(os.path.join(settings.MEDIA_ROOT, library)), exist_ok=True)
         with open(os.path.join(settings.MEDIA_ROOT, library), 'wb') as handle:

@@ -94,6 +94,9 @@ class LocalTimesTest(SimpleTestCase):
         self.assertEqual('2026-12-24T14:34:05+01:00', out['failures'][0]['at'])
         self.assertEqual('2026-12-24T17:35:00+01:00', out['served'][0]['started_at'])
         json.dumps(out)
+        from datetime import date, time
+        self.assertEqual(['2026-12-24', '16:38:55'], T._local_times([date(2026, 12, 24), time(16, 38, 55)]),
+                         'a day or an hour alone leaves written too')
 
     def test_the_prompt_carries_the_current_time_and_its_zone(self):
         from wama.common.services.assistant_engine import _clock_line

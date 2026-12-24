@@ -27,8 +27,8 @@ import re
 import time
 from contextlib import ExitStack, contextmanager
 
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _drop_new_sessions, _garde_de_montage,
-                       _in_plain_thread, _session_keys, _test_account_id, _test_session_key,
+from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _born_since, _drop_new_sessions, _garde_de_montage,
+                       _in_plain_thread, _purge_created, _session_keys, _test_account_id, _test_session_key,
                        _total_nettoye, witness_sample)
 from .ui_smoke_matching import _cookie
 
@@ -3477,8 +3477,7 @@ def check_direct_tab(page_hook=None):
                         pass
                     page.wait_for_timeout(800)
                     s = page.evaluate(_DIRECT_STATE)
-                    created = [str(i) for i in set(_in_plain_thread(
-                        lambda: list(model.objects.values_list('id', flat=True)))) - known]
+                    created = [str(i) for i in _in_plain_thread(lambda: _born_since(model, known))]
                     verdict(s['direct'] and set(s['cards']) == {'direct'},
                             f"{label} : après « Ajouter », on reste sur Direct ({s['cards']})")
                     verdict(bool(created) and set(s['selected']) & set(created),
@@ -3524,14 +3523,10 @@ def check_direct_tab(page_hook=None):
     finally:
         _drop_new_sessions(sessions_before)
         if model is not None:
-            # Les seuls éléments nés pendant le geste ET d'un compte de test (préfixe `wama_`) : un
-            # élément qu'une personne crée au même moment n'est jamais touché.
-            def _cleanup():
-                new = model.objects.exclude(id__in=known)
-                if any(f.name == 'user' for f in model._meta.fields):
-                    new = new.filter(user__username__startswith='wama_')
-                new.delete()
-            _in_plain_thread(_cleanup)
+            # Les seuls éléments nés pendant le geste ET d'un compte de test : un élément qu'une
+            # personne crée au même moment n'est jamais touché (`_born_since`), et ce que la card
+            # porte part avec elle (`_purge_created`).
+            _in_plain_thread(lambda: _purge_created(model, _born_since(model, known)))
         for w in witnesses:
             try:
                 w.unlink()

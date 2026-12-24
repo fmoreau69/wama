@@ -212,6 +212,22 @@ class ProcessStartViewTest(TestCase):
             AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
             self.assertEqual(200, self._post(self.view, job, 'animate')[0],
                              'the ▶ of the page is never refused : the page asked before')
+        # Fresh reviewer, 2026-12-24 : « keep » ANSWERS a question. With none to ask (the stale upstream is
+        # cheap : the ▶ of the page replays it without asking), a « keep » a model filled in is no agreement —
+        # the step left with it, and its band said « up to date » over a stale upstream. A selection keeps by
+        # RULE (`start_on_selection`), question or not.
+        with mock.patch.object(AppPipeline, 'upstream_question', return_value=None):
+            for confirmed in (False, True):
+                AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+                _item, _task, refused = start_one_process(
+                    AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
+                    ask_upstreams=not confirmed, keep_upstreams=True, keep_answers=True)
+                self.assertIsNone(refused, confirmed)
+                self.assertFalse(keeps_upstreams(job, 'animate'), 'nothing was asked : nothing is kept')
+            AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+            self.assertIsNone(start_one_process(AvatarJob, job.pk, 'animate', user=self.user,
+                                                task_for=lambda job: task, keep_upstreams=True)[2])
+            self.assertTrue(keeps_upstreams(job, 'animate'), 'kept by rule')
 
     def test_a_model_known_only_at_launch_leaves_the_decision_to_the_task(self):
         """Under « auto » the composer does not know which processes take place before the task
@@ -339,6 +355,11 @@ class BatchStepRunTest(TestCase):
         with mock.patch.object(AppPipeline, 'upstream_question', return_value={}):
             AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
             self.assertEqual(cards, self._post('animate')[1]['started'], 'nothing to ask : it goes')
+            # … and « keep » answers nothing there (fresh reviewer, same day) : the daughter is replayed.
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            self.assertEqual(cards, self._post('animate', upstreams='keep')[1]['started'])
+            self.assertFalse(any(keeps_upstreams(job, 'animate')
+                                 for job in (self.spoken, self.recorded)))
 
     def test_a_duration_never_measured_is_said_and_never_summed(self):
         from unittest import mock

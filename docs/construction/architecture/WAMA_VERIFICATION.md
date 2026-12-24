@@ -1579,10 +1579,18 @@ moitié du problème**, parce qu'elle raisonne sur des **objets**.
 > requête au serveur, sans tâche de worker, sans fichier libéré ni notification — les journaux des services
 > ne portent aucune trace, et le passage fautif n'a pas pu être nommé. Les scénarios ne se jouent plus
 > seulement la nuit : les sessions de développement les lancent de jour, par dizaines. La purge commune
-> (`ui_smoke._purge_created`, le seul point par où passent les six nettoyages) n'efface plus que les éléments
-> d'un compte de TEST (`nightly_tests.TEST_USERNAMES`, la borne du balayage des fichiers ci-dessous) et DIT ce
-> qu'elle laisse. Mesuré : les 44 modèles d'élément et de lot que les scénarios purgent nomment tous leur
-> propriétaire (`owner_id_of`). Garde : `tests_port_fields` (la card d'un compte réel reste, avec son fichier).
+> (`ui_smoke._purge_created`) n'efface plus que les éléments d'un compte de TEST
+> (`nightly_tests.tester_ids`, la borne du balayage des fichiers ci-dessous) et DIT ce qu'elle laisse. Mesuré :
+> les 44 modèles d'élément et de lot que les scénarios purgent nomment tous leur propriétaire (`owner_id_of`).
+> ⚠ **Cette ligne disait la purge « le seul point par où passent les six nettoyages » : c'était faux**, et un
+> relecteur à contexte neuf l'a établi le soir même — le scénario `<app>.add` (joué pour CHAQUE app, Anonymizer
+> compris : le coupable le plus probable des deux cards) et celui des couleurs d'état effaçaient la différence
+> entière par `QuerySet.delete()`, sans la purge ; un troisième bornait par le préfixe `wama_`. La borne est
+> désormais prise À LA DIFFÉRENCE elle-même : `ui_smoke._born_since(modèle, photo)` rend les seuls éléments nés
+> sous un compte de test — ce qu'un scénario COMPTE (un décompte « 1 élément créé pour un clic » ne rougit plus
+> quand une personne crée une card au même moment) et ce qu'il efface. Gardes : `tests_port_fields`, et par AST
+> `tests_nightly_modes.ScenarioCleanupTest` (aucune différence prise à la main, aucun `exclude(id__in=…)` sur
+> tous les comptes, dans aucun `ui_smoke*.py`).
 
 > ⚠⚠ **Un filet ORM ne rattrape que ce qui a une LIGNE en base.** Un fichier que l'app a copié dans
 > `media/<app>/<uid>/input/` sans qu'un élément survive — import refusé, scénario interrompu,
