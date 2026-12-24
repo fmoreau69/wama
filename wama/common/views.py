@@ -1090,7 +1090,7 @@ def ui_bricks_view(request):
     })
 
 
-def external_sources_view(request):
+def external_sources_view(request, kind=''):
     """
     Page du registre `sources_externes` — à quoi WAMA se connecte, et est-ce que ça répond.
 
@@ -1100,20 +1100,23 @@ def external_sources_view(request):
     - la SONDE (clé posée ? joignable ? latence ?) est le dernier rapport ÉCRIT, daté à
       l'écran. La page ne sonde jamais elle-même : quatorze requêtes réseau dans un rendu
       de page seraient le défaut des 31 s des anciens boutons, en pire (réseau externe).
+
+    `kind` : la page s'ouvre filtrée sur cette famille (`/common/sources/mcp/`, « Serveurs MCP »).
     """
     from django.urls import reverse
 
     from wama.accounts.views import is_admin
 
-    from .external_sources import (KINDS, SOURCES, LOCAL, address_origin, api_key_origin,
-                                   base_url, last_report)
+    from .external_sources import (KINDS, LOCAL, address_origin, all_sources, api_key_origin,
+                                   base_url, last_report, mcp_command)
+    from .services.mcp_external import reported_tools
 
     rapport = last_report()
     sondes = {r['key']: r for r in (rapport or {}).get('results', [])}
     admin = is_admin(request.user)
     stored = _instance_key_rows()
     lignes = []
-    for s in SOURCES:
+    for s in all_sources():
         origin = api_key_origin(s.key)
         lignes.append({
             'key': s.key, 'label': s.label, 'usage': s.usage, 'doc': s.doc,
@@ -1142,6 +1145,11 @@ def external_sources_view(request):
             'shareable': s.shareable,
             'shared': bool(stored.get(s.key) and stored[s.key]['shared']),
             'instance_key': stored.get(s.key) if admin else None,
+            # Un programme piloté par MCP : comment il est lié, et ses outils au dernier relevé. La
+            # commande elle-même (un chemin de la machine) ne s'affiche pas, seulement sa variable.
+            'mcp': {'command_env': s.mcp_command_env, 'by_command': bool(mcp_command(s.key)),
+                    'added': s.mcp_reads is not None,
+                    'tools': reported_tools(s, rapport)} if s.kind == 'mcp' else None,
         })
 
     # Facette « Type » (2026-09-02, remarque de Fabien : « je ne peux filtrer que par
@@ -1149,7 +1157,7 @@ def external_sources_view(request):
     # `KINDS` — une option sans carte derrière serait un filtre qui vide la page.
     presents = {l['kind'] for l in lignes}
     facettes = [
-        {'cle': 'type', 'label': 'Type', 'tous': 'Tous les types',
+        {'cle': 'type', 'label': 'Type', 'tous': 'Tous les types', 'valeur': kind or 'all',
          'options': {k: v for k, v in KINDS.items() if k in presents}},
         {'cle': 'portee', 'label': 'Portée', 'tous': 'Toutes les portées',
          'options': {'locale': 'Service local', 'sortante': 'Internet (proxy UGE)'}},
@@ -1215,11 +1223,11 @@ def external_source_instance_key(request, key):
     from wama.accounts.models import InstanceApiKey
     from wama.accounts.views import is_admin
 
-    from .external_sources import by_key
+    from .external_sources import find
 
     if not is_admin(request.user):
         return JsonResponse({'error': 'Réservé aux administrateurs'}, status=403)
-    source = by_key().get(key)
+    source = find(key)
     if source is None or not source.api_key_env:
         raise Http404('Source sans clé d\'instance')
     try:
@@ -1277,11 +1285,11 @@ def external_source_instance_address(request, key):
     from wama.accounts.models import InstanceApiKey
     from wama.accounts.views import is_admin
 
-    from .external_sources import address_origin, base_url, by_key, valid_address
+    from .external_sources import address_origin, base_url, find, mcp_address_error, valid_address
 
     if not is_admin(request.user):
         return JsonResponse({'error': 'Réservé aux administrateurs'}, status=403)
-    source = by_key().get(key)
+    source = find(key)
     if source is None or not source.address_editable:
         raise Http404("Source dont l'adresse ne se pose pas ici")
     try:
@@ -1293,6 +1301,8 @@ def external_source_instance_address(request, key):
     if raw and not address:
         return JsonResponse({'error': "Adresse invalide : attendue sous la forme "
                                       "https://serveur.exemple.fr"}, status=400)
+    if address and source.kind == 'mcp' and (refusal := mcp_address_error(raw)):
+        return JsonResponse({'error': refusal}, status=400)
     row = InstanceApiKey.objects.filter(source=key).first()
     if not address:
         if row is not None:

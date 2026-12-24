@@ -420,6 +420,10 @@ class ExternalSource:
     #: Serveur MCP externe : outils qui demandent l'accord de l'utilisateur alors que le serveur les
     #: annonce en lecture seule — relevés en LISANT ce qu'ils font.
     mcp_ask_first: tuple = ()
+    #: Serveur MCP AJOUTÉ par un administrateur (`added_mcp_servers`) : les outils qu'il a validés comme
+    #: de simples lectures — `((nom, empreinte), …)`. Tout autre demande l'accord, quoi que le serveur
+    #: annonce. None = serveur déclaré ici, lu dans sa source : son annonce vaut, sauf `mcp_ask_first`.
+    mcp_reads: tuple | None = None
     #: Service WAMA : ce que l'arrêter change pour l'utilisateur, montré avant de le faire (model manager).
     when_off: str = ''
     #: Fournisseur LLM : attente, en secondes, après un refus de débit (HTTP 429) qui ne dit pas
@@ -1352,13 +1356,72 @@ def environment_source(key: str):
         when_off="Ses modèles attendent qu'il démarre : la surveillance le relance à la demande.")
 
 
+def _on_local_network(address: str) -> bool:
+    """L'hôte est-il sur cette machine ou son réseau, d'après son ÉCRITURE seule (adresse littérale
+    privée, nom sans point) ? Sans résolution : la déclaration se lit à chaque affichage."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    host = urlsplit(address).hostname or ''
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return '.' not in host or host.endswith('.local')
+
+
+def _mcp_source(row) -> ExternalSource:
+    address = stored_instance_address(row.key)
+    return ExternalSource(
+        row.key, row.label, address, 'Programme piloté par l\'assistant, ajouté sur cette page — '
+        'réservé aux administrateurs', kind='mcp',
+        scope=LOCAL if _on_local_network(address) else OUTBOUND,
+        address_editable=True, address_required=True,
+        # La clé suit la route des clés d'instance : page d'abord, `.env` en repli, sous ce nom.
+        api_key_env=f"WAMA_MCP_{row.key.replace('-', '_').upper()}_API_KEY", api_key_optional=True,
+        mcp_reads=tuple(sorted((row.reads or {}).items())),
+        when_off=f"L'assistant répond normalement, sans les outils de {row.label}.")
+
+
+def added_mcp_servers() -> tuple:
+    """Les serveurs MCP qu'un administrateur a ajoutés sur la page (2026-12-24, décision de Fabien) —
+    seule famille où l'écran suffit : le protocole a UNE forme, donc un seul client à écrire. Hors de
+    `SOURCES` (la liste du code) ; adresse et clé vivent sur la ligne d'instance, comme les autres."""
+    try:
+        from wama.accounts.models import McpServer
+        return tuple(_mcp_source(row) for row in McpServer.objects.order_by('label'))
+    except Exception:
+        return ()
+
+
+def added_mcp_server(key: str) -> ExternalSource | None:
+    try:
+        from wama.accounts.models import McpServer
+        row = McpServer.objects.filter(key=key).first()
+        return _mcp_source(row) if row else None
+    except Exception:
+        return None
+
+
+def all_sources() -> tuple:
+    """Ce à quoi CETTE instance se connecte : les sources déclarées et les serveurs MCP ajoutés."""
+    return SOURCES + added_mcp_servers()
+
+
+def find(key: str) -> ExternalSource | None:
+    """`get`, ou None pour une clé inconnue — pour une clé qui vient d'une requête."""
+    try:
+        return get(key)
+    except KeyError:
+        return None
+
+
 def get(key: str) -> ExternalSource:
-    """La source déclarée (ou celle, dérivée, du service d'un environnement — `environment_source`).
-    `KeyError` explicite : une clé inconnue est un défaut de code."""
+    """La source déclarée, ou celle qui se DÉRIVE : le service d'un environnement
+    (`environment_source`), un serveur MCP ajouté (`added_mcp_server`). `KeyError` explicite : une clé
+    inconnue est un défaut de code."""
     try:
         return _BY_KEY[key]
     except KeyError:
-        derived = environment_source(key)
+        derived = environment_source(key) or added_mcp_server(key)
         if derived is not None:
             return derived
         raise KeyError(
@@ -1428,6 +1491,21 @@ def valid_address(text: str) -> str:
     if parts.scheme not in ('http', 'https') or not parts.hostname:
         return ''
     return text.rstrip('/')
+
+
+def mcp_address_error(address: str) -> str:
+    """Pourquoi `address` ne peut pas être celle d'un serveur MCP ajouté — '' si elle convient. Elle
+    s'AFFICHE à tous les comptes et reçoit la clé : aucun secret dedans, et chiffrée hors du réseau
+    local."""
+    from urllib.parse import urlsplit
+    if not valid_address(address):
+        return 'Adresse invalide : attendue sous la forme https://serveur.exemple.fr/mcp'
+    parts = urlsplit(address)
+    if parts.username or parts.password or parts.query or parts.fragment:
+        return "L'adresse ne doit contenir ni identifiant ni paramètre : la clé a son propre champ."
+    if parts.scheme != 'https' and not _on_local_network(address):
+        return 'Hors du réseau local, l\'adresse doit commencer par https://'
+    return ''
 
 
 def proxies_for(key: str):
@@ -1548,13 +1626,14 @@ def probe(key: str, timeout: float = PROBE_TIMEOUT_S) -> dict:
 
     out = {'key': key, 'url': effective_url(key), 'configured': is_configured(key),
            'reachable': None, 'status': None, 'latency_ms': None, 'error': ''}
-    if mcp_command(key):
-        # Un serveur lancé par commande n'a pas d'adresse : la sonde l'ouvre et lit ses outils.
-        from wama.common.services.mcp_external import probe as probe_command
+    if get(key).kind == 'mcp' and out['configured']:
+        # Un serveur MCP se sonde dans SON protocole : on l'ouvre et on lit ses outils. Lancé par
+        # commande, il n'a pas d'adresse.
+        from wama.common.services.mcp_external import probe as probe_server
         t0 = _time.monotonic()
-        found = probe_command(key)
-        out.update(url='', reachable=found['reachable'], error=found['error'],
-                   latency_ms=round((_time.monotonic() - t0) * 1000))
+        out.update(probe_server(key), latency_ms=round((_time.monotonic() - t0) * 1000))
+        if mcp_command(key):
+            out['url'] = ''
         return out
     if get(key).mcp_command_env and not address_origin(key):
         out['error'] = f"à configurer : {get(key).mcp_command_env} dans le .env de l'instance"
@@ -1591,22 +1670,53 @@ def probe_all(write: bool = False) -> dict:
     requêtes réseau, même courtes, n'ont rien à faire dans un worker web.
     """
     import datetime
-    import json
 
-    results = [probe(s.key) for s in SOURCES]
-    counts = {
+    results = [probe(s.key) for s in all_sources()]
+    rapport = {'generated_at': datetime.datetime.now().isoformat(timespec='seconds'),
+               'counts': _counts(results), 'results': results}
+    if write:
+        _write_report(rapport)
+    return rapport
+
+
+def _counts(results: list) -> dict:
+    return {
         'total': len(results),
         'reachable': sum(1 for r in results if r['reachable']),
         'unreachable': sum(1 for r in results if r['reachable'] is False),
         'unconfigured': sum(1 for r in results if not r['configured']),
     }
-    rapport = {'generated_at': datetime.datetime.now().isoformat(timespec='seconds'),
-               'counts': counts, 'results': results}
-    if write:
-        p = report_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(rapport, ensure_ascii=False, indent=2), encoding='utf-8')
-    return rapport
+
+
+def _write_report(rapport: dict) -> None:
+    """Écrit à côté puis renommé : un lecteur ne voit jamais un rapport à moitié écrit."""
+    import json
+    import os as _os
+    p = report_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    draft = p.with_name(f'{p.name}.{_os.getpid()}')
+    draft.write_text(json.dumps(rapport, ensure_ascii=False, indent=2), encoding='utf-8')
+    draft.replace(p)
+
+
+def probe_into_report(key: str) -> dict:
+    """Sonde UNE source et range le relevé à sa place dans le dernier rapport (un serveur MCP qu'on
+    vient d'ajouter, ou dont on relit les outils). La date du rapport reste celle de la sonde
+    complète."""
+    found = probe(key)
+    rapport = last_report() or {'generated_at': '', 'results': []}
+    rapport['results'] = [r for r in rapport['results'] if r['key'] != key] + [found]
+    rapport['counts'] = _counts(rapport['results'])
+    _write_report(rapport)
+    return found
+
+
+def drop_from_report(key: str) -> None:
+    """Une source retirée ne se compte plus dans le dernier rapport."""
+    if rapport := last_report():
+        rapport['results'] = [r for r in rapport['results'] if r['key'] != key]
+        rapport['counts'] = _counts(rapport['results'])
+        _write_report(rapport)
 
 
 def last_report() -> dict | None:

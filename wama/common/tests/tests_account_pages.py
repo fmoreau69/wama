@@ -133,11 +133,11 @@ class AccountMenuTest(TestCase):
         self.assertEqual('Mon espace', labels[0])
 
     def test_the_platform_section_keeps_its_pages(self):
-        """Douze depuis le 2026-12-04 : « Jeux de données » (registre `datasets`)."""
+        """Treize depuis le 2026-12-24 : « Serveurs MCP », la page des sources filtrée sur eux."""
         menu = account_menu(self.admin)
         self.assertEqual(['Apps', 'Documentation', 'Librairies', 'Licences', 'Models', 'Backends',
                           'Formats médias', 'Entrées des cards', 'Jeux de données', 'Briques UI', 'Registres',
-                          'Sources'],
+                          'Sources', 'Serveurs MCP'],
                          [p['label'] for p in menu[2]['pages']])
 
     def test_the_bell_page_is_openable_but_not_in_the_menu(self):

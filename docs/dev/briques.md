@@ -1643,21 +1643,27 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
 
 ### L'assistant, client MCP de programmes EXTERNES (Blender…)
 
-Un serveur MCP écrit par un tiers, DÉCLARÉ au registre des sources externes (famille `mcp`) et configuré sur l'instance : commande lancée par WAMA (stdio) ou adresse. Réservé aux administrateurs ; tout outil qui n'est pas une lecture attend l'accord de l'utilisateur, montré l'appel ENTIER (`pending_actions`, relais « external ») ; aucune variable de WAMA ne part chez le tiers. En ajouter un = une entrée au registre (2026-12-24)
+Un serveur MCP écrit par un tiers : DÉCLARÉ au registre des sources externes (famille `mcp`, commande stdio ou adresse) ou AJOUTÉ par un administrateur sur « Serveurs MCP », par son adresse. Une session par tour (`one_session_per_turn`), sa clé d'instance en en-tête, sa liste lue en entier. Réservé aux administrateurs ; tout outil dont on ne SAIT pas qu'il ne fait que lire attend l'accord, montré l'appel ENTIER (`pending_actions`, relais « external ») — pour un serveur ajouté, seul ce qu'un administrateur a validé, tant que le serveur ne change pas l'outil ; aucune variable de WAMA ne part chez le tiers (2026-12-24)
 
 - **Domicile** : `wama/common/services/mcp_external.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : L'assistant, client MCP de programmes EXTERNES (Blender…) — `ROADMAP §8d` Phase 3 étape 5, l'autre moitié ; demande de Fabien du 2026-12-24 : « que WAMA puisse se connecter à des outils via MCP ».
-- **API publique** (10) :
-  - `servers() -> list` — Les serveurs MCP externes déclarés ET configurés sur cette instance.
+- **API publique** (16) :
+  - `servers() -> list` — Les serveurs MCP externes, déclarés ou ajoutés, CONFIGURÉS sur cette instance.
   - `is_external_tool(name: str) -> bool`
   - `allowed(user) -> bool`
-  - `tool_name(source: str, name: str) -> str`
-  - `list_tools(source: str, refresh: bool=False) -> tuple` — `(outils, erreur)` d'un serveur : `[{'name', 'remote_name', 'source', 'description', 'args',
+  - `tool_name(source: str, name: str) -> str` — Le nom sous lequel l'assistant connaît l'outil. Un nom raccourci ou nettoyé porte une marque du
+  - `turn_sessions()` — Le temps d'un tour : les sessions qui s'y ouvrent servent à tous ses appels, et se ferment à la
+  - `one_session_per_turn(turn)` — Décorateur du moteur : tout le tour sous `turn_sessions`.
+  - `list_tools(source: str, refresh: bool=False) -> tuple` — `(outils, erreur)` d'un serveur : ce qu'en dit `_described`, plus `read_only`. La liste est gardée
   - `tools_for(user) -> tuple` — `(outils, serveurs injoignables)` que l'assistant peut ANNONCER à `user` — vide pour qui n'est
   - `tools_block(tools: list, down: list=()) -> str` — Le bloc du prompt, même forme que `tool_api.build_tools_list`.
   - `needs_approval(user, name: str) -> bool` — L'utilisateur doit-il donner son accord ? Un outil inconnu ou interdit au compte n'attend rien :
   - `call_tool(user, name: str, arguments, approved: bool=False) -> dict` — Appelle UN outil externe et rend son résultat comme `execute_tool` (un dict ; une erreur porte
-  - `probe(source: str) -> dict` — La sonde de la page « Sources externes » pour un serveur lancé par COMMANDE : s'ouvre-t-il, et
+  - `probe(source: str) -> dict` — La sonde de la page « Sources externes » : le serveur s'ouvre-t-il, et quels outils annonce-t-il ?
+  - `reported_tools(source, report: dict | None) -> list` — Les outils de `source` d'après le dernier relevé de la page (`external_sources.last_report`), avec
+  - `add_server(user, label: str, address: str, api_key: str='') -> dict` — Ajoute un serveur joint par une ADRESSE, puis lit ses outils : tous demandent l'accord tant que
+  - `validate_reads(source: str, names: list) -> dict` — Les outils que l'administrateur déclare de simples lectures — la liste ENTIÈRE, elle remplace la
+  - `remove_server(source: str) -> bool` — Retire un serveur ajouté, avec son adresse et sa clé.
 
 ### L'entrée d'une card déposée, relue dans le dossier connecté
 
@@ -5642,7 +5648,7 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
 
 - **Domicile** : `wama/common/external_sources.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : external_sources — registre DÉCLARATIF des sources externes joignables par WAMA.
-- **API publique** (36) :
+- **API publique** (44) :
   - `cost_label(tier: str) -> str` — « gratuit (quota) », « facturé à l'usage », « abonnement » — '' pour un coût inconnu.
   - `remote_origin_label(source: str, cost_tier: str='') -> str` — LE libellé d'un modèle distant, calculé de ce qui est DÉCLARÉ : hébergement · fournisseur ·
   - `source_origin_label(source: str) -> str` — Où partent les données d'un FOURNISSEUR et ce qu'il coûte, sans son nom (que l'écran
@@ -5663,21 +5669,29 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
   - `serves_many_tasks(key: str) -> bool` — La source `key` sert-elle des modèles de plusieurs tâches sous un même moteur, hors du
   - `llm_engine_inventory() -> dict` — {moteur: porteur} des fournisseurs LLM distants — un par source `llm` (2026-09-15).
   - `environment_source(key: str)` — La source du SERVICE d'un environnement secondaire (multi-venv, marche 7), DÉRIVÉE de
-  - `get(key: str) -> ExternalSource` — La source déclarée (ou celle, dérivée, du service d'un environnement — `environment_source`).
+  - `added_mcp_servers() -> tuple` — Les serveurs MCP qu'un administrateur a ajoutés sur la page (2026-12-24, décision de Fabien) —
+  - `added_mcp_server(key: str) -> ExternalSource | None`
+  - `all_sources() -> tuple` — Ce à quoi CETTE instance se connecte : les sources déclarées et les serveurs MCP ajoutés.
+  - `find(key: str) -> ExternalSource | None` — `get`, ou None pour une clé inconnue — pour une clé qui vient d'une requête.
+  - `get(key: str) -> ExternalSource` — La source déclarée, ou celle qui se DÉRIVE : le service d'un environnement
   - `base_url(key: str) -> str` — Adresse EFFECTIVE : celle posée sur la page « Sources externes » (source déclarée
   - `address_origin(key: str) -> str` — D'où vient l'adresse : 'stored', 'setting', 'env', ou '' (défaut déclaré).
   - `stored_instance_address(key: str) -> str` — L'adresse posée en base pour `key` (`InstanceApiKey.base_url`), ou ''. Même lecture
   - `valid_address(text: str) -> str` — L'adresse saisie, normalisée (sans barre finale), ou '' si ce n'en est pas une :
+  - `mcp_address_error(address: str) -> str` — Pourquoi `address` ne peut pas être celle d'un serveur MCP ajouté — '' si elle convient. Elle
   - `proxies_for(key: str)` — `proxies` à passer à `requests`, choisis d'après la PORTÉE déclarée.
   - `api_key(key: str) -> str` — Clé d'API de l'INSTANCE, ou '' — jamais une exception : une source sans clé se SKIPPE
   - `stored_instance_key(key: str) -> str` — La clé d'instance ENREGISTRÉE en base pour `key`, ou ''. Lue paresseusement : ce module
   - `api_key_origin(key: str) -> str` — D'où vient la clé d'instance : 'stored' (page Sources externes), 'env' (`.env`) ou ''.
+  - `mcp_command(key: str) -> str` — La commande qui lance un serveur MCP externe (stdio), '' s'il n'en a pas de posée.
   - `is_configured(key: str) -> bool` — La source est-elle utilisable en l'état ? (clé posée si elle en exige une)
   - `attributions() -> tuple[str, ...]` — Attributions exigées par les licences des sources qui en portent une.
   - `effective_url(key: str) -> str` — Adresse EFFECTIVE d'une source — celle qu'on sonde et qu'on appelle. Pour Ollama, le
   - `probe(key: str, timeout: float=PROBE_TIMEOUT_S) -> dict` — Sonde UNE source : clé posée ? adresse joignable ? en combien de temps ?
   - `report_path()`
   - `probe_all(write: bool=False) -> dict` — Sonde TOUTES les sources déclarées, et écrit le rapport si demandé.
+  - `probe_into_report(key: str) -> dict` — Sonde UNE source et range le relevé à sa place dans le dernier rapport (un serveur MCP qu'on
+  - `drop_from_report(key: str) -> None` — Une source retirée ne se compte plus dans le dernier rapport.
   - `last_report() -> dict | None` — Le dernier rapport ÉCRIT, ou None — la page l'affiche sans jamais sonder elle-même.
 
 ### Taxonomie des natures & vocabulaire d'entrée

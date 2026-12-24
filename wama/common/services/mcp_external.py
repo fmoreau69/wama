@@ -4,17 +4,24 @@ moitié ; demande de Fabien du 2026-12-24 : « que WAMA puisse se connecter à d
 
 `mcp_client` relaie la surface de développement de WAMA : son code, son jeton, ses marques. Ici le
 serveur est écrit par d'AUTRES, d'où quatre règles :
-  1. il est DÉCLARÉ au registre (`external_sources`, famille `mcp`) et n'existe pas tant que l'instance
-     ne l'a pas configuré (commande ou adresse, dans l'environnement) : rien n'est lancé ni annoncé ;
+  1. il est au registre (`external_sources`, famille `mcp`) et n'existe pas tant que l'instance ne l'a
+     pas configuré : rien n'est lancé ni annoncé. Il y est DÉCLARÉ dans le code (Blender), ou AJOUTÉ par
+     un administrateur sur la page « Sources externes » (`add_server`, par une adresse seulement) ;
   2. il est réservé aux ADMINISTRATEURS, revérifié à chaque appel : piloter Blender, c'est exécuter
      du Python sur la machine, avec les droits de qui l'a lancé ;
-  3. un outil ne part SANS accord que s'il se dit en lecture seule (`readOnlyHint`) et que la
-     déclaration ne le contredit pas (`mcp_ask_first`) ; tout autre passe par la porte commune
-     (`pending_actions`, relais « external »), qui montre l'appel EN ENTIER ;
-  4. aucun jeton ni variable de WAMA ne lui est transmis, et ce qu'il écrit (descriptions, résultats)
-     est présenté au modèle comme une donnée.
+  3. un outil ne part SANS accord que si on sait qu'il ne fait que lire (`_only_reads`) : il le dit
+     (`readOnlyHint`) et la déclaration ne le contredit pas (`mcp_ask_first`), ou, pour un serveur
+     ajouté, l'administrateur l'a VALIDÉ. Tout autre passe par la porte commune (`pending_actions`,
+     relais « external »), qui montre l'appel EN ENTIER ;
+  4. aucun jeton ni variable de WAMA ne lui est transmis — seulement SA clé, si l'instance en a posé
+     une pour lui, et jamais à un autre hôte ; ce qu'il écrit (descriptions, résultats) est présenté au
+     modèle comme une donnée.
 
-DEUX LIAISONS : une COMMANDE (transport stdio, WAMA lance le serveur le temps de l'échange — sous WSL,
+UNE SESSION PAR TOUR : ouverte au premier appel, gardée jusqu'à la fin du tour (`one_session_per_turn`,
+posé sur le moteur), puis fermée — un serveur qui garde un état (page ouverte, sélection) le garde d'un
+appel à l'autre du même tour. Elle ne survit pas au tour.
+
+DEUX LIAISONS : une COMMANDE (transport stdio, WAMA lance le serveur le temps du tour — sous WSL,
 un exécutable Windows se lance de même et joint le Blender de l'hôte sans qu'aucun port ne soit
 ouvert) ou une ADRESSE (HTTP), pour un serveur déjà lancé. La commande l'emporte.
 
@@ -22,12 +29,18 @@ FAIL-SAFE, comme `mcp_client` : un serveur muet n'empêche pas l'assistant de r�
 """
 from __future__ import annotations
 
+import contextlib
+import functools
+import hashlib
+import json
 import logging
+import math
 import os
 import re
 import shlex
 import tempfile
 import time
+from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +49,12 @@ logger = logging.getLogger(__name__)
 EXTERNAL_TOOL_PREFIX = 'mcp_'
 #: Longueur d'un nom d'outil admise par les fournisseurs à outils natifs (protocole OpenAI).
 MAX_NAME_CHARS = 64
-#: Un serveur lancé par commande doit s'ouvrir et répondre à la liste dans ce délai.
+#: Un serveur doit s'ouvrir dans ce délai, puis répondre à la liste dans le même.
 LIST_TIMEOUT_S = 20
+#: Fermer une session n'a pas à retenir le tour.
+CLOSE_TIMEOUT_S = 5
+#: Pages d'une liste d'outils lues au plus : un serveur ne fait pas boucler WAMA.
+MAX_LIST_PAGES = 20
 #: Un appel : un rendu ou un script peut durer, mais un tour n'attend pas indéfiniment.
 CALL_TIMEOUT_S = 180
 #: Garde de la liste d'un serveur (secondes) : la lire lance un processus (~4 s), et elle ne change
@@ -47,13 +64,15 @@ FAILURE_CACHE_S = 60
 #: Longueur gardée d'une description écrite par le serveur : elle entre au prompt de chaque tour.
 DESCRIPTION_CHARS = 300
 
-_list_cache: dict = {}      # source → (expiration monotonic, outils, erreur)
+_list_cache: dict = {}      # (source, liaison, clé) → (expiration monotonic, outils, erreur)
+#: Les sessions ouvertes pendant le tour en cours : `{source: _Session}`, None hors d'un tour.
+_sessions: ContextVar = ContextVar('wama_mcp_sessions', default=None)
 
 
 def servers() -> list:
-    """Les serveurs MCP externes déclarés ET configurés sur cette instance."""
+    """Les serveurs MCP externes, déclarés ou ajoutés, CONFIGURÉS sur cette instance."""
     from wama.common import external_sources
-    return [s for s in external_sources.SOURCES
+    return [s for s in external_sources.all_sources()
             if s.kind == 'mcp' and external_sources.is_configured(s.key)]
 
 
@@ -67,58 +86,142 @@ def allowed(user) -> bool:
 
 
 def tool_name(source: str, name: str) -> str:
-    return f"{EXTERNAL_TOOL_PREFIX}{source}_{re.sub(r'[^0-9A-Za-z_-]', '_', name)}"[:MAX_NAME_CHARS]
+    """Le nom sous lequel l'assistant connaît l'outil. Un nom raccourci ou nettoyé porte une marque du
+    nom d'origine : deux outils ne peuvent pas se confondre."""
+    clean = re.sub(r'[^0-9A-Za-z_-]', '_', name)
+    full = f'{EXTERNAL_TOOL_PREFIX}{source}_{clean}'
+    if clean == name and len(full) <= MAX_NAME_CHARS:
+        return full
+    return f'{full[:MAX_NAME_CHARS - 7]}_{hashlib.sha256(name.encode()).hexdigest()[:6]}'
+
+
+class _Session:
+    """Une session ouverte sur un serveur, dans sa propre boucle d'événements : le moteur est
+    synchrone, et la session doit vivre entre deux de ses appels."""
+
+    def __init__(self, source: str):
+        from anyio.from_thread import start_blocking_portal
+
+        from wama.common import external_sources
+
+        # Tout ce qui se lit en base l'est ICI : Django refuse l'ORM dans une boucle.
+        self.command = shlex.split(external_sources.mcp_command(source))
+        self.url = '' if self.command else external_sources.base_url(source)
+        self.local = external_sources.get(source).scope == external_sources.LOCAL
+        key = '' if self.command else external_sources.api_key(source)
+        self.headers = {'Authorization': f'Bearer {key}'} if key else {}
+        self._closing = contextlib.ExitStack()
+        self._errors = self._closing.enter_context(
+            tempfile.TemporaryFile('w+', encoding='utf-8', errors='replace'))
+        try:
+            self._portal = self._closing.enter_context(start_blocking_portal())
+            self._session = self._closing.enter_context(
+                self._portal.wrap_async_context_manager(self._connect()))
+        except TimeoutError as exc:
+            self.close()
+            raise ConnectionError(f'aucune réponse en {LIST_TIMEOUT_S} s') from exc
+        except Exception as exc:
+            said = self.explain(exc)
+            self.close()
+            raise said from exc
+
+    @contextlib.asynccontextmanager
+    async def _connect(self):
+        import anyio
+        from mcp import ClientSession
+
+        with anyio.fail_after(LIST_TIMEOUT_S) as limit:
+            async with self._transport() as (read, write, *_):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    limit.deadline = math.inf
+                    try:
+                        yield session
+                    finally:
+                        limit.deadline = anyio.current_time() + CLOSE_TIMEOUT_S
+
+    def _transport(self):
+        if self.command:
+            from mcp.client.stdio import StdioServerParameters, stdio_client
+            # Sans `env` : le SDK ne transmet que PATH, HOME et leurs semblables — aucun secret du
+            # `.env` ne part chez un programme tiers. Lancé depuis son propre dossier, pas du dépôt.
+            return stdio_client(StdioServerParameters(
+                command=self.command[0], args=self.command[1:],
+                cwd=os.path.dirname(self.command[0]) or None), errlog=self._errors)
+        import httpx
+        from mcp.client.streamable_http import streamablehttp_client
+
+        def client(headers=None, timeout=None, auth=None):
+            # Un service LOCAL ne passe pas par le proxy de l'environnement (cf. `mcp_client`). Le SDK
+            # refuse de lui-même toute redirection hors de l'origine : la clé ne suit pas.
+            return httpx.AsyncClient(headers=headers, timeout=timeout, auth=auth,
+                                     trust_env=not self.local)
+        return streamablehttp_client(self.url, headers=self.headers, httpx_client_factory=client)
+
+    def run(self, action, timeout: float):
+        import anyio
+
+        async def timed():
+            with anyio.fail_after(timeout):
+                return await action(self._session)
+        return self._portal.call(timed)
+
+    def explain(self, exc: Exception) -> Exception:
+        """Un serveur qui meurt ne laisse au protocole que « Connection closed » : la cause est la
+        dernière ligne qu'il a écrite (« No module named … »)."""
+        self._errors.seek(0)
+        said = [line.strip() for line in self._errors.read().splitlines() if line.strip()]
+        return RuntimeError(f'{_reason(exc)} — {said[-1]}') if said else exc
+
+    def close(self) -> None:
+        try:
+            self._closing.close()
+        except Exception:
+            logger.debug('[mcp_external] session mal fermée', exc_info=True)
+
+
+@contextlib.contextmanager
+def turn_sessions():
+    """Le temps d'un tour : les sessions qui s'y ouvrent servent à tous ses appels, et se ferment à la
+    fin. Imbriqué, c'est le premier qui les tient. N'ouvre rien par lui-même."""
+    held = _sessions.get()
+    if held is not None:
+        yield held
+        return
+    held = {}
+    token = _sessions.set(held)
+    try:
+        yield held
+    finally:
+        _sessions.reset(token)
+        for session in held.values():
+            session.close()
+
+
+def one_session_per_turn(turn):
+    """Décorateur du moteur : tout le tour sous `turn_sessions`."""
+    @functools.wraps(turn)
+    def wrapped(*args, **kwargs):
+        with turn_sessions():
+            return turn(*args, **kwargs)
+    return wrapped
 
 
 def _run(source: str, action, timeout: float):
-    """Exécute `action(session)` dans une session ouverte sur le serveur — synchrone pour l'appelant.
-    Point d'injection des tests. Lève si le serveur ne s'ouvre pas ou dépasse le délai."""
-    import anyio
-
-    from wama.common import external_sources
-
-    command = shlex.split(external_sources.mcp_command(source))
-    url = '' if command else external_sources.base_url(source)
-    local = external_sources.get(source).scope == external_sources.LOCAL
-
-    async def main():
-        from mcp import ClientSession
-
-        async def talk(read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                return await action(session)
-
-        with anyio.fail_after(timeout):
-            if command:
-                from mcp.client.stdio import StdioServerParameters, stdio_client
-                # Sans `env` : le SDK ne transmet que PATH, HOME et leurs semblables — aucun secret du
-                # `.env` ne part chez un programme tiers. Lancé depuis son propre dossier, pas du dépôt.
-                folder = os.path.dirname(command[0]) or None
-                async with stdio_client(StdioServerParameters(command=command[0], args=command[1:],
-                                                              cwd=folder), errlog=errors) as streams:
-                    return await talk(*streams)
-            import httpx
-            from mcp.client.streamable_http import streamablehttp_client
-
-            def client(headers=None, timeout=None, auth=None):
-                # Un service LOCAL ne passe pas par le proxy de l'environnement (cf. `mcp_client`).
-                return httpx.AsyncClient(headers=headers, timeout=timeout, auth=auth,
-                                         trust_env=not local, follow_redirects=True)
-            async with streamablehttp_client(url, httpx_client_factory=client) as (read, write, _):
-                return await talk(read, write)
-
-    with tempfile.TemporaryFile('w+', encoding='utf-8', errors='replace') as errors:
+    """Exécute `action(session)` sur le serveur, dans la session du tour — synchrone pour l'appelant.
+    Point d'injection des tests. Lève si le serveur ne s'ouvre pas ou dépasse le délai ; la session est
+    alors abandonnée, et rien n'est rejoué (l'action a pu s'exécuter)."""
+    with turn_sessions() as held:
+        session = held.get(source)
+        if session is None:
+            session = held[source] = _Session(source)
         try:
-            return anyio.run(main)
+            return session.run(action, timeout)
         except Exception as exc:
-            # Un serveur qui meurt au démarrage ne laisse au protocole que « Connection closed » : la
-            # cause est la dernière ligne qu'il a écrite (« No module named … »).
-            errors.seek(0)
-            said = [line.strip() for line in errors.read().splitlines() if line.strip()]
-            if said and not isinstance(exc, TimeoutError):
-                raise RuntimeError(f'{_reason(exc)} — {said[-1]}') from exc
-            raise
+            held.pop(source, None)
+            said = exc if isinstance(exc, TimeoutError) else session.explain(exc)
+            session.close()
+            raise said from exc
 
 
 def _reason(exc: BaseException) -> str:
@@ -128,36 +231,61 @@ def _reason(exc: BaseException) -> str:
     return f'{type(exc).__name__} : {exc}'[:300] if str(exc) else type(exc).__name__
 
 
+async def _every_page(session) -> list:
+    """La liste ENTIÈRE : un serveur peut la rendre en plusieurs pages."""
+    tools, cursor = [], None
+    for _page in range(MAX_LIST_PAGES):
+        page = await session.list_tools(cursor)
+        tools += page.tools
+        if not page.nextCursor or page.nextCursor == cursor:
+            return tools
+        cursor = page.nextCursor
+    logger.warning('[mcp_external] liste coupée à %s pages', MAX_LIST_PAGES)
+    return tools
+
+
+def _described(source: str, binding: str, tool) -> dict:
+    schema = tool.inputSchema or {}
+    text = ' '.join((tool.description or '').split())
+    hint = getattr(tool.annotations, 'readOnlyHint', None)
+    return {
+        'name': tool_name(source, tool.name), 'remote_name': tool.name, 'source': source,
+        'description': text if len(text) <= DESCRIPTION_CHARS else text[:DESCRIPTION_CHARS] + '…',
+        'args': list((schema.get('properties') or {}).keys()), 'schema': schema,
+        #: Ce que le SERVEUR dit de l'outil : 'read', 'write', ou '' s'il n'en dit rien.
+        'says': '' if hint is None else 'read' if hint else 'write',
+        'digest': hashlib.sha256(json.dumps([binding, tool.name, tool.description, schema, hint],
+                                            sort_keys=True).encode()).hexdigest()[:16]}
+
+
+def _only_reads(source, tool: dict) -> bool:
+    """Cet outil peut-il partir sans accord ? (règle 3)"""
+    if source.mcp_reads is None:
+        return tool['says'] == 'read' and tool['remote_name'] not in source.mcp_ask_first
+    return dict(source.mcp_reads).get(tool['remote_name']) == tool['digest']
+
+
 def list_tools(source: str, refresh: bool = False) -> tuple:
-    """`(outils, erreur)` d'un serveur : `[{'name', 'remote_name', 'source', 'description', 'args',
-    'schema', 'read_only'}]`. Gardé une heure par processus."""
+    """`(outils, erreur)` d'un serveur : ce qu'en dit `_described`, plus `read_only`. La liste est gardée
+    une heure par processus, sous sa liaison et sa clé : en changer la relit ; `read_only` se juge à
+    chaque lecture, une validation vaut donc tout de suite partout."""
     from wama.common import external_sources
 
+    declared = external_sources.get(source)
+    binding = external_sources.mcp_command(source) or external_sources.base_url(source)
+    where = (source, binding, external_sources.api_key(source))
     now = time.monotonic()
-    cached = _list_cache.get(source)
-    if cached and cached[0] > now and not refresh:
-        return cached[1], cached[2]
-
-    async def action(session):
-        return (await session.list_tools()).tools
-
-    tools, error = [], ''
-    ask_first = external_sources.get(source).mcp_ask_first
-    try:
-        for tool in _run(source, action, LIST_TIMEOUT_S):
-            schema = tool.inputSchema or {}
-            text = ' '.join((tool.description or '').split())
-            tools.append({
-                'name': tool_name(source, tool.name), 'remote_name': tool.name, 'source': source,
-                'description': text if len(text) <= DESCRIPTION_CHARS else text[:DESCRIPTION_CHARS] + '…',
-                'args': list((schema.get('properties') or {}).keys()), 'schema': schema,
-                'read_only': (bool(getattr(tool.annotations, 'readOnlyHint', False))
-                              and tool.name not in ask_first)})
-    except Exception as exc:
-        error = _reason(exc)
-        logger.warning("[mcp_external] %s injoignable : %s", source, error)
-    _list_cache[source] = (now + (FAILURE_CACHE_S if error else LIST_CACHE_S), tools, error)
-    return tools, error
+    cached = _list_cache.get(where)
+    if not cached or cached[0] <= now or refresh:
+        tools, error = [], ''
+        try:
+            tools = [_described(source, binding, t) for t in _run(source, _every_page, LIST_TIMEOUT_S)]
+        except Exception as exc:
+            error = _reason(exc)
+            logger.warning("[mcp_external] %s injoignable : %s", source, error)
+        cached = (now + (FAILURE_CACHE_S if error else LIST_CACHE_S), tools, error)
+        _list_cache[where] = cached
+    return [{**t, 'read_only': _only_reads(declared, t)} for t in cached[1]], cached[2]
 
 
 def tools_for(user) -> tuple:
@@ -231,7 +359,92 @@ def call_tool(user, name: str, arguments, approved: bool = False) -> dict:
 
 
 def probe(source: str) -> dict:
-    """La sonde de la page « Sources externes » pour un serveur lancé par COMMANDE : s'ouvre-t-il, et
-    combien d'outils annonce-t-il ? Ne dit pas si le programme derrière (Blender) est ouvert."""
+    """La sonde de la page « Sources externes » : le serveur s'ouvre-t-il, et quels outils annonce-t-il ?
+    Ne dit pas si le programme derrière (Blender) est ouvert."""
     tools, error = list_tools(source, refresh=True)
-    return {'reachable': not error, 'error': error, 'tools': len(tools)}
+    kept = ('name', 'remote_name', 'description', 'args', 'says', 'digest')
+    return {'reachable': not error, 'error': error, 'tools': [{k: t[k] for k in kept} for t in tools]}
+
+
+def reported_tools(source, report: dict | None) -> list:
+    """Les outils de `source` d'après le dernier relevé de la page (`external_sources.last_report`), avec
+    ce qui en vaut AUJOURD'HUI (`read_only`) — sans ouvrir de connexion."""
+    found = next((r for r in (report or {}).get('results', []) if r['key'] == source.key), {})
+    tools = found.get('tools')
+    return [{**t, 'read_only': _only_reads(source, t)} for t in tools or ()]
+
+
+# ── Un serveur AJOUTÉ par un administrateur (page « Sources externes ») ─────────────────────────
+
+def add_server(user, label: str, address: str, api_key: str = '') -> dict:
+    """Ajoute un serveur joint par une ADRESSE, puis lit ses outils : tous demandent l'accord tant que
+    l'administrateur n'en a validé aucun. Un serveur qui ne répond pas est gardé, et la cause dite :
+    l'adresse et la clé se corrigent sur sa fiche. Rend `{'key', 'reachable', 'cause', 'tools'}`, ou
+    `{'error', 'status'}` quand rien n'est ajouté."""
+    from django.db import transaction
+    from django.utils.text import slugify
+
+    from wama.accounts.api_keys import store_key
+    from wama.accounts.models import InstanceApiKey, McpServer
+    from wama.common import external_sources
+
+    label = ' '.join((label or '').split())[:60]
+    key = slugify(label)[:32].strip('-').replace('_', '-')
+    if not key:
+        return {'error': 'Donnez un nom au serveur (lettres ou chiffres).', 'status': 400}
+    if external_sources.find(key):
+        return {'error': f'« {label} » : ce nom est déjà pris.', 'status': 400}
+    address = (address or '').strip()
+    if refusal := external_sources.mcp_address_error(address):
+        return {'error': refusal, 'status': 400}
+    with transaction.atomic():
+        McpServer.objects.create(key=key, label=label, added_by=user)
+        # Une clé restée d'une ligne orpheline ne doit pas partir vers une nouvelle adresse.
+        InstanceApiKey.objects.filter(source=key).delete()
+        row = InstanceApiKey(source=key, base_url=external_sources.valid_address(address), updated_by=user)
+        row.save()
+        if api_key := (api_key or '').strip():
+            stored = store_key(row, api_key)
+            if stored.get('error'):
+                transaction.set_rollback(True)
+                return stored
+    found = external_sources.probe_into_report(key)
+    return {'key': key, 'reachable': found['reachable'], 'cause': found['error'],
+            'tools': len(found.get('tools') or ()), 'status': 200}
+
+
+def validate_reads(source: str, names: list) -> dict:
+    """Les outils que l'administrateur déclare de simples lectures — la liste ENTIÈRE, elle remplace la
+    précédente. Un outil que le serveur dit lui-même en écriture ne se valide pas. Chacun est retenu avec
+    l'empreinte de ce que la page a montré."""
+    from wama.accounts.models import McpServer
+    from wama.common import external_sources
+
+    row = McpServer.objects.filter(key=source).first()
+    if row is None:
+        return {'error': 'Seuls les outils d\'un serveur ajouté sur cette page se valident ici.',
+                'status': 404}
+    shown = {t['remote_name']: t for t in
+             reported_tools(external_sources.get(source), external_sources.last_report())}
+    refused = [n for n in names if n not in shown or shown[n]['says'] == 'write']
+    if refused:
+        return {'error': "Ne peut pas être validé comme une lecture : " + ', '.join(map(str, refused)),
+                'status': 400}
+    row.reads = {n: shown[n]['digest'] for n in names}
+    row.save(update_fields=['reads'])
+    return {'success': True, 'reads': sorted(row.reads), 'status': 200}
+
+
+def remove_server(source: str) -> bool:
+    """Retire un serveur ajouté, avec son adresse et sa clé."""
+    from django.db import transaction
+
+    from wama.accounts.models import InstanceApiKey, McpServer
+    from wama.common import external_sources
+    with transaction.atomic():
+        removed, _ = McpServer.objects.filter(key=source).delete()
+        if removed:
+            InstanceApiKey.objects.filter(source=source).delete()
+    if removed:
+        external_sources.drop_from_report(source)
+    return bool(removed)

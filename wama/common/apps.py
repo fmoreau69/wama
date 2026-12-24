@@ -301,6 +301,9 @@ class CommonConfig(AppConfig):
                  tone='warning', access='public', surface='registries', order=80)
             page('sources', section='wama', label='Sources', icon='fa-satellite-dish',
                  tone='danger', access='public', url_name='common:sources_catalog', order=90)
+            page('mcp_servers', section='wama', label='Serveurs MCP', icon='fa-plug',
+                 tone='danger', access='public', url_name='common:mcp_servers', order=91,
+                 description="Les programmes externes que l'assistant pilote par MCP, et leurs outils")
         except Exception:
             import logging
             logging.getLogger(__name__).warning('pages du compte non déclarées', exc_info=True)

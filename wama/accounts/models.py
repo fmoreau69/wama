@@ -568,6 +568,32 @@ class InstanceApiKey(ProviderKey):
         return f"instance — {self.source}"
 
 
+class McpServer(models.Model):
+    """Un serveur MCP AJOUTÉ par un administrateur sur la page « Sources externes » (2026-12-24,
+    décision de Fabien) : un programme que l'assistant pilote, joint par une ADRESSE. Lu par
+    `external_sources.added_mcp_servers`, qui en fait une source comme les autres ; son adresse et sa
+    clé vivent donc dans `InstanceApiKey`. Une COMMANDE à lancer n'a pas de champ ici : elle reste dans
+    le `.env`.
+
+    `reads` : `{outil: empreinte}` — ce que l'administrateur a validé comme de simples lectures.
+    L'empreinte porte l'adresse, la description et les arguments : si le serveur change l'outil, sa
+    validation tombe et l'accord est redemandé.
+    """
+    key = models.SlugField(max_length=32, unique=True)
+    label = models.CharField(max_length=60, verbose_name='Nom')
+    reads = models.JSONField(default=dict, blank=True, verbose_name='Outils validés comme lectures')
+    added_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name='+', verbose_name='Ajouté par')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Serveur MCP ajouté'
+        verbose_name_plural = 'Serveurs MCP ajoutés'
+
+    def __str__(self):
+        return self.label
+
+
 @receiver(post_save, sender=User)
 def create_user_profile_signal(sender, instance, created, **kwargs):
     if created:

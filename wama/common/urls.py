@@ -14,6 +14,7 @@ from . import surface_views
 from . import version_views
 from . import history_views
 from . import binder_views
+from . import mcp_views
 from . import views
 from . import panel_views
 from .vectors import views as vector_views
@@ -318,6 +319,12 @@ urlpatterns = [
     # le bouton hérité — en Celery, jamais dans le rendu.
     path('sources/', views.external_sources_view, name='sources_catalog'),
     # Clé de l'INSTANCE d'une source, posée par un admin depuis la page (2026-10-07).
+    # La même page, filtrée sur les programmes pilotés par MCP (son entrée de menu), et les gestes d'un
+    # administrateur sur un serveur (2026-12-24).
+    path('sources/mcp/', views.external_sources_view, {'kind': 'mcp'}, name='mcp_servers'),
+    path('sources/mcp/add/', mcp_views.mcp_server_add, name='mcp_server_add'),
+    path('sources/<slug:key>/mcp-tools/', mcp_views.mcp_server_tools, name='mcp_server_tools'),
+    path('sources/<slug:key>/mcp-remove/', mcp_views.mcp_server_remove, name='mcp_server_remove'),
     path('sources/<slug:key>/instance-key/', views.external_source_instance_key,
          name='sources_instance_key'),
     path('sources/<slug:key>/instance-address/', views.external_source_instance_address,

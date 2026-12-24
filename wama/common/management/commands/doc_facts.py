@@ -39,7 +39,7 @@ def _fait_outils():
     """Surface outils : registre, par origine, descriptions dérivées, arguments documentés —
     lus au registre `tools` (`registries_builtin`), jamais recalculés à côté."""
     from wama.common.fact_tags import entries
-    from wama.common.registries_builtin import TOOL_ORIGIN_LABELS
+    from wama.common.registries_builtin import TOOL_ORIGIN_EXTERNAL, TOOL_ORIGIN_LABELS
     from wama.common.sandbox import ORIGIN_BORN, ORIGIN_TWIN
     from wama.tool_api import tool_descriptions
     # Les outils du BAC À SABLE (jumelles et apps nées d'un manifeste, triade injectée —
@@ -49,7 +49,8 @@ def _fait_outils():
     # que le budget de langue). Le registre `tools`, lui, les compte à l'exécution.
     sandbox = (ORIGIN_TWIN, ORIGIN_BORN)
     tools = entries('tools')
-    real = {name for name, e in tools.items() if e['origin'] not in sandbox}
+    # Ceux des programmes externes (MCP) aussi : ils dépendent de ce que CETTE instance a branché.
+    real = {name for name, e in tools.items() if e['origin'] not in (*sandbox, TOOL_ORIGIN_EXTERNAL)}
     by_origin = {}
     for name in real:
         by_origin[tools[name]['origin']] = by_origin.get(tools[name]['origin'], 0) + 1

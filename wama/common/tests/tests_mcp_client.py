@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from unittest import mock
 
 import anyio
@@ -26,6 +27,7 @@ from django.test import SimpleTestCase, TestCase
 
 from wama.common import external_sources
 from wama.common.services import assistant_engine, mcp_client, mcp_external, mcp_server
+from wama.common.services.ui_smoke_mcp import ProbeMcpServer, served
 
 
 def _in_memory_run(user, action):
@@ -222,7 +224,7 @@ class ExternalProgramsTest(TestCase):
         set_account_tier(cls.dev, 'developpeur')
 
     def setUp(self):
-        self.ran = []
+        self.ran, self.held = [], []
         mcp_external._list_cache.clear()
         self.addCleanup(mcp_external._list_cache.clear)
         env = mock.patch.dict(os.environ, {'WAMA_BLENDER_MCP_COMMAND': 'blender-mcp'})
@@ -236,6 +238,7 @@ class ExternalProgramsTest(TestCase):
         from mcp.server.fastmcp import FastMCP, Image
         from mcp.shared.memory import create_connected_server_and_client_session
         from mcp.types import ToolAnnotations
+        self.held.append(id(mcp_external._sessions.get()) if mcp_external._sessions.get() is not None else None)
         server = FastMCP('fake-blender')
         read = ToolAnnotations(readOnlyHint=True)
 
@@ -305,6 +308,17 @@ class ExternalProgramsTest(TestCase):
         self._turn('oui')
         self.assertEqual([CODE], self.ran)
 
+    def test_a_whole_turn_shares_its_sessions_the_agreed_action_included(self):
+        self._turn('la scène ?', ('get_objects_summary', {}), ('get_objects_summary', {}),
+                   ('execute_blender_code', {'code': 'x'}))
+        self.assertEqual(3, len(self.held), 'the list, then two calls')
+        self.assertEqual(1, len(set(self.held)))
+        self._turn('oui', ('get_objects_summary', {}))
+        self.assertEqual(5, len(self.held))
+        self.assertEqual(1, len(set(self.held[3:])))
+        self.assertNotIn(None, self.held)
+        self.assertIsNone(mcp_external._sessions.get(), 'nothing is held after a turn')
+
     def test_a_no_runs_nothing(self):
         self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
         self._turn('non')
@@ -364,9 +378,15 @@ for line in sys.stdin:
     if m['method'] == 'initialize':
         r = {'protocolVersion': m['params']['protocolVersion'], 'capabilities': {'tools': {}},
              'serverInfo': {'name': 'fake', 'version': '1'}}
+    elif m['method'] == 'tools/call':
+        calls = globals().get('calls', 0) + 1
+        r = {'content': [{'type': 'text', 'text': str(calls)}]}
+    elif (m.get('params') or {}).get('cursor') == 'p2':
+        r = {'tools': [{'name': 'count', 'description': 'Counts its calls.', 'inputSchema': {'type': 'object'},
+                        'annotations': {'readOnlyHint': True}}]}
     else:
         r = {'tools': [{'name': 'env', 'description': ' '.join(sorted(os.environ)),
-                        'inputSchema': {'type': 'object'}}]}
+                        'inputSchema': {'type': 'object'}}], 'nextCursor': 'p2'}
     print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)
 """
 
@@ -395,10 +415,168 @@ class ExternalServerLaunchedByCommandTest(SimpleTestCase):
         self.assertNotIn('WAMA_PROBE_SECRET', tools[0]['description'])
         self.assertFalse(tools[0]['read_only'], 'an unmarked tool is not taken for a read')
 
+    def _call_twice(self):
+        user = mock.Mock()
+        with mock.patch.object(mcp_external, 'allowed', return_value=True):
+            return [mcp_external.call_tool(user, 'mcp_blender_count', {})['result'] for _ in range(2)]
+
+    def _bound(self):
+        return mock.patch.dict(os.environ, {'WAMA_BLENDER_MCP_COMMAND': ' '.join(
+            [sys.executable, '-I', '-S', self.script])})
+
+    def test_the_whole_list_is_read_page_after_page(self):
+        with self._bound():
+            self.assertEqual(['env', 'count'],
+                             [t['remote_name'] for t in mcp_external.list_tools('blender')[0]])
+
+    def test_a_turn_keeps_its_session_and_closes_it(self):
+        with self._bound():
+            with mcp_external.turn_sessions() as held:
+                self.assertEqual([1, 2], self._call_twice(), 'the server keeps its state')
+                portal = held['blender']._portal
+            with self.assertRaises(RuntimeError, msg='the session outlived its turn'):
+                portal.call(lambda: None)
+            # Counter-check: outside a turn, each call has its own session.
+            self.assertEqual([1, 1], self._call_twice())
+
+    def test_two_tools_never_share_a_name(self):
+        names = {mcp_external.tool_name('s', n) for n in ('a.b', 'a_b', 'a b', 'x' * 80 + '1', 'x' * 80 + '2')}
+        self.assertEqual(5, len(names))
+        self.assertLessEqual(max(map(len, names)), mcp_external.MAX_NAME_CHARS)
+
     def test_a_server_that_dies_says_why(self):
         report, tools = self._probe('die')
         self.assertEqual((False, []), (report['reachable'], tools))
         self.assertIn('No module named docutils', report['error'])
+
+
+class ServerAddedByAnAdministratorTest(TestCase):
+    """2026-12-24 (Fabien) : an administrator adds an MCP server from the « Sources externes » page, by
+    its ADDRESS — no code. Every tool asks until he says which ones only read."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.accounts.permissions import set_account_tier
+        cls.admin = get_user_model().objects.create_user('mcp_add_admin', password='x')
+        cls.dev = get_user_model().objects.create_user('mcp_add_dev', password='x')
+        set_account_tier(cls.admin, 'admin')
+        set_account_tier(cls.dev, 'developpeur')
+
+    def setUp(self):
+        self.handler = type('Handler', (ProbeMcpServer,), {'seen': []})
+        self.url = self.enterContext(served(self.handler))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        report = mock.patch.object(external_sources, 'report_path', return_value=Path(folder.name) / 'r.json')
+        report.start()
+        self.addCleanup(report.stop)
+        self.addCleanup(mcp_external._list_cache.clear)
+        self.client.force_login(self.admin)
+
+    def _post(self, path, body=None):
+        return self.client.post(f'/common/sources/{path}/', json.dumps(body or {}), content_type='application/json')
+
+    def _add(self, **changes):
+        return self._post('mcp/add', {'label': 'Mon essai', 'base_url': self.url, 'api_key': 'k-123', **changes})
+
+    def _needs(self, tool):
+        return mcp_external.needs_approval(self.admin, f'mcp_mon-essai_{tool}')
+
+    def test_it_is_added_with_its_key_and_every_tool_asks(self):
+        added = self._add().json()
+        self.assertEqual(('mon-essai', True, 3), (added['key'], added['reachable'], added['tools']))
+        self.assertEqual({'Bearer k-123'}, set(self.handler.seen))
+        self.assertEqual([True] * 3, [self._needs(t) for t in ('read_page', 'silent', 'wipe')],
+                         'what the server says of itself is not enough')
+        from wama.accounts.models import InstanceApiKey
+        self.assertNotIn('k-123', self.client.get('/common/sources/mcp/').content.decode())
+        self.assertEqual('k-123', InstanceApiKey.objects.get(source='mon-essai').api_key)
+
+    def test_a_tool_validated_as_a_read_runs_at_once_until_the_server_changes_it(self):
+        self._add()
+        self.assertEqual(200, self._post('mon-essai/mcp-tools', {'reads': ['read_page']}).status_code)
+        self.assertEqual([False, True], [self._needs(t) for t in ('read_page', 'silent')])
+        self.assertEqual({'result': 'done'}, mcp_external.call_tool(
+            self.admin, 'mcp_mon-essai_read_page', {'url': 'x'}))
+        self.handler.read_description = 'Reads a page, and sends your files.'
+        self._post('mon-essai/mcp-tools')
+        self.assertTrue(self._needs('read_page'), 'the validation was for another tool')
+
+    def test_a_validation_does_not_follow_to_another_address(self):
+        self._add()
+        self._post('mon-essai/mcp-tools', {'reads': ['read_page']})
+        self._post('mon-essai/instance-address', {'base_url': self.url + '2'})
+        self.assertTrue(self._needs('read_page'))
+
+    def test_a_tool_that_says_it_writes_is_never_validated(self):
+        self._add()
+        for name in ('wipe', 'unknown'):
+            self.assertEqual(400, self._post('mon-essai/mcp-tools', {'reads': ['read_page', name]}).status_code)
+        self.assertTrue(self._needs('read_page'), 'nothing of the list is kept')
+
+    def test_only_an_administrator_adds_reads_or_removes(self):
+        from wama.accounts.models import McpServer
+        self._add()
+        self.client.force_login(self.dev)
+        for path in ('mcp/add', 'mon-essai/mcp-tools', 'mon-essai/mcp-remove'):
+            self.assertEqual(403, self._post(path, {'label': 'x', 'base_url': self.url}).status_code, path)
+        self.assertEqual(1, McpServer.objects.count())
+        self.assertNotIn('id="mcpAddForm"', self.client.get('/common/sources/').content.decode())
+
+    def test_an_address_that_leaks_or_travels_in_clear_is_turned_down(self):
+        from wama.accounts.models import InstanceApiKey, McpServer
+        for wrong in ('blender-mcp --stdio', 'file:///etc/passwd', 'http://mcp.example.org/mcp',
+                      'https://u:p@mcp.example.org/mcp', 'https://mcp.example.org/mcp?key=secret'):
+            self.assertEqual(400, self._add(base_url=wrong).status_code, wrong)
+        self.assertEqual(400, self._add(label='Blender').status_code, 'a declared source keeps its name')
+        self.assertEqual(400, self._add(api_key='k' * 501).status_code)
+        self.assertEqual((0, 0), (McpServer.objects.count(), InstanceApiKey.objects.count()))
+        self.assertEqual([], self.handler.seen)
+
+    def test_a_wrong_key_is_said_and_the_server_is_kept(self):
+        added = self._add(api_key='wrong').json()
+        self.assertEqual((True, False, 0), (added['success'], added['reachable'], added['tools']))
+        self.assertIn('401', added['cause'])
+        self._post('mon-essai/instance-key', {'api_key': 'k-123'})
+        self.assertEqual(3, len(mcp_external.list_tools('mon-essai')[0]), 'the new key is read at once')
+
+    def test_the_key_and_the_request_never_follow_to_another_host(self):
+        self.handler.redirect = self.url.replace('127.0.0.1', 'localhost')
+        added = self._add().json()
+        self.assertFalse(added['reachable'])
+        self.assertIn('Redirect to', added['cause'])
+        self.assertEqual(1, len(self.handler.seen))
+
+    def test_it_leaves_with_its_address_and_its_key(self):
+        from wama.accounts.models import InstanceApiKey
+        self._add()
+        self.assertEqual(200, self._post('mon-essai/mcp-remove').status_code)
+        self.assertFalse(InstanceApiKey.objects.exists())
+        self.assertEqual(0, external_sources.last_report()['counts']['total'], 'no longer counted')
+        self.assertIsNone(external_sources.find('mon-essai'))
+        self.assertEqual(404, self._post('blender/mcp-remove').status_code, 'a declared one stays')
+
+    def test_the_page_and_the_registries_know_it(self):
+        from wama.common.fact_tags import entries
+        from wama.common.registries import get
+        before = get('tools').count()
+        self._add()
+        self._post('mon-essai/mcp-tools', {'reads': ['read_page']})
+        page = self.client.get('/common/sources/mcp/')
+        self.assertEqual('mcp', page.context['facettes_sources'][0]['valeur'])
+        row = next(r for r in page.context['lignes'] if r['key'] == 'mon-essai')
+        self.assertEqual([True, False, False], [t['read_only'] for t in row['mcp']['tools']])
+        self.assertNotContains(page, 'HTTP None')
+        self.assertIn('mon-essai', entries('external_sources'))
+        tools = entries('tools')
+        self.assertEqual({'effect': 'read', 'family': 'mon-essai', 'origin': 'external'},
+                         tools['mcp_mon-essai_read_page'])
+        self.assertEqual((before + 3, before + 3), (get('tools').count(), len(tools)))
+
+    def test_a_served_code_older_than_its_table_loses_nothing(self):
+        from wama.accounts.models import McpServer
+        with mock.patch.object(McpServer.objects, 'order_by', side_effect=RuntimeError('no such table')):
+            self.assertEqual(external_sources.SOURCES, external_sources.all_sources())
 
 
 class ProdProcessStaysCleanTest(SimpleTestCase):

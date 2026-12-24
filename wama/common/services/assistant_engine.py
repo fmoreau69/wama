@@ -39,6 +39,7 @@ import time
 from django.conf import settings
 
 from wama.common.services import tool_trace
+from wama.common.services.mcp_external import one_session_per_turn
 
 logger = logging.getLogger(__name__)
 
@@ -2909,6 +2910,7 @@ def split_deposits(message: str) -> tuple:
     return '', message
 
 
+@one_session_per_turn
 def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: str = '',
                          provider: str = None, model: str = None,
                          domain: str = None, on_event=None, page: str = None,
@@ -3141,6 +3143,7 @@ def _sub_agent_dev_tools(user) -> list:
     return [t for t in mcp_client.dev_tools_for(user) if t.get('sub_agent')]
 
 
+@one_session_per_turn
 def run_assistant_turn(user, message: str, provider: str = None,
                        model: str = None, history: list = None,
                        domain: str = None, surface: str = 'web', on_event=None,

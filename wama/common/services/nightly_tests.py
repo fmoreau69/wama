@@ -798,9 +798,12 @@ def _register_builtin() -> None:
         from wama.common.services.ui_smoke_scenes import register_scene_scenarios
         from wama.common.services.ui_smoke_capture import register_capture_scenarios
         from wama.common.services.ui_smoke_proposals import register_proposals_scenarios
+        from wama.common.services.ui_smoke_mcp import register_mcp_scenarios
         register_ui_scenarios()
         # 2026-12-24 — la file « Propositions à valider » : ce que valider fait ACCEPTER, rendu.
         register_proposals_scenarios()
+        # 2026-12-24 — « Serveurs MCP » : ajouter un serveur, valider ses lectures, le retirer.
+        register_mcp_scenarios()
         # 2026-10-20 — la CONSTELLATION des utilisateurs : une scène three.js dont rien ne se rend
         # côté serveur ; une importmap cassée laisserait une page 200 au fond noir.
         register_account_scenarios()

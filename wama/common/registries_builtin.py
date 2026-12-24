@@ -519,15 +519,15 @@ def _refresh_external_sources() -> RefreshResult:
 
 
 def _count_external_sources() -> int:
-    from .external_sources import SOURCES
-    return len(SOURCES)
+    from .external_sources import all_sources
+    return len(all_sources())
 
 
 def _entries_external_sources() -> dict:
     """Les `ExternalSource` par clé — la DÉCLARATION seule, jamais le rapport de sonde (une
     balise de doc qui citerait « joignable » serait fausse le lendemain d'une coupure)."""
-    from .external_sources import SOURCES
-    return {s.key: s for s in SOURCES}
+    from .external_sources import all_sources
+    return {s.key: s for s in all_sources()}
 
 
 register(Registry(
@@ -542,7 +542,8 @@ register(Registry(
     description="Sonde chaque source déclarée : clé d'API de l'instance posée ? adresse "
                 "joignable (proxy UGE compris) ? Une clé de CHAQUE utilisateur (fournisseurs LLM, "
                 "banques de médias) se pose au profil, pas ici. La déclaration, elle, ne "
-                "s'actualise pas — elle vit en code. "
+                "s'actualise pas — elle vit en code, sauf un serveur MCP, qu'un administrateur "
+                "peut ajouter sur la page. "
                 "Réservé au staff : la sonde émet des requêtes sortantes et écrit un rapport.",
 ))
 
@@ -1052,6 +1053,9 @@ register(Registry(
 #: le garde), ou une SURFACE hors catalogue (Studio, médiathèque, registres… — `app_registry`,
 #: « une surface transversale n'entre pas dans APP_CATALOG »).
 TOOL_ORIGIN_TRANSVERSE, TOOL_ORIGIN_SURFACE = 'transverse', 'surface'
+#: L'outil d'un programme EXTERNE piloté par MCP (Blender… — `services/mcp_external`) : il n'est pas au
+#: `TOOL_REGISTRY`, il est ce que le serveur annonçait au dernier relevé de la page « Sources ».
+TOOL_ORIGIN_EXTERNAL = 'external'
 
 #: Le libellé de chaque origine d'outil — lu par le fait `outils` (`doc_facts`).
 TOOL_ORIGIN_LABELS = {
@@ -1060,6 +1064,7 @@ TOOL_ORIGIN_LABELS = {
     TOOL_ORIGIN_SURFACE: 'surfaces hors catalogue',
     'twin': 'jumelles du bac à sable',
     'born': "apps nées d'un manifeste (en construction)",
+    TOOL_ORIGIN_EXTERNAL: 'programmes externes (MCP)',
 }
 
 
@@ -1078,7 +1083,8 @@ def tool_origin(family: str) -> str:
 
 
 def _entries_tools() -> dict:
-    """Les outils de `TOOL_REGISTRY`, par nom : effet, famille, origine."""
+    """Les outils de `TOOL_REGISTRY`, par nom : effet, famille, origine — puis ceux des programmes
+    externes (famille = la source, effet `write` tant que rien n'atteste une lecture)."""
     from wama.common.services.tool_trace import family
     from wama.tool_api import TOOL_REGISTRY, effect_of
     out = {}
@@ -1086,12 +1092,21 @@ def _entries_tools() -> dict:
         fam = family(name)
         out[name] = {'effect': (effect_of(name) or {}).get('effect', ''), 'family': fam,
                      'origin': tool_origin(fam)}
-    return out
+    return {**out, **_external_tools()}
+
+
+def _external_tools() -> dict:
+    from .external_sources import last_report
+    from .services.mcp_external import reported_tools, servers
+    report = last_report()
+    return {t['name']: {'effect': 'read' if t['read_only'] else 'write', 'family': source.key,
+                        'origin': TOOL_ORIGIN_EXTERNAL}
+            for source in servers() for t in reported_tools(source, report)}
 
 
 def _count_tools() -> int:
     from wama.tool_api import TOOL_REGISTRY
-    return len(TOOL_REGISTRY)
+    return len(TOOL_REGISTRY) + len(_external_tools())
 
 
 register(Registry(
@@ -1104,8 +1119,9 @@ register(Registry(
     description="L'API de l'assistant — la même pour l'API REST, le serveur MCP et le Studio. Chaque "
                 "outil dit son effet (lecture, écriture, destruction) et son origine : transverse, "
                 "app de WAMA, jumelle du bac à sable, app née d'un manifeste (en construction), ou "
-                "surface hors catalogue (Studio, médiathèque, registres…). Les outils du bac à "
-                "sable n'existent que là où il est installé. "
+                "surface hors catalogue (Studio, médiathèque, registres…), programme externe piloté "
+                "par MCP (Blender… — dans l'assistant d'un administrateur seulement, ni l'API REST ni "
+                "le Studio). Les outils du bac à sable n'existent que là où il est installé. "
                 "Hors de cette liste : les outils de développement (surface à part) et la "
                 "délégation à des sous-agents (un verbe de la boucle).",
 ))

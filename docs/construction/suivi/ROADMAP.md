@@ -3034,7 +3034,22 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      l'exécutable Windows, qui joint Blender sur `localhost:9876` — aucun port ouvert, or ce pont
      n'a aucune authentification. Mesuré avec le vrai serveur : 26 outils lus en 4 s environ (liste
      gardée une heure), 5 600 caractères de prompt ; Blender fermé, l'erreur le dit.
-     ⏳ L'essai avec Blender OUVERT ; l'installation du serveur (hors PyPI et GitHub : la route
+     ✅ Essayé avec Blender 5.3 OUVERT (2026-12-24, client de WAMA, serveur officiel 1.0.2) : résumé de
+     la scène lu, 2,6 s au premier appel d'un tour puis 0,2 s. ⚠ L'extension se télécharge mal par le
+     proxy de l'université, qui coupe environ une connexion sur deux vers blender.org : réessayer.
+     ✅ **Client générique, page et ajout par l'écran (2026-12-24, décision de Fabien : « ajout réservé
+     aux administrateurs »)** — la clé d'instance du serveur part en en-tête `Authorization`, sa liste
+     d'outils est lue page après page, et une session vit le temps d'un TOUR (`one_session_per_turn`) :
+     un accord donné au tour suivant ouvre une session neuve. « Serveurs MCP » (`/common/sources/mcp/`)
+     est la page des sources filtrée : liaison, état, outils et ceux qui demandent l'accord ; le registre
+     « Outils de l'assistant » les compte sous l'origine « programmes externes ». Un administrateur y
+     AJOUTE un serveur par son ADRESSE (https hors du réseau local) : `accounts.McpServer` porte le nom
+     et les lectures validées, `InstanceApiKey` l'adresse et la clé, et `external_sources.all_sources()`
+     en fait une source comme les autres. Tous ses outils demandent l'accord tant qu'il n'a pas validé
+     ceux qui ne font que lire ; la validation porte l'EMPREINTE de l'outil et de l'adresse, elle tombe si
+     le serveur les change. Une COMMANDE reste au `.env`. Aucun outil de l'assistant ne fait ces gestes :
+     il lèverait la limite qui le tient.
+     ⏳ OAuth (la clé fixe seule est lue) ; l'installation du serveur Blender (hors PyPI et GitHub : la route
      `library` ne l'admet pas — décision de Fabien) ; montrer une capture d'écran au modèle (dite
      « reçue, non montrée ») ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.
@@ -3097,7 +3112,8 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      Ce sont les conditions d'un abonnement GRAND PUBLIC : à vérifier s'il garde ou entraîne sur
      les échanges — auquel cas il relève du dernier cran du plafond (`third_party_all`), et la
      surface MCP lui donne désormais accès aux données de l'utilisateur.
-   - ⏳ **WAMA client de serveurs MCP EXTERNES** : rien encore — `mcp_client` ne parle qu'aux DEUX
+   - ✅ **WAMA client de serveurs MCP EXTERNES** : livré le 2026-12-24, `mcp_external`, ci-dessus
+     *(cette ligne disait « rien encore »)* — `mcp_client`, lui, ne parle qu'aux DEUX
      surfaces de WAMA (`wama-dev` pour l'assistant : `dev_tools_for`, `call_dev_tool` ; `wama` pour
      l'abonnement Claude Code et la mesure `llm_gateway_check` : `surface_url`, `api_key`,
      `surface_tool_names`, `mcp_client.py:52-192`) *(parenthèse corrigée le 2026-10-31)*.

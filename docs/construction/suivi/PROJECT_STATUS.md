@@ -10538,7 +10538,8 @@ valeur seule.
 déclarer une source ≠ ajouter un CLIENT par l'UI. AA rend du JSON authentifié, l'Arena un
 parquet HuggingFace, Ollama du HTML scrapé — le PARSEUR ne se déclare pas. Un chargeur
 générique paramétré depuis l'écran serait fragile ET une surface de requête arbitraire côté
-serveur.
+serveur. *(2026-12-24, décision de Fabien : UNE famille en sort, les serveurs MCP — ce protocole n'a
+qu'une forme, donc un seul client ; ajout par un administrateur, `ROADMAP §8d`.)*
 
 ### Ce qui a été livré (7 commits)
 

@@ -1904,15 +1904,17 @@ MECHANISMS = (
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/tests/tests_mcp_client.py',)),
     Mechanism('mcp_external', "L'assistant, client MCP de programmes EXTERNES (Blender…)",
-              "Un serveur MCP écrit par un tiers, DÉCLARÉ au registre des sources externes (famille "
-              "`mcp`) et configuré sur l'instance : commande lancée par WAMA (stdio) ou adresse. "
-              "Réservé aux administrateurs ; tout outil qui n'est pas une lecture attend l'accord de "
-              "l'utilisateur, montré l'appel ENTIER (`pending_actions`, relais « external ») ; aucune "
-              "variable de WAMA ne part chez le tiers. En ajouter un = une entrée au registre "
-              "(2026-12-24)",
+              "Un serveur MCP écrit par un tiers : DÉCLARÉ au registre des sources externes (famille "
+              "`mcp`, commande stdio ou adresse) ou AJOUTÉ par un administrateur sur « Serveurs MCP », "
+              "par son adresse. Une session par tour (`one_session_per_turn`), sa clé d'instance en "
+              "en-tête, sa liste lue en entier. Réservé aux administrateurs ; tout outil dont on ne "
+              "SAIT pas qu'il ne fait que lire attend l'accord, montré l'appel ENTIER "
+              "(`pending_actions`, relais « external ») — pour un serveur ajouté, seul ce qu'un "
+              "administrateur a validé, tant que le serveur ne change pas l'outil ; aucune variable de "
+              "WAMA ne part chez le tiers (2026-12-24)",
               'wama/common/services/mcp_external.py',
               'docs/construction/suivi/ROADMAP.md §8d',
-              annexes=('wama/common/tests/tests_mcp_client.py',)),
+              annexes=('wama/common/mcp_views.py', 'wama/common/services/ui_smoke_mcp.py')),
     Mechanism('identifier_language', 'Langue des identifiants (budget)',
               "Relève par AST les identifiants de code FRANÇAIS (classes, fonctions, arguments, "
               "variables, alias d'import ; accents = signal certain) et les borne par un BUDGET "

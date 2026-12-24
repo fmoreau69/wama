@@ -34,6 +34,8 @@ smoke.{% endcomment %}
   .xs-muet { color: var(--wama-cat-quiet); }
   .xs-err { font-size: .72rem; color: var(--wama-cat-missing); word-break: break-all; }
   .xs-attrib { font-size: .72rem; color: var(--wama-cat-orchid); }
+  .xs-tool { border-top: 1px solid rgba(var(--wama-overlay-rgb), .07); padding: 6px 0; font-size: .8rem; }
+  .xs-tool code { word-break: break-all; }
 </style>
 {% endblock %}
 
@@ -66,8 +68,30 @@ smoke.{% endcomment %}
        rapport écrit — datée ci-dessus, relancée par le bouton.</p>
     <p>⚠ Déclarer une source n'ajoute <b>jamais</b> un client par l'écran : chaque plateforme a
        sa forme (JSON authentifié, parquet, HTML), le parseur vit chez son consommateur. Un
-       chargeur générique paramétré ici serait une surface de requête arbitraire côté serveur.</p>
+       chargeur générique paramétré ici serait une surface de requête arbitraire côté serveur.
+       <b>Seule exception, les serveurs MCP</b> : ce protocole n'a qu'une forme, un administrateur
+       peut donc en ajouter un par son adresse.</p>
   </div>
+
+  {% if can_manage_keys %}
+  <details class="wama-cat-hero" id="mcpAdd">
+    <summary><i class="fas fa-plug me-1"></i>Ajouter un serveur MCP</summary>
+    <p class="mt-2">Un programme que l'assistant pourra piloter, joint par son adresse. WAMA lit ses
+       outils : <b>tous demandent votre accord</b>, à chaque appel, tant que vous n'avez pas coché ceux
+       qui ne font que lire. Un programme à lancer par une commande se déclare dans le
+       <code>.env</code>, pas ici.</p>
+    <form id="mcpAddForm" class="row g-2 align-items-end" autocomplete="off">
+      <div class="col-md-3"><label class="form-label small mb-1" for="mcpAddLabel">Nom</label>
+        <input class="form-control form-control-sm" id="mcpAddLabel" maxlength="60" required></div>
+      <div class="col-md-4"><label class="form-label small mb-1" for="mcpAddUrl">Adresse</label>
+        <input class="form-control form-control-sm" id="mcpAddUrl" type="url" placeholder="https://serveur.exemple.fr/mcp" spellcheck="false" required></div>
+      <div class="col-md-3"><label class="form-label small mb-1" for="mcpAddKey">Clé (si le serveur en demande une)</label>
+        <input class="form-control form-control-sm" id="mcpAddKey" type="password" autocomplete="new-password"></div>
+      <div class="col-md-2"><button class="btn btn-sm btn-outline-info w-100" type="submit">Ajouter</button></div>
+      <div class="col-12 small" id="mcpAddMsg"></div>
+    </form>
+  </details>
+  {% endif %}
 
   {% include 'common/_filter_bar.html' with facettes=facettes_sources cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, usage, adresse…)' %}
 
@@ -96,10 +120,11 @@ smoke.{% endcomment %}
         {% endif %}
         </span>
         {% comment %}Clé de CHACUN (22/09) : jamais « configurée » ici — elle se pose au profil.{% endcomment %}
+        {% if l.mcp.added %}<span class="wama-cat-badge xs-type">ajouté sur cette page</span>{% endif %}
         {% if l.user_key %}<a class="wama-cat-badge xs-type" href="{{ profile_url }}" title="Chaque utilisateur pose sa propre clé, au profil">clé par utilisateur → profil</a>{% endif %}
       </h4>
       <div class="wama-cat-desc">{{ l.usage }}</div>
-      <div class="xs-url">{{ l.url }}{% if l.address_origin == 'stored' %} <span class="wama-cat-badge xs-cle-ok">adresse posée ici</span>{% elif l.address_required and not l.address_origin %} <span class="wama-cat-badge xs-cle-ko">adresse à poser</span>{% endif %}</div>
+      <div class="xs-url">{% if l.mcp.by_command %}lancé par commande (<code>{{ l.mcp.command_env }}</code>){% elif l.mcp.command_env and not l.address_origin %}<span class="wama-cat-badge xs-cle-ko">à configurer</span> <code>{{ l.mcp.command_env }}</code> dans le <code>.env</code>{% else %}{{ l.url }}{% endif %}{% if l.mcp.command_env %}{% elif l.address_origin == 'stored' %} <span class="wama-cat-badge xs-cle-ok">adresse posée ici</span>{% elif l.address_required and not l.address_origin %} <span class="wama-cat-badge xs-cle-ko">adresse à poser</span>{% endif %}</div>
       <div class="wama-cat-meta">
         {% if l.setting %}réglage <code>{{ l.setting }}</code>{% endif %}
         {% if l.env %}{% if l.setting %} · {% endif %}env <code>{{ l.env }}</code>{% endif %}
@@ -111,7 +136,10 @@ smoke.{% endcomment %}
       <div class="xs-sonde">
         {% if l.sonde %}
           {% if l.sonde.reachable %}
-            <span class="xs-ok">● joignable (HTTP {{ l.sonde.status }}, {{ l.sonde.latency_ms }} ms)</span>
+            <span class="xs-ok">● joignable ({% if l.sonde.status %}HTTP {{ l.sonde.status }}{% else %}{{ l.mcp.tools|length }} outil(s){% endif %}, {{ l.sonde.latency_ms }} ms)</span>
+          {% elif l.sonde.reachable is None %}
+            <span class="xs-muet">non sondée</span>
+            <span class="xs-err">{{ l.sonde.error }}</span>
           {% else %}
             <span class="xs-ko">● injoignable</span>
             <span class="xs-err">{{ l.sonde.error }}</span>
@@ -177,8 +205,14 @@ document.addEventListener('DOMContentLoaded', function () {
         } },
         { description: 'usage' },
         { section: 'Adresse', rows: [
-            { k: 'Adresse effective', field: 'url', code: true },
+            { k: 'Liaison', get: function (s) {
+                if (!s.mcp) return '';
+                return s.mcp.by_command ? 'par commande : WAMA lance le serveur le temps d\'un tour'
+                    : s.address_origin ? 'par adresse' : 'à configurer'; } },
+            { k: 'Commande (variable)', get: function (s) { return (s.mcp && s.mcp.command_env) || ''; }, code: true },
+            { k: 'Adresse effective', get: function (s) { return s.mcp && (s.mcp.by_command || !s.address_origin) ? '' : s.url; }, code: true },
             { k: "Origine de l'adresse", get: function (s) {
+                if (s.mcp && !s.address_origin) return '';
                 return ADDRESS_ORIGINS[s.address_origin || ''] || ''; } },
             { k: 'Réglage Django', field: 'setting', code: true },
             { k: "Variable d'environnement", field: 'env', code: true },
@@ -192,7 +226,7 @@ document.addEventListener('DOMContentLoaded', function () {
         { section: 'Sonde (dernier rapport)', rows: [
             { k: 'État', get: function (s) {
                 if (!s.sonde) return 'jamais sondée';
-                return s.sonde.reachable ? 'joignable' : 'injoignable'; } },
+                return s.sonde.reachable ? 'joignable' : s.sonde.reachable === null ? 'non sondée' : 'injoignable'; } },
             { k: 'Statut HTTP', get: function (s) { return s.sonde && s.sonde.status != null ? String(s.sonde.status) : ''; } },
             { k: 'Latence', get: function (s) { return s.sonde && s.sonde.latency_ms != null ? s.sonde.latency_ms + ' ms' : ''; } },
             { k: 'Erreur', get: function (s) { return s.sonde ? (s.sonde.error || '') : ''; } },
@@ -284,6 +318,54 @@ document.addEventListener('DOMContentLoaded', function () {
             });
     }
 
+    // ── SERVEUR MCP (2026-12-24) : ses outils, et ceux qui partent sans accord. Le texte des outils est
+    // écrit par le serveur : toujours échappé. Routes en littéral, comme les précédentes.
+    const mcpUrl = function (key, gesture) { return '/common/sources/' + encodeURIComponent(key) + '/mcp-' + gesture + '/'; };
+
+    function mcpPanel(s) {
+        if (!s.mcp) return '';
+        const esc = WamaApp.escapeHtml;
+        const editable = CAN_MANAGE_KEYS && s.mcp.added;
+        const asking = s.mcp.tools.filter(function (t) { return !t.read_only; }).length;
+        const rows = s.mcp.tools.map(function (t, i) {
+            const writes = t.says === 'write';
+            const claim = t.says === 'read' ? 'Le serveur dit : lecture seule.'
+                : writes ? 'Le serveur dit : cet outil écrit.' : 'Le serveur ne dit pas si cet outil écrit.';
+            return '<div class="xs-tool" data-mcp-tool="' + esc(t.remote_name) + '"><code>' + esc(t.remote_name) + '</code> ' +
+                (t.read_only ? '<span class="badge bg-success">sans accord</span>' : '<span class="badge bg-warning text-dark">demande l\'accord</span>') +
+                '<div class="text-body-secondary">' + esc(t.description || '') + '</div>' +
+                (editable ? '<div class="form-check"><input class="form-check-input" type="checkbox" id="mcp-read-' + i + '" data-mcp-read="' + esc(t.remote_name) + '"' +
+                    (t.read_only ? ' checked' : '') + (writes ? ' disabled' : '') + '><label class="form-check-label small" for="mcp-read-' + i + '">Ne fait que lire — ' + claim + '</label></div>' : '') +
+                '</div>';
+        }).join('');
+        const empty = !s.sonde ? 'Outils pas encore lus.' : s.sonde.reachable ? 'Ce serveur n\'annonce aucun outil.' : 'Outils illisibles : le serveur ne répond pas.';
+        return '<div class="mt-3" data-mcp-panel="' + s.key + '"><div class="text-info small fw-bold mb-1">Outils' +
+            (rows ? ' — ' + s.mcp.tools.length + ', dont ' + asking + ' sur accord' : '') + '</div>' +
+            (rows || '<div class="small text-body-secondary">' + empty + '</div>') +
+            '<div class="small mt-1" id="msg-mcp-' + s.key + '"></div>' +
+            (CAN_MANAGE_KEYS ? '<div class="d-flex flex-wrap gap-2 mt-2"><button class="btn btn-sm btn-outline-info" type="button" data-mcp-reload="' + s.key + '"><i class="fas fa-rotate me-1"></i>Relire les outils</button>' +
+                (editable ? '<button class="btn btn-sm btn-outline-danger" type="button" data-mcp-remove="' + s.key + '"><i class="fas fa-trash me-1"></i>Retirer ce serveur</button>' : '') + '</div>' : '') +
+            '</div>';
+    }
+
+    function sendMcp(s, gesture, body, btn, pending) {
+        return WamaKeyField.send({ url: mcpUrl(s.key, gesture), body: body, btn: btn, pending: pending,
+                                   msgEl: document.getElementById('msg-mcp-' + s.key) });
+    }
+
+    function reloadTools(s, btn) {
+        return sendMcp(s, 'tools', {}, btn, 'Lecture des outils…').then(function (data) {
+            if (!data.success) return;
+            s.mcp.tools = data.tools;
+            s.sonde = data.sonde;
+            refreshSource(s);
+            const probe = grid.querySelector('.wama-cat-card[data-id="' + s.key + '"] .xs-sonde');
+            if (probe) probe.innerHTML = s.sonde.reachable
+                ? '<span class="xs-ok">● joignable (' + s.mcp.tools.length + ' outil(s), ' + s.sonde.latency_ms + ' ms)</span>'
+                : '<span class="xs-ko">● injoignable</span> <span class="xs-err">' + WamaApp.escapeHtml(s.sonde.error) + '</span>';
+        });
+    }
+
     function cardBadges(s) {
         if (!s.api_key_env) return '';
         return (s.cle_posee ? '<span class="wama-cat-badge xs-cle-ok">clé posée' + (s.key_origin === 'env' ? ' (.env)' : '') + '</span>'
@@ -302,7 +384,7 @@ document.addEventListener('DOMContentLoaded', function () {
             card.dataset.fCle = s.shared ? 'shared' : (s.key_origin ? 'set'
                 : (s.api_key_optional ? '' : 'missing'));
         }
-        if (host) host.innerHTML = WamaDetails.renderSections(s, SOURCE_DETAIL_SCHEMA) + addressPanel(s) + keyPanel(s);
+        if (host) host.innerHTML = WamaDetails.renderSections(s, SOURCE_DETAIL_SCHEMA) + mcpPanel(s) + addressPanel(s) + keyPanel(s);
         if (msg) WamaKeyField.showMsg(document.getElementById('msg-instance-' + s.key), msg[0], msg[1]);
     }
 
@@ -345,8 +427,32 @@ document.addEventListener('DOMContentLoaded', function () {
             } else if (clear) {
                 saveAddress(byId[clear.dataset.addressClear], '', clear);
             }
+            const reload = e.target.closest('[data-mcp-reload]');
+            const remove = e.target.closest('[data-mcp-remove]');
+            if (reload) reloadTools(byId[reload.dataset.mcpReload], reload);
+            if (remove) {
+                const s = byId[remove.dataset.mcpRemove];
+                WamaApp.ask({ text: 'Retirer « ' + s.label + ' » de WAMA, avec son adresse et sa clé ?' }).then(function (answer) {
+                    if (!answer || !answer.ok) return;
+                    sendMcp(s, 'remove', {}, remove, 'Retrait…').then(function (data) {
+                        if (data.success) window.location.reload();
+                    });
+                });
+            }
         });
         host.addEventListener('change', function (e) {
+            const read = e.target.closest('[data-mcp-read]');
+            if (read) {
+                const s = byId[read.closest('[data-mcp-panel]').dataset.mcpPanel];
+                const names = Array.from(host.querySelectorAll('[data-mcp-read]:checked')).map(function (b) { return b.dataset.mcpRead; });
+                sendMcp(s, 'tools', { reads: names }).then(function (data) {
+                    if (!data.success) { read.checked = !read.checked; return; }
+                    s.mcp.tools = data.tools;
+                    refreshSource(s);
+                    WamaKeyField.showMsg(document.getElementById('msg-mcp-' + s.key), '✓ Enregistré', false);
+                });
+                return;
+            }
             const box = e.target.closest('[data-share-key]');
             if (!box) return;
             const s = byId[box.dataset.shareKey];
@@ -378,7 +484,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const s = byId[card.dataset.id];
             const btnHost = document.getElementById('inspectorActionButtons');
             if (!s) { h.innerHTML = '<p class="text-muted">Source inconnue.</p>'; if (btnHost) btnHost.innerHTML = ''; return; }
-            h.innerHTML = WamaDetails.renderSections(s, SOURCE_DETAIL_SCHEMA) + addressPanel(s) + keyPanel(s);
+            h.innerHTML = WamaDetails.renderSections(s, SOURCE_DETAIL_SCHEMA) + mcpPanel(s) + addressPanel(s) + keyPanel(s);
             if (btnHost) {
                 const r = WamaDetails.renderActions(s, SOURCE_ACTIONS_SCHEMA);
                 btnHost.innerHTML = r.html;
@@ -386,6 +492,25 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         },
     });
+
+    const addForm = document.getElementById('mcpAddForm');
+    if (addForm) addForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const field = function (id) { return document.getElementById(id).value.trim(); };
+        WamaKeyField.send({ url: '/common/sources/mcp/add/', btn: addForm.querySelector('button'),
+                            msgEl: document.getElementById('mcpAddMsg'), pending: 'Ajout et lecture des outils…',
+                            body: { label: field('mcpAddLabel'), base_url: field('mcpAddUrl'), api_key: field('mcpAddKey') } })
+            .then(function (data) {
+                if (!data.success) return;
+                window.location.href = '/common/sources/mcp/?added=' + encodeURIComponent(data.key);
+            });
+    });
+    // Au retour d'un ajout, sa fiche s'ouvre : c'est là que ses outils se valident.
+    const added = new URLSearchParams(window.location.search).get('added');
+    if (added && byId[added]) {
+        const card = grid.querySelector('.wama-cat-card[data-id="' + added + '"]');
+        if (card) card.click();
+    }
 
     const ds = document.getElementById('inspectorDeselect');
     if (ds) ds.addEventListener('click', function () {
