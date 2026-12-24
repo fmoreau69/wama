@@ -835,7 +835,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (93) :
+- **API publique** (94) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -905,6 +905,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `moved_packages(simulation: dict, spec: str='') -> list` — Les paquets DÉJÀ installés qu'une installation simulée DÉPLACERAIT (`retrogradations` de
   - `moved_refusal(simulation: dict, spec: str='') -> str` — Le REFUS d'une installation d'après sa simulation, ou '' : la simulation a échoué (pip ne
   - `simulated_ruptures(simulation: dict, environment: str='', measured=None, accepted=None) -> list` — Les exigences que l'installation simulée ROMPRAIT et que `environment` ne rompait pas déjà
+  - `supplied_ruptures_excepted(ruptures, spec: str, required_keys) -> list` — `ruptures` (`simulated_ruptures`) moins les exigences de la librairie de `spec` ELLE-MÊME que
   - `rupture_refusal(ruptures) -> str` — Le REFUS d'une installation qui romprait des exigences (`simulated_ruptures`), ou ''.
   - `new_environment_name(spec: str) -> str` — Le nom d'un environnement neuf pour la librairie de `spec` (sa distribution, en
   - `environment_needs(environment: str) -> list` — Les distributions qui DOIVENT fonctionner dans `environment` parce que des MODÈLES y
@@ -1765,7 +1766,7 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
-- **API publique** (32) :
+- **API publique** (31) :
   - `abilities_for(task: str, remote_type: str='') -> dict` — Drapeaux `ModelAbility` qu'une TÂCHE distante garantit — ceux que `select_model(requires=…)`
   - `declared_family(model_key: str) -> dict` — Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}.
   - `served_identity(model_key: str, item: dict)` — L'identité d'un modèle distant : le dépôt que sa liste NOMME (`provenance.cloud_identity`),
@@ -1790,7 +1791,6 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
   - `data_reuse_accepted(user) -> bool` — `user` accepte-t-il qu'un hébergeur garde ou réutilise ses requêtes ? Le dernier cran de
   - `cloud_refusal(user, source: str='') -> str` — Motif de refus d'un appel distant pour `user`, sinon ''. Sans utilisateur : ''.
   - `allowed_cloud_keys(user, automatic: bool=True, available_only: bool=True, when_saturated: bool=False) -> set` — `model_key` des modèles distants que `user` autorise — à passer à `select_model(cloud_keys=…)`.
-  - `system_cloud_keys(automatic: bool=True, available_only: bool=True) -> set` — Les distants que WAMA ouvre quand il tire POUR LUI-MÊME — aucun compte (`user=None`) : un
   - `saturation_wait_s(user) -> float` — L'attente que `user` accepte avant que ses données sortent (`cloud_saturation_wait_min`),
   - `saturation_cloud_keys(user, available_only: bool=True) -> set` — Les distants que le niveau « cloud si WAMA est saturé » de `user` admet au tirage automatique
   - `local_is_saturated(model_key, wait_s: float=SATURATION_WAIT_S, own=None) -> bool` — WAMA est-il SATURÉ pour le modèle LOCAL `model_key` ? La définition de Fabien (2026-10-14,
