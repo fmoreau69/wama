@@ -11,8 +11,9 @@
  *     stockage du navigateur ne sert plus qu'en secours) et se réinitialise à celle que la page
  *     déclare. Elle se FIGE (`setFrozen`) : la grille ne bouge plus et les panneaux prennent un
  *     habit fini ; une page jamais disposée s'ouvre FIGÉE (pour tous depuis le 2026-10-21,
- *     décision de Fabien). Deux ZONES : la grille du centre et la COLONNE du volet droit
- *     (`panelRoot`, `zone='panel'`), où l'on réordonne et règle la hauteur ; une brique passe de
+ *     décision de Fabien). Des ZONES : la grille du centre et la COLONNE de chaque volet — le droit
+ *     (`panelRoot`, `zone='panel'`), et le gauche depuis le 2026-12-24 (`leftRoot`, `zone='left'`,
+ *     `WamaLayout.SIDE_ZONES`) —, où l'on réordonne et règle la hauteur ; une brique passe de
  *     l'une à l'autre en la glissant, sans être remontée.
  *     Sous 768 px de fenêtre, les panneaux s'empilent sur une colonne (rien n'est alors gardé) ;
  *   • GARDER à l'écran (2026-10-26) : des briques réunies en un seul panneau — une brique COMPOSÉE
@@ -48,7 +49,8 @@
  *
  * Usage :
  *     var layout = WamaBrickLayout.create({
- *         root, page, panelRoot,   // la grille, l'élément qui porte `.is-frozen`, la colonne du volet
+ *         root, page, panelRoot,   // la grille, l'élément qui porte `.is-frozen`, la colonne du volet droit
+ *         leftRoot,                // celle du volet gauche, si ses sections sont des briques
  *         frameHost,               // où poser le cadre des bords (défaut : à côté de la grille)
  *         slots,                   // les emplacements DÉCLARÉS : [{id, x, y, w, h, zone?, fit?}]
  *                                  // (`fit` : à la hauteur de son contenu, `sized`)
@@ -125,59 +127,77 @@
             layout.slots = Layout.inRows(layout.slots, layout.row_height, CELL_HEIGHT);
             layout.row_height = CELL_HEIGHT;
         }
-        // La COLONNE du volet (2026-10-21, décision de Fabien) : une seconde zone, d'une colonne —
+        // La COLONNE d'un volet (2026-10-21, décision de Fabien) : une autre zone, d'une colonne —
         // on y réordonne, on y règle la hauteur, une brique passe d'une zone à l'autre en la
         // glissant. Absente (page sans volet), tout reste dans la grille. Sans grille (le volet
         // d'une page d'app, 2026-10-28), tout est dans la colonne.
-        // Le volet droit mis en haut ou en bas de la page (2026-12-24, `WamaLayout.pinSidePanel`), elle
+        // Son volet mis en haut ou en bas de la page (2026-12-24, `WamaLayout.pinSidePanel`), elle
         // devient une grille comme celle du centre : ses sections côte à côte, aux mêmes gestes.
-        var panelRoot = opts.panelRoot || null;
-        /** Les colonnes qu'a la zone du volet dans ce contexte : en étroit, chaque volet est à son bord. */
-        function panelColumns() {
+        // `sideRoots`, l'élément de chaque zone de volet que porte la page ; `sides`, sa grille.
+        var sideRoots = {}, sides = {};
+        if (opts.panelRoot) sideRoots.panel = opts.panelRoot;
+        if (opts.leftRoot) sideRoots.left = opts.leftRoot;
+        var SIDES = Object.keys(sideRoots);
+        /** Les colonnes qu'a la zone `zone` d'un volet dans ce contexte : en étroit, chaque volet est à son
+         *  bord. */
+        function panelColumns(zone) {
             var context = global.WamaPanelsContext;
-            return context && context.narrow() ? 1 : Layout.panelColumns(layout, COLUMNS);
+            return context && context.narrow() ? 1 : Layout.panelColumns(layout, COLUMNS, zone);
         }
-        var page = opts.page || root || panelRoot;
+        var page = opts.page || root || sideRoots[SIDES[0]];
         var grid = root ? global.GridStack.init({
             column: COLUMNS, cellHeight: CELL_HEIGHT, margin: 6, float: false,
             handle: '.wama-brick-head', resizable: { handles: 'e, se, s, sw, w' },
             // Le titre d'une brique FILLE la sort de sa composition (`dragMembers`), il ne tire pas
             // tout le panneau : la grille l'ignore (2026-12-22).
             draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
-            staticGrid: !!layout.frozen, acceptWidgets: !!panelRoot,
+            staticGrid: !!layout.frozen, acceptWidgets: !!SIDES.length,
             // Téléphone : une colonne, les panneaux dans l'ordre de la grille (option de gridstack).
             // Au-dessus du seuil, gridstack prend `columnMax` — 12 s'il n'est pas dit (relevé le
             // 2026-12-20, la grille passant à 48 : toutes les briques rognées à 12, empilées).
             columnOpts: { breakpointForWindow: true, breakpoints: [{ w: NARROW, c: 1 }], layout: 'list',
                           columnMax: COLUMNS },
         }, root) : null;
-        var panel = panelRoot ? global.GridStack.init({
-            column: panelColumns(), cellHeight: CELL_HEIGHT, margin: 6, float: false, minRow: rowsFor(LEAST),
-            // (Une colonne ne montre que la poignée du bas : la feuille, `.is-row`.)
-            handle: '.wama-brick-head', resizable: { handles: 'e, se, s, sw, w' },
-            draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
-            staticGrid: !!layout.frozen, acceptWidgets: true,
-        }, panelRoot) : null;
-        var zones = [grid, panel].filter(Boolean);
+        SIDES.forEach(function (zone) {
+            sides[zone] = global.GridStack.init({
+                column: panelColumns(zone), cellHeight: CELL_HEIGHT, margin: 6, float: false, minRow: rowsFor(LEAST),
+                // (Une colonne ne montre que la poignée du bas : la feuille, `.is-row`.)
+                handle: '.wama-brick-head', resizable: { handles: 'e, se, s, sw, w' },
+                draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },
+                staticGrid: !!layout.frozen, acceptWidgets: true,
+            }, sideRoots[zone]);
+        });
+        var zones = [grid].concat(SIDES.map(function (zone) { return sides[zone]; })).filter(Boolean);
+        /** La zone du volet dont `g` est la grille, '' si ce n'en est pas une ; `zoneName`, le nom de toute
+         *  zone de la page (`grid` : le centre), '' hors d'elles (un bord, une autre fenêtre). */
+        function sideZone(g) { return SIDES.filter(function (zone) { return sides[zone] === g; })[0] || ''; }
+        function zoneName(g) { return sideZone(g) || (g && g === grid ? 'grid' : ''); }
         function showFrozen(on) {
             page.classList.toggle('is-frozen', on);
-            if (panelRoot) panelRoot.classList.toggle('is-frozen', on);
+            SIDES.forEach(function (zone) { sideRoots[zone].classList.toggle('is-frozen', on); });
         }
         showFrozen(!!layout.frozen);
         /** La zone d'une place : celle qu'elle porte (gardée), sinon celle que l'emplacement
          *  déclare ; une place gardée sans zone date d'avant la colonne : la grille. */
         function zoneOf(slot, place) {
-            var zone = place === slot ? (slot.zone || 'grid') : ((place && place.zone) || 'grid');
-            return (zone === 'panel' && panel) || !grid ? 'panel' : 'grid';
+            var zone = Layout.zoneIn((place || {}).zone, has());
+            return zone === 'centre' ? 'grid' : zone;
         }
-        function gridOf(zone) { return zone === 'panel' ? panel : grid; }
-        /** La zone `g` est-elle une COLONNE (le volet à gauche ou à droite) ? Une brique y a toute la largeur. */
-        function isColumn(g) { return !!g && g === panel && panel.getColumn() === 1; }
+        /** Les zones que la page porte, au vocabulaire de l'interface. */
+        function has() {
+            var out = { centre: !!grid };
+            Object.keys(Layout.SIDE_ZONES).forEach(function (zone) { out[zone] = !!sides[zone]; });
+            return out;
+        }
+        function gridOf(zone) { return sides[zone] || grid; }
+        /** La zone `g` est-elle une COLONNE (un volet à gauche ou à droite) ? Une brique y a toute la largeur. */
+        function isColumn(g) { return !!sideZone(g) && g.getColumn() === 1; }
         function placeIn(zone, place, known) {
-            return zone === 'panel' ? Layout.inPanel(place, panel.getColumn(), known)
-                                    : { x: place.x, y: place.y, w: place.w, h: place.h };
+            return sides[zone] ? Layout.inPanel(place, sides[zone].getColumn(), known)
+                               : { x: place.x, y: place.y, w: place.w, h: place.h };
         }
-        if (panel) panelRoot.classList.toggle('is-row', !isColumn(panel));
+        function showAcross(zone) { sideRoots[zone].classList.toggle('is-row', !isColumn(sides[zone])); }
+        SIDES.forEach(showAcross);
         // Une disposition gardée par ce navigateur AVANT la garde par compte est reprise une fois.
         // Elle dit son unité depuis le 2026-12-20 (`{columns, slots}`, `keepHere`) ; avant, elle
         // n'était que ses places, en douzièmes (`WamaLayout.inColumns`). Ses rangées depuis le
@@ -186,13 +206,22 @@
         var migrated = here ? Layout.inRows(Layout.inColumns(here.columns ? here.slots : here, here.columns, COLUMNS),
                                             here.row_height, CELL_HEIGHT) : null;
         if (migrated) layout.slots = migrated;
-        /** Les places gardées, celles du volet dites pour les colonnes qu'il a ICI : la disposition d'un volet
+        /** Les places gardées, celles d'un volet dites pour les colonnes qu'il a ICI : la disposition d'un volet
          *  en bande s'ouvre en colonne sur un écran étroit, sans rien perdre de la sienne (`layoutNow`). */
         function keptPlaces() {
-            var kept = layout.slots || {}, columns = panel ? panel.getColumn() : 1, inIt = {};
-            if (!panel || columns === Layout.panelColumns(layout, COLUMNS)) return kept;
-            Object.keys(kept).forEach(function (id) { if (kept[id] && kept[id].zone === 'panel') inIt[id] = kept[id]; });
-            return Object.assign({}, kept, Layout.turnPanel(inIt, columns));
+            return SIDES.reduce(function (kept, zone) {
+                var columns = sides[zone].getColumn();
+                return columns === Layout.panelColumns(layout, COLUMNS, zone) ? kept
+                    : Object.assign({}, kept, Layout.turnPanel(keptIn(zone), columns));
+            }, layout.slots || {});
+        }
+        /** Les places que la disposition garde dans la zone `zone`. */
+        function keptIn(zone) {
+            var out = {};
+            Object.keys(layout.slots || {}).forEach(function (key) {
+                if (layout.slots[key] && layout.slots[key].zone === zone) out[key] = layout.slots[key];
+            });
+            return out;
         }
         var saved = keptPlaces();
         /** Les briques du volet dont la hauteur a été réglée À LA MAIN : elles ne suivent plus leur
@@ -294,8 +323,8 @@
             if (rec.resizing || !node || !node.grid) return false;
             // Réduite dans la largeur, son corps est masqué : rien à suivre (`syncBands`).
             if (rec.section.classList.contains('is-narrow')) return false;
-            if (node.grid !== grid && node.grid !== panel) return !handSized(panelOf(rec.slot.id)) && !!rec.slot.fit;
-            var zone = node.grid === panel ? 'panel' : 'grid';
+            var zone = zoneName(node.grid);
+            if (!zone) return !handSized(panelOf(rec.slot.id)) && !!rec.slot.fit;
             return Layout.follows(rec.slot, zone, chosenHeight(rec, zone));
         }
         /** Qui a choisi la hauteur de la brique `rec`, posée dans `zone` : `'hand'`, `'page'` (un
@@ -358,11 +387,11 @@
             if (!cell || !node.el.clientHeight) return;
             var chrome = node.el.clientHeight - rec.body.clientHeight;
             var rows = Math.max(1, Math.ceil((contentHeight(rec.body) + chrome) / cell));
-            if (node.grid === panel) rows = Math.min(rows, panelFitRows(rec, cell));
+            var zone = zoneName(node.grid);
+            if (sides[zone]) rows = Math.min(rows, panelFitRows(rec, zone, cell));
             // Au centre, une brique qui suit son contenu ne descend pas sous le plancher que la page
             // lui déclare (`WamaLayout.floorOf`, 2026-12-20), et n'a d'autre borne que la hauteur
             // d'une disposition (`maxRows`, celle que le serveur valide).
-            var zone = node.grid === panel ? 'panel' : node.grid === grid ? 'grid' : '';
             rows = Math.min(Math.max(rows, Layout.floorOf(rec.slot, zone, chosenHeight(rec, zone))), MAX_ROWS);
             setRows(node, rows);
         }
@@ -491,7 +520,7 @@
          *  `opened` : comme si aucune de ses briques n'était repliée. */
         function nestView(head, opened) {
             var shell = shells[panelOf(head)], node = shell && shell.gridstackNode, asks = {};
-            var zone = node && node.grid === panel ? 'panel' : 'grid';
+            var zone = (node && sideZone(node.grid)) || 'grid';
             // Ce qu'un panneau de la grille prend autour de son contenu : `n` rangées en montrent d'autant moins.
             var chrome = node && node.grid ? shell.clientHeight - shell.querySelector('.grid-stack-item-content').clientHeight : 0;
             return {
@@ -521,7 +550,7 @@
          *  main, ni dans une ligne épinglée, qui a la sienne. */
         function nestFollows(head) {
             var node = (shells[panelOf(head)] || {}).gridstackNode;
-            if (!node || (node.grid !== grid && node.grid !== panel) || !node.grid || frames[head].resizing) return false;
+            if (!node || !zoneName(node.grid) || frames[head].resizing) return false;
             return !handSized(panelOf(head));
         }
         function refitNest(head) {
@@ -564,8 +593,8 @@
         }
         /** Le plus de rangées que la brique `rec` prend dans le volet en suivant son contenu (au
          *  moins `LEAST` px) : la borne de sa nature, celle de l'interface (`WamaLayout.fitLimit`). */
-        function panelFitRows(rec, cell) {
-            var limit = Layout.fitLimit(rec.slot, 'panel', global.innerHeight);
+        function panelFitRows(rec, zone, cell) {
+            var limit = Layout.fitLimit(rec.slot, zone, global.innerHeight);
             return limit === Infinity ? Infinity : Math.max(Math.ceil(LEAST / cell), Math.floor(limit / cell));
         }
         function refitAll() { Object.keys(frames).forEach(function (id) { refit(frames[id]); }); }
@@ -1256,7 +1285,7 @@
             resized: function () { emit('resize'); },
         });
         var dockFrame = pins.frame;
-        [root, panelRoot, dockFrame].filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });
+        [root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame).filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });
 
         /** Un bouton de titre. `pulls` : il se TIRE aussi (le geste commun lit l'appui, qu'il laisse donc
          *  passer ; la grille, elle, ne part jamais d'un bouton). */
@@ -1395,46 +1424,40 @@
             return (across ? Layout.acrossRank(place) : [place.y, place.x, 0]).concat(slots.indexOf(frames[key].slot));
         }
         function before(a, b) { return (a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]) < 0; }
-        /** Les places que la disposition garde au volet sont-elles celles d'une bande ? */
-        function keptAcross() {
-            var kept = {};
-            Object.keys(layout.slots || {}).forEach(function (key) {
-                if (layout.slots[key].zone === 'panel') kept[key] = layout.slots[key];
-            });
-            return Layout.isAcross(kept);
-        }
-        /** Les panneaux `keys` de la zone du volet, dans l'ordre que la disposition garde : d'un bord à
-         *  l'autre quand elle les a rangés en bande. */
-        function inRank(keys) {
-            var band = keptAcross();
+        /** Les places que la disposition garde au volet de zone `zone` sont-elles celles d'une bande ? */
+        function keptAcross(zone) { return Layout.isAcross(keptIn(zone)); }
+        /** Les panneaux `keys` de la zone `zone` d'un volet, dans l'ordre que la disposition garde : d'un bord
+         *  à l'autre quand elle les a rangés en bande. */
+        function inRank(zone, keys) {
+            var band = keptAcross(zone);
             return keys.sort(function (a, b) { return before(rankOf(a, band), rankOf(b, band)) ? -1 : 1; });
         }
-        /** Tous les panneaux de la zone du volet, dans l'ordre : ceux qu'on voit, `shown`, tels qu'ils sont ;
-         *  ceux que la page masque, chacun derrière celui qu'il suivait. */
-        function panelOrder(shown) {
+        /** Tous les panneaux de la zone `zone` d'un volet, dans l'ordre : ceux qu'on voit, `shown`, tels qu'ils
+         *  sont ; ceux que la page masque, chacun derrière celui qu'il suivait. */
+        function panelOrder(zone, shown) {
             var ids = Object.keys(shown).sort(function (a, b) { return shown[a].y - shown[b].y || shown[a].x - shown[b].x; });
-            var all = inRank(ids.concat(hiddenInPanel()));
-            hiddenInPanel().sort(function (a, b) { return all.indexOf(a) - all.indexOf(b); }).forEach(function (key) {
+            var all = inRank(zone, ids.concat(hiddenIn(zone)));
+            hiddenIn(zone).sort(function (a, b) { return all.indexOf(a) - all.indexOf(b); }).forEach(function (key) {
                 var at = 0;
                 ids.forEach(function (id, i) { if (all.indexOf(id) < all.indexOf(key)) at = i + 1; });
                 ids.splice(at, 0, key);
             });
             return ids;
         }
-        function hiddenInPanel() {
-            return Object.keys(hiddenPlaces).filter(function (key) { return hiddenPlaces[key].grid === panel; });
+        function hiddenIn(zone) {
+            return Object.keys(hiddenPlaces).filter(function (key) { return hiddenPlaces[key].grid === sides[zone]; });
         }
-        /** Les places de la zone du volet, celles qui attendent comprises (`WamaLayout.holdHidden`). */
-        function heldPanel(shown) {
+        /** Les places de la zone `zone` d'un volet, celles qui attendent comprises (`WamaLayout.holdHidden`). */
+        function heldPanel(zone, shown) {
             var held = {};
-            hiddenInPanel().forEach(function (key) { held[key] = hiddenPlaces[key]; });
-            return Layout.holdHidden(shown, held, panelOrder(shown), panel.getColumn());
+            hiddenIn(zone).forEach(function (key) { held[key] = hiddenPlaces[key]; });
+            return Layout.holdHidden(shown, held, panelOrder(zone, shown), sides[zone].getColumn());
         }
         /** La rangée où un panneau retiré revient : à la place du premier panneau montré qui le SUIT
          *  dans sa colonne (la grille écarte ce dernier), sinon sous le dernier. L'ordre ne dépend
          *  donc pas de l'ordre dans lequel la page montre ses sections (l'aperçu, puis les infos). */
         function backAt(key, place) {
-            var across = place.grid === panel && isColumn(panel) && keptAcross();
+            var across = isColumn(place.grid) && keptAcross(sideZone(place.grid));
             var mine = rankOf(key, across), next = null, end = 0;
             place.grid.getGridItems().forEach(function (item) {
                 var n = item.gridstackNode;
@@ -1444,24 +1467,32 @@
             });
             return next === null ? end : next;
         }
-        // Le volet en BANDE (2026-12-24) : ses sections s'en partagent la largeur, et beaucoup ne se montrent
+        // Un volet en BANDE (2026-12-24) : ses sections s'en partagent la largeur, et beaucoup ne se montrent
         // qu'à leur tour (l'aperçu, les infos). Celle qui revient prend sa part de la rangée, celle qui se
         // retire la rend aux autres (`WamaLayout.joinRow`, `leaveRow`), et la rangée redevient ce qu'elle était
         // (`rowMemory`).
-        var bandRows = Layout.rowMemory();
-        function bandPlaces() {
+        var bandRows = {};
+        SIDES.forEach(function (zone) { bandRows[zone] = Layout.rowMemory(); });
+        /** La rangée `were` de la grille `g` d'un volet, à celle des briques `ids` : revue (`rowMemory`) ou
+         *  calculée ; null hors d'une bande. */
+        function turnRow(g, were, ids, reckon) {
+            return Object.keys(were).length ? bandRows[sideZone(g)].turn(were, ids, reckon) : null;
+        }
+        /** Les places de la grille `g` quand elle est celle d'un volet en bande ; {} sinon. */
+        function bandPlaces(g) {
             var out = {};
-            if (panel && !isColumn(panel)) panel.engine.nodes.forEach(function (n) { if (n.id) out[n.id] = { x: n.x, y: n.y, w: n.w }; });
+            if (sideZone(g) && !isColumn(g)) g.engine.nodes.forEach(function (n) { if (n.id) out[n.id] = { x: n.x, y: n.y, w: n.w }; });
             return out;
         }
-        /** Pose les largeurs `row` (`{id: {x, w}}`) : écartées d'abord, aucune n'en pousse une autre. */
-        function setRow(row) {
-            var nodes = panel.engine.nodes.filter(function (n) { return row[n.id]; }), below = panel.getRow();
-            panel.batchUpdate();
-            nodes.forEach(function (n) { panel.update(n.el, { y: below }); below += n.h; });
-            nodes.forEach(function (n) { panel.update(n.el, { x: row[n.id].x, w: row[n.id].w }); });
-            nodes.forEach(function (n) { panel.update(n.el, { y: 0 }); });
-            panel.batchUpdate(false);
+        /** Pose les largeurs `row` (`{id: {x, w}}`) dans la grille `g` : écartées d'abord, aucune n'en pousse
+         *  une autre. */
+        function setRow(g, row) {
+            var nodes = g.engine.nodes.filter(function (n) { return row[n.id]; }), below = g.getRow();
+            g.batchUpdate();
+            nodes.forEach(function (n) { g.update(n.el, { y: below }); below += n.h; });
+            nodes.forEach(function (n) { g.update(n.el, { x: row[n.id].x, w: row[n.id].w }); });
+            nodes.forEach(function (n) { g.update(n.el, { y: 0 }); });
+            g.batchUpdate(false);
         }
         /** Range chaque panneau selon ce qu'il montre ; rend vrai si l'un a changé de place. */
         function syncShown() {
@@ -1473,13 +1504,13 @@
                     if (pins.docked(key)) { el.hidden = !on; return; }
                     el.hidden = false;
                     if (!on && !hiddenPlaces[key]) {
-                        var were = bandPlaces(), away = lift(key);
+                        var g = (el.gridstackNode || {}).grid, were = bandPlaces(g), away = lift(key);
                         if (!away) return;
                         hiddenPlaces[key] = away;
                         parking.appendChild(el);
-                        var row = were[key] && bandRows.turn(were, Object.keys(were).filter(function (id) { return id !== key; }),
+                        var row = were[key] && turnRow(g, were, Object.keys(were).filter(function (id) { return id !== key; }),
                             function () { return Layout.leaveRow(were, key, COLUMNS); });
-                        if (row) setRow(row);
+                        if (row) setRow(g, row);
                         moved = true;
                     } else if (on && hiddenPlaces[key]) {
                         var place = hiddenPlaces[key];
@@ -1493,26 +1524,26 @@
         }
         /** Rend un panneau à sa zone, à son RANG (`backAt`). */
         function bringBack(key, place) {
-            var el = containerEl(key), at = fit(place, place.grid), were = place.grid === panel ? bandPlaces() : {};
+            var el = containerEl(key), g = place.grid, at = fit(place, g), were = bandPlaces(g);
             var next = Object.keys(were).filter(function (id) { return before(rankOf(key, true), rankOf(id, true)); })
                 .sort(function (a, b) { return were[a].x - were[b].x; })[0];
-            var row = bandRows.turn(were, Object.keys(were).concat(key), function () { return Layout.joinRow(were, key, next, at.w, COLUMNS); });
+            var row = turnRow(g, were, Object.keys(were).concat(key), function () { return Layout.joinRow(were, key, next, at.w, COLUMNS); });
             if (row) {
                 var mine = row[key];
                 delete row[key];
-                setRow(row);
+                setRow(g, row);
                 Object.assign(at, { x: mine.x, y: 0, w: mine.w, id: key });
-                panel.el.appendChild(el);
-                panel.makeWidget(el, sized(key, at));
+                g.el.appendChild(el);
+                g.makeWidget(el, sized(key, at));
                 return;
             }
             at.y = backAt(key, place);
             at.id = key;
-            place.grid.el.appendChild(el);
-            place.grid.makeWidget(el, sized(key, at));
+            g.el.appendChild(el);
+            g.makeWidget(el, sized(key, at));
             // Une place occupée, la grille pose le nouveau venu DESSOUS : on l'y remonte, et c'est
             // alors l'occupant qu'elle écarte.
-            if (el.gridstackNode && el.gridstackNode.y > at.y) place.grid.update(el, { y: at.y });
+            if (el.gridstackNode && el.gridstackNode.y > at.y) g.update(el, { y: at.y });
         }
         /** Le contenu de la brique `id` s'est retiré (`on` faux) ou est revenu. */
         function setShown(id, on) {
@@ -1722,7 +1753,7 @@
         function cellTarget(x, y, size) {
             var f = dockFrame.getBoundingClientRect(), found = null;
             zones.forEach(function (g) {
-                var r = g.el.getBoundingClientRect(), bottom = g === panel ? panelBox().bottom : f.bottom;
+                var r = g.el.getBoundingClientRect(), bottom = sideZone(g) ? panelBox(g).bottom : f.bottom;
                 if (found || !r.width || x < r.left || x > r.right || y < r.top || y > bottom) return;
                 var columns = g.getColumn(), cw = g.cellWidth(), ch = g.getCellHeight(true);
                 var w = Math.min(size.grid ? widthIn(size.w, size.grid, g) : size.w, columns), h = size.h;
@@ -1759,26 +1790,33 @@
             } finally { resetting = was; }
             settle();
         }
-        /** Le point est-il dans le VOLET, là où sa colonne se voit (elle défile dans le sien) ? */
+        /** Le point est-il dans un VOLET, là où sa colonne se voit (elle défile dans le sien) ? */
         function inPanel(x, y) {
-            if (!panel) return false;
-            var r = panel.el.getBoundingClientRect(), seen = panelBox();
-            return !!r.width && x >= r.left && x <= r.right && y >= seen.top && y <= seen.bottom;
+            return SIDES.some(function (zone) {
+                var g = sides[zone], r = g.el.getBoundingClientRect(), seen = panelBox(g);
+                return !!r.width && x >= r.left && x <= r.right && y >= seen.top && y <= seen.bottom;
+            });
         }
-        /** Ce qui se VOIT de la zone du volet, `{top, bottom}` : ce qui la fait défiler — en colonne, entre
-         *  l'en-tête et le pied ; en bande, le volet s'y tient déjà. */
-        function panelBox() {
-            var box = panel.el.parentElement;
+        /** Ce qui se VOIT de la zone `g` d'un volet, `{top, bottom}` : ce qui la fait défiler — en colonne,
+         *  entre l'en-tête et le pied ; en bande, le volet s'y tient déjà. */
+        function panelBox(g) {
+            var box = g.el.parentElement;
             while (box && !/auto|scroll|hidden/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
             var seen = box ? box.getBoundingClientRect() : { top: 0, bottom: global.innerHeight };
-            if (!isColumn(panel)) return seen;
+            if (!isColumn(g)) return seen;
             var f = dockFrame.getBoundingClientRect();
             return { top: Math.max(seen.top, f.top), bottom: Math.min(seen.bottom, f.bottom) };
         }
-        /** Ce qui se voit de la page entre l'en-tête et le pied : le cadre, et le volet en bande qui le borde. */
+        /** Ce qui se voit de la page entre l'en-tête et le pied : le cadre, et les volets en bande qui le
+         *  bordent. */
         function seenArea() {
-            var f = dockFrame.getBoundingClientRect(), side = panel && !isColumn(panel) ? panelBox() : f;
-            return { top: Math.min(f.top, side.top), bottom: Math.max(f.bottom, side.bottom) };
+            var f = dockFrame.getBoundingClientRect(), out = { top: f.top, bottom: f.bottom };
+            SIDES.forEach(function (zone) {
+                if (isColumn(sides[zone])) return;
+                var side = panelBox(sides[zone]);
+                out = { top: Math.min(out.top, side.top), bottom: Math.max(out.bottom, side.bottom) };
+            });
+            return out;
         }
         // px : l'épaisseur du TRAIT qui montre où l'on insère entre deux briques l'une sous l'autre.
         var SEAM_LINE = 4;
@@ -1793,7 +1831,7 @@
             var width = own && isColumn(own.grid) ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;
             var fixed = function (id) { return !lets(id, 'move'); };
             zones.forEach(function (g) {
-                var places = {}, zone = g === panel ? 'panel' : 'grid';
+                var places = {}, zone = zoneName(g);
                 Object.keys(live).forEach(function (id) { if (live[id].zone === zone) places[id] = live[id]; });
                 var r = g.el.getBoundingClientRect(), cw = g.cellWidth(), ch = g.getCellHeight(true);
                 Layout.seams(places, skip).forEach(function (seam) {
@@ -1892,7 +1930,7 @@
         function livePlaces() {
             var out = {};
             zones.forEach(function (g) {
-                var zone = g === panel ? 'panel' : 'grid';
+                var zone = zoneName(g);
                 g.getGridItems().forEach(function (el) {
                     var n = el.gridstackNode;
                     if (!n || !n.id) return;
@@ -1910,7 +1948,7 @@
             [pins.places(), hiddenPlaces, windows.places()].forEach(function (away) {
                 Object.keys(away).forEach(function (key) {
                     var p = away[key];
-                    out[key] = { x: p.x, y: p.y, w: p.w, h: p.h, zone: p.grid === panel ? 'panel' : 'grid' };
+                    out[key] = { x: p.x, y: p.y, w: p.w, h: p.h, zone: sideZone(p.grid) || 'grid' };
                     // …sa hauteur réglée à la main aussi (2026-12-22 : épinglée, elle l'oubliait).
                     if (handSized(key)) out[key].sized = true;
                     if (openRows[key]) out[key].open = openRows[key];
@@ -1918,23 +1956,24 @@
             });
             // Celles que la page masque gardent leur rang, à une place que rien n'occupe (2026-12-24 : la
             // rangée du moment où elles s'étaient retirées ne disait plus rien une fois les autres grandies).
-            var shown = {};
-            Object.keys(out).forEach(function (key) {
-                if (out[key].zone === 'panel' && !hiddenPlaces[key] && !pins.docked(key) && !windows.placeOf(key)) shown[key] = out[key];
-            });
-            var held = panel ? heldPanel(shown) : {};
-            Object.keys(held).forEach(function (key) {
-                Object.assign(out[key], { x: held[key].x, y: held[key].y, w: held[key].w });
-            });
-            // En étroit, un volet en bande se montre en colonne : la disposition garde les places de la bande.
-            if (panel && panel.getColumn() !== Layout.panelColumns(layout, COLUMNS)) {
+            SIDES.forEach(function (zone) {
+                var shown = {}, columns = Layout.panelColumns(layout, COLUMNS, zone);
+                Object.keys(out).forEach(function (key) {
+                    if (out[key].zone === zone && !hiddenPlaces[key] && !pins.docked(key) && !windows.placeOf(key)) shown[key] = out[key];
+                });
+                var held = heldPanel(zone, shown);
+                Object.keys(held).forEach(function (key) {
+                    Object.assign(out[key], { x: held[key].x, y: held[key].y, w: held[key].w });
+                });
+                // En étroit, un volet en bande se montre en colonne : la disposition garde les places de la bande.
+                if (sides[zone].getColumn() === columns) return;
                 Object.keys(out).forEach(function (key) {
                     var was = (layout.slots || {})[key];
-                    if (out[key].zone !== 'panel') return;
-                    if (was && was.zone === 'panel') out[key] = was;
-                    else Object.assign(out[key], Layout.inPanel(out[key], Layout.panelColumns(layout, COLUMNS), false));
+                    if (out[key].zone !== zone) return;
+                    if (was && was.zone === zone) out[key] = was;
+                    else Object.assign(out[key], Layout.inPanel(out[key], columns, false));
                 });
-            }
+            });
             return out;
         }
 
@@ -1995,7 +2034,7 @@
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             folds.clear();                       // repliée ou non : ce que la page en déclare
             layout.side_panels = {};             // chaque volet, son bord et sa taille de la page
-            turnPanel();
+            turnPanels();
             showSidePanels();
             openRows = {};
             paintFolds();
@@ -2175,22 +2214,23 @@
             });
             onGesture(g, 'resizestop', function () { jointStart = null; followed = {}; });
         });
-        // Une brique venue du volet arrive dans la grille avec la largeur de la colonne (1) : on lui
-        // donne celle de la colonne de droite d'une surface (un tiers), qu'on retaille ensuite.
+        // Une brique venue d'un volet en colonne arrive au centre — ou dans un volet en bande — avec la
+        // largeur de la colonne (1) : on lui donne celle de la colonne de droite d'une surface (un tiers),
+        // qu'on retaille ensuite.
         var FROM_PANEL_W = Math.round(COLUMNS / 3);
-        if (panel && grid) {
-            panel.on('removed', function (e, items) {
-                if (isColumn(panel)) (items || []).forEach(function (n) { if (n.el) n.el.dataset.fromPanel = '1'; });
+        if (zones.length > 1) zones.forEach(function (g) {
+            g.on('removed', function (e, items) {
+                if (isColumn(g)) (items || []).forEach(function (n) { if (n.el) n.el.dataset.fromPanel = '1'; });
             });
-            grid.on('added', function (e, items) {
+            g.on('added', function (e, items) {
                 if (building || resetting) return;
                 (items || []).forEach(function (n) {
                     if (!n.el || !n.el.dataset.fromPanel) return;
                     delete n.el.dataset.fromPanel;
-                    if (n.w < FROM_PANEL_W) grid.update(n.el, { w: FROM_PANEL_W });
+                    if (!isColumn(g) && n.w < FROM_PANEL_W) g.update(n.el, { w: FROM_PANEL_W });
                 });
             });
-        }
+        });
         global.addEventListener('resize', function () {
             emit('resize');
             queueBands();
@@ -2208,9 +2248,9 @@
         // a eu lieu ; disposition figée, ou sur une colonne (téléphone), rien.
         /** Le panneau qui porte la brique `id` (`panelOf`), null si la page ne la porte pas. */
         function keyOf(id) { return frames[id] ? panelOf(id) : null; }
-        function zoneGrid(zone) { return zone === 'panel' ? panel : grid; }
+        function zoneGrid(zone) { return Layout.SIDE_ZONES[zone] ? sides[zone] : grid; }
         function canArrange(key) { return !!key && !layout.frozen && onFullGrid() && !windows.has(key); }
-        /** Placer la brique `id` (son panneau) en `where` = `{zone: 'centre'|'panel', x, y, w?, h?}`
+        /** Placer la brique `id` (son panneau) en `where` = `{zone: 'centre'|'panel'|'left', x, y, w?, h?}`
          *  — le glisser ; épinglé, il revient dans la page, à cette case. Retailler seul : `resizeGesture`. */
         function moveGesture(id, where) {
             var key = keyOf(id), g = zoneGrid(where && where.zone);
@@ -2296,14 +2336,14 @@
                 global.WamaPanels.place(Layout.SIDE_PANELS[id], (layout.side_panels || {})[id]);
             });
         }
-        /** ÉPINGLER le volet `id` à un autre bord (2026-12-24, marche 4.3) ; '' : le sien. Les sections du
-         *  volet droit se rangent côte à côte quand il devient une bande, l'une sous l'autre quand il
+        /** ÉPINGLER le volet `id` à un autre bord (2026-12-24, marche 4.3) ; '' : le sien. Les sections d'un
+         *  volet se rangent côte à côte quand il devient une bande, l'une sous l'autre quand il
          *  redevient une colonne. Rien en étroit, où chaque volet est à son bord. */
         function pinSide(id, edge) {
             var context = global.WamaPanelsContext;
             if (!onFullGrid() || (context && context.narrow()) || (edge && !pins.allowed(edge))) return false;
             if (!Layout.pinSidePanel(layout, id, edge)) return false;
-            turnPanel();
+            turnPanels();
             showSidePanels();
             pins.apply();
             layout.slots = layoutNow();
@@ -2312,12 +2352,16 @@
             emit('resize');
             return true;
         }
-        /** La zone du volet prend les colonnes de son bord : ses panneaux — montrés, épinglés, retirés, partis
-         *  dans une autre fenêtre — y retrouvent leur place gardée pour elle (`kept`), ou celle que leur ordre
-         *  leur donne (`WamaLayout.turnPanel`). Ce n'est pas un geste : rien ne se garde pour autant. */
-        function turnPanel(kept) {
-            var columns = panelColumns();
-            if (!panel || panel.getColumn() === columns) return;
+        /** La zone de chaque volet prend les colonnes de son bord : ses panneaux — montrés, épinglés, retirés,
+         *  partis dans une autre fenêtre — y retrouvent leur place gardée pour elle (`kept`), ou celle que leur
+         *  ordre leur donne (`WamaLayout.turnPanel`). Ce n'est pas un geste : rien ne se garde pour autant. */
+        function turnPanels(kept) {
+            var turning = SIDES.filter(function (zone) { return sides[zone].getColumn() !== panelColumns(zone); });
+            turning.forEach(function (zone) { turnZone(zone, kept); });
+            if (turning.length) refitAll();
+        }
+        function turnZone(zone, kept) {
+            var panel = sides[zone], columns = panelColumns(zone);
             quietly(function () {
                 var live = {}, away = {}, all = {};
                 [pins.places(), hiddenPlaces, windows.places()].forEach(function (places) {
@@ -2326,14 +2370,14 @@
                     });
                 });
                 panel.engine.nodes.forEach(function (n) { if (n.id) live[n.id] = { x: n.x, y: n.y, w: n.w, h: n.h }; });
-                var order = panelOrder(live), others = Object.keys(all).filter(function (key) { return order.indexOf(key) < 0; });
+                var order = panelOrder(zone, live), others = Object.keys(all).filter(function (key) { return order.indexOf(key) < 0; });
                 order = order.concat(others);
                 Object.keys(live).forEach(function (key) { live[key] = all[key] = lift(key); });
                 panel.column(columns, 'none');
-                panelRoot.classList.toggle('is-row', !isColumn(panel));
+                showAcross(zone);
                 var turned = Layout.turnPanel(all, columns, order, function (key) { return !!away[key]; }), places = kept ? kept() : {};
                 Object.keys(all).forEach(function (key) {
-                    var own = places[key] && places[key].zone === 'panel' ? places[key] : turned[key];
+                    var own = places[key] && places[key].zone === zone ? places[key] : turned[key];
                     turned[key] = { x: own.x, y: own.y, w: own.w, h: all[key].h, grid: panel };
                 });
                 Object.keys(away).forEach(function (key) { Object.assign(away[key], turned[key]); });
@@ -2342,10 +2386,9 @@
                     .forEach(function (key) { land(key, turned[key]); });
                 panel.batchUpdate(false);
             });
-            refitAll();
         }
-        // L'écran devient étroit, ou cesse de l'être : le volet reprend le bord de ce contexte.
-        global.addEventListener('wama:panel-edges', function () { turnPanel(keptPlaces); });
+        // L'écran devient étroit, ou cesse de l'être : chaque volet reprend le bord de ce contexte.
+        global.addEventListener('wama:panel-edges', function () { turnPanels(keptPlaces); });
         if (global.WamaPanels) {
             global.WamaPanels.follow({
                 adjustable: function () { return !layout.frozen; },
@@ -2466,29 +2509,30 @@
             var keep = function (id) { return !isRemoved(id); };
             var leafOf = function (key) { return Layout.leafOf(layout.nests, layout.tabs, key); };
             var inZone = { grid: [], panel: [] };
+            SIDES.forEach(function (zone) { inZone[zone] = []; });
             // Les panneaux CACHÉS d'abord : à rangée égale, ceux que la grille a remontés sur leur
             // place viennent après eux — c'est là qu'ils reviennent quand leur contenu revient.
             Object.keys(hiddenPlaces).forEach(function (key) {
                 var p = hiddenPlaces[key];
-                inZone[p.grid === panel ? 'panel' : 'grid'].push({ id: key, x: p.x, y: p.y, w: p.w, h: p.h });
+                inZone[sideZone(p.grid) || 'grid'].push({ id: key, x: p.x, y: p.y, w: p.w, h: p.h });
             });
             zones.forEach(function (g) {
                 g.getGridItems().forEach(function (el) {
                     var n = el.gridstackNode;
-                    if (n && n.id) inZone[g === panel ? 'panel' : 'grid'].push({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h });
+                    if (n && n.id) inZone[zoneName(g)].push({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h });
                 });
             });
-            // Dans le volet, chacun à son rang (`heldPanel`), comme la disposition le garde.
-            if (panel) {
+            var found = { centre: Layout.prune(Layout.fromPlaces(inZone.grid, leafOf), keep), panel: null };
+            // Dans un volet, chacun à son rang (`heldPanel`), comme la disposition le garde.
+            SIDES.forEach(function (zone) {
                 var shown = {};
-                inZone.panel.forEach(function (p) { if (!hiddenPlaces[p.id]) shown[p.id] = p; });
-                var held = heldPanel(shown);
-                inZone.panel = Object.keys(held).map(function (key) { return Object.assign({}, held[key], { id: key }); });
-            }
+                inZone[zone].forEach(function (p) { if (!hiddenPlaces[p.id]) shown[p.id] = p; });
+                var held = heldPanel(zone, shown);
+                var places = Object.keys(held).map(function (key) { return Object.assign({}, held[key], { id: key }); });
+                found[zone] = Layout.prune(Layout.fromPanel(places, leafOf, sides[zone].getColumn()), keep);
+            });
             return {
-                engine: 'grid', frozen: !!layout.frozen,
-                zones: { centre: Layout.prune(Layout.fromPlaces(inZone.grid, leafOf), keep),
-                         panel: Layout.prune(Layout.fromPanel(inZone.panel, leafOf, panel ? panel.getColumn() : 1), keep) },
+                engine: 'grid', frozen: !!layout.frozen, zones: found,
                 edges: Layout.edgeNodes(layout.docked, leafOf, keep),
                 away: windows.keys(),
             };
@@ -2508,7 +2552,7 @@
                     slots: slots.map(function (s) {
                         return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone };
                     }),
-                    has: { centre: !!grid, panel: !!panel },
+                    has: has(),
                 };
             },
             /** Pose les cadres, monte les briques (`opts.mount`), reforme compositions et épinglages. */

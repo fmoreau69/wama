@@ -3614,7 +3614,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
       ✅ 4.3 : la LARGEUR des deux volets (2026-12-23), leur BANDE au lieu du repli et leur BORD
       (2026-12-24), blocs plus bas ; 🔄 4.4 les sections du volet gauche ((a) un arbre par section,
-      2026-12-24, bloc plus bas), ⏳ 4.5 le centre ;
+      2026-12-24, (b) une zone par volet, bloc plus bas), ⏳ 4.5 le centre ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
@@ -4015,7 +4015,15 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         d'une section à l'autre ; Maj reste dans la sienne), la recherche retire une section qui ne trouve
         rien quand une autre trouve, rien ne se glisse d'une section à l'autre, l'état plié gardé par le
         navigateur est repris. Gestes de nuit : `check_tree_send_to_menus` (`_section_verdicts`) ;
-      - ⏳ (b) le moteur d'agencement accepte une zone par volet ;
+      - ✅ **(b) une ZONE par volet** (2026-12-24) — l'agencement connaissait le centre (`grid`) et un seul
+        volet (`panel`, le droit : ce nom reste, des dispositions gardées le portent). Il en connaît un
+        par volet (`WamaLayout.SIDE_ZONES`, `surfaces.SIDE_ZONES` : `panel` → `right_panel`, `left` →
+        `left_panel`), aux MÊMES règles — une colonne contre un bord vertical, 48 quand SON volet est
+        une bande, rang des masquées, hauteur par nature, dépôts, frontières — dans la page, dans le
+        moteur sans écran et au serveur. Une page sans brique à gauche ne change en rien : photo du
+        moteur avant / après sur 27 dispositions et 3 857 gestes, zéro différence. Garde : un MIROIR
+        (`test_the_two_side_panels_carry_their_bricks_under_the_same_rules`) — les mêmes gestes, volets
+        échangés, donnent la même disposition ;
       - ⏳ (c) les sections en briques, avec leurs gestes de nuit ;
       - ⏳ la section « **médiathèque** », citée par la décision, n'existe PAS dans l'explorateur
         (constat du 2026-12-24 : `build_file_tree` rend trois racines, aucune médiathèque) : elle est à

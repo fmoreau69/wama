@@ -128,10 +128,13 @@ def row_factor(row_height) -> int:
     if factor < 1 or factor != int(factor):
         raise ValueError(f'rangée inconnue : {row_height} px')
     return int(factor)
-#: Les deux ZONES d'une surface (2026-10-21, décision de Fabien) : la grille du centre et la
-#: COLONNE du volet droit — une colonne, pas une seconde grille libre : on y réordonne et on y
-#: règle la hauteur ; une brique passe de l'une à l'autre. Le volet a sa largeur à lui.
-ZONES = ('grid', 'panel')
+#: Les ZONES d'une page de briques (2026-10-21, décision de Fabien) : la grille du centre et la
+#: COLONNE de chaque volet — une colonne, pas une seconde grille libre : on y réordonne et on y
+#: règle la hauteur ; une brique passe de l'une à l'autre. Un volet a sa largeur à lui. Celle du volet
+#: droit s'appelle `panel`, le nom que portent les dispositions gardées ; celle du volet GAUCHE, `left`,
+#: depuis le 2026-12-24 (`WAMA_VOLETS §3-ter`, marche 4.4). `SIDE_ZONES` : le volet qui porte chacune.
+SIDE_ZONES = {'panel': 'right_panel', 'left': 'left_panel'}
+ZONES = ('grid', *SIDE_ZONES)
 #: Colonnes de la zone du volet.
 PANEL_COLUMNS = 1
 #: Les bords de la fenêtre où un panneau s'ÉPINGLE (2026-10-26) : il ne défile plus avec la page.
@@ -839,7 +842,7 @@ PROPOSALS_BRICK = 'text_proposals'
 class BrickSlot:
     """Une brique placée sur une surface : position et taille PAR DÉFAUT (l'utilisateur les
     change sur la page), options propres à cet emplacement. `zone` : la grille du centre
-    (`grid`) ou la colonne du volet (`panel`, où `x` vaut 0 et `w` 1 — `y` est l'ordre et `h` la
+    (`grid`) ou la colonne d'un volet (`SIDE_ZONES`, où `x` vaut 0 et `w` 1 — `y` est l'ordre et `h` la
     hauteur, en rangs de la même grille : 11,5 px depuis le 2026-12-21, `ROW_HEIGHT`).
 
     `face` (2026-11-19, décision de Fabien : « pas d'objection pour ouvrir la preview en écriture là
@@ -1472,7 +1475,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         # Et l'unité de ses RANGÉES (2026-12-21, 46 → 11,5 px) : celle que la disposition dit, des
         # rangées de 46 px sinon (`row_factor`) — dans les deux zones.
         rows = row_factor(payload.get('row_height'))
-        in_panel = panel_columns(side_panels)
+        columns_of = {'grid': GRID_COLUMNS, **{zone: panel_columns(side_panels, zone) for zone in SIDE_ZONES}}
         for slot_id, place in raw.items():
             if slot_id not in movable:
                 continue
@@ -1483,7 +1486,7 @@ def clean_layout(surface: Surface, payload) -> dict:
                 raise ValueError(f'place illisible : {slot_id}')
             if zone not in ZONES:
                 raise ValueError(f'zone inconnue : {slot_id}')
-            columns = in_panel if zone == 'panel' else GRID_COLUMNS
+            columns = columns_of[zone]
             if columns == GRID_COLUMNS:            # en douzièmes si la disposition ne dit pas son unité
                 x, w = x * factor, w * factor
             y, h = y * rows, h * rows
@@ -1631,11 +1634,11 @@ def side_panel_edge(side_panels: dict, panel: str) -> str:
     return ((side_panels or {}).get(panel) or {}).get('edge') or SIDE_PANEL_EDGES[panel]
 
 
-def panel_columns(side_panels: dict) -> int:
-    """Les colonnes de la zone du volet : une, à gauche ou à droite ; celles de la GRILLE quand le volet
-    droit est une bande en haut ou en bas (2026-12-24) — ses sections s'y rangent côte à côte et s'y
-    retaillent, aux mêmes gestes qu'au centre."""
-    return GRID_COLUMNS if side_panel_edge(side_panels, 'right_panel') in ('top', 'bottom') else PANEL_COLUMNS
+def panel_columns(side_panels: dict, zone: str = 'panel') -> int:
+    """Les colonnes de la zone `zone` d'un volet (celle du droit à défaut) : une, à gauche ou à droite ;
+    celles de la GRILLE quand ce volet est une bande en haut ou en bas (2026-12-24) — ses sections s'y
+    rangent côte à côte et s'y retaillent, aux mêmes gestes qu'au centre."""
+    return GRID_COLUMNS if side_panel_edge(side_panels, SIDE_ZONES[zone]) in ('top', 'bottom') else PANEL_COLUMNS
 
 
 def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
@@ -1963,7 +1966,7 @@ def register_surface(surface: Surface) -> Surface:
         raise ValueError(f"surface {surface.id} : {page} se monte(nt) par une page, pas sur une "
                          "surface")
     for slot in surface.slots:
-        columns = PANEL_COLUMNS if slot.zone == 'panel' else GRID_COLUMNS
+        columns = PANEL_COLUMNS if slot.zone in SIDE_ZONES else GRID_COLUMNS
         if slot.zone not in ZONES or slot.x < 0 or slot.w < 1 or slot.x + slot.w > columns:
             raise ValueError(f"surface {surface.id} : emplacement « {slot.id} » hors de sa zone "
                              f"({slot.zone}, x={slot.x}, w={slot.w})")

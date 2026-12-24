@@ -278,7 +278,7 @@ class RegistryTest(SimpleTestCase):
         layout = _js(LAYOUT_JS)
         # 2026-12-19 : la règle est celle de l'interface (`WamaLayout.follows`, la nature lue face au
         # contenant), à qui le moteur dit la zone et qui a choisi la hauteur.
-        self.assertIn("var zone = node.grid === panel ? 'panel' : 'grid';", layout)
+        self.assertIn('var zone = zoneName(node.grid);', layout)
         self.assertIn('return Layout.follows(rec.slot, zone, chosenHeight(rec, zone));', layout)
         self.assertIn('if (!node || !node.grid || rec.section.hidden || !followsContent(rec)) return;',
                       layout)
@@ -302,8 +302,8 @@ class RegistryTest(SimpleTestCase):
         # 2026-12-19 : la borne suit la NATURE de hauteur de la brique, lue de l'interface
         # (`WamaLayout.fitLimit`) — le moteur n'a plus de part à lui (`PANEL_FIT_SHARE` bornait
         # TOUTE brique du volet : les réglages de l'assistant y défilaient).
-        self.assertIn('if (node.grid === panel) rows = Math.min(rows, panelFitRows(rec, cell));', layout)
-        self.assertIn("var limit = Layout.fitLimit(rec.slot, 'panel', global.innerHeight);", layout)
+        self.assertIn('if (sides[zone]) rows = Math.min(rows, panelFitRows(rec, zone, cell));', layout)
+        self.assertIn("var limit = Layout.fitLimit(rec.slot, zone, global.innerHeight);", layout)
         for engine_js in (layout, _js('common/js/wama-dock-layout.js')):
             self.assertNotIn('PANEL_FIT_SHARE', engine_js, 'the bound lives in the interface')
             self.assertNotIn('* 0.5', engine_js, 'no share of the window of its own')
@@ -1136,7 +1136,8 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead));", engine)
         self.assertIn('function () { nesting.detach(ids); return true; });',
                       engine.split('function pullPart(ids)', 1)[1].split('\n        }\n', 1)[0])
-        self.assertIn('[root, panelRoot, dockFrame].filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });', engine)
+        self.assertIn('[root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame).filter(Boolean)'
+                      '.forEach(function (zone) { dragMembers(zone); dragBorders(zone); });', engine)
         self.assertIn("if (head && head.classList.contains('is-member')) return false;", common)
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
         # interface keeps ; the engine puts a group in a zone — one host for both (2026-12-22 : a tab
@@ -1581,7 +1582,7 @@ class SurfaceLayoutTest(TestCase):
         engine = _js(LAYOUT_JS)
         self.assertIn('zones.forEach(function (g) { g.setStatic(layout.frozen); });', engine)
         self.assertIn("page.classList.toggle('is-frozen'", engine)
-        self.assertIn("panelRoot.classList.toggle('is-frozen'", engine)
+        self.assertIn("sideRoots[zone].classList.toggle('is-frozen', on)", engine)
         self.assertIn('if (resetting || building || !onFullGrid()) return;', engine)
         # A brick moved to the other zone keeps its element : it is never mounted twice.
         self.assertIn('from.removeWidget(m.el, false, false);', engine)
@@ -2285,7 +2286,8 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([ROW_HEIGHT, LEGACY_ROW_HEIGHT],
                          self._call(engine, f'[{L}.ROW_HEIGHT, {L}.LEGACY_ROW_HEIGHT]'))
         # The side panels, their edges and the sizes they may take : the ones the server keeps.
-        from wama.common.surfaces import SIDE_PANEL_EDGES, SIDE_PANEL_HEIGHTS, SIDE_PANEL_WIDTHS
+        from wama.common.surfaces import SIDE_PANEL_EDGES, SIDE_PANEL_HEIGHTS, SIDE_PANEL_WIDTHS, SIDE_ZONES
+        self.assertEqual(SIDE_ZONES, self._call(engine, f'{L}.SIDE_ZONES'))
         self.assertEqual([SIDE_PANEL_EDGES, list(SIDE_PANEL_WIDTHS), list(SIDE_PANEL_HEIGHTS)],
                          self._call(engine, f'[{L}.SIDE_PANELS, {L}.SIDE_PANEL_WIDTHS, {L}.SIDE_PANEL_HEIGHTS]'))
         self.assertEqual([[True, 480], [False, 480], [True, 200], [True, None], [False, None], [False, None]],
@@ -2952,7 +2954,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # In every ZONE of the page, the panel included (Fabien, 2026-12-23) — a page without a centre
         # grid has its panel alone, whose palette once threw on a null `grid` (`check_panel_layout`).
         self.assertIn("if (!onFullGrid()) return [];", layout)
-        self.assertIn("zones.forEach(function (g) {\n                var places = {}, zone = g === panel ? 'panel' : 'grid';", layout)
+        self.assertIn("zones.forEach(function (g) {\n                var places = {}, zone = zoneName(g);", layout)
         self.assertIn("reaches: inPanel,", layout)
         self.assertIn("onGesture(g, 'resizestop', function () { emit('resize'); });", layout)
 
@@ -3033,6 +3035,54 @@ class LayoutInterfaceTest(SimpleTestCase):
             self.assertEqual(False, preview.to_dict()['movable'])
             self.assertNotIn('removable', preview.to_dict())
         self.assertNotIn('movable', preview.to_dict())
+
+    def test_the_two_side_panels_carry_their_bricks_under_the_same_rules(self):
+        """Each side panel is a mother brick with a zone of its own (2026-12-24, `WAMA_VOLETS §3-ter`, step
+        4.4 ; Fabien : « toujours les mêmes gestes universels et uniformes »). The proof is a MIRROR : the
+        page whose bricks are in one panel, and the one whose same bricks are in the other, give the same
+        layout after every gesture, the two names exchanged — column or band, and between the two."""
+        from wama.common.surfaces import SIDE_ZONES, clean_layout, panel_columns
+        from wama.common.utils.layout_engine import play
+        from wama.common.utils.volet import PanelSlot, _PanelDeclaration, layout_changes
+        one, other = SIDE_ZONES
+        swap = {one: other, other: one, SIDE_ZONES[one]: SIDE_ZONES[other], SIDE_ZONES[other]: SIDE_ZONES[one]}
+
+        def mirror(value):
+            if isinstance(value, dict):
+                return {swap.get(k, k): mirror(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [mirror(v) for v in value]
+            return swap.get(value, value) if isinstance(value, str) else value
+
+        def page(zone):
+            facing = other if zone == one else one
+            return _PanelDeclaration((
+                *(PanelSlot(i, i, y, 8, zone=zone, brick='settings_panel') for i, y in (('a', 0), ('b', 8), ('c', 16))),
+                PanelSlot('far', 'far', 0, 8, zone=facing, brick='settings_panel'),
+                *(PanelSlot(i, '', y, 8, w=48, zone='grid', kind='queue') for i, y in (('q', 0), ('r', 8)))))
+        gestures = [('', None, {}), ('move', 'a', {'target': 'c', 'side': 'bottom'}), ('move', 'a', {'zone': 'centre'}),
+                    ('move', 'q', {'zone': one}), ('move', 'a', {'target': 'far'}), ('move', 'far', {'zone': one}),
+                    ('nest', 'a', {'target': 'b', 'side': 'right'}), ('superpose', 'a', {'target': 'far'}),
+                    ('insert', 'q', {'target': ['a', 'b']}), ('resize', 'b', {'rows': 20, 'width': .25}),
+                    ('pin', 'a', {'side': 'bottom'}), ('pin', SIDE_ZONES[one], {'side': 'top'}),
+                    ('pin', SIDE_ZONES[one], {'side': 'bottom'})]       # (no edge named `left` here : a zone is)
+        for lying in ({}, {SIDE_ZONES[one]: {'edge': 'bottom'}}):
+            mine, theirs = page(one), page(other)
+            layout = clean_layout(mine, {'slots': None, 'side_panels': lying})
+            for gesture, brick, how in gestures:
+                how = {'rows': 0, 'width': 0, **how}
+                here = play([s.to_dict() for s in mine.slots], layout, gesture, brick, how)
+                there = play([s.to_dict() for s in theirs.slots], mirror(layout), gesture, mirror(brick), mirror(how))
+                self.assertEqual(mirror(here), there, (lying, gesture, brick))
+                already = gesture == 'pin' and lying == {brick: {'edge': how['side']}}
+                self.assertEqual(not already, here['done'], (lying, gesture, brick))
+                # What it gives is a layout the server keeps, and says : each panel by its own words.
+                kept = clean_layout(theirs, there['layout'])
+                self.assertEqual(there['layout']['slots'], kept['slots'], (lying, gesture))
+                if gesture == 'move' and how.get('zone') == one:
+                    said = {e['key']: e['names'] for e in layout_changes(theirs, kept)}
+                    self.assertEqual(1, len(said[{'panel': 'to_panel', 'left': 'to_left'}[other]]))
+        self.assertEqual([1, 48], [panel_columns({SIDE_ZONES[one]: {'edge': 'top'}}, zone) for zone in (other, one)])
 
     #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).

@@ -36,8 +36,9 @@
  *                                  groupe d'onglets `{tabs: [part…], active, size}` (2026-12-23) — la
  *                                  forme gardée `nests`, plus bas ; elle remplace la « pile »
  *                                  (Fabien, 2026-12-21 : « remplacée par l'imbrication »).
- * Une description : `{ engine, frozen, zones: {centre, panel}, edges: {bord: nœud}, away: [id…] }`,
- * chaque zone un nœud ou `null`. Les fonctions ci-dessous sont PURES (testées en V8,
+ * Une description : `{ engine, frozen, zones: {centre, panel, left}, edges: {bord: nœud}, away: [id…] }`,
+ * chaque zone un nœud ou `null` — le centre, le volet droit, et le volet gauche (`left`, absent d'une page
+ * dont ses sections ne sont pas des briques, 2026-12-24). Les fonctions ci-dessous sont PURES (testées en V8,
  * `tests_surfaces.LayoutInterfaceTest`).
  */
 (function (global) {
@@ -283,8 +284,8 @@
      *  moteur en service en montre à l'ouverture (`describe`), aux places près : une composition
      *  gardée n'en est une qu'à deux briques connues au moins (`buildAll`), une brique
      *  retirée n'est plus dans la disposition, une place gardée sans zone est dans la grille, et
-     *  `has` dit les zones que la page porte (`{centre, panel}`, toutes deux par défaut) : faute
-     *  de l'une, ses briques vont dans l'autre. */
+     *  `has` dit les zones que la page porte (`{centre, panel, left}`, les deux premières par défaut) : faute
+     *  de l'une, ses briques vont dans la première des autres (`zoneIn`). */
     function fromStored(stored, slots, has) {
         stored = stored || {};
         has = has || { centre: true, panel: true };
@@ -306,21 +307,20 @@
             pinned[id] = true;
             return panel(panelOf(layout, id));
         }, keep);
-        var inZone = { centre: [], panel: [] }, columns = panelColumns(stored);
+        var inZone = { centre: [], panel: [], left: [] }, columns = {};
+        Object.keys(SIDE_ZONES).forEach(function (zone) { columns[zone] = panelColumns(stored, COLUMNS, zone); });
         slots.forEach(function (s) {
             if (pinned[s.id] || panelOf(layout, s.id) !== s.id) return;
             var place = saved[s.id] || s;
-            var zone = (place === s ? s.zone : place.zone) === 'panel' ? 'panel' : 'centre';
-            if (!has[zone]) zone = zone === 'panel' ? 'centre' : 'panel';
-            inZone[zone].push(Object.assign({ id: s.id }, zone === 'panel' ? inPanel(place, columns, place !== s)
+            var zone = zoneIn(place === s ? s.zone : place.zone, has);
+            inZone[zone].push(Object.assign({ id: s.id }, SIDE_ZONES[zone] ? inPanel(place, columns[zone], place !== s)
                                                : { x: place.x, y: place.y, w: place.w, h: place.h }));
         });
-        return {
-            frozen: !!stored.frozen,
-            zones: { centre: prune(fromPlaces(inZone.centre, panel), keep),
-                     panel: prune(fromPanel(inZone.panel, panel, columns), keep) },
-            edges: edges, away: [],
-        };
+        var zones = { centre: prune(fromPlaces(inZone.centre, panel), keep) };
+        Object.keys(SIDE_ZONES).forEach(function (zone) {
+            if (zone === 'panel' || has[zone]) zones[zone] = prune(fromPanel(inZone[zone], panel, columns[zone]), keep);
+        });
+        return { frozen: !!stored.frozen, zones: zones, edges: edges, away: [] };
     }
 
     /** L'inverse : une description (`{frozen, zones, edges}`) remise au FORMAT GARDÉ, pour un moteur
@@ -364,7 +364,7 @@
             places[s.ids[0]] = { x: x, y: y, w: w, h: s.h, zone: zone };
             // Au volet, une hauteur réglée À LA MAIN (`sized`) le reste.
             var was = (previous.slots || {})[s.ids[0]];
-            if (zone === 'panel' && was && was.sized) places[s.ids[0]].sized = true;
+            if (SIDE_ZONES[zone] && was && was.sized) places[s.ids[0]].sized = true;
             return s.h;
         }
         /** Pose `node` à (x, y) sur `w` colonnes ; rend la hauteur posée, en rangées. */
@@ -397,7 +397,10 @@
         }
         var zones = desc.zones || {};
         if (zones.centre) place(zones.centre, 'grid', 0, 0, columns);
-        if (zones.panel) place(zones.panel, 'panel', 0, 0, panelColumns(previous, columns));
+        var sides = Object.keys(SIDE_ZONES);
+        sides.forEach(function (zone) {
+            if (zones[zone]) place(zones[zone], zone, 0, 0, panelColumns(previous, columns, zone));
+        });
         EDGES.forEach(function (edge) {
             var node = desc.edges && desc.edges[edge];
             if (!node) return;
@@ -416,14 +419,14 @@
         // Ce qui n'est plus dans la disposition : épinglé (sa place d'avant reste la sienne),
         // dans une autre fenêtre, ou RETIRÉ.
         var present = {};
-        [zones.centre, zones.panel].concat(EDGES.map(function (e) { return desc.edges && desc.edges[e]; }))
+        [zones.centre].concat(sides.map(function (zone) { return zones[zone]; }), EDGES.map(function (e) { return desc.edges && desc.edges[e]; }))
             .forEach(function (n) { bricksOf(n).forEach(function (id) { present[id] = true; }); });
         var away = desc.away || [], removed = [];
         var before = previous.slots || {};
         slots.forEach(function (s) {
             if (!places[s.id] && (before[s.id] || !present[s.id])) {
                 var p = before[s.id] || s;
-                places[s.id] = { x: p.x, y: p.y, w: p.w, h: p.h, zone: (p.zone === 'panel' ? 'panel' : 'grid') };
+                places[s.id] = { x: p.x, y: p.y, w: p.w, h: p.h, zone: SIDE_ZONES[p.zone] ? p.zone : 'grid' };
             }
             if (!present[s.id] && away.indexOf(s.id) < 0) removed.push(s.id);
         });
@@ -2832,6 +2835,17 @@
      *  Ceux du serveur (`surfaces.SIDE_PANELS`, `SIDE_PANEL_EDGES`), comme leurs tailles admises
      *  (`SIDE_PANEL_WIDTHS`, `SIDE_PANEL_HEIGHTS`, px). */
     var SIDE_PANELS = { left_panel: 'left', right_panel: 'right' };
+    /** La ZONE des sections de chaque volet, et le volet qui la porte (2026-12-24, marche 4.4 : « le volet
+     *  gauche une brique COMPOSÉE de ces briques »). Celle du volet droit garde son nom d'origine, `panel`,
+     *  que portent les dispositions gardées. Celles du serveur (`surfaces.SIDE_ZONES`). */
+    var SIDE_ZONES = { panel: 'right_panel', left: 'left_panel' };
+    /** La zone où va, sur une page qui porte les zones `has`, une brique de la zone `zone` : la sienne, sinon
+     *  la première que la page porte — le centre, le volet droit, le gauche. Pure. */
+    function zoneIn(zone, has) {
+        if (!SIDE_ZONES[zone]) zone = 'centre';
+        if (has[zone]) return zone;
+        return ['centre'].concat(Object.keys(SIDE_ZONES)).filter(function (z) { return has[z]; })[0] || 'centre';
+    }
     var SIDE_PANEL_WIDTHS = [200, 1600], SIDE_PANEL_HEIGHTS = [120, 1200];
     /** Le bord où est épinglé le volet `id` : celui que le compte a choisi, sinon le sien. Pure. */
     function sidePanelEdge(layout, id) {
@@ -2876,11 +2890,11 @@
         if (there) put(there, was);
         return true;
     }
-    /** Les colonnes de la zone du volet : une, à gauche ou à droite ; celles de la grille (`columns`) quand
-     *  le volet droit est une bande en haut ou en bas — ses sections s'y rangent côte à côte, aux mêmes
-     *  gestes qu'au centre (`surfaces.panel_columns`). Pure. */
-    function panelColumns(layout, columns) {
-        return isBand(sidePanelEdge(layout, 'right_panel')) ? columns || COLUMNS : 1;
+    /** Les colonnes de la zone d'un volet (`zone`, celle du volet droit à défaut) : une, à gauche ou à
+     *  droite ; celles de la grille (`columns`) quand ce volet est une bande en haut ou en bas — ses sections
+     *  s'y rangent côte à côte, aux mêmes gestes qu'au centre (`surfaces.panel_columns`). Pure. */
+    function panelColumns(layout, columns, zone) {
+        return isBand(sidePanelEdge(layout, SIDE_ZONES[zone || 'panel'])) ? columns || COLUMNS : 1;
     }
     /** La place `place` d'un panneau posé dans la zone du volet, qui a `columns` colonnes. `known` faux :
      *  une place que la page déclare pour une colonne, et que la bande n'a jamais rangée — un tiers. Pure. */
@@ -3306,12 +3320,12 @@
         return HEIGHTS.indexOf(height) >= 0 ? height : HEIGHTS[0];
     }
     /** Le plus de pixels que prend, en suivant son contenu, la brique d'emplacement `slot` posée
-     *  dans la zone `zone` d'une fenêtre haute de `viewport` : dans la colonne du VOLET (`'panel'`),
+     *  dans la zone `zone` d'une fenêtre haute de `viewport` : dans la colonne d'un VOLET (`SIDE_ZONES`),
      *  qui défile d'un seul tenant, sa taille utile pour une `fill` ou une `scroll` — au-delà son
      *  corps défile —, et aucune borne pour une `content`, qui s'y déroule entière (pas de
      *  défilement dans un défilement, Fabien, 2026-10-31). Hors du volet : aucune borne ici. Pure. */
     function fitLimit(slot, zone, viewport) {
-        if (zone !== 'panel' || heightOf(slot) === 'content') return Infinity;
+        if (!SIDE_ZONES[zone] || heightOf(slot) === 'content') return Infinity;
         return (viewport || 800) * USEFUL_SHARE;
     }
     /** La brique d'emplacement `slot`, posée dans la zone `zone`, SUIT-ELLE son contenu ? — la
@@ -3327,7 +3341,7 @@
      *  choisie, une `content` ou une `scroll` suit son contenu, et c'est la page qui défile. Pure. */
     function follows(slot, zone, chosen) {
         if (chosen === 'hand') return false;
-        if (zone === 'panel') return true;
+        if (SIDE_ZONES[zone]) return true;
         if (heightOf(slot) === 'fill') return false;
         // Une `content` que la page déclare au centre suit son contenu AU-DESSUS de sa hauteur
         // déclarée (`floorOf`, 2026-12-20) ; une `scroll` y tient la sienne.
@@ -3372,7 +3386,7 @@
      *  déclare (`declared`, en px) tient, plancher d'une `content` ; sans elle, son contenu — sa taille
      *  utile pour une `fill`, dont le contenu n'a pas de hauteur à lui. Pure. */
     function askOf(slot, zone, natural, declared, viewport) {
-        if (zone === 'panel') return Math.min(natural, fitLimit(slot, zone, viewport));
+        if (SIDE_ZONES[zone]) return Math.min(natural, fitLimit(slot, zone, viewport));
         if (heightOf(slot) === 'content' || (slot && slot.fit)) return Math.max(natural, declared || 0);
         return declared || (heightOf(slot) === 'fill' ? (viewport || 800) * USEFUL_SHARE : natural);
     }
@@ -3760,7 +3774,7 @@
     global.WamaLayout = {
         SIDE_PANELS: SIDE_PANELS, SIDE_PANEL_WIDTHS: SIDE_PANEL_WIDTHS, SIDE_PANEL_HEIGHTS: SIDE_PANEL_HEIGHTS,
         sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge,
-        panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,
+        SIDE_ZONES: SIDE_ZONES, zoneIn: zoneIn, panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune, leafOf: leafOf,
         contentOf: contentOf, panelOf: panelOf,

@@ -99,7 +99,7 @@ def _hook_ref(path: str, app_key: str) -> tuple:
 
 def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> str:
     """'' si la surface se génère, sinon la raison du refus."""
-    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, SLOT_FIELDS, ZONES, grid_factor, row_factor
+    from wama.common.surfaces import BRICKS, GRID_COLUMNS, PANEL_COLUMNS, SIDE_ZONES, SLOT_FIELDS, ZONES, grid_factor, row_factor
     key = surface.get('key') or ''
     if not _KEY_RE.match(key):
         return f"clé de surface invalide : {key!r} (underscore_case)"
@@ -144,7 +144,7 @@ def _check(surface: dict, outputs: dict, processes: set, app_key: str = '') -> s
         zone = slot.get('zone') or 'grid'
         if zone not in ZONES:
             return f"surface {key} : zone inconnue {zone!r} pour {slot.get('id')!r} ({', '.join(ZONES)})"
-        columns = PANEL_COLUMNS if zone == 'panel' else GRID_COLUMNS
+        columns = PANEL_COLUMNS if zone in SIDE_ZONES else GRID_COLUMNS
         x, w = int(slot.get('x', 0)), int(slot.get('w', 0))
         if zone == 'grid':
             x, w = x * factor, w * factor

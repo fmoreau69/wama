@@ -761,9 +761,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
     au centre, épinglées, désépinglées, imbriquées (une forme neuve), séparées (une brique composée du
     défaut défaite), superposées en onglets, repliées à leur titre, dépliées, les volets déplacés ou
-    retaillés, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
+    retaillés, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne d'un volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
-    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, declared_layout,
+    from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, SIDE_ZONES, ZONES, declared_layout,
                                       nest_ids, nest_label, nest_shape, side_panel_edge)
     base = base or declared_layout()
     slots = {s.id: s for s in declared.slots}
@@ -787,14 +787,14 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
         return place.get('open') or place['h']
 
     now, was = places_of(layout), places_of(base)
-    resized, to_panel, to_grid = [], [], []
+    resized, sent = [], {zone: [] for zone in ZONES}
     for slot_id, place in now.items():
         zone, before = place.get('zone', 'grid'), was[slot_id]
         if zone != before.get('zone', 'grid'):
-            (to_panel if zone == 'panel' else to_grid).append(title(slot_id))
+            sent[zone].append(title(slot_id))
         elif zone == 'grid' and (place['w'], height(place)) != (before['w'], height(before)):
             resized.append(title(slot_id))
-        elif zone == 'panel' and place.get('sized') and height(place) != height(before):
+        elif zone in SIDE_ZONES and place.get('sized') and height(place) != height(before):
             resized.append(title(slot_id))
     # DÉPLACÉE : une brique dont l'ORDRE a changé dans sa zone, pas une brique remontée parce
     # qu'une autre est partie (mesuré le 2026-12-06 : six « déplacées » sur une page où une seule
@@ -804,7 +804,7 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     stacked_under = ({i for node in (layout.get('nests') or {}).values() for i in nest_ids(node)[1:]}
                      | {i for group in (layout.get('tabs') or {}).values() for i in group['ids'][1:]})
     moved = []
-    for zone in ('grid', 'panel'):
+    for zone in ZONES:
         both = [i for i in now if now[i].get('zone', 'grid') == zone
                 and was[i].get('zone', 'grid') == zone and i not in pinned | stacked_under]
         before = sorted(both, key=lambda i: (was[i]['y'], was[i]['x']))
@@ -862,7 +862,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('removed', 'Retirées', [title(i) for i in removed_now if i not in removed_was]),
              ('restored', 'Remises', [title(i) for i in removed_was if i not in removed_now]),
              ('moved', 'Déplacées', moved), ('resized', 'Redimensionnées', resized),
-             ('to_panel', 'Passées au volet', to_panel), ('to_grid', 'Passées au centre', to_grid),
+             ('to_panel', 'Passées au volet', sent['panel']),
+             ('to_left', 'Passées au volet gauche', sent['left']), ('to_grid', 'Passées au centre', sent['grid']),
              ('docked', 'Épinglées', said_pins(pins(layout) - pins(base))),
              ('undocked', 'Désépinglées', said_pins(pins(base) - pins(layout))),
              ('nested', 'Imbriquées', sorted(
@@ -1052,10 +1053,11 @@ def _arranged_slots(home: dict, current: dict) -> list:
     briques qu'il a ajoutées. Une page sans file (le journal) n'a que ceux du volet : ses briques du
     centre, déclarées pour toute page, n'y sont pas rendues."""
     from wama.common.app_registry import APP_CATALOG
+    from wama.common.surfaces import SIDE_ZONES
     found = home['declaration']
     if home['surface'] is not None:
         return list(found.with_added(current.get('added')).slots)
-    return [s for s in found.slots if s.zone == 'panel' or home['page'] in APP_CATALOG]
+    return [s for s in found.slots if s.zone in SIDE_ZONES or home['page'] in APP_CATALOG]
 
 
 def arrangement(page: str, user) -> dict:
