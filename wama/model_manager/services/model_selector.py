@@ -12,6 +12,7 @@ Principe : model_manager = cerveau + source de vérité ; les apps appellent ce 
 """
 
 import logging
+import math
 from typing import List, NamedTuple, Optional
 
 logger = logging.getLogger(__name__)
@@ -1032,7 +1033,12 @@ def unrated_verdicts(pool, ladder: QualityLadder, costs: dict, speeds_known: boo
     if q_hi > q_lo:
         lo, hi = (b_lo - q_lo) / (q_hi - q_lo), (b_hi - q_lo) / (q_hi - q_lo)
     else:
-        lo, hi = 0.0, 1.0          # les notés sont à égalité (0,5) : l'inconnu de part et d'autre
+        # Les notés sont à égalité (ou un seul est noté) : en unités du lot, l'écart est nul. Sur
+        # une échelle dont la population est connue, l'inconnu y est alors infiniment incertain :
+        # « indéterminé », on garde le noté (décision de Fabien, 2026-12-24, variante 2 — 36 tirages
+        # mesurés, tous du modèle sans note vers le noté ; `WAMA_QUALITE §0`). Sans population, ou
+        # curseur au coût seul : l'inconnu de part et d'autre (0,5), comme avant.
+        lo, hi = (-math.inf, math.inf) if ladder.bounds and w > 0 else (0.0, 1.0)
     c_lo, c_hi = (min(costs.values()), max(costs.values())) if costs else (0.0, 0.0)
 
     def normalized_cost(value):

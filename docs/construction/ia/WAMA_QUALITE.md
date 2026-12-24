@@ -4654,9 +4654,12 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   Gemma 4 31B QAT → **BLIP, sans note** : Gemma écarté comme jumeau plus coûteux, il ne reste qu'UN
   modèle noté, et Q10 n'a plus d'échelle (`unrated_verdicts` : `q_hi == q_lo` → l'inconnu borné par
   ce seul modèle, les bornes de la population ignorées) — BLIP « gagne même au pire » sous w = 2/3.
-  ⏳ Cas dégénéré de Q10, à trancher par Fabien (borner par la population de l'échelle).
-  🔄 **2026-12-24, accord de Fabien « stabiliser la règle » — deux unités essayées, NON commitées,
-  la décision lui revient.** (1) *Unité de la population* (qualité normalisée sur l'étendue de
+  ✅ Cas dégénéré de Q10 TRANCHÉ le 2026-12-24 : **variante (2)** ci-dessous (Fabien : *« Oui,
+  variante 2, vas-y mais garde la possibilité de revenir en arrière sans trop de complexité »*) —
+  une ligne de `model_selector.unrated_verdicts`, un commit à elle seule : revenir en arrière =
+  `git revert` de ce commit. Garde : `tests_signal_scale_subset.UnknownQualityIsBoundedTest.
+  test_the_verdict_does_not_depend_on_the_spread_of_the_rated_models` (contre-épreuve rouge).
+  **2026-12-24, accord de Fabien « stabiliser la règle » — deux unités essayées.** (1) *Unité de la population* (qualité normalisée sur l'étendue de
   l'échelle, l'inconnu large de w) : l'intervalle de l'inconnu ne dépend plus de l'écart entre les
   notés, mais son plancher (1−w)(1−coût) ne dépend plus des bornes — une population large AIDE
   l'inconnu. Mesuré à entrées figées (bruit : 9 tirages de l'assistant qui oscillent) : **64
@@ -4667,8 +4670,11 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   cas dégénéré cohérent* (un seul noté, ou des notés égaux, sur une échelle à population connue :
   l'inconnu est indéterminé dès que w > 0) : **36 tirages changent**, tous du modèle sans note vers
   le noté — 16 légendes (BLIP → qwen3.8), 12 voix (Kokoro-82M-ONNX → coqui-xtts), 8 transcriptions
-  (linto-stt → qwen3-asr-0.6b) ; le test du concile reste vert. Recommandée à Fabien le 24/12 :
-  elle ne fait jamais gagner un modèle dont on ne sait rien contre un noté. Relevé par le relecteur neuf : les
+  (linto-stt → qwen3-asr-0.6b) — voix au curseur 15, légendes et transcriptions à 15 et 50, pour
+  les quatre comptes ; le test du concile
+  reste vert. **Retenue** : elle ne fait jamais gagner un modèle dont on ne sait rien contre un noté.
+  ⏳ Revient avec elle : Kokoro, BLIP et linto-stt ne regagnent leur place qu'avec une note
+  (a priori déclaré ou mesure WAMA — levier B). Relevé par le relecteur neuf : les
   coûts restent normalisés sur le LOT, donc écarter un jumeau coûteux déplace encore le seuil de
   quelques points de curseur (vérifié à la main : w < 0,526 contre w < 0,510).
   Mesuré

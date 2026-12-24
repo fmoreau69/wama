@@ -224,6 +224,31 @@ class UnknownQualityIsBoundedTest(TestCase):
         self.assertEqual('r2', _best_by_vram(lot, budget_gb=None, quality_intent=40).model_key)
         self.assertEqual({'u': 'undetermined'}, self._verdicts(lot, 40))
 
+    def test_the_verdict_does_not_depend_on_the_spread_of_the_rated_models(self):
+        """2026-12-24 (Fabien : « stabiliser la règle ») — the measured captioning case. The unit
+        of quality was the spread of the RATED models of the lot : two rated 3.76 points apart
+        (Gemma 4 31B, qwen3.8) made BLIP « undetermined », one left (Gemma set aside as a tied
+        twin) made it « wins ». Variant 2 (Fabien's choice) keeps the unit of the lot : one rated
+        model (or rated models tied) on a scale whose population is known leaves the unknown
+        undetermined — the rated model is kept, the same verdict either way, at every cursor."""
+        from wama.model_manager.services.model_selector import QualityLadder, unrated_verdicts
+        gemma = _row('gemma', benchmark_index=1279.45, scale='arena', vram=18.0)
+        qwen = _row('qwen', benchmark_index=1275.69, scale='arena', vram=17.0)
+        blip = _row('blip', vram=1.8, measured_vram=1.8)
+        bounds = (811.61, 1325.74)
+
+        def verdict(rated, intent):
+            lot = rated + [blip]
+            ladder = QualityLadder({id(m): m.benchmark_index for m in rated}, False, 'benchmark',
+                                   bounds)
+            costs = {id(m): m.vram_gb for m in lot}
+            return unrated_verdicts(lot, ladder, costs, False, intent)[id(blip)][0]
+
+        for intent in (15, 50, 85):
+            self.assertEqual(verdict([gemma, qwen], intent), verdict([qwen], intent), intent)
+        self.assertEqual('undetermined', verdict([qwen], 15))
+        self.assertEqual('undetermined', verdict([gemma, qwen], 85))
+
     def test_a_benchmark_scale_reads_the_population_range_the_sync_wrote(self):
         """Même borne sur une échelle de banc : l'étendue que la synchro écrit (`population_range`)."""
         from wama.model_manager.services.model_selector import _quality_ladder
