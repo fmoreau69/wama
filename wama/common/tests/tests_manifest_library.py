@@ -529,6 +529,34 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertIn('--dist ghost-dist --version 1.0', notes[0])
         self.assertIn('other-dist==2.0', notes[1])
 
+    def test_a_validated_library_not_installed_yet_resolves_for_the_one_that_requires_it(self):
+        """`validated_awaiting_install` (2026-12-24): what an administrator validated is read at
+        the store until its package is installed — audio-separator was refused at validation, its
+        companions validated the same night had no manifest (neither corpus nor package). A pending
+        proposal is not validated: it stays dangling."""
+        from unittest.mock import patch
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from wama.common.manifests.ingest import ingest, promote, resolve_requires
+        companion = self._manifest({})
+        companion['body']['install'].pop('environments')
+        companion['source'] = {'type': 'proposal', 'ref': 'probe'}
+        parent = {'manifest_kind': 'library', 'key': 'parent-probe', 'name': 'parent-probe',
+                  'requires': [{'kind': 'library', 'key': 'env-probe'}],
+                  'body': {'identity': {'version': '1.0'}, 'install': {'pip': 'parent-probe==1.0'}}}
+        with self._corpus({}), patch('wama.common.services.library_index.environment_distribution',
+                                     return_value=None):
+            row = ingest(companion, strict=False)
+            row.promotion_requested_at = timezone.now()
+            row.save(update_fields=['promotion_requested_at'])
+            self.assertEqual(['library:env-probe'], resolve_requires(parent)[1],
+                             'a pending proposal is not what an administrator validated')
+            promote(row, by=get_user_model().objects.create_user('validator-probe'))
+            resolved, dangling = resolve_requires(parent)
+        self.assertEqual([], dangling)
+        self.assertEqual('env-probe==2.0', resolved[0]['body']['install']['pip'])
+        self.assertNotIn('promoted_by', resolved[0]['source'], 'the corpus is public: no account')
+
     @staticmethod
     def _corpus(manifests):
         """A throwaway library corpus holding `manifests` (`{stem: manifest}`)."""

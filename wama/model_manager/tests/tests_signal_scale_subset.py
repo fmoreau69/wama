@@ -323,6 +323,16 @@ class LowerStagePlacementTest(TestCase):
         lot = self._lot(45.0) + [_row('v', vram=3.0)]
         self.assertEqual(['a', 'u', 'b', 'v'], [m.model_key for m in quality_order(lot)])
 
+    def test_models_placed_in_the_same_gap_keep_the_order_of_the_stage_that_placed_them(self):
+        """Two models placed above the best share the same bounds (the best rated) : the stage
+        that placed them orders them, never the order of the lot — seen by Fabien on 2026-12-24,
+        gemma4:12b drawn ahead of Gemma 4 31B that the prior puts above it (reader, cursor 100)."""
+        from wama.model_manager.services.model_selector import quality_order
+        lot = self._lot(60.0)
+        lot.append(_row('w', quality_index=70.0, cloud=True))
+        self.assertEqual('w', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
+        self.assertEqual(['w', 'u', 'a', 'b'], [m.model_key for m in quality_order(lot)])
+
 
 class CommonScaleTest(TestCase):
     """2026-10-30, décision de Fabien : deux porteurs différents, mais une échelle que tout le lot

@@ -395,7 +395,7 @@ class QualityLadder(NamedTuple):
     #: usage_tag`), '' pour la mesure entière ; à l'étage `unified`, la famille de l'indice qui a
     #: classé le lot — la prévision dit sur quoi le tirage a classé.
     restriction: str = ''
-    #: `{id(m): (bas, haut, étage)}` des modèles que l'étage ne note pas, PLACÉS parmi ceux qu'il note
+    #: `{id(m): (bas, haut, étage, rang)}` des modèles que l'étage ne note pas, PLACÉS parmi ceux qu'il note
     #: par un étage inférieur (`_placed_by_lower_stages`, complément de la cascade du 2026-12-24) ;
     #: None quand le placement n'a pas été demandé (`_quality_ladder(place=True)`).
     placed: Optional[dict] = None
@@ -462,19 +462,20 @@ def quality_order(pool, family=None, requires=None, usage=None, language='') -> 
     l'ordre du lot. Aucune valeur n'est inventée : l'ordre seul est rendu."""
     batch = list(pool)
     ladder = _quality_ladder(batch, family, requires, usage, language, place=True)
+    placed = ladder.placed or {}
     keys = {}
     for m in batch:
         if id(m) in ladder.values:
-            keys[id(m)] = (ladder.values[id(m)], 1)
-        elif id(m) in (ladder.placed or {}):
-            low, high, _stage = ladder.placed[id(m)]
-            keys[id(m)] = (low, 2) if low is not None else (high, 0)
+            keys[id(m)] = (ladder.values[id(m)], 1, ())
+        elif id(m) in placed:
+            low, high = placed[id(m)][:2]
+            keys[id(m)] = ((low, 2) if low is not None else (high, 0)) + (_gap_order(placed, id(m)),)
     ranked = sorted((m for m in batch if id(m) in keys), key=lambda m: keys[id(m)], reverse=True)
     return ranked + [m for m in batch if id(m) not in keys]
 
 
 def _placed_by_lower_stages(ladder: QualityLadder, unrated: list, stages) -> dict:
-    """`{id(m): (bas, haut, étage)}` — la place, sur l'échelle de l'étage RETENU (`ladder`), de chaque
+    """`{id(m): (bas, haut, étage, rang)}` — la place, sur l'échelle de l'étage RETENU (`ladder`), de chaque
     modèle qu'il ne note pas : le premier étage INFÉRIEUR (`stages`, l'itérateur de `_ladder_stages`
     après l'étage retenu) qui note ce modèle ET au moins un modèle classé l'encadre entre les modèles
     classés qu'il met au-dessus et au-dessous de lui. `bas` : la valeur retenue du meilleur classé
@@ -486,10 +487,11 @@ def _placed_by_lower_stages(ladder: QualityLadder, unrated: list, stages) -> dic
     étages ordonnent les mêmes modèles dans le même sens ; un étage qui les ordonne en sens contraire
     autour du modèle (bas > haut) ne le place pas, le suivant est lu. Deux modèles que l'étage ne
     distingue pas (`ties`) ne disent rien du sens. Un modèle qu'aucun étage inférieur ne note avec
-    les classés garde les bornes de l'étage retenu."""
+    les classés garde les bornes de l'étage retenu. `rang` ordonne les modèles d'un même intervalle
+    (`_gap_order`)."""
     rated = ladder.values
     placed, waiting = {}, set(unrated)
-    for lower in stages:
+    for depth, lower in enumerate(stages):
         if not waiting:
             break
         shared = {k: v for k, v in lower.values.items() if k in rated}
@@ -505,9 +507,19 @@ def _placed_by_lower_stages(ladder: QualityLadder, unrated: list, stages) -> dic
             low, high = (max(below) if below else None), (min(above) if above else None)
             if low is not None and high is not None and low > high:
                 continue
-            placed[key] = (low, high, lower.stage)
+            placed[key] = (low, high, lower.stage, (-depth, value))
             waiting.discard(key)
     return placed
+
+
+def _gap_order(placed: dict, key) -> tuple:
+    """Le rang d'un modèle PLACÉ parmi ceux qui partagent son intervalle — l'ordre que l'étage qui
+    l'a placé leur donne (le plus haut dans la cascade d'abord, puis sa valeur sur cet étage) ; `()`
+    pour un modèle non placé. Les bornes de deux modèles placés au-dessus du meilleur classé sont les
+    MÊMES (le meilleur classé) : sans ce rang, l'ordre du lot les départageait — vu par Fabien le
+    2026-12-24, gemma4:12b tiré devant Gemma 4 31B que l'a priori met au-dessus."""
+    place = placed.get(key)
+    return place[3] if place else ()
 
 
 def _ladder_stages(batch, family=None, requires=None, usage=None, language=''):
@@ -863,7 +875,10 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
                     {m.model_key: verdicts[id(m)][0] for m in pool if id(m) in verdicts})
     winners = [m for m in pool if verdicts.get(id(m), ('',))[0] == VERDICT_WINS]
     if winners:
-        choice = max(winners, key=lambda m: verdicts[id(m)][1])
+        # À plancher égal (curseur à la qualité : le coût ne compte plus), l'ordre que l'étage qui
+        # les a placés leur donne (`_gap_order`) — plus jamais l'ordre du lot.
+        choice = max(winners, key=lambda m: (verdicts[id(m)][1],
+                                             _gap_order(ladder.placed or {}, id(m))))
     else:
         choice = intent_choice(rankable, values, costs, quality_intent)
     if report is not None:
@@ -1059,7 +1074,7 @@ def unrated_verdicts(pool, ladder: QualityLadder, costs: dict, speeds_known: boo
         worst_cost = normalized_cost(max(known)) if known else 1.0
         # Le COMPLÉMENT DE LA CASCADE (2026-12-24) : placé par un étage inférieur, ses bornes sont les
         # modèles classés qui l'encadrent, plus celles de la population (`_placed_by_lower_stages`).
-        low, high, _stage = placed.get(id(m), (None, None, ''))
+        low, high = placed.get(id(m), (None, None))[:2]
         m_lo = lo if low is None else normalized_quality(low)
         m_hi = hi if high is None else normalized_quality(high)
         ceiling = w * m_hi + (1.0 - w) * (1.0 - best_cost)

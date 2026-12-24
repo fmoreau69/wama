@@ -483,6 +483,37 @@ def _vendor_manifest_from_registry(key: str) -> Optional[dict]:
     }
 
 
+def validated_awaiting_install(key: str) -> Optional[dict]:
+    """Le manifeste d'une librairie pip VALIDÉE et pas encore installée, relu au magasin — ou None.
+
+    Le pendant, pour une librairie pip, de `_vendor_manifest_from_registry` : « Valider » promeut
+    le manifeste au système (`ingest.promote`) et le projette au registre, mais l'extraction
+    interroge le paquet INSTALLÉ, absent jusqu'à l'installation. Une librairie validée n'avait donc
+    aucun manifeste lisible, et celle qui la REQUIERT restait invalide (« référence pendante ») :
+    vécu le 2026-12-24, audio-separator refusé à la validation alors que beartype, diffq et
+    samplerate venaient d'être validés par Fabien — c'est justement ce que l'installation pose
+    D'ABORD (`requires`, `settle_brought_first`). Une proposition EN ATTENTE ne compte pas
+    (`promotion_requested_at`, la même ligne du magasin) : seul ce qu'un administrateur a validé.
+    Une fois le paquet installé, l'extraction reprend la main."""
+    from wama.common.models import Manifest
+    from wama.common.manifests.corpus import ACCOUNT_FIELDS
+    from wama.common.manifests.ownership import is_system
+    row = Manifest.objects.filter(manifest_kind='library', key=key,
+                                  promotion_requested_at__isnull=True).first()
+    manifest = row.as_manifest() if row is not None else None
+    if manifest is None or not is_system(manifest) or manifest.get('visibility') != 'public' \
+            or ((manifest.get('body') or {}).get('install') or {}).get('vendor'):
+        return None
+    manifest.pop('owner', None)
+    for scope in ('scope_org_unit', 'scope_project'):    # le magasin les pose, vides : pas l'export
+        if not manifest.get(scope):
+            manifest.pop(scope, None)
+    # Le DÉPÔT est public : les comptes nommés à la promotion restent au magasin (`corpus.follow_authored`).
+    manifest['source'] = {k: v for k, v in (manifest.get('source') or {}).items()
+                          if k not in ACCOUNT_FIELDS}
+    return manifest
+
+
 def extract_library(key: str) -> Optional[dict]:
     # Vendorisée ou AUTORÉE : le manifeste du corpus fait foi, AVANT toute recherche de
     # distribution — un paquet PyPI homonyme ne doit jamais se substituer au dépôt épinglé, ni ses
@@ -502,7 +533,7 @@ def extract_library(key: str) -> Optional[dict]:
     from wama.common.services.library_index import environment_distribution
     dist = environment_distribution(key)
     if dist is None:
-        return None
+        return validated_awaiting_install(key)
 
     meta = dist.metadata
     urls = {}

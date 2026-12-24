@@ -7872,6 +7872,22 @@ retomber dans le tirage s'il a une note au niveau inférieur »). Mesuré au cod
   ⚠ À regarder par Fabien : sur ce lot, l'a priori qui place est un indice GÉNÉRAL (`quality_index`)
   qui ordonne les OCR comme la mesure WAMA, mais dont rien ne dit qu'il mesure l'OCR d'un généraliste
   — c'est la mesure interne de gemma4:12b sur l'OCR qui tranchera (première évaluation à l'arrivée).
+  ✅ **Corrigé le jour même (Fabien : « gemma-4-31b ne serait-il pas censé y entrer et surpasser
+  gemma4:12b ? »)** — la phrase ci-dessus décrivait un DÉFAUT, pas une règle : deux modèles placés
+  au-dessus du meilleur classé ont les MÊMES bornes, et le curseur à 100 ne compte plus le coût ;
+  l'ordre du LOT les départageait. Ils gardent désormais l'ordre de l'étage qui les a placés
+  (`model_selector._gap_order` : le plus haut dans la cascade, puis sa valeur), au tirage comme dans
+  `quality_order`. Photo à entrées figées, rang neutralisé / actif (`gap_neutral_1224` /
+  `gap_live_1224`, 5 604 tirages, 180 vides des deux côtés) : les MÊMES 12 tirages changent,
+  `gemma4:12b` (a priori 42,7) → `qwen3.8` (54,7). Gemma 4 31B local (56,4) et qwen4 (69,2) restent
+  « indéterminés » : leur VRAM n'est pas MESURÉE sur cette machine, et un coût seulement déclaré ne
+  fait pas gagner un modèle sans note (garde du concile) — leur passage par « Mesurer… » la relève.
+  Les DISTANTS entrent au tirage (compte de Fabien, curseurs 50 et 85 : `albert:lightonocr-3-4b`, par
+  la mesure WAMA) ; `albert:gemma-4-31b-it` n'est pas placé : l'a priori structurel ne note que les
+  locaux (`model_quality.structural_fiche`), et ses notes tierces (indice unifié, centile) ne
+  portent aucun OCR mesuré. ⏳ Décision de Fabien : un distant hérite-t-il de la fiche structurelle
+  de sa variante locale (mêmes poids) ? Et ⏳ la réserve ci-dessus vaut pour qwen3.8 comme pour
+  gemma4:12b : un a priori de TAILLE place un généraliste au-dessus d'OCR spécialisés.
 - **Les sous-usages** (décision de Fabien, point 5) : la mesure WAMA seule les classe ; les
   sous-bancs tiers (AMI, Earnings22…) restent des colonnes de leur famille.
 

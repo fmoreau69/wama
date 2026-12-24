@@ -1118,6 +1118,15 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    le plan le porte (`proposals.plan` → `accepts`), la file l'affiche (« En validant, vous
    acceptez : », `wama-proposals.js`) et l'assistant le lit (`tool_api._awaiting_decision`). Geste
    navigateur : `model_manager.proposals_accepts.ui` (`common/services/ui_smoke_proposals.py`).
+   ✅ **Une librairie VALIDÉE et pas encore installée se lit au magasin (2026-12-24, Fabien : « J'ai
+   déjà validé : beartype, diffq et samplerate »)** : l'extraction interroge le paquet installé, et
+   le corpus ne suit une validation que si le manifeste porte des faits mesurés
+   (`corpus.follow_measured_library`) — une librairie pip validée n'avait donc AUCUN manifeste
+   lisible avant son installation, et celle qui la requiert restait refusée (« référence
+   pendante ») alors que l'installation pose justement ses `requires` d'abord. `extract_library`
+   relit alors le manifeste promu au système (`builtin/library.validated_awaiting_install`, le
+   pendant pip de `_vendor_manifest_from_registry`) ; une proposition en attente ne compte pas.
+   Mesuré : 3 manifestes du magasin sur 22 changent d'extraction (beartype, diffq, samplerate).
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est
