@@ -3896,8 +3896,32 @@ def environment_answer(spec: str, reference_simulation: dict) -> dict:
                         f"principal) : {', '.join(accepted)}" if accepted else ''))}
 
 
+def shadowed_brought(first: dict, brings: list, environment: str) -> dict | None:
+    """Les paquets que la librairie APPORTE (`brings`, la ligne « Would install ») dont TOUS les
+    modules sont déjà fournis dans `environment` par une distribution installée sous un autre nom —
+    `{nom normalisé: [modules]}` ; None quand les modules d'un paquet ne se lisent pas (son archive
+    publiée, `published_modules`). Une distribution qui écrase les fichiers d'une autre ne se voit
+    dans aucune simulation de pip : deux noms (`onnx-weekly` / `onnx`, 2026-12-24)."""
+    from packaging.utils import canonicalize_name
+
+    from wama.common.services.library_index import module_present
+    resolved = {canonicalize_name(item.get('name') or key): item
+                for key, item in (first.get('resolved') or {}).items()}
+    shadowed = {}
+    for item in brings:
+        name, _sep, version = item.rpartition('-')
+        name = canonicalize_name(name)
+        found = resolved.get(name) or {}
+        modules = published_modules(found.get('name') or name, found.get('version') or version)
+        if not modules:
+            return None
+        if all(module_present(module, environment) for module in modules):
+            shadowed[name] = sorted(modules)
+    return shadowed
+
+
 def settle_brought_first(spec: str, first: dict, brings: list, environment: str,
-                         said: str) -> dict:
+                         said: str, shadowed: dict | None = None) -> dict:
     """La librairie APPORTE des paquets neufs ET en déplacerait d'installés : garder les installés,
     poser d'abord ce qu'elle apporte — chacun SA librairie (`requires`, installée avant elle par
     `install_library`), à la version que pip a résolue pour elle — puis elle-même sous `no_deps`.
@@ -3923,20 +3947,16 @@ def settle_brought_first(spec: str, first: dict, brings: list, environment: str,
     from packaging.utils import canonicalize_name
 
     from wama.common.manifests.builtin.library import spec_distribution
-    from wama.common.services.library_index import module_present
     own = spec_distribution(spec)
     brought = {canonicalize_name(item.rpartition('-')[0]) for item in brings}
     resolved = {canonicalize_name(item.get('name') or key): item
                 for key, item in (first.get('resolved') or {}).items()}
     if not brought or not brought <= set(resolved):
         return {}
-    shadowed = {}
-    for name in sorted(brought):
-        modules = published_modules(resolved[name]['name'], resolved[name]['version'])
-        if not modules:
-            return {}
-        if all(module_present(module, environment) for module in modules):
-            shadowed[name] = sorted(modules)
+    if shadowed is None:
+        shadowed = shadowed_brought(first, brings, environment)
+    if shadowed is None:
+        return {}
     kept = sorted(brought - set(shadowed))
     requires = [f"{resolved[name]['name']}=={resolved[name]['version']}" for name in kept]
     if requires:
@@ -3957,7 +3977,8 @@ def settle_brought_first(spec: str, first: dict, brings: list, environment: str,
     unmet = sorted({r['requires'] for r in ruptures})
     note = (f"`constraints.no_deps` posé et `requires` ({', '.join(requires) or 'aucune'}) : les "
             f"paquets qu'elle apporte s'installent d'abord, chacun sa librairie, sans rien déplacer "
-            f"— résoudre ses dépendances d'un bloc déplacerait {said}")
+            + (f"— résoudre ses dépendances d'un bloc déplacerait {said}" if said
+               else "— résoudre ses dépendances d'un bloc écraserait un module installé"))
     if shadowed:
         note += (" ; non installé(s), leurs modules étant déjà fournis par une distribution "
                  "installée sous un autre nom (l'installer écraserait ses fichiers) : "
@@ -3980,7 +4001,9 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
     Le geste que douze manifestes ont reçu À LA MAIN après une simulation lue par un humain
     (`rotary-embedding-torch`, `accelerate`…), rendu mécanique le 2026-12-02 pour le rôle
     `librarian`, qui classait « satisfaites » des exigences dont il ne suivait pas les épingles :
-      1. simuler telle quelle : rien ne bouge → rien à déclarer ;
+      1. simuler telle quelle : rien ne bouge → rien à déclarer — sauf un paquet apporté qui
+         recouvrirait un module installé sous un autre nom (`shadowed_brought`, 2026-12-24) : il
+         passe par l'étape de `settle_brought_first` ;
       2. des paquets bougeraient et la librairie n'apporte AUCUN paquet neuf → `no_deps` (ses
          dépendances sont là, dans d'autres versions que celles qu'un pin d'amont voudrait) ;
          elle en apporte → les versions installées gardées, ce qu'elle apporte posé d'abord
@@ -4000,9 +4023,6 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
         return {'constraints': {}, 'simulation': first,
                 'note': f"simulation impossible : {first.get('error')}"}
     moved = moved_packages(first, spec)
-    if not moved:
-        return {'constraints': {}, 'simulation': first, 'note': ''}
-    said = ', '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
     from wama.common.manifests.builtin.library import spec_distribution
     own = spec_distribution(spec)
 
@@ -4012,6 +4032,25 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
             return False
         return environment_version(name, environment) is None
     brings = [item for item in first.get('would_install') or [] if absent(item)]
+    if not moved:
+        # Rien ne bouge, mais un paquet apporté peut RECOUVRIR un module installé sous un autre nom
+        # (onnx2torch-py313 apporte onnx-weekly, qui pose `onnx` : 2026-12-24) — ce que la
+        # simulation ne voit pas. Seul ce cas se déclare, par la même étape.
+        shadowed = shadowed_brought(first, brings, environment) if brings else {}
+        if shadowed:
+            kept = settle_brought_first(spec, first, brings, environment, '', shadowed)
+            if kept:
+                return kept
+            listed = '; '.join(f"{name} ({', '.join(modules)})" for name, modules in shadowed.items())
+            return {'constraints': {}, 'simulation': first,
+                    'note': f"l'installation écraserait des modules installés ({listed}), et poser "
+                            "d'abord ce qu'elle apporte ne le résout pas : décision humaine"}
+        if shadowed is None:
+            return {'constraints': {}, 'simulation': first,
+                    'note': "les modules d'un paquet qu'elle apporte n'ont pas pu être lus : un "
+                            "recouvrement d'un module installé n'est pas exclu"}
+        return {'constraints': {}, 'simulation': first, 'note': ''}
+    said = ', '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
     if not brings:
         alone = simuler_installation(spec, no_deps=True, environment=environment)
         # Sous `no_deps`, ce que la librairie exige et que l'environnement ne tient pas (une épingle

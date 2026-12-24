@@ -1103,7 +1103,10 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    requises. Un paquet apporté dont TOUS les modules sont déjà fournis par une distribution installée
    sous un autre nom (`onnx-weekly` à côté d'`onnx`) ne s'installe pas — il écraserait ses fichiers,
    ce qu'aucune simulation de pip ne voit — et rejoint `unmet_requirements`
-   (`model_installer.published_modules`, `library_index.module_present`). Une épingle tenue ainsi se
+   (`model_installer.published_modules`, `library_index.module_present`). Ce recouvrement se déclare
+   aussi quand RIEN ne bouge (`shadowed_brought`, même jour : `onnx2torch-py313`, compagne
+   d'audio-separator, apporte `onnx-weekly` sans rien déplacer — sa première proposition, validée,
+   l'aurait installée par-dessus `onnx`). Une épingle tenue ainsi se
    MESURE sur la pile, et se corrige au besoin par `patches/apply_patches.py` (n°11, le cache rotatif
    des RoFormer).
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +

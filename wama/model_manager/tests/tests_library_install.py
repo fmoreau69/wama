@@ -658,6 +658,7 @@ class TheVenvIsNotMovedTest(TestCase):
         dry_run = LibraryUpdatesTest._dry_run_with_report
         plain = ('1.0', ['shared-lib<0.7', 'new-lib>=2'])
         shadowing = ('1.0', ['shared-lib<0.7', 'new-lib>=2', 'shadow-lib'])
+        quiet = ('1.0', ['shadow-lib'])  # nothing moves : `onnx2torch-py313` bringing `onnx-weekly`
         cases = {
             'the installed version is kept, what it brings comes first':
                 (plain, {'new-lib': ('2.0', [])}, set(), True,
@@ -670,6 +671,9 @@ class TheVenvIsNotMovedTest(TestCase):
                  ['new-lib==2.0']),
             'a brought package whose modules cannot be read : not this step':
                 (plain, {'new-lib': ('2.0', [])}, set(), False, {}, None),
+            'nothing moves, but what it brings would overwrite an installed module : named':
+                (quiet, {}, {'shadow_lib'}, True,
+                 {'no_deps': True, 'unmet_requirements': ['shadow-lib']}, []),
         }
         for case, (library, brought, present, readable, constraints, requires) in cases.items():
             with self.subTest(case):
@@ -678,6 +682,8 @@ class TheVenvIsNotMovedTest(TestCase):
                         return dry_run(brought)(cmd)
                     if '--no-deps' in cmd:
                         return dry_run({'probe-lib': library})(cmd)
+                    if library is quiet:
+                        return dry_run({'probe-lib': library, 'shadow-lib': ('1.0', [])})(cmd)
                     return dry_run({'probe-lib': library, 'shared-lib': ('0.5', []),
                                     'new-lib': ('2.0', []),
                                     **({'shadow-lib': ('1.0', [])} if library is shadowing
