@@ -420,6 +420,12 @@ class ExternalSource:
     #: Serveur MCP externe : outils qui demandent l'accord de l'utilisateur alors que le serveur les
     #: annonce en lecture seule — relevés en LISANT ce qu'ils font.
     mcp_ask_first: tuple = ()
+    #: Serveur MCP externe : l'outil de LECTURE qui montre l'état du programme en image, et ses arguments —
+    #: `(nom, ((argument, valeur), …))`. WAMA l'appelle après une action accordée (`mcp_external.look_after`).
+    mcp_view: tuple = ()
+    #: Serveur MCP externe : ce que le modèle doit savoir du programme et que ses outils ne disent pas
+    #: (une phrase, en anglais comme le prompt) — chaque ligne vient d'un échec constaté.
+    mcp_note: str = ''
     #: Serveur MCP AJOUTÉ par un administrateur (`added_mcp_servers`) : les outils qu'il a validés comme
     #: de simples lectures — `((nom, empreinte), …)`. Tout autre demande l'accord, quoi que le serveur
     #: annonce. None = serveur déclaré ici, lu dans sa source : son annonce vaut, sauf `mcp_ask_first`.
@@ -564,6 +570,10 @@ SOURCES: tuple[ExternalSource, ...] = (
         "attend l'accord) — réservé aux administrateurs", kind='mcp', scope=LOCAL,
         env='WAMA_BLENDER_MCP_URL', mcp_command_env='WAMA_BLENDER_MCP_COMMAND',
         address_required=True, mcp_ask_first=('render_viewport_to_path',),
+        mcp_view=('get_screenshot_of_area_as_image', (('area_ui_type', 'VIEW_3D'),)),
+        mcp_note="its interface may be in French or any other language, and node names are translated "
+                 "with it: find a shader node by its `type` ('BSDF_PRINCIPLED'), never by its name, and "
+                 "raise an error when something is missing instead of skipping it",
         when_off="L'assistant répond normalement, sans pouvoir piloter Blender.",
         doc='docs/construction/suivi/ROADMAP.md'),
 

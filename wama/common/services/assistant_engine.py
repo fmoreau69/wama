@@ -236,6 +236,30 @@ def turn_model_key(provider, llm_model) -> str:
     return catalog_key(llm_model, source)
 
 
+def _takes_pictures(user, provider: str, llm_model) -> bool:
+    """Une image peut-elle être JOINTE à un message de ce tour ? Le modèle doit VOIR (drapeau `vision` du
+    catalogue), et l'image pouvoir partir : la porte de confidentialité ne lit pas les images
+    (`privacy/gate.py`), donc un distant n'en reçoit que si l'utilisateur lui envoie tout tel quel.
+    L'abonnement tourne sa propre boucle, en texte. Sinon l'image est décrite en LOCAL."""
+    if provider in _SUBSCRIPTION_PROVIDERS or not llm_model:
+        return False
+    try:
+        from wama.common.privacy.gate import privacy_gate
+        from wama.model_manager.models import AIModel
+        key = turn_model_key(provider, llm_model)
+        row = AIModel.objects.filter(model_key=key).first()
+        return (bool(row and (row.capabilities or {}).get('vision'))
+                and (provider in _LOCAL_PROVIDERS or privacy_gate(user, key.partition(':')[0]) is None))
+    except Exception:
+        logger.debug("[ai_chat] vision de %s inconnue", llm_model, exc_info=True)
+        return False
+
+
+#: Dit au modèle qui prend le relais sans pouvoir recevoir l'image jointe à un résultat.
+_PICTURE_GONE = (" [WAMA] The picture that came with this result is not available to you: call the tool "
+                 "again to have it described.")
+
+
 #: Préfixe de la clé d'ESTIMATION d'un tour d'assistant dans l'ETA commune
 #: (`eta_estimator`, une ligne par clé et par matériel). Distincte de la clé du modèle :
 #: celle-ci porte déjà son débit au JETON (banc), qu'une durée de tour écraserait.
@@ -2859,6 +2883,15 @@ def _tool_result_message(tool_name: str, tool_result, limit: int = None, *,
     return {"role": "user", "content": f"Résultat du tool {tool_name} : {payload}"}
 
 
+def _add_tool_exchange(messages: list, step: dict, pictures: list | None = None) -> None:
+    """Une étape jouée hors de la boucle (action accordée, vue prise par WAMA), telle que la boucle l'aurait
+    écrite : l'appel, puis son résultat — et les images qui l'accompagnent, pour un modèle qui les voit."""
+    messages.append({"role": "assistant", "content": json.dumps(
+        {'tool': step['tool'], 'args': step['args']}, ensure_ascii=False, default=str)})
+    messages.append({**_tool_result_message(step['tool'], step['result'], limit=TOOL_RESULT_CHARS,
+                                            announce=True), **({'images': pictures} if pictures else {})})
+
+
 def _sanitize_history(history, limit: int = 20) -> list:
     """
     Assainit l'historique fourni par le client : seuls les tours `user`/`assistant` à
@@ -3448,10 +3481,14 @@ def run_assistant_turn(user, message: str, provider: str = None,
     ]
     asked_index = len(messages) - 1
     for step in prior_steps or ():
-        messages.append({"role": "assistant", "content": json.dumps(
-            {'tool': step['tool'], 'args': step['args']}, ensure_ascii=False, default=str)})
-        messages.append(_tool_result_message(step['tool'], step['result'], limit=TOOL_RESULT_CHARS,
-                                             announce=True))
+        _add_tool_exchange(messages, step)
+    # Après une action accordée dans un programme externe, le modèle VOIT ce qu'elle a donné
+    # (`mcp_external.look_after`, 2026-12-24) : il se trompait de géométrie sans le savoir.
+    sees = bool(external_names) and _takes_pictures(user, provider, llm_model)
+    views = (mcp_external.look_after(user, prior_steps, lambda: [] if sees else None)
+             if external_names and prior_steps else [])
+    for step, pictures in views:
+        _add_tool_exchange(messages, step, pictures)
     messages += opening or []
 
     # La demande de ce tour, dans une langue que SON modèle gère (local ou distant). La fenêtre se
@@ -3464,7 +3501,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
     if on_event is not None:
         on_event({'type': 'model', 'model_key': turn_model_key(provider, llm_model),
                   'label': etiquette})
-    tool_steps = list(prior_steps or ())
+    tool_steps = list(prior_steps or ()) + [step for step, _ in views]
+    if on_event is not None:
+        for step, _ in views:
+            on_event({'type': 'step', 'step': step})
     # `cost_usd` accumulé aussi : sans lui, l'équivalent-API rendu par le chemin abonnement
     # était calculé puis JETÉ (mesuré le 31/08 en revérification) — la docstring de
     # `_claude_code_call` promettait de le remonter, aucune surface ne pouvait l'afficher.
@@ -3491,11 +3531,15 @@ def run_assistant_turn(user, message: str, provider: str = None,
         # Le tour PASSE au relais : mêmes `messages` — prompt système, skill de rôle, contexte du
         # labo, historique, outils déjà joués —, donc le même harnais ; seuls changent le
         # fournisseur et ce qui se règle par modèle (fenêtre, langue, réflexion, outils natifs).
-        nonlocal provider, llm_model, local, think, native_tools, native_kwargs, etiquette
+        nonlocal provider, llm_model, local, think, native_tools, native_kwargs, etiquette, sees
         reason, new_provider, new_model = relay
         relays.append(f"{_provider_source(provider)} : {reason}")
         provider, llm_model = new_provider, new_model
         local = provider in _LOCAL_PROVIDERS
+        sees = bool(external_names) and _takes_pictures(user, provider, llm_model)
+        for sent in messages if not sees else ():
+            if sent.pop('images', None):
+                sent['content'] += _PICTURE_GONE
         _route_asked_language(turn_model_key(provider, llm_model), messages, user, asked_index,
                               message)
         think = thinking_wanted(assistant_settings(user).get('quality_intent'))
@@ -3693,6 +3737,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         logger.info(f"[ai_chat] tool_call: {tool_name}({tool_args})")
 
         sub_agents = None
+        pictures = [] if sees else None     # où un programme externe joint ses images (`_looked_at`)
         started = time.monotonic()      # la durée de l'étape (`tool_trace.step`, chantier 3)
         if allowed_tools is not None and tool_name not in allowed_tools:
             # Un tour BORNÉ ne passe pas la porte avec un outil qu'on ne lui a pas annoncé : le refus
@@ -3733,7 +3778,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         elif tool_name in external_names:
             tool_result = approval_gate(
                 user, tool_name, tool_args,
-                lambda args: mcp_external.call_tool(user, tool_name, args),
+                lambda args: mcp_external.call_tool(user, tool_name, args, pictures=pictures),
                 turn=current_turn(), relay='external')
         elif dev_down and mcp_client.is_dev_tool(tool_name):
             tool_result = {'error': mcp_client.UNREACHABLE_REFUSAL}
@@ -3781,6 +3826,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
         messages.append({"role": "assistant", "content": text})
         messages.append(_tool_result_message(tool_name, tool_result, limit=TOOL_RESULT_CHARS,
                                              announce=True))
+        if pictures:
+            messages[-1]['images'] = pictures
         if tool_name in dev_names:
             _load_dev_competence(user, message, domain, tool_steps, messages, on_event)
 

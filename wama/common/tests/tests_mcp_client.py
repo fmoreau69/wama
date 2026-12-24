@@ -12,6 +12,7 @@ moitié dev — demande de Fabien : améliorer WAMA depuis l'assistant, admins e
 
 Et, depuis le 2026-12-24, l'autre moitié : les programmes EXTERNES (`mcp_external`, Blender).
 """
+import base64
 import json
 import os
 import subprocess
@@ -232,6 +233,8 @@ class ExternalProgramsTest(TestCase):
         self.addCleanup(env.stop)
         self.connect = mock.patch.object(mcp_external, '_run', side_effect=self._in_memory).start()
         mock.patch.object(mcp_client, 'dev_tools_for', return_value=[]).start()
+        self.look = mock.patch('wama.model_manager.services.vision_probe.describe_image_ollama', return_value={
+            'ok': True, 'description': 'Un cube posé.', 'model': 'local-eye'}).start()
         self.addCleanup(mock.patch.stopall)
 
     def _in_memory(self, source, action, timeout):
@@ -251,6 +254,12 @@ class ExternalProgramsTest(TestCase):
         def get_screenshot() -> Image:
             """The window, as an image."""
             return Image(data=b'png', format='png')
+
+        @server.tool(annotations=read)
+        def get_screenshot_of_area_as_image(area_ui_type: str) -> Image:
+            """One area, as an image."""
+            self.ran.append(area_ui_type)
+            return Image(data=b'view', format='png')
 
         @server.tool(annotations=read)
         def render_viewport_to_path(output_path: str) -> str:
@@ -284,6 +293,7 @@ class ExternalProgramsTest(TestCase):
 
         def llm(messages, *a, **k):
             self.seen.append(messages[0]['content'])
+            self.sent = [dict(m) for m in messages]
             return (answers.pop(0) if answers else 'Réponse.'), {}
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm):
             return assistant_engine.conversation_turn(user or self.admin, message,
@@ -310,7 +320,7 @@ class ExternalProgramsTest(TestCase):
             self.assertIn(line, asked['response'])
         self.assertIn('````', asked['response'], 'the fence is longer than any run in the code')
         self._turn('oui')
-        self.assertEqual([CODE], self.ran)
+        self.assertEqual([CODE, 'VIEW_3D'], self.ran, 'the code, then the view the source declares')
 
     def test_a_whole_turn_shares_its_sessions_the_agreed_action_included(self):
         self._turn('la scène ?', ('get_objects_summary', {}), ('get_objects_summary', {}),
@@ -318,7 +328,7 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual(3, len(self.held), 'the list, then two calls')
         self.assertEqual(1, len(set(self.held)))
         self._turn('oui', ('get_objects_summary', {}))
-        self.assertEqual(5, len(self.held))
+        self.assertEqual(6, len(self.held), 'the agreed action, the view of it, one call')
         self.assertEqual(1, len(set(self.held[3:])))
         self.assertNotIn(None, self.held)
         self.assertIsNone(mcp_external._sessions.get(), 'nothing is held after a turn')
@@ -344,10 +354,77 @@ class ExternalProgramsTest(TestCase):
         self.assertIn('accord', out['error'])
         self.assertEqual([], self.ran)
 
-    def test_an_image_is_said_received_but_not_seen_and_an_error_is_an_error(self):
-        image = mcp_external.call_tool(self.admin, 'mcp_blender_get_screenshot', {})
+    def test_an_image_is_described_or_attached_never_kept_and_an_error_is_an_error(self):
+        """Until 2026-12-24 a picture was only said received: the model could not see what it had drawn."""
+        name = 'mcp_blender_get_screenshot'
+        image = mcp_external.call_tool(self.admin, name, {})
+        self.assertEqual(('Un cube posé.', 'local-eye'), (image['picture'], image['picture_described_by']))
+        self.assertIn('Confirm a position', image['reliability'])
+        self.look.reset_mock()
+        attached = []
+        image = mcp_external.call_tool(self.admin, name, {}, pictures=attached)
+        self.assertEqual([base64.b64encode(b'png').decode()], attached)
+        self.assertNotIn('reliability', image)
+        self.assertNotIn(attached[0], json.dumps(image), 'the trace of the thread keeps no picture')
+        self.look.assert_not_called()
+        self.look.return_value = {'ok': False, 'error': 'no vision model'}
+        image = mcp_external.call_tool(self.admin, name, {})
         self.assertIn('image/png', image['not_shown'])
+        self.assertIn('no vision model', image['not_seen_because'])
         self.assertIn('Cannot connect', mcp_external.call_tool(self.admin, 'mcp_blender_broken', {})['error'])
+
+    def test_an_agreed_action_is_followed_by_the_view_of_what_it_did(self):
+        self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
+        self.assertEqual([], self.ran, 'no view of an action that has not run')
+        done = self._turn('oui')
+        self.assertEqual(['mcp_blender_execute_blender_code', 'mcp_blender_get_screenshot_of_area_as_image'],
+                         [s['tool'] for s in done['tool_steps']])
+        self.assertIn('Un cube posé.', self.sent[-2]['content'])
+        self.assertFalse([m for m in self.sent if m.get('images')])
+        self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
+        with mock.patch.object(assistant_engine, '_takes_pictures', return_value=True):
+            self._turn('oui')
+        self.assertEqual([[base64.b64encode(b'view').decode()]], [m['images'] for m in self.sent if m.get('images')])
+        self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
+        self.look.return_value = {'ok': False, 'error': 'no vision model'}
+        self.assertEqual(1, len(self._turn('oui')['tool_steps']), 'a view nobody could see is not a step')
+
+    def test_a_picture_does_not_follow_to_a_model_that_cannot_take_it(self):
+        sent = []
+
+        def llm(messages, model, *a, **k):
+            sent.append((model, [m for m in messages if m.get('images')], messages[-1]['content']))
+            if len(sent) == 1:
+                return json.dumps({'tool': 'mcp_blender_get_screenshot', 'args': {}}), {}
+            return (None, {'error': 'down'}) if len(sent) == 2 else ('Réponse.', {})
+        with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm), \
+                mock.patch.object(assistant_engine, '_turn_is_drawn', return_value=True), \
+                mock.patch.object(assistant_engine, '_failover_target', return_value=('down', 'ollama', 'blind')), \
+                mock.patch.object(assistant_engine, '_takes_pictures', side_effect=lambda u, p, m: m == 'seeing'):
+            assistant_engine.conversation_turn(self.admin, 'regarde', provider='ollama', model='seeing')
+        self.assertEqual([('seeing', 0), ('seeing', 1), ('blind', 0)], [(m, len(i)) for m, i, _ in sent])
+        self.assertIn('not available to you', sent[-1][2])
+
+    def test_a_picture_leaves_only_for_a_model_that_sees_and_a_provider_given_everything(self):
+        """The privacy gate reads no picture: a provider whose texts are masked receives none."""
+        from wama.model_manager.models import AIModel
+        for key, sees in (('ollama:eye', True), ('ollama:blind', False), ('albert:eye', True),
+                          ('claude_code:eye', True)):
+            AIModel.objects.create(model_key=key, name=key, model_type='llm', source=key.partition(':')[0],
+                                   capabilities={'vision': sees})
+        takes = assistant_engine._takes_pictures
+        self.assertTrue(takes(self.admin, 'ollama', 'eye'))
+        self.assertFalse(takes(self.admin, 'ollama', 'blind'))
+        self.assertFalse(takes(self.admin, 'ollama', 'unknown'))
+        self.assertFalse(takes(self.admin, 'claude-abo', 'eye'))
+        for gesture, expected in (('none', True), ('pseudonymize', False), ('occult', False)):
+            with self.subTest(gesture=gesture), \
+                    mock.patch('wama.common.privacy.gate.gesture_for', return_value=gesture):
+                self.assertEqual(expected, takes(self.admin, 'albert', 'eye'))
+
+    def test_what_the_tools_do_not_say_of_a_program_is_told_with_them(self):
+        self._turn('bonjour')
+        self.assertIn('About Blender: ' + external_sources.get('blender').mcp_note, self.seen[0])
 
     def test_an_error_in_the_words_of_the_program_is_not_announced_as_a_success(self):
         """Blender, 2026-12-24: the objects were created, the return value refused, the protocol said no

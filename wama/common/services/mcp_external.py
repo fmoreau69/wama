@@ -25,10 +25,15 @@ DEUX LIAISONS : une COMMANDE (transport stdio, WAMA lance le serveur le temps du
 un exécutable Windows se lance de même et joint le Blender de l'hôte sans qu'aucun port ne soit
 ouvert) ou une ADRESSE (HTTP), pour un serveur déjà lancé. La commande l'emporte.
 
+UNE IMAGE rendue par un outil est REGARDÉE (2026-12-24) : jointe au message pour un modèle qui voit et à
+qui l'on peut l'envoyer (`assistant_engine._takes_pictures`), sinon décrite par le modèle de vision LOCAL,
+celui de `look_at_image`. Après une action accordée, WAMA prend la vue que la source déclare (`mcp_view`).
+
 FAIL-SAFE, comme `mcp_client` : un serveur muet n'empêche pas l'assistant de répondre ; le tour le dit.
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import functools
 import hashlib
@@ -63,6 +68,26 @@ LIST_CACHE_S = 3600
 FAILURE_CACHE_S = 60
 #: Longueur gardée d'une description écrite par le serveur : elle entre au prompt de chaque tour.
 DESCRIPTION_CHARS = 300
+#: Images regardées par appel, au plus.
+MAX_PICTURES = 2
+#: Ce qu'on demande au modèle de vision local, quand celui du tour ne voit pas l'image. Il ne connaît pas
+#: la demande : lui dire ce qu'on espère voir le lui ferait voir.
+PICTURE_QUESTION = (
+    "Describe exactly what this screenshot of {label} shows, for someone who cannot see it. Ignore menus, "
+    "toolbars, grid, axes and the coloured arrows, squares and circles of the selected element (handles, not "
+    "content): describe the content being worked on. For each visible element: its shape, its colour, and "
+    "where it is relative to the others (above, below, left, right, in front, behind). Say plainly what is "
+    "detached, floating, overlapping, hidden or out of proportion. Only what is visible, no guess. "
+    "15 lines at most.")
+#: Dit avec une description : le petit modèle local prend une poignée de Blender pour un objet (2026-12-24),
+#: et le modèle du tour corrigerait un défaut qui n'existe pas.
+DESCRIBED_ONLY = ("you did not see the picture: a small model described it, reliable for the whole, not for "
+                  "details. Confirm a position or a defect with a reading tool before correcting it.")
+#: Ce que le modèle fait d'une vue prise après une action accordée.
+VIEW_NEXT_STEP = (
+    "This is the state AFTER the action. Compare it with what the user asked for: say what matches and what is "
+    "wrong, and if something is wrong propose the correction now. An element missing here may only be out of "
+    "view: check with a reading tool before calling it missing.")
 
 _list_cache: dict = {}      # (source, liaison, clé) → (expiration monotonic, outils, erreur)
 #: Les sessions ouvertes pendant le tour en cours : `{source: _Session}`, None hors d'un tour.
@@ -312,6 +337,8 @@ def tools_block(tools: list, down: list = ()) -> str:
                      "keep code short and readable, and look before you change."]
         lines += [f"- {t['name']}({', '.join(t['args'])}){'' if t['read_only'] else ' [asks]'}: "
                   f"{t['description']}" for t in tools]
+        announced = {t['source'] for t in tools}
+        lines += [f"About {s.label}: {s.mcp_note}." for s in servers() if s.key in announced and s.mcp_note]
     if down:
         lines += ['', f"External programs UNREACHABLE right now: {', '.join(down)}. Their tools are "
                       "unavailable this turn: tell the user so if they ask for them."]
@@ -345,10 +372,59 @@ def _own_error(result: dict, read_only: bool) -> dict:
     return result
 
 
-def call_tool(user, name: str, arguments, approved: bool = False) -> dict:
+def _looked_at(answer: dict, pictures: list, attached: list | None, label: str) -> dict:
+    """Le résultat d'un outil qui a rendu des images (base64). `attached` : la liste où les JOINDRE, pour un
+    modèle qui les voit ; None, elles sont décrites par le modèle de vision local. Le base64 n'entre jamais
+    au résultat : il irait à la trace du fil. Une image que personne n'a pu voir est dite telle."""
+    if not pictures or answer.get('error'):
+        return answer
+    text = {'result': answer['result']} if answer.get('result') else {}
+    if attached is not None:
+        attached += pictures[:MAX_PICTURES]
+        return {**text, 'picture': "shown to you, as an image, when this result came"}
+    from wama.tool_api import _vision_of
+    seen = []
+    for picture in pictures[:MAX_PICTURES]:
+        with tempfile.TemporaryDirectory(prefix='wama_mcp_') as folder:
+            path = os.path.join(folder, 'picture')
+            with open(path, 'wb') as out:
+                out.write(base64.b64decode(picture))
+            seen.append(_vision_of(path, PICTURE_QUESTION.format(label=label)))
+    told = [s['description'] for s in seen if s.get('description')]
+    if not told:
+        return {**answer, 'not_seen_because': seen[0].get('error') or 'description vide'}
+    return {**text, 'picture_described_by': seen[0].get('model') or 'modèle de vision local',
+            'picture': '\n\n'.join(told), 'reliability': DESCRIBED_ONLY}
+
+
+def look_after(user, steps: list, pictures_for=lambda: None) -> list:
+    """Les VUES prises après les actions accordées de `steps` : une par programme touché dont la source
+    déclare `mcp_view`, `(étape, images à joindre)`. Une vue manquée ne s'ajoute pas à la trace : l'action,
+    elle, a déjà dit son sort. `pictures_for` rend la liste où joindre les images, ou None (`_looked_at`)."""
+    from wama.common.services import tool_trace
+
+    touched = {tool['source'] for step in steps or () if step.get('approved')
+               and is_external_tool(step.get('tool')) and (tool := _find(step['tool']))}
+    views = []
+    for source in servers():
+        if source.key not in touched or not source.mcp_view:
+            continue
+        remote, args = source.mcp_view[0], dict(source.mcp_view[1])
+        name, pictures, started = tool_name(source.key, remote), pictures_for(), time.monotonic()
+        result = call_tool(user, name, args, pictures=pictures)
+        if 'picture' not in result:
+            logger.warning('[mcp_external] vue de %s impossible : %s', source.key, result)
+            continue
+        views.append((tool_trace.step(name, args, {**result, 'next_step': VIEW_NEXT_STEP}, started=started,
+                                      automatic=True), pictures))
+    return views
+
+
+def call_tool(user, name: str, arguments, approved: bool = False, pictures: list | None = None) -> dict:
     """Appelle UN outil externe et rend son résultat comme `execute_tool` (un dict ; une erreur porte
     `error`), jamais d'exception. `approved` : l'utilisateur a donné son accord (`pending_actions`) ;
-    sans lui, seul un outil en lecture part — revérifié ici, quel que soit l'appelant."""
+    sans lui, seul un outil en lecture part — revérifié ici, quel que soit l'appelant. `pictures` : la
+    liste où joindre les images rendues ; None, elles sont décrites (`_looked_at`)."""
     from wama.common import external_sources
     from wama.common.services.mcp_client import result_dict
 
@@ -365,11 +441,13 @@ def call_tool(user, name: str, arguments, approved: bool = False) -> dict:
 
     label = external_sources.get(tool['source']).label
     try:
-        return _own_error(result_dict(_run(tool['source'], action, CALL_TIMEOUT_S)), tool['read_only'])
+        rendered = _run(tool['source'], action, CALL_TIMEOUT_S)
     except TimeoutError:
         return {'error': f"{label} n'a pas répondu en {CALL_TIMEOUT_S} s — l'action a pu s'exécuter."}
     except Exception as exc:
         return {'error': f"{label} injoignable : {_reason(exc)}"}
+    found = [c.data for c in rendered.content or [] if getattr(c, 'type', '') == 'image']
+    return _looked_at(_own_error(result_dict(rendered), tool['read_only']), found, pictures, label)
 
 
 def probe(source: str) -> dict:

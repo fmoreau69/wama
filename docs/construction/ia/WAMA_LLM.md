@@ -2608,7 +2608,7 @@ bibliothèque des méthodes et métiers d'app.
 | moteur de recherche web | ✅ **LIVRÉ 29/08** (DuckDuckGo sans clé, hôte fixe, encapsulé) | `common/utils/web_search.py` |
 | outils assistant `search_web` / `read_web_page` | ✅ **LIVRÉS 29/08** (refus des non-identifiés DANS le corps — un outil sans app est autorisé à tous) | `wama/tool_api.py` |
 | domaine `investigation` + skill de rôle | ✅ **LIVRÉS 29/08** (registre `DOMAINES`, chargé via `charger_competence`) | `common/utils/assistant_skills.py`, `prompt_skills/assistant-investigation.md` |
-| entrée image de l'assistant | ❌ vue JSON pur, input text seul — 🔄 **depuis le 2026-10-18** : fichiers glissés sur le chat (`views.py:273` `_turn_message`), regardés par `look_at_image` ; ⏳ images NATIVES au modèle (aucune clé `images` dans `assistant_engine.py`) *(ajouté le 2026-10-31)* | `wama/views.py::ai_chat`, `home.html` |
+| entrée image de l'assistant | ❌ vue JSON pur, input text seul — 🔄 **depuis le 2026-10-18** : fichiers glissés sur le chat (`views.py:273` `_turn_message`), regardés par `look_at_image` ; ⏳ images NATIVES au modèle pour un fichier de l'utilisateur ; ✅ 2026-12-24 pour l'image que rend un programme externe (`assistant_engine._takes_pictures`, `mcp_external._looked_at`) | `wama/views.py::ai_chat`, `home.html` |
 | plafond octets / allowlist MIME | ✅ dans `web_search` (2 Mo / 12 k chars) ; ❌ toujours RIEN dans l'ingest | `url_ingest`/`video_utils` |
 
 ### ⚠ État MESURÉ le 2026-09-26 (question de Fabien : « et le proxy ? ») — le moteur refuse
@@ -2705,7 +2705,8 @@ depuis WSL2) ; ② prompt-skill de méthode « assistant-investigation » — �
 recouper 2 sources ; réponse SOURCÉE ; budget 1 recherche + 2 pages) ; ③ entrée image de
 l'assistant (pont le plus économique : `comprehend_files` existe) — ~~⏳~~ 🔄 *(2026-10-31 :
 fichier déposé sur le chat web depuis le 2026-10-18, `views.py:273` `_turn_message`, regardé par
-`look_at_image` ; ⏳ images natives au modèle, `_ollama_call`)* ; ④ persistance des
+`look_at_image` ; ⏳ images natives au modèle — ✅ le 2026-12-24 pour celles d'un programme externe
+seulement, `_takes_pictures`)* ; ④ persistance des
 distillats en RAG (proposée à la clôture, jamais auto) — ⏳.
 **Gouvernance** : chaque investigation = plusieurs passes LLM/VLM sur le GPU hôte (le
 déclencheur des crashs d'août) — user-déclenchée seulement, routée gouverneur sous

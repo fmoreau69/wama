@@ -3058,12 +3058,24 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      avant l'accord ; 100 à 260 s par tour, dont moins de 15 s dans Blender. L'essai a donné trois
      corrections : l'échec dit dans les mots du serveur (`status: error`, sans l'erreur du protocole) est un
      échec (`mcp_external._own_error`) — il s'annonçait « Avec votre accord » —, et les deux de
-     `WAMA_HARNESS` (avis recopié, appel mal formé). ⚠ Constaté, non traité : dans un Blender en français
+     `WAMA_HARNESS` (avis recopié, appel mal formé). ⚠ Constaté : dans un Blender en français
      les nœuds ont un nom TRADUIT ; un script qui cherche « Principled BSDF » échoue ou saute la couleur
      (chercher par `node.type`). Le modèle, qui ne voit pas la scène, se trompe souvent de géométrie.
+     ✅ **Le modèle VOIT ce qu'il a fait, et sait ce que les outils ne disent pas (2026-12-24, accord de
+     Fabien)** — deux champs de la source : `mcp_view`, la vue que WAMA prend d'elle-même après chaque
+     action ACCORDÉE (`mcp_external.look_after`), et `mcp_note`, dite au prompt avec les outils (les nœuds
+     traduits). Une image rendue par un outil externe est JOINTE au message si le modèle du tour voit et
+     si l'utilisateur envoie tout tel quel à ce fournisseur (`assistant_engine._takes_pictures` : la porte
+     de confidentialité ne lit pas les images) ; sinon le modèle de vision LOCAL la décrit, par la passe de
+     `look_at_image`. Le base64 n'entre jamais au fil. Mesuré : `ilaas:qwen-3.8-27b`, le modèle tiré, ne
+     voit pas ; vue et description, 17 à 22 s. ⚠ La description locale (`qwen3.5:4b`) donne l'ensemble,
+     pas le détail : les panneaux disjoints d'un traîneau lui échappent, et elle prend une poignée de
+     déplacement pour un objet. Le résultat le dit au modèle : mesurer avant de corriger.
+     ⏳ Trois modèles d'ILaaS VOIENT (essai du 2026-12-24, cercle rouge et rectangle bleu décrits à leur
+     place : `gemma-4-31b`, `mistral-medium-latest`, `mistral-small-4-119b`) et le catalogue dit non :
+     les déclarer (`cloud_models.FAMILLES_DISTANTES`, `vision`), photo des tirages avant et après.
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
-     `common/utils/oauth_client.py`) ; montrer une capture d'écran au modèle (dite
-     « reçue, non montrée ») ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
+     `common/utils/oauth_client.py`) ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.
    **Précisé le 2026-09-30 (mesure du code, question de Fabien « on utilise déjà Albert, Ollama
    et Claude par le même chemin, non ? »)** — oui pour TROIS fournisseurs sur quatre, et ce reste
