@@ -4,8 +4,8 @@
  * une brique UI depuis la fenêtre pour l'ajouter dans une page de WAMA »).
  *
  * Un panneau ouvert avec la disposition (« Modifier la disposition », le cadenas de l'en-tête) et
- * refermé avec elle : figée, la page n'en porte rien. Il s'ouvre RANGÉ à la place du volet gauche —
- * la page s'écarte d'autant, il ne recouvre aucun panneau, épinglé ou non ; saisi par son titre, il
+ * refermé avec elle : figée, la page n'en porte rien. Il s'ouvre RANGÉ au bas du volet gauche, l'explorateur
+ * au-dessus (replié, il en tient toute la place) — il ne recouvre aucun panneau ; saisi par son titre, il
  * FLOTTE où on le pose, et son bouton le range de nouveau. Il se ferme, se rouvre par le bouton
  * « Briques » du bandeau ; sa place et son état se gardent dans ce navigateur.
  *
@@ -90,7 +90,7 @@
             '<button type="button" class="btn btn-xs" data-palette="window" title="Ouvrir dans sa fenêtre, ' +
             'à poser à côté de la page : on y glisse les briques vers la page">' +
             '<i class="fas fa-up-right-from-square"></i></button>' +
-            '<button type="button" class="btn btn-xs" data-palette="dock" title="Ranger à la place du volet gauche">' +
+            '<button type="button" class="btn btn-xs" data-palette="dock" title="Ranger dans le volet gauche">' +
             '<i class="fas fa-table-columns"></i></button>' +
             '<button type="button" class="btn btn-xs" data-palette="close" title="Fermer la palette">' +
             '<i class="fas fa-xmark"></i></button></header>' +
@@ -114,9 +114,8 @@
         carry();
     }
 
-    /** RANGÉE (le départ) : à la place du volet gauche, la page s'écartant d'autant (`body`
-     *  `wama-palette-docked`, qui fixe la marge commune de son côté) ; FLOTTANTE : où on
-     *  l'a posée. */
+    /** RANGÉE (le départ) : dans le volet gauche (`body` `wama-palette-docked`, qui fixe la marge commune de
+     *  son côté, et `wama-palette-over`, le volet qui lui laisse son bas) ; FLOTTANTE : où on l'a posée. */
     function arrange() {
         if (windowed) return;
         var floating = !!kept().floating;
@@ -126,7 +125,7 @@
         else { box.style.left = ''; box.style.top = ''; }
         global.dispatchEvent(new Event('resize'));     // la page a changé de largeur
     }
-    /** Rangée ou non. Son côté est celui du volet gauche, qu'elle recouvre ; s'il est en haut ou en bas, le
+    /** Rangée ou non. Son côté est celui du volet gauche ; s'il est en haut ou en bas, le
      *  côté qu'aucun volet ne tient (2026-12-24). */
     function docked(on) {
         var body = document.body, context = global.WamaPanelsContext;

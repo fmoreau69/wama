@@ -2679,6 +2679,32 @@ register_brick(UIBrick(
                         handled_by='common/js/media-preview.js',
                         targets=('#wamaMediaPreviewModal [data-bs-dismiss="modal"], .fullscreen-close-btn',)))))
 
+# 2026-12-24 (`WAMA_VOLETS §3-ter`, marche 4.4 ; décision de Fabien du 17/12) — le volet GAUCHE est une
+# brique COMPOSÉE : chaque section de l'explorateur est une brique « à part entière », rangeable, réductible,
+# placée comme les autres. `contains` dit lesquelles et dans quel ordre ; les emplacements du volet s'en
+# déduisent (`volet.left_slots`). Une section neuve = une brique ici, sa marque dans le gabarit.
+EXPLORER_MOUNT = 'filemanager/sidebar.html'
+EXPLORER_BRICK = 'file_explorer'
+for _key, _name, _what in (
+        ('my_files', 'Mes fichiers',
+         "Les fichiers du compte, par application, et les Temporaires ; la zone où l'on dépose des fichiers, un "
+         "dossier ou une adresse. Un fichier se glisse vers une card, son menu l'envoie vers une application."),
+        ('binders', 'Classeurs',
+         "Les classeurs du compte : un clic filtre la file, une card ou un classeur s'y dépose."),
+        ('mounted_folders', 'Dossiers connectés',
+         "Les dossiers distants ou du réseau que le compte a connectés, lus à leur place sans copie, et le "
+         "bouton qui en connecte un."),
+        ('app_files', 'Applications',
+         "Les entrées et les sorties de chaque application, rangées comme leur file.")):
+    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=EXPLORER_MOUNT, declarations=('app',)))
+
+register_brick(UIBrick(
+    key=EXPLORER_BRICK, name='Explorateur',
+    description="Le volet gauche de toute page : les fichiers et les classeurs du compte, une brique par "
+                "section. La recherche, en tête, porte sur toutes ; c'est lui qui défile, jamais une section.",
+    mount=EXPLORER_MOUNT, declarations=('app',),
+    contains=('my_files', 'binders', 'mounted_folders', 'app_files')))
+
 # 2026-12-08 (décision de Fabien : « tout doit être déclaré ») — les derniers propriétaires du
 # clavier commun qui prenaient des touches sans les déclarer (`EveryKeyOwnerIsDeclaredTest`). Ceux
 # d'une app se déclarent chez elle (le Studio, les lecteurs du Lab : leur `surfaces.py`).

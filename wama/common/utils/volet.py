@@ -93,7 +93,8 @@ class PanelSlot:
     w: int = 1
     zone: str = 'panel'
     #: Une brique du CENTRE se trouve par sa marque (`data-wama-brick="<kind>"`) et son domaine,
-    #: pas par un identifiant : les pièces communes la rendent une fois par domaine.
+    #: pas par un identifiant : les pièces communes la rendent une fois par domaine. Une brique du volet
+    #: GAUCHE (`zone='left'`) aussi : tout ce que le gabarit marque de sa clé lui appartient.
     kind: str = ''
     domain: str = ''
     title: str = ''
@@ -206,6 +207,15 @@ def centre_slots(page: str) -> tuple:
     return tuple(out)
 
 
+def left_slots() -> tuple:
+    """Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
+    composée « Explorateur » (`surfaces.EXPLORER_BRICK`), dans son ordre, l'une sous l'autre — les mêmes sur
+    toute page. Une hauteur de départ : chacune suit son contenu."""
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK
+    return tuple(PanelSlot(key, '', i * 24, 24, zone='left', kind=key, brick=key, title=BRICKS[key].name)
+                 for i, key in enumerate(BRICKS[EXPLORER_BRICK].contains))
+
+
 @dataclass(frozen=True)
 class _PanelDeclaration:
     """Ce que `surfaces.clean_layout` lit d'une page de briques : ses emplacements."""
@@ -213,8 +223,9 @@ class _PanelDeclaration:
 
 
 def declaration(page: str) -> _PanelDeclaration:
-    """Les emplacements de la page `page` : les sections du volet, puis les briques du centre."""
-    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page))
+    """Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
+    celles du volet gauche."""
+    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page) + left_slots())
 
 #: Le nom du réglage utilisateur (`UserAppSetting`, sous la clé de la page) qui garde la disposition.
 LAYOUT_SETTING = 'panel_layout'
@@ -378,12 +389,12 @@ def _declared() -> dict:
 def is_arranged(layout: dict) -> bool:
     """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
     retirée compte : seule la grille sait la garer."""
-    from wama.common.surfaces import PANEL_COLUMNS, panel_columns
+    from wama.common.surfaces import PANEL_COLUMNS, SIDE_ZONES, panel_columns
     return not (layout.get('frozen') and not layout.get('slots') and not layout.get('nests')
                 and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
                 and not layout.get('added') and not layout.get('collapsed')
-                # Le volet en bande range ses sections côte à côte : c'est la grille qui le fait.
-                and panel_columns(layout.get('side_panels')) == PANEL_COLUMNS)
+                # Un volet en bande range ses sections côte à côte : c'est la grille qui le fait.
+                and all(panel_columns(layout.get('side_panels'), zone) == PANEL_COLUMNS for zone in SIDE_ZONES))
 
 
 def layout_config(request) -> dict | None:
@@ -478,6 +489,8 @@ def page_controls_config(request=None) -> dict:
             selectors.setdefault(slot.brick, []).append(f'#{slot.element}')
     for kind, _h in CENTRE_BRICKS:
         selectors.setdefault(kind, []).append(f'[data-wama-brick="{kind}"]')
+    for slot in left_slots():
+        selectors.setdefault(slot.brick, []).append(f'[data-wama-brick="{slot.kind}"]')
     # Les touches d'une brique comprennent celles qu'elle hérite de ce qu'elle contient (l'aperçu,
     # le transport — 2026-12-08), et chacune dit sa priorité voulue (« sinon … », `key_priorities`).
     # Les priorités se lisent PAR PAGE (`page_groups`) : celles d'une brique qui a sa page ne
@@ -570,7 +583,7 @@ def page_bricks(page: str, user=None) -> dict | None:
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
     else:
         keys = ([kind for kind, _h in CENTRE_BRICKS] if page in APP_CATALOG else [])
-        keys += [slot.brick for slot in PANEL_SLOTS if slot.brick]
+        keys += [slot.brick for slot in PANEL_SLOTS + left_slots() if slot.brick]
         keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page
         resolved = lambda k: offered(keys_of(k, account_keys))                      # noqa: E731
@@ -1141,12 +1154,12 @@ def _why_not(surface, key: str, beside=(), keys=None) -> str:
     (`surface` None) n'en reçoit pas : ses briques sont rendues par son gabarit ; on en retire, on
     en remet, on ne lui en invente pas. `beside` : ce que le compte y a déjà ajouté ; `keys` : les
     touches qu'il a réglées (`Surface.fit`)."""
-    from wama.common.surfaces import BRICKS
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK
     if surface is not None:
         return surface.fit(key, beside, keys)[1]
     if not BRICKS[key].is_page:
         return "Se pose sur une page d'édition (le crayon d'une card)."
-    if always_there(BRICKS[key]):
+    if always_there(BRICKS[key]) or key == EXPLORER_BRICK:
         return "Toujours là, sur toutes les pages."
     return "Cette page ne la porte pas."
 

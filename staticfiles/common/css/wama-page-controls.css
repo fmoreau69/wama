@@ -109,9 +109,10 @@
 .wama-page-help .wama-help-gestures { font-size: .85rem; padding-left: 1.1rem; }
 
 /* La PALETTE des briques (2026-12-05, `wama-brick-palette.js`) : ouverte avec la disposition,
-   RANGÉE à la place du volet gauche (la page s'en écarte : la marge commune vaut la largeur du volet,
-   même replié) ; saisie par son titre, elle flotte. Pendant un glisser elle s'efface : on voit, et on
-   vise, ce qu'elle couvre. */
+   RANGÉE dans le volet gauche, dont elle prend le BAS (2026-12-24 : il porte des briques lui aussi, elle
+   n'en couvre aucune) ; volet replié, elle en tient toute la place (la page s'en écarte : la marge commune
+   vaut la largeur du volet). Saisie par son titre, elle flotte. Pendant un glisser elle s'efface : on
+   voit, et on vise, ce qu'elle couvre. */
 body.wama-palette-docked[data-palette-edge="left"] { --wama-left-gutter: var(--fm-sidebar-width, 280px); }
 body.wama-palette-docked[data-palette-edge="right"] { --wama-right-gutter: var(--fm-sidebar-width, 280px); }
 /* La frontière du volet replié suit : au bord de la fenêtre, la palette la recouvrait et le volet ne se
@@ -126,6 +127,9 @@ body.wama-palette-over .wama-panel-edge[data-side="left"][data-shut="true"][data
     box-shadow: none;
 }
 body[data-palette-edge="right"] .wama-palette.is-docked { left: auto; right: 0; border-width: 0 0 0 1px; }
+body.wama-palette-over:not(.wama-left-collapsed) { --wama-explorer-share: calc((100vh - var(--fm-footer-height, 40px)) * .55); }
+body.wama-palette-over:not(.wama-left-collapsed) #filemanager-sidebar { height: var(--wama-explorer-share); }
+body.wama-palette-over:not(.wama-left-collapsed) .wama-palette.is-docked { top: var(--wama-explorer-share); border-top-width: 1px; }
 .wama-palette.is-docked .wama-palette-head { cursor: grab; }
 .wama-palette.is-docked [data-palette="dock"] { display: none; }
 .wama-palette {

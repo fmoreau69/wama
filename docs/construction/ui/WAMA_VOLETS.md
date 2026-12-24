@@ -1599,8 +1599,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   commencer par la palette des briques tirées depuis le registre des briques »*).
   · **La palette** (`wama-brick-palette.js`, chargée au premier besoin par `wama-page-controls.js`) s'ouvre avec la
     disposition et se ferme avec elle ; le bandeau a un bouton « Briques » pour la rouvrir. Elle s'ouvre RANGÉE à la
-    place du volet gauche — la page s'écarte d'autant (la marge commune `--wama-left-gutter`), elle ne recouvre
-    aucun panneau, épinglé compris ; saisie par son titre, elle flotte, et un bouton la range. Pas sur un téléphone.
+    place du volet gauche (au bas de ce volet depuis le 2026-12-24, 4.4 c : il porte des briques) — la page s'écarte
+    d'autant (la marge commune `--wama-left-gutter`), elle ne recouvre aucun panneau, épinglé compris ; saisie par son titre, elle flotte, et un bouton la range. Pas sur un téléphone.
     Elle ne tient aucune liste : le serveur rend le registre vu de la page (`volet.palette`, route
     `common:brick_palette`), la disposition ce que la page porte (`layout.bricks()`). Quatre groupes : retirées de la
     page, à ajouter, sur la page, pas sur cette page (avec la raison du serveur).
@@ -3613,8 +3613,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       deux-là dessinent encore le leur ;
     - 🔄 **4.3 / 4.4 / 4.5** le volet droit, le volet gauche, la zone centrale en briques MÈRES —
       ✅ 4.3 : la LARGEUR des deux volets (2026-12-23), leur BANDE au lieu du repli et leur BORD
-      (2026-12-24), blocs plus bas ; 🔄 4.4 les sections du volet gauche ((a) un arbre par section,
-      2026-12-24, (b) une zone par volet, bloc plus bas), ⏳ 4.5 le centre ;
+      (2026-12-24), blocs plus bas ; ✅ 4.4 les sections du volet gauche (2026-12-24, bloc plus bas ;
+      la médiathèque et les projets, sections à construire), ⏳ 4.5 le centre ;
       **4.6** le principe LEGO dans la vision ;
     - ✅ **QUI DÉFILE quand la zone centrale est une brique mère** (question de Fabien, 2026-12-23, sur la
       page d'édition du Composer : « la page défile ; si la zone centrale devient une brique UI
@@ -3970,7 +3970,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         frontière est le seul geste qui replie un volet ; le retirer aurait enlevé un usage ;
       - **sur un écran étroit** (sous 992 px), pas de bande : deux prendraient 56 px des 390 d'un
         téléphone ; la trace fine reste ;
-      - la palette rangée tient la place du volet gauche : il n'a pas de bande tant qu'elle y est ;
+      - le volet gauche replié, la palette rangée en tient la place : il n'a pas de bande tant qu'elle y est ;
       - la marge commune vaut la bande (`--wama-panel-band`) : le centre, l'en-tête, les briques épinglées
         et la page 3D suivent sans une ligne.
       Gardes : `tests_panel_toggle` (les marges, par contexte) ; au navigateur, `_side_panel_gestures`
@@ -4004,7 +4004,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       Gardes : `SurfaceLayoutTest`, `LayoutInterfaceTest` (bornes, échange, rang des sections masquées,
       accord des deux moteurs), `tests_panel_toggle` (les gouttières), `tests_volet` (l'assistant, sur
       chaque page) ; au navigateur, `_side_edge_gestures` (11 gestes) dans chaque `<page>.layout`.
-    - 🔄 **4.4, les sections du volet GAUCHE en briques** (décision de Fabien du 2026-12-17, plus haut),
+    - ✅ **4.4, les sections du volet GAUCHE en briques** (décision de Fabien du 2026-12-17, plus haut),
       en trois pas prouvés séparément :
       - ✅ **(a) un arbre par section** (2026-12-24) — l'explorateur était UN arbre jsTree : une section n'en
         était qu'un nœud, qu'aucune disposition ne pouvait prendre. Chaque racine que rend le serveur
@@ -4024,7 +4024,29 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         moteur avant / après sur 27 dispositions et 3 857 gestes, zéro différence. Garde : un MIROIR
         (`test_the_two_side_panels_carry_their_bricks_under_the_same_rules`) — les mêmes gestes, volets
         échangés, donnent la même disposition ;
-      - ⏳ (c) les sections en briques, avec leurs gestes de nuit ;
+      - ✅ **(c) les sections en BRIQUES** (2026-12-24) — « Mes fichiers » (la zone de dépôt et l'adresse
+        comprises), « Classeurs », « Dossiers connectés » (son bouton compris), « Applications » : quatre
+        briques du registre, et le volet la brique COMPOSÉE qui les contient (`surfaces.EXPLORER_BRICK`,
+        `contains`). Une section neuve = une brique dans cette liste et sa marque dans
+        `filemanager/sidebar.html` (`data-wama-brick`) ; ses emplacements s'en déduisent
+        (`volet.left_slots`), sur toute page qui se range :
+        · tous les gestes, sans une ligne de plus : ranger, imbriquer, superposer, replier, retirer, passer
+          au centre et en revenir ; volet en haut ou en bas, les sections côte à côte ;
+        · ce qui défile est le volet, jamais une section ; la recherche et le titre restent en tête ;
+        · les sections ne quittent pas `#filemanager-tree` : menus, sélection, recherche et glisser sont ceux
+          d'avant (rejoués sur une page disposée, en colonne et en bande) ;
+        · l'assistant : `arrange_page_brick(…, zone='left')` ;
+        · ⚠ **la palette rangée recouvrait tout le volet gauche**, donc ses briques : elle en prend le BAS
+          (45 %), l'explorateur garde le haut ; volet replié, elle en tient toute la place, comme avant ;
+        · une page JAMAIS disposée ne change pas. Disposée, l'explorateur y suit l'ordre des briques : la zone
+          de dépôt défile avec « Mes fichiers » au lieu de rester en tête.
+        Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks`, le geste
+        de l'assistant dans les trois zones ; au navigateur, dans chaque `<page>.layout`, les gestes communs
+        joués sur la troisième zone et `_explorer_gestures` (contre-épreuves : la palette remise sur tout le
+        volet, la recherche que la brique ne suit plus, une marque retirée → rouges) ;
+      - ⏳ où ce n'est pas encore : les pages d'ÉDITION (la surface monte sa grille seule) et les pages sans
+        volet droit (`volet.actif` : `base.html` n'y charge pas la disposition) gardent l'explorateur d'avant —
+        à prendre avec 4.5 et la marche 5 ;
       - ⏳ la section « **médiathèque** », citée par la décision, n'existe PAS dans l'explorateur
         (constat du 2026-12-24 : `build_file_tree` rend trois racines, aucune médiathèque) : elle est à
         construire, comme « Projets » (`WAMA_COLLABORATION §4.9`). Les « Classeurs » s'y sont ajoutés le

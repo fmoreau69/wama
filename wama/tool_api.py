@@ -1298,7 +1298,8 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  they form.
         side:    'top', 'bottom', 'left' or 'right'.
         index:   a position (0 first), or -1 / 1 for 'shift'.
-        zone:    'centre' or 'panel' (the right column), for 'move' without a target.
+        zone:    'centre', 'panel' (the right panel) or 'left' (the left one, the file explorer), for
+                 'move' without a target.
         width:   for 'resize': the share of the page width (of its composition for a nested
                  brick), 0 to 1; for a side panel, its width in pixels (200 to 1600), its height
                  when it is at the top or the bottom (120 to 1200).
@@ -1312,8 +1313,8 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
         return refusal
     # Le geste COMMUN (`volet.arrange_brick`) : celui que joue la page (`wama-layout.js`), sous V8.
     from wama.common.utils.volet import arrange_brick
-    if side not in ('', 'top', 'bottom', 'left', 'right') or zone not in ('', 'centre', 'panel'):
-        return {'error': "side : top, bottom, left ou right ; zone : centre ou panel."}
+    if side not in ('', 'top', 'bottom', 'left', 'right') or zone not in ('', 'centre', 'panel', 'left'):
+        return {'error': "side : top, bottom, left ou right ; zone : centre, panel ou left."}
     done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
                          width=max(float(width or 0), 0),
                          rows=int(rows or 0) or (0 if width else 'content'))

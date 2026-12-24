@@ -923,7 +923,7 @@ def _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict)
         page.evaluate("() => WamaPanels.setCollapsed('left', true)")
         page.wait_for_timeout(700)
     left = page_left()
-    # Rangée, la palette prend la place du volet gauche : la page ne s'en écartait que si le volet
+    # Rangée, la palette est dans le volet gauche : la page ne s'en écartait que si le volet
     # était replié (`wama-left-collapsed`, la marge commune `--wama-left-gutter`).
     pushed = page.evaluate("() => document.body.classList.contains('wama-palette-docked')"
                            " && document.body.classList.contains('wama-left-collapsed')")
@@ -2969,7 +2969,7 @@ def check_panel_layout(page_hook=None):
 #: L'état du volet en briques tel que la page le montre : les panneaux de la colonne dans l'ordre
 #: de la grille, le panneau de chaque section et ce qui est épinglé.
 _PANEL_STATE_JS = """() => {
-    const col = document.querySelector('.wama-panel-column');
+    const col = document.querySelector('.wama-panel-column[data-zone="panel"]');
     const ids = {preview: 'media-section', info: 'info-section'};
     // L'ordre de la colonne par l'interface d'agencement (`places`), pas par gridstack.
     const lay = window.WamaLayout && window.WamaLayout.page(), at = lay ? lay.places() : {};
@@ -3156,7 +3156,7 @@ def _palette_gestures(page, target, state, stored, verdict, remove):
         return
     page.wait_for_selector(item, state='visible', timeout=5000)
     start = page.locator(f'{item} .wama-palette-text').bounding_box()
-    column = page.locator('.wama-panel-column').bounding_box()
+    column = page.locator('.wama-panel-column[data-zone="panel"]').bounding_box()
     if not (start and column):
         verdict(False, f"glisser de la palette : rien à saisir ({start}, {column})")
         return
@@ -3178,7 +3178,7 @@ def _palette_gestures(page, target, state, stored, verdict, remove):
 
 #: Un panneau du volet mesuré : sa hauteur, et ce que son corps cache (défilement).
 _PANEL_FIT_JS = """(panel) => {
-    const it = document.querySelector(`.wama-panel-column > .grid-stack-item[data-panel="${panel}"]`);
+    const it = document.querySelector(`.wama-panel-column[data-zone="panel"] > .grid-stack-item[data-panel="${panel}"]`);
     const body = it && it.querySelector('.wama-brick-body');
     return it ? {h: it.offsetHeight, hidden: body.scrollHeight - body.clientHeight} : null;
 }"""
@@ -3193,7 +3193,7 @@ _SECTION_HEIGHTS_JS = """() => {
         if (s.id && s.offsetParent) heights[s.id] = s.offsetHeight; });
     const scrolled = (lay ? lay.bricks() : []).filter(r => r.height === 'content').map(r => r.id)
         .filter(id => { const b = document.querySelector(
-            `.wama-panel-column > .grid-stack-item[data-panel="${id}"] .wama-brick-body`);
+            `.wama-panel-column[data-zone="panel"] > .grid-stack-item[data-panel="${id}"] .wama-brick-body`);
             return b && b.scrollHeight - b.clientHeight > 1; });
     return {heights: heights, scrolled: scrolled};
 }"""
@@ -3887,7 +3887,7 @@ _CENTRE_STATE_JS = """() => {
         .filter(e => at[e.dataset.panel] && at[e.dataset.panel].zone === 'grid' && !e.hidden)
         .sort((a, b) => at[a.dataset.panel].y - at[b.dataset.panel].y
                         || at[a.dataset.panel].x - at[b.dataset.panel].x) : [];
-    const marks = [...document.querySelectorAll('[data-wama-brick]')].filter(e => !e.closest('#wama-right-panel'));
+    const marks = [...document.querySelectorAll('[data-wama-brick]')].filter(e => !e.closest('#wama-right-panel, #filemanager-sidebar'));
     const bar = document.querySelector('[data-wama-brick="toolbar"]');
     const queue = document.querySelector('[data-wama-brick="queue"]');
     // Une brique à la hauteur de son contenu (toutes sauf la file) a le nombre de rangées que
@@ -4226,7 +4226,7 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         kept = stored() or {}
         verdict(state()['panels'][:1] == [queue] and (kept.get('slots') or {}).get(queue, {}).get('y') == 0,
                 f"{app} : la file passée en tête, gardée au serveur ({kept.get('slots')})")
-        section = page.evaluate("() => { const el = document.querySelector('.wama-panel-column > .grid-stack-item');"
+        section = page.evaluate("() => { const el = document.querySelector('.wama-panel-column[data-zone=\"panel\"] > .grid-stack-item');"
                                 " return el ? el.dataset.panel : null; }")
         if section:
             page.evaluate(_CENTRE_MOVE_JS, [section, {'x': 32, 'y': 0, 'w': 16, 'h': 16}])
@@ -4310,9 +4310,10 @@ _PAGE_LAYOUT_JS = """() => {
             .map(e => [e.dataset.panel, e.getBoundingClientRect()]);
         return r.flatMap(([a, p], i) => r.slice(i + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1
             && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([b]) => a + '/' + b)); });
-    return {centre: order('grid'), panel: order('panel'), hand: order('grid').concat(order('panel')).filter(held),
-            said: {centre: L.show(d.zones.centre), panel: L.show(d.zones.panel)}, over,
-            bricks: L.bricksOf(d.zones.centre).concat(L.bricksOf(d.zones.panel)).sort(),
+    const zones = {centre: order('grid'), panel: order('panel'), left: order('left')}, trees = Object.values(d.zones);
+    return {...zones, hand: Object.values(zones).flat().filter(held),
+            said: Object.fromEntries(Object.entries(d.zones).map(([k, tree]) => [k, L.show(tree)])), over,
+            bricks: trees.flatMap(tree => L.bricksOf(tree)).sort(),
             dropping: !!document.querySelector('.is-dropping')}; }"""
 
 #: Où viser le panneau `id` : son titre, son corps, la bande de son bord droit (en deçà de la zone qui
@@ -4341,10 +4342,12 @@ _AT_REST_JS = """async () => {
     return same >= 3; }"""
 
 
-#: Les sections du volet POSÉES : le décompte de la file (« Infos ») n'arrive qu'avec elle, une à deux
-#: secondes après la page — un relevé pris avant se comparerait à une page qui a une section de plus.
+#: Les sections des volets POSÉES : le décompte de la file (« Infos ») n'arrive qu'avec elle, une à deux
+#: secondes après la page, et chaque arbre de l'explorateur se charge à part — un relevé pris avant se
+#: comparerait à une page qui a une section de plus.
 _SECTIONS_SETTLED_JS = """async () => {
-    const shot = () => [...document.querySelectorAll('.right-panel-section')].map(s => s.id + s.style.display + s.hidden).join();
+    const shot = () => [...document.querySelectorAll('.right-panel-section')].map(s => s.id + s.style.display + s.hidden).join()
+        + [...document.querySelectorAll('[data-fm-section]')].map(s => s.offsetHeight).join();
     let last = shot(), same = 0;
     for (let i = 0; i < 48 && same < 10; i++) {
         await new Promise(done => setTimeout(done, 250));
@@ -4436,7 +4439,7 @@ def _side_panel_gestures(page, verdict):
     se tire, la zone centrale suit, la disposition la garde ; un clic replie toujours, à sa BANDE qui le
     nomme (2026-12-24, B14), et rouvre à cette largeur ; tirée trop loin elle le réduit à sa bande, et la
     bande tirée le rouvre ; au clavier aussi ; « Par défaut » rend celle de la page. Le même geste pour
-    les deux. La palette rangée tient la place du volet gauche : le sien n'a pas de bande."""
+    les deux. Le volet gauche replié, la palette rangée en tient la place : il n'a pas de bande."""
     look = lambda: page.evaluate(_SIDE_PANELS_JS)                                            # noqa: E731
     first = look()
     verdict(not first['bar'], "la barre de défilement du centre n'est sous aucune frontière de volet")
@@ -4630,8 +4633,15 @@ def _side_edge_gestures(page, verdict):
         # De retour à son bord, le volet droit retrouve l'ordre de sa colonne, sections masquées comprises.
         whole = held['said']['panel'] == was['said']['panel'] if target == 'right' and side == 'right' else held['bricks'] == was['bricks']
         seen[f'{side}→{target}'] = [now['edges'][side] == target, now['over'], held['over'], whole]
+        if (side, target) == ('left', 'top'):
+            band = held['said']['left'], held['left'], page.evaluate(_EXPLORER_JS)
+        elif (side, target) == ('left', 'right'):
+            column = held['said']['left']
     verdict(all(s == [True, [], [], True] for s in seen.values()),
             f"par le menu de son épingle, chaque bord : rien ne se recouvre, aucune brique perdue ({seen})")
+    verdict(band[0] == f"columns({','.join(was['left'])})" and all(b and shown for b, shown, _n in band[2]['sections'].values())
+            and not band[2]['inner'] and column == was['said']['left'],
+            f"l'explorateur en haut : ses sections côte à côte ({band[0]}), de retour en colonne ({column})")
     _saved(page)
     was_edges, was_said = look(), lay()['said']['panel']
     palette = page.evaluate("() => document.body.classList.contains('wama-palette-docked')")
@@ -4639,7 +4649,7 @@ def _side_edge_gestures(page, verdict):
     early = page.evaluate("() => ['left', 'right'].map(s => document.body.getAttribute('data-' + s + '-edge'))")
     page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
     # La palette, ouverte avant, revient un peu après la page : sa place compte dans celle des volets.
-    page.wait_for_function("on => document.body.classList.contains('wama-palette-docked') === on", arg=palette, timeout=15000)
+    page.wait_for_function("on => document.body.classList.contains('wama-palette-docked') === on", arg=palette, timeout=30000)
     page.evaluate(_SECTIONS_SETTLED_JS)
     _avatar_here(page)
     page.evaluate(_AT_REST_JS)
@@ -4660,17 +4670,67 @@ def _side_edge_gestures(page, verdict):
             f"« Par défaut » rend les volets à leur bord ({now['at']}, {back['said']})")
 
 
+#: L'explorateur en briques : chaque section dans la sienne, visible ou non, le volet seul à défiler, et rien
+#: sous la palette rangée.
+_EXPLORER_JS = """() => {
+    const bar = document.getElementById('filemanager-sidebar'), palette = document.querySelector('.wama-palette.is-docked');
+    const brick = el => { const s = el.closest('.wama-brick-section'); return s && s.dataset.slot; };
+    const scrolls = [...bar.querySelectorAll('.wama-brick-body')].filter(e => e.offsetHeight
+        && e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+    const b = bar.getBoundingClientRect(), p = palette && !palette.hidden && palette.getBoundingClientRect();
+    return {marked: [...document.querySelectorAll('#filemanager-sidebar [data-wama-brick]')].map(e => [e.dataset.wamaBrick, brick(e)]),
+            sections: Object.fromEntries([...document.querySelectorAll('[data-fm-section]')].map(e =>
+                [e.dataset.fmSection, [brick(e), !!e.offsetHeight, e.querySelectorAll('.jstree-node').length]])),
+            inner: scrolls.length,
+            covered: !!p && p.left < b.right - 1 && b.left < p.right - 1 && p.top < b.bottom - 1 && b.top < p.bottom - 1}; }"""
+
+
+def _explorer_gestures(page, verdict):
+    """L'EXPLORATEUR reste l'explorateur une fois en briques (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : chaque
+    pièce est dans la brique qu'elle nomme, le volet seul défile, la palette rangée n'en couvre rien ; un
+    dossier s'ouvre et la brique suit ; le clic droit ouvre le menu de l'élément ; la recherche retire ce qui n'a rien, puis rend tout à sa place."""
+    look, lay = (lambda js=js: page.evaluate(js) for js in (_EXPLORER_JS, _PAGE_LAYOUT_JS))
+    first, was = look(), lay()
+    verdict(first['marked'] and all(kind == brick for kind, brick in first['marked'])
+            and all(brick for brick, _seen, _n in first['sections'].values()) and not first['inner'] and not first['covered'],
+            f"l'explorateur en briques : chaque pièce dans la sienne, le volet seul défile, la palette à côté ({first})")
+    tall = lambda: page.evaluate("() => window.WamaLayout.page().elementOf('app_files').offsetHeight")   # noqa: E731
+    apps, before = page.locator('[data-fm-section="section_apps"] .jstree-node.jstree-closed > .jstree-ocl'), tall()
+    apps.first.click()
+    page.wait_for_timeout(1500)
+    page.evaluate(_AT_REST_JS)
+    opened, now = tall(), lay()
+    verdict(opened > before and not now['over'] and not look()['inner'],
+            f"un dossier ouvert : sa brique suit ({before} → {opened} px), rien ne se recouvre ({now['over']})")
+    page.locator('[data-fm-section="section_user"] .jstree-anchor').nth(1).click(button='right')
+    menu = page.locator('.wama-card-menu .wama-cm-item')
+    menu.first.wait_for(state='visible', timeout=5000)
+    offered = menu.count()
+    page.keyboard.press('Escape')
+    verdict(offered, f"le clic droit y ouvre le menu de l'élément ({offered} gestes)")
+    page.fill('#filemanager-tree-filter', 'Temporaires')
+    page.wait_for_timeout(1200)
+    page.evaluate(_AT_REST_JS)
+    empty, gone = look()['sections'], lay()['left']
+    page.fill('#filemanager-tree-filter', '')
+    page.wait_for_timeout(1200)
+    page.evaluate(_AT_REST_JS)
+    back = lay()
+    verdict(empty['section_user'][1] and not empty['section_apps'][1] and 'app_files' not in gone and back['left'] == was['left']
+            and not back['over'], f"la recherche retire les sections sans résultat, l'effacer les rend à leur place ({gone} → {back['left']})")
+
+
 def _page_layout_gestures(page, verdict):
     """LES MÊMES GESTES PARTOUT (décision de Fabien du 2026-12-23) : au centre comme dans le volet, le
-    premier panneau d'une zone lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
+    premier panneau d'une zone (le centre, chaque volet) lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
     (si la moitié de sa LARGEUR porte encore une brique : la seule règle, aucune zone nommée), sur son
     titre ; puis d'une zone à l'autre, dans les deux sens ; au clavier dans le volet ; puis replié et
     rouvert. Chaque geste est annoncé avant le lâcher, ne perd aucune brique, n'en recouvre aucune, et
-    « Par défaut » rend la page. Et les volets : leur largeur (`_side_panel_gestures`), leur bord
-    (`_side_edge_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
+    « Par défaut » rend la page. Et les volets : l'explorateur en briques (`_explorer_gestures`), leur largeur
+    (`_side_panel_gestures`), leur bord (`_side_edge_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
     jamais tu."""
     look = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
-    first, unplayed = look(), []
+    first, unplayed, zones = look(), [], ('centre', 'panel', 'left')
 
     def play(source, target, where, chip, zone, expected):
         shown = _page_drag(page, source, target, where)
@@ -4684,10 +4744,10 @@ def _page_layout_gestures(page, verdict):
                 f"{source} → {target} ({where}) : « {shown['chip']} » → {said}"
                 + (f" ; recouvrements {now['over']}" if now['over'] else '')
                 + (f" ; briques {now['bricks']}" if now['bricks'] != first['bricks'] else ''))
-        if not still or (back['centre'], back['panel']) != (first['centre'], first['panel']):
+        if not still or any(back[z] != first[z] for z in zones):
             verdict(False, f"« Par défaut » après {source} → {target} ({where}) ne rend pas la page : {back['said']}")
 
-    hands = {zone: [k for k in first[zone] if k in first['hand']] for zone in ('centre', 'panel')}
+    hands = {zone: [k for k in first[zone] if k in first['hand']] for zone in zones}
     for zone, hand in hands.items():
         if len(hand) < 2:
             unplayed.append(f"{zone} : {len(hand)} brique à prendre")
@@ -4703,13 +4763,14 @@ def _page_layout_gestures(page, verdict):
         play(a, b, 'right', 'Imbriquer', zone, lambda now: nested(way, now))
         play(a, b, 'title', 'Superposer', zone,
              lambda now: re.search(rf'tabs\((?:{a},{b}|{b},{a})\)', now['said'][zone]))
-    if hands['centre'] and hands['panel']:
-        a, b = hands['centre'][0], hands['panel'][0]
+    for side in ('panel', 'left'):
+        if not (hands['centre'] and hands[side]):
+            unplayed.append(f"d'une zone à l'autre ({side})")
+            continue
+        a, b = hands['centre'][0], hands[side][0]
         play(b, a, 'title', 'Superposer', 'centre',
-             lambda now: b not in now['panel'] and re.search(rf'tabs\((?:{a},{b}|{b},{a})\)', now['said']['centre']))
-        play(a, b, 'before', 'Insérer', 'panel', lambda now: now['panel'][:2] == [a, b] and a not in now['centre'])
-    else:
-        unplayed.append("d'une zone à l'autre")
+             lambda now: b not in now[side] and re.search(rf'tabs\((?:{a},{b}|{b},{a})\)', now['said']['centre']))
+        play(a, b, 'before', 'Insérer', side, lambda now: now[side][:2] == [a, b] and a not in now['centre'])
     if len(hands['panel']) > 1:
         # AU CLAVIER, les mêmes places : « Placer », puis les flèches jusqu'au-dessus de la première.
         a, b = hands['panel'][:2]
@@ -4741,6 +4802,7 @@ def _page_layout_gestures(page, verdict):
         verdict(shut['body'] == 0 and shut['panel'] <= shut['head'] + 24 and back['body'] > 0
                 and abs(back['panel'] - was['panel']) <= 13,
                 f"« {a} » repliée à son titre, puis rouverte à sa hauteur ({was} → {shut} → {back})")
+    _explorer_gestures(page, verdict)
     _side_panel_gestures(page, verdict)
     _side_edge_gestures(page, verdict)
     faults = page.evaluate(_SAFE_AREA_JS)

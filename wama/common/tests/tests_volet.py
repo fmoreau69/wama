@@ -807,7 +807,7 @@ class PanelBricksTest(TestCase):
                 reset_page_layout(self.account, page)
                 self.assertFalse(is_arranged(home['layout']()))
         self.assertGreater(played, len(APP_CATALOG))
-        self.assertEqual({'centre', 'panel'}, inserted)
+        self.assertEqual({'centre', 'panel', 'left'}, inserted)
 
     def test_the_assistant_names_a_brick_as_the_page_does_and_sizes_it(self):
         """A gesture is asked by the ids `get_page_bricks` gives, or by a registry key the page shows
@@ -1561,10 +1561,37 @@ class CentreBricksTest(TestCase):
                 self.assertEqual(('grid', 0, GRID_COLUMNS), (slot.zone, slot.x, slot.w), slot.id)
                 self.assertEqual(slot.kind != 'queue', slot.fit, f'{slot.id} : à la hauteur de son contenu')
 
+    def test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks(self):
+        """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.4 ; Fabien, 2026-12-17 : each section of the explorer
+        is a brick « à part entière »). The slots are what the composed brick CONTAINS, on every page ; every
+        piece the page renders in the explorer carries one of their marks — a section left out would stay
+        behind when the panel is arranged — and what scrolls is declared."""
+        import re
+
+        from wama.common.surfaces import BRICKS, EXPLORER_BRICK
+        from wama.common.utils.volet import declaration, left_slots
+        slots = left_slots()
+        self.assertEqual(BRICKS[EXPLORER_BRICK].contains, tuple(s.id for s in slots))
+        self.assertEqual({'left'}, {s.zone for s in slots})
+        self.assertEqual([BRICKS[s.id].name for s in slots], [s.title for s in slots])
+        self.assertEqual([0] + [s.y + s.h for s in slots[:-1]], [s.y for s in slots], 'one under the other')
+        for page in ('describer', 'common'):
+            self.assertEqual(list(slots), [s for s in declaration(page).slots if s.zone == 'left'], page)
+        html = self.client.get(next(path for _app, path in self._apps())).content.decode()
+        bar = html[html.index('id="filemanager-sidebar"'):html.index('id="wama-right-panel"')]
+        self.assertIn('data-wama-panel-body', bar)
+        self.assertEqual({s.kind for s in slots}, set(re.findall(r'data-wama-brick="(\w+)"', bar)))
+        pieces = re.findall(r'<[^>]*(?:data-fm-section|id="filemanager-dropzone"|id="btnAddMount"|id="fmFetchUrlForm"'
+                            r'|data-wama-binders)[^>]*>', bar)
+        self.assertGreaterEqual(len(pieces), 7, pieces)
+        for piece in pieces:
+            self.assertIn('data-wama-brick=', piece)
+
     def test_every_app_page_marks_its_centre_bricks_with_declared_slots(self):
         import re
 
         from wama.common.utils.app_modes import get_domains, has_domain_tabs
+        from wama.common.utils.volet import left_slots
         mark = re.compile(r'data-wama-brick="(\w+)"(?:\s+data-wama-brick-domain="([\w-]+)")?')
         seen = 0
         for app, path in self._apps():
@@ -1575,7 +1602,9 @@ class CentreBricksTest(TestCase):
             if 'data-wama-queue' not in html:
                 continue
             seen += 1
-            marks = mark.findall(html)
+            # Celles du volet gauche ont leur garde (`…every_piece_is_in_one_of_its_bricks`).
+            left = [slot.kind for slot in left_slots()]
+            marks = [m for m in mark.findall(html) if m[0] not in left]
             kinds = {kind for kind, _ in marks}
             self.assertTrue({'entry_card', 'toolbar', 'queue'} <= kinds, f'{app} : {sorted(kinds)}')
             domains = {d['id'] for d in get_domains(app)} if has_domain_tabs(app) else None
@@ -1636,7 +1665,7 @@ class CentreBricksTest(TestCase):
         self.assertIn("b.el.setAttribute('data-cible-dans', '#' + next.id);", module)
         self.assertIn('if (headings[rec.slot.id]) wrap.appendChild(headings[rec.slot.id]);', module)
         self.assertIn("(!pane || pane.classList.contains('active'))", module)
-        self.assertIn('root: grid, panelRoot: column, page: grid || column', module)
+        self.assertIn('root: grid, panelRoot: column, leftRoot: leftColumn, page: grid || column || leftColumn', module)
         # Une brique `fit` suit son contenu — mesuré sur TOUS les enfants de son corps (2026-10-31 ;
         # gridstack, `resizeToContent`, n'en lisait que le premier).
         # (`node.el` : la section MONTRÉE d'un groupe d'onglets mesure, son panneau se règle — 2026-12-21)
@@ -1859,7 +1888,7 @@ class PageControlsTest(TestCase):
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et
         l'assistant les nomme toutes."""
         from wama.common.surfaces import BRICKS
-        from wama.common.utils.volet import PANEL_SLOTS, always_there, card_bricks, page_bricks
+        from wama.common.utils.volet import PANEL_SLOTS, always_there, card_bricks, left_slots, page_bricks
         bricks = {slot.id: slot.brick for slot in PANEL_SLOTS}
         self.assertEqual({'assistant': 'assistant_panel', 'top': '', 'preview': 'item_preview',
                           'info': 'item_details', 'versions': 'card_versions',
@@ -1877,7 +1906,9 @@ class PageControlsTest(TestCase):
         # …et celles qui ont LEUR page sous `common/` (une scène, le réglage des touches, 2026-12-08).
         from wama.common.utils.volet import own_page
         own = {k for k, b in BRICKS.items() if own_page(b) == 'common'}
-        self.assertEqual(set(filter(None, bricks.values())) | everywhere | own, named)
+        # …et celles du volet gauche, sur toute page elles aussi (2026-12-24).
+        left = {slot.brick for slot in left_slots()}
+        self.assertEqual(set(filter(None, bricks.values())) | left | everywhere | own, named)
 
     def test_the_served_copies_match_the_sources(self):
         from pathlib import Path

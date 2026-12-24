@@ -72,8 +72,12 @@ body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar 
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-header { grid-column: 1 / -1; }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-search { grid-area: 2 / 1; border-bottom: 0; }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-dropzone { grid-area: 2 / 2 / span 2 / auto; align-self: start; }
-body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-dropzone + div { grid-area: 3 / 1; overflow-y: auto; }
+body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-sources { grid-area: 3 / 1; overflow-y: auto; }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-tree { grid-area: 2 / 3 / span 2 / auto; min-height: 0; }
+/* … et en BRIQUES (`wama-panel-layout.js`), ce sont elles qui se rangent : la recherche, puis leur rangée. */
+#filemanager-sidebar.is-bricks > .filemanager-sources { display: none; }
+body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar.is-bricks { grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); }
+body:is([data-left-edge="top"], [data-left-edge="bottom"]) .is-bricks > .filemanager-tree { grid-area: 2 / 2 / span 2 / auto; }
 
 /* ── Le volet glisse hors de la fenêtre, par SON bord ; il devient invisible APRÈS l'animation (ni focus
       clavier ni lecteur d'écran dans un volet replié), et visible AVANT celle d'ouverture. */
@@ -214,7 +218,7 @@ body.wama-panel-moving, body.wama-panel-moving * { cursor: grabbing !important; 
 /* ── La BANDE d'un volet replié (2026-12-24, B14 ; Fabien : « une brique trop étroite se réduit à son seul
       onglet, comme le volet des plugins d'Ableton »). C'est la frontière elle-même, élargie : un clic la
       rouvre, et tant que la disposition se modifie on la TIRE pour rouvrir le volet à la largeur voulue.
-      La palette rangée à la place du volet gauche le recouvre : il n'y a alors pas de bande à montrer. */
+      La palette rangée tient la place du volet gauche replié : il n'y a alors pas de bande à montrer. */
 .wama-panel-edge-name { display: none; }
 .wama-panel-edge[data-band="true"] {
     top: 0; width: var(--wama-panel-band);
