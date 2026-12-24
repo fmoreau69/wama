@@ -6437,13 +6437,19 @@ def _batch_write_refusal(user, app: str):
 
 
 @tool_effect(WRITE)
-def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: bool = True) -> dict:
+def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: bool = True,
+                 order: str = '') -> dict:
     """
     Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
 
     Args:
         app:      app id the batch belongs to (e.g. transcriber, enhancer.audio).
         batch_id: the batch id (`list_my_items` shows each item's batch).
+        order:    the order the batch is played in — the menu next to the ▶ : "auto" (WAMA groups
+                  the items by model when the time saved is worth it), "sequential" (each item from
+                  start to end, one after the other), "optimized" (each model processes every item
+                  that uses it before the next model loads : fewer model loads). Empty (default) =
+                  the default of the ▶. It can be switched while the batch runs (`set_batch_order`).
         passes:   run the whole batch that many times in a row (2 to 10), same settings, to see how
                   much a measured batch varies from one run to the next; 1 (default) = once. A pass
                   is a unit of the batch: the next one starts once every item has finished the
@@ -6453,20 +6459,79 @@ def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: 
                   keeps only the revisions.
 
     Returns:
-        {"started": true, "app", "batch_id", "ids", "passes"?, "keep_versions"?} or {"error"}
+        {"started": true, "app", "batch_id", "ids", "order", "passes"?, "keep_versions"?} or {"error"}
     """
     if refusal := _batch_write_refusal(user, app):
         return refusal
-    data = None
+    data = {}
     if passes != 1:
         data = {'passes': passes, 'keep_versions': '1' if keep_versions else '0'}
-    failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement', data=data)
+    if order:
+        data['batch_mode'] = order
+    failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement',
+                                   data=data or None)
     if not failure and payload.get('nothing'):      # toutes ses cards sont désactivées : dit
         return {'error': payload['nothing'], 'app': app, 'batch_id': batch_id}
     return failure or {'started': True, 'app': app, 'batch_id': batch_id,
                        **({'passes': payload['passes'], 'keep_versions': payload.get('keep_versions')}
                           if payload.get('passes') else {}),
+                       **({'order': payload['batch_mode']} if payload.get('batch_mode') else {}),
                        'ids': payload.get('started') or payload.get('ids') or []}
+
+
+def _batch_order(user, app: str, batch_id: int, mode: str = ''):
+    """(échec, None) ou (None, ce que le lot dit de son ordre) — la route commune de la card mère
+    (`common:api_batch_order`) : lue sans `mode`, basculée avec. La vue garde le lot (lisible pour
+    lire, modifiable pour basculer)."""
+    from django.http import Http404
+    what = "Ordre"
+    try:
+        status_code, payload = _route_view(
+            user, 'common:api_batch_order', [app, int(batch_id)],
+            method='post' if mode else 'get', data={'mode': mode} if mode else None)
+    except Http404:
+        return {'error': f"{what} : lot {app}#{batch_id} introuvable."}, None
+    except Exception as e:
+        logger.warning(f"[tool_api] batch order {app}#{batch_id} : {e}")
+        return {'error': f"{what} du lot {app}#{batch_id} illisible : {e}"}, None
+    failure = _verdict(status_code, payload, f"{what} du lot {app}#{batch_id}")
+    return (failure, None) if failure else (None, payload or {})
+
+
+def _order_told(payload: dict) -> dict:
+    """Ce qu'un outil rend de l'ordre d'un lot : le mode, ce que le lot en DIT (les phrases de sa
+    card mère) et la bascule offerte — rien quand le lot n'a rien à dire (au repos)."""
+    if not payload.get('lines') and not payload.get('mode'):
+        return {}
+    return {'mode': payload.get('mode') or '', 'open': payload.get('open') or 0,
+            'says': [line.get('text') for line in payload.get('lines') or []],
+            **({'can_switch_to': payload['switch']['mode']} if payload.get('switch') else {})}
+
+
+@tool_effect(WRITE)
+def set_batch_order(user, app: str, batch_id: int, mode: str) -> dict:
+    """
+    Switch the order of a RUNNING batch — the button of the batch card's order line. Takes effect
+    at the next step boundary of each running item : nothing in progress is interrupted or lost,
+    and it can be switched back the same way.
+
+    Args:
+        app:      app id the batch belongs to (e.g. transcriber, enhancer.audio).
+        batch_id: the batch id (`get_batch_state` says its current `order`).
+        mode:     "sequential" (each item from start to end, one after the other) or "optimized"
+                  (each model processes every item that uses it before the next model loads).
+
+    Returns:
+        {"app", "batch_id", "switched": <items concerned>, "order": {"mode", "open", "says",
+         "can_switch_to"?}} or {"error"}
+    """
+    if refusal := _batch_write_refusal(user, app):
+        return refusal
+    if not str(mode or '').strip():
+        return {'error': "Donner l'ordre voulu : « sequential » ou « optimized »."}
+    failure, payload = _batch_order(user, app, batch_id, str(mode).strip())
+    return failure or {'app': app, 'batch_id': batch_id, 'switched': payload.get('switched') or 0,
+                       'order': _order_told(payload)}
 
 
 @tool_effect(WRITE)
@@ -6885,13 +6950,21 @@ def batch_progress(user, family: str, batch_id) -> dict | None:
 def get_batch_state(user, app: str, batch_id: int) -> dict:
     """
     State of a batch: its overall status, the counts (success, running, pending, failure) and
-    each item with its status, progress and error.
+    each item with its status, progress and error. While it runs, `order` says what the batch card
+    says of its order : the mode ("sequential", "optimized", or "auto" while WAMA has not settled),
+    the sentences shown to the user (why this order, the model round being played, the items that
+    wait, the pass of a repeated batch) and the mode it can be switched to (`set_batch_order`).
 
     Returns:
-        {"batch_id", "status", "total", "counts", "items"} or {"error"}
+        {"batch_id", "status", "total", "counts", "items",
+         "order"?: {"mode", "open", "says", "can_switch_to"?}} or {"error"}
     """
     failure, payload = _batch_view(user, app, 'batch_status', batch_id, 'État', method='get')
-    return failure or _local_times(payload)
+    if failure:
+        return failure
+    _unread, told = _batch_order(user, app, batch_id)
+    order = _order_told(told or {})
+    return {**_local_times(payload), **({'order': order} if order else {})}
 
 
 @tool_effect(READ)
@@ -9186,6 +9259,7 @@ TOOL_REGISTRY = {
     # Les gestes d'un LOT (2026-11-02) : ceux de la card mère, par la vue que le bouton poste.
     'launch_batch':          launch_batch,
     'start_process_on_batch': start_process_on_batch,
+    'set_batch_order':       set_batch_order,
     'update_batch_settings': update_batch_settings,
     'duplicate_batch':       duplicate_batch,
     'delete_batch':          delete_batch,
@@ -11805,6 +11879,9 @@ ROUTE_TOOLS = {
     'common:api_process_on_selection': 'start_process_on_items',
     # A step run on every card of a batch (2026-11-18), from the band of its mother card.
     'common:api_process_on_batch': 'start_process_on_batch',
+    # The order of a running batch (2026-12-24), from the order line of its mother card : the tool
+    # posts the route's view (GET : read by `get_batch_state`).
+    'common:api_batch_order': 'set_batch_order',
     # The keyframes of a setting of a card (2026-12-06) : the tools post and read the route's view.
     'common:api_setting_tracks': 'set_setting_track',
     # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call

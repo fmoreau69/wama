@@ -3692,6 +3692,53 @@ def api_batch_own_settings(request, surface: str, pk: int):
 
 
 @login_required
+def api_batch_order(request, surface: str, pk: int):
+    """L'ORDRE D'UN LOT QUI TOURNE (`ROUTE §10.6` 4.5, marche 6) — ce que l'ordonnanceur de lot en
+    dit (`batch_plan.lot_progress` : le mode, le cycle en cours, les cards qui attendent, le passage
+    d'une répétition), recalculé à chaque lecture, et la BASCULE de son mode.
+
+    GET : l'état, pour qui voit le lot (le sien ou reçu). POST `mode` (`sequential`, `optimized`) :
+    `batch_plan.set_mode` sur ses cards ouvertes — le lot du compte ou celui sur lequel il
+    collabore ; 400 en le disant pour un mode inconnu ; rend l'état d'après la bascule. Même
+    adressage que les autres routes communes d'un lot ; l'outil `set_batch_order` de l'assistant
+    appelle cette vue."""
+    from django.shortcuts import get_object_or_404
+
+    from wama.common.services import batch_plan
+    from wama.common.utils.batch_common import batch_elements, batch_model_for_app
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.common.utils.scoping import editable_or_404, visible_or_404
+
+    if request.method not in ('GET', 'POST'):
+        return JsonResponse({'error': 'GET ou POST'}, status=405)
+    batch_model, work_model = batch_model_for_app(surface), PreviewRegistry.get_model(surface)
+    if batch_model is None or work_model is None:
+        return JsonResponse({'error': f"{surface} n'a pas de modèle de lot"}, status=404)
+    if request.method == 'POST':
+        batch = editable_or_404(batch_model, request.user, pk=pk)
+    else:
+        batch = (visible_or_404(batch_model, request.user, pk=pk)
+                 if hasattr(batch_model.objects, 'visible_to')
+                 else get_object_or_404(batch_model, pk=pk, user=request.user))
+    first = next(iter(batch_elements(batch, work_model)), None)
+    if first is None:
+        return JsonResponse({'surface': surface, 'pk': pk, 'mode': '', 'decision': {}, 'open': 0,
+                             'lines': [], 'switch': {}})
+    app_id = DetailRegistry.surface_or_label(work_model)
+    switched = None
+    if request.method == 'POST':
+        from wama.common.utils.batch_views import read_settings_payload
+        try:
+            switched = batch_plan.set_mode(first, app_id,
+                                           str(read_settings_payload(request).get('mode') or ''))
+        except ValueError as refusal:
+            return JsonResponse({'error': str(refusal)}, status=400)
+    return JsonResponse({'surface': surface, 'pk': pk, **batch_plan.lot_progress(first, app_id),
+                         **({'success': True, 'switched': switched} if switched is not None else {})})
+
+
+@login_required
 def api_send_batch_to(request, surface: str, pk: int):
     """ENVOYER LE LOT VERS — le résolveur d'`api_envoyer_vers`, pour la card MÈRE (2026-10-14).
 

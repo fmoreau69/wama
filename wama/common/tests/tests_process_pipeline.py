@@ -42,6 +42,7 @@ class _Element:
     class _meta:
         app_label = 'demo_pipeline'
         object_name = 'Element'
+        label_lower = 'demo_pipeline.element'
 
     _next = 0
 
@@ -4285,6 +4286,63 @@ class ALotTurnsItsCardsOffTest(TestCase):
         self.assertEqual(set(), card_activity.inactive_ids([a]), 'nothing written for a stranger')
 
 
+class TheOrderOfALotIsReadAndSwitchedTest(TestCase):
+    """Marche 6 of the lot scheduler (2026-12-24, `ROUTE §10.6` 4.5) : ONE common route says what a
+    running lot is doing (`batch_plan.lot_progress`, recalculated at each reading on the REAL cards
+    and pipeline of the surface) and switches its mode (`set_mode`) — the address of the other
+    common routes of a lot, no route per app. Held on EVERY surface whose cards live in a lot."""
+
+    def test_every_lot_surface_reads_its_order_and_switches_it(self):
+        from django.core.cache import cache
+        from django.http import Http404
+        from django.test import RequestFactory
+        from django.urls import reverse
+        from wama.common.services import batch_plan
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.task_skeleton import _launch_key, open_launch
+        from wama.common.views import api_batch_order
+        stranger = get_user_model().objects.create_user('lot_order_stranger', password='x')
+        held = 0
+        for app, model in _lot_surfaces():
+            if not any(f.name == 'task_id' for f in model._meta.concrete_fields):
+                continue
+            held += 1
+            with self.subTest(app=app):
+                owner = get_user_model().objects.create_superuser(f'lot_order_{held}', password='x')
+                lot, cards = _lot_de(model, owner, 3)
+                key = DetailRegistry.surface_or_label(model)
+                for index, card in enumerate(cards[:2]):
+                    model.objects.filter(pk=card.pk).update(status='RUNNING', task_id=f'order-{card.pk}')
+                    cache.set(_launch_key(key, card.pk), {'task': f'order-{card.pk}', 'facts': {
+                        batch_plan.MODE: batch_plan.OPTIMIZED}}, 600)
+                url = reverse('common:api_batch_order', args=[app, lot.pk])
+                self.client.force_login(owner)
+                told = self.client.get(url)
+                self.assertEqual(200, told.status_code, told.content[:300])
+                told = told.json()
+                self.assertEqual((batch_plan.OPTIMIZED, 2, batch_plan.SEQUENTIAL),
+                                 (told['mode'], told['open'], told['switch'].get('mode')))
+                self.assertIn('modèle après modèle', told['lines'][0]['text'])
+                self.assertEqual(400, self.client.post(url, {'mode': 'fastest'}).status_code)
+                with mock.patch.object(batch_plan, '_wake_ready') as wake:
+                    switched = self.client.post(url, {'mode': batch_plan.SEQUENTIAL})
+                self.assertEqual(200, switched.status_code, switched.content[:300])
+                switched = switched.json()
+                self.assertEqual((True, 2, batch_plan.SEQUENTIAL, batch_plan.OPTIMIZED),
+                                 (switched['success'], switched['switched'], switched['mode'],
+                                  switched['switch'].get('mode')))
+                wake.assert_called_once()
+                self.assertEqual([batch_plan.SEQUENTIAL] * 2,
+                                 [open_launch(key, card.pk)[1][batch_plan.MODE] for card in cards[:2]])
+                for method in ('get', 'post'):
+                    request = getattr(RequestFactory(), method)('/', {'mode': batch_plan.OPTIMIZED})
+                    request.user = stranger
+                    with self.assertRaises(Http404):
+                        api_batch_order(request, surface=app, pk=lot.pk)
+        self.assertGreater(held, 5, 'the surfaces whose cards live in a lot and carry a launch')
+
+
 class AnAddedProcessRunsByTheCommonGlueTest(TestCase):
     """Marche 3 : a process the card adds is played by the task skeleton like the others, through
     the COMMON glue (`function_process`) — the function of the catalogue by the Studio's door
@@ -4641,9 +4699,16 @@ class TheBatchPlanTest(SimpleTestCase):
     # ── The modes (marche 4, 2026-12-14) ────────────────────────────────────────────────────────
 
     def test_the_mode_a_gesture_asks_for(self):
+        """The ▶ of a lot that names no mode plays AUTO since the choice shows next to it and the
+        lot says its order (marche 6, 2026-12-24 ; it was the sequential order until then) — the
+        menu marks that same mode as the default, read from `mode_asked`, never written twice."""
         from wama.common.services import batch_plan
-        self.assertEqual([batch_plan.SEQUENTIAL, batch_plan.AUTO, batch_plan.OPTIMIZED],
-                         [batch_plan.mode_asked(v) for v in ('', 'auto', 'optimized')])
+        self.assertEqual([batch_plan.AUTO, batch_plan.AUTO, batch_plan.SEQUENTIAL, batch_plan.OPTIMIZED],
+                         [batch_plan.mode_asked(v) for v in ('', None, 'sequential', 'optimized')])
+        choices = batch_plan.mode_choices()
+        self.assertEqual(list(batch_plan.MODES), [c['value'] for c in choices])
+        self.assertEqual([batch_plan.AUTO], [c['value'] for c in choices if c['default']])
+        self.assertTrue(all(c['label'] and c['hint'] for c in choices))
         with self.assertRaises(ValueError):
             batch_plan.mode_asked('fastest')
         self.assertIsNone(batch_plan.gesture(batch_plan.SEQUENTIAL, None), 'the default : nothing kept')
@@ -4715,6 +4780,123 @@ class TheBatchPlanTest(SimpleTestCase):
         self.assertEqual([batch_plan.SEQUENTIAL, batch_plan.SEQUENTIAL, batch_plan.OPTIMIZED],
                          [open_launch('demo_pipeline', c.pk)[1][batch_plan.MODE] for c in cards])
         wake.assert_called_once_with(cards[0], 'demo_pipeline')
+
+    # ── What the lot says (marche 6, 2026-12-24) ────────────────────────────────────────────────
+
+    def _running_lot(self, mode, decision=None, yielded=(1,)):
+        """Four cards — running, two waiting, one done — whose launch memory holds `mode`."""
+        from django.core.cache import cache
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import _launch_key
+        cards = [_Element(task_id=f'told-{mode}-{n}', status=status) for n, status in enumerate(
+            ('RUNNING', 'AWAITING_RESOURCES', 'AWAITING_RESOURCES', 'SUCCESS'))]
+        for index, card in enumerate(cards[:3]):
+            facts = {batch_plan.MODE: mode, **({batch_plan.DECISION: decision} if decision else {}),
+                     **({batch_plan.YIELDED: {'name': 'task'}} if index in yielded else {})}
+            cache.set(_launch_key('demo_pipeline', card.pk),
+                      {'task': card.task_id, 'facts': facts}, 600)
+        return cards
+
+    def test_the_lot_says_its_order_its_round_and_the_cards_that_wait(self):
+        """What the mother card shows of a running lot is RECALCULATED from the launch memory of its
+        cards : the mode and what AUTO weighed, the round being played and what is left after it,
+        the cards waiting their round and those waiting a resource. Reading it draws no model
+        (`lot_state(draw=False)`) and writes nothing in any launch."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import open_launch
+        decision = batch_plan.auto_decision({'sequential_s': 2400.0, 'optimized_s': 1680.0,
+                                             'gain_s': 720.0, 'gain_share': 0.3}, 25, 5)
+        cards = self._running_lot(batch_plan.OPTIMIZED, decision)
+        lot = self._lot((cards[0].pk, ('transcribe', 'w')), (cards[1].pk, ('summarize', 'llm')),
+                        (cards[2].pk, ('transcribe', 'w'), ('summarize', 'llm')))
+        before = [open_launch('demo_pipeline', card.pk) for card in cards]
+        with mock.patch.object(batch_plan, 'lot_cards', return_value=cards), \
+                mock.patch.object(batch_plan, 'lot_state', return_value=(lot, 'w')) as read, \
+                mock.patch.object(batch_plan, '_last_passes', return_value={}):
+            told = batch_plan.lot_progress(cards[0], 'demo_pipeline')
+        read.assert_called_once_with(cards[0], 'demo_pipeline', draw=False)
+        self.assertEqual(before, [open_launch('demo_pipeline', card.pk) for card in cards],
+                         'reading the order of a lot changes nothing in its launches')
+        self.assertEqual((batch_plan.OPTIMIZED, 3, decision),
+                         (told['mode'], told['open'], told['decision']))
+        order, current, waits_round, waits_resource = (line['text'] for line in told['lines'])
+        self.assertIn('choisi automatiquement : environ 12 min de moins (30 % du lot)', order)
+        self.assertEqual('Cycle en cours : w, 2 cards ; encore 1 cycle ensuite.', current)
+        self.assertEqual('1 card attend son cycle.', waits_round)
+        self.assertTrue(waits_resource.startswith('1 card attend une ressource'), waits_resource)
+        self.assertEqual(batch_plan.SEQUENTIAL, told['switch']['mode'], 'undone in one click')
+
+    def test_the_lot_says_why_auto_kept_the_sequential_order_and_offers_the_other(self):
+        """AUTO settled on a card is the mode of the lot, whatever the cards that have not reached
+        a step boundary still hold ; below the thresholds it says the estimate and the thresholds,
+        without gain that grouping would save nothing ; a mode switched by hand says so. The round
+        is not read outside the optimized order."""
+        from wama.common.services import batch_plan
+        low = batch_plan.auto_decision({'gain_s': 120.0, 'gain_share': 0.08}, 25, 5)
+        none = batch_plan.auto_decision({'gain_s': 0.0}, 25, 5)
+        for decision, said in ((low, 'le gain estimé (2 min, 8 % du lot) reste sous le seuil (25 % et 5 min)'),
+                               (none, 'regrouper les modèles ne ferait rien gagner')):
+            with self.subTest(said=said):
+                cards = self._running_lot(batch_plan.AUTO, decision, yielded=())
+                with mock.patch.object(batch_plan, 'lot_cards', return_value=cards), \
+                        mock.patch.object(batch_plan, 'lot_state') as read, \
+                        mock.patch.object(batch_plan, '_last_passes', return_value={}):
+                    told = batch_plan.lot_progress(cards[0], 'demo_pipeline')
+                read.assert_not_called()
+                self.assertEqual(batch_plan.SEQUENTIAL, told['mode'])
+                self.assertIn(said, told['lines'][0]['text'])
+                self.assertEqual(batch_plan.OPTIMIZED, told['switch']['mode'])
+        optimized = batch_plan.auto_decision({'gain_s': 720.0, 'gain_share': 0.3}, 25, 5)
+        cards = self._running_lot(batch_plan.SEQUENTIAL, optimized, yielded=())
+        with mock.patch.object(batch_plan, 'lot_cards', return_value=cards), \
+                mock.patch.object(batch_plan, '_last_passes', return_value={}):
+            told = batch_plan.lot_progress(cards[0], 'demo_pipeline')
+        self.assertIn('choisi à la main', told['lines'][0]['text'])
+        undecided = self._running_lot(batch_plan.AUTO, yielded=())
+        with mock.patch.object(batch_plan, 'lot_cards', return_value=undecided), \
+                mock.patch.object(batch_plan, '_last_passes', return_value={}):
+            told = batch_plan.lot_progress(undecided[0], 'demo_pipeline')
+        self.assertEqual((batch_plan.AUTO, {}), (told['mode'], told['switch']),
+                         'nothing to switch while AUTO has not settled')
+
+    def test_a_lot_at_rest_says_nothing_and_offers_no_switch(self):
+        from wama.common.services import batch_plan
+        cards = [_Element(task_id='', status=status) for status in ('SUCCESS', 'PENDING', 'FAILURE')]
+        with mock.patch.object(batch_plan, 'lot_cards', return_value=cards), \
+                mock.patch.object(batch_plan, 'lot_state') as read, \
+                mock.patch.object(batch_plan, '_last_passes', return_value={}):
+            told = batch_plan.lot_progress(cards[0], 'demo_pipeline')
+        read.assert_not_called()
+        self.assertEqual({'mode': '', 'decision': {}, 'open': 0, 'lines': [], 'switch': {}}, told)
+
+    def test_the_lot_says_the_pass_of_its_repetition_and_the_cards_that_left_it(self):
+        """« Passage 2 sur 3 : 2 cards sur 4 l'ont fini » — the pass being played is the one of
+        the cards still open, a card is done with it when its last revision counted it under the
+        launch it still carries ; a succeeded card whose last revision names a launch it no longer
+        carries LEFT the repetition before its end (stopped between two passes, turned off, or its
+        next pass could not be sent) : the lot says it, with what to do."""
+        from django.core.cache import cache
+        from wama.common.services import batch_plan
+        from wama.common.utils.process_control import _passes_key
+        played = {'id': 'rep', 'total': 3, 'user': None, 'keep': False, 'mode': batch_plan.SEQUENTIAL}
+        cards = [_Element(task_id=f'pass-{n}', status=status) for n, status in enumerate(
+            ('RUNNING', 'RUNNING', 'SUCCESS', 'SUCCESS', 'SUCCESS'))]
+        cards[4].task_id = ''                         # it left : `end_passes` took its launch away
+        for card in cards[:2]:
+            cache.set(_passes_key(type(card), card.pk), {**played, 'number': 2}, 600)
+        last = {cards[2].pk: {**played, 'number': 2, 'launch': cards[2].task_id},
+                cards[3].pk: {**played, 'number': 2, 'launch': cards[3].task_id},
+                cards[4].pk: {**played, 'number': 1, 'launch': 'pass-4'}}
+        with mock.patch.object(batch_plan, 'lot_cards', return_value=cards), \
+                mock.patch.object(batch_plan, 'launch_facts', return_value={}), \
+                mock.patch.object(batch_plan, '_last_passes', return_value=last) as read:
+            told = batch_plan.lot_progress(cards[0], 'demo_pipeline')
+        self.assertEqual([c.pk for c in cards[2:]], [c.pk for c in read.call_args.args[1]],
+                         'the durable count is read once, for the succeeded cards')
+        passes, left = told['lines'][-2:]
+        self.assertEqual('Passage 2 sur 3 : 2 cards sur 4 l’ont fini.', passes['text'])
+        self.assertEqual(('warning', '1 card a quitté la répétition au passage 1 sur 3 : la relancer '
+                                     'pour la reprendre.'), (left['level'], left['text']))
 
     def _pipeline(self):
         return AppPipeline('demo_pipeline', (

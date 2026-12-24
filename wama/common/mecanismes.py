@@ -3228,8 +3228,14 @@ MECHANISMS = (
               "membres actifs et réussis, la variation trop isolée écartée à 2 écarts-types "
               "(`fusion_members`, `wama_data/functions/fusion/versions`). ✅ marches 2, 3a, 3b "
               "(2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot "
-              "répété) ; 🔄 marche 7 (plan d'essais, paliers 1-4, 2026-12-21) ; ⏳ le geste à "
-              "l'écran (marche 6)",
+              "répété) ; 🔄 marche 7 (plan d'essais, paliers 1-4, 2026-12-21). CE QUE LE LOT DIT "
+              "(marche 6, 2026-12-24) : `lot_progress` recalcule à chaque lecture, sans tirer de "
+              "modèle ni rien écrire, son ordre et ce qu'AUTO a pesé, le cycle en cours, les cards "
+              "qui attendent, le passage d'une répétition et les cards qui l'ont quittée ; une "
+              "adresse commune du lot le sert et le bascule (`common:api_batch_order`, outil "
+              "`set_batch_order`), la card mère l'écrit sous elle et offre le choix du mode accolé à "
+              "son ▶ (`mode_choices`, `queue-actions.js`) ; AUTO est le défaut du ▶ d'un lot. ⏳ "
+              "l'aperçu d'une card à chaque fin d'étape, l'ordre du lot dans le volet",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
               depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',

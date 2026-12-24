@@ -4920,6 +4920,189 @@ def _batch_settings_round_trip(page, batch_id, failures) -> tuple:
     return f" ; ⚙ de lot : `{changed['name']}` {changed['before'] or '—'} → {changed['after']}, relu", ''
 
 
+#: What the mother card of lot `id` shows of its ORDER : the modes of the menu next to its ▶, its
+#: order line (`[data-batch-order]`, filled by `queue-actions.js`) and the switch it offers.
+BATCH_ORDER_JS = """(id) => {
+    const group = """ + PAGE_ROOT_JS + """.querySelector('.batch-group[data-batch-id="' + id + '"]');
+    const head = group && group.querySelector('.batch-group-header');
+    if (!head) return null;
+    const line = head.querySelector('[data-batch-order]');
+    const offered = line && line.querySelector('.batch-order-switch');
+    const start = head.querySelector('.batch-start-btn[data-batch-start-url]');
+    return {
+        modes: Array.from(head.querySelectorAll('.batch-order-choice')).map(c => c.dataset.batchMode),
+        byDefault: Array.from(head.querySelectorAll('.batch-order-choice'))
+            .filter(c => /par défaut/.test(c.textContent)).map(c => c.dataset.batchMode),
+        start: start ? start.dataset.batchStartUrl : '',
+        line: !!line,
+        shown: !!line && !line.hidden && line.getBoundingClientRect().height > 0,
+        text: line ? line.textContent.replace(/\\s+/g, ' ').trim() : '',
+        mode: line ? (line.dataset.batchOrderMode || '') : '',
+        offered: offered ? offered.dataset.batchOrderSwitch : '',
+        cards: Array.from(group.querySelectorAll('.wama-card[data-id]:not(.is-batch)')).map(c => c.dataset.id),
+    };
+}"""
+
+
+def _lot_running_in_optimized_order(app: str, ids) -> list:
+    """Put the cards `ids` in the state of a lot RUNNING in the optimized order — each RUNNING on a
+    task no live worker answers for (`_start_on_a_dead_process` : the page cannot settle it), its
+    launch memory holding the mode. Nothing is started. Returns what `_lot_back_at_rest` restores."""
+    from django.core.cache import cache
+
+    from wama.common.services import batch_plan
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.task_skeleton import _launch_key
+    model = _element_model(app)
+    key = DetailRegistry.surface_or_label(model)
+    kept = list(model.objects.filter(pk__in=ids).values('pk', 'status', 'task_id'))
+    for row in kept:
+        _start_on_a_dead_process(app, row['pk'])
+        launch = model.objects.filter(pk=row['pk']).values_list('task_id', flat=True).first()
+        cache.set(_launch_key(key, row['pk']),
+                  {'task': launch, 'facts': {batch_plan.MODE: batch_plan.OPTIMIZED}}, 900)
+        row['launch'], row['key'] = launch, key
+    return kept
+
+
+def _lot_back_at_rest(app: str, kept) -> list:
+    """Undo `_lot_running_in_optimized_order` : each card back to the state it had, its launch
+    memory and the stored task state forgotten. Returns the mode each launch memory held last."""
+    from celery import current_app
+    from django.core.cache import cache
+
+    from wama.common.services import batch_plan
+    from wama.common.utils.task_skeleton import _launch_key
+    model = _element_model(app)
+    modes = []
+    for row in kept:
+        held = cache.get(_launch_key(row['key'], row['pk'])) or {}
+        modes.append((held.get('facts') or {}).get(batch_plan.MODE))
+        model.objects.filter(pk=row['pk']).update(status=row['status'], task_id=row['task_id'])
+        cache.delete(_launch_key(row['key'], row['pk']))
+        try:
+            current_app.backend.forget(row['launch'])
+        except Exception:
+            pass
+    return modes
+
+
+def _batch_order_round_trip(page, app: str, batch_id, failures) -> tuple:
+    """(what is said, what is broken) : the ORDER of this lot (marche 6 of the lot scheduler,
+    2026-12-24), by the gestures of its mother card —
+      1. the menu next to its ▶ offers the modes of the scheduler, ONE of them the default, and a
+         choice is the ▶ itself launched in that mode : the request it sends is INTERCEPTED (nothing
+         starts), and must carry `batch_mode` ;
+      2. while cards of the lot are open, the mother card SAYS its order and offers the switch ; the
+         switch changes what every open card holds, and the line says the new order.
+    The cards are put in flight by hand and restored whatever happens ; no task is sent."""
+    from wama.common.services import batch_plan
+    read = lambda: page.evaluate(BATCH_ORDER_JS, str(batch_id))          # noqa: E731
+    seen = read()
+    if not seen or not seen['start']:
+        return ' ; pas de ▶ de lot', ''
+    if sorted(seen['modes']) != sorted(batch_plan.MODES):
+        return '', (f"▶ du lot #{batch_id} : le menu de l'ordre offre {seen['modes']} au lieu de "
+                    f"{list(batch_plan.MODES)}")
+    if seen['byDefault'] != [batch_plan.mode_asked('')]:
+        return '', (f"▶ du lot #{batch_id} : le menu marque {seen['byDefault']} « par défaut », le ▶ "
+                    f"seul joue « {batch_plan.mode_asked('')} »")
+    if not seen['line']:
+        return '', f"lot #{batch_id} : la card mère n'a pas de ligne d'ordre (`[data-batch-order]`)"
+    if seen['shown']:
+        return '', f"lot #{batch_id} au repos : sa ligne d'ordre est montrée (« {seen['text'][:80]} »)"
+
+    # 1. A choice of the menu IS the ▶, in that mode — intercepted : nothing is launched.
+    posted = []
+
+    def intercept(route):
+        posted.append(route.request.post_data or '')
+        route.fulfill(status=200, content_type='application/json',
+                      body='{"nothing": "geste intercepté par le scénario : rien n\'est lancé"}')
+    pattern = '**' + seen['start'].split('?')[0] + '*'
+    page.route(pattern, intercept)
+    try:
+        head = f'.batch-group[data-batch-id="{batch_id}"] > .batch-group-header, ' \
+               f'.batch-group[data-batch-id="{batch_id}"] .batch-group-header'
+        page.locator(head).first.locator('.batch-order-toggle').first.click(timeout=8000)
+        choice = page.locator(f'.batch-group[data-batch-id="{batch_id}"] .dropdown-menu.show '
+                              f'.batch-order-choice[data-batch-mode="{batch_plan.OPTIMIZED}"]')
+        choice.first.click(timeout=8000)
+        page.wait_for_timeout(900)
+    except Exception as exc:
+        return '', f"▶ du lot #{batch_id} : le menu de l'ordre ne s'ouvre pas ou ne se clique pas ({str(exc)[:120]})"
+    finally:
+        page.unroute(pattern)
+    if len(posted) != 1:
+        return '', (f"▶ du lot #{batch_id} : choisir un ordre a envoyé {len(posted)} lancement(s) au "
+                    "lieu d'un seul")
+    if 'batch_mode' not in posted[0] or batch_plan.OPTIMIZED not in posted[0]:
+        return '', (f"▶ du lot #{batch_id} : le lancement choisi au menu ne porte pas son ordre "
+                    f"(`batch_mode`) : {posted[0][:160]!r}")
+
+    # 2. The lot in flight SAYS its order, and its switch changes it.
+    model = _element_model(app)
+    if model is None or not any(f.name == 'task_id' for f in model._meta.concrete_fields):
+        return f" ; ordre : menu du ▶ ({len(seen['modes'])} modes) — pas de lancement porté par l'élément", ''
+    if len(seen['cards']) < 2:
+        return f" ; ordre : menu du ▶ ({len(seen['modes'])} modes) — moins de deux cards à mettre en vol", ''
+    kept, modes, broken = _in_plain_thread(_lot_running_in_optimized_order, app, seen['cards']), [], ''
+    try:
+        # `load`, pas `networkidle` : des cards en vol sont suivies par la page, le réseau ne se
+        # tait pas (sur une machine chargée, le rechargement dépassait son délai — 2026-12-24).
+        page.reload(wait_until='load')
+        page.wait_for_timeout(1500)
+        try:
+            page.wait_for_function(
+                """(id) => { const l = """ + PAGE_ROOT_JS + """.querySelector(
+                             '.batch-group[data-batch-id="' + id + '"] .batch-group-header [data-batch-order]');
+                             return l && !l.hidden; }""",
+                arg=str(batch_id), timeout=20000)
+        except Exception:
+            pass
+        told = read() or {}
+        if not told.get('shown'):
+            broken = (f"lot #{batch_id} avec {len(kept)} cards en vol : la card mère ne dit pas son "
+                      f"ordre (ligne masquée ; POST en échec : {failures or '—'})")
+        elif told['mode'] != batch_plan.OPTIMIZED or batch_plan.MODE_LABELS[batch_plan.OPTIMIZED].lower() not in told['text']:
+            broken = (f"lot #{batch_id} lancé « modèle après modèle » : la card mère dit "
+                      f"« {told['text'][:120]} » (mode « {told['mode']} »)")
+        elif told['offered'] != batch_plan.SEQUENTIAL:
+            broken = (f"lot #{batch_id} en ordre optimisé : la bascule offerte est "
+                      f"« {told['offered'] or 'aucune'} » au lieu du retour à l'ordre séquentiel")
+        else:
+            page.locator(f'.batch-group[data-batch-id="{batch_id}"] .batch-order-switch').first.click(timeout=8000)
+            try:
+                page.wait_for_function(
+                    """(a) => { const l = """ + PAGE_ROOT_JS + """.querySelector(
+                                '.batch-group[data-batch-id="' + a[0] + '"] .batch-group-header [data-batch-order]');
+                                return l && l.dataset.batchOrderMode === a[1]; }""",
+                    arg=[str(batch_id), batch_plan.SEQUENTIAL], timeout=12000)
+            except Exception:
+                pass
+            after = read() or {}
+            if after.get('mode') != batch_plan.SEQUENTIAL or after.get('offered') != batch_plan.OPTIMIZED:
+                broken = (f"lot #{batch_id} : après la bascule, la card mère dit « {after.get('text', '')[:120]} » "
+                          f"(mode « {after.get('mode')} », bascule offerte « {after.get('offered')} »)")
+    finally:
+        modes = _in_plain_thread(_lot_back_at_rest, app, kept)
+        try:
+            page.reload(wait_until='load')
+            page.wait_for_timeout(1500)
+        except Exception:
+            # Un rechargement lent ne doit pas emporter le verdict déjà lu (vécu le 2026-12-24 : la
+            # contre-épreuve voyait la bascule manquante, le délai de la page l'a remplacée).
+            if not broken:
+                raise
+    if broken:
+        return '', broken
+    if set(modes) != {batch_plan.SEQUENTIAL}:
+        return '', (f"lot #{batch_id} : la bascule est dite à l'écran, mais les lancements des cards "
+                    f"retiennent {modes}")
+    return (f" ; ordre du lot : menu du ▶ ({len(seen['modes'])} modes, « {batch_plan.OPTIMIZED} » posté), "
+            f"ligne « modèle après modèle » dite puis basculée ({len(kept)} cards)"), ''
+
+
 def check_app_batch_actions(app: str, url_path: str):
     """Les actions de LOT (⧉ puis 🗑) agissent-elles vraiment ? (ok, detail).
 
@@ -4935,6 +5118,9 @@ def check_app_batch_actions(app: str, url_path: str):
       2. ⧉ ajoute-t-il un lot ?
       3. ⚙ de ce doublon : modifier, enregistrer, recharger, relire (2026-12-04 — celle de l'avatarizer
          postait à une adresse inexistante, et aucun geste n'enregistrait la ⚙ d'un lot) ;
+      3 bis. l'ORDRE de ce doublon (2026-12-24, marche 6 de l'ordonnanceur de lot) : le menu accolé
+         au ▶ poste le mode choisi, la card mère dit l'ordre du lot en vol et sa bascule le change
+         (`_batch_order_round_trip` — rien n'est lancé) ;
       4. 🗑 retire-t-il celui qu'on vient d'ajouter ?
 
     Non destructif par construction : on ne supprime QUE le lot que l'on vient de créer,
@@ -5025,6 +5211,12 @@ def check_app_batch_actions(app: str, url_path: str):
             said, broken = _batch_settings_round_trip(page, cible, echecs)
             if broken:
                 return False, broken
+
+            # 3 bis. L'ORDRE du lot : le menu de son ▶, sa ligne d'état, sa bascule (2026-12-24)
+            said_order, broken = _batch_order_round_trip(page, app, cible, echecs)
+            if broken:
+                return False, broken
+            said += said_order
 
             # 4. 🗑 de LOT, sur le doublon SEULEMENT
             # Le 🗑 porte lui-même l'id : on vise le BOUTON, pas la mère (qui ne l'a pas).

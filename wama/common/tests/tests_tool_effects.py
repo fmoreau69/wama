@@ -182,6 +182,8 @@ DIRECT_WRITES = {
     'file_in_binder', 'filter_by_binder',
     # ranger, régler, copier, arrêter ses propres cards
     'duplicate_item', 'duplicate_batch', 'launch_batch', 'start_process_on_batch', 'stop_item',
+    # l'ordre d'un lot qui tourne : rien d'interrompu, défait du même geste (2026-12-24)
+    'set_batch_order',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',
     'set_setting_track',
     'keep_item_version', 'keep_batch_versions', 'set_item_versions',

@@ -30,6 +30,33 @@ def _user():
     return User.objects.create_user('lot_views', password='x')
 
 
+# La fabrique RETIENT les vues qu'elle construit avec la déclaration de l'élément (`batch_views`,
+# « Les gestes du lot, retenus… ») : c'est par elles que les outils de l'assistant appellent le
+# bouton. Ce module en construit pour des modèles RÉELS, avec son propre `get_user` — laissées en
+# place, elles faisaient lancer le lot d'un module suivant sous le compte d'un test fini (« lot
+# introuvable » dans `tests_assistant_job_progress`, `tests_process_pipeline` et
+# `tests_task_skeleton_contract`, relevé le 2026-12-24). Les vues des apps sont rendues en sortie.
+_APP_VIEWS = {}
+
+
+def setUpModule():
+    from wama.common.utils import batch_views
+    _APP_VIEWS.update({model: declared.get('batch_views')
+                       for model, declared in batch_views._ELEMENT_DECLARATIONS.items()})
+
+
+def tearDownModule():
+    from wama.common.utils import batch_views
+    for model, views in _APP_VIEWS.items():
+        declared = batch_views._ELEMENT_DECLARATIONS.get(model)
+        if declared is None:
+            continue
+        if views is None:
+            declared.pop('batch_views', None)
+        else:
+            declared['batch_views'] = views
+
+
 class DeclaredProgressColumnTest(TestCase):
     """Une progression enregistrée sous un AUTRE nom (`blur_progress`, anonymizer) se déclare à la
     fabrique (`progress_field`, 2026-11-09) : ▶ et ⧉ du lot la remettent à zéro, `batch_status`

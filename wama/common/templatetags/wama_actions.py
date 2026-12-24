@@ -374,6 +374,15 @@ def batch_process_rows(app, domain, batch_info):
 
 
 @register.simple_tag
+def lot_order_modes():
+    """Les modes du ▶ d'un lot (`batch_plan.mode_choices` : automatique, card après card, modèle
+    après modèle), pour le menu accolé au ▶ de la card mère — les mots et le défaut viennent de
+    l'ordonnanceur, le gabarit n'en écrit aucun (`ROUTE §10.6` 4.5, marche 6)."""
+    from wama.common.services.batch_plan import mode_choices
+    return mode_choices()
+
+
+@register.simple_tag
 def domain_route_prefix(app, domain=None):
     """Préfixe des routes de ce domaine, LU dans la déclaration (`app_modes.route_prefix`).
 

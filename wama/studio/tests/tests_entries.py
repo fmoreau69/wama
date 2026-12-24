@@ -227,6 +227,12 @@ class LotOverviewTest(SimpleTestCase):
         from wama.common.utils.batch_views import lot_overview
         self.assertEqual('SUCCESS', lot_overview(['SUCCESS', 'SUCCESS'])[1])
         self.assertEqual('RUNNING', lot_overview(['SUCCESS', 'RUNNING'])[1])
+        # A card that WAITS (a resource, its round in the lot) is in flight : the lot is neither
+        # « to do » nor failed while one of its cards has not finished (2026-12-24).
+        self.assertEqual('RUNNING', lot_overview(['SUCCESS', 'AWAITING_RESOURCES'])[1])
+        self.assertEqual('RUNNING', lot_overview(['FAILURE', 'AWAITING_RESOURCES'])[1])
+        self.assertEqual({'failure': 1, 'awaiting_resources': 1},
+                         {k: v for k, v in lot_overview(['FAILURE', 'AWAITING_RESOURCES'])[0].items() if v})
         self.assertEqual('FAILURE', lot_overview(['SUCCESS', 'FAILURE'])[1])
         self.assertEqual('PENDING', lot_overview(['FAILURE', 'PENDING'])[1],
                          'something still waits: not a failure yet')

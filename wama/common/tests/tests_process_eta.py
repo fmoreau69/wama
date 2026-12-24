@@ -490,7 +490,11 @@ class EveryAppProcessNamesItsEtaTest(SimpleTestCase):
     #: the engine has not written yet when the card is estimated.
     WITHOUT_ETA = {'output': "process de sortie commun : la taille de l'entrée n'existe pas avant "
                              "le moteur",
-                   'transcriber.import': "relit un document — quelques secondes"}
+                   'transcriber.import': "relit un document — quelques secondes",
+                   # L'étape commune de fusion (`fusion_process.FUSION_KEY`, marche 7 du plan
+                   # d'essais) : rouge ici depuis sa naissance le 2026-12-21, relevé le 2026-12-24.
+                   'best_version': "étape commune de fusion : compare des résultats déjà produits, "
+                                   "sans moteur — quelques secondes"}
 
     @classmethod
     def setUpClass(cls):

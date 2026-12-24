@@ -443,13 +443,14 @@ def lot_cards(item) -> list:
     return list(batch_elements(lot, type(item))) if lot is not None else [item]
 
 
-def lot_state(item, app_id: str, card_model=None) -> tuple:
+def lot_state(item, app_id: str, card_model=None, *, draw: bool = True) -> tuple:
     """`(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
     chacune avec les étapes qui lui restent — `[(card, [CardStep, …]), …]` dans l'ordre du lot — et
     le modèle CHARGÉ : celui de la dernière étape rendue dans le lot par ces lancements (la ligne
     dit le modèle EMPLOYÉ), None sans étape rendue. Le modèle d'une étape encore inconnu (« auto »)
     se TIRE pour le lancement de sa card (`step_model`) : `card_model`, le résolveur que l'app
-    déclare au squelette — les cards d'un lot sont d'une même app."""
+    déclare au squelette — les cards d'un lot sont d'une même app. `draw=False` : ne rien tirer ni
+    retenir — la lecture de qui AFFICHE (`lot_progress`), qui ne décide de rien."""
     from wama.common.models import JOB_SUCCESS
     from wama.common.services.card_activity import inactive_ids
     from wama.common.services.process_pipeline import pipeline_of
@@ -468,7 +469,8 @@ def lot_state(item, app_id: str, card_model=None) -> tuple:
                 last = (row.finished_at, pipeline, row, card)
         if card.status in OPEN_STATES and str(card.pk) not in off:
             cards.append((card.pk, card_steps(pipeline, card, launch_facts(app_id, card),
-                                              app_id=app_id, card_model=card_model)))
+                                              app_id=app_id if draw else '',
+                                              card_model=card_model)))
     loaded = None
     if last is not None:
         _at, pipeline, row, card = last
@@ -504,8 +506,8 @@ _WAKE_CLAIM_S = 300
 def must_yield(item, app_id: str, next_step: str, card_model=None) -> str:
     """La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
     lot dont le tour n'est pas venu ? Rend le message à dire sur la card (« En attente dans le lot :
-    … »), ou '' : elle continue. En mode SÉQUENTIEL (le défaut), jamais : chaque card joue de bout
-    en bout. En mode OPTIMISÉ, elle cède quand le premier cycle de l'ordre optimisé du reste du lot
+    … »), ou '' : elle continue. En mode SÉQUENTIEL (tout lancement hors du ▶ d'un lot), jamais :
+    chaque card joue de bout en bout. En mode OPTIMISÉ, elle cède quand le premier cycle de l'ordre optimisé du reste du lot
     (`optimized`, depuis le modèle chargé) n'est pas le sien. En mode AUTO, le lot se tranche
     d'abord (`decide_auto`), une fois pour le geste. Ne lève jamais : dans le doute, la
     card continue — l'ordre d'aujourd'hui. `card_model` : le résolveur du modèle de la card que
@@ -663,11 +665,12 @@ _NOTE_TTL_S = 3 * 24 * 3600
 
 
 def mode_asked(value) -> str:
-    """Le mode que demande `value` (un champ du geste qui lance) ; '' → SÉQUENTIEL, l'ordre
-    d'aujourd'hui, tant que le choix ne se montre pas à côté du ▶ du lot (marche 6). `ValueError`, et
-    la raison, pour ce qui n'en est pas un."""
+    """Le mode que demande `value` (un champ du geste qui lance) ; '' → AUTO, le défaut du ▶ d'un
+    lot (`ROUTE §10.6` 4.5, « Deux modes, et l'auto ») depuis que le choix se montre à côté de lui
+    et que le lot dit son ordre (marche 6, 2026-12-24 — séquentiel jusque-là). `ValueError`, et la
+    raison, pour ce qui n'en est pas un."""
     if value in (None, ''):
-        return SEQUENTIAL
+        return AUTO
     if value not in MODES:
         raise ValueError(f"Mode du lot : {', '.join(MODES)}.")
     return value
@@ -675,7 +678,8 @@ def mode_asked(value) -> str:
 
 def gesture(mode: str, user) -> dict:
     """Le GESTE d'un clic qui lance des cards : son mode, un id partagé par toutes, le compte qui
-    l'a fait (ses seuils). None pour le mode séquentiel : rien à retenir, c'est le défaut."""
+    l'a fait (ses seuils). None pour le mode séquentiel : rien à retenir, une card sans geste noté
+    joue de bout en bout."""
     import uuid
     if mode == SEQUENTIAL:
         return None
@@ -1078,22 +1082,29 @@ def _counted_passes(app_id: str, cards) -> dict:
     passage de plus de trois jours aussi (`_PASSES_TTL_S`, la vie de la note d'un passage) — une
     répétition dont on n'a plus de nouvelles ne reprend pas au premier geste venu. Une lecture pour
     toutes les cards."""
+    held = {card.pk: card for card in cards if getattr(card, 'task_id', '')}
+    return {pk: played for pk, played in _last_passes(app_id, list(held.values())).items()
+            if played.get('launch') == held[pk].task_id}
+
+
+def _last_passes(app_id: str, cards) -> dict:
+    """`{pk: passage}` — le passage que la DERNIÈRE révision de chaque card a gardé dans son fait
+    `produit`, de moins de trois jours, que la card porte encore ou non le lancement qui l'a joué :
+    `_counted_passes` n'en compte que celles qui le portent ; les autres ont QUITTÉ leur répétition
+    (`lot_progress` le dit). Une lecture pour toutes les cards."""
     from datetime import timedelta
 
     from django.utils import timezone
 
     from wama.common.services.revisions import current_revisions
     from wama.common.utils.process_control import _PASSES_TTL_S
-    held = {card.pk: card for card in cards if getattr(card, 'task_id', '')}
-    if not held:
+    if not cards:
         return {}
     since = timezone.now() - timedelta(seconds=_PASSES_TTL_S)
     found = {}
-    for revision in current_revisions(app_id, list(held.values()),
-                                     only=('created_at', 'outcome__detail')):
+    for revision in current_revisions(app_id, list(cards), only=('created_at', 'outcome__detail')):
         played = ((revision.outcome.detail or {}).get('pass') if revision.outcome_id else None) or {}
-        if (played.get('id') and played.get('launch') == held[revision.object_id].task_id
-                and revision.created_at >= since):
+        if played.get('id') and revision.created_at >= since:
             found[revision.object_id] = played
     return found
 
@@ -1333,3 +1344,179 @@ def resume_repetitions(work_model, user=None) -> int:
 
 #: Au plus une reprise par minute et par compte : la page de la file se recharge souvent.
 _RESUME_EVERY_S = 60
+
+
+# ── CE QUE LE LOT DIT de son avancement (marche 6, 2026-12-24) ────────────────────────────────
+
+#: Ce que l'utilisateur lit pour chaque mode — le menu du ▶ du lot et son état disent les mêmes mots.
+MODE_LABELS = {AUTO: 'Automatique', SEQUENTIAL: 'Card après card', OPTIMIZED: 'Modèle après modèle'}
+#: Ce que chaque mode FAIT, dit à qui hésite (l'infobulle de son entrée de menu).
+MODE_HINTS = {
+    AUTO: "WAMA choisit : modèle après modèle quand le temps gagné en vaut la peine, sinon card "
+          "après card.",
+    SEQUENTIAL: "Chaque card est traitée de bout en bout, l'une après l'autre.",
+    OPTIMIZED: "Chaque modèle traite toutes les cards qui l'emploient avant de céder la place : "
+               "moins de chargements de modèles.",
+}
+
+
+def mode_choices() -> list:
+    """Les modes qu'offre le ▶ d'un lot, dans l'ordre du menu : `[{value, label, hint, default}]` —
+    `default` : celui que joue le ▶ quand rien n'est choisi (`mode_asked('')`)."""
+    return [{'value': mode, 'label': MODE_LABELS[mode], 'hint': MODE_HINTS[mode],
+             'default': mode == mode_asked('')} for mode in MODES]
+
+
+def card_mode(app_id: str, card, facts: dict = None) -> str:
+    """Le mode que joue le lancement OUVERT de `card` : celui que sa mémoire de lancement a retenu,
+    sinon celui du geste noté pour sa tâche (elle attend encore sa première livraison), sinon
+    séquentiel — un lancement sans geste de lot joue card après card."""
+    from django.core.cache import cache
+    facts = launch_facts(app_id, card) if facts is None else facts
+    return (facts.get(MODE) or (cache.get(_note_key(type(card), card.pk)) or {}).get('mode')
+            or SEQUENTIAL)
+
+
+def _plural(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
+def _order_told(mode: str, decision: dict) -> str:
+    """La phrase du MODE du lot : ce qu'AUTO a décidé et pourquoi (son estimation, ses seuils), ou
+    le mode choisi au lancement."""
+    from wama.common.utils.durations import format_elapsed
+    label = MODE_LABELS[mode].lower()
+    if mode == AUTO:
+        return "Ordre automatique : il se décide au premier changement d'étape."
+    if not decision:
+        return f"Ordre « {label} »."
+    if decision.get('mode') != mode:
+        # AUTO avait tranché autrement : la bascule (`set_mode`) est passée par là.
+        return f"Ordre « {label} », choisi à la main."
+    gain_s = float(decision.get('gain_s') or 0)
+    share = round(float(decision.get('gain_share') or 0) * 100)
+    if mode == OPTIMIZED:
+        return (f"Ordre « {label} », choisi automatiquement : environ {format_elapsed(gain_s)} "
+                f"de moins ({share} % du lot).")
+    if gain_s <= 0:
+        return f"Ordre « {label} » : regrouper les modèles ne ferait rien gagner."
+    return (f"Ordre « {label} » : le gain estimé ({format_elapsed(gain_s)}, {share} % du lot) "
+            f"reste sous le seuil ({int(decision.get('share_pct') or 0)} % et "
+            f"{int(decision.get('minutes') or 0)} min).")
+
+
+def _round_told(rounds) -> str:
+    """La phrase du CYCLE DE LOT en cours : son modèle, ses cards, et ce qui reste après lui. Les
+    cycles déjà joués ne se comptent pas — l'ordonnanceur ne garde rien, il recalcule ce qui reste."""
+    from wama.common.app_about import short_name
+    current = rounds[0]
+    name = short_name(str(current.model)) if current.model else 'des étapes sans modèle connu'
+    left = len(rounds) - 1
+    after = f" ; encore {_plural(left, 'cycle', 'cycles')} ensuite" if left else ' ; le dernier'
+    return f"Cycle en cours : {name}, {_plural(len(current.cards()), 'card', 'cards')}{after}."
+
+
+def _passes_told(app_id: str, cards, facts: dict) -> list:
+    """Les phrases de la RÉPÉTITION du lot : « Passage 2 sur 3 : 4 cards sur 6 l'ont fini », et les
+    cards réussies qui l'ont QUITTÉE avant la fin (arrêtées entre deux passages, désactivées, ou
+    dont le passage suivant n'a pas pu être envoyé) — elles ne repartiront pas seules."""
+    from wama.common.models import JOB_SUCCESS
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.process_control import pass_notes
+    notes = pass_notes(cards)
+    last = _last_passes(app_id, [card for card in cards if card.status == JOB_SUCCESS])
+    playing, finished, gone = {}, {}, []
+    for card in cards:
+        note = notes.get(card.pk) or {}
+        if card.status in OPEN_STATES:
+            played = note or (facts.get(card.pk) or {}).get(PASS) or {}
+            if played.get('id'):
+                playing[card.pk] = played
+        elif card.status == JOB_SUCCESS:
+            played = last.get(card.pk) or {}
+            if not played:
+                continue
+            kept = played.get('launch') == (getattr(card, 'task_id', '') or '')
+            if kept or (note and not note.get('settled')):
+                finished[card.pk] = played
+            elif played['number'] < played['total']:
+                gone.append(played)
+    told = []
+    current = next(iter(playing.values()), None) or next(
+        (played for played in finished.values() if played['number'] < played['total']), None)
+    if current:
+        members = [played for played in (*playing.values(), *finished.values())
+                   if played.get('id') == current['id']]
+        number = min((played['number'] for played in playing.values()
+                      if played.get('id') == current['id']),
+                     default=min(played['number'] for played in members))
+        done = sum(1 for played in finished.values()
+                   if played.get('id') == current['id'] and played['number'] >= number)
+        told.append({'level': 'info', 'text': (
+            f"Passage {number} sur {current['total']} : "
+            f"{_plural(done, 'card', 'cards')} sur {len(members)} "
+            f"{'l’a' if done == 1 else 'l’ont'} fini.")})
+    if gone:
+        where = sorted({(played['number'], played['total']) for played in gone})
+        at = ', '.join(f"{number} sur {total}" for number, total in where)
+        told.append({'level': 'warning', 'text': (
+            f"{_plural(len(gone), 'card a quitté', 'cards ont quitté')} la répétition au passage "
+            f"{at} : {'la' if len(gone) == 1 else 'les'} relancer pour la reprendre.")})
+    return told
+
+
+def lot_progress(item, app_id: str) -> dict:
+    """CE QUE LE LOT DIT de son avancement — pour la card mère, le volet et l'assistant (`ROUTE
+    §10.6` 4.5, marche 6). RECALCULÉ à chaque lecture depuis ce qui est déjà porté (l'état des
+    cards, la mémoire de leur lancement, la note de leur passage, leur dernière révision) : rien
+    n'est gardé, et rien n'est tiré (`lot_state(draw=False)`) — lire l'état d'un lot ne change rien
+    à ce qu'il joue.
+
+    Rend `{'mode', 'decision', 'open', 'lines': [{'level', 'text'}, …], 'switch'}` :
+    - `mode` : celui que jouent ses cards ouvertes (le plus contraignant : optimisé, sinon AUTO pas
+      encore tranché, sinon séquentiel) ; '' quand aucune n'est ouverte ;
+    - `decision` : ce qu'AUTO a décidé (`auto_decision`), {} pour un mode choisi au lancement ;
+    - `lines` : ce qu'il faut DIRE, dans l'ordre — le mode et son pourquoi, le cycle de lot en
+      cours, les cards qui attendent, le passage de la répétition, les cards qui l'ont quittée ;
+    - `switch` : le mode vers lequel la BASCULE est offerte (`set_mode`) et son libellé, {} quand
+      il n'y a rien à réordonner (moins de deux cards ouvertes, AUTO pas encore tranché)."""
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.services.process_runs import OPEN_STATES
+    cards = lot_cards(item)
+    opened = [card for card in cards if card.status in OPEN_STATES]
+    facts = {card.pk: launch_facts(app_id, card) for card in opened}
+    modes = {card_mode(app_id, card, facts[card.pk]) for card in opened}
+    mode = next((known for known in (OPTIMIZED, AUTO, SEQUENTIAL) if known in modes), '')
+    decision = next((dict(kept[DECISION]) for kept in facts.values() if kept.get(DECISION)), {})
+    if mode == AUTO and decision:
+        # AUTO est tranché pour le geste ; les cards qui n'ont pas encore atteint une frontière
+        # d'étapes le retiendront à la leur (`decide_auto`).
+        mode = decision.get('mode') or mode
+    lines = []
+    if opened:
+        lines.append({'level': 'info', 'text': _order_told(mode, decision)})
+    if mode == OPTIMIZED:
+        left, loaded = lot_state(item, app_id, draw=False)
+        rounds = optimized(left, loaded)
+        if rounds:
+            lines.append({'level': 'info', 'text': _round_told(rounds)})
+    waiting = [card for card in opened if card.status == JOB_AWAITING_RESOURCES]
+    yielded = sum(1 for card in waiting if YIELDED in facts[card.pk])
+    if yielded:
+        lines.append({'level': 'info', 'text': (
+            f"{_plural(yielded, 'card attend', 'cards attendent')} "
+            f"{'son' if yielded == 1 else 'leur'} cycle.")})
+    if len(waiting) > yielded:
+        other = len(waiting) - yielded
+        lines.append({'level': 'info', 'text': (
+            f"{_plural(other, 'card attend', 'cards attendent')} une ressource (un modèle à "
+            f"installer, un service, ou de la place sur la carte graphique).")})
+    lines.extend(_passes_told(app_id, cards, facts))
+    switch = {}
+    if len(opened) >= 2 and mode in (SEQUENTIAL, OPTIMIZED):
+        other = SEQUENTIAL if mode == OPTIMIZED else OPTIMIZED
+        switch = {'mode': other, 'label': (
+            'Revenir à « card après card »' if other == SEQUENTIAL
+            else 'Passer à « modèle après modèle »')}
+    return {'mode': mode, 'decision': decision, 'open': len(opened), 'lines': lines,
+            'switch': switch}

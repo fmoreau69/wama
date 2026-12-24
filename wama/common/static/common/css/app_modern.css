@@ -1223,6 +1223,14 @@ small.form-text {
                                  margin-top: .45rem; padding-top: .4rem; font-size: .74rem;
                                  border-top: 1px dashed var(--wama-eval-border); color: var(--wama-eval-text); }
 .wama-batch-evaluation-title   { color: var(--wama-eval-title); font-weight: 600; }
+/* L'ORDRE du lot qui tourne (marche 6 de l'ordonnanceur de lot) : la ligne que `queue-actions.js`
+   remplit sous la card mère — mêmes tons que la ligne d'évaluation, lisibles sur fond sombre. */
+.wama-batch-order              { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem;
+                                 margin-top: .45rem; padding-top: .4rem; font-size: .74rem;
+                                 border-top: 1px dashed var(--wama-eval-border); color: var(--wama-eval-text); }
+.wama-batch-order[hidden]      { display: none; }
+.wama-batch-order-line.is-warning { color: var(--wama-warning-soft); }
+.wama-batch-order .batch-order-switch { font-size: .72rem; }
 .wama-batch-evaluation-model   { padding: .05rem .45rem; border-radius: .7rem;
                                  background: var(--wama-eval-model-bg); border: 1px solid var(--wama-eval-model-border); }
 .wama-batch-evaluation-model strong { color: var(--wama-eval-strong); margin-left: .25rem; }

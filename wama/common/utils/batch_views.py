@@ -759,21 +759,28 @@ def export_stem(work_model, item, declaration=None):
 def lot_overview(statuses, total=None) -> tuple:
     """`(comptes, état global)` d'un LOT d'après l'état de ses éléments — la règle de
     `batch_status` (forme MESURÉE sur cinq apps) : SUCCESS si tout a réussi ; RUNNING si un
-    tourne ; FAILURE si plus rien n'attend et qu'un a échoué ; PENDING sinon. `comptes` en
-    minuscules {success, running, pending, failure, …}.
+    élément est EN VOL ; FAILURE si plus rien n'attend et qu'un a échoué ; PENDING sinon. `comptes`
+    en minuscules {success, running, pending, failure, …}, chaque état compté sous son nom.
+
+    EN VOL = l'ensemble des états ouverts (`process_runs.OPEN_STATES`, celui que lit la card mère
+    dans la page) : une card qui attend une ressource, ou son cycle dans un lot joué « modèle après
+    modèle », n'a pas fini (marche 6 de l'ordonnanceur de lot, 2026-12-24 — un lot dont toutes les
+    cards ouvertes attendaient se disait « à faire », ou « en échec » dès qu'une autre avait échoué).
 
     Extraite de la vue le 2026-10-20 : le run de LOT du Studio (un élément = un run enfant)
     se résume par la même règle, au lieu d'en écrire une seconde."""
+    from wama.common.services.process_runs import OPEN_STATES
     counts = {'success': 0, 'running': 0, 'pending': 0, 'failure': 0}
     for status in statuses:
         key = (status or '').lower()
         counts[key] = counts.get(key, 0) + 1
     total = total or len(statuses)
+    in_flight = sum(counts.get(state.lower(), 0) for state in OPEN_STATES)
     if total and counts['success'] == total:
         overall = 'SUCCESS'
-    elif counts['running']:
+    elif in_flight:
         overall = 'RUNNING'
-    elif counts['failure'] and not counts['pending'] and not counts['running']:
+    elif counts['failure'] and not counts['pending']:
         overall = 'FAILURE'
     else:
         overall = 'PENDING'

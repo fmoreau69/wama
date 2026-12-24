@@ -245,6 +245,9 @@ urlpatterns = [
     # Les valeurs PROPRES des filles (tirées de leur fichier, réglées à la main) — 2026-11-05.
     path('api/batch/<str:surface>/<int:pk>/own-settings/', views.api_batch_own_settings,
          name='api_batch_own_settings'),
+    # L'ordre d'un lot qui tourne : ce que l'ordonnanceur en dit, et la bascule de son mode
+    # (`ROUTE §10.6` 4.5, marche 6).
+    path('api/batch/<str:surface>/<int:pk>/order/', views.api_batch_order, name='api_batch_order'),
     # Un process de la card d'ORIGINE lancé depuis une SÉLECTION de ses cards dérivées (2026-11-16,
     # la refusion des pistes choisies) : une route pour toutes les surfaces.
     path('api/selection/<str:surface>/<str:process>/', views.api_process_on_selection,

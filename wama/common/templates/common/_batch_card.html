@@ -165,6 +165,12 @@ lot… » du menu de la card.{% endcomment %}
                 « Promouvoir » dans ceux d'une fille. La ⚙ du lot règle ses cards et devient la référence.{% endcomment %}
                 {% if show_start|default:True %}
                 {# ▶ Lancer/Relancer (pos. 2, comme les cards individuelles — conventions §6) #}
+                {% comment %}L'ORDRE du lot se choisit À CÔTÉ de son ▶ (marche 6 de l'ordonnanceur de
+                lot, `ROUTE §10.6` 4.5) : le ▶ seul joue le mode par défaut ; le ▾ accolé lance dans le
+                mode choisi (`batch_mode`, un champ de GESTE — il voyage avec le lancement, rien ne
+                s'enregistre). Les mots et le défaut viennent de l'ordonnanceur
+                (`batch_plan.mode_choices`) ; le clic est celui du ▶ (`queue-actions.js`).{% endcomment %}
+                <div class="btn-group btn-group-sm">
                 <button class="btn btn-sm btn-outline-success batch-start-btn py-0 px-2"
                         data-batch-id="{{ batch_info.obj.id }}"
                         {% if u_batch_start %}data-batch-start-url="{{ u_batch_start }}"{% endif %}
@@ -173,6 +179,24 @@ lot… » du menu de la card.{% endcomment %}
                         title="Lancer / relancer tous les éléments du batch">
                     <i class="fas {% if batch_info.has_success %}fa-rotate-right{% else %}fa-play{% endif %}"></i>
                 </button>
+                {% if u_batch_start %}
+                {% lot_order_modes as order_modes %}
+                <button type="button" class="btn btn-sm btn-outline-success dropdown-toggle dropdown-toggle-split batch-order-toggle py-0 px-1"
+                        data-bs-toggle="dropdown" aria-expanded="false"
+                        title="Lancer le lot dans un ordre choisi">
+                    <span class="visually-hidden">Ordre du lot</span>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><h6 class="dropdown-header">Lancer le lot, dans l'ordre…</h6></li>
+                    {% for mode in order_modes %}
+                    <li><button type="button" class="dropdown-item batch-order-choice"
+                                data-batch-mode="{{ mode.value }}" title="{{ mode.hint }}">
+                        {{ mode.label }}{% if mode.default %} <small class="text-body-secondary">(par défaut)</small>{% endif %}
+                    </button></li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+                </div>
                 {% endif %}
                 {% comment %}ZIP du lot RENDU dès que l'app le déclare, MASQUÉ tant qu'aucune sortie
                 n'existe (2026-09-24) : `queue-actions.js::updateBatchHeader` le montre quand une
@@ -221,6 +245,12 @@ lot… » du menu de la card.{% endcomment %}
     </div>
     {# Les ÉTAPES du lot, chacune lancée sur toutes les filles (2026-11-18) — rien sans pipeline. #}
     {% include 'common/_batch_processes.html' %}
+    {% comment %}L'ORDRE du lot qui tourne (marche 6 de l'ordonnanceur de lot) : ce que
+    `common:api_batch_order` en dit — le mode et son pourquoi, le cycle en cours, les cards qui
+    attendent, le passage d'une répétition — et la bascule de mode. Rendue VIDE et masquée :
+    `queue-actions.js` la remplit quand une fille change d'état, et la masque quand le lot n'a
+    plus rien à dire. Rien n'est calculé au rendu de la page (un lot au repos ne coûte rien).{% endcomment %}
+    <div class="wama-batch-order" data-batch-order hidden></div>
     {# Ligne fine d'ÉVALUATION (comparaison des modèles contre la référence) — seulement si le #}
     {# lot a été mesuré ; la donnée vient de `build_batches_list`, commune aux 10 apps.        #}
     {% if batch_info.evaluation %}{% include 'common/_batch_evaluation_line.html' %}
