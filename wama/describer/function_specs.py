@@ -127,7 +127,7 @@ _CONTEXT = PortSpec('context_document', 'document', optional=True, cardinality='
 register(FunctionSpec(
     key='describer.frames', name='Describer — légender les images-clés',
     description="Extrait les images-clés d'une vidéo (une toutes les 10 s, 18 au plus) et légende "
-                "chacune avec le modèle de vision de la card (BLIP en automatique).",
+                "chacune avec le modèle de vision de la card, ou le tirage automatique.",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['video', 'vision', 'gpu'],
     inputs=[PortSpec('work_video', 'video', description="La vidéo à parcourir."), _CONTEXT],

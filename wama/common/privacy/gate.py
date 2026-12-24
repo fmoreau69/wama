@@ -100,6 +100,22 @@ def privacy_gate(user, source: str):
     return Gate(gesture, getattr(declared, 'label', source) or source)
 
 
+def picture_refused_text(source: str, what: str = "l'image") -> str:
+    """Ce qu'on dit quand une image reste sur la machine parce que le profil protège les données de
+    cet hébergement — un seul texte pour l'OCR et la description (2026-12-24)."""
+    from wama.common import external_sources
+    label = getattr(external_sources.by_key().get(source), 'label', '') or source
+    return (f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et une "
+            f"image ne se pseudonymise pas : {what} n'a pas été envoyée. Choisir un modèle local, ou "
+            "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
+
+
+def picture_refusal(user, source: str) -> str:
+    """Pourquoi une IMAGE de `user` ne peut pas partir chez `source` — '' quand elle le peut. La porte
+    ne lit que du texte : une image ne part que vers un hébergement réglé sur « envoyer tel quel »."""
+    return '' if privacy_gate(user, source) is None else picture_refused_text(source)
+
+
 def _refused(reason: str, target: str):
     from wama.model_manager.services.cloud_models import CloudAccessRefused
     return CloudAccessRefused(

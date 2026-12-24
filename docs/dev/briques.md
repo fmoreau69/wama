@@ -1229,13 +1229,14 @@ Demande de Fabien, 2026-12-19 : « que tous les services aient un fonctionnement
 
 ### Sonde vision
 
-Décrit une image via un modèle multimodal Ollama local — le SEUL client de vision depuis le 2026-10-20 : le Describer (images, images-clés de vidéo) y passe, avec le banc, le smoke UI, les fichiers de référence et les outils de l'assistant ; son chargement se mesure à la carte (`ollama_host.measured_load`). Par l'appel COMMUN `ollama_chat` depuis le 2026-10-21, à la TEMPÉRATURE de la card (vide = celle du modèle)
+Décrit une image via un modèle multimodal — Ollama local, ou DISTANT par sa clé de catalogue (`describe_image`, 2026-12-24 : pour le compte, si son profil laisse partir l'image) — le SEUL client de vision depuis le 2026-10-20 : le Describer (images, images-clés de vidéo) y passe, avec le banc, le smoke UI, les fichiers de référence et les outils de l'assistant ; son chargement se mesure à la carte (`ollama_host.measured_load`). Par l'appel COMMUN `ollama_chat` depuis le 2026-10-21, à la TEMPÉRATURE de la card (vide = celle du modèle)
 
 - **Domicile** : `wama/model_manager/services/vision_probe.py`
-- **Module** : Sonde vision via Ollama — décrire une image avec un modèle multimodal local (gemma4:12b, e4b…). Sert au bench (d) : comparer des modèles candidats sur de vraies images WAMA, en français.
-- **API publique** (2) :
+- **Module** : Sonde vision — décrire une image avec un modèle multimodal : local par Ollama (gemma4:12b, e4b…), ou distant par sa clé de catalogue (`describe_image`, 2026-12-24). Sert au bench (d) : comparer des modèles candidats sur de vraies images WAMA, en français.
+- **API publique** (3) :
   - `vision_model(tier: str='default') -> str` — Le modèle de vision LOCAL d'un tier (`default` : ≤16 Go, triage et description ; `fast` :
   - `describe_image_ollama(image_path: str, model: str='', prompt: str | None=None, timeout: int=180, keep_alive: str | None=None, num_predict: int | None=None, tem…` — Décrit une image via un modèle vision Ollama LOCAL. Retourne {'ok', 'description'|'error'}.
+  - `describe_image(image_path: str, model_key: str, prompt: str | None=None, *, user=None, timeout: int=180, num_predict: int | None=None, temperature: float | Non…` — Décrit une image avec le modèle d'une CLÉ DE CATALOGUE — local (`ollama:<nom>` :
 
 ### Supervision — ce qui attend une décision, lu en un endroit
 

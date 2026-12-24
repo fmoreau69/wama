@@ -218,3 +218,65 @@ class ProfileSettingTest(TestCase):
             self.assertIn(f'id="cloudPrivacy-{level}"', page)
         third = re.search(r'id="cloudPrivacy-third_party".*?</select>', page, re.S).group(0)
         self.assertRegex(third, r'value="pseudonymize"\s+selected')
+
+
+class PictureToARemoteModelTest(SimpleTestCase):
+    """2026-12-24 — a picture described by a REMOTE model (`vision_probe.describe_image`) : the gate
+    reads text only, so the picture leaves only for a hosting the profile sends to as it is."""
+
+    KEY = 'ilaas:gemma-4-31b'
+
+    def _describe(self, gesture, size=(8, 8), fmt='PNG', key=KEY):
+        import os
+        import tempfile
+
+        from PIL import Image
+
+        from wama.model_manager.services import vision_probe
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'picture')
+            Image.new('RGB', size, (200, 30, 30)).save(path, format=fmt)
+            with mock.patch('wama.common.privacy.gate.gesture_for', return_value=gesture), \
+                    mock.patch('wama.common.utils.llm_utils.chat_with_catalog_model',
+                               return_value=('a red square', None)) as remote, \
+                    mock.patch.object(vision_probe, 'describe_image_ollama',
+                                      return_value={'ok': True, 'description': 'local'}) as local:
+                return vision_probe.describe_image(path, key, 'Describe.', user='me'), remote, local
+
+    def test_it_leaves_when_the_profile_sends_as_is_for_the_account(self):
+        answer, remote, local = self._describe('none')
+        self.assertEqual({'ok': True, 'description': 'a red square'}, answer)
+        self.assertEqual(self.KEY, remote.call_args.args[0])
+        self.assertTrue(remote.call_args.args[1][-1]['images'][0])
+        self.assertEqual('me', remote.call_args.kwargs['user'])
+        local.assert_not_called()
+
+    def test_it_stays_when_the_profile_protects_that_hosting(self):
+        for gesture in ('pseudonymize', 'occult'):
+            with self.subTest(gesture=gesture):
+                answer, remote, _local = self._describe(gesture)
+                remote.assert_not_called()
+                self.assertFalse(answer['ok'])
+                self.assertIn('ne se pseudonymise pas', answer['error'])
+
+    def test_a_local_model_never_meets_the_gate(self):
+        answer, remote, local = self._describe('pseudonymize', key='ollama:gemma4:12b')
+        self.assertTrue(answer['ok'])
+        self.assertEqual('gemma4:12b', local.call_args.kwargs['model'])
+        remote.assert_not_called()
+
+    def test_a_large_or_unreadable_format_is_rewritten_before_it_leaves(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        from wama.common.utils.llm_utils import REMOTE_MAX_SIDE
+        for size, fmt, expected in (((REMOTE_MAX_SIDE + 500, 10), 'PNG', 'JPEG'),
+                                    ((8, 8), 'TIFF', 'JPEG'), ((8, 8), 'PNG', 'PNG')):
+            with self.subTest(size=size, fmt=fmt):
+                _answer, remote, _local = self._describe('none', size=size, fmt=fmt)
+                sent = Image.open(io.BytesIO(base64.b64decode(
+                    remote.call_args.args[1][-1]['images'][0])))
+                self.assertEqual(expected, sent.format)
+                self.assertLessEqual(max(sent.size), REMOTE_MAX_SIDE)

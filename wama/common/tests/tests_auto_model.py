@@ -459,6 +459,17 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
             self.assertEqual(['albert:gemma-4-31b-it'],
                              cloud_keys_for(field['options_cloud'], None, automatic=True))
 
+    def test_a_task_without_a_backend_contract_opens_what_the_common_call_serves(self):
+        """2026-12-24 : the Describer's vision select says `options_cloud='captioning'` — a task no
+        backend contract covers, its client being the common call (`vision_probe.describe_image`).
+        Every declared provider serves it, the subscription excepted (its CLI takes no picture)."""
+        from unittest import mock
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value={'ilaas:gemma-4-31b', 'claude_code:sonnet'}):
+            for automatic in (True, False):
+                self.assertEqual(['ilaas:gemma-4-31b'],
+                                 cloud_keys_for('captioning', self.user, automatic=automatic))
+
     def test_a_caller_passing_its_own_keys_keeps_control(self):
         keys, allowed = self._draw(self.CLOUD_FIELD, cloud_keys={'anthropic:x'})
         self.assertEqual({'anthropic:x'}, keys)

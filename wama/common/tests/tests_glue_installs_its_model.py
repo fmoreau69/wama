@@ -98,32 +98,35 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         self.assertEqual(['describer:blip'], asked)
         route.return_value.assert_not_called()
 
-    def _auto_image(self, ctx, best):
+    def _auto_image(self, ctx, drawn, answers=RuntimeError('mute')):
+        """An image under « auto » : `drawn` is what the common draw returns, in order."""
         from wama.describer import workers
-        from wama.describer.backends import image_backend
         with mock.patch.object(workers, '_options',
                                return_value={'vision_model': 'auto', 'llm_model': 'auto'}), \
                 mock.patch.object(workers, '_context_of', return_value=''), \
+                mock.patch.object(workers, '_picture_refusing_keys', return_value=[]), \
                 mock.patch('wama.describer.function_specs.nature_of', return_value='image'), \
-                mock.patch.object(image_backend, '_best_ollama_vision_model', return_value=best), \
-                mock.patch.object(image_backend, '_gpu_safe_mode', return_value=False), \
+                mock.patch('wama.common.utils.auto_model.launch_model_choice', side_effect=drawn), \
                 mock.patch('wama.common.backends.manager.route_for_nature') as route, \
                 self.assertRaises(ServiceNotReady):
+            route.return_value.side_effect = answers
             workers._describe_step(mock.MagicMock(), ctx)
-        route.return_value.assert_not_called()
+        return route.return_value
 
-    def test_describer_auto_vision_asks_the_whole_cascade_its_fallback_included(self):
-        """2026-10-19 : under « auto » the backend picked its model at load — the best Ollama
-        vision model installed, BLIP if it does not answer. BLIP absent was pulled at load."""
-        from wama.describer.backends.model_choice import BLIP_KEY, catalog_key_of
+    def test_describer_auto_vision_asks_each_model_when_its_turn_comes_blip_last(self):
+        """2026-12-24 : « auto » is the select's common draw for an image too ; a model that fails
+        hands over, and BLIP closes. Each is asked to the route BEFORE it is loaded — the fallback
+        included, when it is reached (until then the whole cascade was asked up front)."""
+        from wama.describer.backends.model_choice import BLIP_KEY
         ctx, asked = _waiting_context(stop_at=BLIP_KEY)
-        self._auto_image(ctx, 'gemma4:12b')
-        self.assertEqual([catalog_key_of('gemma4:12b'), BLIP_KEY], asked)
+        backend = self._auto_image(ctx, ['ollama:gemma4:12b', 'ollama:gemma4:e4b'])
+        self.assertEqual(['ollama:gemma4:12b', 'ollama:gemma4:e4b', BLIP_KEY], asked)
+        self.assertEqual(2, backend.call_count, 'BLIP waits for the route, it is not loaded')
 
-    def test_describer_auto_vision_without_ollama_asks_blip(self):
+    def test_describer_auto_vision_without_any_draw_asks_blip(self):
         from wama.describer.backends.model_choice import BLIP_KEY
         ctx, asked = _waiting_context()
-        self._auto_image(ctx, None)
+        self._auto_image(ctx, ['']).assert_not_called()
         self.assertEqual([BLIP_KEY], asked)
 
     def test_describer_auto_key_frames_ask_blip(self):
@@ -132,6 +135,8 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         ctx, asked = _waiting_context()
         # « auto » : le tirage commun du select (2026-12-15) ; quand il ne rend rien, BLIP.
         with mock.patch.object(workers, '_options', return_value={'vision_model': 'auto'}), \
+                mock.patch.object(workers, '_context_of', return_value=''), \
+                mock.patch.object(workers, '_picture_refusing_keys', return_value=[]), \
                 mock.patch('wama.common.utils.auto_model.launch_model_choice', return_value=''), \
                 mock.patch('wama.describer.backends.video_backend.caption_frames') as frames, \
                 self.assertRaises(ServiceNotReady):

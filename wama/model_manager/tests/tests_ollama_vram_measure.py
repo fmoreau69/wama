@@ -364,8 +364,8 @@ class OllamaCallersAreMeasuredTest(SimpleTestCase):
                 mock.patch('httpx.Client', return_value=client), self._measure() as measured:
             image.write(b'png')
             image.flush()
-            self.assertEqual(image_backend._describe_with_ollama_vision(
-                'gemma4:12b', image.name, 'Décris.'), 'une voiture')
+            self.assertEqual(image_backend._describe_with_vision_model(
+                'ollama:gemma4:12b', image.name, 'Décris.'), ('une voiture', None))
         self.assertEqual(measured.call_args.args[0], 'gemma4:12b')
         # Le client COMMUN de vision, à la longueur du Describer — plus son propre appel ; sans
         # réglage, aucune température : celle du modèle (2026-10-21).

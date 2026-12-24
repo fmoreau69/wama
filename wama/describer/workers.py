@@ -179,29 +179,71 @@ def _transcribe_step(item, ctx):
             'eta': transcribe_eta(item) and transcribe_eta(item)[:3]}
 
 
+def _picture_refusing_keys(user) -> list:
+    """Les modèles DISTANTS que « auto » pourrait tirer et auxquels le profil de `user` n'envoie pas
+    d'image (`privacy.gate.picture_refusal` : ses données y sont pseudonymisées, et une image ne se
+    pseudonymise pas). Le tirage les écarte : les retenir ferait échouer l'appel."""
+    from wama.common.privacy.gate import picture_refusal
+    from wama.common.utils.auto_model import declared_cloud_keys
+    from wama.common.utils.model_keys import split_key
+    keys = {key for saturated in (False, True)
+            for key in declared_cloud_keys('describer', user, name='vision_model',
+                                           when_saturated=saturated) or ()}
+    refusing = {source for source in {split_key(key)[0] for key in keys}
+                if picture_refusal(user, source)}
+    return sorted(key for key in keys if split_key(key)[0] in refusing)
+
+
+def _see(item, ctx, opts, play):
+    """`(clé, résultat)` d'une étape qui VOIT (une image, les images-clés d'une vidéo), par le modèle
+    de vision de la card — `play(options)` avec ce modèle désigné.
+
+    « auto » est le tirage commun de ce select, pour les deux étapes (images-clés : 2026-12-14,
+    `ROUTE §10.6` 5.5 ; image : 2026-12-24 — la marche 2 du chantier « voir », `PROSPECTION_PIPELINE` :
+    le modèle par le sélecteur commun au lieu d'un gabarit local, distants compris quand le profil les
+    ouvre). Un modèle tiré qui échoue passe au suivant en le disant (`play_drawn_model`) ; le dernier
+    essai est BLIP, local, comme le repli d'avant. La garde GPU (`WAMA_GPU_SAFE_MODE`) y mène aussi
+    quand le tirage retient un modèle LOCAL. Un modèle CHOISI ne passe qu'au même modèle servi
+    ailleurs (`play_chosen_model`), puis échoue en le disant."""
+    from wama.common.utils.auto_model import (MAX_DRAWN_MODELS, is_auto, launch_model_choice,
+                                              play_chosen_model, play_drawn_model)
+    from .backends.image_backend import _gpu_safe_mode
+    from .backends.model_choice import BLIP_KEY, is_remote
+    requested = opts.get('vision_model')
+
+    def run(key):
+        ctx.ensure_model(key)                   # absent : la route l'installe, la tâche attend
+        return key, play({**opts, 'vision_model': key, 'user': item.user})
+
+    if not is_auto(requested):
+        return play_chosen_model(requested, run, user=item.user, console=ctx.console)
+    refusing = _picture_refusing_keys(item.user)
+
+    def draw(failed):
+        key = ''
+        if len(failed) < MAX_DRAWN_MODELS - 1:
+            key = launch_model_choice(requested, app_id='describer', field='vision_model', item=item,
+                                      ctx=ctx, exclude=[*refusing, *failed])
+        if not key or is_auto(key) or (_gpu_safe_mode() and not is_remote(key)):
+            key = BLIP_KEY
+        return '' if key in failed else key
+    return play_drawn_model(draw, run, console=ctx.console)
+
+
 def _frames_step(item, ctx):
-    """Process `frames` : les légendes des images-clés de la vidéo. Leur modèle : celui que la card
-    désigne (`vision_model`), sinon — « auto » — le tirage commun de ce select (2026-12-14,
-    `ROUTE §10.6` 5.5 : un sous-process tire son modèle par sa tâche ; mesuré ce jour-là, BLIP aux
-    curseurs 0 et 50, un modèle de conversation qui voit à 100), BLIP à défaut."""
-    from wama.common.utils.auto_model import is_auto, launch_model_choice
-    from .backends.model_choice import BLIP, BLIP_KEY, catalog_key_of, vision_for
+    """Process `frames` : les légendes des images-clés de la vidéo, par le modèle de vision de la
+    card (`_see`)."""
     from .backends.video_backend import caption_frames
     opts = _options(item)
-    if is_auto(opts.get('vision_model')):
-        opts['vision_model'] = launch_model_choice(opts.get('vision_model'), app_id='describer',
-                                                   field='vision_model', item=item,
-                                                   ctx=ctx) or BLIP_KEY
-    chosen = vision_for(opts)
-    ctx.ensure_model(catalog_key_of(chosen or BLIP))
     # Ce que la card GARDE de sa vidéo (`cut_inputs`) : les images se tirent dans ces plages, et
     # chaque légende reste datée sur la source (l'axe de l'aperçu).
     kept = ctx.kept_ranges('work_file')
     opts['context'] = _context_of(item, ctx, opts)
-    captions = caption_frames(item.input_file.path, opts, progress_callback=ctx.progress,
-                              console=ctx.console, **({'kept': kept} if kept else {}))
+    key, captions = _see(item, ctx, opts, lambda options: caption_frames(
+        item.input_file.path, options, progress_callback=ctx.progress,
+        console=ctx.console, **({'kept': kept} if kept else {})))
     return {'fields': {'frame_captions': captions}, 'label': f'{len(captions)} images',
-            'models': [catalog_key_of(chosen or BLIP)],
+            'models': [key],
             'output_fingerprint': _fingerprint(captions),
             'eta': frames_eta(item) and frames_eta(item)[:3]}
 
@@ -241,30 +283,28 @@ def _describe_step(item, ctx):
     # qui rédige, ou dit qu'il n'en appelle aucun (`model_choice.say_context_unread`).
     opts['context'] = _context_of(item, ctx, opts)
     from wama.common.utils.auto_model import is_auto
-    designated = opts.get('vision_model' if nature == 'image' else 'llm_model')
-    if nature == 'image':
-        # La cascade entière, son repli compris (« auto » : Ollama vision installé puis BLIP) —
-        # absent : la route l'installe, la tâche attend.
-        from .backends.image_backend import vision_candidates
-        from .backends.model_choice import catalog_key_of
-        for name in vision_candidates(opts):
-            ctx.ensure_model(catalog_key_of(name))
-    elif not is_auto(designated):
+    designated = '' if nature == 'image' else opts.get('llm_model')
+    if designated and not is_auto(designated):
         ctx.ensure_model(designated)            # absent : la route l'installe, la tâche attend
     # La description se RÉDIGE ici, dans la langue que son modèle sait écrire (un légendeur d'image
     # écrit en anglais) ; la langue de sortie, c'est le process commun « Traduction » qui la rend
     # (2026-12-21, `translation_process`) — le traducteur n'est plus un modèle de cette ligne.
 
-    result = backend(
-        item.input_file.path,
-        options=opts,
-        progress_callback=ctx.progress,
-        partial_callback=lambda t: publish_partial_text('describer', item.id, t),
-        console=ctx.console,
-    )
-    # Le modèle DÉSIGNÉ est celui qui a rédigé (jamais remplacé en silence) ; sous « auto », le
-    # backend le tire lui-même et ne le rend pas — la ligne ne nomme alors aucun modèle plutôt
-    # que d'en deviner un.
+    def write(options):
+        return backend(
+            item.input_file.path,
+            options=options,
+            progress_callback=ctx.progress,
+            partial_callback=lambda t: publish_partial_text('describer', item.id, t),
+            console=ctx.console,
+        )
+    if nature == 'image':
+        designated, result = _see(item, ctx, opts, write)    # le modèle de vision, tiré ou choisi
+    else:
+        result = write(opts)
+    # Le modèle qui a rédigé : pour une image, celui que `_see` a joué ; sinon le modèle DÉSIGNÉ
+    # (jamais remplacé en silence) — sous « auto », le backend le tire lui-même et ne le rend pas : la
+    # ligne ne nomme alors aucun modèle plutôt que d'en deviner un.
     eta = describe_eta(item)
     drafter = [] if is_auto(designated) else [designated]
     return {'fields': {'draft_text': result},

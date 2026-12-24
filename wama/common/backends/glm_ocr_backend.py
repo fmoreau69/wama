@@ -7,37 +7,16 @@ ou un GGUF du Hub `hf.co/<org>/<dépôt>`) et, sous le contrat OCR, un modèle d
 second lecteur du Reader). Aucun poids local, aucune VRAM réservée ici : le service les tient.
 """
 
-import base64
 import logging
 import re
 from pathlib import Path
 from typing import Callable, Optional
 
 from wama.common.backends.ocr_base import OCRBackend
+from wama.common.utils.llm_utils import REMOTE_MAX_SIDE, image_to_b64 as _image_to_b64
 from wama.common.utils.pdf_pages import pdf_page_images
 
 logger = logging.getLogger(__name__)
-
-def _image_to_b64(image_path: str, max_side: int = 0) -> str:
-    """Read an image file and return its base64-encoded content — its longest side brought down to
-    `max_side` when the model's family declares one (0 = the file as it is).
-
-    ⚠ Le décodeur d'Ollama ignore l'EXIF : l'image doit arriver DÉJÀ droite — c'est le rôle du
-    contrat OCR, qui redresse le document avant tout `run` (`ocr_base._reads_upright`)."""
-    if max_side:
-        import io
-
-        from PIL import Image
-        with Image.open(image_path) as source:
-            if max(source.size) > max_side:
-                image = source.convert('RGB')
-                image.thumbnail((max_side, max_side), Image.LANCZOS)
-                buffer = io.BytesIO()
-                image.save(buffer, format='JPEG', quality=95)
-                return base64.b64encode(buffer.getvalue()).decode('utf-8')
-    with open(image_path, 'rb') as fh:
-        return base64.b64encode(fh.read()).decode('utf-8')
-
 
 #: En deçà, ce qu'un modèle arrêté a rendu n'est pas une lecture.
 MIN_KEPT_WORDS = 5
@@ -49,12 +28,6 @@ PAGE_TOKENS = 4096
 #: partie. Mesuré le 2026-12-04, carte partagée : un modèle de 17 Go dépassait 180 s sur deux pages ;
 #: à 600 s il en lit une en 216 s, et dépasse encore sur celle qui le charge.
 PAGE_TIMEOUT = 600.0
-
-
-#: Le plus grand côté d'une image envoyée à un fournisseur DISTANT dont la famille n'en déclare pas :
-#: une photo de téléphone (4000 px, 2 Mo) n'y gagne rien — le fournisseur la réduit lui-même — et
-#: alourdit chaque envoi. La valeur que LightOnOCR déclare pour lui-même.
-REMOTE_MAX_SIDE = 2048
 
 
 def is_remote_provider(source: str) -> bool:
@@ -215,12 +188,8 @@ class GlmOcrBackend(OCRBackend):
         part ». Ollama lit sur cette machine : rien à refuser."""
         if not is_remote_provider(self.ENGINE) or getattr(self, 'sends_as_is', True):
             return
-        from wama.common import external_sources
-        label = getattr(external_sources.by_key().get(self.ENGINE), 'label', '') or self.ENGINE
-        raise RuntimeError(
-            f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et une "
-            "image ne se pseudonymise pas : la page n'a pas été envoyée. Choisir un modèle local, ou "
-            "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
+        from wama.common.privacy.gate import picture_refused_text
+        raise RuntimeError(picture_refused_text(self.ENGINE, 'la page'))
 
     def _model_tag(self) -> str:
         """L'identifiant du modèle chez son service (`ollama:glm-ocr:latest` → `glm-ocr:latest`,

@@ -199,6 +199,9 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
     qui voient, et les fait LIRE par un backend OCR. Seuls restent les distants dont la source a un
     backend de ce contrat (`backend_inventory.contract_engines`) — sans ce tri, le select proposait
     l'abonnement Claude Code (aucun appel d'image), et « auto » pouvait le tirer.
+    Une tâche SANS contrat de backend (`captioning`, 2026-12-24 : son client est l'appel commun,
+    `vision_probe.describe_image`) garde les sources que cet appel sert
+    (`llm_utils.declared_llm_source`) : toutes, sauf l'abonnement Claude Code, qui a sa propre boucle.
 
     `when_saturated` (2026-12-14) : ce que le niveau « cloud si WAMA est saturé » ouvre au tirage
     quand le local est saturé (`cloud_models.saturation_cloud_keys`) — vide à tout autre niveau.
@@ -213,9 +216,14 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
         keys = ((saturation_cloud_keys(user) if when_saturated
                  else allowed_cloud_keys(user, automatic=automatic)) or [])
         if isinstance(opening, str):
-            from wama.common.services.backend_inventory import contract_engines
+            from wama.common.services.backend_inventory import TASK_CONTRACTS, contract_engines
             from wama.common.utils.model_keys import split_key
-            engines = contract_engines(opening)
+            if opening in TASK_CONTRACTS:
+                engines = contract_engines(opening)
+            else:
+                from wama.common.utils.llm_utils import declared_llm_source
+                engines = {source for source in {split_key(key)[0] for key in keys}
+                           if declared_llm_source(source) is not None}
             keys = [key for key in keys if split_key(key)[0] in engines]
         return keys or None
     except Exception:

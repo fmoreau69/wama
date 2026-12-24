@@ -97,19 +97,23 @@ PARAMS = derive_from_model(
         ),
         # Vision : les modèles qui lisent une image — BLIP (légendage) et les modèles de
         # conversation qui acceptent une image (`llm` + `vision`, convention d'Ollama).
-        # `options_auto="silent"` : « auto » est, pour une IMAGE, la cascade du describer (Ollama
-        # vision puis BLIP), qu'une prévision du catalogue ne dirait pas ; pour les images-clés d'une
-        # VIDÉO, le tirage commun de ce select depuis le 2026-12-14 (`ROUTE §10.6` 5.5 —
-        # `workers._frames_step`).
+        # « auto » est le tirage commun de ce select, pour les images-clés d'une VIDÉO (2026-12-14,
+        # `ROUTE §10.6` 5.5) comme pour une IMAGE (2026-12-24) — `workers._see`, BLIP en dernier essai.
+        # Les DISTANTS (2026-12-24, décision de Fabien : « ouvre le Describer aux distants »), bornés
+        # par le profil : `options_cloud` nomme la tâche, l'appel d'image étant celui de
+        # `vision_probe.describe_image` — l'abonnement Claude Code, qui n'en reçoit pas, n'est pas
+        # proposé. `options_auto="silent"` : le tirage écarte au lancement les distants à qui le
+        # profil n'envoie pas d'image, ce qu'une prévision du catalogue ne sait pas.
         "vision_model": dict(
             type="select", label="Modèle de vision", icon="fa-eye", chip=True,
             options_source="catalog",
             options_query={"task": "captioning,text-generation", "modality": "image"},
             options_auto="silent",
+            options_cloud="captioning",
             help_source="describer",
-            help_fallback={"auto": "Une image : le meilleur modèle Ollama vision installé, BLIP "
-                                   "à défaut. Les images-clés d'une vidéo : choisi au lancement "
-                                   "selon le curseur rapide/qualité, BLIP à défaut."},
+            help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "
+                                   "modèle local, ou distant si votre profil autorise le cloud ; "
+                                   "BLIP, local, à défaut."},
             dom_id={"panel": "vision_model", "item": "settingsVisionModel",
                     "batch": "batchSettingsVisionModel"},
             contexts=PANEL_ITEM_BATCH,

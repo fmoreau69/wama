@@ -1232,7 +1232,9 @@ MECHANISMS = (
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               depends_on=('supervision', 'model_installer')),
     Mechanism('vision_probe', 'Sonde vision',
-              "Décrit une image via un modèle multimodal Ollama local — le SEUL client de vision "
+              "Décrit une image via un modèle multimodal — Ollama local, ou DISTANT par sa clé de "
+              "catalogue (`describe_image`, 2026-12-24 : pour le compte, si son profil laisse partir "
+              "l'image) — le SEUL client de vision "
               "depuis le 2026-10-20 : le Describer (images, images-clés de vidéo) y passe, avec "
               "le banc, le smoke UI, les fichiers de référence et les outils de l'assistant ; "
               "son chargement se mesure à la carte (`ollama_host.measured_load`). Par l'appel "

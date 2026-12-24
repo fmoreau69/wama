@@ -435,8 +435,8 @@ class CardContextReadByTheProcessesTest(_Cards):
         from wama.describer.backends import image_backend, video_backend
         context = 'SIMU is the name of the project.'
         with mock.patch.object(video_backend, 'extract_frames', return_value=['f1.jpg']), \
-                mock.patch.object(image_backend, '_describe_with_ollama_vision',
-                                  return_value='a road') as seen:
+                mock.patch.object(image_backend, '_describe_with_vision_model',
+                                  return_value=('a road', None)) as seen:
             video_backend.caption_frames('/nowhere/a.mp4', {'vision_model': 'ollama:gemma4:e4b',
                                                             'context': context}, duration=10)
         self.assertIn(context, seen.call_args.args)
@@ -486,35 +486,37 @@ class ModelChoiceTest(SimpleTestCase):
         self.assertEqual(('gemma4:12b', 'ollama'),
                          llm_for({'llm_model': 'ollama:gemma4:12b'}, 'audio', 'summary'))
 
-    def test_a_remote_language_model_is_its_providers_the_vision_stays_local(self):
+    def test_a_remote_model_is_its_providers_for_language_as_for_vision(self):
         """2026-12-10 : the language select opens the remote models (`options_cloud`) — called for
-        the card's account by the helpers ; the vision select does not, a remote key is refused."""
+        the card's account by the helpers. The vision select too since 2026-12-24 (Fabien's decision ;
+        this guard held the opposite) — a source nothing here can call is still refused."""
         from wama.describer.backends.model_choice import llm_for, llm_key_of, vision_for
         self.assertEqual(('gpt-oss-120b', 'albert'),
                          llm_for({'llm_model': 'albert:gpt-oss-120b'}, 'text', 'detailed'))
         self.assertEqual('albert:gpt-oss-120b', llm_key_of('gpt-oss-120b', 'albert'))
         self.assertEqual('ollama:tier-llm', llm_key_of('tier-llm', None))
+        self.assertEqual('albert:some-vision', vision_for({'vision_model': 'albert:some-vision'}))
         with self.assertRaises(ValueError):
-            vision_for({'vision_model': 'albert:some-vision'})
+            vision_for({'vision_model': 'imager:hunyuan-image-2.1'})
 
     def test_the_vision_model_is_the_cascade_under_auto_blip_or_the_designated_one(self):
-        from wama.describer.backends.model_choice import BLIP, vision_for
+        from wama.describer.backends.model_choice import BLIP_KEY, vision_for
         self.assertIsNone(vision_for({'vision_model': 'auto'}))
-        self.assertEqual(BLIP, vision_for({'vision_model': 'describer:blip'}))
-        self.assertEqual('gemma4:e4b', vision_for({'vision_model': 'ollama:gemma4:e4b'}))
+        self.assertEqual(BLIP_KEY, vision_for({'vision_model': 'describer:blip'}))
+        self.assertEqual('ollama:gemma4:e4b', vision_for({'vision_model': 'ollama:gemma4:e4b'}))
 
     def test_the_vision_candidates_are_the_cascade_describe_image_tries(self):
-        """What the glue asks the route for (2026-10-19) : the designated model alone ; under
-        « auto » the best Ollama vision model then BLIP, its fallback ; BLIP alone under the GPU
-        guard or without any Ollama vision model."""
+        """The backend called ALONE (the glue designates a model, `workers._see`) : the designated
+        model alone ; under « auto » the best Ollama vision model then BLIP, its fallback ; BLIP alone
+        under the GPU guard or without any Ollama vision model. Catalogue keys since 2026-12-24."""
         from wama.describer.backends import image_backend
-        from wama.describer.backends.model_choice import BLIP
+        from wama.describer.backends.model_choice import BLIP_KEY
         for best, guard, options, expected in (
-                ('gemma4:12b', False, {'vision_model': 'auto'}, ['gemma4:12b', BLIP]),
-                ('gemma4:12b', False, {'vision_model': 'ollama:gemma4:e4b'}, ['gemma4:e4b']),
-                ('gemma4:12b', False, {'vision_model': 'describer:blip'}, [BLIP]),
-                ('gemma4:12b', True, {}, [BLIP]),
-                (None, False, {}, [BLIP])):
+                ('gemma4:12b', False, {'vision_model': 'auto'}, ['ollama:gemma4:12b', BLIP_KEY]),
+                ('gemma4:12b', False, {'vision_model': 'ollama:gemma4:e4b'}, ['ollama:gemma4:e4b']),
+                ('gemma4:12b', False, {'vision_model': 'describer:blip'}, [BLIP_KEY]),
+                ('gemma4:12b', True, {}, [BLIP_KEY]),
+                (None, False, {}, [BLIP_KEY])):
             with self.subTest(best=best, guard=guard, options=options), \
                     mock.patch.object(image_backend, '_best_ollama_vision_model', return_value=best), \
                     mock.patch.object(image_backend, '_gpu_safe_mode', return_value=guard):
@@ -541,7 +543,7 @@ class CaptionInstantsTest(SimpleTestCase):
             return ['f1.jpg', 'f2.jpg']
 
         with mock.patch.object(video_backend, 'extract_frames', frames), \
-                mock.patch.object(image_backend, '_describe_with_ollama_vision', return_value='a road'):
+                mock.patch.object(image_backend, '_describe_with_vision_model', return_value=('a road', None)):
             captions = video_backend.caption_frames(
                 '/nowhere/long.mp4', {'vision_model': 'ollama:gemma4:e4b'}, duration=360)
         self.assertEqual([20], sampled)
@@ -603,7 +605,8 @@ class DesignatedVisionModelTest(TestCase):
 
     def test_a_designated_model_that_does_not_answer_is_an_error_not_a_blip_fallback(self):
         from wama.describer.backends import image_backend
-        with mock.patch.object(image_backend, '_describe_with_ollama_vision', return_value=None), \
+        with mock.patch.object(image_backend, '_describe_with_vision_model',
+                               return_value=(None, 'no answer')), \
                 mock.patch('wama.describer.backends.get_blip') as blip:
             with self.assertRaises(RuntimeError):
                 image_backend.describe_image(self.path, options={'vision_model': 'ollama:gemma4:e4b',
@@ -614,7 +617,7 @@ class DesignatedVisionModelTest(TestCase):
         from wama.describer.backends import image_backend
         fake = mock.MagicMock()
         fake.process.return_value = 'a red square'
-        with mock.patch.object(image_backend, '_describe_with_ollama_vision') as ollama, \
+        with mock.patch.object(image_backend, '_describe_with_vision_model') as ollama, \
                 mock.patch('wama.describer.backends.get_blip', return_value=fake):
             text = image_backend.describe_image(self.path, options={
                 'vision_model': 'describer:blip', 'output_language': 'en'})
@@ -625,10 +628,10 @@ class DesignatedVisionModelTest(TestCase):
         from wama.describer.backends import image_backend
         with mock.patch.object(image_backend, '_best_ollama_vision_model', return_value='gemma4:12b'), \
                 mock.patch.object(image_backend, '_gpu_safe_mode', return_value=False), \
-                mock.patch.object(image_backend, '_describe_with_ollama_vision',
-                                  return_value='a red square') as ollama:
+                mock.patch.object(image_backend, '_describe_with_vision_model',
+                                  return_value=('a red square', None)) as ollama:
             text = image_backend.describe_image(self.path, options={'output_language': 'en'})
-        self.assertEqual('gemma4:12b', ollama.call_args[0][0])
+        self.assertEqual('ollama:gemma4:12b', ollama.call_args[0][0])
         self.assertEqual('A red square.', text)
 
     def test_under_the_gpu_guard_auto_goes_to_blip_without_asking_ollama(self):
@@ -637,12 +640,94 @@ class DesignatedVisionModelTest(TestCase):
         fake.process.return_value = 'a red square'
         with mock.patch.object(image_backend, '_gpu_safe_mode', return_value=True), \
                 mock.patch.object(image_backend, '_best_ollama_vision_model') as best, \
-                mock.patch.object(image_backend, '_describe_with_ollama_vision') as ollama, \
+                mock.patch.object(image_backend, '_describe_with_vision_model') as ollama, \
                 mock.patch('wama.describer.backends.get_blip', return_value=fake):
             text = image_backend.describe_image(self.path, options={'output_language': 'en'})
         best.assert_not_called()
         ollama.assert_not_called()
         self.assertIn('red square', text.lower())
+
+
+class RemoteVisionTest(_Cards):
+    """2026-12-24 (Fabien : « ouvre le Describer aux distants ») : the vision model may be a REMOTE one
+    — for an image as for the key frames, for the card's account, and only where the profile lets a
+    picture leave."""
+
+    REMOTE = 'ilaas:gemma-4-31b'
+
+    def _image(self, **fields):
+        return self._card('image', 'a.png', _png(), **fields)
+
+    def _seen(self, card, drawn, answers, cloud=(), refusal=''):
+        """Runs `card` ; `drawn` : what the common draw returns, in order ; `answers` : by key, what
+        each model answers. Returns the keys called, the draws' exclusions and the console."""
+        from wama.describer.backends import image_backend
+        called, said = [], []
+
+        def see(key, path, prompt, sampling=None, context='', user=None):
+            called.append((key, user))
+            return answers[key]
+        blip = mock.MagicMock()
+        blip.process.return_value = 'a red square'
+        with mock.patch.object(image_backend, '_describe_with_vision_model', side_effect=see), \
+                mock.patch('wama.describer.backends.get_blip', return_value=blip), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'), \
+                mock.patch('wama.common.utils.auto_model.declared_cloud_keys',
+                           return_value=list(cloud)), \
+                mock.patch('wama.common.privacy.gate.picture_refusal', return_value=refusal), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                           side_effect=list(drawn)) as draw, \
+                mock.patch('wama.common.utils.task_skeleton.TaskContext.console',
+                           side_effect=lambda text, *a, **k: said.append(str(text))):
+            self._run(card)
+        vision = [c.kwargs for c in draw.call_args_list if c.kwargs.get('field') == 'vision_model']
+        return called, [k.get('exclude') for k in vision], said
+
+    def _models(self, card):
+        return next(r for r in process_runs.lines(card) if r.node_id == 'describe').model_key
+
+    def test_an_image_under_auto_is_seen_by_the_drawn_remote_model_for_its_account(self):
+        card = self._image()
+        called, _excluded, _said = self._seen(card, [self.REMOTE],
+                                              {self.REMOTE: ('a red square', None)})
+        self.assertEqual([(self.REMOTE, self.user)], called)
+        self.assertEqual('SUCCESS', card.status)
+        self.assertEqual(self.REMOTE, self._models(card))
+
+    def test_a_drawn_model_that_fails_hands_over_then_blip_closes(self):
+        card, local = self._image(), 'ollama:gemma4:12b'
+        called, excluded, said = self._seen(
+            card, [self.REMOTE, local], {self.REMOTE: (None, 'quota reached'), local: (None, 'mute')})
+        self.assertEqual([self.REMOTE, local], [key for key, _ in called])
+        self.assertEqual([[], [self.REMOTE]], excluded)
+        self.assertEqual('describer:blip', self._models(card))
+        self.assertTrue(any('quota reached' in line for line in said), said)
+
+    def test_a_source_the_profile_sends_no_picture_to_is_left_out_of_the_draw(self):
+        card = self._image()
+        _called, excluded, _said = self._seen(card, ['describer:blip'], {}, cloud=[self.REMOTE],
+                                              refusal='protected')
+        self.assertEqual([[self.REMOTE]], excluded)
+
+    def test_a_chosen_remote_model_that_fails_is_an_error_with_its_reason(self):
+        card = self._image(vision_model=self.REMOTE)
+        with mock.patch('wama.common.utils.auto_model.chosen_model_relays',
+                        return_value=[self.REMOTE]):
+            called, _excluded, _said = self._seen(card, [], {self.REMOTE: (None, 'quota reached')})
+        self.assertEqual([self.REMOTE], [key for key, _ in called])
+        self.assertEqual('FAILURE', card.status)
+        self.assertIn('quota reached', card.error_message)
+
+    def test_a_remote_model_that_fails_on_a_key_frame_stops_there(self):
+        """Its refusal (quota, key, profile) holds for the next frames : each would wait again."""
+        from wama.describer.backends import image_backend, video_backend
+        for model, calls in ((self.REMOTE, 1), ('ollama:gemma4:e4b', 3)):
+            with self.subTest(model=model), \
+                    mock.patch.object(image_backend, '_describe_with_vision_model',
+                                      return_value=(None, 'quota reached')) as seen, \
+                    self.assertRaisesMessage(RuntimeError, 'quota reached'):
+                video_backend.describe_frames_with(model, ['1.jpg', '2.jpg', '3.jpg'], user=self.user)
+            self.assertEqual(calls, seen.call_count)
 
 
 class StandaloneContractTest(SimpleTestCase):

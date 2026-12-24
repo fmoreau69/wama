@@ -1,5 +1,6 @@
 """
-Sonde vision via Ollama — décrire une image avec un modèle multimodal local (gemma4:12b, e4b…).
+Sonde vision — décrire une image avec un modèle multimodal : local par Ollama (gemma4:12b, e4b…),
+ou distant par sa clé de catalogue (`describe_image`, 2026-12-24).
 Sert au bench (d) : comparer des modèles candidats sur de vraies images WAMA, en français.
 
 API LOCALE officielle Ollama `/api/chat` (champ `images` base64), par l'appel commun
@@ -76,4 +77,47 @@ def describe_image_ollama(image_path: str, model: str = '',
         think=think)
     if error:
         return {'ok': False, 'error': error}
+    return {'ok': True, 'description': text}
+
+
+def describe_image(image_path: str, model_key: str, prompt: str | None = None, *, user=None,
+                   timeout: int = 180, num_predict: int | None = None,
+                   temperature: float | None = None, seed: int | None = None,
+                   top_p: float | None = None, context: str = ''):
+    """Décrit une image avec le modèle d'une CLÉ DE CATALOGUE — local (`ollama:<nom>` :
+    `describe_image_ollama`) ou DISTANT, pour le compte `user`. `{'ok', 'description'|'error'}`.
+
+    La marche 2 du chantier « voir » (Fabien, 2026-12-19, `PROSPECTION_PIPELINE` : « les VLM DISTANTS
+    derrière la porte de confidentialité du compte, comme la couche de conversation »), prise le
+    2026-12-24 par le Describer. L'appel distant est celui de toute conversation
+    (`llm_utils.chat_with_catalog_model` : la clé du compte, son plafond, les quotas) ; l'image n'y
+    part que si le profil envoie « tel quel » à cet hébergement (`privacy.gate.picture_refusal`),
+    réduite à la borne commune (`REMOTE_MAX_SIDE`).
+
+    La RÉFLEXION est coupée chez un distant : elle compte dans `num_predict`, et une description
+    n'en a pas besoin."""
+    from wama.common.utils.model_keys import split_key
+    call = {'num_predict': num_predict, 'timeout': timeout, 'temperature': temperature,
+            'seed': seed, 'top_p': top_p}
+    source, model_id = split_key(model_key)
+    if source == 'ollama' and model_id:
+        return describe_image_ollama(image_path, model=model_id, prompt=prompt, context=context, **call)
+    from wama.common.utils.llm_utils import (REMOTE_MAX_SIDE, chat_with_catalog_model,
+                                             declared_llm_source, image_to_b64, with_context)
+    if not model_id or declared_llm_source(source) is None:
+        return {'ok': False, 'error': f"« {model_key} » n'est ni un modèle d'Ollama ni un modèle distant"}
+    from wama.common.privacy.gate import picture_refusal
+    refusal = picture_refusal(user, source)
+    if refusal:
+        return {'ok': False, 'error': refusal}
+    try:
+        encoded = image_to_b64(image_path, REMOTE_MAX_SIDE)
+    except OSError as e:                      # absente, ou illisible (`UnidentifiedImageError`)
+        return {'ok': False, 'error': f"lecture image : {e}"}
+    prompt = prompt or "Décris cette image en français, de façon précise et concise."
+    text, error = chat_with_catalog_model(
+        model_key, with_context([{'role': 'user', 'content': prompt, 'images': [encoded]}], context),
+        user=user, think=False, **call)
+    if error or not text:
+        return {'ok': False, 'error': error or 'réponse vide'}
     return {'ok': True, 'description': text}

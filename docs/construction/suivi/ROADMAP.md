@@ -3089,9 +3089,25 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      d'ILaaS. Essai réel par `IlaasOcrBackend` : page fabriquée lue sans faute par les deux.
      Chez Albert (mêmes images) : `ministral-3-8b` voit (déjà déclaré), `deepseek-v4-flash` et `gpt-oss-120b`
      non ; `gemma-4-31b-it`, déclaré depuis le 2026-11-08, n'a pas pu être rejoué (quota du jour, 429).
-     ⏳ Gemma d'ILaaS sur l'OCR n'a pas de mesure WAMA : l'évaluer sur les références du Reader. ⏳ Le modèle de
-     vision du Describer ne considère AUCUN distant (`image_backend._best_ollama_vision_model` ; son select,
-     `describer/params.py`, n'admet pas les distants) : décision de Fabien.
+     ⏳ Gemma d'ILaaS sur l'OCR n'a pas de mesure WAMA : l'évaluer sur les références du Reader. ✅ Le Describer
+     VOIT avec les distants (2026-12-24, décision de Fabien) — la marche 2 du chantier « voir »
+     (`PROSPECTION_PIPELINE`, « Précisé par Fabien le 2026-12-19 ») pour cette app : son select de vision les
+     propose (`options_cloud="captioning"`, sans l'abonnement Claude Code, qui ne reçoit pas d'image), et
+     « auto » est le tirage commun de ce select pour une image comme pour les images-clés. Une image ne part
+     que si le profil envoie « tel quel » à cet hébergement (`privacy.gate.picture_refusal`) : sinon ces
+     modèles sortent du tirage, et un modèle choisi échoue en disant pourquoi. Un modèle tiré qui échoue
+     passe au suivant, BLIP (local) en dernier. Photo (`describer_vision_ferme` / `_ouvert`, 980 tirages au
+     repos, 20 vides des deux côtés) : 45 changent, tous sur ce select ; un compte 100 % local tire
+     comme avant, les autres passent à `ilaas:qwen-3.8-27b`. ⚠ Une IMAGE sous « auto » suit désormais ce tirage,
+     compte local compris : BLIP aux curseurs 0 et 15, `qwen3.8` à 50, `qwen4` à 85 et 100 — le gabarit d'avant
+     prenait `qwen3.5:4b` partout. Essai réel (2026-12-25) : image et vidéo fabriquées bien décrites par Qwen
+     (48 s pour la première image, 2,5 s pour les deux images-clés) et par Gemma ; `mistral-medium-latest` n'a
+     pas répondu (fournisseur indisponible), et l'erreur l'a dit.
+     ⏳ Sous « auto », l'étape garde sa place dans la file GPU même quand un distant la joue (le modèle n'est
+     connu qu'à l'appel : `auto_model.forecast_is_silent`, comme le second lecteur du Reader) ; un distant
+     CHOISI, lui, la quitte. ⏳ `look_at_image` et le regard après une action MCP restent locaux.
+     ⏳ Relevé au passage : les selects de LANGAGE (`options_cloud=True`) proposent les modèles de l'abonnement
+     Claude Code, que `llm_utils.chat_with_catalog_model` refuse — à retirer de ces listes, ou à servir.
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
      `common/utils/oauth_client.py`) ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.

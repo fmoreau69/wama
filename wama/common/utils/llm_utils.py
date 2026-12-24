@@ -1051,6 +1051,40 @@ def llm_chat(
         return None, provider_error_text(declared.label or provider, model, e)
 
 
+#: Le plus grand côté d'une image envoyée à un fournisseur DISTANT dont la famille n'en déclare pas :
+#: une photo de téléphone (4000 px, 2 Mo) n'y gagne rien — le fournisseur la réduit lui-même — et
+#: alourdit chaque envoi. La valeur que LightOnOCR déclare pour lui-même. (Née au backend d'OCR ;
+#: commune depuis le 2026-12-24, avec `image_to_b64` : la description d'image envoie aussi.)
+REMOTE_MAX_SIDE = 2048
+
+#: Les formats qu'un fournisseur distant sait lire (`_IMAGE_SIGNATURES`) ; un autre se réécrit.
+_REMOTE_FORMATS = ('JPEG', 'PNG', 'WEBP', 'GIF')
+
+
+def image_to_b64(image_path: str, max_side: int = 0) -> str:
+    """Une image du disque, encodée en base64 pour un appel de modèle. `max_side` : son plus grand
+    côté est ramené à cette borne (0 = le fichier tel quel, ce que lit Ollama) ; un format qu'aucun
+    fournisseur ne lit (TIFF, BMP) est alors réécrit en JPEG.
+
+    ⚠ Le décodeur d'Ollama ignore l'EXIF : l'image doit lui arriver DÉJÀ droite — c'est le rôle du
+    contrat OCR, qui redresse le document avant tout `run` (`ocr_base._reads_upright`). Une image
+    réécrite ici est redressée d'abord : la réécriture perd l'EXIF."""
+    import base64
+    if max_side:
+        import io
+
+        from PIL import Image, ImageOps
+        with Image.open(image_path) as source:
+            if max(source.size) > max_side or source.format not in _REMOTE_FORMATS:
+                image = ImageOps.exif_transpose(source).convert('RGB')
+                image.thumbnail((max_side, max_side), Image.LANCZOS)
+                buffer = io.BytesIO()
+                image.save(buffer, format='JPEG', quality=95)
+                return base64.b64encode(buffer.getvalue()).decode('utf-8')
+    with open(image_path, 'rb') as fh:
+        return base64.b64encode(fh.read()).decode('utf-8')
+
+
 #: Début d'un base64 → type de l'image (les octets de tête de chaque format, encodés).
 _IMAGE_SIGNATURES = (('/9j/', 'image/jpeg'), ('iVBOR', 'image/png'), ('UklGR', 'image/webp'),
                      ('R0lGOD', 'image/gif'))

@@ -16,8 +16,10 @@ Cascade vision (ordre de préférence) :
   1. Ollama vision (le modèle de la sonde commune, `vision_probe.vision_model`) — qualité,
      hors contrat VRAM (HTTP hôte)
   2. BLIP local (`blip_backend`, contrat BaseModelBackend) — repli sans Ollama
-C'est le comportement de « auto ». Un modèle DÉSIGNÉ (`options['vision_model']`, 2026-10-13 —
-`model_choice.vision_for`) remplace la cascade : BLIP, ou ce modèle Ollama seul.
+C'est le comportement de « auto » pour ce backend appelé SEUL. Un modèle DÉSIGNÉ
+(`options['vision_model']`, 2026-10-13 — `model_choice.vision_for`) remplace la cascade : BLIP, un
+modèle d'Ollama, ou un modèle distant pour le compte `options['user']` (2026-12-24). La glu désigne
+toujours : elle tire « auto » par le tirage commun du select (`workers._see`).
 """
 
 import logging
@@ -50,26 +52,24 @@ def _gpu_safe_mode() -> bool:
 VISION_NUM_PREDICT = 1024
 
 
-def _describe_with_ollama_vision(model: str, image_path: str, prompt: str,
-                                 sampling: Optional[dict] = None,
-                                 context: str = '') -> Optional[str]:
-    """La description de l'image par le modèle de vision Ollama `model`, ou None s'il ne répond
-    pas. Par le client de vision COMMUN (`vision_probe.describe_image_ollama`, 2026-10-20) : ce
-    module tenait le sien, du même `/api/chat` à images, plus un repli sur `/api/generate` pour
-    les anciens Ollama et moondream — mort sur l'Ollama servi (0.40.6, où `/api/chat` porte les
-    images de tout modèle de vision) et pour les seuls modèles qu'il reçoit (catalogue, vision).
+def _describe_with_vision_model(model_key: str, image_path: str, prompt: str,
+                                sampling: Optional[dict] = None, context: str = '',
+                                user=None) -> tuple:
+    """`(description, None)` de l'image par le modèle de vision `model_key` — une clé de catalogue,
+    d'Ollama ou DISTANTE —, `(None, raison)` quand il n'en rend pas. Par le client de vision COMMUN
+    (`vision_probe.describe_image`, 2026-12-24 ; `describe_image_ollama` seul depuis le 2026-10-20) :
+    un distant s'appelle pour le compte `user`, et n'a l'image que si son profil la laisse partir.
     `sampling` : température, graine et top_p de la card (`sampling_of(options, 'vision_')`,
     2026-10-22) ; un None = celui du modèle. `context` : le contexte de la card (2026-12-03)."""
-    from wama.model_manager.services.vision_probe import describe_image_ollama
-    result = describe_image_ollama(image_path, model=model, prompt=prompt, context=context,
-                                   num_predict=VISION_NUM_PREDICT,
-                                   temperature=(sampling or {}).get('temperature'),
-                                   seed=(sampling or {}).get('seed'),
-                                   top_p=(sampling or {}).get('top_p'))
+    from wama.model_manager.services.vision_probe import describe_image as see
+    result = see(image_path, model_key, prompt, user=user, context=context,
+                 num_predict=VISION_NUM_PREDICT, **{name: (sampling or {}).get(name)
+                                                    for name in ('temperature', 'seed', 'top_p')})
     if result.get('ok') and result.get('description'):
-        return result['description']
-    logger.debug(f"[image_backend] {model} unavailable: {result.get('error') or 'réponse vide'}")
-    return None
+        return result['description'], None
+    reason = result.get('error') or 'réponse vide'
+    logger.debug(f"[image_backend] {model_key} unavailable: {reason}")
+    return None, reason
 
 
 def _best_ollama_vision_model() -> Optional[str]:
@@ -99,8 +99,13 @@ _VISION_PROMPTS = {  # wama:redondance-ok — prompts vision par style (info nou
 
 
 def _is_multilingual_vision(model: Optional[str]) -> bool:
-    """Modèles vision Ollama multilingues (décrivent directement en langue cible)."""
-    m = (model or '').lower()
+    """Modèles de vision multilingues (décrivent directement en langue cible) : ceux d'Ollama par
+    leur nom, et tout DISTANT — un modèle de conversation généraliste."""
+    from wama.common.utils.model_keys import model_id
+    from .model_choice import is_remote
+    if is_remote(model):
+        return True
+    m = model_id(model or '').lower()
     return m.startswith('gemma4') or 'qwen' in m  # moondream = anglophone
 
 
@@ -112,17 +117,15 @@ def _vision_prompt(output_style: str, output_language: str, model: Optional[str]
 
 
 def vision_candidates(options: dict) -> list:
-    """Les modèles de vision qu'une image PEUT charger, dans l'ordre où `describe_image` les
-    essaie : le modèle désigné seul ; sous « auto », le meilleur modèle Ollama vision installé
-    puis BLIP, son repli (BLIP seul sous la garde GPU). La glu les demande à la route AVANT le
-    chargement (2026-10-19) — le repli compris : sans cela, BLIP absent se serait téléchargé au
-    chargement, à côté du catalogue."""
-    from .model_choice import BLIP, vision_for
+    """Les clés des modèles de vision que `describe_image` essaie, dans l'ordre : le modèle désigné
+    seul ; sous « auto », le meilleur modèle Ollama vision installé puis BLIP, son repli (BLIP seul
+    sous la garde GPU)."""
+    from .model_choice import BLIP_KEY, catalog_key_of, vision_for
     chosen = vision_for(options or {})
     if chosen:
         return [chosen]
     best = None if _gpu_safe_mode() else _best_ollama_vision_model()
-    return [best, BLIP] if best else [BLIP]
+    return [catalog_key_of(best), BLIP_KEY] if best else [BLIP_KEY]
 
 
 def describe_image(input_path: str, options: dict = None,
@@ -156,33 +159,33 @@ def describe_image(input_path: str, options: dict = None,
         # Le modèle DÉSIGNÉ par la card (`vision_model`, 2026-10-13) passe avant la cascade : un
         # usage DEMANDÉ, hors garde GPU (qui ne couvre que la cascade AUTOMATIQUE), jamais
         # remplacé en silence s'il ne répond pas.
-        from .model_choice import BLIP, vision_for
+        from .model_choice import BLIP_KEY, vision_for
         chosen = vision_for(options)
-        if chosen == BLIP:
-            console("Modèle de vision désigné : BLIP.")
+        if chosen == BLIP_KEY:
+            console("Modèle de vision : BLIP.")
         elif not chosen and _gpu_safe_mode():
             console("Garde GPU active (WAMA_GPU_SAFE_MODE) : cascade Ollama vision sautée — BLIP local.")
         first = vision_candidates(options)[0]
-        ollama_model = None if first == BLIP else first
-        moondream_prompt = _vision_prompt(output_style, output_language, ollama_model)
+        seeing_model = None if first == BLIP_KEY else first
+        prompt = _vision_prompt(output_style, output_language, seeing_model)
         caption = None
-        if ollama_model:
-            console(f"Essai {ollama_model} (Ollama)…")
-            caption = _describe_with_ollama_vision(ollama_model, input_path, moondream_prompt,
-                                                   sampling_of(options, 'vision_'),
-                                                   options.get('context') or '')
+        if seeing_model:
+            console(f"Essai {seeing_model}…")
+            caption, reason = _describe_with_vision_model(
+                seeing_model, input_path, prompt, sampling_of(options, 'vision_'),
+                options.get('context') or '', user=options.get('user'))
             if caption:
-                console(f"Description générée avec {ollama_model} ✓")
+                console(f"Description générée avec {seeing_model} ✓")
                 progress(70)
                 partial(caption)
             elif chosen:
-                raise RuntimeError(f"Le modèle de vision désigné « {ollama_model} » n'a rendu "
-                                   "aucune description (Ollama joignable ? modèle installé ?).")
+                raise RuntimeError(f"Le modèle de vision « {seeing_model} » n'a rendu aucune "
+                                   f"description : {reason}")
 
         if not caption:
             # --- Fallback: BLIP ---
-            if not _gpu_safe_mode() and chosen != BLIP:
-                msg = "Aucun modèle Ollama vision disponible" if not ollama_model else f"{ollama_model} indisponible"
+            if not _gpu_safe_mode() and chosen != BLIP_KEY:
+                msg = "Aucun modèle Ollama vision disponible" if not seeing_model else f"{seeing_model} indisponible"
                 console(f"{msg}, utilisation de BLIP…")
             from .model_choice import BLIP_READS_NO_CONTEXT, say_context_unread
             say_context_unread(options, console, BLIP_READS_NO_CONTEXT)

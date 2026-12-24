@@ -392,7 +392,7 @@ class TheAppsCarryThemTest(SimpleTestCase):
         from wama.describer.backends import image_backend
         with mock.patch('wama.model_manager.services.vision_probe.describe_image_ollama',
                         return_value={'ok': True, 'description': 'une route'}) as seen:
-            image_backend._describe_with_ollama_vision('gemma4:12b', 'x.png', 'p',
+            image_backend._describe_with_vision_model('ollama:gemma4:12b', 'x.png', 'p',
                                                        {'seed': 5, 'top_p': 0.7})
         self.assertEqual((5, 0.7), (seen.call_args.kwargs['seed'], seen.call_args.kwargs['top_p']))
 

@@ -1541,7 +1541,7 @@
             "group": "",
             "help": "",
             "help_fallback": {
-              "auto": "Une image : le meilleur modèle Ollama vision installé, BLIP à défaut. Les images-clés d'une vidéo : choisi au lancement selon le curseur rapide/qualité, BLIP à défaut."
+              "auto": "Choisi au lancement selon le curseur rapide/qualité : un modèle local, ou distant si votre profil autorise le cloud ; BLIP, local, à défaut."
             },
             "help_html": "",
             "help_source": "describer",
@@ -1564,7 +1564,7 @@
             "option_groups": null,
             "options_abilities": false,
             "options_auto": "silent",
-            "options_cloud": false,
+            "options_cloud": "captioning",
             "options_from": null,
             "options_group": "",
             "options_mode": null,

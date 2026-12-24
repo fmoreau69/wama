@@ -59,7 +59,7 @@ def caption_frames(input_path: str, options: dict = None, progress_callback=None
     partial("Extracting video frames...")
     progress(20)
 
-    from .model_choice import BLIP, vision_for
+    from .model_choice import BLIP_KEY, vision_for
     chosen = vision_for(options)
 
     # Brique COMMUNE `work_dir` : les images extraites ne survivent pas au bloc, et le
@@ -74,11 +74,12 @@ def caption_frames(input_path: str, options: dict = None, progress_callback=None
         console("Analyzing frames with AI...")
         partial("Analyzing visual content...")
 
-        if chosen and chosen != BLIP:
+        if chosen and chosen != BLIP_KEY:
             captions = describe_frames_with(chosen, frames, progress, console,
                                             sampling=sampling_of(options, 'vision_'),
                                             interval=frame_interval,
-                                            context=options.get('context') or '')
+                                            context=options.get('context') or '',
+                                            user=options.get('user'))
         else:
             from .model_choice import BLIP_READS_NO_CONTEXT, say_context_unread
             say_context_unread(options, console, BLIP_READS_NO_CONTEXT)
@@ -312,33 +313,41 @@ def has_audio(file_path: str) -> bool:
 
 
 def describe_frames_with(model: str, frames: list, progress=None, console=None,
-                         sampling=None, interval: float = 10, context: str = '') -> list:
-    """Légende chaque image-clé avec le modèle de vision Ollama DÉSIGNÉ — même forme que
-    `describe_frames` (BLIP). Une image sans réponse est sautée, comme BLIP ; aucune réponse du
-    tout est une erreur dite (un modèle désigné n'est jamais remplacé en silence). `sampling` :
+                         sampling=None, interval: float = 10, context: str = '',
+                         user=None) -> list:
+    """Légende chaque image-clé avec le modèle de vision DÉSIGNÉ (`model` : sa clé de catalogue,
+    d'Ollama ou distante — `user`, le compte pour lequel il s'appelle) — même forme que
+    `describe_frames` (BLIP). Une image sans réponse d'un modèle LOCAL est sautée, comme BLIP ;
+    aucune réponse du tout est une erreur dite (un modèle désigné n'est jamais remplacé en
+    silence). Un DISTANT qui échoue arrête tout de suite (2026-12-24) : son refus (quota, clé,
+    profil) vaut pour les images suivantes, et l'appelant passe au modèle d'après. `sampling` :
     les réglages de tirage de la card (`sampling_of(options, 'vision_')`), None = ceux du modèle ;
     `context` : le contexte de la card, donné à chaque légende (2026-12-03)."""
     if not frames:
         return []
     progress = progress or _noop
     console = console or _noop
-    from .image_backend import _describe_with_ollama_vision, _vision_prompt
+    from .image_backend import _describe_with_vision_model, _vision_prompt
+    from .model_choice import is_remote
     # Légendes BRÈVES en anglais, comme celles de BLIP : la rédaction et la traduction en aval
     # les traitent de la même façon.
     prompt = _vision_prompt('brief', 'en', model)
-    console(f"Images-clés décrites par {model} (Ollama)…")
-    descriptions = []
+    console(f"Images-clés décrites par {model}…")
+    descriptions, reason = [], ''
     for i, frame_path in enumerate(frames):
         progress(30 + int((i / len(frames)) * 25))
-        caption = _describe_with_ollama_vision(model, frame_path, prompt, sampling, context)
+        caption, reason = _describe_with_vision_model(model, frame_path, prompt, sampling, context,
+                                                      user=user)
         if not caption:
-            logger.warning(f"{model} : aucune légende pour l'image {i}")
+            logger.warning(f"{model} : aucune légende pour l'image {i} ({reason})")
+            if is_remote(model):
+                raise RuntimeError(f"Le modèle de vision « {model} » s'est arrêté à l'image-clé "
+                                   f"{i + 1} sur {len(frames)} : {reason}")
             continue
         descriptions.append({'frame': i + 1, 'time': instant_of(i, interval),
                              'description': caption.strip()})
     if not descriptions:
-        raise RuntimeError(f"Le modèle de vision désigné « {model} » n'a décrit aucune image "
-                           "(Ollama joignable ? modèle installé ?).")
+        raise RuntimeError(f"Le modèle de vision « {model} » n'a décrit aucune image : {reason}")
     return descriptions
 
 

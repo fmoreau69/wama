@@ -7585,7 +7585,9 @@ en ÉTENDANT la recherche sémantique des files (`common/vectors/media_index.py`
 `look_at_image`, faces d'aperçu) — ; on lui ajoute (a) le CHOIX par la note, le modèle tiré par le
 sélecteur commun (tâche `captioning`) au lieu du gabarit (`vision_model(tier)`, ≤ 16 Go), et (b)
 les VLM DISTANTS (ex. relais DINUM) derrière la porte de confidentialité du compte, comme la couche
-de conversation. **Marche 3** : avant d'étendre, VÉRIFIER la recherche existante — Fabien ne
+de conversation. → ✅ *2026-12-24, pour le Describer* : `vision_probe.describe_image` prend une clé de
+catalogue, locale ou distante, et `describer/workers._see` la tire par le sélecteur (`ROADMAP §8d`) ;
+⏳ `look_at_image` et les faces d'aperçu. **Marche 3** : avant d'étendre, VÉRIFIER la recherche existante — Fabien ne
 retrouvait plus la voiture dans l'anonymizer. Mesuré et corrigé le jour même (résidence courte,
 mot d'attente : `WAMA_MEMORY §7sexies.1`, « 2026-12-19 ») ; reste la question des langues, mesurée
 au même endroit (⏳ traduction de la requête par la couche commune).

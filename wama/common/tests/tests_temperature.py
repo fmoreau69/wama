@@ -298,9 +298,9 @@ class TheAppsCarryItToTheCallTest(SimpleTestCase):
 
     def test_the_key_frames_are_seen_at_the_cards_temperature(self):
         from wama.describer.backends import image_backend, video_backend
-        with mock.patch.object(image_backend, '_describe_with_ollama_vision',
-                               return_value='a road') as seen:
-            video_backend.describe_frames_with('gemma4:12b', ['f1.jpg'],
+        with mock.patch.object(image_backend, '_describe_with_vision_model',
+                               return_value=('a road', None)) as seen:
+            video_backend.describe_frames_with('ollama:gemma4:12b', ['f1.jpg'],
                                                sampling={'temperature': 0.2})
         self.assertEqual(0.2, seen.call_args.args[3]['temperature'])
 

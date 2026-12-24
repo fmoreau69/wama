@@ -9464,6 +9464,9 @@ voir le nœud du Studio au navigateur.
    ne change pas), `qwen3.8` à 100 ; le curseur s'affiche donc aussi pour ce select. ⚠ « auto »
    d'une IMAGE reste la cascade du describer (`vision_probe`, gemma4:12b mesuré) : le tirage commun
    y rendrait BLIP au défaut — une régression ; c'est un D, tranché avec lui ;
+   → *remplacé le 2026-12-24* (Fabien, « ouvre le Describer aux distants », et sa précision du 2026-12-19,
+   `PROSPECTION_PIPELINE` marche 2) : « auto » d'une image est ce même tirage (`workers._see`). Au défaut (50)
+   il rend aujourd'hui `qwen3.8` en local, plus BLIP ; il rend BLIP aux curseurs 0 et 15 ;
    🔄 **B, première passe (2026-12-15) — le composer.** **Partitions réduites** (`extract_score`,
    `rendered_score`) : `score_model`, tâche `audio-to-score` (migration 0039), tiré pour la card avec
    son contexte (`model_choice.score_extractor(gen, ctx)`) ; la fonction « structure d'un morceau »
