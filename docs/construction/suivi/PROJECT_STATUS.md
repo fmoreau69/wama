@@ -34638,3 +34638,18 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
   (`transcriber_01`, fusion).
 - Reste du 🔚 : remesurer « Libérer la carte » et lire le rapport de la nuit ; pousser les 16
   commits listés ci-dessus et celui de ce paragraphe.
+
+## §PALIER — 2026-12-24, « CLASSEURS, ÉTAPE 1 + CE QUI SUIT UNE SOURCE DÉSACTIVÉE » (monde Data, préalables du Data Analyzer) — commité, non poussé — 🔚 relancer (gunicorn, workers, beat, Discord, MCP), puis étape 2 des classeurs (types et fiches)
+
+- ✅ **Classeurs personnels** (`a58dd0a00`, décision et détail : `WAMA_COLLABORATION §4.9`) : `common/services/binders.py`,
+  page `/common/binders/`, « Classer dans… » (card, lot, ligne de registre), pastille, filtre d'une file, arbre du volet
+  gauche, cinq outils de l'assistant. Table créée en base (`common/0075`, deux CREATE TABLE).
+- ✅ **Activation** (`40d5cfe02`, `WAMA_DATA_WORLD §11.8bis`) : variations et parties suivent leur source, un extrait garde
+  son état et le geste le dit ; un lancement sans card active ne lance rien et le dit.
+- **Vérifié** : gestes joués au navigateur sur le COMMIT (arbre jetable, compte de sonde nettoyé), filtre qui masque compris ;
+  trois contre-épreuves rouges (visibilité, cycle, propriétaire).
+- 🔴 **Rouge de HEAD, d'autres sessions** : `tests_tool_effects.ApprovalMarkTest` — `set_my_assistant_model` (`af7dc5ee3`) et
+  `measure_model` (`a3e77a26c`) écrivent sans demande d'accord ni raison listée.
+- ⏳ **À discuter avec Fabien** : le geste qui classe une card (aujourd'hui menu, ou dépôt sur l'arbre ; card sur card = lot).
+- ⏳ **Suite** : étape 2 (types et fiches), 3 (partage d'un classeur = partage de son contenu, après le chantier du partage),
+  4 (après la card et le lot universels) ; vue focalisée D9, validée, à construire.
