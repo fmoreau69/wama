@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**283 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**285 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -105,14 +105,15 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
 
 - **Domicile** : `wama/model_manager/services/eta_estimator.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §10](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Estimateur d'ETA WAMA — *seeding* auto-apprenant et hardware-aware. ================================================================================
-- **API publique** (14) :
+- **API publique** (15) :
   - `hardware_fingerprint() -> str` — Identifiant court du matériel de calcul (GPU + VRAM en Go décimaux) ; 'cpu' à défaut.
   - `compute_place(model_key: str) -> str` — OÙ tourne le calcul mesuré sous cette clé — la valeur sous laquelle l'ETA le range
   - `is_warm(model_key: str) -> bool` — Le modèle derrière cette clé est-il CHAUD — aucun chargement à payer avant de calculer ?
   - `names_catalogue_model(model_key: str) -> bool` — La clé d'ETA nomme-t-elle un modèle du CATALOGUE (elle-même ou après un préfixe d'usage) —
   - `pays_load(model_key: str, model_loaded: Optional[bool]=None) -> bool` — Le chargement du modèle entre-t-il dans l'estimation ? (2026-10-27, Fabien : « le gouverneur
   - `make_key(source: str, model_id: str) -> str` — Construit le model_key du registre : '{source}:{model_id}'.
-  - `learned_speed(model_key: str) -> Optional[Tuple[str, float, int]]` — (unité, secondes par unité, échantillons) APPRIS pour ce modèle à son lieu de calcul
+  - `learned_speeds(model_keys) -> dict` — `{model_key: (unité, secondes par unité, échantillons)}` APPRIS pour chaque modèle à son lieu
+  - `learned_speed(model_key: str) -> Optional[Tuple[str, float, int]]` — (unité, secondes par unité, échantillons) APPRIS pour ce modèle à son lieu de calcul, ou
   - `comparable_speeds(model_keys) -> dict` — `{model_key: secondes par unité}` APPRISES sur ce matériel pour TOUT le lot, ou {} s'il
   - `estimate(model_key: str, size: float=1.0, unit: str='item', model_loaded: Optional[bool]=False, fallback_seconds: Optional[float]=None) -> float` — Estimation (secondes) du temps TOTAL de traitement d'un item.
   - `record_run(model_key: str, size: float, unit: str='item', process_seconds: float=0.0, load_seconds: Optional[float]=None, user=None, catalogue_key: Optional[st…` — Enregistre une exécution RÉELLE pour affiner l'estimation (EMA, par hardware).
@@ -123,20 +124,24 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
 
 ### Gardes de process
 
-Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ; solde des tâches d'un worker MORT (preuve : processus disparu) au démarrage du worker relancé (`worker_ready`) et par la surveillance des workers (`scripts/worker_watchdog.sh` → `manage.py worker_died`) ; relance d'un élément EN COURS sur accord confirmé (`grant_replace`, `api/replace-grant/`), la tâche remplacée ou arrêtée se retirant d'elle-même (`task_skeleton.LaunchSuperseded`) ; un SOUS-PROCESSUS de calcul que l'arrêt atteint (`run_child` : groupe de processus, battement par la progression de la glu, groupe entier arrêté sur ⏹, délai ou limite de durée — 2026-11-04). Un élément qui DÉCLARE sa clôture (`close_interrupted`) se clôt par elle — un journal daté, `InstallEvent` ; un modèle sans propriétaire se réconcilie en entier à l'ouverture de sa page (`reconcile_queue_of`, 2026-11-06)
+Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ; solde des tâches d'un worker MORT (preuve : processus disparu) au démarrage du worker relancé (`worker_ready`) et par la surveillance des workers (`scripts/worker_watchdog.sh` → `manage.py worker_died`) ; relance d'un élément EN COURS sur accord confirmé (`grant_replace`, `api/replace-grant/` — et, par la même route, l'accord « ne pas rejouer les amonts » du ▶ d'une étape, `grant_kept_upstreams`, que le lanceur d'étape consomme), la tâche remplacée ou arrêtée se retirant d'elle-même (`task_skeleton.LaunchSuperseded`) ; un SOUS-PROCESSUS de calcul que l'arrêt atteint (`run_child` : groupe de processus, battement par la progression de la glu, groupe entier arrêté sur ⏹, délai ou limite de durée — 2026-11-04). Un élément qui DÉCLARE sa clôture (`close_interrupted`) se clôt par elle — un journal daté, `InstallEvent` ; un modèle sans propriétaire se réconcilie en entier à l'ouverture de sa page (`reconcile_queue_of`, 2026-11-06)
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (24) :
+- **API publique** (28) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `pass_note(item) -> dict` — La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
   - `pass_notes(cards) -> dict` — `{pk: note}` des cards de `cards` dont un passage est en vol — une lecture du cache pour toutes.
   - `passes_of(item, app_id: str='') -> dict` — `{id, number, total, user, keep, mode}` — le passage où en est `item` dans une répétition ; `{}` hors
+  - `grant_kept_upstreams(model, pk, user, process: str) -> None` — L'utilisateur a RÉPONDU, avant de lancer l'étape `process`, qu'il ne rejoue pas ses amonts
+  - `take_keep_grant(model, pk, user, process: str) -> bool` — Consomme l'accord « ne pas rejouer les amonts » — il ne vaut que pour CET utilisateur et
+  - `keeps_upstreams(item, process: str) -> bool` — Le lancement en cours de `item` reprend-il les amonts périmés de l'étape `process` ? Lue par
   - `end_passes(item, *, durable: bool=True) -> None` — Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise. La note du
   - `withdraw_release_grant(item) -> None` — Retire l'accord « libérer la carte pour cette card » (`resource_governor.grant_release`) : la
   - `hold_between_passes(item) -> None` — La card va être dite réussie : la note de son passage ne couvre plus que l'instant qui la sépare de
   - `settle_pass(item) -> None` — L'ordonnanceur a pris l'issue RÉUSSIE de `item` (son passage gardé en version) : sa note le dit
+  - `launch_refusal(err) -> tuple` — Le refus de `begin_processing` en `(statut HTTP, message)` — la même traduction pour tous les
   - `begin_processing(model, pk, *, user=None, reset=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', passes: dict | None=…` — Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
   - `stop_instance(instance, *, status_field: str='status', task_field: str='task_id', to_status: str='FAILURE', error_field: str | None=None, error_message: str="I…` — Stoppe le traitement d'un item : révoque la tâche Celery (SIGTERM) et le remet dans un état
   - `is_task_dead(task_id: str) -> bool` — True si la tâche Celery est dans un état terminal (finie/échouée/révoquée). NE classe PAS PENDING
@@ -159,7 +164,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
 
 - **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
-- **API publique** (76) :
+- **API publique** (78) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
   - `configure_cuda_process_when_torch_loads() -> None` — Le plafond CUDA du processus, posé au PREMIER IMPORT de torch plutôt qu'au démarrage
   - `capped_child_env(env: dict | None=None) -> dict` — L'environnement d'un SOUS-PROCESSUS Python qui charge torch, avec le plafond CUDA du
@@ -234,7 +239,9 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `start_release_listener(tenant: Tenant, poll_s: float=RELEASE_POLL_S) -> bool` — Lance, une fois par process, le thread démon qui sert les demandes de libération pour
   - `contract_tenant(name: str, *, restore=None, is_busy=None) -> Tenant` — Le tenant par défaut d'un process qui héberge des modèles : décharge par
   - `tier_for(app_label: str) -> str` — Palier déclaré d'une app (nom lisible).
-  - `celery_priority_for(app_label: str) -> int` — Valeur `priority` à passer à Celery pour cette app, dans la convention du
+  - `requester_tier(account) -> str` — Le palier qu'impose le DEMANDEUR, quelle que soit l'app — '' quand c'est l'app qui décide.
+  - `celery_priority_for(app_label: str, account=None) -> int` — Valeur `priority` à passer à Celery pour cette app, dans la convention du
+  - `requester_options(item) -> dict` — Les options d'ENVOI de la tâche d'une card : `{'priority': …}` quand son compte impose un
   - `task_routes() -> dict` — Complète les routes Celery avec la priorité de chaque app.
 
 ### Import « Envoyer vers » (registre + dérivation jumelles)
@@ -248,7 +255,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `local_folder_allowed(user) -> bool` — Connecter un dossier LOCAL du serveur — en parcourir l'arbre, en lire les fichiers — est
   - `user_temp_path(user, rel_path: str)` — Le chemin ABSOLU et RÉSOLU d'un chemin relatif à `MEDIA_ROOT` qui doit vivre dans le dossier
   - `get_user_media_root(user)` — Get the media root path for a specific user.
-  - `build_file_tree(user)` — Build a file tree structure for jstree with two collapsible sections:
+  - `build_file_tree(user)` — Build a file tree structure for jstree with three collapsible sections, each shown by its own
   - `build_folder_node(config, media_root, user_id)` — Build a folder node with its children.
   - `scan_folder_files(folder_path, relative_path, user_id)` — Scan a folder for files and subfolders, returning jstree nodes recursively.
   - `resolve_mount_path(rel_path, user)` — Resolve a virtual 'mounts/<id>[/subpath]' to an absolute Path.
@@ -297,7 +304,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
 
 - **Domicile** : `wama/common/services/process_runs.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Lignes d'exécution des process — la pièce du MOTEUR COMMUN de pipeline qui dit « tel process, pour telle card, dans tel état ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 4.1 à 4.5 (marche P3).
-- **API publique** (33) :
+- **API publique** (34) :
   - `address(item) -> dict` — Adresse d'un élément : `{app, object_type, object_id}` — dérivée de l'élément SEUL, pour
   - `lines(item)` — Les lignes d'exécution d'un élément (une requête, ordonnée par nœud).
   - `lines_by_item(items) -> dict` — `{pk (texte): [lignes]}` des éléments d'UN même modèle — UNE requête pour toute une page
@@ -313,6 +320,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `output_lost(row) -> bool` — La ligne désigne une sortie FICHIER (`output_ref`, relatif à `MEDIA_ROOT`) que le disque ne
   - `found_summary(output_type: str, output_ref: str)` — `{FOUND_KEY: {libellé: objets}, FOUND_CONF_KEY: {libellé: {cran: objets}}}` d'une sortie
   - `found_by_label(output_type: str, output_ref: str)` — `{libellé: nombre d'objets}` d'une sortie de détections (`found_summary`), ou None.
+  - `typed_output(output_type: str, output_ref: str)` — Le DOCUMENT d'une sortie d'un type déclaré (`TYPED_OUTPUTS`), relative à `MEDIA_ROOT` — None
   - `output_property(output_type: str, output_ref: str, prop: str)` — La propriété `prop` de la sortie `output_ref` (relative à `MEDIA_ROOT`) d'un type déclaré —
   - `found_rows(summary, thresholds=None) -> list` — Ce que la bande d'une card écrit de `summary[FOUND_KEY]` : `[{label, count}]`, les plus
   - `annotate(item, node_id: str=MAIN_NODE, *, instance_key: str='', **values)` — Ajoute `values` à ce que la ligne retient de sa sortie (`output_summary`), sans toucher à
@@ -378,7 +386,7 @@ Choisit la stratégie de chargement (plein GPU, déchargement) sur la vue de SON
 
 ### Pipeline déclaré d'une app (plusieurs process)
 
-Une app DÉCLARE les process de sa card (`ProcessSpec` : amonts, réglages surveillés, degré, condition d'application) comme le cam_analyzer déclare ses passes ; le registre devient un manifeste `pipeline` à nœuds `function` (`register_app_pipeline`). Dit ce qu'un lancement JOUE (`steps_to_run` : ce qui n'est plus à jour et son aval ; une card à jour relancée rejoue tout), ce qui est PÉRIMÉ (`refresh` : réglage changé, sortie d'amont remplacée, cascade) et l'état déduit de la card (`card_state`). L'exécution reste au squelette de tâche (`run_item_task(pipeline=…, processes=…)`), une ligne d'exécution par process. Une VUE lit dans une fenêtre (`preload` … `release`) : lignes lues une fois, réponses de `applies` retenues par (process, modèle) — un `applies` peut résoudre le backend du modèle (0,56 s l'appel, mesuré le 2026-10-05). 2026-10-21 : une ligne ne COMPTE que tant que l'élément demande son process (`still_counts` — un amont qui n'a plus lieu ne laisse plus son aval périmé à jamais) ; un aval LIT la sortie de son amont par un geste (`output_of`, `upstream_output` : le plus proche amont qui rend ce type) ; un process DÉTACHÉ de son aval (`split_from`) garde valables les lignes rendues avant le détachement ; ce que les process ont ÉCRIT (`produced_fields`), dont une copie repart sans. 2026-10-22 : une relance COMPLÈTE libère ce qui ne compte plus (`release_absent`) ; un process peut ne pas LIRE ses amonts (`upstream_switch`, `read_upstreams`). 2026-11-05 : ce qu'un process EXIGE du modèle de la card est une DONNÉE (`needs`, grammaire `show_if` sur la fiche du catalogue, `model_serves`), posée dans `WAMA_APP_PROCESSES` : l'écran cache les réglages d'un process que le modèle choisi ne sert pas. 2026-11-18 : une étape peut être IMPOSÉE par une autre étape activée qui la lit (`required_by_steps`, `imposing_step`) comme par le modèle (`required_by`) — sa case cochée, verrouillée, et la raison dite (`imposed_by`). Même jour : la FORME de la face d'une sortie qui n'est pas un média (un fichier de DONNÉES) se déclare aussi (`result_format` lu dans le fichier, `FILE_FORMATS` : `timed_words`, des mots horodatés en lignes datées — les paroles du composer disaient « Preview not available »)
+Une app DÉCLARE les process de sa card (`ProcessSpec` : amonts, réglages surveillés, degré, condition d'application) comme le cam_analyzer déclare ses passes ; le registre devient un manifeste `pipeline` à nœuds `function` (`register_app_pipeline`). Dit ce qu'un lancement JOUE (`steps_to_run` : ce qui n'est plus à jour et son aval ; une card à jour relancée rejoue tout ; `keep_upstreams` : le ▶ d'une étape reprend ses amonts périmés déjà rendus, et `upstream_question` dit quand le DEMANDER avant — un amont coûteux), ce qui est PÉRIMÉ (`refresh` : réglage changé, sortie d'amont remplacée, cascade) et l'état déduit de la card (`card_state`). L'exécution reste au squelette de tâche (`run_item_task(pipeline=…, processes=…)`), une ligne d'exécution par process. Une VUE lit dans une fenêtre (`preload` … `release`) : lignes lues une fois, réponses de `applies` retenues par (process, modèle) — un `applies` peut résoudre le backend du modèle (0,56 s l'appel, mesuré le 2026-10-05). 2026-10-21 : une ligne ne COMPTE que tant que l'élément demande son process (`still_counts` — un amont qui n'a plus lieu ne laisse plus son aval périmé à jamais) ; un aval LIT la sortie de son amont par un geste (`output_of`, `upstream_output` : le plus proche amont qui rend ce type) ; un process DÉTACHÉ de son aval (`split_from`) garde valables les lignes rendues avant le détachement ; ce que les process ont ÉCRIT (`produced_fields`), dont une copie repart sans. 2026-10-22 : une relance COMPLÈTE libère ce qui ne compte plus (`release_absent`) ; un process peut ne pas LIRE ses amonts (`upstream_switch`, `read_upstreams`). 2026-11-05 : ce qu'un process EXIGE du modèle de la card est une DONNÉE (`needs`, grammaire `show_if` sur la fiche du catalogue, `model_serves`), posée dans `WAMA_APP_PROCESSES` : l'écran cache les réglages d'un process que le modèle choisi ne sert pas. 2026-11-18 : une étape peut être IMPOSÉE par une autre étape activée qui la lit (`required_by_steps`, `imposing_step`) comme par le modèle (`required_by`) — sa case cochée, verrouillée, et la raison dite (`imposed_by`). Même jour : la FORME de la face d'une sortie qui n'est pas un média (un fichier de DONNÉES) se déclare aussi (`result_format` lu dans le fichier, `FILE_FORMATS` : `timed_words`, des mots horodatés en lignes datées — les paroles du composer disaient « Preview not available »)
 
 - **Domicile** : `wama/common/services/process_pipeline.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Pipeline DÉCLARÉ d'une app — la pièce du moteur commun qui dit « cette card porte PLUSIEURS process, dans cet ordre, et voici lesquels sont à (re)jouer ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 3.2, 4.3 à 4.5 (marche P3, palier B) et décision n°11.
@@ -507,7 +515,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (35) :
+- **API publique** (41) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -520,7 +528,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool=False)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None, when_saturated: bool=False)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `named_catalog_field(app_id: str, name: str=None)` — Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
-  - `launch_key(item, app_id: str, field: str) -> str` — La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
+  - `launch_key(item, app_id: str, field: str, relieve: bool=True) -> str` — La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
   - `declared_detector(app_id: str, name: str=None) -> str` — Le détecteur de famille DÉCLARÉ au schéma de `app_id` (`options_resolution.detected_by`) — du
   - `detected_family(app_id: str, item, ctx, name: str=None) -> str` — La famille que le DÉTECTEUR déclaré reconnaît sur l'élément, quand son champ de famille est
   - `launch_family(app_id: str, item, ctx, detect: bool=True, name: str=None) -> str` — La famille de CE lancement : celle que l'élément déclare (le champ de `benchmark_family`),
@@ -535,10 +543,16 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
   - `relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
+  - `several_values(value)` — Les valeurs d'un réglage qui en tient PLUSIEURS (une liste à la place de la valeur unique),
+  - `single_value(value)` — La valeur UNIQUE d'un réglage — None quand il en tient plusieurs (`several_values`) : un
+  - `several_count(found: int, quality_intent) -> int` — Combien de modèles l'auto à plusieurs modèles retient parmi `found` éligibles (Q1, décision de
+  - `draw_several(values, *, app_id=None, field=None, item=None, user=None, **overrides) -> list` — Les clés de modèle des VARIATIONS que `values` demande (`several_values`), dans l'ordre : les
   - `play_drawn_model(draw, play, console=None, missing='')` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `play_model_choice(requested, play, *, console=None, missing='', **draw)` — Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
   - `launch_model_choice(requested, **draw)` — Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce
   - `same_model_keys(model_key: str) -> list` — Les clés de catalogue qui SONT le modèle de `model_key` servi ailleurs — même dépôt du Hub,
+  - `chosen_model_relays(model_key: str, user=None) -> list` — Les clés par lesquelles un modèle CHOISI se joue, dans l'ordre : `model_key`, puis le MÊME
+  - `play_chosen_model(model_key: str, play, *, user=None, console=None)` — Joue un modèle CHOISI, et le MÊME modèle servi ailleurs quand il échoue
   - `model_for_task(task: str, requested=None, item=None, ctx=None, field=None, **refinements) -> str` — Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
   - `task_installed(task: str) -> bool` — Un modèle de `task` est-il INSTALLÉ ? Requête simple, sans tirage : la disponibilité
   - `predict_model_choice(spec)` — PRÉVISION : le modèle qui serait retenu MAINTENANT pour ce domaine, ou None.
@@ -546,11 +560,11 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 ### Banc de comparaison
 
-Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte), et depuis le 2026-12-20 la TRADUCTION contre les phrases publiées d'un jeu aligné (`translation`, lecteurs `TRANSLATION_READERS` : FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la référence) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
+Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte), et depuis le 2026-12-20 la TRADUCTION contre les phrases publiées d'un jeu aligné (`translation`, lecteurs `TRANSLATION_READERS` : FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la référence), et depuis le 2026-12-21 le CODE (`code-fix`, `code_bench` : correctifs de l'historique rejoués dans un arbre jetable, le rôle `task` de wama-dev-ai propose et applique, la garde du correctif juge ; référence par `build_code_bench`) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (38) :
+- **API publique** (39) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -584,9 +598,10 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `translation_candidates(sample: str) -> list` — Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
+  - `protocol_task(protocol: str) -> str` — La tâche de modèle que mesure le protocole `protocol`, '' quand il n'en nomme pas une (une
   - `recorded_protocol(entry, object_type: str)` — Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
   - `replay_options(protocol: str, reference: str, details: list) -> tuple` — `(échantillon, seuil, refus)` pour rejouer `protocol` sur `reference` COMME les mesures déjà
-  - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
+  - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None, deadline=None) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
   - `available_tasks() -> list` — Taches pour lesquelles un protocole existe — les autres restent a ecrire.
   - `run_bench(task: str, sample: str, *, models: Optional[list]=None, **options) -> list` — Passe chaque modele de `tache` sur `echantillon` et rend des mesures comparables.
 
@@ -596,14 +611,17 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/benchmark_sync.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Signal qualité « BENCHMARK TIERS CONFRONTÉ » — 2e étage de l'échelle des signaux.
-- **API publique** (37) :
+- **API publique** (41) :
   - `class SourceUnavailable(Exception)` — Réseau/clé/format absents — la source est SKIPPÉE, jamais un score partiel inventé.
+  - `name_params(text: str) -> tuple` — `(totaux, actifs)` en milliards que le NOM d'un modèle publie — « Qwen3-VL-235B-A22B » →
   - `aa_scale(spec: dict, version=None) -> str` — L'échelle d'une catégorie AA, VERSIONNÉE quand la réponse déclare la version de son indice.
   - `load_aa()` — {'categorie': [{'nom','slug','valeur','echelle','identite'}]} ; motifs par catégorie.
   - `load_arena()` — {'categorie': [{'nom','elo','votes','identite'}]} depuis le dataset HF officiel
   - `load_open_asr()` — {'categorie': [{'nom','slug','wer','identite','rtfx','licence','taille_b','jeux'}]}
   - `load_hf_benchmarks()` — {'catégorie': [entrées]} depuis le CLASSEMENT des jeux de référence OFFICIELS du Hub
   - `load_linagora_asr()` — {'speech-to-text-fr-linagora': [entrées]} — moyenne des WER (sans casse ni ponctuation)
+  - `load_piimb()` — {'pii-detection': [entrées]} — moyenne des `main_score` (F2, ×100) des six jeux de chaque
+  - `load_mvsep()` — {catégorie: [entrées]} des jeux de `MVSEP_BENCHES`. La population d'une échelle : les lignes
   - `table_rows(text: str, spec: dict) -> list` — `[(nom de la ligne, valeur)]` du tableau que `spec` désigne dans `text` — le PREMIER tableau
   - `load_published_tables()` — {catégorie: [entrées]} des tableaux DÉCLARÉS (`PUBLISHED_TABLES`). Une entrée porte son
   - `load_mteb()` — {'embedding': [{'nom','slug','score','identite','taches','revision'}]} depuis le dépôt
@@ -630,6 +648,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `is_retired(m) -> bool` — La note de ce modèle est-elle RETIRÉE du classement — plus aucune source ne la donne, que la
   - `benches_of_task(task: str) -> tuple` — Les catégories de banc d'une tâche (`TASK_TO_BENCH_CATEGORY`), toujours en tuple.
   - `class TaskNote` — Un modèle vu par sa note pour UNE tâche qu'il exerce en SECONDAIRE (2026-12-18, décision de
+  - `scale_se(model, scale: str)` — L'écart-type de la note de `model` sur l'échelle `scale` (`entry['se']`, écrit par la synchro
   - `task_note(model, task: str)` — Le banc de `model` dans la catégorie de `task` (`benches_of_task`), le premier qui porte une
   - `current_notes(pool) -> list` — `[(lecture, modèle)]` : ce que les étages INTER-ÉCHELLES du tirage comparent (2026-12-05,
   - `current_note_views(pool) -> tuple` — `(lectures, ramener)` de `current_notes` : les lectures que comparent les étages inter-échelles,
@@ -650,7 +669,8 @@ UNE lecture de `<source>:<identifiant>` pour tout WAMA : seul le PREMIER segment
 
 - **Domicile** : `wama/common/utils/model_keys.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F4b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Clé de CATALOGUE d'un modèle ↔ identifiant dans sa source — UNE sémantique pour tout WAMA.
-- **API publique** (6) :
+- **API publique** (7) :
+  - `auto_default() -> str` — « auto » comme DÉFAUT d'une colonne JSON de modèle — celle qui garde plusieurs valeurs
   - `auto_task(value) -> str` — La tâche d'un « auto » borné (`auto:text-to-music` → `text-to-music`), sinon ''.
   - `split_key(value: str) -> tuple` — `(source, identifiant)` — source vide quand la valeur n'est pas une clé de catalogue.
   - `model_id(value: str) -> str` — L'identifiant DANS sa source : `imager:hunyuan-image-2.1` → `hunyuan-image-2.1`. Une
@@ -711,7 +731,7 @@ Choisit un ENSEMBLE de modèles couvrant des classes (couverture ou spécialisat
 
 - **Domicile** : `wama/common/services/model_coverage.py`
 - **Module** : Couverture multi-modèles : quelle COMBINAISON de modèles couvre un ensemble de classes.
-- **API publique** (13) :
+- **API publique** (15) :
   - `normaliser_classe(nom: str) -> str` — 'License_Plate' → 'license plate' · 'FACE' → 'face'.
   - `formes_equivalentes(nom: str) -> set` — Toutes les écritures normalisées équivalentes à `nom` (lui-même si aucun alias connu).
   - `canonical_class(name: str) -> str` — Le nom COMMUN d'une classe, quelle que soit son écriture : celui de son groupe d'alias
@@ -723,7 +743,9 @@ Choisit un ENSEMBLE de modèles couvrant des classes (couverture ou spécialisat
   - `size_for_intent(intent) -> str` — Curseur 0-100 → taille préférée ('n' ≤ 20, 's' ≤ 40, 'm' ≤ 60, 'l' ≤ 80, sinon 'x').
   - `segmentation_for_intent(intent) -> bool` — Curseur 0-100 → préférer la segmentation (≥ `SEGMENTATION_THRESHOLD`).
   - `miss_metric(cls: str) -> str` — La métrique de taux manqué pour `cls` — `plate` et `license_plate` en partagent une.
-  - `measured_miss_rates(model_keys, cls: str) -> dict` — `{model_key: taux manqué}` des modèles MESURÉS pour `cls` sur une même référence — les
+  - `class_family(cls: str) -> str` — La FAMILLE d'items sous laquelle se range la mesure d'une classe : son nom commun
+  - `class_measure_detail(cls: str, item: str, errors, length) -> dict` — Ce qu'une mesure de détection range pour être lue PAR CLASSE (2026-12-23) : ses items et leurs
+  - `measured_recalls(candidates, cls: str) -> dict` — `{model_key: rappel}` des candidats que la mesure WAMA CLASSE pour `cls` — l'étage « mesure
   - `couvrir_classes(classes, *, source: str='', model_type: str='vision', budget_vram_gb: float | None=None, taches_admises=(), preferer_segmentation: bool=False,…` — Ensemble MINIMAL de modèles couvrant `classes`, par recouvrement glouton.
 
 ### Découverte de modèles
@@ -781,7 +803,7 @@ La page « Exploitation » (`common:operations`, administrateurs) rassemble ce q
 
 ### Exécuteur multi-venv — la glu dans le service de l'environnement de son modèle
 
-Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement (`environment_models`) font sa pile et la sonde de sa construction ; un modèle que rien ne porte encore va dans l'environnement déclaré, pas encore construit, qui porte une librairie de son backend (`awaited_environment`) : il y attend la construction en cours, sinon échoue en le disant et les ADMINISTRATEURS sont prévenus, notification et e-mail (`_announce_unbuilt`, décision de Fabien du 2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
+Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement (`environment_models`) font sa pile et la sonde de sa construction ; un modèle que rien ne porte encore va dans l'environnement déclaré, pas encore construit, qui porte une librairie de son backend (`awaited_environment`) : il y attend la construction en cours, sinon échoue en le disant et les ADMINISTRATEURS sont prévenus, notification et e-mail (`_announce_unbuilt`, décision de Fabien du 2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max — un chargement fait là-bas lui est relayé, `Job.load_s`) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
 
 - **Domicile** : `wama/common/services/environment_runner.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : L'EXÉCUTEUR multi-venv (marche 7) : la glu d'un process dont le modèle s'exécute dans un AUTRE environnement s'exécute dans le service de cet environnement.
@@ -796,11 +818,11 @@ Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`mod
 
 ### Indice de qualité a priori
 
-Ordonne les modèles autrement que par la taille (params EFFECTIFS √(totaux×actifs), contexte, quantif.). DÉFAUTS MESURÉS (2026-10-28) : une mesure sans référence qui prend un modèle en défaut (même entrée, mêmes réglages qu'un autre modèle) le PROPOSE (`propose_defect`), un administrateur valide, le défaut vit sur la ligne du catalogue (manifeste `model`, `quality.defect`) — GRISÉ au select avec sa raison et sorti du tirage automatique, comme un modèle sans backend
+Ordonne les modèles autrement que par la taille (params totaux — un MoE vaut ses totaux, MESURÉ par le calibrage sur les notes sourcées, `characteristics_calibration`, 2026-12-23 —, contexte, quantif.) ; la FICHE STRUCTURELLE d'un modèle se lit par `structural_fiche`. DÉFAUTS MESURÉS (2026-10-28) : une mesure sans référence qui prend un modèle en défaut (même entrée, mêmes réglages qu'un autre modèle) le PROPOSE (`propose_defect`), un administrateur valide, le défaut vit sur la ligne du catalogue (manifeste `model`, `quality.defect`) — GRISÉ au select avec sa raison et sorti du tirage automatique, comme un modèle sans backend
 
 - **Domicile** : `wama/model_manager/services/model_quality.py`
 - **Module** : Indice de qualité A PRIORI d'un modèle — pour choisir autrement que « le plus gros qui tient ».
-- **API publique** (7) :
+- **API publique** (9) :
   - `params_in_billions(label: str) -> float | None` — '36.0B' → 36.0 · '8.0B' → 8.0 · '' → None. Tolère 'M' (millions).
   - `apriori_quality_index(*, params_b: float | None, context_length: int | None=None, quantization: str='', params_active_b: float | None=None) -> float | None` — Indice a priori, croissant avec la capacité. None si le signal principal manque.
   - `declared_prior(model_key: str) -> float | None` — L'indice a priori DÉCLARÉ pour ce modèle (`DECLARED_PRIORS`), None sinon.
@@ -808,6 +830,8 @@ Ordonne les modèles autrement que par la taille (params EFFECTIFS √(totaux×a
   - `defect_evidence(model_key: str) -> list` — Les cas où une mesure sans référence prend `model_key` en défaut : sur le MÊME audio (son
   - `propose_defect(model_key: str)` — PROPOSE à un administrateur le défaut que les mesures établissent pour `model_key` — un
   - `active_params_b(params_b: float | None, total_experts, active_experts) -> float | None` — Paramètres réellement activés par jeton, en milliards — axe de COÛT, pas de qualité.
+  - `structural_fiche(model) -> dict` — La fiche structurelle d'un modèle : `{params_total_b, params_active_b, experts_total,
+  - `characteristics_calibration(obs) -> list` — Par (famille, échelle) assez peuplée : `{family, scale, models, moe, slope, r2: {k: R²},
 
 ### Installation de modèles
 
@@ -815,7 +839,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (92) :
+- **API publique** (93) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -890,7 +914,8 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `environment_needs(environment: str) -> list` — Les distributions qui DOIVENT fonctionner dans `environment` parce que des MODÈLES y
   - `settle_environment_stack(specs, needed=(), environment: str='') -> dict` — La PILE d'un environnement : tout ce que sa construction écrira, MESURÉ — jamais deviné
   - `environment_answer(spec: str, reference_simulation: dict) -> dict` — L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
-  - `settle_brought_first(spec: str, first: dict, brings: list, environment: str, said: str) -> dict` — La librairie APPORTE des paquets neufs ET en déplacerait d'installés : garder les installés,
+  - `shadowed_brought(first: dict, brings: list, environment: str) -> dict | None` — Les paquets que la librairie APPORTE (`brings`, la ligne « Would install ») dont TOUS les
+  - `settle_brought_first(spec: str, first: dict, brings: list, environment: str, said: str, shadowed: dict | None=None) -> dict` — La librairie APPORTE des paquets neufs ET en déplacerait d'installés : garder les installés,
   - `settle_library_constraints(spec: str, environment: str='') -> dict` — Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
   - `build_options(reinstall: bool=False, build_isolation: bool=True) -> list` — Les options de CONSTRUCTION que pip reçoit — les seules que la route sait passer, jamais une
   - `library_build_isolation(lib) -> bool` — `constraints.build_isolation` d'une librairie du registre (vrai par défaut — cf.
@@ -962,8 +987,9 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 
 - **Domicile** : `wama/model_manager/services/internal_quality.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
-- **API publique** (7) :
+- **API publique** (8) :
   - `scale_name(metric: str, protocol: str) -> str`
+  - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
   - `usage_tag(usage: str) -> str`
   - `measured_families(min_models: int=2) -> set` — Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
   - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='') -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
@@ -1108,9 +1134,11 @@ Identité chez l'éditeur (licence, auteur, plateforme, publications arXiv de la
 
 - **Domicile** : `wama/model_manager/services/provenance.py`
 - **Module** : Identité d'un modèle chez son éditeur — et pose de cette identité PAR LE MANIFESTE.
-- **API publique** (9) :
+- **API publique** (11) :
   - `huggingface_identity(repo_id: str) -> Optional[dict]` — `{license, author, platform_ref, gated}` lu sur la carte du dépôt, ou None si injoignable.
   - `card_languages(repo_id: str) -> list` — Les langues que la carte du dépôt `repo_id` DÉCLARE (`declared_languages`), `[]` quand elle
+  - `identity_languages(ident: dict, _seen: tuple=()) -> list` — Les langues d'une identité lue sur le Hub (`huggingface_identity`) : celles que sa carte
+  - `published_languages(model_key: str, platform_ref: str='') -> list` — Les langues que l'éditeur de la famille du modèle PUBLIE (`PUBLISHED_LANGUAGES`), `[]` hors de
   - `quantized_base_identity(tags, repo_id: str='') -> dict` — `{base_model, base_model_relation: 'quantized'}` quand le dépôt se DÉCLARE la quantification
   - `arxiv_ids(tags) -> list` — Les identifiants arXiv qu'une carte Hugging Face rattache au modèle, dans son ordre.
   - `ollama_identity(name: str) -> Optional[dict]` — Identité d'un modèle Ollama. La plateforme n'expose ni licence ni auteur exploitables par
@@ -1222,11 +1250,11 @@ Registre DÉCLARATIF, sans table (décision de Fabien, 2026-12-02, `ROADMAP §29
 
 ### Surfaces — pages d'édition composées de briques
 
-Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit et sa validation, process que l'écriture périme), servie par des vues COMMUNES et composée de briques UI universelles — déplaçables, redimensionnables (gridstack), historique commun. 1ʳᵉ surface : la correction des détections de l'anonymizer (2026-10-10). Registre `ui_bricks` = le catalogue des briques. 2ᵉ (2026-10-13) : le fond du Writer — un champ FICHIER s'édite comme texte (règles communes), la surface se déclare au manifeste (facette `surfaces`) et se génère ; refus 409 sur état périmé et verrou doux pour toutes les surfaces ; la VERSION écoutée d'un média lu gardée sur la card (`sources_setting`, 2026-10-22) ; brique « Versions » : reprendre le texte d'une révision GARDÉE, un geste d'édition annulable. 3ᵉ (2026-10-15) : la partition du composer — champs ALTERNATIFS (sortie de l'un de deux process), briques `score_view` (gravure abcjs, notes jouées colorées, glisser = transposer) et `media_transport`, sur l'AXE partagé de la surface (`ctx.axis()`). 2026-10-18 : chaque surface DÉCLARE son élément témoin (`witness`), sur lequel le nocturne l'ouvre et capture ses briques — les vignettes du catalogue (`thumbnail`), qui montre aussi les composants SYSTÈME (domaine `UI_DOMAIN`). 2026-10-21 : disposition par compte, FIGÉE par défaut pour tous ; deux ZONES (`BrickSlot.zone`) — la grille et la COLONNE du volet droit, une brique passant de l'une à l'autre. 2026-10-26 : des briques EMPILÉES en un panneau (affichage seul — le transport, la ligne de temps et l'écriture fixés ensemble ; depuis le 2026-12-21 une brique COMPOSÉE, `nests` : un arbre de briques l'une sous l'autre ou côte à côte, sans limite de niveaux, l'ancienne pile `stacks` relue) et un panneau ÉPINGLÉ à un bord de la fenêtre (haut, bas, gauche, droite : la page se referme derrière lui), gardés avec la disposition — `WAMA_VOLETS §3-ter`, scénario `common.surface_stack` ; depuis le 2026-12-21, des briques SUPERPOSÉES en onglets (`tabs`, l'onglet ouvert gardé), un lâcher sur un titre les y range à la place que montre le trait. 2026-10-28 : la DISPOSITION sort du noyau en brique commune (`wama-brick-layout.js`), pour que les pages d'apps la montent sans le noyau d'édition ; tout panneau s'ouvre DANS UNE AUTRE FENÊTRE (déplacé, pas recréé ; gestes relayés à la page). 2026-11-10 : la facette `surfaces` d'une app EXISTANTE est EXTRAITE (`builtin/app._surfaces`), ses crochets `available`/`validate` par CHEMIN POINTÉ — le gabarit importe ceux du commun et pose un trou de glu pour ceux de l'app ; une disponibilité illisible ferme la page en le disant, jamais la card (`Surface.can_open`) ; une surface à glu EN ATTENTE (`Surface.glue_pending`, lu sur le marqueur du trou) est écartée des passages qui ouvrent les témoins, et dite (`ui_smoke_surfaces.witness_surfaces`). 2026-11-15 : la page d'édition suit la NATURE de l'élément — une surface se RÉSERVE aux éléments dont un champ a telle valeur (`Surface.only`, une donnée), la card ne montre que le ✎ de la sienne (`surface_button`) ; l'anonymizer corrige ainsi les détections d'une VIDÉO (`review_video`) par la brique des zones posée sur l'axe partagé, qui montre les zones de l'image PRÉSENTÉE (`WamaPreviewOverlay.follow`, la règle de la visionneuse) — scénario `common.axis_follow` ; retirer ou rétablir un objet DÉTECTÉ y vaut d'office pour TOUTE LA SÉQUENCE : l'objet est demandé à la route commune `?only=chain` (`detections.object_chain`, les maillons de l'interpolation), un retrait par image dans la même couche de corrections, UN cran d'annulation. 2026-11-16 : un objet NON détecté se DÉSIGNE d'un clic (brique `object_tracking` ; la brique des zones rend le point et dessine les zones proposées — bus `pick`, `overlay`) : suivi par la boucle `playhead_follow`, proposé, accepté en un cran ou refusé ; et la brique « Versions » reprend une correction enregistrée. Même jour : des briques se montent aussi HORS d'une page (`WamaSurface.view`, le contexte de LECTURE de la page et son montage protégé) — la face « Partition » de la visionneuse monte la partition et le transport de la page d'édition, plus une copie. 2026-11-18 : dans la colonne du VOLET, une brique suit son contenu jusqu'à la moitié de la fenêtre, puis défile ; une hauteur réglée à la main y tient (`sized`, gardée par compte) — Fabien : « seules les briques succinctes s'auto-ajustent ». 2026-11-19 (décision de Fabien du 18/11 : une brique Partition générique, deux gardées pour comparer) : des versions qui déclarent `origin` et `form` donnent à `score_view` les choix « Origine » puis « Forme » ; deux vues d'une page partagent sa valeur éditée — une version qui édite un champ se corrige quand la page l'édite et se lit sinon (`data/?field=`), la choisir le reprend ; la page sait quel champ PRINCIPAL l'élément remplit (`data.main`, `ctx.main()`) et ne le montre pas deux fois ; des outils trop larges passent à la ligne. 2026-12-05 (`WAMA_VOLETS §3-ter` marches ② et ③) : la PALETTE des briques, ouverte avec la disposition, tirée du registre — une brique retirée y revient, une brique que la page ne déclare pas s'y AJOUTE quand la page a ce qu'il lui faut (`Surface.fit` : la nature d'un média lu, `fits_reads`, ou une page qui édite, `fits_edits`), gardée par sa CLÉ avec la disposition (`added`), d'un clic ou d'un glisser aux repères de la page ; l'assistant fait le même geste (`add_page_brick`). 2026-12-15 (`WAMA_VOLETS §3-ter`, Fabien : « si on fait l'interface, on a les 2 librairies utilisables ») : l'INTERFACE des moteurs de disposition (`wama-layout.js`) — gridstack et dockview (maquette, `?layout=dock`) derrière le même contrat ; chacun se DÉCRIT dans le vocabulaire de WAMA (`describe` : côte à côte, l'un sous l'autre, superposé, imbriqué), qu'une garde lit au lieu de l'intérieur d'une librairie ; puis tout ce qui ne dépend pas de la grille y passe (15→16/12) — les bords d'épinglage (`edges`), le glisser et la brique imbriquée (`nests`), les autres fenêtres (`windows`, `popup`) — et la règle des gestes par brique (`GATES`, `allows`, `limitsOf` : `UIBrick.removable` / `movable`, `brick_limits`) : un moteur n'écrit plus que son placement. 2026-12-19→20 (`WAMA_VOLETS §3-ter`, marches ① et ②, décisions de Fabien) : la HAUTEUR par nature (`UIBrick.height` content / fill / scroll, `brick_height` ; `follows`, `fitLimit` : au centre, la hauteur que donne la page tient pour une `scroll` et sert de PLANCHER à une `content`, `floorOf`), le MAGNÉTISME des frontières jointes (`joints`, Maj décolle : `DETACH_KEY`), l'INSERTION d'une brique lâchée sur une frontière jointe (`seams`, `insertAt`, cible de dépôt `seam`), la RÉDUCTION EN BANDE sous la taille minimale (`reduces` / `bandsOf` en hauteur, `narrows` en largeur, titre à la verticale, la croix gardée), et la grille du centre en 48 colonnes : une place qui ne dit pas son unité est en douzièmes (`grid_factor`, `LEGACY_GRID_COLUMNS`, `inColumns`), en rangées de 11,5 px : une place qui ne dit pas sa rangée est en rangées de 46 px (`row_factor`, `ROW_HEIGHT`, `inRows`), le minimum de la bande en px (`MIN_SIZE`) ; un manifeste ne porte que ce que l'emplacement déclare (`SLOT_FIELDS`)
+Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit et sa validation, process que l'écriture périme), servie par des vues COMMUNES et composée de briques UI universelles — déplaçables, redimensionnables (gridstack), historique commun. 1ʳᵉ surface : la correction des détections de l'anonymizer (2026-10-10). Registre `ui_bricks` = le catalogue des briques. 2ᵉ (2026-10-13) : le fond du Writer — un champ FICHIER s'édite comme texte (règles communes), la surface se déclare au manifeste (facette `surfaces`) et se génère ; refus 409 sur état périmé et verrou doux pour toutes les surfaces ; la VERSION écoutée d'un média lu gardée sur la card (`sources_setting`, 2026-10-22) ; brique « Versions » : reprendre le texte d'une révision GARDÉE, un geste d'édition annulable. 3ᵉ (2026-10-15) : la partition du composer — champs ALTERNATIFS (sortie de l'un de deux process), briques `score_view` (gravure abcjs, notes jouées colorées, glisser = transposer) et `media_transport`, sur l'AXE partagé de la surface (`ctx.axis()`). 2026-10-18 : chaque surface DÉCLARE son élément témoin (`witness`), sur lequel le nocturne l'ouvre et capture ses briques — les vignettes du catalogue (`thumbnail`), qui montre aussi les composants SYSTÈME (domaine `UI_DOMAIN`). 2026-10-21 : disposition par compte, FIGÉE par défaut pour tous ; deux ZONES (`BrickSlot.zone`) — la grille et la COLONNE du volet droit, une brique passant de l'une à l'autre. 2026-10-26 : des briques EMPILÉES en un panneau (affichage seul — le transport, la ligne de temps et l'écriture fixés ensemble ; depuis le 2026-12-21 une brique COMPOSÉE, `nests` : un arbre de briques l'une sous l'autre ou côte à côte, sans limite de niveaux, l'ancienne pile `stacks` relue) et un panneau ÉPINGLÉ à un bord de la fenêtre (haut, bas, gauche, droite : la page se referme derrière lui), gardés avec la disposition — `WAMA_VOLETS §3-ter`, scénario `common.surface_stack` ; depuis le 2026-12-21, des briques SUPERPOSÉES en onglets (`tabs`, l'onglet ouvert gardé), un lâcher sur un titre les y range à la place que montre le trait. 2026-10-28 : la DISPOSITION sort du noyau en brique commune (`wama-brick-layout.js`), pour que les pages d'apps la montent sans le noyau d'édition ; tout panneau s'ouvre DANS UNE AUTRE FENÊTRE (déplacé, pas recréé ; gestes relayés à la page). 2026-11-10 : la facette `surfaces` d'une app EXISTANTE est EXTRAITE (`builtin/app._surfaces`), ses crochets `available`/`validate` par CHEMIN POINTÉ — le gabarit importe ceux du commun et pose un trou de glu pour ceux de l'app ; une disponibilité illisible ferme la page en le disant, jamais la card (`Surface.can_open`) ; une surface à glu EN ATTENTE (`Surface.glue_pending`, lu sur le marqueur du trou) est écartée des passages qui ouvrent les témoins, et dite (`ui_smoke_surfaces.witness_surfaces`). 2026-11-15 : la page d'édition suit la NATURE de l'élément — une surface se RÉSERVE aux éléments dont un champ a telle valeur (`Surface.only`, une donnée), la card ne montre que le ✎ de la sienne (`surface_button`) ; l'anonymizer corrige ainsi les détections d'une VIDÉO (`review_video`) par la brique des zones posée sur l'axe partagé, qui montre les zones de l'image PRÉSENTÉE (`WamaPreviewOverlay.follow`, la règle de la visionneuse) — scénario `common.axis_follow` ; retirer ou rétablir un objet DÉTECTÉ y vaut d'office pour TOUTE LA SÉQUENCE : l'objet est demandé à la route commune `?only=chain` (`detections.object_chain`, les maillons de l'interpolation), un retrait par image dans la même couche de corrections, UN cran d'annulation. 2026-11-16 : un objet NON détecté se DÉSIGNE d'un clic (brique `object_tracking` ; la brique des zones rend le point et dessine les zones proposées — bus `pick`, `overlay`) : suivi par la boucle `playhead_follow`, proposé, accepté en un cran ou refusé ; et la brique « Versions » reprend une correction enregistrée. Même jour : des briques se montent aussi HORS d'une page (`WamaSurface.view`, le contexte de LECTURE de la page et son montage protégé) — la face « Partition » de la visionneuse monte la partition et le transport de la page d'édition, plus une copie. 2026-11-18 : dans la colonne du VOLET, une brique suit son contenu jusqu'à la moitié de la fenêtre, puis défile ; une hauteur réglée à la main y tient (`sized`, gardée par compte) — Fabien : « seules les briques succinctes s'auto-ajustent ». 2026-11-19 (décision de Fabien du 18/11 : une brique Partition générique, deux gardées pour comparer) : des versions qui déclarent `origin` et `form` donnent à `score_view` les choix « Origine » puis « Forme » ; deux vues d'une page partagent sa valeur éditée — une version qui édite un champ se corrige quand la page l'édite et se lit sinon (`data/?field=`), la choisir le reprend ; la page sait quel champ PRINCIPAL l'élément remplit (`data.main`, `ctx.main()`) et ne le montre pas deux fois ; des outils trop larges passent à la ligne. 2026-12-05 (`WAMA_VOLETS §3-ter` marches ② et ③) : la PALETTE des briques, ouverte avec la disposition, tirée du registre — une brique retirée y revient, une brique que la page ne déclare pas s'y AJOUTE quand la page a ce qu'il lui faut (`Surface.fit` : la nature d'un média lu, `fits_reads`, ou une page qui édite, `fits_edits`), gardée par sa CLÉ avec la disposition (`added`), d'un clic ou d'un glisser aux repères de la page ; l'assistant fait le même geste (`add_page_brick`). 2026-12-15 (`WAMA_VOLETS §3-ter`, Fabien : « si on fait l'interface, on a les 2 librairies utilisables ») : l'INTERFACE des moteurs de disposition (`wama-layout.js`) — gridstack et dockview (maquette, `?layout=dock`) derrière le même contrat ; chacun se DÉCRIT dans le vocabulaire de WAMA (`describe` : côte à côte, l'un sous l'autre, superposé, imbriqué), qu'une garde lit au lieu de l'intérieur d'une librairie ; puis tout ce qui ne dépend pas de la grille y passe (15→16/12) — les bords d'épinglage (`edges`), le glisser et la brique imbriquée (`nests`), les autres fenêtres (`windows`, `popup`) — et la règle des gestes par brique (`GATES`, `allows`, `limitsOf` : `UIBrick.removable` / `movable`, `brick_limits`) : un moteur n'écrit plus que son placement. 2026-12-19→20 (`WAMA_VOLETS §3-ter`, marches ① et ②, décisions de Fabien) : la HAUTEUR par nature (`UIBrick.height` content / fill / scroll, `brick_height` ; `follows`, `fitLimit` : au centre, la hauteur que donne la page tient pour une `scroll` et sert de PLANCHER à une `content`, `floorOf`), le MAGNÉTISME des frontières jointes (`joints`, Maj décolle : `DETACH_KEY`), l'INSERTION d'une brique lâchée sur une frontière jointe (`seams`, `insertAt`, cible de dépôt `seam`), la RÉDUCTION EN BANDE sous la taille minimale (`reduces` / `bandsOf` en hauteur, `narrows` en largeur, titre à la verticale, la croix gardée), et la grille du centre en 48 colonnes : une place qui ne dit pas son unité est en douzièmes (`grid_factor`, `LEGACY_GRID_COLUMNS`, `inColumns`), en rangées de 11,5 px : une place qui ne dit pas sa rangée est en rangées de 46 px (`row_factor`, `ROW_HEIGHT`, `inRows`), le minimum de la bande en px (`MIN_SIZE`) ; un manifeste ne porte que ce que l'emplacement déclare (`SLOT_FIELDS`). 2026-12-23 : les gestes qui ne dépendent d'aucun moteur vivent dans l'interface (`WamaLayout.arranging`) ; l'assistant les joue sans ouvrir la page (`arrange_page_brick` → `volet.arrange_brick`), par un moteur sans écran lu sous V8 (`wama-layout-headless.js`, `common/utils/layout_engine.py`)
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (31) :
+- **API publique** (35) :
   - `grid_factor(columns) -> int` — Le facteur qui porte une place de la GRILLE écrite sur `columns` colonnes dans l'unité du jour
   - `row_factor(row_height) -> int` — Le facteur qui porte un rang ou une hauteur écrits en rangées de `row_height` px dans l'unité
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
@@ -1251,7 +1279,11 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `class Surface`
   - `clean_layout(surface: Surface, payload) -> dict` — La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
   - `declared_layout() -> dict` — La disposition d'un compte qui n'a rien disposé : la DÉCLARÉE, FIGÉE (décision de Fabien du
+  - `side_panel_edge(side_panels: dict, panel: str) -> str` — Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien.
+  - `panel_columns(side_panels: dict, zone: str='panel') -> int` — Les colonnes de la zone `zone` d'un volet (celle du droit à défaut) : une, à gauche ou à droite ;
   - `nest_ids(node: dict) -> list` — Les briques d'une composition, dans l'ordre de lecture.
+  - `nest_shape(node: dict) -> dict` — La composition sans l'onglet OUVERT de ses groupes : un état de lecture, pas une disposition.
+  - `nest_label(node: dict, title) -> str` — Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
   - `register_brick(brick: UIBrick) -> UIBrick`
   - `register_surface(surface: Surface) -> Surface`
   - `surface(app: str, key: str) -> Optional[Surface]`
@@ -1709,9 +1741,10 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
-- **API publique** (30) :
+- **API publique** (31) :
   - `abilities_for(task: str, remote_type: str='') -> dict` — Drapeaux `ModelAbility` qu'une TÂCHE distante garantit — ceux que `select_model(requires=…)`
   - `declared_family(model_key: str) -> dict` — Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}.
+  - `served_identity(model_key: str, item: dict)` — L'identité d'un modèle distant : le dépôt que sa liste NOMME (`provenance.cloud_identity`),
   - `class CloudDiscoveryError(RuntimeError)` — Découverte impossible — message lisible par l'utilisateur, jamais la clé.
   - `task_and_type(remote_type: str)` — (tâche NÔTRE, model_type) d'un type annoncé par le fournisseur, ou (None, None).
   - `type_from_modalities(architecture: dict) -> str` — Type (tag HuggingFace) d'un modèle décrit par ses MODALITÉS — la forme d'OpenRouter
@@ -1835,7 +1868,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (37) :
+- **API publique** (39) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -1863,9 +1896,11 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `partager(user, element, visibility, org_unit_id=None, project_id=None, consent: bool=False) -> dict` — Applique la portée à l'élément ET à son lot. Rend un compte-rendu.
   - `moderate_scope(admin, element, visibility, org_unit_id=None, project_id=None) -> dict` — La portée qu'un ADMINISTRATEUR pose en ARBITRE sur un élément qui n'est pas le sien — un
   - `partager_lot(user, lot, modele_element, visibility, org_unit_id=None, project_id=None, consent: bool=False) -> dict` — Partage un LOT ENTIER : le lot et TOUS ses éléments.
-  - `share_with_person(user, target, element_model, recipient, level: str='read', *, nature: str='element', surface: str='', consent: bool=False) -> dict` — Partage `target` (un élément, ou un lot si `nature='lot'`) avec UNE personne, dans un mode
-  - `unshare_person(user, target, beneficiary) -> int` — Retire à `beneficiary` tout partage EN PERSONNE sur `target` (et ce qu'il couvre, par
+  - `share_with_person(user, target, element_model, recipient, level: str='read', *, nature: str='element', surface: str='', consent: bool=False, until=None) -> dict` — Partage `target` (un élément, ou un lot si `nature='lot'`) avec UNE personne, dans un mode
+  - `share_until(day)` — L'échéance saisie d'un partage (« AAAA-MM-JJ », le champ date de la modale ou l'outil de
+  - `expire_shares(now=None) -> dict` — Chaque nuit (`card_transfer.answer_deadlines`) : un partage à une personne arrivé à son
   - `persons_of(obj) -> list` — Les personnes à qui `obj` est partagé EN PERSONNE : `[{grant, user_id, name, mode, since,
+  - `forget(element) -> int` — Ses PARTAGES se CLOSENT quand on SUPPRIME l'élément : les accords, propositions et demandes
   - `is_shared(element) -> bool` — L'élément est-il partagé — une portée au-delà du privé, ou une personne (accordée ou proposée) ?
   - `connected_inputs(target, element_model, nature: str) -> dict` — Ce que le partage laisserait dans les dossiers connectés du propriétaire — nombre et poids des
   - `copy_connected_inputs(target, element_model, nature: str) -> int` — COPIER DANS WAMA ce que les cards d'un partage ne lisent que dans un dossier connecté du
@@ -1971,11 +2006,12 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 - **Domicile** : `wama/common/services/source_quota.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Quotas des SERVICES EXTERNES — une seule brique pour tous (`ROADMAP §8d` étape 3, 2026-10-14).
-- **API publique** (11) :
+- **API publique** (12) :
   - `saturation_scope(user, source: str) -> str` — Portée de la limite de `source` pour `user` — elle tient à la CLÉ : la sienne s'il l'a
-  - `note_saturation(source: str, *, scope: str, seconds: float, reason: str) -> None` — Note `source` saturée pour la portée `scope` (`saturation_scope`, ou `ALL_KEYS` pour une
+  - `note_saturation(source: str, *, scope: str, seconds: float, reason: str, model: str='') -> None` — Note `source` saturée pour la portée `scope` (`saturation_scope`, ou `ALL_KEYS` pour une
   - `saturated_sources(scopes: dict) -> dict` — {source: motif} des sources notées saturées — `scopes` : {source: portée de la clé}. Une
-  - `saturation_reason(user, source: str) -> str` — Le motif de saturation de `source` pour `user` (« limite de débit », « indisponible »), ou ''.
+  - `saturated_models(keys, scopes: dict) -> dict` — {clé de catalogue: motif} des MODÈLES notés en panne parmi `keys` (`<source>:<modèle>`) —
+  - `saturation_reason(user, source: str, model: str='') -> str` — Le motif de saturation de `source` pour `user` (« limite de débit », « indisponible »), ou '' —
   - `record(source: str, scope: str, model: str='', *, tokens: int=0, now: float=None) -> None` — Compte UN appel servi par `source` (et ses `tokens`, s'ils sont connus).
   - `used(source: str, scope: str, bucket: str, unit: str, window_s: int, now: float=None) -> int` — Ce qui a été servi sur les `window_s` DERNIÈRES secondes — estimation glissante : la
   - `learn_from_refusal(source: str, scope: str, model: str='', *, retry_after_s: float=0.0, now: float=None) -> int` — Un refus de débit RÉEL : ce qui a été servi sur la fenêtre devient le plafond de cette
@@ -2018,7 +2054,7 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
 
 - **Domicile** : `wama/common/services/revisions.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md §7.1](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
-- **API publique** (51) :
+- **API publique** (53) :
   - `json_safe(value)` — Une valeur de réglage telle qu'un JSONField la gardera (Decimal, date… → chaîne ; un
   - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de SON DOMAINE (`app_modes.element_schema`).
   - `text_fingerprint(value) -> str` — Empreinte d'une sortie qui est un TEXTE (pas un fichier) — celle des révisions, et celle
@@ -2046,7 +2082,7 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
   - `link_files(app_id: str, field: str, *, files: str, restored: str='') -> None` — Déclare que la sortie `field` de `app_id` nomme des fichiers qui vivent AILLEURS que dans son résultat :
   - `linked_declaration(app_id: str) -> dict` — Les sorties qui en désignent d'autres, telles que le manifeste les porte (`processing.linked_files`).
   - `points_at(item, rel: str) -> bool` — Une version de `item` désigne-t-elle le fichier `rel` lui-même, et non une copie ?
-  - `kept_path(path: str, number: int) -> str` — Où vit la copie de `path` pour la révision `number` : à côté de lui, dans `revisions/`,
+  - `kept_path(path: str, number: int) -> str` — Où vivait la copie de `path` pour la révision `number`, jusqu'au 2026-12-21 (une version POINTE
   - `original_path(kept: str) -> str` — Le chemin dont `kept_path` a fait la copie : `…/drafts/revisions/7_draft.r3.md` → `…/drafts/7_draft.md`.
   - `keep_files(app_id: str, item, revision, *, working=False) -> list` — Garde les fichiers de sortie de `revision` que l'app DÉCLARE (`keep_outputs`) : une correction à la
   - `prune_kept(app_id: str, item, keep: int=0) -> list` — Ne garde que les fichiers que la limite compte (`_counted` ; 0 : tous).
@@ -2060,6 +2096,8 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
   - `versions_on(app_id: str, item) -> bool` — Les versions de la card sont-elles ACTIVÉES (`WAMA_COLLABORATION §7.0bis`, décision 3, forme du
   - `versions_on_ids(app_id: str, items) -> set` — Les identifiants (texte) des cards de `items` dont les versions sont activées — UNE requête pour
   - `set_versions(app_id: str, item, on: bool, *, by: str='user') -> dict` — ACTIVE ou DÉSACTIVE les versions de la card — par un geste (`by='user'` : « Versions ▸ Activer »,
+  - `relaunch_rewrites(item, process: str='', results=None) -> bool` — La relance de `item` RÉÉCRIT-elle un résultat (le DESTRUCTIF de la décision 8, déduit des
+  - `keep_before_relaunch(app_id: str, item, *, user=None, process: str='') -> str` — Décision 3 du 2026-12-08 (`WAMA_COLLABORATION §7.0bis`) : versions ACTIVÉES, la relance d'un
   - `versions_of(app_id: str, item) -> list` — Les versions de `item`, la plus récente d'abord. Vide pour une card qui n'en a pas.
   - `item_at(app_id: str, item, number: int)` — `item` tel qu'il était à la VERSION `number` : un élément à part, jamais enregistrable, portant le
   - `revision_rows(revisions) -> list` — Des révisions telles qu'on les LISTE — le volet d'une card, la page d'édition, l'assistant : numéro,
@@ -2123,13 +2161,15 @@ Range le RÉSULTAT d'un élément comme asset, lu au schéma canonique du détai
 
 - **Domicile** : `wama/media_library/services.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §2bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Le GESTE « ranger une sortie d'app dans ma médiathèque » — brique COMMUNE.
-- **API publique** (22) :
+- **API publique** (24) :
   - `enrich_asset_from_file(asset) -> None` — Ce que le FICHIER dit de l'asset — MIME, taille, et les `attributes` que la sonde commune
   - `candidate_asset_types(nom_fichier: str) -> list` — Rôles d'asset admissibles pour cette extension, dans l'ordre de `ASSET_TYPES`.
   - `class LibraryAddRefused(ValueError)` — Ajout refusé (nature inconnue, format non admis, nom déjà pris, déplacement impossible) —
   - `estimate_attributes(asset_type: str, path) -> dict` — Ce qu'on peut PROPOSER des attributs demandés à l'ajout (`on_add` + `estimate`) en écoutant
   - `checked_source_url(source_url) -> str` — La page d'origine d'un extrait, validée : http(s) seulement — l'audit des licences
+  - `class LibraryAddQueued` — Ce que rend `add_file_to_library` quand la copie part en TÂCHE DE FOND (un fichier de dossier
   - `add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, name: str='', description: str='', tags: str='', attributes=None, license: str='', au…` — Ajoute UN fichier à la médiathèque de `user`, comme asset de la nature `asset_type`.
+  - `add_connected_in_background(user_id, asset_type: str, source: str, fields: dict) -> dict` — Le corps de la tâche `media_library.add_connected_file` (2026-12-23) : COPIE le fichier de
   - `admissible_roles(detail: dict, nom_fichier: str) -> list` — Les rôles que le geste PROPOSE pour cette sortie — et donc les seuls qu'il accepte.
   - `export_choices(app: str, detail: dict) -> list` — Les CHOIX que le geste propose pour cette sortie — `[{key, label, asset_type, format}]`.
   - `export_item_to_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Range le RÉSULTAT d'un élément d'app dans la médiathèque de son propriétaire.
@@ -2161,11 +2201,11 @@ CVE des paquets INSTALLÉS du venv courant via l'API OSV.dev (pas les requiremen
 
 ### Évaluation d'un résultat contre sa référence
 
-Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référence, lecture du résultat et de la référence, modèle, métriques) et la brique fait le reste : pose la référence sur un élément OU un lot (un seul fichier, partagé), mesure, conserve la mesure par élément (`ResultEvaluation` — modèle, échelle, sens, identité de la référence : ce que l'indice interne des modèles agrégera) et compare les modèles d'un lot (taux de CORPUS, et dit quand les références diffèrent). SANS référence, l'accord entre moteurs d'une même entrée (M1 deux à deux, médiane M6, jamais de « meilleur »). Va avec la capacité `has_reference_result` — un test refuse l'une sans l'autre. 2026-10-22 : les MESURES SANS RÉFÉRENCE d'une sortie (`register_check`), déclarées par process (`ProcessSpec.checks`), jouées par le squelette, gardées sur la ligne du process et montrées par la bande des process et la face « Évaluation » — la part de la parole qu'une transcription couvre, avec « Relancer avec » le modèle local
+Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référence, lecture du résultat et de la référence, modèle, métriques) et la brique fait le reste : pose la référence sur un élément OU un lot (un seul fichier, partagé), mesure, conserve la mesure par élément (`ResultEvaluation` — modèle, échelle, sens, identité de la référence : ce que l'indice interne des modèles agrégera) et compare les modèles d'un lot (taux de CORPUS, et dit quand les références diffèrent). SANS référence, l'accord entre moteurs d'une même entrée (M1 deux à deux, médiane M6, jamais de « meilleur »). Va avec la capacité `has_reference_result` — un test refuse l'une sans l'autre. 2026-10-22 : les MESURES SANS RÉFÉRENCE d'une sortie (`register_check`), déclarées par process (`ProcessSpec.checks`), jouées par le squelette, gardées sur la ligne du process et montrées par la bande des process et la face « Évaluation » — la part de la parole qu'une transcription couvre, avec « Relancer avec » le modèle local. 2026-12-22 : le PLAN D'ESSAIS — une référence vaut pour toute la famille (`reference_family`), la meilleure version n'a aucun producteur (`best_versions` : clé vide, texte et locuteurs), se nomme « Meilleure version » et se compare à ses variations dans la ligne du lot (`with_family_source`)
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (24) :
+- **API publique** (27) :
   - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
@@ -2177,6 +2217,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `measured(rows) -> dict` — Les lignes qu'`evaluate` vient d'écrire, sous la forme que garde le PASSAGE (`ItemRevision.measures`) :
   - `version_evaluation(surface: str, version) -> Optional[dict]` — La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
   - `has_reference(surface: str, item) -> bool` — La card porte-t-elle une référence contre laquelle la mesurer ?
+  - `best_versions(items) -> set` — Les pk des éléments qui portent la MEILLEURE VERSION de leurs variations (`WAMA_QUALITE
   - `item_evaluation(surface: str, item) -> Optional[dict]` — La mesure d'un élément, prête pour l'onglet « Évaluation » ; None s'il n'y en a pas.
   - `evaluation_text(measure: dict) -> str` — La mesure d'`item_evaluation` en TEXTE — ce que Copier emporte de la face « Évaluation »
   - `class Check` — Une mesure sans référence de la sortie d'un process. `measure(app_id, item, pipeline,
@@ -2186,10 +2227,12 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `batch_evaluation(surface: str, items: Iterable) -> Optional[dict]` — Comparaison des modèles d'un lot — le résumé de la ligne de la card mère.
   - `batch_agreement(surface: str, items: Iterable) -> Optional[dict]` — Le désaccord entre les moteurs d'un lot, SANS référence (`WAMA_QUALITE` M1, M6).
   - `class ReferenceRefused(ValueError)` — La référence ne peut pas être posée — le motif est DIT à l'utilisateur.
-  - `attach_reference(surface: str, targets: List, uploaded) -> dict` — Pose UNE référence sur un ou plusieurs éléments (une card, ou toutes celles d'un lot).
+  - `with_family_source(items) -> list` — Les éléments d'un lot, plus leur SOURCE quand ce lot est celui des VARIATIONS d'une card (`WAMA_QUALITE
+  - `reference_family(targets) -> list` — `targets` et, pour toute card d'un PLAN D'ESSAIS, sa famille entière : sa source et toutes ses
+  - `attach_reference(surface: str, targets: List, uploaded) -> dict` — Pose UNE référence sur un ou plusieurs éléments (une card, ou toutes celles d'un lot) — et sur
   - `attach_result(surface: str, item, uploaded) -> dict` — Pose un RÉSULTAT EXISTANT sur un élément (port `work_result`) : il tient lieu de traitement.
   - `detach_result(surface: str, item) -> int` — Retire le fichier du résultat existant. Le RÉSULTAT de l'élément reste tel quel jusqu'à
-  - `detach_reference(surface: str, targets: List) -> int` — Retire la référence d'éléments ; le fichier n'est supprimé que s'il n'est plus désigné.
+  - `detach_reference(surface: str, targets: List) -> int` — Retire la référence d'éléments — et de la famille de chacun quand il est d'un plan d'essais
 
 ## Contenu & prompts
 
@@ -2908,7 +2951,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (216) :
+- **API publique** (223) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -3060,6 +3103,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `revoke_app_access(user, grant_id: int) -> dict` — Withdraw a developer's access to a sandbox app — for its creator or an administrator.
   - `list_directory_accounts(user, unit: str) -> dict` — List the people of a unit of the institution's directory (a laboratory, a department, a team
   - `preregister_accounts(user, unit: str='', usernames: list=None, confirm: bool=False) -> dict` — Prepare the WAMA accounts of people who have none, from the institution's directory: every
+  - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
   - `activate_accounts(user, usernames: list, confirm: bool=False) -> dict` — Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
   - `list_usage_limits(user) -> dict` — Read the limits that apply to the user's account: how long cards and temporary files are kept,
   - `set_usage_limit(user, key: str, value: int=None, subject_type: str='me', subject: str='', confirm: bool=False) -> dict` — Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
@@ -3101,7 +3145,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `cancel_scheduled_action(user, schedule_id: int) -> dict` — Cancel one of the user's scheduled launches; the card stays in its queue, waiting.
   - `list_my_notifications(user, unread_only: bool=False, limit: int=20) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
   - `list_my_shares(user) -> dict` — What the user shared and what was shared with them ("Mes partages"): for each entry its
-  - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False) -> dict` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
+  - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False, remove…` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
   - `list_my_rag(user, level: str='', query: str='', limit: int=50) -> dict` — List the documents the user has entrusted to the RAG ("Mon RAG"): each source, at which
   - `read_rag_document(user, document_id: int) -> dict` — Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
   - `read_document_text(user, file_path: str) -> dict` — Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document
@@ -3309,7 +3353,7 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
-- **API publique** (19) :
+- **API publique** (21) :
   - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
   - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
   - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
@@ -3325,9 +3369,11 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
   - `read_report() -> dict` — Le dernier rapport de présence, ou `{}` : la page dit alors « pas encore vérifié ».
   - `listing_fingerprint(folder) -> dict` — `{files, bytes, listing_sha256}` d'un dossier : l'empreinte de sa LISTE (chemin et taille de
   - `hub_datasets() -> str` — Adresse d'un jeu du Hub, telle que la porte `body.source.origin` — l'adresse DÉCLARÉE de la
+  - `record_move(root, old: str, new: str, files: int, size: int, verification: str, *, day=None)` — Ajoute la ligne d'un déplacement à `MOVES.csv` (en-tête posé si le fichier n'existe pas) —
   - `hub_origin(manifest: dict) -> tuple` — `(dépôt, révision)` d'un jeu publié sur le Hub, ou `('', raison)` : la route ne tire qu'une
   - `provenance_card(manifest: dict, repo: str, revision: str, count: int) -> str` — Le `README.wama.md` d'un jeu acquis, écrit DEPUIS son manifeste (rien n'y est saisi à part).
   - `acquire(key: str, *, user=None, apply: bool=False, corpus: dict=None, root=None, say=logger.info) -> dict` — Tire le jeu `key` tel que son manifeste le déclare, le vérifie, le range — ou, sans `apply`,
+  - `acquired_verification(repo: str, revision: str, count: int) -> str` — La colonne « verification » de `MOVES.csv` pour un jeu acquis : ce qui a été confronté, à quoi.
   - `cards(report: dict=None, user=None) -> list` — Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
 
 ### Rendu vidéo image par image, à horodatages d'origine
@@ -3439,7 +3485,7 @@ La vue `start/<pk>/<process>/` d'une app à pipeline — `make_process_start_vie
 - **Module** : WAMA Common — La vue « ▶ d'UN process » d'une card : fabrique commune (`make_process_start_view`).
 - **API publique** (6) :
   - `process_reset_for(work_model)` — La remise à zéro par process que l'app de `work_model` déclare à sa fabrique, ou None.
-  - `start_one_process(work_model, pk, process, *, user, task_for, reset_on_start=None, reset_for_process=None)` — Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
+  - `start_one_process(work_model, pk, process, *, user, task_for, reset_on_start=None, reset_for_process=None, keep_upstreams=None, ask_upstreams=False)` — Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
   - `start_on_batch(work_model, elements, process, *, user)` — Le ▶ d'UNE étape sur chaque élément d'un LOT (2026-11-18, décision de Fabien : « le plus
   - `selection_specs(pipeline) -> list` — Les process de `pipeline` qui se lancent depuis une SÉLECTION de cards dérivées
   - `start_on_selection(work_model, ids, process, *, user)` — Le process `process` de la card d'ORIGINE, lancé depuis une SÉLECTION de ses cards DÉRIVÉES
@@ -3624,9 +3670,17 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
 
 - **Domicile** : `wama/common/utils/notifications.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Notifications utilisateur (email) — brique commune, métadonnée/préférence-driven.
-- **API publique** (11) :
+- **API publique** (19) :
   - `notify_emails(recipients, subject, body, html=None)` — Envoie un email à une liste d'ADRESSES (pas forcément des Users) — ex. modérateurs.
   - `notify_user(user, subject, body, html=None)` — Envoie un email à l'utilisateur si une adresse est disponible. Fail-safe (jamais d'exception).
+  - `class NotificationFamily` — Une FAMILLE de notifications : ce qu'elle regroupe (ses types, `Notification.kind`) et le
+  - `family_email_mode(kind: str='', *, family: str='') -> int` — Ce que la famille de `kind` (ou `family`) fait par e-mail — un `EMAIL_MODES` : le réglage
+  - `family_sends_email(kind: str='', *, family: str='') -> bool` — La famille de `kind` (ou `family`) envoie-t-elle l'e-mail AUSSITÔT ? (l'exploitation, qui part
+  - `email_mode(user, kind: str) -> str` — Comment `user` reçoit par e-mail une notification de type `kind` : `'now'` (aussitôt),
+  - `wants_email(user, kind: str) -> bool` — `user` reçoit-il AUSSITÔT par e-mail une notification de type `kind` ? (`email_mode`)
+  - `digest_entries(user, now=None) -> list` — Les notifications qui entrent dans le résumé du jour de `user` (les plus anciennes d'abord).
+  - `digest_text(user, entries) -> str` — Le corps du résumé : les notifications rangées par famille, chacune avec son lien.
+  - `send_daily_digests(now=None, *, force=False) -> dict` — Envoie le résumé du jour à chaque personne qui en a un — à l'heure réglée, une fois par jour
   - `notification_sound(notification, user) -> str` — Le son d'une notification pour cet utilisateur : `'done'`, `'failed'`, ou `''` (muette —
   - `notify_in_app(users, kind, title, body='', url='', *, app='', item=None, object_type='', object_id='')` — Crée une notification DANS WAMA pour chaque utilisateur (`common.Notification`, badge de
   - `notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool=True, **element) -> int` — UNE notification NON LUE par destinataire et par type : la suivante la MET À JOUR (titre,
@@ -3643,7 +3697,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (65) :
+- **API publique** (67) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3798,7 +3852,7 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
 
 - **Domicile** : `wama/common/utils/batch_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les VUES DE LOT : fabrique commune (`make_batch_views`).
-- **API publique** (16) :
+- **API publique** (17) :
   - `default_reset(progress_field: str='progress') -> dict` — `DEFAULT_RESET` d'un élément dont la progression porte un autre nom (anonymizer :
   - `read_settings_payload(request, schema=None, schema_names=(), list_names=(), held=None)` — Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
   - `held_settings(items, schema) -> dict` — {nom: valeur} des réglages du schéma que TOUS ces éléments tiennent déjà — une card, ou les
@@ -3807,6 +3861,7 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
   - `columns_snapshot(item) -> dict` — Les colonnes de `item` telles qu'elles sont À CET INSTANT — à prendre juste après l'avoir
   - `columns_changed(item, before: dict) -> list` — Les colonnes que l'écriture des réglages a CHANGÉES depuis `columns_snapshot` — ce que
   - `element_declaration(work_model)` — La déclaration d'élément de `work_model` (`_ELEMENT_DECLARATIONS`), ou None. Inscrite au
+  - `discard_entry(entry, work_model, *, on_delete=None) -> None` — Retirer une ENTRÉE de file — un lot et ses éléments, ou un élément seul : chaque élément par
   - `settings_saved(item, touched) -> None` — Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
   - `write_element_settings(item, data) -> list` — Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
   - `element_label(item, item_label=None) -> str` — Le nom LISIBLE d'un élément : celui que l'app déclare (`item_label`), sinon le premier de ses
@@ -3956,7 +4011,7 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
 
 - **Domicile** : `wama/common/utils/app_modes.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : Schéma déclaratif DOMAINES → MODES des apps — clé de voûte UX (voir MODES_QUEUE_UX.md).
-- **API publique** (39) :
+- **API publique** (38) :
   - `get_app_modes(app: str) -> dict` — Schéma {domains:[…]} d'une app, ou {} si non déclaré.
   - `get_domains(app: str) -> list`
   - `has_domain_tabs(app: str) -> bool` — True si l'app a PLUSIEURS domaines : sa page se choisit par domaine — le titre du socle en
@@ -3966,7 +4021,6 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
   - `route_prefix(app: str, domain_id: str) -> str` — Préfixe des routes de ce domaine (`audio` → `audio_batch_delete`), '' par défaut.
   - `surface_name(app: str, prefix: str='') -> str` — La clé de la famille de routes `prefix` de l'app : `<app>.<domaine>` du domaine qui DÉCLARE
   - `domain_surface(app: str, domain_id: str) -> str` — La clé de ce domaine au registre de détail : `<app>.<domaine>` pour un domaine qui a son
-  - `legacy_surface(surface: str) -> str | None` — `<app>.<domaine>` d'une clé écrite sous l'ANCIENNE forme `<préfixe>_<app>`
   - `surface_app(surface: str) -> str` — L'app qui PORTE cette clé — la lecture inverse de `domain_surface` : `enhancer.audio` →
   - `surface_domain(surface: str) -> str | None` — Le domaine que NOMME cette clé (`enhancer.audio` → `audio`), None pour une app.
   - `surface_routes(surface: str) -> tuple` — `(app, préfixe)` sous lesquels une clé sert ses routes : `enhancer.audio` →
@@ -4003,9 +4057,10 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (38) :
+- **API publique** (41) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True) -> dict` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module).
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
+  - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
   - `centre_slots(page: str) -> tuple` — Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
   - `declaration(page: str) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet, puis les briques du centre.
@@ -4040,6 +4095,8 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `reset_all_layouts(user) -> list` — « Tout rétablir » (marche ⑤) : chaque page que `user` a disposée reprend la disposition
   - `remove_brick(user, page: str, brick: str) -> dict` — RETIRE une brique de la page `page` (ou de la surface `<app>.<clé>`) pour `user` — le geste
   - `add_brick(user, page: str, brick: str) -> dict` — POSE une brique sur la page `page` (ou la surface `<app>.<clé>`) pour `user` — le geste de la
+  - `arrangement(page: str, user) -> dict` — Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
+  - `arrange_brick(user, page: str, gesture: str, brick: str, target: str='', **how) -> dict` — JOUE un geste d'agencement sur la page `page` (ou la surface `<app>.<clé>`) pour `user`
   - `palette(page: str, user) -> dict | None` — La PALETTE des briques d'une page (2026-12-05, `WAMA_VOLETS §3-ter`, décision du 2026-12-01 :
   - `layout_home(page: str, user=None) -> dict | None` — OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key` :
 
@@ -4220,7 +4277,7 @@ L'APPARENCE d'un état (libellé, classe de badge, classe de texte, icône) déc
 
 ### Rapports publiés
 
-Les rapports servis à `/reports/<slug>/` (évaluations de modèles, analyses) se DÉCLARENT une fois — gabarit, titre, apps dont ils parlent (aucune pour un rapport TRANSVERSAL, que seul le menu porte). Le menu « Présentations & annexes » de l'accueil les liste, l'onglet « À propos » d'une app montre les siens ; leur date se LIT dans la page, où le générateur l'écrit (`scripts/reports/`)
+Les rapports servis à `/reports/<slug>/` (évaluations de modèles, analyses) se DÉCLARENT une fois — gabarit, titre, apps dont ils parlent (aucune pour un rapport TRANSVERSAL, que seul le menu porte). Le menu « Présentations & annexes » de l'accueil les liste, l'onglet « À propos » d'une app montre les siens ; leur date se LIT dans la page, où le générateur l'écrit (`scripts/reports/`). 2026-12-21 : leurs SCHÉMAS explicatifs ont une grammaire commune (`schema_drawing.py` : vue de côté et perspective, symboles, cotes, légende, couleurs = jetons `--sch-*` de l'enveloppe) ; une app déclare les siens dans `<app>_schemas.SCHEMAS`, chacun avec ce qu'il explique (passes, familles de bascules, résultats)
 
 - **Domicile** : `wama/common/reports.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §Rapports d'évaluation GÉNÉRÉS](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Les RAPPORTS publiés par WAMA — une déclaration, lue par tous ceux qui les montrent.
@@ -4233,7 +4290,7 @@ Les rapports servis à `/reports/<slug>/` (évaluations de modèles, analyses) s
 
 ### Repli des volets latéraux par leur frontière
 
-Un clic sur la FRONTIÈRE d'un volet (explorateur, panneau) le replie ou le rouvre, sur toute page : au repos rien de plus que le liseré, au survol une ligne et une pastille à chevron qui suit le pointeur ; volet replié, une trace fine au bord de la fenêtre. État par NAVIGATEUR (localStorage), appliqué avant le premier rendu. La place des volets a une SOURCE UNIQUE : les marges `--wama-left-gutter` / `--wama-right-gutter` (0 replié ou sans volet) que lisent le corps, l'en-tête et les barres fixes des pages ; une règle qui se calerait sur la largeur brute d'un volet est refusée par `tests_panel_toggle`. Au doigt (tablette), la pastille reste visible. Après chaque bascule : `resize` + `wama:panels`. DEUX CONTEXTES DE LARGEUR (2026-10-12) : sous le point de rupture `lg` de Bootstrap (tablette en portrait, fenêtre étroite), volets repliés d'office, un seul ouvert à la fois, mémoire à part — le choix fait en grand n'est jamais écrasé (`WamaPanelsContext`, posé par base.html avant le premier rendu). La barre du haut et le pied sont des grilles `1fr auto 1fr` : rien ne s'y chevauche, les libellés s'effacent derrière leur icône quand la barre manque de place (requête de conteneur) ; mesuré chaque nuit par `common.layout.tablet`
+Un clic sur la FRONTIÈRE d'un volet (explorateur, panneau) le replie ou le rouvre, sur toute page : au repos rien de plus que le liseré, au survol une ligne et une pastille à chevron qui suit le pointeur ; volet replié, sa BANDE de 28 px qui le nomme (2026-12-24), une trace fine sur écran étroit. État par NAVIGATEUR (localStorage), appliqué avant le premier rendu. La place des volets a une SOURCE UNIQUE : les marges `--wama-left-gutter` / `--wama-right-gutter` (la bande replié, 0 sur écran étroit ou sans volet) que lisent le corps, l'en-tête et les barres fixes des pages ; une règle qui se calerait sur la largeur brute d'un volet est refusée par `tests_panel_toggle`. Au doigt (tablette), la pastille reste visible. Après chaque bascule : `resize` + `wama:panels`. DEUX CONTEXTES DE LARGEUR (2026-10-12) : sous le point de rupture `lg` de Bootstrap (tablette en portrait, fenêtre étroite), volets repliés d'office, un seul ouvert à la fois, mémoire à part — le choix fait en grand n'est jamais écrasé (`WamaPanelsContext`, posé par base.html avant le premier rendu). La barre du haut et le pied sont des grilles `1fr auto 1fr` : rien ne s'y chevauche, les libellés s'effacent derrière leur icône quand la barre manque de place (requête de conteneur) ; mesuré chaque nuit par `common.layout.tablet`. LA LARGEUR (2026-12-23) : disposition déverrouillée, la frontière se TIRE (ou ← →), la largeur est gardée avec la disposition de la page (`follow`, `surfaces.SIDE_PANELS`) et posée avant le premier rendu (`_side_panels.html`)
 
 - **Domicile** : `wama/common/static/common/js/wama-panel-toggle.js` · **doc** : [docs/construction/ui/WAMA_VOLETS.md](../construction/ui/WAMA_VOLETS.md)
 
@@ -4255,7 +4312,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
-- **API publique** (64) :
+- **API publique** (66) :
   - `class Param` — Description d'UN paramètre, indépendante de la surface de rendu.
   - `format_display(value, display_format: str) -> Optional[str]` — La valeur dans le FORMAT déclaré (`Param.display_format`), None si le format est inconnu
   - `derive_from_model(model_class, include: List[str], overrides: dict=None) -> List[Param]` — Construit la liste de `Param` d'une app à partir des champs d'un modèle Django.
@@ -4278,6 +4335,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `condition_fields(cond) -> List[str]` — Les champs qu'une condition `show_if` LIT — un seul, ou ceux de chaque branche d'un `any`
   - `condition_text(cond) -> str` — Une condition `show_if` DITE en une ligne — `qualify_objects = true`, `engine ≠ "auto"`,
   - `scoped_names(schema, names) -> List[str]` — Les réglages de la ⚙ d'UN process : `names` (ce qu'il surveille), plus le champ qui COMMANDE
+  - `carried_names(schema, names) -> List[str]` — Ceux des réglages de `scoped_names` que la ⚙ PORTE sans les montrer : un champ qui ne commande
   - `settings_outside_nature(schema, values) -> set` — Les réglages postés qui n'appartiennent pas à la NATURE de l'élément (2026-11-19, le converter
   - `applicable_defaults(schema, values=None) -> dict` — Défauts APPLICABLES d'un schéma pour un élément NAISSANT : params de contexte 'item'
   - `panel_dom_id(p)` — dom_id du param sur la surface VOLET, ou None s'il n'y figure pas.
@@ -4309,6 +4367,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `applicable_value(p, value)` — La valeur APPLICABLE la plus proche de `value` sur la grille du réglage `p` (`step` depuis
   - `unapplicable_numeric_values(schema, data) -> dict` — {nom: (valeur_refusée, explication)} pour chaque nombre PRÉSENT que le schéma ne peut
   - `schema_choice_values(app_id, name) -> set` — Valeurs valides d'un param à `choices`, DÉRIVÉES du schéma — jamais recopiées.
+  - `posted_several(data, name)` — Les valeurs d'un choix à valeur UNIQUE posté avec PLUSIEURS valeurs (2026-12-21,
   - `coerce_schema_values(schema, data, only_present: bool=True) -> dict` — Coercition COMPLÈTE d'un mapping selon le schéma : types (booléens) + bornes (numériques).
   - `neutral_choices() -> tuple` — Les valeurs d'un choix NEUTRE — chacune lue chez son domicile, jamais recopiée.
   - `is_neutral(value) -> bool` — Cette valeur ne demande-t-elle RIEN au moteur ? Le vide et `None` (non réglé, ou une donnée
@@ -4407,8 +4466,10 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
 
 - **Domicile** : `wama/common/utils/model_capabilities.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Vocabulaire CANONIQUE des capacités modèle (`AIModel.capabilities`) — SOURCE UNIQUE.
-- **API publique** (27) :
+- **API publique** (29) :
   - `is_language_tag(value) -> bool` — Vrai pour un code de langue du vocabulaire (`fr`, `yue`, `zh-cn`) ou `ANY_LANGUAGE`.
+  - `language_base(code) -> str` — La LANGUE d'un code, sans ses sous-étiquettes (`zh-cn` → `zh`, `fr_FR` → `fr`), en minuscules ;
+  - `speaks_language(languages, code) -> bool` — Vrai quand la liste `languages` (déclaration d'un modèle) couvre la langue `code` : `*`, ou la
   - `languages_outside_vocabulary(caps) -> Dict[str, list]` — `{clé: valeurs refusées}` des clés de langue de `caps` — une valeur qui n'est pas une liste
   - `reads_temperature(caps: Dict[str, Any]) -> bool` — La fiche dit-elle que le modèle LIT la température ? (son nom dans `params`).
   - `ollama_parameter(parameters: str, name: str)` — Un réglage numérique du fichier de modèle d'Ollama (`/api/show` → `parameters`, une ligne
@@ -4476,7 +4537,7 @@ Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du
 
 - **Domicile** : `wama/accounts/permissions.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Modèle d'accès WAMA à DEUX AXES (voir PROFILES_PERMISSIONS.md) : - PROFIL DE COMPTE (tier, unique, hiérarchique) : anonymous < utilisateur < developpeur < admin. - RÔLES MÉTIER (cumulatifs, = Django Groups préfixés 'role:') : communication / recherche / …
-- **API publique** (25) :
+- **API publique** (29) :
   - `is_guest_account(user) -> bool` — Ce compte est-il un compte de SERVICE pour visiteur non connecté — le compte `anonymous`
   - `account_kind(user) -> str` — 'test' pour un compte de test (préfixe `wama_`) ou le compte système anonyme, 'person'
   - `is_directory_account(user) -> bool` — Ce compte est-il celui d'une personne que l'ANNUAIRE authentifie ? Un compte de personne
@@ -4495,6 +4556,10 @@ Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du
   - `user_tier(user)`
   - `is_admin_tier(user)` — Le compte est-il ADMINISTRATEUR ? Le NIVEAU du profil, superutilisateur compris.
   - `administrators() -> list` — Les comptes ACTIFS administrateurs, ceux qu'on prévient d'une demande à trancher.
+  - `unit_managers(unit) -> list` — Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
+  - `set_managed_units(account, values) -> list` — Pose les unités dont `account` est RESPONSABLE (marche M3) : `values`, des codes qualifiés ou
+  - `project_managers(project) -> list` — Les responsables ACTIFS d'un projet : son responsable (`Project.lead`) et ses membres de rôle
+  - `level_managers(obj) -> tuple[list, bool]` — Ceux qui répondent AU NOM DU NIVEAU auquel `obj` est partagé (marche M3, 2026-12-23) : ses
   - `set_account_tier(user, tier: str)` — Le SEUL écrivain du niveau d'un compte, drapeaux Django compris ; rend le niveau posé.
   - `user_roles(user)` — Ensemble des clés de rôles métier d'un user (depuis ses Groups 'role:*').
   - `accessible(user, kind, element_id)` — Un user peut-il accéder à cet élément ? Point UNIQUE de décision (nav, vues, studio, outils).
@@ -4715,7 +4780,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 ### Classeurs (ranger des éléments sans les déplacer)
 
-Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. ⏳ types projet et expérimentation, partage (qui partagera le contenu), « Tout lancer »
+Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). ⏳ partage (celui de tout WAMA, il partagera le contenu), « Tout lancer »
 
 - **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Étape 1 : les classeurs PERSONNELS.
@@ -4836,7 +4901,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
 
 - **Domicile** : `wama/common/utils/audio_decode.py`
 - **Module** : Décodage audio robuste pour WAMA (WSL où torchcodec/torchaudio est cassé).
-- **API publique** (17) :
+- **API publique** (18) :
   - `decode_audio(path, target_sr: int=16000, mono: bool=True)` — Décode un fichier audio en (ndarray float32, sample_rate), robuste aux formats
   - `decode_stereo(path, target_sr: int=44100)` — `((2, time) float32, target_sr)` — un mélange qu'on RECOMPOSE garde ses deux canaux
   - `resample(samples, rate: int, target_sr: int)` — Échantillons mono → float32 à `target_sr` (polyphase, scipy) ; inchangés s'ils y sont.
@@ -4845,6 +4910,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `probe_duration_seconds(path)` — Durée d'un média en secondes via ffprobe — SANS décoder (coût négligeable).
   - `decode_window(path, target_sr: int=16000, start_s: float=0.0, duration_s=None, mono: bool=True)` — Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
   - `decode_kept(path, target_sr: int, kept, channels: int=1)` — Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
+  - `decode_used(path, target_sr: int, kept=None, *, mono: bool=True)` — Le son qu'une card EMPLOIE d'un fichier, `(signal float32, fréquence)` — la lecture d'un
   - `native_audio(path) -> tuple` — `(fréquence, canaux)` d'origine du son de `path` — ce qu'un moteur décode sous une coupe pour
   - `write_kept(path, kept, dest, rate: int=None, channels: int=None, timeout: float=None, codec: str='pcm_s16le') -> str` — Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
   - `split_channels(path, folder) -> list` — Chaque canal du son de `path` écrit à part, en WAV mono, à la fréquence d'origine et en
@@ -4886,8 +4952,8 @@ L'instant de chaque temps joué d'un audio, sa première et sa dernière attaque
 - **Domicile** : `wama/common/utils/audio_rhythm.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La grille des TEMPS d'un audio — où tombe chaque temps joué, et quelles hauteurs y sonnent.
 - **API publique** (5) :
-  - `beat_grid(path: str)` — `{beats, chroma, duration}` de l'audio `path` (voir l'en-tête) ; None s'il est illisible.
-  - `compute_beat_grid(path: str) -> dict`
+  - `beat_grid(path: str, kept=None)` — `{beats, chroma, duration}` de l'audio `path` (voir l'en-tête) ; None s'il est illisible.
+  - `compute_beat_grid(path: str, kept=None) -> dict`
   - `beat_ranks(beat_times)` — `(rangs, instants)` des temps joués : le RANG de chaque temps compté de proche en proche —
   - `beat_period(beat_times) -> float` — L'intervalle (s) entre deux temps : la pente de la droite ajustée sur leurs RANGS
   - `attacks(samples, rate: int)` — `(première, dernière)` attaque (s) de ce qui SONNE dans `samples` — les débuts de notes
@@ -4898,7 +4964,7 @@ L'instant de chaque temps joué d'un audio, sa première et sa dernière attaque
 
 - **Domicile** : `wama/common/services/card_history.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : L'HISTORIQUE d'une card — `card.version.historique` (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du 2026-12-08/09). UNE liste par card et par version, dans l'ordre du temps, quel que soit le lieu du geste : la table `CardGesture`.
-- **API publique** (28) :
+- **API publique** (31) :
   - `edit_target(field: str) -> str`
   - `text_patch(before: str, after: str) -> dict` — La DIFFÉRENCE entre deux textes, réversible : la seule plage qui change (préfixe et suffixe
   - `patch_text(text: str, patch: dict, *, undo: bool) -> str` — `text` défait (`undo`) ou refait par la différence `patch` — `None` quand `text` n'est pas
@@ -4911,16 +4977,19 @@ L'instant de chaque temps joué d'un audio, sa première et sa dernière attaque
   - `freeze_oldest(card, target: str, limit: int=None, version: int=0) -> int` — Au-delà de `limit` (`LIMIT`) gestes faits sur la cible, les plus anciens se FIGENT : ils restent
   - `drop_oldest(card, target: str, limit: int=None, version: int=0) -> list` — Au-delà de `limit` (`LIMIT`) gestes faits sur la cible, retire de l'historique les plus
   - `counts(card, version: int=0) -> dict` — `{cible: {'undo': n, 'redo': m}}` — combien de gestes chaque cible peut défaire et rétablir.
-  - `step(card, *, redo: bool=False, target: str=None, count: int=1, every: bool=False, user=None, confirm: bool=False, version: int=0) -> dict` — DÉFAIRE (ou, `redo`, RÉTABLIR) — sur toute la card, ou sur la seule cible `target` : `count`
+  - `step(card, *, redo: bool=False, target: str=None, count: int=1, every: bool=False, user=None, confirm: bool=False, version: int=0, beyond: int=None) -> dict` — DÉFAIRE (ou, `redo`, RÉTABLIR) — sur toute la card, ou sur la seule cible `target` : `count`
+  - `go_to(card, seq: int, *, user=None, confirm: bool=False, version: int=0) -> dict` — Le CLIC SUR UNE LIGNE de la liste — le fonctionnement habituel des historiques des logiciels
   - `gesture_name(gesture: dict) -> str` — Le nom du geste rangé (`add`, `mask`, `write`…) : celui d'une marque est dans son `edit`.
+  - `target_labels(card) -> dict` — Ce qu'une ligne de l'historique dit de sa CIBLE, `{cible: libellé}` — le nom que la piste porte
   - `entries(card, version: int=0, limit: int=PAGE, offset: int=0) -> dict` — L'historique de la card tel qu'un écran le liste — du plus récent au plus ancien : pour chaque
+  - `totals(card, version: int=0) -> dict` — `{'total', 'undo', 'redo'}` de l'historique de la card : combien de gestes, combien se défont
   - `copy(source, target_card) -> int` — La copie d'une card (`duplicate_instance`) porte le même historique que sa source — on défait
   - `forget(card, prefix: str='', version: int=None) -> int` — La card disparaît : son historique aussi, celui de ses versions compris — ou, avec `prefix`,
   - `carried(target: str) -> bool` — La cible est-elle de celles qu'une VERSION emporte et rend : une piste de réglage, un champ
   - `keep(card, number: int, settings=None) -> int` — La version `number` de la card EMPORTE l'historique de ce qu'elle garde (`carried`) : une copie,
   - `held(card, number: int) -> list` — Les gestes que la version `number` emporte, lus MAINTENANT — ce que `take` rendra, quand la
   - `take(card, number: int, rows: list=None) -> int` — La card REPREND la version `number` : l'historique de ce que la version rend devient le sien —
-  - `regenerated(card, process: str='') -> dict` — Les cibles de l'historique de la card qu'une relance RÉGÉNÈRE : le champ écrit par une page
+  - `regenerated(card, process: str='', keep_upstreams: bool=False) -> dict` — Les cibles de l'historique de la card qu'une relance RÉGÉNÈRE : le champ écrit par une page
   - `settle(card, targets, *, user=None, confirm: bool=True, version: int=0) -> int` — La REMISE À ZÉRO ciblée, avant une relance qui réécrit ces cibles : leurs gestes faits se
   - `freeze(card, version: int=0) -> int` — La card REPART À NEUF (2026-12-14, la card extraite de segments, `media_marks.
   - `gestures_by_version(card) -> dict` — `{numéro de version: nombre de gestes}` des versions gardées de la card — ce que le volet
@@ -5118,7 +5187,7 @@ Durées de conservation, nombre de versions gardées, demain les quotas (2026-12
 
 - **Domicile** : `wama/accounts/limits.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md §3ter](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Les LIMITES d'un compte — durées de conservation, nombre de versions, demain les quotas — et les règles qu'un administrateur IMPOSE (décision de Fabien, 2026-12-02 : « fixer les durées de rétention, les quotas, les limites globalement ou par entité (y compris projet) ou par utilisateur […] si je fixe la règle globalement, pouvoir surcharger avec une règle par entité puis par utilisateur »). Domaine : `PROFILES_PERMISSIONS.md §3`.
-- **API publique** (24) :
+- **API publique** (25) :
   - `class Limit` — Une limite : sa clé (le nom de son champ de profil), ce qu'elle borne, son unité.
   - `class LimitRefused(Exception)` — Une règle refusée, avec sa raison lisible.
   - `strictest(*values) -> int` — La plus stricte de ces valeurs (0 = sans limite).
@@ -5136,10 +5205,11 @@ Durées de conservation, nombre de versions gardées, demain les quotas (2026-12
   - `by_user(key: str, reader=None, only=None) -> dict` — `{id du compte: valeur}` des comptes à limite FINIE, règles lues une fois. `reader` :
   - `notice_days() -> int`
   - `settle(now=None) -> int` — Fait avancer les préavis, une fois par nuit AVANT toute purge. Une règle plus stricte que celle
-  - `describe(key: str, value) -> str` — « 30 jours », « sans limite » — « sans seuil » pour un seuil, « 02:00 » pour une heure.
+  - `describe(key: str, value) -> str` — « 30 jours », « sans limite » — « sans seuil » pour un seuil, « 02:00 » pour une heure,
   - `profile_rows(user) -> list` — Les limites telles que la carte « Conservation » du profil les montre : le choix de la
-  - `table() -> list` — Toutes les règles, section par section : pour chaque sujet et chaque limite, la valeur POSÉE
+  - `table(keys=None) -> list` — Toutes les règles, section par section : pour chaque sujet et chaque limite, la valeur POSÉE
   - `instance_rows() -> list` — Les réglages d'INSTANCE, une ligne chacun : la valeur posée (None = aucune) et celle du
+  - `page_sections() -> list` — La page « Seuils et limites », section par section (`SECTIONS`) : ses réglages d'instance
   - `inherited_values() -> dict` — `{"<sujet>:<id>:<clé>": texte hérité}` de chaque case de la page — ce que la page remet à jour
   - `choose(user, values: dict) -> dict` — La personne CHOISIT ses limites (`{clé: nombre}`, 0 = sans limite) ; une clé absente garde sa
   - `set_rule(admin, subject_type: str, subject_id, key: str, value) -> dict` — Pose (nombre, 0 = sans limite) ou RETIRE (None ou '') la règle `key` d'un sujet. Rend
@@ -5370,7 +5440,7 @@ Recompose un morceau depuis ses pistes séparées SANS dégrader ce qu'on garde 
 - **Domicile** : `wama/common/utils/stem_mix.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : RECOMPOSER un morceau depuis ses pistes séparées (2026-11-16, demande de Fabien : « refusionner les stems pour recréer un audio complet ou partiel — par exemple en retirant seulement la batterie »).
 - **API publique** (2) :
-  - `mix(original: str, stems: dict, gains: dict, rate: int=44100)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
+  - `mix(original: str, stems: dict, gains: dict, rate: int=44100, kept=None)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
   - `write_wav(path, samples, rate: int) -> None`
 
 ### Repères d'une partition sur son audio
@@ -5379,11 +5449,13 @@ Où tombe chaque mesure d'une partition dans l'audio dont elle est tirée : un c
 
 - **Domicile** : `wama/common/utils/score_timing.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les REPÈRES d'une partition : où tombe chacune de ses mesures dans l'audio dont elle est tirée.
-- **API publique** (9) :
+- **API publique** (11) :
   - `with_sync(abc: str, pairs) -> str` — `abc` avec la ligne de ses repères, posée juste avant `K:` (l'en-tête) — celle qu'il avait
   - `without_sync(abc: str) -> str` — La partition sans ses repères — ce qu'on donne à un MOTEUR (YuE2 suit une partition) : les
   - `sync_of(abc: str)` — Les repères `[(ms écrit, s d'audio)]` de la partition, ou None.
   - `audio_at(pairs, ms: float) -> float` — L'instant d'audio (s) du temps écrit `ms`, par les repères `pairs` : au prorata entre deux,
+  - `written_at(pairs, s: float) -> float` — Le temps écrit (ms) de l'instant d'audio `s`, par les repères `pairs` — l'inverse
+  - `sync_on_source(abc: str, kept) -> str` — La partition tirée de ce qu'une card GARDE d'un audio (`kept` : `[[début, fin], …]`, les
   - `bar_lines_from_beats(beats, written)` — L'instant (s) de chaque BARRE d'une partition écrite sur des temps DATÉS — `beats` :
   - `written_measures(abc: str)` — La longueur ÉCRITE (en noires) de chaque mesure d'une partition, lue sur sa PREMIÈRE voix :
   - `constant_tempo(abc: str)` — `(valeur du temps en ronde, temps par minute)` d'une partition à tempo CONSTANT (un seul
@@ -5736,7 +5808,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (65) :
+- **API publique** (67) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -5889,7 +5961,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (216) :
+- **API publique** (223) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -6041,6 +6113,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `revoke_app_access(user, grant_id: int) -> dict` — Withdraw a developer's access to a sandbox app — for its creator or an administrator.
   - `list_directory_accounts(user, unit: str) -> dict` — List the people of a unit of the institution's directory (a laboratory, a department, a team
   - `preregister_accounts(user, unit: str='', usernames: list=None, confirm: bool=False) -> dict` — Prepare the WAMA accounts of people who have none, from the institution's directory: every
+  - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
   - `activate_accounts(user, usernames: list, confirm: bool=False) -> dict` — Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
   - `list_usage_limits(user) -> dict` — Read the limits that apply to the user's account: how long cards and temporary files are kept,
   - `set_usage_limit(user, key: str, value: int=None, subject_type: str='me', subject: str='', confirm: bool=False) -> dict` — Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
@@ -6082,7 +6155,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `cancel_scheduled_action(user, schedule_id: int) -> dict` — Cancel one of the user's scheduled launches; the card stays in its queue, waiting.
   - `list_my_notifications(user, unread_only: bool=False, limit: int=20) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
   - `list_my_shares(user) -> dict` — What the user shared and what was shared with them ("Mes partages"): for each entry its
-  - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False) -> dict` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
+  - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False, remove…` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
   - `list_my_rag(user, level: str='', query: str='', limit: int=50) -> dict` — List the documents the user has entrusted to the RAG ("Mon RAG"): each source, at which
   - `read_rag_document(user, document_id: int) -> dict` — Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
   - `read_document_text(user, file_path: str) -> dict` — Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document
