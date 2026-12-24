@@ -819,16 +819,20 @@
         // Le MOTEUR de disposition : gridstack, ou dockview pour la maquette (`?layout=dock`,
         // 2026-12-14) — le même contrat, le noyau n'en sait rien d'autre.
         var engine = (config.layout_engine === 'dock' && global.WamaDockLayout) || global.WamaBrickLayout;
+        // Le volet gauche est celui de toute page : l'explorateur en briques (`WamaLayout.explorerBricks`,
+        // 2026-12-24), à côté de ce que la surface déclare. La maquette dockview ne dispose que le centre.
+        var explorer = engine === global.WamaBrickLayout ? global.WamaLayout.explorerBricks(config.left_slots) : null;
         var layout = engine.create({
             root: root, page: root.closest('.wama-surface-page') || root,
-            panelRoot: document.querySelector('.wama-surface-panel'),
-            slots: surface.slots, columns: surface.columns, rowHeight: surface.row_height,
+            panelRoot: document.querySelector('#wama-right-panel .wama-surface-panel'),
+            leftRoot: explorer && explorer.root,
+            slots: explorer ? surface.slots.concat(explorer.slots) : surface.slots, columns: surface.columns, rowHeight: surface.row_height,
             maxRows: surface.max_rows, dockEdges: surface.dock_edges,
             layout: config.layout, url: config.layout_url, key: config.layout_key,
             defOf: function (slot) { return BRICKS[slot.brick] || {}; },
             titleOf: function (slot, def) {
                 return (slot.options || {}).title || def.title
-                    || (surface.bricks[slot.brick] || {}).name || slot.brick;
+                    || (surface.bricks[slot.brick] || {}).name || slot.title || slot.brick;
             },
             mount: mountBrick,
             emit: emit,
@@ -875,6 +879,7 @@
         /** Monte une brique dans le cadre que la disposition lui a posé (ses outils dans le titre),
          *  par le montage protégé commun (`mountOne`). */
         function mountBrick(rec) {
+            if (explorer && explorer.mount(rec)) return;
             rec.brick = mountOne(rec.slot.brick, rec.body, ctx, rec.slot.options);
             if (rec.brick.tools) {
                 rec.head.appendChild(rec.brick.tools);
@@ -940,6 +945,10 @@
                 ctx.canEdit = !!data.can_edit;
                 history.reset();
                 layout.build();
+                if (explorer) {
+                    explorer.follow(layout, !config.arranged);
+                    on('layout', function () { if (!layout.frozen()) explorer.wake(); });
+                }
                 offerToPage();
                 // Ce qu'une brique a DIT en se montant (un fichier d'origine perdu, une copie de
                 // lecture en préparation) reste affiché : la page ne remplace que son propre

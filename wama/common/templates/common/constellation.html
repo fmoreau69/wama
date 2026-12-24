@@ -8,8 +8,6 @@
 <link rel="stylesheet" href="{% static_v 'common/css/wama-constellation.css' %}">
 {% endblock %}
 
-{% block top_navigation %}{% if not embed %}{{ block.super }}{% endif %}{% endblock %}
-
 {% block content %}
 {% comment %}
   La page COMMUNE des constellations (2026-10-21) — toute scène déclarée (`common/scenes.py`) s'y
@@ -19,8 +17,8 @@
   le `<script type="application/json">` ci-dessous. Le HUD se rend de la même déclaration.
   Moteur : three.js vendorisé, par l'importmap COMMUNE posée dans `base.html`
   (`common/_three_importmap.html`) — aucun CDN.
-  `embed` : la même page intégrée par une présentation — sans barre, sans volet, sans retour, noms
-  masqués par défaut.
+  `embed` : la même page intégrée par une présentation — sans retour, noms masqués par défaut. Le CADRE
+  (barre, explorateur, pied) est déclaré par la vue (`volet(header=…)`), pas ici.
 {% endcomment %}
 <div class="wc-stage{% if embed %} embed{% endif %}" id="wc-{{ scene.key }}" data-src="{{ scene_data_url }}"
      {% if embed %}data-embed="1"{% endif %}{% if not scene.module %} data-generic{% endif %}>
@@ -72,8 +70,6 @@
   <noscript><p class="wc-fallback">La constellation demande JavaScript.</p></noscript>
 </div>
 {% endblock %}
-
-{% block footer %}{% endblock %}
 
 {% block extra_js %}
 {% if scene.module %}

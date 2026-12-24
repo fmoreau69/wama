@@ -206,6 +206,9 @@
         var migrated = here ? Layout.inRows(Layout.inColumns(here.columns ? here.slots : here, here.columns, COLUMNS),
                                             here.row_height, CELL_HEIGHT) : null;
         if (migrated) layout.slots = migrated;
+        // Ce qu'elle dit des briques que cette page ne porte pas repart avec elle (`WamaLayout.elsewhere`).
+        var away = Layout.elsewhere(layout, slots.reduce(function (known, s) { known[s.id] = true; return known; }, {}));
+        function withAway(what) { return layout[what] && Object.assign({}, away[what], layout[what]); }
         /** Les places gardées, celles d'un volet dites pour les colonnes qu'il a ICI : la disposition d'un volet
          *  en bande s'ouvre en colonne sur un écran étroit, sans rien perdre de la sienne (`layoutNow`). */
         function keptPlaces() {
@@ -385,7 +388,11 @@
             if (!node || !node.grid || rec.section.hidden || !followsContent(rec)) return;
             var cell = node.grid.getCellHeight(true);
             if (!cell || !node.el.clientHeight) return;
-            var chrome = node.el.clientHeight - rec.body.clientHeight;
+            // L'habillage : ce qui n'est pas le corps. Une brique plus basse que son titre (revenue à l'écran, sa
+            // hauteur en train de s'animer) n'a pas de corps : son titre se compte alors lui-même, sinon elle
+            // gardait une rangée de moins et défilait en elle-même (2026-12-24).
+            var chrome = Math.max(node.el.clientHeight - rec.body.clientHeight,
+                                  node.el.clientHeight - rec.section.offsetHeight + rec.head.offsetHeight);
             var rows = Math.max(1, Math.ceil((contentHeight(rec.body) + chrome) / cell));
             var zone = zoneName(node.grid);
             if (sides[zone]) rows = Math.min(rows, panelFitRows(rec, zone, cell));
@@ -1990,11 +1997,11 @@
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 // L'unité des places (2026-12-20, 2026-12-21) : sans elle, le serveur les lit en
                 // douzièmes et en rangées de 46 px.
-                body: JSON.stringify({ slots: layout.slots, columns: COLUMNS, row_height: CELL_HEIGHT,
+                body: JSON.stringify({ slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,
                                        frozen: !!layout.frozen,
                                        docked: layout.docked || {},
-                                       nests: layout.nests || {},
-                                       tabs: layout.tabs || {},
+                                       nests: withAway('nests') || {},
+                                       tabs: withAway('tabs') || {},
                                        removed: layout.removed || [],
                                        added: addedNow(), collapsed: layout.collapsed,
                                        side_panels: layout.side_panels || {} }),
@@ -2031,6 +2038,7 @@
         function resetLayout() {
             if (layout.frozen || !onFullGrid()) return;
             layout.slots = null;                 // la disposition DÉCLARÉE, qui suit la page
+            away = { slots: {}, nests: {}, tabs: {} };
             // Chaque brique retirée revient ; celles que le compte avait AJOUTÉES s'en vont.
             layout.removed = slots.filter(function (s) { return s.added; }).map(function (s) { return s.id; });
             syncRemoved();

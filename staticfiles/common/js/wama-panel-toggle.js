@@ -110,7 +110,7 @@
     var centre = document.querySelector('body > .container, body > .container-fluid');
     var across = 'margin' + OPPOSITE[edge].charAt(0).toUpperCase() + OPPOSITE[edge].slice(1);
     var taken = centre ? parseFloat(getComputedStyle(centre)[across]) || 0 : 0;
-    var bar = by === ROW ? parseFloat(getComputedStyle(root).getPropertyValue(edge === 'top' ? '--fm-header-height' : '--fm-footer-height')) || 0 : 0;
+    var bar = by === ROW ? parseFloat(getComputedStyle(document.body).getPropertyValue(edge === 'top' ? '--fm-header-height' : '--fm-footer-height')) || 0 : 0;
     var most = Math.max(by.least, Math.min(view * SCREEN_SHARE, view - taken - bar - by.centre));
     px = Math.round(Math.min(Math.max(px, by.least), most));
     return Math.abs(px - own) <= SNAP ? 0 : px;

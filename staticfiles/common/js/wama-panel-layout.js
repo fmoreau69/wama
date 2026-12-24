@@ -23,10 +23,9 @@
  * `data-wama-brick-domain`) ; un onglet de domaine masqué retire ses briques, son retour les rend
  * à leur rang. La grille se pose à la place de la première, ou sous les onglets.
  *
- * LE VOLET GAUCHE (2026-12-24, 4.4) : les sections de l'explorateur, dans la même disposition. Une brique
- * y réunit tout ce que le gabarit marque de sa clé (la zone de dépôt et l'arbre de « Mes fichiers »), dans
- * l'arbre lui-même (`[data-wama-panel-body]`), que le volet fait défiler ; la recherche et le titre du
- * volet n'en sont pas.
+ * LE VOLET GAUCHE (2026-12-24, 4.4) : les sections de l'explorateur, dans la même disposition
+ * (`WamaLayout.explorerBricks`, que les pages d'édition montent aussi). Une page SANS volet droit (la
+ * médiathèque, une page de compte) dispose donc le gauche, et son centre s'il porte des briques.
  */
 (function (global) {
     'use strict';
@@ -37,15 +36,17 @@
     var config;
     try { config = JSON.parse(source.textContent); } catch (e) { return; }
     var content = document.querySelector('#wama-right-panel .right-panel-content');
-    if (!config || !content) return;
+    if (!config) return;
     var MARK = '[data-wama-brick]';
     var explorer = document.getElementById('filemanager-sidebar');
     /** Les marques du CENTRE : celles qu'aucun volet ne porte. */
     function centreMarks() {
         return Array.prototype.filter.call(document.querySelectorAll(MARK),
-            function (el) { return !content.contains(el) && !(explorer && explorer.contains(el)); });
+            function (el) { return !(content && content.contains(el)) && !(explorer && explorer.contains(el)); });
     }
     var withCentre = centreMarks().length > 0;
+    // Une page sans rien à disposer (un visiteur, un cadre masqué) n'offre pas le cadenas.
+    if (!withCentre && !content && !(explorer && explorer.querySelector('[data-wama-panel-body]'))) return;
     var subject = withCentre ? 'de la page' : 'du volet';
 
     var layout = null;              // la disposition commune, une fois montée
@@ -69,7 +70,7 @@
     // ── Les sections que la page porte ─────────────────────────────────────────────────────
     function sectionOf(slot) {
         var el = document.getElementById(slot.element);
-        if (!el || !content.contains(el)) return null;
+        if (!el || !content || !content.contains(el)) return null;
         // Le bloc de tête n'est un panneau que s'il porte quelque chose (il est vide par défaut).
         if (slot.id === 'top' && !el.children.length) return null;
         return el;
@@ -138,21 +139,6 @@
         });
     }
 
-    // ── Les briques du volet gauche ────────────────────────────────────────────────────────
-    /** `{slot, pieces}`, dans l'ordre que le serveur déclare ; aucune pour un visiteur (pas d'arbre). */
-    function leftBricks() {
-        var body = explorer && explorer.querySelector('[data-wama-panel-body]');
-        if (!body) return [];
-        return config.slots.filter(function (slot) { return slot.zone === 'left'; }).map(function (slot) {
-            return { slot: slot, pieces: Array.prototype.slice.call(
-                explorer.querySelectorAll('[data-wama-brick="' + slot.kind + '"]')) };
-        }).filter(function (b) { return b.pieces.length; });
-    }
-    /** Une brique de plusieurs pièces est montrée tant que l'une d'elles l'est (la recherche en retire). */
-    function anyShown(pieces) {
-        return pieces.some(function (el) { return getComputedStyle(el).display !== 'none'; });
-    }
-
     function arrange() {
         if (layout) return Promise.resolve();
         return loadGrid().then(function () {
@@ -160,9 +146,9 @@
             var elements = {}, panes = {}, headings = {};
             var slots = config.slots.filter(function (slot) { return !!sectionOf(slot); });
             slots.forEach(function (slot) { elements[slot.id] = sectionOf(slot); });
-            var bricks = centreBricks(), left = leftBricks(), pieces = {};
-            if (!slots.length && !bricks.length && !left.length) return;
-            var column = null, grid = null, leftColumn = null;
+            var bricks = centreBricks(), left = global.WamaLayout.explorerBricks(config.slots);
+            if (!slots.length && !bricks.length && !left) return;
+            var column = null, grid = null;
             if (slots.length) {
                 var first = elements[slots[0].id];
                 column = document.createElement('div');
@@ -185,34 +171,23 @@
                     slots.push(b.slot);
                 });
             }
-            if (left.length) {
-                var body = explorer.querySelector('[data-wama-panel-body]');
-                leftColumn = document.createElement('div');
-                leftColumn.className = 'grid-stack wama-surface-panel wama-panel-column';
-                leftColumn.dataset.zone = 'left';
-                body.insertBefore(leftColumn, body.firstChild);
-                explorer.classList.add('is-bricks');
-                left.forEach(function (b) {
-                    pieces[b.slot.id] = b.pieces;
-                    slots.push(b.slot);
-                });
-            }
             layout = global.WamaBrickLayout.create({
-                root: grid, panelRoot: column, leftRoot: leftColumn, page: grid || column || leftColumn,
+                root: grid, panelRoot: column, leftRoot: left && left.root, page: grid || column || left.root,
                 frameHost: document.body,
-                slots: slots, columns: config.columns, rowHeight: config.row_height, maxRows: config.max_rows,
+                slots: left ? slots.concat(left.slots) : slots, columns: config.columns, rowHeight: config.row_height, maxRows: config.max_rows,
                 dockEdges: config.dock_edges,
                 layout: config.layout, url: config.url, key: config.key,
                 titleOf: function (slot) {
                     return slot.kind ? slot.title : titleOf(elements[slot.id], slot);
                 },
                 mount: function (rec) {
+                    if (left && left.mount(rec)) return;
                     // Une enveloppe : c'est elle, marges comprises, que mesure une brique `fit` —
                     // une section du volet comme une brique du centre.
                     var wrap = document.createElement('div');
-                    if (!rec.slot.kind || pieces[rec.slot.id]) {
+                    if (!rec.slot.kind) {
                         wrap.className = 'wama-panel-body';
-                        (pieces[rec.slot.id] || [elements[rec.slot.id]]).forEach(function (el) { wrap.appendChild(el); });
+                        wrap.appendChild(elements[rec.slot.id]);
                         rec.body.appendChild(wrap);
                         return;
                     }
@@ -227,18 +202,15 @@
             document.body.classList.add('wama-panel-arranged');
             // La brique suit sa section : masquée par la page — ou son onglet —, son panneau se retire.
             slots.forEach(function (slot) {
-                var el = elements[slot.id], pane = panes[slot.id], parts = pieces[slot.id];
+                var el = elements[slot.id], pane = panes[slot.id];
                 var follow = function () {
-                    layout.setShown(slot.id, parts ? anyShown(parts)
-                        : shown(el) && (!pane || pane.classList.contains('active')));
+                    layout.setShown(slot.id, shown(el) && (!pane || pane.classList.contains('active')));
                 };
                 follow();
-                (parts || [el]).forEach(function (one) {
-                    new MutationObserver(follow).observe(one, {
-                        attributes: true, attributeFilter: parts ? ['style', 'hidden', 'class'] : ['style', 'hidden'] });
-                });
+                new MutationObserver(follow).observe(el, { attributes: true, attributeFilter: ['style', 'hidden'] });
                 if (pane) new MutationObserver(follow).observe(pane, { attributes: true, attributeFilter: ['class'] });
             });
+            if (left) left.follow(layout);
             syncTools();
         });
     }

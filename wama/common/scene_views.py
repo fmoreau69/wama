@@ -4,15 +4,18 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 
 from .scenes import get_scene, page_context, scene_data
-from .utils.volet import VOLET_AUCUN
+from .utils.volet import volet
 
 
 def render_scene(request, scene):
     """La page commune d'une scène — servie aussi par les scènes qui gardent leur adresse
     (`page_url_name`, la constellation des utilisateurs). `?embed=1` : la même page sans barre ni
     volet, pour une présentation qui l'intègre en iframe."""
-    context = page_context(scene, embed=request.GET.get('embed') == '1')
-    context['volet'] = VOLET_AUCUN                  # scène plein écran : aucun volet de page
+    embed = request.GET.get('embed') == '1'
+    context = page_context(scene, embed=embed)
+    # Scène plein écran : ni volet droit ni pied ; intégrée, aucun cadre, rien à disposer.
+    context['volet'] = volet(medias=False, parametres=False, actions=False, footer=False,
+                             header=not embed, left=not embed, arrangeable=not embed)
     return render(request, 'common/constellation.html', context)
 
 

@@ -36,16 +36,16 @@ GL_ARGS = ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']
 
 JS_SCENE = """async (src) => {
     const facts = await (await fetch(src, {credentials: 'same-origin'})).json();
+    // Un compte PRÉ-INSCRIT attend dans sa couche, éteinte par défaut (décision du 2026-11-25).
+    const here = facts.users.filter(u => u.layer !== 'preregistered'), person = here.filter(u => u.kind === 'person');
     const shown = sel => [...document.querySelectorAll(sel)].filter(e => e.style.display !== 'none');
     return {
         canvas: !!document.querySelector('.wc-canvas canvas'),
         stats: document.querySelector('.wc-stats').textContent.trim(),
         stars: document.querySelectorAll('.wc-label:not(.sphere):not(.core)').length,
         spheres: shown('.wc-label.sphere').length,
-        persons: facts.users.filter(u => u.kind === 'person').length,
-        users: facts.users.length,
-        first: (facts.users.find(u => u.kind === 'person') || {}).username || null,
-        firstName: (facts.users.find(u => u.kind === 'person') || {}).name || null,
+        persons: person.length, users: facts.users.length, present: here.length,
+        first: (person[0] || {}).username || null, firstName: (person[0] || {}).name || null,
     };
 }"""
 JS_PANEL = """() => ({
@@ -68,6 +68,14 @@ def _admin_session():
     previous_tier = user_tier(user)
     set_account_tier(user, 'admin')
     return user, previous_tier, open_session(user)
+
+
+JS_FRAME = """() => {
+    const left = document.getElementById('filemanager-sidebar'), r = document.querySelector('.wc-stage').getBoundingClientRect();
+    return { header: !!document.querySelector('.top_nav'), left: !!left, footer: !!document.querySelector('body > footer'),
+             below: left ? Math.round(innerHeight - left.getBoundingClientRect().bottom) : 0,
+             full: r.left === 0 && r.top === 0 && Math.abs(r.right - innerWidth) < 1 && Math.abs(r.bottom - innerHeight) < 1 };
+}"""
 
 
 def check_constellation():
@@ -132,6 +140,12 @@ def check_constellation():
                     faults.append(f"mesures « {s['stats']} » : attendu {s['persons']} personnes")
                 steps.append(f"{s['persons']} personnes, {s['spheres']} sphère(s) étiquetée(s)")
 
+                # 2bis. Le CADRE que la page déclare (`volet(footer=False)`, 2026-12-24) : pas de pied, et
+                #       l'explorateur descend jusqu'en bas — rien ne se cale sur une barre absente.
+                gap = page.evaluate(JS_FRAME)
+                if gap['footer'] or not gap['header'] or gap['below'] != 0:
+                    faults.append(f"cadre de la page : {gap}")
+
                 # 3. Choisir une personne par la recherche, puis revenir à la légende.
                 if s['first']:
                     page.fill('.wc-search input', s['first'])
@@ -158,8 +172,8 @@ def check_constellation():
                 page.click('[data-layer="tests"]', force=True)
                 page.wait_for_timeout(800)
                 stats = page.locator('.wc-stats').inner_text()
-                if not stats.startswith(str(s['users'])):
-                    faults.append(f"couche « Comptes de test » : « {stats} », attendu {s['users']}")
+                if not stats.startswith(str(s['present'])):
+                    faults.append(f"couche « Comptes de test » : « {stats} », attendu {s['present']}")
                 page.evaluate("() => { const i = document.querySelector('[data-weight=\"share\"] input'); "
                               "i.value = 6; i.dispatchEvent(new Event('input')); }")
                 page.wait_for_timeout(800)
@@ -178,6 +192,10 @@ def check_constellation():
                     if not masked:
                         faults.append("présentation : les noms ne sont pas masqués par défaut")
                     steps.append('frame de la présentation formée, noms masqués')
+                    # Intégrée : aucun cadre rendu, la scène tient toute la fenêtre.
+                    bare = embedded.locator('body').evaluate(JS_FRAME)
+                    if bare['header'] or bare['left'] or bare['footer'] or not bare['full']:
+                        faults.append(f"présentation : la scène intégrée garde un cadre ({bare})")
                 except PlaywrightTimeout:
                     faults.append("présentation : la constellation intégrée ne s'est pas formée "
                                   f"(iframe src : {page.locator('#constellation iframe').get_attribute('src')})")

@@ -443,6 +443,7 @@ class RegistryTest(SimpleTestCase):
             document.querySelector = function (s) { return s === '.wama-surface-status' ? bar : null; };
             window.addEventListener = function () {};
             window.WamaHistory = {create: function () { return {reset: function () {}}; }};
+            window.WamaLayout = {explorerBricks: function () { return null; }};
             window.WamaBrickLayout = {create: function () { return {build: function () {
                 if (said) ctx.status(said, 'busy'); }}; }};
             fetch = function () { var late = {then: function (f) { late.run = late.run || []; late.run.push(f);
@@ -1572,7 +1573,7 @@ class SurfaceLayoutTest(TestCase):
         page = self.client.get(self.base)
         # Sa colonne a SA disposition : celle du volet des pages ne s'y monte pas (2026-10-28).
         self.assertEqual({'tete': True, 'medias': False, 'parametres': False, 'actions': False,
-                          'actif': True, 'arrangeable': False}, page.context['volet'])
+                          'actif': True, 'arrangeable': False, 'hides': {}}, page.context['volet'])
         self.assertNotContains(page, 'wama-panel-layout')
         self.assertContains(page, 'class="grid-stack wama-surface-panel"')
         self.assertNotContains(page, 'id="media-section"')
@@ -2216,6 +2217,21 @@ class LayoutInterfaceTest(SimpleTestCase):
              '{id:"u",x:0,y:8,w:12,h:2},{id:"p1",x:0,y:0,w:1,h:4,zone:"panel"},'
              '{id:"p2",x:0,y:4,w:1,h:4,zone:"panel"}]')
 
+    def test_what_a_page_does_not_carry_stays_in_the_layout_it_shares(self):
+        """2026-12-24 (`WAMA_VOLETS §3-ter`, step 5) : several pages keep ONE layout without showing the same
+        bricks (an account page has no right panel). What it says of the absent ones goes back as it was —
+        a gesture there emptied the other page's panel ; the bricks the page has are never doubled."""
+        engine = self._v8()
+        stored = ("{slots: {a: {x: 0, y: 0, w: 1, h: 4, zone: 'left'}, p: {x: 0, y: 9, w: 1, h: 2, zone: 'panel'}},"
+                  " nests: {p: {rows: [{brick: 'p'}, {brick: 'q'}]}, a: {rows: [{brick: 'a'}, {brick: 'b'}, {brick: 'r'}]}}, tabs: {s: {ids: ['s', 't'], active: 't'}}}")
+        away = self._call(engine, f"window.WamaLayout.elsewhere({stored}, {{a: true, b: true}})")
+        self.assertEqual({'p': {'x': 0, 'y': 9, 'w': 1, 'h': 2, 'zone': 'panel'}}, away['slots'])
+        self.assertEqual(['p'], list(away['nests']))
+        self.assertEqual({'s': ['s', 't']}, {k: v['ids'] for k, v in away['tabs'].items()})
+        whole = self._call(engine, f"window.WamaLayout.elsewhere({stored}, "
+                                   "{a: 1, b: 1, p: 1, q: 1, r: 1, s: 1, t: 1})")
+        self.assertEqual({'slots': {}, 'nests': {}, 'tabs': {}}, whole, 'a page that has them all sends nothing twice')
+
     def test_the_kept_layout_reads_into_the_vocabulary_and_back_without_loss(self):
         """The format an account KEEPS (`surfaces.clean_layout`) is WAMA's, not a library's
         (2026-12-15) : the interface reads it into the vocabulary (`fromStored`) and writes a
@@ -2360,7 +2376,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # browser), converts what it receives or finds kept here in another row.
         grid_engine = _js(LAYOUT_JS)
         for said in ("var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;",
-                     "body: JSON.stringify({ slots: layout.slots, columns: COLUMNS, row_height: CELL_HEIGHT,",
+                     "body: JSON.stringify({ slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,",
                      "{ columns: COLUMNS, row_height: CELL_HEIGHT, slots: places }",
                      "layout.slots = Layout.inRows(layout.slots, layout.row_height, CELL_HEIGHT);",
                      "here.row_height, CELL_HEIGHT) : null;"):

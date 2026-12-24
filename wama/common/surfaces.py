@@ -74,7 +74,7 @@ from typing import Callable, Optional
 
 from wama.common.file_cache import FileCache
 from wama.common.utils.overlay_layers import COMMON_KEYS as OVERLAY_COMMON_KEYS
-from wama.common.utils.volet import CENTRE_BRICKS as _CENTRE_BRICKS, PANEL_SLOTS as _PANEL_SLOTS
+from wama.common.utils.volet import CENTRE_BRICKS as _CENTRE_BRICKS, PANEL_SLOTS as _PANEL_SLOTS, left_slots
 
 #: Mondes où une brique se monte — par défaut TOUS : une brique est universelle (décision 10/10).
 WORLDS = ('media', 'data', 'lab', 'studio')
@@ -1424,6 +1424,14 @@ class Surface:
                            for b in self.bricks()}}
 
 
+def page_slots(declared) -> tuple:
+    """Tous les emplacements que porte la page de `declared` : les siens, et sur une page d'ÉDITION ceux du
+    volet gauche (2026-12-24, `WAMA_VOLETS §3-ter`, marche 5) — l'explorateur y est, comme sur toute page ;
+    une surface ne le déclare pas, elle ne dit que ses briques. La lecture commune de tout ce qui DISPOSE."""
+    own = tuple(declared.slots)
+    return own + left_slots() if isinstance(declared, Surface) else own
+
+
 def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
@@ -1443,11 +1451,12 @@ def clean_layout(surface: Surface, payload) -> dict:
     if not isinstance(payload, dict):
         raise ValueError('disposition illisible')
     added = _clean_added(payload.get('added'), payload.get('removed'), surface)
-    declared = {s.id for s in surface.slots} | {f'{ADDED_PREFIX}{key}' for key in added}
+    slots_here = page_slots(surface)
+    declared = {s.id for s in slots_here} | {f'{ADDED_PREFIX}{key}' for key in added}
     # Ce qu'une brique REFUSE (`brick_limits`, 2026-12-16) : non déplaçable, elle garde sa place
     # déclarée, n'entre dans aucune composition et ne s'épingle pas ; non retirable, elle reste sur
     # la page. Une disposition gardée d'avant la déclaration s'y plie à la lecture, sans être refusée.
-    brick_of = {s.id: getattr(s, 'brick', '') or getattr(s, 'kind', '') for s in surface.slots}
+    brick_of = {s.id: getattr(s, 'brick', '') or getattr(s, 'kind', '') for s in slots_here}
     brick_of.update({f'{ADDED_PREFIX}{key}': key for key in added})
     movable = {i for i in declared if 'movable' not in brick_limits(brick_of.get(i))}
     removable = {i for i in declared if 'removable' not in brick_limits(brick_of.get(i))}
@@ -1532,7 +1541,7 @@ def clean_layout(surface: Surface, payload) -> dict:
             'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
             'side_panels': side_panels,
             'collapsed': _clean_collapsed(payload.get('collapsed'), {
-                **{s.id: getattr(s, 'collapsed', None) is True for s in surface.slots},
+                **{s.id: getattr(s, 'collapsed', None) is True for s in slots_here},
                 **{f'{ADDED_PREFIX}{key}': False for key in added}})}
 
 

@@ -35,6 +35,11 @@ body.wama-narrow.wama-left-collapsed { --wama-left-room: 0px; }
 body.wama-narrow.wama-right-collapsed,
 body.wama-sans-volet,
 body.wama-sans-volet.wama-right-collapsed { --wama-right-room: 0px; }
+/* Le CADRE que la page masque (`volet(header=…, left=…, footer=…)`, 2026-12-24) rend sa place : rien ne se
+   cale plus sur une barre absente. */
+body[data-hides~="header"] { --fm-header-height: 0px; }
+body[data-hides~="footer"] { --fm-footer-height: 0px; }
+body[data-hides~="left"] { --wama-left-room: 0px; }
 /* Le bord qu'un volet a quitté se libère… */
 body[data-left-edge="right"], body[data-left-edge="top"], body[data-left-edge="bottom"] { --wama-left-gutter: 0px; }
 body[data-right-edge="left"], body[data-right-edge="top"], body[data-right-edge="bottom"] { --wama-right-gutter: 0px; }

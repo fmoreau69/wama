@@ -101,7 +101,7 @@
     l'incluaient (accueil, médiathèque) ne doivent PAS la ré-inclure.{% endcomment %}
     {% include 'common/_three_importmap.html' %}
     {% block extra_css %}{% endblock %}
-    {% block side_panels %}{% if volet.actif and volet.arrangeable %}{% include 'common/_side_panels.html' with sides=panel_layout.layout.side_panels only %}{% endif %}{% endblock %}
+    {% block side_panels %}{% if volet.arrangeable %}{% include 'common/_side_panels.html' with sides=panel_layout.layout.side_panels only %}{% endif %}{% endblock %}
     <!-- Shims IE<9 (html5shiv/respond) retirés 2026-06-29 : obsolètes + c'étaient des liens CDN. -->
 
   </head>
@@ -115,7 +115,9 @@
   CARD_DESIGN §4bis, 2026-12-08) — posée ici pour que la feuille commune (`wama-catalog.css`) la
   lise dès le premier rendu, sans clignotement et sans qu'aucune des pages de registre ne la
   porte ; l'outil `disposition` la bascule (`wama-queue.js`).{% endcomment %}
-  <body{% if not volet.actif %} class="wama-sans-volet"{% endif %} data-registry-layout="{{ registry_layout|default:'grid' }}">
+  {% comment %}`data-hides` : ce que la page masque du CADRE (`volet(header=…, left=…, footer=…)`, 2026-12-24) —
+  la feuille rend sa place à la page (wama-panel-toggle.css). Absent : le cadre entier.{% endcomment %}
+  <body{% if not volet.actif %} class="wama-sans-volet"{% endif %}{% if volet.hides %} data-hides="{{ volet.hides|join:' ' }}"{% endif %} data-registry-layout="{{ registry_layout|default:'grid' }}">
     {# Avant tout rendu : les volets repliés (WamaPanels), sans clignotement. #}
     <script>
       (function() {
@@ -161,9 +163,9 @@
       })();
     </script>
     {% block top_navigation %}
-      <div class="top_nav">
+      {% if not volet.hides.header %}<div class="top_nav">
         {% include 'includes/header.html' %}
-      </div>
+      </div>{% endif %}
     {% if messages %}
       <ul class="messages">
         {% for message in messages %}
@@ -180,7 +182,7 @@
     </div>
 
     {# Footer - au niveau du body pour pleine largeur #}
-    {% block footer %}
+    {% block footer %}{% if not volet.hides.footer %}
     <footer class="py-2 border-top border-secondary">
         {% comment %}Trois colonnes, comme la barre du haut (2026-10-12, ROADMAP §27 étape 2) : les
         ressources système étaient posées en ABSOLU par-dessus le titre centré, qu'elles
@@ -237,13 +239,13 @@
             </div>
         </div>
     </footer>
-    {% endblock %}
+    {% endif %}{% endblock %}
 
     {# Modal login - doit être directement dans le body pour Bootstrap 5 #}
     {% include 'accounts/login_modal.html' %}
 
     {# FileManager Sidebar (left) #}
-    {% include 'filemanager/sidebar.html' %}
+    {% if not volet.hides.left %}{% include 'filemanager/sidebar.html' %}{% endif %}
 
     {% comment %}
       WAMA Right Panel (settings & preview) — DÉCLARATIF depuis le 2026-08-22.
@@ -530,7 +532,7 @@
     rien disposé, seul ce petit module est chargé — la grille ne l'est qu'au geste « Modifier la
     disposition » ; une page disposée la reçoit tout de suite, pour ne pas sauter au chargement.
     APRÈS le menu de card, dont l'épingle ouvre les choix.{% endcomment %}
-    {% if volet.actif and volet.arrangeable %}{% with layout_config=panel_layout %}{% if layout_config %}
+    {% if volet.arrangeable %}{% with layout_config=panel_layout %}{% if layout_config %}
     {{ layout_config|json_script:"wama-panel-layout" }}
     {% if layout_config.arranged %}
     <link rel="stylesheet" href="{% static 'vendors/gridstack-13.3.0/gridstack.min.css' %}">

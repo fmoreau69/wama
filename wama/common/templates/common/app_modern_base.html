@@ -101,23 +101,6 @@
 </style>
 {% endblock %}
 
-{% block top_navigation %}
-    <!-- Utilise le header général de WAMA -->
-    <div class="top_nav">
-        {% include 'includes/header.html' %}
-    </div>
-
-    {% if messages %}
-      <ul class="messages">
-        {% for message in messages %}
-          <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>
-            {{ message }}
-          </li>
-        {% endfor %}
-      </ul>
-    {% endif %}
-{% endblock %}
-
 {% block content %}
 <div class="container-fluid pt-3 pb-1">
     <!-- Titre de l'application -->

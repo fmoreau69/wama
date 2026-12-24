@@ -3767,11 +3767,96 @@
         return layout;
     }
 
+    /** Ce que la disposition gardée dit des briques que CETTE page ne porte pas (2026-12-24) — `{slots,
+     *  nests, tabs}`. Plusieurs pages partagent une disposition sans montrer les mêmes briques (les pages de
+     *  compte n'ont pas de volet droit) : ces places repartent telles quelles, sinon un geste ici rangeait
+     *  l'autre page. Une composition qui mêle les deux n'en garde que ses briques absentes. */
+    function elsewhere(stored, known) {
+        var absent = {}, slots = {}, lone = {}, all = [].concat(
+            Object.keys(stored.slots || {}), [].concat.apply([], Object.keys(stored.nests || {}).map(function (head) {
+                return nestIds(stored.nests[head]);
+            })), [].concat.apply([], Object.keys(stored.tabs || {}).map(function (key) {
+                return stored.tabs[key].ids || [];
+            })));
+        all.forEach(function (id) { if (!known[id]) absent[id] = true; });
+        Object.keys(stored.slots || {}).forEach(function (id) { if (absent[id]) slots[id] = stored.slots[id]; });
+        var nests = cleanNests(stored.nests, absent, null, lone);
+        return { slots: slots, nests: nests, tabs: cleanTabs(stored.tabs, absent, nests, lone) };
+    }
+
+    /** Le volet GAUCHE en briques (2026-12-24) — les sections de l'explorateur, les mêmes sur toute page :
+     *  ce qu'une page passe au moteur, qu'elle soit d'app ou d'édition. `slots` : les emplacements déclarés
+     *  (ceux de la zone `left` sont lus). `{root, slots, mount(rec), follow(layout, asleep)}` ; null sans
+     *  explorateur (la page le masque, un visiteur n'a pas d'arbre). `asleep` : une page JAMAIS disposée ne
+     *  change pas — ses briques attendent, masquées, et les sections restent où le gabarit les met,
+     *  jusqu'à ce que la disposition soit rendue modifiable (`wake`). Une brique réunit tout ce que le
+     *  gabarit marque de sa clé, dans l'arbre lui-même (`[data-wama-panel-body]`), que le volet fait
+     *  défiler ; la recherche et le titre du volet n'en sont pas. */
+    function explorerBricks(slots) {
+        var explorer = document.getElementById('filemanager-sidebar');
+        var body = explorer && explorer.querySelector('[data-wama-panel-body]');
+        if (!body) return null;
+        var pieces = {};
+        var found = (slots || []).filter(function (slot) {
+            if (slot.zone !== 'left') return false;
+            var parts = Array.prototype.slice.call(explorer.querySelectorAll('[data-wama-brick="' + slot.kind + '"]'));
+            if (parts.length) pieces[slot.id] = parts;
+            return parts.length > 0;
+        });
+        if (!found.length) return null;
+        var column = document.createElement('div');
+        column.className = 'grid-stack wama-surface-panel wama-panel-column';
+        column.dataset.zone = 'left';
+        body.insertBefore(column, body.firstChild);
+        var bodies = {}, awake = false;
+        function shown(id) {
+            return awake && pieces[id].some(function (el) { return getComputedStyle(el).display !== 'none'; });
+        }
+        return {
+            root: column, slots: found,
+            /** Monte la brique `rec` si elle est de l'explorateur ; rend si elle l'était. */
+            mount: function (rec) {
+                var parts = pieces[rec.slot.id];
+                if (!parts) return false;
+                var wrap = document.createElement('div');
+                wrap.className = 'wama-panel-body';
+                rec.body.appendChild(wrap);
+                bodies[rec.slot.id] = wrap;
+                return true;
+            },
+            /** Une brique de plusieurs pièces est montrée tant que l'une d'elles l'est (la recherche en retire). */
+            follow: function (layout, asleep) {
+                this.layout = layout;
+                if (!asleep) this.wake();
+                found.forEach(function (slot) {
+                    var follow = function () { layout.setShown(slot.id, shown(slot.id)); };
+                    follow();
+                    pieces[slot.id].forEach(function (el) {
+                        new MutationObserver(follow).observe(el, {
+                            attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
+                    });
+                });
+            },
+            /** Les sections entrent dans leurs briques ; sans effet la seconde fois. */
+            wake: function () {
+                if (awake || !this.layout) return;
+                awake = true;
+                explorer.classList.add('is-bricks');
+                found.forEach(function (slot) {
+                    pieces[slot.id].forEach(function (el) { bodies[slot.id].appendChild(el); });
+                });
+                var layout = this.layout;
+                found.forEach(function (slot) { layout.setShown(slot.id, shown(slot.id)); });
+            },
+        };
+    }
+
     // La disposition de la PAGE : chaque moteur s'y déclare à sa création (`adopt`) ; une garde ou
     // un geste commun la trouve là, quel que soit le moteur.
     var current = null;
 
     global.WamaLayout = {
+        explorerBricks: explorerBricks, elsewhere: elsewhere,
         SIDE_PANELS: SIDE_PANELS, SIDE_PANEL_WIDTHS: SIDE_PANEL_WIDTHS, SIDE_PANEL_HEIGHTS: SIDE_PANEL_HEIGHTS,
         sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge,
         SIDE_ZONES: SIDE_ZONES, zoneIn: zoneIn, panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,

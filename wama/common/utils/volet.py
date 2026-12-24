@@ -60,11 +60,16 @@ from dataclasses import dataclass
 
 # Clés = ce que `base.html` sait rendre. `actif` est DÉRIVÉE, jamais écrite à la main.
 SECTIONS = ('tete', 'medias', 'parametres', 'actions')
+#: Ce que WAMA met AUTOUR de la page et qu'elle peut masquer (2026-12-24, `WAMA_VOLETS §3-ter`, marche 5).
+FRAME = ('header', 'left', 'footer')
 
 
 def volet(*, tete: bool = False, medias: bool = True,
-          parametres: bool = True, actions: bool = True, arrangeable: bool = True) -> dict:
-    """Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module)."""
+          parametres: bool = True, actions: bool = True, arrangeable: bool = True,
+          header: bool = True, left: bool = True, footer: bool = True) -> dict:
+    """Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
+    2026-12-24, du CADRE entier de la page : `header`, `left` (l'explorateur) et `footer` à False, WAMA ne
+    les rend pas et la page prend leur place. Une app publiée, une scène intégrée : aucun des trois."""
     d = {'tete': bool(tete), 'medias': bool(medias),
          'parametres': bool(parametres), 'actions': bool(actions)}
     # `actif` : le volet a-t-il quoi que ce soit à montrer ? Sinon `base.html` ne rend PAS
@@ -73,6 +78,8 @@ def volet(*, tete: bool = False, medias: bool = True,
     # vide de 360 px : on aurait déplacé le décor au lieu de l'enlever.
     d['actif'] = any(d[k] for k in SECTIONS)
     d['arrangeable'] = bool(arrangeable)
+    # Ce que la page MASQUE, et cela seul : un gabarit rendu sans déclaration garde le cadre entier.
+    d['hides'] = {part: True for part, shown in zip(FRAME, (header, left, footer)) if not shown}
     return d
 
 
@@ -567,7 +574,7 @@ def page_bricks(page: str, user=None) -> dict | None:
     from types import SimpleNamespace
 
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
-                                      key_priorities, keys_of, offered)
+                                      key_priorities, keys_of, offered, page_slots)
     from wama.common.utils.user_keys import user_keymap
     # Les raccourcis se disent tels que la page les RÉSOUT (2026-11-15) : le préréglage d'une
     # surface, puis le réglage de `user` — ce que montre l'aide « ? » de la page elle-même.
@@ -581,7 +588,7 @@ def page_bricks(page: str, user=None) -> dict | None:
     layout = home['layout']() if signed_in else {}
     if surface is not None:
         surface = surface.with_added(layout.get('added'))      # la page que CE compte a composée
-        keys, kind, label = [slot.brick for slot in surface.slots], 'surface', surface.label
+        keys, kind, label = [slot.brick for slot in page_slots(surface)], 'surface', surface.label
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
     else:
         keys = ([kind for kind, _h in CENTRE_BRICKS] if page in APP_CATALOG else [])
@@ -779,9 +786,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     retaillés, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne d'un volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
     from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, SIDE_ZONES, ZONES, declared_layout,
-                                      nest_ids, nest_label, nest_shape, side_panel_edge)
+                                      nest_ids, nest_label, nest_shape, page_slots, side_panel_edge)
     base = base or declared_layout()
-    slots = {s.id: s for s in declared.slots}
+    slots = {s.id: s for s in page_slots(declared)}
 
     def title(slot_id):
         slot = slots.get(slot_id)
@@ -975,6 +982,7 @@ def remove_brick(user, page: str, brick: str) -> dict:
     toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`,
     les emplacements que CE geste retire (une brique ajoutée quitte `added`, pas seulement la page),
     ou `{'error'}` ; la palette (`add_brick`) les remet."""
+    from wama.common.surfaces import page_slots
     page, brick = (page or '').strip(), (brick or '').strip()
     home = layout_home(page, user)
     if home is None:
@@ -982,7 +990,7 @@ def remove_brick(user, page: str, brick: str) -> dict:
     found, current = home['declaration'], home['layout']()
     if home['surface'] is not None:                 # une brique que le compte a ajoutée se retire aussi
         found = found.with_added(current.get('added'))
-    targets = _slots_of(found.slots, brick)
+    targets = _slots_of(page_slots(found), brick)
     if not brick or not targets:
         return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
     layout = _keep_bricks(user, home, current,
@@ -1012,7 +1020,7 @@ def add_brick(user, page: str, brick: str) -> dict:
     place ; sinon une brique du registre que la page peut porter s'y AJOUTE (`Surface.fit`), sous
     les autres. `brick` : la clé du registre, ou l'emplacement retiré. Rend `{'placed': [ids]}` ou
     `{'error'}` — la raison est celle que la palette affiche."""
-    from wama.common.surfaces import ADDED_PREFIX, BRICKS
+    from wama.common.surfaces import ADDED_PREFIX, BRICKS, page_slots
     from wama.common.utils.user_keys import user_keymap
     page, brick = (page or '').strip(), (brick or '').strip()
     home = layout_home(page, user)
@@ -1020,7 +1028,7 @@ def add_brick(user, page: str, brick: str) -> dict:
         return {'error': f"Page inconnue : « {page} »."}
     current = home['layout']()
     removed = list(current.get('removed') or [])
-    back = [i for i in _slots_of(home['declaration'].slots, brick) if i in removed]
+    back = [i for i in _slots_of(page_slots(home['declaration']), brick) if i in removed]
     if back:
         layout = _keep_bricks(user, home, current, removed=[i for i in removed if i not in back])
         return layout if 'error' in layout else {'placed': back}
@@ -1068,10 +1076,10 @@ def _arranged_slots(home: dict, current: dict) -> list:
     briques qu'il a ajoutées. Une page sans file (le journal) n'a que ceux du volet : ses briques du
     centre, déclarées pour toute page, n'y sont pas rendues."""
     from wama.common.app_registry import APP_CATALOG
-    from wama.common.surfaces import SIDE_ZONES
+    from wama.common.surfaces import SIDE_ZONES, page_slots
     found = home['declaration']
     if home['surface'] is not None:
-        return list(found.with_added(current.get('added')).slots)
+        return list(page_slots(found.with_added(current.get('added'))))
     return [s for s in found.slots if s.zone in SIDE_ZONES or home['page'] in APP_CATALOG]
 
 

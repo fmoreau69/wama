@@ -95,10 +95,8 @@
   font-family: var(--wc-font);
   -webkit-font-smoothing: antialiased;
 }
-/* Mode INTÉGRÉ (iframe de la présentation) : toute la fenêtre, ni explorateur ni frontière de volet. */
-.wc-stage.embed { left: 0; right: 0; top: 0; }
-body:has(.wc-stage.embed) #filemanager-sidebar,
-body:has(.wc-stage.embed) .wama-panel-edge { display: none; }
+/* Mode INTÉGRÉ (iframe de la présentation) : toute la fenêtre — la page n'a pas de cadre (`volet(header=…)`). */
+.wc-stage.embed { top: 0; }
 .wc-stage.embed .wc-panel.is-legend { display: none; }      /* la frame qui l'intègre porte le récit */
 .wc-canvas, .wc-labels { position: absolute; inset: 0; }
 .wc-canvas canvas { display: block; width: 100%; height: 100%; outline: none; cursor: grab; }

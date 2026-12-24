@@ -292,7 +292,8 @@ _GRID_STATE_JS = """() => {
     const places = {};
     const shown = lay && lay.places ? lay.places() : {};
     Object.keys(shown).forEach(id => { const p = shown[id];
-        places[id] = {x: p.x, y: p.y, w: p.w, h: p.h, zone: p.zone}; });
+        // L'explorateur n'est pas déclaré par la surface : ses places se lisent dans `_PAGE_LAYOUT_JS`.
+        if (p.zone !== 'left') places[id] = {x: p.x, y: p.y, w: p.w, h: p.h, zone: p.zone}; });
     let parity = null;
     if (kept) {
         const d = lay.describe(), r = L.fromStored(kept.layout, kept.slots, kept.has);
@@ -1018,6 +1019,10 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
                 and _compared(state['places']) == _compared(_shown(declared, state['places']))
                 and state['parity'],
                 f"ouverture : verrouillée, disposition déclarée, montrée telle que gardée ({state})")
+        # L'explorateur (2026-12-24, marche 5) : celui de toute page — à sa place tant que rien n'est disposé.
+        at_home = page.evaluate(_EXPLORER_JS)
+        verdict(at_home['marked'] and not any(brick for _kind, brick in at_home['marked']),
+                f"jamais disposée, la page garde son explorateur tel quel ({at_home['marked']})")
 
         page.click('#wamaLayoutToggle')
         state = page.evaluate(_GRID_STATE_JS)
@@ -1025,6 +1030,8 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict(state['loose'] and not state['frozen'] and state['handles'] > 0
                 and state['bareHeads'] > 0 and not state['resetDisabled'] and kept.get('frozen') is False,
                 f"« Modifier » : la main est rendue ({state}, {kept})")
+        page.evaluate(_AT_REST_JS)
+        _explorer_gestures(page, verdict)
 
         moved_id = surface.slots[0].id
         target = dict(declared[moved_id], h=declared[moved_id]['h'] + 2)
@@ -1059,6 +1066,9 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
                 and (state['places'].get(to_panel) or {}).get('zone') == 'panel' and state['parity'],
                 f"rechargement : toujours figée, places et zone gardées, montrées telles que "
                 f"gardées ({state['places']}, parité {state['parity']})")
+        again = page.evaluate(_EXPLORER_JS)
+        verdict(again['marked'] and all(kind == brick for kind, brick in again['marked']) and not again['inner'],
+                f"disposée, la page s'ouvre avec son explorateur en briques ({again['marked']})")
 
         page.click('#wamaLayoutToggle')
         settle()
@@ -1480,7 +1490,10 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
     tools.append(page.evaluate(_ARRANGING_TOOLS_JS, [a, c]))
     done = [call('unnest', c), call('shift', c, -1), call('resize', a, {'h': 30}), call('openWindow', a)]
     page.set_viewport_size({'width': 1500, 'height': 2600})
-    page.wait_for_timeout(900)
+    try:        # gridstack change de colonnes APRÈS la fenêtre : on attend l'état, borné, pas une durée
+        page.wait_for_function(f'([ids, n]) => ({_ARRANGING_TOOLS_JS})(ids) === n', arg=[[a, c], tools[0]], timeout=8000)
+    except Exception:
+        pass                                         # jamais revenus : le verdict ci-dessous le dit
     tools.append(page.evaluate(_ARRANGING_TOOLS_JS, [a, c]))
     verdict(tools[0] > 0 and tools[1] == 0 and tools[2] == tools[0] and done == [False] * 4
             and said(settle('large de nouveau')) == ({}, {a: [a, c]}),
@@ -4810,6 +4823,33 @@ def _page_layout_gestures(page, verdict):
     return unplayed
 
 
+def _absent_panel_kept(page, url, uid, app, stored, verdict):
+    """Une page SANS volet droit (2026-12-24, `WAMA_VOLETS §3-ter`, marche 5) garde les places des briques
+    qu'elle ne montre pas : la disposition est celle de la page ET des autres qui la partagent."""
+    from wama.common.surfaces import GRID_COLUMNS, ROW_HEIGHT
+    from wama.common.utils.user_settings import save_user_app_settings
+    from wama.common.utils.volet import LAYOUT_SETTING, declaration
+    absent = [s for s in declaration(app).slots if s.zone == 'panel']
+    places = {s.id: {'x': 0, 'y': 10 * i, 'w': 1, 'h': 10, 'zone': 'panel'} for i, s in enumerate(reversed(absent))}
+
+    def seed():
+        from django.contrib.auth import get_user_model
+        save_user_app_settings(get_user_model().objects.get(pk=uid), app, {LAYOUT_SETTING: {
+            'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': False, 'slots': places}})
+
+    _in_plain_thread(seed)
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+    page.evaluate(_AT_REST_JS)
+    first, second = page.evaluate(_PAGE_LAYOUT_JS)['left'][:2]
+    _page_drag(page, first, second, 'after')
+    page.wait_for_timeout(900)                       # la garde part 300 ms après le geste
+    now, kept = page.evaluate(_PAGE_LAYOUT_JS)['left'], (stored(app) or {}).get('slots') or {}
+    order = sorted((k for k in kept if k in places), key=lambda k: kept[k]['y'])
+    verdict(now[:2] == [second, first] and order == list(places) and all(kept[k]['zone'] == 'panel' for k in order),
+            f"sans volet droit, un geste du gauche garde les places du droit ({now} ; {order})")
+
+
 def check_page_layout(app: str, url_path: str, page_hook=None):
     """Les gestes d'agencement sur UNE page d'app (2026-12-23) — (ok, détail). Un scénario par page que
     découvrent les URL (`ui_smoke.discoverable_pages`) : une app neuve y entre d'elle-même ; une page sans
@@ -4828,7 +4868,7 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
         verdicts.append((bool(ok), text))
 
     url = BASE_URL.rstrip('/') + url_path
-    with _undisposed(uid, [app]), sync_playwright() as p:
+    with _undisposed(uid, [app]) as stored, sync_playwright() as p:
         browser = p.chromium.launch()
         try:
             # Assez haute pour que la page et son volet tiennent sans défiler : les gestes se VOIENT.
@@ -4850,6 +4890,8 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
             page.evaluate(_AT_REST_JS)
             try:
                 unplayed = _page_layout_gestures(page, verdict)
+                if not page.query_selector('#wama-right-panel'):
+                    _absent_panel_kept(page, url, uid, app, stored, verdict)
             except Exception as error:
                 verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
         finally:

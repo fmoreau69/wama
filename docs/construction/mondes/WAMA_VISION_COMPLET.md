@@ -150,7 +150,9 @@ limite de profondeur. Un seul jeu de gestes à tous les étages : poser au bord 
 imbrique, poser sur le titre superpose en onglets, tirer une frontière partage la place, replier ne laisse
 que le titre. *« Ce qu'on peut faire sur des briques UI hors composition, on peut aussi le faire dans une
 composition »* (Fabien, 2026-12-23) — à la souris, au clavier et par l'assistant (`WAMA_VOLETS §3-ter`,
-marche 4). ⏳ La card composée de briques, le cadre d'une app publiée, les pages du monde Lab.
+marche 4). Une page DÉCLARE aussi le cadre que WAMA met autour d'elle (en-tête, explorateur, pied) et peut s'en
+passer : c'est le gabarit d'une app montrée seule (marche 5). ⏳ La card composée de briques, la publication
+d'une app à son adresse, les pages du monde Lab.
 
 ## 1.3 L'IA est dans la chaîne, pas à côté 📜
 

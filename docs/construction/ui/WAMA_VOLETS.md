@@ -1867,8 +1867,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     (`WAMA_VISION_COMPLET §6.6`).
   - **Complément** : dans l'app générale, une card peut porter les fichiers et l'adresse de l'app
     simplifiée qu'elle sert.
-  - ⏳ Rien de construit : la route d'une app publiée, son gabarit sans cadre, l'interface
-    d'application qui regroupe les agencements de ses pages.
+  - ⏳ Reste à construire : la route d'une app publiée et l'interface d'application qui regroupe les
+    agencements de ses pages. ✅ Le gabarit sans cadre est là (2026-12-24) : `volet(header=False, left=False,
+    footer=False)`, que les scènes intégrées emploient déjà.
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
@@ -2894,7 +2895,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   4. les volets en briques composées, épinglables à tout bord par le cadre existant (sous le
      centre, leurs sections côte à côte, comme Ableton) ; la bande remplace le repli ;
   5. le cadre d'une app publiée (en-tête et pied masqués, déclaré par la page — la page entière
-     n'est pas une brique) ;
+     n'est pas une brique) — ✅ 2026-12-24, bloc « Marche 5 » en fin de section ;
   6. la card composée (après les décisions attendues de `CARD_DESIGN §11.8`) et les restes de la
      file ;
   7. le Lab : Face Analyzer, puis Cam Analyzer (vues caméra = `video_view`, qui remplit sa place).
@@ -4048,10 +4049,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         ✅ **Corrigé le même jour, vu en rejouant TOUTES les pages** : dans une brique étroite, le titre passe sur
         deux lignes et la brique ne se recalait pas — elle défilait de 3 px en elle-même. Le titre se guette
         comme le contenu (`watchContent`), dans toute zone ;
-      - ⏳ où ce n'est pas encore : les pages d'ÉDITION (la surface monte sa grille seule) et les pages sans
-        volet droit (`volet.actif` : `base.html` n'y charge pas la disposition) gardent l'explorateur d'avant —
-        à prendre avec la marche 5, où une page déclare son cadre, donc ses volets (mesuré le 2026-12-24 : la
-        médiathèque, les pages de compte pleine largeur, les surfaces) ;
+      - ✅ les pages d'ÉDITION et les pages sans volet droit l'ont depuis la marche 5 (2026-12-24, ci-dessous) ;
       - ⏳ la section « **médiathèque** », citée par la décision, n'existe PAS dans l'explorateur
         (constat du 2026-12-24 : `build_file_tree` rend trois racines, aucune médiathèque) : elle est à
         construire, comme « Projets » (`WAMA_COLLABORATION §4.9`). Les « Classeurs » s'y sont ajoutés le
@@ -4074,6 +4072,52 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       `actions` avant `versions`). La page montrée est juste (`rankOf` lit la disposition gardée), mais
       un geste fait à ce moment garderait ce rang-là. Une masquée garde désormais son RANG, à une place
       que rien n'occupe (`WamaLayout.holdHidden`), dans ce que la page dit comme dans ce qu'elle garde.
+- ✅ **Marche 5, le CADRE déclaré par la page** (2026-12-24) :
+    - **une page dit ce que WAMA met autour d'elle** : `volet(header=…, left=…, footer=…)`, dans la déclaration
+      qui portait déjà le volet droit — aucune seconde. Une partie masquée n'est pas rendue et rend sa place
+      (`body[data-hides~=…]`, `wama-panel-toggle.css`) ; une page qui ne dit rien garde le cadre entier. Premier
+      emploi : les constellations (sans pied ; intégrées à la présentation, sans aucun cadre), qui le masquaient
+      par leurs propres règles de style. La copie du bloc d'en-tête d'`app_modern_base.html` est retirée ;
+    - **l'explorateur est en briques sur TOUTE page** qui se dispose : les pages sans volet droit (médiathèque,
+      pages de compte…) et les pages d'édition, par la même brique (`WamaLayout.explorerBricks`). Une surface
+      ne le déclare pas : ce qui dispose lit `surfaces.page_slots`. Jamais disposée, une page d'édition garde
+      son explorateur tel quel, place pour place ; il entre dans ses briques au premier « Modifier ».
+      `arrangeable=False` reste le seul refus (Cam Analyzer, marche 7) ;
+    - ✅ **perte corrigée en route** : plusieurs pages partagent une disposition sans montrer les mêmes briques, et
+      un geste sur l'une effaçait les places, compositions et onglets des briques qu'elle ne porte pas. Ils
+      repartent tels quels (`WamaLayout.elsewhere`). Limite : une composition qui mêle une brique absente et des
+      présentes perd l'absente, qui garde sa place propre ;
+    - ✅ **corrigé dans le moteur** : une brique revenue à l'écran plus basse que son titre se mesurait trop court
+      d'une rangée et défilait en elle-même (`refit`).
+    Gardes : `PageFrameTest`, `test_every_page_with_the_explorer_arranges_it…`,
+    `test_what_a_page_does_not_carry_stays_in_the_layout_it_shares` ; au navigateur `check_surface_layout`,
+    `<page>.layout` (la médiathèque n'est plus sautée ; `_absent_panel_kept`), `accounts.constellation.ui` (dont le
+    compte, faux depuis que les pré-inscrits sont masqués, est réparé).
+- ⏳ **QUESTIONS OUVERTES, à reprendre avec Fabien à la FIN du chantier** (2026-12-24 : *« On reviendra sur
+  toutes les questions à la fin du chantier. On les note bien. C'est à tester à l'usage. »*). Rien ne se
+  construit dessus d'ici là :
+  1. **un seul volet par bord** : épingler un volet là où est l'autre les échange (4.4 c) ;
+  2. **la taille et le bord d'un volet sont gardés par page ET par compte** (4.3), pas une fois pour toutes ;
+  3. **la forme de la palette rangée.** Aujourd'hui elle est SOUS l'explorateur (45 % du volet, sans onglet) ;
+     avant le 2026-12-24 elle le recouvrait entier. Fabien : *« j'ai peur que ce ne soit pas esthétique […]
+     Est-ce une imbrication superposée à onglets (filemanager + palette) ou une brique UI l'une au-dessus de
+     l'autre ? […] Comment faire ça au mieux ? »* Le partage était un correctif : recouvert, l'explorateur
+     cachait ses briques au moment de les déplacer. Proposé : la palette devient une vraie brique du volet
+     gauche, en ONGLET avec l'explorateur par défaut, que les gestes communs mettent dessous, ailleurs ou en
+     flottant (la flottante reste la décision du 2026-12-01). À régler alors : l'onglet survolé s'ouvre pendant
+     un glisser ;
+  4. **les niveaux de manipulation.** *« Devoir systématiquement cliquer sur lock ou activer le raccourci
+     clavier peut être pénible pour redimensionner […] des modes de permissions, pas seulement tout ou rien. Le
+     rien serait par exemple pour une application finalisée et des utilisateurs finaux […] Dans WAMA, on
+     pourrait au moins laisser le redimensionnement, à voir pour le positionnement aussi et demander de
+     locker/délocker pour l'ajout/retrait »*. C'est l'échelle des AXES du « seul verrou à options » (décision 5
+     du 2026-12-21, plus haut) : rien / redimensionner / positionner / tout. Sa place dans le code :
+     `WamaLayout.GATES`, où chaque geste nommé dit déjà sa permission — `resize` et `resizePart` y sont rangés
+     sous `movable`, à en séparer. Le verrou à options se construit AVEC cette réponse, pas avant.
+  **Retour en arrière**, vérifié le 2026-12-24 à sa demande : les sept commits des volets et du centre en briques
+  (`5a2f5fdf1` à `1b514fe24`) s'annulent sans conflit sur le HEAD du jour, et le code d'avant relit une
+  disposition gardée par celui d'aujourd'hui (les briques qu'il connaît ; il ignore le volet gauche, les bords et
+  les tailles). Son verdict à l'essai : *« c'est du bon boulot. ça me plaît dans le fonctionnement. »*
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

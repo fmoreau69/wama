@@ -124,6 +124,54 @@ class DeclarationTest(TestCase):
             self.assertNotIn(marqueur, html)
 
 
+class PageFrameTest(TestCase):
+    """2026-12-24 (`WAMA_VOLETS §3-ter`, step 5): the page declares its whole FRAME — the header, the left
+    panel and the footer beside the right one. A hidden part is not rendered, and gives its place back."""
+
+    PARTS = {'header': 'class="top_nav"', 'left': 'id="filemanager-sidebar"', 'footer': 'id="systemStats"'}
+
+    def test_a_hidden_part_is_not_rendered_and_the_others_stay(self):
+        from wama.common.utils.volet import FRAME
+        self.assertEqual(set(FRAME), set(self.PARTS))
+        whole = _rendu()
+        self.assertNotIn('data-hides', whole, 'a page that says nothing keeps the whole frame')
+        for hidden in [(part,) for part in FRAME] + [FRAME]:
+            html = _rendu(volet(**{part: False for part in hidden}))
+            self.assertIn(f'data-hides="{" ".join(hidden)}"', html)
+            for part, mark in self.PARTS.items():
+                self.assertIn(mark, whole)
+                self.assertEqual(part not in hidden, mark in html, f'{part}, {hidden} hidden')
+
+    def test_the_stylesheet_gives_back_the_place_of_every_part(self):
+        from django.contrib.staticfiles import finders
+        from pathlib import Path
+
+        from wama.common.utils.volet import FRAME
+        css = Path(finders.find('common/css/wama-panel-toggle.css')).read_text(encoding='utf-8')
+        for part in FRAME:
+            self.assertRegex(css, rf'body\[data-hides~="{part}"\] \{{ --[\w-]+: 0px; \}}')
+
+    def test_a_context_that_says_nothing_shows_the_whole_frame(self):
+        """The template read by a process whose Python is older (no `hides` key) loses nothing."""
+        older = {k: v for k, v in volet().items() if k != 'hides'}
+        html = _rendu(older)
+        for part, mark in self.PARTS.items():
+            self.assertIn(mark, html, part)
+
+    def test_an_integrated_scene_has_no_frame_and_nothing_to_arrange(self):
+        from unittest import mock
+
+        from wama.common import scene_views
+        for query, hides in (({}, {'footer'}), ({'embed': '1'}, {'header', 'left', 'footer'})):
+            request = RequestFactory().get('/', query)
+            with mock.patch.object(scene_views, 'page_context', return_value={}), \
+                    mock.patch.object(scene_views, 'render', side_effect=lambda r, t, c: c):
+                said = scene_views.render_scene(request, None)['volet']
+            self.assertEqual(hides, set(said['hides']))
+            self.assertEqual(not query, said['arrangeable'])
+            self.assertFalse(said['actif'])
+
+
 class PagesDeclarantesTest(TestCase):
     """Les pages transversales déclarent — et leur déclaration PREND EFFET sur la page rendue.
 
@@ -1602,6 +1650,34 @@ class CentreBricksTest(TestCase):
         for piece in pieces:
             self.assertIn('data-wama-brick=', piece)
 
+    def test_every_page_with_the_explorer_arranges_it_edit_pages_and_pages_without_a_right_panel(self):
+        """2026-12-24 (`WAMA_VOLETS §3-ter`, step 5). An edit page declares ITS bricks only ; what arranges it
+        (`surfaces.page_slots`) adds the left panel's, under ids no surface takes, and a gesture there is kept.
+        A page without a right panel gets the layout too — only `arrangeable=False` says no."""
+        from wama.common.surfaces import SURFACES, clean_layout, load_all, page_slots
+        from wama.common.utils.volet import declaration, left_slots, origin_changes, layout_home
+        load_all()
+        left = left_slots()
+        self.assertEqual(declaration('describer').slots, page_slots(declaration('describer')), 'nothing twice')
+        self.assertTrue(SURFACES)
+        for page, surface in SURFACES.items():
+            with self.subTest(page):
+                self.assertEqual((*surface.slots, *left), page_slots(surface))
+                ids = [s.id for s in page_slots(surface)]
+                self.assertEqual(len(ids), len(set(ids)), 'an id of the surface hides one of the explorer')
+        first, last = left[0], left[-1]
+        kept = clean_layout(surface, {'columns': 48, 'row_height': 11.5, 'frozen': True, 'slots': {
+            last.id: {'x': 0, 'y': 0, 'w': 1, 'h': 4, 'zone': 'left'},
+            first.id: {'x': 0, 'y': 90, 'w': 1, 'h': 4, 'zone': 'left'}}})
+        self.assertEqual({first.id, last.id}, set(kept['slots']))
+        self.assertEqual(['moved'], [c['key'] for c in origin_changes(layout_home(page), kept)])
+        for name, declared in (('no right panel', VOLET_AUCUN), ('own layout', volet(arrangeable=False))):
+            request = RequestFactory().get('/')
+            request.user = self.account
+            html = render_to_string('base.html', {'volet': declared, 'panel_layout': {'page': 'common', 'slots': []}},
+                                    request=request)
+            self.assertEqual(declared['arrangeable'], 'js/wama-panel-layout.js' in html, name)
+
     def test_every_app_page_marks_its_centre_bricks_with_declared_slots(self):
         import re
 
@@ -1680,7 +1756,7 @@ class CentreBricksTest(TestCase):
         self.assertIn("b.el.setAttribute('data-cible-dans', '#' + next.id);", module)
         self.assertIn('if (headings[rec.slot.id]) wrap.appendChild(headings[rec.slot.id]);', module)
         self.assertIn("(!pane || pane.classList.contains('active'))", module)
-        self.assertIn('root: grid, panelRoot: column, leftRoot: leftColumn, page: grid || column || leftColumn', module)
+        self.assertIn('root: grid, panelRoot: column, leftRoot: left && left.root, page: grid || column || left.root', module)
         # Une brique `fit` suit son contenu — mesuré sur TOUS les enfants de son corps (2026-10-31 ;
         # gridstack, `resizeToContent`, n'en lisait que le premier).
         # (`node.el` : la section MONTRÉE d'un groupe d'onglets mesure, son panneau se règle — 2026-12-21)
