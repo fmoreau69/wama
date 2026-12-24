@@ -64,6 +64,17 @@ VALUE_CHARS = 300
 #: machine ne s'approuve pas sur ses 300 premiers caractères. Au-delà, l'appel est refusé, pas tronqué.
 WHOLE_CHARS = 6000
 
+#: Les avis que WAMA SEULE écrit. Un modèle qui les relit dans le fil les recopie (`without_notices`).
+WAITING_MARK = '⏳ **En attente de votre accord**'
+GRANTED_MARK = '✔ **Avec votre accord**'
+FAILED_MARK = '⚠ **Accordé, mais refusé ou en échec**'
+_COPIED_NOTICE = re.compile(r'^[> \t]*(?:' + '|'.join(
+    re.escape(mark).replace(r'\*\*', r'\**') for mark in (WAITING_MARK, GRANTED_MARK, FAILED_MARK)) + ')',
+    re.MULTILINE)
+#: Ce que lit l'utilisateur quand le modèle n'a écrit QUE de tels avis, sans aucune action derrière.
+NOTHING_BEHIND = ("_L'assistant a annoncé une action sans la préparer : rien n'attend votre accord et rien "
+                  "n'a été fait. Reformulez votre demande._")
+
 #: L'en-tête HTTP par lequel le MCP de WAMA sait qu'un client a été lancé par l'assistant, et pour
 #: quel tour. Sa PRÉSENCE suffit à passer la porte ; une valeur `NO_TURN` n'a personne pour répondre.
 TURN_HEADER = 'X-WAMA-Turn'
@@ -276,9 +287,38 @@ def notice(group: dict) -> str:
     if group.get('overtaken'):
         return ("_Non exécuté (vous aviez envoyé un autre message entre-temps) :_\n"
                 + _lines(group['actions']))
-    return ("⏳ **En attente de votre accord** — rien n'est fait tant que vous n'avez pas répondu "
+    return (f"{WAITING_MARK} — rien n'est fait tant que vous n'avez pas répondu "
             f"« oui » dans les {TTL_S // 60} minutes (« non » ou toute autre demande l'annule) :\n"
             f"{_lines(group['actions'])}")
+
+
+def without_notices(text: str) -> str:
+    """Le texte du MODÈLE sans les avis qu'il recopie du fil (Blender, 2026-12-24 : la demande d'accord
+    s'affichait deux fois). Un avis recopié peut aussi mentir — un accord demandé que rien n'attend, une
+    action dite faite : seule WAMA les écrit. Part avec l'avis ce qui le compose (liste, lignes en
+    retrait, bloc de code) ; la phrase suivante reste."""
+    if not _COPIED_NOTICE.search(text or ''):
+        return text or ''
+    kept, inside, fence = [], False, ''
+    for line in text.splitlines():
+        bare = line.strip()
+        if not fence and _COPIED_NOTICE.match(line):
+            inside = True
+            continue
+        if inside:
+            ticks = re.match('`{3,}', bare)
+            if fence:
+                if ticks and bare == ticks.group() and len(bare) >= len(fence):
+                    fence = ''
+                continue
+            if ticks:
+                fence = ticks.group()
+                continue
+            if not bare or line[0].isspace() or bare.startswith(('- ', '* ')):
+                continue
+            inside = False
+        kept.append(line)
+    return '\n'.join(kept).strip()
 
 
 def public(group: dict | None) -> dict | None:
@@ -387,8 +427,8 @@ def report(steps: list) -> str:
     lines = []
     for step in steps:
         error = tool_trace.result_error(step.get('result'))
-        lines.append(f"⚠ **Accordé, mais refusé ou en échec** : {step['action']} — {error}" if error
-                     else f"✔ **Avec votre accord** : {step['action']}")
+        lines.append(f"{FAILED_MARK} : {step['action']} — {error}" if error
+                     else f"{GRANTED_MARK} : {step['action']}")
     return '\n'.join(lines)
 
 

@@ -395,6 +395,28 @@ class ApprovalInTheLoopTest(TestCase):
         self.assertIn('déjà reçu une réponse', again['response'])
         self.assertNotIn("rien n'a été exécuté", again['response'], 'la card EST supprimée')
 
+    def test_a_notice_the_model_copies_from_the_thread_is_not_shown(self):
+        """qwen-3.8, Blender, 2026-12-24 : le modèle recopiait la demande d'accord qu'il relisait dans
+        le fil. Une seule est montrée, celle de WAMA ; une copie sans action derrière ne se croit pas."""
+        from wama.common.services.pending_actions import NOTHING_BEHIND, without_notices
+        a = self.jobs[0]
+        first, _ = self._turn('supprime', self._delete(a))
+        copy = first['response'].split('\n\n', 1)[1]
+        self.assertIn('En attente de votre accord', copy)
+        again, _ = self._turn('non, enfin si', self._delete(a), answer=f'Je la prépare.\n\n{copy}\n\nÀ vous.')
+        self.assertEqual(1, again['response'].count('En attente de votre accord'), again['response'])
+        for kept in ('Je la prépare.', 'À vous.'):
+            self.assertIn(kept, again['response'])
+        self._turn('non')
+        invented, _ = self._turn('et la 2 ?', answer=copy)
+        self.assertEqual(NOTHING_BEHIND, invented['response'])
+        self.assertNotIn('approval', invented)
+        code = ('Voici.\n\n⏳ **En attente de votre accord** — répondez « oui » :\n- outil — code :\n```\nimport x\n\n'
+                'y = 1\n```\nJe peux aussi vérifier.\n\n✔ **Avec votre accord** : autre\n')
+        self.assertEqual('Voici.\n\nJe peux aussi vérifier.', without_notices(code))
+        plain = 'La card est en attente de votre accord.\r\n- a\n'
+        self.assertEqual(plain, without_notices(plain), 'a text without a notice is left as it is')
+
     def test_a_late_yes_is_told_so_and_its_buttons_come_back_only_while_it_counts(self):
         from django.core.cache import cache
 

@@ -3106,9 +3106,14 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
         elif prefix:
             resultat['error'] = f"{resultat['error']}\n\n{prefix}"
     armed = None if 'error' in resultat else pending_actions.arm(user, thread, turn)
-    if 'error' not in resultat and (prefix or armed):
+    if 'error' not in resultat:
+        # Seule WAMA dit ce qui attend un accord ou ce qui a été fait avec lui : un tel avis écrit par
+        # le modèle est une copie du fil.
+        own = pending_actions.without_notices(resultat.get('response'))
+        if not own and resultat.get('response') and not (prefix or armed):
+            own = pending_actions.NOTHING_BEHIND
         resultat['response'] = '\n\n'.join(filter(None, (
-            prefix, resultat.get('response'), pending_actions.notice(armed) if armed else '')))
+            prefix, own, pending_actions.notice(armed) if armed else '')))
     if shown := pending_actions.public(armed):
         resultat['approval'] = shown
     if delegate and 'error' not in resultat and not any(
@@ -3601,7 +3606,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
         known = set()
         if not tool_call and user:
             from wama.tool_api import TOOL_REGISTRY
-            known = set(TOOL_REGISTRY) | dev_names | {'charger_competence', DELEGATE_TOOL}
+            known = (set(TOOL_REGISTRY) | dev_names | external_names
+                     | {'charger_competence', DELEGATE_TOOL})
             tool_call = _bare_call(text, known)
 
         if not tool_call and result.get('cut') and cuts_left > 0 and text.strip():

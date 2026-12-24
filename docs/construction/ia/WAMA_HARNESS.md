@@ -881,7 +881,8 @@ constatés »)** :
   décideur. La consigne d'un agent de council demande 800 mots au plus ;
 - **appel mal formé affiché brut** — un `{"tool": "<outil annoncé>"` que le décodeur ne lit pas
   (`_malformed_call`) fait demander UN renvoi au modèle, rien n'est deviné ni réparé ; un nom
-  inconnu reste du texte (un exemple cité) ; depuis le 2026-12-14, le même renvoi quand c'est
+  inconnu reste du texte (un exemple cité) — les outils des programmes externes (`mcp_…`) sont du
+  nombre des connus depuis le 2026-12-24 ; depuis le 2026-12-14, le même renvoi quand c'est
   l'ANALYSEUR d'Ollama qui refuse l'appel natif du modèle (`expected 'call:' prefix`, `expected
   '{' in tool call` — `gemma4:12b`, tours 1116, 1118, 1126 du 09/12, qui finissaient en erreur
   500 : `_ollama_error` le marque `malformed_call`), et une erreur arrivée EN COURS de flux n'est
@@ -1329,6 +1330,12 @@ aucune migration, aucun changement de contrat de surface.
 > - une action GARDÉE n'est plus comptée « exécutée » ni « réussie » (texte et icône ⏳), un échec
 >   accordé ne se dit plus deux fois ; les boutons reviennent au rechargement de la page ; l'API prend
 >   `approval`.
+>
+> ✅ **2026-12-24, relu sur un usage réel (Blender piloté par l'assistant)** : un modèle RECOPIE les avis de
+> WAMA qu'il relit dans le fil — la demande d'accord s'affichait deux fois, et une copie sans action
+> derrière aurait fait attendre un accord que rien n'attend. Ces avis ne sont écrits que par WAMA :
+> `pending_actions.without_notices` les retire du texte du modèle (`conversation_turn`) ; s'il ne reste
+> rien et qu'aucune action n'est gardée, la réponse le dit (`NOTHING_BEHIND`).
 >
 > ⏳ Restent : un geste réservé aux administrateurs demandé par un autre compte attend un accord qui
 > sera refusé ensuite (le refus est dit) ; le geste par l'abonnement Claude n'a pas encore été vu en

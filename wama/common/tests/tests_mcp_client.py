@@ -262,6 +262,10 @@ class ExternalProgramsTest(TestCase):
         def execute_blender_code(code: str) -> dict:
             """Runs Python."""
             self.ran.append(code)
+            if code == 'half':
+                return {'status': 'error', 'message': 'must be a dict'}
+            if code == 'nested':
+                return {'status': 'ok', 'result': {'status': 'error', 'message': 'no such object'}}
             return {'status': 'done'}
 
         @server.tool(annotations=read)
@@ -344,6 +348,31 @@ class ExternalProgramsTest(TestCase):
         image = mcp_external.call_tool(self.admin, 'mcp_blender_get_screenshot', {})
         self.assertIn('image/png', image['not_shown'])
         self.assertIn('Cannot connect', mcp_external.call_tool(self.admin, 'mcp_blender_broken', {})['error'])
+
+    def test_an_error_in_the_words_of_the_program_is_not_announced_as_a_success(self):
+        """Blender, 2026-12-24: the objects were created, the return value refused, the protocol said no
+        error, and WAMA wrote that it was done."""
+        for code, cause in (('half', 'must be a dict'), ('nested', 'no such object')):
+            with self.subTest(code=code):
+                self._turn('ajoute un cube', ('execute_blender_code', {'code': code}))
+                done = self._turn('oui')
+                self.assertFalse(done['tool_steps'][0]['ok'])
+                self.assertIn(cause, done['response'])
+                self.assertIn("a pu s'exécuter en partie", done['response'])
+                self.assertNotIn('✔', done['response'])
+        self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
+        self.assertIn('✔ **Avec votre accord**', self._turn('oui')['response'])
+
+    def test_a_call_written_as_broken_text_is_asked_again_not_shown(self):
+        """qwen-3.8, 2026-12-24: a long script half escaped, shown raw to the user as the answer."""
+        head = '{"tool": "mcp_blender_execute_blender_code", "args": {"code": '
+        answers = [head + '"import bpy\\npart("a")\n"}}', head + '"x"}}', 'Prêt.']
+        with mock.patch.object(assistant_engine, '_llm_call', side_effect=lambda *a, **k: (answers.pop(0), {})):
+            result = assistant_engine.conversation_turn(self.admin, 'ajoute', provider='ollama', model='m')
+        self.assertEqual([], answers)
+        self.assertNotIn('"tool"', result['response'])
+        self.assertEqual(1, len(result['approval']['actions']))
+        self._turn('non')                               # nothing left waiting for the next test
 
     def test_a_dead_server_is_said_and_the_assistant_answers(self):
         self.connect.side_effect = ConnectionError('refused')

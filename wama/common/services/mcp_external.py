@@ -331,6 +331,20 @@ def needs_approval(user, name: str) -> bool:
     return tool is not None and not tool['read_only']
 
 
+def _own_error(result: dict, read_only: bool) -> dict:
+    """L'échec qu'un serveur dit dans SES mots (`{'status': 'error', 'message': …}`, sans l'erreur du
+    protocole : Blender) mis au contrat des outils, `error` — sinon WAMA l'annonçait réussi. Le programme
+    a pu agir AVANT d'échouer (2026-12-24 : les objets créés, la valeur de retour refusée)."""
+    if result.get('error'):
+        return result
+    for said in (result, result.get('result')):
+        if isinstance(said, dict) and str(said.get('status')).lower() == 'error':
+            cause = str(said.get('error') or said.get('message') or 'erreur sans explication')
+            return {**result, 'error': cause if read_only else
+                    f"{cause} — l'action a pu s'exécuter en partie : regarder l'état avant de la refaire."}
+    return result
+
+
 def call_tool(user, name: str, arguments, approved: bool = False) -> dict:
     """Appelle UN outil externe et rend son résultat comme `execute_tool` (un dict ; une erreur porte
     `error`), jamais d'exception. `approved` : l'utilisateur a donné son accord (`pending_actions`) ;
@@ -351,7 +365,7 @@ def call_tool(user, name: str, arguments, approved: bool = False) -> dict:
 
     label = external_sources.get(tool['source']).label
     try:
-        return result_dict(_run(tool['source'], action, CALL_TIMEOUT_S))
+        return _own_error(result_dict(_run(tool['source'], action, CALL_TIMEOUT_S)), tool['read_only'])
     except TimeoutError:
         return {'error': f"{label} n'a pas répondu en {CALL_TIMEOUT_S} s — l'action a pu s'exécuter."}
     except Exception as exc:

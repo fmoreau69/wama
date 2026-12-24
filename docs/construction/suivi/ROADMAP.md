@@ -3053,6 +3053,14 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      ✅ Serveur Blender officiel installé (2026-12-24, accord de Fabien) dans un environnement Python À LUI,
      hors des venvs de WAMA, sa commande au `.env` (`WAMA_BLENDER_MCP_COMMAND`) : 26 outils lus par le
      client de WAMA, dont 8 qui demandent l'accord.
+     ✅ **Éprouvé par l'assistant (2026-12-24, demande de Fabien)**, modèle tiré `ilaas:qwen-3.8-27b`, dans le
+     Blender ouvert : une tour de trois cubes, puis un père Noël de 30 objets en couleur, chaque script relu
+     avant l'accord ; 100 à 260 s par tour, dont moins de 15 s dans Blender. L'essai a donné trois
+     corrections : l'échec dit dans les mots du serveur (`status: error`, sans l'erreur du protocole) est un
+     échec (`mcp_external._own_error`) — il s'annonçait « Avec votre accord » —, et les deux de
+     `WAMA_HARNESS` (avis recopié, appel mal formé). ⚠ Constaté, non traité : dans un Blender en français
+     les nœuds ont un nom TRADUIT ; un script qui cherche « Principled BSDF » échoue ou saute la couleur
+     (chercher par `node.type`). Le modèle, qui ne voit pas la scène, se trompe souvent de géométrie.
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
      `common/utils/oauth_client.py`) ; montrer une capture d'écran au modèle (dite
      « reçue, non montrée ») ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
