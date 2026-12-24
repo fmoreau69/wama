@@ -50,6 +50,22 @@ class DrawSnapshotTest(TestCase):
         self.assertEqual('synthesizer:heavy', self._chosen(shot, 'busy', 100))
         self.assertEqual('synthesizer:light', self._chosen(shot, 'rest', 0))
 
+    def test_the_card_and_the_model_the_assistant_kept_are_set_too(self):
+        """2026-12-24 (Fabien's question on the assistant) : what the card can free right now and a
+        model the assistant kept decided its lot — fmoreau's turn drew qwen3.8 or not from one
+        photo to the next. Inside the photo, the card is the declared one and nothing is kept."""
+        from wama.common.services import assistant_engine, resource_governor, source_quota
+        with mock.patch.object(resource_governor, 'card_ceiling_gb', return_value=2.0), \
+                mock.patch.object(resource_governor, 'total_vram_gb', return_value=8.0), \
+                mock.patch.object(assistant_engine, 'kept_turn_model', return_value='ollama:x'), \
+                mock.patch.object(source_quota, 'unavailable_keys',
+                                  return_value={'ollama:x': 'silence'}):
+            with draw_snapshot.machine_at(draw_snapshot.MACHINE_STATES['rest']):
+                self.assertTrue(resource_governor.fits_alone(draw_snapshot.CARD_CEILING_GB))
+                self.assertFalse(resource_governor.fits_alone(draw_snapshot.CARD_CEILING_GB + 1))
+                self.assertEqual('', assistant_engine.kept_turn_model('any'))
+                self.assertEqual({}, source_quota.unavailable_keys(['ollama:x'], lambda s: s))
+
     def test_a_note_that_changes_names_the_draws_that_follow_it(self):
         before = self._take(states=('rest',))
         self.assertEqual(0, len(draw_snapshot.compare(before, self._take(states=('rest',)))

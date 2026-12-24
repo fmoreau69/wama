@@ -327,6 +327,42 @@ def set_chat_model(user, model_key: str) -> dict:
     return {'model': chosen}
 
 
+#: Combien de temps l'assistant GARDE le modèle qu'il a tiré (`kept_turn_model`). Décision de
+#: Fabien du 2026-12-24 : *« c'est surtout là que les modèles doivent rester les mêmes pour des
+#: questions de performance et rapidité de réponse »*. Mesuré le jour même : sans modèle chargé, le
+#: lot de l'assistant de fmoreau gardait qwen3.8 (20,02 Go) ou non selon ce que la carte pouvait
+#: libérer à l'instant (`responsive_lot` → `fits_alone`, 2 Go de marge) — 1 tirage sur 10, puis 10
+#: sur 10, au même curseur. Une journée au plus : un tirage fait dans un creux de la carte ne fixe
+#: pas le petit modèle pour toujours.
+KEPT_TURN_MODEL_SECONDS = 24 * 3600
+
+
+def _kept_turn_key(user, family, intent) -> str:
+    """La clé du modèle gardé : par compte, par famille de domaine (le code ne tire pas comme la
+    conversation) et par curseur (le déplacer, c'est demander un autre modèle)."""
+    return f'assistant:kept_turn_model:{user.pk}:{family or "general"}:{intent}'
+
+
+def kept_turn_model(key: str) -> str:
+    """Le modèle que l'assistant a tiré sous `key` (cache PARTAGÉ : web, API, canaux, workers),
+    '' s'il n'en garde aucun."""
+    from django.core.cache import cache
+    try:
+        return cache.get(key) or ''
+    except Exception:  # noqa: BLE001 — un cache muet ne coupe pas l'assistant : il retire
+        logger.debug('[ai_chat] modèle gardé illisible', exc_info=True)
+        return ''
+
+
+def keep_turn_model(key: str, model_key: str) -> None:
+    """Retient `model_key` comme le modèle tiré sous `key`, pour `KEPT_TURN_MODEL_SECONDS`."""
+    from django.core.cache import cache
+    try:
+        cache.set(key, model_key, KEPT_TURN_MODEL_SECONDS)
+    except Exception:  # noqa: BLE001
+        logger.debug('[ai_chat] modèle gardé non retenu', exc_info=True)
+
+
 def resolve_turn_model(user, provider=None, model=None, domain=None, quality_intent=None,
                        report=None) -> tuple:
     """(fournisseur, modèle) d'un tour — le fournisseur SE DÉRIVE du modèle, comme partout
@@ -334,7 +370,10 @@ def resolve_turn_model(user, provider=None, model=None, domain=None, quality_int
 
     Ordre : ce que la SURFACE impose (API, test) > le RÉGLAGE durable de l'utilisateur > le
     TIRAGE « auto » commun (`auto_model.resolve_model_choice` : domaine déclaré par le schéma de
-    l'assistant, curseur de qualité, VRAM libre, modèles distants que SES clés ouvrent).
+    l'assistant, curseur de qualité, VRAM libre, modèles distants que SES clés ouvrent). Un modèle
+    TIRÉ est GARDÉ tant qu'il reste admissible (`kept_turn_model`, 2026-12-24) : le tirage ne se
+    refait que s'il sort du lot (plancher, panne, plus servi sans attendre), si le curseur change,
+    ou au bout de `KEPT_TURN_MODEL_SECONDS`.
 
     `quality_intent` : le curseur de CE tirage, à la place du réglage du compte ; `report` : rempli
     par le tirage — les deux pour la photo des tirages (`draw_snapshot`, 2026-12-16).
@@ -372,13 +411,24 @@ def resolve_turn_model(user, provider=None, model=None, domain=None, quality_int
             # Tour CONNECTÉ = tour OUTILLÉ : le tirage est borné au plancher de l'assistant
             # outillé (`development_models.AGENT_CODING_FLOOR`, 29/09) — sous lui, le modèle
             # annonce des tâches qu'il n'a pas lancées (mesuré sur Discord, 22, 23 et 27/09).
-            floor = {}
+            floor, lot, kept_key = {}, [], ''
+            intent = reglages.get('quality_intent') if quality_intent is None else quality_intent
             if user is None:
                 from wama.model_manager.services.cloud_models import allowed_cloud_keys
                 cloud, saturation = allowed_cloud_keys(user), set()
             else:
                 lot, cloud, saturation = agent_draw(user)
-                if lot:
+                relief_only = set(saturation) - set(cloud)
+                kept_key = _kept_turn_key(user, family, intent)
+                kept = kept_turn_model(kept_key)
+                if kept and kept in lot and kept not in relief_only:
+                    # L'assistant GARDE le modèle qu'il a tiré tant qu'il reste admissible (au
+                    # plancher, pas en panne, servi sans attendre : `responsive_lot`) — décision de
+                    # Fabien du 2026-12-24. Les distants « si saturé » restent pour la relève.
+                    floor['candidates'] = [kept] + [k for k in lot if k in relief_only]
+                    if report is not None:
+                        report['kept'] = kept
+                elif lot:
                     floor['candidates'] = lot
                 else:
                     logger.warning("[ai_chat] aucun modèle au plancher de l'assistant outillé — "
@@ -386,12 +436,14 @@ def resolve_turn_model(user, provider=None, model=None, domain=None, quality_int
             if report is not None:
                 floor['report'] = report
             cle = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
-                                       quality_intent=(reglages.get('quality_intent')
-                                                       if quality_intent is None
-                                                       else quality_intent),
+                                       quality_intent=intent,
                                        benchmark_family=family,
                                        cloud_keys=cloud, saturation_keys=saturation,
                                        user=user, **floor) or ''
+            # Retenu : un modèle du lot, jamais un distant pris pour la seule relève d'une saturation
+            # (le tour suivant revient au local dès qu'elle passe).
+            if kept_key and cle in lot and cle not in relief_only:
+                keep_turn_model(kept_key, cle)
         except Exception:
             logger.debug('[ai_chat] tirage automatique indisponible', exc_info=True)
             cle = ''

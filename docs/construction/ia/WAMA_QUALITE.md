@@ -4674,7 +4674,35 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   les quatre comptes ; le test du concile
   reste vert. **Retenue** : elle ne fait jamais gagner un modèle dont on ne sait rien contre un noté.
   ⏳ Revient avec elle : Kokoro, BLIP et linto-stt ne regagnent leur place qu'avec une note
-  (a priori déclaré ou mesure WAMA — levier B). Relevé par le relecteur neuf : les
+  (a priori déclaré ou mesure WAMA — levier B).
+  ⚠ **Le « bruit » de l'assistant n'en est pas un — corrigé le soir même** (question de Fabien :
+  *« Tu as bien mesuré les services ? Par exemple l'Assistant ? C'est surtout là que les modèles
+  doivent rester les mêmes pour des questions de performance et rapidité de réponse »*). Les 9
+  tirages « qui oscillent » (et les 4 de la variante 2, de même nature) sont l'assistant de fmoreau
+  qui passe de gemma4:e4b à qwen3.8 selon l'INSTANT. Mesuré en lecture seule, entrées figées, dix
+  tirages de suite : au curseur 85, carte au repos, 1 qwen3.8 sur 10 au premier relevé, 10 sur 10 au
+  second, une vingtaine de minutes plus tard ; au curseur 100, 8/2 dans la même minute. Cause : sans modèle chargé ni distant admis,
+  le lot de l'assistant se borne aux locaux qui TIENNENT SEULS sur la carte
+  (`development_models.responsive_lot` → `resource_governor.fits_alone` → `card_ceiling_gb`, relu à
+  chaque appel) ; qwen3.8 demande 20,02 Go, le plafond se lisait 22,03 Go quand il entrait — 2 Go
+  de marge, que tout autre processus de la carte consomme. ⚠ Cause INFÉRÉE (c'est la seule lecture
+  vivante du lot que la photo ne pose pas), pas prise sur le fait : le plafond d'un tirage qui
+  l'écarte reste à relever. La photo des tirages ne
+  pose pas ce plafond (`draw_snapshot.machine_at` pose le libre, les résidents, la saturation, les
+  pannes) : elle le lisait tel quel. La variante 2 ne change donc aucun tirage de l'assistant ni du
+  traducteur. ✅ **Accord de Fabien le soir même (`/implementation`), les deux livrés** :
+  (a) la photo pose aussi la carte (`draw_snapshot.CARD_TOTAL_GB`, `CARD_CEILING_GB` = 22,0), les
+  locaux notés en panne (`source_quota.unavailable_keys`) et aucun modèle gardé — garde
+  `tests_draw_snapshot.test_the_card_and_the_model_the_assistant_kept_are_set_too` ; (b) l'assistant
+  GARDE le modèle qu'il a tiré (`assistant_engine.kept_turn_model`, cache partagé, par compte,
+  famille de domaine et curseur) tant qu'il reste dans son lot (plancher, pas en panne, servi sans
+  attendre : `responsive_lot`), au plus `KEPT_TURN_MODEL_SECONDS` (24 h) ; un distant pris pour la
+  seule relève d'une saturation n'est jamais gardé — gardes
+  `tests_development_models.AssistantRespondsWithoutWaitingTest.test_the_turn_keeps_the_model_it_drew_while_it_stays_admissible`,
+  `…test_a_new_cursor_draws_again`. ⚠ Le prix, assumé : un tirage fait dans un creux de la carte
+  garde le modèle plus léger jusqu'à sa sortie du lot ou 24 h — c'est la stabilité demandée. Les
+  sous-agents (couloirs distincts par construction), le relais de fenêtre et la reprise ne gardent
+  rien : seul le tour le fait. Relevé par le relecteur neuf : les
   coûts restent normalisés sur le LOT, donc écarter un jumeau coûteux déplace encore le seuil de
   quelques points de curseur (vérifié à la main : w < 0,526 contre w < 0,510).
   Mesuré

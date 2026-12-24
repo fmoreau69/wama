@@ -2394,6 +2394,11 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      AssistantRespondsWithoutWaitingTest`, `tests_cloud_failover` (relais local, notes du silence et
      du refus), `tests_tool_result_budget.RemoteWindowRelayTest` mis à jour (un local à charger
      n'entre plus au relais quand un distant est admis) — contre-épreuves en processus, rouges.
+     ✅ **Le modèle TIRÉ du tour est GARDÉ (2026-12-24, accord de Fabien : « c'est surtout là que les
+     modèles doivent rester les mêmes »)** : `assistant_engine.kept_turn_model`, tant qu'il reste au
+     lot de `responsive_lot`, au plus 24 h, par compte, famille et curseur — l'assistant de fmoreau
+     alternait gemma4:e4b et qwen3.8 selon ce que la carte libérait (2 Go de marge). Détail et
+     mesure : `WAMA_QUALITE §0`, « Le bruit de l'assistant n'en est pas un ».
      ⏳ **Restes** : le classement des distants admis par leur TEMPS DE RÉPONSE appris
      (`expected_wait`, `TURN_ETA_PREFIX`) n'est pas appliqué — entre distants, la qualité départage
      encore ; ~~le relais de CONTEXTE local (`_route_model_by_context`) choisit encore le modèle

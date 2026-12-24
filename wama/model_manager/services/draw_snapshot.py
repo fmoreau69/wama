@@ -29,7 +29,9 @@ par une copie de leur logique :
 LA MACHINE EST UNE ENTRÉE DE LA PHOTO, pas un bruit : la VRAM libre, les modèles résidents, la
 saturation et les sources en panne changent d'une minute à l'autre et changent le tirage. Deux
 photos ne se comparent que sur la même machine : chacune est prise dans des ÉTATS déclarés
-(`MACHINE_STATES` : VRAM libre posée, aucun résident, rien de saturé, aucune source en panne).
+(`MACHINE_STATES` : VRAM libre posée, aucun résident, rien de saturé, aucune source en panne ;
+depuis le 2026-12-24 la carte aussi — `CARD_TOTAL_GB`, `CARD_CEILING_GB` — et aucun modèle gardé
+par l'assistant).
 Ce qui reste lu tel quel, et qui peut donc faire bouger un tirage entre deux photos sans qu'aucune
 note n'ait changé : le catalogue (installations, comptes), les vitesses apprises
 (`eta_estimator.comparable_speeds`) et l'inventaire des backends.
@@ -64,6 +66,14 @@ logger = logging.getLogger(__name__)
 #: repos (24 Go, la RTX 4090), à moitié prise, presque pleine — les trois budgets de la mesure du
 #: 2026-11-12. Un tirage d'app retranche la marge d'activations (`full_gpu_budget_gb`, 4 Go).
 MACHINE_STATES = {'rest': 24.0, 'half': 12.0, 'busy': 6.0}
+
+#: La CARTE posée elle aussi (2026-12-24, question de Fabien sur l'assistant) : son total, et ce
+#: qu'elle peut libérer au mieux (`resource_governor.card_ceiling_gb` — la carte moins ce qu'aucune
+#: ligne ne nomme : contextes CUDA, bureau), que lisent `fits_alone` et le lot de l'assistant
+#: (`development_models.responsive_lot`). Lu tel quel, il faisait entrer ou sortir qwen3.8
+#: (20,02 Go) du lot de l'assistant d'une photo à l'autre ; mesuré ce jour-là : 22,03 Go.
+CARD_TOTAL_GB = 24.0
+CARD_CEILING_GB = 22.0
 
 #: Positions du curseur photographiées : les deux bouts, les trois crans nommés
 #: (`model_selector.QUALITY_PRESETS` : 15, 50, 85).
@@ -199,11 +209,16 @@ def machine_at(free_vram_gb: float):
     faux sur chaque ligne lue pendant la photo (`from_db`, par où passe aussi le rechargement d'un
     champ différé) — sans quoi le modèle Ollama chargé à la dernière synchro gagnait sous le curseur
     de déchargement et masquait un changement de note (revérification du 2026-12-16).
+    La CARTE aussi (2026-12-24) : son total et ce qu'elle peut libérer (`CARD_TOTAL_GB`,
+    `CARD_CEILING_GB`) ; et aucun modèle GARDÉ par l'assistant (`assistant_engine.kept_turn_model`) :
+    chaque tirage de la photo est un premier tirage, rien de ce qu'il tire n'est retenu. Et aucun
+    modèle LOCAL noté en panne (`source_quota.unavailable_keys`, que lit le lot de l'assistant) :
+    les distants l'étaient déjà par `drop_unavailable`.
     ⚠ Des remplacements à l'échelle du PROCESSUS : à n'appeler que d'une commande, jamais d'un
     service qui tire pour de vrai en même temps (gunicorn, Celery)."""
     from unittest import mock
 
-    from wama.common.services import resource_governor
+    from wama.common.services import assistant_engine, resource_governor, source_quota
     from wama.model_manager.models import AIModel
     from wama.model_manager.services import cloud_models, model_selector
 
@@ -217,6 +232,11 @@ def machine_at(free_vram_gb: float):
     with mock.patch.object(model_selector, 'get_free_vram_gb', return_value=free_vram_gb), \
             mock.patch.object(AIModel, 'from_db', classmethod(row_at_rest)), \
             mock.patch.object(resource_governor, 'resident_models', return_value={}), \
+            mock.patch.object(resource_governor, 'total_vram_gb', return_value=CARD_TOTAL_GB), \
+            mock.patch.object(resource_governor, 'card_ceiling_gb', return_value=CARD_CEILING_GB), \
+            mock.patch.object(assistant_engine, 'kept_turn_model', return_value=''), \
+            mock.patch.object(assistant_engine, 'keep_turn_model'), \
+            mock.patch.object(source_quota, 'unavailable_keys', return_value={}), \
             mock.patch.object(cloud_models, 'local_is_saturated', return_value=False), \
             mock.patch.object(cloud_models, 'drop_unavailable',
                               side_effect=lambda user, keys, personal_sources=None: set(keys)):

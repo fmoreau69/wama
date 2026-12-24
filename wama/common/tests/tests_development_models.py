@@ -433,6 +433,39 @@ class AssistantRespondsWithoutWaitingTest(TestCase):
                         return_value={self.remote.model_key}):
             self.assertEqual(('albert', 'chat'), assistant_engine.resolve_turn_model(self.user))
 
+    def test_the_turn_keeps_the_model_it_drew_while_it_stays_admissible(self):
+        """2026-12-24 (Fabien : « c'est surtout là que les modèles doivent rester les mêmes pour des
+        questions de performance et rapidité de réponse ») — the measured case : qwen3.8 (20.02 GB)
+        entered or left the assistant's lot as the card could free 22 GB or less, and the turns
+        alternated. Drawn while the card dipped, the lighter model is KEPT once the stronger one
+        fits again ; noted down, it leaves and the turn draws again."""
+        strong = _model('ollama:strong:27b', coding=60.0, vram=19.0)
+        ceiling = 'wama.common.services.resource_governor.card_ceiling_gb'
+        with mock.patch(ceiling, return_value=18.0):
+            self.assertEqual(('ollama', 'mid:12b'),
+                             assistant_engine.resolve_turn_model(self.user, domain='dev'))
+        self.assertIn(strong.model_key, dm.responsive_lot(
+            [strong.model_key, self.mid.model_key], set(), set()), 'the stronger one fits again')
+        report = {}
+        self.assertEqual(('ollama', 'mid:12b'),
+                         assistant_engine.resolve_turn_model(self.user, domain='dev', report=report))
+        self.assertEqual(self.mid.model_key, report.get('kept'))
+        import httpx
+        assistant_engine._note_local_outage(httpx.ReadTimeout('silence'), 'mid:12b')
+        self.assertEqual(('ollama', 'strong:27b'),
+                         assistant_engine.resolve_turn_model(self.user, domain='dev'))
+
+    def test_a_new_cursor_draws_again(self):
+        """Moving the cursor asks for another model : the kept one is per cursor."""
+        from wama.common.utils.user_settings import save_user_app_settings
+        strong = _model('ollama:strong:27b', coding=60.0, vram=19.0)
+        with mock.patch('wama.common.services.resource_governor.card_ceiling_gb', return_value=18.0):
+            self.assertEqual(('ollama', 'mid:12b'),
+                             assistant_engine.resolve_turn_model(self.user, domain='dev'))
+        save_user_app_settings(self.user, 'assistant', {'model': 'auto', 'quality_intent': 85})
+        self.assertEqual(('ollama', strong.model_key.split(':', 1)[1]),
+                         assistant_engine.resolve_turn_model(self.user, domain='dev'))
+
 
 class ModelLevelThresholdTest(TestCase):
     """2026-12-14 (Fabien : « régler un seuil de qualité pour avoir un meilleur modèle ») : les
