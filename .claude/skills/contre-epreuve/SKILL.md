@@ -247,6 +247,10 @@ print('COUNTERPROOF <nom>: failures =', failures,
   URL statique qui porte `?v=…` — trois contre-épreuves « vertes » sans mutation posée (`[]`) ;
   un motif `re.compile(r'/js/…\.js')` les a posées (`[1, 1, 1]`) et rendues rouges. *Une
   contre-épreuve verte dont la mutation n'a pas été posée ne prouve rien — compter la pose.*
+  ⚠ **Et un rouge ne prouve rien sans TÉMOIN** (2026-12-24, classeurs) : trois rouges, tous à la même ligne, AVANT la
+  brique neutralisée — le détour `page.route` bloquait lui-même un `POST` de la page. Toujours jouer d'abord le même
+  montage sans mutation (VERT exigé). Sortie de secours sur un serveur JETABLE : y remplacer
+  `staticfiles.handlers.serve` pour servir le fichier modifié, sans détour dans la page.
 
 ## 5. Ce que la contre-épreuve ne remplace pas
 

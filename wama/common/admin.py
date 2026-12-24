@@ -14,8 +14,14 @@ class ProjectAdmin(admin.ModelAdmin):
     list_display = ('name', 'code', 'owner_org', 'lead')
     list_filter = ('owner_org',)
     search_fields = ('name', 'code')
-    autocomplete_fields = ('owner_org', 'lead')
+    autocomplete_fields = ('owner_org', 'lead', 'owner')
     inlines = [ProjectMembershipInline]
+
+    def save_related(self, request, form, formsets, change):
+        # Le manifeste suit chaque modification, membres compris (`WAMA_COLLABORATION §4.9`).
+        super().save_related(request, form, formsets, change)
+        from .services.projects import write_manifest
+        write_manifest(form.instance)
 
 
 @admin.register(OrgUnit)

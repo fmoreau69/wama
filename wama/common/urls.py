@@ -64,6 +64,7 @@ urlpatterns = [
     path('binders/', binder_views.binders_page, name='binders'),
     path('binders/<int:pk>/', binder_views.binders_page, name='binder'),
     path('api/binders/', binder_views.state, name='api_binders'),
+    path('api/binders/kinds/', binder_views.kinds, name='api_binders_kinds'),
     path('api/binders/filed/', binder_views.filed, name='api_binders_filed'),
     path('api/binders/act/', binder_views.act, name='api_binders_act'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/

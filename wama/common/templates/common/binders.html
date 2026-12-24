@@ -24,10 +24,11 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
     {% for b in trail %}› <a href="{% url 'common:binder' b.pk %}">{{ b.name }}</a> {% endfor %}› <b>{{ opened.name }}</b>
   </nav>
   <div class="wama-cat-header d-flex align-items-center flex-wrap gap-2 mb-3"
-       data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}">
-    <h2 class="mb-0 text-body-emphasis"><i class="wama-binder-dot"></i> {{ opened.name }}</h2>
+       data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}" data-kind="{{ opened.kind }}">
+    <h2 class="mb-0 text-body-emphasis"><i class="wama-binder-dot"></i> {{ opened.name }}{% if opened.kind_label %} <span class="wama-cat-badge"><i class="fas {{ opened.icon }}"></i> {{ opened.kind_label }}</span>{% endif %}</h2>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-new="{{ opened.pk }}">Nouveau sous-classeur</button>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="rename">Renommer</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="kind" title="Libre, projet ou expérimentation : ce que dit sa fiche">Type…</button>
     <span class="wama-binder-tones" role="group" aria-label="Teinte">
       {% for key, label in tones %}<button type="button" data-binder-act="tone" data-binder-tone="{{ key }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{% if key == opened.tone %}true{% else %}false{% endif %}"><i class="wama-binder-dot"></i></button>{% endfor %}
     </span>
@@ -50,7 +51,7 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
   <div class="wama-cat-grid" style="--cat-card-min: 260px;">
     {% for b in tree %}
     <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
-      <h4><i class="wama-binder-dot"></i> {{ b.name }}</h4>
+      <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
       <div class="wama-cat-desc">{% if b.depth %}{{ b.path }} — {% endif %}{{ b.count }} élément{{ b.count|pluralize }}</div>
       <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
     </div>
@@ -59,12 +60,22 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
   {% if not tree %}<div class="wama-cat-empty">Aucun classeur pour l'instant.</div>{% endif %}
   {% endif %}
 
+  {% if sheet %}
+  {% comment %}La FICHE de ce que le classeur désigne (`services/binder_kinds`) : relue à chaque affichage.{% endcomment %}
+  <section class="wama-binder-sheet" data-binder-sheet aria-label="Fiche">
+    {% if sheet.missing %}<p class="mb-0">{{ sheet.missing }}</p>{% else %}
+    <h3 class="h6">{{ sheet.title }}{% if sheet.url %} <a class="fw-normal" href="{{ sheet.url }}">Voir où il est</a>{% endif %}</h3>
+    {% if sheet.description %}<p>{{ sheet.description }}</p>{% endif %}
+    <dl>{% for row in sheet.rows %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}</dl>{% endif %}
+  </section>
+  {% endif %}
+
   {% if inside %}
   <h3 class="h6 mt-3">Sous-classeurs</h3>
   <div class="wama-cat-grid" style="--cat-card-min: 260px;">
     {% for b in inside %}
     <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
-      <h4><i class="wama-binder-dot"></i> {{ b.name }}</h4>
+      <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
       <div class="wama-cat-desc">{{ b.count }} élément{{ b.count|pluralize }}</div>
       <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
     </div>
@@ -105,6 +116,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const binder = {pk: Number(head.dataset.pk), name: head.dataset.name};
         const reload = done => { if (done) location.reload(); };
         if (b.dataset.binderAct === 'rename') WamaBinders.rename(binder).then(reload);
+        if (b.dataset.binderAct === 'kind') {
+            const box = b.getBoundingClientRect();
+            WamaBinders.chooseKind({...binder, kind: head.dataset.kind}, box.left, box.bottom + 4, reload);
+        }
         if (b.dataset.binderAct === 'tone') WamaBinders.act({action: 'update', pk: binder.pk, tone: b.dataset.binderTone}).then(reload);
         if (b.dataset.binderAct === 'delete') WamaBinders.remove(binder).then(done => { if (done) location.href = home; });
         if (b.dataset.binderAct === 'unfile') {

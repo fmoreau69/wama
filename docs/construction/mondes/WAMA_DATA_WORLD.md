@@ -5570,7 +5570,9 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
     ou l'outil `save_my_dataset` de l'assistant ; redéposer sous la même clé met à jour, la portée gardée.
     Un jeu promu entre au corpus sous sa clé (`corpus.follow_authored`). Pas de copie : la clé est unique
     pour l'instance, une copie devrait en changer — à décider.
-  ⏳ (b) et (c) ; et la lecture des emplacements avec les identifiants de chacun (point 1, le repli cifs).
+  🔄 (b), 2026-12-24 : un compte crée ses projets et en lit la fiche depuis un classeur de type « projet », un
+  classeur « expérimentation » lit celle d'un jeu (`WAMA_COLLABORATION §4.9`, étape 2) ; ⏳ la page et la visibilité.
+  ⏳ (c) ; et la lecture des emplacements avec les identifiants de chacun (point 1, le repli cifs).
 
   `madison-simulateur` : rien de sensible dans sa fiche (des noms de signaux et une fenêtre d'analyse, aucun
   participant). ✅ **Sortie du dépôt le 2026-12-05** (Fabien : *« Ok pour retirer le manifeste dataset de

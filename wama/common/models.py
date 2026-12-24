@@ -472,6 +472,10 @@ class Project(models.Model):
                                   help_text='Unité propriétaire (labo porteur).')
     lead = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL,
                              related_name='led_projects', help_text='Responsable du projet.')
+    #: À QUI il est (D4 du 2026-12-17 : tout compte crée un projet, qui lui appartient) — `lead` est le
+    #: responsable, pas l'auteur. Vide : créé dans l'administration.
+    owner = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name='owned_projects', help_text='Compte qui a créé le projet.')
     members = models.ManyToManyField('auth.User', through='ProjectMembership',
                                      related_name='projects', blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1270,6 +1274,10 @@ class Binder(ScopedVisibility):
     user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='binders')
     name = models.CharField(max_length=120)
     tone = models.CharField(max_length=16, choices=TONES, default='blue')
+    #: Le TYPE (`services/binder_kinds`, étape 2) : il change la FICHE, jamais ce qui se classe. `subject`
+    #: est la clé du manifeste qu'il désigne (le code d'un projet, la clé d'un jeu), vide pour un libre.
+    kind = models.CharField(max_length=16, default='free', db_default='free')
+    subject = models.CharField(max_length=128, blank=True, default='', db_default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -33,6 +33,14 @@ def state(request):
 
 
 @login_required
+@require_GET
+def kinds(request):
+    """Les types de classeur, et ce que le compte peut y désigner (`binder_kinds.offered`)."""
+    from wama.common.services.binder_kinds import offered
+    return JsonResponse({'kinds': offered(request.user)})
+
+
+@login_required
 @require_POST
 def filed(request):
     """Corps JSON `{elements: [[famille, nature, clé], …]}` : l'arbre, et combien de ces éléments chaque
@@ -57,7 +65,7 @@ def filed(request):
 @require_POST
 def act(request):
     """Un GESTE, corps JSON `{action, …}` : `create` (name, parent?, tone?, elements?), `update` (pk,
-    name?, tone?), `move` (pk, parent?), `delete` (pk), `file` / `unfile` (pk, elements), `filter`
+    name?, tone?), `kind` (pk, kind, subject? | new_name?), `move` (pk, parent?), `delete` (pk), `file` / `unfile` (pk, elements), `filter`
     (pk?, surface?)."""
     try:
         data = json.loads(request.body or '{}')
@@ -74,6 +82,9 @@ def act(request):
             done = {'pk': row.pk, **(binders.file(user, row.pk, coords) if coords else {})}
         elif action == 'update':
             done = {'pk': binders.update(user, pk, name=data.get('name'), tone=data.get('tone')).pk}
+        elif action == 'kind':
+            done = {'pk': binders.set_kind(user, pk, data.get('kind'), data.get('subject') or '',
+                                           new_name=data.get('new_name') or '').pk}
         elif action == 'move':
             done = {'pk': binders.move(user, pk, data.get('parent')).pk}
         elif action == 'delete':
@@ -109,7 +120,9 @@ def binders_page(request, pk=None):
     while parent is not None:
         trail.insert(0, by_pk[parent])
         parent = by_pk[parent]['parent']
+    from wama.common.services.binder_kinds import sheet_of
     return render(request, 'common/binders.html', {
-        'volet': volet(medias=False, actions=False), 'tree': tree, 'opened': here, 'trail': trail, 'tones': binders.Binder.TONES,
+        'volet': volet(medias=False, actions=False),
+        'sheet': sheet_of(request.user, opened) if opened is not None else {}, 'tree': tree, 'opened': here, 'trail': trail, 'tones': binders.Binder.TONES,
         'inside': [b for b in tree if here is not None and b['parent'] == here['pk']],
         'groups': binders.contents(request.user, opened.pk) if opened is not None else []})

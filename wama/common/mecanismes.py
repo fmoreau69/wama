@@ -5145,10 +5145,15 @@ MECHANISMS = (
               "classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, "
               "pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, "
               "`read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. "
-              "⏳ types projet et expérimentation, partage (qui partagera le contenu), « Tout lancer »",
+              "Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne "
+              "change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur "
+              "(`services/projects.py`). "
+              "⏳ partage (celui de tout WAMA, il partagera le contenu), « Tout lancer »",
               'wama/common/services/binders.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
               annexes=('wama/common/binder_views.py',
+                       'wama/common/services/binder_kinds.py',
+                       'wama/common/services/projects.py',
                        'wama/common/static/common/js/wama-binders.js'),
               depends_on=('tool_api',), symbol='binders'),
     Mechanism('media_paths', 'Chemins média',

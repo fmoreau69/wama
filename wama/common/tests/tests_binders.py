@@ -159,6 +159,67 @@ class BinderTest(TestCase):
         self.assertFalse(Binder.objects.filter(user=self.me).exists())
         self.assertEqual(400, act(action='nothing').status_code)
 
+    def test_a_kind_changes_the_sheet_and_nothing_else(self):
+        """Every kind of `binder_kinds`, by declaration : what it attaches to comes from what the account
+        sees, a subject out of its sight is refused, and the content of the binder stays."""
+        from wama.common.manifests.kinds import get_kind
+        from wama.common.services import binder_kinds, projects, user_datasets
+        surface = queue_surfaces()[0]
+        card = PreviewRegistry.get_model(surface).objects.create(user=self.me)
+        projects.create(self.me, 'Essai')
+        user_datasets.save(self.me, {'key': 'wama-binder-trial', 'name': 'Trial', 'world': 'data',
+                                     'body': {'source': {'type': 'share', 'ref': 'sources/x', 'license': 'mit'},
+                                              'subjects': ['driving']}})
+        for kind in binder_kinds.KINDS.values():
+            with self.subTest(kind=kind.key):
+                box = binders.create(self.me, f'box {kind.key}')
+                binders.file(self.me, box.pk, [(surface, 'element', card.pk)])
+                if kind.subjects is None:
+                    self.assertEqual({}, binder_kinds.sheet_of(self.me, binders.set_kind(self.me, box.pk, kind.key)))
+                    continue
+                get_kind(kind.manifest_kind)
+                subject = next(iter(kind.subjects(self.me)))
+                self._refused(404, binders.set_kind, self.me, box.pk, kind.key, 'no-such-subject')
+                row = binders.set_kind(self.me, box.pk, kind.key, subject)
+                sheet = binder_kinds.sheet_of(self.me, row)
+                self.assertTrue(sheet['title'] and sheet['rows'])
+                self.assertEqual(kind.key, next(b['kind'] for b in binders.tree(self.me) if b['pk'] == box.pk))
+                self.client.force_login(self.me)
+                self.assertContains(self.client.get(reverse('common:binder', args=[box.pk])), 'data-binder-sheet')
+                row.subject = 'gone'
+                self.assertIn('missing', binder_kinds.sheet_of(self.me, row))
+                self.assertEqual('', binders.set_kind(self.me, box.pk, binder_kinds.FREE, subject).subject)
+                self.assertEqual(1, len(binders.contents(self.me, box.pk)[0]['items']))
+
+    def test_a_project_born_from_a_binder_is_private_to_its_author(self):
+        """D4 and D5 (2026-12-17) : any account creates one, owns it, is its only member ; its manifest is
+        written with it, private, and follows its members. Two projects of one name keep two codes."""
+        from wama import tool_api
+        from wama.common.models import Manifest, Project, ProjectMembership, user_projects
+        from wama.common.services import binder_kinds, projects
+        box = binders.create(self.me, 'box')
+        done = tool_api.manage_my_binder(self.me, 'kind', box.pk, name='Essai 2026', kind='project')
+        self.assertTrue(done.get('done'), done)
+        project = Project.objects.get(code='essai-2026')
+        self.assertEqual((self.me, self.me, {project.pk}), (project.owner, project.lead, user_projects(self.me)))
+        self.assertEqual('essai-2026-2', projects.create(self.other, 'Essai 2026').code)
+        kept = Manifest.objects.get(manifest_kind='project', key=project.code)
+        self.assertEqual(('private', self.me), (kept.visibility, kept.owner))
+        theirs = binders.create(self.other, 'box')
+        self._refused(404, binders.set_kind, self.other, theirs.pk, 'project', project.code)
+        ProjectMembership.objects.create(project=project, user=self.other, role='viewer')
+        project.owner = self.other
+        project.save()
+        self.assertEqual({self.me.username, self.other.username},
+                         {m['user'] for m in projects.write_manifest(project).body['members']})
+        sheet = tool_api.read_binder(self.me, box.pk)['sheet']
+        self.assertIn(self.other.username, next(r['value'] for r in sheet['rows'] if r['label'] == 'Membres'))
+        ProjectMembership.objects.filter(user=self.me).delete()
+        box.refresh_from_db()
+        self.assertIn('missing', binder_kinds.sheet_of(self.me, box))
+        binders.delete(self.me, box.pk)
+        self.assertTrue(Project.objects.filter(pk=project.pk).exists())
+
     def test_every_queue_page_carries_the_address_of_its_binders(self):
         """The submenu, the chips and the filter hang on this one attribute, given by the common tag."""
         from wama.common.templatetags.wama_actions import _binders_url

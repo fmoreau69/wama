@@ -73,8 +73,9 @@ def _parents(user) -> dict:
 
 def tree(user) -> list:
     """Les classeurs du compte dans l'ordre de l'ARBRE (chacun après celui qui le contient) :
-    `{pk, name, tone, parent, depth, count, path}`. `count` : ce qui y est classé et que le compte voit
+    `{pk, name, tone, kind, kind_label, icon, parent, depth, count, path}`. `count` : ce qui y est classé et que le compte voit
     encore, hors sous-classeurs — un élément supprimé n'est plus compté."""
+    from .binder_kinds import FREE, kind_of
     rows = {b.pk: b for b in binders_of(user)}
     filed = [(e.binder_id, (e.family, e.nature, e.element_id)) for e in
              BinderEntry.objects.filter(binder__in=list(rows)).exclude(family=BINDERS)]
@@ -93,7 +94,9 @@ def tree(user) -> list:
         for pk in children.get(parent, []):
             row = rows[pk]
             here = path + [row.name]
-            found.append({'pk': pk, 'name': row.name, 'tone': row.tone, 'parent': parent,
+            kind = kind_of(row)
+            found.append({'pk': pk, 'name': row.name, 'tone': row.tone, 'kind': kind.key, 'parent': parent,
+                          'kind_label': '' if kind.key == FREE else kind.label, 'icon': kind.icon,
                           'depth': depth, 'count': counts.get(pk, 0), 'path': ' › '.join(here)})
             walk(pk, depth + 1, here)
 
@@ -156,6 +159,31 @@ def update(user, pk, *, name=None, tone=None) -> Binder:
     if tone is not None:
         row.tone = _clean_tone(tone)
     row.save(update_fields=['name', 'tone', 'updated_at'])
+    return row
+
+
+def set_kind(user, pk, kind, subject: str = '', *, new_name: str = '') -> Binder:
+    """Donner son TYPE au classeur (`binder_kinds`) et ce qu'il désigne ; `new_name` CRÉE ce qu'il désigne
+    (un projet). Ce qu'il contient ne bouge pas ; revenir à « libre » ne supprime pas ce qu'il désignait."""
+    from django.db import transaction
+
+    from .binder_kinds import KINDS
+    row, chosen = binder_of(user, pk), KINDS.get(kind)
+    if chosen is None:
+        raise BinderRefused(f"Type inconnu : {kind} ({', '.join(KINDS)}).")
+    subject = str(subject or '')
+    if chosen.subjects is None:
+        subject, new_name = '', ''
+    elif new_name:
+        if chosen.create is None:
+            raise BinderRefused(f"Un classeur « {chosen.label} » désigne un élément existant.")
+        new_name = _clean_name(new_name)
+    elif subject not in chosen.subjects(user):
+        raise BinderRefused(f"Choisissez ce que désigne ce classeur « {chosen.label} ».", status=404)
+    with transaction.atomic():
+        row.subject = chosen.create(user, new_name) if new_name else subject
+        row.kind = chosen.key
+        row.save(update_fields=['kind', 'subject', 'updated_at'])
     return row
 
 

@@ -115,6 +115,39 @@
         });
     }
 
+    /** Les lignes du menu « Type » : libre, puis chaque type avec ce que le compte peut y désigner. */
+    function kindLines(binder, after) {
+        function choose(kind, more) {
+            return act(Object.assign({ action: 'kind', pk: binder.pk, kind: kind.key }, more)).then(after || function () {});
+        }
+        return fetch(API + 'kinds/', { credentials: 'same-origin' }).then(readJson).then(function (data) {
+            return data.kinds.map(function (kind) {
+                var line = { icone: 'fas ' + (kind.key === binder.kind ? 'fa-check wama-cm-coche' : kind.icon),
+                             libelle: kind.label };
+                var lines = kind.subjects.map(function (subject) {
+                    return { icone: 'fas ' + kind.icon, libelle: subject.name,
+                             agir: function () { choose(kind, { subject: subject.key }); } };
+                });
+                if (kind.create_label) lines.push({ icone: 'fas fa-plus', libelle: kind.create_label, agir: function () {
+                    askName(kind.create_label.replace('…', ''), binder.name).then(function (name) {
+                        if (name) choose(kind, { new_name: name });
+                    });
+                } });
+                if (kind.deposit_url) lines.push({ icone: 'fas fa-file-circle-plus', libelle: 'Déposer un jeu de données…',
+                    agir: function () { location.href = kind.deposit_url; } });
+                if (lines.length) line.sous = lines;
+                else line.agir = function () { choose(kind, {}); };
+                return line;
+            });
+        });
+    }
+
+    function chooseKind(binder, x, y, after) {
+        return kindLines(binder, after).then(function (lines) {
+            WamaCardMenu.ouvrir(x, y, lines, 'Type de « ' + binder.name + ' »');
+        }, function (error) { say(error.message, 'danger'); });
+    }
+
     // ── La file : pastilles et filtre ────────────────────────────────────────────────────────────
 
     function byKey(state) {
@@ -239,6 +272,8 @@
             { icone: 'fas fa-folder-plus', libelle: 'Nouveau sous-classeur…',
               agir: function () { create(binder.pk); } },
             { icone: 'fas fa-pen', libelle: 'Renommer…', agir: function () { rename(binder); } });
+        entries.push({ icone: 'fas fa-tag', libelle: 'Type', sous: [{ chargement: true }],
+                       videLibelle: 'Types indisponibles', charger: function () { return kindLines(binder); } });
         if (targets.length) entries.push({ icone: 'fas fa-folder-tree', libelle: 'Ranger dans…', sous: targets });
         entries.push({ separateur: true },
             { icone: 'fas fa-trash', libelle: 'Supprimer le classeur…', danger: true,
@@ -278,11 +313,12 @@
         var name = el('button', 'wama-binder-name');
         name.type = 'button';
         name.draggable = true;
-        name.title = binder.path;
+        name.title = binder.path + (binder.kind_label ? ' — ' + binder.kind_label : '');
         var on = state.filter.binder === binder.pk;
         name.setAttribute('aria-pressed', on ? 'true' : 'false');
         name.appendChild(el('i', 'wama-binder-dot'));
         name.appendChild(el('span', '', binder.name));
+        if (binder.kind_label) name.appendChild(icon(binder.icon + ' wama-binder-kind'));
         name.appendChild(el('small', '', String(binder.count)));
         name.addEventListener('click', function () {
             if (!queues().length) { location.href = tree.dataset.pageUrl + binder.pk + '/'; return; }
@@ -379,7 +415,7 @@
     }
 
     global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,
-                           remove: remove, refresh: refresh };
+                           remove: remove, chooseKind: chooseKind, refresh: refresh };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();

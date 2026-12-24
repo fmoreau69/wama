@@ -62,7 +62,7 @@ def validate_project_body(body: dict) -> list[str]:
 def extract_project(key: str) -> Optional[dict]:
     from wama.common.models import Project
 
-    p = Project.objects.filter(code=key).select_related('owner_org', 'lead').first()
+    p = Project.objects.filter(code=key).select_related('owner_org', 'lead', 'owner').first()
     if p is None:
         return None
 
@@ -77,6 +77,7 @@ def extract_project(key: str) -> Optional[dict]:
     body = {
         'owner_org': p.owner_org.code if p.owner_org_id else None,
         'lead': p.lead.get_username() if p.lead_id else None,
+        'owner': p.owner.get_username() if p.owner_id else None,
         'members': members,
     }
 
@@ -87,7 +88,8 @@ def extract_project(key: str) -> Optional[dict]:
         'name': p.name,
         'description': p.description or '',
         'world': 'transverse',
-        'visibility': 'unit',
+        # Sans unité porteuse (un projet créé par un compte), la portée « unité » n'aurait pas de cible.
+        'visibility': 'unit' if p.owner_org_id else 'private',
         'scope_org_unit': p.owner_org.qualified_code if p.owner_org_id else None,   # forme EXPORTÉE (§8.6)
         'projects': [p.code],
         'source': {'type': 'extract', 'ref': f'Project:{p.code}'},

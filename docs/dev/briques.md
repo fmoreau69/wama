@@ -3089,8 +3089,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
   - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
+  - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
-  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='') -> dict` — Create, rename, recolour, move or delete one of the user's binders. Deleting a binder never deletes
+  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='') -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
@@ -4717,7 +4718,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
 
 - **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Étape 1 : les classeurs PERSONNELS.
-- **API publique** (19) :
+- **API publique** (20) :
   - `class BinderRefused(Exception)` — Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
   - `binders_of(user)` — Les classeurs du compte ; aucun pour un visiteur.
   - `binder_of(user, pk) -> Binder`
@@ -4725,6 +4726,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
   - `with_descendants(user, pk) -> set` — Le classeur et tous ceux qu'il contient, à toute profondeur.
   - `create(user, name, *, parent=None, tone: str='') -> Binder` — Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée.
   - `update(user, pk, *, name=None, tone=None) -> Binder`
+  - `set_kind(user, pk, kind, subject: str='', *, new_name: str='') -> Binder` — Donner son TYPE au classeur (`binder_kinds`) et ce qu'il désigne ; `new_name` CRÉE ce qu'il désigne
   - `move(user, pk, parent=None) -> Binder` — Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
   - `delete(user, pk) -> dict` — Supprimer LE classeur : ce qu'il contenait reste où il vit, et ses sous-classeurs remontent d'un
   - `class FilingFamily` — Une famille CLASSABLE : comment lire, parmi des clés, ce que le compte voit.
@@ -6068,8 +6070,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
   - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
+  - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
-  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='') -> dict` — Create, rename, recolour, move or delete one of the user's binders. Deleting a binder never deletes
+  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='') -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,

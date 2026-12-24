@@ -34639,7 +34639,7 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
 - Reste du 🔚 : remesurer « Libérer la carte » et lire le rapport de la nuit ; pousser les 16
   commits listés ci-dessus et celui de ce paragraphe.
 
-## §PALIER — 2026-12-24, « CLASSEURS, ÉTAPE 1 + CE QUI SUIT UNE SOURCE DÉSACTIVÉE » (monde Data, préalables du Data Analyzer) — commité, non poussé — 🔚 relancer (gunicorn, workers, beat, Discord, MCP), puis étape 2 des classeurs (types et fiches)
+## §PALIER — 2026-12-24, « CLASSEURS, ÉTAPE 1 + CE QUI SUIT UNE SOURCE DÉSACTIVÉE » (monde Data, préalables du Data Analyzer) — commité, non poussé — 🔚 relancer (gunicorn, workers, beat, Discord, MCP), puis vue focalisée D9 (`ROUTE §10.7`)
 
 - ✅ **Classeurs personnels** (`a58dd0a00`, décision et détail : `WAMA_COLLABORATION §4.9`) : `common/services/binders.py`,
   page `/common/binders/`, « Classer dans… » (card, lot, ligne de registre), pastille, filtre d'une file, arbre du volet
@@ -34650,6 +34650,8 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
   trois contre-épreuves rouges (visibilité, cycle, propriétaire).
 - 🔴 **Rouge de HEAD, d'autres sessions** : `tests_tool_effects.ApprovalMarkTest` — `set_my_assistant_model` (`af7dc5ee3`) et
   `measure_model` (`a3e77a26c`) écrivent sans demande d'accord ni raison listée.
-- ⏳ **À discuter avec Fabien** : le geste qui classe une card (aujourd'hui menu, ou dépôt sur l'arbre ; card sur card = lot).
-- ⏳ **Suite** : étape 2 (types et fiches), 3 (partage d'un classeur = partage de son contenu, après le chantier du partage),
+- ✅ **Étape 2, même jour** : types libre / projet / expérimentation et leurs fiches, création d'un projet par tout compte ;
+  geste de classement DÉCIDÉ (menu, ou dépôt sur l'arbre ; card sur card = lot) ; scénario nocturne `common.binders` (7 gestes,
+  étape 1 comprise). Migration `common/0077` appliquée (trois colonnes).
+- ⏳ **Suite** : 3 (le partage COMMUN de WAMA, toutes portées, appliqué au contenu du classeur ; après le chantier du partage),
   4 (après la card et le lot universels) ; vue focalisée D9, validée, à construire.

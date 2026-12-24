@@ -8339,13 +8339,30 @@ def list_my_binders(user) -> dict:
     without moving them. A binder can be inside another (`parent`, `path`).
 
     Returns:
-        {"binders": [{"id", "name", "path", "parent", "tone", "count"}], "filter"} — `count`: elements
-        filed in it, its sub-binders aside; `filter`: the binder that filters every page, if any.
+        {"binders": [{"id", "name", "kind", "path", "parent", "tone", "count"}], "filter"} — `kind`:
+        'free', 'project' or 'experiment'; `count`: elements filed in it, its sub-binders aside;
+        `filter`: the binder that filters every page, if any.
     """
     return _binder_call(user, 'Lecture', lambda binders: {
-        'binders': [{'id': b['pk'], **{k: b[k] for k in ('name', 'path', 'parent', 'tone', 'count')}}
+        'binders': [{'id': b['pk'], **{k: b[k] for k in ('name', 'kind', 'path', 'parent', 'tone', 'count')}}
                     for b in binders.tree(user)],
         'filter': binders.current_filter(user)})
+
+
+@tool_effect(READ)
+def list_binder_kinds(user) -> dict:
+    """
+    The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
+    experiments (datasets) they can see.
+
+    Returns:
+        {"kinds": [{"key", "label", "description", "subjects": [{"key", "name"}], "create_label",
+        "deposit_url"}]} — `create_label`: set when manage_my_binder can create the subject (a project).
+    """
+    def read(_binders):
+        from wama.common.services.binder_kinds import offered
+        return {'kinds': offered(user)}
+    return _binder_call(user, 'Lecture', read)
 
 
 @tool_effect(READ)
@@ -8358,12 +8375,14 @@ def read_binder(user, binder_id: int) -> dict:
         binder_id: the `id` from list_my_binders.
 
     Returns:
-        {"id", "name", "groups": [{"family", "label", "items": [{"nature", "element_id", "label",
-        "url"}]}], "inside": [sub-binders]} or {"error"}
+        {"id", "name", "kind", "sheet", "groups": [{"family", "label", "items": [{"nature", "element_id",
+        "label", "url"}]}], "inside": [sub-binders]} or {"error"} — `sheet`: the project or experiment it
+        is attached to ({"title", "description", "rows"}), empty for a free binder.
     """
     def read(binders):
+        from wama.common.services.binder_kinds import sheet_of
         row = binders.binder_of(user, binder_id)
-        return {'id': row.pk, 'name': row.name, 'groups': binders.contents(user, row.pk),
+        return {'id': row.pk, 'name': row.name, 'kind': row.kind, 'sheet': sheet_of(user, row), 'groups': binders.contents(user, row.pk),
                 'inside': [{'id': b['pk'], 'name': b['name']} for b in binders.tree(user)
                            if b['parent'] == row.pk]}
     return _binder_call(user, 'Lecture', read)
@@ -8371,17 +8390,20 @@ def read_binder(user, binder_id: int) -> dict:
 
 @tool_effect(WRITE, approval='Supprimer le classeur', when=lambda args, user: args.get('action') == 'delete')
 def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', parent_id: int = 0,
-                     tone: str = '') -> dict:
+                     tone: str = '', kind: str = '', subject: str = '') -> dict:
     """
-    Create, rename, recolour, move or delete one of the user's binders. Deleting a binder never deletes
-    what it contains; its sub-binders move up one level.
+    Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
+    never deletes what it contains; its sub-binders move up one level.
 
     Args:
-        action:    'create', 'update' (name and/or tone), 'move' or 'delete'.
+        action:    'create', 'update' (name and/or tone), 'move', 'kind' or 'delete'.
         binder_id: the `id` from list_my_binders (every action but 'create').
-        name:      its name ('create', 'update').
+        name:      its name ('create', 'update') ; with 'kind' and no subject, the name of the NEW project
+                   to create and attach.
         parent_id: the binder to put it in ('create', 'move'); 0 = at the root.
         tone:      'blue', 'orchid', 'amber', 'green', 'coral' or 'grey' ('create', 'update').
+        kind:      'free', 'project' or 'experiment' ('kind').
+        subject:   the `key` of the project or experiment, from list_binder_kinds ('kind').
 
     Returns:
         {"done": true, "id", "name"} or {"error"}
@@ -8393,10 +8415,12 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
             row = binders.update(user, binder_id, name=name or None, tone=tone or None)
         elif action == 'move':
             row = binders.move(user, binder_id, parent_id or None)
+        elif action == 'kind':
+            row = binders.set_kind(user, binder_id, kind, subject, new_name='' if subject else name)
         elif action == 'delete':
             return {'done': True, 'id': binder_id, **binders.delete(user, binder_id)}
         else:
-            return {'error': f"Action inconnue : {action!r} (create, update, move, delete)."}
+            return {'error': f"Action inconnue : {action!r} (create, update, move, kind, delete)."}
         return {'done': True, 'id': row.pk, 'name': row.name}
     return _binder_call(user, 'Action', manage)
 
@@ -9193,6 +9217,7 @@ TOOL_REGISTRY = {
     'list_my_discussions': list_my_discussions,
     'manage_my_discussion': manage_my_discussion,
     'list_my_binders': list_my_binders,
+    'list_binder_kinds': list_binder_kinds,
     'read_binder': read_binder,
     'manage_my_binder': manage_my_binder,
     'file_in_binder': file_in_binder,
@@ -9451,6 +9476,7 @@ TOOL_APP_OVERRIDE = {
     'list_my_discussions':   None,
     'manage_my_discussion':  None,
     'list_my_binders':       None,
+    'list_binder_kinds':     None,
     'read_binder':           None,
     'manage_my_binder':      None,
     'file_in_binder':        None,
@@ -11766,6 +11792,7 @@ ROUTE_TOOLS = {
     # The history of an item (2026-12-09) : both sides call `card_history` (GET : `get_item_history`).
     'common:api_card_history': 'undo_item_gestures',
     'common:api_binders_act': 'manage_my_binder',
+    'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.

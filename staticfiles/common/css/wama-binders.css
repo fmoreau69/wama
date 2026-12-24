@@ -49,3 +49,12 @@
 .wama-binder-tones button { border: 1px solid transparent; border-radius: 6px; background: none;
                             padding: .2rem .35rem; }
 .wama-binder-tones button[aria-pressed="true"] { border-color: var(--binder-tone); }
+
+.wama-binder-kind { flex: 0 0 auto; font-size: .7rem; color: var(--wama-text-label); }
+
+/* La fiche d'un classeur typé (`services/binder_kinds`). */
+.wama-binder-sheet { margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid var(--wama-border);
+                     border-left: 3px solid var(--wama-accent); border-radius: 8px; }
+.wama-binder-sheet dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
+.wama-binder-sheet dt { font-weight: 500; color: var(--wama-text-label); }
+.wama-binder-sheet dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--wama-text-strong); }
