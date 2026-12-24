@@ -1079,6 +1079,14 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         reste elle-même, avec SA coupe (relecteur neuf sur `f50d7d75b` — traversée partout, elle
         recevait la grille de sa source à une coupe qui n'était pas la sienne). ⚠ Non fait : `time_origin` (l'écoute) et `part_source`
         (l'écriture) sont deux remontées de même nature, la première pourrait se dire sur la seconde.
+        Relecture de `a81a64c26` : la variation d'une piste dont le morceau a été retiré reste
+        elle-même (corrigé). Consignés, non corrigés : la piste tirée d'une variation NON coupée
+        d'une piste s'arrête à cette variation — axe juste, mais la pulsation se lit sur une piste
+        seule et non sur le mélange, quand la variation elle-même reçoit les mesures du morceau ;
+        `time_origin` refuse l'écoute comparée à la variation d'une piste à qui `part_source` donne
+        la grille du morceau ; et, ⚠ NON VÉRIFIÉ, un morceau coupé APRÈS sa séparation : `_parts`
+        lit sa coupe du moment, la piste vient de la zone d'alors (à trancher en lisant si une coupe
+        de la source périme ses pistes, ou en comparant à la coupe retenue par la séparation).
         Gardes : `tests_midi_score…test_a_track_takes_its_time_grid_
         from_its_whole_song`, `composer.tests_parts`. ⏳ Les cards réelles ne sont pas relancées
         (#1633, #1634, #1636, #1637 sous #1632 ; #1626 sous #1625) : accord de Fabien, copie et
@@ -6719,8 +6727,8 @@ panneau parle `JOB_*`).
 >   les filles » (sur `7afb1da65`, essayé dans `f50d7d75b`), puis « l'accord couvrirait alors plus
 >   que ce qui a été montré : un amont périmé ni compté ni nommé serait repris » (sur
 >   `f50d7d75b`) ; le sens gardé en attendant est celui qui ne rend aucun résultat périmé. Le
->   résultat DIT ce qui a été fait (`upstreams` rendu par `start_on_batch` ; la page ne le lit pas
->   encore), et l'outil de l'assistant ajoute une `note`
+>   résultat DIT ce qui a été fait, lu sur ce qui est PARTI (`upstreams` et `kept`, les filles
+>   lancées qui ont gardé, rendus par `start_on_batch` ; la page ne les lit pas encore), et l'outil de l'assistant ajoute une `note`
 >   quand un « keep » n'a rien gardé (`tool_api._KEEP_NOT_APPLIED`, élément et lot) — il rendait
 >   « started » seul, et le modèle annonçait un résultat repris. Écarts confirmés, NON
 >   corrigés : la marque des amonts gardés se lit à la FIN de l'étape, pas au lancement — un amont

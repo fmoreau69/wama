@@ -369,9 +369,24 @@ class BatchStepRunTest(TestCase):
                                if item.pk == self.spoken.pk else {}):
             AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
             body = self._post('animate', upstreams='keep')[1]
-            self.assertEqual((cards, 'keep'), (body['started'], body['upstreams']))
+            self.assertEqual((cards, 'keep', [self.spoken.pk]),
+                             (body['started'], body['upstreams'], body['kept']))
             self.assertEqual((True, False), (keeps_upstreams(self.spoken, 'animate'),
                                              keeps_upstreams(self.recorded, 'animate')))
+            # … and what is SAID follows what LEFT : the daughter that had the question turned down at
+            # its launch, nothing was kept (fresh reviewer on `a81a64c26`).
+            from wama.common.utils import process_views
+            real = process_views.start_one_process
+
+            def turned_down(model, pk, *args, **kwargs):
+                if pk == self.spoken.pk:
+                    return None, None, (409, 'déjà en cours')
+                return real(model, pk, *args, **kwargs)
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            with mock.patch.object(process_views, 'start_one_process', side_effect=turned_down):
+                body = self._post('animate', upstreams='keep')[1]
+            self.assertEqual(([self.recorded.pk], 'replay', []),
+                             (body['started'], body['upstreams'], body['kept']))
 
     def test_a_duration_never_measured_is_said_and_never_summed(self):
         from unittest import mock

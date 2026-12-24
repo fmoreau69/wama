@@ -6622,6 +6622,8 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
                'app': app, 'batch_id': batch_id, 'process': process}
     if answer == UPSTREAMS_KEEP and payload.get('upstreams') != UPSTREAMS_KEEP:
         started['note'] = _KEEP_NOT_APPLIED
+    elif answer == UPSTREAMS_KEEP:
+        started['kept'] = payload.get('kept') or []     # les cards LANCÉES qui ont gardé ; les autres ont rejoué
     return started
 
 
@@ -8708,10 +8710,12 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
         if extra.get('startUnknown'):
             del row['start'], row['end']
             row['start_unknown'] = True
-        elif extra.get('overrun') or (extra.get('running') and e.duration_source != 'measured'):
+        elif extra.get('overrun') or (extra.get('running') and 'queuePosition' not in extra
+                                      and e.duration_source != 'measured'):
             # … et la fin d'une tâche EN COURS dont l'avancement ne se lit pas : le calendrier la pose à
             # « maintenant » (`calendar._interval`), une autre heure à chaque question (relecteur neuf
-            # sur `f50d7d75b` — la tâche de l'utilisateur lui-même, que la file ne marque pas).
+            # sur `f50d7d75b` — la tâche de l'utilisateur lui-même, que la file ne marque pas). Une tâche
+            # lancée qui ATTEND encore en file a commencé nulle part : ses heures sont celles de la file.
             del row['end']
             row['overrun' if extra.get('overrun') else 'end_unknown'] = True
         return row

@@ -233,7 +233,8 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
     (alors seulement proposée, comme `start_one_process(ask_upstreams=)`) ; défaut : sans réponse.
 
     Rend `({'started': [ids], 'skipped': [{'id', 'reason'}], 'upstreams': ce qui a été FAIT des amonts
-    périmés — `UPSTREAMS_KEEP` seulement si la réponse a été suivie, là où la question se posait}, None)`, ou `(None, (statut, message,
+    périmés — `UPSTREAMS_KEEP` seulement si la réponse a été suivie, là où la question se posait —,
+    'kept': [ids des filles lancées qui ont gardé]}, None)`, ou `(None, (statut, message,
     …))` pour un modèle sans lancement déclaré, une réponse inconnue, ou la question."""
     from django.http import Http404
 
@@ -285,8 +286,13 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
             skipped.append({'id': element.pk, 'reason': refused[1]})
         else:
             started.append(item.pk)
-    return {'started': started, 'skipped': skipped,
-            'upstreams': UPSTREAMS_KEEP if kept else UPSTREAMS_REPLAY}, None
+    # Ce qui a été FAIT se lit sur ce qui est PARTI : « keep » seulement si une fille où la question se
+    # posait a été lancée (relecteur neuf sur `a81a64c26` — refusée entre la lecture du lot et son
+    # lancement, la clé disait encore « keep »), et lesquelles.
+    asked = set(question['cards']) if kept else set()
+    kept_cards = [pk for pk in started if pk in asked]
+    return {'started': started, 'skipped': skipped, 'kept': kept_cards,
+            'upstreams': UPSTREAMS_KEEP if kept_cards else UPSTREAMS_REPLAY}, None
 
 
 def selection_specs(pipeline) -> list:

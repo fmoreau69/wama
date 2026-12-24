@@ -263,15 +263,19 @@ def part_source(card):
         if source is None:
             break
         step = source
-    return step
+    # La piste dont le morceau n'est plus là (source retirée) n'a plus d'origine : sa variation reste
+    # elle-même, avec ses gestes — pas la piste, dont la coupe n'est pas la sienne (relecteur neuf sur
+    # `a81a64c26`).
+    return card if step is start and start is not card else step
 
 
 def time_origin(card):
     """La card d'ORIGINE dont `card` tient ENCORE le temps, à l'échantillon près — None sinon. Une
     PARTIE (`PART` : une piste séparée) garde l'axe du morceau dont un process l'a tirée tant que
     rien n'est coupé, ni chez elle ni à un étage de sa lignée (`media_marks.card_cuts`) : un EXTRAIT
-    a ses propres bornes, une VARIATION rejoue la même entrée (elle n'a rien à comparer), et une
-    coupe déplace le temps de la card qui la porte. Lu par les versions d'écoute d'une page
+    a ses propres bornes, une VARIATION rejoue la même entrée (rien à comparer à l'écoute — ⚠ alors
+    que `part_source` donne à la variation d'une piste les mesures du morceau : deux remontées, deux
+    règles, à ramener à une), et une coupe déplace le temps de la card qui la porte. Lu par les versions d'écoute d'une page
     (`Surface.sources_of`, 2026-12-24, Fabien : « une card piste non modifiée devrait suivre la card
     source […] et permettre le switch de source de lecture pour comparaison »)."""
     from wama.common.utils.media_marks import card_cuts

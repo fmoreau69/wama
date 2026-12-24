@@ -404,6 +404,13 @@ class HeldSnapshotTest(TestCase):
                          'within its typical duration : an estimate, said as one')
         self.assertTrue(place.get('expectedStart') and place['before'][0].get('expectedEnd'))
         self.assertEqual(([(None, True, True)], [(None, True, True)]), self._told(fresh))
+        # … whatever the SOURCE of its typical duration : a task that still waits has not begun, its times
+        # are those of the queue (fresh reviewer on `a81a64c26` — « end unknown » is for a task that RUNS).
+        with mock.patch.object(Q, 'typical_seconds', return_value=(600.0, 'declared')):
+            waiting = Q.snapshot(self.now, running=[], ready_at=None,
+                                 queued=[{'task_id': 'h-mine', 'task_name': 'x'}],
+                                 held=[_held('sys', self.now - timedelta(seconds=30), SYSTEM_TASK)])
+        self.assertEqual([(None, True, True)], self._told(waiting)[0])
         # A task of mine that RUNS has started, whatever runs late beside it : its start is known.
         both = Q.snapshot(self.now, ready_at=None, queued=[],
                           running=[{'app': 'describer', 'item': self.mine.pk,

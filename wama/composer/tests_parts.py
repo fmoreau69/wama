@@ -307,6 +307,15 @@ class FullScoreTest(_InputProcessCase):
             self.assertEqual((twin.pk, twin.pk), (part_source(twin).pk, part_source(drawn).pk))
             self._run(twin)
             self.assertNotIn('pulse_path', _Transcriber.calls[-1])
+            # … and the variation of a track whose song is GONE stays itself : the track is no origin, and
+            # its cut is not the variation's (fresh reviewer on `a81a64c26`).
+            lone = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, melody_reference=drums,
+                derived_role='bass')
+            echo = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, melody_reference=drums,
+                derived_from=lone, derived_role=variation_role('another-model'))
+            self.assertEqual((echo.pk, lone.pk), (part_source(echo).pk, part_source(lone).pk))
 
     def test_the_climb_to_the_origin_is_bounded(self):
         """2026-11-16 : a test double that makes up a new source at each access (`MagicMock`) sent

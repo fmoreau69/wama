@@ -3468,7 +3468,11 @@ défauts étaient derrière lui.
    heures (la marque est dans l'événement, la page ne la montre pas encore) ; l'export iCalendar aussi ;
    « quelles heures retirer » est écrit deux fois (`global_queue._without_slipping_times` pour une ligne de
    file, `get_my_calendar` pour un événement) ; une tâche DIFFÉRÉE à une échéance connue est dite « début
-   imprévisible » comme les autres dès qu'une tâche dépasse ; le seuil est la durée TYPIQUE sans marge — une tâche sans
+   imprévisible » comme les autres dès qu'une tâche dépasse ; relecture de `a81a64c26`, non corrigés : une
+   tâche en attente sans rien d'en cours devant elle (worker arrêté, ou occupé par ce que la file ne voit
+   pas) reçoit un début à « maintenant », relu à chaque question, sans marque ; pour une tâche en cours sans
+   avancement lisible, `get_item_detail` donne une fin attendue quand le calendrier dit `end_unknown` ; une
+   tâche en cours sans début mesuré garde l'intervalle de son exécution PRÉCÉDENTE ; le seuil est la durée TYPIQUE sans marge — une tâche sans
    avancement lisible sur deux sera dite dépassée dans sa fin (pas d'heure annoncée, rien de faux) ; une tâche
    dont l'avancement est lu mais qui n'avance plus n'est pas dite dépassée (`calendar` extrapole sa fin).
 3. **« 16 h 38:55 »** — l'heure ISO d'un résultat récrite à moitié en unités, à moitié en horloge (relevé de
