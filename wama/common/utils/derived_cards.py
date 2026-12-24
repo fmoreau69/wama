@@ -235,17 +235,28 @@ def origin_of(card):
 def part_source(card):
     """La card dont `card` est une PARTIE (`PART` : une piste séparée) — celle dont un process l'a TIRÉE,
     donc celle dont elle tient l'axe ; la card elle-même si elle n'est la partie de rien. On remonte tant
-    que l'étage quitté est une partie, ou une VARIATION (elle rejoue la MÊME entrée que sa source : elle en
-    a l'axe — second relecteur neuf du 2026-12-24, la variation d'une piste perdait la grille de son
-    morceau), et l'on s'arrête à la première card qui a SON axe : un EXTRAIT (ses bornes : la piste a été
-    tirée de ses seules plages gardées), ou un étage que sa propre card coupe. Ce qui se mesure sur le
-    morceau (sa pulsation, ses mesures) se lit là, aux pointages de la coupe de cette card-là — jamais sur
-    la racine de la lignée (`origin_of`) : relecteur neuf du 2026-12-24, la piste d'un EXTRAIT recevait la
-    grille du morceau ENTIER, sur un autre axe que le sien."""
+    que l'étage quitté est une partie, et l'on s'arrête à la première card qui a SON axe : un EXTRAIT (ses
+    bornes : la piste a été tirée de ses seules plages gardées), une VARIATION (ses propres gestes), ou un
+    étage que sa propre card coupe. Ce qui se mesure sur le morceau (sa pulsation, ses mesures) se lit là,
+    aux pointages de la coupe de cette card-là — jamais sur la racine de la lignée (`origin_of`) : relecteur
+    neuf du 2026-12-24, la piste d'un EXTRAIT recevait la grille du morceau ENTIER, sur un autre axe que le
+    sien.
+
+    Une VARIATION, au DÉPART de la remontée, tient lieu de sa source : elle en rejoue le FICHIER, avec ses
+    propres gestes. Celle d'une PISTE suit donc le morceau de cette piste (relecteur neuf sur `7afb1da65` :
+    elle perdait la grille de son morceau) ; celle d'un morceau ou d'un extrait n'est la partie de rien —
+    elle-même, avec SA coupe et non celle de sa source (relecteur neuf sur `f50d7d75b` : traversée partout,
+    la variation d'un morceau coupé APRÈS elle recevait une grille décalée de la durée masquée)."""
     from wama.common.utils.media_marks import card_cuts
-    seen, step = set(), card
+    start, hops = card, 0
+    while (role_kind(getattr(start, 'derived_role', '')) == VARIATION and hops < ORIGIN_DEPTH
+           and getattr(start, 'derived_from_id', None) and start.derived_from is not None):
+        start, hops = start.derived_from, hops + 1
+    if start is not card and role_kind(getattr(start, 'derived_role', '')) != PART:
+        return card
+    seen, step = set(), start
     while (getattr(step, 'derived_from_id', None) and step.pk not in seen and len(seen) < ORIGIN_DEPTH
-           and role_kind(getattr(step, 'derived_role', '')) in (PART, VARIATION)
+           and role_kind(getattr(step, 'derived_role', '')) == PART
            and not (seen and card_cuts(step))):
         seen.add(step.pk)
         source = step.derived_from

@@ -5461,9 +5461,10 @@ sont souvent les mêmes »*) ; puis B.
   Second relecteur neuf (revérification du soir, sur le commit) : les messages n'étaient émis que pour un
   contenant seulement LU (`described_owner_labels`) alors que la règle joue pour tout contenant décrit —
   ramené à un accesseur (`described_owners`), gardé ; gardes ajoutées : image sans réponse, contenant aussi
-  demandé. Non gardés : exception, inversion et rang combinés à un contenant décrit. Relecture de
-  `7afb1da65` : ces messages lisent la preuve sur TOUTES les images, et la sélection sert aussi l'image que
-  la page d'édition demande en direct — ils ne se calculent plus que pour qui les écoute (`say`, la tâche).
+  demandé. Non gardés : exception, inversion et rang combinés à un contenant décrit, et la formulation de
+  ces messages (les tests n'en lisent que des fragments). ⚠ Mesuré à la relecture de `f50d7d75b` : la page
+  d'édition qui demanderait une image en direct (étape 5) n'appelle pas `blur_selection` — aucune vue ne le
+  fait, la tâche est son seul appelant ; la docstring qui citait une vue inexistante est corrigée.
   **Seuils, constatés sur les deux cards du même fil** : un seuil s'applique bien — 0,25 par défaut, 0,15 pour
   les visages (déclaré, pour ne pas laisser un visage net) ; les mandarines (#6857, classe « orange » de
   YOLO) : quatre vraies à 0,72–0,96, et trois faux à 0,33–0,47 (une pomme, un petit fruit, une banane) floutés

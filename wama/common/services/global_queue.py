@@ -543,7 +543,8 @@ def _without_slipping_times(row: dict, late: bool) -> dict:
     du 2026-12-24 (la consigne n'était écrite que sur un des trois outils qui rendent cette ligne), et la leçon
     de `WAMA_LLM` (2026-09-23) : ce qui tient est ce que la DONNÉE porte. La pastille des cards (`for_user`)
     garde ses heures avec la marque ; le calendrier relaie la marque (`calendar`), et son outil
-    (`get_my_calendar`) retire les heures de même."""
+    (`get_my_calendar`) retire les heures de même — la règle y est écrite une seconde fois, sur une autre
+    forme (un événement, pas une ligne de file)."""
     drop = ('expectedStart', 'expectedEnd') if late else ('expectedEnd',) if row.get('overrun') else ()
     return {key: value for key, value in row.items() if key not in drop}
 

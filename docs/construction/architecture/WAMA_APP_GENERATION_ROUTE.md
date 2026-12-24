@@ -1072,10 +1072,12 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         recevait la grille du morceau entier, sur un autre axe que le sien, et les temps JOUÉS d'une
         piste coupée restaient ceux du morceau. L'origine de l'écriture est désormais la card dont
         la piste a été TIRÉE (`derived_cards.part_source` : on s'arrête à la première card qui a son
-        axe — extrait, partie coupée), et les temps joués suivent la règle de la grille. Une
-        VARIATION rejoue la même entrée que sa source, sur le même axe : la remontée la TRAVERSE
-        (second relecteur neuf, sur `7afb1da65` — arrêtée à la variation, celle d'une piste perdait
-        la grille de son morceau). ⚠ Non fait : `time_origin` (l'écoute) et `part_source`
+        axe — extrait, variation, partie coupée), et les temps joués suivent la règle de la grille.
+        Une VARIATION, au DÉPART de la remontée, tient lieu de sa source (elle en rejoue le fichier,
+        avec ses propres gestes) : celle d'une PISTE suit le morceau de cette piste (relecteur neuf
+        sur `7afb1da65` — elle perdait la grille de son morceau), celle d'un morceau ou d'un extrait
+        reste elle-même, avec SA coupe (relecteur neuf sur `f50d7d75b` — traversée partout, elle
+        recevait la grille de sa source à une coupe qui n'était pas la sienne). ⚠ Non fait : `time_origin` (l'écoute) et `part_source`
         (l'écriture) sont deux remontées de même nature, la première pourrait se dire sur la seconde.
         Gardes : `tests_midi_score…test_a_track_takes_its_time_grid_
         from_its_whole_song`, `composer.tests_parts`. ⏳ Les cards réelles ne sont pas relancées
@@ -6710,12 +6712,15 @@ panneau parle `JOB_*`).
 >   périmé était peu coûteux (aucune question, donc aucune demande) — l'amont n'était pas rejoué et
 >   la bande disait l'étape à jour. « Garder » est une RÉPONSE : sans question, il n'a pas d'effet
 >   et l'amont est rejoué, comme par le ▶ de la page (`start_one_process(keep_answers=)`, passé
->   par l'outil ; une sélection garde par RÈGLE). Sur un LOT, la question est celle du lot : dès
->   qu'elle se pose sur une fille, « garder » vaut pour TOUTES — celle dont l'amont périmé, peu
->   coûteux, n'aurait rien demandé seule comprise (second relecteur neuf, sur `7afb1da65` : jugée
->   fille par fille, la règle rejouait la card la moins coûteuse d'un lot dont l'utilisateur avait
->   dit « ne pas rejouer ») ; sans question sur aucune, rien n'est gardé. Le résultat DIT ce qui a
->   été fait (`upstreams` rendu par `start_on_batch`), et l'outil de l'assistant ajoute une `note`
+>   par l'outil et par le ▶ de lot ; une sélection garde par RÈGLE). Sur un LOT, « garder » ne
+>   couvre que ce que la question a MONTRÉ : les filles où elle se pose ; une fille dont l'amont
+>   périmé est peu coûteux le rejoue, comme par son ▶. ⏳ **À trancher par Fabien** — deux
+>   relecteurs neufs l'ont lu en sens inverse le 2026-12-24 : « la réponse du lot vaut pour toutes
+>   les filles » (sur `7afb1da65`, essayé dans `f50d7d75b`), puis « l'accord couvrirait alors plus
+>   que ce qui a été montré : un amont périmé ni compté ni nommé serait repris » (sur
+>   `f50d7d75b`) ; le sens gardé en attendant est celui qui ne rend aucun résultat périmé. Le
+>   résultat DIT ce qui a été fait (`upstreams` rendu par `start_on_batch` ; la page ne le lit pas
+>   encore), et l'outil de l'assistant ajoute une `note`
 >   quand un « keep » n'a rien gardé (`tool_api._KEEP_NOT_APPLIED`, élément et lot) — il rendait
 >   « started » seul, et le modèle annonçait un résultat repris. Écarts confirmés, NON
 >   corrigés : la marque des amonts gardés se lit à la FIN de l'étape, pas au lancement — un amont

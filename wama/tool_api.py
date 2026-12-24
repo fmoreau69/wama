@@ -8666,7 +8666,8 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
         user is shown without it — only its author moves or cancels it.
         An event with `start_unknown` true waits behind a task that has outlasted its expected
         duration: it carries no `start` nor `end` — say that its start cannot be predicted, never a
-        time. An event with `overrun` true is such a task: it carries no `end`.
+        time. An event with `overrun` true is such a task, and one with `end_unknown` true is a
+        running task whose progress cannot be read: neither carries an `end` — give no end time.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -8707,9 +8708,12 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
         if extra.get('startUnknown'):
             del row['start'], row['end']
             row['start_unknown'] = True
-        elif extra.get('overrun'):
+        elif extra.get('overrun') or (extra.get('running') and e.duration_source != 'measured'):
+            # … et la fin d'une tâche EN COURS dont l'avancement ne se lit pas : le calendrier la pose à
+            # « maintenant » (`calendar._interval`), une autre heure à chaque question (relecteur neuf
+            # sur `f50d7d75b` — la tâche de l'utilisateur lui-même, que la file ne marque pas).
             del row['end']
-            row['overrun'] = True
+            row['overrun' if extra.get('overrun') else 'end_unknown'] = True
         return row
     rows = [said(e) for e in events[:limit]]
     return {'events': rows,

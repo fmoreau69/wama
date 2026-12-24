@@ -412,6 +412,14 @@ class HeldSnapshotTest(TestCase):
         place = Q.place_of(self.mine, self.owner, both)
         self.assertEqual(('running', 1, None), (place['state'], place['ahead'], place.get('startUnknown')))
         self.assertIn('expectedStart', place)
+        # … and the calendar tool gives no END for it while its progress cannot be read : the calendar
+        # lays that end at « now », another time at each question (fresh reviewer on `f50d7d75b`).
+        from wama.common.services import calendar as cal
+        began = {('describer', str(self.mine.pk)): self.now - timedelta(minutes=1)}
+        with mock.patch.object(cal, '_running_starts', return_value=began):
+            self.assertEqual([(None, True, False)], self._told(both)[0])
+            with mock.patch.object(cal, '_progress_of', return_value=50.0):
+                self.assertEqual([(None, True, True)], self._told(both)[0], 'a measured end is an estimate')
 
     def _told(self, entries):
         """What `get_my_calendar` gives a model of my waiting task and of the system task before it :

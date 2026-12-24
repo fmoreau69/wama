@@ -233,7 +233,7 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
     (alors seulement proposée, comme `start_one_process(ask_upstreams=)`) ; défaut : sans réponse.
 
     Rend `({'started': [ids], 'skipped': [{'id', 'reason'}], 'upstreams': ce qui a été FAIT des amonts
-    périmés — `UPSTREAMS_KEEP` seulement si la réponse a été suivie}, None)`, ou `(None, (statut, message,
+    périmés — `UPSTREAMS_KEEP` seulement si la réponse a été suivie, là où la question se posait}, None)`, ou `(None, (statut, message,
     …))` pour un modèle sans lancement déclaré, une réponse inconnue, ou la question."""
     from django.http import Http404
 
@@ -256,11 +256,12 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
                                            user=user)
         if question and asking:
             return None, (NEEDS_ANSWER, question['text'], question)
-        # « Garder » répond à la question DU LOT : dès qu'elle se pose sur une fille, la réponse vaut
-        # pour toutes (la fenêtre le dit) — y compris celle dont l'amont périmé, peu coûteux, n'aurait
-        # rien demandé seul ; sans question sur aucune, il n'y a rien à quoi il réponde, et chaque fille
-        # rejoue comme par son ▶ (second relecteur neuf du 2026-12-24 : jugée fille par fille, la règle
-        # rejouait la card la moins coûteuse d'un lot dont l'utilisateur avait dit « ne pas rejouer »).
+        # « Garder » répond à la question DU LOT, et ne couvre que ce qu'elle a MONTRÉ : les filles où
+        # elle se pose (leurs amonts coûteux, comptés et nommés). Une fille dont l'amont périmé est peu
+        # coûteux n'a rien demandé : elle le rejoue, comme par son ▶ (`keep_answers`, plus bas). ⚠ Deux
+        # relecteurs neufs l'ont lu en sens inverse le 2026-12-24 — « la réponse vaut pour tout le
+        # lot », puis « l'accord couvrirait plus que ce qui a été montré » : à trancher par Fabien
+        # (`ROUTE §10.6`), le sens retenu en attendant est celui qui ne rend aucun résultat périmé.
         kept = answer == UPSTREAMS_KEEP and bool(question)
     started, skipped = [], []
     for element in elements:
@@ -276,7 +277,7 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
                 # fille ne le sert pas (il est consommé, pas suivi). Sans réponse, une fille dont
                 # la question naîtrait entre la lecture du lot et son lancement est passée en le
                 # disant (`ask_upstreams`), jamais rejouée en silence.
-                keep_upstreams=kept, ask_upstreams=not answer)
+                keep_upstreams=kept, ask_upstreams=not answer, keep_answers=True)
         except Http404:
             skipped.append({'id': element.pk, 'reason': 'card que ce compte ne peut pas modifier'})
             continue

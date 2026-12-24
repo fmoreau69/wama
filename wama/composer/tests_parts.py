@@ -294,6 +294,19 @@ class FullScoreTest(_InputProcessCase):
             self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
                              (str(Path(_Transcriber.calls[-1]['pulse_path'])),
                               _Transcriber.calls[-1]['pulse_kept']), 'the bars of the SONG')
+            # … but the variation of a whole SONG is the part of nothing : itself, with ITS cut and not
+            # the one its source took afterwards — and a track drawn from it follows IT (fresh reviewer on
+            # `f50d7d75b` : gone through everywhere, a variation got a grid shifted by what its source hid).
+            twin = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, status='RUNNING',
+                extract_parts=True, melody_reference=mix, derived_from=source,
+                derived_role=variation_role('another-model'))
+            drawn = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, melody_reference=drums,
+                derived_from=twin, derived_role='drums')
+            self.assertEqual((twin.pk, twin.pk), (part_source(twin).pk, part_source(drawn).pk))
+            self._run(twin)
+            self.assertNotIn('pulse_path', _Transcriber.calls[-1])
 
     def test_the_climb_to_the_origin_is_bounded(self):
         """2026-11-16 : a test double that makes up a new source at each access (`MagicMock`) sent
@@ -316,6 +329,8 @@ class FullScoreTest(_InputProcessCase):
 
             @property
             def derived_from(self):
+                if self.depth > ORIGIN_DEPTH + 2:
+                    raise AssertionError('the climb is no longer bounded')
                 return Endless(self.depth + 1)
         with mock.patch('wama.common.utils.media_marks.card_cuts', return_value=False):
             self.assertEqual(ORIGIN_DEPTH, part_source(Endless()).depth)

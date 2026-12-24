@@ -3461,9 +3461,14 @@ défauts étaient derrière lui.
    (`get_my_calendar`, « quand ma tâche finit-elle ? ») donnait encore cette heure (second relecteur neuf, sur
    `7afb1da65`) : le calendrier relaie la marque de la file (`global_queue.start_unknown`, lu par `calendar`),
    et l'outil rend l'événement sans `start` ni `end` (`start_unknown`), ou sans `end` (`overrun`). Une tâche
-   EN COURS n'est jamais dite « début imprévisible » : elle a commencé. Gardes : `tests_global_queue`
+   EN COURS n'est jamais dite « début imprévisible » : elle a commencé ; et la fin de celle dont l'avancement
+   ne se lit pas (la tâche de l'utilisateur lui-même, que le calendrier pose à « maintenant ») n'est pas
+   donnée non plus (`end_unknown`, relecteur neuf sur `f50d7d75b`). Gardes : `tests_global_queue`
    (`HeldSnapshotTest`), `tests_assistant_job_progress` (V8). ⚠ Restes : la page du calendrier garde ses
-   heures (la marque est dans l'événement, la page ne la montre pas encore) ; l'export iCalendar aussi ; le seuil est la durée TYPIQUE sans marge — une tâche sans
+   heures (la marque est dans l'événement, la page ne la montre pas encore) ; l'export iCalendar aussi ;
+   « quelles heures retirer » est écrit deux fois (`global_queue._without_slipping_times` pour une ligne de
+   file, `get_my_calendar` pour un événement) ; une tâche DIFFÉRÉE à une échéance connue est dite « début
+   imprévisible » comme les autres dès qu'une tâche dépasse ; le seuil est la durée TYPIQUE sans marge — une tâche sans
    avancement lisible sur deux sera dite dépassée dans sa fin (pas d'heure annoncée, rien de faux) ; une tâche
    dont l'avancement est lu mais qui n'avance plus n'est pas dite dépassée (`calendar` extrapole sa fin).
 3. **« 16 h 38:55 »** — l'heure ISO d'un résultat récrite à moitié en unités, à moitié en horloge (relevé de

@@ -361,17 +361,17 @@ class BatchStepRunTest(TestCase):
             self.assertEqual((cards, 'replay'), (body['started'], body['upstreams']), 'and it is SAID')
             self.assertFalse(any(keeps_upstreams(job, 'animate')
                                  for job in (self.spoken, self.recorded)))
-        # A lot where ONE daughter has the question : the answer given to the LOT holds for every daughter,
-        # the one whose own stale upstream is cheap included (second fresh reviewer, same day — judged
-        # daughter by daughter, « do not replay » replayed the cheapest card of the lot).
+        # A lot where ONE daughter has the question : the answer covers what the question SHOWED — that
+        # daughter. The one whose own stale upstream is cheap asked nothing : it replays it, as by its own
+        # ▶ (two fresh reviewers read it both ways on 2026-12-24 ; held this way until Fabien decides).
         with mock.patch.object(AppPipeline, 'upstream_question',
                                side_effect=lambda item, *a, **k: self.ASKED
                                if item.pk == self.spoken.pk else {}):
             AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
             body = self._post('animate', upstreams='keep')[1]
             self.assertEqual((cards, 'keep'), (body['started'], body['upstreams']))
-            self.assertTrue(all(keeps_upstreams(job, 'animate')
-                                for job in (self.spoken, self.recorded)))
+            self.assertEqual((True, False), (keeps_upstreams(self.spoken, 'animate'),
+                                             keeps_upstreams(self.recorded, 'animate')))
 
     def test_a_duration_never_measured_is_said_and_never_summed(self):
         from unittest import mock

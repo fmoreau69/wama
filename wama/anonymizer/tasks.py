@@ -1069,8 +1069,9 @@ def blur_selection(media, doc, say=None) -> tuple:
     choisi)` — le document `doc` de l'amont passé par les corrections, les seuils, la demande, « ce
     qu'on floute », la plage de profondeur, puis l'interpolation, avec les réglages de `media`.
 
-    Une seule écriture pour le FICHIER (`_blur`) et pour l'image qu'une page d'édition demande en
-    direct (`views.render_frame`, 2026-11-29, `ROADMAP §17quater` étape 5) : ce que la page montre
+    Une seule écriture pour le FICHIER (`_blur`) et pour l'image qu'une page d'édition demanderait en
+    direct (`ROADMAP §17quater` étape 5, 2026-11-29 — ⚠ mesuré le 2026-12-24 : aucune vue ne l'appelle,
+    `views.render_frame` cité ici n'existe pas ; la tâche est le seul appelant) : ce que la page montre
     est ce que le fichier portera. `media` n'a pas à être enregistré — la page y pose les réglages
     qu'elle essaie. `say(texte, niveau)` reçoit ce que le floutage en dit (la console, pour une
     tâche)."""
@@ -1135,8 +1136,7 @@ def blur_selection(media, doc, say=None) -> tuple:
     # Un contenant DÉCRIT (« le visage de la petite fille en rouge », 2026-12-24) : ce que sa réponse laisse net
     # est DIT, et aussi quand elle ne prouve rien — rien ne dit alors à qui sont les objets demandés, tous restent
     # floutés.
-    # Ces messages ne se calculent que pour qui les écoute (`say`) : la preuve se lit sur TOUTES les images.
-    described = [] if inverted or say is None else detections.described_owners(judged.get('plan'))
+    described = [] if inverted else detections.described_owners(judged.get('plan'))
     if described:
         # « Ce qui a été détecté » : un objet demandé que son détecteur n'a pas trouvé au-dessus du seuil — le
         # visage de la personne décrite elle-même, parfois — n'est pas flouté, et le message ne dit pas le
