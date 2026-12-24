@@ -175,6 +175,16 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
     return key, model, provider
 
 
+def task_family(task: str) -> str:
+    """La famille d'épreuves que le tirage d'une TÂCHE de langage demande (`select_model(
+    benchmark_family=…)`) : la tâche elle-même. Une mesure WAMA d'une seule famille ne classe que les
+    tirages de cette famille (décision B1 du 2026-12-21) ; la note de traduction est de la famille
+    `translation` (`bench.TRANSLATION_FAMILY`, 2026-12-24) — le traducteur la lit, l'assistant non.
+    Un banc tiers sans sous-indice de ce nom n'y perd rien : l'étage du sous-indice s'abstient."""
+    from wama.model_manager.models import canonical_task
+    return canonical_task(str(task or '').strip())
+
+
 def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
               task: str = '', report: dict = None, exclude=(), relieve: bool = True) -> str:
     """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
@@ -209,7 +219,8 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     (`translator.TranslatorService`, tâche `translation`). Le même tirage, borné à la tâche, avec
     les distants que le profil ouvre (au niveau « cloud si WAMA est saturé », ceux qu'il ouvre quand
     le local tiré est saturé) ; un généraliste n'y entre qu'avec une note pour la tâche
-    (`model_selector._secondary_task_readings`). Il rend le modèle retenu LOCAL compris — aucun
+    (`model_selector._secondary_task_readings`), et la mesure WAMA qui classe est celle de la tâche
+    (`task_family`, 2026-12-24). Il rend le modèle retenu LOCAL compris — aucun
     funnel local ne décide d'une tâche —, '' quand le catalogue n'en propose aucun. `report` (le
     tirage d'une tâche) : rempli par le sélecteur — étage, phrase, modèles considérés —, ce que la
     photo des tirages lit (`draw_snapshot`, famille `service`) ; un tirage qui lève y laisse `error`.
@@ -240,9 +251,12 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
             # saturé (`relieved_by_cloud`) — passés ici, puisque le domaine n'est pas un select qui les
             # déclare (revérification du 2026-12-20).
             from wama.model_manager.services.cloud_models import saturation_cloud_keys
+            # La famille de la tâche (`task_family`) : la mesure WAMA de CETTE tâche classe le lot.
+            family = task_family(task)
             key = resolve_model_choice(AUTO, spec={'task': task}, cloud_keys=list(cloud or []),
                                        saturation_keys=saturation_cloud_keys(user),
                                        user=user, fallback='',
+                                       **({'benchmark_family': family} if family else {}),
                                        **({'report': report} if report is not None else {}),
                                        **({'exclude': list(exclude)} if exclude else {}))
             return '' if is_auto(key) else str(key or '')

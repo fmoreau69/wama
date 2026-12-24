@@ -239,7 +239,9 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
         return {}, set(), '', ''
     try:
         from .internal_quality import internal_scores, usage_tag
-        scores = internal_scores(list(keyed), family=family or '', usage=usage or '')
+        # Sur les items COMMUNS d'un même jeu (2026-12-24, décision de Fabien : « comparaison sur
+        # les phrases communes ») : une note de 28 paires se compare à une de 2 sur leurs 2 paires.
+        scores = internal_scores(list(keyed), family=family or '', usage=usage or '', common=True)
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return {}, set(), '', ''
@@ -274,7 +276,8 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
     sign = -1.0 if direction == 'lower' else 1.0
     try:
         from .internal_quality import indistinguishable_pairs
-        twins = indistinguishable_pairs(sorted(values), metric, protocol, direction, chosen_family)
+        twins = indistinguishable_pairs(sorted(values), metric, protocol, direction, chosen_family,
+                                        common=True)
     except Exception:
         logger.debug('[model_selector] comparaison appariée illisible', exc_info=True)
         twins = set()
@@ -1450,12 +1453,13 @@ def _measured_alongside(keys, principal_keys, family: str = '') -> set:
     `internal_quality.internal_scores`) qu'au moins un modèle de `principal_keys`. Seules comptent
     la ligne entière et la part de la famille du tirage : une ligne d'une SEULE famille (le banc du
     code) ne fait pas entrer un modèle dans les tirages des autres (décision B1, revérification du
-    2026-12-21)."""
+    2026-12-21). Deux lignes de banc d'un même jeu comptent sur leurs items COMMUNS (2026-12-24,
+    `internal_scores(common=True)`) : une note FLORES+ de 28 paires est mesurée aux côtés d'une de 2."""
     if not keys or not principal_keys:
         return set()
     try:
         from .internal_quality import internal_scores
-        scores = internal_scores(list(keys) + list(principal_keys), family=family)
+        scores = internal_scores(list(keys) + list(principal_keys), family=family, common=True)
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return set()

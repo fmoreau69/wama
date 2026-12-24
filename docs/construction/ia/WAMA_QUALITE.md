@@ -603,6 +603,11 @@ pas des décisions de Fabien.
   verdict d'un modèle SANS note (inchangé). Avant/après sur 1 890 tirages réels : 22 différences,
   toutes dans le lot de la profondeur, mesuré au banc `depth-order` le même jour
   (`ROADMAP §17quater`, étape 4).
+  ✅ **2026-12-24 — deux POPULATIONS d'un même jeu se comparent sur leurs items communs** (décision
+  de Fabien, banc FLORES+ complété paire par paire) : au tirage seulement
+  (`internal_scores(common=True)`, `indistinguishable_pairs(common=True)`), pour les lignes de banc
+  dont les références viennent d'un même jeu déclaré. Détail et mesure : §10.13, bloc « Le banc
+  FLORES+ au-delà de fr↔en ».
 - ✅ **2026-12-01 — un SECOND banc pour la même tâche : les mètres** (`bench --task depth-metric`,
   vérité terrain laser DIODE, δ1 manqué en taux par image). Rangé à côté de `depth-order`, il
   aurait fait s'abstenir l'étage interne pour la profondeur (« une échelle ou aucune »,
@@ -4648,9 +4653,25 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      suit l'ORDRE DÉCLARÉ des phrases (la première écriture les triait, ce qui rompait la comparaison
      avec les notes d'avant — mesuré : gemma-4-31b, fr↔en, retrouve l'empreinte `2a3b061a` de
      translategemma) ; une note rangée est faite de paires ENTIÈRES (`--record --limit` refusé) ; le
-     total d'échecs d'une note d'avant le détail par paire est gardé. ⏳ **Décision attendue** : le
-     tirage ne compare deux notes que sur la MÊME population ; une note qui couvre plus de paires que
-     sa voisine ne se compare donc pas encore à elle (comparaison sur les phrases communes proposée).
+     total d'échecs d'une note d'avant le détail par paire est gardé. ✅ **Comparaison sur les
+     phrases communes — décision de Fabien le soir même** (« Oui, comparaison sur les phrases
+     communes, avec photos avant/après ») : au TIRAGE, deux lignes de banc d'une même échelle dont
+     les références viennent du même jeu déclaré (`body.benchmarks` du manifeste `dataset`,
+     `internal_quality.item_space`) se comparent sur les items que tous ont mesurés
+     (`internal_scores(common=True)`, `common_items`) — au moins `MIN_PAIRED_ITEMS` ; sinon le
+     modèle qui en a mesuré le moins sort de la comparaison et garde son échelle entière. Les paires
+     indiscernables se jugent sur les items communs de chaque paire. Seules les échelles à plusieurs
+     populations sont touchées (mesuré ce jour : la traduction seule ; la transcription, une ligne
+     par enregistrement, n'est pas concernée) ; les pages gardent chaque note sur toute sa
+     population. ✅ **Et la note de traduction est d'UNE famille, sa tâche** (règle B1 du banc du
+     code, appliquée le même soir) : sans elle, deux modèles de conversation mesurés sur les mêmes
+     phrases auraient été classés à l'ASSISTANT par leur traduction. Le banc l'écrit
+     (`bench.TRANSLATION_FAMILY`), le tirage d'une tâche la demande (`llm_utils.task_family`) ;
+     les notes rangées avant ont reçu la même clé, rien d'autre (copie au scratchpad de la session).
+     Gardes : `InternalStageInSelectionTest.test_two_populations_of_one_set_compare_on_their_common_items`,
+     `SecondaryTaskSelectAndDrawTest.test_a_translation_draw_keeps_the_translator_and_a_chat_model_measured_beside_it`,
+     `TranslationBenchTest.test_a_recorded_note_is_completed_pair_by_pair`,
+     `tests_llm_adoption` (famille demandée).
      Modèles à mesurer, distants souverains gratuits : ILaaS
      gemma-4-31b, qwen-3.8-27b, mistral-small-4-119b, mistral-medium, llama-3.1-8b ; Albert
      deepseek-v4-flash, gpt-oss-120b, ministral-3-8b (gemma-4-31b-it d'Albert est le même modèle que

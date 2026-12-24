@@ -293,6 +293,59 @@ class InternalStageInSelectionTest(TestCase):
                                                         requires=['task']).model_key,
                          'requiring what no measure decides : the measure tied to nothing')
 
+    #: One declared set (`body.benchmarks`) whose two references name their items alike.
+    SPACE_CORPUS = {'div2k': {'body': {'benchmarks': ['div2k_whole', 'div2k_half', 'div2k_few']}}}
+
+    def _population(self, object_id, model_key, errors_per_item, reference):
+        """A bench row of the `div2k` set measured on its own population (`reference`)."""
+        row = self._items_row(object_id, model_key, errors_per_item)
+        row.reference_sha256 = f'{reference}-sha'
+        row.reference_name = reference
+        row.save()
+        return row
+
+    def test_two_populations_of_one_set_compare_on_their_common_items(self):
+        """2026-12-24, Fabien : « comparaison sur les phrases communes ». « big » measured on 20
+        items, « small » on the first 10, better there : the draw compares them on those 10 — a
+        note of more pairs no longer stops comparing with one of fewer. A model whose items barely
+        meet the others' (« mid », 3 items) keeps its own scale and does not empty the comparison ;
+        the same two notes from two UNDECLARED references still do not compare."""
+        from unittest import mock
+
+        from wama.model_manager.services.internal_quality import (
+            MIN_PAIRED_ITEMS, indistinguishable_pairs,
+        )
+        self._population(1, 'enhancer:big', [2] * 20, 'div2k_whole')
+        self._population(2, 'enhancer:small', [1] * 10, 'div2k_half')
+        self._population(3, 'enhancer:mid', [0] * 3, 'div2k_few')
+        lot = ['enhancer:big', 'enhancer:small', 'enhancer:mid']
+        with mock.patch('wama.common.services.datasets.manifests', return_value=self.SPACE_CORPUS):
+            scores = internal_scores(lot, common=True)
+            self.assertEqual('enhancer:small', self._drawn(100))
+        big, small, mid = (scores[k][0] for k in lot)
+        self.assertEqual((10, 10), (big['common_items'], small['common_items']))
+        self.assertEqual(big['reference_set'], small['reference_set'])
+        self.assertEqual((0.02, 0.01), (big['value'], small['value']), 'on the common items only')
+        self.assertEqual((2, 1), (big['rank'], small['rank']))
+        self.assertLess(3, MIN_PAIRED_ITEMS)
+        self.assertEqual((None, 0.0), (mid['common_items'], mid['value']), 'its own population')
+        self.assertEqual(0.02, internal_scores(lot)['enhancer:big'][0]['value'],
+                         'the pages : each note on its whole population')
+        # Counter-check : no set declares the references — the populations stay apart.
+        with mock.patch('wama.common.services.datasets.manifests', return_value={}):
+            self.assertIsNone(internal_scores(lot, common=True)['enhancer:big'][0]['common_items'])
+            self.assertEqual('enhancer:big', self._drawn(100), 'not compared : the size decides')
+        # Indistinguishable on their common items : a tie (the cheaper one stays).
+        ResultEvaluation.objects.filter(model_key__in=lot).delete()
+        self._population(1, 'enhancer:big', [4, 5, 3, 6, 4, 5, 4, 3, 5, 4] * 2, 'div2k_whole')
+        self._population(2, 'enhancer:small', [5, 4, 4, 5, 3, 6, 4, 4, 4, 5], 'div2k_half')
+        pair = {frozenset({'enhancer:big', 'enhancer:small'})}
+        with mock.patch('wama.common.services.datasets.manifests', return_value=self.SPACE_CORPUS):
+            self.assertEqual(pair, indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1',
+                                                           'lower', common=True))
+            self.assertEqual(set(), indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1',
+                                                            'lower'), 'two populations, no common')
+
     def _family_row(self, object_id, model_key, errors_per_item):
         """A bench row whose items are ranged by FAMILY (`internal_quality.FAMILIES_KEY`) : items
         0-9 are « faces », 10-19 « text »."""

@@ -225,6 +225,8 @@ class RemoteCallForTheUserTest(SimpleTestCase):
             # no select declares it here, so the draw receives it from the profile.
             self.assertEqual({'albert:relief'}, set(draw.call_args.kwargs['saturation_keys']))
             self.assertNotIn('exclude', draw.call_args.kwargs)
+            # 2026-12-24 (B1) : the WAMA measure of the task ranks the lot — its family is asked.
+            self.assertEqual('translation', draw.call_args.kwargs['benchmark_family'])
         # 2026-12-22 (Fabien : « il n'y a pas à avoir de refus ») : the RELAY of a service that hands
         # over — the keys already tried go to the selector, which sets them aside (`select_model`).
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \

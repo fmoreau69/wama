@@ -773,6 +773,11 @@ class TranslationBenchTest(TestCase):
                              (first.reference_name, first.detail['sentences'], sorted(first.detail['scores'])))
             self.assertEqual([100.0, 100.0], first.detail[PER_ITEM_KEY]['fr-en/2'], 'carried as it was')
             self.assertEqual(['en-fr', 'fr-en'], first.detail['pairs_declared'])
+            # B1 (2026-12-24) : a note of ONE family, its task — it ranks the translator's draws only.
+            from wama.model_manager.services.internal_quality import FAMILIES_KEY, sole_family
+            self.assertEqual({'translation': sorted(first.detail[PER_ITEM_KEY])},
+                             first.detail[FAMILIES_KEY])
+            self.assertEqual('translation', sole_family(first.detail))
             rebuild.assert_called_with(bench.TRANSLATION_METRIC)
             # The pair measured again replaces its sentences, never adds to them.
             answers['Il pleut à Paris.'] = 'It is raining in Paris.'

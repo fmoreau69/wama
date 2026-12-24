@@ -25,7 +25,9 @@ LES RÈGLES D'UNE ÉCHELLE (celles de `benchmark_sync`, reprises telles quelles)
   • le taux est celui du CORPUS mesuré (Σ erreurs / Σ longueurs de référence), pas une moyenne
     de taux — 3 mots ne pèsent pas autant que 3 000 ;
   • une POPULATION : deux modèles ne se comparent que mesurés sur les MÊMES références ; le rang
-    ne se lit qu'à l'intérieur de ce groupe, et seulement s'il compte plusieurs modèles ;
+    ne se lit qu'à l'intérieur de ce groupe, et seulement s'il compte plusieurs modèles — au tirage,
+    deux lignes de banc d'un même jeu déclaré se comparent sur leurs items COMMUNS (2026-12-24,
+    `internal_scores(common=True)`) ;
   • l'ACCUMULATION se dit (éléments, références, mots) : une note sur trois phrases est une
     anecdote, et c'est au lecteur de le voir, pas à un seuil inventé ici de le cacher.
 Les résultats EXTERNES (`external:…`, port `work_result`) sont mesurables mais n'ont pas de note :
@@ -126,8 +128,72 @@ def measured_families(min_models: int = 2) -> set:
     return {family for family, keys in carriers.items() if len(keys) >= min_models}
 
 
+#: L'ESPACE d'items d'une ligne comparable sur ses items COMMUNS (2026-12-24, décision de Fabien :
+#: « comparaison sur les phrases communes ») se marque en tête de la clé d'item : `space:<jeu>`.
+SPACE_TAG = 'space:'
+
+
+def item_space(reference_name: str, corpus: dict) -> str:
+    """L'ESPACE d'items d'une référence : le jeu (manifeste `dataset`) qui la déclare
+    (`measures.dataset_of_reference`), '' sans jeu. Deux lignes de banc (`PER_ITEM_KEY`) de la même
+    échelle dont les références viennent du MÊME jeu nomment leurs items de la même façon (les
+    phrases `<paire>/<id>` de FLORES+, dans le jeu fr↔en comme dans le pivot anglais qui le
+    contient) : elles se comparent sur leurs items communs (`common_items`). Neutralisée (''), la
+    règle des populations identiques revient seule."""
+    from wama.common.catalog.measures import dataset_of_reference
+    return dataset_of_reference(reference_name, corpus)
+
+
+class _ItemSpaces:
+    """`of(reference_name)` → l'espace d'items (`item_space`), le corpus des jeux lu une fois, et
+    seulement si une ligne de banc le demande ; '' quand la comparaison sur les items communs n'est pas
+    demandée."""
+
+    def __init__(self, enabled: bool):
+        self._enabled = enabled
+        self._corpus = None
+        self._known: Dict[str, str] = {}
+
+    def of(self, reference_name: str) -> str:
+        if not self._enabled:
+            return ''
+        name = str(reference_name or '')
+        if name not in self._known:
+            if self._corpus is None:
+                from wama.common.services.datasets import manifests
+                self._corpus = manifests()
+            self._known[name] = item_space(name, self._corpus)
+        return self._known[name]
+
+
+def _mixed_populations(rows) -> set:
+    """Les échelles `(métrique, protocole, sens)` dont les lignes de banc (`PER_ITEM_KEY`) portent
+    PLUSIEURS populations (empreintes) : seules celles-là se comparent sur leurs items communs — une
+    échelle d'une seule population se calcule comme avant, sans lire le corpus des jeux."""
+    shas: Dict[tuple, set] = {}
+    for r in rows:
+        per_item = (r.detail or {}).get(PER_ITEM_KEY)
+        if isinstance(per_item, dict) and per_item:
+            shas.setdefault((r.metric, r.protocol, r.direction), set()).add(r.reference_sha256)
+    return {scale for scale, found in shas.items() if len(found) > 1}
+
+
+def common_items(members: Dict[str, dict]) -> tuple:
+    """`(modèles retenus, noms d'items communs)` d'un ensemble de modèles mesurés dans un même espace
+    d'items — `members` : `{clé: {nom d'item: [erreurs, longueur]}}`. Les items que TOUS les retenus
+    ont mesurés, au moins `MIN_PAIRED_ITEMS` ; sinon le modèle qui en a mesuré le moins sort, et l'on
+    recommence tant qu'il en reste deux. `([], [])` quand aucun couple n'atteint le plancher."""
+    keys = sorted(members, key=lambda k: (-len(members[k]), k))
+    while len(keys) >= 2:
+        names = set.intersection(*(set(members[k]) for k in keys))
+        if len(names) >= MIN_PAIRED_ITEMS:
+            return keys, sorted(names)
+        keys = keys[:-1]
+    return [], []
+
+
 def internal_scores(model_keys: Optional[Iterable[str]] = None,
-                    family: str = '', usage: str = '') -> Dict[str, List[dict]]:
+                    family: str = '', usage: str = '', common: bool = False) -> Dict[str, List[dict]]:
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
 
     `family` (2026-12-06) : ajoute, pour chaque ligne qui range ses items par familles
@@ -147,6 +213,14 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     références (empreinte courte) : deux échelles de même nom ne se comparent que s'il est égal —
     c'est ce que la sélection vérifie (`model_selector._internal_values`, 2026-10-14). Un modèle
     jamais mesuré est absent du dict.
+    `common` (2026-12-24, décision de Fabien : « comparaison sur les phrases communes ») : une ligne
+    de banc (`PER_ITEM_KEY`) dont la référence vient d'un jeu déclaré (`item_space`) se compare aux
+    lignes de la même échelle et du même jeu sur les items que TOUS ont mesurés (`common_items`) —
+    une note FLORES+ de 28 paires et une de 2 paires, sur les phrases de ces 2 paires. L'échelle est
+    alors calculée sur ces seuls items, et `common_items` en dit le nombre. Un modèle dont les items
+    ne recoupent pas assez ceux des autres garde son échelle entière, comme sans `common`. Le tirage
+    le demande (`model_selector._internal_values`, `_measured_alongside`) ; les pages, non : elles
+    disent la note de chaque modèle sur toute sa population.
     """
     import hashlib
     from wama.common.models import ResultEvaluation
@@ -159,43 +233,95 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
         rows = rows.filter(model_key__in=list(model_keys))
 
     groups: Dict[tuple, dict] = {}
+
+    def add(model_key, metric, protocol, direction, part_family, reference, errors, length,
+            detail, rows_seen, common_count=None):
+        key = (model_key, metric, protocol, direction, part_family)
+        g = groups.setdefault(key, {'errors': 0, 'reference_words': 0, 'items': set(),
+                                    'references': set(), 'measured_until': None})
+        # Flottants : une échelle de diarisation (`der`) compte des SECONDES, pas des mots — son
+        # `reference_words` est alors une durée (l'unité voyage dans `detail['unit']`).
+        g['errors'] += errors
+        g['reference_words'] += length
+        g['unit'] = detail.get('unit') or g.get('unit') or 'word'
+        # La CAPACITÉ que la mesure départage (2026-12-01) : les mètres d'une profondeur, quand
+        # la même tâche a aussi une mesure de l'ordre — le tirage qui l'exige lit celle-ci.
+        g['requirement'] = detail.get('requirement') or g.get('requirement') or ''
+        g['references'].add(reference)
+        if common_count is not None:
+            g['common_items'] = common_count
+        for identity, measured_at in rows_seen:
+            g['items'].add(identity)
+            if g['measured_until'] is None or measured_at > g['measured_until']:
+                g['measured_until'] = measured_at
+
     serving = _UsageRows(usage)
-    for r in rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
-                       'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
-                       'measured_at'):
+    rows = list(rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
+                          'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
+                          'measured_at'))
+    mixed = _mixed_populations(rows) if common else set()
+    spaces = _ItemSpaces(bool(mixed))
+    # (métrique, protocole, sens, part, espace) → {modèle: {'items', 'parts', 'detail', 'rows'}} — les
+    # parts d'une ligne comparable sur ses items communs, gardées jusqu'à connaître les autres modèles.
+    spaced: Dict[tuple, Dict[str, dict]] = {}
+    for r in rows:
         detail = r.detail or {}
+        per_item = detail.get(PER_ITEM_KEY)
+        per_item = per_item if isinstance(per_item, dict) else None
         # La ligne entière, et — `family` demandée — la part de ses items qui en sont. Une ligne
         # MONO-famille (`sole_family`, décision B1) ne rend que sa famille, demandée ou non.
         only = sole_family(detail)
         whole = ('', r.reference_sha256, float(detail.get('errors') or 0),
-                 float(detail.get('reference_length') or 0))
+                 float(detail.get('reference_length') or 0), per_item)
         parts = [] if only else [whole]
         for wanted in dict.fromkeys(f for f in (family, only) if f):
             items = _family_items(detail, wanted)
             if items:
                 counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]
                 parts.append((wanted, f'{r.reference_sha256}:{wanted}',
-                              sum(e for e, _n in counts), sum(n for _e, n in counts)))
+                              sum(e for e, _n in counts), sum(n for _e, n in counts), items))
         # — et, `usage` demandé, la ligne entière quand sa référence sert cet usage.
         if not only and serving and serving.serves(r.reference_name):
             tag = usage_tag(usage)
-            parts.append((tag, f'{r.reference_sha256}:{tag}', whole[2], whole[3]))
-        for part_family, reference, errors, length in parts:
-            key = (r.model_key, r.metric, r.protocol, r.direction, part_family)
-            g = groups.setdefault(key, {'errors': 0, 'reference_words': 0, 'items': set(),
-                                        'references': set(), 'measured_until': None})
-            # Flottants : une échelle de diarisation (`der`) compte des SECONDES, pas des mots — son
-            # `reference_words` est alors une durée (l'unité voyage dans `detail['unit']`).
-            g['errors'] += errors
-            g['reference_words'] += length
-            g['unit'] = detail.get('unit') or g.get('unit') or 'word'
-            # La CAPACITÉ que la mesure départage (2026-12-01) : les mètres d'une profondeur, quand
-            # la même tâche a aussi une mesure de l'ordre — le tirage qui l'exige lit celle-ci.
-            g['requirement'] = detail.get('requirement') or g.get('requirement') or ''
-            g['items'].add((r.app, r.object_type, r.object_id))
-            g['references'].add(reference)
-            if g['measured_until'] is None or r.measured_at > g['measured_until']:
-                g['measured_until'] = r.measured_at
+            parts.append((tag, f'{r.reference_sha256}:{tag}', whole[2], whole[3], per_item))
+        space = (spaces.of(r.reference_name)
+                 if per_item and (r.metric, r.protocol, r.direction) in mixed else '')
+        seen = ((r.app, r.object_type, r.object_id), r.measured_at)
+        for part_family, reference, errors, length, items in parts:
+            if space and items:
+                member = spaced.setdefault(
+                    (r.metric, r.protocol, r.direction, part_family, space), {}).setdefault(
+                    r.model_key, {'items': {}, 'parts': [], 'detail': detail, 'rows': []})
+                for name, counts in items.items():
+                    try:
+                        e, n = float(counts[0] or 0), float(counts[1] or 0)
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    total = member['items'].setdefault(str(name), [0.0, 0.0])
+                    total[0] += e
+                    total[1] += n
+                member['parts'].append((reference, errors, length, detail, seen))
+                member['rows'].append(seen)
+                continue
+            add(r.model_key, r.metric, r.protocol, r.direction, part_family, reference, errors,
+                length, detail, [seen])
+
+    # Les lignes d'un même jeu : sur leurs items communs ; un modèle qui ne les recoupe pas assez
+    # garde ses parts entières, comme sans `common`.
+    for (metric, protocol, direction, part_family, space), members in spaced.items():
+        kept, names = common_items({k: m['items'] for k, m in members.items()})
+        shared = (f'{SPACE_TAG}{space}:' + hashlib.sha256('\n'.join(names).encode('utf-8'))
+                  .hexdigest()[:16]) if kept else ''
+        for model_key, member in members.items():
+            if model_key in kept:
+                add(model_key, metric, protocol, direction, part_family, shared,
+                    sum(member['items'][n][0] for n in names),
+                    sum(member['items'][n][1] for n in names), member['detail'], member['rows'],
+                    common_count=len(names))
+                continue
+            for reference, errors, length, detail, seen in member['parts']:
+                add(model_key, metric, protocol, direction, part_family, reference, errors,
+                    length, detail, [seen])
 
     scales: Dict[str, List[dict]] = {}
     peers: Dict[tuple, list] = {}  # (échelle, famille, jeu de références) → [(valeur, échelle)]
@@ -217,6 +343,9 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
                  # La famille d'items que l'échelle restreint, '' pour la ligne entière.
                  'family': part_family,
                  'measured_until': g['measured_until'].isoformat(),
+                 # Le nombre d'items COMMUNS sur lesquels l'échelle est calculée (`common`), None
+                 # pour une échelle sur toute la population du modèle.
+                 'common_items': g.get('common_items'),
                  'population': 1, 'rank': None}
         scales.setdefault(model_key, []).append(entry)
         peers.setdefault((entry['scale'], part_family, frozenset(g['references'])),
@@ -242,7 +371,8 @@ PER_ITEM_KEY = 'per_item'
 
 
 def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
-                  direction: str, family: str = '') -> Dict[str, Dict[tuple, List[float]]]:
+                  direction: str, family: str = '',
+                  common: bool = False) -> Dict[str, Dict[tuple, List[float]]]:
     """Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
 
     L'item se nomme par sa RÉFÉRENCE — l'empreinte de la ligne (`reference_sha256`), et le nom de
@@ -251,14 +381,19 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
     Deux lignes d'un modèle sur la même référence (deux cards du même fichier) s'additionnent.
     `family` : les seuls items de cette famille (`FAMILIES_KEY`) ; une ligne qui ne la range pas
     n'en a aucun. Une famille `usage:<usage>` (`USAGE_TAG`) : les lignes entières dont la référence
-    sert cet usage."""
+    sert cet usage.
+    `common` (2026-12-24) : l'item d'une ligne de banc dont la référence vient d'un jeu déclaré se
+    nomme par ce JEU (`SPACE_TAG`, `item_space`) au lieu de l'empreinte — deux populations du même
+    jeu partagent alors leurs items communs (`internal_scores(common=True)`)."""
     from wama.common.models import ResultEvaluation
 
     rows = (ResultEvaluation.objects.filter(model_key__in=list(model_keys), metric=metric,
                                             protocol=protocol, direction=direction)
-            .exclude(value__isnull=True).only('model_key', 'reference_sha256', 'reference_name',
-                                              'detail'))
+            .exclude(value__isnull=True).only('model_key', 'metric', 'protocol', 'direction',
+                                              'reference_sha256', 'reference_name', 'detail'))
     serving = (_UsageRows(family[len(USAGE_TAG):]) if family.startswith(USAGE_TAG) else None)
+    rows = list(rows)
+    spaces = _ItemSpaces(common and bool(_mixed_populations(rows)))
     measures: Dict[str, Dict[tuple, List[float]]] = {}
     for r in rows:
         detail = r.detail or {}
@@ -273,7 +408,9 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
             if family and not per_item:
                 continue
         if isinstance(per_item, dict) and per_item:
-            parts = {(r.reference_sha256, str(name)): counts for name, counts in per_item.items()}
+            space = spaces.of(r.reference_name)
+            origin = f'{SPACE_TAG}{space}' if space else r.reference_sha256
+            parts = {(origin, str(name)): counts for name, counts in per_item.items()}
         else:
             parts = {(r.reference_sha256,): [detail.get('errors'), detail.get('reference_length')]}
         own = measures.setdefault(r.model_key, {})
@@ -370,7 +507,7 @@ def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
 
 
 def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str,
-                            direction: str, family: str = '') -> set:
+                            direction: str, family: str = '', common: bool = False) -> set:
     """Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
 
     La règle décidée pour comparer deux modèles mesurés sur les mêmes références (`WAMA_QUALITE
@@ -378,18 +515,25 @@ def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: st
     le BOOTSTRAP APPARIÉ de la différence, item par item
     (`wama_data.functions.uncertainty`) ; un intervalle qui contient 0 dit « même qualité ». Une
     paire ne se juge que sur ses items COMMUNS, et seulement s'ils sont exactement les mêmes des
-    deux côtés (la règle de population d'`internal_scores`) — sinon elle n'est pas dite égale."""
+    deux côtés (la règle de population d'`internal_scores`) — sinon elle n'est pas dite égale.
+    `common` (2026-12-24, la comparaison sur les items communs d'un même jeu) : deux populations
+    différentes du même jeu se jugent sur les items qu'elles partagent, au moins `MIN_PAIRED_ITEMS`."""
     from wama_data.functions.uncertainty import indistinguishable
 
     keys = list(model_keys)
-    measures = item_measures(keys, metric, protocol, direction, family)
+    measures = item_measures(keys, metric, protocol, direction, family, common=common)
     pairs = set()
     for position, key_a in enumerate(keys):
         for key_b in keys[position + 1:]:
             items_a, items_b = measures.get(key_a) or {}, measures.get(key_b) or {}
-            if not items_a or set(items_a) != set(items_b):
+            if not items_a:
                 continue
-            rows = [(*items_a[item], *items_b[item]) for item in sorted(items_a)]
+            shared = set(items_a)
+            if shared != set(items_b):
+                shared = {i for i in shared & set(items_b) if str(i[0]).startswith(SPACE_TAG)}
+                if not common or len(shared) < MIN_PAIRED_ITEMS:
+                    continue
+            rows = [(*items_a[item], *items_b[item]) for item in sorted(shared)]
             if indistinguishable(rows):
                 pairs.add(frozenset((key_a, key_b)))
     return pairs

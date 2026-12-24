@@ -1432,6 +1432,11 @@ TRANSLATION_METRIC = 'translation_chrf_gap'
 TRANSLATION_SCORER = 'sacrebleu'
 #: L'unité du temps appris : le caractère du texte source, comme une synthèse vocale.
 TRANSLATION_UNIT = 'char'
+#: La FAMILLE de la note (`internal_quality.FAMILIES_KEY`) : sa tâche. Une note d'une seule famille ne
+#: classe que les tirages de cette famille (décision B1 du 2026-12-21, celle du banc du code) — le
+#: traducteur la demande (`llm_utils.task_family`), l'assistant non : sans elle, deux modèles de
+#: conversation mesurés sur les mêmes phrases auraient été classés à l'assistant par leur traduction.
+TRANSLATION_FAMILY = ModelTask.TRANSLATION.value
 
 
 def read_translation_reference(sample: str) -> dict:
@@ -1613,7 +1618,7 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     jour (`per_item`, `scores`, `failures`). Rend le `detail` à ranger, plus `rate` (l'écart chrF
     sur toutes les phrases mesurées). `pairs_declared` : les paires de la référence — la note est
     COMPLÈTE quand `scores` les couvre toutes (le rapport le dit)."""
-    from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+    from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
     fresh = set(scores)
     old_items = kept.get(PER_ITEM_KEY) or {}
     merged = {path: v for path, v in old_items.items() if path.split('/', 1)[0] not in fresh}
@@ -1640,7 +1645,7 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
             'sentences': len(merged), 'scores': dict(sorted(merged_scores.items())),
             'failures': sum(by_pair.values()), 'failures_by_pair': dict(sorted(by_pair.items())),
             'pairs_declared': ref['pairs_declared'],
-            PER_ITEM_KEY: merged,
+            PER_ITEM_KEY: merged, FAMILIES_KEY: {TRANSLATION_FAMILY: sorted(merged)},
             'ms_per_sentence': round(1000 * seconds / len(merged), 1) if merged else None}
 
 
