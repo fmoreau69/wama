@@ -2337,6 +2337,29 @@ derniers — décision à prendre à ce moment-là, pas avant.
 > jour même. ⚠ Il corrige une proposition de la même session (une « marche 1 » qui touchait au
 > tirage et partait du transcriber) : voir 10.6.
 
+> **État d'ENSEMBLE au 2026-12-24** (relevé à la demande de Fabien : *« où en est-on des lots
+> d'évaluation ? […] un système d'évaluation complet, universel, uniforme et aligné dans tout WAMA,
+> qui serait aussi une base pour de l'entraînement ou du finetuning de modèles plus tard, voire de
+> machine learning dans le monde Data. […] Est-ce que le plan prévu est complet et parfaitement
+> identifié ? »*). Ce tableau RÉSUME les blocs cités, qui font foi, et ne les recopie pas.
+>
+> | pièce | où elle est écrite | état | ce qui en reste |
+> |---|---|---|---|
+> | la MESURE par tâche (contrat, entrée d'un modèle, installation / nuit / bouton / assistant, ETA, usage, dominé → retrait, indice des notes tierces) | §10.13, M1 à M9 | ✅ M1-M6, M8, M9 ; 🔄 M7 (code : une note rangée) | cases périmées, « céder la place », la supervision (④ T4), les restes de M5 et de M8 |
+> | le PLAN D'ESSAIS d'une card (plusieurs valeurs → variations → fusion → meilleure version mesurée) | §10.12 et §10.12.1, bloc « Construit le 2026-12-21 » ; exécution : `ROUTE §10.6` 4.5, marche 7 | ✅ Transcriber et Anonymizer | forme d'une card selon son rôle (livrable 5, partie 2) ; générateur, jumelles, outil de l'assistant (livrable 6) ; le script de conversion des lots existants (`align_variation_lots`, non écrit) ; le Reader (la Seconde lecture y est toujours, `reader/params.py:238`) ; la refusion du Composer ; l'accord MOT À MOT et les alternatives au clic ; le tirage d'un lot de comparaison (« Mise en concurrence ») |
+> | l'ORDONNANCEUR de lot | `ROUTE §10.6` 4.5, « Où en est l'ordonnanceur » | ✅ marches 1-5, 🔄 7 | préalables ⑦ ⑧, marches 6, 8, 9 |
+> | l'évaluation AVEC RÉFÉRENCE dans un lot (`EvaluationSpec`) | §10.8 (le producteur porte sa capacité de mesure, l'app en fait l'union) | ⏳ | une seule déclaration, par APP : `transcriber/apps.py:148`. Ni l'Anonymizer (détection), ni le Reader n'en ont ; la règle du producteur et le port de référence dérivé ne sont pas construits ; les autres tâches ne sont mesurées que par le banc (`bench.PROTOCOLS`, une commande et son rattrapage), jamais par un lot que l'utilisateur compose |
+> | les mondes Lab et Data | §10.11 (le contrat au commun, « le Lab et Data en déclarent aussi ») | ⏳ | aucune mesure déclarée (motifs `catalog.measures`, `register_evaluation`, `ResultEvaluation`, `bench.PROTOCOLS` : aucun fichier de `wama_lab/` ni de `wama_data/`) |
+> | l'ENTRAÎNEMENT et le finetuning depuis les évaluations | §4.3 ; `WAMA_APPRENTISSAGE.md` §2-§3 (un CADRE, « pas un chantier ouvert ») | ⏳ | A2 (réel / synthétique), A3 (`trained_from`, dont le `split` tenu à l'écart), A4 (régime d'exécution) : non déclarés (`trained_from` absent du code) ; aucune marche n'est écrite pour « un lot d'évaluation devient un jeu d'entraînement » |
+> | l'apprentissage du monde Data | `WAMA_DATA_WORLD §13` (plan d'expérience `axes[]`, ✅) ; `WAMA_APPRENTISSAGE §5` | ⏳ | le plan d'essais d'une card et le plan d'expérience partagent le mot `factor`, pas un mécanisme ; statistiques : rien |
+>
+> **Lecture** : chaque pièce est identifiée et a son domicile ; le plan d'ENSEMBLE n'existait pas —
+> trois plans écrits à trois dates, sans ordre commun. Ce qui manque pour qu'il soit UN : (1) la
+> déclaration de la mesure par le PRODUCTEUR, qui fait d'un lot d'évaluation le même objet dans toute
+> app (aujourd'hui les lots mesurent la transcription, le banc mesure le reste) ; (2) les marches qui
+> relient une évaluation à un entraînement (A2-A4, le découpage tenu à l'écart) ; (3) l'entrée du Lab
+> et de Data. ⏳ Ordre à décider par Fabien.
+
 ### 10.1 Garde de la démarche — ce qui ne bouge PAS
 
 - **Le tirage** (`model_selector._quality_ladder`, curseur rapide/qualité) reste tel qu'il est tant
