@@ -560,6 +560,10 @@ def duplicate_session(request, session_id):
         new.id = uuid.uuid4()
         new.name = f"{src.name} (copie)"
         new.task_id = ''
+        # Le PROFIL est recopié lui aussi (Fabien, 2026-12-24 : « une vraie duplication de profile ») : une
+        # copie sert à essayer des réglages, et un profil partagé faisait écrire dans celui de l'original.
+        if src.profile_id:
+            new.profile = duplicate_profile(src.profile)
         new.save(force_insert=True)
 
         # 2) Caméras — fichiers vidéo PARTAGÉS (même chemin), ground_homography copiée.
@@ -633,6 +637,18 @@ def duplicate_session(request, session_id):
 
     _console(request.user.id, f"Session dupliquée : {new.name}")
     return JsonResponse({'success': True, 'id': str(new.id), 'name': new.name})
+
+
+def duplicate_profile(profile):
+    """Une copie du profil, au même propriétaire, sous un nom libre (« … (copie) », puis « (copie 2) »…) —
+    par la brique commune de duplication. Mêmes réglages : rien de la session copiée ne devient périmé."""
+    from wama.common.utils.queue_duplication import duplicate_instance
+    taken = set(AnalysisProfile.objects.filter(user_id=profile.user_id).values_list('name', flat=True))
+    name, n = f"{profile.name} (copie)", 1
+    while name in taken:
+        n += 1
+        name = f"{profile.name} (copie {n})"
+    return duplicate_instance(profile, reset_fields={'name': name})
 
 
 @login_required

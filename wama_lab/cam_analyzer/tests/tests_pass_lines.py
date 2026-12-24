@@ -313,6 +313,15 @@ class PassLinesTest(TestCase):
         new_id = json.loads(views.duplicate_session(req, self.session.id).content)['id']
         new = AnalysisSession.objects.get(pk=new_id)
         self.assertEqual(process_runs.line(new, 'extraction').status, JOB_SUCCESS)
+        # son PROFIL est une copie (2026-12-24) : mêmes réglages, régler l'un ne touche pas l'autre
+        self.assertNotEqual(new.profile_id, self.profile.id)
+        self.assertEqual(new.profile.name, f'{self.profile.name} (copie)')
+        self.assertEqual(new.profile.sam3_fps, self.profile.sam3_fps)
+        new.profile.sam3_fps = self.profile.sam3_fps + 1
+        new.profile.save()
+        self.profile.refresh_from_db()
+        self.assertNotEqual(self.profile.sam3_fps, new.profile.sam3_fps)
+        self.assertEqual(views.duplicate_profile(self.profile).name, f'{self.profile.name} (copie 2)')
         req = rf.post('/x/')
         req.user = self.user
         with mock.patch.object(views, '_console'):
