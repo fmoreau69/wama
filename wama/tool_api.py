@@ -4281,10 +4281,7 @@ def _awaiting_decision(model_key: str) -> dict:
         from wama.common.manifests import proposals
         obj = proposals.pending('model').filter(key=model_key).first()
         if obj is not None:
-            shown = proposals.plan(obj)
-            # Et ce que « Valider » ferait accepter (`ManifestKind.accepts`, 2026-12-24).
-            waiting['manifest'] = {'refused': shown['errors'],
-                                   **({'accepts': shown['accepts']} if shown.get('accepts') else {})}
+            waiting['manifest'] = {'refused': proposals.plan(obj)['errors']}
     except Exception:
         logger.debug("[plan_model_integration] propositions de manifeste illisibles", exc_info=True)
     try:

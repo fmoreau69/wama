@@ -67,8 +67,18 @@ def resolve_requires(manifest: dict) -> tuple[list[dict], list[str]]:
             cible = kind.extract(key) if kind.extract else None
         except Exception:
             cible = None
-        if cible:
-            resolus.append(cible)
+        found = cible
+        if not found:
+            # Un manifeste VALIDÉ que rien ne sait encore extraire (2026-12-24, Fabien : « J'ai déjà
+            # validé : beartype, diffq et samplerate ») : une librairie pip promue au système n'a de
+            # paquet installé qu'après l'installation — celle que l'installation de la librairie qui
+            # la REQUIERT pose justement d'abord. La référence se lit alors au magasin ; une
+            # proposition en attente ne compte pas. Ici, et pas dans l'extraction : l'export au
+            # corpus ne doit pas écrire ce que le paquet installé ne confirme pas.
+            from .corpus import system_manifest
+            found = system_manifest(kind_id, key, validated=True)
+        if found:
+            resolus.append(found)
         else:
             pendantes.append(f"{kind_id}:{key}")
     return resolus, pendantes

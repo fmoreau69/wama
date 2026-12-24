@@ -1116,17 +1116,26 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    librairie `builtin/library.library_acceptances` : exigences non tenues, `no_deps`, versions
    figées, `--no-build-isolation`, environnement à part, librairies requises installées d'abord) ;
    le plan le porte (`proposals.plan` → `accepts`), la file l'affiche (« En validant, vous
-   acceptez : », `wama-proposals.js`) et l'assistant le lit (`tool_api._awaiting_decision`). Geste
+   acceptez : », `wama-proposals.js`) et l'assistant le lit (`tool_api.list_model_proposals` →
+   `model_manager.supervision.waiting_proposals`, qui étale le plan ; corrigé le jour même par le
+   relecteur neuf : `tool_api._awaiting_decision`, cité d'abord, ne lit que les propositions de
+   MODÈLE, kind sans crochet `accepts` — la ligne qui l'y ajoutait est retirée). Geste
    navigateur : `model_manager.proposals_accepts.ui` (`common/services/ui_smoke_proposals.py`).
    ✅ **Une librairie VALIDÉE et pas encore installée se lit au magasin (2026-12-24, Fabien : « J'ai
    déjà validé : beartype, diffq et samplerate »)** : l'extraction interroge le paquet installé, et
    le corpus ne suit une validation que si le manifeste porte des faits mesurés
    (`corpus.follow_measured_library`) — une librairie pip validée n'avait donc AUCUN manifeste
    lisible avant son installation, et celle qui la requiert restait refusée (« référence
-   pendante ») alors que l'installation pose justement ses `requires` d'abord. `extract_library`
-   relit alors le manifeste promu au système (`builtin/library.validated_awaiting_install`, le
-   pendant pip de `_vendor_manifest_from_registry`) ; une proposition en attente ne compte pas.
-   Mesuré : 3 manifestes du magasin sur 22 changent d'extraction (beartype, diffq, samplerate).
+   pendante ») alors que l'installation pose justement ses `requires` d'abord. Une référence
+   `requires` que rien ne sait extraire se lit alors au magasin, quand il porte un manifeste promu
+   au SYSTÈME (`ingest.resolve_requires` → `corpus.system_manifest(validated=True)`, kind-agnostique) ;
+   une proposition en attente ne compte pas. ⚠ Corrigé le jour même (relecteur neuf de `/reverif`) :
+   la première version (`106575b37`) relisait le magasin DANS `extract_library` — l'export au corpus
+   aurait écrit un fichier de source `proposal` dès la validation, et une librairie DÉSINSTALLÉE
+   (`uninstall_library` garde sa ligne) aurait continué de « s'extraire ». `system_manifest` est
+   aussi la lecture de `follow_authored` et de `follow_measured_library`, qui la refaisaient
+   chacun. Mesuré : seules les trois librairies validées le 24/12 (beartype, diffq, samplerate)
+   n'ont aucune extraction parmi les manifestes système du magasin.
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est

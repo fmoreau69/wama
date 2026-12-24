@@ -454,8 +454,10 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='',
 
 def quality_order(pool, family=None, requires=None, usage=None, language='') -> list:
     """Le lot `pool` dans l'ORDRE de la cascade, du meilleur au moins bon — la lecture commune d'un
-    appelant qui range plusieurs modèles au lieu d'en tirer un (2026-12-24 : la couverture de
-    l'Anonymizer, qui rangeait ses modèles non mesurés par une règle à elle). Les modèles que l'étage
+    appelant qui range plusieurs modèles au lieu d'en tirer un (2026-12-24). ⏳ Son premier appelant
+    sera la couverture de l'Anonymizer (`model_coverage`, qui range ses modèles non mesurés par une
+    règle à elle, `_departage`) : la session qui la tient l'y branche ; aucun appelant au code à
+    cette date, hors des tests (relecteur neuf). Les modèles que l'étage
     retenu note, par sa valeur ; chaque modèle qu'il ne note pas, à la PLACE qu'un étage inférieur lui
     donne parmi eux (`_placed_by_lower_stages` : juste au-dessus du meilleur classé qu'il dépasse,
     sinon juste sous le moins bon qui le dépasse) ; ceux qu'aucun étage ne place, à la fin, dans
@@ -497,6 +499,7 @@ def _placed_by_lower_stages(ladder: QualityLadder, unrated: list, stages) -> dic
         shared = {k: v for k, v in lower.values.items() if k in rated}
         if not shared:
             continue
+        here = []
         for key in [k for k in waiting if k in lower.values]:
             value = lower.values[key]
             told = {k: v for k, v in shared.items() if frozenset((key, k)) not in lower.ties}
@@ -505,10 +508,21 @@ def _placed_by_lower_stages(ladder: QualityLadder, unrated: list, stages) -> dic
             if not above and not below:
                 continue
             low, high = (max(below) if below else None), (min(above) if above else None)
-            if low is not None and high is not None and low > high:
+            # Bornes égales (deux classés de même valeur, l'un au-dessus, l'autre au-dessous) : pas
+            # un intervalle, une égalité que l'étage retenu ne déclare pas — on ne place pas
+            # (relecteur neuf, 2026-12-24 : placé (v, v), il « gagnait » à égalité de plancher).
+            if low is not None and high is not None and low >= high:
                 continue
             placed[key] = (low, high, lower.stage, (-depth, value))
+            here.append(key)
             waiting.discard(key)
+        # Deux modèles placés dans le MÊME intervalle que cet étage ne distingue pas (`ties`) ont le
+        # même rang : c'est alors le coût qui les départage, comme partout (`_without_costlier_twins`).
+        for i, a in enumerate(here):
+            for b in here[i + 1:]:
+                if placed[a][:2] == placed[b][:2] and frozenset((a, b)) in lower.ties:
+                    rank = min(placed[a][3], placed[b][3])
+                    placed[a], placed[b] = placed[a][:3] + (rank,), placed[b][:3] + (rank,)
     return placed
 
 
@@ -876,9 +890,12 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     winners = [m for m in pool if verdicts.get(id(m), ('',))[0] == VERDICT_WINS]
     if winners:
         # À plancher égal (curseur à la qualité : le coût ne compte plus), l'ordre que l'étage qui
-        # les a placés leur donne (`_gap_order`) — plus jamais l'ordre du lot.
+        # les a placés leur donne (`_gap_order`) — plus jamais l'ordre du lot ; et deux modèles que
+        # cet étage ne distingue pas, le moins coûteux (un coût inconnu est le pire du lot).
+        worst = max(costs.values(), default=0.0)
         choice = max(winners, key=lambda m: (verdicts[id(m)][1],
-                                             _gap_order(ladder.placed or {}, id(m))))
+                                             _gap_order(ladder.placed or {}, id(m)),
+                                             -costs.get(id(m), worst)))
     else:
         choice = intent_choice(rankable, values, costs, quality_intent)
     if report is not None:

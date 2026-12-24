@@ -530,13 +530,17 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertIn('other-dist==2.0', notes[1])
 
     def test_a_validated_library_not_installed_yet_resolves_for_the_one_that_requires_it(self):
-        """`validated_awaiting_install` (2026-12-24): what an administrator validated is read at
-        the store until its package is installed — audio-separator was refused at validation, its
-        companions validated the same night had no manifest (neither corpus nor package). A pending
-        proposal is not validated: it stays dangling."""
+        """`ingest.resolve_requires` → `corpus.system_manifest(validated=True)` (2026-12-24): what
+        an administrator validated is read at the store until its package is installed —
+        audio-separator was refused at validation, its companions validated the same night had no
+        manifest (neither corpus nor package). A pending proposal is not validated: it stays
+        dangling. And the EXTRACTION still finds nothing: the corpus export must not write what no
+        installed package confirms (fresh reviewer, same day — the first version read the store
+        inside `extract_library`)."""
         from unittest.mock import patch
         from django.contrib.auth import get_user_model
         from django.utils import timezone
+        from wama.common.manifests.builtin.library import extract_library
         from wama.common.manifests.ingest import ingest, promote, resolve_requires
         companion = self._manifest({})
         companion['body']['install'].pop('environments')
@@ -553,6 +557,7 @@ class LibraryEnvironmentsManifestTest(TestCase):
                              'a pending proposal is not what an administrator validated')
             promote(row, by=get_user_model().objects.create_user('validator-probe'))
             resolved, dangling = resolve_requires(parent)
+            self.assertIsNone(extract_library('env-probe'))
         self.assertEqual([], dangling)
         self.assertEqual('env-probe==2.0', resolved[0]['body']['install']['pip'])
         self.assertNotIn('promoted_by', resolved[0]['source'], 'the corpus is public: no account')

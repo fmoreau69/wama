@@ -7855,8 +7855,9 @@ retomber dans le tirage s'il a une note au niveau inférieur »). Mesuré au cod
   lieu de celles de l'étage (placé au-dessus d'un classé, il le dépasse strictement : à égalité de
   plancher il gagne, coût mesuré exigé comme avant) ; le rapport du tirage nomme l'étage qui l'a
   placé (`report['placed']`, base « placé par … »). `quality_order(pool)` rend l'ordre COMPLET d'un
-  lot (classés, placés dans leur intervalle, les autres à la fin) — la lecture que l'Anonymizer
-  emprunte pour ses modèles non mesurés (`model_coverage`, session sœur). Gardes :
+  lot (classés, placés dans leur intervalle, les autres à la fin) — ⏳ la lecture que l'Anonymizer
+  empruntera pour ses modèles non mesurés (`model_coverage`, session sœur ; aucun appelant au code
+  le 2026-12-24, corrigé par le relecteur neuf : la ligne disait « emprunte »). Gardes :
   `tests_signal_scale_subset.LowerStagePlacementTest` (placé au-dessus → tiré et dit ; au-dessous →
   dominé ; étages discordants → rien ; ordre complet) ; contre-épreuve : placement neutralisé → 3
   rouges sur 4 (le cas discordant teste une absence).
@@ -7889,6 +7890,22 @@ retomber dans le tirage s'il a une note au niveau inférieur »). Mesuré au cod
   portent aucun OCR mesuré. ⏳ Décision de Fabien : un distant hérite-t-il de la fiche structurelle
   de sa variante locale (mêmes poids) ? Et ⏳ la réserve ci-dessus vaut pour qwen3.8 comme pour
   gemma4:12b : un a priori de TAILLE place un généraliste au-dessus d'OCR spécialisés.
+  Revérifié le soir (relecteur neuf, trois écarts ramenés) : deux classés de même valeur, l'un
+  au-dessus, l'autre au-dessous, ne PLACENT plus un modèle (bornes égales = une égalité, pas un
+  intervalle — placé (v, v), il gagnait à égalité de plancher) ; deux modèles placés dans le même
+  intervalle que l'étage qui place ne distingue pas (`ties`) ont le même rang ; et à plancher et rang
+  égaux, le MOINS COÛTEUX est tiré (un coût inconnu est le pire du lot), comme partout
+  (`_without_costlier_twins`). Gardes : trois tests de plus dans `LowerStagePlacementTest`
+  (contre-épreuve : les trois corrections retirées du module → trois rouges). Photo à entrées
+  figées, corrections neutralisées / actives (`rev_neutral_1224` / `rev_live_1224`) : 5 604 tirages,
+  180 vides des deux côtés, **0 changement** — elles ferment des cas que le parc ne présente pas
+  aujourd'hui ; le Reader au curseur 100 reste `qwen3.8`.
+  Remarque restée telle quelle : un modèle placé SANS borne basse (sous le moins bon qui le dépasse)
+  passe, dans `quality_order`, devant les classés de valeur inférieure dont l'étage inférieur ne dit
+  rien — c'est la règle écrite (« juste sous le moins bon qui le dépasse »), pas une valeur inventée.
+  ⚠ `5cc6c0cd1` pris SEUL ne tourne pas (`git bisect`) : il a emporté un appel à `noise_ties` d'une
+  session sœur, dont la nouvelle forme n'est arrivée qu'avec `40c94fdc1`, 82 s plus tard ; HEAD est
+  sain.
 - **Les sous-usages** (décision de Fabien, point 5) : la mesure WAMA seule les classe ; les
   sous-bancs tiers (AMI, Earnings22…) restent des colonnes de leur famille.
 

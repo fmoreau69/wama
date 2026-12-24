@@ -63,6 +63,35 @@ def follow(key: str, kind: str = 'model', lifted: tuple = ()) -> str:
 ACCOUNT_FIELDS = ('proposed_by', 'promoted_by')
 
 
+def system_manifest(kind: str, key: str, validated: bool = False):
+    """Le manifeste `kind:key` du MAGASIN quand il appartient au SYSTÈME, sous la forme du corpus —
+    ou None. La lecture commune des gestes qui partent du magasin et non d'une extraction : le corpus
+    d'un kind autoré (`follow_authored`), celui d'une librairie aux faits mesurés
+    (`follow_measured_library`), et la référence `requires` vers un manifeste validé que rien ne sait
+    encore extraire (`ingest.resolve_requires`). Ils la refaisaient chacun (relecteur neuf, 2026-12-24).
+
+    La forme : sans `owner` (celle des fichiers écrits à la main), sans portée vide (le magasin les
+    pose, l'export non), et sans les comptes nommés à la promotion (`source.proposed_by`,
+    `promoted_by`, `ingest.promote`) — le DÉPÔT est public, rien de l'annuaire n'y entre.
+    `validated` : une proposition encore EN ATTENTE (`promotion_requested_at`) ne compte pas."""
+    from wama.common.models import Manifest
+    from wama.common.manifests.ownership import is_system
+    rows = Manifest.objects.filter(manifest_kind=kind, key=key)
+    if validated:
+        rows = rows.filter(promotion_requested_at__isnull=True)
+    row = rows.first()
+    manifest = row.as_manifest() if row is not None else None
+    if manifest is None or not is_system(manifest):
+        return None
+    manifest.pop('owner', None)
+    for scope in ('scope_org_unit', 'scope_project'):
+        if manifest.get(scope) is None:
+            manifest.pop(scope, None)
+    manifest['source'] = {k: v for k, v in (manifest.get('source') or {}).items()
+                          if k not in ACCOUNT_FIELDS}
+    return manifest
+
+
 def follow_authored(key: str, kind: str) -> str:
     """Le corpus d'un kind AUTORÉ (un jeu de données) suit son magasin : le manifeste promu au
     SYSTÈME y est écrit, sous sa clé (2026-12-05, registre `datasets` mixte). Rien d'extrait ici —
@@ -70,18 +99,9 @@ def follow_authored(key: str, kind: str) -> str:
     corpus, publié avec le dépôt ; un fichier n'est jamais RETIRÉ par ce geste (décision humaine).
     Rend `'écrit'`, `'inchangé'` ou `'hors corpus'`."""
     import json
-
-    from wama.common.models import Manifest
-    from wama.common.manifests.ownership import is_system
-    row = Manifest.objects.filter(manifest_kind=kind, key=key).first()
-    manifest = row.as_manifest() if row is not None else None
-    if manifest is None or not is_system(manifest):
+    manifest = system_manifest(kind, key)
+    if manifest is None:
         return 'hors corpus'
-    manifest.pop('owner', None)               # la forme des fichiers écrits à la main
-    # Le DÉPÔT est public : les comptes nommés à la promotion (`source.proposed_by`, `promoted_by`,
-    # `ingest.promote`) restent au magasin, jamais dans le fichier (rien de l'annuaire au dépôt).
-    manifest['source'] = {k: v for k, v in (manifest.get('source') or {}).items()
-                          if k not in ACCOUNT_FIELDS}
     return _write(kind, key, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 
 
@@ -96,22 +116,14 @@ def follow_measured_library(key: str) -> str:
     `proposal` (`proposals.propose`), et l'export, au moment de « Valider », RÉEXTRAYAIT le paquet —
     absent tant qu'il n'est pas installé, et sans ses contraintes une fois installé : `no_deps` et
     `unmet_requirements` validés par un administrateur n'atteignaient jamais le corpus."""
-    from wama.common.models import Manifest
-    from wama.common.manifests.ownership import is_system
-    row = Manifest.objects.filter(manifest_kind='library', key=key).first()
-    manifest = row.as_manifest() if row is not None else None
-    if manifest is None or not is_system(manifest):
+    manifest = system_manifest('library', key)
+    if manifest is None:
         return ''
     body = manifest.get('body') or {}
     install = body.get('install') or {}
     if install.get('vendor') or not (body.get('constraints') or install.get('environments')):
         return ''
-    manifest.pop('owner', None)
-    for scope in ('scope_org_unit', 'scope_project'):    # le magasin les pose, vides : pas l'export
-        if manifest.get(scope) is None:
-            manifest.pop(scope, None)
-    source = {k: v for k, v in (manifest.get('source') or {}).items() if k not in ACCOUNT_FIELDS}
-    manifest['source'] = {**source, 'type': 'authored'}
+    manifest['source'] = {**manifest['source'], 'type': 'authored'}
     return write_library(manifest)
 
 

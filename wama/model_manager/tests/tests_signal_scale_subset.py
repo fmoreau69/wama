@@ -333,6 +333,40 @@ class LowerStagePlacementTest(TestCase):
         self.assertEqual('w', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
         self.assertEqual(['w', 'u', 'a', 'b'], [m.model_key for m in quality_order(lot)])
 
+    def test_equal_bounds_are_a_tie_not_a_gap_and_place_nothing(self):
+        """Fresh reviewer, 2026-12-24 : `u` above one rated model and below another of the SAME
+        retained value was placed (50, 50) and won at an equal floor."""
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = [_row('a', benchmark_index=50.0, scale='s', quality_index=50.0, vram=10.0),
+               _row('b', benchmark_index=50.0, scale='s', quality_index=40.0, vram=8.0),
+               _row('c', benchmark_index=40.0, scale='s', quality_index=30.0, vram=6.0),
+               _row('u', quality_index=45.0, cloud=True)]
+        ladder = _quality_ladder(lot, place=True)
+        self.assertEqual('benchmark', ladder.stage)
+        self.assertEqual({}, ladder.placed)
+
+    def test_placed_models_of_the_same_rank_are_settled_by_cost_not_by_the_lot(self):
+        lot = self._lot(60.0)
+        lot += [_row('big', quality_index=70.0, measured_vram=20.0, vram=20.0),
+                _row('small', quality_index=70.0, measured_vram=5.0, vram=5.0)]
+        self.assertEqual('small', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
+
+    def test_models_the_placing_stage_cannot_tell_apart_share_a_rank(self):
+        """Fresh reviewer, 2026-12-24 : within a gap the placing stage's value ordered two models
+        it holds for equal (`ties`) — everywhere else the cheaper one stays (`_without_costlier_twins`),
+        which the shared rank leaves to the cost (test above)."""
+        from wama.model_manager.services.model_selector import (
+            QualityLadder, _gap_order, _placed_by_lower_stages)
+        rated, x, y = object(), object(), object()
+        retained = QualityLadder({id(rated): 1.0}, False, 'internal')
+        lower = QualityLadder({id(rated): 50.0, id(x): 70.0, id(y): 69.0}, False, 'unified',
+                              ties=frozenset({frozenset((id(x), id(y)))}))
+        placed = _placed_by_lower_stages(retained, [id(x), id(y)], iter([lower]))
+        self.assertEqual(_gap_order(placed, id(x)), _gap_order(placed, id(y)))
+        self.assertEqual((1.0, None), placed[id(x)][:2])
+        untied = _placed_by_lower_stages(retained, [id(x), id(y)], iter([lower._replace(ties=frozenset())]))
+        self.assertGreater(_gap_order(untied, id(x)), _gap_order(untied, id(y)))
+
 
 class CommonScaleTest(TestCase):
     """2026-10-30, décision de Fabien : deux porteurs différents, mais une échelle que tout le lot
