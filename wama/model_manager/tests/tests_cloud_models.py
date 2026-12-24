@@ -270,6 +270,36 @@ class DecouverteTest(TestCase):
         ocr = AIModel.objects.get(model_key='albert:lightonocr-2-1b').capabilities
         self.assertEqual(('ocr', ['work_file']), (ocr['task'], ocr['inputs_required']))
 
+    def test_every_family_declared_to_see_enters_the_ladder_of_the_image_tasks(self):
+        """2026-12-24 (four ILaaS families measured : its list states no capability at all). Looped on
+        the DECLARATION : whatever the provider, a family declared to see takes the image and the
+        tasks its sight opens — `captioning` and `ocr` —, which is how the benches of those tasks reach
+        it and how the draw ranks it, by its note alone (`_secondary_task_readings`). The repository
+        a family also declares is kept, and a neighbour nobody measured stays blind."""
+        from wama.model_manager.services.benchmark_sync import _local_categories
+
+        def discovered(key):
+            source, model = key.split(':', 1)
+            info = cloud_models.model_info_for(
+                source, {'id': model, 'type': 'text-generation', 'aliases': []})
+            return info, AIModel(model_key=key, name=model, source=source, model_type='llm',
+                                 platform_ref=info.platform_ref or '', capabilities=info.capabilities)
+
+        seeing = [k for k, declared in cloud_models.FAMILLES_DISTANTES.items() if declared.get('vision')]
+        self.assertLessEqual({'albert', 'ilaas'}, {k.split(':')[0] for k in seeing})
+        for key in seeing:
+            info, row = discovered(key)
+            caps = info.capabilities
+            self.assertEqual((True, ['work_image']), (caps['vision'], caps['inputs_optional']), key)
+            self.assertLessEqual({'captioning', 'ocr'}, set(caps['tasks']), key)
+            self.assertIn('vision', _local_categories(row), key)
+        self.assertEqual({'repo': 'google/gemma-4-31B-it', 'vision': True},
+                         cloud_models.declared_family('ilaas:gemma-4-31b'))
+        for key in ('ilaas:llama-3.1-8b', 'ilaas:qwen-3.8-2.4t-a95b', 'albert:gpt-oss-120b'):
+            info, row = discovered(key)
+            self.assertFalse(info.capabilities['vision'], key)
+            self.assertNotIn('vision', _local_categories(row), key)
+
     def test_a_model_that_stops_seeing_loses_the_image_at_the_next_sync(self):
         """La synchronisation fusionne `capabilities` clé par clé : un `vision: True` d'une passe
         antérieure survivait à côté de modalités réécrites sans l'image (mesuré le 2026-11-08 sur

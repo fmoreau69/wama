@@ -70,6 +70,10 @@ def abilities_for(task: str, remote_type: str = '') -> dict:
 #: `image` (et le corpus l'aurait figé). Une famille n'est déclarée voir qu'après un tel essai.
 #: (Elles étaient déclarées le matin même dans une seconde table, `REMOTE_VISION_FAMILIES`, à côté
 #: de celle-ci : ramenées ici à la revérification — une famille se déclare UNE fois.)
+#: ILaaS ne publie AUCUNE capacité : ses quatre familles qui voient ont été mesurées le 2026-12-24 (images
+#: fabriquées à réponse connue ; ~300 jetons d'entrée de plus avec l'image). ⚠ L'essai ne souffle pas la
+#: réponse : « si aucune image ne t'est parvenue, dis-le » a fait dire à Qwen qu'il ne voyait rien.
+#: Qwen est nommé entier : tous les Qwen 3.8 ne voient pas (le 2.4T est un modèle de texte).
 #: Les LANGUES qu'un éditeur publie ne se déclarent plus ici (2026-12-22 → 2026-12-23) : une famille
 #: est servie par plusieurs fournisseurs (Gemma 4 chez Albert, ILaaS, Ollama, OpenRouter) et se
 #: déclare UNE fois, toutes sources confondues — `provenance.PUBLISHED_LANGUAGES` (Claude y compris).
@@ -82,9 +86,11 @@ FAMILLES_DISTANTES = {
     'albert:gemma-4': {'vision': True},
     'albert:ministral-3': {'vision': True},
     'albert:mistral-small-3': {'vision': True},
-    'ilaas:gemma-4-31b': {'repo': 'google/gemma-4-31B-it'},
+    'ilaas:gemma-4-31b': {'repo': 'google/gemma-4-31B-it', 'vision': True},
     'ilaas:llama-3.1-8b': {'repo': 'meta-llama/Llama-3.1-8B-Instruct'},
-    'ilaas:mistral-small-4-119b': {'repo': 'mistralai/Mistral-Small-4-119B-2603'},
+    'ilaas:mistral-medium': {'vision': True},
+    'ilaas:mistral-small-4-119b': {'repo': 'mistralai/Mistral-Small-4-119B-2603', 'vision': True},
+    'ilaas:qwen-3.8-27b': {'vision': True},
 }
 
 

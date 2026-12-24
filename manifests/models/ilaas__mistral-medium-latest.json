@@ -2,12 +2,15 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "inputs_optional": [],
+      "inputs_optional": [
+        "work_image"
+      ],
       "inputs_required": [
         "prompt"
       ],
       "modalities": [
-        "text"
+        "text",
+        "image"
       ],
       "params": [
         "temperature",
@@ -17,9 +20,11 @@
       "task": "text-generation",
       "tasks": [
         "text-generation",
-        "translation"
+        "translation",
+        "captioning",
+        "ocr"
       ],
-      "vision": false
+      "vision": true
     },
     "composition": {
       "runtime": {

@@ -3069,16 +3069,29 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      si l'utilisateur envoie tout tel quel à ce fournisseur (`assistant_engine._takes_pictures` : la porte
      de confidentialité ne lit pas les images) ; sinon le modèle de vision LOCAL la décrit, par la passe de
      `look_at_image`. Le base64 n'entre jamais au fil. Le modèle tiré, `ilaas:qwen-3.8-27b`,
-     est donné aveugle par le catalogue (à tort, ci-dessous) : sa vue est décrite, 17 à 22 s. ⚠ La description locale (`qwen3.5:4b`) donne l'ensemble,
+     reçoit l'image depuis sa déclaration (ci-dessous) ; décrite en local, la vue prenait 17 à 22 s. ⚠ La description locale (`qwen3.5:4b`) donne l'ensemble,
      pas le détail : les panneaux disjoints d'un traîneau lui échappent, et elle prend une poignée de
      déplacement pour un objet. Le résultat le dit au modèle : mesurer avant de corriger.
-     ⏳ QUATRE modèles d'ILaaS VOIENT et le catalogue dit non : `gemma-4-31b`, `qwen-3.8-27b`,
-     `mistral-medium-latest`, `mistral-small-4-119b` (essais du 2026-12-24 sur images fabriquées ; jetons
+     ✅ QUATRE modèles d'ILaaS VOIENT, déclarés le 2026-12-24 (demande de Fabien) : `gemma-4-31b`,
+     `qwen-3.8-27b`, `mistral-medium-latest`, `mistral-small-4-119b` (essais du 2026-12-24 sur images fabriquées ; jetons
      d'entrée comptés : 21 sans image, environ 300 avec). ⚠ Qwen avait d'abord été dit aveugle ici : la
      question d'essai proposait « AUCUNE IMAGE » comme réponse, il l'a prise 4 fois sur 8, et 0 sur 8 avec
      une question neutre — un essai de vision ne souffle pas la réponse. Sur 28 images à réponse connue :
-     Gemma 26, Qwen 23 (pièce détachée d'un ensemble : 7/8 contre 4/8, 0,6 s contre 12 s). Les déclarer
-     (`cloud_models.FAMILLES_DISTANTES`, `vision`), photo des tirages avant et après.
+     Gemma 26, Qwen 23 (pièce détachée d'un ensemble : 7/8 contre 4/8, 0,6 s contre 12 s). Déclarés à
+     `cloud_models.FAMILLES_DISTANTES` (`vision`), rien d'ajouté au sélecteur ni aux bancs : la vue ouvre
+     `captioning` et `ocr`, ces tâches amènent la note de leur banc (Gemma : Arena vision 1279, documents
+     1435 ; Qwen : vision 1276 ; les deux Mistral : aucune, donc au choix manuel seulement).
+     **Photo des tirages** (`ilaas_vision_avant` / `ilaas_vision_apres_{app,task,rest}`, 225 vides des deux
+     côtés) : 7 005 tirages, **156 changent, tous au Reader** — sans lecteur distant MESURÉ ouvert au compte
+     (le système, un compte à ILaaS seul), `gemma-4-31b` remplace le lecteur local (chandra-ocr-2,
+     PaddleOCR-VL) : la règle « un distant admis gagne » (`WAMA_QUALITE`, 2026-12-24) ; un compte qui ouvre
+     Albert garde LightOnOCR-3, premier à la mesure WAMA ; la seconde lecture passe de Gemma d'Albert à Qwen
+     d'ILaaS. Essai réel par `IlaasOcrBackend` : page fabriquée lue sans faute par les deux.
+     Chez Albert (mêmes images) : `ministral-3-8b` voit (déjà déclaré), `deepseek-v4-flash` et `gpt-oss-120b`
+     non ; `gemma-4-31b-it`, déclaré depuis le 2026-11-08, n'a pas pu être rejoué (quota du jour, 429).
+     ⏳ Gemma d'ILaaS sur l'OCR n'a pas de mesure WAMA : l'évaluer sur les références du Reader. ⏳ Le modèle de
+     vision du Describer ne considère AUCUN distant (`image_backend._best_ollama_vision_model` ; son select,
+     `describer/params.py`, n'admet pas les distants) : décision de Fabien.
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
      `common/utils/oauth_client.py`) ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.
