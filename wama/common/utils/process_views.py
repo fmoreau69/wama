@@ -232,7 +232,8 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
     porte n'a pas encore l'accord de l'utilisateur — la question est rendue même avec une réponse
     (alors seulement proposée, comme `start_one_process(ask_upstreams=)`) ; défaut : sans réponse.
 
-    Rend `({'started': [ids], 'skipped': [{'id', 'reason'}]}, None)`, ou `(None, (statut, message,
+    Rend `({'started': [ids], 'skipped': [{'id', 'reason'}], 'upstreams': ce qui a été FAIT des amonts
+    périmés — `UPSTREAMS_KEEP` seulement si la réponse a été suivie}, None)`, ou `(None, (statut, message,
     …))` pour un modèle sans lancement déclaré, une réponse inconnue, ou la question."""
     from django.http import Http404
 
@@ -249,11 +250,18 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
 
     elements = list(elements)
     off = inactive_ids(elements)
-    if not answer if ask is None else ask:
+    asking, kept = (not answer if ask is None else ask), False
+    if asking or answer == UPSTREAMS_KEEP:
         question = batch_upstream_question([e for e in elements if str(e.pk) not in off], process,
                                            user=user)
-        if question:
+        if question and asking:
             return None, (NEEDS_ANSWER, question['text'], question)
+        # « Garder » répond à la question DU LOT : dès qu'elle se pose sur une fille, la réponse vaut
+        # pour toutes (la fenêtre le dit) — y compris celle dont l'amont périmé, peu coûteux, n'aurait
+        # rien demandé seul ; sans question sur aucune, il n'y a rien à quoi il réponde, et chaque fille
+        # rejoue comme par son ▶ (second relecteur neuf du 2026-12-24 : jugée fille par fille, la règle
+        # rejouait la card la moins coûteuse d'un lot dont l'utilisateur avait dit « ne pas rejouer »).
+        kept = answer == UPSTREAMS_KEEP and bool(question)
     started, skipped = [], []
     for element in elements:
         if str(element.pk) in off:
@@ -268,8 +276,7 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
                 # fille ne le sert pas (il est consommé, pas suivi). Sans réponse, une fille dont
                 # la question naîtrait entre la lecture du lot et son lancement est passée en le
                 # disant (`ask_upstreams`), jamais rejouée en silence.
-                keep_upstreams=answer == UPSTREAMS_KEEP, ask_upstreams=not answer,
-                keep_answers=True)
+                keep_upstreams=kept, ask_upstreams=not answer)
         except Http404:
             skipped.append({'id': element.pk, 'reason': 'card que ce compte ne peut pas modifier'})
             continue
@@ -277,7 +284,8 @@ def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=Non
             skipped.append({'id': element.pk, 'reason': refused[1]})
         else:
             started.append(item.pk)
-    return {'started': started, 'skipped': skipped}, None
+    return {'started': started, 'skipped': skipped,
+            'upstreams': UPSTREAMS_KEEP if kept else UPSTREAMS_REPLAY}, None
 
 
 def selection_specs(pipeline) -> list:

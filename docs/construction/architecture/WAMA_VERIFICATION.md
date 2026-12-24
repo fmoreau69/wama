@@ -1591,6 +1591,16 @@ moitié du problème**, parce qu'elle raisonne sur des **objets**.
 > quand une personne crée une card au même moment) et ce qu'il efface. Gardes : `tests_port_fields`, et par AST
 > `tests_nightly_modes.ScenarioCleanupTest` (aucune différence prise à la main, aucun `exclude(id__in=…)` sur
 > tous les comptes, dans aucun `ui_smoke*.py`).
+> ⚠ **Ce que cette garde AST ne voit pas** (second relecteur neuf, sur `7afb1da65`) : elle reconnaît les formes
+> écrites ce jour-là, pas toute façon de prendre une différence — une différence en deux lignes, une boucle
+> `for … exclude(id__in=…)` suivie d'un `delete()`, un `.all().exclude(…)`, une compréhension, ou un plancher
+> (`pk__gt=`) lui échappent. Elle tient donc « les sites connus ne reviennent pas », pas « aucun nettoyage hors
+> borne n'est possible » : un nettoyage neuf se relit. Deux sites hors borne restent, à faible portée, non
+> corrigés : le scénario de la famille d'une card efface les traces de provenance (`InputProvenance`) nées
+> depuis son plancher et dont la card n'existe plus, tous comptes confondus (la trace d'une card qu'une
+> personne efface pendant le passage part avec) ; celui des limites des comptes écrit une valeur d'essai sur
+> deux règles de TOUS les comptes (`limits.EVERYONE`) puis rétablit la précédente — le temps du passage, la
+> limite de l'instance n'est pas celle que l'administrateur a posée.
 
 > ⚠⚠ **Un filet ORM ne rattrape que ce qui a une LIGNE en base.** Un fichier que l'app a copié dans
 > `media/<app>/<uid>/input/` sans qu'un élément survive — import refusé, scénario interrompu,

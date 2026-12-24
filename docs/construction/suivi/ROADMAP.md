@@ -5450,12 +5450,15 @@ sont souvent les mêmes »*) ; puis B.
   une boîte posée UNE fois, sans assurance, sur une autre personne floute son visage sur toute la piste (sens
   prudent, non dit — l'ampleur dépend du plancher du modèle, non mesurée) ; (8) si le visage de la personne
   décrite est lui-même sous le seuil, elle ne prouve rien : tous les AUTRES visages sont floutés et pas le
-  sien — l'avertissement est émis, son texte (« tout reste flouté ») est alors inexact ; (9) un contenant
+  sien — l'avertissement est émis, et dit depuis la relecture de `7afb1da65` « tout ce qui a été DÉTECTÉ […]
+  reste flouté, à lui comme aux autres ; vérifier le résultat » ; (9) un contenant
   demandé AUSSI pour lui-même (« son visage, et elle ») n'est pas lu sous le seuil — il serait flouté à 0.
   Second relecteur neuf (revérification du soir, sur le commit) : les messages n'étaient émis que pour un
   contenant seulement LU (`described_owner_labels`) alors que la règle joue pour tout contenant décrit —
   ramené à un accesseur (`described_owners`), gardé ; gardes ajoutées : image sans réponse, contenant aussi
-  demandé. Non gardés : exception, inversion et rang combinés à un contenant décrit.
+  demandé. Non gardés : exception, inversion et rang combinés à un contenant décrit. Relecture de
+  `7afb1da65` : ces messages lisent la preuve sur TOUTES les images, et la sélection sert aussi l'image que
+  la page d'édition demande en direct — ils ne se calculent plus que pour qui les écoute (`say`, la tâche).
   **Seuils, constatés sur les deux cards du même fil** : un seuil s'applique bien — 0,25 par défaut, 0,15 pour
   les visages (déclaré, pour ne pas laisser un visage net) ; les mandarines (#6857, classe « orange » de
   YOLO) : quatre vraies à 0,72–0,96, et trois faux à 0,33–0,47 (une pomme, un petit fruit, une banane) floutés

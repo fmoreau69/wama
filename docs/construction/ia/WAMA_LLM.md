@@ -3457,16 +3457,22 @@ défauts étaient derrière lui.
    (relecteur neuf) : c'est désormais la DONNÉE qui ne porte plus l'heure — `global_queue.place_of`, la ligne
    de l'assistant, rend sans `expectedStart` ni `expectedEnd` ce qui attend derrière une tâche dépassée, et
    sans `expectedEnd` la tâche dépassée elle-même (`_without_slipping_times`). La pastille (cards, suivi du
-   chat) dit « début non prévisible » (`wama-schedule.js`). Gardes : `tests_global_queue` (`HeldSnapshotTest`),
-   `tests_assistant_job_progress` (V8). ⚠ Restes : le seuil est la durée TYPIQUE sans marge — une tâche sans
+   chat) dit « début non prévisible » (`wama-schedule.js`). Le CALENDRIER de l'assistant
+   (`get_my_calendar`, « quand ma tâche finit-elle ? ») donnait encore cette heure (second relecteur neuf, sur
+   `7afb1da65`) : le calendrier relaie la marque de la file (`global_queue.start_unknown`, lu par `calendar`),
+   et l'outil rend l'événement sans `start` ni `end` (`start_unknown`), ou sans `end` (`overrun`). Une tâche
+   EN COURS n'est jamais dite « début imprévisible » : elle a commencé. Gardes : `tests_global_queue`
+   (`HeldSnapshotTest`), `tests_assistant_job_progress` (V8). ⚠ Restes : la page du calendrier garde ses
+   heures (la marque est dans l'événement, la page ne la montre pas encore) ; l'export iCalendar aussi ; le seuil est la durée TYPIQUE sans marge — une tâche sans
    avancement lisible sur deux sera dite dépassée dans sa fin (pas d'heure annoncée, rien de faux) ; une tâche
    dont l'avancement est lu mais qui n'avance plus n'est pas dite dépassée (`calendar` extrapole sa fin).
 3. **« 16 h 38:55 »** — l'heure ISO d'un résultat récrite à moitié en unités, à moitié en horloge (relevé de
    Fabien). La réponse finale passe par `_hybrid_clock_to_clock` (dans `_math_symbols_to_text`, hors du code) :
    « 16:38:55 ». Garde : `tests_assistant_math_symbols`. Bornes posées après relecture (cinq réécritures à
    tort calculées par le relecteur : durée suivie d'une plage, borne d'une plage, durée décimale, paramètre
-   d'une adresse) : une heure de 0 à 23 qui commence un mot et que ne suit pas une plage. ⚠ Reste ambigu, et
-   réécrit : « il reste 2 h 15:30 ». ⚠ Le nom `_math_symbols_to_text` ne dit plus tout ce que la fonction fait.
+   d'une adresse) : une heure de 0 à 23 qui commence un mot et que ne suit pas une plage ; les espaces
+   insécables de la typographie française sont lus (second relecteur). ⚠ Reste ambigu, et réécrit : « il reste
+   2 h 15:30 », « 9 h 15:00 à 16:00 » ; non réécrit : « 16 H 38:55 » (majuscule), « début:16 h 38:55 ». ⚠ Le nom `_math_symbols_to_text` ne dit plus tout ce que la fonction fait.
 4. **Les deux premières cards avaient disparu** (#6854, #6855) : effacées par le nettoyage d'un scénario
    navigateur joué de jour — `WAMA_VERIFICATION §3quater`, note du 2026-12-24. L'assistant les a recréées.
 5. **Le résultat** (tous les visages floutés) : la règle d'appartenance de la sélection, `ROADMAP §17quater`

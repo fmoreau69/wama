@@ -279,6 +279,21 @@ class FullScoreTest(_InputProcessCase):
                              (str(Path(_Transcriber.calls[-1]['pulse_path'])),
                               _Transcriber.calls[-1]['pulse_kept']), 'the bars of the EXTRACT')
             self.assertEqual([[3.0, 4.0]], self.pulse_cuts[-1])
+            # A VARIATION replays the same input as its source, on the same axis : the climb goes THROUGH
+            # it (second fresh reviewer, same day — the variation of a track lost the bars of its song).
+            from wama.common.utils.derived_cards import variation_role
+            bass = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, melody_reference=drums,
+                derived_from=source, derived_role='bass')
+            again = ComposerGeneration.objects.create(
+                user=self.user, prompt='pop song', model=COVER_MODEL, status='RUNNING',
+                extract_parts=True, melody_reference=drums, derived_from=bass,
+                derived_role=variation_role('another-model'))
+            self.assertEqual(source.pk, part_source(again).pk)
+            self._run(again)
+            self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
+                             (str(Path(_Transcriber.calls[-1]['pulse_path'])),
+                              _Transcriber.calls[-1]['pulse_kept']), 'the bars of the SONG')
 
     def test_the_climb_to_the_origin_is_bounded(self):
         """2026-11-16 : a test double that makes up a new source at each access (`MagicMock`) sent
@@ -290,6 +305,20 @@ class FullScoreTest(_InputProcessCase):
         while card is not origin_of(endless) and depth <= ORIGIN_DEPTH:
             card, depth = card.derived_from, depth + 1
         self.assertEqual(ORIGIN_DEPTH, depth, 'it stops at the bound, not before nor after')
+        # … and so is the climb to the card a part was drawn from (`part_source`, 2026-12-24).
+        from wama.common.utils.derived_cards import part_source
+
+        class Endless:
+            derived_role, derived_from_id = 'drums', 1
+
+            def __init__(self, depth=0):
+                self.pk = self.depth = depth
+
+            @property
+            def derived_from(self):
+                return Endless(self.depth + 1)
+        with mock.patch('wama.common.utils.media_marks.card_cuts', return_value=False):
+            self.assertEqual(ORIGIN_DEPTH, part_source(Endless()).depth)
 
     def test_without_a_cover_or_with_an_imported_score_there_is_nothing_to_read(self):
         gen = self._run(extract_parts=True)

@@ -1534,7 +1534,8 @@ def _math_symbols_to_text(text: str) -> str:
 #: commence un mot — ni la fin d'un nombre (« 1,5 h 30:00 »), ni un paramètre d'adresse (« t=1h02:03 »), ni
 #: la borne d'une plage (« 9 h-12 h 14:00 ») — et que ne suit pas une plage (« 3h 10:05-10:20 »). ⚠ Reste
 #: ambigu, et réécrit : une durée suivie d'une heure sans seconde (« il reste 2 h 15:30 »).
-_HYBRID_CLOCK = re.compile(r'(?<![\w:,.=/&?\-–])([01]?\d|2[0-3]) ?h ?([0-5]\d):([0-5]\d)(?![\d:\-–])')
+_HYBRID_CLOCK = re.compile(r'(?<![\w:,.=/&?\-–])([01]?\d|2[0-3])[ \u00a0\u202f]?h[ \u00a0\u202f]?'
+                           r'([0-5]\d):([0-5]\d)(?![\d:\-–])')
 
 
 def _hybrid_clock_to_clock(text: str) -> str:

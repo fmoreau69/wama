@@ -1564,7 +1564,7 @@ Lue, jamais devinée : ce qui tourne au gouverneur, ce que le worker GPU TIENT a
 
 - **Domicile** : `wama/common/services/global_queue.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILE GLOBALE de WAMA — où en est chaque traitement GPU, pour tous (calendrier, étape 4). Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` point 13.8 ; la vue : `WAMA_MEMORY.md §9bis.1`.
-- **API publique** (11) :
+- **API publique** (12) :
   - `class QueueEntry`
   - `broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]` — Messages en ATTENTE sur `queue`, dans l'ordre où le worker les prendra.
   - `held_messages(queue=GPU_QUEUE, client=None, *, keys=('unacked', 'unacked_index')) -> list[dict]` — Messages DÉLIVRÉS à un worker de `queue` et pas encore confirmés — la table `unacked`.
@@ -1574,6 +1574,7 @@ Lue, jamais devinée : ce qui tourne au gouverneur, ce que le worker GPU TIENT a
   - `snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -> list[QueueEntry]` — La file GPU telle qu'elle s'exécutera : en cours, puis en attente, avec des heures PRÉVUES.
   - `free_at(now=None, entries=None)` — Instant où la file GPU sera VIDE, d'après l'instantané.
   - `visible_items(viewer, keys) -> set` — `{(model_label, str(id))}` des éléments que `viewer` peut VOIR parmi `keys`
+  - `start_unknown(entry, entries) -> bool` — Le début de `entry` ne se prévoit pas : elle ATTEND derrière une tâche qui a dépassé sa durée typique
   - `for_user(user, now=None, entries=None) -> list[dict]` — Les éléments de `user` dans la file, avec leur place et le nombre de tâches devant eux.
   - `place_of(obj, viewer, entries=None, seen=None) -> dict | None` — Où en est l'élément `obj` dans la file GPU, vu par `viewer` — None s'il n'y est pas.
 

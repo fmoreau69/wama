@@ -42,6 +42,9 @@ class MathSymbolsTest(SimpleTestCase):
         — neither a time (« 16:38:55 ») nor a duration said in units. What is already one or the other stays."""
         self.assertEqual('début prévu vers 16:38:55, fin 9:05:00.',
                          _math_symbols_to_text('début prévu vers 16 h 38:55, fin 9h05:00.'))
+        # French typography puts NON-BREAKING spaces around the « h » (second fresh reviewer, same day).
+        self.assertEqual('vers 16:38:55 puis 16:40:01',
+                         _math_symbols_to_text('vers 16\u00a0h\u00a038:55 puis 16\u202fh\u202f40:01'))
         # The bounds (fresh reviewer, 2026-12-24) : a duration then a range, the end of a range, a decimal
         # duration, a link's parameter, an hour above 23 and a longer clock are none of them this half-clock.
         for text in ('à 16 h 38', 'à 16:38:55', 'dans 16 h 38 min 55 s', 'à 16h38', 'le 12:34:56:78',

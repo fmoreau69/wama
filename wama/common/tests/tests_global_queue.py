@@ -393,6 +393,9 @@ class HeldSnapshotTest(TestCase):
         self.assertEqual([], [key for key in ('expectedStart', 'expectedEnd') if key in place])
         self.assertNotIn('expectedEnd', place['before'][0])
         self.assertIn('startedAt', place['before'][0])
+        # …nor does the CALENDAR tool (« when does my task finish? ») : second fresh reviewer, same day — the
+        # time taken out of `get_item_detail` was still given there, to the second.
+        self.assertEqual(([(True, False, False)], [(True, True, False)]), self._told(entries))
         fresh = Q.snapshot(self.now, running=[], ready_at=None,
                            queued=[{'task_id': 'h-mine', 'task_name': 'x'}],
                            held=[_held('sys', self.now - timedelta(seconds=30), SYSTEM_TASK)])
@@ -400,6 +403,29 @@ class HeldSnapshotTest(TestCase):
         self.assertEqual((None, None), (place['before'][0].get('overrun'), place.get('startUnknown')),
                          'within its typical duration : an estimate, said as one')
         self.assertTrue(place.get('expectedStart') and place['before'][0].get('expectedEnd'))
+        self.assertEqual(([(None, True, True)], [(None, True, True)]), self._told(fresh))
+        # A task of mine that RUNS has started, whatever runs late beside it : its start is known.
+        both = Q.snapshot(self.now, ready_at=None, queued=[],
+                          running=[{'app': 'describer', 'item': self.mine.pk,
+                                    'ts': (self.now - timedelta(minutes=1)).timestamp()}],
+                          held=[_held('sys', self.now - timedelta(hours=4), SYSTEM_TASK)])
+        place = Q.place_of(self.mine, self.owner, both)
+        self.assertEqual(('running', 1, None), (place['state'], place['ahead'], place.get('startUnknown')))
+        self.assertIn('expectedStart', place)
+
+    def _told(self, entries):
+        """What `get_my_calendar` gives a model of my waiting task and of the system task before it :
+        `(the mark, 'start' given ?, 'end' given ?)` for each."""
+        from wama.tool_api import get_my_calendar
+        with mock.patch.object(Q, 'snapshot', return_value=entries):
+            told = get_my_calendar(self.owner, start=(self.now - timedelta(days=1)).isoformat(),
+                                   end=(self.now + timedelta(days=1)).isoformat(),
+                                   with_instance=True)['events']
+        mine = [(row.get('start_unknown'), 'start' in row, 'end' in row) for row in told
+                if (row['app'], row['item_id']) == ('describer', self.mine.pk)]
+        system = [(row.get('overrun'), 'start' in row, 'end' in row) for row in told
+                  if row['title'] == SYSTEM_TITLE]
+        return mine, system
 
     def test_a_message_delivered_before_the_worker_started_is_an_orphan_and_occupies_nothing(self):
         """Un message resté dans `unacked` après le `kill` de son worker (la campagne révoquée de

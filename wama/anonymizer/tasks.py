@@ -1135,23 +1135,28 @@ def blur_selection(media, doc, say=None) -> tuple:
     # Un contenant DÉCRIT (« le visage de la petite fille en rouge », 2026-12-24) : ce que sa réponse laisse net
     # est DIT, et aussi quand elle ne prouve rien — rien ne dit alors à qui sont les objets demandés, tous restent
     # floutés.
-    described = [] if inverted else detections.described_owners(judged.get('plan'))
+    # Ces messages ne se calculent que pour qui les écoute (`say`) : la preuve se lit sur TOUTES les images.
+    described = [] if inverted or say is None else detections.described_owners(judged.get('plan'))
     if described:
+        # « Ce qui a été détecté » : un objet demandé que son détecteur n'a pas trouvé au-dessus du seuil — le
+        # visage de la personne décrite elle-même, parfois — n'est pas flouté, et le message ne dit pas le
+        # contraire (second relecteur neuf du 2026-12-24).
         for owner, (proving, present) in detections.described_owner_proof(judged).items():
             if not proving:
                 tell(f"Floutage : « {owner} » n'a été trouvé avec assurance, tenant ce qui est demandé, sur "
-                     "aucune image — rien ne dit ce qui lui appartient, tout ce qui est demandé à son sujet "
-                     "reste flouté.", 'warning')
+                     "aucune image — rien ne dit ce qui lui appartient : tout ce qui a été détecté de ce qui "
+                     "est demandé à son sujet reste flouté, à lui comme aux autres ; vérifier le résultat.",
+                     'warning')
             elif proving < present:
                 tell(f"Floutage : « {owner} » n'a été trouvé avec assurance, tenant ce qui est demandé, que sur "
                      f"{proving} image(s) sur {present} — sur les autres, rien ne dit ce qui lui appartient : "
-                     "tout ce qui est demandé à son sujet y reste flouté.", 'warning')
+                     "tout ce qui y a été détecté de ce qui est demandé à son sujet reste flouté.", 'warning')
         plain = detections.within_request(judged, detections.without_described(judged.get('plan')))
         outside = detections.count(plain) - detections.count(doc)
         if outside > 0:
             named = ', '.join(f"« {owner} »" for owner in described)
-            tell(f"Floutage : {outside} détection(s) hors de {named}, laissée(s) nette(s) — ce contenant a été "
-                 "cherché par sa description, ce qu'il ne tient pas n'est pas le sien.", 'info')
+            tell(f"Floutage : {outside} détection(s) hors de {named}, laissée(s) nette(s) — cherché par sa "
+                 "description, ce qu'un contenant ne tient pas n'est pas le sien.", 'info')
     if ranked:
         first = detections.count(doc)
         doc = detections.confident(doc, common, own)

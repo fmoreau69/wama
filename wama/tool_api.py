@@ -3155,6 +3155,13 @@ def _unconfirmed(gesture: str, **context) -> dict:
 _UPSTREAMS_CHOICES = ("upstreams : « replay » (rejouer les étapes précédentes périmées) ou « keep » "
                       "(reprendre ce qu'elles ont déjà rendu).")
 
+#: Ce que DIT un ▶ d'étape parti avec un « keep » qui ne répondait à aucune question (second relecteur
+#: neuf du 2026-12-24) : rien n'a été gardé, et l'outil rendait « started » sans un mot — le modèle
+#: annonçait avoir repris un résultat que l'étape venait de rejouer.
+_KEEP_NOT_APPLIED = ("« keep » n'a rien gardé : aucune étape précédente coûteuse n'attendait ce choix — "
+                     "une étape précédente périmée, s'il y en a une, est rejouée d'abord. Ne pas dire "
+                     "qu'un résultat précédent a été repris.")
+
 
 def _upstreams_unconfirmed(what: str, question: dict, answer: str = '') -> dict:
     """Le ▶ d'une étape dont un amont COÛTEUX n'est plus à jour, appelé sans l'accord de
@@ -6584,6 +6591,7 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
 
     Returns:
         {"started": [ids], "skipped": [{"id", "reason"}], "app", "batch_id", "process"} or {"error"}
+        `note` says when 'keep' was NOT applied (nothing costly was waiting for that choice).
     """
     from wama.common.utils.process_views import NEEDS_ANSWER, UPSTREAMS_KEEP, UPSTREAMS_REPLAY
     if refusal := _batch_write_refusal(user, app):
@@ -6607,8 +6615,11 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
         return _upstreams_unconfirmed(f"Lot {batch_id} de {app}", payload['question'], answer)
     if failure := _verdict(status_code, payload, f"« {process} » sur le lot"):
         return failure
-    return {'started': payload.get('started') or [], 'skipped': payload.get('skipped') or [],
-            'app': app, 'batch_id': batch_id, 'process': process}
+    started = {'started': payload.get('started') or [], 'skipped': payload.get('skipped') or [],
+               'app': app, 'batch_id': batch_id, 'process': process}
+    if answer == UPSTREAMS_KEEP and payload.get('upstreams') != UPSTREAMS_KEEP:
+        started['note'] = _KEEP_NOT_APPLIED
+    return started
 
 
 @tool_effect(WRITE)
@@ -8650,6 +8661,9 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
         `schedule_id` names one of the user's OWN scheduled launches (`reschedule_action`,
         `cancel_scheduled_action`); a launch scheduled by someone else on a card shared with the
         user is shown without it — only its author moves or cancels it.
+        An event with `start_unknown` true waits behind a task that has outlasted its expected
+        duration: it carries no `start` nor `end` — say that its start cannot be predicted, never a
+        time. An event with `overrun` true is such a task: it carries no `end`.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -8667,21 +8681,34 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
     events = sorted(events_for(user, window_start, window_end,
                                with_maintenance=bool(with_instance)),
                     key=lambda e: e.start)
-    rows = [{
-        'title': e.title,
-        'start': e.start.isoformat(),
-        'end': e.end.isoformat(),
-        'nature': NATURE_LABELS.get(e.nature, e.nature),
-        'app': e.app,
-        'status': e.status,
-        'url': e.url,
-        'item_id': e.item_id,
-        # La programmation que l'événement montre (`calendar.declared_events`) : ce qui la
-        # désigne pour la déplacer ou l'annuler — la sienne seule (`own`), celle d'autrui sur une
-        # card partagée se voit sans se toucher (relecture du 2026-12-09).
-        'schedule_id': ((e.extra or {}).get('scheduleId')
-                        if (e.extra or {}).get('own', True) else None),
-    } for e in events[:limit]]
+    def said(e) -> dict:
+        extra = e.extra or {}
+        row = {
+            'title': e.title,
+            'start': e.start.isoformat(),
+            'end': e.end.isoformat(),
+            'nature': NATURE_LABELS.get(e.nature, e.nature),
+            'app': e.app,
+            'status': e.status,
+            'url': e.url,
+            'item_id': e.item_id,
+            # La programmation que l'événement montre (`calendar.declared_events`) : ce qui la
+            # désigne pour la déplacer ou l'annuler — la sienne seule (`own`), celle d'autrui sur une
+            # card partagée se voit sans se toucher (relecture du 2026-12-09).
+            'schedule_id': extra.get('scheduleId') if extra.get('own', True) else None,
+        }
+        # Une heure présente dans la donnée est une heure annoncée (fil Discord n° 43) : derrière une
+        # tâche qui a dépassé sa durée typique, elle glisse à chaque lecture — retirée ici comme de la
+        # ligne de `get_item_detail` (`global_queue.place_of` ; second relecteur neuf du 2026-12-24 :
+        # ce calendrier la donnait encore, « when does my task finish? »).
+        if extra.get('startUnknown'):
+            del row['start'], row['end']
+            row['start_unknown'] = True
+        elif extra.get('overrun'):
+            del row['end']
+            row['overrun'] = True
+        return row
+    rows = [said(e) for e in events[:limit]]
     return {'events': rows,
             'window': {'start': window_start.isoformat(), 'end': window_end.isoformat()},
             'total': len(events), 'returned': len(rows)}
@@ -10202,7 +10229,12 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
                 return _upstreams_unconfirmed(f'{label} #{item_id}', refused[2], answer)
             if refused:
                 return {'error': f'{label} #{item_id} : {refused[1]}.'}
-            return {'task_id': t.id, 'status': 'started', 'item_id': item_id, 'process': process}
+            started = {'task_id': t.id, 'status': 'started', 'item_id': item_id, 'process': process}
+            if answer == UPSTREAMS_KEEP:
+                from wama.common.utils.process_control import keeps_upstreams
+                if not keeps_upstreams(item, process):
+                    started['note'] = _KEEP_NOT_APPLIED
+            return started
 
         if item_id is not None:
             _item, t, refused = start_one_item(declaration, item_id, user=user)

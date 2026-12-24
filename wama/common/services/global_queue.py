@@ -506,10 +506,18 @@ def _before(entry, entries):
     return [other for other in entries if other.expected_start < entry.expected_start]
 
 
-def _start_unknown(row: dict, before) -> dict:
-    """`row`, où `startUnknown` dit que son début ne se prévoit pas : une tâche devant lui a dépassé sa durée
-    typique (`overrun`, `_running_entry`) — les heures qui suivent glissent avec elle."""
-    if any(other.extra.get('overrun') for other in before):
+def start_unknown(entry, entries) -> bool:
+    """Le début de `entry` ne se prévoit pas : elle ATTEND derrière une tâche qui a dépassé sa durée typique
+    (`overrun`, `_running_entry`) — les heures qui suivent glissent avec elle. Jamais une tâche EN COURS : elle
+    a commencé (second relecteur neuf du 2026-12-24 — de deux tâches en cours, celle démarrée après une
+    dépassée était dite « début imprévisible »). Lu par la pastille (`for_user`), la ligne de l'assistant
+    (`place_of`) et le calendrier (`calendar`, donc `get_my_calendar`)."""
+    return entry.state == 'queued' and any(other.extra.get('overrun') for other in _before(entry, entries))
+
+
+def _start_unknown(row: dict, entry, entries) -> dict:
+    """`row`, où `startUnknown` dit ce que `start_unknown` établit de son entrée."""
+    if start_unknown(entry, entries):
         row['startUnknown'] = True
     return row
 
@@ -522,7 +530,7 @@ def for_user(user, now=None, entries=None) -> list[dict]:
         if e.user_id != getattr(user, 'pk', None):
             continue
         before = _before(e, entries)
-        row = _start_unknown(e.as_dict(user), before)
+        row = _start_unknown(e.as_dict(user), e, entries)
         row['ahead'] = len(before)
         own.append(row)
     return own
@@ -533,8 +541,9 @@ def _without_slipping_times(row: dict, late: bool) -> dict:
     la fin de ce qui attend derrière elle (`late`). Pour la lecture de l'assistant (`place_of`) : une heure
     présente dans la donnée est une heure annoncée, quoi qu'en dise la description de l'outil — relecteur neuf
     du 2026-12-24 (la consigne n'était écrite que sur un des trois outils qui rendent cette ligne), et la leçon
-    de `WAMA_LLM` (2026-09-23) : ce qui tient est ce que la DONNÉE porte. La pastille des cards et le
-    calendrier (`for_user`, `snapshot`) gardent leurs heures et la marque."""
+    de `WAMA_LLM` (2026-09-23) : ce qui tient est ce que la DONNÉE porte. La pastille des cards (`for_user`)
+    garde ses heures avec la marque ; le calendrier relaie la marque (`calendar`), et son outil
+    (`get_my_calendar`) retire les heures de même."""
     drop = ('expectedStart', 'expectedEnd') if late else ('expectedEnd',) if row.get('overrun') else ()
     return {key: value for key, value in row.items() if key not in drop}
 
@@ -552,7 +561,7 @@ def place_of(obj, viewer, entries=None, seen=None) -> dict | None:
     for e in entries:
         if e.model_label == label and str(e.item_id) == str(obj.pk):
             before = _before(e, entries)
-            row = _start_unknown(e.as_dict(viewer), before)
+            row = _start_unknown(e.as_dict(viewer), e, entries)
             row = _without_slipping_times(row, bool(row.get('startUnknown')))
             row['ahead'] = len(before)
             shown = before[:BEFORE_SHOWN]

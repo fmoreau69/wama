@@ -357,9 +357,21 @@ class BatchStepRunTest(TestCase):
             self.assertEqual(cards, self._post('animate')[1]['started'], 'nothing to ask : it goes')
             # … and « keep » answers nothing there (fresh reviewer, same day) : the daughter is replayed.
             AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
-            self.assertEqual(cards, self._post('animate', upstreams='keep')[1]['started'])
+            body = self._post('animate', upstreams='keep')[1]
+            self.assertEqual((cards, 'replay'), (body['started'], body['upstreams']), 'and it is SAID')
             self.assertFalse(any(keeps_upstreams(job, 'animate')
                                  for job in (self.spoken, self.recorded)))
+        # A lot where ONE daughter has the question : the answer given to the LOT holds for every daughter,
+        # the one whose own stale upstream is cheap included (second fresh reviewer, same day — judged
+        # daughter by daughter, « do not replay » replayed the cheapest card of the lot).
+        with mock.patch.object(AppPipeline, 'upstream_question',
+                               side_effect=lambda item, *a, **k: self.ASKED
+                               if item.pk == self.spoken.pk else {}):
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            body = self._post('animate', upstreams='keep')[1]
+            self.assertEqual((cards, 'keep'), (body['started'], body['upstreams']))
+            self.assertTrue(all(keeps_upstreams(job, 'animate')
+                                for job in (self.spoken, self.recorded)))
 
     def test_a_duration_never_measured_is_said_and_never_summed(self):
         from unittest import mock
@@ -402,10 +414,20 @@ class BatchStepRunTest(TestCase):
             self.assertEqual(cards, done.get('started'), done)
             self.assertTrue(keeps_upstreams(self.spoken, 'animate'))
             AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            self.assertNotIn('note', done, 'a « keep » that was followed has nothing to add')
             done = tool_api.start_process_on_batch(self.user, 'avatarizer', self.batch.pk,
                                                    'animate', confirm=True)
             self.assertEqual(cards, done.get('started'), 'yes to the question as put : replay')
             self.assertFalse(keeps_upstreams(self.spoken, 'animate'))
+        # A « keep » that answered nothing kept nothing — and the tool SAYS it (second fresh reviewer,
+        # 2026-12-24 : it returned « started » alone, the model announced a result taken as it was).
+        with mock.patch.object(AppPipeline, 'upstream_question', return_value={}), \
+                mock.patch.object(tool_api, '_batch_write_refusal', return_value=None):
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            done = tool_api.start_process_on_batch(self.user, 'avatarizer', self.batch.pk,
+                                                   'animate', upstreams='keep', confirm=True)
+            self.assertEqual(cards, done.get('started'), done)
+            self.assertIn("n'a rien gardé", done.get('note', ''))
 
     def test_a_card_its_batch_turned_off_is_skipped_and_said(self):
         """Revérification du 2026-12-20 : « Tout lancer » et le ▶ du lot sautaient les cards

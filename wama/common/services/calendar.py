@@ -304,6 +304,7 @@ def observed_events(user, start, end, *, now=None, queue=None) -> list[CalendarE
     from ..models import JOB_RUNNING, normalize_job_status
     from ..app_registry import app_identity
     from ..utils.detail_registry import DetailRegistry
+    from .global_queue import start_unknown
     from .journal import app_queue_url, sources
 
     now = now or timezone.now()
@@ -342,6 +343,11 @@ def observed_events(user, start, end, *, now=None, queue=None) -> list[CalendarE
             extra = {'executed': executed, 'running': status == JOB_RUNNING}
             if in_queue is not None:
                 extra['queuePosition'] = in_queue.position
+                # Derrière une tâche qui a DÉPASSÉ sa durée typique, cette heure glisse avec elle : le
+                # calendrier le dit, et l'outil de l'assistant ne l'annonce pas (`get_my_calendar`,
+                # second relecteur neuf du 2026-12-24 : l'heure retirée de `get_item_detail` restait ici).
+                if start_unknown(in_queue, queue):
+                    extra['startUnknown'] = True
             events.append(CalendarEvent(
                 key=f'{src.app}:{model_name}:{obj.pk}', title=str(obj),
                 start=began, end=ended, nature=nature, scope=SCOPE_USER,
@@ -643,7 +649,7 @@ def queue_events(user, start, end, entries) -> list[CalendarEvent]:
     l'élément lui est partagé (`global_queue.visible_items`, les droits communs — « calendrier aligné
     sur les droits », 2026-12-08). Ses propres éléments, eux, sont déjà dans la couche observée.
     """
-    from .global_queue import visible_items
+    from .global_queue import start_unknown, visible_items
     seen = visible_items(user, [(e.model_label, e.item_id) for e in entries
                                 if e.user_id not in (None, getattr(user, 'pk', None))])
     events = []
@@ -655,12 +661,19 @@ def queue_events(user, start, end, entries) -> list[CalendarEvent]:
         shared = (entry.model_label, str(entry.item_id)) in seen
         title = (entry.title if entry.user_id is None or shared
                  else 'GPU occupé — traitement d’un autre utilisateur')
+        extra = {'kind': 'queue', 'queuePosition': entry.position, 'queueState': entry.state}
+        # La marque de la file (`global_queue`) : une tâche qui a dépassé sa durée typique n'a pas de fin
+        # prévisible, ni ce qui attend derrière elle de début.
+        if entry.extra.get('overrun'):
+            extra['overrun'] = True
+        elif start_unknown(entry, entries):
+            extra['startUnknown'] = True
         events.append(CalendarEvent(
             key=f'queue:{entry.task_id or entry.position}', title=title,
             start=entry.expected_start, end=entry.expected_end,
             nature=NATURE_PREDICTED if entry.state == 'queued' else NATURE_OBSERVED,
             scope=SCOPE_INSTANCE, color=MAINTENANCE_COLOR, duration_source=entry.duration_source,
-            extra={'kind': 'queue', 'queuePosition': entry.position, 'queueState': entry.state},
+            extra=extra,
         ))
     return events
 

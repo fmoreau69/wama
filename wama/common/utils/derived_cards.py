@@ -235,15 +235,18 @@ def origin_of(card):
 def part_source(card):
     """La card dont `card` est une PARTIE (`PART` : une piste séparée) — celle dont un process l'a TIRÉE,
     donc celle dont elle tient l'axe ; la card elle-même si elle n'est la partie de rien. On remonte tant
-    que l'étage quitté est une partie, et l'on s'arrête à la première card qui a SON axe : un EXTRAIT (ses
-    bornes : la piste a été tirée de ses seules plages gardées), une VARIATION, ou une partie que sa propre
-    card coupe. Ce qui se mesure sur le morceau (sa pulsation, ses mesures) se lit là, aux pointages de la
-    coupe de cette card-là — jamais sur la racine de la lignée (`origin_of`) : relecteur neuf du 2026-12-24,
-    la piste d'un EXTRAIT recevait la grille du morceau ENTIER, sur un autre axe que le sien."""
+    que l'étage quitté est une partie, ou une VARIATION (elle rejoue la MÊME entrée que sa source : elle en
+    a l'axe — second relecteur neuf du 2026-12-24, la variation d'une piste perdait la grille de son
+    morceau), et l'on s'arrête à la première card qui a SON axe : un EXTRAIT (ses bornes : la piste a été
+    tirée de ses seules plages gardées), ou un étage que sa propre card coupe. Ce qui se mesure sur le
+    morceau (sa pulsation, ses mesures) se lit là, aux pointages de la coupe de cette card-là — jamais sur
+    la racine de la lignée (`origin_of`) : relecteur neuf du 2026-12-24, la piste d'un EXTRAIT recevait la
+    grille du morceau ENTIER, sur un autre axe que le sien."""
     from wama.common.utils.media_marks import card_cuts
     seen, step = set(), card
     while (getattr(step, 'derived_from_id', None) and step.pk not in seen and len(seen) < ORIGIN_DEPTH
-           and role_kind(getattr(step, 'derived_role', '')) == PART and not (seen and card_cuts(step))):
+           and role_kind(getattr(step, 'derived_role', '')) in (PART, VARIATION)
+           and not (seen and card_cuts(step))):
         seen.add(step.pk)
         source = step.derived_from
         if source is None:

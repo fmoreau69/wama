@@ -204,6 +204,7 @@ class StartOneProcessFromTheAssistantTest(TestCase):
                                          upstreams='keep', confirm=True)
             self.assertEqual('started', result.get('status'), result)
             self.assertTrue(keeps_upstreams(self.t, 'summarize'))
+            self.assertNotIn('note', result, 'a « keep » that was followed has nothing to add')
             type(self.t).objects.filter(pk=self.t.pk).update(status='SUCCESS')
             result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize',
                                          confirm=True)
@@ -219,6 +220,9 @@ class StartOneProcessFromTheAssistantTest(TestCase):
                                              process='summarize', **written)
                 self.assertEqual('started', result.get('status'), result)
                 self.assertFalse(keeps_upstreams(self.t, 'summarize'), written)
+                # … and the tool SAYS it kept nothing (second fresh reviewer, same day) : « started »
+                # alone let the model announce a result taken as it was.
+                self.assertIn("n'a rien gardé", result.get('note', ''))
 
     def test_the_door_of_the_assistant_holds_the_question_until_the_user_says_yes(self):
         """2026-12-24 (Fabien : « je croyais qu'on l'avait traité ») — the assistant's gate gave
