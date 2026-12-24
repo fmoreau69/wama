@@ -821,9 +821,9 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # ⚠⚠ CE SCORE N'ARBITRE PAS local/distant — **c'est l'utilisateur qui admet**
     # (`UserProfile.cloud_policy` : 100 % local / cloud si WAMA est saturé / cloud autorisé),
     # appliqué EN AMONT par `allowed_cloud_keys` → `select_model(cloud_keys=…)`, et depuis le
-    # 2026-12-24 (décision de Fabien) un distant admis ÉCARTE les locaux du lot AVANT ce score
-    # (`_remote_first`, « un distant admis gagne sur un local ») : un lot mêlé n'arrive plus ici
-    # que par un appelant qui l'a composé lui-même. (Une préférence pour le LOCAL écrite ici le
+    # 2026-12-24 (décision de Fabien) un local que ce score retient CÈDE au meilleur des distants
+    # admis (`_remote_first`, « un distant admis gagne sur un local ») ; le lot entier est classé
+    # d'abord, pour que ses mesures décident entre distants. (Une préférence pour le LOCAL écrite ici le
     # matin du 26/09 avait été retirée le jour même.)
     #
     # ⏳ POURQUOI `cost_tier` N'EST PAS LU ICI (question tranchée le 26/09). Le coût propre
@@ -1137,7 +1137,12 @@ def _remote_first(models: list, cloud_keys) -> list:
     jusqu'ici l'a été : le local ne départage plus contre lui, il reste le recours quand aucun
     distant n'est admis, et la relève quand celui-ci tombe (bascule de la tâche). Mesuré le jour
     même : 42 tirages sur 402 où un distant était admis retenaient qwen4 ou qwen3.8 locaux. Une
-    fonction à part pour qu'une photo des tirages la neutralise (`draw_snapshot`)."""
+    fonction à part pour qu'une photo des tirages la neutralise (`draw_snapshot`).
+    ⚠ Elle s'applique au GAGNANT du lot entier, jamais au lot avant classement (`select_model._pick`) :
+    retirer les locaux d'abord retirait aussi les modèles MESURÉS par WAMA qui faisaient comparer
+    l'étage de la mesure interne — la photo, règle seule neutralisée, a montré 84 tirages d'OCR du
+    Reader passés de LightOnOCR (distant, gagnant de la mesure WAMA) à Gemma 4 31B (distant, rang
+    centile des bancs tiers). Un distant qui gagnait déjà reste donc celui qui gagnait."""
     remotes = [m for m in models if is_cloud(m)]
     return remotes if remotes and cloud_keys else models
 
@@ -1320,8 +1325,6 @@ def select_model(
     if task:
         models = _secondary_task_readings(models, task, family=benchmark_family or '')
 
-    models = _remote_first(models, cloud_keys)
-
     if not models:
         logger.info(f"[model_selector] aucun modèle pour source={source} "
                     f"(type={model_type}, classes={classes}, requires={requires})")
@@ -1338,6 +1341,15 @@ def select_model(
     residents = resident_keys() if prefer_loaded else set()
 
     def _pick(pool):
+        # Le lot ENTIER est classé d'abord : ses mesures (WAMA, bancs) décident tant qu'il retient
+        # un distant ; un local retenu cède au meilleur des distants admis (`_remote_first`).
+        best = _ranked(pool)
+        remotes = _remote_first(pool, cloud_keys)
+        if remotes is pool or is_cloud(_as_model(best)):
+            return best
+        return _ranked(remotes)
+
+    def _ranked(pool):
         # keep_loaded prioritaire, puis meilleur compromis — SAUF au-delà du seuil de
         # qualité : la résidence est un raccourci de COÛT, et la qualité paie ce coût.
         _w = _quality_weight(quality_intent)

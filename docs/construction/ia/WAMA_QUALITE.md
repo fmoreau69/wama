@@ -172,9 +172,14 @@ fois, ailleurs, une question déjà tranchée. *(Écrit puis retiré le même jo
 exactement cette préférence cachée.)* Son coût sur la carte est donc **0** — une mesure, pas
 une faveur.
 ✅ **Complété le 2026-12-24, décision de Fabien : « Dans tous les cas, un distant gagne sur un
-local. »** L'utilisateur admet toujours (`cloud_policy`) ; un distant ADMIS écarte désormais les
-locaux du lot avant tout classement (`model_selector.select_model`, garde
-`tests_cloud_models.NonRegressionTest.test_an_admitted_remote_wins_over_a_better_local`) — la règle
+local. »** L'utilisateur admet toujours (`cloud_policy`) ; le lot ENTIER est classé d'abord, et
+un local retenu cède au meilleur des distants admis (`model_selector._remote_first`, appliquée par
+`select_model._pick` ; gardes `tests_cloud_models.NonRegressionTest.test_an_admitted_remote_wins_over_a_better_local`
+et `test_a_remote_that_wins_the_whole_lot_is_kept`). ⚠ Première écriture du jour : les locaux
+retirés AVANT le classement — la photo, règle seule neutralisée, a montré 84 tirages d'OCR du Reader
+passés de LightOnOCR (gagnant de la mesure WAMA) à Gemma 4 31B (rang centile des bancs tiers) : les
+locaux retirés emportaient les modèles mesurés qui faisaient comparer l'étage interne. Corrigé le
+soir même ; remesuré : seuls les 42 tirages local → distant changent — la règle
 que l'assistant suivait déjà (`development_models.responsive_lot`). Le local reste le recours sans
 distant admis (100 % local, « cloud si saturé » tant que rien ne sature) et la relève d'un distant
 qui tombe. Mesuré le jour même avant la règle : 42 tirages sur les 402 où un distant était admis

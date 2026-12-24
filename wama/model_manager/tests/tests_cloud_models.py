@@ -490,6 +490,28 @@ class NonRegressionTest(TestCase):
                 cloud_keys={self.cloud.model_key}), intent)
         self.assertEqual(self.local, self._tirage())
 
+    def test_a_remote_that_wins_the_whole_lot_is_kept(self):
+        """The WHOLE lot is ranked first ; the rule only replaces a LOCAL winner. Removing the locals
+        before ranking took away the models WAMA measured, and the ranking between remotes changed
+        stage (84 OCR draws of the Reader, 2026-12-24 : LightOnOCR, winner of the WAMA measure,
+        replaced by Gemma 4 31B on third-party percentiles). Here a ranking that depends on the lot."""
+        from wama.model_manager.services import model_selector
+        other = AIModel.objects.create(
+            model_key='albert:autre', name='autre', model_type='llm', source='albert',
+            execution='cloud', is_downloaded=False, vram_gb=0, quality_index=95.0,
+            capabilities={'completion': True}, composition={'runtime': {'engine': 'albert'}})
+        keys = [self.local.model_key, self.cloud.model_key, other.model_key]
+
+        def ranked(pool, *args, **kwargs):
+            # With the local in the lot, `self.cloud` wins ; among remotes alone, `other` would.
+            return (next(m for m in pool if m.model_key == self.cloud.model_key)
+                    if any(m.model_key == self.local.model_key for m in pool) else
+                    next(m for m in pool if m.model_key == other.model_key))
+        with mock.patch.object(model_selector, '_best_by_vram', side_effect=ranked):
+            self.assertEqual(self.cloud, select_model(
+                model_type='llm', candidates=keys, prefer_loaded=False, vram_budget_gb=24.0,
+                quality_intent=50, cloud_keys={self.cloud.model_key, other.model_key}))
+
     def test_lists_do_not_expose_remote_without_authorization(self):
         ids = [d['id'] for d in get_registry_models(model_type='llm')[1]]
         self.assertIn(self.local.model_key, ids)
