@@ -137,16 +137,19 @@ def _opens_cloud(app_id: str, field: str) -> bool:
     return bool((named_catalog_field(app_id, field) or {}).get('options_cloud'))
 
 
-def card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str = 'llm_model') -> str:
+def card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str = 'llm_model',
+                 relieve: bool = True) -> str:
     """La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
     désignée telle quelle ; sous « auto », le modèle que le tirage COMMUN du select retient pour le
     compte de la card — local, ou distant quand son profil l'ouvre (`drawn_llm`, aligné le
-    2026-12-12) ; « auto » quand ce tirage ne rend rien, que la règle de l'app tranche (`card_llm`)."""
+    2026-12-12) ; « auto » quand ce tirage ne rend rien, que la règle de l'app tranche (`card_llm`).
+    `relieve=False` : le tirage d'une LECTURE, sans le relais « cloud si WAMA est saturé »
+    (`auto_model.launch_key`, 2026-12-24)."""
     from wama.common.utils.auto_model import is_auto
     if not is_auto(key):
         return key
     owner = user if user is not None else getattr(item, 'user', None)
-    return drawn_llm(owner, app_id=app_id, field=field, item=item) or key or 'auto'
+    return drawn_llm(owner, app_id=app_id, field=field, item=item, relieve=relieve) or key or 'auto'
 
 
 def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm_model',
@@ -173,7 +176,7 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
 
 
 def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
-              task: str = '', report: dict = None, exclude=()) -> str:
+              task: str = '', report: dict = None, exclude=(), relieve: bool = True) -> str:
     """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
     tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision) ; un distant quand
     son profil ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
@@ -211,7 +214,10 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     photo des tirages lit (`draw_snapshot`, famille `service`) ; un tirage qui lève y laisse `error`.
     `exclude` (2026-12-22, tirage d'une tâche) : les clés déjà essayées, que le sélecteur écarte
     (`select_model(exclude=)`) — le RELAIS d'un service qui bascule jusqu'à un modèle qui répond,
-    comme celui de l'assistant (`assistant_engine._failover_target`)."""
+    comme celui de l'assistant (`assistant_engine._failover_target`).
+    `relieve=False` (2026-12-24, sous un select) : le tirage d'une LECTURE (`launch_key`) — sans le
+    relais « cloud si WAMA est saturé », qui est la décision d'un lancement et se dit à la console
+    de la card."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
@@ -219,7 +225,8 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
         if app_id:
             # Les affinages (`requires: completion`) et les distants sont DÉCLARÉS au select
             # (`options_resolution`, `options_cloud`) : le tirage et la prévision les lisent au même lieu.
-            key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user)
+            key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user,
+                                       **({} if relieve else {'saturation_keys': ()}))
             return '' if is_auto(key) else str(key)
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud = allowed_cloud_keys(user, automatic=True)

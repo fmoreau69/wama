@@ -1087,7 +1087,35 @@
     // consomme. Rend une promesse : vrai, le geste peut partir — `'kept'` quand l'accord « ne pas
     // rejouer » est posé, faux sinon (refus, accord non obtenu, réseau : la question avait promis de
     // ne rien rejouer, rien ne part). `known` : la lecture déjà faite.
+    // Deux temps (relecteur neuf du 2026-12-24) : la QUESTION (`askUpstreams` : vrai, `'keep'`, faux)
+    // et l'ACCORD (`grantKeep`), posé au DERNIER moment — un geste abandonné à une question
+    // suivante ne laisse aucun accord derrière lui, qui servirait le ▶ d'après.
     function confirmUpstreams(coords, process, known) {
+        return askUpstreams(coords, process, known).then(function (go) {
+            return go === 'keep' ? grantKeep(coords, process).then(function (ok) { return ok ? 'kept' : false; })
+                                 : go;
+        });
+    }
+
+    function grantKeep(coords, process) {
+        const body = new FormData();
+        body.append('surface', coords.surface);
+        body.append('pk', coords.pk);
+        body.append('keep_upstreams', process);
+        // L'accord refusé, ou sa requête perdue : la question avait promis de ne rien
+        // rejouer — rien ne part.
+        const refused = function () {
+            if (window.WamaApp && WamaApp.toast) {
+                WamaApp.toast('Lancement annulé : les étapes précédentes auraient été rejouées', 'error');
+            }
+            return false;
+        };
+        return post(REPLACE_API, body).then(readResponse).then(function (res) {
+            return (res && res.kept) ? true : refused();
+        }, refused);
+    }
+
+    function askUpstreams(coords, process, known) {
         if (!process) return Promise.resolve(true);
         const read = known ? Promise.resolve(known)
             : fetch(historyUrl(coords) + '?relaunch=1&process=' + encodeURIComponent(process),
@@ -1103,22 +1131,7 @@
                 : Promise.resolve({ ok: window.confirm(question.text), option: false });
             return asking.then(function (answer) {
                 if (!answer.ok) return false;
-                if (!answer.option) return true;
-                const body = new FormData();
-                body.append('surface', coords.surface);
-                body.append('pk', coords.pk);
-                body.append('keep_upstreams', process);
-                // L'accord refusé, ou sa requête perdue : la question avait promis de ne rien
-                // rejouer — rien ne part.
-                const refused = function () {
-                    if (window.WamaApp && WamaApp.toast) {
-                        WamaApp.toast('Lancement annulé : les étapes précédentes auraient été rejouées', 'error');
-                    }
-                    return false;
-                };
-                return post(REPLACE_API, body).then(readResponse).then(function (res) {
-                    return (res && res.kept) ? 'kept' : refused();
-                }, refused);
+                return answer.option ? 'keep' : true;
             });
         });
     }
@@ -1139,21 +1152,31 @@
                 .catch(function () { return {}; });
         };
         let read = null;
+        const process = btn.dataset.process || '';
         return reading(url)
             .then(function (data) {
                 read = data || {};
-                return confirmUpstreams(coords, btn.dataset.process || '', read);
+                return askUpstreams(coords, process, read);
             })
             .then(function (go) {
-                // Les amonts GARDÉS ne sont pas réécrits : ce que la relance régénère se relit sans eux.
-                return go === 'kept' ? reading(url + '&keep=1').then(function (data) { read = data || {}; return go; })
-                                     : go;
+                // Les amonts GARDÉS ne sont pas réécrits : ce que la relance régénère se relit sans
+                // eux — une relecture qui échoue garde la première (elle en dit plus, jamais moins).
+                return go === 'keep' ? reading(url + '&keep=1').then(function (data) {
+                    if (data && Array.isArray(data.now)) read = data;
+                    return go;
+                }) : go;
             })
             .then(function (go) {
                 if (!go) return;
+                // L'accord « ne pas rejouer » se pose ICI, juste avant le clic rejoué.
+                const launch = function () {
+                    if (go !== 'keep') { replay(); return; }
+                    if (!liveButton(btn, coords)) return;         // plus de bouton : aucun accord posé
+                    return grantKeep(coords, process).then(function (ok) { if (ok) replay(); });
+                };
                 const data = read;
                 const now = (data && data.now) || [], stale = (data && data.stale) || [];
-                if (!now.length) { replay(); return; }
+                if (!now.length) return launch();
                 const said = 'Cette relance réécrit ' + fieldsSaid(now) + ' : les gestes faits dessus ne pourront '
                       + "plus se défaire. Ils restent dans l'historique, figés.";
                 const asking = (window.WamaApp && WamaApp.ask)
@@ -1172,7 +1195,7 @@
                         : Promise.resolve(true);
                     // La remise à zéro refusée (dite par `postSettings`) : la relance n'a pas lieu —
                     // la question avait promis des gestes figés.
-                    return Promise.resolve(send).then(function (ok) { if (ok !== false) replay(); });
+                    return Promise.resolve(send).then(function (ok) { if (ok !== false) return launch(); });
                 });
             });
     }
@@ -1212,11 +1235,16 @@
             : Promise.resolve({ ok: window.confirm(text) });
         asking.then(function (answer) {
             if (!answer.ok) return;
-            return grantReplace(coords).then(function (data) {
-                // `granted: false` : la card a fini entre-temps — le geste passe tel quel.
-                btn.dataset.replaceGranted = '1';
-                btn.click();
-                return data;
+            // Le ▶ d'une ÉTAPE : la question d'amont se pose ici comme hors traitement (relecteur
+            // neuf du 2026-12-24 — cette porte rejouait un amont coûteux sans rien demander).
+            return confirmUpstreams(coords, btn.dataset.process || '').then(function (go) {
+                if (!go) return;
+                return grantReplace(coords).then(function (data) {
+                    // `granted: false` : la card a fini entre-temps — le geste passe tel quel.
+                    btn.dataset.replaceGranted = '1';
+                    btn.click();
+                    return data;
+                });
             });
         }).catch(function () {
             if (window.WamaApp && WamaApp.toast) WamaApp.toast('Relance impossible : erreur réseau', 'error');

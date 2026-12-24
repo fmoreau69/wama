@@ -168,6 +168,15 @@ class ProcessStartViewTest(TestCase):
         AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
         self.assertEqual(200, self._post(self.view, job, 'animate')[0])
         self.assertFalse(keeps_upstreams(job, 'animate'), 'and the grant it met is gone')
+        # Second fresh-eyes review : a grant whose gesture was given up is dropped by ANY launch of
+        # the card (the whole card here), not only by the launcher of a step.
+        from wama.common.utils.process_control import begin_processing
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        grant_kept_upstreams(AvatarJob, job.pk, self.user, 'animate')
+        self.assertIsNone(begin_processing(AvatarJob, job.pk, user=self.user)[1])
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+        self.assertFalse(keeps_upstreams(job, 'animate'), 'the launch of the card dropped the grant')
 
     def test_a_door_without_the_answer_gets_the_question_and_sends_nothing(self):
         """The assistant has no page to ask on : its launch is refused WITH the question
@@ -260,6 +269,18 @@ class BatchStepRunTest(TestCase):
         self.assertIn('en cours', reasons[self.running.pk])
         self.spoken.refresh_from_db()
         self.assertEqual('RUNNING', self.spoken.status)
+
+    def test_a_grant_left_on_one_card_does_not_answer_for_the_gesture_of_the_batch(self):
+        """Second fresh-eyes review of 2026-12-24 : the ▶ of a step on a LOT carries no answer to
+        « replay the upstream ? » — a grant recorded from the band of one card is consumed, never
+        followed."""
+        from wama.common.utils.process_control import grant_kept_upstreams, keeps_upstreams
+        grant_kept_upstreams(AvatarJob, self.spoken.pk, self.user, 'speak')
+        self.assertEqual([self.spoken.pk], self._post('speak')[1]['started'])
+        self.assertFalse(keeps_upstreams(self.spoken, 'speak'))
+        AvatarJob.objects.filter(pk=self.spoken.pk).update(status='PENDING')
+        self._post('speak')
+        self.assertFalse(keeps_upstreams(self.spoken, 'speak'), 'and it is gone')
 
     def test_a_card_its_batch_turned_off_is_skipped_and_said(self):
         """Revérification du 2026-12-20 : « Tout lancer » et le ▶ du lot sautaient les cards

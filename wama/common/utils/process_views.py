@@ -141,7 +141,10 @@ def start_on_batch(work_model, elements, process, *, user):
             item, _task, refused = start_one_process(
                 work_model, element.pk, process, user=user, task_for=declaration.task_of,
                 reset_on_start=declaration.reset_on_start,
-                reset_for_process=process_reset_for(work_model))
+                reset_for_process=process_reset_for(work_model),
+                # Le geste du lot ne porte aucune réponse à « rejouer un amont ? » : un accord posé
+                # depuis la bande d'UNE fille ne le sert pas (il est consommé, pas suivi).
+                keep_upstreams=False)
         except Http404:
             skipped.append({'id': element.pk, 'reason': 'card que ce compte ne peut pas modifier'})
             continue

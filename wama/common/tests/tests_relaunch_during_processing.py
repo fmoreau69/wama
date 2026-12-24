@@ -311,11 +311,15 @@ var document = {
 };
 var fetched = [], historyAnswer = { now: [], stale: [] }, posted = [], settleTaken = true;
 var grants = [], kept = true, ticked = false, grantLost = false, historyLost = false;
+var keptHistory = null, keepLost = false, answers = null;
 function fetch(url, opts) {
   fetched.push(url);
+  var again = url.indexOf('&keep=1') !== -1;
+  if (again && keepLost) return Promise.reject(new Error('network'));
   if (url.indexOf('/history/') !== -1 ? historyLost : grantLost) return Promise.reject(new Error('network'));
   if (opts && opts.body && opts.body.parts) grants.push(opts.body.parts);
-  var said = url.indexOf('/history/') !== -1 ? historyAnswer : { granted: true, kept: kept };
+  var said = url.indexOf('/history/') !== -1 ? ((again && keptHistory) || historyAnswer)
+                                             : { granted: true, kept: kept };
   return Promise.resolve({ status: 200, ok: true,
                            json: function () { return Promise.resolve(said); } });
 }
@@ -323,7 +327,9 @@ function FormData() { this.parts = {}; }
 FormData.prototype.append = function (k, v) { this.parts[k] = v; };
 var asked = [], answer = true;
 var WamaShare = { coordonnees: function (card) { return { surface: 'synthesizer', pk: card.dataset.id }; } };
-var WamaApp = { ask: function (o) { asked.push(o.text); return Promise.resolve({ ok: answer, option: ticked && !!o.option }); },
+var WamaApp = { ask: function (o) { asked.push(o.text);
+                                    var ok = (answers && answers.length) ? answers.shift() : answer;
+                                    return Promise.resolve({ ok: ok, option: ticked && !!o.option }); },
                 postSettings: function (url, body) { posted.push([url, JSON.parse(body)]); return Promise.resolve(settleTaken); } };
 function node(selectors, dataset, parent, classes) {
   var n = { sels: selectors, dataset: dataset || {}, parent: parent || null, isConnected: true,
@@ -384,7 +390,9 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
     def test_a_running_card_is_relaunched_after_confirmation(self):
         launched, asked, fetched = self._state(self._ctx('RUNNING'))
         self.assertEqual(1, asked)
-        self.assertEqual('["/common/api/replace-grant/"]', fetched)
+        # The ▶ of a STEP reads what it would replay first (2026-12-24) ; nothing to ask here.
+        self.assertEqual(['/common/api/card/synthesizer/7/history/?relaunch=1&process=level',
+                          '/common/api/replace-grant/'], json.loads(fetched))
         self.assertEqual('["start"]', launched, 'the gesture was not replayed after the grant')
 
     def test_a_refusal_launches_nothing(self):
@@ -432,7 +440,8 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         'text': '« Niveler » dépend de « Séparer » (environ 7 min 36 s)…',
         'keep_label': "Ne pas la rejouer : reprendre ce qu'elle a déjà rendu"}}
 
-    def _asked_about_upstreams(self, answer=True, ticked=False, kept=True, history=None, lost=''):
+    def _asked_about_upstreams(self, answer=True, ticked=False, kept=True, history=None, lost='',
+                               answers=None, kept_history=None, status='SUCCESS'):
         try:
             from py_mini_racer import MiniRacer
         except ImportError:
@@ -443,8 +452,10 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         ctx.eval(FAKE_BROWSER + source)
         ctx.eval(f'answer = {json.dumps(answer)}; ticked = {json.dumps(ticked)}; '
                  f'kept = {json.dumps(kept)}; historyAnswer = {json.dumps(history or self.UPSTREAMS)};'
-                 f'grantLost = {json.dumps(lost == "grant")}; historyLost = {json.dumps(lost == "history")};')
-        ctx.eval(SCENE.replace('STATUS', repr('SUCCESS')))
+                 f'grantLost = {json.dumps(lost == "grant")}; historyLost = {json.dumps(lost == "history")};'
+                 f'keepLost = {json.dumps(lost == "keep")}; answers = {json.dumps(answers)};'
+                 f'keptHistory = {json.dumps(kept_history)};')
+        ctx.eval(SCENE.replace('STATUS', repr(status)))
         self.fetched = json.loads(ctx.eval('JSON.stringify(fetched)'))
         return (json.loads(ctx.eval('JSON.stringify(asked)')),
                 json.loads(ctx.eval('JSON.stringify(launched)')),
@@ -479,12 +490,44 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         self.assertEqual((0, ['start']), (len(asked), launched))
 
     def test_what_the_relaunch_rewrites_is_read_again_without_the_kept_upstreams(self):
-        """The upstreams kept are not rewritten : their edited gestures are not said frozen."""
-        self._asked_about_upstreams(ticked=True)
+        """The upstreams kept are not rewritten : their edited gestures are not said frozen — the
+        SECOND reading is the one the question about edited gestures follows ; lost, the first
+        stays (it says more, never less)."""
+        edited = dict(self.UPSTREAMS, now=[{'target': 'edit:text', 'label': 'Texte', 'count': 2}])
+        asked, launched, _grants = self._asked_about_upstreams(
+            ticked=True, history=edited, kept_history={'now': [], 'stale': []})
         self.assertEqual(1, len([url for url in self.fetched if url.endswith('&keep=1')]),
                          self.fetched)
+        self.assertEqual((1, ['start']), (len(asked), launched), 'nothing of the kept upstream is frozen')
+        asked, launched, _grants = self._asked_about_upstreams(
+            ticked=True, history=edited, kept_history={'now': [], 'stale': []}, lost='keep')
+        self.assertEqual((2, ['start']), (len(asked), launched), 'a second reading lost keeps the first')
         self._asked_about_upstreams()
         self.assertEqual([], [url for url in self.fetched if 'keep=1' in url])
+
+    def test_a_gesture_given_up_at_the_next_question_leaves_no_grant_behind(self):
+        """Second fresh-eyes review of 2026-12-24 : the grant was recorded BEFORE the question about
+        edited gestures — refused there, it stayed 120 s and answered for the next ▶ of the step,
+        against the answer given that time. It is recorded last, just before the click."""
+        edited = dict(self.UPSTREAMS, now=[{'target': 'edit:text', 'label': 'Texte', 'count': 2}])
+        asked, launched, grants = self._asked_about_upstreams(
+            ticked=True, history=edited, answers=[True, False])
+        self.assertEqual((2, [], []), (len(asked), launched, grants))
+        asked, launched, grants = self._asked_about_upstreams(ticked=True, history=edited)
+        self.assertEqual((2, ['start'], [{'surface': 'synthesizer', 'pk': '7', 'keep_upstreams': 'level'}]),
+                         (len(asked), launched, grants))
+        self.assertEqual('/common/api/replace-grant/', self.fetched[-1], 'the grant is the last request')
+
+    def test_the_step_of_a_running_card_asks_about_its_upstreams_too(self):
+        """Second fresh-eyes review : the ▶ of a step on a card IN FLIGHT only asked to stop it, then
+        replayed a costly upstream without a word. Same question, after the one about stopping."""
+        asked, launched, grants = self._asked_about_upstreams(status='RUNNING', ticked=True)
+        self.assertEqual((2, ['start']), (len(asked), launched))
+        self.assertEqual(self.UPSTREAMS['upstreams']['text'], asked[1])
+        self.assertEqual([{'surface': 'synthesizer', 'pk': '7', 'keep_upstreams': 'level'},
+                          {'surface': 'synthesizer', 'pk': '7'}], grants)
+        asked, launched, grants = self._asked_about_upstreams(status='RUNNING', answers=[True, False])
+        self.assertEqual((2, [], []), (len(asked), launched, grants), 'no to the upstreams : nothing is stopped')
 
     def test_the_upstream_question_comes_before_the_one_about_edited_gestures(self):
         history = dict(self.UPSTREAMS, now=[{'target': 'edit:text', 'label': 'Texte', 'count': 2}])

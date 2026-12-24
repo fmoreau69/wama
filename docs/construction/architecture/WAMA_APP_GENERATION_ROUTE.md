@@ -1045,8 +1045,24 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         de #1859 et la chaîne MIDI → ABC : barres à −13 ms, notes à −8 ms, 86 % à moins de 30 ms, et
         les barres rejoignent celles de la partition réduite (0,31 / 2,97 / 5,64 s contre 0,34 /
         3,05 / 5,70 ; elles en étaient à un temps). Garde :
-        `tests_midi_score.TheGridStandsOnAllItsBeatsTest`. ⏳ Les partitions complètes déjà
-        extraites gardent leurs repères : relancer « Partition complète ». ⏳ Non mesurable d'ici :
+        `tests_midi_score.TheGridStandsOnAllItsBeatsTest`. ✅ **Relancé sur les cards réelles le
+        2026-12-24** (accord de Fabien ; copie et photo avant, le ▶ d'étape par l'outil de
+        l'assistant) : des 12 cards du compte qui portent une partition complète écrite, l'ancienne
+        et la nouvelle règle rejouées sur les temps suivis de chacune ne diffèrent que pour #1632 et
+        #1859 (barres à un temps, 770 ms) — relancées, leurs 84 barres sont à 0 ms de la grille (100 %
+        à moins de 40 ms ; premières barres 0,31 / 2,97 / 5,64 s, elles étaient à 1,08 / 3,74 / 6,41),
+        et les quatre pistes séparées de #1632 s'y retrouvent à 29 ms (elles en étaient à 742 ms) ;
+        #880, écrite avant les repères, les a (79 barres, à 0 ms). « Paroles de l'entrée » relancée
+        sur les deux premières : français au lieu d'anglais, 271 mots recalés par l'aligneur
+        acoustique, premier mot à 24,6 s (il était posé à 0 s) ; le champ « Paroles », déjà rempli,
+        n'est pas réécrit (`_lyrics_field_open`). ⏳ Relevé à cette occasion, non corrigé : la piste
+        de VOIX seule (#1636) — le suivi propre de la piste n'y trouve que 28 temps, et la règle
+        neuve y placerait la mesure 1 sur un autre temps que son origine ; elle n'a pas été
+        relancée. Piste : une card PISTE prend sa mesure 1 de son ORIGINE (comme elle en prend déjà
+        les temps joués, `pulse_abs`), jamais de son propre suivi — à trancher. La piste de batterie
+        #1626 a ses barres à une demi-mesure de celles de son origine #1625 (antérieur, les deux
+        règles l'écrivent de même). Les partitions « du rendu » de #880 et #3199 n'ont pas été
+        relancées : elles dépendent d'un rendu périmé, que leur ▶ rejouerait. ⏳ Non mesurable d'ici :
         la latence de sortie du métronome (WebAudio) face à l'élément audio — à écouter après la
         relance, la grille n'étant plus en cause. Piste relevée à la revérification du même jour :
         le métronome programme ses coups à `ac.currentTime + délai` sans retrancher la latence de
@@ -6586,10 +6602,24 @@ panneau parle `JOB_*`).
 >   tirage demandé par une LECTURE se fait sans le relais « cloud si saturé »
 >   (`launch_key(relieve=False)` : il dépend de la carte à l'instant et s'annonce à la console de
 >   la card) ; une clé nue se lit par `model_keys.split_key` (« nom:tag » n'est pas une source).
->   ⏳ Restent : le ▶ d'étape d'un LOT (`start_on_batch`) rejoue sans demander ; une card EN COURS
->   relancée par étape ne pose que la question de l'arrêt ; sous « Enregistrer et relancer », la
->   question se lit AVANT l'enregistrement des réglages (limite déjà dite de
->   `card_history.regenerated`).
+>   ⏳ Restent : le ▶ d'étape d'un LOT (`start_on_batch`) rejoue sans demander ; sous
+>   « Enregistrer et relancer », la question se lit AVANT l'enregistrement des réglages (limite
+>   déjà dite de `card_history.regenerated`).
+>   ✅ **2026-12-24 (seconde relecture à contexte neuf, sur la correction elle-même) — six écarts
+>   ramenés.** L'accord « ne pas rejouer » se pose au DERNIER moment, juste avant le clic rejoué
+>   (`queue-actions.js` : `askUpstreams` pose la question, `grantKeep` l'accord) : posé avant la
+>   question des gestes figés, un geste abandonné là le laissait 120 s, et il répondait pour le ▶
+>   suivant contre la réponse donnée cette fois-là ; tout lancement de la card le retire
+>   (`begin_processing`), et le ▶ d'étape d'un lot, qui ne porte aucune réponse, le consomme sans
+>   le suivre. Une card EN COURS relancée par étape pose aussi la question d'amont, après celle de
+>   l'arrêt. Une relecture `&keep=1` perdue garde la première lecture. La lecture de la règle (a)
+>   ferme aussi le relais d'un select de modèle de LANGAGE (`card_llm_key(relieve=)` →
+>   `drawn_llm` : il quittait `launch_key` avant). L'élément est nommé à la surface par sa clé
+>   d'APERÇU (`surface_views._preview_key`, celle de la route de l'historique), pas par le nom de
+>   l'app. ⏳ Reste de cette passe : un accord posé dont le lancement n'arrive pas (réseau, page
+>   fermée) vit encore 120 s pour la même étape ; la porte de la barre de la page (`apply`) est
+>   tenue par l'écriture, pas par un geste joué ; la clé d'aperçu d'un modèle de DOMAINE n'est
+>   exercée par aucune surface enregistrée.
 >   ⏳ Relevés à la même revérification, non corrigés. **À trancher** : une étape rendue sur un
 >   amont GARDÉ se montre périmée au rafraîchissement suivant (`process_runs.stale_nodes`, règle
 >   2 : un amont périmé périme son aval — vrai aussi du lancement depuis une sélection de cards) ;

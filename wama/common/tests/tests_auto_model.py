@@ -1660,13 +1660,50 @@ class OneDrawPerLaunchTest(TestCase):
                 self.assertEqual((), draw.call_args.kwargs.get('saturation_keys', None), f'{app}.{field}')
                 auto_model.launch_key(item, app, field)
                 self.assertNotIn('saturation_keys', draw.call_args.kwargs, 'a launch keeps its relief')
-            with mock.patch.object(auto_model, 'relieved_by_cloud') as relief, \
+            # What `saturation_keys=()` closes, with its POSITIVE control (second fresh-eyes review :
+            # without an opening the relief was called in neither case, the assertion proved nothing).
+            opened = lambda app_id, owner, name=None, when_saturated=False: (   # noqa: E731
+                ['cloud:relief'] if when_saturated else [])
+            with mock.patch.object(auto_model, 'relieved_by_cloud', return_value='local-one') as relief, \
+                    mock.patch.object(auto_model, 'declared_cloud_keys', side_effect=opened), \
                     mock.patch('wama.model_manager.services.select_model_id', return_value='local-one'):
+                auto_model.resolve_model_choice('auto', app_id=app, field=field, item=item)
+                if not relief.called:
+                    continue        # a select drawn from a `source` : no relief either way
+                relief.reset_mock()
                 auto_model.resolve_model_choice('auto', app_id=app, field=field, item=item,
                                                 saturation_keys=())
                 relief.assert_not_called()
             return
-        self.fail('no declared select is drawn at launch')
+        self.fail('no declared select is drawn at launch with a relief to close')
+
+    def test_a_reading_closes_the_relief_of_a_language_model_select_too(self):
+        """Second fresh-eyes review of 2026-12-24 : a select of LANGUAGE model left `launch_key`
+        before `relieve` was read (`card_llm_key` → `drawn_llm`) — its reading still played the
+        relief, and could say it on the console of the card."""
+        from django.contrib.auth import get_user_model
+        from wama.common.sandbox import non_sandbox_apps
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils import auto_model
+        from wama.common.utils.auto_model import catalog_fields
+        from wama.common.utils.detail_registry import DetailRegistry
+        seen = []
+        for app in sorted(set(non_sandbox_apps(APP_CATALOG)) & set(DetailRegistry.registered_apps())):
+            model = (DetailRegistry.get(app) or {}).get('model')
+            names = {f.name for f in model._meta.get_fields() if getattr(f, 'concrete', False)} if model else set()
+            for declared in catalog_fields(app):
+                field = declared.get('name')
+                if field not in names or (declared.get('options_query') or {}).get('model_type') != 'llm':
+                    continue
+                item = model(**{field: 'auto'})
+                item.user = get_user_model()(username='reading_owner')
+                with mock.patch.object(auto_model, 'resolve_model_choice', return_value='ollama:drawn') as draw:
+                    auto_model.launch_key(item, app, field, relieve=False)
+                    self.assertEqual((), draw.call_args.kwargs.get('saturation_keys', None), f'{app}.{field}')
+                    auto_model.launch_key(item, app, field)
+                    self.assertNotIn('saturation_keys', draw.call_args.kwargs, f'{app}.{field}')
+                seen.append(f'{app}.{field}')
+        self.assertTrue(seen, 'no declared select of language model')
 
     def test_a_field_no_schema_names_stays_auto(self):
         app, field, _declared, item = next(self._declared_selects())

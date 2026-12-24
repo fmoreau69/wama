@@ -6574,6 +6574,13 @@ class ComposerScoreSurfaceTest(TestCase):
         # The element named to the common readings of a card (the question before the ▶ of a step).
         self.assertEqual('composer', config['app'])
         self.assertIsNotNone(config['pk'])
+        # … by the PREVIEW key of its model, the one of the history route — not the name of the app
+        # of the surface (a model of domain has its own key ; second fresh-eyes review, 2026-12-24).
+        from unittest import mock as _mock
+        from wama.common.utils.preview_registry import PreviewRegistry
+        with _mock.patch.object(PreviewRegistry, 'key_of', return_value='composer.other') as key_of:
+            self.assertEqual('composer.other', self.client.get(self.base).context['config']['app'])
+            self.assertEqual('composer', key_of.call_args.kwargs.get('prefer'))
         # The axis and the shuttle belong to the BASE page since 2026-11-05 (the common preview puts
         # its videos on the axis) : the surface asks for them, and does not load them again — two
         # executions, two listeners (`surface_views.page_scripts`).

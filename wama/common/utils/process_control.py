@@ -362,6 +362,9 @@ def begin_processing(model, pk, *, user=None, reset=None,
         from wama.common.services.batch_plan import note_gesture
         note_gesture(model, pk, batch_mode)
         _note_kept_upstreams(model, pk, process if keep_upstreams else '')
+        # Un accord « ne pas rejouer » resté SANS son lancement (geste abandonné après la réponse)
+        # ne sert aucun autre lancement de la card : celui d'une étape l'a déjà pris à son entrée.
+        take_keep_grant(model, pk, user, '')
     # E3 (« le journal garde qui a relancé ») : déjà tenu — le middleware de capture note la
     # relance avec `request.user`, donc avec le collaborateur (`common/middleware.py`). L'écrire
     # ici la compterait deux fois dans la saillance.

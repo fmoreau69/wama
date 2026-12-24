@@ -283,6 +283,13 @@ def _process_label(item, key: str) -> str:
         return key
 
 
+def _preview_key(found, item) -> str:
+    """La clé d'aperçu du modèle de l'élément (`PreviewRegistry.key_of`), celle des routes communes
+    d'une card ; l'app de la surface à défaut."""
+    from wama.common.utils.preview_registry import PreviewRegistry
+    return PreviewRegistry.key_of(type(item), prefer=found.app) or found.app
+
+
 def _history_url(found, item, user) -> str:
     """La route de l'historique de la card (`common:api_card_history`), par la clé d'aperçu de son
     modèle — à qui peut la modifier, comme l'aperçu la donne (`preview_utils`) ; '' sinon."""
@@ -308,9 +315,10 @@ def gesture_config(found, item, user) -> dict:
     from wama.common.utils.detections import threshold_payload
     thresholds = item_thresholds(app, item)
     return {
-        # L'APP de l'élément : avec sa clé, ce qui le désigne aux lectures communes d'une card
-        # (la question d'avant le ▶ d'une étape, `gestures` → `askUpstreams`, 2026-12-24).
-        'app': app,
+        # La clé d'APERÇU du modèle de l'élément (celle de `_history_url`, pas le nom de l'app : un
+        # modèle de domaine a la sienne) : avec sa clé, ce qui le désigne aux lectures communes
+        # d'une card (la question d'avant le ▶ d'une étape, `gestures` → `askUpstreams`, 2026-12-24).
+        'app': _preview_key(found, item),
         # Les SEUILS de floutage que la card déclare (2026-11-25) : une brique qui dessine des
         # détections montre ce qui est sous eux en pointillé (`WamaPreviewOverlay.belowThreshold`).
         'thresholds': threshold_payload(*thresholds) if thresholds is not None else None,

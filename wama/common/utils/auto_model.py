@@ -282,7 +282,7 @@ def launch_key(item, app_id: str, field: str, relieve: bool = True) -> str:
     query = declared.get('options_query') or {}
     if query.get('model_type') == 'llm':
         from wama.common.utils.llm_utils import card_llm_key
-        return card_llm_key(value, app_id=app_id, item=item, field=field)
+        return card_llm_key(value, app_id=app_id, item=item, field=field, relieve=relieve)
     resolution = declared.get('options_resolution') or {}
     from wama.common.utils.model_keys import auto_task
     if (not declared or resolution.get(DETECTION_KEY)
