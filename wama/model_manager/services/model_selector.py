@@ -361,6 +361,16 @@ def _restriction_label(ladder) -> str:
 UNRATED_WIN_LABEL = 'le plus léger, coût mesuré, sans note'
 
 
+def _unrated_win_label(ladder, model) -> str:
+    """Ce que la prévision dit d'un modèle sans note tiré : PLACÉ par un étage inférieur (complément
+    de la cascade, 2026-12-24 — « placé par le rang centile des bancs, coût mesuré »), sinon tiré sur
+    ses seules bornes (`UNRATED_WIN_LABEL`)."""
+    place = (ladder.placed or {}).get(id(model))
+    if not place:
+        return UNRATED_WIN_LABEL
+    return f"placé par {STAGE_LABELS.get(place[2], place[2])}, coût mesuré"
+
+
 class QualityLadder(NamedTuple):
     """Ce que l'échelle des signaux rend pour UN lot (2026-11-12, Q10 — `WAMA_QUALITE §0`).
 
@@ -384,14 +394,125 @@ class QualityLadder(NamedTuple):
     #: usage_tag`), '' pour la mesure entière ; à l'étage `unified`, la famille de l'indice qui a
     #: classé le lot — la prévision dit sur quoi le tirage a classé.
     restriction: str = ''
+    #: `{id(m): (bas, haut, étage)}` des modèles que l'étage ne note pas, PLACÉS parmi ceux qu'il note
+    #: par un étage inférieur (`_placed_by_lower_stages`, complément de la cascade du 2026-12-24) ;
+    #: None quand le placement n'a pas été demandé (`_quality_ladder(place=True)`).
+    placed: Optional[dict] = None
 
 
-def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -> QualityLadder:
+def _quality_ladder(pool, family=None, requires=None, usage=None, language='',
+                    place=False) -> QualityLadder:
     """L'échelle des signaux de `_quality_scalars`, avec l'étage et les bornes (cf. `QualityLadder`).
-    Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI. `requires` : ce que
-    le tirage exige des modèles (`select_model`) — il choisit la mesure interne qui compte quand le
-    lot en a plusieurs (`_internal_values`). `language` : la langue que la card déclare — elle choisit
-    la famille de l'indice unifié (`unified_index.lot_capacities`)."""
+    Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI (`_ladder_stages`).
+    `requires` : ce que le tirage exige des modèles (`select_model`) — il choisit la mesure interne
+    qui compte quand le lot en a plusieurs (`_internal_values`). `language` : la langue que la card
+    déclare — elle choisit la famille de l'indice unifié (`unified_index.lot_capacities`).
+
+    ⚠ UN ÉTAGE CLASSE S'IL COMPARE (2026-11-10, régression du Composer relevée par Fabien : « on ne
+    laisse pas un tel piège en suspens »). La règle de la mesure interne — au moins DEUX modèles,
+    « sinon le seul mesuré gagnerait par défaut » — vaut pour tous les étages de qualité. Mesuré :
+    depuis `966bd5f0b` (10/10), MiniMax Music 3 porte une note AA et il est le SEUL du lot
+    `text-to-music` ; l'étage benchmark le classait seul, les a priori déclarés des quatre autres
+    (YuE2 67,3 au-dessus de lui) n'étaient plus lus, et le curseur rendait MiniMax (13 Go) à TOUTES
+    les positions, rapide compris. Un étage qui ne couvre qu'UN modèle cède donc la place au premier
+    étage inférieur qui en compare plusieurs ; si aucun ne compare, il garde la sienne (un modèle noté
+    passe encore devant un modèle que rien ne note). La VRAM n'est pas un étage de qualité : elle ne
+    prend la place de personne.
+
+    `place` — LE COMPLÉMENT DE LA CASCADE (décision de Fabien, 2026-12-24 : « on prend les modèles
+    qui sont au niveau le plus élevé de la cascade et on complète si d'autres modèles ont des notes
+    de comparaison a priori […] C'est ce principe qui règle le problème ») : chaque modèle que l'étage
+    retenu ne note pas est PLACÉ parmi ceux qu'il note par le premier étage inférieur qui le note AVEC
+    eux (`_placed_by_lower_stages`, `QualityLadder.placed`) — des bornes sur l'échelle retenue, jamais
+    une valeur inventée ; le verdict Q10 les lit (`unrated_verdicts`)."""
+    batch = list(pool)
+    if not batch:
+        return QualityLadder({}, False, 'none')
+    stages = _ladder_stages(batch, family, requires, usage, language)
+    single = None
+    for ladder in stages:
+        if ladder.stage == 'internal' or len(ladder.values) >= 2:
+            if place:
+                unrated = [id(m) for m in batch if id(m) not in ladder.values]
+                if unrated:
+                    ladder = ladder._replace(placed=_placed_by_lower_stages(ladder, unrated, stages))
+            return ladder
+        if single is None:
+            single = ladder
+    if single:
+        return single
+
+    sized = [m for m in batch if not is_cloud(m) and m.vram_gb]
+    if sized:
+        return QualityLadder({id(m): m.vram_gb for m in sized}, True, 'vram')
+
+    # Rien de comparable dans ce lot : aucun ne prime, l'appelant départagera autrement
+    # (résidence, ordre du catalogue). Mieux vaut l'égalité qu'un classement inventé.
+    return QualityLadder({id(m): 0 for m in batch}, True, 'none')
+
+
+def quality_order(pool, family=None, requires=None, usage=None, language='') -> list:
+    """Le lot `pool` dans l'ORDRE de la cascade, du meilleur au moins bon — la lecture commune d'un
+    appelant qui range plusieurs modèles au lieu d'en tirer un (2026-12-24 : la couverture de
+    l'Anonymizer, qui rangeait ses modèles non mesurés par une règle à elle). Les modèles que l'étage
+    retenu note, par sa valeur ; chaque modèle qu'il ne note pas, à la PLACE qu'un étage inférieur lui
+    donne parmi eux (`_placed_by_lower_stages` : juste au-dessus du meilleur classé qu'il dépasse,
+    sinon juste sous le moins bon qui le dépasse) ; ceux qu'aucun étage ne place, à la fin, dans
+    l'ordre du lot. Aucune valeur n'est inventée : l'ordre seul est rendu."""
+    batch = list(pool)
+    ladder = _quality_ladder(batch, family, requires, usage, language, place=True)
+    keys = {}
+    for m in batch:
+        if id(m) in ladder.values:
+            keys[id(m)] = (ladder.values[id(m)], 1)
+        elif id(m) in (ladder.placed or {}):
+            low, high, _stage = ladder.placed[id(m)]
+            keys[id(m)] = (low, 2) if low is not None else (high, 0)
+    ranked = sorted((m for m in batch if id(m) in keys), key=lambda m: keys[id(m)], reverse=True)
+    return ranked + [m for m in batch if id(m) not in keys]
+
+
+def _placed_by_lower_stages(ladder: QualityLadder, unrated: list, stages) -> dict:
+    """`{id(m): (bas, haut, étage)}` — la place, sur l'échelle de l'étage RETENU (`ladder`), de chaque
+    modèle qu'il ne note pas : le premier étage INFÉRIEUR (`stages`, l'itérateur de `_ladder_stages`
+    après l'étage retenu) qui note ce modèle ET au moins un modèle classé l'encadre entre les modèles
+    classés qu'il met au-dessus et au-dessous de lui. `bas` : la valeur retenue du meilleur classé
+    qu'il dépasse (None : aucun), `haut` : celle du moins bon classé qui le dépasse (None : aucun).
+
+    Ce n'est pas une valeur : c'est la règle Q10 (« ni meilleur que le meilleur, ni pire que le
+    pire »), resserrée par ce qu'un étage inférieur dit de LUI et des modèles CLASSÉS ensemble
+    (`PROSPECTION_PIPELINE`, « La CASCADE », complément décidé le 2026-12-24). Elle suppose que deux
+    étages ordonnent les mêmes modèles dans le même sens ; un étage qui les ordonne en sens contraire
+    autour du modèle (bas > haut) ne le place pas, le suivant est lu. Deux modèles que l'étage ne
+    distingue pas (`ties`) ne disent rien du sens. Un modèle qu'aucun étage inférieur ne note avec
+    les classés garde les bornes de l'étage retenu."""
+    rated = ladder.values
+    placed, waiting = {}, set(unrated)
+    for lower in stages:
+        if not waiting:
+            break
+        shared = {k: v for k, v in lower.values.items() if k in rated}
+        if not shared:
+            continue
+        for key in [k for k in waiting if k in lower.values]:
+            value = lower.values[key]
+            told = {k: v for k, v in shared.items() if frozenset((key, k)) not in lower.ties}
+            above = [rated[k] for k, v in told.items() if v > value]
+            below = [rated[k] for k, v in told.items() if v < value]
+            if not above and not below:
+                continue
+            low, high = (max(below) if below else None), (min(above) if above else None)
+            if low is not None and high is not None and low > high:
+                continue
+            placed[key] = (low, high, lower.stage)
+            waiting.discard(key)
+    return placed
+
+
+def _ladder_stages(batch, family=None, requires=None, usage=None, language=''):
+    """Les ÉTAGES de l'échelle des signaux, dans leur ordre — un `QualityLadder` par étage qui note
+    au moins un modèle du lot, calculés à la demande (un générateur : `_quality_ladder` s'arrête au
+    premier qui compare, et ne lit les étages inférieurs que pour placer les modèles sans note)."""
     from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale, current_note_views,
                                  most_shared_scale, orderable_value, scale_population_bounds,
                                  scale_se, shared_percentile_values)
@@ -402,7 +523,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
         # par l'égalité dans le bruit ») : la règle de l'indice unifié (`noise_ties`), sur l'écart-type
         # que la source publie (l'Arena). Ses paires se départagent comme celles de la mesure WAMA :
         # le moins coûteux reste (`_without_costlier_twins`). `owner` ramène une lecture à son modèle.
-        ties = noise_ties({id(m): (v, (scale_se(m, scale),)) for m, v in items})
+        ties = noise_ties({id(m): (v, scale_se(m, scale), None) for m, v in items})
         if owner is None:
             return ties
         return frozenset(frozenset(owner[k] for k in pair) for pair in ties)
@@ -420,37 +541,18 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
             return None
         return (meta.get('family_scores') or {}).get(family)
 
-    batch = list(pool)
-    if not batch:
-        return QualityLadder({}, False, 'none')
-
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
     internal, ties, direction, restriction = _internal_values(batch, requires, family, usage)
     if internal:
-        return QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction,
-                             restriction=restriction)
-
-    # ⚠ UN ÉTAGE CLASSE S'IL COMPARE (2026-11-10, régression du Composer relevée par Fabien :
-    # « on ne laisse pas un tel piège en suspens »). La règle de la mesure interne — au moins DEUX
-    # modèles, « sinon le seul mesuré gagnerait par défaut » — vaut pour tous les étages de qualité.
-    # Mesuré : depuis `966bd5f0b` (10/10), MiniMax Music 3 porte une note AA et il est le SEUL du
-    # lot `text-to-music` ; l'étage benchmark le classait seul, les a priori déclarés des quatre
-    # autres (YuE2 67,3 au-dessus de lui) n'étaient plus lus, et le curseur rendait MiniMax (13 Go)
-    # à TOUTES les positions, rapide compris. Un étage qui ne couvre qu'UN modèle cède donc la place
-    # au premier étage inférieur qui en compare plusieurs ; si aucun ne compare, il garde la sienne
-    # (un modèle noté passe encore devant un modèle que rien ne note). La VRAM n'est pas un étage
-    # de qualité : elle ne prend la place de personne.
-    single = None
+        yield QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction,
+                            restriction=restriction)
 
     def stage(values, name, bounds=None, restriction='', ties=frozenset()):
-        nonlocal single
-        if len(values) >= 2:
-            return QualityLadder(values, False, name, bounds, ties=ties, restriction=restriction)
-        if values and single is None:
-            single = QualityLadder(values, False, name, bounds, ties=ties, restriction=restriction)
-        return None
+        # L'étage, s'il note au moins un modèle ; « classe-t-il ? » se juge dans `_quality_ladder`.
+        return (QualityLadder(values, False, name, bounds, ties=ties, restriction=restriction)
+                if values else None)
 
     if family:
         covered = [m for m in batch if _family_score(m) is not None]
@@ -461,7 +563,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
         ladder = (stage({id(m): _family_score(m) for m in covered}, 'family')
                   if len(scales) == 1 else None)
         if ladder:
-            return ladder
+            yield ladder
 
     # Étage INDICE UNIFIÉ (M8 marche 2, 2026-12-20 — `PROSPECTION_PIPELINE`, « Indice unifié »,
     # décision 8) : la capacité que la synchro a tirée des notes BRUTES de tous les bancs d'une même
@@ -478,7 +580,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     lot = lot_capacities(batch, language)
     ladder = stage(lot.values, 'unified', lot.bounds, lot.family, lot.ties)
     if ladder:
-        return ladder
+        yield ladder
 
     # Étage benchmark TIERS : le sous-ensemble mesuré doit AUSSI partager une seule échelle
     # (un Elo et un Intelligence Index ne se classent pas ensemble — `benchmarks_comparable`).
@@ -489,7 +591,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
                        scale_population_bounds(measured),
                        ties=scale_ties([(m, orderable_value(m)) for m in measured], scale))
         if ladder:
-            return ladder
+            yield ladder
 
     # LES ÉTAGES INTER-ÉCHELLES ne lisent pas une note RETIRÉE à côté d'une note actuelle
     # (2026-12-05, décision de Fabien — `benchmark_sync.current_notes`) : elle n'y entre que par son
@@ -510,7 +612,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
                    ties=scale_ties([(by_id[k], v) for k, v in common_values.items()], common_name,
                                    owner))
     if ladder:
-        return ladder
+        yield ladder
 
     # Étage RANG CENTILE — la lecture INTER-ÉCHELLES (branché le 2026-09-26, demande de Fabien).
     # `benchmark_sync.percentile_rank` a été écrit le 01/09 pour exactement cette question
@@ -534,7 +636,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
     # Le rang centile vit dans 0-100 PAR CONSTRUCTION : c'est l'étendue de toute population.
     ranked = stage(of_models(shared_percentile_values(views)), 'percentile', (0.0, 100.0))
     if ranked:
-        return ranked
+        yield ranked
 
     # Étage ÉCHELLE LA PLUS PARTAGÉE (2026-12-04) : des bancs différents et aucun rang centile, mais
     # une échelle qui note plusieurs modèles du lot. Elle passe devant l'a priori déclaré : un
@@ -545,21 +647,11 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='') -
                    ties=scale_ties([(by_id[k], v) for k, v in shared_values.items()], shared_name,
                                    owner))
     if ladder:
-        return ladder
+        yield ladder
 
     rated = stage({id(m): m.quality_index for m in batch if m.quality_index is not None}, 'prior')
     if rated:
-        return rated
-    if single:
-        return single
-
-    sized = [m for m in batch if not is_cloud(m) and m.vram_gb]
-    if sized:
-        return QualityLadder({id(m): m.vram_gb for m in sized}, True, 'vram')
-
-    # Rien de comparable dans ce lot : aucun ne prime, l'appelant départagera autrement
-    # (résidence, ordre du catalogue). Mieux vaut l'égalité qu'un classement inventé.
-    return QualityLadder({id(m): 0 for m in batch}, True, 'none')
+        yield rated
 
 
 def _minmax(values: dict) -> dict:
@@ -688,7 +780,7 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # L'échelle ne couvre que les modèles COMPARABLES entre eux (2026-09-26) : le classement
     # se fait sur eux, pas sur le lot entier. Un modèle que rien ne mesure ne gagne pas par
     # défaut — et il ne fait plus tomber les autres d'un étage.
-    ladder = _quality_ladder(pool, family, requires, usage, language)
+    ladder = _quality_ladder(pool, family, requires, usage, language, place=True)
     values = ladder.values
     rankable = [m for m in pool if id(m) in values] or pool
 
@@ -782,8 +874,12 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
             'verdicts': {m.model_key: verdicts[id(m)][0] for m in pool if id(m) in verdicts},
             'set_aside': [m.model_key for m in set_aside],
             'below_floor': [m.model_key for m in below_floor],
+            # Les modèles sans note PLACÉS par un étage inférieur (complément de la cascade, 2026-12-24)
+            # et l'étage qui les a placés.
+            'placed': {m.model_key: (ladder.placed or {})[id(m)][2] for m in pool
+                       if id(m) in (ladder.placed or {})},
             'chosen': choice.model_key,
-            'basis': (UNRATED_WIN_LABEL if id(choice) in verdicts
+            'basis': (_unrated_win_label(ladder, choice) if id(choice) in verdicts
                       else STAGE_LABELS.get(ladder.stage, '') + _restriction_label(ladder)),
             # Le lot n'est pas CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le coût a été lu
             # à la VRAM ; les modèles locaux sans vitesse apprise ici en sont la cause — leur
@@ -913,7 +1009,10 @@ def unrated_verdicts(pool, ladder: QualityLadder, costs: dict, speeds_known: boo
       • gagnant même au pire — sa borne basse, au coût le plus défavorable, le dépasse, ET son coût
         est MESURÉ (garde du concile : un coût seulement déclaré ne fait pas gagner un inconnu) ;
       • indéterminé — sinon : prudence, le meilleur noté (décision de Fabien, aucune interface de plus).
-    `plancher` départage plusieurs gagnants."""
+    `plancher` départage plusieurs gagnants.
+    Un modèle PLACÉ par un étage inférieur (`ladder.placed`, complément de la cascade décidé par
+    Fabien le 2026-12-24) est borné par les modèles classés qui l'encadrent sur cet étage — au-dessus
+    du meilleur d'entre eux, sa borne basse est le meilleur classé : il gagne dès qu'il coûte moins."""
     if ladder.proxy_vram:
         return {}
     values = ladder.values
@@ -941,6 +1040,10 @@ def unrated_verdicts(pool, ladder: QualityLadder, costs: dict, speeds_known: boo
             return (value - c_lo) / (c_hi - c_lo)
         return 0.5 if value == c_lo else (1.0 if value > c_hi else 0.0)
 
+    def normalized_quality(value):
+        return (value - q_lo) / (q_hi - q_lo) if q_hi > q_lo else 0.5
+
+    placed = ladder.placed or {}
     verdicts = {}
     for m in unrated:
         known = _known_costs(m, costs, speeds_known)
@@ -948,11 +1051,19 @@ def unrated_verdicts(pool, ladder: QualityLadder, costs: dict, speeds_known: boo
         # du lot (0). « Au pire », le plus DÉFAVORABLE : inconnu, c'est le pire (garde du 02/09).
         best_cost = normalized_cost(min(known)) if known else 0.0
         worst_cost = normalized_cost(max(known)) if known else 1.0
-        ceiling = w * hi + (1.0 - w) * (1.0 - best_cost)
-        floor = w * lo + (1.0 - w) * (1.0 - worst_cost)
+        # Le COMPLÉMENT DE LA CASCADE (2026-12-24) : placé par un étage inférieur, ses bornes sont les
+        # modèles classés qui l'encadrent, plus celles de la population (`_placed_by_lower_stages`).
+        low, high, _stage = placed.get(id(m), (None, None, ''))
+        m_lo = lo if low is None else normalized_quality(low)
+        m_hi = hi if high is None else normalized_quality(high)
+        ceiling = w * m_hi + (1.0 - w) * (1.0 - best_cost)
+        floor = w * m_lo + (1.0 - w) * (1.0 - worst_cost)
+        # Placé AU-DESSUS d'un classé (`low`), il le dépasse strictement : l'égalité de son plancher
+        # avec le meilleur score (même coût, ou curseur à la qualité) le fait gagner.
         if ceiling < best:
             verdicts[id(m)] = (VERDICT_DOMINATED, floor)
-        elif floor > best and _cost_is_measured(m, speeds_known):
+        elif (floor > best or (low is not None and floor >= best)) \
+                and _cost_is_measured(m, speeds_known):
             verdicts[id(m)] = (VERDICT_WINS, floor)
         else:
             verdicts[id(m)] = (VERDICT_UNDETERMINED, floor)

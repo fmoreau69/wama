@@ -257,6 +257,48 @@ class UnknownQualityIsBoundedTest(TestCase):
         self.assertEqual('b', _best_by_vram(lot, budget_gb=None, quality_intent=0).model_key)
 
 
+class LowerStagePlacementTest(TestCase):
+    """THE COMPLEMENT OF THE CASCADE (decided by Fabien on 2026-12-24 : « on prend les modèles qui
+    sont au niveau le plus élevé de la cascade et on complète si d'autres modèles ont des notes de
+    comparaison a priori ») : a model the retained stage does not rate is PLACED among the rated ones
+    by the first lower stage that rates it WITH them — bounds on the retained scale, never a value.
+    Here the retained stage is a bench (`s`), the lower one the declared prior (`quality_index`)."""
+
+    def _lot(self, unrated_prior):
+        return [_row('a', benchmark_index=60.0, scale='s', quality_index=50.0, vram=10.0),
+                _row('b', benchmark_index=50.0, scale='s', quality_index=40.0, vram=8.0),
+                _row('u', quality_index=unrated_prior, cloud=True)]
+
+    def test_a_new_model_placed_above_the_best_is_drawn_and_said_so(self):
+        """The gemma-4-31b case : no WAMA measure, a better prior than every measured model."""
+        lot, report = self._lot(70.0), {}
+        chosen = _best_by_vram(lot, budget_gb=None, quality_intent=100, report=report)
+        self.assertEqual('u', chosen.model_key)
+        self.assertEqual(('benchmark', {'u': 'prior'}), (report['stage'], report['placed']))
+        self.assertIn('placé par a priori déclaré', report['basis'])
+
+    def test_a_model_placed_below_the_worst_is_dominated(self):
+        from wama.model_manager.services.model_selector import _quality_ladder, unrated_verdicts
+        lot = self._lot(30.0)
+        ladder = _quality_ladder(lot, place=True)
+        found = unrated_verdicts(lot, ladder, {id(m): m.vram_gb or 0.0 for m in lot}, False, 100)
+        self.assertEqual('dominated', found[id(lot[2])][0])
+        self.assertEqual('a', _best_by_vram(lot, budget_gb=None, quality_intent=100).model_key)
+
+    def test_a_stage_that_orders_the_rated_the_other_way_round_places_nothing(self):
+        """Counter-case : the prior puts `a` under `b` while the bench puts it above — the two stages
+        disagree around `u`, so it keeps the bounds of the retained stage (Q10 as before)."""
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = self._lot(45.0)
+        lot[0].quality_index, lot[1].quality_index = 40.0, 50.0
+        self.assertEqual({}, _quality_ladder(lot, place=True).placed)
+
+    def test_the_whole_lot_is_ordered_with_the_placed_models_in_their_gap(self):
+        from wama.model_manager.services.model_selector import quality_order
+        lot = self._lot(45.0) + [_row('v', vram=3.0)]
+        self.assertEqual(['a', 'u', 'b', 'v'], [m.model_key for m in quality_order(lot)])
+
+
 class CommonScaleTest(TestCase):
     """2026-10-30, décision de Fabien : deux porteurs différents, mais une échelle que tout le lot
     porte AUSSI (l'Arena derrière un porteur AA) — la valeur sur cette échelle passe avant le rang

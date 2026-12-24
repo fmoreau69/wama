@@ -1265,13 +1265,14 @@ Choisit UN modèle : capacités, entrées, priorités, budget VRAM, qualité —
 
 - **Domicile** : `wama/model_manager/services/model_selector.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Sélection intelligente de modèles — centralisée pour toutes les apps WAMA.
-- **API publique** (16) :
+- **API publique** (17) :
   - `get_free_vram_gb() -> Optional[float]` — VRAM libre (Go) du GPU le plus libre, MOINS ce que d'autres process ont réservé.
   - `is_cloud(model) -> bool` — Ce modèle s'exécute-t-il CHEZ UN TIERS ? Lit le champ DÉCLARÉ (`AIModel.execution`),
   - `resident_keys() -> set` — Les clés de catalogue RÉSIDENTES sur la carte, lues une fois au registre VRAM partagé
   - `is_loaded(model, residents: set) -> bool` — Ce modèle est-il DÉJÀ chargé ? Résident au registre (`resident_keys`) ou `AIModel.is_loaded`.
   - `class QualityLadder(NamedTuple)` — Ce que l'échelle des signaux rend pour UN lot (2026-11-12, Q10 — `WAMA_QUALITE §0`).
-  - `abilities_of(model) -> list` — Libellés des aptitudes déclarées par `model`, lus dans `ModelAbility` (+ sa spécialité).
+  - `quality_order(pool, family=None, requires=None, usage=None, language='') -> list` — Le lot `pool` dans l'ORDRE de la cascade, du meilleur au moins bon — la lecture commune d'un
+  - `abilities_of(model) -> list` — Libellés des aptitudes déclarées par `model`, lus dans `ModelAbility` (la spécialité affichée à
   - `domain_q(domain: dict)` — Le filtre (`Q`) d'un DOMAINE déclaré au schéma d'une app (`options_query` : `task`, une ou
   - `unrated_verdicts(pool, ladder: QualityLadder, costs: dict, speeds_known: bool, quality_intent) -> dict` — `{id(m): (verdict, plancher)}` des modèles du lot que l'étage retenu ne note pas — {} quand
   - `intent_choice(candidates, quality: dict, cost: dict, quality_intent, key=id)` — Le candidat que le CURSEUR rapide/qualité désigne — la règle de TOUTES les apps :

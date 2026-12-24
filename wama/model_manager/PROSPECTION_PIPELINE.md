@@ -7825,9 +7825,40 @@ retomber dans le tirage s'il a une note au niveau inférieur »). Mesuré au cod
 - **l'ancrage n'existe qu'à l'étage unifié** (les autres étages lisent des notes brutes d'une même
   échelle, sans zéro ni unité à fixer) : une famille non servie y tombe aux étages des bancs, jamais
   hors du tirage ;
-- ⏳ **complément proposé, non construit** : resserrer le verdict Q10 d'un modèle écarté par ce que
-  les étages inférieurs disent de lui ET des modèles classés (aujourd'hui les bornes de l'étage
-  retenu) — à mesurer à la photo des tirages avant d'en décider.
+- ✅ **complément DÉCIDÉ (Fabien, 2026-12-24) et construit le jour même** — décision relayée par la
+  session « Lots d'évaluation du Transcriber » (`WAMA_QUALITE §10.12.1`) : *« Au lieu de laisser
+  changer de niveau de cascade, on prend les modèles qui sont au niveau le plus élevé de la cascade
+  et on complète si d'autres modèles ont des notes de comparaison a priori sur de nouveaux modèles
+  qui n'ont pas d'évaluation interne […] C'est ce principe qui règle le problème »*, reformulé et
+  confirmé : **un modèle sans mesure se place parmi les mesurés par l'étage inférieur où lui et eux
+  sont notés ensemble**. Au code (`model_selector.py`) : les étages sont un générateur
+  (`_ladder_stages`), `_quality_ladder(place=True)` garde l'étage retenu et lit la SUITE du même
+  générateur (`_placed_by_lower_stages`) — pour chaque modèle non noté, le premier étage inférieur
+  qui le note avec au moins un classé donne des BORNES sur l'échelle retenue (la valeur du meilleur
+  classé qu'il dépasse, celle du moins bon qui le dépasse), jamais une valeur ; deux classés que
+  l'étage ne distingue pas (`ties`) ne disent rien du sens ; un étage qui les ordonne en sens
+  contraire autour de lui ne le place pas. Le verdict Q10 (`unrated_verdicts`) lit ces bornes au
+  lieu de celles de l'étage (placé au-dessus d'un classé, il le dépasse strictement : à égalité de
+  plancher il gagne, coût mesuré exigé comme avant) ; le rapport du tirage nomme l'étage qui l'a
+  placé (`report['placed']`, base « placé par … »). `quality_order(pool)` rend l'ordre COMPLET d'un
+  lot (classés, placés dans leur intervalle, les autres à la fin) — la lecture que l'Anonymizer
+  emprunte pour ses modèles non mesurés (`model_coverage`, session sœur). Gardes :
+  `tests_signal_scale_subset.LowerStagePlacementTest` (placé au-dessus → tiré et dit ; au-dessous →
+  dominé ; étages discordants → rien ; ordre complet) ; contre-épreuve : placement neutralisé → 3
+  rouges sur 4 (le cas discordant teste une absence).
+  **Photo des tirages** (entrées figées, seul le levier change : `cascade_unplaced_1224` placement
+  neutralisé, `cascade_placed_1224` avec — `logs/draw_snapshots/`) : **5 604 tirages, 12 changent**,
+  tous `reader.second_model` au curseur 100 (4 comptes × 3 états) : chandra-ocr-2 (ou LightOnOCR-3
+  chez les comptes qui l'ont en distant) → `ollama:gemma4:12b`, « placé par a priori déclaré, coût
+  mesuré ». Lu au lot (sonde en lecture seule) : l'a priori déclaré note quatre des cinq OCR mesurés
+  dans l'ORDRE EXACT de la mesure WAMA (chandra 32,1 > LightOn 30,7 > glm 11,4 > Paddle −1,0) et
+  gemma4:12b à 42,7 — au-dessus de tous ; au curseur 100 il gagne, et le coût mesuré départage les
+  généralistes placés au même rang (gemma-4-31B, qwen3.8, gemma4:e4b). olmOCR-2 est placé par
+  l'échelle partagée entre glm-ocr et LightOn. Les familles assistant et développement, rejouées à
+  part (une session sœur éditait les notifications pendant la photo complète) : 0 changement sur 132.
+  ⚠ À regarder par Fabien : sur ce lot, l'a priori qui place est un indice GÉNÉRAL (`quality_index`)
+  qui ordonne les OCR comme la mesure WAMA, mais dont rien ne dit qu'il mesure l'OCR d'un généraliste
+  — c'est la mesure interne de gemma4:12b sur l'OCR qui tranchera (première évaluation à l'arrivée).
 - **Les sous-usages** (décision de Fabien, point 5) : la mesure WAMA seule les classe ; les
   sous-bancs tiers (AMI, Earnings22…) restent des colonnes de leur famille.
 
