@@ -7357,7 +7357,10 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > optimisé (par cycles de lot). Par défaut AUTO : l'optimisé s'applique d'office quand le gain
 > estimé atteint le seuil, il est dit et se défait en un clic ; sinon séquentiel. Aucun modèle
 > partagé : les deux ordres coïncident, le choix est grisé (une conséquence d'affichage, pas une
-> branche du calcul). Seuils : **≥ 25 % du temps du lot ET ≥ 5 min**, réglage d'administration
+> branche du calcul). ✅ *Marche 6 (2026-12-24) : AUTO est le défaut du ▶ (`mode_asked('')`). Le choix
+> n'est PAS grisé : sous « auto », le modèle de chaque card n'est tiré qu'à son lancement, la page ne
+> sait donc pas avant le ▶ si un modèle est partagé — le menu reste offert, et c'est l'état du lot
+> qui dit que regrouper ne ferait rien gagner.* Seuils : **≥ 25 % du temps du lot ET ≥ 5 min**, réglage d'administration
 > dans WAMA, au registre des limites (`accounts/limits.py`, page `/accounts/manage/limits/`). La
 > règle la plus spécifique y gagne DÉJÀ (`rule_for` : compte, projet, entité, rôle, puis tout le
 > monde). Ce qui manque : une limite s'y lit comme un PLAFOND (0 = sans limite, la plus large à
@@ -7422,6 +7425,10 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > chaque fin d'étape ; les cards AWAITING comptent dans la vue du lot (`lot_overview`) ; le résumé
 > du plan et le choix du mode à côté du ▶ du lot (bande et volet) ; l'outil de l'assistant
 > (`tool_api`).
+> ✅ *Marche 6 (2026-12-24), bloc « Marche (6) » plus bas : l'état du lot, la bascule, le choix à côté
+> du ▶, AWAITING dans `lot_overview`, l'outil. L'état du LOT ne passe pas par `progress_views` (le
+> sondage de chaque card) mais par une adresse commune du lot, lue quand une fille change d'état.
+> ⏳ L'aperçu rafraîchi à chaque fin d'étape et le volet du lot.*
 >
 > **La mesure.** Chargement et déchargement mesurés UNE fois, dans l'enveloppe commune de
 > chargement des backends (`backends/base.py`). Aujourd'hui le chargement n'est isolé que dans
@@ -7554,7 +7561,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ✅ **Marche (4) livrée le 2026-12-14 : les modes, AUTO et ses seuils.** Tout dans
 > `batch_plan` (aucun module neuf) ; le mode n'est JAMAIS un réglage enregistré.
 > - **Le geste.** Le ▶ du lot lit `batch_mode` (`mode_asked` : `auto`, `sequential`, `optimized` ;
->   absent → séquentiel tant que le choix ne se montre pas à côté du ▶, marche 6) — champ de geste
+>   absent → séquentiel tant que le choix ne se montre pas à côté du ▶, marche 6 — *AUTO depuis le
+>   2026-12-24, le choix s'y montre*) — champ de geste
 >   (`GESTURE_FIELDS`). UN geste par clic (`gesture` : mode, id, compte), noté sous chaque card par
 >   `begin_processing(batch_mode=…)` comme un passage (`note_gesture` ; tout autre lancement efface
 >   la note), retenu à la première livraison dans la mémoire du lancement (`retain_gesture` : faits
@@ -7638,8 +7646,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   (`revisions.kept_versions_limit`, la lecture d'`apply_limit`), le ▶ refuse en disant les issues ;
 >   le menu « Lancer plusieurs passages… » la lit sur la card mère (`data-kept-versions`) et le dit
 >   avant. L'outil `launch_batch` prend `keep_versions`.
-> ⏳ Le message de l'état du lot (« passage 2 sur 3 : 4 cards sur 6 ») est de la marche 6 ; la
-> dispersion des SORTIES entre passages, de `WAMA_QUALITE` M1.
+> ✅ Le message de l'état du lot (« Passage 2 sur 3 : 4 cards sur 6 l'ont fini. ») : marche 6,
+> 2026-12-24 (`batch_plan._passes_told`). ⏳ La dispersion des SORTIES entre passages, de
+> `WAMA_QUALITE` M1.
 > ⚠ **Limites connues** (relecture à neuf du 2026-12-14) : un passage repris après un worker tué
 > ne se garde pas en version (sa réussite n'a pas été prise) ; un passage dont la révision n'a pas
 > pu s'écrire (écriture best-effort) ne compte plus pour les autres cards, et sa card quitte la
@@ -7909,6 +7918,78 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > `tests_node_settings.EveryShownSettingReachesTheElementTest` (chaque réglage montré arrive à
 > l'élément, qui naît dans le domaine du nœud) ; geste navigateur `studio.domain_nodes`.
 >
+> 🔄 **Marche (6), le 2026-12-24 : ce que l'utilisateur voit — l'état du lot, la bascule, le choix à
+> côté du ▶, AUTO par défaut.** Tout dans `batch_plan` (aucun module neuf), rien de gardé.
+> - **L'état du lot** (`batch_plan.lot_progress(card, app)`) se RECALCULE à chaque lecture depuis la
+>   mémoire de lancement de ses cards ouvertes — aucun champ, aucun cache, aucune table : le mode
+>   (le plus contraignant de ses cards ; un AUTO tranché vaut le mode décidé), ce qu'AUTO a pesé
+>   (« environ 12 min de moins (30 % du lot) », ou le gain resté sous les seuils, ou « regrouper les
+>   modèles ne ferait rien gagner » ; un mode basculé à la main le dit), le cycle en cours et ce qui
+>   reste après lui (ordre optimisé seulement), les cards qui attendent leur cycle (fait
+>   `batch_yielded`) ou une ressource, le passage d'une répétition (« Passage 2 sur 3 : 4 cards sur
+>   6 l'ont fini. »). Le lire ne TIRE aucun modèle et n'écrit dans aucun lancement
+>   (`lot_state(draw=False)`).
+> - **Le cycle ne se numérote pas.** Le design écrivait « cycle de lot 2 sur 3 » : compter les
+>   cycles JOUÉS exigerait de les retenir, ce que le piège ci-dessous interdit (« ne jamais garder un
+>   état du lot »). L'état dit ce qui se recalcule : « Cycle en cours : Whisper, 4 cards ; encore 2
+>   cycles ensuite. »
+> - **L'échec d'envoi du passage suivant** se dit par sa CONSÉQUENCE durable, sans rien enregistrer :
+>   une card réussie dont la dernière révision nomme un lancement qu'elle ne porte plus a QUITTÉ la
+>   répétition avant sa fin (`_last_passes` — envoi impossible, card arrêtée ou désactivée entre deux
+>   passages) : « 1 card a quitté la répétition au passage 1 sur 3 : la relancer pour la
+>   reprendre. » La cause reste dans la console du demandeur (`_tell_requester`). ⚠ Non dit : une
+>   card ouverte dont la mémoire de lancement est perdue (Redis vidé) ne se distingue pas d'une card
+>   en file — elle compte comme « card après card ».
+> - **Une adresse commune, pas une par app** : `common:api_batch_order`
+>   (`/common/api/batch/<surface>/<pk>/order/`, la famille de `label`, `own-settings`, `process`,
+>   `versions`) — GET : l'état (lot LISIBLE) ; POST `mode` : la bascule (`set_mode`, lot MODIFIABLE),
+>   qui rend le nouvel état. Les dix apps, les jumelles et les apps nées d'un manifeste l'ont sans
+>   une ligne. Le design la donnait à `progress_views` : le sondage d'une card est par card et
+>   fréquent, l'état du lot est par lot — la page le lit quand l'ÉTAT d'une fille change (une card
+>   qui cède, reprend ou finit un passage change d'état), au plus toutes les 3 s, et jamais pour un
+>   lot au repos (mesuré avant d'écrire : 0,06 à 0,35 s par lot réel).
+> - **À l'écran** (`_batch_card.html`, `queue-actions.js`, aucune ligne par app) : sous la card
+>   mère, la ligne d'ordre (`[data-batch-order]`, vide et masquée au rendu) et son bouton de bascule
+>   (« Revenir à « card après card » » / « Passer à « modèle après modèle » », offert dès deux cards
+>   ouvertes) ; accolé au ▶ du lot, le menu « Lancer le lot, dans l'ordre… » — Automatique (par
+>   défaut), Card après card, Modèle après modèle — dont chaque entrée EST le ▶, lancé avec
+>   `batch_mode`. Les mots, les infobulles et le défaut viennent de l'ordonnanceur
+>   (`batch_plan.mode_choices`, tag `lot_order_modes`).
+> - **AUTO par défaut.** `mode_asked('')` rend AUTO : le ▶ seul, l'outil `launch_batch` sans `order`
+>   et les gestes nocturnes jouent AUTO ; tout lancement HORS du ▶ d'un lot (▶ d'une card, « tout
+>   lancer », ▶ d'une étape) reste séquentiel, inchangé. Photo AVANT/APRÈS (base réelle, lecture
+>   seule, modèles connus sans tirage) : 73 lots de deux cards et plus, AUTO garde « card après
+>   card » sur les 73 ; 16 lots du Transcriber voient un gain (8 à 24 min, 14 à 23 % du lot), tous
+>   sous le seuil de 25 %. ⚠ La photo ne voit pas les modèles tirés au lancement (cards en « auto »).
+> - **AWAITING dans la vue du lot** : `batch_views.lot_overview` dit « en cours » un lot dont une
+>   card est dans un état OUVERT (`process_runs.OPEN_STATES`) — un lot dont toutes les cards ouvertes
+>   attendaient se disait « à faire », ou « en échec » dès qu'une autre avait échoué. ⚠ Écart relevé,
+>   non traité : `batch_common.status_counts` compte `running_count` sur RUNNING seul (et
+>   `awaiting_count` à part, pour le filtre de file), quand la page recompte la card mère sur les
+>   états ouverts (`queue-actions.js`, `isOpen`) — deux comptes du même chiffre.
+> - **L'assistant** (avancé de la marche 8, la garde de couverture l'exigeant avec la route) :
+>   `set_batch_order(app, batch_id, mode)` (la bascule) ; `launch_batch(..., order=)` (le menu du ▶) ;
+>   `get_batch_state` rend `order` — le mode, les phrases de la card mère, la bascule offerte.
+> - **Gardes** : `tests_process_pipeline.TheBatchPlanTest` (l'état dit, la lecture qui ne tire ni
+>   n'écrit, AUTO sous les seuils, la bascule à la main, le lot au repos, le passage et les cards
+>   sorties, le défaut et le menu) et `TheOrderOfALotIsReadAndSwitchedTest` (l'adresse, sur CHAQUE
+>   surface à lots : lue, basculée, refusée à qui ne voit pas le lot, 400 pour un mode inconnu) ;
+>   `studio/tests/tests_entries` (AWAITING dans `lot_overview`) ; `tests_tool_api_coverage`,
+>   `tests_tool_effects`. Sept contre-épreuves rouges en mémoire (lecture qui tire, AUTO non dit,
+>   cards sorties, bascule, propriétaire, AWAITING, défaut). Geste navigateur : `<app>.batch_actions`,
+>   étendu (3 bis — le menu poste le mode, la ligne dit l'ordre d'un lot en vol, la bascule le
+>   change ; rien n'est lancé), deux contre-épreuves sur un serveur jetable (le script servi qui ne
+>   poste plus le mode ; le serveur qui n'offre plus la bascule).
+> - **Relevé en route, corrigé** : `tests_batch_views` reconstruisait les vues de lot d'apps réelles
+>   avec son propre compte et les laissait RETENUES (`batch_views.make_batch_views`, « Les gestes du
+>   lot, retenus… ») — tout module joué après lui lançait ses lots sous un compte de test fini
+>   (« lot introuvable » : `ALotTurnsItsCardsOffTest`, le lot répété du contrat de squelette, le suivi
+>   de l'assistant) ; il les rend en sortie. Et l'étape commune de fusion (`best_version`, marche 7)
+>   n'avait ni durée estimée ni exemption dite à `tests_process_eta` depuis le 2026-12-21.
+> ⏳ **Reste de la marche 6** : l'aperçu d'une card rafraîchi à chaque fin d'étape (le re-rendu
+> n'arrive qu'en fin de tâche, `wama-app-base.js::updateProcessRows`) ; l'ordre du lot dans le VOLET
+> (« bande et volet » : `wama-inspector.js::showBatchInfo` ne montre que les comptes).
+>
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
 > cession et l'appel du squelette, en mode séquentiel (l'ordre d'aujourd'hui, rien ne change à
@@ -7932,12 +8013,12 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > | (4) modes, AUTO, seuils | ✅ 14/12 | `6502f0c4e` | l'attente de service perdue avec Redis, non traitée (bloc (4)) |
 > | (5) lot répété | ✅ 14/12 | `84f09ba11`, `e23837721` | les « limites connues » du bloc (5) |
 > | préalable à (6) : domaines `app.domaine` (D1-D6) | ✅ 24/12 | ①-④ `8f577eae7`, ⑤ `11fe75eaa`, ⑥ `465365331` (écarts `bd66fe09e`, `ccd51adee`) | ✅ ⑦ le 2026-12-24, un nœud du Studio par domaine (bloc « ⑦ » ci-dessus) ; ✅ ⑧ le 2026-12-24, la lecture tolérante retirée (`REMOVAL_LEDGER R323`, bloc « ⑧ » ci-dessus) ; D5 en piste à part |
-> | (6) ce que l'utilisateur voit | ⏳ | — | l'état du lot (« cycle de lot 2 sur 3 », « passage 2 sur 3 : 4 cards sur 6 ») par la progression commune ; le choix du mode et le bouton de bascule (`set_mode`) à côté du ▶ du lot ; l'échec d'envoi du passage suivant dit dans l'état du lot |
+> | (6) ce que l'utilisateur voit | 🔄 24/12 | `ce7e3c655` | fait : l'état du lot, la bascule, le choix à côté du ▶, AUTO par défaut, AWAITING dans `lot_overview`, l'outil de bascule (bloc « Marche (6) ») ; reste : l'aperçu d'une card à chaque fin d'étape, l'ordre du lot dans le volet |
 > | (7) types de lots | 🔄 21/12 | plan d'essais, paliers 1-4 : `63ff644fd`, `ff8141366`, `b27eabee1`, `cd01f9018`, puis la fusion (palier 4, `076c56089`) devenue UNE étape commune qui tire la sous-fonction du type de donnée (`fusion_process`, accord mot à mot — palier 4 bis), la piste déclarée « Accord des versions », puis l'Anonymizer porté au plan d'essais, ses détections réunies par la même étape (l'union de `DetectorSet` devenue la sous-fonction du type « détections ») — détail `WAMA_QUALITE §10.12.1`, bloc « Construit le 2026-12-21 » | plan d'essais : les restes du palier 4 (mesure de la meilleure version, select multiple, jumelles `transcriber_01` et `anonymizer_01`) et la transformation des lots d'évaluation existants, Transcriber compris, par un script d'alignement non écrit ; composition, imbrication |
-> | (8) assistant, générateur, navigateur | ⏳ | — | l'outil de bascule ; le générateur et les jumelles régénérées ; une garde au navigateur du dialogue « Lancer plusieurs passages… » |
+> | (8) assistant, générateur, navigateur | ⏳ | — | ~~l'outil de bascule~~ (fait à la marche 6, `set_batch_order`) ; le générateur et les jumelles régénérées ; une garde au navigateur du dialogue « Lancer plusieurs passages… » |
 > | (9) les 7 étapes de glu | ⏳ | — | déclarer la tâche qu'elles tirent (liste au « calcul de l'ordre ») |
 >
-> 🔚 **Reprise** : D6 mettait ⑦ et ⑧ AVANT la marche 6 — faits le 2026-12-24 : la marche 6 est la suivante. Relire d'abord ce bloc, les marches (4) et (5), les
+> 🔚 **Reprise** : ⑦, ⑧ puis l'essentiel de la marche 6 faits le 2026-12-24 ; suivent le reste de la marche 6 (aperçu à chaque fin d'étape, volet du lot), puis 7, 8, 9. Relire d'abord ce bloc, les marches (4) à (6), les
 > pièges ci-dessous et `WAMA_QUALITE §10.12.1` ; remesurer avant d'écrire (`batch_plan.lot_state` sur
 > un lot réel, `legacy_surface` par grep). Gardes déjà en place (celles qui nomment `batch_plan` :
 > `tests_task_skeleton_contract`, `tests_process_views`, `tests_process_runs`, `tests_process_eta`,

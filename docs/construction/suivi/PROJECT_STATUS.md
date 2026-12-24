@@ -34906,3 +34906,49 @@ le compte de test, sur une machine chargée — le geste `common.released_files`
 
 **Leçon** : un scénario tué avant son nettoyage fausse les suivants. `common.binders` classait sa card dans le classeur
 témoin d'un passage interrompu ; ses noms sont désormais propres à chaque passage.
+
+## §PALIER — 2026-12-24 au soir, « ORDONNANCEUR DE LOT : MARCHE 6 — LE LOT DIT SON ORDRE ET L'OFFRE À CÔTÉ DE SON ▶ » (`ROUTE §10.6 4.5`) — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers, beat, Discord, MCP), puis le reste de la marche 6 (aperçu à chaque fin d'étape, ordre du lot dans le volet)
+
+- ✅ **Marche 6, l'essentiel** (`ce7e3c655` ; détail, écarts annoncés et mesures : `ROUTE §10.6 4.5`, bloc « Marche (6), le
+  2026-12-24 ») : la card mère d'un lot qui tourne dit son ordre et pourquoi, le cycle en cours, ce qui attend, le passage
+  d'une répétition, et offre la bascule ; l'état se recalcule à chaque lecture (`batch_plan.lot_progress`, rien de gardé) par
+  une adresse commune du lot (`common:api_batch_order`) ; le ▶ du lot porte le menu des trois ordres et lance en AUTOMATIQUE
+  par défaut ; une card qui attend compte EN VOL dans `lot_overview` ; outils `set_batch_order`, `launch_batch(order=)`,
+  `get_batch_state.order`.
+- **Photo d'AUTO par défaut** (base réelle, lecture seule) : 73 lots de deux cards et plus, l'ordre séquentiel est gardé sur
+  les 73 ; 16 lots du Transcriber voient un gain de 14 à 23 %, sous le seuil de 25 %. La photo ne voit pas les modèles tirés
+  au lancement.
+- **Vérifié** : gardes génériques (`TheBatchPlanTest`, `TheOrderOfALotIsReadAndSwitchedTest` sur chaque surface à lots,
+  `LotOverviewTest`, couverture et effets des outils) ; sept contre-épreuves rouges en mémoire ; SUR HEAD dans un worktree
+  jetable (334 tests) : aucun rouge de cette marche. Navigateur, serveur jetable, scénarios joués un par un : les onze
+  `<app>.batch_actions` des apps réelles verts avec l'étape de l'ordre (menu, ligne, bascule), `converter.batch_processing`
+  (un vrai lancement par le ▶, AUTO par défaut : 2/2 réussis), `batch_extract`, `delete_from_batch`, `inspector_actions`,
+  `queue_scopes`, `common.lot.output_menu` ; jumelles vertes au relevé : `anonymizer_01.image_video`, `avatarizer_01`,
+  `composer_01`, `imager_01` (deux domaines), `translator_01.text` — les autres n'ont pas rendu de verdict (machine chargée,
+  pages hors délai), à rejouer au calme. Deux contre-épreuves navigateur rouges (le script servi qui ne poste plus le mode,
+  le serveur qui n'offre plus la bascule).
+- ✅ **Corrigé en route** : `tests_batch_views` laissait RETENUES des vues de lot construites pour son propre compte (les
+  modules joués après lui lançaient leurs lots sous un compte fini : « lot introuvable ») ; l'étape commune de fusion
+  `best_version` (marche 7) n'avait ni durée estimée ni exemption dite à `tests_process_eta` — exemptée avec sa raison
+  (réversible : une estimation commune, que la règle de la garde n'admet pas aujourd'hui).
+- ⚠ **Relevés, non traités** : `batch_common.status_counts` compte `running_count` sur RUNNING seul quand la page recompte la
+  card mère sur les états ouverts (deux comptes du même chiffre) ; `anonymizer.*.batch_actions` et `anonymizer.image_video.import`
+  sont SAUTÉS sur le serveur en service comme sur le jetable (« aucune card d'entrée sur cette surface » : état de la page
+  du compte de test, cause non établie — verts au rapport du 2026-12-19) ; `anonymizer(_01).document.batch_actions` échoue
+  sur un sélecteur vide (`ui_smoke._modal_behaviour`, `'[name=""], #'`) dans les rapports depuis le 2026-12-15.
+- ⚠ **Un worktree ne porte pas les jumelles** (aucune n'est versionnée) : `tests_tool_api_coverage.EveryCreatorTakesAnAddressTest`
+  (2 tests, seuil de dix créateurs) y est rouge et vert dans l'arbre — troisième famille d'artefacts de worktree, à côté des
+  deux d'`AGENTS.md`.
+- 🔴 **Rouges d'autres sessions, par nom** (arbre et HEAD) : `tests_tool_effects.ApprovalMarkTest` (`measure_model`,
+  `set_my_assistant_model`), `tests_process_eta` (`describer.translate`, `imager.instruction`),
+  `tests_task_skeleton_contract…test_no_glue_composes_its_output_place_by_hand` (`avatarizer/workers.py`),
+  `tests_domain_page…test_the_instruments_read_cards_in_the_shown_pane` (`ui_smoke_matching.py`, `ui_smoke_preview.py`),
+  `tests_codegen_lot.CheminDeLotTest.test_batch_delete_never_deletes_the_batch_through_its_stale_instance`,
+  `tests_identifier_language` (budgets dépassés d'un nom), `SkeletonRunsThePipelineTest` (`transcriber_01`, jumelle en
+  retard de la marche 7).
+- ⏳ **Docs générées** : les blocs `outils` (ROUTE), `mecanismes` (`WAMA_MECANISMES.md`) et `docs/dev/briques.md` sont
+  périmés sur HEAD (mesuré dans un worktree : outils et compteurs de consommateurs de plusieurs sessions) — à régénérer
+  d'un seul geste à un moment calme, l'arbre portant le travail non commité d'autres sessions.
+- ⏳ **Suite** : reste de la marche 6 (aperçu d'une card à chaque fin d'étape ; ordre du lot dans le volet,
+  `wama-inspector.js` étant co-édité), puis reste de 7 (lots d'évaluation existants, jumelles `transcriber_01` /
+  `anonymizer_01`, forme de la card par rôle), 8, 9.
