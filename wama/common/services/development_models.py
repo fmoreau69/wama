@@ -56,7 +56,8 @@ CE QUE LE BRIDAGE CHANGE, ET RIEN D'AUTRE :
   1. le curseur vaut 100 (« Qualité ») : réflexion demandée (`assistant_engine.thinking_wanted`),
      et le budget VRAM cesse de borner le tirage — l'attente ou l'offload est le prix assumé ;
   2. le lot est RESTREINT aux modèles de niveau dev ; un choix MANUEL sous le plancher est
-     remplacé (et l'étiquette du tour le dit : « · dev ») ;
+     REFUSÉ en le disant (`development_refusal(requested=…)` ; il était remplacé par le tirage
+     jusqu'au 2026-12-24, décision de Fabien : un modèle choisi reste le même) ;
   3. les distants SOUVERAINS (`external_sources.hosting == 'sovereign'`, Albert) entrent dans le
      tirage AUTOMATIQUE dès le niveau de profil « cloud si WAMA est saturé » — un travail sur le
      code n'est pas une tâche sensible et Albert est l'hébergement de l'État ; « 100 % local »
@@ -227,8 +228,11 @@ def development_model(user, requested: str = None, source: str = '',
     """Le modèle de niveau dev pour ce travail — `model_key` complet (`ollama:…`, `albert:…`), ou
     None s'il n'y en a aucun (l'appelant REFUSE, cf. `development_refusal`).
 
-    `requested` : un choix explicite (réglage durable, ligne de commande) est respecté s'il a
-    le niveau ; sinon il est REMPLACÉ par le tirage — c'est le bridage.
+    `requested` : un choix explicite (réglage durable, ligne de commande, surface) est respecté
+    s'il a le niveau ; sinon None — l'appelant REFUSE en le disant (`development_refusal(…,
+    requested=…)`). Décision de Fabien, 2026-12-24 : « un modèle choisi reste le même » vaut aussi
+    ici ; le choix sous le plancher était REMPLACÉ par le tirage, et seul le journal du serveur le
+    disait.
     `source` : le tirage ne regarde que ce fournisseur (cf. `development_candidates`).
     `report` : rempli par le tirage (`select_model(report=…)`) — lu par la photo des tirages
     (`draw_snapshot`, 2026-12-16)."""
@@ -238,10 +242,7 @@ def development_model(user, requested: str = None, source: str = '',
     if not candidates:
         return None
     if requested and not is_auto(requested):
-        if requested in candidates:
-            return requested
-        logger.info("[development_models] %r sous le niveau développement — remplacé par le tirage",
-                    requested)
+        return requested if requested in candidates else None
     try:
         from wama.model_manager.services.model_selector import select_model
         chosen = select_model(None, model_type='llm', requires=['completion'],
@@ -257,12 +258,19 @@ def development_model(user, requested: str = None, source: str = '',
     return candidates[0]
 
 
-def development_refusal(user=None, source: str = '') -> str:
-    """La raison, lisible, quand aucun modèle de niveau dev n'est disponible."""
+def development_refusal(user=None, source: str = '', requested: str = '') -> str:
+    """La raison, lisible, quand aucun modèle de niveau dev n'est disponible — ou quand le modèle
+    CHOISI (`requested`) ne l'a pas : il est refusé, jamais remplacé, et la raison nomme ceux qui
+    l'ont."""
     from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
     floor = rank_floor(user, DEVELOPMENT_RANK_FLOOR)
     rule = (f"score coding ≥ {DEV_CODING_FLOOR:g} au banc, sinon rang ≥ {floor:g} sur 100, "
             f"ou {', '.join(DEV_UNSCORED_ALLOWED)}")
+    if requested:
+        candidates = development_candidates(user, source=source)
+        offer = (f" Modèles de ce niveau ouverts à ce compte : {', '.join(candidates)} — ou laisser "
+                 "le tirage choisir.") if candidates else ''
+        return f"« {requested} » n'a pas le niveau développement ({rule}).{offer}"
     if source:
         return (f"Aucun modèle de niveau développement chez « {source} » pour ce compte ({rule}) "
                 ": choisir un autre fournisseur, ou laisser le tirage choisir.")

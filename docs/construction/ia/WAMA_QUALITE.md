@@ -453,6 +453,17 @@ apparaît en l'évaluant entre dans le commun.
   décision du 28/09 (« à la demande seulement »). **Priorité de mesure** = les modèles en verdict
   « indéterminé » sur des tirages réels : ceux dont la mesure changerait une décision — le trou de
   sélection ordonne le comblement du trou de notation.
+  ✅ **2026-12-24, la carte du trou** (décision de Fabien : *« tous les modèles qui rentrent dans
+  WAMA doivent avoir un minimum d'informations tirées pour pouvoir les comparer, et si possible la
+  note unifiée »*) : `check_model_completeness`, axe `quality_unknown` — tout modèle TIRABLE (local
+  installé, distant ouvert) qu'aucun étage ne note (`quality_facts.strongest_signal` = `none`).
+  Mesuré ce jour : **323 sur 596** — 272 LLM (surtout des distants d'OpenRouter), 51 spécialisés,
+  souvent seuls dans leur tâche (BLIP pour la légende, DeepFace, MuseTalk, les vidéos de l'imager…).
+  ⏳ Le comblement, dans l'ordre de ③ : l'a priori structurel là où les paramètres sont connus (il
+  n'est calculé aujourd'hui que pour une partie des LLM d'Ollama) ; l'appariement des bancs par une
+  identité DÉCLARÉE (cf. §10.13, « même modèle ») ; la mesure d'entrée pour la vision et le reste
+  (décision de Fabien : *« pas forcément possible pour la computer vision, mais on le fera en
+  évaluation interne »* — la légende d'image n'a encore aucun jeu de données).
   ⚠ **Inquiétude de Fabien : la pertinence des corpus** (*« on risque d'introduire des notations
   imprécises »*). Bornes proposées : (a) une note ne vaut que dans sa population, jamais mélangée ;
   (b) un corpus n'est admis que DÉCLARÉ (`dataset`, Q1), avec sa catégorie (§4.4) et sa source de

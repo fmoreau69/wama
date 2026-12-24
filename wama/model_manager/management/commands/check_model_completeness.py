@@ -48,7 +48,8 @@ def is_yolo(m):
 
 
 class Command(BaseCommand):
-    help = "Carte des informations manquantes sur les modèles installés (licence, VRAM, backend)."
+    help = ("Carte des informations manquantes sur les modèles installés (licence, VRAM, backend, "
+            "qualité inconnue des modèles tirables).")
 
     def add_arguments(self, parser):
         parser.add_argument('--json', action='store_true', help="Sortie JSON brute.")
@@ -175,6 +176,28 @@ class Command(BaseCommand):
              "les selects et exclu du tirage depuis le 2026-09-29 (la permissivité ne tenait "
              "qu'à un compte périmé). Remède : déclarer `composition.runtime.engine` (rôle "
              "`model`), puis écrire le backend si le moteur n'en a pas (marche B2)"),
+        )
+        # La QUALITÉ INCONNUE (2026-12-24, décision de Fabien : « tous les modèles qui rentrent dans
+        # WAMA doivent avoir un minimum d'informations tirées pour pouvoir les comparer ») : un modèle
+        # TIRABLE qu'aucun étage de la cascade ne note — ni mesure WAMA, ni indice unifié, ni banc
+        # tiers, ni a priori (`quality_facts.strongest_signal`, la lecture de la fiche de qualité).
+        # Ni placé ni comparé, il n'est borné que par l'hypothèse des modèles sans note
+        # (`model_selector.unrated_verdicts`) : cas mesuré, BLIP tiré pour la légende d'image sans
+        # rien qui le compare à Gemma 4 31B. Les distants ouverts comptent : ils sont tirables.
+        from wama.model_manager.models import EXECUTION_LOCAL
+        from wama.model_manager.services.quality_facts import internal_readings, strongest_signal
+        remote = list(AIModel.objects.filter(is_available=True, is_proposed=False)
+                      .exclude(execution=EXECUTION_LOCAL).order_by('model_key'))
+        drawable = [m for m in all_rows if m.is_available] + remote
+        internal = internal_readings([m.model_key for m in drawable])
+        quality_unknown = [m for m in drawable
+                           if strongest_signal(m, internal.get(m.model_key) or []) == 'none']
+        axes += (
+            ('quality_unknown', quality_unknown,
+             "TIRABLE sans aucune information de qualité à aucun étage de la cascade (mesure WAMA, "
+             "indice unifié, banc tiers, a priori) — ni placé ni comparé, seulement borné par "
+             "l'hypothèse des modèles sans note. Remède : un a priori déclaré, un banc apparié, ou "
+             "une mesure d'entrée (WAMA_QUALITE §0 ③)"),
         )
         for key, items, _ in axes:
             report['axes'][key] = [m.model_key for m in items]

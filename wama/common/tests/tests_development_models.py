@@ -6,7 +6,8 @@ l'assistant et par les rôles wama-dev-ai.
 ⚠ CE QUE CES GARDES PROTÈGENT :
   1. la règle est une MESURE (score coding du banc ≥ plancher) plus une déclaration explicite
      pour l'unique modèle non mesuré ; un petit modèle n'est jamais de niveau dev ;
-  2. un choix manuel sous le plancher est REMPLACÉ, un choix au niveau est respecté ;
+  2. un choix manuel sous le plancher est REFUSÉ en le disant (remplacé jusqu'au 2026-12-24),
+     un choix au niveau est respecté ;
   3. les distants SOUVERAINS entrent au tirage dev dès « cloud si saturé », les tiers non ;
   4. en domaine dev l'assistant demande la réflexion et étiquette le tour « · dev » ; charger la
      compétence dev en cours de tour fait basculer la SUITE du tour ; le fil s'en souvient ;
@@ -50,8 +51,13 @@ class DevelopmentGradeTest(TestCase):
         self.assertTrue(dm.is_development_grade(unscored))
         self.assertFalse(dm.is_development_grade(other_unscored))
 
-    def test_a_manual_choice_below_the_floor_is_replaced_and_one_at_the_floor_is_kept(self):
-        self.assertEqual('ollama:big:8b', dm.development_model(self.user, requested='ollama:small:4b'))
+    def test_a_manual_choice_below_the_floor_is_refused_and_one_at_the_floor_is_kept(self):
+        """2026-12-24 (Fabien, option a) : a choice below the floor is never replaced by another
+        model — None, and the refusal names it and the models that have the level."""
+        self.assertIsNone(dm.development_model(self.user, requested='ollama:small:4b'))
+        refusal = dm.development_refusal(self.user, requested='ollama:small:4b')
+        self.assertIn('ollama:small:4b', refusal)
+        self.assertIn('ollama:big:8b', refusal)
         self.assertEqual('ollama:big:8b', dm.development_model(self.user, requested='ollama:big:8b'))
         self.assertEqual('ollama:big:8b', dm.development_model(self.user))
 
@@ -540,11 +546,18 @@ class DevelopmentRoleModelTest(TestCase):
             self.assertEqual('big:8b', self._role_utils().resolve_model('ollama', 'codegen'))
         chain.assert_not_called()
 
-    def test_an_explicit_model_is_passed_through_untouched(self):
-        """Contre-épreuve : le bridage porte sur le TIRAGE, pas sur un choix assumé en ligne
-        de commande. Sans elle, « rend toujours le modèle de niveau dev » passerait aussi."""
-        self.assertEqual('small:4b', self._role_utils().resolve_model('ollama', 'codegen',
-                                                                       model='small:4b'))
+    def test_an_explicit_model_is_kept_at_the_level_and_refused_below_it(self):
+        """2026-12-24 (Fabien : plancher strict, option a) : a model NAMED on the command line
+        passes the same floor as the draw. It was passed through untouched (« le bridage porte sur
+        le TIRAGE »), so a role launched by hand on a small model escaped the level. Never replaced :
+        kept when it has the level (the counter-proof — « always returns the drawn model » would
+        fail here), refused with the reason below it."""
+        role_utils = self._role_utils()
+        self.assertEqual('big:8b', role_utils.resolve_model('ollama', 'codegen', model='big:8b'))
+        with self.assertRaises(RuntimeError) as refused:
+            role_utils.resolve_model('ollama', 'codegen', model='small:4b')
+        self.assertIn('ollama:small:4b', str(refused.exception))
+        self.assertIn('ollama:big:8b', str(refused.exception))
 
     def test_a_role_stops_when_no_development_grade_model_is_available(self):
         self.big.delete()
@@ -639,11 +652,20 @@ class RoleModelDrawnForTheAccountTest(TestCase):
         self.assertEqual('ollama:big:8b', job['model'])
         self.assertNotIn('model_note', job)
 
-    def test_a_choice_below_the_level_is_replaced_and_said(self):
-        job, start = self._launch(model='small:4b')
+    def test_a_choice_below_the_level_is_refused_before_any_launch_and_says_who_has_it(self):
+        """2026-12-24 (Fabien : « un modèle choisi reste le même », option a) : the choice was
+        REPLACED by the draw and `model_note` said so ; it is now refused, nothing starts, and the
+        reason names the models of that level. A choice at the level is launched as is."""
+        from wama.common.services import dev_tools
+        with mock.patch.object(dev_tools, 'start_job') as start:
+            with self.assertRaises(dev_tools.DevToolError) as refused:
+                dev_tools.dev_run_role(self.user, 'librarian', {'dist': 'requests'},
+                                       model='small:4b')
+        start.assert_not_called()
+        self.assertIn('ollama:small:4b', str(refused.exception))
+        self.assertIn('ollama:big:8b', str(refused.exception))
+        job, start = self._launch(model='big:8b')
         self.assertEqual(['--model', 'big:8b'], start.call_args.args[2][-2:])
-        self.assertIn('ollama:small:4b', job['model_note'])
-        self.assertIn('ollama:big:8b', job['model_note'])
 
     def test_a_named_provider_bounds_the_draw_and_its_key_serves(self):
         self._open_albert()

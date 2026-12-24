@@ -183,6 +183,27 @@ class WeightsAxesTest(TestCase):
         self.assertNotIn('test:sous-declare', axes['weights_missing'])
 
 
+class QualityUnknownAxisTest(TestCase):
+    """2026-12-24 (Fabien : « tous les modèles qui rentrent dans WAMA doivent avoir un minimum
+    d'informations tirées pour pouvoir les comparer ») : a DRAWABLE model that no stage of the
+    cascade rates — the measured case, BLIP drawn for captioning with nothing comparing it — is
+    listed, read through the quality sheet (`quality_facts.strongest_signal`). Remote models count :
+    they are drawable."""
+
+    def test_a_drawable_model_rated_by_no_stage_is_listed_and_a_prior_takes_it_out(self):
+        _installe('test:nothing', backend_ref='x')
+        _installe('test:with-prior', backend_ref='x', quality_index=42.0)
+        AIModel.objects.create(model_key='remote:nothing', name='remote', model_type='llm',
+                               source='remote', execution='cloud', is_available=True)
+        AIModel.objects.create(model_key='remote:off', name='off', model_type='llm',
+                               source='remote', execution='cloud', is_available=False)
+        listed = _rapport()['axes']['quality_unknown']
+        self.assertIn('test:nothing', listed)
+        self.assertIn('remote:nothing', listed)
+        self.assertNotIn('test:with-prior', listed)
+        self.assertNotIn('remote:off', listed, 'not drawable : not listed')
+
+
 class TheCatalogueSaysWhatTheSelectsSayTest(TestCase):
     """Le model manager porte le verdict d'exécutabilité des selects d'app (2026-11-08).
 

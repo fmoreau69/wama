@@ -1387,6 +1387,22 @@ def resolve_model(provider, role, model=None):
     sortie nomme le modèle réellement employé.
     """
     if model:
+        # Un modèle NOMMÉ (ligne de commande, ou celui que la surface a tiré) passe le même
+        # plancher que le tirage, et il est REFUSÉ s'il ne l'a pas — jamais remplacé (décision de
+        # Fabien, 2026-12-24). Il passait sans contrôle : un rôle lancé à la main sur un petit
+        # modèle échappait au niveau développement. Catalogue injoignable : le nom, comme avant.
+        try:
+            from wama.common.services.development_models import (
+                development_model, development_refusal, role_user)
+            from wama.common.utils.model_keys import catalog_key
+            user = role_user()
+            requested = catalog_key(model, provider)
+            key = development_model(user, requested, source=provider)
+        except Exception as e:
+            print(f"[role_utils] catalogue indisponible ({e}) — modèle nommé non contrôlé")
+            return model
+        if not key:
+            raise RuntimeError(development_refusal(user, source=provider, requested=requested))
         return model
     if provider == 'ollama':
         # BRIDAGE « niveau développement » (Fabien, 2026-09-22 — global à wama-dev-ai) : le

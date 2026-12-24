@@ -216,19 +216,17 @@ def role_model(user, provider: str = '', model: str = '') -> dict:
     annonce est celui qui répond.
 
     `provider` borne le tirage à ce fournisseur ; `model` est un choix, respecté s'il a le niveau,
-    REMPLACÉ sinon — `note` le dit, pour que l'assistant ne raconte pas le modèle demandé."""
+    REFUSÉ sinon, avec la raison et les modèles qui l'ont (décision de Fabien, 2026-12-24 : il était
+    remplacé par le tirage, et `note` — puis `model_note` sur la fiche du lancement — le disait)."""
     from wama.common.services.development_models import development_model, development_refusal
     from wama.common.utils.model_keys import catalog_key, split_key
 
     requested = catalog_key(_clean(model, 'model'), provider or 'ollama') if model else None
     key = development_model(user, requested, source=provider)
     if not key:
-        raise DevToolError(development_refusal(user, source=provider))
+        raise DevToolError(development_refusal(user, source=provider, requested=requested or ''))
     source, model_id = split_key(key)
-    note = ''
-    if requested and key != requested:
-        note = f"{requested} n'a pas le niveau développement : remplacé par {key}"
-    return {'key': key, 'provider': source, 'model': model_id, 'note': note}
+    return {'key': key, 'provider': source, 'model': model_id}
 
 
 def sandbox_manifest(path: str) -> str:
@@ -613,8 +611,6 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     if target:
         _record_participation(user, target)
     job['model'] = chosen['key']
-    if chosen['note']:
-        job['model_note'] = chosen['note']
     if resolved:
         job['catalog'] = resolved['key']
         if resolved.get('note'):

@@ -3568,7 +3568,8 @@ assistant, chacun soldé par un contrôle ou par la donnée, jamais par une cons
   (`model_…_[TÉLÉPHONE_1]_21-46.json`, tâche confiée à Claude Code) :
   `privacy/engine._is_calendar_date` — une date valide n'est jamais un numéro.
 - Vu, laissé : l'assistant passe `model: "opus"` à `dev_run_role` ; la route le remplace par le
-  modèle du niveau développement et le dit (`model_note`).
+  modèle du niveau développement et le dit (`model_note`). *(Depuis le 2026-12-24 : refusé en le
+  disant, jamais remplacé — cf. 2026-10-13, point 1.)*
 
 ### ⭐ 2026-11-05 — une donnée INVENTÉE dans les ARGUMENTS d'un outil (card 399 du Writer)
 
@@ -3678,7 +3679,10 @@ le gouverneur, à généraliser »).
    `development_model(user, requested, source=provider)` ; le rôle reçoit `--provider`/`--model`
    RÉSOLUS : un seul tirage, et le modèle que la fiche annonce est celui qui répond (`job['model']`).
    `provider` borne le tirage à ce fournisseur ; un choix sous le niveau est remplacé et
-   `model_note` le dit ; sans modèle, refus AVANT tout lancement ; les arguments sont validés
+   `model_note` le dit *(périmé le 2026-12-24, décision de Fabien « un modèle choisi reste le
+   même » : il est REFUSÉ avant tout lancement, la raison nomme les modèles du niveau —
+   `development_refusal(requested=…)` ; `model_note` retiré ; le modèle nommé en ligne de commande
+   passe le même plancher, `role_utils.resolve_model`)* ; sans modèle, refus AVANT tout lancement ; les arguments sont validés
    avant le tirage. Le compte SUIT le rôle dans son process (`development_models.ROLE_USER_ENV`,
    `role_user()`), et l'appel distant passe par `chat_with_source(user=…)` : SA clé, la garde
    cloud commune. **Mesuré pour le compte admin** (profil « cloud autorisé ») : tirage
