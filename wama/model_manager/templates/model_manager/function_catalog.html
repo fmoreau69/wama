@@ -127,8 +127,10 @@ remplit (`WAMA_VOLETS §2`).{% endcomment %}
     // gabarit COMMUN des lignes d'auteur, rendu par le serveur (`gestures_html`) : la page ne décide
     // d'aucun droit.
     const prov = f.pk ? '<span class="wama-cat-chip">' + esc(f.provenance) + '</span>' : '';
-    const acts = f.pk && f.gestures_html
-      ? '<div class="wama-cat-actions btn-group-actions">' + f.gestures_html + '</div>' : '';
+    // Une fonction du CODE n'a pas de ligne : elle se classe par sa clé (`_filing_button.html`).
+    const acts = '<div class="wama-cat-actions btn-group-actions">' + (f.pk ? f.gestures_html || ''
+      : '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-file="functions" data-pk="'
+        + esc(f.key) + '" title="Ranger dans vos classeurs, sans le déplacer">Classer dans…</button>') + '</div>';
     // `data-id` + facettes `data-f-*` : le contrat de l'inspecteur de registre (la fiche du volet
     // se DÉRIVE de ce que la card porte, `wama-inspector.js` § INSPECTEUR DE REGISTRE). La clé de
     // facette EST le libellé affiché (`_libelleDeCle`) : en français, comme `data-f-installee` des

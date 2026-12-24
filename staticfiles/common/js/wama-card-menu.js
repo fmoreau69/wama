@@ -672,9 +672,14 @@
     function offerExtractsOff(url, queue, extracts) {
         var n = (extracts || []).length;
         if (!n) return;
-        if (!window.confirm((n > 1 ? n + ' extraits de cette card restent actifs.'
-                                   : 'Un extrait de cette card reste actif.')
-                            + (n > 1 ? ' Les désactiver aussi ?' : ' Le désactiver aussi ?'))) return;
+        WamaApp.ask({
+            text: (n > 1 ? n + ' extraits de cette card restent actifs. Les désactiver aussi ?'
+                         : 'Un extrait de cette card reste actif. Le désactiver aussi ?'),
+            okLabel: 'Désactiver', danger: false,
+        }).then(function (answer) { if (answer.ok) turnExtractsOff(url, queue, extracts); });
+    }
+
+    function turnExtractsOff(url, queue, extracts) {
         var fd = new FormData();
         extracts.forEach(function (id) { fd.append('ids', id); });
         fd.append('active', 'false');

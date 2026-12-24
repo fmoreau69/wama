@@ -98,6 +98,84 @@ class BinderTest(TestCase):
         guest = User.objects.create_user('anonymous')
         self._refused(403, binders.create, guest, 'box')
 
+    def test_every_page_that_shares_a_registry_row_also_files_it(self):
+        """What the assistant can file, the page can : wherever a page or a brick writes the « Partager… » of a
+        registry row, it writes « Classer dans… » too. Read in the sources — a new page is seen at once."""
+        from django.conf import settings
+        from pathlib import Path
+        found = {}
+        for root in ('wama', 'wama_lab', 'wama_data'):
+            for suffix in ('html', 'js'):
+                for path in (Path(settings.BASE_DIR) / root).rglob(f'*.{suffix}'):
+                    text = path.read_text(encoding='utf-8', errors='ignore')
+                    if 'data-wama-share="' in text and '<button' in text:
+                        found[path.name] = 'data-binder-file="' in text or '_filing_button.html' in text
+        self.assertGreaterEqual(len(found), 3, found)
+        self.assertEqual([], [name for name, files in found.items() if not files])
+
+    def test_an_element_of_the_code_is_filed_by_its_key_from_its_page(self):
+        self.client.force_login(self.me)
+        page = self.client.get(reverse('common:datasets_catalog')).content.decode()
+        filed = page.split('data-binder-file="datasets" data-pk="')
+        self.assertGreater(len(filed), 1, 'no system dataset can be filed from the page')
+        box = binders.create(self.me, 'box')
+        self.assertEqual(1, binders.file(self.me, box.pk, [('datasets', 'element', filed[1].split('"')[0])])['added'])
+
+    def test_a_filed_card_shows_its_real_name_and_the_cost_does_not_grow(self):
+        """The name is the one of the origin, not of the file on disk ; more cards, no more queries."""
+        from django.test.utils import CaptureQueriesContext
+        from wama.common.models import InputProvenance
+        from wama.common.services.batch_identity import _source_field, _spec_of
+        surface, model, field = next(
+            (s, m, f) for s in queue_surfaces() for m in [PreviewRegistry.get_model(s)]
+            for f in [_source_field(m(), _spec_of(m)[1].get('source_file'))] if f)
+        box = binders.create(self.me, 'box')
+
+        def add(name):
+            card = model.objects.create(user=self.me, **{field: 'x/disk_ab12.wav'})
+            InputProvenance.objects.create(app=model._meta.app_label, object_type=model.__name__,
+                                           object_id=card.pk, field=field, original_name=name,
+                                           kind='upload', user=self.me)
+            binders.file(self.me, box.pk, [(surface, 'element', card.pk)])
+
+        def read():
+            with CaptureQueriesContext(connection, ) as spent:
+                names = [i['label'] for g in binders.contents(self.me, box.pk) for i in g['items']]
+            return names, len(spent)
+        add('Entretien.wav')
+        read()
+        names, first = read()
+        self.assertEqual(['Entretien.wav'], names)
+        for number in range(4):
+            add(f'Suite {number}.wav')
+        self.assertEqual(first, read()[1])
+
+    def test_a_request_beyond_the_bound_is_refused_not_cut(self):
+        from wama.common import binder_views
+        self.client.force_login(self.me)
+        box = binders.create(self.me, 'box')
+        many = [['datasets', 'element', str(i)] for i in range(binder_views.MOST + 1)]
+        answer = self.client.post(reverse('common:api_binders_act'), json.dumps(
+            {'action': 'unfile', 'pk': box.pk, 'elements': many}), content_type='application/json')
+        self.assertEqual(400, answer.status_code)
+        self.assertIn(str(binder_views.MOST), answer.json()['error'])
+
+    def test_a_deleted_project_or_member_leaves_no_name_behind(self):
+        from wama.common.models import Manifest, ProjectMembership
+        from wama.common.services import projects
+        project = projects.create(self.me, 'Essai')
+        ProjectMembership.objects.create(project=project, user=self.other, role='viewer')
+        projects.write_manifest(project)
+        rows = Manifest.objects.filter(manifest_kind='project', key=project.code)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.other.delete()
+        self.assertEqual([self.me.username], [m['user'] for m in rows.get().body['members']])
+        project.delete()
+        self.assertFalse(rows.exists())
+        # Un manifeste déjà rangé sous ce code n'est pas pris.
+        Manifest.objects.create(manifest_kind='project', key='essai', name='autre')
+        self.assertEqual('essai-2', projects.create(self.me, 'Essai').code)
+
     def test_nesting_never_loops_and_a_deleted_binder_raises_its_sub_binders(self):
         top = binders.create(self.me, 'top')
         middle = binders.create(self.me, 'middle', parent=top.pk)

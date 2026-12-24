@@ -123,9 +123,9 @@
         {% if d.present is False %}<div class="ds-missing">absent du partage au dernier contrôle </div>{% endif %}
         {% if d.location %}<div class="ds-path">emplacement&nbsp;: <code>{{ d.location }}</code></div>{% endif %}
       </div>
-      {% if d.origin or d.account and datasets_api %}<div class="wama-cat-actions btn-group-actions">
+      {% if d.origin or d.account and datasets_api or user.is_authenticated %}<div class="wama-cat-actions btn-group-actions">
         {% if d.origin %}<a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a>{% endif %}
-        {% if d.account and datasets_api %}{% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' delete_confirm='Retirer ce jeu du registre ? Ses données ne bougent pas.' promote_confirm='Le rendre système ? Il entre au dépôt de WAMA et ne sera plus à son auteur.' %}{% endif %}
+        {% if d.account and datasets_api %}{% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' delete_confirm='Retirer ce jeu du registre ? Ses données ne bougent pas.' promote_confirm='Le rendre système ? Il entre au dépôt de WAMA et ne sera plus à son auteur.' %}{% else %}{% include 'common/_filing_button.html' with registry='datasets' filed=d.key %}{% endif %}
       </div>{% endif %}
     </div>
     {% endfor %}

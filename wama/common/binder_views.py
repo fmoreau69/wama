@@ -1,7 +1,7 @@
 """
 Les CLASSEURS, vus de la page (`WAMA_COLLABORATION §4.9`, étape 1, 2026-12-24) — leur page, l'arbre du
 volet gauche, « Classer dans… » d'une card, d'un lot, d'une sélection ou d'une ligne de registre, et le
-filtre d'une file. Jumelles des outils `list_my_binders`, `read_binder`, `manage_my_binder` et
+filtre d'une file. Jumelles des outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder` et
 `file_in_binder`, sur le même service (`services/binders.py`), qui décide seul.
 """
 from __future__ import annotations
@@ -18,6 +18,14 @@ from wama.common.utils.volet import volet
 
 #: Combien d'éléments une requête désigne au plus (une file entière tient largement dedans).
 MOST = 1000
+
+
+def _coords(elements) -> list:
+    """Les coordonnées demandées ; au-delà de `MOST`, un refus — jamais une part traitée en silence."""
+    found = [tuple(c) for c in elements or []]
+    if len(found) > MOST:
+        raise binders.BinderRefused(f"Au plus {MOST} éléments à la fois ({len(found)} demandés).")
+    return found
 
 
 def _refused(exc) -> JsonResponse:
@@ -47,7 +55,7 @@ def filed(request):
     classeur contient déjà — les coches du sous-menu. Une lecture, en POST : une sélection entière ne
     tient pas dans une adresse."""
     try:
-        coords = [tuple(c) for c in json.loads(request.body or '{}').get('elements') or []][:MOST]
+        coords = _coords(json.loads(request.body or '{}').get('elements'))
         found = binders.filed_in(request.user, coords)
     except (ValueError, TypeError, AttributeError):
         return JsonResponse({'error': "Éléments illisibles."}, status=400)
@@ -69,11 +77,13 @@ def act(request):
     (pk?, surface?)."""
     try:
         data = json.loads(request.body or '{}')
-        coords = [tuple(c) for c in data.get('elements') or []][:MOST]
+        coords = _coords(data.get('elements'))
         if any(len(c) != 3 for c in coords):
             raise ValueError
     except (ValueError, TypeError, AttributeError):
         return JsonResponse({'error': "Demande illisible."}, status=400)
+    except binders.BinderRefused as exc:
+        return _refused(exc)
     user, pk, action = request.user, data.get('pk'), data.get('action')
     try:
         if action == 'create':

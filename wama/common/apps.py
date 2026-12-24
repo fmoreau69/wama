@@ -27,6 +27,10 @@ class CommonConfig(AppConfig):
             import logging
             logging.getLogger(__name__).debug('[supervision] démarrage non noté', exc_info=True)
 
+        # Un projet supprimé emporte son manifeste, un membre retiré en sort (`services/projects.py`).
+        from wama.common.services.projects import connect_signals
+        connect_signals()
+
         # INVENTAIRE DES MOTEURS, dérivé des déclarations `ENGINE` des backends (2026-09-04).
         # ⚠ Pourquoi c'est nécessaire, mesuré : `known_engines()` n'agrégeait que les 2
         # inventaires enregistrés à la main (composer, synthesizer) alors que 18 moteurs sont

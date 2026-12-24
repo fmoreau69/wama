@@ -1,0 +1,8 @@
+{% comment %}
+  « Classer dans… » d'une ligne de registre (`wama-binders.js`, `WAMA_COLLABORATION §4.9`) — toute ligne qu'on
+  voit se classe, même reçue ou système : classer n'accorde aucun droit.
+    registry — la clé du registre ; filed — la clé de l'élément (sa ligne, ou sa clé pour un élément du code)
+{% endcomment %}
+{% if filed and registry and user.is_authenticated %}<button type="button" class="btn btn-sm btn-outline-secondary py-0"
+        data-binder-file="{{ registry }}" data-pk="{{ filed }}"
+        title="Ranger dans vos classeurs, sans le déplacer">Classer dans…</button>{% endif %}

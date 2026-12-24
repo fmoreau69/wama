@@ -5152,7 +5152,7 @@ MECHANISMS = (
               "visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que "
               "l'affichage, la page passe devant le compte (`current_filter`). Page « Mes "
               "classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, "
-              "pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, "
+              "pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, "
               "`read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. "
               "Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne "
               "change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur "

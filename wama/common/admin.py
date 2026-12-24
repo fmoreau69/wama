@@ -21,7 +21,10 @@ class ProjectAdmin(admin.ModelAdmin):
         # Le manifeste suit chaque modification, membres compris (`WAMA_COLLABORATION §4.9`).
         super().save_related(request, form, formsets, change)
         from .services.projects import write_manifest
-        write_manifest(form.instance)
+        try:
+            write_manifest(form.instance)
+        except ValueError as exc:               # un code hors du vocabulaire des clés, la clé d'un autre
+            self.message_user(request, f"Projet enregistré, son manifeste non : {exc}", level='WARNING')
 
 
 @admin.register(OrgUnit)

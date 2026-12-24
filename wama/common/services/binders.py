@@ -193,9 +193,12 @@ def move(user, pk, parent=None) -> Binder:
     from django.db import transaction
     row = binder_of(user, pk)
     holder = binder_of(user, parent) if parent else None
-    if holder is not None and holder.pk in with_descendants(user, row.pk):
-        raise BinderRefused(f"« {row.name} » ne peut pas entrer dans un classeur qu'il contient.")
     with transaction.atomic():
+        # Sous VERROU des classeurs du compte : deux déplacements croisés au même instant (A dans B, B
+        # dans A) passaient chacun le contrôle, et les deux sortaient de l'arbre.
+        list(binders_of(user).select_for_update().order_by('pk').values_list('pk', flat=True))
+        if holder is not None and holder.pk in with_descendants(user, row.pk):
+            raise BinderRefused(f"« {row.name} » ne peut pas entrer dans un classeur qu'il contient.")
         BinderEntry.objects.filter(family=BINDERS, element_id=str(row.pk)).delete()
         if holder is not None:
             BinderEntry.objects.create(binder=holder, family=BINDERS, element_id=str(row.pk))
@@ -266,10 +269,15 @@ class FilingFamily:
         return good
 
 
+def filing_registry(key):
+    """Le registre partageable `key`, ou None (une file)."""
+    from wama.common.services.sharing import instance_registries
+    return instance_registries().get(key)
+
+
 def filing_family(key) -> FilingFamily | None:
     """La famille classable `key` — une surface de file, ou un registre partageable ; None sinon."""
     from wama.common.app_registry import app_identity
-    from wama.common.services.sharing import instance_registries
     from wama.common.utils.batch_common import batch_model_for_app
     from wama.common.utils.preview_registry import PreviewRegistry
     if key in PreviewRegistry.list_registered():
@@ -279,7 +287,7 @@ def filing_family(key) -> FilingFamily | None:
         model = PreviewRegistry.get_model(key)
         return FilingFamily(key, app_identity(model._meta.app_label)['label'], model=model,
                             batch_model=batch_model)
-    registry = instance_registries().get(key)
+    registry = filing_registry(key)
     if registry is None or key == BINDERS:
         return None
     from django.apps import apps
@@ -364,35 +372,51 @@ def filed_in(user, coords) -> dict:
     return found
 
 
+def _names(seen) -> dict:
+    """`{coordonnée: nom affiché}` — les cards d'une même file lues ENSEMBLE (`element_entries` : leur vrai
+    nom, d'après leurs provenances, en une requête) ; un lot et une ligne de registre par la lecture commune."""
+    from wama.common.services.access_requests import _label
+    from wama.common.services.batch_identity import element_entries, entry_label
+    names, cards = {}, {}
+    for coord, obj in seen.items():
+        key, nature, _pk = coord
+        if isinstance(obj, str):
+            names[coord] = obj
+        elif nature == ELEMENT and filing_registry(key) is None:
+            cards.setdefault(key, []).append((coord, obj))
+        else:
+            names[coord] = _label(obj)
+    for rows in cards.values():
+        for (coord, obj), entry in zip(rows, element_entries([obj for _coord, obj in rows])):
+            names[coord] = entry_label(entry) or _label(obj)
+    return names
+
+
 def contents(user, pk) -> list:
     """Ce que le classeur contient et que le compte VOIT, rangé par famille : `[{family, label,
-    items: [{family, nature, element_id, label, url, preview_url}]}]` — les sous-classeurs à part
+    items: [{family, nature, element_id, label, url}]}]` — les sous-classeurs à part
     (`tree`). Un élément supprimé depuis n'y paraît plus."""
-    from wama.common.services.access_requests import _label
-    from wama.common.services.journal import app_queue_url
+    from wama.common.services.journal import family_queue_url
     from wama.common.services.sharing import instance_page
-    from wama.common.utils.detail_registry import DetailRegistry
     entries = [(e.family, e.nature, e.element_id)
                for e in binder_of(user, pk).entries.exclude(family=BINDERS)]
     seen = resolve(user, entries)
-    groups: dict = {}
+    names, families, groups = _names(seen), {}, {}
     for coord in entries:
         obj = seen.get(coord)
         if obj is None:
             continue
         key, nature, element_id = coord
-        family = filing_family(key)
+        family = families.get(key) or families.setdefault(key, filing_family(key))
         group = groups.setdefault(key, {'family': key, 'label': family.label, 'items': []})
         coded = isinstance(obj, str)
         if family.registry is None:
-            url = app_queue_url(obj._meta.app_label)
+            url = family_queue_url(key, family.model)
         else:
             url = instance_page(family.model) if coded else instance_page(obj)
         group['items'].append({
             'family': key, 'nature': nature, 'element_id': element_id,
-            'label': obj if coded else _label(obj), 'url': url,
-            'preview_url': (DetailRegistry.preview_url(key, obj.pk) or ''
-                            if family.registry is None and nature == ELEMENT else '')})
+            'label': names[coord], 'url': url})
     return sorted(groups.values(), key=lambda g: g['label'].lower())
 
 

@@ -175,18 +175,23 @@ def active_only(items) -> list:
 
 def active_extracts(cards, user) -> list:
     """Les EXTRAITS encore actifs des cards `cards` que `user` peut modifier : ce que la désactivation
-    d'une source laisse actif, et que la page propose de désactiver aussi."""
-    from django.db.models import Q
-
-    from wama.common.utils.derived_cards import SEGMENT_ROLE, SEGMENTS_ROLE
+    d'une source laisse actif, et que la page propose de désactiver aussi — ceux de ses variations et de
+    ses parties compris, à toute profondeur : elles s'éteignent avec elle, leurs extraits non."""
+    from wama.common.utils.derived_cards import SEGMENT, role_kind
     from wama.common.utils.scoping import can_edit
     cards = [card for card in cards or () if hasattr(card, 'derived_from_id')]
     if not cards:
         return []
     chosen = {card.pk for card in cards}
-    extracts = (type(cards[0]).objects.filter(derived_from__in=chosen).exclude(pk__in=chosen)
-                .filter(Q(derived_role__startswith=SEGMENT_ROLE)
-                        | Q(derived_role__startswith=SEGMENTS_ROLE)).order_by('pk'))
+    extracts, reached, level = [], set(chosen), chosen
+    for _depth in range(_MAX_DEPTH):
+        born = [c for c in type(cards[0]).objects.filter(derived_from__in=level) if c.pk not in reached]
+        reached.update(c.pk for c in born)
+        extracts += [c for c in born if role_kind(c.derived_role) == SEGMENT]
+        level = {c.pk for c in born if role_kind(c.derived_role) != SEGMENT}
+        if not level:
+            break
+    extracts.sort(key=lambda card: card.pk)
     return [card for card in active_only(extracts) if can_edit(user, card)]
 
 

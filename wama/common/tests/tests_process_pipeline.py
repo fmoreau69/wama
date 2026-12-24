@@ -4213,12 +4213,16 @@ class ALotTurnsItsCardsOffTest(TestCase):
                     card = _instance(model, self.user)
                     model.objects.filter(pk=card.pk).update(derived_from=source, derived_role=role)
                     daughters[role] = card.pk
+                # L'extrait d'une VARIATION : la variation s'éteint avec la source, lui non.
+                deep = _instance(model, self.user)
+                model.objects.filter(pk=deep.pk).update(derived_role=segment_role(7, 8),
+                                                        derived_from=daughters[variation_role('some-model')])
                 fresh = lambda: {role: model.objects.get(pk=pk) for role, pk in daughters.items()}
                 self.assertEqual(set(), card_activity.inactive_ids(fresh().values()))
                 self.client.force_login(self.user)
                 said = self.client.post(reverse('common:api_card_active', args=[app, source.pk]),
                                         {'active': 'false'}).json()
-                extracts = [daughters[role] for role, stays in roles.items() if stays]
+                extracts = [daughters[role] for role, stays in roles.items() if stays] + [deep.pk]
                 self.assertEqual(extracts, said.get('active_extracts'), said)
                 cards = fresh()
                 self.assertEqual(roles, {r: card_activity.is_active(c) for r, c in cards.items()})

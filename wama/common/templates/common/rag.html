@@ -171,7 +171,8 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
           délégué de toutes les familles (`[data-wama-share]`, 2026-12-07) : la page n'en écrit rien.{% endcomment %}
           {% if d.pk and share_surface %}<button type="button" class="btn btn-sm btn-outline-secondary rag-share"
                   data-wama-share="{{ share_surface }}" data-pk="{{ d.pk }}"
-                  title="Partager ce document"><i class="fas fa-share-nodes me-1"></i>Partager…</button>{% endif %}
+                  title="Partager ce document"><i class="fas fa-share-nodes me-1"></i>Partager…</button>
+          {% include 'common/_filing_button.html' with registry=share_surface filed=d.pk %}{% endif %}
           {% if d.url_item %}
           <a class="btn btn-sm btn-outline-secondary" href="{{ d.url_item }}" aria-label="Voir l'élément d'origine"
              title="Voir l'élément d'origine dans son application">→</a>

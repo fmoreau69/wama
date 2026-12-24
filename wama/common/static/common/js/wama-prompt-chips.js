@@ -268,6 +268,8 @@
             html += '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-wama-share="'
                 + esc(g.registry) + '" data-pk="' + kw.id + '" title="Portée (unité, projet, public) ou personne nommée">Partager…</button> ';
         }
+        html += '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-file="'
+            + esc(g.registry) + '" data-pk="' + kw.id + '" title="Ranger dans vos classeurs, sans le déplacer">Classer dans…</button> ';
         if (kw.can_copy) html += '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-act="copy">Copier dans les miens</button> ';
         if (kw.can_request_promotion && g.promotionApi) {
             html += '<button type="button" class="btn btn-sm btn-outline-success py-0" data-promotion-request="'
