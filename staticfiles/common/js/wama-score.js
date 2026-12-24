@@ -199,13 +199,17 @@
      *  dont la partition est tirée (`listened === follows`) et sur sa propre lecture MIDI
      *  (`ownMidi`) ; les notes extrêmes calées sur les attaques (`anchors`) valent sur l'audio dont
      *  ces attaques sont lues (`listened === anchorsOf`) ; sur tout autre audio, rien : le tempo
-     *  écrit. `midi` : ce que la lecture MIDI suit — les repères, sinon les attaques. */
+     *  écrit. `midi` : ce que la lecture MIDI suit — les repères, sinon les attaques. `axis` : la
+     *  version dont l'audio écouté tient l'axe de temps quand ce n'est pas lui (la card d'origine
+     *  d'une piste séparée, 2026-12-24) — les REPÈRES y valent comme sur elle ; les attaques, non
+     *  (elles sont celles de l'audio écouté). */
     function timingFor(o) {
         o = o || {};
         var midi = o.marks || o.anchors || null;
         var how = function (pairs) { return !pairs ? '' : (pairs === o.marks ? 'marks' : 'anchors'); };
         if (o.ownMidi) return { pairs: midi, how: how(midi), midi: midi };
-        if (o.marks && o.listened === o.follows) return { pairs: o.marks, how: 'marks', midi: midi };
+        var timed = o.axis != null ? o.axis : o.listened;
+        if (o.marks && timed === o.follows) return { pairs: o.marks, how: 'marks', midi: midi };
         if (o.anchors && o.listened === o.anchorsOf) return { pairs: o.anchors, how: 'anchors', midi: midi };
         // Rien d'elle-même : les MESURES qu'une autre vue entend (`o.peer`, `axis.measures`), sur
         // lesquelles elle pose les siennes (`o.starts`, `barStarts`) — 2026-12-05, « calé mesure par

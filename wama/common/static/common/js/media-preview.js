@@ -839,6 +839,16 @@
             host.appendChild(_scoreFace(data));
             return;
         }
+        // Les BRIQUES que la page pose dans l'onglet d'une étape (`data.bricks`, 2026-11-19) se
+        // montent partout où une face se montre, comme la partition (2026-12-24 — Fabien : « je ne
+        // comprends pas l'onglet séparation des pistes qui ne montre rien. Ouvrir, ouvre un json ») :
+        // seule la visionneuse les montait ; l'aperçu d'une card et le volet rendaient le FICHIER de
+        // l'étape — l'index JSON des pistes, donc un lien « Ouvrir » — à la place du mixeur.
+        if (data.bricks) {
+            host.innerHTML = '';
+            host.appendChild(_bricksFace(data));
+            return;
+        }
         const mime = (data.mime_type || '').toLowerCase();
         const url = data.url || '';
         const name = escapeHtml(data.name || '');
@@ -2751,7 +2761,7 @@
             return page.keys && Object.prototype.hasOwnProperty.call(page.keys, side) ? page.keys[side] : side;
         };
         const audios = (page.role ? page.sources : sc.audios || []).map(function (a) {
-            return { key: a.key, label: 'Audio — ' + a.label, url: a.url, peaks: a.peaks };
+            return { key: a.key, label: 'Audio — ' + a.label, url: a.url, peaks: a.peaks, axis_of: a.axis_of };
         });
         const keys = audios.map(function (a) { return a.key; });
         const playable = function (key) {

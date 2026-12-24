@@ -3550,7 +3550,11 @@ def api_process_on_batch(request, surface: str, pk: int, process: str):
     l'étape de la bande d'une card, joué sur chaque fille (`process_views.start_on_batch`). Le lot
     se lit comme « Renommer » (`batch_model_for_app`, lot modifiable par le compte) ; ses éléments,
     dans l'ordre des lignes (`batch_elements`). Rend les cards lancées et celles passées, avec leur
-    raison ; 400 quand aucune ne part."""
+    raison ; 400 quand aucune ne part. Champ `upstreams` (`replay` / `keep`) : la réponse à « rejouer
+    un amont coûteux ? » — sans elle, quand la question se pose, RIEN n'est lancé et elle est rendue
+    (428, `question` : `process_views.batch_upstream_question`, 2026-12-24). Champ `ask` : la porte
+    n'a pas encore l'accord de l'utilisateur (l'outil de l'assistant) — la question est rendue même
+    avec une réponse, qui n'est alors que proposée."""
     from wama.common.utils.batch_common import batch_elements, batch_model_for_app
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.process_views import start_on_batch
@@ -3562,10 +3566,12 @@ def api_process_on_batch(request, surface: str, pk: int, process: str):
         return JsonResponse({'error': f"{surface} n'a pas de lot"}, status=404)
     batch = editable_or_404(batch_model, request.user, pk=pk)
     result, refused = start_on_batch(work_model, batch_elements(batch, work_model), process,
-                                     user=request.user)
+                                     user=request.user, upstreams=request.POST.get('upstreams') or '',
+                                     ask=True if request.POST.get('ask') else None)
     if refused:
-        status, message = refused
-        return JsonResponse({'error': message}, status=status)
+        status, message = refused[:2]
+        question = {'question': refused[2]} if len(refused) > 2 else {}
+        return JsonResponse({'error': message, **question}, status=status)
     if not result['started']:
         reasons = sorted({s['reason'] for s in result['skipped']})
         return JsonResponse({'error': 'Aucune card lancée : ' + ' ; '.join(reasons), **result},

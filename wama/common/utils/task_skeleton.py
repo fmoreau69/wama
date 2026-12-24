@@ -1944,6 +1944,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_line_models = _line_models(res, ctx, spec, pipeline, resolved_key)
         last_summary = _with_load(_line_summary(res, spec, item, pipeline, last_line_models), lived)
+        if kept and spec is not None and spec.key == only:
+            # L'étape a été rendue sur des amonts périmés REPRIS avec l'accord de l'utilisateur :
+            # sa ligne le retient, et reste à jour tant qu'ils ne sont pas rejoués (2026-12-24).
+            from wama.common.services.process_pipeline import KEPT_KEY
+            held_upstreams = process_runs.safely(pipeline.kept_upstreams, spec, item)
+            if held_upstreams:
+                last_summary = {**(last_summary or {}), KEPT_KEY: held_upstreams}
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom
         # lisible est le dernier qu'un process a donné (le dernier process peut ne rien nommer).

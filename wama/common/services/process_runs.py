@@ -799,13 +799,18 @@ def _watched_changed(taken: dict, now: dict) -> bool:
 
 
 def stale_nodes(states: dict, depends_on: dict, snapshots: dict | None = None,
-                current: dict | None = None) -> set:
+                current: dict | None = None, kept: dict | None = None) -> set:
     """Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
 
     `states`     : `{nœud: état}` — l'état connu de chaque nœud (absent = jamais lancé) ;
     `depends_on` : `{nœud: [amonts]}` — le graphe du pipeline ;
     `snapshots`  : `{nœud: photo prise au lancement}` ; `current` : `{nœud: réglages surveillés
-                   aujourd'hui}`. Un nœud absent de `current` ne surveille rien.
+                   aujourd'hui}`. Un nœud absent de `current` ne surveille rien ;
+    `kept`       : `{nœud: {amonts}}` — les amonts PÉRIMÉS sur lesquels le nœud a été rendu avec
+                   l'accord de l'utilisateur (« ne pas rejouer », `process_pipeline.KEPT_KEY`) :
+                   leur péremption ne se propage pas à lui (décision de Fabien du 2026-12-24).
+                   Un amont en échec ou jamais lancé le périme toujours, et la sortie d'un amont
+                   rejoué le périme par la cause 1 (son empreinte est dans la photo).
 
     Deux causes, dans cet ordre (repris de `pass_tracking.recompute_stale`) :
       1. un réglage SURVEILLÉ a changé depuis le lancement ;
@@ -813,7 +818,7 @@ def stale_nodes(states: dict, depends_on: dict, snapshots: dict | None = None,
          cascade jusqu'à point fixe.
     Un process en échec, en cours ou jamais lancé n'est pas « périmé » : il n'a rien rendu.
     """
-    snapshots, current = snapshots or {}, current or {}
+    snapshots, current, kept = snapshots or {}, current or {}, kept or {}
     live = dict(states)
     stale = set()
     for node, state in live.items():
@@ -828,6 +833,8 @@ def stale_nodes(states: dict, depends_on: dict, snapshots: dict | None = None,
             if state != JOB_SUCCESS:
                 continue
             for upstream in depends_on.get(node, ()):
+                if live.get(upstream) == JOB_STALE and upstream in kept.get(node, ()):
+                    continue
                 if live.get(upstream) in (None, JOB_STALE, JOB_FAILURE):
                     stale.add(node)
                     live[node] = JOB_STALE

@@ -167,6 +167,32 @@ class StaleNodesTest(SimpleTestCase):
             states, self.GRAPH, snapshots={'plan': {'prompt': 'jazz', 'lyrics': 'la'}},
             current={'plan': {'prompt': 'jazz', 'lyrics': 'lo'}}), {'plan', 'render'})
 
+    def test_a_stale_upstream_the_user_kept_does_not_stale_what_was_rendered_on_it(self):
+        """Decision of Fabien, 2026-12-24 : a step launched « do not replay » on a stale upstream
+        was shown stale at the next reading — the staleness of an upstream the user KEPT does not
+        reach what was rendered on it. A failed or missing upstream, a replayed one that rendered
+        something else, and any other node keep the common rule."""
+        kept = {'render': {'plan'}}
+        states = {'plan': JOB_STALE, 'render': JOB_SUCCESS, 'master': JOB_SUCCESS}
+        self.assertEqual(set(), process_runs.stale_nodes(states, self.GRAPH, kept=kept))
+        self.assertEqual({'render', 'master'}, process_runs.stale_nodes(states, self.GRAPH),
+                         'counter-proof : without the agreement the staleness spreads')
+        self.assertEqual({'render', 'master'}, process_runs.stale_nodes(
+            {**states, 'plan': JOB_FAILURE}, self.GRAPH, kept=kept))
+        self.assertEqual({'render', 'master'}, process_runs.stale_nodes(
+            {'render': JOB_SUCCESS, 'master': JOB_SUCCESS}, self.GRAPH, kept=kept))
+        self.assertEqual({'render', 'master'}, process_runs.stale_nodes(
+            {**states, 'plan': JOB_SUCCESS}, self.GRAPH, kept=kept,
+            snapshots={'render': {'@upstream': {'plan': 'f1'}}},
+            current={'render': {'@upstream': {'plan': 'f2'}}}),
+            'the upstream replayed, another output : the common cause 1')
+        self.assertEqual({'master'}, process_runs.stale_nodes(
+            {'plan': JOB_SUCCESS, 'render': JOB_STALE, 'master': JOB_SUCCESS}, self.GRAPH,
+            kept=kept), 'the agreement of one node is not the one of its downstream')
+        self.assertEqual({'render', 'master'}, process_runs.stale_nodes(
+            states, self.GRAPH, kept=kept, snapshots={'render': {'duration': 30}},
+            current={'render': {'duration': 60}}), 'its own setting changed : stale as ever')
+
     def test_an_upstream_fingerprint_is_always_compared(self):
         states = {'plan': JOB_SUCCESS, 'render': JOB_SUCCESS}
         self.assertEqual(process_runs.stale_nodes(

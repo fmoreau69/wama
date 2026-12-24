@@ -2929,6 +2929,15 @@ class PreviewModalTest(SimpleTestCase):
         self.assertNotIn("host.textContent = c ?", inline, 'the late excerpt wrote the whole host')
         self.assertIn("if (data.score && typeof data.score.abc === 'string') {", inline)
         self.assertIn('host.appendChild(_scoreFace(data));', inline)
+        # 2026-12-24 (Fabien : « l'onglet séparation des pistes ne montre rien. Ouvrir, ouvre un
+        # json ») : the BRICKS a page puts in the tab of a step (`data.bricks`) are mounted wherever
+        # a face shows too — the viewer alone mounted them, the card and the panel showed the FILE
+        # of the step (the JSON index of the stems, hence a link). Before any reading of its file.
+        self.assertIn('host.appendChild(_bricksFace(data));', inline)
+        self.assertLess(inline.index('if (data.bricks) {'), inline.index('const mime ='),
+                        'the bricks of the tab come before the file of the step is read')
+        self.assertIn('if (data.bricks) return _bricksFace(data);',
+                      self._body('media-preview.js', 'function buildPreviewContent'), 'as in the viewer')
 
     def test_a_card_rendered_again_keeps_its_mounted_preview(self):
         """2026-12-07 (Fabien, lot #1990 du Reader : « la card clignote, l'aperçu de l'entrée se

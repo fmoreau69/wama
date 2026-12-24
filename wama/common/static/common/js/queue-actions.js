@@ -683,15 +683,36 @@
             return { el: icon, initial: icon ? icon.className : '' };
         }
 
-        function run(btn, url, ic, answer) {
+        // Le corps du POST : celui que l'action déclare, plus les champs de la RÉPONSE à une question
+        // du serveur (`extra`) — en formulaire, la seule forme que `request.POST` lit (voir `post`).
+        function bodyOf(btn, extra) {
+            const own = options.body ? options.body(btn) : null;
+            if (!extra) return own;
+            const body = own instanceof FormData ? own : new FormData();
+            Object.keys(extra).forEach(function (name) { body.append(name, extra[name]); });
+            return body;
+        }
+
+        function run(btn, url, ic, answer, extra) {
             const icon = ic.el;
             const initialIcon = ic.initial;
             btn.disabled = true;
             if (icon) { icon.className = 'fas fa-spinner fa-spin'; }
 
-            post(url, options.body ? options.body(btn) : null)
+            post(url, bodyOf(btn, extra))
             .then(readResponse)
             .then(function (data) {
+                // Une QUESTION du serveur, pas un refus (428, `process_views.NEEDS_ANSWER`,
+                // 2026-12-24) : rien n'est parti ; l'action qui sait la poser (`options.ask`) rend
+                // les champs de la réponse, et le MÊME geste repart avec eux. Une seule fois : un
+                // serveur qui redemande malgré la réponse est un refus, dit comme tel.
+                if (data.question && options.ask && !extra) {
+                    btn.disabled = false;
+                    if (icon) { icon.className = initialIcon; }
+                    return options.ask(data.question, btn).then(function (reply) {
+                        if (reply) run(btn, url, ic, answer, reply);
+                    });
+                }
                 if (data.error) {
                     alert(data.error);
                     btn.disabled = false;
@@ -836,7 +857,16 @@
     // permettre de relancer un sous-process sur toutes les cards filles ») — la bande des étapes de
     // la card mère (`_batch_processes.html`). Même réponse que le ▶ du lot (`started`), donc la
     // MÊME suite déclarée par l'app ; les cards passées (étape sans objet, déjà en cours) se disent.
+    // « Rejouer un amont coûteux ? » (2026-12-24, Fabien : « ce n'est pas normal ») : le serveur
+    // TIENT la question — sans réponse, il ne lance rien et la rend (`question`,
+    // `process_views.batch_upstream_question`) ; elle se pose dans LA fenêtre du ▶ d'une card
+    // (`askUpstreams`), et la réponse vaut pour tout le lot (`upstreams` : rejouer, ou reprendre).
     batchAction('batch-proc-run', 'data-batch-process-url', {
+        ask: function (question) {
+            return askUpstreams(null, question.process, { upstreams: question }).then(function (go) {
+                return go ? { upstreams: go === 'keep' ? 'keep' : 'replay' } : null;
+            });
+        },
         followUp: function (data, id, btn) {
             const skipped = data.skipped || [];
             const said = skipped.length ? (data.started || []).length + ' card(s) lancée(s), '

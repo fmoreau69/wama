@@ -199,9 +199,15 @@ class FullScoreTest(_InputProcessCase):
                          str(Path(_Transcriber.calls[0]['audio_path'])), 'the notes : of the track')
         self.assertEqual([str(Path(settings.MEDIA_ROOT) / mix)], [str(Path(p)) for p in self.pulses],
                          'the beats : of the mix')
+        # 2026-12-24 (#1632 : the four tracks wrote their bar 1 one bar away from their song) : the
+        # ENGINE reads its own grid — tempo, metre, bar 1 — on the mix too (`pulse_path`).
+        self.assertEqual(str(Path(settings.MEDIA_ROOT) / mix),
+                         str(Path(_Transcriber.calls[0]['pulse_path'])), 'the bars : of the mix')
+        self.assertNotIn('pulse_kept', _Transcriber.calls[0], 'an origin nothing cuts')
         self._run(extract_parts=True, melody_reference=mix)
         self.assertEqual(str(Path(settings.MEDIA_ROOT) / mix), str(Path(self.pulses[-1])),
                          'a card of its own reads its own pulse')
+        self.assertNotIn('pulse_path', _Transcriber.calls[-1], 'and its own grid')
 
     def test_under_a_cut_the_engines_get_the_source_and_its_kept_pointers(self):
         """2026-12-21, Fabien (#3199, extraite de #2764) : « des pointages temporels virtuels, pas de
@@ -236,10 +242,20 @@ class FullScoreTest(_InputProcessCase):
                 extract_parts=True, melody_reference=voice, derived_from=source,
                 derived_role='vocals')
             self._run(track)
-        self.assertIsNone(_Transcriber.calls[-1].get('kept'), 'the track is a file of its own')
-        self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
-                         (str(Path(self.pulses[-1])), self.pulse_cuts[-1]),
-                         'its pulse : the mix, at the pointers of the origin')
+            self.assertIsNone(_Transcriber.calls[-1].get('kept'), 'the track is a file of its own')
+            self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
+                             (str(Path(self.pulses[-1])), self.pulse_cuts[-1]),
+                             'its pulse : the mix, at the pointers of the origin')
+            # 2026-12-24 : the engine's own grid is read there too, at the same pointers …
+            self.assertEqual((str(Path(settings.MEDIA_ROOT) / mix), kept),
+                             (str(Path(_Transcriber.calls[-1]['pulse_path'])),
+                              _Transcriber.calls[-1]['pulse_kept']))
+            # … but a track its OWN card cuts no longer holds the time of its song : its own grid.
+            cut[track.pk] = [[0.5, 1.5]]
+            ComposerGeneration.objects.filter(pk=track.pk).update(status='RUNNING')
+            self._run(ComposerGeneration.objects.get(pk=track.pk))
+            self.assertEqual([[0.5, 1.5]], _Transcriber.calls[-1].get('kept'))
+            self.assertNotIn('pulse_path', _Transcriber.calls[-1])
 
     def test_the_climb_to_the_origin_is_bounded(self):
         """2026-11-16 : a test double that makes up a new source at each access (`MagicMock`) sent
@@ -638,6 +654,15 @@ class StemSeparationTest(_InputProcessCase):
         self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], gen.error_message)
         self.assertTrue(any('NON relancée' in line and 'Séparation des pistes' in line for line in said),
                         said)
+        # Decision of the same evening (« il faut la tenir à jour ») : rendered on the separation
+        # the user KEPT, the remix stays up to date at the next reading of the card — the
+        # separation still stale, the line of the remix saying which run of it was taken.
+        from wama.common.models import JOB_STALE
+        from wama.common.services.process_pipeline import KEPT_KEY, pipeline_of
+        self.assertEqual(['separate'], list(process_runs.line(gen, 'remix').output_summary[KEPT_KEY]))
+        pipeline_of(gen).refresh(gen)
+        states = self._states(gen)
+        self.assertEqual((JOB_STALE, JOB_SUCCESS), (states['separate'], states['remix']))
         # Any other launch forgets it : the ▶ of the step replays the stale separation first.
         from wama.common.utils.process_control import begin_processing
         begin_processing(ComposerGeneration, gen.pk, user=self.user, process='remix')

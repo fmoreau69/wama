@@ -3149,6 +3149,30 @@ def _unconfirmed(gesture: str, **context) -> dict:
             'awaiting_confirmation': True, 'gesture': gesture, **context}
 
 
+#: Les deux réponses à « rejouer un amont coûteux ? » (`process_views.UPSTREAMS_*`), dites à qui
+#: en donne une troisième.
+_UPSTREAMS_CHOICES = ("upstreams : « replay » (rejouer les étapes précédentes périmées) ou « keep » "
+                      "(reprendre ce qu'elles ont déjà rendu).")
+
+
+def _upstreams_unconfirmed(what: str, question: dict, answer: str = '') -> dict:
+    """Le ▶ d'une étape dont un amont COÛTEUX n'est plus à jour, appelé sans l'accord de
+    l'utilisateur (décision de Fabien du 2026-11-19 : « jamais rejoué en silence […] le geste le
+    DEMANDE avant ») : rien n'est lancé. C'est un geste À CONFIRMER comme les autres
+    (`_unconfirmed`) — la porte de l'assistant le GARDE jusqu'au « oui » de l'utilisateur
+    (2026-12-24 : elle rendait la question, et le modèle pouvait y répondre lui-même par
+    `upstreams`). Le geste montré est celui qui partira : rejouer, ou — quand l'appel le propose
+    (`answer`) — reprendre ce qui est rendu (`process_views.upstreams_gesture`)."""
+    from wama.common.utils.process_views import UPSTREAMS_REPLAY, upstreams_gesture
+    chosen = answer or UPSTREAMS_REPLAY
+    return {'error': f"{what} : {question['text']} Rien n'est lancé. Dites la question à "
+                     "l'utilisateur, puis rappelez avec upstreams='replay' (rejouer) ou "
+                     "upstreams='keep' (reprendre ce qui est déjà rendu), et confirm=true une "
+                     "fois son accord obtenu.",
+            'awaiting_confirmation': True, 'gesture': upstreams_gesture(question, chosen),
+            'upstreams': chosen}
+
+
 #: `view` de get_memory_state → (route, paramètres d'adresse lus par la vue).
 _MEMORY_VIEWS = {
     'summary': 'api_memory_stats', 'detailed': 'api_memory_detailed',
@@ -6535,29 +6559,47 @@ def set_batch_order(user, app: str, batch_id: int, mode: str) -> dict:
 
 
 @tool_effect(WRITE)
-def start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict:
+def start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str = '',
+                           confirm: bool = False) -> dict:
     """
     Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
     batch card (e.g. rerun « Partition complète » on all the songs of a batch). Each item runs
     that step like its own ▶ of the step (stale upstream steps first, never its downstream);
     items where the step does not take place, or that are already running, are skipped and said.
+    A costly stale upstream step is never rerun without the user's agreement: the tool then
+    launches NOTHING and returns the question to put to the user.
 
     Args:
-        app:      app id the batch belongs to (e.g. composer, enhancer.audio).
-        batch_id: the batch id (`list_my_items` shows each item's batch).
-        process:  key of the step (`get_item_detail` on one of its items names its steps).
+        app:       app id the batch belongs to (e.g. composer, enhancer.audio).
+        batch_id:  the batch id (`list_my_items` shows each item's batch).
+        process:   key of the step (`get_item_detail` on one of its items names its steps).
+        upstreams: the user's choice when the question is put — 'replay' (rerun the stale
+                   upstream steps first, the default) or 'keep' (take what they already rendered).
+        confirm:   true once the user has agreed to that choice.
 
     Returns:
         {"started": [ids], "skipped": [{"id", "reason"}], "app", "batch_id", "process"} or {"error"}
     """
+    from wama.common.utils.process_views import NEEDS_ANSWER, UPSTREAMS_KEEP, UPSTREAMS_REPLAY
     if refusal := _batch_write_refusal(user, app):
         return refusal
+    answer = str(upstreams or '').strip().lower()
+    if answer not in ('', UPSTREAMS_REPLAY, UPSTREAMS_KEEP):
+        return {'error': _UPSTREAMS_CHOICES}
+    # L'accord est celui de l'UTILISATEUR (`confirm`, que la porte de l'assistant retire à un
+    # modèle) : sans lui la vue DEMANDE (`ask`) et la réponse n'est que proposée ; avec lui, le
+    # geste part tel qu'il a été montré — rejouer par défaut, comme le « Lancer » de la page.
+    confirmed = _truthy(confirm)
+    data = {'upstreams': answer or UPSTREAMS_REPLAY} if confirmed else {
+        **({'upstreams': answer} if answer else {}), 'ask': '1'}
     try:
         status_code, payload = _route_view(user, 'common:api_process_on_batch',
-                                           [app, int(batch_id), process])
+                                           [app, int(batch_id), process], data=data)
     except Exception as e:
         logger.warning(f"[tool_api] start_process_on_batch {app}/{batch_id}/{process} : {e}")
         return {'error': f"{process} impossible sur le lot {batch_id} de {app} : {e}"}
+    if status_code == NEEDS_ANSWER and isinstance(payload, dict) and payload.get('question'):
+        return _upstreams_unconfirmed(f"Lot {batch_id} de {app}", payload['question'], answer)
     if failure := _verdict(status_code, payload, f"« {process} » sur le lot"):
         return failure
     return {'started': payload.get('started') or [], 'skipped': payload.get('skipped') or [],
@@ -10015,6 +10057,16 @@ def job_progress(user, family: str, pk) -> dict | None:
     return row
 
 
+def _confirm_param():
+    """L'argument `confirm` du lancement d'une triade : l'accord de l'UTILISATEUR à un geste que
+    l'outil rend « à confirmer » (rejouer un amont coûteux, `_upstreams_unconfirmed`). Sa présence
+    dans la signature est ce que lit la porte de l'assistant (`takes_confirm`) : elle le retire à
+    un modèle, et le pose elle-même une fois l'accord donné."""
+    import inspect
+    return inspect.Parameter('confirm', inspect.Parameter.POSITIONAL_OR_KEYWORD, default=False,
+                             annotation=bool)
+
+
 def _triad_fns(app_id: str, spec: dict) -> tuple:
     """(start, status) construits depuis une entrée TRIAD_SPECS.
 
@@ -10079,24 +10131,22 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
                                  or (import_string(spec['reset_for_process'])
                                      if spec.get('reset_for_process') else None))
             # Rejouer un amont périmé et coûteux se DEMANDE avant (décision du 2026-11-19) : sans
-            # réponse (`upstreams`), l'outil rend la question — la même que la page pose.
+            # l'accord de l'utilisateur (`confirm`, que la porte de l'assistant retire à un
+            # modèle), l'outil rend la question — la même que la page pose — et ne lance rien ;
+            # `upstreams` n'est jusque-là que la réponse PROPOSÉE (`_upstreams_unconfirmed`).
             answer = str(kwargs.get('upstreams') or '').strip().lower()
             if answer not in ('', UPSTREAMS_REPLAY, UPSTREAMS_KEEP):
-                return {'error': f"upstreams : « {UPSTREAMS_REPLAY} » (rejouer les étapes "
-                                 f"précédentes périmées) ou « {UPSTREAMS_KEEP} » (reprendre ce "
-                                 f"qu'elles ont rendu)."}
+                return {'error': _UPSTREAMS_CHOICES}
             try:
                 item, t, refused = start_one_process(
                     model, item_id, process, user=user, task_for=task_for,
                     reset_on_start=reset, reset_for_process=reset_for_process,
-                    keep_upstreams=answer == UPSTREAMS_KEEP, ask_upstreams=not answer)
+                    keep_upstreams=answer == UPSTREAMS_KEEP,
+                    ask_upstreams=not _truthy(kwargs.get('confirm')))
             except Http404:
                 return {'error': f'{label} #{item_id} introuvable ou non autorisé.'}
             if refused and refused[0] == NEEDS_ANSWER:
-                return {'error': f"{label} #{item_id} : {refused[1]} Demander à l'utilisateur, puis "
-                                 f"relancer avec upstreams='{UPSTREAMS_REPLAY}' (rejouer) ou "
-                                 f"upstreams='{UPSTREAMS_KEEP}' (reprendre ce qui est déjà rendu).",
-                        'needs': 'upstreams'}
+                return _upstreams_unconfirmed(f'{label} #{item_id}', refused[2], answer)
             if refused:
                 return {'error': f'{label} #{item_id} : {refused[1]}.'}
             return {'task_id': t.id, 'status': 'started', 'item_id': item_id, 'process': process}
@@ -10136,7 +10186,8 @@ def _triad_fns(app_id: str, spec: dict) -> tuple:
          inspect.Parameter('process', inspect.Parameter.POSITIONAL_OR_KEYWORD,
                            default=None, annotation=str),
          inspect.Parameter('upstreams', inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                           default=None, annotation=str)],
+                           default=None, annotation=str),
+         _confirm_param()],
         return_annotation=dict)
 
     def _status(user) -> dict:
@@ -10215,7 +10266,7 @@ def _app_triad_fns(app_id: str, families: dict) -> tuple:
                            default=None, annotation=str),
          inspect.Parameter('upstreams', inspect.Parameter.POSITIONAL_OR_KEYWORD,
                            default=None, annotation=str),
-         domain_param], return_annotation=dict)
+         _confirm_param(), domain_param], return_annotation=dict)
     _status.__name__ = _status.__qualname__ = f'get_{app_id}_status'
     _status.__doc__ = (f"État des 10 derniers travaux {app_id} de l'utilisateur par domaine (ou du "
                        f"seul `domain` : {', '.join(named)}), et pour ceux qui attendent leur place "
@@ -10925,9 +10976,9 @@ _ROLE_SENTENCE = {
     'start':  ("Lance le traitement {label} : l'item indiqué, ou tous ceux en attente si aucun id. "
                "Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes "
                "d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et "
-               "coûteuse n'est jamais rejouée sans accord : l'outil rend alors la question à poser "
-               "à l'utilisateur, et se relance avec `upstreams` = « replay » (la rejouer) ou "
-               "« keep » (reprendre ce qu'elle a déjà rendu)."),
+               "coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la "
+               "question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la "
+               "rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."),
     'status': ("État des travaux {label} de l'utilisateur : statut, progression, résultat — et, "
                "pour un travail qui attend, sa place dans la file GPU (`queue` : tâches devant, "
                "début prévu, ce qui passe avant). RUNNING à 0 % avec `queue` = en file, pas bloqué."),

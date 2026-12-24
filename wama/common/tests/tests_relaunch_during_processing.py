@@ -535,6 +535,60 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         self.assertEqual((2, ['start']), (len(asked), launched))
         self.assertEqual(self.UPSTREAMS['upstreams']['text'], asked[0])
 
+    #: The ▶ of a step on a LOT : its POST, answered by the question (428) until an answer comes.
+    BATCH_SCENE = r"""
+var batchPosts = [], alerts = [], reloaded = 0, stubborn = STUBBORN, nothingToAsk = QUIET;
+function alert(m) { alerts.push(m); }
+var location = { reload: function () { reloaded++; } };
+var cardFetch = fetch;
+fetch = function (url, opts) {
+  if (url.indexOf('/process/') === -1) return cardFetch(url, opts);
+  var parts = (opts.body && opts.body.parts) || null;
+  batchPosts.push(parts);
+  var goes = nothingToAsk || (parts && parts.upstreams && !stubborn);
+  var said = goes ? { success: true, started: [1, 2] }
+                  : { error: 'refused', question: { process: 'level', text: 'LOT ?', keep_label: 'Garder' } };
+  return Promise.resolve({ status: goes ? 200 : 428, ok: !!goes,
+                           json: function () { return Promise.resolve(said); } });
+};
+var run = node(['.batch-proc-run[data-batch-process-url]'], { batchId: '3' });
+run.getAttribute = function () { return '/common/api/batch/synthesizer/3/process/level/'; };
+run.querySelector = function () { return null; };
+run.click();
+"""
+
+    def _batch_step(self, answer=True, ticked=False, stubborn=False, quiet=False):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'queue-actions.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(FAKE_BROWSER + source)
+        ctx.eval(f'answer = {json.dumps(answer)}; ticked = {json.dumps(ticked)};')
+        ctx.eval(self.BATCH_SCENE.replace('STUBBORN', json.dumps(stubborn))
+                 .replace('QUIET', json.dumps(quiet)))
+        return tuple(json.loads(ctx.eval(f'JSON.stringify({name})'))
+                     for name in ('asked', 'batchPosts', 'reloaded', 'alerts'))
+
+    def test_the_step_of_a_batch_puts_the_question_the_server_holds_then_goes_with_the_answer(self):
+        """2026-12-24 (Fabien : « ce n'est pas normal ») — the ▶ of a step on a LOT replayed costly
+        stale upstreams without a word. The server launches nothing and gives the question back ;
+        the page puts it in THE dialog of a card's step and posts the same gesture again with the
+        answer, for the whole lot."""
+        self.assertEqual((['LOT ?'], [None, {'upstreams': 'replay'}], 1, []), self._batch_step())
+        self.assertEqual((['LOT ?'], [None, {'upstreams': 'keep'}], 1, []),
+                         self._batch_step(ticked=True))
+
+    def test_counter_proof_a_no_posts_nothing_more_and_a_quiet_batch_is_not_asked(self):
+        self.assertEqual((['LOT ?'], [None], 0, []), self._batch_step(answer=False))
+        self.assertEqual(([], [None], 1, []), self._batch_step(quiet=True))
+        asked, posts, reloaded, alerts = self._batch_step(stubborn=True)
+        self.assertEqual((['LOT ?'], [None, {'upstreams': 'replay'}], 0, ['refused']),
+                         (asked, posts, reloaded, alerts),
+                         'a server that asks again despite the answer is a refusal, said once')
+
     def test_the_route_of_the_history_is_the_one_the_block_reads(self):
         self.assertEqual('/common/api/card/synthesizer/7/history/',
                          reverse('common:api_card_history', args=['synthesizer', 7]))

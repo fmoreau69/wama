@@ -180,7 +180,9 @@ class ProcessStartViewTest(TestCase):
 
     def test_a_door_without_the_answer_gets_the_question_and_sends_nothing(self):
         """The assistant has no page to ask on : its launch is refused WITH the question
-        (`NEEDS_ANSWER`), and goes once the answer is given."""
+        (`NEEDS_ANSWER`, the whole question for the gesture it shows), and goes once the USER
+        agreed. Until then an answer is only PROPOSED (2026-12-24 : the door let a model answer
+        « keep » by itself)."""
         from unittest import mock
 
         from wama.common.utils.process_control import keeps_upstreams
@@ -190,16 +192,17 @@ class ProcessStartViewTest(TestCase):
                                or SimpleNamespace(id='task-4'))
         asked = {'text': '« Animer » dépend de « Dire »…', 'upstreams': [{'key': 'speak'}]}
         with mock.patch.object(AppPipeline, 'upstream_question', return_value=asked):
+            for proposed in (None, False, True):
+                _item, _task, refused = start_one_process(
+                    AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
+                    ask_upstreams=True, keep_upstreams=proposed)
+                self.assertEqual((NEEDS_ANSWER, asked['text'], asked), refused, proposed)
+                job.refresh_from_db()
+                self.assertEqual(('PENDING', []), (job.status, self.sent))
             _item, _task, refused = start_one_process(
                 AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
-                ask_upstreams=True)
-            self.assertEqual((NEEDS_ANSWER, asked['text']), refused)
-            job.refresh_from_db()
-            self.assertEqual(('PENDING', []), (job.status, self.sent))
-            _item, _task, refused = start_one_process(
-                AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
-                ask_upstreams=True, keep_upstreams=True)
-            self.assertIsNone(refused, 'the answer « keep » is an answer')
+                keep_upstreams=True)
+            self.assertIsNone(refused, 'the answer « keep », agreed, is an answer')
             self.assertTrue(keeps_upstreams(job, 'animate'))
             AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
             self.assertEqual(200, self._post(self.view, job, 'animate')[0],
@@ -251,9 +254,9 @@ class BatchStepRunTest(TestCase):
         values.update(kw)
         return AvatarJob.objects.create(**values)
 
-    def _post(self, process, user=None):
+    def _post(self, process, user=None, **fields):
         from wama.common.views import api_process_on_batch
-        request = RequestFactory().post('/')
+        request = RequestFactory().post('/', fields)
         request.user = user or self.user
         response = api_process_on_batch(request, surface='avatarizer', pk=self.batch.pk,
                                         process=process)
@@ -281,6 +284,102 @@ class BatchStepRunTest(TestCase):
         AvatarJob.objects.filter(pk=self.spoken.pk).update(status='PENDING')
         self._post('speak')
         self.assertFalse(keeps_upstreams(self.spoken, 'speak'), 'and it is gone')
+
+    ASKED = {'process': 'animate', 'label': 'Animer', 'text': '« Animer » dépend de « Dire »…',
+             'keep_label': 'Ne pas la rejouer',
+             'upstreams': [{'key': 'speak', 'label': 'Dire', 'duration_s': 376,
+                            'duration_text': '6 min 16 s'}]}
+
+    def test_a_costly_stale_upstream_is_asked_once_for_the_whole_batch(self):
+        """2026-12-24 (Fabien : « ce n'est pas normal ») — the ▶ of a step on a LOT replayed the
+        stale upstreams of every card without asking (decision of 2026-11-19 : never in silence).
+        Without an answer NOTHING starts and the question comes back, gathered over the cards
+        that would start ; the answer holds for the whole lot."""
+        from unittest import mock
+
+        from wama.common.services import card_activity
+        from wama.common.utils.process_control import keeps_upstreams
+        from wama.common.utils.process_views import NEEDS_ANSWER
+        cards = [self.spoken.pk, self.recorded.pk]
+        with mock.patch.object(AppPipeline, 'upstream_question', return_value=self.ASKED):
+            code, body = self._post('animate')
+            self.assertEqual((NEEDS_ANSWER, []), (code, self.sent))
+            asked = body['question']
+            self.assertEqual((cards, 3, 'Animer'), (asked['cards'], asked['total'], asked['label']),
+                             'the running card would not start : it does not ask')
+            self.assertEqual([{'key': 'speak', 'label': 'Dire', 'cards': 2, 'duration_s': 752,
+                               'duration_text': asked['upstreams'][0]['duration_text']}],
+                             asked['upstreams'], 'each upstream once, with what it costs on the lot')
+            self.assertIn('« Dire » (environ ', asked['text'])
+            self.assertIn('2 cards)', asked['text'])
+            self.assertIn('sur 2 des 3 cards du lot', asked['text'])
+            self.assertEqual(asked['text'], body['error'])
+            self.assertEqual({'PENDING'}, set(AvatarJob.objects.filter(pk__in=cards)
+                                              .values_list('status', flat=True)))
+            # the door that has no agreement yet asks even with a proposed answer (the assistant)
+            self.assertEqual(NEEDS_ANSWER, self._post('animate', upstreams='keep', ask='1')[0])
+            self.assertEqual((400, []), (self._post('animate', upstreams='maybe')[0], self.sent))
+            card_activity.set_active(self.recorded, False)
+            self.assertEqual([self.spoken.pk], self._post('animate')[1]['question']['cards'],
+                             'a card turned off would not start either')
+            card_activity.set_active(self.recorded, True)
+            code, body = self._post('animate', upstreams='keep')
+            self.assertEqual((200, cards), (code, body['started']))
+            self.assertTrue(all(keeps_upstreams(job, 'animate')
+                                for job in (self.spoken, self.recorded)))
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            self.assertEqual(cards, self._post('animate', upstreams='replay')[1]['started'])
+            self.assertFalse(any(keeps_upstreams(job, 'animate')
+                                 for job in (self.spoken, self.recorded)))
+        with mock.patch.object(AppPipeline, 'upstream_question', return_value={}):
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            self.assertEqual(cards, self._post('animate')[1]['started'], 'nothing to ask : it goes')
+
+    def test_a_duration_never_measured_is_said_and_never_summed(self):
+        from unittest import mock
+
+        from wama.common.utils.process_views import batch_upstream_question
+        unknown = {**self.ASKED, 'upstreams': [{**self.ASKED['upstreams'][0], 'duration_s': None,
+                                                'duration_text': ''}]}
+        answers = iter((self.ASKED, unknown))
+        with mock.patch.object(AppPipeline, 'upstream_question',
+                               side_effect=lambda *a, **k: next(answers)):
+            asked = batch_upstream_question([self.spoken, self.recorded], 'animate', user=self.user)
+        self.assertIsNone(asked['upstreams'][0]['duration_s'])
+        self.assertIn('« Dire » (durée jamais mesurée, 2 cards)', asked['text'])
+        self.assertIn('sur les 2 cards du lot', asked['text'])
+
+    def test_the_assistant_tool_holds_the_question_of_the_batch_until_the_user_agrees(self):
+        """The tool of the assistant is the same door (`api_process_on_batch`) : without the
+        user's agreement (`confirm`, which the assistant's gate takes away from a model) it
+        launches nothing and gives the gesture to confirm — the answer is only proposed."""
+        from unittest import mock
+
+        from wama import tool_api
+        from wama.common.utils.process_control import keeps_upstreams
+        cards = [self.spoken.pk, self.recorded.pk]
+        with mock.patch.object(AppPipeline, 'upstream_question', return_value=self.ASKED), \
+                mock.patch.object(tool_api, '_batch_write_refusal', return_value=None):
+            for proposed, said in (('', "en rejouant d'abord « Dire »"),
+                                   ('replay', "en rejouant d'abord « Dire »"),
+                                   ('keep', 'sans rejouer « Dire »')):
+                held = tool_api.start_process_on_batch(self.user, 'avatarizer', self.batch.pk,
+                                                       'animate', upstreams=proposed)
+                self.assertTrue(held.get('awaiting_confirmation'), held)
+                self.assertEqual(proposed or 'replay', held['upstreams'])
+                self.assertIn(f'Lancer « Animer » sur le lot (2 cards) {said}', held['gesture'])
+                self.assertEqual([], self.sent)
+            self.assertIn('upstreams', tool_api.start_process_on_batch(
+                self.user, 'avatarizer', self.batch.pk, 'animate', upstreams='maybe')['error'])
+            done = tool_api.start_process_on_batch(self.user, 'avatarizer', self.batch.pk,
+                                                   'animate', upstreams='keep', confirm=True)
+            self.assertEqual(cards, done.get('started'), done)
+            self.assertTrue(keeps_upstreams(self.spoken, 'animate'))
+            AvatarJob.objects.filter(pk__in=cards).update(status='PENDING')
+            done = tool_api.start_process_on_batch(self.user, 'avatarizer', self.batch.pk,
+                                                   'animate', confirm=True)
+            self.assertEqual(cards, done.get('started'), 'yes to the question as put : replay')
+            self.assertFalse(keeps_upstreams(self.spoken, 'animate'))
 
     def test_a_card_its_batch_turned_off_is_skipped_and_said(self):
         """Revérification du 2026-12-20 : « Tout lancer » et le ▶ du lot sautaient les cards

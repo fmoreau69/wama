@@ -793,7 +793,7 @@ def _process_face(app_name, pipeline, spec, instance, request, input_data):
 SCORE_FACE_BRICKS = ('score_view', 'media_transport')
 
 
-def _score_face(app_name, instance, side, data, input_data, output_data):
+def _score_face(app_name, instance, side, data, input_data, output_data, viewer=None):
     """Une face qui MONTRE une PARTITION (2026-11-15, demande de Fabien : la lire dans la visionneuse
     comme dans la page d'édition — la gravure, les notes jouées, l'audio ou le MIDI sans coupure) :
     `data['score'] = {abc, audios, follows, edit_url, scripts, sound_banks}`. Inchangée pour tout
@@ -856,7 +856,8 @@ def _score_face(app_name, instance, side, data, input_data, output_data):
     return {**data, 'score': {'abc': abc, 'pk': instance.pk, 'audios': audios, 'follows': follows,
                               'edit_url': edit_url,
                               'page': _score_page_reads(found, app_name, instance,
-                                                        {'input': input_data, 'output': output_data}),
+                                                        {'input': input_data, 'output': output_data},
+                                                        viewer=viewer),
                               'scripts': _face_scripts(),
                               'styles': _face_styles(),
                               'sound_banks': _score_sound_banks()}}
@@ -882,7 +883,8 @@ def score_faces(app_name, instance, request, output_data) -> list:
         if not data:
             continue
         try:
-            shown = _score_face(app_name, instance, meta['key'], data, input_data, output_data)
+            shown = _score_face(app_name, instance, meta['key'], data, input_data, output_data,
+                                viewer=getattr(request, 'user', None))
         except Exception as exc:
             logger.info("[preview] partition de la face %s de %s/%s : %s", meta['key'], app_name,
                         getattr(instance, 'pk', '?'), exc)
@@ -904,7 +906,7 @@ def _score_surface(app_name, instance, field):
     return (edits + reads + [None])[0]
 
 
-def _score_page_reads(found, app_name, instance, faces) -> dict:
+def _score_page_reads(found, app_name, instance, faces, viewer=None) -> dict:
     """Ce que la PAGE d'édition lit pour caler sa partition, servi à la face « Partition » de la
     visionneuse (2026-11-18, Fabien : « la synchro en preview n'est pas du tout gérée — il faut
     réutiliser TOUS les mécanismes de resynchro de la page ») : son adresse de données (la grille
@@ -922,7 +924,10 @@ def _score_page_reads(found, app_name, instance, faces) -> dict:
     from django.urls import reverse
     from wama.common.surface_views import _media_url, _sources, _version_name
     own = _version_name(found, instance, role)
-    names = {version['key']: version['name'] for version in found.sources_of(instance, role)}
+    # `viewer` : le compte qui regarde — la card d'origine d'une piste n'est une version que pour
+    # qui la voit (`Surface.sources_of`).
+    names = {version['key']: version['name']
+             for version in found.sources_of(instance, role, viewer=viewer)}
     if own:
         names.setdefault('', own)
     keys = {}
@@ -933,7 +938,7 @@ def _score_page_reads(found, app_name, instance, faces) -> dict:
             keys[side] = key
     return {'data_url': reverse('common:surface_data', args=[app_name, found.key, instance.pk]),
             'role': role, 'read': _media_url(own) if own else '',
-            'sources': _sources(found, instance, role), 'keys': keys}
+            'sources': _sources(found, instance, role, viewer=viewer), 'keys': keys}
 
 
 def _face_scripts(bricks=SCORE_FACE_BRICKS) -> list:
@@ -1444,7 +1449,8 @@ def unified_preview(request, app_name: str, pk: int):
         # n'emporte pas l'aperçu.
         try:
             data = _score_face(app_name, instance, data.get('side'), data,
-                               preview_data if has_input else None, output_data)
+                               preview_data if has_input else None, output_data,
+                               viewer=getattr(request, 'user', None))
         except Exception as exc:
             logger.warning(f"Preview {app_name}/{pk} : partition indisponible : {exc}")
         # Les PISTES du média que montre cette face (2026-11-26, Fabien : « la piste doit suivre le

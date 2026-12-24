@@ -662,6 +662,63 @@ class WhatALaunchReplaysTest(TestCase):
                          _keys(pipeline.steps_to_run(never, only='render', keep_upstreams=True)),
                          'an upstream that never rendered is played')
 
+    def test_a_step_rendered_on_a_kept_upstream_stays_up_to_date_until_it_is_replayed(self):
+        """Decision of Fabien, 2026-12-24 (« il faut la tenir à jour ») : a step launched « do not
+        replay » on a stale upstream was shown STALE at the very next reading of the card. Its line
+        keeps which upstreams were taken as they were (`KEPT_KEY`) and stays up to date while they
+        stay stale ; replayed, they stale it by what they render — and the agreement is over."""
+        from wama.common.services.process_pipeline import KEPT_KEY
+        # the render watches nothing the plan watches : only its upstream can stale it here
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('plan', watched=('prompt',)),
+            ProcessSpec('render', depends_on=('plan',), watched=('duration',), share=3)), label='Demo')
+        item = _Element()
+        self._both_played(pipeline, item)
+        item.prompt = 'a fast drum solo'
+        self.assertEqual({'plan', 'render'}, pipeline.refresh(item))
+        render = pipeline.spec('render')
+        self.assertEqual(['plan'], list(pipeline.kept_upstreams(render, item)))
+
+        def render_on_the_kept_plan(**summary):
+            process_runs.start(item, 'render', settings_snapshot=pipeline.snapshot(render, item))
+            process_runs.succeed(item, 'render', output_summary=summary,
+                                 output_ref=self._output(f'audio{item.pk}.wav', 'RIFF'))
+        render_on_the_kept_plan()
+        self.assertEqual({'render'}, pipeline.refresh(item),
+                         'counter-proof : without the mark of the line the staleness spreads')
+        render_on_the_kept_plan(**{KEPT_KEY: pipeline.kept_upstreams(render, item)})
+        self.assertEqual(set(), pipeline.refresh(item))
+        states = {row['key']: row['status'] for row in pipeline.card_rows(item)}
+        self.assertEqual({'plan': JOB_STALE, 'render': JOB_SUCCESS}, states,
+                         'the band of the card says it : the upstream stale, the step up to date')
+        self.assertEqual(JOB_STALE, pipeline.card_state(item), 'the card still has a stale step')
+        self.assertEqual(['plan', 'render'], _keys(pipeline.steps_to_run(item)),
+                         'the ▶ of the card replays the stale upstream and what follows it')
+        item.duration = 60
+        self.assertEqual({'render'}, pipeline.refresh(item), 'its own setting : stale as ever')
+        item.duration = 30
+        render_on_the_kept_plan(**{KEPT_KEY: pipeline.kept_upstreams(render, item)})
+        self.assertEqual(set(), pipeline.refresh(item))
+        # the plan replayed, same output : up to date. Stale AGAIN later, the agreement is over — it
+        # was given for the RUN that was kept (`_run_mark`), not for the step. Staled here outside
+        # this reading, as an edit of a surface does (`surface_views`, the step it reruns) : nothing
+        # but the run tells the two apart
+        self._played(pipeline, item, 'plan', self._output(f'score{item.pk}.abc'))
+        self.assertEqual(set(), pipeline.refresh(item))
+        self.assertEqual(JOB_SUCCESS, pipeline.card_state(item))
+        process_runs.mark_stale(item, ['plan'])
+        self.assertEqual({'render'}, pipeline.refresh(item), 'another run than the one kept')
+        # a launch of the line forgets the mark (`process_runs.start`)
+        render_on_the_kept_plan()
+        self.assertNotIn(KEPT_KEY, process_runs.line(item, 'render').output_summary)
+        self.assertEqual({'render'}, pipeline.refresh(item))
+        missing = _Element()
+        self._both_played(pipeline, missing)
+        missing.prompt = 'a fast drum solo'
+        (Path(self.tmp) / f'score{missing.pk}.abc').unlink()
+        pipeline.refresh(missing)
+        self.assertEqual({}, pipeline.kept_upstreams(render, missing), 'a lost output is not kept')
+
     def _stale_upstream_that_lasted(self, seconds):
         pipeline, item = _two_steps(), _Element()
         self._both_played(pipeline, item)

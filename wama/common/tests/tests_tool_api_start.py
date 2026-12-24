@@ -138,6 +138,11 @@ class StartOneProcessFromTheAssistantTest(TestCase):
     and behind `start_<app>(…, process=…)`. Without it, the assistant could only relaunch the
     whole card."""
 
+    ASKED = {'process': 'summarize', 'label': 'Résumer', 'keep_label': 'Ne pas la rejouer',
+             'text': '« Résumer » dépend de « Transcrire » (environ 6 min 16 s)…',
+             'upstreams': [{'key': 'transcribe', 'label': 'Transcrire', 'duration_s': 376,
+                            'duration_text': '6 min 16 s'}]}
+
     def setUp(self):
         from wama.transcriber.models import Transcript
         self.user = get_user_model().objects.create_user('step-starter', password='x')
@@ -170,33 +175,85 @@ class StartOneProcessFromTheAssistantTest(TestCase):
         self.assertEqual('SUCCESS', self.t.status)
 
     def test_a_costly_stale_upstream_is_asked_through_the_assistant_too(self):
-        """Decision of 2026-11-19 (b), 2026-12-24 : without the answer the tool returns the
-        QUESTION (the sentence of the page) and launches nothing ; `upstreams` carries the answer."""
+        """Decision of 2026-11-19 (b), 2026-12-24 : without the USER's agreement the tool returns
+        the QUESTION (the sentence of the page) as a gesture to confirm and launches nothing ;
+        `upstreams` is the PROPOSED answer, `confirm` the agreement (the morning's contract let
+        `upstreams` alone launch : a model answered in the user's place)."""
         from wama.common.services.process_pipeline import AppPipeline
         from wama.common.utils.process_control import keeps_upstreams
         from wama.transcriber import views
         task = mock.Mock(**{'apply_async.return_value': _FakeTask()})
-        asked = {'text': '« Résumer » dépend de « Transcrire » (environ 6 min 16 s)…',
-                 'upstreams': [{'key': 'transcribe'}]}
         with mock.patch.object(views, '_task_for', return_value=task), \
-                mock.patch.object(AppPipeline, 'upstream_question', return_value=asked):
-            result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize')
-            self.assertEqual('upstreams', result.get('needs'), result)
-            self.assertIn(asked['text'], result['error'])
-            task.apply_async.assert_not_called()
+                mock.patch.object(AppPipeline, 'upstream_question', return_value=self.ASKED):
+            for proposed, said in (
+                    ({}, "Lancer « Résumer » en rejouant d'abord « Transcrire » (environ 6 min 16 s)"),
+                    ({'upstreams': 'replay'}, "en rejouant d'abord « Transcrire »"),
+                    ({'upstreams': 'keep'}, 'Lancer « Résumer » sans rejouer « Transcrire »')):
+                result = T.start_transcriber(self.user, transcript_id=self.t.pk,
+                                             process='summarize', **proposed)
+                self.assertTrue(result.get('awaiting_confirmation'), result)
+                self.assertEqual(proposed.get('upstreams', 'replay'), result['upstreams'])
+                self.assertIn(self.ASKED['text'], result['error'])
+                self.assertIn(said, result['gesture'])
+                task.apply_async.assert_not_called()
             self.t.refresh_from_db()
             self.assertEqual('SUCCESS', self.t.status)
             self.assertIn('upstreams', T.start_transcriber(
                 self.user, transcript_id=self.t.pk, process='summarize', upstreams='maybe')['error'])
             result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize',
-                                         upstreams='keep')
+                                         upstreams='keep', confirm=True)
             self.assertEqual('started', result.get('status'), result)
             self.assertTrue(keeps_upstreams(self.t, 'summarize'))
             type(self.t).objects.filter(pk=self.t.pk).update(status='SUCCESS')
             result = T.start_transcriber(self.user, transcript_id=self.t.pk, process='summarize',
-                                         upstreams='replay')
-            self.assertEqual('started', result.get('status'), result)
+                                         confirm=True)
+            self.assertEqual('started', result.get('status'), 'yes to the question as put : replay')
             self.assertFalse(keeps_upstreams(self.t, 'summarize'))
+
+    def test_the_door_of_the_assistant_holds_the_question_until_the_user_says_yes(self):
+        """2026-12-24 (Fabien : « je croyais qu'on l'avait traité ») — the assistant's gate gave
+        the question back to the MODEL, which could answer it. It now HOLDS the launch : what the
+        model writes (`confirm`, `upstreams`) launches nothing, the action shown says which way it
+        will go, and the user's « oui » runs exactly that."""
+        from wama.accounts.permissions import set_account_tier
+        from wama.common.services import pending_actions
+        from wama.common.services.process_pipeline import AppPipeline
+        from wama.common.utils.process_control import keeps_upstreams
+        from wama.transcriber import views
+        set_account_tier(self.user, 'admin')
+        task = mock.Mock(**{'apply_async.return_value': _FakeTask()})
+
+        def run(args):
+            return T.execute_tool('start_transcriber', args, self.user, model_call=True)
+        with mock.patch.object(views, '_task_for', return_value=task), \
+                mock.patch.object(AppPipeline, 'upstream_question', return_value=self.ASKED):
+            for written, said, kept in (
+                    ({'confirm': True}, "en rejouant d'abord « Transcrire »", False),
+                    ({'confirm': True, 'upstreams': 'keep'}, 'sans rejouer « Transcrire »', True)):
+                task.reset_mock()
+                type(self.t).objects.filter(pk=self.t.pk).update(status='SUCCESS')
+                turn = pending_actions.begin(self.user, 'web:')
+                held = pending_actions.gate(
+                    self.user, 'start_transcriber',
+                    {'transcript_id': self.t.pk, 'process': 'summarize', **written}, run, turn=turn)
+                self.assertTrue(held.get('awaiting_user_approval'), held)
+                self.assertIn(said, held['action'])
+                self.assertIn(f"upstreams : {'keep' if kept else 'replay'}", held['action'])
+                task.apply_async.assert_not_called()
+                group = pending_actions.arm(self.user, 'web:', turn)
+                steps = pending_actions.run_group(self.user, group)
+                self.assertEqual('started', steps[0]['result'].get('status'), steps)
+                task.apply_async.assert_called_once()
+                self.assertEqual(kept, keeps_upstreams(self.t, 'summarize'))
+        # nothing to ask : the launch stays direct, as Fabien decided for the triads (2026-12-01)
+        type(self.t).objects.filter(pk=self.t.pk).update(status='SUCCESS')
+        with mock.patch.object(views, '_task_for', return_value=task), \
+                mock.patch.object(AppPipeline, 'upstream_question', return_value={}):
+            turn = pending_actions.begin(self.user, 'web:')
+            direct = pending_actions.gate(
+                self.user, 'start_transcriber',
+                {'transcript_id': self.t.pk, 'process': 'summarize'}, run, turn=turn)
+        self.assertEqual('started', direct.get('status'), direct)
 
     def test_a_step_needs_the_element(self):
         self.assertIn('error', T.start_transcriber(self.user, process='summarize'))

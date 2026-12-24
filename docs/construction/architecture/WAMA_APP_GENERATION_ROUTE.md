@@ -1059,7 +1059,17 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         de VOIX seule (#1636) — le suivi propre de la piste n'y trouve que 28 temps, et la règle
         neuve y placerait la mesure 1 sur un autre temps que son origine ; elle n'a pas été
         relancée. Piste : une card PISTE prend sa mesure 1 de son ORIGINE (comme elle en prend déjà
-        les temps joués, `pulse_abs`), jamais de son propre suivi — à trancher. La piste de batterie
+        les temps joués, `pulse_abs`), jamais de son propre suivi — ~~à trancher~~ **tranché par
+        Fabien le 2026-12-24 (« une card piste non modifiée devrait suivre la card source […] la
+        synchro doit être bonne, d'autant que les pistes séparées servent au mixage ») et livré** :
+        la grille du temps d'une card PISTE non coupée se lit sur l'audio de son origine
+        (`MidiExtractionBackend.extract_midi(pulse_path=, pulse_kept=)`, passés par
+        `composer.tasks._pulse` — temps, mesure 1 et métrique ; les notes restent celles de la
+        piste). Une piste COUPÉE garde son propre suivi : son temps n'est plus celui de l'origine
+        (`derived_cards.time_origin`). Gardes : `tests_midi_score…test_a_track_takes_its_time_grid_
+        from_its_whole_song`, `composer.tests_parts`. ⏳ Les cards réelles ne sont pas relancées
+        (#1633, #1634, #1636, #1637 sous #1632 ; #1626 sous #1625) : accord de Fabien, copie et
+        photo avant. La piste de batterie
         #1626 a ses barres à une demi-mesure de celles de son origine #1625 (antérieur, les deux
         règles l'écrivent de même). Les partitions « du rendu » de #880 et #3199 n'ont pas été
         relancées : elles dépendent d'un rendu périmé, que leur ▶ rejouerait. ⏳ Non mesurable d'ici :
@@ -1952,6 +1962,15 @@ manifeste** (ce que le kind `app` capte + cible de projection).
     `composer.tests_parts…test_the_page_mixes_what_the_remix_renders` ; quatre contre-épreuves
     rouges. ⏳ `Surface.opens_with` (la page qui s'ouvre sur des pistes seules, parce que le mixeur
     y vivait) reste, son retrait touche le manifeste du composer.
+    ⚠ **Constat corrigé le 2026-12-24 (Fabien : « je ne comprends pas l'onglet séparation des
+    pistes qui ne montre rien. Ouvrir, ouvre un json »)** : seules la VISIONNEUSE et la comparaison
+    montaient `data['bricks']` (`media-preview.js::buildPreviewContent`) ; l'aperçu d'une card et
+    le volet (`renderInline`) rendaient le FICHIER de l'étape — l'index JSON des pistes, donc un
+    lien « Ouvrir ». `renderInline` monte désormais ces briques, comme il grave une partition.
+    Gardes : `tests_cap_from_js` (la branche, sur le fichier servi) ; geste navigateur
+    `<app>.<surface>.face_bricks` (`ui_smoke_preview.check_face_bricks`, un scénario par surface
+    à témoin qui déclare un `BrickSlot.face` — le clic sur l'onglet, dans la card). ⏳ Le témoin
+    n'a pas de pistes : le scénario voit le mixeur monté, pas ses curseurs.
   - ✅ **2026-10-13 — ② amorcé, et la modale propre du DESCRIBER retirée** (demande de Fabien : son
     bouton 👁 ouvrait une modale à onglets alors que l'aperçu de la card et du volet ouvrent la
     visionneuse ; `REMOVAL_LEDGER R125`). Vérifié avant de retirer : la visionneuse montre Entrée,
@@ -6586,7 +6605,9 @@ panneau parle `JOB_*`).
 >   (`process_views.start_one_process`, seul lanceur d'une étape — la forme de `grant_replace` :
 >   aucune vue d'app n'apprend rien).
 >   L'assistant : `start_<app>(process=, upstreams='replay'|'keep')` ; sans réponse, l'outil rend
->   la question et ne lance rien (`process_views.NEEDS_ANSWER`). Gardes : `tests_process_pipeline`
+>   la question et ne lance rien (`process_views.NEEDS_ANSWER`) — *contrat remplacé le soir même,
+>   voir « (c) » plus bas : `upstreams` n'est plus que la réponse PROPOSÉE, `confirm` l'accord de
+>   l'utilisateur*. Gardes : `tests_process_pipeline`
 >   (règle (a), question), `tests_process_views` et `tests_relaunch_during_processing` (accord,
 >   route, la question jouée en V8), `tests_tool_api_start` ; geste navigateur
 >   `transcriber.step_upstream_question` (`ui_smoke_layout`).
@@ -6602,9 +6623,9 @@ panneau parle `JOB_*`).
 >   tirage demandé par une LECTURE se fait sans le relais « cloud si saturé »
 >   (`launch_key(relieve=False)` : il dépend de la carte à l'instant et s'annonce à la console de
 >   la card) ; une clé nue se lit par `model_keys.split_key` (« nom:tag » n'est pas une source).
->   ⏳ Restent : le ▶ d'étape d'un LOT (`start_on_batch`) rejoue sans demander ; sous
->   « Enregistrer et relancer », la question se lit AVANT l'enregistrement des réglages (limite
->   déjà dite de `card_history.regenerated`).
+>   ⏳ Reste : sous « Enregistrer et relancer », la question se lit AVANT l'enregistrement des
+>   réglages (limite déjà dite de `card_history.regenerated`). *(Le ▶ d'étape d'un LOT, qui
+>   rejouait sans demander, est soldé le soir même — « (c) » plus bas.)*
 >   ✅ **2026-12-24 (seconde relecture à contexte neuf, sur la correction elle-même) — six écarts
 >   ramenés.** L'accord « ne pas rejouer » se pose au DERNIER moment, juste avant le clic rejoué
 >   (`queue-actions.js` : `askUpstreams` pose la question, `grantKeep` l'accord) : posé avant la
@@ -6620,13 +6641,10 @@ panneau parle `JOB_*`).
 >   fermée) vit encore 120 s pour la même étape ; la porte de la barre de la page (`apply`) est
 >   tenue par l'écriture, pas par un geste joué ; la clé d'aperçu d'un modèle de DOMAINE n'est
 >   exercée par aucune surface enregistrée.
->   ⏳ Relevés à la même revérification, non corrigés. **À trancher** : une étape rendue sur un
->   amont GARDÉ se montre périmée au rafraîchissement suivant (`process_runs.stale_nodes`, règle
->   2 : un amont périmé périme son aval — vrai aussi du lancement depuis une sélection de cards) ;
->   le ▶ de la card entière rejouera alors l'amont et elle. La porte de l'assistant REND la
->   question mais ne la TIENT pas : rien n'empêche le modèle de répondre `upstreams=` seul — la
->   garde de confirmation (`tool_api._unconfirmed`, `pending_actions`) porte un accord, pas un
->   choix entre deux lancements. **Dette** : deux lecteurs de « ce que la relance joue » ignorent
+>   ⏳ Relevés à la même revérification. ~~**À trancher** : une étape rendue sur un amont GARDÉ
+>   se montre périmée au rafraîchissement suivant ; la porte de l'assistant REND la question mais
+>   ne la TIENT pas~~ — **tranchés par Fabien le 2026-12-24 et livrés**, voir « décisions (a) et
+>   (c) » ci-dessous. **Dette** (non corrigée) : deux lecteurs de « ce que la relance joue » ignorent
 >   la reprise — la version gardée avant relance (`revisions.relaunch_rewrites` : une version de
 >   trop, rien de perdu) et la qualification demandée de l'anonymizer (`anonymizer/tasks.py`, une
 >   lecture de trop, non bloquante) ; la lecture d'avant relance rafraîchit le pipeline trois
@@ -6636,6 +6654,46 @@ panneau parle `JOB_*`).
 >   (`tests_surfaces.BricksOutsideThePageWriteOnlyWhenDeclaredTest`) ; la règle (a), dans le sens
 >   « nommé → auto », n'est jouée que sous doublure du tirage (l'autre sens l'est sans doublure :
 >   `composer/tests_parts`, `describer/tests_pipeline`).
+>   ✅ **2026-12-24 (soir) — décisions (a) et (c) de Fabien, livrées.**
+>   **(a) « il faut la tenir à jour »** : une étape rendue sur un amont périmé REPRIS avec
+>   l'accord de l'utilisateur (« ne pas rejouer », ou une sélection de cards) reste À JOUR tant
+>   que cet amont n'est pas rejoué. Sa ligne retient les amonts repris
+>   (`output_summary[process_pipeline.KEPT_KEY]`, écrit par le squelette à la réussite de l'étape
+>   demandée — `AppPipeline.kept_upstreams` : les amonts LUS, périmés, à la sortie présente,
+>   chacun avec l'EXÉCUTION reprise, l'heure de sa fin) ; `AppPipeline.refresh` en tire
+>   `{étape: amonts dont cette exécution est toujours là, périmée}` (`_kept`) et
+>   `process_runs.stale_nodes(kept=)` ne propage pas LEUR péremption à elle. Tout le reste de la
+>   règle vaut : un amont en échec ou jamais joué périme ; un réglage surveillé de l'étape qui
+>   change la périme ; l'amont rejoué la périme par ce qu'il rend (cause 1, son empreinte est dans
+>   la photo), et l'accord est fini — il valait pour l'exécution reprise, pas pour l'étape : périmé
+>   de nouveau plus tard, l'amont périme comme partout. La
+>   marque s'efface au lancement suivant de la ligne (`process_runs.start` repart d'un résumé
+>   neuf). La card garde son état « périmé » (l'amont l'est) et son ▶ entier rejoue l'amont puis
+>   l'étape : c'est l'étape, sur la bande, qui est dite à jour. L'état arrive à la card par son
+>   rafraîchissement en place (la bande est rendue par `card_rows`, que la relecture d'une card
+>   appelle — aucune écriture de page). Gardes : `tests_process_runs.StaleNodesTest`,
+>   `tests_process_pipeline.WhatALaunchReplaysTest` (la marque, sa fin, la contre-épreuve sans elle).
+>   ⚠ Les étapes rendues AVANT ce jour sur un amont gardé n'ont pas la marque : elles restent
+>   périmées jusqu'à leur prochain lancement (aucune réécriture des lignes en base).
+>   **(c) « ce n'est pas normal »** : le ▶ d'une étape sur un LOT pose la question, et l'assistant
+>   la TIENT. Le serveur ne lance rien tant que la porte n'a pas de réponse
+>   (`process_views.start_on_batch(upstreams=, ask=)` → `NEEDS_ANSWER` avec la question du lot,
+>   `batch_upstream_question` : les filles actives que le compte peut modifier, chaque amont avec
+>   le nombre de cards où il rejouerait et la durée cumulée — « jamais mesurée » dès qu'une seule
+>   l'est). La route (`api_process_on_batch`) la rend sous `question` ; la page la pose dans la
+>   fenêtre du ▶ d'une card (`queue-actions.js` : `groupAction(ask:)` → `askUpstreams`, la même
+>   case) et renvoie le MÊME geste avec `upstreams=replay|keep` — une réponse pour tout le lot,
+>   aucun accord à usage unique par fille. L'assistant (`start_<app>(process=)` et
+>   `start_process_on_batch`) : sans `confirm`, l'outil ne lance rien et rend une demande d'accord
+>   (`tool_api._upstreams_unconfirmed` : `awaiting_confirmation` + le geste écrit par
+>   `process_views.upstreams_gesture`) que la garde commune tient jusqu'au « oui » de l'utilisateur
+>   (`pending_actions.gate`, qui retire tout `confirm` venu du modèle) ; `upstreams` n'est que la
+>   réponse proposée (« replay » par défaut), l'autre choix se demande à la place du « oui ».
+>   ⚠ Change le contrat de l'API posé le matin : `upstreams=` seul ne lance plus, un client de
+>   l'API REST ou du MCP passe `confirm=true` avec lui. Gardes : `tests_process_views`
+>   (`BatchStepRunTest`), `tests_tool_api_start`, `tests_relaunch_during_processing`
+>   (`TheConfirmationIsCommonTest`, V8 sur le fichier servi) ; geste navigateur
+>   `transcriber.batch_step_upstream_question`.
 > - **Le squelette joue N process dans UNE tâche** : `run_item_task(pipeline=…,
 >   processes={clé: glu})`. Chaque glu garde le contrat d'un process ; ses `fields` sont écrits
 >   dès qu'elle a rendu (la suivante les lit sur `item`, et ils survivent à l'échec d'un aval) ;
@@ -8008,6 +8066,19 @@ cette ligne disait qu'il n'en gardait aucune). Choix par process : décision ouv
 >   fonction pour ses deux lecteurs). Le composer fait donc écouter le cover à côté du rendu ; le
 >   transcriber, dont le champ lu EST l'entrée, n'en gagne rien. Le défaut reste le champ lu.
 >   Garde : `tests_surfaces.ComposerScoreSurfaceTest.test_the_transport_offers_the_input_beside_the_render`.
+>   ✅ **2026-12-24 — et la card d'ORIGINE d'une card dérivée** (Fabien : « une card piste non
+>   modifiée devrait suivre la card source […] et permettre le switch de source de lecture pour
+>   comparaison comme depuis la card source ») : une card née d'une autre (une piste séparée) et
+>   non coupée offre l'entrée de travail de son origine, sous la clé `surfaces.ORIGIN_SOURCE`,
+>   libellée « Card d'origine » (`Surface._origin_entry` : `derived_cards.time_origin`, l'entrée
+>   lue par `work_input_name`, et seulement si le lecteur peut VOIR l'origine —
+>   `scoping.can_view` ; fermée sans lecteur). Elle porte `axis_of` : la version dont elle partage
+>   le temps, pour que la partition suive sous l'une comme sous l'autre (`WamaScore.timingFor(axis:)`,
+>   `brick-score-view.js::heardAxis`, et la face « Partition » de l'aperçu). Et la sortie d'une étape
+>   n'est proposée à l'écoute que si son FICHIER est du type lu (`category_of_path`) : l'index JSON
+>   des pistes séparées s'offrait comme un audio sur #1632, #1859 et #1625. Garde :
+>   `tests_surfaces.ComposerScoreSurfaceTest.test_a_track_offers_its_whole_song_and_a_step_index_
+>   is_never_listened_to`.
 > - **2026-10-22 — relancer une card EN COURS, après confirmation** (décision de Fabien : « on
 >   accepte l'enregistrement des réglages pendant un traitement et on permet de relancer le job
 >   complet ou par étapes […] demander confirmation à l'utilisateur »). Quatre pièces, communes :

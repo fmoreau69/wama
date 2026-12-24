@@ -330,6 +330,8 @@ class MuScriptorBackend(MidiExtractionBackend):
         output_dir: Optional[str] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
         kept=None,
+        pulse_path: Optional[str] = None,
+        pulse_kept=None,
     ) -> bytes:
         if self._model is None:
             self.load()
@@ -343,9 +345,16 @@ class MuScriptorBackend(MidiExtractionBackend):
         # `kept` : la coupe de la card en pointages — ses plages seules, décodées en mémoire.
         samples, rate = decode_used(audio_path, SAMPLE_RATE, kept)
         wav = torch.from_numpy(samples).float().unsqueeze(0)          # [1, T], mono 16 kHz
+        # `pulse_path` : la grille de temps se lit sur le MORCEAU dont cet audio est une piste (même
+        # axe) — sur #1632 (2026-12-24), les quatre pistes posaient leur mesure 1 à 0,42 s quand le
+        # morceau la pose à 0,31 s une mesure plus loin : la numérotation des mesures différait.
+        timed = wav
+        if pulse_path:
+            pulse, _rate = decode_used(pulse_path, SAMPLE_RATE, pulse_kept)
+            timed = torch.from_numpy(pulse).float().unsqueeze(0)
         downbeat = None
         try:
-            grid = beat_grid(wav, rate, str(installed_file(BEAT_CHECKPOINT)), str(self._model._device))
+            grid = beat_grid(timed, rate, str(installed_file(BEAT_CHECKPOINT)), str(self._model._device))
         except BeatDetectionError as error:
             # Un morceau sans tempo stable s'écrit au tempo de remplacement, sans métrique —
             # la règle « best-effort » de la librairie, dite au journal. Le premier temps fort

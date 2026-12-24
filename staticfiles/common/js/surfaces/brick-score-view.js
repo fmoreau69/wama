@@ -591,6 +591,13 @@
             return v.follows != null ? v.follows : (options.follows || '');
         }
         function listened() { return (ctx.source(options.media || 'audio') || {}).key || ''; }
+        /** La version dont ce qu'on écoute tient l'AXE de temps (`axis_of`, 2026-12-24 : la card
+         *  d'origine d'une piste séparée, à l'échantillon près) — les repères d'une partition tirée
+         *  de l'une valent sur l'autre ; sinon la version écoutée elle-même. */
+        function heardAxis() {
+            var heard = ctx.source(options.media || 'audio') || {};
+            return heard.axis_of != null ? heard.axis_of : (heard.key || '');
+        }
         function ownMidi(key) { return key.indexOf('midi:' + heading + ':') === 0; }
 
         /** Le calage : les REPÈRES de la partition sur l'audio dont elle est tirée (et sur sa propre
@@ -608,7 +615,7 @@
             // versions comparées) lui donnent les siennes (2026-12-05, `ROUTE §10.7`).
             var peer = axis && axis.measures ? axis.measures(beatsOwner) : null;
             peerSeen = peerKey(peer);
-            var chosen = Score.timingFor({ marks: marks, anchors: anchors, listened: key,
+            var chosen = Score.timingFor({ marks: marks, anchors: anchors, listened: key, axis: heardAxis(),
                                            follows: follows(), anchorsOf: gridKey, ownMidi: ownMidi(key),
                                            peer: peer, starts: Score.barStarts(marks, timings) });
             timingPairs = chosen.pairs;
@@ -628,7 +635,7 @@
                        : 'La 1re et la dernière note sur la 1re et la dernière attaque de l’audio (partition sans repères)'))
                     + ' — 1re note à ' + first + '. Décocher : le tempo écrit seul.';
             } else {
-                syncText.textContent = (marks && key !== follows()) ? ' Tempo écrit (un autre audio que le sien)'
+                syncText.textContent = (marks && heardAxis() !== follows()) ? ' Tempo écrit (un autre audio que le sien)'
                     : (grid === false ? ' Tempo écrit (pas d’audio à suivre)'
                        : (grid ? ' Tempo écrit (calage impossible)' : ' Attaques de l’audio : calcul…'));
                 syncLabel.title = 'Le temps suit le tempo écrit de la partition (Q:).';

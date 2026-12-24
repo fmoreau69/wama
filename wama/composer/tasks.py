@@ -350,6 +350,18 @@ def _cut(kept) -> dict:
     return {'kept': kept} if kept else {}
 
 
+def _pulse(pulse_abs, pulse_kept, kept) -> dict:
+    """Les arguments de la grille de temps pour un moteur de partition complète : le MORCEAU dont
+    l'audio lu est une piste (`pulse_path`, aux pointages `pulse_kept`) — une piste séparée suit les
+    mesures de sa card d'origine (2026-12-24, Fabien : « une card piste non modifiée devrait suivre
+    la card source […] la synchro doit être bonne, d'autant que les pistes séparées servent au
+    mixage »). Rien pour une card qui lit sa propre pulsation, ni pour une piste que sa card COUPE
+    (`kept`) : son axe n'est plus celui de son morceau, elle garde sa propre grille."""
+    if not pulse_abs or kept:
+        return {}
+    return {'pulse_path': pulse_abs, **({'pulse_kept': pulse_kept} if pulse_kept else {})}
+
+
 def cover_audio(gen, process: str, model_key=None):
     """Le chemin ABSOLU de l'audio que le process `process` reprend (2026-11-18, décision de
     Fabien : « le cover peut se faire à partir de l'audio d'entrée ou de la refusion ») : la sortie
@@ -808,7 +820,9 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
     MIDI ; la notation est la brique commune `midi_score`, qui place les notes sur les temps JOUÉS
     du morceau (`audio_rhythm`) quand le moteur n'a pas trouvé de tempo constant — ceux de
     `pulse_abs` quand il est donné (le mélange d'une piste séparée, lu aux pointages `pulse_kept`
-    de la coupe de son origine), de l'audio lu sinon. `kept` : les pointages de la coupe sur
+    de la coupe de son origine), de l'audio lu sinon. Le MOTEUR lit sa propre grille (tempo,
+    métrique, mesure 1) sur le même morceau (`_pulse`, 2026-12-24) : une piste que rien ne coupe
+    s'écrit sur les mesures de sa card d'origine. `kept` : les pointages de la coupe sur
     `audio_abs` — le moteur et la grille des temps n'en lisent que les plages, et les repères
     reviennent sur l'axe de la source (`score_timing.sync_on_source`)."""
     from wama.common.backends.manager import backend_for_key
@@ -828,7 +842,8 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
     backend = backend_class()
     try:
         midi = backend.extract_midi(model_id=model_id(extractor_key), audio_path=audio_abs,
-                                    progress_callback=ctx.progress, **_cut(kept))
+                                    progress_callback=ctx.progress, **_cut(kept),
+                                    **_pulse(pulse_abs, pulse_kept, kept))
     except Exception:
         ctx.reset_progress()
         raise

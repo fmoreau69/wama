@@ -454,7 +454,8 @@ def surface_data(request, app: str, key: str, pk: int):
         return JsonResponse({'error': reason}, status=409)
     if request.GET.get('only') == 'rhythm':
         return JsonResponse({'rhythm': _rhythm_of(_version_name(
-            found, item, request.GET.get('role') or '', request.GET.get('source') or ''))})
+            found, item, request.GET.get('role') or '', request.GET.get('source') or '',
+            viewer=request.user))})
     if request.GET.get('only') == 'chain':
         try:
             return JsonResponse({'chain': _chain_of(found, item, request.GET)})
@@ -464,7 +465,8 @@ def surface_data(request, app: str, key: str, pk: int):
         # Les PICS FINS d'un média lu (service commun `waveform.dense_peaks`) : mis en file s'ils
         # manquent ; un échec se retente à la 1ʳᵉ demande d'une page, pas pendant qu'elle interroge.
         from wama.common.utils.waveform import dense_peaks
-        name = _version_name(found, item, request.GET.get('role') or '', request.GET.get('source') or '')
+        name = _version_name(found, item, request.GET.get('role') or '', request.GET.get('source') or '',
+                             viewer=request.user)
         return JsonResponse(dense_peaks(name, retry_failed=not request.GET.get('poll')))
     from wama.common.services.card_history import counts as card_counts
     from wama.common.services.edit_lock import state_token
@@ -488,7 +490,7 @@ def surface_data(request, app: str, key: str, pk: int):
                 said = playback_state(getattr(value, 'name', '') or '')
                 if said:
                     media[role] = {**(media.get(role) or {}), **said}
-            versions = _sources(found, item, role)
+            versions = _sources(found, item, role, viewer=request.user)
             if versions:
                 sources[role] = versions
     if request.GET.get('only') == 'state':
@@ -652,13 +654,17 @@ def _process_states(item) -> dict:
         return {}
 
 
-def _sources(found, item, role: str) -> list:
+def _sources(found, item, role: str, viewer=None) -> list:
     """Les versions du média lu sous `role` (`Surface.sources_of`), servies : `[{key, label, url,
-    peaks?}]` — les pics serveur d'un long audio, comme ceux du rôle (`media`)."""
+    peaks?, axis_of?}]` — les pics serveur d'un long audio, comme ceux du rôle (`media`) ;
+    `axis_of` : la version dont celle-ci partage l'axe de temps (la card d'origine d'une piste).
+    `viewer` : le compte qui lit — sans lui, aucune version d'une AUTRE card n'est servie."""
     out = []
-    for version in found.sources_of(item, role):
+    for version in found.sources_of(item, role, viewer=viewer):
         url = _media_url(version['name'])
         entry = {'key': version['key'], 'label': version['label'], 'url': url}
+        if 'axis_of' in version:
+            entry['axis_of'] = version['axis_of']
         peaks = _server_peaks(url)
         if peaks:
             entry['peaks'] = peaks
@@ -711,7 +717,7 @@ def _chain_of(found, item, query) -> list:
                                    max_gap=int(query.get('gap') or 0))
 
 
-def _version_name(found, item, role: str, source: str = '') -> str:
+def _version_name(found, item, role: str, source: str = '', viewer=None) -> str:
     """Le fichier (chemin relatif à MEDIA_ROOT) que la page LIT sous `role` : le champ du rôle, ou
     l'une de ses VERSIONS (`Surface.sources_of`, clé `source` — une sortie de process, l'entrée) —
     seulement l'une de celles que la surface propose, jamais un champ nommé par la page. '' pour un
@@ -721,7 +727,8 @@ def _version_name(found, item, role: str, source: str = '') -> str:
     if not field_name or role in found.documents or role in found.texts:
         return ''
     if source:
-        return next((s['name'] for s in found.sources_of(item, role) if s['key'] == source), '')
+        return next((s['name'] for s in found.sources_of(item, role, viewer=viewer)
+                     if s['key'] == source), '')
     return getattr(getattr(item, field_name, None), 'name', '') or ''
 
 

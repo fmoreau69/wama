@@ -52,6 +52,12 @@ from wama.common.utils.durations import format_clock, format_elapsed
 #: Clé de la photo qui porte l'empreinte des sorties d'amont (« entrée remplacée », point 4.3).
 #: Le `@` l'écarte de tout nom de réglage.
 UPSTREAM_KEY = '@upstream'
+#: Clé de `output_summary` : les amonts PÉRIMÉS que le lancement de la ligne a REPRIS tels quels,
+#: avec l'accord de l'utilisateur (« ne pas rejouer », `steps_to_run(keep_upstreams=)`) —
+#: `{amont: l'exécution reprise}` (`_run_mark`). La ligne reste à jour tant qu'ils ne sont pas
+#: rejoués (`AppPipeline.refresh`, décision de Fabien du 2026-12-24). Elle s'efface au lancement
+#: suivant de la ligne (`process_runs.start`).
+KEPT_KEY = 'kept_upstreams'
 #: Clé de la photo d'un process AJOUTÉ par la card qui porte les réglages de son NŒUD (ROUTE §10.6
 #: 3.2bis marche 4) : ils ne sont pas des champs de l'élément, ils vivent dans l'ajout de la card.
 NODE_KEY = '@node'
@@ -1692,12 +1698,45 @@ class AppPipeline:
             depends_on={spec.key: [d for d in self.read_upstreams(spec, item) if d in rows]
                         for spec in known},
             snapshots={spec.key: rows[spec.key].settings_snapshot or {} for spec in known},
-            current=current)
+            current=current, kept=self._kept(rows))
         if stale:
             process_runs.mark_stale(item, stale)
             for key in stale:             # les lignes déjà lues (préchargées) disent la même chose
                 rows[key].status = JOB_STALE
         return stale
+
+    @staticmethod
+    def _run_mark(row) -> str:
+        """Ce qui désigne UNE exécution rendue d'une ligne : l'heure de sa fin. La péremption ne
+        la touche pas (`mark_stale` ne change que l'état) ; rejouée, la ligne en prend une autre."""
+        return row.finished_at.isoformat() if row.finished_at else ''
+
+    def kept_upstreams(self, spec: ProcessSpec, item) -> dict:
+        """`{amont: l'exécution reprise}` — les amonts que `spec` LIT, périmés, dont la sortie est
+        encore là : ceux qu'un lancement « ne pas rejouer » de `spec` reprend tels quels
+        (`steps_to_run(keep_upstreams=)`). Le squelette les inscrit sur la ligne rendue
+        (`KEPT_KEY`)."""
+        rows = self._live_rows(item)
+        return {key: self._run_mark(rows[key]) for key in self.read_upstreams(spec, item)
+                if key in rows and rows[key].status == JOB_STALE
+                and not process_runs.output_lost(rows[key])}
+
+    @classmethod
+    def _kept(cls, rows: dict) -> dict:
+        """`{process: {amonts}}` — pour chaque ligne rendue sur des amonts GARDÉS (`KEPT_KEY`),
+        ceux dont l'exécution reprise est toujours LA MÊME, périmée : leur péremption ne se propage
+        pas à elle (`process_runs.stale_nodes`). Un amont REJOUÉ est une autre exécution : l'accord
+        ne vaut plus pour lui, même s'il se périme de nouveau ensuite — la règle commune reprend."""
+        held = {}
+        for key, row in rows.items():
+            named = (row.output_summary or {}).get(KEPT_KEY)
+            if not isinstance(named, dict):
+                continue
+            still = {up for up, run in named.items()
+                     if up in rows and rows[up].status == JOB_STALE and cls._run_mark(rows[up]) == run}
+            if still:
+                held[key] = still
+        return held
 
     def _settle_same_models(self, item, known, rows, current) -> None:
         """Un select de MODÈLE dont la valeur ÉCRITE a changé sans que le modèle change ne périme

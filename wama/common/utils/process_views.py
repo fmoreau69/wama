@@ -20,12 +20,15 @@ Usage (views.py de l'app) :
     start_process = make_process_start_view(
         work_model=Transcript, task_for=_task_for, reset_on_start=_reset_and_clear_progress)
 """
+import logging
 import sys
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
 from wama.common.utils.progress_views import request_user
+
+logger = logging.getLogger(__name__)
 
 #: Remise à zéro PAR PROCESS inscrite par la fabrique de l'APP, par modèle d'élément (2026-10-29) :
 #: l'outil `start_<app>` de l'assistant la lit au lieu de la renommer par son chemin.
@@ -58,10 +61,12 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     (`begin_processing`) — vrai d'une sélection (`start_on_selection`) ; None (la page) : ce que dit
     l'accord à usage unique posé avant le clic, consommé ICI quoi qu'il advienne du lancement ; une
     porte qui porte sa réponse (l'assistant) la donne en clair, et l'accord d'une page ne compte pas ;
-    `ask_upstreams` : la porte n'a PAS encore la réponse à « rejouer un amont coûteux ? »
-    (`AppPipeline.upstream_question`, décision de Fabien du 2026-11-19) — le lancement est alors
-    refusé (`NEEDS_ANSWER`) avec la question, que l'appelant relaie. La page, elle, la pose AVANT le clic
-    (`queue-actions.js`) et sa réponse arrive par l'accord à usage unique
+    `ask_upstreams` : la porte n'a PAS encore l'accord de l'UTILISATEUR à « rejouer un amont
+    coûteux ? » (`AppPipeline.upstream_question`, décision de Fabien du 2026-11-19) — le lancement
+    est alors refusé (`NEEDS_ANSWER`, `(statut, texte, question)`) avec la question, que l'appelant
+    relaie ; quel que soit `keep_upstreams`, qui n'est alors que la réponse PROPOSÉE (un modèle de
+    l'assistant la remplit, l'utilisateur l'accorde — 2026-12-24). La page, elle, la pose AVANT le
+    clic (`queue-actions.js`) et sa réponse arrive par l'accord à usage unique
     (`process_control.grant_kept_upstreams`).
 
     Refusé : étape inconnue — le message nomme celles du pipeline, c'est ce qui les apprend à
@@ -93,10 +98,10 @@ def start_one_process(work_model, pk, process, *, user, task_for,
         return None, None, (400, f"« {spec.label} » n'a pas lieu pour cette card"
                                  + (f" : {why}" if why else ''))
 
-    if ask_upstreams and not keep_upstreams:
+    if ask_upstreams:
         question = pipeline.upstream_question(item, process, key)
         if question:
-            return None, None, (NEEDS_ANSWER, question['text'])
+            return None, None, (NEEDS_ANSWER, question['text'], question)
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
     item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process,
@@ -111,7 +116,99 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     return item, task, None
 
 
-def start_on_batch(work_model, elements, process, *, user):
+def upstreams_gesture(question: dict, answer: str = '') -> str:
+    """Ce qu'une porte SANS page montre à l'utilisateur avant de lancer une étape dont un amont
+    coûteux n'est plus à jour (`AppPipeline.upstream_question`, ou celle d'un lot) : le geste TEL
+    QU'IL PARTIRA — rejouer l'amont (`UPSTREAMS_REPLAY`, le défaut : le « Lancer » de la page) ou
+    reprendre ce qu'il a rendu (`UPSTREAMS_KEEP`, la case de la page). Un « oui » ne vaut que pour
+    ce qui est écrit ; l'autre choix se demande à sa place, et il est dit."""
+    def said(one):
+        took = ('durée jamais mesurée' if one.get('duration_s') is None
+                else f"environ {one['duration_text']}" if one.get('duration_text') else '')
+        count = f"{one['cards']} card{'s' if one['cards'] > 1 else ''}" if one.get('cards') else ''
+        detail = ', '.join(part for part in (took, count) if part)
+        return f"« {one['label']} »" + (f" ({detail})" if detail else '')
+
+    upstreams = question.get('upstreams') or []
+    named = ', '.join(said(one) for one in upstreams)
+    several = len(upstreams) > 1
+    lot = f" sur le lot ({len(question['cards'])} card{'s' if len(question['cards']) > 1 else ''})" \
+        if question.get('cards') else ''
+    them, rendered = ('les', "qu'elles ont") if several else ('la', "qu'elle a")
+    if answer == UPSTREAMS_KEEP:
+        return (f"Lancer « {question['label']} »{lot} sans rejouer {named} : reprendre ce "
+                f"{rendered} déjà rendu")
+    return (f"Lancer « {question['label']} »{lot} en rejouant d'abord {named} (autre choix, à "
+            f"demander à la place de « oui » : ne pas {them} rejouer, reprendre ce {rendered} "
+            f"déjà rendu)")
+
+
+def batch_upstream_question(elements, process, *, user) -> dict:
+    """Ce que le ▶ de l'étape `process` d'un LOT doit DEMANDER avant de partir — la question d'UNE
+    card (`AppPipeline.upstream_question`, décision de Fabien du 2026-11-19 : « un amont COÛTEUX
+    n'est jamais rejoué en silence ») réunie sur les filles où elle se pose (2026-12-24, Fabien :
+    « ce n'est pas normal » — le ▶ d'étape d'un lot rejouait ses amonts sans demander).
+
+    `{}` : aucune fille n'a rien à demander. Sinon `{process, label, cards: [ids], total,
+    upstreams: [{key, label, cards, duration_s, duration_text}], text, keep_label}` — par amont, le
+    nombre de filles qui le rejoueraient et la somme de ce qu'il y durerait (None dès qu'une durée
+    n'a jamais été mesurée). La réponse vaut pour tout le lot. Ne compte que les filles que `user`
+    peut modifier et qui ne sont pas en cours : les autres ne partiraient pas."""
+    from wama.common.models import JOB_RUNNING
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.durations import format_elapsed
+    from wama.common.utils.scoping import can_edit
+
+    elements = list(elements)
+    cards, rows, label = [], {}, ''
+    for element in elements:
+        if getattr(element, 'status', None) == JOB_RUNNING or not can_edit(user, element):
+            continue
+        try:
+            pipeline = pipeline_of(element)
+            question = (pipeline.upstream_question(element, process, pipeline.requested_model(element))
+                        if pipeline is not None else {})
+        except Exception:
+            logger.exception("question d'amont du lot : #%s", getattr(element, 'pk', None))
+            question = {}
+        if not question:
+            continue
+        cards.append(element.pk)
+        label = question['label']
+        for one in question['upstreams']:
+            row = rows.setdefault(one['key'], {'key': one['key'], 'label': one['label'], 'cards': 0,
+                                               'duration_s': 0})
+            row['cards'] += 1
+            row['duration_s'] = (None if row['duration_s'] is None or one['duration_s'] is None
+                                 else row['duration_s'] + one['duration_s'])
+    if not cards:
+        return {}
+    upstreams = list(rows.values())
+    for row in upstreams:
+        row['duration_text'] = format_elapsed(row['duration_s']) if row['duration_s'] is not None else ''
+    def said(row):
+        # « Séparation » (environ 7 min, 3 cards) — la durée comme le ▶ d'une card la dit.
+        took = ('durée jamais mesurée' if row['duration_s'] is None
+                else f"environ {row['duration_text']}" if row['duration_text'] else '')
+        count = f"{row['cards']} card{'s' if row['cards'] > 1 else ''}"
+        return f"« {row['label']} » ({', '.join(part for part in (took, count) if part)})"
+
+    named = ', '.join(said(row) for row in upstreams)
+    several = len(upstreams) > 1
+    where = (f"sur {len(cards)} des {len(elements)} cards du lot" if len(cards) < len(elements)
+             else f"sur les {len(cards)} cards du lot" if len(cards) > 1 else "sur la card du lot")
+    return {
+        'process': process, 'label': label, 'cards': cards, 'total': len(elements),
+        'upstreams': upstreams,
+        'text': (f"« {label} » dépend de {named}, qui "
+                 + (f"ne sont plus à jour {where} : les lancer les rejoue d'abord."
+                    if several else f"n'est plus à jour {where} : la lancer la rejoue d'abord.")),
+        'keep_label': ("Ne pas les rejouer : reprendre ce qu'elles ont déjà rendu" if several
+                       else "Ne pas la rejouer : reprendre ce qu'elle a déjà rendu"),
+    }
+
+
+def start_on_batch(work_model, elements, process, *, user, upstreams='', ask=None):
     """Le ▶ d'UNE étape sur chaque élément d'un LOT (2026-11-18, décision de Fabien : « le plus
     simple pour permettre de relancer un sous-process sur toutes les cards filles ») — LE ▶ de la
     bande d'une card (`start_one_process`), fille par fille, avec le lancement que l'app DÉCLARE
@@ -119,8 +216,17 @@ def start_on_batch(work_model, elements, process, *, user):
     déjà en cours, que `user` ne peut pas modifier, ou DÉSACTIVÉE dans ce qui la contient
     (`card_activity`, comme « Tout lancer » et le ▶ du lot — revérification du 2026-12-20) est
     sautée, et DITE.
-    Rend `({'started': [ids], 'skipped': [{'id', 'reason'}]}, None)`, ou `(None, (statut, message))`
-    pour un modèle sans lancement déclaré."""
+
+    `upstreams` : la réponse à « rejouer un amont coûteux ? » pour TOUT le lot (`UPSTREAMS_REPLAY`,
+    `UPSTREAMS_KEEP`). Sans réponse, dès qu'une fille aurait à la poser, RIEN n'est lancé
+    (2026-12-24) : `(None, (NEEDS_ANSWER, texte, question))` — la question de
+    `batch_upstream_question`, que la porte relaie (la page : la fenêtre du ▶ d'une card ;
+    l'assistant : une demande d'accord tenue jusqu'à la réponse de l'utilisateur). `ask` : la
+    porte n'a pas encore l'accord de l'utilisateur — la question est rendue même avec une réponse
+    (alors seulement proposée, comme `start_one_process(ask_upstreams=)`) ; défaut : sans réponse.
+
+    Rend `({'started': [ids], 'skipped': [{'id', 'reason'}]}, None)`, ou `(None, (statut, message,
+    …))` pour un modèle sans lancement déclaré, une réponse inconnue, ou la question."""
     from django.http import Http404
 
     from wama.common.utils.item_views import declaration_for
@@ -128,10 +234,19 @@ def start_on_batch(work_model, elements, process, *, user):
     declaration = declaration_for(work_model)
     if declaration is None:
         return None, (400, f"{work_model.__name__} : aucun lancement déclaré")
+    answer = str(upstreams or '').strip().lower()
+    if answer not in ('', UPSTREAMS_REPLAY, UPSTREAMS_KEEP):
+        return None, (400, f"upstreams : « {UPSTREAMS_REPLAY} » (rejouer les étapes précédentes "
+                           f"périmées) ou « {UPSTREAMS_KEEP} » (reprendre ce qu'elles ont déjà rendu)")
     from wama.common.services.card_activity import inactive_ids
 
     elements = list(elements)
     off = inactive_ids(elements)
+    if not answer if ask is None else ask:
+        question = batch_upstream_question([e for e in elements if str(e.pk) not in off], process,
+                                           user=user)
+        if question:
+            return None, (NEEDS_ANSWER, question['text'], question)
     started, skipped = [], []
     for element in elements:
         if str(element.pk) in off:
@@ -142,9 +257,11 @@ def start_on_batch(work_model, elements, process, *, user):
                 work_model, element.pk, process, user=user, task_for=declaration.task_of,
                 reset_on_start=declaration.reset_on_start,
                 reset_for_process=process_reset_for(work_model),
-                # Le geste du lot ne porte aucune réponse à « rejouer un amont ? » : un accord posé
-                # depuis la bande d'UNE fille ne le sert pas (il est consommé, pas suivi).
-                keep_upstreams=False)
+                # La réponse du LOT vaut pour chaque fille ; un accord posé depuis la bande d'UNE
+                # fille ne le sert pas (il est consommé, pas suivi). Sans réponse, une fille dont
+                # la question naîtrait entre la lecture du lot et son lancement est passée en le
+                # disant (`ask_upstreams`), jamais rejouée en silence.
+                keep_upstreams=answer == UPSTREAMS_KEEP, ask_upstreams=not answer)
         except Http404:
             skipped.append({'id': element.pk, 'reason': 'card que ce compte ne peut pas modifier'})
             continue
@@ -249,7 +366,7 @@ def make_process_start_view(*, work_model, task_for, get_user=request_user,
             work_model, pk, process, user=get_user(request), task_for=task_for,
             reset_on_start=reset_on_start, reset_for_process=reset_for_process)
         if refused:
-            status, message = refused
+            status, message = refused[:2]
             return JsonResponse({'error': message}, status=status)
         return JsonResponse({'success': True, 'id': item.pk, 'task_id': task.id,
                              'status': 'RUNNING', 'process': process})

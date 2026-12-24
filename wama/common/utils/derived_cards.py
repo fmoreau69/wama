@@ -231,6 +231,29 @@ def origin_of(card):
         card = source
     return card
 
+
+def time_origin(card):
+    """La card d'ORIGINE dont `card` tient ENCORE le temps, à l'échantillon près — None sinon. Une
+    PARTIE (`PART` : une piste séparée) garde l'axe du morceau dont un process l'a tirée tant que
+    rien n'est coupé, ni chez elle ni à un étage de sa lignée (`media_marks.card_cuts`) : un EXTRAIT
+    a ses propres bornes, une VARIATION rejoue la même entrée (elle n'a rien à comparer), et une
+    coupe déplace le temps de la card qui la porte. Lu par les versions d'écoute d'une page
+    (`Surface.sources_of`, 2026-12-24, Fabien : « une card piste non modifiée devrait suivre la card
+    source […] et permettre le switch de source de lecture pour comparaison »)."""
+    from wama.common.utils.media_marks import card_cuts
+    seen, step = set(), card
+    while getattr(step, 'derived_from_id', None):
+        if (step.pk in seen or len(seen) >= ORIGIN_DEPTH
+                or role_kind(getattr(step, 'derived_role', '')) != PART or card_cuts(step)):
+            return None
+        seen.add(step.pk)
+        step = step.derived_from
+        if step is None:
+            return None
+    if step is card or card_cuts(step):
+        return None
+    return step
+
 def family_lot(source, derived):
     """Le lot qui reçoit une card dérivée NEUVE de `source` — `derived` : ses cards dérivées déjà
     nées. None : il n'existe pas encore, la première l'ouvre (`derive_cards`).

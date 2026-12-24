@@ -45,6 +45,8 @@ class MidiExtractionBackend(BaseModelBackend):
         output_dir: Optional[str] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
         kept: Optional[Sequence] = None,
+        pulse_path: Optional[str] = None,
+        pulse_kept: Optional[Sequence] = None,
     ) -> bytes:
         """Rend les OCTETS d'un fichier MIDI de `audio_path` : une piste par instrument, nommée
         (son instrument), la batterie sur le canal de percussion ; tempo et métrique écrits quand
@@ -58,6 +60,13 @@ class MidiExtractionBackend(BaseModelBackend):
                               secondes de la source, `TaskContext.kept_ranges`) — seules ces plages
                               sont lues, bout à bout, et le MIDI est daté sur elles ; None ou [] : le
                               fichier entier. ⚠ LIRE L'ENTRÉE PAR `audio_decode.decode_used` : en
-                              mémoire, aucun fichier de la zone (`ROUTE §10.7.14 ⑱`).
+                              mémoire, aucun fichier de la zone (`ROUTE §10.7.14 ⑱`) ;
+        `pulse_path`        : l'audio dont se lit la GRILLE DE TEMPS (tempo, métrique, mesure 1)
+                              quand ce n'est pas `audio_path` — le morceau entier d'une piste
+                              séparée, qui tient son temps à l'échantillon près (2026-12-24) : la
+                              piste s'écrit alors sur les mesures de son morceau, pas sur celles
+                              qu'un suivi de temps devine d'une voix ou d'une basse seule. Les deux
+                              audios partagent le MÊME axe ; `pulse_kept` : ses pointages, comme
+                              `kept`. None : la grille se lit sur `audio_path`.
 
         Un audio dont rien n'est transcrit LÈVE en le disant — jamais un MIDI vide."""

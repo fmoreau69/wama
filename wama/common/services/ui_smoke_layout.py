@@ -1354,6 +1354,150 @@ def check_step_upstream_question(path: str, page_hook=None):
     return True, ' → '.join(steps)
 
 
+def check_batch_step_upstream_question(path: str, page_hook=None):
+    """Le ▶ d'une étape sur un LOT pose la MÊME question avant de rejouer un amont périmé et coûteux
+    (2026-12-24, Fabien : « ce n'est pas normal » — il le rejouait sur chaque fille sans demander)
+    — (ok, détail).
+
+    Deux transcriptions du compte de test dans un lot, leur transcription rendue puis PÉRIMÉE avec
+    une durée mesurée au-dessus du seuil, le résumé coché. Dans la page : le ▶ de l'étape sur la
+    card MÈRE envoie sa requête RÉELLE — le serveur ne lance rien et rend la question du lot
+    (`process_views.batch_upstream_question`) —, la fenêtre commune la pose avec sa case ;
+    « Annuler » ne renvoie rien ; la case cochée puis « Lancer » renvoie le même geste avec la
+    réponse (`upstreams=keep`) — INTERCEPTÉ et relevé, aucun traitement ne part. `page_hook(page)` :
+    posé avant l'ouverture (la contre-épreuve y réécrit un fichier servi)."""
+    import re
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services import process_runs
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.process_views import batch_upstream_question
+    from wama.transcriber.models import Transcript
+    from .ui_smoke import _garde_de_montage, _test_account_id, _total_nettoye
+
+    upstream, step, toggle = 'transcribe', 'summarize', 'generate_summary'
+    token, uid = _test_session_key('transcriber'), _test_account_id('transcriber')
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    sessions_before = _session_keys()
+    posts, steps, faults = [], [], []
+    with _garde_de_montage('transcriber', 'batch_upstream_question') as cleaned:
+        made = _mount_transcripts(uid, count=2)
+        try:
+            lot, link = made[0].batch_item.batch, made[1].batch_item
+            emptied = link.batch
+            link.batch, link.row_index = lot, 1
+            link.save(update_fields=['batch', 'row_index'])
+            emptied.delete()
+            lot.total = 2
+            lot.save(update_fields=['total'])
+            for item in made:
+                setattr(item, toggle, True)
+                item.save(update_fields=[toggle])
+                pipeline = pipeline_of(item)
+                process_runs.start(item, upstream, process_key='transcriber',
+                                   task_id='smoke-lot-upstream',
+                                   settings_snapshot=pipeline.snapshot(pipeline.spec(upstream), item))
+                process_runs.succeed(item, upstream)
+                line = process_runs.line(item, upstream)
+                line.duration_s = 456
+                line.save(update_fields=['duration_s'])
+                process_runs.mark_stale(item, {upstream})
+            question = batch_upstream_question(made, step, user=made[0].user)
+            if not question or len(question['cards']) != 2:
+                raise SkipScenario(f"« {step} » ne rejouerait pas « {upstream} » sur les deux cards "
+                                   f"du lot : rien à demander (pipeline du transcriber changé ?)")
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                try:
+                    context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    context.add_cookies(_cookie(token))
+                    page = context.new_page()
+                    page.set_default_timeout(15000)
+                    errors = []
+                    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+                    # La confirmation propre au ▶ du lot (« Lancer … sur les N cards ? ») : acceptée.
+                    page.on('dialog', lambda dialog: dialog.accept())
+
+                    def lot_step(route):
+                        body = route.request.post_data or ''
+                        posts.append(body)
+                        if 'name="upstreams"' in body:      # la réponse : relevée, rien ne part
+                            route.fulfill(status=200, content_type='application/json',
+                                          body='{"success": true, "started": [], "skipped": []}')
+                        else:                               # la demande : au serveur, qui la TIENT
+                            route.continue_()
+                    page.route(re.compile(rf'/api/batch/transcriber/{lot.pk}/process/{step}/'),
+                               lot_step)
+                    if page_hook:
+                        page_hook(page)
+                    page.goto(BASE_URL.rstrip('/') + path, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                    run = (f'.wcv3-proc[data-process="{step}"] '
+                           f'.batch-proc-run[data-batch-id="{lot.pk}"]')
+                    page.wait_for_selector(run, state='attached', timeout=30000)
+                    page.wait_for_timeout(800)
+                    page.locator(run).first.scroll_into_view_if_needed()
+                    page.locator(run).first.click()
+                    try:
+                        page.wait_for_selector('.wama-confirm.show', timeout=10000)
+                    except Exception:
+                        pass
+                    asked = page.evaluate(_CONFIRM_JS)
+                    if not (asked['shown'] and asked['option'] and question['text'] in asked['text']
+                            and question['keep_label'] in asked['label']) or len(posts) != 1:
+                        faults.append(f"▶ de « {step} » sur le lot : la question d'avant le lancement "
+                                      f"manque ({asked}, requête(s) {len(posts)})")
+                    else:
+                        steps.append("▶ de l'étape sur le lot : le serveur rend la question, la "
+                                     "fenêtre la pose avec sa case, rien de lancé")
+                        page.click('.wama-confirm.show [data-confirm-cancel]')
+                        page.wait_for_selector('.wama-confirm', state='detached', timeout=8000)
+                        page.wait_for_timeout(600)
+                        if len(posts) != 1:
+                            faults.append(f"« Annuler » : {len(posts)} requête(s) au lieu d'une")
+                        else:
+                            steps.append("« Annuler » : rien renvoyé")
+                            page.locator(run).first.click()
+                            page.wait_for_selector('.wama-confirm.show', timeout=10000)
+                            page.check('.wama-confirm.show [data-confirm-option]')
+                            page.click('.wama-confirm.show [data-confirm-ok]')
+                            for _ in range(60):
+                                if len(posts) >= 3:
+                                    break
+                                page.wait_for_timeout(250)
+                    if errors:
+                        faults.append(f"erreurs JS {errors[:3]}")
+                finally:
+                    browser.close()
+            if len(steps) == 2:
+                answered = [body for body in posts if 'name="upstreams"' in body]
+                if len(answered) != 1 or 'keep' not in answered[0]:
+                    faults.append(f"case cochée puis « Lancer » : {len(posts)} requête(s), "
+                                  f"{len(answered)} avec une réponse")
+                else:
+                    steps.append("case cochée puis « Lancer » : le même geste renvoyé avec "
+                                 "« ne pas rejouer » pour tout le lot (intercepté, rien lancé)")
+            running = Transcript.objects.filter(pk__in=[item.pk for item in made],
+                                                status='RUNNING').count()
+            if running:
+                faults.append(f"{running} card(s) du lot lancée(s) : le serveur n'a pas tenu la question")
+        finally:
+            _drop_new_sessions(sessions_before)
+            for item in made:
+                process_runs.forget(item)
+                try:
+                    item.audio.delete(save=False)
+                except Exception:
+                    pass
+    if cleaned:
+        steps.append(f"{_total_nettoye(cleaned)} objet(s) de montage retiré(s)")
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, ' → '.join(steps)
+
+
 #: Le chat de l'accueil et le bouton des volets, tels qu'on les voit.
 _PHONE_HOME_JS = """() => {
     const box = sel => { const e = document.querySelector(sel); if (!e) return null;
@@ -2182,5 +2326,14 @@ def register_layout_scenarios():
                      "case « ne pas la rejouer » cochée pose l'accord à usage unique, puis le ▶ "
                      "de l'étape part — lancement intercepté, aucun traitement ne part"),
         run=(lambda p=path: (lambda ctx: check_step_upstream_question(p)))(),
+        timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="transcriber.batch_step_upstream_question", app="transcriber", stage="ui",
+        description=("Le ▶ d'une étape sur un LOT dont un amont rendu est périmé et coûteux : le "
+                     "serveur ne lance rien et rend la question, posée dans la fenêtre du ▶ d'une "
+                     "card ; « Annuler » ne renvoie rien ; la case cochée renvoie le même geste "
+                     "avec « ne pas rejouer » pour tout le lot — intercepté, aucun traitement ne part"),
+        run=(lambda p=path: (lambda ctx: check_batch_step_upstream_question(p)))(),
         timeout_s=180, vram_gb=0.0,
     )

@@ -3539,6 +3539,13 @@ class ScoreRulesTest(SimpleTestCase):
                 midi: t({marks: m, anchors: a, listened: 'midi:x', follows: 'input', ownMidi: true}),
                 supplied: t({marks: null, anchors: a, listened: 'midi:x', ownMidi: true}),
                 nothing: t({marks: null, anchors: null, listened: 'input', follows: 'input'}),
+                // 2026-12-24 : the audio heard holds the time axis of ANOTHER version (the whole song
+                // of a separated track, `axis_of`) — the marks hold there, the attacks do not.
+                sameAxis: t({marks: m, anchors: a, listened: '_origin', axis: 'input', follows: 'input',
+                             anchorsOf: '_origin'}),
+                sameAxisBare: t({marks: null, anchors: a, listened: '_origin', axis: 'input', follows: 'input',
+                                 anchorsOf: '_origin'}),
+                otherAxis: t({marks: m, anchors: null, listened: '_origin', axis: 'output', follows: 'input'}),
                 // 2026-12-05 : the measures another view HEARS, when nothing of its own aligns it.
                 peer: S.timingFor({marks: m, listened: 'output', follows: 'input', starts: [0, 10, 20],
                                    peer: {times: [4, 6, 9], bars: [1, 2, 3]}}),
@@ -3557,6 +3564,10 @@ class ScoreRulesTest(SimpleTestCase):
         self.assertEqual(['marks', 'm', 'm'], out['midi'], 'its MIDI follows its marks')
         self.assertEqual(['anchors', 'a', 'a'], out['supplied'])
         self.assertEqual(['', None, None], out['nothing'])
+        self.assertEqual(['marks', 'm', 'm'], out['sameAxis'], 'the marks hold on the song of the track')
+        self.assertEqual(['anchors', 'a', 'a'], out['sameAxisBare'],
+                         'the attacks stay those of the audio heard')
+        self.assertEqual(['', None, 'm'], out['otherAxis'], 'another axis : the written tempo')
 
     def test_the_score_is_engraved_justified_to_its_zone(self):
         """2026-11-18 (Fabien : « les mesures sortent de la partition sur la droite, ne sont pas
@@ -6659,6 +6670,79 @@ class ComposerScoreSurfaceTest(TestCase):
         with ports[0], ports[1]:
             self.assertEqual([(INPUT_SOURCE, f'{rel}/cover.mp3')],
                              [(v['key'], v['name']) for v in found.sources_of(self.gen, 'audio')])
+
+    def test_a_track_offers_its_whole_song_and_a_step_index_is_never_listened_to(self):
+        """2026-12-24, Fabien : « une card piste non modifiée devrait suivre la card source […] et
+        permettre le switch de source de lecture pour comparaison ». A separated track nothing cuts
+        offers the input of its ORIGIN card beside its own, saying whose time axis it holds
+        (`axis_of`) — to an account that sees that origin only. And the output of a step is a
+        version only when its FILE is of the kind read : the stems index of a separation (a JSON)
+        was offered to the transport (#1632, #1859)."""
+        from unittest import mock
+        from wama.common.services.process_pipeline import AppPipeline
+        from wama.common.surfaces import INPUT_SOURCE, ORIGIN_SOURCE, surface
+        from wama.common.utils.media_paths import app_media_dir, get_app_media_path
+        folder = get_app_media_path('composer', self.user.id, 'output')
+        for name in ('cover.mp3', 'voice.wav', 'stems.json'):
+            (folder / name).write_bytes(b'\0' * 64)
+        rel = app_media_dir('composer', self.user.id, 'output')
+        model = type(self.gen)
+        model.objects.filter(pk=self.gen.pk).update(melody_reference=f'{rel}/cover.mp3')
+        self.gen.refresh_from_db()
+        track = model.objects.create(user=self.user, prompt='pop', derived_from=self.gen,
+                                     derived_role='vocals', melody_reference=f'{rel}/voice.wav',
+                                     extracted_score=self.rel)      # a score : its page opens
+        found = surface('composer', 'score')
+        other = get_user_model().objects.create_user('score_guest', password='x')
+        ports = (mock.patch('wama.common.utils.preview_utils._input_port_group', return_value='travail'),
+                 mock.patch('wama.common.utils.preview_utils._work_natures',
+                            return_value={'audio', 'score'}))
+        with ports[0], ports[1]:
+            offered = found.sources_of(track, 'audio', viewer=self.user)
+            self.assertEqual([(INPUT_SOURCE, f'{rel}/voice.wav', None),
+                              (ORIGIN_SOURCE, f'{rel}/cover.mp3', INPUT_SOURCE)],
+                             [(v['key'], v['name'], v.get('axis_of')) for v in offered])
+            # Counter-checks : nobody named, an account that does not see the origin, a card of its
+            # own, an extract (its own bounds), a cut anywhere in the line.
+            alone = [(INPUT_SOURCE, f'{rel}/voice.wav')]
+            for viewer in (None, other):
+                self.assertEqual(alone, [(v['key'], v['name'])
+                                         for v in found.sources_of(track, 'audio', viewer=viewer)])
+            self.assertNotIn(ORIGIN_SOURCE, [v['key'] for v in
+                                             found.sources_of(self.gen, 'audio', viewer=self.user)])
+            model.objects.filter(pk=track.pk).update(derived_role='segment:1.000-2.000')
+            self.assertEqual(alone, [(v['key'], v['name']) for v in found.sources_of(
+                model.objects.get(pk=track.pk), 'audio', viewer=self.user)])
+            model.objects.filter(pk=track.pk).update(derived_role='vocals')
+            track = model.objects.get(pk=track.pk)
+            for cut in (self.gen.pk, track.pk):             # in its origin, in the track itself
+                with mock.patch('wama.common.utils.media_marks.card_cuts', side_effect=lambda card, cut=cut: (
+                        {'work_audio': [[1.0, 2.0]]} if card.pk == cut else {})):
+                    self.assertEqual(alone, [(v['key'], v['name']) for v in
+                                             found.sources_of(track, 'audio', viewer=self.user)])
+            # Served to the page with its axis, and its fine peaks read on the ORIGIN's file.
+            with mock.patch('wama.common.surface_views._server_peaks', return_value=None):
+                served = self.client.get(
+                    f'/common/surface/composer/score/{track.pk}/data/?only=state').json()['sources']['audio']
+            self.assertEqual([(INPUT_SOURCE, None), (ORIGIN_SOURCE, INPUT_SOURCE)],
+                             [(v['key'], v.get('axis_of')) for v in served])
+            self.assertTrue(served[1]['url'].endswith('cover.mp3'))
+            with mock.patch('wama.common.utils.waveform.dense_peaks',
+                            return_value={'status': 'pending'}) as peaks:
+                self.client.get(f'/common/surface/composer/score/{track.pk}/data/'
+                                f'?only=peaks&role=audio&source={ORIGIN_SOURCE}')
+            self.assertEqual(f'{rel}/cover.mp3', peaks.call_args.args[0])
+            # The index of the stems, an output of a step declared of the kind of its stems.
+            rendered = {'separate': f'{rel}/stems.json'}
+            with mock.patch.object(AppPipeline, 'output_of',
+                                   side_effect=lambda item, key, model_key=None: rendered.get(key, '')):
+                self.assertEqual([(INPUT_SOURCE, f'{rel}/cover.mp3')],
+                                 [(v['key'], v['name'])
+                                  for v in found.sources_of(self.gen, 'audio', viewer=self.user)])
+                rendered['separate'] = f'{rel}/voice.wav'           # a step that renders a SOUND stays
+                self.assertIn(('separate', f'{rel}/voice.wav'),
+                              [(v['key'], v['name'])
+                               for v in found.sources_of(self.gen, 'audio', viewer=self.user)])
 
     def test_the_filled_alternative_is_the_one_edited(self):
         from wama.common.surfaces import surface

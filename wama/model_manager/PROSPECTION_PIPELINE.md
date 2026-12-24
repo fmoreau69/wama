@@ -5178,6 +5178,26 @@ périme pas, (b) un amont coûteux ne se rejoue pas sans le demander — sont li
 `separation_model` rend aujourd'hui `demucs:htdemucs_ft` pour ces trois cards (une photo « auto »
 restée « auto » ne périme pas quand le tirage change : inchangé).
 
+**Réponses de Fabien du 2026-12-24 (soir) aux quatre questions de la clôture** :
+- *Demucs par défaut, SAM Audio en complément* : **l'idée est confirmée** (« oui, l'idée c'est SAM3
+  en complément »), et elle attend : « avant, on termine d'installer tout ce qui peut permettre
+  d'améliorer la qualité des séparations ». ⏳ Rien d'écrit ; le chantier (une étape `separate` à
+  deux modèles, l'audio que lit le complément) s'ouvre après ces installations.
+- *Une étape rendue sur un amont gardé* : tenue à jour, et *le ▶ d'étape d'un lot* : il pose la
+  question, l'assistant la tient — livrés, `WAMA_APP_GENERATION_ROUTE §10.6` (« décisions (a) et
+  (c) »).
+- *Une card piste* : non coupée, elle suit sa source — même grille du temps, et la source
+  d'écoute « Card d'origine » pour comparer (`ROUTE §F3b` et la note de la grille, même jour).
+  ⏳ Les cards de pistes déjà écrites ne sont pas relancées.
+- *L'onglet « Séparation des pistes » de la card* ne montrait rien (un lien vers l'index JSON) :
+  le mixeur s'y monte, comme dans la visionneuse (`ROUTE §F3b`). ⏳ Souhait NEUF, à décider : y
+  voir aussi la **forme d'onde de chaque piste** (le mixeur n'a que des curseurs de niveau ; aucune
+  consignation ne la prévoyait). Restent consignés plus haut et non faits : le mixage rapide par
+  potentiomètres depuis l'aperçu d'une partition, le mixeur pour le MIDI.
+- *La page de la partition est longue à charger* : côté serveur, la route de données de #1859
+  répond en 0,6 à 1,6 s à chaud (34 s d'imports sur un processus froid) ; le reste est dans la
+  page (gravure, banques de sons, décodage) ou la charge du processeur — ⏳ non mesuré au navigateur.
+
 ### Décisions de Fabien et livraison (2026-11-08, suite de la session ci-dessus)
 
 Décisions : *« SpessaSynth pour 2, FluidSynth oui. Pour 2, on pourrait tester les 2 pour voir ce qui

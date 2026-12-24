@@ -2888,7 +2888,12 @@ MECHANISMS = (
               "route commune `api_process_on_batch`, outil `start_process_on_batch`), depuis la "
               "bande « Étapes du lot » de la card mère (`_batch_processes.html`, lignes lues sur "
               "celles des filles, `batch_process_rows`) ; une fille où l'étape n'a pas lieu ou déjà "
-              "en cours est passée et dite",
+              "en cours est passée et dite. 2026-12-24 : rejouer un amont périmé et coûteux se "
+              "DEMANDE avant, à toute porte — la bande d'une card (accord à usage unique), le lot "
+              "(le serveur rend la question, `batch_upstream_question`, une réponse pour toutes "
+              "les filles), l'assistant (demande d'accord tenue, `upstreams_gesture`) ; une étape "
+              "rendue sur un amont GARDÉ reste à jour tant qu'il n'est pas rejoué "
+              "(`process_pipeline.KEPT_KEY`)",
               'wama/common/utils/process_views.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               depends_on=('process_pipeline',)),

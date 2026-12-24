@@ -156,6 +156,10 @@ SIDE_PANEL_HEIGHTS = (120, 1200)
 #: Clé de la version « Entrée » d'un média lu (`Surface.sources_of`) — hors de l'espace des clés
 #: de process (un identifiant), pour qu'aucun process ne la prenne.
 INPUT_SOURCE = '_input'
+#: Clé de la version « Card d'origine » (`Surface.sources_of`) : l'entrée du morceau dont une card
+#: PARTIE est tirée, quand elle en tient encore le temps (`derived_cards.time_origin`).
+ORIGIN_SOURCE = '_origin'
+ORIGIN_FACE = "Card d'origine"
 
 
 def _file_name(item, field: str) -> str:
@@ -1182,7 +1186,7 @@ class Surface:
             pass
         return ' ou '.join(f'« {label} »' for label in (labels or self.fields))
 
-    def sources_of(self, item, role: str) -> list:
+    def sources_of(self, item, role: str, viewer=None) -> list:
         """Les VERSIONS d'un média lu entre lesquelles la page laisse choisir ce qu'on écoute
         (2026-10-21, demande de Fabien : « se rendre compte à l'oreille de l'amélioration ») :
         `[{key, label, name}]` — le champ du rôle d'abord (`key` vide ; « Original », ou le
@@ -1198,7 +1202,19 @@ class Surface:
         lu, que la page joue déjà. ⚠ Le champ lu VIDE (2026-11-12, #1516, relevé par Fabien : un
         cover sans rendu ne laissait écouter que le MIDI) : depuis que le rendu est facultatif
         (`generate_audio`, 2026-11-07), l'Entrée peut être la SEULE version — elle n'a rien de
-        superflu, c'est la seule chose à écouter."""
+        superflu, c'est la seule chose à écouter.
+
+        Une card PARTIE que rien ne coupe (une piste séparée) propose aussi l'entrée de sa CARD
+        D'ORIGINE (clé `ORIGIN_SOURCE`, 2026-12-24, Fabien : « permettre le switch de source de
+        lecture pour comparaison comme depuis la card source ») : elle en tient le temps
+        (`derived_cards.time_origin`), ce que la version DIT (`axis_of` : la version dont elle
+        partage l'axe — ce qui est calé sur l'une l'est sur l'autre). Seulement pour un compte qui
+        VOIT cette origine (`viewer`, `scoping.can_view`) : une piste partagée seule ne livre pas
+        son morceau.
+
+        Une sortie de process n'est une version que si son FICHIER est du type lu (2026-12-24) :
+        l'index des pistes d'une séparation (un JSON, déclaré du type de ses pistes) était proposé
+        à l'écoute du transport."""
         field_name = self.reads.get(role)
         if not field_name or role in self.documents or role in self.texts:
             return []
@@ -1216,19 +1232,43 @@ class Surface:
         found = ([{'key': '', 'label': (producer.label or producer.key) if producer else 'Original',
                    'name': own}] if own else [])
         seen = {own}
+        from wama.common.app_registry import category_of_path
         for spec in pipeline.ordered():
             if pipeline.output_type(spec) not in kinds:
                 continue
             name = pipeline.output_of(item, spec.key)
-            if name and name not in seen:
+            if name and name not in seen and category_of_path(name) in kinds:
                 seen.add(name)
                 found.append({'key': spec.key, 'label': spec.label or spec.key, 'name': name})
-        from wama.common.app_registry import category_of_path
         from wama.common.utils.preview_utils import INPUT_FACE, work_input_name
         entry = work_input_name(self.app, item)
         if entry and entry not in seen and category_of_path(entry) in kinds:
+            seen.add(entry)
             found.insert(0, {'key': INPUT_SOURCE, 'label': INPUT_FACE, 'name': entry})
+        whole = self._origin_entry(item, viewer)
+        if whole and whole not in seen and category_of_path(whole) in kinds:
+            # Elle partage l'axe de l'ENTRÉE de la card : la version « Entrée », ou le champ lu quand
+            # c'est lui l'entrée (clé vide).
+            held = INPUT_SOURCE if any(v['key'] == INPUT_SOURCE for v in found) else ''
+            found.append({'key': ORIGIN_SOURCE, 'label': ORIGIN_FACE, 'name': whole,
+                          'axis_of': held})
         return found if len(found) > 1 or not own else []
+
+    def _origin_entry(self, item, viewer) -> str:
+        """L'entrée de la card d'origine dont `item` tient le temps (`derived_cards.time_origin`),
+        pour un compte qui la voit ; '' sinon. Ne lève jamais : une version de plus à écouter."""
+        if viewer is None:
+            return ''
+        try:
+            from wama.common.utils.derived_cards import time_origin
+            from wama.common.utils.preview_utils import work_input_name
+            from wama.common.utils.scoping import can_view
+            origin = time_origin(item)
+            if origin is None or not can_view(origin, viewer):
+                return ''
+            return work_input_name(self.app, origin)
+        except Exception:
+            return ''
 
     def bricks(self) -> list:
         return [BRICKS[slot.brick] for slot in self.slots]

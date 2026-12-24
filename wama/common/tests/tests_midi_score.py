@@ -365,6 +365,52 @@ class TheDownbeatReachesTheNotationTest(SimpleTestCase):
             midi = backend.extract_midi(model_id=mb.HF_REPO, audio_path='song.wav')
         self.assertEqual(1.6, downbeat_of(read_midi(midi).markers))
 
+    def test_a_track_takes_its_time_grid_from_its_whole_song(self):
+        """2026-12-24, measured on #1632 : its four separated tracks wrote their bar 1 at 0.42 s where
+        the song writes it at 0.31 s one bar further — the tracker ran on each track alone (a voice
+        has no drums). `pulse_path` : the grid (tempo, metre, bar 1) is read on the song the track
+        is taken from, at ITS pointers ; the notes stay those of the track. Without it, both are
+        read on the audio itself."""
+        from unittest import mock
+        from wama.common.backends import muscriptor_backend as mb
+        heard, timed, decoded = [], [], []
+
+        class Model:
+            _device = 'cpu'
+
+            def transcribe(self, audio, **options):
+                heard.append(int(audio[0].shape[-1]))
+                return iter([])
+
+            def events_to_midi_bytes(self, events, beat_grid=None):
+                list(events)
+                return b'MThd'
+
+        def decode(path, rate, kept=None):
+            decoded.append((path, kept))
+            size = 32000 if path == 'song.wav' else 16000
+            return np.zeros(size, dtype=np.float32), mb.SAMPLE_RATE
+
+        def grid(wav, rate, checkpoint, device):
+            timed.append(int(wav.shape[-1]))
+            return None
+
+        backend = mb.MuScriptorBackend()
+        backend._model = Model()
+        with mock.patch('wama.common.utils.audio_decode.decode_used', side_effect=decode), \
+                mock.patch.object(mb, 'installed_file', return_value='ckpt'), \
+                mock.patch.object(mb, 'beat_grid', side_effect=grid):
+            backend.extract_midi(model_id=mb.HF_REPO, audio_path='voice.wav',
+                                 pulse_path='song.wav', pulse_kept=[[1.0, 3.0]])
+            self.assertEqual([32000], timed, 'the grid : read on the whole song')
+            self.assertEqual({16000}, set(heard), 'the notes : those of the track')
+            self.assertEqual([('voice.wav', None), ('song.wav', [[1.0, 3.0]])], decoded,
+                             'the song is read at its own pointers')
+            del timed[:], heard[:], decoded[:]
+            backend.extract_midi(model_id=mb.HF_REPO, audio_path='voice.wav')
+            self.assertEqual(([16000], [('voice.wav', None)]), (timed, decoded),
+                             'a card of its own reads its own grid')
+
 
 class RobustTempoTest(SimpleTestCase):
     """`robust_tempo` renumbers the beats on their median interval, then keeps the dominant

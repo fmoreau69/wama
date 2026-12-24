@@ -2557,6 +2557,130 @@ def check_chat_batch(neutralize: bool = False):
     return True, f"le lot de l'échange : {' → '.join(seen)}"
 
 
+#: L'onglet d'une étape dans l'APERÇU d'une card : les briques que la page y pose, telles qu'on les voit.
+_FACE_BRICKS_JS = """([pk, step]) => {
+    const card = [...document.querySelectorAll('.wama-card[data-id="' + pk + '"]:not(.is-batch)')]
+        .find(c => c.offsetParent);
+    if (!card) return null;
+    const tab = card.querySelector('.wama-face-tab[data-side="' + step + '"]');
+    const face = card.querySelector('.wama-bricks-face');
+    const stage = face && face.querySelector('.wama-bricks-face-stage');
+    const slots = face ? [...face.querySelectorAll('.wama-bricks-face-slot')] : [];
+    return {tab: !!tab, active: !!(tab && tab.classList.contains('is-active')), face: !!face,
+            slots: slots.length,
+            filled: slots.filter(s => s.childElementCount || s.textContent.trim()).length,
+            said: stage ? stage.textContent.trim().slice(0, 140) : ''};
+}"""
+
+
+def face_brick_surfaces() -> list:
+    """`[(surface, {étape: [briques]})]` — les surfaces à témoin qui posent des briques dans l'onglet
+    d'une étape (`BrickSlot.face`). Lu des déclarations : aucune app nommée."""
+    from .ui_smoke_surfaces import witness_surfaces
+    found = []
+    for surface in witness_surfaces()[0]:
+        faces = {}
+        for slot in surface.slots:
+            if slot.face:
+                faces.setdefault(slot.face, []).append(slot.brick)
+        if faces:
+            found.append((surface, faces))
+    return found
+
+
+def check_face_bricks(surface, faces, page_hook=None):
+    """Les briques qu'une page pose dans l'onglet d'une étape se montent dans l'APERÇU de la card
+    (2026-12-24, Fabien : « je ne comprends pas l'onglet séparation des pistes qui ne montre rien.
+    Ouvrir, ouvre un json ») — (ok, détail).
+
+    Le témoin de la surface, avec le fichier de sortie de chaque étape concernée (un témoin, posé
+    ici s'il manque : c'est lui qui fait exister l'onglet). Dans la page de l'app : le clic sur
+    l'onglet de l'étape, dans la card, monte les briques déclarées (une zone par brique, remplie) à
+    la place du fichier de l'étape — la route de données de la page est lue pour de bon.
+    `page_hook(page)` : posé avant l'ouverture (la contre-épreuve y réécrit un fichier servi)."""
+    from django.core.files.base import ContentFile
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.process_pipeline import pipeline_of
+    from .ui_smoke import _deplier_autour, _drop_new_sessions, _session_keys, _test_account_id
+    from .ui_smoke_surfaces import mount_witness, witness_guard
+
+    app = surface.app
+    path = next((p for label, p, _key in discoverable_pages() if label == app), f'/{app}/')
+    token, uid = _test_session_key(app), _test_account_id(app)
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    sessions_before = _session_keys()
+    steps, faults = [], []
+    with witness_guard(surface, 'face_bricks') as cleaned:
+        try:
+            item = surface.model_class().objects.get(pk=mount_witness(surface, uid))
+            pipeline = pipeline_of(item)
+            for step in faces:
+                spec = pipeline.spec(step) if pipeline is not None else None
+                field = next(iter(spec.outputs), None) if spec is not None else None
+                if field is None:
+                    raise SkipScenario(f"« {step} » : aucune sortie déclarée, l'onglet n'existe pas")
+                if not getattr(getattr(item, field), 'name', ''):
+                    getattr(item, field).save(f'wama_temoin_face_{surface.key}_{step}.json',
+                                              ContentFile(b'{}'), save=False)
+                    item.save(update_fields=[field])
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                try:
+                    context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    context.add_cookies(_cookie(token))
+                    page = context.new_page()
+                    page.set_default_timeout(15000)
+                    errors = []
+                    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+                    if page_hook:
+                        page_hook(page)
+                    page.goto(BASE_URL.rstrip('/') + path, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                    selector = f'.wama-card[data-id="{item.pk}"]'
+                    page.wait_for_selector(selector, state='attached', timeout=30000)
+                    _deplier_autour(page, selector)
+                    for step, bricks in faces.items():
+                        tab = f'{selector} .wama-face-tab[data-side="{step}"]'
+                        try:
+                            page.wait_for_selector(tab, timeout=20000)
+                        except Exception:
+                            faults.append(f"« {step} » : la card n'a pas l'onglet de l'étape "
+                                          f"({page.evaluate(_FACE_BRICKS_JS, [item.pk, step])})")
+                            continue
+                        page.locator(tab).first.click()
+                        try:
+                            page.wait_for_function(
+                                """([pk, step, n]) => { const c = [...document.querySelectorAll(
+                                       '.wama-card[data-id="' + pk + '"]:not(.is-batch)')].find(e => e.offsetParent);
+                                   const s = c ? [...c.querySelectorAll('.wama-bricks-face .wama-bricks-face-slot')] : [];
+                                   return s.length >= n && s.every(e => e.childElementCount || e.textContent.trim()); }""",
+                                arg=[item.pk, step, len(bricks)], timeout=20000)
+                        except Exception:
+                            pass
+                        seen = page.evaluate(_FACE_BRICKS_JS, [item.pk, step])
+                        if not (seen and seen['face'] and seen['slots'] == len(bricks)
+                                and seen['filled'] == len(bricks) and seen['active']
+                                and 'indisponible' not in seen['said']):
+                            faults.append(f"« {step} » : l'onglet de la card ne monte pas "
+                                          f"{', '.join(bricks)} ({seen})")
+                        else:
+                            steps.append(f"onglet « {step} » de la card : {', '.join(bricks)} "
+                                         f"monté{'s' if len(bricks) > 1 else ''}")
+                    if errors:
+                        faults.append(f"erreurs JS {errors[:3]}")
+                finally:
+                    browser.close()
+        finally:
+            _drop_new_sessions(sessions_before)
+    if cleaned:
+        steps.append(f"{_total_nettoye(cleaned)} objet(s) de montage retiré(s)")
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, ' → '.join(steps)
+
+
 def register_preview_scenarios():
     """Enregistre un scénario `<app>.preview` par app disposant d'un index, la matrice de mise
     en page de la visionneuse (`common.preview_layout`) et ses gestes de navigation
@@ -2634,6 +2758,16 @@ def register_preview_scenarios():
         run=lambda ctx: check_chat_batch(),
         timeout_s=180, vram_gb=0.0,
     )
+
+    for surface, faces in face_brick_surfaces():
+        register(
+            id=f"{surface.app}.{surface.key}.face_bricks", app=surface.app, stage="ui",
+            description=(f"Aperçu de la card ({surface.label}) : l'onglet d'une étape "
+                         f"({', '.join(faces)}) monte les briques que la page y pose, à la place "
+                         f"du fichier de l'étape — témoin posé en base, aucun traitement"),
+            run=(lambda s=surface, f=faces: (lambda ctx: check_face_bricks(s, f)))(),
+            timeout_s=180, vram_gb=0.0,
+        )
 
     for label, path, key in discoverable_pages():
         register(
