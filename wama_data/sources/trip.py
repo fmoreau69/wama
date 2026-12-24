@@ -147,6 +147,22 @@ class TripReader(SqliteSourceReader):
                    f"{len(declares)} déclaration(s) MetaDatas"),
         )
 
+    def stream_facts(self, path: Path) -> Dict[str, Dict[str, Any]]:
+        catalogue = self._declarations(path)
+        out: Dict[str, Dict[str, Any]] = {}
+        with self._open(path) as con:
+            for name, tables in self._index_des_flux(con).items():
+                if len(tables) > 1:
+                    continue            # un nom porté par deux familles ne désigne pas UN flux
+                segment = tables[0].startswith('situation_')
+                facts = self._table_facts(con, tables[0], 'startTimecode' if segment else 'timecode',
+                                          'endTimecode' if segment else 'timecode')
+                stated = catalogue.get(name)
+                if stated:              # sans déclaration, on ne dit ni acquis ni calculé
+                    facts.update(fs=self._frequence(stated['frequency']), derived=not stated['is_base'])
+                out[name] = facts
+        return out
+
     # ── Lecture ───────────────────────────────────────────────────────────────────────────────
     def read(self, path: Path, streams: Optional[Iterable[str]] = None,
              timestampers: Optional[Dict[str, Any]] = None) -> List[StreamSpec]:

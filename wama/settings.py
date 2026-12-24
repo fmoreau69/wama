@@ -921,6 +921,9 @@ if ENABLE_CELERY:
         # Pistes AUTOMATIQUES d'un média (plans d'une vidéo : ffmpeg, CPU), même règle
         # (2026-11-25, `media_marks`).
         'common.make_media_marks': {'queue': 'default'},
+        # Relevé de fond d'un fichier (contenu d'une base de données : lecture seule, CPU), même
+        # règle (2026-12-24, `file_surveys`).
+        'common.make_file_survey': {'queue': 'default'},
         # Téléchargement de l'entrée d'une card créée avec une URL (réseau, CPU) : jamais la file
         # GPU, où il attendrait derrière un traitement (2026-10-13, `source_ingest`).
         'common.ingest_source': {'queue': 'default'},

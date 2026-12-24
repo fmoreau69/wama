@@ -169,6 +169,15 @@ def make_media_marks_task(rel, key):
     return make_media_marks(rel, key)
 
 
+@shared_task(name='common.make_file_survey')
+def make_file_survey_task(rel, key):
+    """RELEVÉ de fond `key` d'un fichier (`file_surveys.make_survey`, 2026-12-24 — le contenu d'une base
+    de données : flux, effectifs, bornes, attributs) : la mesure est celle du monde qui la déclare, le
+    rangement celui des pics fins. Lecture seule du fichier, jamais la file GPU. Idempotente."""
+    from wama.common.utils.file_surveys import make_survey
+    return make_survey(rel, key)
+
+
 @shared_task(name='common.ingest_source')
 def ingest_source_task(app_label, model_name, pk):
     """Télécharge l'entrée d'une card créée avec une URL (`source_ingest`, 2026-10-13 — décision

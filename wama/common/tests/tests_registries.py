@@ -553,7 +553,9 @@ class NormeUrlsTest(TestCase):
     #: `media_library:index` (2026-10-27) : l'accueil de la médiathèque, dont l'onglet
     #: « Mots-clés » est la page du registre `prompt_keywords` — même motif que l'index du
     #: model_manager.
-    HORS_NORME = {'model_manager:index', 'common:rag', 'common:memories', 'media_library:index'}
+    # `binders` (« Mes classeurs », 2026-12-24) : une page personnelle, comme `rag` et `memories`.
+    HORS_NORME = {'model_manager:index', 'common:rag', 'common:memories', 'media_library:index',
+                  'common:binders'}
 
     def test_tout_nom_de_page_catalogue_finit_en_catalog(self):
         from ..registries import REGISTRIES

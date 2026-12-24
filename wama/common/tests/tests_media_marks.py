@@ -109,6 +109,18 @@ class KeyedDerivedPathTest(SimpleTestCase):
             self.assertEqual(stored, vc.derived_rel(original, vc.keyed_suffix('shots')))
             self.assertEqual(original, vc.original_of_copy(stored))
 
+    def test_every_keyed_family_maps_back_and_leaves_with_its_original(self):
+        for family in vc.KEYED_SUFFIXES:
+            with self.subTest(family=family), tempfile.TemporaryDirectory() as root, \
+                    override_settings(MEDIA_ROOT=root):
+                stored = vc.derived_rel('users/7/a/b.trip', vc.keyed_suffix('parts', family))
+                self.assertEqual('users/7/a/b.trip', vc.original_of_copy(stored))
+                path = os.path.join(root, stored)
+                os.makedirs(os.path.dirname(path))
+                open(path, 'w').close()
+                self.assertTrue(vc.drop_playback_copy('users/7/a/b.trip'))
+                self.assertFalse(os.path.exists(path))
+
     def test_a_key_is_an_identifier_and_anything_else_is_not_derived(self):
         with self.assertRaises(ValueError):
             vc.keyed_suffix('two words')

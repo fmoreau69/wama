@@ -17,7 +17,7 @@ from wama.common.catalog.data_types import DataType
 
 from ...containers import Context, write as write_container
 from ...core.temporal import Signal, SignalMeta, TemporalReferential
-from .connector import connect, connectable
+from .connector import bases_in, connect, connectable
 from .export import export_lots
 
 
@@ -68,6 +68,47 @@ class ConnectorTest(unittest.TestCase):
 
     def test_a_folder_connects_recursively_in_a_stable_order(self):
         self.assertEqual([lot.name for lot in connect(self.root)], ['essai_01', 'essai_02'])
+
+    def test_listing_the_bases_of_a_folder_opens_none_of_them(self):
+        from ... import sources
+        (self.root / 'volant.csv').write_text('time;value\n0;1\n', encoding='utf-8')
+        with mock.patch.object(sources, 'reader_for', side_effect=AssertionError('opened')):
+            self.assertEqual([f.name for f in bases_in(self.root)], ['essai_01.wdat', 'essai_02.wdat'])
+        # Un fichier qui n'a d'une base que l'extension est listé, puis écarté à l'inventaire.
+        (self.root / 'faux.wdat').write_bytes(b'nothing')
+        self.assertEqual(len(bases_in(self.root)), 3)
+        self.assertEqual(len(connect(self.root)), 2)
+
+    def test_the_survey_of_a_base_counts_what_reading_gives(self):
+        import json
+
+        from ... import sources, survey
+        found = survey.measure(self.a)
+        self.assertEqual(json.loads(json.dumps(found)), found)
+        ref = sources.load(self.a)
+        streams = {s['name']: s for s in found['streams']}
+        self.assertEqual({n: s['rows'] for n, s in streams.items()},
+                         {n: len(ref.get(n)) for n in ref.names})
+        self.assertEqual({n: s['data_type'] for n, s in streams.items()},
+                         {n: ref.get(n).meta.data_type for n in ref.names})
+        self.assertEqual(streams['vitesse']['rate'], 10.0)
+        self.assertNotIn('rate', streams['situations'], 'a cadence is that of a sampled stream')
+        self.assertEqual((found['start'], found['end']), (0.0, 15.0))
+        # Ce que la base déclare, sans ce que WAMA y écrit pour lui-même.
+        self.assertEqual(found['attributes'].get('participant'), 'P01')
+        self.assertNotIn('schema_version', found['attributes'])
+        self.assertEqual(survey.line(found), 'wdat • 3 flux • 7 lignes • 0:15')
+
+    def test_the_line_of_a_base_carries_no_attribute(self):
+        from ... import survey
+        self.assertNotIn('P01', survey.line(survey.measure(self.a)))
+
+    def test_what_is_no_base_is_refused_by_the_survey(self):
+        from ... import survey
+        fake = self.root / 'faux.wdat'
+        fake.write_bytes(b'nothing')
+        with self.assertRaisesRegex(ValueError, 'faux.wdat'):
+            survey.measure(fake)
 
     def test_the_data_home_is_the_connected_folder_not_the_first_file_s(self):
         """Règle d'export §11.1 : pour un dossier connecté, la destination par défaut est CE

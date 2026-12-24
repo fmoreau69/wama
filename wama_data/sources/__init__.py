@@ -167,6 +167,15 @@ class SourceReader:
         """Inventaire SANS charger les données — ce qui permet de proposer avant d'exécuter."""
         raise NotImplementedError
 
+    def stream_facts(self, path: Path) -> Dict[str, Dict[str, Any]]:
+        """`{flux: {rows, start, end, columns, fs?, losses?, units?, offset?, derived?}}` — ce que la source
+        sait COMPTER sans rendre ses données. Plus long que `probe` (une base réelle : 11 s contre 0,1),
+        donc fait pour le relevé de fond (`wama_data/survey.py`), jamais pour une requête.
+
+        Capacité OPTIONNELLE (2026-12-24) : `{}` dit que ce format ne se compte pas sans être lu en
+        entier (un `.rec` de 1,5 Go) — son inventaire reste alors tout ce qu'on en dit."""
+        return {}
+
     def read(self, path: Path, streams: Optional[Iterable[str]] = None,
              timestampers: Optional[Dict[str, Timestamper]] = None) -> List[StreamSpec]:
         """Lit les flux demandés (tous si `streams` est None).

@@ -42,6 +42,14 @@ class WamaDataConfig(AppConfig):
         except Exception:
             log.warning('wama_data nature dataset non déclarée', exc_info=True)
         try:
+            # Le RELEVÉ DE FOND d'une base (2026-12-24, `WAMA_DATA_WORLD §11.8bis` point 2) : le
+            # substrat le met en file quand une card porte la base et le range ; le monde sait la lire.
+            from wama.common.utils.file_surveys import register_survey
+            from .survey import SURVEY
+            register_survey(SURVEY)
+        except Exception:
+            log.warning('wama_data relevé des bases non déclaré', exc_info=True)
+        try:
             # Le FICHIER DE TRAVAIL des process ajoutés à une card (`.wdat` transitoire, décision de
             # Fabien du 2026-11-11) : le substrat en décide l'emplacement, le monde Data le format.
             from wama.common.services.function_process import register_work_store

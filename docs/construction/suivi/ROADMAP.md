@@ -1078,7 +1078,8 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    urgent sur le poste actuel. ⏳ à construire.*
    ✅ **PLACES CPU, 2026-12-20** (Fabien : « oui pour le gouverneur avec places CPU ») : un calcul qui
    déclare `cost={'cpu_bound': True}` prend une place partagée avant de tourner, et attend sans
-   place libre (`resource_governor.cpu_place`, porte `function_process.run_pure_function`) ; places =
+   place libre (`resource_governor.cpu_place`, par `function_process.compute_place` — la porte
+   `run_pure_function` et, depuis le 2026-12-24, la vue de l'Explorer `wama_data/view.py`) ; places =
    `WAMA_CPU_PLACES`, sinon les cœurs moins 2. ⏳ La RAM dans l'admission ; relever la concurrence
    de la file `default` (`--autoscale=4,1`) quand la RAM y sera.
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`

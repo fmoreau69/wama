@@ -1245,6 +1245,32 @@ class CpuPlacesTest(_AvecRegistre):
         self.assertEqual([1, 0], held)
         self.assertEqual({}, gov.cpu_holders())
 
+    def test_no_door_of_the_catalogue_computes_without_asking_for_its_place(self):
+        """Whatever the door (2026-12-24 : the Explorer's view called `spec.fn` beside the gate, and
+        its calculations were counted nowhere) : a call to `spec.fn` stands under `compute_place`."""
+        import ast
+        from pathlib import Path
+        from django.conf import settings
+        seen, outside = 0, []
+        for world in ('wama', 'wama_data', 'wama_lab'):
+            for path in (Path(settings.BASE_DIR) / world).rglob('*.py'):
+                if path.name.startswith('tests') or 'spec.fn(' not in (text := path.read_text('utf-8')):
+                    continue
+                tree = ast.parse(text)
+                covered = {id(node) for block in ast.walk(tree) if isinstance(block, ast.With)
+                           and any(isinstance(i.context_expr, ast.Call)
+                                   and getattr(i.context_expr.func, 'id', '') == 'compute_place'
+                                   for i in block.items)
+                           for node in ast.walk(block)}
+                for node in ast.walk(tree):
+                    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                            and node.func.attr == 'fn' and getattr(node.func.value, 'id', '') == 'spec'):
+                        seen += 1
+                        if id(node) not in covered:
+                            outside.append(f'{path.name}:{node.lineno}')
+        self.assertGreaterEqual(seen, 2, 'the reading no longer finds the doors')
+        self.assertEqual([], outside)
+
     def test_the_number_of_places_is_declared_or_the_cores_less_a_reserve(self):
         with mock.patch.dict(os.environ, {'WAMA_CPU_PLACES': '3'}):
             self.assertEqual(3, gov.cpu_places())

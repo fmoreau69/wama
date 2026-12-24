@@ -79,6 +79,21 @@ class WdatReader(SqliteSourceReader):
                    + f" ; schéma v{attributs.get('schema_version', '?')}"),
         )
 
+    def stream_facts(self, path: Path) -> Dict[str, Dict[str, Any]]:
+        units = self._unites(path)
+        out: Dict[str, Dict[str, Any]] = {}
+        catalogue = self._declarations(path)
+        with self._open(path) as con:
+            for name, stated in catalogue.items():
+                table = stated['table']
+                segment = {DEBUT, FIN} <= {r[1] for r in con.execute(f'PRAGMA table_info("{table}")')}
+                out[name] = {**self._table_facts(con, table, DEBUT if segment else INSTANT,
+                                                 FIN if segment else INSTANT),
+                             'fs': self._frequence(stated['fs']), 'derived': not stated['is_base'],
+                             'losses': int(stated['losses'] or 0), 'offset': float(stated['offset'] or 0.0),
+                             'units': units.get(name, {})}
+        return out
+
     def protocoles(self, path: Path) -> List[Dict[str, Any]]:
         """Les COPIES PROJETÉES du conteneur — exposées, jamais ingérées d'office.
 

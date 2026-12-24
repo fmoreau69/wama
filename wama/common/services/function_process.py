@@ -58,6 +58,18 @@ def work_store():
     return _STORE
 
 
+def compute_place(spec):
+    """Le contexte sous lequel une fonction du catalogue CALCULE : une place CPU du gouverneur quand elle
+    déclare `cost={'cpu_bound': True}` (2026-12-20) — le nombre de calculs simultanés est borné pour tous
+    les processus, un calcul attend sa place —, rien sinon. Toute porte qui appelle `spec.fn` la prend
+    (2026-12-24 : la vue de l'Explorer, `wama_data/view.py::apply`, calculait sans)."""
+    from contextlib import nullcontext
+    if not (getattr(spec, 'cost', None) or {}).get('cpu_bound'):
+        return nullcontext()
+    from wama.common.services.resource_governor import cpu_place
+    return cpu_place(f"function:{spec.key}")
+
+
 def run_pure_function(spec, frames_by_port: dict, params: dict):
     """`spec.fn(premier port, <autres ports par mot-clé>, **params)` — le contrat que
     `wama_data/view.py::apply` applique déjà (premier port positionnel) étendu aux fonctions
@@ -87,13 +99,7 @@ def run_pure_function(spec, frames_by_port: dict, params: dict):
     # `Param`, puis `checked_values`) — types ET bornes, refus nommés. L'ancienne coercition locale
     # ne connaissait que les types : une borne déclarée n'était tenue nulle part au lancement.
     call = spec.call_params(params)
-    if (getattr(spec, 'cost', None) or {}).get('cpu_bound'):
-        # Un calcul CPU DÉCLARÉ prend une place du gouverneur (2026-12-20) : le nombre de calculs
-        # simultanés est borné pour tous les processus, et un calcul attend sa place.
-        from wama.common.services.resource_governor import cpu_place
-        with cpu_place(f"function:{spec.key}"):
-            result = spec.fn(positional, **keywords, **call)
-    else:
+    with compute_place(spec):
         result = spec.fn(positional, **keywords, **call)
     if not isinstance(result, TypedFrame):
         raise ValueError(f"la fonction n'a pas rendu un TypedFrame ({type(result).__name__}) — "

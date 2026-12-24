@@ -3474,9 +3474,32 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
 2. **Connecter, pas importer.** Un ou plusieurs dossiers connectés sur la card d'entrée font UN lot,
    presque instantanément ; les attributs et le contenu de chaque base (projet, expérimentation,
    facteurs, attributs, flux et familles contenus — « contient un signal cardiaque ») se relèvent
-   EN TÂCHE DE FOND et sont portés par la card. ⏳ Mesuré : `connector.connect` ne fait qu'un
-   inventaire synchrone (`probe`, `wama_data/functions/io/connector.py:78-105`) ; aucune
-   indexation de fond. `.trip` se connecte comme `.wdat` (déjà : `sources.probe`).
+   EN TÂCHE DE FOND et sont portés par la card. `.trip` se connecte comme `.wdat` (déjà :
+   `sources.probe`).
+   ✅ **Le relevé de fond, construit le 2026-12-24.** Mesuré sur la base réelle de 2019 (1,28 Go) :
+   l'inventaire prend 0,1 s, compter ses 5 260 244 lignes 11 s ; et inventorier 100 petites bases
+   d'un dossier de `/mnt/d` prend 4,5 s, les LISTER 8 ms. D'où trois temps :
+   - *lister* : `connector.bases_in(dossier)`, sur l'extension, sans ouvrir aucun fichier — la
+     connexion presque instantanée ;
+   - *inventorier* : `connect` / `probe`, comme avant ;
+   - *relever* : `wama_data/survey.py` (`measure`) — attributs déclarés (sans ceux que WAMA écrit
+     pour lui-même), et pour chaque flux son type, ses colonnes, son effectif, ses bornes, sa cadence
+     déclarée et mesurée, ses unités et ses pertes quand la base les dit
+     (`SourceReader.stream_facts`, capacité optionnelle ; un `.rec` n'en a pas : le compter, c'est le
+     lire en entier).
+   Le cycle est au commun (`common/utils/file_surveys.py`), sur celui des pics fins et des pistes
+   automatiques : une card qui REÇOIT une base met son relevé en file, par le récepteur de toute voie
+   d'arrivée ; il est rangé à côté des fichiers dérivés (`<base>.contents.survey.json`), refait quand la
+   base change, effacé avec elle. Le volet d'une card et la fenêtre « Informations » d'un fichier en
+   montrent la ligne (« trip • 28 flux • 5 260 244 lignes • 34:01 • 2 médias liés »).
+   ⚠ **Les attributs n'en sortent pas vers l'assistant** : ils peuvent décrire une personne, et son
+   modèle peut être distant (§13.6) — `inspect_user_file` ne reçoit que la ligne.
+   ⏳ Reste : la card d'entrée elle-même (un ou plusieurs dossiers = UN lot), qui listera par
+   `bases_in` puis portera chaque base ; les filtres du point 3, qui liront ces relevés. ❓ **« Contient
+   un signal cardiaque » n'est pas établi** : le relevé dit les noms et les colonnes, pas la nature
+   physiologique d'un flux ; aucun vocabulaire de WAMA ne la nomme aujourd'hui, et la deviner d'un nom
+   (`ecg`) contredirait §13.6. Où la déclarer (le flux dans le manifeste `dataset` ?) : à trancher.
+   Un fichier de dossier connecté qu'aucune card ne porte n'a pas de relevé (nulle part où le ranger).
 3. **Filtrer pour sélectionner** — par projet, expérimentation (gestionnaire de fichiers + file),
    par facteurs, attributs, contenus, et par la recherche. Les menus de filtre doivent être à
    CHOIX MULTIPLE. Mesuré : le profil `file` de la barre n'a aucune facette
@@ -3649,9 +3672,10 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    concurrence de la file relevée pour lancer les cards en parallèle.
    Revérification du même jour (relecteur à contexte neuf) : la place se prend désormais par un
    champ numéroté (`HSETNX`, deux candidats ne prennent plus la même) et un détenteur au pid mort
-   la rend sans attendre l'heure du TTL. ⏳ Restent, confirmés au code : (a) une seconde porte
-   d'exécution, `wama_data/view.py:241` (`apply()`), appelle `spec.fn` sans place (dormante,
-   tests seuls) ; (b) les fonctions du Lab qui déclarent `cpu_bound` avec `binding=APP`
+   la rend sans attendre l'heure du TTL. ✅ (a) la seconde porte d'exécution, `wama_data/view.py`
+   (`apply()`), prend sa place depuis le 2026-12-24 : la règle est écrite une fois
+   (`function_process.compute_place`), et une garde lit tout appel de `spec.fn` du dépôt.
+   ⏳ Restent, confirmés au code : (b) les fonctions du Lab qui déclarent `cpu_bound` avec `binding=APP`
    (`cam_analyzer/function_specs.py`) ne passent pas par la porte ; (c) un calcul qui attend une
    place ne le dit qu'au journal, pas sur sa card.
 9. **But de validation** : quand le monde Data est prêt, rejouer le traitement COMPLET d'une
@@ -4780,7 +4804,7 @@ ses attributs `participant_id`, `scenario` et `groupe`.
 - **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut][:relation=axe]] [--against <manifeste>]`,
   lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer) et l'outil de
   l'assistant : le substrat ne cite pas un monde, et un monde n'a pas encore de voie pour déclarer
-  un outil à `tool_api`. ⏳ Le relevé en tâche de fond (§11.8bis, point 2).
+  un outil à `tool_api`. ✅ Le relevé en tâche de fond : 2026-12-24 (§11.8bis, point 2).
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant
 

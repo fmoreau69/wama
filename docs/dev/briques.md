@@ -123,12 +123,13 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (28) :
+- **API publique** (29) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `pass_note(item) -> dict` — La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
   - `pass_notes(cards) -> dict` — `{pk: note}` des cards de `cards` dont un passage est en vol — une lecture du cache pour toutes.
   - `passes_of(item, app_id: str='') -> dict` — `{id, number, total, user, keep, mode}` — le passage où en est `item` dans une répétition ; `{}` hors
+  - `launch_settings_of(item, process: str) -> dict` — Les réglages du seul lancement en cours de l'étape `process` de `item` ; {} sans. Lue par la
   - `grant_kept_upstreams(model, pk, user, process: str) -> None` — L'utilisateur a RÉPONDU, avant de lancer l'étape `process`, qu'il ne rejoue pas ses amonts
   - `take_keep_grant(model, pk, user, process: str) -> bool` — Consomme l'accord « ne pas rejouer les amonts » — il ne vaut que pour CET utilisateur et
   - `keeps_upstreams(item, process: str) -> bool` — Le lancement en cours de `item` reprend-il les amonts périmés de l'étape `process` ? Lue par
@@ -3282,9 +3283,10 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
 
 - **Domicile** : `wama/common/services/function_process.py` · **doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §11.8 ⑩](../construction/mondes/WAMA_DATA_WORLD.md)
 - **Module** : Le process FONCTION qu'une card ajoute à son pipeline — commun à tous les mondes.
-- **API publique** (11) :
+- **API publique** (12) :
   - `register_work_store(store) -> None` — Le monde qui RANGE une donnée typée s'inscrit (idempotent : le dernier inscrit gagne). Le
   - `work_store()` — Le rangement inscrit, ou None (aucun monde ne range de donnée typée dans ce processus).
+  - `compute_place(spec)` — Le contexte sous lequel une fonction du catalogue CALCULE : une place CPU du gouverneur quand elle
   - `run_pure_function(spec, frames_by_port: dict, params: dict)` — `spec.fn(premier port, <autres ports par mot-clé>, **params)` — le contrat que
   - `base_of(function, inputs: dict)` — La table d'ENTRÉE d'une fonction qui garde la clé (catégorie déclarée dans
   - `work_file(item, extension: str) -> str` — L'emplacement (relatif à `MEDIA_ROOT`) du fichier de travail de CETTE card : un par card,
@@ -4890,7 +4892,7 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
   - `get_video_codec(file_path: str, *, timeout: int=10) -> Optional[str]` — Return the codec name of the first video stream, lowercased
   - `is_browser_compatible_codec(codec: Optional[str]) -> bool` — True when the codec is one HTML5 ``<video>`` can play directly.
   - `ensure_h264(file_path: str, *, timeout: int=1800) -> Union[bool, str]` — Ensure a video is browser-compatible. When the codec is already in
-  - `keyed_suffix(key: str) -> str` — Le suffixe du fichier dérivé à clé `key` (un identifiant) — pure.
+  - `keyed_suffix(key: str, family: str=KEYED_SUFFIX) -> str` — Le suffixe du fichier dérivé à clé `key` (un identifiant) dans sa famille — pure.
   - `seekability(info: Optional[dict]) -> tuple` — `(positionnable, raison)` d'un audio décrit par la sonde commune (`media_probe.
   - `playability(info: Optional[dict]) -> tuple` — `(lisible, raison)` d'une vidéo décrite par la sonde COMMUNE (`media_probe.
   - `derived_rel(rel: str, suffix: str) -> str` — Le chemin (relatif à MEDIA_ROOT) d'un fichier DÉRIVÉ d'un média — pure. Sous
@@ -5534,6 +5536,22 @@ Recompose un morceau depuis ses pistes séparées SANS dégrader ce qu'on garde 
 - **API publique** (2) :
   - `mix(original: str, stems: dict, gains: dict, rate: int=44100, kept=None)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
   - `write_wav(path, samples, rate: int) -> None`
+
+### Relevés de fond d'un fichier (contenu d'une base de données)
+
+Ce qu'on veut savoir du contenu d'un fichier et qui serait trop long à lire à la requête (2026-12-24, `WAMA_DATA_WORLD §11.8bis` point 2) : un monde DÉCLARE sa mesure et la ligne qu'une card en montre pour les fichiers de sa nature (`register_survey`), le commun la met en file quand une card reçoit le fichier (le récepteur des copies de lecture), la range par le cycle des faits dérivés (`derived_json`, `<fichier>.<clé>.survey.json`), la refait quand le fichier ou la forme de la mesure change, dit son échec, et l'efface avec l'original. 1ᵉʳ relevé : le contenu d'une base (`wama_data/survey.py` — attributs, flux, effectifs, bornes ; 11 s sur la base réelle de 2019, 0,1 s pour son inventaire). Montré par le volet d'une card et la fenêtre « Informations » d'un fichier ; l'assistant n'en reçoit que la ligne, jamais un attribut. À distinguer de `media_probe` (lu sur-le-champ) et de `media_marks` (des marques sur un axe)
+
+- **Domicile** : `wama/common/utils/file_surveys.py` · **doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §11.8bis](../construction/mondes/WAMA_DATA_WORLD.md)
+- **Module** : LES RELEVÉS DE FOND d'un fichier — ce qu'on veut savoir de son contenu sans tenir une requête.
+- **API publique** (8) :
+  - `class Survey` — Un relevé DÉCLARÉ : sa clé (un identifiant), les natures de fichier qu'il lit
+  - `register_survey(survey: Survey) -> Survey` — Inscrit un relevé (idempotent : le dernier inscrit sous une clé la tient). Une déclaration
+  - `surveys() -> Dict[str, Survey]`
+  - `surveys_for(rel: str) -> List[Survey]` — Les relevés qui lisent un fichier de cette nature (l'extension seule : rien n'est ouvert).
+  - `survey_states(rel: str, *, schedule: bool=True) -> dict` — `{clé: {'label', 'status', 'data'?, 'line'?}}` des relevés d'un fichier (chemin relatif d'un champ
+  - `survey_line(rel: str) -> str` — La ligne de propriétés d'un fichier que seul un relevé sait décrire (« trip • 28 flux • … »), ou ce
+  - `schedule_on_arrival(rel: str) -> List[str]` — Un fichier ARRIVE sur une card : ses relevés partent, une fois par version du fichier (le récepteur
+  - `make_survey(rel: str, key: str) -> bool` — Relève et range — idempotent. Rend True si le relevé est prêt. Un échec se marque
 
 ### Repères d'une partition sur son audio
 

@@ -599,6 +599,13 @@ def build_detail(instance, *, source_file=None, source_type=None, engine=None,
             if info.get('media_type') and not source_type:
                 d['source_type'] = info['media_type']
                 d['source_properties_icon'] = props_icon_for(info['media_type'])
+            if not d.get('source_properties'):
+                # Ce que la sonde ne lit pas à la requête, un RELEVÉ de fond le sait (2026-12-24 : le
+                # contenu d'une base de données) — sa ligne, ou où il en est.
+                from .file_surveys import survey_line
+                line = survey_line(source_file.name)
+                if line:
+                    d['source_properties'] = line
 
     if engine:
         d['engine'] = engine

@@ -34999,6 +34999,39 @@ Rouges PRÉEXISTANTS, établis en remettant mes fichiers à l'état de HEAD en m
 de 17 h 35) ; Composer — relance de la partition des cinq cards pistes (#1633, #1634, #1636, #1637, #1626)
 avec copie et photo avant/après, à faire carte libre.
 
+---
+
+## §PALIER — 2026-12-24 au soir, « PRÉALABLES DU DATA ANALYZER : RELEVÉ DE FOND DES BASES, PLACE CPU DE LA VUE » + COMPOSER (`WAMA_DATA_WORLD §11.8bis` points 2, 4 et 8) — commité, non poussé — 🔚 relancer gunicorn + workers
+
+**Livré** :
+- **Composer** (`d7ab78723`, décision de Fabien) : une refusion lancée depuis une sélection de pistes ne vaut
+  que pour ce rendu ; le mixeur ne liste plus les pistes désactivées.
+- **Relevé de fond d'une base** : une card qui reçoit une base (`.wdat`, `.trip`, `.rec`) met en file le compte
+  de son contenu ; le volet de la card et la fenêtre « Informations » en montrent la ligne. Cycle au commun
+  (`common/utils/file_surveys.py`), mesure au monde Data (`wama_data/survey.py`). Base réelle de 2019 :
+  10,6 s, « trip • 28 flux • 5 260 244 lignes • 34:01 • 2 médias liés ».
+- **Lister un dossier sans rien ouvrir** : `connector.bases_in` (100 bases sur `/mnt/d` : 8 ms, contre 4,5 s
+  pour les inventorier).
+- **Place CPU** : la vue de l'Explorer calcule sous la place du gouverneur, règle écrite une fois
+  (`function_process.compute_place`).
+
+**Prouvé** : gardes `tests_file_surveys`, `tests_connector`, `tests_sources`, `tests_view`, `CpuPlacesTest`,
+`KeyedDerivedPathTest` ; neuf contre-épreuves rouges ; fenêtre « Informations » lue au navigateur sur un
+serveur jetable. Elle a montré ce que les tests ne voyaient pas : un fichier illisible s'annonçait « en
+cours » à chaque lecture, parce que lire relançait l'échec ; corrigé et gardé.
+⚠ Le dépôt sur une card puis le worker n'ont PAS été joués bout en bout : le worker en service ne connaît
+pas la tâche avant la relance.
+
+**🔚 Suite, sans décision à prendre** : `pulse_alignment` sur un flux du monde Data ; fonctions de jointure
+(point 5) ; admission sur la mémoire vive ; fonctions du Lab `cpu_bound` qui ne passent pas par la porte ;
+filtres à choix multiples (point 3) ; un monde qui déclare un outil d'assistant.
+**❓ À trancher par Fabien** : où dire la nature d'un flux (« signal cardiaque ») — proposé : sur le flux,
+dans le manifeste `dataset`. Puis Q9 (l'Explorer dans l'aperçu), Q12, Q13.
+
+**Rouge d'autrui, constaté** : `tests_light_inputs.AConnectedFileIsPointedTest.test_another_account_reads…`
+attend une demande d'accord au retrait d'un partage ; depuis `86d09cf4e` l'accord n'est demandé qu'à qui
+s'est SERVI de l'élément. Test à mettre à jour par le chantier du partage.
+
 ## §PALIER — 2026-12-24 dans la nuit, « ORDONNANCEUR DE LOT : RESTE DE LA MARCHE 6 — L'APERÇU AVANCE À CHAQUE FIN D'ÉTAPE, LE VOLET DIT L'ORDRE DU LOT » (`ROUTE §10.6 4.5`) — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers, beat, Discord, MCP), puis le reste de la marche 7
 
 - ✅ **Marche 6 entière** (détail : `ROUTE §10.6 4.5`, bloc « Reste de la marche 6 — fait le soir du 2026-12-24 »).

@@ -5030,6 +5030,21 @@ MECHANISMS = (
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),
               depends_on=('marks', 'playback_copy', 'port_fields')),
+    Mechanism('file_surveys', "Relevés de fond d'un fichier (contenu d'une base de données)",
+              "Ce qu'on veut savoir du contenu d'un fichier et qui serait trop long à lire à la requête "
+              "(2026-12-24, `WAMA_DATA_WORLD §11.8bis` point 2) : un monde DÉCLARE sa mesure et la ligne "
+              "qu'une card en montre pour les fichiers de sa nature (`register_survey`), le commun la "
+              "met en file quand une card reçoit le fichier (le récepteur des copies de lecture), la "
+              "range par le cycle des faits dérivés (`derived_json`, `<fichier>.<clé>.survey.json`), la "
+              "refait quand le fichier ou la forme de la mesure change, dit son échec, et l'efface avec "
+              "l'original. 1ᵉʳ relevé : le contenu d'une base (`wama_data/survey.py` — attributs, flux, "
+              "effectifs, bornes ; 11 s sur la base réelle de 2019, 0,1 s pour son inventaire). Montré "
+              "par le volet d'une card et la fenêtre « Informations » d'un fichier ; l'assistant n'en "
+              "reçoit que la ligne, jamais un attribut. À distinguer de `media_probe` (lu sur-le-champ) "
+              "et de `media_marks` (des marques sur un axe)",
+              'wama/common/utils/file_surveys.py', 'docs/construction/mondes/WAMA_DATA_WORLD.md §11.8bis',
+              annexes=('wama_data/survey.py',),
+              depends_on=('media_marks', 'playback_copy', 'data_import')),
     # Ajouté le 2026-11-29 (`ROUTE §10.7.14 ⑱`, marche ②fonc) : l'étape commune qui fait recevoir
     # à un traitement l'entrée telle que la card l'a coupée — écrite une fois, jamais par app.
     Mechanism('media_cut', "Coupe d'une entrée (le média tel que la card l'emploie)",

@@ -182,14 +182,18 @@ DERIVED_SUFFIXES = ('.peaks.json', '.mp4', '.m4a')
 #: La famille se reconnaît à sa fin, quelle que soit la clé : le balayage et l'audit n'ont à
 #: connaître aucun producteur, et un producteur de plus ne demande rien ici.
 KEYED_SUFFIX = '.marks.json'
+#: Et depuis le 2026-12-24 les RELEVÉS de fond d'un fichier (`file_surveys` — le contenu d'une base
+#: de données), `<fichier>.<clé>.survey.json` : même règle, autre famille.
+SURVEY_SUFFIX = '.survey.json'
+KEYED_SUFFIXES = (KEYED_SUFFIX, SURVEY_SUFFIX)
 
 
-def keyed_suffix(key: str) -> str:
-    """Le suffixe du fichier dérivé à clé `key` (un identifiant) — pure."""
+def keyed_suffix(key: str, family: str = KEYED_SUFFIX) -> str:
+    """Le suffixe du fichier dérivé à clé `key` (un identifiant) dans sa famille — pure."""
     key = str(key or '')
     if not key.isidentifier():
         raise ValueError(f"clé de fichier dérivé « {key} » : un identifiant est attendu")
-    return f'.{key}{KEYED_SUFFIX}'
+    return f'.{key}{family}'
 
 # ── L'AUDIO : lisible, mais pas toujours POSITIONNABLE (2026-11-18) ───────────────────────────
 # Mesuré dans Chromium (le banc `common.audio_seek`, `ui_smoke_audio_seek.py`) : après un
@@ -356,7 +360,8 @@ def drop_playback_copy(rel: str) -> bool:
     d'eux a été retiré. Ne lève jamais."""
     import glob
     removed = False
-    keyed = glob.glob(glob.escape(_absolute(derived_rel(rel, ''))) + '.*' + KEYED_SUFFIX)
+    stem = glob.escape(_absolute(derived_rel(rel, '')))
+    keyed = [path for family in KEYED_SUFFIXES for path in glob.glob(f'{stem}.*{family}')]
     for path in [_absolute(derived_rel(rel, suffix)) for suffix in DERIVED_SUFFIXES] + keyed:
         try:
             os.remove(path)
@@ -370,9 +375,10 @@ def original_of_copy(copy_rel: str) -> str:
     """L'original (chemin relatif) d'un fichier dérivé — l'inverse de `derived_rel`, pour chacun
     des `DERIVED_SUFFIXES` ; '' pour tout autre fichier."""
     copy_rel = str(copy_rel or '').replace('\\', '/')
-    if copy_rel.endswith(KEYED_SUFFIX):
+    family = next((f for f in KEYED_SUFFIXES if copy_rel.endswith(f)), '')
+    if family:
         # `<média>.<clé>.marks.json` : la clé part avec le suffixe de la famille.
-        stem, dot, key = copy_rel[:-len(KEYED_SUFFIX)].rpartition('.')
+        stem, dot, key = copy_rel[:-len(family)].rpartition('.')
         if not dot or not key.isidentifier():
             return ''
     else:
@@ -547,6 +553,7 @@ def _on_saved(sender, instance, created, update_fields=None, **kwargs):
     fields = _FILE_FIELDS.get(sender) or ()
     if update_fields is not None and not (set(update_fields) & {f.name for f in fields}):
         return
+    from .file_surveys import schedule_on_arrival as schedule_surveys
     from .media_marks import schedule_on_arrival
     for field in fields:
         name = getattr(getattr(instance, field.name, None), 'name', '') or ''
@@ -559,6 +566,9 @@ def _on_saved(sender, instance, created, update_fields=None, **kwargs):
             # un média généré « dès qu'il est généré ») : le même récepteur, la même voie
             # d'arrivée — une entrée déposée comme un résultat rendu.
             schedule_on_arrival(name, sender._meta.app_label)
+            # Et ses RELEVÉS (2026-12-24, `file_surveys`) : ce qu'un monde lit d'un fichier de sa
+            # nature sans tenir la requête — le contenu d'une base de données.
+            schedule_surveys(name)
 
 
 def schedule_wave_on_arrival(rel: str) -> bool:

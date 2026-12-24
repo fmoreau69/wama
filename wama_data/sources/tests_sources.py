@@ -354,6 +354,20 @@ class TripSynthetiqueTest(unittest.TestCase):
         self.assertEqual(sources.probe(self.trip).data_types,
                          {name: ref.get(name).meta.data_type for name in ref.names})
 
+    def test_the_facts_of_a_stream_are_those_of_its_reading(self):
+        facts = sources.reader_for(self.trip).stream_facts(self.trip)
+        ref = sources.load(self.trip)
+        self.assertEqual(set(facts), set(ref.names))
+        for name in ref.names:
+            with self.subTest(stream=name):
+                signal = ref.get(name)
+                self.assertEqual(facts[name]['rows'], len(signal))
+                last = signal.end_at(len(signal) - 1) if signal.is_segments else signal.span[1]
+                self.assertEqual((facts[name]['start'], facts[name]['end']), (signal.span[0], last))
+        self.assertEqual(facts['0_15']['columns'], ['startTimecode', 'endTimecode', 'label'])
+        self.assertEqual((facts['0_15']['derived'], facts['vitesse']['derived']), (True, False))
+        self.assertEqual(facts['vitesse']['fs'], 10.0)
+
     def test_participant_attributes_are_read_and_the_trip_wins(self):
         # `MetaParticipantDatas` (âge, groupe) était ignorée ; `.wdat` a réuni les deux tables.
         import sqlite3

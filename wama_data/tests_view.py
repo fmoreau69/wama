@@ -240,6 +240,28 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(set(ref.names), before)
 
 
+class ComputingPlaceTest(unittest.TestCase):
+    """The view computes under the place its function asks for, like the catalogue's gate."""
+
+    def test_a_derived_column_is_computed_while_its_place_is_held(self):
+        from contextlib import contextmanager
+        from unittest import mock
+        spec, held = get('calc_rolling'), []
+
+        @contextmanager
+        def place(label):
+            held.append(label)
+            yield
+            held.append('released')
+
+        self.assertTrue(spec.cost.get('cpu_bound'))
+        view = View(name='v', pistes=(Track('vitesse'),),
+                    derivees=(DerivedColumn('calc_rolling', 'vitesse'),))
+        with mock.patch('wama.common.services.resource_governor.cpu_place', place):
+            apply(view, _referentiel())
+        self.assertEqual(held, ['function:calc_rolling', 'released'])
+
+
 class SerieTest(unittest.TestCase):
     """Le tracé — décimé, et sans matérialiser les points."""
 

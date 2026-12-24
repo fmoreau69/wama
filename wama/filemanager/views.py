@@ -1090,6 +1090,14 @@ def api_info(request):
             probed = probe_media_cached(str(full_path)) or {}
             media = {k: probed.get(k) for k in ('media_type', 'duration', 'properties')
                      if probed.get(k)}
+            if not media.get('properties') and not file_path.startswith('mounts/'):
+                # Une base de données : ce que son RELEVÉ de fond en dit, ou où il en est
+                # (2026-12-24, `file_surveys`). La ligne seule — les attributs d'une passation ne
+                # sortent pas ici : l'assistant lit cette réponse, et son modèle peut être distant.
+                from wama.common.utils.file_surveys import survey_line
+                line = survey_line(file_path)
+                if line:
+                    media['properties'] = line
 
         return JsonResponse({
             'name': full_path.name,

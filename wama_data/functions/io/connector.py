@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from wama.common.catalog.data_types import TypedFrame
 
-__all__ = ['ConnectedLot', 'connect', 'connectable']
+__all__ = ['ConnectedLot', 'bases_in', 'connect', 'connectable']
 
 
 @dataclass
@@ -87,6 +87,17 @@ def _lot(path: Path, root: Path) -> ConnectedLot:
                         data_types=dict(info.data_types))
 
 
+def bases_in(folder) -> List[Path]:
+    """Les fichiers d'un dossier qui se DISENT des bases (extension d'un lecteur de nature `dataset`),
+    récursivement, dans un ordre stable — sans en OUVRIR aucun : 100 bases en 8 ms là où les inventorier
+    en prend 4,5 s (`/mnt/d`, 2026-12-24). C'est ce qui rend « presque instantanée » la connexion d'un
+    dossier (`§11.8bis` point 2) ; le contenu de chacune se relève ensuite en tâche de fond
+    (`wama_data/survey.py`), qui dit celle qui n'en est pas une."""
+    known = set(_dataset_extensions())
+    return sorted((f for f in Path(folder).rglob('*') if f.suffix.lower() in known and f.is_file()),
+                  key=lambda f: str(f).lower())
+
+
 def connect(path) -> List[ConnectedLot]:
     """Connecte une base (un fichier) ou un dossier de bases (parcouru récursivement, ordre stable).
 
@@ -95,8 +106,7 @@ def connect(path) -> List[ConnectedLot]:
     suite du pipeline tourner sur rien."""
     p = Path(path)
     if p.is_dir():
-        files = sorted((f for f in p.rglob('*') if f.is_file() and connectable(f)),
-                       key=lambda f: str(f).lower())
+        files = [f for f in bases_in(p) if connectable(f)]
         if not files:
             raise ValueError(f"« {p.name} » : aucune base connectable dans ce dossier "
                              f"(formats : {', '.join(_dataset_extensions()) or '—'})")

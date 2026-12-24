@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama.common.catalog.function_catalog import get
+from wama.common.services.function_process import compute_place
 
 from .core.naming import annex_name
 from .core.temporal import TemporalReferential
@@ -238,7 +239,8 @@ def apply(view: View, ref: TemporalReferential) -> Result:
         # `FunctionSpec.call_params`, la même qu'au lancement d'un nœud du Studio) ; un réglage que
         # la fonction ne déclare pas reste tel quel, c'est sa signature qui le juge.
         params = dict(d.params)
-        produit = spec.fn(entree, **{**params, **spec.call_params(params)})
+        with compute_place(spec):
+            produit = spec.fn(entree, **{**params, **spec.call_params(params)})
         if d.sort_de_la_table:
             out.annexes[d.name or annex_name(d.stream, d.fonction)] = produit
         else:

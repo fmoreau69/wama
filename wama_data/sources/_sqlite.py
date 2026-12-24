@@ -120,6 +120,22 @@ class SqliteSourceReader(SourceReader):
             return [r[0] for r in con.execute(
                 f'SELECT "{column}" FROM "{table}" ORDER BY "{order_by}"')]
 
+    @staticmethod
+    def _table_facts(con, table: str, start: str, end: str) -> dict:
+        """Effectif, bornes et colonnes d'une table de flux, comptés EN SQL — rien n'est rendu.
+
+        Deux requêtes pour les bornes, pas une : SQLite lit un MIN ou un MAX SEUL au bout de l'index de
+        temps ; les deux ensemble lui font parcourir la table. Une table sans sa colonne de temps
+        (`start`) n'a pas de bornes."""
+        columns = [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+
+        def one(expression):
+            return con.execute(f'SELECT {expression} FROM "{table}"').fetchone()[0]
+
+        return {'rows': one('COUNT(*)'), 'columns': columns,
+                'start': one(f'MIN("{start}")') if start in columns else None,
+                'end': one(f'MAX("{end}")') if end in columns else None}
+
     def _extent_accessor(self, path: Path, table: str, tcol: str):
         """Rend `(t0, t1, colonne) -> (min, max)` calculé EN SQL, borné par le TEMPS.
 
