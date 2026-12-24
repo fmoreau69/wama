@@ -5165,6 +5165,11 @@ sans langue, la tranche est dite « en » — et, sur la carte le 19/11, écrite
 TranscriptionBrickTest` (l'écoute commune), `composer.tests_lyrics` (la tâche passée à l'écoute).
 ⏳ Relancer « Paroles de l'entrée » sur #1632 et #1859 (geste de Fabien, workers relancés d'abord) :
 c'est elle qui donnera la preuve sur la carte, et des heures au mot.
+⏳ Limites relevées à la revérification du même jour (relecteur à contexte neuf), non corrigées :
+une sonde qui entend DEUX langues laisse le plan en mode multilingue, que Qwen3-ASR ne lit pas (il
+redétecte alors par tranche, comme avant) ; un moteur sans plafond de durée ne passe pas par le
+plan ; le modèle de la sonde, sans card, est celui du transcriber par défaut et non le tirage de la
+tâche ; la sonde est demandée après le chargement du moteur.
 
 **Les deux décisions du 2026-11-19 nées de ce lot** — (a) « auto » qui tire le même modèle ne
 périme pas, (b) un amont coûteux ne se rejoue pas sans le demander — sont livrées le 2026-12-24 :

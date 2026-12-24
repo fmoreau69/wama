@@ -164,14 +164,17 @@ def grant_kept_upstreams(model, pk, user, process: str) -> None:
     périmés (`AppPipeline.upstream_question`, décision de Fabien du 2026-11-19 : « le geste le
     DEMANDE avant »). Accord à USAGE UNIQUE, au cache, sous l'élément, l'utilisateur et l'étape —
     la forme de `grant_replace` : le lancement ordinaire de l'app qui suit le consomme
-    (`begin_processing`), aucune vue de lancement n'apprend rien."""
+    (`process_views.start_one_process`, seul lanceur d'une étape), aucune vue d'app n'apprend rien."""
     from django.core.cache import cache
     cache.set(_keep_grant_key(model, pk), (getattr(user, 'pk', None), process), REPLACE_GRANT_TTL_S)
 
 
-def _take_keep_grant(model, pk, user, process: str) -> bool:
+def take_keep_grant(model, pk, user, process: str) -> bool:
     """Consomme l'accord « ne pas rejouer les amonts » — il ne vaut que pour CET utilisateur et
-    CETTE étape ; tout lancement de la card le retire (il ne survit jamais au geste suivant)."""
+    CETTE étape. Pris à l'ENTRÉE du lanceur d'étape, avant tout refus (étape sans objet, card déjà
+    en cours, version non gardée) : il ne survit jamais au geste suivant, que celui-ci aboutisse ou
+    non (relecteur neuf du 2026-12-24 : pris après les refus, il servait le ▶ d'après, contre la
+    réponse donnée cette fois-là)."""
     from django.core.cache import cache
     key = _keep_grant_key(model, pk)
     held = cache.get(key)
@@ -285,7 +288,8 @@ def begin_processing(model, pk, *, user=None, reset=None,
                  rendues — sa tâche les reprend même périmés (`_note_kept_upstreams`,
                  `AppPipeline.steps_to_run(keep_upstreams=)`) ; tout autre lancement efface la note.
                  L'accord posé par la page avant le ▶ d'une étape (`grant_kept_upstreams`) vaut
-                 la même chose, pour ce lancement seul.
+                 la même chose, pour ce lancement seul : le lanceur d'étape le consomme et le
+                 passe ici (`process_views.start_one_process`).
 
     Versions ACTIVÉES (décision 3 du 2026-12-08, `WAMA_COLLABORATION §7.0bis`) : une relance qui
     réécrit le résultat le garde d'abord comme version (`revisions.keep_before_relaunch`), avant que
@@ -357,8 +361,7 @@ def begin_processing(model, pk, *, user=None, reset=None,
         _note_passes(model, pk, passes)
         from wama.common.services.batch_plan import note_gesture
         note_gesture(model, pk, batch_mode)
-        granted = _take_keep_grant(model, pk, user, process)
-        _note_kept_upstreams(model, pk, process if keep_upstreams or granted else '')
+        _note_kept_upstreams(model, pk, process if keep_upstreams else '')
     # E3 (« le journal garde qui a relancé ») : déjà tenu — le middleware de capture note la
     # relance avec `request.user`, donc avec le collaborateur (`common/middleware.py`). L'écrire
     # ici la compterait deux fois dans la saillance.

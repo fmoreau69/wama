@@ -1084,7 +1084,9 @@
     // la question (`upstreams`, `AppPipeline.upstream_question` : sa formulation, et le libellé de la
     // case) ; « Lancer » rejoue l'amont comme avant, la case cochée pose l'accord à usage unique
     // « ne pas rejouer » (`api/replace-grant/`, `keep_upstreams`), que le lancement ordinaire de l'app
-    // consomme. Rend une promesse : `true`, le geste peut partir. `known` : la lecture déjà faite.
+    // consomme. Rend une promesse : vrai, le geste peut partir — `'kept'` quand l'accord « ne pas
+    // rejouer » est posé, faux sinon (refus, accord non obtenu, réseau : la question avait promis de
+    // ne rien rejouer, rien ne part). `known` : la lecture déjà faite.
     function confirmUpstreams(coords, process, known) {
         if (!process) return Promise.resolve(true);
         const read = known ? Promise.resolve(known)
@@ -1106,14 +1108,17 @@
                 body.append('surface', coords.surface);
                 body.append('pk', coords.pk);
                 body.append('keep_upstreams', process);
-                return post(REPLACE_API, body).then(readResponse).then(function (res) {
-                    if (res && res.kept) return true;
-                    // L'accord refusé : la question avait promis de ne rien rejouer — rien ne part.
+                // L'accord refusé, ou sa requête perdue : la question avait promis de ne rien
+                // rejouer — rien ne part.
+                const refused = function () {
                     if (window.WamaApp && WamaApp.toast) {
                         WamaApp.toast('Lancement annulé : les étapes précédentes auraient été rejouées', 'error');
                     }
                     return false;
-                });
+                };
+                return post(REPLACE_API, body).then(readResponse).then(function (res) {
+                    return (res && res.kept) ? 'kept' : refused();
+                }, refused);
             });
         });
     }
@@ -1126,12 +1131,23 @@
             live.dataset.replaceGranted = '1';
             live.click();
         };
+        // Une lecture qui échoue : rien à dire, le geste passe tel quel (comme avant) — mais une
+        // RÉPONSE donnée qui n'a pas pu être tenue (l'accord perdu) ne lance rien.
+        const reading = function (address) {
+            return fetch(address, { credentials: 'same-origin' })
+                .then(function (res) { return res.ok ? res.json() : {}; })
+                .catch(function () { return {}; });
+        };
         let read = null;
-        return fetch(url, { credentials: 'same-origin' })
-            .then(function (res) { return res.ok ? res.json() : {}; })
+        return reading(url)
             .then(function (data) {
-                read = data;
-                return confirmUpstreams(coords, btn.dataset.process || '', data || {});
+                read = data || {};
+                return confirmUpstreams(coords, btn.dataset.process || '', read);
+            })
+            .then(function (go) {
+                // Les amonts GARDÉS ne sont pas réécrits : ce que la relance régénère se relit sans eux.
+                return go === 'kept' ? reading(url + '&keep=1').then(function (data) { read = data || {}; return go; })
+                                     : go;
             })
             .then(function (go) {
                 if (!go) return;
@@ -1158,7 +1174,7 @@
                     // la question avait promis des gestes figés.
                     return Promise.resolve(send).then(function (ok) { if (ok !== false) replay(); });
                 });
-            }, replay);
+            });
     }
 
     function grantReplace(coords) {

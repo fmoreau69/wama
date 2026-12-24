@@ -220,20 +220,26 @@ class EditPageHistoryTest(TestCase):
         self.assertEqual({'now': [], 'stale': []}, card_history.regenerated(self.card))
         asr = SimpleNamespace(key='asr', outputs=('segments_json',))
         fix = SimpleNamespace(key='fix', outputs=(field,))
-        played = {None: [asr, fix], 'asr': [asr], 'fix': [fix], 'fresh': []}
+        after = SimpleNamespace(key='after', outputs=('summary',))
+        played = {None: [asr, fix], 'asr': [asr], 'fix': [fix], 'fresh': [], 'after': [fix, after]}
 
-        def steps_to_run(card, model_key=None, only=None):
+        def steps_to_run(card, model_key=None, only=None, keep_upstreams=False):
             if only not in played:
                 raise ValueError(only)
-            return played[only]
+            return [spec for spec in played[only] if not keep_upstreams or spec.key == only]
         # What the launcher plays is the pipeline's decision (`steps_to_run`), read, never redone.
         fake = SimpleNamespace(steps_to_run=steps_to_run, requested_model=lambda card: None,
+                               upstream_question=lambda card, process, model_key=None: {'text': 'asked'},
                                applicable=lambda card: [asr, fix],
                                read_upstreams=lambda spec, card: ('asr',) if spec is fix else ())
         said = lambda process: self.client.get(url, {'relaunch': 1, 'process': process}).json()
         pairs = lambda rows: [(row['target'], row['count']) for row in rows]
         with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=fake):
             upstream, own, whole, unknown = said('asr'), said('fix'), said(''), said('nope')
+            # 2026-12-24 : the ▶ of a step whose stale upstream is KEPT (the answer to the question
+            # the same reading carries, `upstreams`) does not rewrite what that upstream wrote.
+            replayed = said('after')
+            kept = self.client.get(url, {'relaunch': 1, 'process': 'after', 'keep': 1}).json()
             played[None] = []
             nothing_to_play = said('')
         self.assertEqual(([], [(target, 2)]), (pairs(upstream['now']), pairs(upstream['stale'])),
@@ -241,6 +247,9 @@ class EditPageHistoryTest(TestCase):
         self.assertEqual(([(target, 2)], []), (pairs(own['now']), pairs(own['stale'])))
         self.assertEqual([(target, 2)], pairs(whole['now']), 'the whole card rewrites what it plays')
         self.assertEqual(([], []), (unknown['now'], unknown['stale']))
+        self.assertEqual(([(target, 2)], {'text': 'asked'}), (pairs(replayed['now']), replayed['upstreams']))
+        self.assertEqual(([], {}), (kept['now'], kept['upstreams']), 'kept : not rewritten, not asked again')
+        self.assertEqual({}, whole['upstreams'], 'the whole card has no upstream to ask about')
         self.assertEqual([], nothing_to_play['now'], 'what the launcher would not play is not said')
         settled = self._step('settle', targets=[target, 'setting:not_an_edit'])
         self.assertEqual(2, settled.json()['settled'], settled.content)

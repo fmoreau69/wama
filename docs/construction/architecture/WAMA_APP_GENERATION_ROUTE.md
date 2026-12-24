@@ -1048,7 +1048,14 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         `tests_midi_score.TheGridStandsOnAllItsBeatsTest`. ⏳ Les partitions complètes déjà
         extraites gardent leurs repères : relancer « Partition complète ». ⏳ Non mesurable d'ici :
         la latence de sortie du métronome (WebAudio) face à l'élément audio — à écouter après la
-        relance, la grille n'étant plus en cause.
+        relance, la grille n'étant plus en cause. Piste relevée à la revérification du même jour :
+        le métronome programme ses coups à `ac.currentTime + délai` sans retrancher la latence de
+        sortie (`wama-metronome.js`, `strike(ac.currentTime + b.delay, …)`), que la voix de
+        l'assistant lit déjà (`wama-avatar.js::outputLatencyMs`, `outputLatency + baseLatency`).
+        ⏳ Limites de la correction, non couvertes par la garde : un passage hors temps exclu AU
+        MILIEU du morceau (le test l'exclut à la fin ; `grid_anchor` recalcule les rangs sur les
+        temps gardés) ; une grille ACCEPTÉE garde la métrique de la librairie
+        (`ranked_beats_per_bar` ne sert qu'au refus).
       - **Instruments — décision de Fabien** : SheetSage2 ne sait extraire que deux mélodies
         (`Vocal`, `Ins`) et des accords, pas une partie par instrument ; et le composer lui
         demandait la MÉLODIE SEULE (`melody_only=True`, chaîne du cover de la doc du moteur), donc
@@ -6555,20 +6562,50 @@ panneau parle `JOB_*`).
 >   composer dure 13 s, une mise en forme ou une sortie moins de 2 s. La question est servie par la
 >   lecture d'avant relance (`api_card_history?relaunch=1&process=`, clé `upstreams` : sa
 >   formulation et le libellé de sa case), posée par la brique des actions de card
->   (`queue-actions.js::confirmUpstreams`, avant celle de l'historique) et par la page d'édition
->   (`wama-surface.js`, `run` — « Rendre le mixage »). « Lancer » rejoue l'amont comme avant ; la
+>   (`queue-actions.js::confirmUpstreams`, avant celle de l'historique) et par tout ▶ d'étape de
+>   la page d'édition et de l'onglet de l'aperçu (`wama-surface.js::askUpstreams` : `run` —
+>   « Rendre le mixage » — et le ▶ de la barre, `apply`). « Lancer » rejoue l'amont comme avant ; la
 >   case « ne pas la rejouer » pose l'accord à usage unique `process_control.grant_kept_upstreams`
 >   (`api/replace-grant/`, `keep_upstreams=<étape>`), que le lancement ordinaire de l'app consomme
->   (`begin_processing` — la forme de `grant_replace` : aucune vue de lancement n'apprend rien).
+>   (`process_views.start_one_process`, seul lanceur d'une étape — la forme de `grant_replace` :
+>   aucune vue d'app n'apprend rien).
 >   L'assistant : `start_<app>(process=, upstreams='replay'|'keep')` ; sans réponse, l'outil rend
 >   la question et ne lance rien (`process_views.NEEDS_ANSWER`). Gardes : `tests_process_pipeline`
 >   (règle (a), question), `tests_process_views` et `tests_relaunch_during_processing` (accord,
 >   route, la question jouée en V8), `tests_tool_api_start` ; geste navigateur
 >   `transcriber.step_upstream_question` (`ui_smoke_layout`).
+>   ✅ **2026-12-24 (revérification, relecteur à contexte neuf) — sept écarts ramenés.** La
+>   première écriture ne posait la question que dans la PAGE, par `run` : ni l'onglet de l'aperçu
+>   (l'élément ne lui était pas nommé — `gesture_config['app']` depuis), ni le ▶ de la barre de la
+>   page. L'accord se consomme à l'ENTRÉE du lanceur d'étape (`process_control.take_keep_grant`),
+>   que le lancement aboutisse ou non — pris après les refus, il servait le ▶ d'après —, et ne
+>   vaut pas pour une porte qui porte sa réponse (l'assistant). Un POST qui ne porte que « ne pas
+>   rejouer » n'accorde plus l'ARRÊT d'une card en cours. L'accord dont la requête se perd ne lance
+>   rien (il lançait, amonts rejoués). Ce que la relance régénère se relit sans les amonts gardés
+>   (`?relaunch=1&process=&keep=1`, `card_history.regenerated(keep_upstreams=)`). Règle (a) : le
+>   tirage demandé par une LECTURE se fait sans le relais « cloud si saturé »
+>   (`launch_key(relieve=False)` : il dépend de la carte à l'instant et s'annonce à la console de
+>   la card) ; une clé nue se lit par `model_keys.split_key` (« nom:tag » n'est pas une source).
 >   ⏳ Restent : le ▶ d'étape d'un LOT (`start_on_batch`) rejoue sans demander ; une card EN COURS
 >   relancée par étape ne pose que la question de l'arrêt ; sous « Enregistrer et relancer », la
 >   question se lit AVANT l'enregistrement des réglages (limite déjà dite de
 >   `card_history.regenerated`).
+>   ⏳ Relevés à la même revérification, non corrigés. **À trancher** : une étape rendue sur un
+>   amont GARDÉ se montre périmée au rafraîchissement suivant (`process_runs.stale_nodes`, règle
+>   2 : un amont périmé périme son aval — vrai aussi du lancement depuis une sélection de cards) ;
+>   le ▶ de la card entière rejouera alors l'amont et elle. La porte de l'assistant REND la
+>   question mais ne la TIENT pas : rien n'empêche le modèle de répondre `upstreams=` seul — la
+>   garde de confirmation (`tool_api._unconfirmed`, `pending_actions`) porte un accord, pas un
+>   choix entre deux lancements. **Dette** : deux lecteurs de « ce que la relance joue » ignorent
+>   la reprise — la version gardée avant relance (`revisions.relaunch_rewrites` : une version de
+>   trop, rien de perdu) et la qualification demandée de l'anonymizer (`anonymizer/tasks.py`, une
+>   lecture de trop, non bloquante) ; la lecture d'avant relance rafraîchit le pipeline trois
+>   fois ; la note « amonts gardés » d'un lancement ne vit qu'au cache (comme celle du geste d'un
+>   lot) ; le geste navigateur ne joue que le ▶ de la bande, et nomme les étapes du transcriber
+>   comme son voisin — la porte de la surface est tenue en V8
+>   (`tests_surfaces.BricksOutsideThePageWriteOnlyWhenDeclaredTest`) ; la règle (a), dans le sens
+>   « nommé → auto », n'est jouée que sous doublure du tirage (l'autre sens l'est sans doublure :
+>   `composer/tests_parts`, `describer/tests_pipeline`).
 > - **Le squelette joue N process dans UNE tâche** : `run_item_task(pipeline=…,
 >   processes={clé: glu})`. Chaque glu garde le contrat d'un process ; ses `fields` sont écrits
 >   dès qu'elle a rendu (la suivante les lit sur `item`, et ils survivent à l'échec d'un aval) ;

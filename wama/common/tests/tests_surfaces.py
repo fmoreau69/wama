@@ -6571,6 +6571,9 @@ class ComposerScoreSurfaceTest(TestCase):
         self.assertTrue(config['process_url'].endswith(f"/{config['process_slot']}/"), config['process_url'])
         self.assertEqual({s.key: s.toggle for s in PIPELINE.specs if s.toggle}, config['toggles'])
         self.assertEqual('remix_stems', config['toggles']['remix'])
+        # The element named to the common readings of a card (the question before the ▶ of a step).
+        self.assertEqual('composer', config['app'])
+        self.assertIsNotNone(config['pk'])
         # The axis and the shuttle belong to the BASE page since 2026-11-05 (the common preview puts
         # its videos on the axis) : the surface asks for them, and does not load them again — two
         # executions, two listeners (`surface_views.page_scripts`).
@@ -8050,9 +8053,17 @@ class BricksOutsideThePageWriteOnlyWhenDeclaredTest(SimpleTestCase):
 
     SERVED = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'surfaces' / 'wama-surface.js'
 
-    def _ctx(self, edit):
+    def _ctx(self, edit, answer=None):
         from py_mini_racer import MiniRacer
         engine = MiniRacer()
+        if answer is not None:
+            # The common question before the ▶ of a step (`queue-actions.js`), answered `answer`.
+            engine.eval("""var asked = [];
+                this.WamaQueueActions = {confirmUpstreams: function (coords, process) {
+                    asked.push([coords.surface, coords.pk, process]); return Promise.resolve(%s); }};
+            """ % json.dumps(answer))
+        else:
+            engine.eval('var asked = null;')
         engine.eval("""var window = this, posted = [];
             var setTimeout = function () { return 0; }, clearTimeout = function () {};
             var fetch = function () { return new Promise(function () {}); };
@@ -8065,13 +8076,13 @@ class BricksOutsideThePageWriteOnlyWhenDeclaredTest(SimpleTestCase):
             window.WamaSurface.registerBrick('probe', {mount: function (body, ctx) { seen = ctx; return {}; }});
             window.WamaSurface.view({edit: %s, canEdit: true,
                 config: {settings_url: '/set/7/', process_url: '/run/7/__process__/', process_slot: '__process__',
-                         toggles: {remix: 'remix_stems'}, data_url: '/data/7/'},
+                         toggles: {remix: 'remix_stems'}, data_url: '/data/7/', app: 'composer', pk: 7},
                 settings: {schema: [{name: 'remix_levels'}], values: {}},
                 slots: [{brick: 'probe', body: {}}]});
             if (seen.saveSettings) { seen.saveSettings({remix_levels: {drums: '0.5'}}); }
             if (seen.run) { seen.run('remix'); }""" % ('true' if edit else 'false'))
         return json.loads(engine.eval("""JSON.stringify({canEdit: !!seen.canEdit,
-            save: typeof seen.saveSettings, run: typeof seen.run, posted: posted,
+            save: typeof seen.saveSettings, run: typeof seen.run, posted: posted, asked: asked,
             settings: seen.settings ? seen.settings().values : null})"""))
 
     def test_the_tab_writes_through_the_gestures_of_the_page(self):
@@ -8082,6 +8093,20 @@ class BricksOutsideThePageWriteOnlyWhenDeclaredTest(SimpleTestCase):
         self.assertEqual(['/set/7/', '/set/7/', '/run/7/remix/'], [url for url, _body in out['posted']],
                          'the settings route of the page, then the ▶ route of the step')
         self.assertEqual({'remix_levels': {'drums': '0.5'}}, json.loads(out['posted'][0][1]))
+
+    def test_a_step_launched_from_a_brick_asks_the_common_question_first(self):
+        """2026-12-24, fresh-eyes review : « Rendre le mixage » from the tab of the viewer launched
+        without the question of the decision of 2026-11-19 (b) — the element was not named to the
+        tab. ONE question for every ▶ of a step of the kernel : a brick (`run`) and the bar of the
+        page (`apply`) ; a no launches nothing."""
+        yes, no = self._ctx(edit=True, answer='kept'), self._ctx(edit=True, answer=False)
+        self.assertEqual([['composer', 7, 'remix']], yes['asked'])
+        self.assertEqual([['composer', 7, 'remix']], no['asked'])
+        self.assertIn('/run/7/remix/', [url for url, _body in yes['posted']])
+        self.assertEqual(['/set/7/', '/set/7/'], [url for url, _body in no['posted']],
+                         'the box is ticked first (it changes what takes place), then nothing goes')
+        kernel = self.SERVED.read_text(encoding='utf-8')
+        self.assertIn('acts.askUpstreams(surface.reruns)', kernel, 'the ▶ of the page bar asks too')
 
     def test_without_its_host_saying_so_a_brick_outside_the_page_only_reads(self):
         out = self._ctx(edit=False)

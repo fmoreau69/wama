@@ -1632,6 +1632,31 @@ class OneDrawPerLaunchTest(TestCase):
         # La garde ne boucle pas sur rien : les deux familles existent dans les déclarations.
         self.assertTrue(drawn and left, (drawn, left))
 
+    def test_a_reading_draws_without_the_relief_of_a_launch(self):
+        """2026-12-24 (`AppPipeline._same_model`) : « would auto draw the same model ? » is asked
+        by a READING — the relief « cloud when WAMA is saturated » is the decision of a launch, said
+        on the console of the card : `relieve=False` closes it (no key opens it)."""
+        from wama.common.utils import auto_model
+        from wama.common.utils.auto_model import DETECTION_KEY, forecast_is_silent
+        for app, field, declared, item in self._declared_selects():
+            resolution = declared.get('options_resolution') or {}
+            if resolution.get(DETECTION_KEY) or forecast_is_silent(
+                    declared.get('options_auto'), (declared.get('options_query') or {}).get('task'),
+                    resolution.get('needs')):
+                continue
+            with mock.patch.object(auto_model, 'resolve_model_choice', return_value='family:drawn') as draw:
+                auto_model.launch_key(item, app, field, relieve=False)
+                self.assertEqual((), draw.call_args.kwargs.get('saturation_keys', None), f'{app}.{field}')
+                auto_model.launch_key(item, app, field)
+                self.assertNotIn('saturation_keys', draw.call_args.kwargs, 'a launch keeps its relief')
+            with mock.patch.object(auto_model, 'relieved_by_cloud') as relief, \
+                    mock.patch('wama.model_manager.services.select_model_id', return_value='local-one'):
+                auto_model.resolve_model_choice('auto', app_id=app, field=field, item=item,
+                                                saturation_keys=())
+                relief.assert_not_called()
+            return
+        self.fail('no declared select is drawn at launch')
+
     def test_a_field_no_schema_names_stays_auto(self):
         app, field, _declared, item = next(self._declared_selects())
         key, draw = self._launch_key(item, app, 'no_such_select')

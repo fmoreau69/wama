@@ -197,19 +197,21 @@ class TheReplaceGrantViewTest(_SynthesisCase):
         """2026-12-24 : the other one-use grant of a launch — the answer to the question asked
         before the ▶ of a step (`AppPipeline.upstream_question`)."""
         from wama.common.services.process_pipeline import pipeline_of
-        from wama.common.utils.process_control import keeps_upstreams
+        from wama.common.utils.process_control import ALREADY_RUNNING, take_keep_grant
         step = pipeline_of(self.item).ordered()[-1].key
         self.client.force_login(self.user)
         url = reverse('common:api_replace_grant')
-        r = self.client.post(url, {'surface': 'synthesizer', 'pk': self.item.pk,
-                                   'keep_upstreams': step})
-        self.assertEqual({'granted': True, 'kept': True}, r.json())
+        post = lambda named: self.client.post(url, {'surface': 'synthesizer', 'pk': self.item.pk,
+                                                    'keep_upstreams': named}).json()
+        # Fresh-eyes review of 2026-12-24 : that answer never grants the STOP of a running card —
+        # the question was asked of a card seen at rest ; gone running since, its ▶ is turned down.
+        self.assertEqual({'granted': False, 'kept': True}, post(step))
         _item, err = begin_processing(self.model, self.item.pk, user=self.user, process=step)
-        self.assertIsNone(err)
-        self.assertTrue(keeps_upstreams(self.item, step))
-        r = self.client.post(url, {'surface': 'synthesizer', 'pk': self.item.pk,
-                                   'keep_upstreams': 'not-a-step'})
-        self.assertFalse(r.json()['kept'], 'a step the pipeline does not know gets nothing')
+        self.assertEqual(ALREADY_RUNNING, err)
+        # The step launcher takes it (`start_one_process`, `tests_process_views`) : once.
+        self.assertTrue(take_keep_grant(self.model, self.item.pk, self.user, step))
+        self.assertFalse(take_keep_grant(self.model, self.item.pk, self.user, step))
+        self.assertFalse(post('not-a-step')['kept'], 'a step the pipeline does not know gets nothing')
 
     def test_someone_who_cannot_edit_the_card_gets_nothing(self):
         other = get_user_model().objects.create_user('relaunch_stranger', password='x')
@@ -308,9 +310,10 @@ var document = {
   querySelectorAll: function () { return []; },
 };
 var fetched = [], historyAnswer = { now: [], stale: [] }, posted = [], settleTaken = true;
-var grants = [], kept = true, ticked = false;
+var grants = [], kept = true, ticked = false, grantLost = false, historyLost = false;
 function fetch(url, opts) {
   fetched.push(url);
+  if (url.indexOf('/history/') !== -1 ? historyLost : grantLost) return Promise.reject(new Error('network'));
   if (opts && opts.body && opts.body.parts) grants.push(opts.body.parts);
   var said = url.indexOf('/history/') !== -1 ? historyAnswer : { granted: true, kept: kept };
   return Promise.resolve({ status: 200, ok: true,
@@ -429,7 +432,7 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         'text': '« Niveler » dépend de « Séparer » (environ 7 min 36 s)…',
         'keep_label': "Ne pas la rejouer : reprendre ce qu'elle a déjà rendu"}}
 
-    def _asked_about_upstreams(self, answer=True, ticked=False, kept=True, history=None):
+    def _asked_about_upstreams(self, answer=True, ticked=False, kept=True, history=None, lost=''):
         try:
             from py_mini_racer import MiniRacer
         except ImportError:
@@ -439,8 +442,10 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         ctx = MiniRacer()
         ctx.eval(FAKE_BROWSER + source)
         ctx.eval(f'answer = {json.dumps(answer)}; ticked = {json.dumps(ticked)}; '
-                 f'kept = {json.dumps(kept)}; historyAnswer = {json.dumps(history or self.UPSTREAMS)};')
+                 f'kept = {json.dumps(kept)}; historyAnswer = {json.dumps(history or self.UPSTREAMS)};'
+                 f'grantLost = {json.dumps(lost == "grant")}; historyLost = {json.dumps(lost == "history")};')
         ctx.eval(SCENE.replace('STATUS', repr('SUCCESS')))
+        self.fetched = json.loads(ctx.eval('JSON.stringify(fetched)'))
         return (json.loads(ctx.eval('JSON.stringify(asked)')),
                 json.loads(ctx.eval('JSON.stringify(launched)')),
                 json.loads(ctx.eval('JSON.stringify(grants)')))
@@ -463,6 +468,23 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         asked, launched, grants = self._asked_about_upstreams(ticked=True, kept=False)
         self.assertEqual((1, []), (len(asked), launched),
                          'the question had promised that nothing would be replayed')
+
+    def test_an_answer_the_network_loses_launches_nothing_an_unread_history_lets_through(self):
+        """Fresh-eyes review of 2026-12-24 : the grant POST that never arrives fell into the
+        « reading failed » branch and LAUNCHED, upstreams replayed against the answer just given.
+        A history that cannot be read still lets the gesture through, as before."""
+        asked, launched, _grants = self._asked_about_upstreams(ticked=True, lost='grant')
+        self.assertEqual((1, []), (len(asked), launched))
+        asked, launched, _grants = self._asked_about_upstreams(lost='history')
+        self.assertEqual((0, ['start']), (len(asked), launched))
+
+    def test_what_the_relaunch_rewrites_is_read_again_without_the_kept_upstreams(self):
+        """The upstreams kept are not rewritten : their edited gestures are not said frozen."""
+        self._asked_about_upstreams(ticked=True)
+        self.assertEqual(1, len([url for url in self.fetched if url.endswith('&keep=1')]),
+                         self.fetched)
+        self._asked_about_upstreams()
+        self.assertEqual([], [url for url in self.fetched if 'keep=1' in url])
 
     def test_the_upstream_question_comes_before_the_one_about_edited_gestures(self):
         history = dict(self.UPSTREAMS, now=[{'target': 'edit:text', 'label': 'Texte', 'count': 2}])

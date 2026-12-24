@@ -1729,25 +1729,29 @@ class AppPipeline:
     def _same_model(self, item, row, name: str, before, after, alone: bool) -> bool:
         """Le select de modèle `name`, passé de `before` à `after`, désigne-t-il le MÊME modèle ?
         Repassé sur « auto » : ce que le tirage rend AUJOURD'HUI pour la card (`auto_model.
-        launch_key`, la clé d'un lancement — curseur, compte et catalogue du moment). D'« auto »
+        launch_key`, la clé d'un lancement — curseur, compte et catalogue du moment —, sans le
+        relais « cloud si saturé » : il dépend de la carte à l'instant et s'annonce à la console,
+        ce qu'une lecture ne fait pas). D'« auto »
         vers un modèle nommé : celui que la ligne a employé, quand l'étape ne lit que ce select
         (`alone` — sa ligne ne retient qu'un modèle). Un tirage muet (il rend « auto ») ou en échec
         ne dit rien : le réglage a changé, comme avant."""
         from wama.common.utils.auto_model import is_auto, launch_key
-        from wama.common.utils.model_keys import model_id
+        from wama.common.utils.model_keys import split_key
 
         def same(first, second) -> bool:
             first, second = str(first or ''), str(second or '')
             if not first or not second or is_auto(first) or is_auto(second):
                 return False
-            # Une clé NUE (l'espace de clés d'un select à `source`) vaut la clé entière du même
-            # identifiant ; deux clés entières ne valent que si elles sont la même (un modèle
-            # servi par deux sources n'est pas « le même » pour ce qui l'appelle).
-            return first == second or ((':' not in first or ':' not in second)
-                                       and model_id(first) == model_id(second))
+            # Une clé NUE (l'espace de clés d'un select à `source` — `model_keys.split_key` : pas
+            # de source connue en tête, une étiquette « nom:tag » en est une) vaut la clé entière
+            # du même identifiant ; deux clés entières ne valent que si elles sont la même. Un
+            # modèle servi par deux sources (`auto_model.same_model_keys`, sa quantification
+            # comprise) n'est PAS « le même » ici : ce qui l'appelle n'a pas rendu la même sortie.
+            (source_a, id_a), (source_b, id_b) = split_key(first), split_key(second)
+            return first == second or (not (source_a and source_b) and id_a == id_b)
         try:
             if is_auto(after) and not is_auto(before):
-                return same(launch_key(item, self.app, name), before)
+                return same(launch_key(item, self.app, name, relieve=False), before)
             if is_auto(before) and not is_auto(after):
                 return alone and same(row.model_key, after)
         except Exception:

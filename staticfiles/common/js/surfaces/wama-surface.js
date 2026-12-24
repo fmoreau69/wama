@@ -245,18 +245,28 @@
             if (toggle) enabled[toggle] = true;
             return (toggle ? saveSettings(enabled) : Promise.resolve(true)).then(function (ok) {
                 if (!ok) return false;
-                // Un amont périmé et coûteux ne se rejoue pas en silence (2026-12-24) : la question
-                // commune du ▶ d'une étape, posée APRÈS la case cochée (elle change ce qui a lieu).
-                var Actions = global.WamaQueueActions;
-                var asked = (Actions && Actions.confirmUpstreams && config.surface && config.pk != null)
-                    ? Actions.confirmUpstreams({ surface: config.surface.app || config.surface, pk: config.pk }, process)
-                    : Promise.resolve(true);
-                return asked.then(function (go) {
+                // La question commune du ▶ d'une étape, posée APRÈS la case cochée (elle change ce
+                // qui a lieu).
+                return askUpstreams(process).then(function (go) {
                     // L'étape remplace le marqueur que le serveur a nommé (`config.process_slot`).
                     return go ? launch(config.process_url.replace(config.process_slot, encodeURIComponent(process)),
                                        process) : false;
                 });
             });
+        }
+
+        /** Un amont périmé et COÛTEUX ne se rejoue pas en silence (2026-12-24, décision de Fabien du
+         *  2026-11-19) : la question commune du ▶ d'une étape (`WamaQueueActions.confirmUpstreams`),
+         *  posée par TOUT geste d'ici qui lance une étape — `run` (une brique, dans la page ou dans
+         *  l'onglet de l'aperçu) et le ▶ de la barre de la page (`apply`). L'élément : l'app que le
+         *  serveur nomme (`config.app`, `gesture_config`) et sa clé (`config.pk`). Rend une
+         *  promesse : vrai, le geste peut partir. */
+        function askUpstreams(process) {
+            var Actions = global.WamaQueueActions;
+            if (!process || !Actions || !Actions.confirmUpstreams || !config.app || config.pk == null) {
+                return Promise.resolve(true);
+            }
+            return Actions.confirmUpstreams({ surface: config.app, pk: config.pk }, process);
         }
 
         function launch(url, process) {
@@ -341,7 +351,8 @@
             tracking = setTimeout(tick, TRACK_EVERY_MS);
         }
 
-        return { saveSettings: saveSettings, launch: launch, run: run, track: track };
+        return { saveSettings: saveSettings, launch: launch, run: run, track: track,
+                 askUpstreams: askUpstreams };
     }
 
     /** Monte la brique `key` dans `body` ; rend ce qu'elle rend (`{}` au pire). Une brique non
@@ -743,7 +754,11 @@
             // Le process rejoué lit le champ PRINCIPAL : un autre champ édité ne fait qu'enregistrer.
             if (!config.run_url || target) return save();
             return (dirty() ? save() : Promise.resolve(true)).then(function (ok) {
-                return ok ? launch(config.run_url, surface.reruns) : false;
+                if (!ok) return false;
+                // Après l'enregistrement (il peut périmer un amont), avant le lancement.
+                return acts.askUpstreams(surface.reruns).then(function (go) {
+                    return go ? launch(config.run_url, surface.reruns) : false;
+                });
             });
         }
 

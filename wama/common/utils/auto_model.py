@@ -249,7 +249,7 @@ def named_catalog_field(app_id: str, name: str = None):
     return catalog_field(app_id)
 
 
-def launch_key(item, app_id: str, field: str) -> str:
+def launch_key(item, app_id: str, field: str, relieve: bool = True) -> str:
     """La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
     ne l'appelle (2026-12-12, décision de Fabien : « choisir le modèle avant d'entrer dans la
     file ») : une clé désignée telle quelle ; sous « auto », le tirage commun POUR le compte de
@@ -268,7 +268,13 @@ def launch_key(item, app_id: str, field: str) -> str:
 
     Le squelette le lit pour décider la file d'une étape et le retient pour le lancement
     (`TaskContext.setting_model`) ; l'ordonnanceur de lot, pour grouper les étapes par modèle ; la
-    glu, pour employer la même clé."""
+    glu, pour employer la même clé.
+
+    `relieve=False` (2026-12-24) : le tirage SANS le relais « cloud si WAMA est saturé »
+    (`relieved_by_cloud`) — ce que demande une LECTURE (`AppPipeline._same_model` : un réglage
+    repassé sur « auto » désigne-t-il le même modèle ?). Le relais est la décision d'un lancement,
+    qui dépend de la carte à cet instant et se DIT à la console de la card : une lecture ne
+    l'annonce pas, et ne périme pas une étape parce que la carte était occupée quand on a regardé."""
     value = str(getattr(item, field, '') or '') or AUTO
     if not is_auto(value):
         return value
@@ -283,7 +289,8 @@ def launch_key(item, app_id: str, field: str) -> str:
             or forecast_is_silent(declared.get('options_auto'),
                                   auto_task(value) or query.get('task'), resolution.get('needs'))):
         return value
-    return resolve_model_choice(value, app_id=app_id, field=field, item=item) or value
+    relief = {} if relieve else {'saturation_keys': ()}
+    return resolve_model_choice(value, app_id=app_id, field=field, item=item, **relief) or value
 
 
 #: Affinages du tirage qu'un schéma peut déclarer (`options_resolution`) — les autres clés sont

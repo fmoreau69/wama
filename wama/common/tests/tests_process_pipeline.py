@@ -488,6 +488,9 @@ class WhatALaunchReplaysTest(TestCase):
         self.assertEqual(set(), pipeline.refresh(item))
         self.assertEqual(set(), pipeline.refresh(item))
         self.assertEqual(1, draw.call_count)
+        # A READING : the draw of a launch WITHOUT its relief « cloud when saturated », which
+        # depends on the card of the instant and is said on the console (fresh-eyes review).
+        self.assertEqual({'relieve': False}, draw.call_args.kwargs)
         self.assertEqual('auto', process_runs.line(item, 'render').settings_snapshot['engine'])
         self.assertEqual(JOB_SUCCESS, pipeline.card_state(item))
 
@@ -500,6 +503,20 @@ class WhatALaunchReplaysTest(TestCase):
                 self.assertEqual({'render'}, pipeline.refresh(item))
                 self.assertEqual('demo:big',
                                  process_runs.line(item, 'render').settings_snapshot['engine'])
+
+    def test_a_bare_key_is_read_by_the_common_split_a_tag_is_not_a_source(self):
+        """Fresh-eyes review of 2026-12-24 : « name:tag » written bare by a select with a `source`
+        is the whole key of the same model (`model_keys.split_key`) ; two whole keys of two
+        sources are never « the same »."""
+        known = mock.patch('wama.common.utils.model_keys._known_sources', return_value={'demo', 'other'})
+        known.start()
+        self.addCleanup(known.stop)
+        for drawn, staled in (('big:q4', set()), ('other:big:q4', {'render'}), ('big:q8', {'render'})):
+            with self.subTest(drawn=drawn):
+                pipeline, item = self._with_an_engine('demo:big:q4')
+                self._drawing(drawn)
+                item.engine = 'auto'
+                self.assertEqual(staled, pipeline.refresh(item))
 
     def test_naming_the_model_auto_had_drawn_stales_nothing_naming_another_does(self):
         pipeline, item = self._with_an_engine('auto', model_key='demo:big')

@@ -144,6 +144,31 @@ class ProcessStartViewTest(TestCase):
                 self.assertEqual(200, self._post(self.view, job, step)[0])
                 self.assertFalse(keeps_upstreams(job, step), 'the grant did not survive a launch')
 
+    def test_a_grant_never_outlives_the_gesture_it_answered(self):
+        """Fresh-eyes review of 2026-12-24 : the grant is taken at the ENTRANCE of the step launcher
+        — a launch that does not go (the card already runs) consumes it too ; and a door that
+        carries its own answer (the assistant : « replay ») is not overruled by a grant a page left."""
+        from wama.common.utils.process_control import grant_kept_upstreams, keeps_upstreams
+        from wama.common.utils.process_views import start_one_process
+        job = self._job()
+        grant_kept_upstreams(AvatarJob, job.pk, self.user, 'animate')
+        AvatarJob.objects.filter(pk=job.pk).update(status='RUNNING')
+        self.assertEqual(409, self._post(self.view, job, 'animate')[0])
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+        self.assertFalse(keeps_upstreams(job, 'animate'), 'the grant went with the launch turned down')
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        grant_kept_upstreams(AvatarJob, job.pk, self.user, 'animate')
+        task = SimpleNamespace(apply_async=lambda **kw: SimpleNamespace(id='task-5'))
+        _item, _task, refused = start_one_process(
+            AvatarJob, job.pk, 'animate', user=self.user, task_for=lambda job: task,
+            keep_upstreams=False)
+        self.assertIsNone(refused)
+        self.assertFalse(keeps_upstreams(job, 'animate'), 'the door said « replay »')
+        AvatarJob.objects.filter(pk=job.pk).update(status='PENDING')
+        self.assertEqual(200, self._post(self.view, job, 'animate')[0])
+        self.assertFalse(keeps_upstreams(job, 'animate'), 'and the grant it met is gone')
+
     def test_a_door_without_the_answer_gets_the_question_and_sends_nothing(self):
         """The assistant has no page to ask on : its launch is refused WITH the question
         (`NEEDS_ANSWER`), and goes once the answer is given."""

@@ -308,6 +308,9 @@ def gesture_config(found, item, user) -> dict:
     from wama.common.utils.detections import threshold_payload
     thresholds = item_thresholds(app, item)
     return {
+        # L'APP de l'élément : avec sa clé, ce qui le désigne aux lectures communes d'une card
+        # (la question d'avant le ▶ d'une étape, `gestures` → `askUpstreams`, 2026-12-24).
+        'app': app,
         # Les SEUILS de floutage que la card déclare (2026-11-25) : une brique qui dessine des
         # détections montre ce qui est sous eux en pointillé (`WamaPreviewOverlay.belowThreshold`).
         'thresholds': threshold_payload(*thresholds) if thresholds is not None else None,

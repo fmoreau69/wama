@@ -76,8 +76,12 @@ def card_history(request, app_name: str, pk):
             return refusal
         if request.GET.get('relaunch'):
             process = str(request.GET.get('process') or '')
-            return JsonResponse({'app': app_name, 'id': item.pk, **history.regenerated(item, process),
-                                 'upstreams': _upstream_question(item, process)})
+            # `keep=1` : la réponse « ne pas rejouer les amonts » est déjà donnée — ce que la
+            # relance régénère se lit sans eux, et la question ne se repose pas.
+            kept = bool(process and request.GET.get('keep'))
+            return JsonResponse({'app': app_name, 'id': item.pk,
+                                 **history.regenerated(item, process, keep_upstreams=kept),
+                                 'upstreams': {} if kept else _upstream_question(item, process)})
         listed = history.entries(item, limit=_int(request.GET.get('limit'), history.PAGE) or history.PAGE,
                                  offset=_int(request.GET.get('offset'), 0))
         return JsonResponse({'app': app_name, 'id': item.pk, **listed, 'targets': history.counts(item)})

@@ -650,7 +650,7 @@ def take(card, number: int, rows: list = None) -> int:
 # `ProcessSpec.outputs`, et WAMA prévient et propose la remise à zéro ciblée » — de ce que touche ce
 # process seul, ou de lui et de tous ceux qu'il périme.
 
-def regenerated(card, process: str = '') -> dict:
+def regenerated(card, process: str = '', keep_upstreams: bool = False) -> dict:
     """Les cibles de l'historique de la card qu'une relance RÉGÉNÈRE : le champ écrit par une page
     d'édition (`edit:<champ>`) qu'un process réécrit — ses sorties déclarées (`ProcessSpec.outputs`).
     Les process que la relance JOUE sont ceux que le lanceur jouera (`AppPipeline.steps_to_run`, la
@@ -660,7 +660,9 @@ def regenerated(card, process: str = '') -> dict:
     seul, qu'il périme sans les refaire. Les pistes de réglage et des fichiers d'entrée ne sont pas
     des sorties : leurs gestes restent valables. Chaque cible avec le nombre de gestes faits ou défaits
     qu'elle porte ; `{'now': [], 'stale': []}` sans table ni geste. ⚠ Lu AVANT le geste : « Enregistrer
-    et relancer » enregistre ensuite ses réglages, qui peuvent restreindre ce que la relance rejoue."""
+    et relancer » enregistre ensuite ses réglages, qui peuvent restreindre ce que la relance rejoue.
+    `keep_upstreams` (2026-12-24) : l'utilisateur a répondu que le ▶ de `process` ne rejoue pas ses
+    amonts périmés (`AppPipeline.upstream_question`) — leurs sorties ne sont alors pas réécrites."""
     from django.db.models import Count
 
     from wama.common.models import CardGesture
@@ -679,7 +681,8 @@ def regenerated(card, process: str = '') -> dict:
         now = {target[len(EDIT_PREFIX):] for target in held}
     else:
         try:
-            run = pipeline.steps_to_run(card, pipeline.requested_model(card), only=process or None)
+            run = pipeline.steps_to_run(card, pipeline.requested_model(card), only=process or None,
+                                        **({'keep_upstreams': True} if process and keep_upstreams else {}))
         except (KeyError, ValueError):
             return out                      # un process inconnu, ou sans objet pour cette card
         now = {field for spec in run for field in spec.outputs}

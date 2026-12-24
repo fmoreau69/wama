@@ -2783,10 +2783,13 @@ def api_replace_grant(request):
     if not str(pk or '').isdigit():
         return JsonResponse({'error': 'pk manquant'}, status=400)
     card = editable_or_404(model, request.user, pk=int(pk))
-    running = getattr(card, 'status', None) == 'RUNNING'
+    process = str(request.POST.get('keep_upstreams') or '')
+    # L'accord d'ARRÊT ne se donne qu'à sa propre confirmation : un POST qui porte la réponse
+    # « ne pas rejouer » vient d'une card vue hors traitement — partie entre-temps, son ▶ est
+    # refusé « déjà en cours », comme avant (relecteur neuf du 2026-12-24).
+    running = getattr(card, 'status', None) == 'RUNNING' and not process
     if running:
         grant_replace(model, card.pk, request.user)
-    process = str(request.POST.get('keep_upstreams') or '')
     kept = False
     if process:
         from wama.common.services.process_pipeline import pipeline_of

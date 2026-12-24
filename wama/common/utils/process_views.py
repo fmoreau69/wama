@@ -50,12 +50,14 @@ NEEDS_ANSWER = 428
 
 
 def start_one_process(work_model, pk, process, *, user, task_for,
-                      reset_on_start=None, reset_for_process=None, keep_upstreams=False,
+                      reset_on_start=None, reset_for_process=None, keep_upstreams=None,
                       ask_upstreams=False):
     """Le ▶ d'UNE étape d'un élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP,
     message))` quand il est refusé. Arguments : ceux de `make_process_start_view` ;
-    `keep_upstreams` : le lancement part d'une sélection (`start_on_selection`) — un amont périmé
-    qui a rendu ses cards est repris, pas rejoué (`begin_processing`) ;
+    `keep_upstreams` : un amont périmé qui a rendu sa sortie est repris, pas rejoué
+    (`begin_processing`) — vrai d'une sélection (`start_on_selection`) ; None (la page) : ce que dit
+    l'accord à usage unique posé avant le clic, consommé ICI quoi qu'il advienne du lancement ; une
+    porte qui porte sa réponse (l'assistant) la donne en clair, et l'accord d'une page ne compte pas ;
     `ask_upstreams` : la porte n'a PAS encore la réponse à « rejouer un amont coûteux ? »
     (`AppPipeline.upstream_question`, décision de Fabien du 2026-11-19) — le lancement est alors
     refusé (`NEEDS_ANSWER`) avec la question, que l'appelant relaie. La page, elle, la pose AVANT le clic
@@ -67,10 +69,14 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     (409). Un élément introuvable ou non modifiable par `user` LÈVE `Http404`
     (`editable_or_404`), comme la vue l'a toujours fait ; l'outil le traduit."""
     from wama.common.services.process_pipeline import pipeline_of
-    from wama.common.utils.process_control import begin_processing, launch_refusal
+    from wama.common.utils.process_control import (begin_processing, launch_refusal,
+                                                   take_keep_grant)
     from wama.common.utils.scoping import editable_or_404
 
     item = editable_or_404(work_model, user, pk=pk)
+    granted = take_keep_grant(work_model, pk, user, process)
+    if keep_upstreams is None:
+        keep_upstreams = granted
     pipeline = pipeline_of(item)
     if pipeline is None or process not in {s.key for s in pipeline.specs}:
         known = ', '.join(f'{s.key} (« {s.label or s.key} »)'
