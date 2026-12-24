@@ -3378,7 +3378,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     les classes, et l'« auto » de l'app est déjà sa couverture mesurée (« on y revient après »).
 >     → *Remplacé le soir même (2026-12-23) : « Auto (plusieurs modèles) » y est offert et COMBINE dans
 >     la card (`Param.auto_combines`) — voir « Anonymizer — DÉCIDÉ » plus bas, ✅ livré.
->     `several_auto` reste au schéma et à la porte, sans plus aucun déclarant.*
+>     `several_auto`, resté sans déclarant, est retiré du schéma, de la porte et du menu le même soir
+>     (accord de Fabien, `REMOVAL_LEDGER R320`).*
 >     Gardes : `tests_cap_from_js.SeveralValuesMenuTest` (V8 : valeur ↔ choix, clic, note, condition
 >     et borne à parité serveur), `tests_item_settings_contract` (la porte ; la page rend une card qui
 >     tient une liste), le geste navigateur dans `<app>.settings` (`ui_smoke._several_values_gesture` :
@@ -3441,7 +3442,21 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       avec des modèles cochés, c'est une variation de plus, qui combine. La note sous le menu le
 >       dit. Ce que la card combinera est prévu sous le menu dans les deux cas
 >       (`tasks.classes_forecast`). Un modèle DÉSIGNÉ que la couverture complète prend un modèle
->       par classe manquante.
+>       par classe manquante (aucun réglage n'y rend l'avant : écart dit à Fabien).
+>       Hors de la card, la couverture garde la combinaison : le floutage d'AFFICHAGE du
+>       cam_analyzer (`display_anonymization.detectors_for`, son profil n'a pas le réglage) et le
+>       tableau des crans du rapport (`build_anonymizer_report.selection_rows`) passent `several=True`
+>       — trouvé par la revérification du soir, ils étaient tombés à un détecteur par classe.
+>       Seule la mesure RANGÉE sous la classe la classe (`ladder.restriction`, même revérification) :
+>       faute de famille, la cascade retombe sur la mesure entière, qui pouvait être celle d'une autre
+>       classe (lignes non rangées, avant la migration).
+>       ⚠ Limite connue, non tranchée : deux protocoles de banc sur UNE classe (`containment_v1` et
+>       `boxes_iou50_v1` écrivent la même métrique et la même famille) font deux échelles, et la
+>       cascade s'abstient (« UNE échelle ou aucune ») là où l'ancienne lecture prenait le groupe le
+>       plus peuplé. Aucune classe n'est dans ce cas aujourd'hui (visages en boîtes, plaques en
+>       contenant) ; le jour où une plaque passe au banc des boîtes, la classe perd son classement.
+>       ⚠ Le manifeste de l'app et la jumelle `anonymizer_01` ne portent ni `several` ni
+>       `auto_combines` : la projection manifeste → générateur → jumelle reste au livrable 6.
 >       **Photo avant/après** (transaction annulée, base inchangée à l'empreinte près) : sur 45
 >       tirages (9 jeux de classes × 5 crans), « Auto (plusieurs modèles) » = l'avant, **0
 >       différence** ; « auto » : 27 différences, toutes des RETRAITS (3 → 1, 6 → 2, 9 → 3 aux crans

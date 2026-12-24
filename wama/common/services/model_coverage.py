@@ -287,17 +287,23 @@ def measured_recalls(candidates, cls: str) -> dict:
 
     Remplace `measured_miss_rates` (2026-12-23), qui lisait la classe dans le NOM de la métrique et
     n'ordonnait une classe que si TOUS ses candidats étaient mesurés : une seconde lecture de la
-    mesure interne, à côté de la cascade."""
+    mesure interne, à côté de la cascade.
+
+    Seule la mesure RANGÉE sous la classe compte (`ladder.restriction`) : faute d'une famille portée
+    par deux modèles, la cascade retombe sur la mesure entière — une ligne non rangée (d'avant la
+    migration `model_manager/0038`) d'une AUTRE classe classerait alors celle-ci (relecture du
+    2026-12-23 : des détecteurs de plaques classés par leur rappel sur les visages)."""
     from wama.model_manager.services.model_selector import _quality_ladder
     pool = list(candidates)
     if len(pool) < 2:
         return {}
+    family = class_family(cls)
     try:
-        ladder = _quality_ladder(pool, family=class_family(cls))
+        ladder = _quality_ladder(pool, family=family)
     except Exception:
         logger.debug('[couverture] cascade illisible pour %s', cls, exc_info=True)
         return {}
-    if ladder.stage != 'internal' or ladder.direction != 'lower':
+    if ladder.stage != 'internal' or ladder.direction != 'lower' or ladder.restriction != family:
         return {}
     # Valeur de la cascade = −taux manqué (plus haut = mieux) ; le rappel = 1 − taux manqué.
     return {m.model_key: round(1.0 + ladder.values[id(m)], 4) for m in pool if id(m) in ladder.values}

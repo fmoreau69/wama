@@ -186,13 +186,16 @@ CRANS = [(20, 'Rapide'), (50, 'Équilibré'), (90, 'Précis')]
 
 def selection_rows():
     """Une ligne par cran : les détecteurs retenus et le temps de traitement d'une image — la SOMME de leurs
-    temps propres, l'Anonymizer les passant l'un après l'autre."""
+    temps propres, l'Anonymizer les passant l'un après l'autre. Sous « Auto (plusieurs modèles) »
+    (2026-12-23) : c'est lui qui suit le curseur ; « Auto (un modèle) », le défaut, en prend un par
+    classe."""
     out = []
     for level, name in CRANS:
         cells = []
         for classes, speeds, unit in ((['face'], face_speeds, 'photo'),
                                       (['license_plate'], plate_speeds, 'image de vidéo')):
-            chosen = select_best_models_by_precision(classes, precision_level=level)['models_to_use']
+            chosen = select_best_models_by_precision(classes, precision_level=level,
+                                                     several=True)['models_to_use']
             names = ', '.join(esc(m['name'][:-3] if m['name'].endswith('.pt') else m['name'])
                               for m in chosen) or '—'
             times = [speeds.get(m['model_key']) for m in chosen]

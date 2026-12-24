@@ -80,12 +80,10 @@ def _writable_fields(model, schema):
             out.append((f.name, [{'wama contract a': round(low + 0.2, 3)},
                                  {'wama contract b': round(low + 0.1, 3), 'wama contract c': 1.0}]))
         elif p.get('type') == 'select' and p.get('several') and isinstance(f, models.JSONField):
-            # SEVERAL values of a single choice (2026-12-21) : a list in place of the value.
-            # `["auto"]` (the auto with several models) only where the setting offers it
-            # (`several_auto`, 2026-12-23) : elsewhere the door refuses it, as the menu.
+            # SEVERAL values of a single choice (2026-12-21) : a list in place of the value ;
+            # `["auto"]`, the auto with several models (2026-12-23).
             source = model._meta.app_label
-            first = ['auto'] if p.get('several_auto', True) else f'{source}:contract-c'
-            out.append((f.name, [first, [f'{source}:contract-a', f'{source}:contract-b']]))
+            out.append((f.name, [['auto'], [f'{source}:contract-a', f'{source}:contract-b']]))
         elif p.get('type') == 'intent' and isinstance(f, models.IntegerField):
             # The speed/quality SLIDER (2026-12-11) : posted by the panel with a card or a batch
             # selected — a route that keeps it out of its fields threw it away without a word.
@@ -307,18 +305,14 @@ class ItemSettingsRouteContractTest(TestCase):
         are turned down by name, never cut down to one of them in silence.
 
         2026-12-23 (livrable 5, the ⚙ menu): « auto » in a list — the auto with SEVERAL models —
-        passes only where the setting offers it (`Param.several_auto`, declared `False` where the
-        common draw would not say the app's choice: the Anonymizer's auto is its class coverage).
-        The door refuses what the menu does not offer: the API, the assistant and a Studio node pass
-        through it too. Explicit models still pass there.
-
-        2026-12-23 (the Anonymizer on the common cascade): its auto with several models is offered —
-        it COMBINES in the card (`Param.auto_combines`) — so no app declines it any more; the refusal
-        is held on a declared setting below, and a combining setting must take `["auto"]`."""
+        passes wherever a list is kept. The Anonymizer, which declined it the same day
+        (`Param.several_auto`), now COMBINES it in the card (`Param.auto_combines`, the Anonymizer on
+        the common cascade): a combining setting must take `["auto"]` alone. `several_auto`, left
+        without any declarant, was retired the same evening (`REMOVAL_LEDGER R320`)."""
         from wama.common.app_registry import APP_CATALOG
-        from wama.common.utils.param_schema import (Param, _pget, declared_param_schemas,
-                                                    offered_values, schema_refusals)
-        kept, refused, without_auto, combining = set(), 0, set(), set()
+        from wama.common.utils.param_schema import (_pget, declared_param_schemas, offered_values,
+                                                    schema_refusals)
+        kept, refused, combining = set(), 0, set()
         for app in APP_CATALOG:
             for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
                 for p in schema:
@@ -334,24 +328,14 @@ class ItemSettingsRouteContractTest(TestCase):
                             refused += 1
                             continue
                         kept.add(app)
-                        if 'auto' in values and _pget(p, 'several_auto') is False:
-                            self.assertIn("plusieurs modèles", refusals.get(name, ''))
-                            explicit = [v for v in values if v != 'auto'] + [f'{app}:contract-c']
-                            self.assertEqual({}, schema_refusals([p], {name: explicit}))
-                            without_auto.add(app)
-                        else:
-                            self.assertEqual({}, refusals)
+                        self.assertEqual({}, refusals)
+                        self.assertEqual({}, schema_refusals([p], {name: ['auto', *values]}),
+                                         'the auto with several models, among checked models')
                         if _pget(p, 'auto_combines'):
                             self.assertEqual({}, schema_refusals([p], {name: ['auto']}))
                             combining.add(app)
         self.assertTrue(kept, 'no setting keeps several values: the contract would guard nothing')
         self.assertTrue(combining, 'no setting combines its auto: the option would guard nothing')
-        # The refusal, on a setting that DECLINES the auto with several models (none in an app today).
-        declined = Param(name='model', type='select', several=True, several_auto=False,
-                         choices=[('auto', 'Auto'), ('x:a', 'A'), ('x:b', 'B')]).to_dict()
-        self.assertIn('plusieurs modèles', schema_refusals([declined], {'model': ['auto', 'x:a']})
-                      .get('model', ''))
-        self.assertEqual({}, schema_refusals([declined], {'model': ['x:a', 'x:b']}))
         self.assertGreater(refused, 20)
 
 

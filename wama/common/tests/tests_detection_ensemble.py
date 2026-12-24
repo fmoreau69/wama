@@ -607,6 +607,17 @@ class CombinedDetectorsCoverageTest(TestCase):
         write(ranged=True)
         self.assertEqual({keys[0]: 0.6, keys[1]: 0.4}, measured_recalls(pool, 'plate'))
         self.assertEqual({keys[0]: 0.1, keys[1]: 0.8}, measured_recalls(pool, 'face'))
+        # Relecture du 2026-12-23 : measured on FACES alone, rows not ranged — the cascade falls
+        # back on the whole measure (one scale), which is not the plates' : the plates stay unranked.
+        ResultEvaluation.objects.filter(model_key__in=keys).delete()
+        for key, miss in ((keys[0], 0.90), (keys[1], 0.20)):
+            ResultEvaluation.objects.create(
+                app='model_manager', object_type='DetectionBenchface', object_id=self.rows[key].pk,
+                model_key=key, metric=miss_metric('face'), value=miss, direction='lower',
+                protocol='containment_v1', reference_sha256='faces.json', reference_name='faces.json',
+                detail={'errors': round(miss * 100), 'reference_length': 100, 'unit': 'object'})
+        self.assertEqual({}, measured_recalls(pool, 'plate'),
+                         'a measure of another class never ranks this one')
 
     def test_any_spelling_of_the_class_reads_the_same_measure(self):
         from wama.common.services.model_coverage import measured_recalls

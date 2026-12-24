@@ -488,7 +488,6 @@
 
   function _severalBoxHtml(id, p) {
     return '<div class="wama-param-multiselect is-compact wama-several" data-several-for="' + id + '"' +
-      (p.several_auto === false ? ' data-several-auto="0"' : '') +
       (p.auto_combines ? ' data-auto-combines="1"' : '') +
       ' data-empty-label="' + esc(p.empty_label || 'Rien de choisi') + '">' +
       '<div class="wama-multi-picked"></div>' +
@@ -514,8 +513,7 @@
     });
     var autos = hasAuto
       ? _severalRowHtml(id, n++, { value: AUTO_VALUE, label: 'Auto (un modèle)' }, state.one, 'one') +
-        (box.getAttribute('data-several-auto') === '0' ? ''
-          : _severalRowHtml(id, n++, { value: AUTO_VALUE, label: 'Auto (plusieurs modèles)' }, state.many, 'many'))
+        _severalRowHtml(id, n++, { value: AUTO_VALUE, label: 'Auto (plusieurs modèles)' }, state.many, 'many')
       : '';
     var own = state.models.filter(function (m) { return !offered[m]; });
     var html = (autos ? '<div class="wama-multi-group"><div class="wama-multi-group-body">' + autos + '</div></div>' : '') +

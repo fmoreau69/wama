@@ -1230,6 +1230,32 @@ def _add_after_deposit(page, field) -> bool:
         if (!b || b.disabled) return false; b.click(); return true; }"""))
 
 
+def _cards_after_mount(page, ids_js: str, floor_ms: int = 4500, deadline_s: float = 45.0) -> list:
+    """Les cards à l'écran après un dépôt de MONTAGE (`_add_after_deposit`), relues jusqu'à ce qu'il y
+    en ait une, ou l'échéance. La card arrive par un POST puis, selon l'app, par un rechargement de la
+    page : une lecture unique après 4,5 s tombait dans la navigation (« Execution context was
+    destroyed », `anonymizer.image_video.settings`, 2026-12-24) ou avant la card (`transcriber` et
+    `reader.settings` : « le dépôt de montage n'a créé aucun élément », quand leur
+    `<app>.import` créait bien la sienne). Même échéance que les POST d'un import (`_settle_posts`)."""
+    page.wait_for_timeout(floor_ms)
+    waited = floor_ms / 1000
+    while True:
+        try:
+            ids = page.evaluate(ids_js) or []
+        except Exception as exc:
+            if 'context was destroyed' not in str(exc):
+                raise
+            ids = []
+            try:
+                page.wait_for_load_state('load', timeout=30000)
+            except Exception:
+                pass
+        if ids or waited >= deadline_s:
+            return ids
+        page.wait_for_timeout(1000)
+        waited += 1
+
+
 def _settle_posts(page, outstanding, floor_ms: int = 4500, deadline_s: float = 90.0):
     """Attend que chaque POST ÉMIS ait sa réponse (ou son échec), borné — `outstanding()` rend
     le nombre de POST encore sans réponse.
@@ -3509,8 +3535,7 @@ def check_app_duplicate_delete(app: str, url_path: str):
                     try:
                         champ.set_input_files(str(temoin_fixture))
                         _add_after_deposit(page, champ)
-                        page.wait_for_timeout(4500)
-                        ids0 = page.evaluate(IDS)
+                        ids0 = _cards_after_mount(page, IDS)
                         monte.update(int(i) for i in ids0 if str(i).isdigit())
                     finally:
                         try:
@@ -4146,8 +4171,7 @@ def check_app_settings(app: str, url_path: str):
                     try:
                         champ.set_input_files(str(temoin))
                         _add_after_deposit(page, champ)
-                        page.wait_for_timeout(4500)
-                        ids0 = page.evaluate(IDS)
+                        ids0 = _cards_after_mount(page, IDS)
                     finally:
                         try:
                             temoin.unlink()

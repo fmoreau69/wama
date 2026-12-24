@@ -68,7 +68,11 @@ def detectors_for(profile) -> tuple:
     from wama.anonymizer.parallel_detection import needs_parallel_detection
     classes = list(getattr(profile, 'anonymize_classes', None) or ['face', 'plate'])
     quality = int(getattr(profile, 'anonymize_quality', 50))
-    info = needs_parallel_detection(classes, quality)
+    # Les détecteurs COMBINÉS selon le curseur — « Auto (plusieurs modèles) » de l'Anonymizer, ce que
+    # ce floutage faisait avant le 2026-12-23 (un modèle par classe est devenu le défaut de la card
+    # de l'Anonymizer, pas d'ici : le profil n'a pas ce réglage, et la décision de Fabien pose « à
+    # condition de ne rien régresser ailleurs », WAMA_QUALITE §« Anonymizer — DÉCIDÉ »).
+    info = needs_parallel_detection(classes, quality, several=True)
     return list(info.get('models') or []), list(info.get('unsupported_classes') or [])
 
 

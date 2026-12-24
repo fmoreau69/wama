@@ -70,6 +70,21 @@ class ConfidenceFloorTest(unittest.TestCase):
             anon.clean_class_floors(0.3)
 
 
+class DetectorChoiceTest(unittest.TestCase):
+    """Le choix des détecteurs est celui de l'Anonymizer — sous « Auto (plusieurs modèles) »
+    (2026-12-23) : le profil n'a pas le réglage du nombre de modèles, et le floutage d'affichage
+    combinait autant de détecteurs par classe que son curseur en demande. Il le garde."""
+
+    def test_the_display_blur_combines_as_many_detectors_as_its_slider_asks(self):
+        from unittest import mock
+        profile = SimpleNamespace(anonymize_classes=['face'], anonymize_quality=90)
+        with mock.patch('wama.anonymizer.parallel_detection.needs_parallel_detection',
+                        return_value={'models': [{'model_key': 'yolo:a'}], 'unsupported_classes': []}
+                        ) as cover:
+            self.assertEqual(anon.detectors_for(profile), ([{'model_key': 'yolo:a'}], []))
+        cover.assert_called_once_with(['face'], 90, several=True)
+
+
 class OnDemandPassesTest(unittest.TestCase):
 
     def test_the_anonymization_branch_is_declared_on_demand_and_nothing_else_is(self):
