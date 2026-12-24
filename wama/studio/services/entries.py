@@ -173,12 +173,12 @@ def _target_node(graph, node_id, port=None):
 def target_ports(graph, node_id) -> tuple:
     """`(app, ports d'entrée)` du nœud d'app que la card `node_id` alimente par le port « entrée
     de card » — `(None, [])` si elle n'en alimente aucun."""
-    from wama.common.app_registry import studio_node_ports
+    from wama.common.app_registry import node_ports
     from wama.common.manifests.builtin.pipeline import node_kind
     target, _port = _target_node(graph, node_id, CARD_PORT_ID)
     if target is None or node_kind(target) != 'app':
         return None, []
-    return target, list((studio_node_ports(target.get('app') or '') or {}).get('inputs') or [])
+    return target, list((node_ports(target.get('app') or '') or {}).get('inputs') or [])
 
 
 def lot_lines(user, ref, ports, label) -> list:
@@ -391,10 +391,10 @@ def unfold(user, app_id, port, upstream, inputs) -> None:
     apporte au nœud d'app `app_id` : une card ENTIÈRE se déplie sur ses ports, une valeur seule
     va au port du lien. Une URL est téléchargée ici, au mode que l'app déclare
     (`received_value`). Un port déjà rempli d'une autre valeur se refuse (`_fill`)."""
-    from wama.common.app_registry import studio_node_ports
+    from wama.common.app_registry import node_ports
     from wama.common.utils.source_ingest import app_mode
     from wama.studio.services.generic_runner import primary_ports
-    declared = {p['id']: p for p in (studio_node_ports(app_id) or {}).get('inputs') or []}
+    declared = {p['id']: p for p in (node_ports(app_id) or {}).get('inputs') or []}
     mode = app_mode(app_id)
     if not upstream.get('is_card'):
         # Une valeur seule : rangée sous le port du lien ET sous sa nature — la lecture d'avant

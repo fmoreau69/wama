@@ -286,7 +286,11 @@ def _run_app_process(pipeline, process, spec, params: dict, user, save_state, de
         time.sleep(POLL_INTERVAL_S)
     if async_result.failed():
         raise ValueError(f"{spec.key} : échec — {async_result.result}")
-    runner = runner_for(app)
+    # Le runner est celui du NŒUD de l'élément : son app, ou le domaine de CET élément quand l'app
+    # en a plusieurs (un nœud par domaine, étape ⑦ — le domaine se lit sur la card).
+    from wama.common.utils.app_modes import element_domain_or_first
+    from wama.studio.services.generic_runner import node_key
+    runner = runner_for(node_key(app, element_domain_or_first(item)))
     if runner is None:
         return {'output': str(async_result.result or ''), 'is_text': True, 'type': 'document'}
     st = runner['poll'](user, item_id)
@@ -602,7 +606,11 @@ def _execute_run(run, task_id, notify=True):
                 if l['to'] == nid and l['from'] in outputs:
                     unfold(user, app, l.get('to_port'), outputs[l['from']], inputs)
 
-            process_nodes[nid] = ('app', app)
+            # La ligne d'exécution range l'APP (D1 du 2026-12-14 : ce qui est stocké porte l'app,
+            # comme la ligne d'une card — `process_runs.start`) ; le domaine se lit sur le nœud du
+            # graphe figé et sur la card créée.
+            from .services.generic_runner import node_app
+            process_nodes[nid] = ('app', node_app(app))
             _save_state(nid, status=JOB_RUNNING, progress=0)
             _console(user.id, f"Studio run #{run.pk} : nœud {app} — création")
             item_id = runner['create'](user, inputs, node.get('params') or {})
@@ -643,9 +651,13 @@ def _execute_run(run, task_id, notify=True):
                     # `app`/`item_id` : l'ÉLÉMENT qui a produit la sortie — un nœud aval qui le
                     # range sous son identité le lit (« Ajouter au RAG » : `<app>:<pk>`, le geste
                     # du menu « … » de la card, idempotent ; 2026-12-01).
+                    # … sous la clé de SON modèle d'élément (`DetailRegistry.key` : `imager.video`
+                    # partage celui de l'imager, `enhancer.audio` a le sien) — l'adresse que le
+                    # menu « … » de la card écrit aussi.
+                    from wama.common.utils.detail_registry import DetailRegistry
                     outputs[nid] = {'type': otype, 'value': st['output'],
                                     'is_text': bool(st.get('is_text')),
-                                    'app': app, 'item_id': item_id}
+                                    'app': DetailRegistry.key(app), 'item_id': item_id}
                     _save_state(nid, status=JOB_SUCCESS, progress=100, output=st['output'])
                     _console(user.id, f"Studio run #{run.pk} : nœud {app} ✔ → {st['output']}")
                     break

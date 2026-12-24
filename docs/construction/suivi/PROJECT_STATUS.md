@@ -34656,3 +34656,31 @@ convergence, chantier portage + jumelles) ; les rouges listés ci-dessus.
   étape 1 comprise). Migration `common/0077` appliquée (trois colonnes).
 - ⏳ **Suite** : 3 (le partage COMMUN de WAMA, toutes portées, appliqué au contenu du classeur ; après le chantier du partage),
   4 (après la card et le lot universels) ; vue focalisée D9, validée, à construire.
+
+## §PALIER — 2026-12-24, « ORDONNANCEUR DE LOT : PRÉALABLES ⑧ ET ⑦ FAITS — UN NŒUD DU STUDIO PAR DOMAINE » (`ROUTE §10.6 4.5`) — commité, non poussé — 🔚 relancer (gunicorn, TOUS les workers, beat, Discord, MCP), puis la marche 6 (ce que l'utilisateur voit du lot)
+
+- ✅ **⑧ lecture tolérante de l'ancienne clé de domaine retirée** (`74d11bfda`, `REMOVAL_LEDGER R323`).
+- ✅ **⑦ un nœud du Studio par domaine** (décision du 2026-11-14 ; détail et mesures : `ROUTE §10.6 4.5`, bloc « ⑦ le
+  2026-12-24 ») : `imager.image` / `imager.video`, `enhancer.image_video` / `enhancer.audio`, `anonymizer.image_video` /
+  `anonymizer.document` (et les jumelles) — ports, sortie, réglages, nom et card d'entrée lus à la déclaration du domaine ;
+  l'app entière n'est plus un nœud, le motif dit par quoi la remplacer. 29 nœuds d'app pour 22 apps (base réelle).
+- ✅ **Défaut de l'outil de création corrigé en route** (`7d4e74e9b`) : `add_to_imager` refusait les cinq formats de sortie vidéo et
+  n'annonçait ni `domain` ni un réglage vidéo (`tool_api.creator_domains`). Photo avant / après des 22 outils de création :
+  trois changent, ceux visés. ⚠ Un réglage vidéo donné à l'imager sans nommer le domaine est désormais REFUSÉ en le disant.
+- **Vérifié** : `wama.studio` et les gardes des outils (612 tests, puis les gardes retouchées rejouées) ; quatre
+  contre-épreuves rouges en mémoire (nom du nœud, ports du domaine, nom affiché, domaines de l'outil) ; trois gestes
+  navigateur verts sur le code de l'arbre (`studio.domain_nodes`, `studio.node_settings`, `studio.node_ports_wired`),
+  contre-épreuve navigateur du premier sur un serveur à la règle neutralisée.
+- 🔴 **WAMA en service, à relancer** : le worker `default` échoue depuis le 2026-12-24 00:13 sur
+  `ImportError: NOTIFICATION_FAMILIES` (`wama/common/utils/notifications.py`, commits `86d09cf4e` / `8a4aa6c37` servis par
+  un worker d'avant) — 57 tâches au relevé de 09:03, dont 54 `common.start_planned_tests` ; et un worker gunicorn répond
+  500 à la palette du Studio (`cannot import name 'node_keys'`, code de ⑦ lu à chaud le 24/12 à 06:50).
+- 🔴 **Rouges d'autres sessions, relevés par nom** : `tests_pipeline_provenance` (2 : `fake_launch` sans `warnings`, périmé
+  depuis `618036fb5b` du 07/12 ; `404 != 403`), `tests_domain_page…test_the_instruments_read_cards_in_the_shown_pane`
+  (`ui_smoke_family.py`, `ui_smoke_matching.py`), `tests_mecanismes_scan.OneFileOneOwnerTest` (`overlay_layers`,
+  `instruction_process`).
+- ⏳ **Restes dits** : le corpus des manifestes `app` est en retard sur deux projections (`auto_combines`, `upstreams`) — un
+  export complet à faire à un moment calme ; les docs générées (`WAMA_MECANISMES.md`, `docs/dev/briques.md`) à régénérer
+  depuis HEAD ; les deux domaines de `translator_01` ont les mêmes ports et leurs éléments ne se distinguent pas
+  (`app_modes.domain_filters`).
+- ⏳ **Suite, dans l'ordre de D6** : marche 6, puis le reste de 7, 8, 9 (table de `ROUTE §10.6 4.5`).

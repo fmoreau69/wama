@@ -592,6 +592,17 @@ def domain_surface(app: str, domain_id: str) -> str:
     return f'{app}{DOMAIN_SEPARATOR}{domain_id}' if route_prefix(app, domain_id) else app
 
 
+def domain_names(app: str) -> list:
+    """Les NOMS sous lesquels une app se présente là où le domaine se choisit AVANT l'élément : un
+    par domaine quand elle en a plusieurs (`<app>.<domaine>`, le premier compris), l'app seule
+    sinon. La règle des ids de scénarios nocturnes (`ui_smoke.discoverable_pages`, D4 du 2026-12-15)
+    et des nœuds du Studio (« un nœud par domaine », décision de Fabien du 2026-11-14 —
+    `ROUTE §10.6 4.5`, étape ⑦). Un nom se relit par `surface_app` / `surface_domain`."""
+    if not has_domain_tabs(app):
+        return [app]
+    return [f'{app}{DOMAIN_SEPARATOR}{d.get("id")}' for d in get_domains(app)]
+
+
 def surface_app(surface: str) -> str:
     """L'app qui PORTE cette clé — la lecture inverse de `domain_surface` : `enhancer.audio` →
     `enhancer`. Une clé qui est une app, ou que rien ne déclare, se rend elle-même. Lu au NOM,

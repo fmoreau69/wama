@@ -264,7 +264,130 @@ def _node_settings_gesture(ctx):
         run.delete()
 
 
+#: Ce que le geste lit du nœud déposé : les noms des champs RENDUS de l'inspecteur, et les ports
+#: d'entrée que le nœud dessine (`data-port` de chaque pastille).
+_FIELD_NAMES_JS = """() => [...document.querySelectorAll(
+    '#studioInspectorBody .studio-node-params input[name], '
+    + '#studioInspectorBody .studio-node-params select[name], '
+    + '#studioInspectorBody .studio-node-params textarea[name]')].map(e => e.name)"""
+_NODE_PORTS_JS = """(id) => [...document.querySelectorAll(
+    '.studio-node[data-node="' + id + '"] .studio-port-col.in .dot')].map(d => d.dataset.port)"""
+_DRAFT_APP_JS = """(id) => { try { const g = JSON.parse(localStorage.getItem('wama_studio_draft')).graph;
+  return (g.nodes.find(n => n.id === id) || {}).app || null; } catch (e) { return null; } }"""
+_STATUS_JS = "(url) => fetch(url, {credentials: 'same-origin'}).then(r => r.status)"
+
+
+def _domain_nodes_gesture(ctx):
+    """UN NŒUD PAR DOMAINE, dans le navigateur (décision de Fabien du 2026-11-14, `ROUTE §10.6
+    4.5` étape ⑦ — 2026-12-24). Aucune app nommée : les apps à plusieurs domaines se lisent à la
+    déclaration (`app_modes.domain_names`), ce que le compte en reçoit au catalogue SERVI.
+
+      1. le catalogue servi offre chaque domaine d'une telle app, jamais l'app entière ; la palette
+         montre un nœud par domaine, sous le nom du domaine ;
+      2. déposer le nœud d'un domaine qui n'est PAS le premier (celui qu'aucun pipeline n'atteignait),
+         le sélectionner : ses réglages sont ceux de SON domaine — aucun de ceux que seul le premier
+         domaine porte —, ses ports ceux que le catalogue sert pour lui ;
+      3. le brouillon garde le nœud sous le nom du domaine (`<app>.<domaine>`) ;
+      4. sa card d'entrée se sert pour ce nom, et se refuse pour l'app entière.
+    Rien ne se lance, rien ne s'écrit ; l'ORM n'est touché qu'avant l'ouverture du navigateur."""
+    from wama.common.services.ui_smoke import (BASE_URL, _drop_new_sessions, _session_keys,
+                                               _test_session_key)
+    from wama.common.services.ui_smoke_matching import _cookie
+    from wama.common.utils.app_modes import domain_names, surface_app
+    from wama.studio.services.generic_runner import GENERIC_APPS
+
+    token = _test_session_key('studio')
+    if not token:
+        raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
+    several = {app: domain_names(app) for app in GENERIC_APPS if len(domain_names(app)) > 1}
+    base, steps, faults = BASE_URL.rstrip('/'), [], []
+    before = _session_keys()
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            context = browser.new_context(viewport={'width': 1440, 'height': 900})
+            context.add_cookies(_cookie(token))
+            page = context.new_page()
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)[:160]))
+            page.goto(base + '/studio/', wait_until='domcontentloaded')
+            page.evaluate("() => localStorage.removeItem('wama_studio_draft')")
+            page.reload(wait_until='domcontentloaded')
+            page.wait_for_selector('.studio-pal-item[draggable="true"]', timeout=60000)
+            served = page.evaluate("() => fetch('/studio/api/nodes/', {credentials: 'same-origin'})"
+                                   ".then(r => r.json())")
+            nodes, schemas = served.get('nodes') or {}, served.get('schemas') or {}
+            whole = sorted(app for app in several if app in nodes)
+            if whole:
+                faults.append(f"1. l'app ENTIÈRE est offerte comme nœud : {whole}")
+            offered = {app: names for app, names in several.items()
+                       if all(name in nodes for name in names)}
+            if not offered and not whole:
+                browser.close()
+                raise SkipScenario('aucune app à plusieurs domaines n’est ouverte à ce compte')
+            shown = page.locator('[data-section="apps"] .studio-pal-item span').all_text_contents()
+            missing = [nodes[name]['label'] for names in offered.values() for name in names
+                       if shown.count(nodes[name]['label']) != 1]
+            (faults if missing else steps).append(
+                f"1. palette : {sum(len(n) for n in offered.values())} nœuds de domaine pour "
+                f"{len(offered)} apps" + (f" — absents ou en double : {missing}" if missing else ''))
+
+            def only_first(names):
+                """Les réglages que SEUL le premier domaine porte, face au dernier."""
+                first = {q['name'] for q in (schemas.get(names[0]) or {}).get('params') or []}
+                last = {q['name'] for q in (schemas.get(names[-1]) or {}).get('params') or []}
+                return first - last
+            # Le domaine dont les réglages se DISTINGUENT le plus du premier : c'est lui qui prouve.
+            ranked = sorted(offered.values(), key=lambda names: -len(only_first(names)))
+            if ranked and not faults:
+                names = ranked[0]
+                key, label = names[-1], nodes[names[-1]]['label']
+                item = page.locator('[data-section="apps"] .studio-pal-item').filter(
+                    has=page.get_by_text(label, exact=True)).first
+                item.scroll_into_view_if_needed()
+                item.drag_to(page.locator('#studioCanvas'), target_position={'x': 240, 'y': 180})
+                page.wait_for_selector('.studio-node', timeout=10000)
+                node_id = page.locator('.studio-node').first.get_attribute('data-node')
+                page.locator(f'.studio-node[data-node="{node_id}"] .studio-node-head').click(
+                    position={'x': 30, 'y': 10})
+                page.wait_for_timeout(500)
+                fields = page.evaluate(_FIELD_NAMES_JS)
+                own = {q['name'] for q in (schemas.get(key) or {}).get('params') or []}
+                foreign = sorted(set(fields) & only_first(names))
+                unknown = sorted(set(fields) - own)
+                ok = bool(fields) and not foreign and not unknown
+                (steps if ok else faults).append(
+                    f"2. « {label} » ({key}) : {len(fields)} réglages rendus"
+                    + (f", du premier domaine seul : {foreign}" if foreign else '')
+                    + (f", hors de son schéma : {unknown}" if unknown else '')
+                    + (f" ; {len(only_first(names))} réglages du premier domaine écartés" if ok else ''))
+                drawn = page.evaluate(_NODE_PORTS_JS, node_id)
+                expected = [q['id'] for q in nodes[key].get('inputs') or []]
+                (steps if drawn == expected else faults).append(
+                    f"2. ports du nœud : {drawn}" + ('' if drawn == expected else f" au lieu de {expected}"))
+                page.wait_for_timeout(400)
+                kept = page.evaluate(_DRAFT_APP_JS, node_id)
+                (steps if kept == key else faults).append(f"3. brouillon : nœud gardé sous {kept!r}")
+                card = page.evaluate(_STATUS_JS, f'/studio/api/entry-card/?app={key}')
+                bare = page.evaluate(_STATUS_JS, f'/studio/api/entry-card/?app={surface_app(key)}')
+                (steps if (card, bare) == (200, 404) else faults).append(
+                    f"4. card d'entrée : {card} pour le domaine, {bare} pour l'app entière")
+            page.evaluate("() => localStorage.removeItem('wama_studio_draft')")
+            if errors:
+                faults.append(f'erreurs JS : {errors[:3]}')
+            browser.close()
+    finally:
+        _drop_new_sessions(before)
+    return (not faults), ' | '.join(faults + steps)
+
+
 def register_scenarios():
+    register(id='studio.domain_nodes', app='studio', stage='ui',
+             description='Un nœud par domaine : la palette offre chaque domaine d’une app qui en a '
+                         'plusieurs (jamais l’app entière), le nœud déposé montre les réglages et '
+                         'les ports de SON domaine, sa card d’entrée se sert sous son nom',
+             run=_domain_nodes_gesture, timeout_s=180, vram_gb=0.0)
     register(id='studio.node_settings', app='studio', stage='ui',
              description='Régler un nœud du Studio de bout en bout : réglages présents à la '
                          'sélection, seul le réglage décidé enregistré, gardé au rechargement, '

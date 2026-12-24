@@ -44,8 +44,8 @@ def _node_output_types(node) -> list:
     if kind in ('source', 'sink'):
         out = builtin_node(node.get('app')).ports().get('output') or {}
         return list(out.get('types') or [])
-    from wama.common.app_registry import studio_node_ports
-    out = (studio_node_ports(node.get('app') or '') or {}).get('output') or {}
+    from wama.common.app_registry import node_ports
+    out = (node_ports(node.get('app') or '') or {}).get('output') or {}
     return list(out.get('types') or [])
 
 
@@ -108,8 +108,8 @@ def _accepted_natures(app_id) -> list:
     revérification : un premier jet les recalculait depuis les ports, plus larges qu'un
     rétrécissement déclaré."""
     from wama.common.app_registry import MEDIA_CATEGORIES
-    from wama.studio.services.generic_runner import GENERIC_APPS
-    kinds = (GENERIC_APPS.get(app_id) or {}).get('input_kinds') or ()
+    from wama.studio.services.generic_runner import node_conf
+    kinds = (node_conf(app_id) or {}).get('input_kinds') or ()
     return [t for t in kinds if t in MEDIA_CATEGORIES]
 
 
@@ -125,7 +125,7 @@ def _app_carriers(app_id, inputs, values, provided):
     """Les champs de l'app (`source_type` déclaré, le champ du port de consigne) remplis par ce que reçoit son
     nœud. La nature : celle de l'entrée principale, bornée à ce que le port accepte — connue, une
     valeur ; possible parmi plusieurs (aucun lien, aucun média choisi, amont ambigu), la liste."""
-    from wama.studio.services.generic_runner import GENERIC_APPS, primary_ports
+    from wama.studio.services.generic_runner import node_conf, primary_ports
     from wama.common.utils.detail_registry import DetailRegistry
     from wama.common.utils.port_fields import port_field
     spec = _detail_spec(app_id)
@@ -135,8 +135,8 @@ def _app_carriers(app_id, inputs, values, provided):
     model = (DetailRegistry.get(app_id) or {}).get('model')
     # Le port TEXTE principal du nœud (consigne, sinon contenu — `principal_text_port`, 2026-11-26) ;
     # un lien enregistré sur `prompt` reste reçu sous ce nom.
-    from wama.common.app_registry import principal_text_port, studio_node_ports
-    text_port = principal_text_port((studio_node_ports(app_id) or {}).get('inputs') or []) or 'prompt'
+    from wama.common.app_registry import node_ports, principal_text_port
+    text_port = principal_text_port((node_ports(app_id) or {}).get('inputs') or []) or 'prompt'
     source_text = ((port_field(model, text_port) or port_field(model, 'prompt') or None)
                    if model is not None else None)
     from wama.common.utils.port_fields import (canonical_port, typed_content_cache,
@@ -149,7 +149,7 @@ def _app_carriers(app_id, inputs, values, provided):
         source_text = typed_content_cache(model) or None
     text_link = 'prompt' if 'prompt' in inputs else (text_port if text_port in inputs else '')
 
-    if isinstance(source_type, str) and app_id in GENERIC_APPS:
+    if isinstance(source_type, str) and node_conf(app_id) is not None:
         primary = primary_ports(app_id)
         linked = [(port, i) for port, i in inputs.items() if port in primary]
         possible = _accepted_natures(app_id)

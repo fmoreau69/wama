@@ -46,6 +46,31 @@ def node_label(app: str) -> str:
     return builtin.label if builtin else app
 
 
+def app_node_identity(key: str) -> dict:
+    """`{label, icon, color, description}` du nœud d'app `key` — ce que la palette en montre :
+    l'entrée de l'app (`APP_CATALOG`) ; le nœud d'un DOMAINE porte le nom de l'app suivi de celui
+    du domaine (« Imager — Vidéo », la forme d'`app_registry.app_identity`), l'icône et la phrase
+    que le domaine DÉCLARE (`app_modes`, lues aussi par le menu Applications et le titre de la
+    page, `navigation.domain_links`).
+    ⚠ `app_identity` ne le dit pas à sa place : elle nomme une SURFACE (le modèle d'élément), et
+    deux domaines qui partagent leur modèle — l'image et la vidéo de l'imager — n'en ont qu'une
+    (mesuré le 2026-12-24 : les deux nœuds de l'imager s'y appelaient « Imager »)."""
+    from wama.common.app_registry import APP_CATALOG
+    from wama.common.utils.app_modes import get_domain
+    from .generic_runner import node_app, node_domain
+    meta = APP_CATALOG.get(node_app(key)) or {}
+    identity = {'label': meta.get('label', key), 'icon': meta.get('icon', 'fas fa-cube'),
+                'color': meta.get('color', '#6ea8fe'),
+                'description': meta.get('description', '') or meta.get('description_long', '')}
+    domain = get_domain(node_app(key), node_domain(key)) if node_domain(key) else {}
+    if domain:
+        icon = domain.get('icon') or ''
+        identity.update(label=f"{identity['label']} — {domain.get('label') or domain.get('id')}",
+                        icon=(f'fas {icon}' if icon and ' ' not in icon else icon) or identity['icon'],
+                        description=domain.get('description') or identity['description'])
+    return identity
+
+
 def step_schema(pipeline, process) -> list:
     """Le schéma de la ⚙ de l'étape `process` — celle que montre la card (`scoped_names`, jumeau
     serveur de `scopedSchema`). Lu par le nœud d'étape, par son contexte (`graph_flow`) et par
@@ -141,14 +166,22 @@ def node_schema(app: str):
     builtin = builtin_node(app)
     if builtin is not None:
         return {'params': schema_to_dicts(builtin.params()), 'groups': []}
-    from wama.studio.services.generic_runner import GENERIC_APPS
-    if app in GENERIC_APPS:
+    from wama.studio.services.generic_runner import node_app, node_conf, node_domain, node_keys
+    if app in node_keys():
         from wama.common.utils.param_schema import groups_for_app, schema_for_app
         # Les réglages propres au nœud sont des `Param` réduits à leurs champs déclarés (le
         # registre est un littéral écrit par le manifeste) : complétés ici de leurs défauts.
-        extras = [Param(**entry) for entry in GENERIC_APPS[app].get('extra_params_spec') or []]
-        return {'params': schema_for_app(app) + schema_to_dicts(extras),
-                'groups': groups_for_app(app)}
+        extras = [Param(**entry) for entry in node_conf(app).get('extra_params_spec') or []]
+        # Le nœud d'un DOMAINE porte le schéma de ce domaine (`app_modes.domain_schema` : celui
+        # qu'il nomme, sinon le principal) — la ⚙ d'une card de ce domaine, pas celle du premier.
+        # Ses groupes sont ceux de CE schéma (`VIDEO_GROUPS_JSON` pour `VIDEO_PARAMS_JSON`).
+        if node_domain(app):
+            from wama.common.utils.app_modes import domain_schema, domain_schema_name
+            schema = domain_schema(node_app(app), node_domain(app))
+            groups = groups_for_app(node_app(app), domain_schema_name(node_app(app), node_domain(app)))
+        else:
+            schema, groups = schema_for_app(app), groups_for_app(app)
+        return {'params': list(schema) + schema_to_dicts(extras), 'groups': groups}
     return None
 
 
@@ -156,8 +189,8 @@ def offered_node_schemas() -> dict:
     """Le schéma de chaque nœud que le Studio sait exécuter — servi à l'inspecteur."""
     from wama.common.catalog import function_catalog as fc
     from wama.common.manifests.builtin.pipeline import FUNCTION_NODE_PREFIX
-    from wama.studio.services.generic_runner import GENERIC_APPS
+    from wama.studio.services.generic_runner import node_keys
     fc.load_all()
-    ids = (list(GENERIC_APPS) + list(builtin_node_ids())
+    ids = (node_keys() + list(builtin_node_ids())
            + [f'{FUNCTION_NODE_PREFIX}{key}' for key in sorted(fc.FUNCTION_CATALOG)])
     return {app: schema for app in ids if (schema := node_schema(app)) is not None}

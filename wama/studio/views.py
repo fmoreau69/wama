@@ -46,7 +46,7 @@ def pipelines_catalog(request):
     declared = []
     for key, manifest in _declared_pipelines(request.user, registered_pipeline_keys()).items():
         nodes = (manifest.get('body') or {}).get('nodes') or []
-        apps = sorted({n.get('app') for n in nodes if n.get('app')})
+        apps = sorted({_node_app(n) for n in nodes if n.get('app')})
         declared.append({'key': key, 'name': manifest.get('name') or key,
                          'world': world_label(manifest.get('world') or '') if manifest.get('world') else '',
                          'description': manifest.get('description') or '', 'nodes': len(nodes),
@@ -214,14 +214,14 @@ def _declared_pipelines(user, keys):
     # Une fonction que le catalogue ne connaît pas n'a pas d'app : rien ne la restreint (la même
     # règle que `accessible`) — c'est le lancement qui la refusera, en la nommant.
     closed = {s.key for s in specs} - {s.key for s in fc.accessible_specs(user, specs)}
-    app_ids = sorted({n.get('app') for n in nodes if node_kind(n) == 'app' and n.get('app')})
+    app_ids = sorted({_node_app(n) for n in nodes if node_kind(n) == 'app' and n.get('app')})
     closed_apps = set(app_ids) - set(accessible_apps(user, app_ids))
 
     def opens(node):
         kind = node_kind(node)
         if kind == 'function':
             return function_key(node) not in closed
-        return kind != 'app' or node.get('app') not in closed_apps
+        return kind != 'app' or _node_app(node) not in closed_apps
     return {key: m for key, m in manifests.items()
             if all(opens(n) for n in (m.get('body') or {}).get('nodes') or [])}
 
@@ -276,9 +276,19 @@ ENTRY_CARD_IDS = {
 ENTRY_CARD_IDS_ELEMENT = 'studioEntryIds'
 
 
+def _node_app(node) -> str:
+    """L'app d'un nœud d'APP (`enhancer.audio` → `enhancer` : un nœud par domaine, étape ⑦) ; la
+    clé telle quelle pour tout autre nœud (un intégré n'a pas de domaine)."""
+    from wama.common.manifests.builtin.pipeline import node_kind
+    from .services.generic_runner import node_app
+    key = node.get('app') or ''
+    return node_app(key) if node_kind(node) == 'app' else key
+
+
 def _offered_app(request, app):
-    """L'app que la palette du compte offre (la règle du lancement, `palette.palette_nodes`) et
-    qui crée une card, ou None."""
+    """Le nœud d'app que la palette du compte offre (la règle du lancement,
+    `palette.palette_nodes`) et qui crée une card — une app, ou l'un de ses domaines
+    (`<app>.<domaine>`) —, ou None."""
     from .services.palette import palette_nodes
     node = palette_nodes(request.user).get(app or '')
     return app if node is not None and node.get('kind') is None else None
@@ -294,25 +304,31 @@ def api_entry_card(request):
     from django.http import HttpResponse
     from django.template.loader import render_to_string
     from django.urls import NoReverseMatch, reverse
-    app = _offered_app(request, request.GET.get('app'))
-    if app is None:
+    key = _offered_app(request, request.GET.get('app'))
+    if key is None:
         return JsonResponse({'error': 'App inconnue ou non accessible'}, status=404)
+    # Le nœud d'un DOMAINE montre la card de ce domaine (`card_domain`, ses ports restreints, la
+    # famille de routes qu'il déclare) — la card de sa page, pas celle du premier domaine.
+    from wama.common.templatetags.wama_actions import domain_route_prefix
+    from .services.generic_runner import node_app, node_domain
+    app, domain = node_app(key), node_domain(key)
     try:
-        template_url = reverse(f'{app}:batch_template')
+        template_url = reverse(f'{app}:{domain_route_prefix(app, domain)}batch_template')
     except NoReverseMatch:
         template_url = ''
     from django.utils.html import json_script
-    from wama.common.app_registry import studio_node_ports
+    from wama.common.app_registry import node_ports
     from wama.common.utils.input_match import card_match
     html = render_to_string('common/_new_item_card_v4.html', {
-        **ENTRY_CARD_IDS, 'app_id': app, 'compose_only': True, 'prompt_rows': 3,
+        **ENTRY_CARD_IDS, 'app_id': app, 'card_domain': domain or '', 'compose_only': True,
+        'prompt_rows': 3,
         'url_hint': 'téléchargée au lancement — un fichier joint prime',
         'batch_template_url': template_url,
     }, request=request)
     # Les ids de la card, joints au fragment : la modale les LIT ici au lieu de les recopier. Avec
     # eux, l'appariement entrée ↔ modèle de la card (`input_match.card_match`, 2026-10-21) : le
     # select de modèle du volet et les ports qu'il juge, lus du schéma et du catalogue.
-    match = card_match(app, (studio_node_ports(app) or {}).get('inputs') or [])
+    match = card_match(app, (node_ports(key) or {}).get('inputs') or [], domain=domain)
     return HttpResponse(html + json_script({**ENTRY_CARD_IDS, 'match': match},
                                            ENTRY_CARD_IDS_ELEMENT))
 
@@ -325,14 +341,14 @@ def api_entry_lot(request):
     côté, ou pourquoi le fichier est refusé."""
     if request.method != 'POST':
         return JsonResponse({'error': 'POST requis'}, status=405)
-    from wama.common.app_registry import studio_node_ports
+    from wama.common.app_registry import node_ports
     from .services.entries import element_settings, lot_lines
     from .services.node_params import node_schema
     data = _json_body(request)
     app = _offered_app(request, data.get('app'))
     if app is None:
         return JsonResponse({'error': 'App inconnue ou non accessible'}, status=404)
-    ports = (studio_node_ports(app) or {}).get('inputs') or []
+    ports = (node_ports(app) or {}).get('inputs') or []
     try:
         lines = lot_lines(request.user, data.get('lot') or '', ports, 'Fichier de lot')
     except ValueError as exc:

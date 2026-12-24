@@ -182,6 +182,8 @@ confirment : la card v4 le rend en `data-wama-depot=attache`, `GENERIC_APPS` éc
 dérivation par `primary_input='prompt'`, et `studio_redundancy('imager')` sort en
 `narrowed_by_declaration` avec l'`io_scope` « le port image (i2i/référence) de la card n'est
 pas exposé au nœud ».
+*(Trace datée. Depuis le 2026-12-24 l'imager a un nœud du Studio PAR DOMAINE — `imager.image`,
+`imager.video` —, aux ports de la card de son domaine : `ROUTE §10.6 4.5`, bloc « ⑦ ».)*
 
 **L'obligation reste au runtime** : l'union dit quels slots EXISTENT, `wama-input-match` dit
 lesquels sont OBLIGATOIRES selon le modèle choisi (`matches_inputs`). Un slot requis par un

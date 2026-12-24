@@ -25,8 +25,10 @@ def palette_nodes(user) -> dict:
     """`{identifiant de palette: description du nœud}` offerts à `user` — label/icône/couleur,
     description, PORTS typés, `kind`. Nœuds intégrés, nœuds d'app, nœuds fonction (D13), nœuds
     pipeline (les pipelines enregistrés que le compte voit, 2026-11-02)."""
-    from wama.common.app_registry import APP_CATALOG, app_identity, studio_node_ports
+    from wama.common.app_registry import APP_CATALOG, app_identity, node_ports
     from wama.common.manifests.builtin.pipeline import builtin_nodes
+    from wama.common.utils.app_modes import domain_names
+    from .node_params import app_node_identity
     from .runners import runner_for
     try:
         from wama.accounts.permissions import accessible
@@ -50,24 +52,26 @@ def palette_nodes(user) -> dict:
                    'world_label': world_label(b.world) if b.world else '', 'compose': b.compose}
              for key, b in sorted(builtin_nodes().items(), key=world_order)}
     from .entries import card_port
-    for app_id, meta in APP_CATALOG.items():
-        ports = studio_node_ports(app_id)
-        if not ports or runner_for(app_id) is None:
-            continue
+    # UN NŒUD PAR DOMAINE (décision de Fabien du 2026-11-14, `ROUTE §10.6 4.5` étape ⑦) : une app
+    # à plusieurs domaines offre un nœud par domaine (`app_modes.domain_names`, la règle qui nomme
+    # aussi ses pages), chacun avec les ports, la sortie et le nom de CE domaine ; l'accès est
+    # celui de l'app.
+    for app_id in APP_CATALOG:
         if accessible and not accessible(user, 'app', app_id):
             continue
-        nodes[app_id] = {
-            'label': meta.get('label', app_id),
-            'icon':  meta.get('icon', 'fas fa-cube'),
-            'color': meta.get('color', '#6ea8fe'),
-            'description': meta.get('description', '') or meta.get('description_long', ''),
-            # Les ports de l'app, plus le port DÉRIVÉ « Entrée de card » (2026-10-20) : un nœud qui
-            # crée une card reçoit aussi une card ENTIÈRE — la card d'entrée universelle, un
-            # fichier de lot (`entries.card_port`). Il ne vit pas dans `studio_node_ports` : la
-            # card v4 et les manifestes n'en ont pas l'usage.
-            'inputs': ports['inputs'] + [card_port()],
-            'output': ports['output'],
-        }
+        for key in domain_names(app_id):
+            ports = node_ports(key)
+            if not ports or runner_for(key) is None:
+                continue
+            nodes[key] = {
+                **app_node_identity(key),
+                # Les ports du nœud, plus le port DÉRIVÉ « Entrée de card » (2026-10-20) : un nœud
+                # qui crée une card reçoit aussi une card ENTIÈRE — la card d'entrée universelle,
+                # un fichier de lot (`entries.card_port`). Il ne vit pas dans `studio_node_ports` :
+                # la card v4 et les manifestes n'en ont pas l'usage.
+                'inputs': ports['inputs'] + [card_port()],
+                'output': ports['output'],
+            }
     # D13 — nœuds FONCTION : le catalogue de fonctions par le MÊME accesseur de forme que les
     # apps (`function_node_ports` ≡ `studio_node_ports`). Le JS ne connaît qu'un identifiant
     # de palette : `function:<clé>` (lu par `pipeline.node_kind`/`function_key`, nulle part
@@ -113,6 +117,7 @@ def palette_nodes(user) -> dict:
 REASONS = {
     'inaccessible': 'non accessible à ce compte',
     'not_executable': 'app non exécutable dans un pipeline',
+    'per_domain': 'un nœud par domaine',
     'not_deployable': 'pipeline qui ne se déploie pas',
     'unknown': 'inconnu de WAMA',
 }
@@ -145,8 +150,11 @@ def unavailable_reason(user, node: dict, offered=None):
 
     `offered` : la palette déjà construite (`palette_nodes(user)`), pour ne pas la refaire à
     chaque nœud d'un graphe."""
-    from wama.common.app_registry import APP_CATALOG
+    from wama.common.app_registry import APP_CATALOG, node_ports
     from wama.common.manifests.builtin.pipeline import function_key, node_kind, pipeline_key
+    from wama.common.utils.app_modes import domain_names
+    from .node_params import app_node_identity
+    from .runners import runner_for
     if offered is None:
         offered = palette_nodes(user)
     app = node.get('app') or ''
@@ -174,7 +182,15 @@ def unavailable_reason(user, node: dict, offered=None):
         code = 'inaccessible'
         what = f"fonction « {function_key(node)} »" if is_function_node(node) else f"« {app} »"
         message = f"Nœud {what} : non accessible à ce compte."
-    elif node_kind(node) == 'app' and app in APP_CATALOG:
+    elif node_kind(node) == 'app' and any(runner_for(key) for key in domain_names(app)):
+        # L'app ENTIÈRE d'une app à plusieurs domaines n'est pas un nœud : chacun de ses domaines
+        # en est un (étape ⑦, 2026-12-24) — on dit lesquels.
+        code = 'per_domain'
+        names = ', '.join(f"« {app_node_identity(key)['label']} »" for key in domain_names(app)
+                          if runner_for(key))
+        message = (f"Nœud « {app} » : cette app a un nœud par domaine ({names}) — "
+                   f"remplacez-le par celui du domaine voulu.")
+    elif node_kind(node) == 'app' and (app in APP_CATALOG or node_ports(app)):
         code = 'not_executable'
         message = (f"Nœud « {app} » : app non exécutable dans un pipeline — "
                    f"retirez-la du graphe pour lancer.")

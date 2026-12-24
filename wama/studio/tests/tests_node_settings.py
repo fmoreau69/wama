@@ -107,9 +107,9 @@ def _shown_settings(app):
     et les réglages PROPRES au nœud (`extra_params_spec` : des entrées de création, pas des
     colonnes de l'élément)."""
     from wama.common.utils.param_schema import _show_if_met
-    from wama.studio.services.generic_runner import GENERIC_APPS
+    from wama.studio.services.generic_runner import node_conf
     from wama.studio.services.node_params import node_schema
-    conf = GENERIC_APPS[app]
+    conf = node_conf(app)
     skipped = {e['name'] for e in conf.get('extra_params_spec') or []}
     if conf.get('primary_input') == 'prompt':
         skipped |= {'prompt', 'text', 'text_content'}
@@ -165,6 +165,10 @@ CREATION_ARGS = {'converter': {'output_format': 'jpg'}}
 class EveryShownSettingReachesTheElementTest(TestCase):
     """Un réglage AFFICHÉ par un nœud d'app arrive sur l'élément que le nœud CRÉE.
 
+    Par NŒUD (`generic_runner.node_keys`, 2026-12-24) : une app à plusieurs domaines a un nœud par
+    domaine (décision du 2026-11-14) — chacun se mesure avec les réglages de SON domaine, et
+    l'élément qu'il crée est de ce domaine. Mesurée par app, la garde ne voyait que le premier.
+
     Le nœud crée par l'outil `add_to_<app>` (même porte que l'assistant), qui ne garde que ce que
     sa signature accepte. Mesuré le 2026-10-18 : trois créateurs sans `**params` (enhancer,
     reader, avatarizer) perdaient en silence 11 des réglages que l'inspecteur montrait. Mesure
@@ -188,23 +192,45 @@ class EveryShownSettingReachesTheElementTest(TestCase):
         profile.save()
         return get_user_model().objects.get(pk=user.pk)
 
-    def _input(self, app):
-        """L'entrée principale du nœud : un prompt, ou un témoin du premier type qu'il accepte."""
-        from pathlib import Path
-        from wama.common.app_registry import accepts_file
-        from wama.common.tests.tests_import_contract import _WITNESSES
-        from wama.studio.services.generic_runner import GENERIC_APPS
-        conf = GENERIC_APPS[app]
-        if conf.get('primary_input') == 'prompt':
-            return {'prompt': 'wama node setting'}
-        kind = next(k for k in conf['input_kinds']
-                    if k in _WITNESSES and accepts_file(app, 'witness' + _WITNESSES[k][0]))
-        ext, content = _WITNESSES[kind]
-        rel = f'users/{self.user.id}/temp/node_{app}{ext}'
+    def _written(self, name, ext):
+        """Un témoin du harnais (`WITNESS_WRITERS`) écrit dans les médias de test ; son chemin."""
+        from wama.common.services.ui_smoke import WITNESS_WRITERS
+        rel = f'users/{self.user.id}/temp/node_{name}{ext}'
         path = Path(settings.MEDIA_ROOT) / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content())
-        return {kind: rel}
+        path.write_bytes(WITNESS_WRITERS[ext](ext))
+        return rel
+
+    def _input(self, app):
+        """L'entrée principale du nœud : un prompt, ou un témoin du premier type qu'il accepte.
+
+        Le nœud d'un DOMAINE (2026-12-24) reçoit ce que SON domaine prend : un texte saisi quand le
+        domaine l'accepte, sinon un fichier d'une nature qu'il accepte (le domaine « document »
+        d'une app dont le contenu se saisit aussi) ; et, quand l'app ne prend pas le témoin
+        habituel de la nature (les documents de l'anonymizer : pas de `.txt`), le premier témoin
+        du harnais que le domaine prend (`app_modes.file_nature`)."""
+        from wama.common.app_registry import accepts_file, category_of_path
+        from wama.common.services.ui_smoke import WITNESS_WRITERS
+        from wama.common.tests.tests_import_contract import _WITNESSES
+        from wama.common.utils.app_modes import file_nature, get_domain
+        from wama.studio.services.generic_runner import node_app, node_conf, node_domain
+        conf, owner, domain = node_conf(app), node_app(app), node_domain(app)
+        accepts = tuple(get_domain(owner, domain).get('accepts') or ()) if domain else ()
+        if conf.get('primary_input') == 'prompt' and (not domain or 'prompt' in accepts):
+            return {'prompt': 'wama node setting'}
+        kinds = list(conf.get('input_kinds') or [a for a in accepts if a != 'prompt'])
+        taken = lambda ext: (accepts_file(owner, 'witness' + ext)
+                             and (not domain or file_nature(owner, domain, 'witness' + ext)))
+        found = next(((k, _WITNESSES[k][0]) for k in kinds
+                      if k in _WITNESSES and taken(_WITNESSES[k][0])), None)
+        kind, ext = found or next((category_of_path('witness' + e), e) for e in WITNESS_WRITERS
+                                  if category_of_path('witness' + e) in kinds and taken(e))
+        if conf.get('primary_input') == 'prompt':
+            # Un contenu qui se saisit OU se donne en fichier (`work_text`) : le fichier arrive par
+            # ce port, comme un lien du graphe l'y porterait.
+            from wama.studio.services.generic_runner import primary_ports
+            return {sorted(primary_ports(app))[0]: self._written(app, ext)}
+        return {kind: self._written(app, ext)}
 
     # Aucune tâche réelle (un outil d'ajout ne lance plus rien depuis le 2026-11-26 ; garde de prudence).
     @mock.patch('celery.app.task.Task.apply_async', return_value=mock.Mock(id='no-task'))
@@ -212,32 +238,43 @@ class EveryShownSettingReachesTheElementTest(TestCase):
         from django.db import transaction
         from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.detail_registry import DetailRegistry
-        from wama.common.utils.param_schema import coerce_schema_values, schema_for_app
-        from wama.studio.services.generic_runner import GENERIC_APPS, build_generic_runner
-        measured, lost = [], {}
+        from wama.common.utils.app_modes import element_domain
+        from wama.common.utils.param_schema import coerce_schema_values
+        from wama.studio.services.generic_runner import (build_generic_runner, node_app, node_conf,
+                                                         node_domain, node_keys)
+        from wama.studio.services.node_params import node_schema
+        measured, lost, born_elsewhere, by_domain = [], {}, {}, []
         # L'avatar NOMMÉ se résout dans la médiathèque de l'utilisateur (l'outil dérivé de la card,
         # sur son port image) ; ici, un témoin.
-        named_avatar = lambda user, nature, name: self._input('anonymizer')['image']
+        named_avatar = lambda user, nature, name: self._written('avatar', '.png')
         with mock.patch('wama.media_library.services.resolve_visible_asset', named_avatar):
-            for app in sorted(GENERIC_APPS):
-                if (APP_CATALOG.get(app) or {}).get('generated_from'):
+            for app in sorted(node_keys()):
+                meta = APP_CATALOG.get(node_app(app)) or {}
+                if meta.get('generated_from'):
                     continue      # jumelle : comparée à sa source, jamais mesurée seule
                 decided = {p['name']: v for p in _shown_settings(app)
                            if (v := _decided_value(p)) is not None}
-                decided.update(CREATION_ARGS.get(app, {}))
+                decided.update(CREATION_ARGS.get(node_app(app), {}))
                 # Les réglages propres au nœud sont des ENTRÉES de création (l'avatar nommé) :
                 # posés pour que la création aboutisse, jamais relus comme des colonnes.
                 own = {e['name']: 'witness'
-                       for e in GENERIC_APPS[app].get('extra_params_spec') or []}
+                       for e in node_conf(app).get('extra_params_spec') or []}
                 # Une app NÉE D'UN MANIFESTE (bac à sable, sans source) se mesure seule — elle n'a
                 # rien à quoi se comparer —, par un compte qui peut l'ouvrir (2026-11-01).
-                user = (self._sandbox_user() if (APP_CATALOG.get(app) or {}).get('sandbox')
-                        else self.user)
+                user = self._sandbox_user() if meta.get('sandbox') else self.user
                 with self.subTest(app=app), transaction.atomic():
                     item_id = build_generic_runner(app)['create'](user, self._input(app),
                                                                  {**decided, **own})
                     item = DetailRegistry.get(app)['model'].objects.get(pk=item_id)
-                    expected = coerce_schema_values(schema_for_app(app), decided)
+                    # Le nœud d'un DOMAINE crée une card de CE domaine — lu sur l'élément, quand
+                    # l'élément le DIT (`element_domain` ; deux domaines d'une app née d'un manifeste
+                    # sur un seul modèle ne se distinguent pas : `app_modes.domain_filters`).
+                    born = element_domain(item) if node_domain(app) else None
+                    if born:
+                        by_domain.append(app)
+                        if born != node_domain(app):
+                            born_elsewhere[app] = born
+                    expected = coerce_schema_values(node_schema(app)['params'], decided)
                     for name, value in decided.items():
                         measured.append((app, name))
                         want = expected.get(name, value)
@@ -247,6 +284,8 @@ class EveryShownSettingReachesTheElementTest(TestCase):
                                 f'{name}: décidé {want!r}, élément {found!r}')
         self.assertGreater(len(measured), 50, 'non-vacuité : les apps du registre sont mesurées')
         self.assertEqual({}, lost, 'réglages affichés au Studio qui n’atteignent pas l’élément')
+        self.assertGreater(len(by_domain), 3, 'non-vacuité : des nœuds de domaine sont mesurés')
+        self.assertEqual({}, born_elsewhere, 'nœud d’un domaine dont la card naît dans un autre')
 
     @mock.patch('celery.app.task.Task.apply_async', return_value=mock.Mock(id='no-task'))
     def test_a_long_duration_is_capped_by_the_model_never_by_the_tool(self, _no_task):

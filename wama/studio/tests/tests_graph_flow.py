@@ -57,14 +57,17 @@ class WhatANodeReceivesTest(TestCase):
         self.assertLess(len(image), len(_visible(PARAMS_JSON, unchosen['values'])))
 
     def test_an_unknown_nature_stays_within_what_the_node_accepts(self):
-        """Les natures possibles sont celles que le NŒUD accepte (`input_kinds` du runner), pas
-        tout ce que le port de l'app accepte : le nœud enhancer est image + vidéo (`io_scope`),
-        son port admet aussi l'audio."""
-        from wama.studio.services.generic_runner import GENERIC_APPS
-        from wama.studio.services.graph_flow import node_context
-        ctx = node_context(_graph([{'id': 'e', 'app': 'enhancer', 'params': {}}]), 'e')
-        self.assertEqual(list(GENERIC_APPS['enhancer']['input_kinds']), ctx['values']['media_type'])
+        """Les natures possibles sont celles que le NŒUD accepte (`input_kinds` de sa déclaration,
+        `generic_runner.node_conf`), pas tout ce que l'app accepte : l'enhancer a un nœud par
+        domaine (2026-12-24) — celui de l'image et de la vidéo n'admet pas l'audio, qui a le sien."""
+        from wama.common.utils.app_modes import domain_names
+        from wama.studio.services.generic_runner import node_conf
+        from wama.studio.services.graph_flow import _accepted_natures, node_context
+        first, audio = domain_names('enhancer')[0], domain_names('enhancer')[-1]
+        ctx = node_context(_graph([{'id': 'e', 'app': first, 'params': {}}]), 'e')
+        self.assertEqual(list(node_conf(first)['input_kinds']), ctx['values']['media_type'])
         self.assertNotIn('audio', ctx['values']['media_type'])
+        self.assertEqual(['audio'], _accepted_natures(audio))
 
     def test_a_text_node_gives_the_avatar_its_text_and_so_its_voice(self):
         from wama.avatarizer.params import PARAMS_JSON

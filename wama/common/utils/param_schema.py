@@ -1267,15 +1267,20 @@ def _module_list(module_name: str, attr: str) -> List[dict]:
         return []
 
 
-def groups_for_app(app_id: str) -> List[dict]:
+def groups_for_app(app_id: str, schema_name: str = '') -> List[dict]:
     """Groupes d'affichage (`ParamGroup`) du schéma PRINCIPAL d'une app — le pendant de
     `schema_for_app`, pour qu'une surface qui rend le schéma ENTIER (le nœud du Studio,
     2026-10-12) le rende comme la modale de l'app : groupes, conditions de groupe, colonnes.
 
     Convention, comme les schémas : le groupe d'un schéma `<X>PARAMS_JSON` s'appelle
     `<X>GROUPS_JSON` (anonymizer, converter : `GROUPS_JSON` ; imager : `IMAGE_GROUPS_JSON`).
-    [] quand l'app n'en déclare pas — le rendu est alors à plat, comme dans sa propre modale."""
+    [] quand l'app n'en déclare pas — le rendu est alors à plat, comme dans sa propre modale.
+
+    `schema_name` : les groupes d'un AUTRE schéma de l'app, nommé — celui d'un domaine
+    (`app_modes.domain_schema_name` : `VIDEO_PARAMS_JSON` → `VIDEO_GROUPS_JSON`), pour le nœud
+    de ce domaine (2026-12-24). Sans lui, le principal."""
     module_name, attr = _params_location(app_id)
+    attr = schema_name or attr
     if not attr.endswith('PARAMS_JSON'):
         return []
     return _module_list(module_name, attr[:-len('PARAMS_JSON')] + 'GROUPS_JSON')

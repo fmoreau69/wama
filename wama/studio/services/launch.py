@@ -153,7 +153,7 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
       - le LOT d'une card d'entrée se déplie en éléments, un run enfant chacun (2026-10-20).
     """
     from wama.studio.services.runners import runner_for
-    from wama.studio.services.generic_runner import GENERIC_APPS
+    from wama.studio.services.generic_runner import node_keys
     from wama.studio.tasks import topo_order
     from wama.common.manifests.builtin.pipeline import builtin_nodes, node_kind
     from wama.common.catalog import function_catalog as fc
@@ -192,7 +192,7 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
     builtins = builtin_nodes()
     sources = {key for key, b in builtins.items() if b.role == 'source'}
 
-    runnable = ', '.join(sorted(GENERIC_APPS.keys()))
+    runnable = ', '.join(sorted(node_keys()))
     builtin_labels = '/'.join(b.label for b in builtins.values())
     for n in nodes:
         # Un nœud non exécutable ne peut être CONNECTÉ ni en amont ni en aval : il ne

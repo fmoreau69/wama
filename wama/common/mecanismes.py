@@ -3648,8 +3648,9 @@ MECHANISMS = (
               "son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent "
               "par domaine par `batch_common.batches_by_domain` (2026-11-15 : le premier élément "
               "du lot dit son domaine, la règle de la card — anonymizer, imager) ; l'outil d'ajout "
-              "de l'assistant est UN par app et sert tous les domaines où arrive un fichier "
-              "(`arrival_domains`, 2026-11-25 : l'enhancer avait un second créateur pour l'audio), "
+              "de l'assistant est UN par app et sert tous ses domaines (`tool_api.creator_domains` : "
+              "ceux où arrive un fichier — `arrival_domains`, 2026-11-25, l'enhancer avait un second "
+              "créateur pour l'audio — et ceux que l'appel nomme, 2026-12-24, la vidéo de l'imager), "
               "la réunion de leurs schémas annoncée (`param_schema.schema_union`), celui du domaine "
               "qui reçoit appliqué ; une jumelle reçoit les surfaces de domaine de sa source "
               "(`sandbox.surface_pairs`). Un domaine se NOMME `app.domaine` (2026-12-14, ROUTE "
@@ -5574,7 +5575,11 @@ MECHANISMS = (
 
     *_domain("Studio & surface d'outils (API)", (
     Mechanism('generic_runner', 'Runner générique du studio',
-              "Exécute une app par son CONTRAT (triade tool_api normalisée) — zéro logique par app",
+              "Exécute une app par son CONTRAT (triade tool_api normalisée) — zéro logique par app ; "
+              "une app à plusieurs domaines a UN NŒUD PAR DOMAINE, nommé `app.domaine` "
+              "(`app_modes.domain_names`, 2026-12-24) : ports, sortie, réglages, nom et card d'entrée "
+              "se lisent à la déclaration du domaine (`app_registry.node_ports`), l'outil reste celui "
+              "de l'app, le domaine en argument",
               'wama/studio/services/generic_runner.py', 'docs/construction/mondes/STUDIO_VISION.md',
               annexes=('wama/studio/services/launch.py',
                        'wama/studio/services/runners.py',

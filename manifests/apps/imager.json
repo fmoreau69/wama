@@ -3519,7 +3519,7 @@
       ]
     },
     "studio": {
-      "io_scope": "nœud V1 = txt2img : prompt seul, le port image (i2i/référence) de la card n'est pas exposé au nœud",
+      "io_scope": "entrée principale = la consigne ; l'image de départ arrive par son port. L'app a un nœud par domaine (image, vidéo) : cette entrée est celle de son outil",
       "params_attr": "IMAGE_PARAMS_JSON",
       "params_module": "wama.imager.params",
       "primary_input": "prompt",

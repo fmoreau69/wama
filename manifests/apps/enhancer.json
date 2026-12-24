@@ -3199,7 +3199,7 @@
         "image",
         "video"
       ],
-      "io_scope": "nœud = domaine média (image+vidéo) ; le domaine audio de l'app n'est pas exposé au studio",
+      "io_scope": "entrée principale de l'outil de l'app = image ou vidéo. L'app a un nœud par domaine : l'audio a le sien, à ses ports",
       "params_attr": "MEDIA_PARAMS_JSON",
       "params_module": "wama.enhancer.params",
       "runnable": true

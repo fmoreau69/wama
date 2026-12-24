@@ -434,15 +434,18 @@ def discoverable_pages():
     des rapports suit par correspondance (`nightly_tests.former_scenario_id`)."""
     # Les adresses sont les LIENS de domaine de la page (`navigation.domain_links`) : lues, jamais
     # recomposées ici (relevé à la revérification du 2026-11-18).
+    # Le NOM de chaque page de domaine est celui de la règle commune (`app_modes.domain_names`, que
+    # lisent aussi les nœuds du Studio depuis le 2026-12-24) : mêmes domaines, même ordre que les liens.
     from wama.common.services.navigation import domain_links
+    from wama.common.utils.app_modes import domain_names
     out = []
     for label, path in discoverable_apps():
         links = domain_links(label, path)
         if not links:
             out.append((label, path, label))
             continue
-        for link in links:
-            out.append((label, link['url'], f"{label}.{link['id']}"))
+        for link, name in zip(links, domain_names(label), strict=True):
+            out.append((label, link['url'], name))
     return out
 
 

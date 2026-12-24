@@ -906,6 +906,36 @@ def card_input_ports(app_id, domain=None) -> list:
     return ports_for_domain(app_id, domain, ports) if domain else ports
 
 
+def output_for_domain(app_id, domain, output) -> dict:
+    """La sortie d'un nœud, restreinte à un DOMAINE de l'app : les natures que son NOM dit
+    (`image`, `video`, un nom composé `image_video` ses composantes — la lecture
+    d'`app_input_ports`, « le nom du domaine dit la sortie », `app_modes` §imager). Un nom qui ne
+    dit aucune nature de la sortie (`text`, `avatar`) la laisse entière : on préfère une nature de
+    trop à une sortie perdue."""
+    named = {part.strip() for part in str(domain or '').split('_') if part.strip()}
+    types = [t for t in ((output or {}).get('types') or []) if t in named]
+    return dict(output or {}, types=types) if types else dict(output or {})
+
+
+def node_ports(name):
+    """Les ports du NŒUD que nomme `name` (`app_modes.domain_names`) : une app — ses ports
+    (`studio_node_ports`) —, ou l'un de ses domaines (`<app>.<domaine>`) — les ports de l'app
+    restreints à ce domaine par la règle de sa card (`ports_for_domain`), sa sortie aux natures que
+    le domaine nomme (`output_for_domain`). Décision de Fabien du 2026-11-14 : « un nœud par
+    domaine » (`ROUTE §10.6 4.5`, étape ⑦) — le Studio « utilise les apps en tant que card », donc
+    la card d'un domaine et son nœud lisent la même restriction. None pour un nom que rien ne
+    déclare."""
+    if name in APP_CATALOG:
+        return studio_node_ports(name)
+    from wama.common.utils.app_modes import get_domain, surface_app, surface_domain
+    app, domain = surface_app(name or ''), surface_domain(name or '')
+    whole = studio_node_ports(app) if domain and get_domain(app, domain) else None
+    if not whole:
+        return None
+    return {'inputs': ports_for_domain(app, domain, whole.get('inputs') or []),
+            'output': output_for_domain(app, domain, whole.get('output'))}
+
+
 def card_work_natures(app_id, domain) -> set:
     """Les natures que la card de ce DOMAINE prend en fichier de TRAVAIL — ses ports de travail qui
     se versent (`typed_only` exclu), leurs natures de fichier (`file_natures`). C'est la CARD qui

@@ -44,8 +44,8 @@ GENERIC_APPS = {
     },
     'imager': {
         'primary_input': 'prompt',
-        'io_scope': "nœud V1 = txt2img : prompt seul, le port image (i2i/référence) de la card "
-                    "n'est pas exposé au nœud",
+        'io_scope': "entrée principale = la consigne ; l'image de départ arrive par son port. "
+                    "L'app a un nœud par domaine (image, vidéo) : cette entrée est celle de son outil",
         'params_module': 'wama.imager.params',
         'params_attr': 'IMAGE_PARAMS_JSON',
     },
@@ -63,8 +63,8 @@ GENERIC_APPS = {
     },
     'enhancer': {
         'input_kinds': ('image', 'video'),
-        'io_scope': "nœud = domaine média (image+vidéo) ; le domaine audio de l'app n'est pas "
-                    "exposé au studio",
+        'io_scope': "entrée principale de l'outil de l'app = image ou vidéo. L'app a un nœud par "
+                    "domaine : l'audio a le sien, à ses ports",
         'params_module': 'wama.enhancer.params',
         'params_attr': 'MEDIA_PARAMS_JSON',
     },
@@ -142,8 +142,8 @@ def _derive_io_from_ports(app_id):
     trier — la variante manifeste (`projection.derive_io_from_ports`) trie, elle, parce
     qu'elle ne sert qu'à une comparaison insensible à l'ordre.
     """
-    from wama.common.app_registry import principal_entry, studio_node_ports
-    ports = studio_node_ports(app_id) or {}
+    from wama.common.app_registry import node_ports, principal_entry
+    ports = node_ports(app_id) or {}
     # L'entrée principale est celle qui SUFFIT à créer l'élément (`principal_entry`, lue sur la
     # forme d'entrée que la card applique aussi). Les deux règles écrites ici le 30/09 et le 03/10
     # en sont deux cas : le fichier de travail du synthesizer (« l'un OU l'autre » avec la consigne)
@@ -183,6 +183,58 @@ def _fill_io_from_ports():
 _fill_io_from_ports()
 
 
+# ── UN NŒUD PAR DOMAINE (décision de Fabien du 2026-11-14, `ROUTE §10.6 4.5`, étape ⑦) ─────────
+# `GENERIC_APPS` reste indexé par APP : c'est la déclaration que la facette `studio` du manifeste
+# écrit, et la vue de l'OUTIL (`add_to_<app>` est celui de l'app, le domaine en argument — D1).
+# Un NŒUD, lui, se nomme comme le domaine se nomme partout (`app_modes.domain_names`) : l'app pour
+# une app d'un seul domaine, `<app>.<domaine>` pour chaque domaine d'une app qui en a plusieurs.
+# Tout ce qu'il a de propre se DÉRIVE de la déclaration du domaine — ses ports par la règle de sa
+# card (`app_registry.node_ports`), ses E/S de ces ports, son schéma (`app_modes.domain_schema`,
+# `node_params.node_schema`), son élément (`DetailRegistry`, qui lit le nom) : rien ne se redit ici.
+
+def node_app(key) -> str:
+    """L'app d'un nœud (`enhancer.audio` → `enhancer`)."""
+    from wama.common.utils.app_modes import surface_app
+    return surface_app(key or '')
+
+
+def node_domain(key):
+    """Le domaine que NOMME un nœud (`enhancer.audio` → `audio`), None pour le nœud d'une app."""
+    from wama.common.utils.app_modes import surface_domain
+    return surface_domain(key or '')
+
+
+def node_key(app, domain=None) -> str:
+    """Le nœud de `domain` dans `app` : `<app>.<domaine>` quand l'app a plusieurs domaines, l'app
+    sinon — la lecture inverse de `node_app` / `node_domain`, pour qui part d'un ÉLÉMENT."""
+    from wama.common.utils.app_modes import DOMAIN_SEPARATOR, has_domain_tabs
+    return f'{app}{DOMAIN_SEPARATOR}{domain}' if domain and has_domain_tabs(app) else app
+
+
+def node_keys() -> list:
+    """Les nœuds d'app que le Studio sait exécuter, dans l'ordre du registre : un par app, un par
+    DOMAINE pour une app qui en a plusieurs."""
+    from wama.common.utils.app_modes import domain_names
+    return [name for app in GENERIC_APPS for name in domain_names(app)]
+
+
+def node_conf(key):
+    """La déclaration d'un nœud, ou None : celle de l'app (`GENERIC_APPS`) pour un nœud d'app — et
+    pour l'app ENTIÈRE d'une app à plusieurs domaines, la vue de son outil —, et pour le nœud d'un
+    domaine celle de son app avec les E/S de CE domaine, dérivées de ses ports. Une E/S écrite à
+    la main sur l'app (`io_scope`) décrivait un nœud unique : elle ne vaut pas pour un domaine."""
+    if key in GENERIC_APPS:
+        return GENERIC_APPS[key]
+    from wama.common.utils.app_modes import get_domain
+    app, domain = node_app(key), node_domain(key)
+    if app not in GENERIC_APPS or not domain or not get_domain(app, domain):
+        return None
+    conf = {k: v for k, v in GENERIC_APPS[app].items()
+            if k not in ('input_kinds', 'primary_input', 'output_type', 'io_scope', '_io_derived')}
+    conf.update({k: v for k, v in _derive_io_from_ports(key).items() if v is not None})
+    return conf
+
+
 def _error_text(res):
     """Texte LISIBLE d'un retour d'outil en erreur : `detail` s'il existe, sinon `error`.
 
@@ -204,8 +256,8 @@ def _error_text(res):
 # est tenue par un test qui ne peut que descendre (`studio/tests/tests_node_ports.py`).
 
 def _node_ports(app_id):
-    from wama.common.app_registry import studio_node_ports
-    return (studio_node_ports(app_id) or {}).get('inputs', [])
+    from wama.common.app_registry import node_ports
+    return (node_ports(app_id) or {}).get('inputs', [])
 
 
 def _tool_ports(app_id):
@@ -214,13 +266,19 @@ def _tool_ports(app_id):
     juge les ARGUMENTS de l'outil (l'entrée principale, les arguments à plusieurs fichiers) les lit
     ici — le catalogue peut avoir bougé depuis, en base de test il est vide."""
     from wama.tool_api import TOOL_REGISTRY
-    return getattr(TOOL_REGISTRY.get(f'add_to_{app_id}'), 'wama_ports', None) or _node_ports(app_id)
+    carried = getattr(TOOL_REGISTRY.get(f'add_to_{node_app(app_id)}'), 'wama_ports', None)
+    if not carried:
+        return _node_ports(app_id)
+    if node_domain(app_id):        # le nœud d'un domaine : ceux de l'outil que ce domaine garde
+        from wama.common.app_registry import ports_for_domain
+        return ports_for_domain(node_app(app_id), node_domain(app_id), carried)
+    return carried
 
 
 def primary_ports(app_id, ports=None) -> set:
     """Les ports par lesquels arrive l'ENTRÉE PRINCIPALE du nœud (transmise par `create`).
     `ports` : ceux que l'appelant a déjà lus (`_node_ports` relit les capacités des modèles)."""
-    conf = GENERIC_APPS[app_id]
+    conf = node_conf(app_id)
     ports = _node_ports(app_id) if ports is None else ports
     if conf.get('primary_input') == 'prompt':
         # Le port TEXTE principal en est aussi quand il n'est pas une consigne (le contenu texte,
@@ -242,7 +300,7 @@ def port_argument_name(app_id, port_id, accepted=None):
     seule consigne). `None` : l'outil ne le lit pas."""
     if accepted is None:
         from wama.tool_api import tool_arg_names
-        accepted = tool_arg_names(f'add_to_{app_id}')
+        accepted = tool_arg_names(f'add_to_{node_app(app_id)}')
     if port_id in accepted:
         return port_id
     from wama.common.utils.detail_registry import DetailRegistry
@@ -285,10 +343,10 @@ def single_file_arguments(app_id) -> set:
 def _file_arguments(app_id, *, several: bool) -> set:
     """Les arguments des ports FICHIER du nœud qui prennent plusieurs fichiers (`several`, port de
     travail `multi`) ou un seul — la lecture commune de `work_arguments` et `single_file_arguments`."""
-    if app_id not in GENERIC_APPS:
+    if node_conf(app_id) is None:
         return set()
     from wama.tool_api import tool_arg_names
-    accepted = tool_arg_names(f'add_to_{app_id}')
+    accepted = tool_arg_names(f'add_to_{node_app(app_id)}')
     ports = _tool_ports(app_id)
     primary = primary_ports(app_id, ports)
     found = set()
@@ -319,24 +377,24 @@ def primary_argument(app_id):
     lecture), sinon le premier argument. Lu par `create` et par `work_arguments`."""
     from wama.common.utils.app_modes import INPUT_TYPES
     from wama.tool_api import TOOL_REGISTRY, _tool_signature, primary_arg_name, tool_arg_names
-    accepted = tool_arg_names(f'add_to_{app_id}')
+    accepted = tool_arg_names(f'add_to_{node_app(app_id)}')
     ports = _tool_ports(app_id)
     primary = primary_ports(app_id, ports)
     found = next((p['id'] for p in ports if p['id'] in primary and p['id'] in accepted), None)
     if found:
         return found
-    sig = _tool_signature(TOOL_REGISTRY.get(f'add_to_{app_id}'))
-    wants_text = GENERIC_APPS[app_id].get('primary_input') == 'prompt'
+    sig = _tool_signature(TOOL_REGISTRY.get(f'add_to_{node_app(app_id)}'))
+    wants_text = node_conf(app_id).get('primary_input') == 'prompt'
     same_nature = [n for n, p in (sig.parameters.items() if sig else ())
                    if p.kind is p.KEYWORD_ONLY and n != 'domain'
                    and ((INPUT_TYPES.get(n) or {}).get('kind') == 'text') == wants_text]
-    return same_nature[0] if same_nature else primary_arg_name(f'add_to_{app_id}')
+    return same_nature[0] if same_nature else primary_arg_name(f'add_to_{node_app(app_id)}')
 
 
 def unwired_ports(app_id) -> list:
     """Les ports du nœud que l'outil de l'app ne LIT pas encore — le portage qui reste."""
     from wama.tool_api import tool_arg_names
-    accepted = tool_arg_names(f'add_to_{app_id}')
+    accepted = tool_arg_names(f'add_to_{node_app(app_id)}')
     primary = primary_ports(app_id)
     return sorted(p['id'] for p in _node_ports(app_id)
                   if p['id'] not in primary and port_argument_name(app_id, p['id'], accepted) is None)
@@ -366,11 +424,17 @@ def unwired_ports_report(measure=None):
     nuit sur leurs ports hérités (mesuré du 2026-10-30 au 2026-11-25)."""
     from wama.common.sandbox import declaring_app
     measure = measure or unwired_ports
-    measured = {app: measure(app) for app in GENERIC_APPS}
-    grown = {app: [p for p in ports if p not in UNWIRED_PORTS_BUDGET.get(declaring_app(app), [])]
-             for app, ports in measured.items()}
+    # Par NŒUD (`node_keys` : un par domaine pour une app qui en a plusieurs, 2026-12-24) — le
+    # budget, lui, se tient par app : un port non lu l'est pour l'outil de l'app.
+    measured = {key: measure(key) for key in node_keys()}
+    grown = {key: [p for p in ports
+                   if p not in UNWIRED_PORTS_BUDGET.get(declaring_app(node_app(key)), [])]
+             for key, ports in measured.items()}
     grown = {app: ports for app, ports in grown.items() if ports}
-    solved = {app: [p for p in ports if p not in measured.get(app, [])]
+    unread = {}
+    for key, ports in measured.items():
+        unread.setdefault(node_app(key), set()).update(ports)
+    solved = {app: [p for p in ports if p not in unread.get(app, ())]
               for app, ports in UNWIRED_PORTS_BUDGET.items()}
     solved = {app: ports for app, ports in solved.items() if ports}
     total = sum(len(p) for p in measured.values())
@@ -417,7 +481,7 @@ def _canonical_inputs(app_id, inputs) -> dict:
         name = canonical_port(model, port) if model is not None else port
         if name not in out or name == port:
             out[name] = value
-    if 'prompt' in out and app_id in GENERIC_APPS:
+    if 'prompt' in out and node_conf(app_id) is not None:
         ports = _node_ports(app_id)
         text = principal_text_port(ports)
         if text and text != 'prompt' and text not in out and 'prompt' not in {p['id'] for p in ports}:
@@ -426,14 +490,23 @@ def _canonical_inputs(app_id, inputs) -> dict:
 
 
 def build_generic_runner(app_id):
-    conf = GENERIC_APPS[app_id]
+    """Le runner du nœud `app_id` (`node_keys`) : l'outil est celui de son APP, et le nœud d'un
+    domaine passe ce domaine à l'outil qui le prend (`domain`, D1 du 2026-12-14)."""
+    conf = node_conf(app_id)
+    tool_app, domain = node_app(app_id), node_domain(app_id)
+
+    def _with_domain(tool, call_args):
+        from wama.tool_api import tool_arg_names
+        if domain and 'domain' in tool_arg_names(tool):
+            call_args['domain'] = domain
+        return call_args
 
     def create(user, inputs, params):
         # Passe par execute_tool : MÊME point d'exécution que l'assistant IA et l'API REST
         # (gating d'app, coercition par schéma, filtre de signature). Le studio n'ajoute que
         # ce qui relève du GRAPHE : d'où vient l'entrée principale, et les kwargs figés.
         from wama.tool_api import execute_tool
-        tool = f'add_to_{app_id}'
+        tool = f'add_to_{tool_app}'
         # Un lien sur l'ANCIEN nom d'un port renommé (`port_fields` `aliases`, 2026-11-26) arrive
         # au port, le temps de la transition que l'app déclare.
         inputs = _canonical_inputs(app_id, inputs)
@@ -484,7 +557,7 @@ def build_generic_runner(app_id):
         if primary:
             call_args[kwarg] = primary
 
-        res = execute_tool(tool, call_args, user)
+        res = execute_tool(tool, _with_domain(tool, call_args), user)
         if not isinstance(res, dict):
             raise ValueError(f"{app_id} : {tool} n'a pas renvoyé de dict (contrat).")
         if 'error' in res:
@@ -497,11 +570,11 @@ def build_generic_runner(app_id):
     def start(user, item_id):
         # Aucun créateur ne lance plus rien (2026-11-26, `auto_start` retiré) : le ▶ de la card.
         from wama.tool_api import execute_tool, primary_arg_name
-        tool = f'start_{app_id}'
+        tool = f'start_{tool_app}'
         kwarg = primary_arg_name(tool)
         if not kwarg:
             raise ValueError(f"{app_id} : {tool} absent du registre central (contrat).")
-        res = execute_tool(tool, {kwarg: item_id}, user)
+        res = execute_tool(tool, _with_domain(tool, {kwarg: item_id}), user)
         if isinstance(res, dict) and res.get('error'):
             raise ValueError(f"{app_id} : {_error_text(res)}")
 

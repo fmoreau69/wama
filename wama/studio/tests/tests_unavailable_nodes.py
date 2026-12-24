@@ -52,11 +52,13 @@ class PaletteIsTheLaunchRuleTest(TestCase):
 
     def test_an_app_closed_to_the_account_is_refused_before_dispatch_naming_it(self):
         from wama.accounts import permissions
+        from wama.studio.services.generic_runner import node_app
         app = self._offered_app()
         real = permissions.accessible
 
+        # The access is the APP's : the node of a domain is closed with its app (`node_app`).
         def closed(user, kind, key, *a, **kw):
-            return False if (kind, key) == ('app', app) else real(user, kind, key, *a, **kw)
+            return False if (kind, key) == ('app', node_app(app)) else real(user, kind, key, *a, **kw)
         with mock.patch.object(permissions, 'accessible', side_effect=closed):
             run, err, delay = _launch(self.user, {'nodes': [{'id': 'n1', 'app': app}], 'links': []})
         self.assertIsNone(run)
@@ -82,11 +84,12 @@ class PaletteIsTheLaunchRuleTest(TestCase):
 
     def test_the_reason_route_says_why_by_the_launch_rule(self):
         from wama.accounts import permissions
+        from wama.studio.services.generic_runner import node_app
         app = self._offered_app()
         real = permissions.accessible
 
         def closed(user, kind, key, *a, **kw):
-            return False if (kind, key) == ('app', app) else real(user, kind, key, *a, **kw)
+            return False if (kind, key) == ('app', node_app(app)) else real(user, kind, key, *a, **kw)
         self.client.force_login(self.user)
         gone = 'function:gone.from_the_catalogue'
         with mock.patch.object(permissions, 'accessible', side_effect=closed):
@@ -104,20 +107,49 @@ class PaletteIsTheLaunchRuleTest(TestCase):
 
     def test_an_app_that_cannot_run_in_a_pipeline_is_named_as_such(self):
         from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.app_modes import domain_names
         from wama.studio.services import runners
         from wama.studio.services.palette import executable, palette_nodes, unavailable_reason
         # The idle app is POSED : since 2026-11-02 every app of the catalogue has its tools, hence
         # its runner (`tests_tool_api_coverage`) — the Translator, which had none, was the case.
-        idle_app = sorted(APP_CATALOG)[0]
+        # An app that IS its node (one domain) : an app of several domains has a node per domain
+        # (next test), its whole key is not a node at all.
+        single = [app for app in sorted(APP_CATALOG) if domain_names(app) == [app]]
+        idle_app = single[0]
         real = runners.runner_for
         with mock.patch.object(runners, 'runner_for',
                                side_effect=lambda app: None if app == idle_app else real(app)):
             offered = palette_nodes(self.user)
-            idle = [k for k in APP_CATALOG if k not in offered and not executable({'app': k})]
+            idle = [k for k in single if k not in offered and not executable({'app': k})]
             self.assertEqual([idle_app], idle, 'precondition: one app has no pipeline runner')
             reason = unavailable_reason(self.user, {'app': idle[0]}, offered)
         self.assertEqual('not_executable', reason['code'])
         self.assertIn(idle[0], reason['message'])
+
+    def test_the_whole_key_of_an_app_of_several_domains_names_its_domain_nodes(self):
+        """One node per domain (decision of 2026-11-14, step ⑦ of `ROUTE §10.6 4.5`) : the palette
+        offers each domain, never the whole app — and a graph that still carries the whole key says
+        WHICH nodes replace it, on the node and at launch, by the same sentence."""
+        from wama.common.utils.app_modes import domain_names
+        from wama.studio.services.generic_runner import GENERIC_APPS
+        from wama.studio.services.palette import palette_nodes, unavailable_reason
+        offered = palette_nodes(self.user)
+        several = [app for app in GENERIC_APPS if len(domain_names(app)) > 1]
+        self.assertGreater(len(several), 2, 'non-vacuity')
+        for app in several:
+            with self.subTest(app=app):
+                self.assertNotIn(app, offered)
+                labels = [offered[key]['label'] for key in domain_names(app)]
+                self.assertEqual(len(labels), len(set(labels)), 'each domain node has its own name')
+                reason = unavailable_reason(self.user, {'app': app}, offered)
+                self.assertEqual(('per_domain', 'un nœud par domaine'), (reason['code'], reason['label']))
+                for label in labels:
+                    self.assertIn(label, reason['message'])
+                _, err, delay = _launch(self.user, {'nodes': [{'id': 'n1', 'app': app}], 'links': []})
+                self.assertEqual(reason['message'], err, 'the node says what the launch says')
+                delay.assert_not_called()
+        unknown = unavailable_reason(self.user, {'app': f'{several[0]}.no_such_domain'}, offered)
+        self.assertEqual('unknown', unknown['code'], 'a domain nobody declares is unknown, not idle')
 
 
 class CanvasKeepsTheUnavailableNodeTest(SimpleTestCase):

@@ -17,9 +17,13 @@ _GENERIC_CACHE = {}
 
 
 def runner_for(app_id: str):
-    from .generic_runner import GENERIC_APPS, build_generic_runner
-    if app_id in GENERIC_APPS:
-        if app_id not in _GENERIC_CACHE:
-            _GENERIC_CACHE[app_id] = build_generic_runner(app_id)
+    """Le runner du NŒUD `app_id` — une app, ou l'un des domaines d'une app qui en a plusieurs
+    (`generic_runner.node_keys` : un nœud par domaine, décision du 2026-11-14). L'app ENTIÈRE d'une
+    app à plusieurs domaines n'est pas un nœud : None."""
+    from .generic_runner import build_generic_runner, node_keys
+    if app_id in _GENERIC_CACHE:
+        return _GENERIC_CACHE[app_id]
+    if app_id in node_keys():
+        _GENERIC_CACHE[app_id] = build_generic_runner(app_id)
         return _GENERIC_CACHE[app_id]
     return None

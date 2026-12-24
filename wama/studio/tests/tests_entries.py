@@ -646,8 +646,16 @@ class EntryCardViewTest(_MediaCase):
         self.client = Client()
         self.client.force_login(self.user)
 
+    @staticmethod
+    def _node(app):
+        """The node the palette offers for `app` : the app, or its FIRST domain when it has several
+        (one node per domain, 2026-12-24 — the whole app is then not a node)."""
+        from wama.common.utils.app_modes import domain_names
+        return domain_names(app)[0]
+
     def test_the_card_v4_of_the_app_is_served_to_compose_without_creating(self):
-        html = self.client.get('/studio/api/entry-card/', {'app': 'anonymizer'}).content.decode()
+        html = self.client.get('/studio/api/entry-card/',
+                               {'app': self._node('anonymizer')}).content.decode()
         self.assertIn('data-wama-ports', html)
         self.assertIn('data-wama-depot="attache"', html,
                       'a drop JOINS — even for an app whose drop creates a card on its page')
@@ -663,8 +671,9 @@ class EntryCardViewTest(_MediaCase):
         from wama.common.utils import input_match
         declared = {'field': 'model', 'meta': {'m': {'inputs_required': ['work_file']}},
                     'labels': {}, 'ports': ['work_file']}
-        with mock.patch.object(input_match, 'card_match', lambda app, ports: declared):
-            html = self.client.get('/studio/api/entry-card/', {'app': 'anonymizer'}).content.decode()
+        with mock.patch.object(input_match, 'card_match', lambda app, ports, domain=None: declared):
+            html = self.client.get('/studio/api/entry-card/',
+                               {'app': self._node('anonymizer')}).content.decode()
         payload = json.loads(html[html.index('id="studioEntryIds"'):].split('>', 1)[1]
                              .split('</script>', 1)[0])
         self.assertEqual(declared, payload['match'])
@@ -682,6 +691,40 @@ class EntryCardViewTest(_MediaCase):
     def test_an_unknown_app_is_not_served(self):
         self.assertEqual(404, self.client.get('/studio/api/entry-card/',
                                               {'app': 'nope'}).status_code)
+
+    def test_the_card_of_a_domain_node_is_the_card_of_that_domain(self):
+        """One node per domain (2026-12-24) : each domain node is served ITS card — a file pane for
+        each file port the node shows, no other, filtered on the natures of the domain
+        (`data-port-library`) —, and the whole app of several domains, which is not a node, is not
+        served. Generic : read on the declarations. (The « Lot » pane is the card's own, and the
+        instruction is typed : neither is a file pane.)"""
+        import re
+
+        from wama.common.app_registry import is_text_port, node_ports
+        from wama.common.utils.app_modes import domain_names
+        from wama.studio.services.generic_runner import GENERIC_APPS
+        from wama.studio.services.palette import palette_nodes
+        offered = palette_nodes(self.user)       # a twin of the sandbox is not open to this account
+        several = [app for app in GENERIC_APPS if len(domain_names(app)) > 1
+                   and all(key in offered for key in domain_names(app))]
+        self.assertGreater(len(several), 2, 'non-vacuity')
+        file_pane = re.compile(r'data-port-pane="([^"]+)" data-port-kind="file"'
+                               r'[^>]*?data-port-library="([^"]*)"')
+        distinct = 0
+        for app in several:
+            self.assertEqual(404, self.client.get('/studio/api/entry-card/', {'app': app}).status_code)
+            shown = {}
+            for key in domain_names(app):
+                with self.subTest(node=key):
+                    response = self.client.get('/studio/api/entry-card/', {'app': key})
+                    self.assertEqual(200, response.status_code)
+                    shown[key] = set(file_pane.findall(response.content.decode()))
+                    typed = {p['id'] for p in node_ports(key)['inputs'] if is_text_port(p)}
+                    files = {p['id'] for p in node_ports(key)['inputs']
+                             if p.get('group') != 'prompt'} - typed
+                    self.assertEqual(files, {pane for pane, _ in shown[key]} - typed)
+            distinct += len({frozenset(panes) for panes in shown.values()}) > 1
+        self.assertGreater(distinct, 1, 'non-vacuity : apps whose domains show different cards')
 
     def test_the_lot_file_is_read_by_the_rule_of_the_launch(self):
         lot = self.own('lot.txt', b'-i a.png\n-i b.png --nope 2\n-i c.png\n')
@@ -706,14 +749,16 @@ class EntryCardViewTest(_MediaCase):
         from wama.common.app_registry import entry_form, studio_node_ports
         from wama.studio.views import ENTRY_CARD_IDS
         checked = 0
+        from wama.common.app_registry import node_ports
         for app in ('imager', 'transcriber', 'synthesizer', 'enhancer', 'avatarizer', 'converter'):
+            app = self._node(app)
             with self.subTest(app=app):
                 html = self.client.get('/studio/api/entry-card/', {'app': app}).content.decode()
                 panes = re.findall(r'data-port-pane="([^"]+)" data-port-kind="file" '
                                    r'data-port-input="([^"]+)"', html)
                 principal = [port for port, input_id in panes
                              if input_id == ENTRY_CARD_IDS['file_input_id']]
-                work = entry_form((studio_node_ports(app) or {}).get('inputs') or [])['work']
+                work = entry_form((node_ports(app) or {}).get('inputs') or [])['work']
                 self.assertEqual([work], principal)
                 checked += 1
         self.assertEqual(6, checked)
