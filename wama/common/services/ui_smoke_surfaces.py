@@ -1284,6 +1284,15 @@ _CALL_JS = '([name, args]) => window.WamaLayout.page()[name](...args)'
 
 #: Les outils qui RANGENT, dans le titre des briques `ids` : flèches, « Détacher », « Imbriquer »,
 #: « Sortir cet onglet ».
+#: Les onglets du groupe de `id` réduit en bande : écrits à la verticale, dans la largeur de la bande ; sa croix.
+_THIN_TABS_JS = """(id) => {
+    const s = document.querySelector('.wama-brick-section[data-slot="' + id + '"]'), bar = s.parentElement.querySelector('.wama-brick-tabbar');
+    const cross = s.querySelector('.wama-brick-remove'), all = s.parentElement.getBoundingClientRect();
+    return {narrow: s.classList.contains('is-narrow'), cross: !!cross && cross.offsetWidth > 0,
+            tabs: [...bar.children].map(t => { const r = t.getBoundingClientRect();
+                return getComputedStyle(t).writingMode === 'vertical-rl' && r.left >= all.left && r.right <= all.right + 1; })}; }"""
+
+
 _ARRANGING_TOOLS_JS = """(ids) => ids.reduce((n, id) => n + document.querySelectorAll(
     ['chevron-up', 'chevron-down', 'chevron-left', 'chevron-right', 'object-ungroup', 'object-group', 'right-from-bracket']
         .map(i => '.wama-brick-section[data-slot="' + id + '"] > .wama-brick-head button i.fa-' + i).join()).length, 0)"""
@@ -1379,6 +1388,17 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
     after = page.evaluate('() => window.WamaLayout.page().places()').get(a) or {}
     verdict(before.get('sized') is True and before.get('h') == 34 == after.get('h') and after.get('sized'),
             f"la hauteur réglée d'un groupe d'onglets se garde au rechargement ({before} → {after})")
+
+    # Un groupe réduit en BANDE dans la largeur : ses onglets se lisent à la verticale (2026-12-24).
+    call('resize', b, {'w': 2, 'alone': True})
+    settle('un groupe d’onglets en bande')
+    thin = page.evaluate(_THIN_TABS_JS, b)
+    verdict(len(thin['tabs']) == 2 and all(thin['tabs']) and thin['cross'],
+            f"réduit en bande, un groupe d'onglets écrit leurs noms à la verticale, sans les couper, et garde "
+            f"sa croix ({thin})")
+    reset()
+    call('superpose', a, b)
+    settle('le groupe, large de nouveau')
 
     # Une PART à peine bougée reste chez elle : l'onglet, puis la brique fille.
     def nudge(box):

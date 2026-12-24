@@ -231,6 +231,17 @@
 .wama-brick-tabs .is-tab-hidden, .wama-brick-nest.is-tabs > .is-tab-hidden { display: none; }
 .wama-brick-tabs > .grid-stack-item-content > .wama-brick-section > .wama-brick-head > .wama-brick-title,
 .wama-brick-nest.is-tabs > .wama-brick-section > .wama-brick-head > .wama-brick-title { visibility: hidden; }
+/* RÉDUIT EN BANDE dans la largeur (`is-narrow`, 2026-12-24) : le nom d'une brique superposée est dans son
+   onglet — ce sont donc les ONGLETS qui s'écrivent à la verticale et prennent la hauteur ; la section montrée
+   ne garde que sa croix, en bas. */
+.wama-brick-tabbar:has(~ .wama-brick-section.is-narrow:not(.is-tab-hidden)) {
+  writing-mode: vertical-rl; flex: 1 1 0; min-height: 0; padding: .4rem 0 0; overflow: hidden auto; }
+.wama-brick-tabbar:has(~ .wama-brick-section.is-narrow:not(.is-tab-hidden)) > .wama-brick-tab {
+  border: 1px solid transparent; border-left: none; border-radius: 0 .35rem .35rem 0; padding: .6rem 0; line-height: 1.3; }
+.wama-brick-tabbar:has(~ .wama-brick-section.is-narrow:not(.is-tab-hidden)) > .wama-brick-tab.is-active {
+  border-color: var(--wama-edit-border); }
+.wama-brick-tabbar ~ .wama-brick-section.is-narrow { flex: 0 0 auto; }
+.wama-brick-tabbar ~ .wama-brick-section.is-narrow > .wama-brick-head > .wama-brick-title { display: none; }
 /* … et dans une COMPOSITION, un groupe d'onglets est une part comme une autre (2026-12-23). */
 .wama-brick-nest.is-tabs { flex-direction: column; }
 /* Un onglet qui porte une COMPOSITION (2026-12-22) : elle prend toute la place sous la barre, et

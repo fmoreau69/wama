@@ -3770,8 +3770,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       composition, on peut aussi le faire dans une composition ») et livré le jour même : retailler deux
       SŒURS par leur frontière, tirer d'un bloc une sous-composition INTÉRIEURE (bloc suivant).
       ✅ Un chemin au CLAVIER pour les mêmes gestes : livré le 2026-12-23, plus bas.
-      ⏳ Non vérifié à l'écran : le titre d'un groupe d'onglets réduit à une bande verticale
-      (`is-narrow`).
+      ✅ Un groupe d'onglets réduit à une bande verticale (`is-narrow`), regardé à l'écran le 2026-12-24 : il
+      ne montrait AUCUN nom (la barre d'onglets restait couchée, coupée ; le titre, masqué). Ses onglets
+      s'écrivent désormais à la verticale, la croix en bas (`wama-surface.css` ; geste de `surface_nests`).
     - ✅ **La hauteur par nature DANS une composition (4.2b), et les mêmes gestes dedans que dehors**
       — livré le 2026-12-23 :
       - **la règle** (`natureOf`, `askOf`, `nestAsk`, `sharesOf` de `wama-layout.js`, pures) : une
@@ -4093,6 +4094,15 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     `test_what_a_page_does_not_carry_stays_in_the_layout_it_shares` ; au navigateur `check_surface_layout`,
     `<page>.layout` (la médiathèque n'est plus sautée ; `_absent_panel_kept`), `accounts.constellation.ui` (dont le
     compte, faux depuis que les pré-inscrits sont masqués, est réparé).
+- **Ce qui reste du chantier après la marche 5** (constat du 2026-12-24) :
+  - **marche 6** : la card composée se fait dans une session DÉDIÉE (décision de Fabien du 2026-12-23) ; ce
+    qu'elle demandait au moteur est livré (`WamaLayout.composed`, onglets et repli dans une composition) ;
+  - **marche 7, Face Analyzer** : ses résultats sont déjà en briques (surface `face_analyzer.analysis`). Ses trois
+    pages écrites à la main (accueil, vidéo, temps réel) ne se découpent pas en briques telles quelles : elles
+    passent à la file commune et à la page Direct (décisions du 2026-10-29 et du 2026-11-25). C'est un PORTAGE
+    D'APP (`/port-app` : modèle, schéma, file, routes), pas un travail d'agencement ;
+  - **marche 7, Cam Analyzer** : même nature, bien plus gros, et l'app est en cours de modification par une autre
+    session ; `arrangeable=False` jusque-là.
 - ⏳ **QUESTIONS OUVERTES, à reprendre avec Fabien à la FIN du chantier** (2026-12-24 : *« On reviendra sur
   toutes les questions à la fin du chantier. On les note bien. C'est à tester à l'usage. »*). Rien ne se
   construit dessus d'ici là :
