@@ -127,7 +127,7 @@
 
         // ── Les gestes communs, sur ce moteur ────────────────────────────────────────────────────
         var placer = {
-            layout: layout, placeOf: placeOf, take: take, solo: put, front: front,
+            layout: layout, placeOf: placeOf, take: take, solo: put, front: front, isShown: isShown,
             nest: function (tree, at, zone) { put(Layout.nestIds(tree)[0], at, zone); },
             tabs: function (group, at, zone) { put(group.ids[0], at, zone); },
             quietly: function (fn) { fn(); },
@@ -152,7 +152,7 @@
         }));
         var tabbing = Layout.superposing(Object.assign({}, placer, { shown: function () {}, retabbed: sync }));
         function canArrange(key, gesture) { return !!key && Layout.may(layout, gesture || 'move') && membersOf(key).some(isShown); }
-        var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange,
+        var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange, isShown: isShown,
                                      folds: folds, refolded: function () {} });
 
         function fixed(id) { return !Layout.allows(byId[id], 'move') || !Layout.allows(byId[id], 'resize'); }
@@ -183,7 +183,12 @@
                 var row = layout.docked[edge].filter(function (r) { return r.indexOf(key) >= 0; })[0];
                 var field = Layout.isSide(edge) ? 'w' : 'h';
                 if (!(how[field] > 0)) return false;
-                away[row[0]][field] = Math.min(how[field], field === 'w' ? COLUMNS : MAX_ROWS);
+                // Les bornes de l'écran (`edges`, `span`) : ce qui reste de sa zone en largeur ; en hauteur, au
+                // moins un titre, et ce qu'on agrandit se rouvre.
+                var kept = away[row[0]];
+                if (field === 'h') folds.set(membersOf(row[0]), false);
+                kept[field] = field === 'w' ? Math.max(1, Math.min(how.w, columnsOf(kept.grid) - (isColumn(kept.grid) ? 0 : kept.x)))
+                    : Math.max(Math.ceil(Layout.LEGACY_ROW_HEIGHT / Layout.ROW_HEIGHT), Math.min(how.h, MAX_ROWS));
                 return true;
             }
             if (how.h === 'content') {

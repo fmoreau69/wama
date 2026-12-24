@@ -31,7 +31,7 @@
     <style id="wama-identity-colours">{{ identity_css|safe }}</style>
     {% comment %}L'agencement des CARDS du compte (`card_layout.card_css`) — `safe` : des sélecteurs du
        registre et des nombres calculés, rien de saisi. Un geste le remplace sur place.{% endcomment %}
-    {% if card_state and user.is_authenticated %}<style id="wama-card-arrangement">{{ card_state.css|safe }}</style>{% endif %}
+    {% if user.is_authenticated and card_state %}<style id="wama-card-arrangement">{{ card_state.css|safe }}</style>{% endif %}
 
     <!-- Font Awesome -->
     <link rel="stylesheet" href="{% static_v 'vendors/font-awesome-6.4.0/css/all.min.css' %}">
@@ -538,7 +538,7 @@
     disposition » ; une page disposée la reçoit tout de suite, pour ne pas sauter au chargement.
     APRÈS le menu de card, dont l'épingle ouvre les choix.{% endcomment %}
     {% comment %}L'agencement des CARDS (2026-12-24) : ses gestes, sur toute page qui en montre.{% endcomment %}
-    {% if card_state and user.is_authenticated %}{{ card_state.config|json_script:"wama-card-layout" }}
+    {% if user.is_authenticated and card_state %}{{ card_state.config|json_script:"wama-card-layout" }}
     <script src="{% static_v 'common/js/wama-card-layout.js' %}" data-interface-js="{% static_v 'common/js/wama-layout.js' %}"></script>{% endif %}
     {% if volet.arrangeable %}{% with layout_config=panel_layout %}{% if layout_config %}
     {{ layout_config|json_script:"wama-panel-layout" }}

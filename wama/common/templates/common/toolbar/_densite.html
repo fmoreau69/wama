@@ -28,13 +28,15 @@ Les gestes : `wama-card-layout.js`.{% endcomment %}
             Affiné <small class="text-muted d-block">le même, sans aperçu</small></button></li>
         <li><button class="dropdown-item wama-design-opt" data-value="v2" type="button">
             Compact <small class="text-muted d-block">une ligne par élément</small></button></li>
-        {% if card_state and user.is_authenticated %}
+        {% if user.is_authenticated and card_state %}
         <li{% if not card_state.arranged %} hidden{% endif %} data-card-own><button class="dropdown-item wama-design-opt wama-design-own" data-value="own" type="button">
             Mon agencement <small class="text-muted d-block">les parts rangées à ma façon</small></button></li>
+        {% if card_state.config.may.move is not False %}
         <li><hr class="dropdown-divider"></li>
         <li><button class="dropdown-item" data-card-organise type="button">
             <i class="fas fa-object-group me-1"></i> Organiser les cards
             <small class="text-muted d-block">sur une card, toutes suivent</small></button></li>
+        {% endif %}
         {% endif %}
     </ul>
 </div>

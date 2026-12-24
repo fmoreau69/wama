@@ -39,6 +39,8 @@ DENSITY_HIDES = {'v3': (), 'v3np': ('card_preview',), 'v2': ('card_preview',)}
 CARD_GESTURES = ('nest', 'unnest', 'shift', 'resize', 'collapse', 'expand')
 #: px : au-delà, l'agencement s'applique ; en deçà la card garde ses paliers étroits (`wama-card-v3.css`).
 WIDE_ABOVE = 760
+#: px : en deçà ses parts sont l'une sous l'autre, dans l'ordre choisi (les mêmes paliers que la feuille).
+NARROW_BELOW = 430
 
 _SCOPE = f'[data-card-design="{OWN_DESIGN}"] .wama-card'
 _HOST = f'{_SCOPE} > :has(> .wcv3)'
@@ -132,10 +134,12 @@ def card_css(layout: dict) -> str:
         rules.append(f'{_SCOPE} {CARD_PARTS["card_preview"]}::before {{ content: "{BRICKS["card_preview"].name}"; '
                      'font-size: .62rem; text-transform: uppercase; letter-spacing: .06em; '
                      'color: var(--wama-text-label); }')
-    order = ' '.join(f'{_SCOPE} .wcv3 > {CARD_PARTS[key]} {{ order: {rank}; }}'
+    order = ' '.join(f'{_HOST} {CARD_PARTS[key]} {{ order: {rank}; }}'
                      for rank, key in enumerate(nest_ids(tree), 1))
-    rules.append(f'@container (max-width: 430px) {{ {order} {_SCOPE} .wcv3 > :is(.wcv3-bar, .wcv3-bar-cell) '
-                 f'{{ order: {len(CARD_PARTS) + 1}; }} }}')
+    # Une seule colonne pour TOUTES les parts : l'aperçu vit à côté de `.wcv3`, pas dedans.
+    rules.append(f'@container (max-width: {NARROW_BELOW}px) {{ {_HOST} {{ display: flex; flex-direction: column; '
+                 f'row-gap: .35rem; }} {_HOST} > .wcv3 {{ display: contents; }} {order} '
+                 f'{_HOST} > .wcv3 > :is(.wcv3-bar, .wcv3-bar-cell) {{ order: {len(CARD_PARTS) + 1}; }} }}')
     shown = _without(tree, removed)
     boxes = [(key, round(left, 4), round(right, 4), row, rows)
              for key, left, right, row, rows in _boxes(shown, 0.0, 1.0, 0, _depth(shown))]
@@ -159,35 +163,63 @@ def card_css(layout: dict) -> str:
     return '\n'.join(rules)
 
 
-def card_state(user) -> dict:
+def _reading(user) -> dict:
+    """Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu), `arranged`
+    (`stored`, `chosen`, `validated` ou '' : d'où il vient) et `own`, vrai quand c'est lui qui se montre — ni un
+    défaut validé pour tous, ni un agencement gardé, ne passe devant une densité choisie."""
+    from wama.common.utils.volet import DENSITY_FIRST, LAYOUT_SETTING, layout_of, read_layout_settings
+    default = _density_field().default
+    density = getattr(getattr(user, 'profile', None), 'card_design', None) or default
+    stored, choice, first = read_layout_settings(user, CARD_PAGE, LAYOUT_SETTING, CARD_PAGE, DENSITY_FIRST)
+    layout = layout_of(user, CARD_PAGE, read=(stored, choice))
+    arranged = next((source for source in ('stored', 'chosen', 'validated') if layout.get(source)), '')
+    return {'density': density, 'layout': layout, 'arranged': arranged,
+            'own': bool(arranged) and not first and (arranged != 'validated' or density == default)}
+
+
+def starting_layout(user) -> dict:
+    """D'où part un geste sur les cards de `user`, à l'écran (`starting`, `wama-card-layout.js`) comme par
+    l'assistant : l'agencement qu'il garde ou qu'il a choisi ; à défaut la card de sa DENSITÉ, ses parts masquées
+    dites retirées — sinon le premier geste les ferait réapparaître."""
+    from wama.common.utils.volet import declaration, declared_layout_of
+    found = _reading(user)
+    if found['own'] or found['arranged'] in ('stored', 'chosen'):
+        return found['layout']
+    return {**declared_layout_of(declaration(CARD_PAGE)), 'removed': list(DENSITY_HIDES.get(found['density'], ()))}
+
+
+def always_kept(user) -> bool:
+    """Un agencement de cards égal au défaut se garde-t-il ? Oui pour un compte d'une autre densité que celle par
+    défaut : oublié, sa densité reviendrait, pas ce qu'il vient de ranger."""
+    return getattr(getattr(user, 'profile', None), 'card_design', None) not in (None, _density_field().default)
+
+
+def card_state(user, page: str | None = None) -> dict:
     """Ce que la page d'une file lit de ses cards : `design` — la densité du compte, ou `OWN_DESIGN` quand son
-    agencement s'applique —, `arranged` (`stored`, `chosen`, `validated` ou '' : d'où vient l'agencement), sa
-    feuille `css`, et dans `config` ce que lisent ses gestes (`wama-card-layout.js`)."""
+    agencement s'applique —, `arranged`, sa feuille `css`, et dans `config` ce que lisent ses gestes
+    (`wama-card-layout.js`). `page` : la page qui les montre, dont le niveau (`volet.lets_arrange`) dit ce qu'elle
+    laisse faire de ses cards (`may`). Un visiteur n'a que sa densité : il ne range rien."""
     from django.urls import reverse
 
     from wama.common.surfaces import BRICKS, CARD_BRICK, brick_limits
-    from wama.common.utils.user_settings import get_user_app_setting
-    from wama.common.utils.volet import DENSITY_FIRST, layout_home
-    signed_in = getattr(user, 'is_authenticated', False)
-    profile = getattr(user, 'profile', None) if signed_in else None
-    field = _density_field()
-    density = getattr(profile, 'card_design', None) or field.default
-    home = layout_home(CARD_PAGE, user)
-    layout, default = home['layout'](), home['default']()
-    arranged = next((source for source in ('stored', 'chosen', 'validated') if layout.get(source)), '')
-    # Un défaut validé pour tous ne passe pas devant une densité que le compte a choisie.
-    chosen_density = bool(signed_in and get_user_app_setting(user, CARD_PAGE, DENSITY_FIRST))
-    own = bool(arranged) and not chosen_density and (arranged != 'validated' or density == field.default)
+    from wama.common.utils.volet import declaration, declared_layout_of, layout_mark, lets_arrange
+    if not getattr(user, 'is_authenticated', False):
+        return {'design': _density_field().default, 'arranged': '', 'css': '', 'config': {}}
+    found = _reading(user)
+    layout, arranged = found['layout'], found['arranged']
     config = {
-        'design': OWN_DESIGN if own else density, 'density': density, 'arranged': arranged,
-        'tree': card_tree(layout), 'removed': list(layout.get('removed') or []),
+        'design': OWN_DESIGN if found['own'] else found['density'], 'density': found['density'], 'arranged': arranged,
+        'mark': layout_mark(layout), 'tree': card_tree(layout), 'removed': list(layout.get('removed') or []),
         'collapsed': dict(layout.get('collapsed') or {}),
-        # « Par défaut » : un agencement validé se relit du serveur ; sinon la densité, et la card déclarée.
-        'default_validated': bool(default.get('validated')), 'default_tree': card_tree(default),
-        'hides': {key: list(parts) for key, parts in DENSITY_HIDES.items()}, 'wide_above': WIDE_ABOVE,
+        'declared_tree': card_tree(declared_layout_of(declaration(CARD_PAGE))),
+        'hides': {key: list(parts) for key, parts in DENSITY_HIDES.items()},
+        'wide_above': WIDE_ABOVE, 'narrow_below': NARROW_BELOW,
         'url': reverse('common:panel_layout', args=[CARD_PAGE]), 'reset_url': reverse('common:brick_layouts_reset'),
         'parts': [{'id': key, 'name': BRICKS[key].name, 'selector': CARD_PARTS[key], **brick_limits(key)}
                   for key in BRICKS[CARD_BRICK].contains]}
+    if page is not None:
+        shows = declaration(page)
+        config['may'] = {level: lets_arrange(shows, level) for level in ('resize', 'move', 'all')}
     return {'design': config['design'], 'arranged': arranged, 'css': card_css(layout) if arranged else '',
             'config': config}
 
@@ -197,7 +229,7 @@ def prefer_density(user, on: bool) -> None:
     l'agencement reste gardé, la densité passe devant (`DENSITY_FIRST`)."""
     from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
     from wama.common.utils.volet import DENSITY_FIRST
-    if on and card_state(user)['arranged']:
+    if on and _reading(user)['arranged']:
         save_user_app_settings(user, CARD_PAGE, {DENSITY_FIRST: True})
     else:
         clear_user_app_settings(user, CARD_PAGE, [DENSITY_FIRST])

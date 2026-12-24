@@ -240,3 +240,60 @@ class CardArrangementTest(TestCase):
         self.assertNotIn('error', remove_page_brick(self.user, 'card', 'card_preview'))
         self.assertIn('.wama-card-preview { display: none', self._state()['css'])
         self.assertIn('error', remove_page_brick(self.user, 'card', 'card_actions'))
+
+    def test_a_gesture_starts_from_the_card_of_the_density_and_what_it_gives_is_kept(self):
+        """The first gesture of an account whose density hides parts leaves them hidden, on the page and by the
+        assistant ; a card brought back to the declared one is kept, or the density would come back instead."""
+        from wama.common.utils.card_layout import DENSITY_HIDES
+        from wama.tool_api import add_page_brick, arrange_page_brick
+        density, hidden = next((key, parts) for key, parts in DENSITY_HIDES.items() if parts)
+        UserProfile.objects.filter(user=self.user).update(card_design=density)
+        self.user.refresh_from_db()
+        state = self._state()
+        self.assertEqual((density, ''), (state['design'], state['arranged']))
+        self.assertEqual(list(hidden), state['config']['hides'][density])
+        self.assertNotIn('error', arrange_page_brick(self.user, 'card', 'nest', 'card_state', target='card_input', side='left'))
+        self.assertEqual(list(hidden), self._state()['config']['removed'])
+        self.client.post(reverse('common:brick_layouts_reset'), {'page': 'card'}, HTTP_ACCEPT='application/json')
+        self.assertNotIn('error', add_page_brick(self.user, 'card', hidden[0]))
+        self.assertEqual(('own', []), (self._state()['design'], self._state()['config']['removed']))
+        answer = self.client.post(reverse('common:brick_layouts_reset'), {'page': 'card'}, HTTP_ACCEPT='application/json')
+        self.assertEqual((density, ''), tuple(answer.json()['card'][k] for k in ('design', 'css')))
+
+    def test_a_page_says_what_it_lets_be_done_with_its_cards(self):
+        from unittest import mock
+
+        from wama.common import app_registry
+        from wama.common.surfaces import ARRANGE_LEVELS
+        from wama.common.utils.card_layout import card_state
+        page, levels = next(iter(app_registry.APP_CATALOG)), list(ARRANGE_LEVELS)
+        for rank, level in enumerate(levels):
+            with mock.patch.dict(app_registry.APP_CATALOG[page], {'arranging': level}):
+                self.assertEqual({one: rank >= levels.index(one) for one in levels[1:]},
+                                 card_state(self.user, page)['config']['may'], level)
+
+    def test_the_two_width_steps_are_those_of_the_stylesheet_and_the_narrow_one_orders_every_part(self):
+        from wama.common.utils.card_layout import CARD_PARTS, NARROW_BELOW, WIDE_ABOVE
+        css = (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8')
+        for step in (WIDE_ABOVE, NARROW_BELOW):
+            self.assertIn(f'@container (max-width: {step}px)', css)
+        order = ['card_preview', *(key for key in CARD_PARTS if key != 'card_preview')]
+        sheet = self._nested({'rows': [{'brick': key, 'size': 1} for key in order]}).json()['card']['css']
+        narrow = next(line for line in sheet.splitlines() if line.startswith(f'@container (max-width: {NARROW_BELOW}px)'))
+        # The preview stands BESIDE `.wcv3` : both are laid out by the element around, or its order says nothing.
+        self.assertIn('> .wcv3 { display: contents; }', narrow)
+        self.assertIn(f'{CARD_PARTS["card_preview"]} {{ order: 1; }}', narrow)
+        self.assertNotIn('.wcv3 > .wama-card-preview', narrow)
+
+    def test_the_cards_cost_two_reads_and_nothing_to_a_visitor(self):
+        """Read by every page (`base.html`) : the settings at once, then the validated arrangements."""
+        from django.contrib.auth.models import AnonymousUser
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from wama.common.utils.card_layout import card_state
+        account = User.objects.select_related('profile').get(pk=self.user.pk)
+        for user, reads in ((account, 2), (AnonymousUser(), 0)):
+            with CaptureQueriesContext(connection) as seen:
+                card_state(user, 'common')
+            self.assertEqual(reads, len([q for q in seen if q['sql'].startswith('SELECT')]), user)

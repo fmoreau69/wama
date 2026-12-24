@@ -1257,7 +1257,9 @@ def remove_page_brick(user, page: str, brick: str) -> dict:
     if 'error' in done:
         return done
     return {'page': page, 'removed': done['removed'],
-            'message': "Brique retirée de la page — rechargez-la pour la voir ; la palette des briques "
+            'message': "Part retirée de toutes les cards — rechargez la page ; « Organiser les cards » (menu des "
+                       "densités de la file) la remet." if page == 'card' else
+                       "Brique retirée de la page — rechargez-la pour la voir ; la palette des briques "
                        "(cadenas de l'en-tête) la remet."}
 
 
@@ -1292,11 +1294,13 @@ def add_page_brick(user, page: str, brick: str) -> dict:
 def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = '', side: str = '',
                        index: int = None, zone: str = '', width: float = 0, rows: int = 0) -> dict:
     """
-    Rearrange a page of this user by ONE gesture on one brick, exactly as dragging its title or its
-    border does: move it, put it inside another brick, stack it as a tab, pin it to an edge, resize
+    Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
+    does: move it, put it inside another brick, stack it as a tab, pin it to an edge, resize
     it, fold it to its title. Only this user's page changes; reset_page_layout undoes the whole arrangement.
 
     Call get_page_bricks first: "panels" gives the ids, "arrangement" what the page shows now.
+    A brick inside a composition or a group of tabs (rows(…), columns(…), tabs(…)) takes its WHOLE
+    panel along in 'move', 'nest', 'superpose' and 'pin': to take it alone, call 'unnest' first.
 
     Args:
         page:    the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
@@ -1340,7 +1344,9 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
     if 'error' in done:
         return done
     return {'page': page, 'arrangement': done['arrangement'],
-            'message': "Page réorganisée — rechargez-la pour la voir ; « Par défaut » (cadenas de "
+            'message': "Cards réorganisées — rechargez la page ; « Par défaut » (« Organiser les cards », menu des "
+                       "densités de la file) les rend comme avant." if page == 'card' else
+                       "Page réorganisée — rechargez-la pour la voir ; « Par défaut » (cadenas de "
                        "l'en-tête) revient à la disposition d'origine."}
 
 

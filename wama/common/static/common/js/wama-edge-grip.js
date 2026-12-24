@@ -60,7 +60,7 @@
   function build() {
     grip = document.createElement('div');
     grip.className = 'wama-edge-grip';
-    grip.setAttribute('aria-hidden', 'true');       // au clavier : le cadenas, puis « Placer au clavier »
+    grip.setAttribute('aria-hidden', 'true');       // sans la souris : le cadenas, puis le menu du titre (ou de la part, sur une card)
     document.body.appendChild(grip);
     global.WamaGestures.track(grip, {
       start: function (ev) { return ev.pointerType === 'touch' || !at ? false : { edge: at, px: 0 }; },
@@ -77,7 +77,9 @@
         hide();
         if (how.cancelled || Math.abs(c.px) < LEAST) return;
         var px = c.edge.side === 'w' ? -c.px : c.px;
-        Promise.resolve(c.ready).then(function () { c.edge.offer.resize(c.edge.id, c.edge.side, px); });
+        Promise.resolve(c.ready).then(function () { c.edge.offer.resize(c.edge.id, c.edge.side, px); }).catch(function (e) {
+          if (global.WamaApp) global.WamaApp.toast('Taille non réglée : ' + (e && e.message || e), 'danger');
+        });
       },
     });
   }

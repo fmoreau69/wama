@@ -54,6 +54,7 @@ marquent (`data-wama-brick`) ; une app à plusieurs domaines (onglets) en a un j
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -276,16 +277,17 @@ def page_key(request) -> str:
     return key if PAGE_KEY.match(key) else ''
 
 
-def layout_of(user, key: str) -> dict:
+def layout_of(user, key: str, read: tuple | None = None) -> dict:
     """La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
-    vrai ; à défaut, aucune — FIGÉE : le volet d'avant, tant que rien n'a été disposé."""
+    vrai ; à défaut, aucune — FIGÉE : le volet d'avant, tant que rien n'a été disposé. `read` : ce que
+    `read_layout_settings` a déjà lu."""
     from wama.common.surfaces import clean_layout
     if not key:
         return declared_layout_of(None)
     declared = declaration(key)
     if not lets_arrange(declared, 'resize'):
         return default_layout(key, declared)
-    stored, choice = read_layout_settings(user, key, LAYOUT_SETTING, key)
+    stored, choice = read or read_layout_settings(user, key, LAYOUT_SETTING, key)
     if isinstance(stored, dict):
         try:
             kept = dict(clean_layout(declared, stored), stored=True)
@@ -295,7 +297,7 @@ def layout_of(user, key: str) -> dict:
             return kept_or_default(key, declared, kept)
     # Rien de disposé : l'agencement qu'il a CHOISI, sinon la disposition par défaut — un agencement
     # validé, sinon la déclarée.
-    return chosen_layout(user, key, declared, key, pk=choice) or default_layout(key, declared)
+    return chosen_layout(user, key, declared, choice) or default_layout(key, declared)
 
 
 def lets_arrange(declared, level: str) -> bool:
@@ -315,33 +317,60 @@ def _held(home: dict, level: str) -> str:
         if lets_arrange(declared, 'resize') else f"La disposition de la page « {home['page']} » ne se modifie pas.")
 
 
-def read_layout_settings(user, app: str, setting: str, page: str) -> tuple:
-    """`(disposition gardée, pk choisi)` de la page `page` pour `user` — LUS ENSEMBLE : un réglage
+def beyond_level(page: str, declared, layout: dict) -> str:
+    """Le niveau que demande la disposition `layout` et que la page ne laisse pas (`surfaces.ARRANGE_LEVELS`), dit
+    contre son défaut ; '' quand elle s'y tient. Lue à l'ÉCRITURE (`keep_layout`) et à la LECTURE
+    (`kept_or_default`) : une page qui ne laisse que redimensionner montre sa disposition, aux tailles du compte.
+    L'ORDRE seul n'y est pas confronté : grandir une brique le change aussi, celles du dessous descendent."""
+    from wama.common.surfaces import NEST_DIRECTIONS, side_panel_edge
+    if lets_arrange(declared, 'all'):
+        return ''
+
+    def frame(node):
+        way = next((d for d in NEST_DIRECTIONS if d in node), None)
+        return node['brick'] if way is None else (way, *(frame(kid) for kid in node[way]))
+
+    def carried(kept):
+        return set(kept.get('removed') or []), set(kept.get('added') or [])
+
+    def placed(kept):
+        return (sorted(map(str, (frame(node) for node in (kept.get('nests') or {}).values()))),
+                sorted(tuple(group['ids']) for group in (kept.get('tabs') or {}).values() if len(group['ids']) > 1),
+                {edge: rows for edge, rows in (kept.get('docked') or {}).items() if rows},
+                {i for i, on in (kept.get('collapsed') or {}).items() if on},
+                {i: place['zone'] for i, place in (kept.get('slots') or {}).items()
+                 if place.get('zone') and place['zone'] != declared_zone.get(i, place['zone'])},
+                [side_panel_edge(kept.get('side_panels'), panel) for panel in ('left_panel', 'right_panel')])
+
+    declared_zone = {slot.id: getattr(slot, 'zone', 'grid') for slot in declared.slots}
+    base = default_layout(page, declared)
+    if carried(layout) != carried(base):
+        return 'all'
+    return 'move' if not lets_arrange(declared, 'move') and placed(layout) != placed(base) else ''
+
+
+def read_layout_settings(user, app: str, setting: str, page: str, *more: str) -> tuple:
+    """`(disposition gardée, pk choisi, …)` de la page `page` pour `user` — et les réglages `more` — LUS ENSEMBLE : un réglage
     absent n'entre jamais au cache (`user_settings._read`), et une page sans agencement paierait sinon
     deux requêtes à chaque affichage au lieu d'une (relecture du 2026-12-09)."""
     from wama.common.utils.user_settings import get_user_app_settings
     if not getattr(user, 'is_authenticated', False):
-        return None, None
+        return (None, None, *(None for _name in more))
     choice_name = f'{CHOICE_SETTING_PREFIX}{page}'
-    found = get_user_app_settings(user, app, {setting: None, choice_name: None})
-    return found[setting], found[choice_name]
+    found = get_user_app_settings(user, app, {setting: None, choice_name: None, **dict.fromkeys(more)})
+    return (found[setting], found[choice_name], *(found[name] for name in more))
 
 
-def chosen_layout(user, page: str, declared, app: str, pk=None) -> dict | None:
+def chosen_layout(user, page: str, declared, pk) -> dict | None:
     """L'agencement que `user` a CHOISI pour la page `page` (« Choisir », la page « Agencements »)
     — None sans choix. « Adopter » recopiait l'agencement dans la page ; un CHOIX le relit à chaque
     affichage, donc il SUIT sa source (décision de Fabien, `WAMA_COLLABORATION §4.8`, 2026-12-08 —
     comme un thème choisi, `charter:<pk>`) : modifiée, elle change pour lui ; retirée, ou plus
     partagée avec lui, la page reprend son défaut. Une page qu'il a disposée passe devant (le
     lecteur ne l'appelle qu'à défaut) : elle n'est jamais écrasée. FIGÉ, `stored` faux, `chosen` =
-    le pk de la ligne. `pk` : le choix déjà lu (`read_layout_settings`) ; absent, il se lit ici."""
+    le pk de la ligne. `pk` : son choix (`read_layout_settings`), None sans choix."""
     from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import get_user_app_setting
-    if not getattr(user, 'is_authenticated', False):
-        return None
-    if pk is None:
-        pk = get_user_app_setting(user, app, f'{CHOICE_SETTING_PREFIX}{page}')
-    if not isinstance(pk, int):
+    if not getattr(user, 'is_authenticated', False) or not isinstance(pk, int):
         return None
     from wama.common.services.page_layouts import visible_layouts
     row = visible_layouts(user).filter(pk=pk, page=page).first()
@@ -378,7 +407,10 @@ def kept_or_default(page: str, declared, kept: dict) -> dict:
     la liste pas. UNE règle pour les pages d'app et les surfaces (`surface_views._layout_of`).
     Depuis, un enregistrement qui ne change rien au défaut n'est plus gardé (`keep_layout`) ;
     comparer aussi aux agencements plus anciens masquerait la disposition de leur AUTEUR, qui l'a
-    voulue."""
+    voulue. Le défaut passe aussi devant une disposition gardée AVANT que la page dise un niveau qui ne la
+    permet plus (`beyond_level`) : rien, sur la page, ne permettrait de la défaire."""
+    if beyond_level(page, declared, kept):
+        return default_layout(page, declared)
     served = system_layouts(page, declared)
     if not served:
         return kept
@@ -410,9 +442,13 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
         raise ValueError(_held(home, 'resize'))
     layout = clean_layout(home['declaration'], raw)
     if getattr(home['declaration'], 'nests', None):
-        from wama.common.utils.card_layout import canonical
+        from wama.common.utils.card_layout import always_kept, canonical
         layout = canonical(home['declaration'], layout)
-    if kept_unless_default(home['page'], home['declaration'], layout):
+    asked = beyond_level(home['page'], home['declaration'], layout)
+    if asked:
+        raise ValueError(_held(home, asked))
+    if (kept_unless_default(home['page'], home['declaration'], layout)
+            or (getattr(home['declaration'], 'nests', None) and always_kept(user))):
         save_user_app_settings(user, home['app'], {home['setting']: layout})
     else:
         clear_user_app_settings(user, home['app'], [home['setting']])
@@ -420,6 +456,31 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
     # les cards, la densité qui passait devant.
     clear_user_app_settings(user, home['app'], [f"{CHOICE_SETTING_PREFIX}{home['page']}", DENSITY_FIRST])
     return layout
+
+
+def layout_mark(layout: dict) -> str:
+    """L'EMPREINTE de la disposition qu'un compte garde, telle qu'on vient de la lire ; '' quand il n'en garde
+    pas. La page la renvoie avec son enregistrement (`keep_sent`). L'onglet ouvert et le cadenas n'en sont pas :
+    un état de lecture, qu'une autre page ouverte peut avoir changé sans rien ranger."""
+    from wama.common.surfaces import nest_shape
+    if not layout.get('stored'):
+        return ''
+    kept = {key: layout.get(key) or None for key in ('slots', 'docked', 'removed', 'added', 'collapsed', 'side_panels')}
+    kept['nests'] = [nest_shape(node) for node in (layout.get('nests') or {}).values()]
+    kept['tabs'] = [group['ids'] for group in (layout.get('tabs') or {}).values()]
+    return hashlib.sha1(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def keep_sent(user, home: dict, raw: dict) -> dict:
+    """L'enregistrement d'une PAGE ouverte (`home` lue pour `user`) : elle envoie sa disposition entière, qui
+    écraserait en silence ce qu'un autre onglet, ou l'assistant, a gardé depuis qu'elle s'est ouverte. `raw['mark']`
+    dit ce qu'elle avait lu (`layout_mark`) : autre chose est gardé → `{'error'}`, rien n'est écrit. Sinon `{'ok',
+    'layout', 'mark'}` ; `ValueError` si elle est illisible (`keep_layout`)."""
+    seen = raw.get('mark') if isinstance(raw, dict) else None
+    if seen is not None and seen != layout_mark(home['layout']()):
+        return {'ok': False, 'error': "cette page a été réorganisée ailleurs (un autre onglet, l'assistant) — "
+                                      "rechargez-la pour repartir de là."}
+    return {'ok': True, 'layout': keep_layout(user, home, raw), 'mark': layout_mark(home['layout']())}
 
 
 def reset_to(page: str, declared, layout: dict) -> dict | None:
@@ -467,7 +528,7 @@ def layout_config(request) -> dict | None:
             'palette_url': reverse('common:brick_palette', args=[key]),
             'propose': {'url': reverse('common:page_layout_propose'), 'page': key},
             'reset_to': reset_to(key, declared, layout),
-            'key': f'wama.panel.{key}', 'layout': {**layout, 'arranging': arranging(declared)},
+            'key': f'wama.panel.{key}', 'layout': {**layout, 'arranging': arranging(declared), 'mark': layout_mark(layout)},
             'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
             'row_height': ROW_HEIGHT, 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
@@ -1305,8 +1366,13 @@ def layout_home(page: str, user=None) -> dict | None:
     if not PAGE_KEY.match(page):
         return None
     declared = declaration(page)
+    if declared.nests:                              # les cards : un geste part de ce que l'écran montre
+        from wama.common.utils.card_layout import starting_layout
+        read = lambda: starting_layout(user)                                         # noqa: E731
+    else:
+        read = lambda: layout_of(user, page)                                         # noqa: E731
     return {'page': page, 'declaration': declared, 'surface': None, 'app': page,
-            'setting': LAYOUT_SETTING, 'layout': lambda: layout_of(user, page),
+            'setting': LAYOUT_SETTING, 'layout': read,
             'default': lambda: default_layout(page, declared)}
 
 

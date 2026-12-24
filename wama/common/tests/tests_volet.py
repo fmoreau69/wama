@@ -861,7 +861,8 @@ class PanelBricksTest(TestCase):
         """Fabien, 2026-12-24 (`WAMA_VOLETS §3-ter`) : nothing, resize, move, all — declared by the page
         (`Surface.arranging`, the app's `arranging` in `APP_CATALOG`), « all » by default. The level is served
         with the layout and never kept with it ; every WRITER holds it — the page's save, the assistant's
-        gestures, « Ajouter » and « Retirer » — and a page that lets nothing be done shows everyone the default."""
+        gestures, « Ajouter » and « Retirer » — and a page that lets nothing be done shows everyone the default.
+        A layout kept BEFORE the page said its level is held the same way when it is read."""
         import dataclasses
         from unittest import mock
 
@@ -886,30 +887,45 @@ class PanelBricksTest(TestCase):
             with self.subTest(page=page):
                 home = volet.layout_home(page, self.account)
                 brick = next(s.id for s in home['declaration'].slots if s.zone == 'grid')
-                kept = {**home['layout'](), 'frozen': False, 'collapsed': {brick: True}}
-                allowed = {}
+                volet.reset_layout(self.account, page)        # the settings are cached : another test's would stay
+                self.addCleanup(volet.reset_layout, self.account, page)
+                volet.arrange_brick(self.account, page, 'resize', brick, rows=30)
+                asked = {'keep': {**home['layout'](), 'frozen': False}}
+                volet.reset_layout(self.account, page)
+                asked['fold'] = {**home['layout'](), 'frozen': False, 'collapsed': {brick: True}}
+                asked['drop'] = {**home['layout'](), 'frozen': False, 'removed': [brick]}
+                allowed, read = {}, {}
                 for level in ARRANGE_LEVELS:
                     volet.reset_layout(self.account, page)
                     with declaring(page, level):
-                        here = volet.layout_home(page, self.account)
-                        try:
-                            volet.keep_layout(self.account, here, kept)
-                            saved = here['layout']()['stored']
-                            self.assertNotIn('arranging', here['layout'](), 'served, never kept')
-                        except ValueError as refusal:
-                            saved = False
-                            self.assertIn(held[1], str(refusal))
+                        here, saved = volet.layout_home(page, self.account), []
+                        for what, kept in asked.items():
+                            volet.reset_layout(self.account, page)
+                            try:
+                                volet.keep_layout(self.account, here, kept)
+                                saved.append(what)            # written : the reader alone would hide it
+                                self.assertTrue(here['layout']()['stored'], (level, what))
+                                self.assertNotIn('arranging', here['layout'](), 'served, never kept')
+                            except ValueError as refusal:
+                                self.assertTrue(any(w in str(refusal) for w in held), refusal)
+                        volet.reset_layout(self.account, page)
                         answers = {
                             'resize': volet.arrange_brick(self.account, page, 'resize', brick, rows=30),
                             'pin': volet.arrange_brick(self.account, page, 'pin', brick, side='bottom'),
                             'remove': volet.remove_brick(self.account, page, brick),
                             'add': volet.add_brick(self.account, page, 'no_such_brick')}
-                        allowed[level] = (['keep'] if saved else []) + [
+                        allowed[level] = saved + [
                             gesture for gesture, answer in answers.items() if not any(w in said(answer) for w in held)]
                         self.assertEqual(level != 'all', all(row['reason'] and any(w in row['reason'] for w in held)
                                                              for row in volet.palette(page, self.account)['bricks']))
-                self.assertEqual({'none': [], 'resize': ['keep', 'resize'], 'move': ['keep', 'resize', 'pin'],
-                                  'all': ['keep', 'resize', 'pin', 'remove', 'add']}, allowed)
+                    for what, kept in asked.items():
+                        volet.keep_layout(self.account, home, kept)             # kept while the page let everything
+                        with declaring(page, level):
+                            if volet.layout_home(page, self.account)['layout']()['stored']:
+                                read.setdefault(level, []).append(what)
+                self.assertEqual({'none': [], 'resize': ['keep', 'resize'], 'move': ['keep', 'fold', 'resize', 'pin'],
+                                  'all': ['keep', 'fold', 'drop', 'resize', 'pin', 'remove', 'add']}, allowed)
+                self.assertEqual({'resize': ['keep'], 'move': ['keep', 'fold'], 'all': ['keep', 'fold', 'drop']}, read)
                 volet.keep_layout(self.account, home, home['default']())       # rien ne reste au compte
                 with declaring(page, 'none'):
                     self.assertFalse(volet.layout_home(page, self.account)['layout']()['stored'], 'the default, for all')
@@ -934,6 +950,14 @@ class PanelBricksTest(TestCase):
         self.assertEqual((24, 30, True), tuple(kept()['queue'].get(k) for k in ('w', 'h', 'sized')))
         play('transcriber', 'resize', 'queue')
         self.assertNotIn('sized', kept()['queue'])
+        # PINNED, it keeps the bounds of the screen : a section of the panel has one column, a band at least a title.
+        for side, brick, how, place in (('left', 'settings', {'width': 0.5}, ('w', 1)), ('bottom', 'queue', {'rows': 1}, ('h', 4)),
+                                        ('bottom', 'queue', {'rows': 20}, ('h', 20))):
+            self.assertNotIn('error', play('transcriber', 'pin', brick, side=side))
+            self.assertNotIn('error', play('transcriber', 'resize', brick, **how), (side, brick, how))
+            self.assertEqual(place[1], kept().get(brick, {'w': 1})[place[0]], (side, brick, how))
+        reset_page_layout(self.account, 'transcriber')
+        play('transcriber', 'move', 'queue', target='entry_card', side='top')
         # A SIDE PANEL is resized the same way, in pixels (2026-12-23), and by nothing else.
         self.assertNotIn('error', play('transcriber', 'resize', 'right_panel', width=480))
         sides = lambda: {side['id']: side.get('width') for side in                    # noqa: E731
@@ -1673,10 +1697,11 @@ class CentreBricksTest(TestCase):
         """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.5 ; Fabien, 2026-12-21 : « les briques mères sont les
         volets et la zone centrale »). One mother brick per zone of the layout, and none contains a brick its
         zone does not carry, nor misses one — the list is READ from the slots, never written twice."""
+        from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import BRICKS, MOTHER_BRICKS, SIDE_ZONES
         from wama.common.utils.volet import _why_not, declaration
         self.assertEqual({'grid', *SIDE_ZONES}, set(MOTHER_BRICKS))
-        for page in ('describer', 'imager'):
+        for page in APP_CATALOG:
             for zone, mother in MOTHER_BRICKS.items():
                 carried = dict.fromkeys(s.brick or s.kind for s in declaration(page).slots if s.zone == zone)
                 carried.pop('', None)                    # the head block, each page's own
@@ -1698,7 +1723,7 @@ class CentreBricksTest(TestCase):
         self.assertEqual({'left'}, {s.zone for s in slots})
         self.assertEqual([BRICKS[s.id].name for s in slots], [s.title for s in slots])
         self.assertEqual([0] + [s.y + s.h for s in slots[:-1]], [s.y for s in slots], 'one under the other')
-        for page in ('describer', 'common'):
+        for page in (*(app for app, _path in self._apps()), 'common'):
             self.assertEqual(list(slots), [s for s in declaration(page).slots if s.zone == 'left'], page)
         html = self.client.get(next(path for _app, path in self._apps())).content.decode()
         bar = html[html.index('id="filemanager-sidebar"'):html.index('id="wama-right-panel"')]
@@ -1799,6 +1824,36 @@ class CentreBricksTest(TestCase):
                                                                 'zone': 'grid'}}}),
                                 content_type='application/json')
         self.assertEqual(400, wide.status_code, 'une place qui dépasse la grille du centre')
+
+    def test_an_open_page_never_overwrites_what_was_arranged_elsewhere(self):
+        """2026-12-24 — a page sends its WHOLE layout : open while another tab, or the assistant, arranges the
+        same page, its next gesture would erase that without a word. It sends back the mark of what it read ; the
+        server refuses, writes nothing and says so. Every page, app or surface, and the cards of a queue ; a
+        page of before the mark still saves."""
+        import json
+
+        from django.urls import reverse
+
+        from wama.common.surfaces import SURFACES, load_all
+        from wama.common.utils import volet
+        load_all()
+        for page in ('describer', next(iter(SURFACES)), 'card'):
+            with self.subTest(page=page):
+                self.addCleanup(volet.reset_layout, self.account, page)
+                url = (reverse('common:surface_layout', args=page.split('.', 1)) if '.' in page
+                       else reverse('common:panel_layout', args=[page]))
+                send = lambda payload: self.client.post(url, json.dumps(payload), content_type='application/json').json()  # noqa: E731
+                home = volet.layout_home(page, self.account)
+                bricks = [s.id for s in home['declaration'].slots][-2:]
+                fold = lambda *ids: {**home['layout'](), 'collapsed': {i: True for i in ids}}                 # noqa: E731
+                opened = volet.layout_mark(home['layout']())
+                first = send({**fold(bricks[0]), 'mark': opened})
+                self.assertTrue(first['ok'], first)
+                self.assertTrue(send({**fold(*bricks), 'mark': first['mark']})['ok'], 'its own gestures follow one another')
+                late = send({**fold(bricks[1]), 'mark': opened})
+                self.assertIn('ailleurs', late['error'])
+                self.assertEqual(set(bricks), set(home['layout']()['collapsed']), 'nothing is written')
+                self.assertTrue(send(fold(bricks[1]))['ok'], 'a page served before the mark')
 
     def test_the_centre_is_mounted_by_the_panel_module_on_the_common_engine(self):
         """Le module du volet monte aussi le centre (une seule disposition par page) ; la barre

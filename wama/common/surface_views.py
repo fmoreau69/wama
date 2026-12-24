@@ -182,7 +182,7 @@ def _layout_of(found, user) -> dict:
     # Rien de disposé : l'agencement qu'il a CHOISI (`volet.chosen_layout`, 2026-12-08), sinon la
     # disposition par défaut — un agencement validé, sinon la déclarée (`volet.default_layout`).
     from wama.common.utils.volet import chosen_layout
-    return chosen_layout(user, page, found, found.app, pk=choice) or default_layout(page, found)
+    return chosen_layout(user, page, found, choice) or default_layout(page, found)
 
 
 @login_required
@@ -190,15 +190,14 @@ def _layout_of(found, user) -> dict:
 def surface_layout(request, app: str, key: str):
     """Garde la disposition de l'utilisateur : une préférence de LECTURE, pas une édition — qui
     ouvre la page en lecture seule dispose et fige aussi la sienne. Rien ne touche l'élément."""
-    from wama.common.utils.volet import keep_layout, layout_home
+    from wama.common.utils.volet import keep_sent, layout_home
     found = _surface_or_404(app, key)
     try:
         # Une disposition qui ne change rien au défaut n'est pas gardée (`volet.keep_layout`).
-        layout = keep_layout(request.user, layout_home(found.id),
-                             json.loads(request.body or b'{}'))
+        return JsonResponse(keep_sent(request.user, layout_home(found.id, request.user),
+                                      json.loads(request.body or b'{}')))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    return JsonResponse({'ok': True, 'layout': layout})
 
 
 @login_required
@@ -209,7 +208,7 @@ def surface_page(request, app: str, key: str, pk: int):
     ok, reason = found.can_open(item)
     base = f'/common/surface/{app}/{key}/{pk}/'
     from wama.common.utils.user_keys import user_keymap
-    from wama.common.utils.volet import is_arranged, left_slots, reset_to, volet
+    from wama.common.utils.volet import is_arranged, layout_mark, left_slots, reset_to, volet
     # La page telle que CE compte la compose : les briques qu'il a ajoutées depuis la palette
     # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
     layout = _layout_of(found, request.user)
@@ -254,7 +253,7 @@ def surface_page(request, app: str, key: str, pk: int):
             # plus qu'à reprendre une disposition gardée avant le 2026-10-21, et en secours.
             'layout_key': f'wama.surface.{found.id}',
             # … avec ce que la page laisse faire de ses briques (`surfaces.arranging`, 2026-12-24).
-            'layout': {**layout, 'arranging': arranging(found)},
+            'layout': {**layout, 'arranging': arranging(found), 'mark': layout_mark(layout)},
             # Le volet gauche, que toute page porte : ses briques, à côté de celles que la surface déclare
             # (`surfaces.page_slots`, 2026-12-24).
             'left_slots': [s.to_dict() for s in left_slots()],

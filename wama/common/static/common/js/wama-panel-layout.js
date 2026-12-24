@@ -271,7 +271,9 @@
             adjustable: function () { return true; },
             movable: function () { return false; },
             keep: function (side, px) {
-                arrange().then(function () { if (layout) layout.resize(side + '_panel', { w: px, h: px }); });
+                arrange().then(function () { if (layout) layout.resize(side + '_panel', { w: px, h: px }); }).catch(function (e) {
+                    if (global.WamaApp) global.WamaApp.toast('Largeur non réglée : ' + (e && e.message || e), 'danger');
+                });
             },
         });
     }

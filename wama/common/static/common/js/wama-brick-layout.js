@@ -185,7 +185,7 @@
             var fixed = !may('resize') || (!!layout.frozen && !onFullGrid());
             zones.forEach(function (g) {
                 g.setStatic(fixed);
-                if (!fixed) g.enableMove(may('move'));
+                if (!fixed) g.enableMove(may('move') && onFullGrid());   // sur une colonne, rien ne se garderait
             });
             // Rien à tirer : la feuille retire aussi les frontières des briques composées.
             [page].concat(SIDES.map(function (zone) { return sideRoots[zone]; })).forEach(function (el) {
@@ -1153,7 +1153,7 @@
                 start: function (ev) {
                     var grip = may('resizePart') && onFullGrid() && ev.target.closest('.wama-nest-grip');
                     var c = grip && sistersAt(grip);
-                    if (!c || !c.before.every(function (id) { return lets(id, 'resizePart'); })) return false;
+                    if (!c || !c.before.concat(c.rows ? [] : c.after).every(function (id) { return lets(id, 'resizePart'); })) return false;
                     var el = partEl(c.before);
                     c.from = c.rows ? el.offsetHeight : el.offsetWidth;
                     c.closed = c.before.every(folds.has);
@@ -1244,7 +1244,7 @@
         }
         // Poser un panneau — seul, composé ou en onglets — : ce que ce moteur fournit aux deux briques
         // communes (`WamaLayout.placing`).
-        var placer = { layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,
+        var placer = { layout: layout, placeOf: placeOf, isShown: isShown, take: take, solo: putSolo, nest: buildShell,
                        tabs: buildTabs, quietly: quietly, wide: onFullGrid, front: shownTab };
         var nesting = Layout.nests(Object.assign({}, placer, {
             maxRows: MAX_ROWS, room: room, widthIn: widthIn, rowsOf: rowsOf, renested: rearranged,
@@ -1607,7 +1607,7 @@
                 var rec = frames[id], key = panelOf(id), head = nestHead(id);
                 var tree = head ? layout.nests[head] : null, tabbed = !!layout.tabs[key];
                 // Sa place parmi ses sœurs (le sens de sa mère : monter/descendre, ou gauche/droite).
-                var sib = tree ? Layout.nestPlace(tree, id) : null;
+                var sib = tree ? Layout.nestPlace(tree, id, isShown) : null;
                 // Le titre qui porte les outils du PANNEAU : celui de la première brique qu'il montre — dans
                 // un groupe, de l'onglet MONTRÉ (une brique seule n'y a pas de nom à elle, l'onglet le dit).
                 var lead = leadOf(key) === id;
@@ -1855,7 +1855,7 @@
             if (!onFullGrid()) return [];
             var live = livePlaces(), skip = isPart(key) ? null : key, out = [];
             var width = own && isColumn(own.grid) ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;
-            var fixed = function (id) { return !lets(id, 'move'); };
+            var fixed = function (id) { return !lets(id, 'move') || !lets(id, 'resize'); };
             zones.forEach(function (g) {
                 var places = {}, zone = zoneName(g);
                 Object.keys(live).forEach(function (id) { if (live[id].zone === zone) places[id] = live[id]; });
@@ -2003,19 +2003,37 @@
             return out;
         }
 
-        // La disposition part au serveur une fois le geste posé (un glisser émet plusieurs
-        // `change`) ; refusée ou injoignable, elle reste dans ce navigateur, en secours.
+        // La disposition part ENTIÈRE au serveur une fois le geste posé (un glisser émet plusieurs
+        // `change`), un envoi après l'autre. Refusée ou injoignable, cela se DIT : elle vaut encore ici, et
+        // le geste suivant la renverra ; sans réseau, ses places restent aussi dans ce navigateur, reprises
+        // à l'ouverture par un compte qui n'a rien au serveur. `layout.mark` : l'empreinte de ce que cette page
+        // a lu — le serveur refuse d'écraser ce qu'un autre onglet, ou l'assistant, a gardé depuis.
         var persistTimer = null, persisting = Promise.resolve();
         function sendLayout() {
+            clearTimeout(persistTimer);
             persistTimer = null;
+            persisting = persisting.catch(function () {}).then(function () { return postLayout(); });
+            persisting.catch(function (e) {
+                if (App.toast) App.toast('Disposition non enregistrée : ' + (e && e.message || e), 'warning');
+            });
+            return persisting;
+        }
+        // Quitter la page dans la foulée d'un geste ne le perd pas (`keepalive`, comme la cloche).
+        global.addEventListener('pagehide', function () {
+            if (!persistTimer) return;
+            clearTimeout(persistTimer);
+            persistTimer = null;
+            postLayout(true).catch(function () {});
+        });
+        function postLayout(leaving) {
             // Une page que personne ne range (`none`) ne garde rien : ce qu'on y lit ne dure que la visite.
             if (Layout.levelOf(layout) === 'none') return Promise.resolve();
             if (!opts.url) { keepHere(layout.slots); return Promise.resolve(); }
             return App.csrfFetch(opts.url, App.csrfToken(), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: !!leaving,
                 // L'unité des places (2026-12-20, 2026-12-21) : sans elle, le serveur les lit en
                 // douzièmes et en rangées de 46 px.
-                body: JSON.stringify({ slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,
+                body: JSON.stringify({ mark: layout.mark, slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,
                                        frozen: !!layout.frozen,
                                        docked: layout.docked || {},
                                        nests: withAway('nests') || {},
@@ -2023,10 +2041,11 @@
                                        removed: layout.removed || [],
                                        added: addedNow(), collapsed: layout.collapsed,
                                        side_panels: layout.side_panels || {} }),
-            }).then(App.jsonOrExplain).then(function (res) {
+            }).catch(function (e) { keepHere(layout.slots); throw e; }).then(App.jsonOrExplain).then(function (res) {
                 if (res && res.error) throw new Error(res.error);
+                if (res && res.mark !== undefined) layout.mark = res.mark;
                 writeLayout(opts.key, null);
-            }).catch(function () { keepHere(layout.slots); });
+            });
         }
         /** Garder la disposition dans CE navigateur, en secours : ses places et leur unité. */
         function keepHere(places) {
@@ -2034,14 +2053,13 @@
         }
         function persistLayout() {
             clearTimeout(persistTimer);
-            persistTimer = setTimeout(function () { persisting = sendLayout(); }, 300);
+            persistTimer = setTimeout(sendLayout, 300);
         }
         /** Le dernier geste ENREGISTRÉ : l'envoi en attente part tout de suite, la promesse se
-         *  tient quand le serveur l'a reçu — pour un geste qui lit la disposition gardée
+         *  tient quand le serveur l'a reçu, et ÉCHOUE quand il l'a refusé — pour un geste qui lit la disposition gardée
          *  (« Proposer », « Par défaut » vers un agencement validé, 2026-12-06). */
         function savedLayout() {
-            if (persistTimer) { clearTimeout(persistTimer); persisting = sendLayout(); }
-            return persisting;
+            return persistTimer ? sendLayout() : persisting;
         }
         if (migrated) persistLayout();
 
@@ -2502,7 +2520,7 @@
             return true;
         }
         // Imbriquer, sortir, ranger, superposer et les onglets : les gestes communs à tout moteur.
-        var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing,
+        var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, isShown: isShown,
                                            keyOf: keyOf, canArrange: canArrange,
                                            folds: folds, refolded: refolded, mayFold: mayFold });
         /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le

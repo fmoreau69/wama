@@ -25,6 +25,7 @@ def user_role(request):
     from django.utils.functional import SimpleLazyObject
 
     from wama.common.utils.card_layout import card_state
+    from wama.common.utils.volet import page_key
 
     from .models import UserProfile
     pile_neighbours = UserProfile.PILE_NEIGHBOURS_DEFAULT
@@ -317,7 +318,7 @@ def user_role(request):
         'pile_neighbours': pile_neighbours,
         'pile_neighbour_choices': UserProfile.PILE_NEIGHBOURS,
         # La densité des cards ou l'agencement du compte (2026-12-24) : lu quand un gabarit le demande.
-        'card_state': SimpleLazyObject(lambda: card_state(user)),
+        'card_state': SimpleLazyObject(lambda: card_state(user, page_key(request))),
         'inspector_autoplay': inspector_autoplay,
         'app_catalog_json': app_catalog_json,
         'nav_apps_grouped': nav_apps_grouped,

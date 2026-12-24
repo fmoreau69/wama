@@ -137,7 +137,8 @@
     if (band.classList.contains('is-unfolded') !== open) band.classList.toggle('is-unfolded', open);
     var tight = !open && (flow.scrollWidth > flow.clientWidth + 1
       || Array.prototype.some.call(flow.querySelectorAll('.wcv3-proc'), function (step) {
-        var last = step.lastElementChild;
+        // Le dernier qui se MONTRE : le ▶ d'une étape se masque pendant qu'elle tourne.
+        var last = Array.prototype.filter.call(step.children, function (one) { return one.offsetWidth > 0; }).pop();
         return last && last.offsetTop - step.offsetTop >= step.offsetHeight;
       }));
     if (band.classList.contains('is-tight') !== tight) band.classList.toggle('is-tight', tight);

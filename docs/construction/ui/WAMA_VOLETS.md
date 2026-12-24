@@ -3771,7 +3771,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       ✅ **Décidé par Fabien le 2026-12-23** (« ce qu'on peut faire sur des briques UI hors
       composition, on peut aussi le faire dans une composition ») et livré le jour même : retailler deux
       SŒURS par leur frontière, tirer d'un bloc une sous-composition INTÉRIEURE (bloc suivant).
-      ✅ Un chemin au CLAVIER pour les mêmes gestes : livré le 2026-12-23, plus bas.
+      ✅ Un chemin au CLAVIER pour les mêmes gestes : livré le 2026-12-23, plus bas. ⏳ Pas pour RETAILLER
+      (constat du 2026-12-24) : la frontière entre deux panneaux, ou entre deux sœurs, ne se tire qu'à la souris
+      ou au doigt ; seules les parts d'une card ont « Plus large » et « Moins large » dans leur menu.
       ✅ Un groupe d'onglets réduit à une bande verticale (`is-narrow`), regardé à l'écran le 2026-12-24 : il
       ne montrait AUCUN nom (la barre d'onglets restait couchée, coupée ; le titre, masqué). Ses onglets
       s'écrivent désormais à la verticale, la croix en bas (`wama-surface.css` ; geste de `surface_nests`).
@@ -4107,7 +4109,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       l'assistant (`arrange_page_brick(page='card')`) sont ceux de toute page ;
     - **rendue en CSS par le serveur** (`card_layout.card_css`) : une grille dont les colonnes sont les
       frontières de l'arbre, les mêmes pour toutes les cards. Une card de 760 px ou moins garde ses paliers :
-      ce qui est retiré ou replié s'y applique, et l'ordre des parts en dessous de 430 px ;
+      ce qui est retiré ou replié s'y applique, et sous 430 px les parts s'empilent dans l'ordre de
+      l'agencement, aperçu compris (`card_layout.NARROW_BELOW`, le seuil de `wama-card-v3.css`) ;
     - **corrigé dans le commun, en route** : sans écran, `nest` refusait une brique déjà dans la composition
       visée (`wama-layout-headless.js`) ; `remove_brick` annonçait retirée une brique qui ne se retire pas.
     Limites écrites : seules les LARGEURS se règlent dans une card ; ni onglets ni épinglage de ses parts ; un
@@ -4161,7 +4164,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       taille, figée. Au doigt, qui fait défiler, on ouvre d'abord le cadenas ;
     - **une seule règle** : `WamaLayout.NEEDS` dit le niveau que chaque geste demande, `may(layout, geste)` répond
       pour la grille, la maquette dockview et le moteur sans écran ; au serveur, `volet.lets_arrange` tient les
-      écritures (page, assistant, retrait, ajout, palette) ;
+      écritures (page, assistant, retrait, ajout, palette), et `volet.beyond_level` la LECTURE : une disposition
+      gardée qui dépasse le niveau de la page (il a baissé depuis) n'est pas servie, la déclarée l'est. Les cards
+      d'une page suivent son niveau (`card_state(user, page)`) ;
     - **les réglages d'une BRIQUE sont quatre** : `removable`, `movable`, `resizable` (sorti de `movable`),
       `dockable` (déclaré par le script du transport jusque-là, au registre désormais). ⏳ L'axe « être poussé »
       n'a aucun besoin réel à ce jour : il n'est pas construit. ⏳ Le verrou SYSTÈME et celui de l'utilisateur
@@ -4170,6 +4175,29 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     `test_a_page_lets_its_bricks_be_arranged_up_to_the_level_it_says` ; au navigateur, sur toute page
     (`<page>.layout`) et sur les pages d'édition (`check_surface_layout`) : la première poignée, le cadenas fermé, la
     page fermée.
+- ✅ **CE QUE LA REVÉRIFICATION À NEUF A TROUVÉ** (2026-12-24, deux passes d'un relecteur qui n'avait pas vu le
+  chantier : 31 points, aucun bloquant). Corrigé, chaque point avec sa garde :
+    - **une page ouverte n'écrase plus ce qui a été rangé AILLEURS** (un autre onglet, l'assistant). Une page envoie
+      sa disposition ENTIÈRE : son geste suivant effaçait l'autre rangement sans un mot. Elle renvoie désormais la
+      MARQUE de ce qu'elle a lu (`volet.layout_mark`) ; si ce n'est plus ce qui est gardé, `volet.keep_sent` n'écrit
+      rien et la page dit de recharger. Pages d'app, d'édition et cards : la même fonction. L'onglet montré et le
+      cadenas n'entrent pas dans la marque ;
+    - **un geste s'enregistre, ou dit pourquoi** : les envois se suivent dans l'ordre, une page quittée aussitôt
+      envoie son dernier geste, un refus ou un serveur injoignable s'affiche ;
+    - **Échap pendant un glisser l'annule** (il jouait quand même le lâcher) ;
+    - une sœur qui n'a rien à montrer ne compte plus au clavier ; sur un écran étroit, le glisser d'un panneau
+      n'est plus proposé ; l'assistant retaille une brique épinglée dans les bornes de l'écran ;
+    - **la card** : un geste parti d'une densité part de la card qu'elle MONTRE ; deux gestes rapprochés tiennent
+      tous les deux ; derrière une densité, le cadenas ne range pas un agencement qu'on ne voit pas.
+    Gardes : `test_an_open_page_never_overwrites_what_was_arranged_elsewhere`, `CardArrangementTest` ; au navigateur,
+    `_saving_gestures` et Échap sur toute page (`<page>.layout`), et `<page>.card_layout`.
+    ⏳ Relevé, non corrigé :
+      - une disposition gardée ILLISIBLE ne bloque plus la page, mais elle retombe en silence sur la déclarée ; ce
+        qui y restait lisible (épinglées, retirées, ajoutées, repliées, volets) est perdu ;
+      - `pins.apply()` rattache les panneaux épinglés à chaque changement de taille de la fenêtre : un champ en cours
+        de saisie y perd le curseur ;
+      - les prises d'une card suivent sa place à chaque image (`follow`, `wama-card-layout.js`) tant qu'elles sont
+        montrées : coût non mesuré sur une longue file.
 - ✅ **Une page DISPOSÉE à plusieurs domaines ne savait plus quel domaine lire** (2026-12-24, mesuré sur
   l'anonymizer) : en briques, la barre d'outils, la progression et la file quittent leur onglet, et deux briques
   communes cherchaient leur domaine PAR l'onglet. Le résumé de la file alternait entre les deux domaines

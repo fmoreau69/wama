@@ -1203,6 +1203,8 @@
         function startDrop(key, fromDock, size) {
             // (Venue de la palette, elle s'ajoute : le geste d'une page entièrement modifiable.)
             if (!may(layout, 'move') || !key) return;
+            // Sur une colonne, un panneau de la page n'a pas où aller ; un panneau épinglé, lui, y revient.
+            if (!fromDock && !host.wide()) return;
             dropping = { key: key, fromDock: fromDock, target: null, size: size || host.placeOf(key),
                          pins: !host.mayPin || host.mayPin(key),
                          mine: host.mineOf ? host.mineOf(key) : [key], places: {}, rooms: {} };
@@ -1254,6 +1256,11 @@
             showDrop(x, y);
         }
         function cancelDrop() { dropping = null; frame.classList.remove('is-dropping'); }
+        // ÉCHAP pendant un glisser que mène le moteur : il remet le panneau à sa place, mais annonce le même
+        // `dragstop` qu'un lâcher — sans ceci, la cible visée était jouée quand même (2026-12-24).
+        global.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && dropping && !dropping.led) cancelDrop();
+        }, true);
         function endDrop() {
             var d = dropping;
             cancelDrop();
@@ -1918,28 +1925,39 @@
         best = best || nearest(true);
         return best && !(border && ahead(border) < ahead(best)) ? best : border;
     }
-    /** Monte (`delta` -1) ou descend (+1) la brique `id` parmi ses sœurs. Pure. */
-    function nestMove(node, id, delta) {
+    /** La sœur la plus proche du rang `at`, du côté `delta` — parmi celles qui se MONTRENT (`shown(id)`, sans
+     *  quoi toutes) : passer devant une brique vide ou retirée ne se verrait pas. -1 sans elle. Pure. */
+    function nextSister(list, at, delta, shown) {
+        for (var i = at + delta; i >= 0 && i < list.length; i += delta) {
+            if (!shown || nestIds(list[i]).some(shown)) return i;
+        }
+        return -1;
+    }
+    /** Monte (`delta` -1) ou descend (+1) la brique `id` parmi ses sœurs, au-delà de la prochaine qui se
+     *  montre (`shown`). Pure. */
+    function nestMove(node, id, delta, shown) {
         function walk(part) {
             if (part.brick !== undefined) return part;
             var dir = nestDir(part), list = part[dir].map(walk);
-            var i = list.findIndex(function (p) { return p.brick === id; }), j = i + delta;
-            if (i >= 0 && j >= 0 && j < list.length) {
-                var moved = list[i]; list[i] = list[j]; list[j] = moved;
-            }
+            var i = list.findIndex(function (p) { return p.brick === id; });
+            var j = i < 0 || !delta ? -1 : nextSister(list, i, delta, shown);
+            if (j >= 0) list.splice(j, 0, list.splice(i, 1)[0]);
             return withKids(part, list);
         }
         return nestRoot(walk(withSize(node, 1)));
     }
     /** La place de la brique `id` parmi ses sœurs : `{index, count, dir}` (`dir`, le sens de sa mère
      *  — `rows`, l'une sous l'autre ; `columns`, côte à côte), ou null — un onglet se range par sa
-     *  barre. Pure. */
-    function nestPlace(node, id) {
+     *  barre. `shown(id)` : ne compter que les sœurs qui se montrent. Pure. */
+    function nestPlace(node, id, shown) {
         if (!node || node.brick !== undefined) return null;
         var dir = nestDir(node), list = node[dir];
         for (var i = 0; i < list.length; i++) {
-            if (dir !== 'tabs' && list[i].brick === id) return { index: i, count: list.length, dir: dir };
-            var inner = nestPlace(list[i], id);
+            if (dir !== 'tabs' && list[i].brick === id) {
+                var seen = list.filter(function (part) { return part === list[i] || !shown || nestIds(part).some(shown); });
+                return { index: seen.indexOf(list[i]), count: seen.length, dir: dir };
+            }
+            var inner = nestPlace(list[i], id, shown);
             if (inner) return inner;
         }
         return null;
@@ -2532,7 +2550,7 @@
         /** Monte ou descend une brique parmi ses sœurs ; la tête peut changer, son épinglage la suit. */
         function move(id, delta) {
             restack(function () {
-                var key = panelOf(layout, id), tree = nestMove(panels.whole(key), id, delta), t = host.take(key);
+                var key = panelOf(layout, id), tree = nestMove(panels.whole(key), id, delta, host.isShown), t = host.take(key);
                 panels.settle(key, tree, t.at, t.grid);
             });
         }
@@ -2758,7 +2776,7 @@
             },
             /** Ranger `id` parmi ses sœurs — les flèches de son titre ; faux au bout, ou sans sœur. */
             shift: function (id, delta) {
-                var sib = canArrange(keyOf(id)) && nestHead(id) ? nestPlace(layout.nests[nestHead(id)], id) : null;
+                var sib = canArrange(keyOf(id)) && nestHead(id) ? nestPlace(layout.nests[nestHead(id)], id, host.isShown) : null;
                 if (!sib || !delta || !(sib.index + delta >= 0 && sib.index + delta < sib.count)) return false;
                 nesting.move(id, delta);
                 return true;
@@ -3797,9 +3815,9 @@
     function elsewhere(stored, known) {
         var absent = {}, slots = {}, lone = {}, all = [].concat(
             Object.keys(stored.slots || {}), [].concat.apply([], Object.keys(stored.nests || {}).map(function (head) {
-                return nestIds(stored.nests[head]);
+                return nestIds(nestRoot(stored.nests[head]));      // une forme illisible s'écarte (`nestTidy`)
             })), [].concat.apply([], Object.keys(stored.tabs || {}).map(function (key) {
-                return stored.tabs[key].ids || [];
+                return (stored.tabs[key] || {}).ids || [];
             })));
         all.forEach(function (id) { if (!known[id]) absent[id] = true; });
         Object.keys(stored.slots || {}).forEach(function (id) { if (absent[id]) slots[id] = stored.slots[id]; });

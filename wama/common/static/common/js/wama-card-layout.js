@@ -12,6 +12,9 @@
  * « Organiser les cards » du menu des densités. Une frontière se tire sans cela (`WamaEdgeGrip`), comme tout
  * bord de brique dans WAMA.
  *
+ * Ce que la page laisse faire de ses briques vaut pour ses cards (`state.may`, `volet.lets_arrange`) : une app
+ * finie, qui ne laisse rien ranger, n'offre aucune de ces prises.
+ *
  *   WamaCardLayout.organise(on)      // montrer ou ranger les prises
  *   WamaCardLayout.designed(design)  // la file vient de changer de densité (`wama-queue.js`)
  */
@@ -21,6 +24,7 @@
     var me = document.currentScript, block = document.getElementById('wama-card-layout');
     var state = block && JSON.parse(block.textContent);
     var App = global.WamaApp, OWN = 'own', NARROWEST = 56;            // px : le moins qu'une part garde
+    var STEP = 48;                                                     // px : « Plus large », « Moins large »
     if (!state || !App) return;
 
     var SIDES = { left: 'à gauche de', right: 'à droite de', top: 'au-dessus de', bottom: 'en dessous de' };
@@ -29,6 +33,7 @@
     var asked = false, unlocked = false;                 // par le menu des densités ; par le cadenas de la page
     var near = null, layer = null, chips = {}, hint = null, bar = null, dragging = null, frame = 0;
     var sending = Promise.resolve();
+    function may(level) { return !state.may || state.may[level] !== false; }
 
     function lay() { return global.WamaLayout; }
     function ready() { return App.loadScript(me.dataset.interfaceJs, function () { return !!lay(); }); }
@@ -75,10 +80,14 @@
     function isWide(card) { return card.getBoundingClientRect().width > state.wide_above; }
 
     // ── L'agencement ───────────────────────────────────────────────────────────────────────────
-    /** D'où part un geste : l'agencement du compte ; à défaut la card telle qu'elle se montre — les parts de sa
+    /** Une densité est passée DEVANT l'agencement du compte : un geste le remplacerait sans l'avoir montré. */
+    function behind() { return (state.arranged === 'stored' || state.arranged === 'chosen') && state.design !== OWN; }
+    /** Les parts que la card ne montre pas : celles que l'agencement retire, ou celles que tait la densité. */
+    function hidden() { return state.design === OWN ? state.removed : state.hides[state.density] || []; }
+    /** D'où part un geste : l'agencement qui se montre ; à défaut la card telle qu'elle se montre — les parts de sa
      *  densité, à la largeur qu'elles ont, pour que rien d'autre ne bouge. */
     function starting(card) {
-        if (state.arranged) return { tree: state.tree, removed: state.removed, collapsed: state.collapsed };
+        if (state.design === OWN) return { tree: state.tree, removed: state.removed, collapsed: state.collapsed };
         var boxes = boxesOf(card), wide = isWide(card);
         function measured(node) {
             if (node.brick !== undefined) return node;
@@ -91,16 +100,20 @@
             });
             return out;
         }
-        return { tree: measured(state.default_tree), removed: state.hides[state.density] || [], collapsed: {} };
+        return { tree: measured(state.declared_tree), removed: hidden(), collapsed: {} };
     }
-    /** GARDE l'agencement et le montre à toutes les cards : le serveur rend sa feuille. */
-    function keep(next, said) {
-        var tree = lay().nestRoot(next.tree), nests = {};
-        nests[lay().nestIds(tree)[0]] = tree;
+    /** Un geste APRÈS l'autre : `change(départ, card)` ne se calcule qu'une fois le précédent gardé — deux gestes
+     *  rapprochés partaient du même état, et le second défaisait le premier. Il rend l'agencement voulu, ou null
+     *  si la card a changé entre-temps ; le serveur le garde et rend la feuille de toutes les cards. */
+    function keep(change, said) {
         sending = sending.then(function () {
+            var card = current(), next = card && change(starting(card), card);
+            if (!next) throw new Error('la card a changé entre-temps, refaites le geste.');
+            var tree = lay().nestRoot(next.tree), nests = {};
+            nests[lay().nestIds(tree)[0]] = tree;
             return App.csrfFetch(state.url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ frozen: true, nests: nests, removed: next.removed, collapsed: next.collapsed }),
+                keepalive: true, body: JSON.stringify({ mark: state.mark, frozen: true, nests: nests, removed: next.removed, collapsed: next.collapsed }),
             }).then(App.jsonOrExplain).then(function (res) {
                 if (res.error) throw new Error(res.error);
                 adopt(res.card);
@@ -122,37 +135,41 @@
         document.dispatchEvent(new CustomEvent('wama:card-design', { detail: { design: design } }));
         if (global.WamaCardV3) global.WamaCardV3.measure();
     }
-    /** « Par défaut » : l'agencement validé pour tous se relit du serveur ; sinon la densité du compte. */
+    /** « Par défaut » : l'agencement validé pour tous, sinon la densité du compte — le serveur le dit. */
     function reset() {
-        var body = new FormData();
-        body.append('page', 'card');
-        return App.csrfFetch(state.reset_url, App.csrfToken(), {
-            method: 'POST', body: body, headers: { Accept: 'application/json' },
-        }).then(App.jsonOrExplain).then(function (res) {
-            if (res.error) throw new Error(res.error);
-            if (state.default_validated) { global.location.reload(); return; }
-            adopt({ design: state.density, arranged: '', css: '', tree: state.default_tree, removed: [], collapsed: {} });
-            if (bar) bar.said.textContent = 'Les cards ont repris leur disposition.';
+        sending = sending.then(function () {
+            var body = new FormData();
+            body.append('page', 'card');
+            return App.csrfFetch(state.reset_url, App.csrfToken(), {
+                method: 'POST', body: body, headers: { Accept: 'application/json' },
+            }).then(App.jsonOrExplain).then(function (res) {
+                if (res.error) throw new Error(res.error);
+                adopt(res.card);
+                if (bar) bar.said.textContent = 'Les cards ont repris leur disposition.';
+            });
         }).catch(function (e) { App.toast('Échec : ' + (e && e.message || e), 'danger'); });
+        return sending;
     }
 
     // ── Les gestes ─────────────────────────────────────────────────────────────────────────────
     /** Le nom de ce que désignent les parts `ids`, sans `id` qu'on place : une part, plusieurs, toute la card. */
     function called(ids, id) {
         var others = ids.filter(function (one) { return one !== id; });
-        return others.length > 1 && others.length === state.parts.length - 1 - (state.arranged ? state.removed : []).length
+        return others.length > 1 && others.length === state.parts.length - 1 - hidden().length
             ? 'toute la card' : others.map(nameOf).join(' + ');
     }
     /** Placer la part `id` du côté `side` de `beside` — les parts d'une brique, d'une brique mère, de toute la
      *  card. Côte à côte, elle garde sa largeur, et les autres leurs proportions. */
     function place(id, beside, side, said) {
-        var card = current(), from = starting(card), others = beside.filter(function (one) { return one !== id; });
-        var rest = lay().nestRoot(from.tree, function (one) { return one !== id; });
-        var path = lay().nestPathOf(rest, others);
-        if (!path) return;
-        var tree = lay().nestAt(rest, path, { brick: id }, side);
-        if (isWide(card) && (side === 'left' || side === 'right')) tree = widthKept(tree, id, side, from.tree, boxesOf(card));
-        keep(Object.assign(from, { tree: tree }), said);
+        var others = beside.filter(function (one) { return one !== id; });
+        return keep(function (from, card) {
+            var rest = lay().nestRoot(from.tree, function (one) { return one !== id; });
+            var path = lay().nestPathOf(rest, others);
+            if (!path) return null;
+            var tree = lay().nestAt(rest, path, { brick: id }, side);
+            if (isWide(card) && (side === 'left' || side === 'right')) tree = widthKept(tree, id, side, from.tree, boxesOf(card));
+            return Object.assign(from, { tree: tree });
+        }, said);
     }
     /** `tree`, où `id` vient d'être posée du côté `side` de sa voisine, à la largeur qu'elle avait dans l'arbre
      *  `was` (au plus la moitié de sa nouvelle rangée) ; la voisine reprend le poids qu'elle lui avait cédé. */
@@ -172,14 +189,17 @@
         return tree;
     }
     function fold(id, on) {
-        var from = starting(current()), collapsed = Object.assign({}, from.collapsed);
-        if (on) collapsed[id] = true; else delete collapsed[id];
-        keep(Object.assign(from, { collapsed: collapsed }), nameOf(id) + (on ? ' : repliée.' : ' : dépliée.'));
+        return keep(function (from) {
+            var collapsed = Object.assign({}, from.collapsed);
+            if (on) collapsed[id] = true; else delete collapsed[id];
+            return Object.assign(from, { collapsed: collapsed });
+        }, nameOf(id) + (on ? ' : repliée.' : ' : dépliée.'));
     }
     function remove(id, on) {
-        var from = starting(current()), removed = from.removed.filter(function (one) { return one !== id; });
-        keep(Object.assign(from, { removed: on ? removed.concat(id) : removed }),
-             nameOf(id) + (on ? ' : retirée des cards.' : ' : remise dans les cards.'));
+        return keep(function (from) {
+            var removed = from.removed.filter(function (one) { return one !== id; });
+            return Object.assign(from, { removed: on ? removed.concat(id) : removed });
+        }, nameOf(id) + (on ? ' : retirée de toutes les cards, lots compris.' : ' : remise dans les cards.'));
     }
     /** Le menu d'une part : les mêmes gestes, sans glisser. */
     function menu(id, chip) {
@@ -191,10 +211,14 @@
         entries.push({ separateur: true }, { icone: 'fas fa-chevron-' + (folded ? 'down' : 'up'),
                                              libelle: folded ? 'Déplier' : 'Replier à son nom',
                                              agir: function () { fold(id, !folded); } });
-        if (parts[id].removable !== false) {
+        if (isWide(card) && beside(from.tree, id, boxesOf(card), true)) {
+            entries.push({ icone: 'fas fa-left-right', libelle: 'Plus large', agir: function () { split(id, STEP, true); } },
+                         { icone: 'fas fa-right-left', libelle: 'Moins large', agir: function () { split(id, -STEP, true); } });
+        }
+        if (parts[id].removable !== false && may('all')) {
             entries.push({ icone: 'fas fa-xmark', libelle: 'Retirer des cards', agir: function () { remove(id, true); } });
         }
-        if (state.arranged) entries.push({ separateur: true }, { icone: 'fas fa-rotate-left', libelle: 'Par défaut (toute la card)', agir: reset });
+        if (state.design === OWN) entries.push({ separateur: true }, { icone: 'fas fa-rotate-left', libelle: 'Par défaut (toute la card)', agir: reset });
         var r = chip.getBoundingClientRect();
         global.WamaCardMenu.ouvrir(r.left, r.bottom + 4, entries, nameOf(id));
     }
@@ -285,6 +309,7 @@
             global.WamaGestures.track(chip, {
                 start: function () { return { card: current() }; },
                 move: function (ev, c) {
+                    c.card = current() || c.card;               // la file a pu la remplacer pendant qu'on tire
                     if (!c.tree) { c.tree = starting(c.card).tree; dragging = p.id; box.classList.add('is-dragged'); }
                     c.aim = aimed(ev.clientX, ev.clientY, p.id, c.tree, boxesOf(c.card));
                     hint.classList.toggle('is-shown', !!c.aim);
@@ -313,14 +338,14 @@
     function follow() {
         frame = 0;
         if (!isOpen()) return;
-        var card = dragging ? near : current();
+        var card = current();
         // Pas de card à l'écran (la page remonte ses briques, un autre onglet) : elle est attendue, sans hâte.
         frame = card ? global.requestAnimationFrame(follow) : global.setTimeout(follow, 300);
         if (dragging) return;
         layer.hidden = !card;
         if (!card) return;
         var boxes = boxesOf(card), whole = card.getBoundingClientRect();
-        var removed = state.arranged ? state.removed : state.hides[state.density] || [];
+        var removed = may('all') ? hidden() : [];
         var now = JSON.stringify([boxes, whole, removed, asked]);
         if (layer.shown === now) return;
         layer.shown = now;
@@ -334,14 +359,17 @@
         // Ouvert par le cadenas, il se referme là : la barre ne se montre que pour remettre une part retirée.
         bar.lastElementChild.previousElementSibling.hidden = !asked;
         bar.hidden = !asked && !removed.length;
-        if (!isWide(card)) bar.said.textContent = 'Card étroite : ses parts restent l\'une sous l\'autre, dans l\'ordre choisi.';
+        if (!isWide(card)) bar.said.textContent = whole.width <= state.narrow_below
+            ? 'Card étroite : ses parts sont l\'une sous l\'autre, dans l\'ordre choisi.'
+            : 'Card de largeur moyenne : la place des parts se voit sur une card plus large ; retirer et replier valent ici.';
         bar.style.left = whole.left + 'px';
         // Sous la card ; au-dessus quand le pied de la page (ou de la fenêtre) la couvrirait.
         var foot = document.querySelector('body > footer'), high = bar.offsetHeight, top = whole.bottom + 2;
         var floor = Math.min(global.innerHeight, foot ? foot.getBoundingClientRect().top : Infinity) - high;
         bar.style.top = (top <= floor ? top : Math.min(whole.top - high - 8, floor)) + 'px';
     }
-    function isOpen() { return asked || unlocked; }
+    /** Par le menu des densités ; ou par le cadenas de la page, sauf derrière une densité (`behind`). */
+    function isOpen() { return may('move') && (asked || (unlocked && !behind())); }
     function refresh() {
         if (!isOpen()) { if (layer) layer.hidden = true; return Promise.resolve(); }
         return ready().then(function () {
@@ -360,37 +388,40 @@
     // ── Une frontière se tire, prises rangées ou non ───────────────────────────────────────────
     /** Les frontières de la card survolée : chaque part qui a une voisine à sa gauche. */
     function borders() {
-        // Une densité passée devant l'agencement du compte : la tirer le remplacerait sans le montrer.
-        if (!near || !near.isConnected || !isCard(near) || dragging || state.design === 'v2'
-            || (state.arranged && state.design !== OWN) || !isWide(near) || !lay()) return [];
-        var boxes = boxesOf(near), tree = state.arranged ? state.tree : state.default_tree, out = [];
+        if (!may('resize') || !near || !near.isConnected || !isCard(near) || dragging || state.design === 'v2'
+            || behind() || !isWide(near) || !lay()) return [];
+        var boxes = boxesOf(near), tree = state.design === OWN ? state.tree : state.declared_tree, out = [];
         Object.keys(boxes).forEach(function (id) {
-            var cut = cutOf(tree, id, boxes);
-            if (cut) out.push({ id: id, el: near.querySelector(parts[id].selector), sides: ['w'] });
+            if (beside(tree, id, boxes)) out.push({ id: id, el: near.querySelector(parts[id].selector), sides: ['w'] });
         });
         return out;
     }
-    /** Ce que sépare le bord gauche de la part `id` : `{path, before}`, la part qui le touche et la précédente. */
-    function cutOf(tree, id, boxes) {
+    /** La voisine de la part `id` par son bord gauche — ou, `either`, à défaut par le droit : `{path, other}`, la
+     *  part de l'arbre qui touche ce bord et le rang de celle d'à côté. */
+    function beside(tree, id, boxes, either) {
         var path = lay().nestPathOf(tree, [id]) || [];
         for (var depth = path.length - 1; depth >= 0; depth--) {
             var mother = lay().nestPartAt(tree, path.slice(0, depth));
             if (!mother.columns) continue;
-            for (var before = path[depth] - 1; before >= 0; before--) {
-                if (around(mother.columns[before], boxes)) return { path: path.slice(0, depth + 1), before: before };
+            for (var step = -1; step <= (either ? 1 : -1); step += 2) {
+                for (var other = path[depth] + step; other >= 0 && other < mother.columns.length; other += step) {
+                    if (around(mother.columns[other], boxes)) return { path: path.slice(0, depth + 1), other: other };
+                }
             }
         }
         return null;
     }
-    function split(id, px) {
-        var card = near, from = starting(card), boxes = boxesOf(card), cut = cutOf(from.tree, id, boxes);
-        if (!cut) return;
-        var mother = lay().nestPartAt(from.tree, cut.path.slice(0, -1));
-        var own = around(mother.columns[cut.path[cut.path.length - 1]], boxes).width, other = around(mother.columns[cut.before], boxes).width;
-        var least = Math.min(NARROWEST, own, other);
-        var width = Math.max(least, Math.min(own + px, own + other - least));
-        keep(Object.assign(from, { tree: lay().nestSplit(from.tree, cut.path, cut.before, width / (own + other)) }),
-             nameOf(id) + ' : largeur réglée.');
+    /** La part `id` prend `px` à sa voisine (ou les lui rend) : tirer la frontière, ou le menu de la part. */
+    function split(id, px, either) {
+        return keep(function (from, card) {
+            var boxes = boxesOf(card), cut = beside(from.tree, id, boxes, either);
+            if (!cut) return null;
+            var mother = lay().nestPartAt(from.tree, cut.path.slice(0, -1));
+            var own = around(mother.columns[cut.path[cut.path.length - 1]], boxes).width, other = around(mother.columns[cut.other], boxes).width;
+            var least = Math.min(NARROWEST, own, other);
+            var width = Math.max(least, Math.min(own + px, own + other - least));
+            return Object.assign(from, { tree: lay().nestSplit(from.tree, cut.path, cut.other, width / (own + other)) });
+        }, nameOf(id) + ' : largeur réglée.');
     }
 
     document.addEventListener('pointerover', function (e) {
@@ -408,7 +439,7 @@
     document.addEventListener('click', function (e) {
         if (!e.target.closest || !e.target.closest('[data-card-organise]')) return;
         // Un agencement existe, une densité est devant lui : c'est lui qu'on organise.
-        var own = state.arranged && state.design !== OWN && document.querySelector('.wama-design-own');
+        var own = behind() && document.querySelector('.wama-design-own');
         if (own) own.click();
         organise(true).then(function () {
             var first = layer && layer.querySelector('.wama-card-part:not([hidden]) .wama-card-chip');
@@ -419,5 +450,9 @@
         global.WamaEdgeGrip.offer({ bricks: borders, resize: function (id, side, px) { split(id, px); } });
     }
 
-    global.WamaCardLayout = { organise: organise, designed: function (design) { state.design = design; } };
+    global.WamaCardLayout = { organise: organise, designed: function (design) {
+        state.design = design;
+        if (design !== OWN) state.density = design;
+        refresh();
+    } };
 })(window);

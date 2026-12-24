@@ -38,22 +38,26 @@ def brick_palette(request, page: str):
 def panel_layout(request, page: str):
     """Garde la disposition du volet de la page `page` pour ce compte : une préférence de
     LECTURE, comme la disposition d'une surface — rien d'autre ne change."""
-    from wama.common.utils.volet import PAGE_KEY, keep_layout, layout_home
-    home = layout_home(page) if PAGE_KEY.match(page) else None
+    from wama.common.utils.volet import PAGE_KEY, keep_sent, layout_home
+    home = layout_home(page, request.user) if PAGE_KEY.match(page) else None
     if home is None or home['surface'] is not None:
         raise Http404('page inconnue')
     try:
         # Une disposition qui ne change rien au défaut n'est pas gardée : le compte suit le défaut.
-        layout = keep_layout(request.user, home, json.loads(request.body or b'{}'))
+        kept = keep_sent(request.user, home, json.loads(request.body or b'{}'))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    # Une disposition de CARDS se rend en CSS, au serveur : la page reçoit la feuille avec elle.
+    return JsonResponse({**kept, **(_cards_shown(request.user, page) if kept['ok'] else {})})
+
+
+def _cards_shown(user, page: str) -> dict:
+    """Une disposition de CARDS se rend en CSS, au serveur : la page qui la change reçoit la feuille et l'état
+    (`card`) dans la réponse. {} pour toute autre page."""
     from wama.common.utils import card_layout
-    shown = {}
-    if page == card_layout.CARD_PAGE:
-        state = card_layout.card_state(request.user)
-        shown = {'card': {**state['config'], 'css': state['css']}}
-    return JsonResponse({'ok': True, 'layout': layout, **shown})
+    if page != card_layout.CARD_PAGE:
+        return {}
+    state = card_layout.card_state(user)
+    return {'card': {**state['config'], 'css': state['css']}}
 
 
 @login_required
@@ -72,7 +76,7 @@ def brick_layouts_reset(request):
     # « Par défaut » du bandeau du cadenas, vers un agencement validé (`volet.reset_to`) : du JSON,
     # la page se recharge elle-même.
     if wants_json(request):
-        return JsonResponse({'ok': True})
+        return JsonResponse({'ok': True, **_cards_shown(request.user, request.POST.get('page', ''))})
     return redirect('common:page_layouts_catalog')
 
 

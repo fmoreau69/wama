@@ -716,14 +716,16 @@ class SurfaceLayoutTest(TestCase):
         levels = {'locked': 'resize', 'open': 'all'}
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': {},
                           'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': False, 'arranging': levels}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': False, 'arranging': levels, 'mark': ''}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
         res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
+        layout = self._config(self.user)['layout']
+        self.assertTrue(layout.pop('mark'))
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, layout)
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
@@ -779,9 +781,11 @@ class SurfaceLayoutTest(TestCase):
         levels = {'locked': 'resize', 'open': 'all'}
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
+        layout = self._config(self.user)['layout']
+        self.assertTrue(layout.pop('mark'), 'what the page read, sent back with its next gesture')
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
                           'nests': {}, 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, layout)
 
     def test_a_folded_brick_is_kept_where_it_differs_from_what_the_page_says(self):
         """FOLD a brick to its title, by choice (2026-12-23, `WAMA_VOLETS §3-ter`, first need of the
@@ -1135,7 +1139,7 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn('            moveTo: moveTo,', engine)
         # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel, alone or
         # composed, in a zone
-        self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,', engine)
+        self.assertIn('layout: layout, placeOf: placeOf, isShown: isShown, take: take, solo: putSolo, nest: buildShell,', engine)
         self.assertIn('Layout.fillNest(content, tree, sectionOf, wireTabs);', engine)
         # (2026-12-22) the title of a DAUGHTER brick takes it out of its composition, by the common
         # drop ; the grid leaves it alone, the title of the first brick shown still moves the whole panel
@@ -1149,7 +1153,7 @@ class SurfaceLayoutTest(TestCase):
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
         # interface keeps ; the engine puts a group in a zone — one host for both (2026-12-22 : a tab
         # may carry a composition, a composition may become a tab).
-        self.assertIn('var placer = { layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,\n'
+        self.assertIn('var placer = { layout: layout, placeOf: placeOf, isShown: isShown, take: take, solo: putSolo, nest: buildShell,\n'
                       '                       tabs: buildTabs, quietly: quietly, wide: onFullGrid, front: shownTab };',
                       engine)
         self.assertIn('Layout.nests(Object.assign({}, placer, {', engine)
@@ -1451,6 +1455,10 @@ class SurfaceLayoutTest(TestCase):
                                          {columns: [{brick: "c"}], size: 1}]}),
                 ids: L.nestIds({rows: [{columns: [{brick: "a"}, {brick: "b"}]}, {brick: "c"}]}),
                 moved: L.nestMove(a, "b", -1),
+                past: L.nestMove({rows: [{brick: "a"}, {brick: "gone"}, {brick: "b"}]}, "b", -1, function (id) { return id !== "gone"; }),
+                first: [L.nestPlace({rows: [{brick: "gone"}, {brick: "a"}, {brick: "b"}]}, "a", function (id) { return id !== "gone"; }),
+                        L.nestMove({rows: [{brick: "gone"}, {brick: "a"}]}, "a", -1, function (id) { return id !== "gone"; }).rows[1].brick],
+                broken: L.elsewhere({slots: {x: {y: 0}}, nests: {n: {odd: 1}, m: {rows: 3}}, tabs: {t: null}}, {}),
                 share: L.nestShare({rows: [{columns: [{brick: "a", size: 1}, {brick: "b", size: 3}], size: 1},
                                            {brick: "c", size: 1}]}, "b"),
                 place: L.nestPlace({rows: [{columns: [{brick: "a"}, {brick: "b"}]}, {brick: "c"}]}, "b"),
@@ -1492,6 +1500,10 @@ class SurfaceLayoutTest(TestCase):
                          L.levelAt(90, 400, 3), L.levelAt(30, 100, 3), L.levelAt(47, 100, 3),
                          L.levelAt(-1, 400, 2)],
             });"""))
+        # 2026-12-24 : a sister that shows nothing is passed over, and an unreadable layout never stops the page.
+        self.assertEqual(['b', 'a', 'gone'], [part['brick'] for part in got['past']['rows']])
+        self.assertEqual([{'index': 0, 'count': 2, 'dir': 'rows'}, 'a'], got['first'])
+        self.assertEqual({'slots': {'x': {'y': 0}}, 'nests': {}, 'tabs': {}}, got['broken'])
         self.assertEqual({'rows': [{'brick': 'a', 'size': 1},
                                    {'columns': [{'brick': 'b', 'size': 1}, {'brick': 'c', 'size': 1}], 'size': 1}]},
                          got['right'], 'across its mother : a new composition, placed on that side')
@@ -1592,7 +1604,7 @@ class SurfaceLayoutTest(TestCase):
     def test_the_layout_freezes_both_zones_and_the_actions_offer_it(self):
         engine = _js(LAYOUT_JS)
         self.assertIn('g.setStatic(fixed);', engine)
-        self.assertIn("if (!fixed) g.enableMove(may('move'));", engine, 'frozen, it resizes and does not move')
+        self.assertIn("if (!fixed) g.enableMove(may('move') && onFullGrid());", engine, 'frozen, or on one column, it does not move')
         self.assertIn("page.classList.toggle('is-frozen'", engine)
         self.assertIn("sideRoots[zone].classList.toggle('is-frozen', on)", engine)
         self.assertIn('if (resetting || building || !onFullGrid()) return;', engine)
@@ -2387,7 +2399,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # browser), converts what it receives or finds kept here in another row.
         grid_engine = _js(LAYOUT_JS)
         for said in ("var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;",
-                     "body: JSON.stringify({ slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,",
+                     "body: JSON.stringify({ mark: layout.mark, slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,",
                      "{ columns: COLUMNS, row_height: CELL_HEIGHT, slots: places }",
                      "layout.slots = Layout.inRows(layout.slots, layout.row_height, CELL_HEIGHT);",
                      "here.row_height, CELL_HEIGHT) : null;"):

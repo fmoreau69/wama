@@ -2953,7 +2953,7 @@ def _undisposed(uid, keys):
     from wama.common.services.navigation import PAGE_DOMAIN_SETTING
     from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
                                                  save_user_app_settings)
-    from wama.common.utils.volet import LAYOUT_SETTING
+    from wama.common.utils.volet import CHOICE_SETTING_PREFIX, DENSITY_FIRST, LAYOUT_SETTING
 
     def read(key, name):
         from django.contrib.auth import get_user_model
@@ -2968,11 +2968,12 @@ def _undisposed(uid, keys):
             save_user_app_settings(account, key, {name: value})
 
     before = {(key, name): _in_plain_thread(read, key, name)
-              for key in keys for name in (LAYOUT_SETTING, PAGE_DOMAIN_SETTING)}
+              for key in keys for name in (LAYOUT_SETTING, PAGE_DOMAIN_SETTING, f'{CHOICE_SETTING_PREFIX}{key}', DENSITY_FIRST)}
     sessions_before = _session_keys()
     try:
-        for key in keys:
-            _in_plain_thread(write, key, LAYOUT_SETTING, None)
+        for key, name in before:
+            if name != PAGE_DOMAIN_SETTING:
+                _in_plain_thread(write, key, name, None)
         yield lambda key: _in_plain_thread(read, key, LAYOUT_SETTING)
     finally:
         for (key, name), value in before.items():
@@ -4421,9 +4422,9 @@ _SECTIONS_SETTLED_JS = """async () => {
     return same >= 10; }"""
 
 
-def _page_drag(page, source, target, where):
+def _page_drag(page, source, target, where, cancel=False):
     """Glisse le panneau `source`, par son titre, là où `_AIM_JS` dit `where` sur `target` ; rend ce que la
-    page montrait avant le lâcher (`_DROP_SHOWN_JS`)."""
+    page montrait avant le lâcher (`_DROP_SHOWN_JS`). `cancel` : Échap avant de lâcher."""
     page.evaluate("id => window.WamaLayout.page().elementOf(id).scrollIntoView({block: 'nearest'})", target)
     page.evaluate(_AT_REST_JS)
     x0, y0 = page.evaluate(_AIM_JS, [source, 'hold'])
@@ -4437,6 +4438,9 @@ def _page_drag(page, source, target, where):
         page.mouse.move(x0 + (x1 - x0) * step / 6, y0 + (y1 - y0) * step / 6)
     page.wait_for_timeout(120)
     shown = page.evaluate(_DROP_SHOWN_JS)
+    if cancel:
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(120)
     page.mouse.up()
     page.evaluate(_AT_REST_JS)
     return shown
@@ -4992,6 +4996,11 @@ def _page_layout_gestures(page, verdict):
                 f"au clavier, « {b} » passe avant « {a} » dans le volet (« {said} » → {now['said']['panel']})")
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         page.evaluate(_AT_REST_JS)
+    for zone, (a, b) in [(zone, hand[:2]) for zone, hand in hands.items() if len(hand) > 1][:1]:
+        shown = _page_drag(page, a, b, 'title', cancel=True)
+        now = look()
+        verdict('Superposer' in shown['chip'] and now['said'] == first['said'] and not now['dropping'],
+                f"Échap en plein glisser : rien ne se pose (« {shown['chip']} » → {now['said'][zone]})")
     for a in [hand[0] for hand in hands.values() if hand]:
         was = page.evaluate(_COLLAPSE_JS, a)
         fold = page.locator(f'.wama-brick-section[data-slot="{a}"] > .wama-brick-head > .wama-brick-fold')
@@ -5010,6 +5019,61 @@ def _page_layout_gestures(page, verdict):
     faults = page.evaluate(_SAFE_AREA_JS)
     verdict(not faults, f"rien d'épinglé hors de la zone sûre ({faults})")
     return unplayed
+
+
+def _saving_gestures(page, url, uid, app, stored, verdict):
+    """Un geste s'ENREGISTRE, ou dit pourquoi (2026-12-24) : quitter la page aussitôt ne le perd pas ; le serveur
+    injoignable se dit, et le geste suivant renvoie tout ; ce que l'assistant (ou un autre onglet) a rangé
+    entre-temps n'est jamais écrasé en silence."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.utils.volet import arrange_brick, reset_layout
+    account = _in_plain_thread(lambda: get_user_model().objects.get(pk=uid))
+    folded = lambda: {k for k, on in ((stored(app) or {}).get('collapsed') or {}).items() if on}      # noqa: E731
+    toasts = lambda: ' | '.join(page.locator('.wama-toast').all_inner_texts())                         # noqa: E731
+
+    def opened():
+        page.goto(url, wait_until='load', timeout=45000)
+        page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+        page.evaluate(_AT_REST_JS)
+
+    def fold(brick):
+        page.locator(f'.wama-brick-section[data-slot="{brick}"] > .wama-brick-head > .wama-brick-fold').click()
+
+    ids = page.evaluate("() => window.WamaLayout.page().bricks().map(b => b.id).filter(id => {"
+                        " const f = document.querySelector('.wama-brick-section[data-slot=\"' + id + '\"] > .wama-brick-head > .wama-brick-fold');"
+                        " return f && f.offsetWidth; })")
+    if len(ids) < 2:
+        return
+    one, other = ids[:2]
+    page.wait_for_timeout(700)                       # les gestes d'avant sont partis
+    # (Une page vide, tout de suite : une page de WAMA laisserait à l'ancienne le temps d'envoyer.)
+    page.evaluate("id => { document.querySelector('.wama-brick-section[data-slot=\"' + id + '\"] > .wama-brick-head"
+                  " > .wama-brick-fold').click(); location.replace('about:blank'); }", one)
+    page.wait_for_url('about:blank')
+    page.wait_for_timeout(700)
+    opened()
+    verdict(folded() == {one}, f"repliée puis la page quittée aussitôt : c'est gardé ({one} ; {folded()})")
+
+    route = re.compile(r'/panel/layout|/panel/.*/layout|layout/' + re.escape(app))
+    lost = []
+    page.route(route, lambda r: (lost.append(1), r.abort()) if r.request.method == 'POST' else r.continue_())
+    fold(other)
+    page.wait_for_timeout(900)
+    said, during = toasts(), folded()
+    page.unroute(route)
+    fold(one)
+    page.wait_for_timeout(900)
+    verdict(lost and 'non enregistrée' in said and during == {one} and folded() == {other},
+            f"serveur injoignable : c'est dit, et le geste suivant renvoie tout (« {said} » ; {during} → {folded()})")
+
+    done = _in_plain_thread(lambda: arrange_brick(account, app, 'collapse', one))
+    page.locator('.wama-toast').first.wait_for(state='detached', timeout=20000)
+    fold(other)
+    page.wait_for_timeout(900)
+    verdict('error' not in done and 'réorganisée ailleurs' in toasts() and folded() == {one, other},
+            f"rangée ailleurs entre-temps : la page le dit et n'écrase rien (« {toasts()} » ; {folded()})")
+    _in_plain_thread(lambda: reset_layout(account, app))
 
 
 def _absent_panel_kept(page, url, uid, app, stored, verdict):
@@ -5091,6 +5155,7 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
                 unplayed = _page_layout_gestures(page, verdict)
                 if not page.query_selector('#wama-right-panel'):
                     _absent_panel_kept(page, url, uid, app, stored, verdict)
+                _saving_gestures(page, url, uid, app, stored, verdict)
             except Exception as error:
                 verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
         finally:
@@ -5300,6 +5365,25 @@ def _card_layout_gestures(page, url, stored, verdict):
     verdict(not any('card_output' in c['at'] for c in gone) and near(back[0]['at']['card_output'], at['card_output'])
             and 'Retirer' not in kept, "retirée de toutes les cards, puis remise à sa place ; l'Entrée ne se retire pas")
 
+    wide = settled(lambda: entry('card_output', 'Plus large'))[0]['at']['card_output'][2]
+    slim = settled(lambda: entry('card_output', 'Moins large'))[0]['at']['card_output'][2]
+    verdict(abs(wide - at['card_output'][2] - 48) <= 6 and abs(slim - at['card_output'][2]) <= 6,
+            f"sans la souris : « Plus large », « Moins large » ({at['card_output'][2]} → {wide} → {slim})")
+
+    # Deux gestes sans attendre, sur un serveur lent : le second part de ce que le premier a donné.
+    page.evaluate("""() => { const real = window.fetch; window.swiftFetch = real;
+        window.fetch = (...all) => new Promise(go => setTimeout(go, 1500)).then(() => real.apply(window, all)); }""")
+    entry('card_output', 'Retirer des cards')
+    entry('card_settings', 'Retirer des cards')
+    page.wait_for_timeout(5000)
+    page.evaluate("() => { window.fetch = window.swiftFetch; }")
+    both = cards()
+    gone = [key for key in ('card_output', 'card_settings') if any(key in c['at'] for c in both)]
+    for name in ('Sortie', 'Réglages'):
+        settled(page.locator('.wama-card-organiser-bar button', has_text=name).click)
+    verdict(not gone and near(cards()[0]['at']['card_output'], at['card_output'], 6),
+            f"deux gestes rapprochés tiennent tous les deux (encore là : {gone})")
+
     page.locator('.wama-card-organiser-bar button', has_text='Terminer').click()
     page.wait_for_timeout(150)
     put_away = not page.locator('.wama-card-organiser').is_visible()
@@ -5327,6 +5411,13 @@ def _card_layout_gestures(page, url, stored, verdict):
     other = page.locator('.wama-design-opt[data-value]:not(.wama-design-own):visible').last
     name = other.get_attribute('data-value')
     dense = settled(other.click)
+    if page.is_visible('#wamaLayoutToggle'):
+        page.click('#wamaLayoutToggle')
+        page.wait_for_timeout(2500)
+        covered = page.locator('.wama-card-organiser').is_visible()
+        page.click('#wamaLayoutToggle')
+        verdict(not covered, "derrière une densité, le cadenas ne range pas l'agencement qu'on ne voit pas")
+        _open_cards(page, url)
     densities()
     own = settled(page.locator('.wama-design-own:visible').first.click)
     verdict(dense[0]['design'] == name and own[0]['design'] == 'own' and near(own[0]['at']['card_output'], now['card_output'], 6),
@@ -5340,6 +5431,29 @@ def _card_layout_gestures(page, url, stored, verdict):
         verdict(not page.locator('.wama-card-organiser').is_visible(), "le cadenas montre les mêmes prises, et les range")
         _open_cards(page, url)
 
+    # L'aperçu, qui vit à côté des autres parts, passe devant elles : à l'étroit il ouvre la card.
+    densities()
+    page.locator('[data-card-organise]:visible').first.click()
+    chip('card_preview').wait_for(state='visible')
+    grip, target = chip('card_preview').bounding_box(), page.locator(f'.wama-card-part[data-part="{head}"]').bounding_box()
+    page.mouse.move(grip['x'] + 12, grip['y'] + 6)
+    page.mouse.down()
+    page.mouse.move(target['x'] + target['width'] / 2, target['y'] + target['height'] / 2, steps=6)
+    page.mouse.move(target['x'] + target['width'] / 2, target['y'] + 3, steps=4)
+    page.wait_for_timeout(100)
+    settled(page.mouse.up)
+    view = page.viewport_size
+    page.set_viewport_size({'width': 420, 'height': 1400})
+    _open_cards(page, url)
+    slim = page.evaluate("""() => { const s = JSON.parse(document.getElementById('wama-card-layout').textContent);
+        const ids = n => n.brick !== undefined ? [n.brick] : (n.rows || n.columns).flatMap(ids); return ids(s.tree); }""")
+    boxes = cards()[0]['at']
+    seen = [key for key in slim if key in boxes]
+    verdict(seen == sorted(seen, key=lambda key: boxes[key][1]) and seen.index('card_preview') < seen.index(head) < seen.index(moved),
+            f"à l'étroit, les parts sont l'une sous l'autre dans l'ordre choisi ({seen})")
+    page.set_viewport_size(view)
+    _open_cards(page, url)
+
     densities()
     page.locator('[data-card-organise]:visible').first.click()
     chip(head).wait_for(state='visible')
@@ -5350,6 +5464,24 @@ def _card_layout_gestures(page, url, stored, verdict):
     page.wait_for_timeout(500)
     last = cards()
     verdict(all(near(last[0]['at'][key], start[key]) for key in start), f"la card d'avant, à l'identique ({last[0]['at']})")
+
+    # Une page qui ne laisse rien ranger ne laisse pas davantage ranger ses cards.
+    pattern, posed = re.compile(r'^' + re.escape(url) + r'(\?|$)'), []
+
+    def close(route):
+        answer = route.fetch()
+        body, count = re.subn(r'"may": \{"resize": true, "move": true, "all": true\}',
+                              '"may": {"resize": false, "move": false, "all": false}', answer.text())
+        posed.append(count)
+        route.fulfill(response=answer, body=body)
+
+    page.route(pattern, close)
+    _open_cards(page, url)
+    page.evaluate("() => window.WamaCardLayout.organise(true)")
+    page.wait_for_timeout(700)
+    shut = page.locator('.wama-card-organiser').is_visible()
+    page.unroute(pattern)
+    verdict(posed == [1] and not shut, f"une page qui ne laisse rien ranger ne montre aucune prise sur ses cards (posée {posed})")
 
 
 #: La partition de l'emplacement `slot` : la note choisie (ses classes de hauteur et de rang, posées
