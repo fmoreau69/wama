@@ -3513,6 +3513,18 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    `brick-stem-mixer.js` l.170-182) et SOLO (une écoute, jamais écrite) restent au mixeur sans lien avec
    l'activation ; une piste DÉSACTIVÉE n'y est plus proposée — aujourd'hui elle y reste, grisée et
    « (désactivée) » (l.130-136).
+   (d) **une source désactivée et ses filles** (question de Fabien du 2026-12-24). Constat : une fille dont la source
+   est désactivée l'est TOUJOURS (`card_activity.is_active`, `inactive_ids`) ; la réactiver ne change alors rien. En
+   base ce jour-là : 43 filles, toutes des pistes du Composer, aucune source désactivée. Le cas qui casse : un
+   entretien de 2 h dont on extrait trois passages, l'entretien désactivé pour ne pas le transcrire — les extraits ne
+   partent pas. **Concile** (six chapeaux, 176 s ; quatre avis, « idées » en échec, « faits » relayé sur le modèle du
+   chapeau « intuition ») : unanime pour que les VARIATIONS suivent leur source et que les EXTRAITS puissent partir sans
+   elle ; faits et intuition pour une règle selon la sorte (`derived_cards.role_kind`), bénéfices et arbitre pour deux
+   gestes avec un défaut par sorte, la critique pour les deux ensemble ; risque commun : un consentement retiré dont les
+   extraits partiraient. **Avis (Claude)** : la règle par sorte, sans dialogue — variations et PARTIES suivent (le lot
+   des pistes a déjà son propre ▶ : vouloir la partition d'une voix ne demande pas de désactiver le morceau), les
+   extraits gardent leur état, et la désactivation le DIT (« 3 extraits restent actifs — les désactiver aussi ») ; un ▶
+   sans card active ne lance rien et dit pourquoi. ⏳ Décision de Fabien.
 5. **Assembler des bases = un geste explicite de FUSION** des cards sélectionnées ou actives (pas
    une concaténation implicite du lot). Mesuré : aucun geste de fusion de cards (le `merge` du
    glisser-déposer forme un lot, `queue_manipulation.py:330-361`).
