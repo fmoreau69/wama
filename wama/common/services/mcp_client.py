@@ -201,11 +201,22 @@ def call_dev_tool(user, name: str, arguments) -> dict:
         result = _run(user, action)
     except Exception as e:
         return {'error': f"Surface de développement injoignable ({dev_surface_url()}) : {e}"}
-    if getattr(result, 'structuredContent', None) is not None:
+    return result_dict(result)
+
+
+def result_dict(result) -> dict:
+    """Un résultat d'appel MCP comme `execute_tool` le rend. Une image ou un son n'entre pas au
+    résultat d'outil : sa présence est DITE, pour que le modèle ne prétende pas l'avoir vue."""
+    if getattr(result, 'structuredContent', None) is not None and not result.isError:
         return result.structuredContent
     text = ''.join(getattr(c, 'text', '') or '' for c in (result.content or []))
+    media = [c.mimeType for c in (result.content or []) if getattr(c, 'data', None)]
+    if media:
+        return {'result': text, 'not_shown': f"{', '.join(media)} : reçu, mais non montré au modèle"}
     try:
         parsed = json.loads(text)
+        if result.isError and not (isinstance(parsed, dict) and parsed.get('error')):
+            return {'error': text}
         return parsed if isinstance(parsed, dict) else {'result': parsed}
     except ValueError:
         return {'error': text or 'erreur inconnue'} if result.isError else {'result': text}

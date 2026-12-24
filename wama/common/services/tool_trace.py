@@ -43,6 +43,7 @@ ERRORS_KEPT = 3
 #: `family`, le libellé celui qu'affichent la commande et la page.
 FAMILIES = {
     'development': 'Développement',
+    'external': 'Programmes externes (MCP)',
     'delegation': 'Délégation',
     'unknown': 'Inconnu',
     'transverse': 'Transverse',
@@ -86,15 +87,18 @@ def step_ok(entry: dict) -> bool:
 
 
 def family(tool: str) -> str:
-    """La famille d'un outil : `development` (surface de développement, `dev_*`), `delegation`
+    """La famille d'un outil : `development` (surface de développement, `dev_*`), `external` (un
+    programme tiers piloté par MCP, `mcp_*`), `delegation`
     (le verbe de la boucle qui lance des sous-agents), `unknown` (un nom qu'aucun registre ne
     déclare — inventé par le modèle, ou un outil retiré), sinon l'app qui GARDE l'outil
     (`tool_api.app_id_for_tool`), ou `transverse`."""
-    from wama.common.services import mcp_client
+    from wama.common.services import mcp_client, mcp_external
     from wama.common.services.assistant_engine import DELEGATE_TOOL
     from wama.tool_api import TOOL_REGISTRY, app_id_for_tool
     if mcp_client.is_dev_tool(tool):
         return 'development'
+    if mcp_external.is_external_tool(tool):
+        return 'external'
     if tool == DELEGATE_TOOL:
         return 'delegation'
     if tool not in TOOL_REGISTRY:

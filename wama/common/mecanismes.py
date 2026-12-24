@@ -1903,6 +1903,16 @@ MECHANISMS = (
               'wama/common/services/mcp_client.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/tests/tests_mcp_client.py',)),
+    Mechanism('mcp_external', "L'assistant, client MCP de programmes EXTERNES (Blender…)",
+              "Un serveur MCP écrit par un tiers, DÉCLARÉ au registre des sources externes (famille "
+              "`mcp`) et configuré sur l'instance : commande lancée par WAMA (stdio) ou adresse. "
+              "Réservé aux administrateurs ; tout outil qui n'est pas une lecture attend l'accord de "
+              "l'utilisateur, montré l'appel ENTIER (`pending_actions`, relais « external ») ; aucune "
+              "variable de WAMA ne part chez le tiers. En ajouter un = une entrée au registre "
+              "(2026-12-24)",
+              'wama/common/services/mcp_external.py',
+              'docs/construction/suivi/ROADMAP.md §8d',
+              annexes=('wama/common/tests/tests_mcp_client.py',)),
     Mechanism('identifier_language', 'Langue des identifiants (budget)',
               "Relève par AST les identifiants de code FRANÇAIS (classes, fonctions, arguments, "
               "variables, alias d'import ; accents = signal certain) et les borne par un BUDGET "

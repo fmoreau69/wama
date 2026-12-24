@@ -3014,12 +3014,30 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
 5. 🔄 **Moteur de l'assistant client MCP** — même chemin pour Ollama, Albert et Claude Code
    (`--mcp-config`) *(✅ Ollama/Albert/API Anthropic par la porte commune `execute_tool` ; ✅
    abonnement Claude Code par `--mcp-config`, 2026-10-23, `claude_code.py:215` `wama_mcp_config`,
-   `:273` ; ⏳ serveurs MCP externes, mesures ILaaS/Anthropic, décision d'hébergement de
+   `:273` ; ✅ serveurs MCP externes, 2026-12-24, ci-dessous ; ⏳ mesures ILaaS/Anthropic, décision d'hébergement de
    l'abonnement — statut corrigé le 2026-10-31)* ; sélecteurs UI, API et Discord lus du catalogue
    (~~Discord est aujourd'hui figé sur `wama-dev-ai`, `gateway/core.py:208`~~ *✅ 16/09 : Discord
    suit le réglage durable puis « auto » — `gateway/core.py:245` appelle `conversation_turn` sans
    fournisseur, résolu par `resolve_turn_model`, `assistant_engine.py:323`*). Ouvre aussi l'autre sens : WAMA CLIENT de serveurs
    MCP externes (mail, messagerie, dépôts…), chacun étant une question de confiance à trancher.
+   - ✅ **WAMA client de serveurs EXTERNES (2026-12-24, demande de Fabien : piloter Blender)** —
+     `common/services/mcp_external.py`. En brancher un = UNE entrée au registre des sources externes
+     (famille `mcp`) et sa commande (ou son adresse) dans le `.env` ; sans elle, rien n'est lancé ni
+     annoncé. Règles : administrateurs seulement (le programme agit sur la machine) ; un outil ne part
+     seul que s'il se dit en lecture (`readOnlyHint`) ET que la déclaration ne le contredit pas
+     (`mcp_ask_first` : `render_viewport_to_path` de Blender s'annonce en lecture et écrit un
+     fichier) ; tout autre attend l'accord par la porte commune (`pending_actions`, relais
+     « external »), l'appel montré EN ENTIER, refusé s'il est trop long pour être relu ; aucune
+     variable de WAMA ne part chez le tiers ; un sous-agent n'y a pas accès.
+     **Blender** : le serveur OFFICIEL (projects.blender.org/lab/blender_mcp, GPL-3.0-or-later) ; ⚠ le
+     paquet `blender-mcp` de PyPI est un autre projet. Liaison par COMMANDE : WAMA (WSL) lance
+     l'exécutable Windows, qui joint Blender sur `localhost:9876` — aucun port ouvert, or ce pont
+     n'a aucune authentification. Mesuré avec le vrai serveur : 26 outils lus en 4 s environ (liste
+     gardée une heure), 5 600 caractères de prompt ; Blender fermé, l'erreur le dit.
+     ⏳ L'essai avec Blender OUVERT ; l'installation du serveur (hors PyPI et GitHub : la route
+     `library` ne l'admet pas — décision de Fabien) ; montrer une capture d'écran au modèle (dite
+     « reçue, non montrée ») ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
+     l'assistant ne reçoit que les outils de WAMA.
    **Précisé le 2026-09-30 (mesure du code, question de Fabien « on utilise déjà Albert, Ollama
    et Claude par le même chemin, non ? »)** — oui pour TROIS fournisseurs sur quatre, et ce reste
    est donc plus petit que la phrase ci-dessus :
@@ -7902,7 +7920,8 @@ ce terrain (un document sans source WAMA), ne pas concurrencer ces outils ; Pres
      filemanager, les workers et l'aperçu d'une vidéo de 2 Go veulent un flux d'octets, pas un appel
      d'outil rendant du JSON. **L'un n'empêche pas l'autre** (Fabien, 10/10) : un serveur MCP
      Nextcloud (fichiers, Deck, agenda, Talk — plusieurs existent, tiers) servira l'ASSISTANT le
-     jour où WAMA sera client de serveurs MCP externes (§8d Phase 3 étape 5, « rien encore »).
+     jour où il sera déclaré (WAMA est client de serveurs MCP externes depuis le 2026-12-24, §8d
+     Phase 3 étape 5).
    - **Authentification** : Nextcloud derrière SSO / FIDO2 → un **mot de passe d'application**
      (Paramètres → Sécurité → Appareils & sessions), révocable à part, saisi dans la fenêtre de
      connexion avec l'URL WebDAV (`…/remote.php/dav/files/<identifiant>/`). FIDO2 ne vaut que pour

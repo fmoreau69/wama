@@ -1165,7 +1165,9 @@ def native_tool_list(user, dev_tools: list = (), names=None) -> list:
              for t in tools_for(user) if names is None or t.name in names]
     specs += [{'type': 'function', 'function': {
         'name': t['name'], 'description': t.get('description') or '',
-        'parameters': {'type': 'object', 'properties': {a: {} for a in t.get('args') or []}}}}
+        # Un outil externe apporte son schéma complet (`mcp_external`) ; le relais dev, ses noms.
+        'parameters': t.get('schema') or {'type': 'object',
+                                          'properties': {a: {} for a in t.get('args') or []}}}}
         for t in dev_tools]
     return specs
 
@@ -3280,6 +3282,13 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # dev n'est pas une lecture », alors que la moitié de ses outils en sont.
     # Une surface qui ne répond pas à un développeur se DIT (2026-11-07, `mcp_client._unreachable`).
     dev_tools, dev_down = [], False
+    # Les programmes EXTERNES pilotés par MCP (Blender…, 2026-12-24) : aux seuls administrateurs, et
+    # jamais dans un tour borné — un sous-agent ne fait que LIRE WAMA.
+    external_tools, external_down = [], []
+    if user and allowed_tools is None:
+        from wama.common.services import mcp_external
+        external_tools, external_down = mcp_external.tools_for(user)
+    external_names = {t['name'] for t in external_tools}
     if user:
         from wama.common.services import mcp_client
         if allowed_tools is None:
@@ -3307,14 +3316,17 @@ def run_assistant_turn(user, message: str, provider: str = None,
             user, TOOL_REGISTRY if allowed_tools is None else sorted(allowed_tools)))
     tools_prompt = (WAMA_TOOLS_PROMPT.replace('{TOOLS}', build_tools_list(announced)
                                               + delegate_line
-                                              + mcp_client.tools_block(dev_tools, dev_down))
+                                              + mcp_client.tools_block(dev_tools, dev_down)
+                                              + (mcp_external.tools_block(external_tools, external_down)
+                                                 if external_tools or external_down else ''))
                     + (_DELEGATION_RULE if delegation else '')
                     if user else "")
 
     def _native_tools(model):
         # Déclaration NATIVE en plus, pour les seuls modèles mesurés qui l'acceptent
         # (`native_tools`) — la délégation comprise, quand le tour l'annonce.
-        specs = _native_tool_specs(user, provider, dev_tools, model, names=allowed_tools)
+        specs = _native_tool_specs(user, provider, dev_tools + external_tools, model,
+                                   names=allowed_tools)
         return specs + [delegate_spec] if specs is not None and delegate_spec else specs
 
     native_tools = _native_tools(llm_model)
@@ -3679,6 +3691,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
                 user, tool_name, tool_args,
                 lambda args: mcp_client.call_dev_tool(user, tool_name, args),
                 turn=current_turn(), relay='dev')
+        elif tool_name in external_names:
+            tool_result = approval_gate(
+                user, tool_name, tool_args,
+                lambda args: mcp_external.call_tool(user, tool_name, args),
+                turn=current_turn(), relay='external')
         elif dev_down and mcp_client.is_dev_tool(tool_name):
             tool_result = {'error': mcp_client.UNREACHABLE_REFUSAL}
         else:

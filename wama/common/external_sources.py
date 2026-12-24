@@ -266,6 +266,9 @@ KINDS = {
     #: tirage de l'assistant. L'usage (embeddings de la mémoire, fournisseur cloud) se tranche
     #: avec le routage des modèles cloud (`ROADMAP §8d`, sélection automatique, étape 7).
     'rag':       'Embeddings et RAG',
+    #: Serveurs d'outils MCP écrits par des TIERS, dont l'assistant est le client (2026-12-24,
+    #: `common/services/mcp_external.py`) — ceux de WAMA (`wama_mcp`, `wama_mcp_dev`) sont des services.
+    'mcp':       'Programme piloté (MCP)',
 }
 
 
@@ -411,6 +414,12 @@ class ExternalSource:
     #: training) »). Le tirage automatique ne les retient donc qu'au dernier cran du plafond
     #: (`cloud_models.allowed_cloud_keys`) — sinon il tirerait un modèle voué à l'échec.
     free_models_need_data_reuse: bool = False
+    #: Serveur MCP externe : variable d'environnement portant la COMMANDE qui le lance (stdio). C'est
+    #: une ligne exécutée par WAMA : elle ne se saisit nulle part dans l'interface.
+    mcp_command_env: str = ''
+    #: Serveur MCP externe : outils qui demandent l'accord de l'utilisateur alors que le serveur les
+    #: annonce en lecture seule — relevés en LISANT ce qu'ils font.
+    mcp_ask_first: tuple = ()
     #: Service WAMA : ce que l'arrêter change pour l'utilisateur, montré avant de le faire (model manager).
     when_off: str = ''
     #: Fournisseur LLM : attente, en secondes, après un refus de débit (HTTP 429) qui ne dit pas
@@ -538,6 +547,20 @@ SOURCES: tuple[ExternalSource, ...] = (
         "réservé aux développeurs", kind='service', scope=LOCAL, env='WAMA_MCP_DEV_URL',
         when_off="L'assistant répond normalement, mais sans outil de développement ; les tâches "
                  "de fond déjà lancées continuent.",
+        doc='docs/construction/suivi/ROADMAP.md'),
+
+    # ── Programmes pilotés par l'assistant (MCP) ────────────────────────────────────────
+    # 2026-12-24 (demande de Fabien) : le serveur OFFICIEL de Blender (Blender Lab,
+    # projects.blender.org/lab/blender_mcp). ⚠ Le paquet `blender-mcp` de PyPI est un AUTRE
+    # projet, communautaire. `render_viewport_to_path` s'annonce en lecture seule et ÉCRIT un fichier
+    # au chemin qu'on lui donne (lu dans sa source, commit dbbf836a).
+    ExternalSource(
+        'blender', 'Blender', 'http://127.0.0.1:9877',
+        "Piloter Blender depuis l'assistant : lire la scène, exécuter du Python (chaque action "
+        "attend l'accord) — réservé aux administrateurs", kind='mcp', scope=LOCAL,
+        env='WAMA_BLENDER_MCP_URL', mcp_command_env='WAMA_BLENDER_MCP_COMMAND',
+        address_required=True, mcp_ask_first=('render_viewport_to_path',),
+        when_off="L'assistant répond normalement, sans pouvoir piloter Blender.",
         doc='docs/construction/suivi/ROADMAP.md'),
 
     # ── Fournisseurs LLM distants ───────────────────────────────────────────────────────
@@ -1451,6 +1474,12 @@ def api_key_origin(key: str) -> str:
     return 'env' if os.environ.get(src.api_key_env, '') else ''
 
 
+def mcp_command(key: str) -> str:
+    """La commande qui lance un serveur MCP externe (stdio), '' s'il n'en a pas de posée."""
+    name = get(key).mcp_command_env
+    return os.environ.get(name, '').strip() if name else ''
+
+
 def is_configured(key: str) -> bool:
     """La source est-elle utilisable en l'état ? (clé posée si elle en exige une)
 
@@ -1465,6 +1494,8 @@ def is_configured(key: str) -> bool:
     (`api_key_optional`) absente ne la rend pas « non configurée » : la source répond sans elle.
     """
     src = get(key)
+    if mcp_command(key):
+        return True
     if src.address_required and not address_origin(key):
         return False
     return bool(api_key(key)) if src.api_key_env and not src.api_key_optional else True
@@ -1517,6 +1548,17 @@ def probe(key: str, timeout: float = PROBE_TIMEOUT_S) -> dict:
 
     out = {'key': key, 'url': effective_url(key), 'configured': is_configured(key),
            'reachable': None, 'status': None, 'latency_ms': None, 'error': ''}
+    if mcp_command(key):
+        # Un serveur lancé par commande n'a pas d'adresse : la sonde l'ouvre et lit ses outils.
+        from wama.common.services.mcp_external import probe as probe_command
+        t0 = _time.monotonic()
+        found = probe_command(key)
+        out.update(url='', reachable=found['reachable'], error=found['error'],
+                   latency_ms=round((_time.monotonic() - t0) * 1000))
+        return out
+    if get(key).mcp_command_env and not address_origin(key):
+        out['error'] = f"à configurer : {get(key).mcp_command_env} dans le .env de l'instance"
+        return out
     if get(key).address_required and not address_origin(key):
         # Le défaut déclaré n'est qu'un exemple : le sonder dirait « en panne » une source
         # simplement pas encore configurée.

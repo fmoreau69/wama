@@ -1640,6 +1640,24 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
   - `call_dev_tool(user, name: str, arguments) -> dict` — Relaie UN appel d'outil de dev à la surface, et rend son résultat comme `execute_tool`
   - `surface_tool_names(user, surface: str) -> list` — Les noms des outils qu'une surface du serveur ANNONCE à `user`, lus par le protocole MCP
 
+### L'assistant, client MCP de programmes EXTERNES (Blender…)
+
+Un serveur MCP écrit par un tiers, DÉCLARÉ au registre des sources externes (famille `mcp`) et configuré sur l'instance : commande lancée par WAMA (stdio) ou adresse. Réservé aux administrateurs ; tout outil qui n'est pas une lecture attend l'accord de l'utilisateur, montré l'appel ENTIER (`pending_actions`, relais « external ») ; aucune variable de WAMA ne part chez le tiers. En ajouter un = une entrée au registre (2026-12-24)
+
+- **Domicile** : `wama/common/services/mcp_external.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
+- **Module** : L'assistant, client MCP de programmes EXTERNES (Blender…) — `ROADMAP §8d` Phase 3 étape 5, l'autre moitié ; demande de Fabien du 2026-12-24 : « que WAMA puisse se connecter à des outils via MCP ».
+- **API publique** (10) :
+  - `servers() -> list` — Les serveurs MCP externes déclarés ET configurés sur cette instance.
+  - `is_external_tool(name: str) -> bool`
+  - `allowed(user) -> bool`
+  - `tool_name(source: str, name: str) -> str`
+  - `list_tools(source: str, refresh: bool=False) -> tuple` — `(outils, erreur)` d'un serveur : `[{'name', 'remote_name', 'source', 'description', 'args',
+  - `tools_for(user) -> tuple` — `(outils, serveurs injoignables)` que l'assistant peut ANNONCER à `user` — vide pour qui n'est
+  - `tools_block(tools: list, down: list=()) -> str` — Le bloc du prompt, même forme que `tool_api.build_tools_list`.
+  - `needs_approval(user, name: str) -> bool` — L'utilisateur doit-il donner son accord ? Un outil inconnu ou interdit au compte n'attend rien :
+  - `call_tool(user, name: str, arguments, approved: bool=False) -> dict` — Appelle UN outil externe et rend son résultat comme `execute_tool` (un dict ; une erreur porte
+  - `probe(source: str) -> dict` — La sonde de la page « Sources externes » pour un serveur lancé par COMMANDE : s'ouvre-t-il, et
+
 ### L'entrée d'une card déposée, relue dans le dossier connecté
 
 Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée (2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement (squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers (`common/utils/media_storage.py`) ; rien n'est déclaré par app. Depuis le 2026-12-21 (décision de Fabien), un fichier de dossier connecté n'est même plus copié : POINTÉ par un lien enregistré à l'adresse de la card (`point`, appelé par `media_paths.reference_or_copy`), que seule la frontière de `media/` accepte (`registered_pointer`), que la sauvegarde ne suit pas et que son tirage garde (`mirror_sync` n'écrit jamais à travers un lien), qu'un retrait ou le gestionnaire de fichiers ôte seul (`drop_pointer`) et qu'un transfert matérialise (`materialize`) ; une card partagée n'est plus allégée (`sharing.is_shared`) ; un plafond réglable fait copier les petits (`accounts.limits`, `mount_copy_mb`). Au PARTAGE (2026-12-22), la modale (et l'outil `share_item` de l'assistant) propose de copier dans WAMA ce que l'élément ne lit que dans un dossier connecté (`held_in_folder`, `require_readable` avant de partager, puis `bring_into_wama` en tâche de fond `common.copy_connected_inputs`, lus par `sharing`) ; la médiathèque, qui garde ses fichiers en local, COPIE un tel fichier (`add_file_to_library`)

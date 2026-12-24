@@ -60,6 +60,9 @@ NO = frozenset({'non', 'no', 'annule', 'annuler', 'stop'})
 POLITE = frozenset({'je', 'merci', 'stp', 'svp', 'bien', 'sûr'})
 #: Longueur montrée d'UNE valeur d'argument ; au-delà, sa taille est dite.
 VALUE_CHARS = 300
+#: Outil EXTERNE (`mcp_external`) : ses arguments se montrent EN ENTIER — du code qui s'exécutera sur la
+#: machine ne s'approuve pas sur ses 300 premiers caractères. Au-delà, l'appel est refusé, pas tronqué.
+WHOLE_CHARS = 6000
 
 #: L'en-tête HTTP par lequel le MCP de WAMA sait qu'un client a été lancé par l'assistant, et pour
 #: quel tour. Sa PRÉSENCE suffit à passer la porte ; une valeur `NO_TURN` n'a personne pour répondre.
@@ -143,7 +146,17 @@ def _shown(value) -> str:
     return text if len(text) <= VALUE_CHARS else f"{text[:VALUE_CHARS]}… ({len(text)} caractères)"
 
 
-def summary_of(tool: str, args: dict, gesture: str = '', found: dict = None) -> str:
+def _whole(value) -> str:
+    """Une valeur ENTIÈRE, lignes gardées : un bloc de code pour un texte de plusieurs lignes, dont la
+    clôture dépasse toute suite d'accents graves du texte (il ne peut pas en sortir)."""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    if '\n' not in text:
+        return text
+    fence = '`' * max(3, 1 + max((len(run) for run in re.findall('`+', text)), default=0))
+    return '\n'.join(['', *('  ' + line for line in (fence, *text.splitlines(), fence)), ''])
+
+
+def summary_of(tool: str, args: dict, gesture: str = '', found: dict = None, show=None) -> str:
     """Ce que l'utilisateur APPROUVE, en une ligne : le geste, PUIS les arguments exacts qui seront
     exécutés. Le geste seul (« Désinstaller le modèle ») laissait au modèle le soin de nommer la
     cible — et sa phrase peut différer de ce qui part (relecture du 2026-12-03). `found` : la cible
@@ -151,17 +164,22 @@ def summary_of(tool: str, args: dict, gesture: str = '', found: dict = None) -> 
     args = args or {}
     told = {str(v) for v in args.values()}
     shown = {**args, **{k: v for k, v in (found or {}).items() if str(v) not in told}}
-    target = ' · '.join(f"{k} : {_shown(v)}" for k, v in shown.items() if v not in (None, '', [], {}))
+    target = ' · '.join(f"{k} : {(show or _shown)(v)}" for k, v in shown.items()
+                        if v not in (None, '', [], {}))
     return f"{gesture or tool} — {target}" if target else (gesture or tool)
 
 
 def hold(user, tool: str, args: dict, *, turn: str | None, relay: str = 'registry',
          gesture: str = '', found: dict = None) -> dict:
     """GARDE l'action au brouillon du tour, sans l'exécuter, et rend ce que le modèle lit. `relay` :
-    'registry' (la porte `execute_tool`) ou 'dev' (la surface de développement)."""
+    'registry' (la porte `execute_tool`), 'dev' (la surface de développement) ou 'external' (un
+    programme tiers, `mcp_external` : l'appel est montré en entier, ou refusé s'il est trop long)."""
     from django.core.cache import cache
 
-    summary = summary_of(tool, args, gesture, found)
+    summary = summary_of(tool, args, gesture, found, show=_whole if relay == 'external' else None)
+    if relay == 'external' and len(summary) > WHOLE_CHARS:
+        return {'error': f"{tool} : appel trop long pour être relu avant accord ({len(summary)} "
+                         f"caractères, {WHOLE_CHARS} au plus). Rien n'a été fait : découpe-le."}
     if not _known(user) or not turn or turn == NO_TURN:
         return {'error': NOBODY_TO_ASK.format(what=summary)}
     action = {'tool': tool, 'args': dict(args or {}), 'relay': relay, 'summary': summary}
@@ -185,6 +203,12 @@ def gate(user, tool: str, args, run, *, turn: str | None, relay: str = 'registry
     lui faut l'accord de l'utilisateur — l'action est alors gardée. Les deux façons de le dire :
     la MARQUE de l'outil, pour ceux qui n'ont pas de `confirm` ; le refus `_unconfirmed`, pour
     ceux qui savent quand il leur en faut un (parfois selon leurs arguments)."""
+    if relay == 'external':
+        # Les arguments partent tels quels : `confirm` n'a pas de sens particulier chez un tiers.
+        from wama.common.services import mcp_external
+        if mcp_external.needs_approval(user, tool):
+            return hold(user, tool, dict(args or {}), turn=turn, relay=relay)
+        return run(dict(args or {}))
     args = _without_confirm(args)
     if relay == 'registry':
         from wama.accounts.permissions import tool_accessible
@@ -341,6 +365,9 @@ def _run(user, action: dict) -> dict:
         if action.get('relay') == 'dev':
             from wama.common.services import mcp_client
             result = mcp_client.call_dev_tool(user, tool, {**args, 'confirm': True})
+        elif action.get('relay') == 'external':
+            from wama.common.services import mcp_external
+            result = mcp_external.call_tool(user, tool, args, approved=True)
         else:
             from wama.tool_api import TOOL_REGISTRY, execute_tool, takes_confirm
             if takes_confirm(TOOL_REGISTRY.get(tool)):
