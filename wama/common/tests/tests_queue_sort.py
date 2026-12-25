@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from django.test import RequestFactory, SimpleTestCase
 from django.utils import timezone
 
-from wama.common.utils.queue_view import apply_queue_sort_filter
+from wama.common.utils.queue_view import STATUS_FILTERS, apply_queue_sort_filter
 
 TRIS = ['recent', 'oldest', 'name', 'batches_first', 'singles_first']
 FILTRES = ['all', 'draft', 'running', 'success', 'failure']
@@ -101,10 +101,46 @@ class TriEtFiltreTests(SimpleTestCase):
     def test_un_tri_inconnu_retombe_sur_recent_sans_lever(self):
         entrees, tri, _ = _appliquer('n_importe_quoi')
         self.assertEqual([e['obj'].id for e in entrees], [4, 1, 2, 3])
-        # La valeur est RENVOYÉE telle quelle : le <select> la réaffichera comme
-        # sélectionnée alors qu'elle n'agit pas. Comportement constaté, pas souhaité —
-        # documenté ici pour qu'un changement soit délibéré.
-        self.assertEqual(tri, 'n_importe_quoi')
+        # Changé le 2026-12-25 : la valeur était RENVOYÉE telle quelle, et écrite dans le script de
+        # la barre (`onchange`) — ce qui vient de l'adresse n'y retourne plus que s'il est connu.
+        self.assertEqual(tri, 'recent')
+        session = {}
+        _, tri, filtre = _appliquer("x');alert(1);//", "running,x');alert(1);//", session=session)
+        self.assertEqual(('recent', 'running'), (tri, filtre))
+        self.assertEqual({'q_sort': 'recent', 'q_filter': 'running'}, session)
+
+    def test_the_chosen_statuses_add_up(self):
+        """2026-12-25 (demande de Fabien du 2026-12-20 : « à choix multiple ») : an entry passes when it
+        carries ONE of the chosen statuses ; none, all of them, or nothing known = the whole queue."""
+        def shown(value):
+            entries, _, kept = _appliquer('recent', value)
+            return {e['obj'].id for e in entries}, kept
+        self.assertEqual(({2, 3}, 'running,failure'), shown('failure,running'))
+        self.assertEqual(({1, 2, 3}, 'running,success'), shown('running,success'))
+        for whole in ('all', 'unknown', ',', ','.join(STATUS_FILTERS)):
+            with self.subTest(value=whole):
+                self.assertEqual(({1, 2, 3, 4}, 'all'), shown(whole))
+        special = _jeu() + [dict(_entree(5, 'echo', 1, 2, succes=1), stale_count=1),
+                            dict(_entree(6, 'foxtrot', 1, 3), awaiting_count=1)]
+        self.assertEqual({5, 6}, {e['obj'].id for e in _appliquer(
+            'recent', 'awaiting,stale', entrees=special)[0]})
+
+    def test_the_menu_offers_exactly_the_statuses_the_server_reads(self):
+        """The boxes are written in the template (read hot by a running server) : they are the
+        declared statuses, in order, and the served choice is the one ticked."""
+        import re
+        from django.template.loader import render_to_string
+        html = render_to_string('common/toolbar/_statut.html',
+                                {'q_sort': 'name', 'q_filter': 'running,failure'})
+        boxes = re.findall(r'<input type="checkbox"[^>]*value="(\w+)"[^>]*>', html)
+        self.assertEqual(list(STATUS_FILTERS), boxes)
+        self.assertEqual(['running', 'failure'],
+                         re.findall(r'value="(\w+)"[^>]* checked>', html))
+        self.assertNotIn('checked', render_to_string('common/toolbar/_statut.html',
+                                                     {'q_sort': 'name', 'q_filter': 'all'}))
+        for one in STATUS_FILTERS:
+            self.assertFalse([o for o in STATUS_FILTERS if o != one and one in o],
+                             'the template tells a chosen status by `in`')
 
     def test_le_filtre_all_ne_retire_rien(self):
         self.assertEqual(len(_appliquer('recent', 'all')[0]), 4)

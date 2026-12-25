@@ -3510,6 +3510,14 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    CHOIX MULTIPLE. Mesuré : le profil `file` de la barre n'a aucune facette
    (`common/toolbar.py:84-87`) et sa recherche ne lit que le texte rendu ; les facettes à bascules
    cumulables existent au profil `registre` depuis le 2026-12-16 (`_facettes.html:19-31`).
+   ✅ **Le filtre par STATUT des files est à choix multiple depuis le 2026-12-25**, pour toutes les
+   files d'un coup (`toolbar/_statut.html`, `queue_view.STATUS_FILTERS`) : les statuts cochés se
+   cumulent, la page se recharge une fois, à la fermeture du menu. Geste : `<app>.queue_search`.
+   Corrigé au passage : le tri et le filtre écrits dans l'adresse retournaient tels quels dans le
+   script de la barre ; seule une valeur connue en ressort. Et « Lancer / Effacer la file » sous un
+   statut ou une recherche ne visent que les cards montrées (`WAMA_COLLABORATION §4.9`).
+   ⏳ Les facettes par projet, expérimentation, nature et contenu (elles liront les relevés du point 2)
+   viennent avec la file du Data Analyzer : aucune file d'aujourd'hui n'a de quoi en déclarer une.
 4. **Gestes sur une SÉLECTION ≠ ACTIVATION.** Un geste s'applique à une sélection SANS toucher à
    l'activation (ce qu'attend un utilisateur) ; activer la sélection (et désactiver les autres) est
    un SECOND geste, explicite. Le plan de traitement se lance alors sur les cards ACTIVES du lot, ou

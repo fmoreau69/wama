@@ -1,11 +1,24 @@
-{% comment %}OUTIL « statut » — markup DÉPLACÉ de `_queue_toolbar.html`, inchangé.{% endcomment %}
-<select class="form-select form-select-sm bg-body text-body-emphasis border-secondary" style="width:auto;"
-        onchange="location.search='?sort={{ q_sort }}&filter='+this.value" title="Filtrer par statut">
-    <option value="all"      {% if q_filter == 'all' %}selected{% endif %}>Tous les statuts</option>
-    <option value="draft"    {% if q_filter == 'draft' %}selected{% endif %}>Brouillon</option>
-    <option value="awaiting" {% if q_filter == 'awaiting' %}selected{% endif %}>En attente de ressources</option>
-    <option value="running"  {% if q_filter == 'running' %}selected{% endif %}>En cours</option>
-    <option value="success"  {% if q_filter == 'success' %}selected{% endif %}>Terminé</option>
-    <option value="failure"  {% if q_filter == 'failure' %}selected{% endif %}>Échec</option>
-    <option value="stale"    {% if q_filter == 'stale' %}selected{% endif %}>Périmé</option>
-</select>
+{% comment %}OUTIL « statut » — filtre à CHOIX MULTIPLE (demande de Fabien, 2026-12-20 ; une liste à un
+seul choix jusqu'au 2026-12-25). Une entrée passe si elle porte l'UN des statuts cochés ; aucun coché,
+ou tous : la file entière. La page se recharge à la FERMETURE du menu, une fois pour tout le choix
+(`wama-queue.js::initStatusFilter`, qui écrit aussi le libellé du bouton).
+
+Les valeurs sont celles de `queue_view.STATUS_FILTERS` (garde : `tests_queue_sort`). Écrites ici et non
+demandées par une balise : un gabarit est relu à chaud, une balise que le serveur en service ne connaît
+pas ferait tomber les douze files. `autocomplete="off"` : au rechargement, le navigateur ne recoche rien
+de lui-même.{% endcomment %}
+<div class="btn-group wama-status-filter" data-sort="{{ q_sort }}">
+    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle"
+            data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
+            title="Filtrer par statut"><span class="wama-status-label" data-all="Tous les statuts">Tous les statuts</span></button>
+    <ul class="dropdown-menu">
+        <li><button class="dropdown-item" type="button" data-status-all>Tous les statuts</button></li>
+        <li><hr class="dropdown-divider"></li>
+        <li><label class="dropdown-item"><input type="checkbox" class="form-check-input me-2" value="draft" autocomplete="off"{% if 'draft' in q_filter %} checked{% endif %}>Brouillon</label></li>
+        <li><label class="dropdown-item"><input type="checkbox" class="form-check-input me-2" value="awaiting" autocomplete="off"{% if 'awaiting' in q_filter %} checked{% endif %}>En attente de ressources</label></li>
+        <li><label class="dropdown-item"><input type="checkbox" class="form-check-input me-2" value="running" autocomplete="off"{% if 'running' in q_filter %} checked{% endif %}>En cours</label></li>
+        <li><label class="dropdown-item"><input type="checkbox" class="form-check-input me-2" value="success" autocomplete="off"{% if 'success' in q_filter %} checked{% endif %}>Terminé</label></li>
+        <li><label class="dropdown-item"><input type="checkbox" class="form-check-input me-2" value="failure" autocomplete="off"{% if 'failure' in q_filter %} checked{% endif %}>Échec</label></li>
+        <li><label class="dropdown-item"><input type="checkbox" class="form-check-input me-2" value="stale" autocomplete="off"{% if 'stale' in q_filter %} checked{% endif %}>Périmé</label></li>
+    </ul>
+</div>

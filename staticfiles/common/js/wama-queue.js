@@ -178,6 +178,63 @@
         mark();
     }
 
+    // ── Filtre par STATUT, à choix multiple (2026-12-25, `toolbar/_statut.html`) ─────────
+    // Les statuts cochés se cumulent. Aucun, ou tous : la file entière, donc 'all' — la même
+    // normalisation que le serveur (`queue_view.chosen_statuses`).
+    function statusFilterValue(boxes) {
+        const chosen = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+        return chosen.length && chosen.length < boxes.length ? chosen.join(',') : 'all';
+    }
+
+    /** Ce qui réduit la file affichée, HORS classeur : les statuts servis, la recherche en cours — des
+     *  phrases, `[]` quand elle est entière. */
+    function narrowedBy(queue) {
+        const by = [], tool = document.querySelector('.wama-status-filter');
+        if (tool && tool.dataset.served) by.push('le filtre « ' + tool.dataset.served + ' »');
+        if (queue.querySelector('.wama-f-hors-filtre')) by.push('la recherche');
+        return by;
+    }
+
+    /** Les cards que la file MONTRE (leurs clés) : ni masquées par un classeur, ni par la recherche ; un
+     *  statut écarté n'est pas dans la page. */
+    function visibleCards(queue) {
+        const ids = [];
+        queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)').forEach(function (card) {
+            if (!card.closest('.wama-binder-hidden, .wama-f-hors-filtre')
+                && ids.indexOf(card.dataset.id) === -1) ids.push(card.dataset.id);
+        });
+        return ids;
+    }
+
+    function initStatusFilter() {
+        document.querySelectorAll('.wama-status-filter').forEach(function (tool) {
+            const boxes = Array.prototype.slice.call(tool.querySelectorAll('input[type="checkbox"]'));
+            const label = tool.querySelector('.wama-status-label');
+            const served = statusFilterValue(boxes);
+            function paint() {
+                label.textContent = statusFilterValue(boxes) === 'all' ? label.dataset.all
+                    : boxes.filter(function (b) { return b.checked; })
+                        .map(function (b) { return b.parentNode.textContent.trim(); }).join(', ');
+            }
+            function apply() {
+                const value = statusFilterValue(boxes);
+                if (value !== served) {
+                    window.location.search = '?sort=' + encodeURIComponent(tool.dataset.sort || 'recent')
+                        + '&filter=' + value;
+                }
+            }
+            boxes.forEach(function (b) { b.addEventListener('change', paint); });
+            tool.querySelector('[data-status-all]').addEventListener('click', function () {
+                boxes.forEach(function (b) { b.checked = false; });
+                paint();
+                apply();
+            });
+            tool.addEventListener('hidden.bs.dropdown', apply);     // une fois pour tout le choix
+            paint();
+            tool.dataset.served = served === 'all' ? '' : label.textContent;
+        });
+    }
+
     // ── DESIGN de card — 3 densités coexistantes (CARD_DESIGN §11.4) ─────────────
     // Le design ne change QUE la mise en page : les 3 densités lisent la même source générée
     // (schéma → chips). D'où un simple attribut sur la file, que 3 feuilles de style
@@ -780,7 +837,7 @@
 
     // ── Init ─────────────────────────────────────────────────────────────────
 
-    function init() { injectStyle(); initPiles(); initLayoutToggle(); initDesignSelect(); initStackToggle(); initEmptyState(); focusFromSession(); }
+    function init() { injectStyle(); initPiles(); initLayoutToggle(); initStatusFilter(); initDesignSelect(); initStackToggle(); initEmptyState(); focusFromSession(); }
 
     // API publique
     window.WamaQueue = window.WamaQueue || {};
@@ -793,6 +850,9 @@
     window.WamaQueue.pilesToClose = pilesToClose;
     window.WamaQueue.initPiles = initPiles;                 // le repli des lots, rejouable
     window.WamaQueue.initLayoutToggle = initLayoutToggle;   // la bascule Ligne / Mosaïque, rejouable
+    window.WamaQueue.narrowedBy = narrowedBy;
+    window.WamaQueue.visibleCards = visibleCards;
+    window.WamaQueue.initStatusFilter = initStatusFilter;   // le filtre par statut, à choix multiple
     window.WamaQueue.stackLevel = stackLevel;               // la pile : le cran d'une card,
     window.WamaQueue.stackStrip = stackStrip;               // la part visible d'une card,
     window.WamaQueue.stackPlan = stackPlan;                 // le plan de la pile pour un écran,

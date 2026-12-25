@@ -252,19 +252,25 @@
     // annoncés par `released-files.js`, comme tout retrait qui ne passe pas par ici.
     const RELEASED_API = '/common/api/released-files/';
 
-    // La file d'un bouton de barre, quand un CLASSEUR la filtre : `{name, ids}` des cards montrées, `null`
-    // sinon (`WamaBinders.shown`, 2026-12-24). « Lancer / Effacer la file » n'agissent que sur elles.
+    // La file d'un bouton de barre, quand quelque chose la RÉDUIT : `{name, ids}` — ce qui la réduit, et
+    // les cards montrées ; `null` quand elle est entière. « Lancer / Effacer la file » n'agissent que sur
+    // elles (Fabien, 2026-12-24), quel que soit le filtre : un classeur (`WamaBinders.shown`), des
+    // statuts ou la recherche (`WamaQueue.narrowedBy`, 2026-12-25 — « Tout effacer » sous une recherche
+    // retirait aussi ce qu'elle masquait).
     function shownInQueue(btn) {
-        if (!window.WamaBinders || !WamaBinders.shown) return null;
-        const domain = domainOf(btn);
-        let found = null;
-        document.querySelectorAll('[data-wama-dnd][data-binders-url]').forEach(function (queue) {
+        const domain = domainOf(btn), names = [];
+        let ids = [];
+        document.querySelectorAll('[data-wama-dnd]').forEach(function (queue) {
             if (domain && domainOf(queue) !== domain) return;
-            const seen = WamaBinders.shown(queue);
-            if (!seen) return;
-            found = { name: seen.name, ids: (found ? found.ids : []).concat(seen.ids) };
+            const binder = window.WamaBinders && WamaBinders.shown ? WamaBinders.shown(queue) : null;
+            const others = window.WamaQueue && WamaQueue.narrowedBy ? WamaQueue.narrowedBy(queue) : [];
+            (binder ? ['le classeur « ' + binder.name + ' »'] : []).concat(others).forEach(function (name) {
+                if (names.indexOf(name) === -1) names.push(name);
+            });
+            ids = ids.concat(binder ? binder.ids
+                : window.WamaQueue && WamaQueue.visibleCards ? WamaQueue.visibleCards(queue) : []);
         });
-        return found;
+        return names.length ? { name: names.join(' et '), ids: ids } : null;
     }
 
     function removalTarget(btn, nature) {
@@ -317,8 +323,8 @@
         const nothing = { ok: true, files: [], deleteFiles: false, rag: [], removeRag: false };
         if (confirmAttr === 'false') return Promise.resolve(nothing);
         const seen = nature === 'queue' ? shownInQueue(btn) : null;
-        const text = (confirmAttr || defaultText) + (seen ? '\n\nSeulement parmi ce que montre le classeur « '
-            + seen.name + ' » : ce que le filtre masque reste dans la file.' : '');
+        const text = (confirmAttr || defaultText) + (seen ? '\n\nSeulement parmi ce que montre '
+            + seen.name + ' : ce que le filtre masque reste dans la file.' : '');
         return previewFreedFiles(removalTarget(btn, nature)).then(function (found) {
             const files = found.files, rag = found.rag;
             if (!(window.WamaApp && WamaApp.ask)) {

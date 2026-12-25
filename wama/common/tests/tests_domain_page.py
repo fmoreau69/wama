@@ -735,12 +735,21 @@ class BarsStartThemselvesTest(SimpleTestCase):
                         closest: function (s) { return s === '[data-wama-brick-domain]' ? host : null; }}; };
             var queues = [marked('image'), marked('video')];
             document.addEventListener = document.addEventListener || function () {};
-            document.querySelectorAll = function (s) { return s.indexOf('data-binders-url') >= 0 ? queues : []; };
+            document.querySelectorAll = function (s) { return s === '[data-wama-dnd]' ? queues : []; };
             window.WamaBinders = {shown: function (q) { return {name: 'c', ids: [q.domain]}; }};
             var WamaBinders = window.WamaBinders;""")
         self.v8.eval((JS / 'queue-actions.js').read_text(encoding='utf-8'))
         self.assertEqual([['image'], ['video']], self._js(
             "queues.map(function (q) { return window.WamaQueueActions.shownInQueue(marked(q.domain)).ids; })"))
+        # 2026-12-25 : a chosen status or a search narrow the queue like a binder does ; a whole queue
+        # says nothing, and the page then speaks of the whole queue.
+        self.v8.eval("""
+            window.WamaBinders.shown = function () { return null; };
+            window.WamaQueue = {narrowedBy: function (q) { return q.domain === 'image' ? ['la recherche'] : []; },
+                                visibleCards: function (q) { return [q.domain + '1']; }};
+            var WamaQueue = window.WamaQueue;""")
+        self.assertEqual([{'name': 'la recherche', 'ids': ['image1']}, None], self._js(
+            "queues.map(function (q) { return window.WamaQueueActions.shownInQueue(marked(q.domain)); })"))
 
     def test_each_bar_tells_the_count_of_its_domain(self):
         self.assertEqual([{'domain': 'image', 'total': 4}, {'domain': 'video', 'total': 2}],

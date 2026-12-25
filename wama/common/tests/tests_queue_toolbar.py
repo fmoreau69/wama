@@ -328,13 +328,25 @@ class RegistryLayoutTest(TestCase):
                querySelectorAll: function () { return buttons; } };
     }
     function queue(layout) { return { classList: classes(['wama-queue-' + layout]) }; }
-    var page = { toolbars: [], queues: [], tiles: false };
+    var page = { toolbars: [], queues: [], tiles: false, statusTools: [] };
+    function statusTool(sort, ticked) {
+      function node(extra) { extra.on = {}; extra.addEventListener = function (t, f) { extra.on[t] = f; }; return extra; }
+      var names = { draft: 'Brouillon', running: 'En cours', failure: 'Échec' };
+      var tool = node({ dataset: { sort: sort }, label: { dataset: { all: 'Tous les statuts' } }, all: node({}) });
+      tool.boxes = Object.keys(names).map(function (k) {
+        return node({ value: k, checked: ticked.indexOf(k) >= 0, parentNode: { textContent: ' ' + names[k] + ' ' } }); });
+      tool.querySelectorAll = function () { return tool.boxes; };
+      tool.querySelector = function (s) { return s === '.wama-status-label' ? tool.label : tool.all; };
+      tool.tick = function (i, on) { tool.boxes[i].checked = on; tool.boxes[i].on.change(); };
+      return tool;
+    }
     var document = { cookie: 'csrftoken=t', readyState: 'loading', addEventListener: function () {},
       body: { dataset: { registryLayout: 'grid' } },
       querySelector: function (s) { return s === '.wama-cat-grid' && page.tiles ? {} : null; },
       querySelectorAll: function (s) {
         if (s === '[data-layout-pref]') return page.toolbars;
         if (s === '.wama-queue-list, .wama-queue-grid') return page.queues;
+        if (s === '.wama-status-filter') return page.statusTools;
         return [];
       } };
     var window = { location: { href: 'http://t/' } };
@@ -375,6 +387,28 @@ class RegistryLayoutTest(TestCase):
         v8.eval('r.buttons[0].click()')
         self.assertEqual('list', v8.eval('document.body.dataset.registryLayout'))
         self.assertEqual([{'registry_layout': 'list'}], list(v8.eval('posts')))
+
+    def test_the_status_menu_applies_the_whole_choice_once_when_it_closes(self):
+        """2026-12-25 : several statuses at once. One reload for the choice, none when it did not
+        change, and the button names what is shown."""
+        def page(ticked):
+            v8 = self._layout_page(f"var t = statusTool('name', {json.dumps(ticked)});"
+                                   "page.statusTools = [t]; window.location.search = ''")
+            v8.eval('window.WamaQueue.initStatusFilter()')
+            return v8
+        v8 = page(['running'])
+        self.assertEqual('En cours', v8.eval('t.label.textContent'))
+        v8.eval("t.on['hidden.bs.dropdown']()")
+        self.assertEqual('', v8.eval('window.location.search'), 'closed unchanged : no reload')
+        v8.eval('t.tick(2, true)')
+        self.assertEqual('En cours, Échec', v8.eval('t.label.textContent'))
+        self.assertEqual('', v8.eval('window.location.search'), 'the menu is still open')
+        v8.eval("t.on['hidden.bs.dropdown']()")
+        self.assertEqual('?sort=name&filter=running,failure', v8.eval('window.location.search'))
+        v8 = page(['running', 'failure'])
+        v8.eval('t.all.on.click()')
+        self.assertEqual('?sort=name&filter=all', v8.eval('window.location.search'))
+        self.assertEqual('Tous les statuts', v8.eval('t.label.textContent'))
 
 
 class PileNeighboursTest(TestCase):

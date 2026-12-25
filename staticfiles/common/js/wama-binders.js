@@ -240,11 +240,7 @@
     function shown(queue) {
         var state = states.get(queue);
         if (!state || !state.filter.binder) return null;
-        var ids = [];
-        $$('.wama-card[data-id]:not(.is-batch)', queue).forEach(function (card) {
-            if (!card.closest('.' + HIDDEN) && ids.indexOf(card.dataset.id) === -1) ids.push(card.dataset.id);
-        });
-        return { name: state.filter.name, ids: ids };
+        return { name: state.filter.name, ids: global.WamaQueue.visibleCards(queue) };
     }
 
     function read(queue) {

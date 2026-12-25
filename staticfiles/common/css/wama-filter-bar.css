@@ -68,6 +68,16 @@
     text-overflow: ellipsis;
 }
 
+/* Le filtre par statut (choix multiple) : la même borne que le select de tri, son libellé coupé. */
+.wama-status-label {
+    display: inline-block;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
 /* Les actions globales ne s'étirent pas : le pôle gauche se comprime avant elles. */
 .wama-queue-toolbar .wama-queue-actions { flex: 0 0 auto; }
 

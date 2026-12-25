@@ -35208,10 +35208,11 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
 - `b23c1bb99` recaler un flux (`pulse_retime`), joindre des segments (juxtaposer, concaténer, raccorder) (§11.8bis point 5, D12).
 - ✅ Le même jour, ensuite : la fin de campagne EFFACE les lignes prouvées témoins (accord de Fabien ; `remove_proven_witnesses`),
   et `pulse_detection` tient la dérive de la ligne de base (Journal du 25/12) ; un calcul qui attend sa
-  place sur le processeur le dit sur sa card et au canvas (`WAMA_DATA_WORLD §11.8bis` point 8).
-- 🔚 **Sans décision** : filtres à
-  choix multiple de la file, qui liront relevés et natures ; RAM dans l'admission ; fonctions du Lab `cpu_bound` hors de la
-  porte ; attente d'une place dite sur la card ; voie pour qu'un monde déclare un outil d'assistant.
+  place sur le processeur le dit sur sa card et au canvas (`WAMA_DATA_WORLD §11.8bis` point 8) ; le filtre
+  par statut des files est à choix multiple (point 3).
+- 🔚 **Sans décision** : RAM dans l'admission ; voie pour qu'un monde déclare un outil d'assistant. Viennent avec
+  leur porteur : les facettes de la file (nature, contenu, projet) avec le Data Analyzer, les passes `cpu_bound` du Lab
+  avec leur portage au squelette.
 - 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; le relevé de fond de
   bout en bout sur WAMA relancé.
 - ⏳ **Fabien** : que faire des lignes « à juger » du compte de test (65 le 25/12, dont 23 lots vides du Reader).

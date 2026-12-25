@@ -7292,6 +7292,105 @@ _ETAT_DE_FILE = """(() => {
 })()"""
 
 
+#: Les entrées de la 1re file de la page, par leur identité (lot ou card).
+_ENTRY_KEYS_JS = """const entryKeys = q => !q ? [] : Array.from(q.children).map(e => {
+        if (e.classList.contains('batch-group')) return 'lot:' + e.dataset.batchId;
+        const c = e.matches('.wama-card[data-id]') ? e : e.querySelector('.wama-card[data-id]');
+        return c && !c.matches('.wama-new-item-card, .wama-new-card') ? 'card:' + c.dataset.id : null;
+    }).filter(Boolean).sort();"""
+_ENTRY_KEYS = "(() => { " + _ENTRY_KEYS_JS + " return entryKeys(" + PAGE_ROOT_JS + """
+    .querySelector('[data-wama-dnd]')); })()"""
+
+#: Ce que la même file montre sous CHAQUE statut du menu (et sous « tous »), lu du serveur sans
+#: recharger la page — l'un après l'autre : le choix s'écrit en session.
+_ENTRIES_BY_STATUS = "async (tool) => { " + _ENTRY_KEYS_JS + """
+    const id = """ + PAGE_ROOT_JS + """.querySelector('[data-wama-dnd]').id;
+    const boxes = Array.from(document.querySelector(tool).querySelectorAll('input[type="checkbox"]'));
+    const seen = { all: [] };
+    for (const status of ['all'].concat(boxes.map(b => b.value))) {
+        const html = await (await fetch(location.pathname + '?filter=' + status)).text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        seen[status] = entryKeys(id ? doc.getElementById(id) : doc.querySelector('[data-wama-dnd]'));
+    }
+    return seen;
+}"""
+
+
+#: Ce que viseraient « Lancer / Effacer la file » (rien n'est cliqué), à côté de ce qu'on voit.
+_NARROWED_GESTURES = "() => { const root = " + PAGE_ROOT_JS + """;
+    const q = root.querySelector('[data-wama-dnd]'), bar = root.querySelector('.wama-queue-toolbar');
+    const aimed = WamaQueueActions.shownInQueue(bar.querySelector('.wama-queue-actions button'));
+    const seen = Array.from(q.querySelectorAll('.wama-card[data-id]:not(.is-batch)'))
+        .filter(c => !c.closest('.wama-f-hors-filtre, .wama-binder-hidden')).map(c => c.dataset.id);
+    return { name: aimed ? aimed.name : '', ids: aimed ? aimed.ids.slice().sort() : null,
+             seen: Array.from(new Set(seen)).sort() };
+}"""
+
+
+def _status_filter_adds_up(page, url: str):
+    """Le filtre par STATUT est à choix MULTIPLE (2026-12-25) : deux statuts cochés montrent la réunion
+    de ce que chacun montre, la page se recharge UNE fois, à la fermeture du menu, et « Tous les
+    statuts » rend la file entière. Rend (défaut ou '', phrase).
+
+    Les deux statuts sont choisis sur ce que chacun montre, pour que le verdict distingue : leur
+    réunion laisse une entrée dehors (sinon « tout montrer » passerait), et le second apporte la sienne
+    (sinon « ne lire que le premier » passerait). Le choix est gardé en session, et tout autre scénario
+    du compte le lirait : il est remis à « tous » quoi qu'il arrive."""
+    from itertools import combinations
+
+    tool = f'{_page_scope(page)}.wama-queue-toolbar .wama-status-filter'
+
+    def label():
+        return page.locator(f'{tool} .wama-status-label').first.inner_text().strip()
+
+    def choose(status):
+        page.locator(f'{tool} input[value="{status}"]').first.check()
+
+    try:
+        seen = {key: set(keys) for key, keys in page.evaluate(_ENTRIES_BY_STATUS, tool).items()}
+        whole = seen.pop('all')
+        first, second = max(combinations(seen, 2), key=lambda two: (
+            seen[two[0]] | seen[two[1]] != whole, bool(seen[two[1]] - seen[two[0]]), bool(seen[two[0]])))
+        union = seen[first] | seen[second]
+        names = ', '.join(page.locator(f'{tool} label:has(input[value="{status}"])').first.text_content().strip()
+                          for status in (first, second))
+        loads = []
+        page.on('framenavigated', lambda frame: loads.append(frame.url) if frame == page.main_frame else None)
+        page.locator(f'{tool} .dropdown-toggle').first.click()
+        choose(second)
+        choose(first)
+        page.wait_for_timeout(200)
+        if loads or not page.locator(f'{tool} .dropdown-menu').first.is_visible():
+            return "cocher un statut recharge la page ou ferme le menu : on ne peut pas en cumuler deux", ''
+        if label() != names:
+            return f"le bouton du filtre annonce {label()!r} pour « {names} » cochés", ''
+        with page.expect_navigation(wait_until='domcontentloaded', timeout=45000):
+            page.keyboard.press('Escape')
+        page.wait_for_timeout(800)
+        both = set(page.evaluate(_ENTRY_KEYS))
+        if both != union:
+            return (f"« {names} » cochés montrent {len(both)} entrée(s) au lieu de la réunion des deux "
+                    f"({len(union)}, sur {len(whole)} en file)"), ''
+        if label() != names:
+            return f"après rechargement, le bouton du filtre annonce {label()!r} au lieu de « {names} »", ''
+        narrowed = page.evaluate(_NARROWED_GESTURES)
+        if names not in narrowed['name'] or narrowed['ids'] != narrowed['seen']:
+            return (f"sous un filtre de statut, « Lancer / Effacer la file » visent {narrowed['ids']} "
+                    f"({narrowed['name'] or 'toute la file'}) quand la page montre {narrowed['seen']}"), ''
+        page.locator(f'{tool} .dropdown-toggle').first.click()
+        with page.expect_navigation(wait_until='domcontentloaded', timeout=45000):
+            page.locator(f'{tool} [data-status-all]').first.click()
+        page.wait_for_timeout(800)
+        back = set(page.evaluate(_ENTRY_KEYS))
+        if back != whole or label() != 'Tous les statuts':
+            return f"« Tous les statuts » rend {len(back)} entrée(s) sur {len(whole)}", ''
+        told = '' if union != whole else ' (la réunion est la file entière : non distinguée de « tous »)'
+        return '', (f"statuts cumulés « {names} » : {len(seen[first])} + {len(seen[second])} → "
+                    f"{len(both)} sur {len(whole)}{told}")
+    finally:
+        page.goto(f'{url}?filter=all', wait_until='domcontentloaded', timeout=45000)
+
+
 def check_app_queue_search(app: str, url_path: str):
     """La RECHERCHE de la barre de file filtre-t-elle vraiment les entrées ? (ok, detail).
 
@@ -7375,6 +7474,11 @@ def check_app_queue_search(app: str, url_path: str):
                                    f"{seconde_apres.get('visibles')} visibles) : la portée "
                                    f"`data-cible-dans` ne borne plus la recherche")
 
+            narrowed = page.evaluate(_NARROWED_GESTURES)
+            if narrowed['ids'] != [] or 'recherche' not in narrowed['name']:
+                return False, (f"une recherche qui masque tout laisse « Lancer / Effacer la file » viser "
+                               f"{narrowed['name'] or 'toute la file'}")
+
             champ.fill('')
             page.wait_for_timeout(450)
             apres = page.evaluate(_ENTREES_VISIBLES) or {}
@@ -7397,6 +7501,10 @@ def check_app_queue_search(app: str, url_path: str):
                            f"la portée tient")
             if semes:
                 detail += f" ; {semes} élément(s) semés par la voie de lot"
+            wrong, added = _status_filter_adds_up(page, url)
+            if wrong:
+                return False, wrong
+            detail += f" ; {added}"
         finally:
             navigateur.close()
     if _nettoyes:

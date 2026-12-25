@@ -23,16 +23,42 @@ Usage (vue index) :
 """
 
 
+def _total(entry):
+    return entry['obj'].total if entry['obj'] is not None else len(entry['items'])
+
+
+#: Les statuts qu'on peut CUMULER dans la barre (choix multiple, demande de Fabien du 2026-12-20) :
+#: valeur → l'entrée le porte-t-elle ? Un lot en porte plusieurs. Les cases du menu
+#: (`toolbar/_statut.html`) sont confrontées à ces clés par `tests_queue_sort`.
+#: `awaiting` et `stale` sont À PART : chacun appelle son geste (attendre ou baisser la qualité ;
+#: relancer), et se perdait dans « Brouillon » ou « Terminé ». `.get()` : une entrée construite hors
+#: de la brique commune (compteur absent) ne fait pas tomber la file.
+STATUS_FILTERS = {
+    'draft': lambda b: (b['success_count'] + b['running_count'] + b['failure_count']) < _total(b),
+    'awaiting': lambda b: b.get('awaiting_count', 0) > 0,
+    'running': lambda b: b['running_count'] > 0,
+    'success': lambda b: b['success_count'] > 0,
+    'failure': lambda b: b['failure_count'] > 0,
+    'stale': lambda b: b.get('stale_count', 0) > 0,
+}
+
+
+def chosen_statuses(value) -> str:
+    """Les statuts CONNUS de `value` (« running,failure »), ou 'all' : aucun, tous, ou rien de connu.
+    La valeur vient de l'adresse et retourne dans la page : rien d'inconnu n'en ressort."""
+    asked = str(value or '').split(',')
+    kept = [key for key in STATUS_FILTERS if key in asked]
+    return ','.join(kept) if 0 < len(kept) < len(STATUS_FILTERS) else 'all'
+
+
 def apply_queue_sort_filter(request, batches_list, *, name_of):
     """Applique le tri + filtrage de file (persistés en session) et renvoie
     (batches_list, q_sort, q_filter). `name_of(entry)` fournit la clé du tri 'name'
-    (spécifique app : nom de fichier, prompt…)."""
+    (spécifique app : nom de fichier, prompt…). `q_filter` : 'all' ou des statuts cumulés
+    (`STATUS_FILTERS`), séparés par une virgule."""
     # Défaut = CHRONOLOGIQUE récent (plus de « batchs d'abord » — décision 2026-06-29).
     q_sort = request.GET.get('sort') or request.session.get('q_sort') or 'recent'
-    q_filter = request.GET.get('filter') or request.session.get('q_filter') or 'all'
-    request.session['q_sort'] = q_sort
-    request.session['q_filter'] = q_filter
-
+    q_filter = chosen_statuses(request.GET.get('filter') or request.session.get('q_filter'))
     # Une entrée SANS LOT (`obj` à None) se trie sur sa card (2026-10-02). Cas mesuré : une card
     # REÇUE du converter que son propriétaire n'a pas encore rangée dans un lot (le rangement est
     # paresseux, à SA visite) — chez le destinataire, cette seule card faisait tomber toute la
@@ -40,33 +66,9 @@ def apply_queue_sort_filter(request, batches_list, *, name_of):
     def _anchor(b):
         return b['obj'] if b['obj'] is not None else b['items'][0]
 
-    def _total(b):
-        return b['obj'].total if b['obj'] is not None else len(b['items'])
-
-    def _matches(b, f):
-        if f == 'running':
-            return b['running_count'] > 0
-        if f == 'failure':
-            return b['failure_count'] > 0
-        if f == 'success':
-            return b['success_count'] > 0
-        # AWAITING_RESOURCES (02/09) : filtrable À PART — cet état appelle un geste
-        # (baisser le curseur de qualité, ou attendre), le noyer dans « Brouillon »
-        # le rendait introuvable. `.get()` : un batch construit hors de la brique
-        # commune (compteur absent) ne fait pas tomber la file.
-        if f == 'awaiting':
-            return b.get('awaiting_count', 0) > 0
-        # STALE (2026-09-17) : même raison — un résultat périmé appelle un geste (relancer),
-        # et il est invisible s'il se confond avec les terminés. `.get()` pour la même raison
-        # qu'au-dessus : un batch construit hors de la brique commune ne fait pas tomber la file.
-        if f == 'stale':
-            return b.get('stale_count', 0) > 0
-        if f == 'draft':
-            return (b['success_count'] + b['running_count'] + b['failure_count']) < _total(b)
-        return True  # 'all'
-
     if q_filter != 'all':
-        batches_list = [b for b in batches_list if _matches(b, q_filter)]
+        wanted = [STATUS_FILTERS[key] for key in q_filter.split(',')]
+        batches_list = [b for b in batches_list if any(carries(b) for carries in wanted)]
 
     _sorters = {
         'recent': (lambda b: _anchor(b).created_at, True),
@@ -93,6 +95,11 @@ def apply_queue_sort_filter(request, batches_list, *, name_of):
                               else getattr(b['obj'], 'queue_index', 0) or 0,
                               -_anchor(b).created_at.timestamp()), False),
     }
-    _key, _rev = _sorters.get(q_sort, _sorters['recent'])
+    # Un tri inconnu (l'adresse) vaut `recent` et se RENVOIE `recent` : la barre montre ce qui agit.
+    if q_sort not in _sorters:
+        q_sort = 'recent'
+    request.session['q_sort'] = q_sort
+    request.session['q_filter'] = q_filter
+    _key, _rev = _sorters[q_sort]
     batches_list.sort(key=_key, reverse=_rev)
     return batches_list, q_sort, q_filter
