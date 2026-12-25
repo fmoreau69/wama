@@ -456,7 +456,8 @@ def cards(report: dict = None, user=None) -> list:
     s'y ajoutent (`user_datasets.account_rows`), chacun avec sa provenance et ses gestes
     (`account`) ; sans lui, le corpus seul — le système."""
     from wama.common.manifests.builtin.dataset import (EVIDENCE, INHERITED_LICENSE, PERSONAL_DATA,
-                                                       SHARE_AREAS, SOURCE_STATES, SPLIT_ROLES, SUBJECTS)
+                                                       SHARE_AREAS, SIGNAL_NATURES, SOURCE_STATES, SPLIT_ROLES,
+                                                       SUBJECTS, signal_natures)
     from wama.common.services.model_coverage import class_label
     from wama.model_manager.models import ModelTask
 
@@ -514,6 +515,10 @@ def cards(report: dict = None, user=None) -> list:
             'tasks': [{'key': t, 'label': tasks.get(t, t)} for t in body.get('tasks') or []],
             'subjects': [{'key': s, 'label': SUBJECTS.get(s, s)} for s in body.get('subjects') or []],
             'subjects_label': [SUBJECTS.get(s, s) for s in body.get('subjects') or []],
+            # Ce que MESURENT ses flux, déclaré par une personne (`signals[].nature`).
+            'natures_label': list(dict.fromkeys(
+                SIGNAL_NATURES.get(nature, nature) for signal in body.get('signals') or []
+                for _column, nature in signal_natures(signal))),
             'format': annotations.get('format') or '',
             'classes': [{'name': c, 'label': class_label(c)} for c in annotations.get('classes') or []],
             'personal_data': body.get('personal_data') or '',

@@ -74,6 +74,10 @@ class DatasetCardValidationTest(SimpleTestCase):
             # The USAGE constraints (2026-12-19, `WAMA_QUALITE §10.13` M5) : a constraint, a value.
             'usage constraint': _body(usage={'zzz': 'one'}),
             'usage value': _body(usage={'sound': ['close_talk', 'zzz']}),
+            # The NATURE of a stream (2026-12-25) : for the whole stream, or one per column.
+            'nature': _body(signals=[{'id': 's', 'data_type': 'timeseries', 'nature': 'zzz'}]),
+            'nature of a column': _body(signals=[{'id': 's', 'data_type': 'timeseries',
+                                                  'nature': {'a': 'cardiac', 'b': 'zzz'}}]),
         }
         for name, body in wrong.items():
             with self.subTest(field=name):
@@ -529,6 +533,23 @@ class DatasetsPageTest(TestCase):
             with self.subTest(facet=facet['cle']):
                 self.assertTrue(facet['options'])
                 self.assertEqual(set(), set(facet['options']) - held)
+
+    def test_a_declared_signal_nature_is_found_on_the_page_and_by_the_assistant(self):
+        import json
+        from wama.common.services import user_datasets
+        body = _body(signals=[{'id': 'central', 'data_type': 'timeseries',
+                               'nature': {'ecg': 'cardiac', 'eda': 'electrodermal'}}])
+        user_datasets.save(self.user, json.dumps(
+            {'manifest_kind': 'dataset', 'key': 'zz-physio', 'name': 'zz', 'body': body}))
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('common:datasets_catalog'))
+        facet = next(f for f in response.context['facets'] if f['cle'] == 'signal')
+        self.assertLessEqual({'Activité cardiaque', 'Activité électrodermale'}, set(facet['options']))
+        self.assertIn('signaux', response.content.decode())
+        found = tool_api.list_datasets(self.user, query='cardiaque')['datasets']
+        self.assertIn('zz-physio', [row['key'] for row in found])
+        self.assertNotIn('zz-physio', [row['key'] for row in
+                                       tool_api.list_datasets(self.user, query='dynamique du véhicule')['datasets']])
 
     def test_the_side_panel_gets_the_limits_and_the_place_of_a_dataset(self):
         """The panel of a catalogue shows the FIRST `.wama-cat-meta` of a card (`wama-inspector.js`)."""

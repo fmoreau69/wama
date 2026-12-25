@@ -951,18 +951,21 @@ def datasets_view(request):
             'personal': sum(1 for c in found if c['personal_data'] == 'identifiable'),
             'unlisted': len(report.get('unlisted') or []),
         },
-        'facets': [
+        # Une facette sans aucune valeur (personne n'a encore déclaré de nature de signal) ne se montre pas.
+        'facets': [facet for facet in (
             {'cle': 'usage', 'label': 'Usage', 'tous': 'Tous les usages',
              'options': options(u for c in found for u in c['uses_label'])},
             {'cle': 'sujet', 'label': 'Sujet', 'tous': 'Tous les sujets',
              'options': options(s for c in found for s in c['subjects_label'])},
+            {'cle': 'signal', 'label': 'Signal', 'tous': 'Tous les signaux',
+             'options': options(n for c in found for n in c['natures_label'])},
             {'cle': 'licence', 'label': 'Licence', 'tous': 'Toutes les licences',
              'options': options(c['q']['famille'] for c in found)},
             {'cle': 'rangement', 'label': 'Rangement', 'tous': 'Tous les rangements',
              'options': options(c['area_label'] for c in found)},
             {'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes les provenances',
              'options': options(c['provenance_facet'] for c in found)},
-        ],
+        ) if facet['options']],
         'volet': volet(medias=False, actions=False),
         **({'datasets_api': reverse('common:datasets_manage'),
             'promotion_api': reverse('common:api_promotion_request')} if signed_in else {}),

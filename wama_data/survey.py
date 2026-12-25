@@ -9,7 +9,8 @@ relève et la ligne qu'une card en montre.
 
 Rien n'est interprété. Un relevé dit les attributs que la base DÉCLARE, ses flux avec leur type, leurs
 colonnes, leur effectif et leurs bornes. Il ne dit pas qu'un flux est « cardiaque » : aucun compte ne
-l'établit, et un nom n'est pas une nature (`§13.6` — la machine compte, l'humain nomme). Ni le rôle d'un
+l'établit, et un nom n'est pas une nature (`§13.6` — la machine compte, l'humain nomme) ; une personne la
+déclare au manifeste (`signals[].nature`, 2026-12-25), que `dataset.lots_with` lit. Ni le rôle d'un
 attribut dans le plan d'expérience : le manifeste le dit, `dataset.locate` l'y retrouve.
 
 ⚠ Les attributs peuvent décrire une PERSONNE (âge, groupe). Le relevé est rangé chez l'utilisateur, à

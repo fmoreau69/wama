@@ -3495,10 +3495,15 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    ⚠ **Les attributs n'en sortent pas vers l'assistant** : ils peuvent décrire une personne, et son
    modèle peut être distant (§13.6) — `inspect_user_file` ne reçoit que la ligne.
    ⏳ Reste : la card d'entrée elle-même (un ou plusieurs dossiers = UN lot), qui listera par
-   `bases_in` puis portera chaque base ; les filtres du point 3, qui liront ces relevés. ❓ **« Contient
-   un signal cardiaque » n'est pas établi** : le relevé dit les noms et les colonnes, pas la nature
-   physiologique d'un flux ; aucun vocabulaire de WAMA ne la nomme aujourd'hui, et la deviner d'un nom
-   (`ecg`) contredirait §13.6. Où la déclarer (le flux dans le manifeste `dataset` ?) : à trancher.
+   `bases_in` puis portera chaque base ; les filtres du point 3, qui liront ces relevés.
+   ✅ **« Contient un signal cardiaque » : la nature d'un flux se DÉCLARE au manifeste `dataset`**
+   (Fabien, 2026-12-25 : « Ok pour le manifeste »), dans `signals[].nature` — jamais devinée d'un nom
+   (`ecg`), §13.6. Vocabulaire fermé `SIGNAL_NATURES` (`manifests/builtin/dataset.py`) : `cardiac`,
+   `electrodermal`, `gaze`, `vehicle`. Une valeur pour tout le flux, ou une par COLONNE
+   (`{"ecg": "cardiac", "eda": "electrodermal"}`) : dans la base réelle, un seul flux porte les deux.
+   Lue par `wama_data.dataset.lots_with` (quelles bases portent cette nature, et où), par la page des
+   jeux de données (facette « Signal », recherche) et par `list_datasets`. ⏳ Une colonne déclarée que
+   le flux n'a pas n'est pas confrontée : l'inventaire ne donne pas les colonnes, le relevé si.
    Un fichier de dossier connecté qu'aucune card ne porte n'a pas de relevé (nulle part où le ranger).
 3. **Filtrer pour sélectionner** — par projet, expérimentation (gestionnaire de fichiers + file),
    par facteurs, attributs, contenus, et par la recherche. Les menus de filtre doivent être à
@@ -4368,7 +4373,7 @@ colonne** ; et une source rebaptisée après coup périme tous les manifestes qu
 |---|---|---|
 | kind `dataset` | **+ `axes[]`, + `source.layout`** | 🔄 `axes[]` ✅ (2026-08-26, `builtin/dataset.py:51-173`) ; `source.layout` ⏳ (D22) — *corrigé le 2026-10-31* |
 | `reference_tables` | domicile des **niveaux** d'un facteur (= `Levels` BIDS, *codelist* SDMX) | ✅ existe |
-| `signals[]` | = les ***measures*** SDMX — inchangés, orthogonaux aux axes | ✅ existe |
+| `signals[]` | = les ***measures*** SDMX — orthogonaux aux axes ; `nature` (2026-12-25) dit ce qu'un flux, ou chacune de ses colonnes, MESURE | ✅ existe |
 | `Discrepancy` / `load()` | la **réfutation arithmétique** du patron et du croisement | ✅ existe, à étendre |
 | `WamaMeta` du `.wdat` | les **coordonnées**, préfixées `axe.` | ✅ existe (D21) |
 | `.wds` — bundle corpus (D26) | transporte **manifeste + coordonnées ensemble** quand le corpus se déplace | ✅ tranché le 25/08 |
@@ -4798,10 +4803,15 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   Le manifeste écrit à la main en août n'y a aucun signal manquant ; ses axes `passation` et
   `fenetre_analyse` ne sont situés par aucune base (`passation` attend `source_key: participant_id`,
   §13.15), donc rien n'y est contrôlé d'eux.
-- **Non fait** ⏳ : confronter le type déclaré d'un flux à celui de la base ; signaler deux bases de
+- ✅ **Le type déclaré d'un flux est confronté à celui de la base** (2026-12-25, `Discrepancy.mistyped`) :
+  un écart n'est nommé que si les deux types s'EXCLUENT ; une déclaration plus fine que la base
+  (`signal` pour une `timeseries`) est ce qu'on attend d'une personne. Base réelle contre le manifeste
+  écrit à la main : aucun écart.
+- **Non fait** ⏳ : signaler deux bases de
   mêmes coordonnées ; comparer des niveaux numériques autrement qu'en texte ; `verify` / `load` ouvrent
   UN fichier, un dossier de bases passe par `verify_lots`.
 - **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut][:relation=axe]] [--against <manifeste>]`,
+  `--nature FLUX[:COLONNE]=NATURE` (déclarée au brouillon) et `--containing NATURE` avec `--against`,
   lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer) et l'outil de
   l'assistant : le substrat ne cite pas un monde, et un monde n'a pas encore de voie pour déclarer
   un outil à `tool_api`. ✅ Le relevé en tâche de fond : 2026-12-24 (§11.8bis, point 2).

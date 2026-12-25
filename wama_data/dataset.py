@@ -32,16 +32,20 @@ D'où deux conséquences qui ne sont pas des détails :
      passation partielle — exactement la rigidité qu'on combat. On charge ce qui est là, on
      RAPPORTE ce qui diverge, et `strict=True` reste disponible pour qui veut la barrière.
 
-⚠ CE QUE CE MODULE NE PEUT PAS VÉRIFIER, ET NE PRÉTEND PAS VÉRIFIER : le `data_type` déclaré de
-chaque signal. Depuis le 2026-12-24, `SourceInfo.data_types` dit le type des flux que la source
-nomme sans être lue, et `draft()` s'en sert ; la CONFRONTATION d'un type déclaré à celui-là n'est pas
-faite (⏳). Le trou est nommé plutôt que comblé en apparence.
+⚠ LE TYPE déclaré d'un signal se confronte à celui que la source DIT sans être lue
+(`SourceInfo.data_types`) depuis le 2026-12-25 : seule une CONTRADICTION se relève (des événements là
+où une série était promise). Une source ne nomme qu'une famille ; déclarer plus fin (`geo_track` pour
+une série) n'est pas un écart. Sa NATURE (`signals[].nature`, ce qu'il mesure), elle, ne se vérifie
+pas : une personne la déclare, et ce module la LIT (`lots_with`) sans jamais la proposer.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from wama.common.catalog.data_types import is_compatible
+from wama.common.manifests.builtin.dataset import signal_natures
 
 from .core.temporal import TemporalReferential
 # ⚠ `load` de sources est ALIASÉ : ce module expose SA PROPRE `load()` (charger un dataset
@@ -56,10 +60,12 @@ from .sources import READERS, load as load_source, probe, reader_for
 @dataclass(frozen=True)
 class Discrepancy:
     """Le compte-rendu de confrontation. `compliant` ne veut PAS dire « rien à signaler » —
-    il veut dire « aucun signal déclaré ne manque ». Les autres constats restent lisibles."""
+    il veut dire « aucun signal déclaré ne manque ni n'est d'un autre type ». Les autres constats restent lisibles."""
 
     missing: Tuple[str, ...] = ()
     undeclared: Tuple[str, ...] = ()
+    #: `(signal, type déclaré, type que la source dit)` quand les deux s'EXCLUENT.
+    mistyped: Tuple[Tuple[str, str, str], ...] = ()
     #: Format du lecteur qui a RÉELLEMENT ouvert la source — INFORMATIF, jamais un écart.
     #:
     #: ⚠ CORRECTION DE MA PROPRE VEILLE (2026-08-24). Ce champ comparait `source.type` au format
@@ -100,7 +106,7 @@ class Discrepancy:
         ce qu'on a choisi d'en décrire, et c'est légitime. Le manquant, lui, est une promesse non
         tenue — c'est la seule asymétrie qui compte.
         """
-        return not self.missing
+        return not self.missing and not self.mistyped
 
     def render(self) -> str:
         """Compte-rendu lisible — destiné à être MONTRÉ, pas seulement testé."""
@@ -108,6 +114,8 @@ class Discrepancy:
         if self.missing:
             parts.append(f"{len(self.missing)} signal(aux) déclaré(s) ABSENT(s) de la source : "
                          + ', '.join(self.missing))
+        parts += [f"« {name} » déclaré {declared}, la source dit {found}"
+                  for name, declared, found in self.mistyped]
         if self.undeclared:
             parts.append(f"{len(self.undeclared)} flux présent(s) non déclaré(s) : "
                          + ', '.join(self.undeclared))
@@ -150,6 +158,22 @@ def declared_signals(body: Mapping[str, Any]) -> List[str]:
         if isinstance(s, Mapping) and s.get('id'):
             out.append(str(s['id']))
     return out
+
+
+def declared_natures(body: Mapping[str, Any]) -> List[Tuple[str, str, str]]:
+    """`[(flux, colonne, nature)]` déclarés, colonne vide quand la nature vaut pour tout le flux."""
+    return [(str(s['id']), column, nature) for s in (body.get('signals') or [])
+            if isinstance(s, Mapping) and s.get('id') for column, nature in signal_natures(s)]
+
+
+def lots_with(body: Mapping[str, Any], lots: Sequence[Any],
+              nature: str) -> Dict[str, List[Tuple[str, str]]]:
+    """Les bases connectées qui CONTIENNENT un signal de cette nature, et où : `{base: [(flux, colonne)]}`
+    (question de Fabien du 2026-12-20 : « les bases contenant un signal cardiaque »). Le manifeste dit la
+    nature, l'inventaire de chaque base dit si le flux y est : aucune donnée n'est lue."""
+    wanted = [(stream, column) for stream, column, kind in declared_natures(body) if kind == nature]
+    found = {lot.name: [w for w in wanted if w[0] in lot.streams] for lot in lots}
+    return {name: places for name, places in found.items() if places}
 
 
 def declared_axes(body: Mapping[str, Any]) -> List[Mapping[str, Any]]:
@@ -231,19 +255,25 @@ def verify(body: Mapping[str, Any], root: Optional[Any] = None) -> Discrepancy:
                             f"(formats enregistrés : {', '.join(sorted(READERS)) or '—'})",))
 
     info = probe(p)
-    return _confront(body, info.streams, info.attributes or {}, reader.format)
+    return _confront(body, info.streams, info.attributes or {}, reader.format, info.data_types)
 
 
 def _confront(body: Mapping[str, Any], streams: Sequence[str], attributes: Mapping[str, Any],
-              reader: str) -> Discrepancy:
+              reader: str, types: Mapping[str, str]) -> Discrepancy:
     """L'écart d'UNE base déjà inventoriée — la règle de `verify`, que `verify_lots` partage."""
     present = set(streams)
     declared = declared_signals(body)
     coords, without = locate(declared_axes(body), attributes)
     missing = tuple(s for s in declared if s not in present)
+    stated = {str(s['id']): s.get('data_type') for s in (body.get('signals') or [])
+              if isinstance(s, Mapping) and s.get('id')}
+    mistyped = tuple((s, stated[s], types[s]) for s in declared
+                     if s in present and stated[s] and types.get(s)
+                     and not is_compatible(types[s], stated[s])
+                     and not is_compatible(stated[s], types[s]))
 
     return Discrepancy(
-        missing=missing,
+        missing=missing, mistyped=mistyped,
         undeclared=tuple(sorted(present - set(declared))),
         coordinates=tuple(sorted(coords.items())),
         axes_without_coordinate=tuple(without),
@@ -357,6 +387,8 @@ class LotsDiscrepancy:
                   for unit, axis, level in self.missing_crossings]
         parts += [f"« {name} » : signaux déclarés absents : {', '.join(gap.missing)}"
                   for name, gap in self.bases if gap.missing]
+        parts += [f"« {name} » : « {signal} » déclaré {declared}, la base dit {found}"
+                  for name, gap in self.bases for signal, declared, found in gap.mistyped]
         parts = parts or [f"{len(self.bases)} base(s) : aucun écart avec le manifeste"]
         parts += [f"axe « {axis} » : "
                   + ("situé par aucune base" if len(names) == len(self.bases)
@@ -377,7 +409,8 @@ def _declared_levels(axis: Mapping[str, Any], body: Mapping[str, Any]) -> Tuple[
 def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy:
     """Confronte un manifeste EXISTANT à des bases connectées, sans lire leurs données."""
     axes = declared_axes(body)
-    bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format)) for lot in lots)
+    bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format, lot.data_types))
+                  for lot in lots)
     located = [(name, {k: v for k, v in gap.coordinates if v}) for name, gap in bases]
 
     unknown, contradictions, crossings = [], [], []
@@ -436,14 +469,17 @@ class DatasetDraft:
 
 
 def draft(lots: Sequence[Any], key: str, name: str = '',
-          axes: Sequence[Mapping[str, Any]] = ()) -> DatasetDraft:
+          axes: Sequence[Mapping[str, Any]] = (),
+          natures: Optional[Mapping[str, Any]] = None) -> DatasetDraft:
     """Propose le manifeste `dataset` de bases connectées. N'écrit rien, n'enregistre rien.
 
     ⚠ LA MACHINE COMPTE, L'HUMAIN NOMME (`WAMA_DATA_WORLD §13.6`) : les flux et leurs types se
     lisent des bases ; les AXES viennent de l'appelant (`axes`, au format du manifeste). Aucun
     compte ne dit si `participant_id` nomme une personne ou une passation (§13.15) : les attributs
     trouvés sont donc rendus avec leurs effectifs, sans rôle. D'un axe donné, le brouillon ne
-    complète que les niveaux d'un facteur, lus dans les bases.
+    complète que les niveaux d'un facteur, lus dans les bases. De même les NATURES (`natures`,
+    `{flux: nature}` ou `{flux: {colonne: nature}}`) : jamais tirées d'un nom, refusées sur un flux que
+    le brouillon ne déclare pas.
 
     Un axe qu'aucune base ne situe est refusé en nommant ce qu'elles portent. `source.ref` est ce qui
     a été connecté ; des bases venues de plusieurs endroits le laissent vide, à renseigner."""
@@ -478,6 +514,12 @@ def draft(lots: Sequence[Any], key: str, name: str = '',
     untyped = tuple(sorted(s for s, found in kinds.items() if len(found) != 1 or '' in found))
     signals = [{'id': s} if s in untyped else {'id': s, 'data_type': next(iter(kinds[s]))}
                for s in sorted(streams) if streams[s] == len(lots)]
+    for signal in signals:
+        if signal['id'] in (natures or {}):
+            signal['nature'] = natures[signal['id']]
+    unknown = sorted(set(natures or {}) - {s['id'] for s in signals})
+    if unknown:
+        raise ValueError(f"nature donnée à un flux que toutes les bases ne portent pas : {', '.join(unknown)}")
     roots = {str(lot.root or lot.path) for lot in lots}
     ref = roots.pop() if len(roots) == 1 else ''
     body: Dict[str, Any] = {

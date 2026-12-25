@@ -16,7 +16,7 @@ from pathlib import Path
 from wama.common.manifests.builtin.dataset import validate_dataset_body
 
 from .dataset import (Discrepancy, _prefix_hint, coordinate_attributes, declared_axes, draft,
-                      load, path, declared_signals, locate, verify, verify_lots)
+                      load, lots_with, path, declared_signals, locate, verify, verify_lots)
 
 
 def _csv(dossier: Path, name: str, rows) -> Path:
@@ -468,6 +468,36 @@ class ConnectedCorpusTest(unittest.TestCase):
         gap = verify_lots({'axes': [self.AXES[0], window]}, self._lots())
         self.assertEqual(gap.missing_crossings, ())
 
+    def test_the_bases_holding_a_declared_nature_are_named_with_the_place(self):
+        body = {'signals': [{'id': 'ecg', 'data_type': 'timeseries', 'nature': {'v': 'cardiac'}},
+                            {'id': 'vitesse', 'data_type': 'timeseries', 'nature': 'vehicle'}]}
+        self.assertEqual(lots_with(body, self._lots(), 'cardiac'), {'P01_ville': [('ecg', 'v')]})
+        self.assertEqual(sorted(lots_with(body, self._lots(), 'vehicle')),
+                         ['P01_route', 'P01_ville', 'P02_ville'])
+        self.assertEqual(lots_with(body, self._lots(), 'gaze'), {})
+
+    def test_a_draft_never_guesses_a_nature_and_keeps_the_one_it_is_given(self):
+        from wama.common.manifests.ingest import validate
+        from .functions.io.connector import connect
+        one = connect(self.root / 'P01_ville.wdat')     # holds a stream NAMED `ecg`
+        self.assertFalse([s for s in draft(one, 'essai').manifest['body']['signals'] if 'nature' in s])
+        given = draft(one, 'essai', natures={'ecg': {'v': 'cardiac'}})
+        self.assertEqual(validate(given.manifest), [])
+        self.assertEqual(lots_with(given.manifest['body'], one, 'cardiac'), {'P01_ville': [('ecg', 'v')]})
+        with self.assertRaisesRegex(ValueError, 'ecg'):  # a stream that not every base holds
+            draft(self._lots(), 'essai', natures={'ecg': 'cardiac'})
+
+    def test_a_declared_type_the_base_contradicts_is_named_and_a_finer_one_is_not(self):
+        lots = self._lots()
+        wrong = verify_lots({'signals': [{'id': 'vitesse', 'data_type': 'events'}]}, lots)
+        self.assertFalse(wrong.compliant)
+        self.assertEqual(wrong.bases[0][1].mistyped, (('vitesse', 'events', 'timeseries'),))
+        self.assertIn('« vitesse » déclaré events', wrong.render())
+        finer = {'source': {'ref': str(self.root / 'P01_ville.wdat')},
+                 'signals': [{'id': 'vitesse', 'data_type': 'geo_track'}]}
+        self.assertTrue(verify(finer).compliant, verify(finer).render())
+        self.assertFalse(verify({**finer, 'signals': [{'id': 'vitesse', 'data_type': 'events'}]}).compliant)
+
     def test_the_command_proposes_and_confronts(self):
         import io
         import json
@@ -485,4 +515,11 @@ class ConnectedCorpusTest(unittest.TestCase):
             existing.write_text(json.dumps(manifest), encoding='utf-8')
             out = io.StringIO()
             call_command('draft_dataset', str(self.root), against=str(existing), stdout=out)
-        self.assertIn('nuit', out.getvalue())
+            self.assertIn('nuit', out.getvalue())
+            manifest['body']['signals'] = [{'id': 'ecg', 'data_type': 'timeseries', 'nature': 'cardiac'}]
+            existing.write_text(json.dumps(manifest), encoding='utf-8')
+            out = io.StringIO()
+            call_command('draft_dataset', str(self.root), against=str(existing), containing='cardiac',
+                         stdout=out)
+        self.assertIn('1 base(s) sur 4', out.getvalue())
+        self.assertIn('P01_ville : ecg', out.getvalue())

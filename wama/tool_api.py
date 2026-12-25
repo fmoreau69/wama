@@ -7995,7 +7995,8 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
     shared with them): `provenance` says which.
 
     Args:
-        query: words that the name, description, uses, subjects, tasks or licence must all contain.
+        query: words that the name, description, uses, subjects, measured signals ("cardiaque"), tasks or
+               licence must all contain.
         key:   one dataset in full: splits, classes, origins, derived sets, known limits.
 
     Returns:
@@ -8015,7 +8016,7 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
     for c in found:
         row = {'key': c['key'], 'name': c['name'],
                'uses': list(dict.fromkeys(s['role_label'] for s in c['splits'])),
-               'subjects': [s['label'] for s in c['subjects']],
+               'subjects': [s['label'] for s in c['subjects']], 'signals': c['natures_label'],
                'tasks': [t['label'] for t in c['tasks']],
                'license': c['license'], 'license_family': c['q']['famille'],
                'personal_data': c['personal_data_label'], 'known_limits': len(c['issues']),
@@ -8043,7 +8044,8 @@ def save_my_dataset(user, manifest: str, confirm: bool = False) -> dict:
     Args:
         manifest: the manifest as JSON text: `key` (letters, digits, - _ .), `name`, `description`,
                   `body` with `source` (`type`, `ref`, `license`) and at least `subjects`, `axes` or
-                  `signals`.
+                  `signals`. What a signal MEASURES (`nature`: cardiac, electrodermal, gaze, vehicle; or
+                  one per column) comes from the user: never guess it from a name.
         confirm:  true once the user agreed to what is written.
 
     Returns:

@@ -61,6 +61,14 @@ SUBJECTS = {'face': 'Visages', 'expression': 'Expressions et émotions',
             'speech': 'Parole', 'driving': 'Conduite en simulateur',
             'document': 'Documents', 'text': 'Textes'}
 
+#: Ce que MESURE un flux (`signals[].nature`, décision de Fabien du 2026-12-25, `WAMA_DATA_WORLD
+#: §11.8bis` point 2) : sa grandeur, là où `data_type` dit sa forme. Une PERSONNE la déclare — aucun
+#: compte ne l'établit et un nom n'est pas une nature (§13.6). Une valeur vaut pour tout le flux ; un flux
+#: qui en porte plusieurs les donne par colonne : `{"ecg": "cardiac", "eda": "electrodermal"}` (mesuré :
+#: une même centrale d'acquisition range les deux dans une seule table).
+SIGNAL_NATURES = {'cardiac': 'Activité cardiaque', 'electrodermal': 'Activité électrodermale',
+                  'gaze': 'Regard', 'vehicle': 'Dynamique du véhicule'}
+
 #: Le jeu porte-t-il des données personnelles ? Absent = pas encore regardé. Ne dit RIEN de la base
 #: légale ni de l'information des personnes : celui qui DIFFUSE un jeu public répond de sa diffusion, le labo
 #: de ses propres corpus et de ce qu'il FAIT d'un jeu public (`WAMA_APPRENTISSAGE §8quater`).
@@ -408,6 +416,14 @@ def _as_list(body: dict, field: str, errs: list) -> list:
     return value
 
 
+def signal_natures(signal: dict) -> list:
+    """`[(colonne, nature)]` d'un flux déclaré, colonne vide quand la nature vaut pour tout le flux."""
+    nature = signal.get('nature')
+    if not nature:
+        return []
+    return list(nature.items()) if isinstance(nature, dict) else [('', nature)]
+
+
 def validate_dataset_body(body: dict) -> list[str]:
     errs: list[str] = []
     if not isinstance(body, dict):
@@ -458,6 +474,10 @@ def validate_dataset_body(body: dict) -> list[str]:
                 errs.append(f"signals[{sid or i}] : 'data_type' manquant")
             elif dt not in dtypes:
                 errs.append(f"signals[{sid or i}] : data_type '{dt}' hors taxonomie ({', '.join(sorted(dtypes))})")
+            for column, nature in signal_natures(s):
+                if not isinstance(nature, str) or nature not in SIGNAL_NATURES:
+                    errs.append(f"signals[{sid or i}].nature{f'.{column}' if column else ''} : '{nature}' "
+                                f"inconnue (attendu: {', '.join(SIGNAL_NATURES)})")
 
     # reference_tables --------------------------------------------------------
     rts = body.get('reference_tables', {})

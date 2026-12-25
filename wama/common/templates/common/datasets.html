@@ -95,6 +95,7 @@
     {% for d in cards %}
     <div class="wama-cat-card" data-id="{{ d.key }}"
          data-f-usage="{{ d.uses_label|join:' · ' }}" data-f-sujet="{{ d.subjects_label|join:' · ' }}"
+         data-f-signal="{{ d.natures_label|join:' · ' }}"
          data-f-licence="{{ d.q.famille }}" data-f-rangement="{{ d.area_label }}"
          data-f-version="{{ d.version }}" data-f-auteur="{{ d.author }}"
          data-f-source="{{ d.state_label }}" data-f-personnes="{{ d.personal_data_label }}"
@@ -112,6 +113,7 @@
         {% if d.splits %}<div class="ds-splits">découpages&nbsp;: {% for s in d.splits %}{{ s.name }}{% if s.count is not None %}&nbsp;({{ s.count }}){% endif %}{% if s.description %}, {{ s.description }}{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}. </div>{% endif %}
         {% if d.license == 'unknown' %}licence non établie{% else %}licence <code>{{ d.license }}</code>{% endif %}{% if d.license_inherited %} (héritée de ses sources){% endif %}{% if d.license_origin %} — {{ d.license_origin }}{% endif %}
         {% if d.tasks %}<br>tâches&nbsp;: {% for t in d.tasks %}{{ t.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% if d.natures_label %}<br>signaux&nbsp;: {{ d.natures_label|join:', ' }}{% endif %}
         {% if d.classes %}<br>classes&nbsp;: {% for c in d.classes %}{{ c.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% if d.format %}<br>annotations&nbsp;: <code>{{ d.format }}</code>{% endif %}
         {% if d.files %}<br>{{ d.files }} fichiers, {{ d.bytes|filesizeformat }}{% endif %}
