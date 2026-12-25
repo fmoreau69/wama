@@ -444,7 +444,8 @@ class ExternalProgramsTest(TestCase):
         sent = []
 
         def llm(messages, model, *a, **k):
-            sent.append((model, [m for m in messages if m.get('images')], messages[-1]['content']))
+            sent.append((model, [m for m in messages if m.get('images')],
+                         ' '.join(str(m['content']) for m in messages[1:])))
             if len(sent) == 1:
                 return json.dumps({'tool': 'mcp_blender_get_screenshot', 'args': {}}), {}
             return (None, {'error': 'down'}) if len(sent) == 2 else ('Réponse.', {})
@@ -476,6 +477,28 @@ class ExternalProgramsTest(TestCase):
     def test_what_the_tools_do_not_say_of_a_program_is_told_with_them(self):
         self._turn('bonjour')
         self.assertIn('About Blender: ' + external_sources.get('blender').mcp_note, self.seen[0])
+
+    def test_the_competences_of_a_program_come_with_its_tools(self):
+        """2026-12-25 : a request for reindeer got a written plan and no action. Its competences are told
+        with its tools, the base one is loaded by the loop at the first call, and the next request of the
+        thread opens with it."""
+        from wama.common.utils.assistant_skills import program_competences, role_instructions
+        base, *others = program_competences('blender')
+        first = self._turn('ajoute un cube', ('get_objects_summary', {}), ('get_objects_summary', {}))
+        for competence in (base, *others):
+            self.assertIn(f'`{competence.key}`', self.seen[0])
+        self.assertNotIn(role_instructions(base.key), self.seen[0])
+        loaded = [s for s in first['tool_steps'] if s['tool'] == 'charger_competence']
+        self.assertEqual([(base.key, True)], [(s['args']['domaine'], s['automatic']) for s in loaded])
+        self.assertIn(role_instructions(base.key).splitlines()[0], ' '.join(str(m['content']) for m in self.sent))
+        second = self._turn('ajoute un renne', ('get_objects_summary', {}))
+        self.assertIn(role_instructions(base.key), self.seen[0], 'the thread remembers it')
+        self.assertEqual(['mcp_blender_get_objects_summary'], [s['tool'] for s in second['tool_steps']])
+
+    def test_the_competences_of_a_program_stay_unsaid_to_who_cannot_drive_it(self):
+        self._turn('bonjour', user=self.dev)
+        self.assertNotIn('blender', self.seen[0].lower())
+        self.assertNotIn('blender', assistant_engine._delegate_tool()[0].lower())
 
     def test_an_error_in_the_words_of_the_program_is_not_announced_as_a_success(self):
         """Blender, 2026-12-24: the objects were created, the return value refused, the protocol said no

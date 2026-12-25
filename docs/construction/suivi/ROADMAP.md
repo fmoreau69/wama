@@ -3103,11 +3103,26 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      prenait `qwen3.5:4b` partout. Essai réel (2026-12-25) : image et vidéo fabriquées bien décrites par Qwen
      (48 s pour la première image, 2,5 s pour les deux images-clés) et par Gemma ; `mistral-medium-latest` n'a
      pas répondu (fournisseur indisponible), et l'erreur l'a dit.
-     ⏳ Sous « auto », l'étape garde sa place dans la file GPU même quand un distant la joue (le modèle n'est
-     connu qu'à l'appel : `auto_model.forecast_is_silent`, comme le second lecteur du Reader) ; un distant
-     CHOISI, lui, la quitte. ⏳ `look_at_image` et le regard après une action MCP restent locaux.
-     ⏳ Relevé au passage : les selects de LANGAGE (`options_cloud=True`) proposent les modèles de l'abonnement
-     Claude Code, que `llm_utils.chat_with_catalog_model` refuse — à retirer de ces listes, ou à servir.
+     ✅ **Un distant tiré sous « auto » n'attend plus dans la file GPU (2026-12-25, demande de Fabien)** :
+     l'étape dit quels modèles elle va jouer AVANT le choix de sa file, et un lancement qui pourrait être
+     distant part hors de la file GPU (`ROUTE §10.6`, reste (a) de la gouvernance des process). ⚠ Le Reader en
+     « auto » passe encore par la carte pour reconnaître le type de page (local, décision écrite), puis la quitte.
+     ✅ **Les selects de LANGAGE ne proposent plus l'abonnement Claude Code (même jour)**, que
+     `llm_utils.chat_with_catalog_model` refuse : seul l'assistant l'ouvre (`auto_model.ASSISTANT_OPENING`).
+     Photo de tous les selects ouverts aux distants : 7 écarts, un seul compte, chacun −4 modèles ; « auto » et
+     l'assistant inchangés. ⏳ `look_at_image` reste local.
+     ✅ **Compétences BLENDER de l'assistant (2026-12-25, accord de Fabien)** : le socle (`blender`), la
+     modélisation, le contrôle — `prompt_skills/assistant-blender*.md`, rattachées à la source MCP par
+     `AssistantDomain.program`. Annoncées avec les outils du programme, donc à qui peut le piloter et quand il
+     répond ; la boucle charge le socle au premier appel d'un de ses outils, et le fil s'en souvient. Un autre
+     programme en reçoit de la même façon, sans code. Sources lues et reformulées (MIT) : EL4CTEO/blender-skills,
+     Randroids-Dojo/skills, vladmdgolam/agent-skills ; Hermes n'a pas de skill Blender. Recettes éprouvées dans un
+     Blender 5.3.1 séparé. ⏳ Essai sur un tour réel, avec Fabien.
+     ⏳ **Suite acceptée par Fabien (2026-12-25), après cet essai** : une SAUVEGARDE en copie avant chaque
+     demande ; plusieurs VUES par une caméra à part (trois neutres, une en couleur, en une image) ; des CONTRÔLES
+     par script lancés par WAMA et non réécrits par le modèle (objet qui flotte ou s'enfonce, proportions, échelle
+     non appliquée, normales) — vues et contrôles partent d'eux-mêmes après l'action, un tour étant borné à huit
+     appels d'outils. Écrits en briques communes, pour l'app 3D du §17ter.
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
      `common/utils/oauth_client.py`) ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.
@@ -6477,9 +6492,43 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
      (permutation d'axes de torchmcubes reproduite, non attestée).
 5. **Passerelle virtualib** : APRÈS collecte en médiathèque ; **IMPORT ET EXPORT (décision
    Fabien 18/08)**, export d'abord ; lien inter-mondes déclaré (manifeste), pas de glu ad hoc.
+   *Précisé par Fabien le 2026-12-25 : la médiathèque d'objets 3D développée en interne se branche dans les DEUX
+   sens, et WAMA se relie à Unreal pour réutiliser les modèles dans des scénarios d'expérimentation ou des scènes
+   d'entraînement. Constat du jour : les sources de la médiathèque ne savent que chercher et télécharger
+   (`media_library/providers/base.BaseProvider`), rien n'y dépose.*
 6. **Insertion dans une scène générée** (retour 3D→2D ET avatar-dans-décor, chaîne 4 studio) :
    couture PARTAGÉE — règle du second consommateur, cf. `STUDIO_VISION.md ⚑ Convergence`.
    NE PAS extraire par anticipation.
+
+**APP DE MODÉLISATION 3D — ✅ DÉCIDÉE par Fabien le 2026-12-25, ⏳ rien n'est écrit.** *« On n'est pas obligé de
+faire tout dans la même app. On peut déjà commencer par une app pour la modélisation, notamment pour modéliser
+des personnages. […] Les personnages pourraient alors être directement réutilisables dans l'Avatarizer »* — le
+périmètre de départ est donc la modélisation ; Unreal et les scénarios d'expérimentation pourront vivre
+ailleurs. Ses questions du jour :
+comment évaluer les modélisations sans card pour les porter, le coût d'une app qui envoie ses demandes aux
+programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps réglés à la main, ou générés en LOT.
+- **L'évaluation n'a pas besoin d'une app** : `ResultEvaluation` (contre une référence) et les contrôles SANS
+  référence (`result_evaluation.register_check`, déclarés par process) l'affichent sur toute card. Ce qui manque
+  est la card du résultat 3D.
+- **Forme proposée** : le programme (Blender d'abord) est un réglage ; entrées texte, image, 3D ;
+  sorties `.blend`, `.glb`, vues. Un Blender sans fenêtre PAR CARD, avec sa scène, jamais celui que l'utilisateur
+  a ouvert. Administrateurs seulement tant que l'exécution de code n'est pas isolée.
+- **Commencer par les PERSONNAGES** : réglages déterministes, ni modèle de langage ni code écrit par un modèle, lots
+  reproductibles par graine. Ne pas réécrire MakeHuman : son extension pour Blender, MPFB (code GPL v3 ou plus,
+  éléments CC0 ; génération aléatoire en masse depuis la 2.0.17), à essayer sur Blender 5.3 et par script —
+  aucun des deux n'est vérifié.
+- **L'Avatarizer consomme les personnages, sans que l'app soit calée sur un moteur** (Fabien, même jour : *« il
+  pourra prendre de nouveaux modèles par la suite, il n'est pas figé »*). La chaîne existe : le fichier porte des
+  ATTRIBUTS lus par la sonde (`media_probe.probe_object3d` : `rigged`, `face_rig`, `visemes`), le modèle déclare
+  ce qu'il exige, `input_attribute_verdict` tranche (`avatarizer/workers.py`). Aujourd'hui TalkingHead demande un
+  visage aux 52 formes ARKit : un profil d'export « avatar parlant » les porterait. Un nouveau modèle déclare
+  ses exigences, l'app n'a pas à le connaître.
+- **Premiers essais avant l'app** : un personnage MPFB, sans fenêtre et par script, qui PARLE dans l'Avatarizer ;
+  puis le même, de Blender à Unreal, squelette ANIMABLE à l'arrivée. Epic documente
+  un serveur MCP officiel et expérimental à partir d'Unreal 5.8 ; des imports en série iraient mieux par un script fixe.
+- ⚠ Pour l'entraînement de modèles : des curseurs tirés au hasard ne sont pas une population réelle — les
+  répartitions se choisissent, et chaque sortie garde « synthétique » avec ses réglages.
+- ⏳ À savoir de Fabien : l'API de la médiathèque 3D interne, la version d'Unreal.
 
 **SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ?**
 Le retour 3D→2D se décompose en DEUX étapes que rien n'oblige à traiter pareil :

@@ -329,6 +329,7 @@ def tools_for(user) -> tuple:
 
 def tools_block(tools: list, down: list = ()) -> str:
     """Le bloc du prompt, même forme que `tool_api.build_tools_list`."""
+    from wama.common.utils.assistant_skills import program_announcement
     lines = []
     if tools:
         lines = ['', "External programs (MCP servers written by third parties, on the host machine). "
@@ -341,6 +342,8 @@ def tools_block(tools: list, down: list = ()) -> str:
                   f"{t['description']}" for t in tools]
         announced = {t['source'] for t in tools}
         lines += [f"About {s.label}: {s.mcp_note}." for s in servers() if s.key in announced and s.mcp_note]
+        lines += [line for s in servers() if s.key in announced
+                  and (line := program_announcement(s.key, s.label))]
     if down:
         lines += ['', f"External programs UNREACHABLE right now: {', '.join(down)}. Their tools are "
                       "unavailable this turn: tell the user so if they ask for them."]
@@ -349,6 +352,12 @@ def tools_block(tools: list, down: list = ()) -> str:
 
 def _find(name: str) -> dict | None:
     return next((t for s in servers() for t in list_tools(s.key)[0] if t['name'] == name), None)
+
+
+def program_of(name: str) -> str:
+    """La clé du programme dont `name` est un outil, '' sinon."""
+    tool = _find(name)
+    return tool['source'] if tool else ''
 
 
 #: Ce que le code d'un programme n'appelle jamais sans accord, quel que soit le programme : lire ou écrire un

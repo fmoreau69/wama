@@ -43,7 +43,21 @@ class RegistreDomainesTests(TestCase):
         # Chaque compétence que la commande rend est NOMMÉE au modèle, annoncée ou non : un vrai
         # modèle ne citait que les annoncées (6 sur 8, mesuré en service le 2026-11-10).
         for d in sk.DOMAINES:
-            self.assertIn(f'`{d.key}`', announcement, d.key)
+            if d.program:       # named with the tools of its program, to whoever may drive it
+                self.assertNotIn(f'`{d.key}`', announcement, d.key)
+                self.assertIn(f'`{d.key}`', sk.program_announcement(d.program, 'X'), d.key)
+            else:
+                self.assertIn(f'`{d.key}`', announcement, d.key)
+
+    def test_the_competences_of_a_program_name_a_declared_source(self):
+        """A typo in `program` would leave its competences announced nowhere, loaded by nobody."""
+        from wama.common import external_sources
+        programs = {d.program for d in sk.DOMAINES if d.program}
+        self.assertTrue(programs)
+        for program in programs:
+            self.assertEqual('mcp', external_sources.get(program).kind, program)
+        self.assertEqual('', sk.program_announcement('no-such-program', 'X'))
+        self.assertEqual((), sk.program_competences(''))
 
 
 class ContexteLaboratoireTests(TestCase):

@@ -2028,7 +2028,8 @@ def _delegate_tool() -> tuple:
     """(ligne du prompt, déclaration native) de l'outil de délégation. Les domaines proposés sont
     tirés du registre, hors développement (un sous-agent ne reçoit aucun outil de dev)."""
     from wama.common.utils.assistant_skills import DOMAINES
-    domains = [d.key for d in DOMAINES if not d.development]
+    # Ni celles d'un programme externe : un sous-agent n'a aucun de ses outils.
+    domains = [d.key for d in DOMAINES if not d.development and not d.program]
     description = (
         "Hand self-contained tasks to sub-agents: fresh context, read-only tools (web search and "
         "pages, WAMA docs, the user's memory, statuses). Each returns its report. SCALE THE EFFORT "
@@ -2854,10 +2855,31 @@ def _load_dev_competence(user, message: str, domain, tool_steps: list, messages:
             for step in tool_steps):
         return
     dev = next((d.key for d in DOMAINES if d.development), None)
-    if dev is None:
+    if dev is not None:
+        _load_competence(dev, user, message, tool_steps, messages, on_event)
+
+
+def _load_program_competence(tool_name: str, user, message: str, domain, tool_steps: list,
+                             messages: list, on_event=None) -> None:
+    """Le même geste pour un PROGRAMME externe (2026-12-25) : son socle
+    (`assistant_skills.program_competences`), au premier appel d'un de ses outils, si le tour n'y est pas
+    déjà et que le modèle ne l'a pas chargé. L'annonce demande de le charger AVANT d'agir ; ceci est le
+    filet, et le fil s'en souvient : le tour suivant s'ouvre avec lui (`conversation_turn`)."""
+    from wama.common.services import mcp_external
+    from wama.common.utils.assistant_skills import program_competences
+    base = next(iter(program_competences(mcp_external.program_of(tool_name))), None)
+    if base is None or domain == base.key or any(
+            step.get('tool') == 'charger_competence'
+            and (step.get('args') or {}).get('domaine') == base.key for step in tool_steps):
         return
+    _load_competence(base.key, user, message, tool_steps, messages, on_event)
+
+
+def _load_competence(key: str, user, message: str, tool_steps: list, messages: list,
+                     on_event=None) -> None:
+    """`charger_competence(domaine=key)` joué par la BOUCLE : à la trace, dans l'échange, diffusé."""
     from wama.tool_api import execute_tool
-    args = {'domaine': dev, 'question': message or ''}
+    args = {'domaine': key, 'question': message or ''}
     started = time.monotonic()
     result = execute_tool('charger_competence', args, user, model_call=True)
     if 'error' in result:
@@ -3054,10 +3076,15 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
         # collent pas — leur contexte (RAG) se paie à chaque tour, le modèle le recharge s'il
         # en a besoin.
         if domain is None:
-            from wama.common.utils.assistant_skills import resolve_domain
+            # Un PROGRAMME externe colle de même (2026-12-25) : la demande suivante s'ouvre avec son
+            # SOCLE — sans lui, elle recevait un plan écrit et aucune action.
+            from wama.common.utils.assistant_skills import program_competences, resolve_domain
             remembered = conversation_store.last_loaded_domain(fil)
-            if remembered and resolve_domain(remembered).development:
+            loaded = resolve_domain(remembered) if remembered else None
+            if loaded is not None and loaded.development:
                 domain = remembered
+            elif loaded is not None and loaded.program:
+                domain = program_competences(loaded.program)[0].key
     except Exception:
         logger.exception("[ai_chat] store de conversation indisponible — tour sans historique")
 
@@ -3835,6 +3862,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
             messages[-1]['images'] = pictures
         if tool_name in dev_names:
             _load_dev_competence(user, message, domain, tool_steps, messages, on_event)
+        elif tool_name in external_names:
+            _load_program_competence(tool_name, user, message, domain, tool_steps, messages, on_event)
 
         # BASCULE RÉÉVALUÉE DANS LA BOUCLE (`WAMA_HARNESS §9` chantier 1 b) : jusqu'au 2026-10-28
         # la fenêtre n'était jugée qu'au départ et au relais, et ce que la boucle ajoutait pouvait

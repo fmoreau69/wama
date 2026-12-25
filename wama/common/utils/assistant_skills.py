@@ -57,6 +57,12 @@ class AssistantDomain:
     #: est allumée, et l'annonce se paie à chaque appel de chaque tour (`WAMA_HARNESS §9`, prompt
     #: système = poste de coût dominant). Elle reste chargeable par `charger_competence`.
     announced: bool = True
+    #: Compétence d'un PROGRAMME externe (2026-12-25, accord de Fabien) : la clé de sa source MCP
+    #: (`external_sources`, kind `mcp`). Elle n'est annoncée qu'avec les outils de ce programme, donc
+    #: à qui peut le piloter et quand il répond (`mcp_external.tools_block`) ; la PREMIÈRE déclarée d'un
+    #: programme est son socle, que la boucle charge d'elle-même au premier appel d'un de ses outils.
+    #: Un autre programme en reçoit de la même façon : une entrée ici, un fichier `assistant-*.md`.
+    program: str = ''
 
 
 #: Registre DÉCLARATIF des domaines. Ajouter un domaine = ajouter une entrée ici et un
@@ -110,6 +116,19 @@ DOMAINES = (
                      help_text="Ce que l'idée apporte, à qui, et à quelles conditions — argumenté."),
     AssistantDomain('ideas', 'Chapeau vert — les idées', 'assistant-ideas', announced=False,
                      help_text="Options nouvelles et alternatives, sans les juger."),
+    # BLENDER, par type de tâche (2026-12-25, accord de Fabien) : le socle, la modélisation, le
+    # contrôle. Nées des échecs constatés le 2026-12-24 (coordonnées fausses, objets flottants, retrait
+    # avant remplacement, plan écrit sans rien faire) et reformulées après lecture de trois recueils sous
+    # licence MIT : EL4CTEO/blender-skills, Randroids-Dojo/skills (blender-production),
+    # vladmdgolam/agent-skills (blender-mcp). Recettes éprouvées dans Blender 5.3.1.
+    AssistantDomain('blender', 'Blender', 'assistant-blender', program='blender',
+                     help_text="Lire la scène, agir par petites étapes, regarder."),
+    AssistantDomain('blender-modelling', 'Blender — modélisation', 'assistant-blender-modelling',
+                     program='blender',
+                     help_text="Construire ou reprendre une forme, un personnage, un décor."),
+    AssistantDomain('blender-review', 'Blender — contrôle', 'assistant-blender-review',
+                     program='blender',
+                     help_text="Vérifier par la mesure et sous trois angles avant de dire « fini »."),
 )
 
 DEFAULT_DOMAIN = 'general'
@@ -124,6 +143,23 @@ RECALL_K = 3
 def resolve_domain(key: str = None) -> AssistantDomain:
     """Domaine déclaré, ou le domaine par défaut si la clé est inconnue (fail-safe)."""
     return _BY_KEY.get((key or '').strip().lower(), _BY_KEY[DEFAULT_DOMAIN])
+
+
+def program_competences(program: str) -> tuple:
+    """Les compétences d'un programme externe (`AssistantDomain.program`), son socle en premier."""
+    return tuple(d for d in DOMAINES if program and d.program == program)
+
+
+def program_announcement(program: str, label: str) -> str:
+    """La ligne qui accompagne les outils d'un programme : ses compétences, et quand les charger — ''
+    s'il n'en a pas."""
+    competences = program_competences(program)
+    if not competences:
+        return ''
+    base = competences[0]
+    return (f"{label} competences — load `{base.key}` with `charger_competence` BEFORE your first {label} "
+            "action, then the one the step calls for: "
+            + ' '.join(f"`{d.key}`: {d.help_text}" for d in competences))
 
 
 def role_instructions(key: str = None) -> str:
@@ -158,7 +194,7 @@ def competences_announcement(sauf: str = None) -> str:
     du temps — un canal porte le nom d'un projet de recherche, pas d'une discipline.
     """
     lignes = [f"- `{d.key}` : {d.help_text}" for d in DOMAINES
-              if d.key != (sauf or '') and d.announced]
+              if d.key != (sauf or '') and d.announced and not d.program]
     if not lignes:
         return ''
     # Le choix MANUEL de l'utilisateur, dit au modèle pour qu'une demande en clair (« quelles
@@ -166,7 +202,7 @@ def competences_announcement(sauf: str = None) -> str:
     # postures d'agent, hors de la liste ci-dessus, y sont NOMMÉES : sans elles, un vrai modèle
     # répondait « six compétences » quand la commande en rend huit.
     from wama.common.services.assistant_commands import competence_usage
-    agents = ', '.join(f"`{d.key}`" for d in DOMAINES if not d.announced)
+    agents = ', '.join(f"`{d.key}`" for d in DOMAINES if not d.announced and not d.program)
     return ("\n\nSpecialised competences you can load with the `charger_competence` tool "
             "when the request calls for one (do it BEFORE answering, and only once per "
             "topic):\n" + "\n".join(lignes)
