@@ -524,6 +524,64 @@ class ExternalProgramsTest(TestCase):
         self.assertIn(role_instructions(base.key), self.seen[0], 'the thread remembers it')
         self.assertEqual(['mcp_blender_get_objects_summary'], [s['tool'] for s in second['tool_steps']])
 
+    def test_a_thread_that_drove_a_program_opens_with_its_base_competence(self):
+        """Blender, 2026-12-25 : a thread that had driven it before the competences existed got none, agreed
+        action or not. The thread is read by the tools it played, not by the competence it loaded."""
+        from wama.common.services import conversation_store
+        from wama.common.utils.assistant_skills import program_competences, program_driven_by, role_instructions
+        base = program_competences('blender')[0]
+        self._turn('retire le cube', ('execute_blender_code', {'code': RISKY}))
+        self._turn('oui')
+        self.assertIn(role_instructions(base.key), self.seen[0], 'the turn of an agreed action opens with it')
+        older = conversation_store.thread(self.admin, surface='web', thread_key='older')
+        conversation_store.record_exchange(older, 'q', {'response': 'r', 'tool_steps': [
+            {'tool': 'mcp_blender_get_objects_summary'}]})
+        self.assertEqual(base.key, conversation_store.last_loaded_domain(older))
+        self.assertIsNone(program_driven_by('mcp_other_get_objects_summary'))
+        self.assertIsNone(program_driven_by('charger_competence'))
+
+    def _driving(self, *answers, message='ajoute les lutins'):
+        """One turn of a thread that drives Blender, the model answering `answers` in turn."""
+        self._turn('que contient la scène ?', ('get_objects_summary', {}))
+        left, said = list(answers), []
+
+        def llm(messages, *a, on_delta=None, **k):
+            self.sent = [dict(m) for m in messages]
+            answer = left.pop(0)
+            if on_delta and answer:
+                on_delta(answer)
+            return (answer, {}) if answer is not None else (None, {'error': 'down'})
+        with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm):
+            result = assistant_engine.conversation_turn(self.admin, message, provider='ollama', model='m',
+                                                        on_event=said.append)
+        self.assertEqual([], left)
+        return result, ''.join(e['text'] for e in said if e['type'] == 'delta')
+
+    def test_an_action_announced_without_its_call_is_asked_for_once(self):
+        """gemma-4-31b, Blender, 2026-12-25 : « Je lance la suite… », then nothing launched and nothing
+        waiting. The model is told so, and calls."""
+        call = json.dumps({'tool': 'mcp_blender_execute_blender_code', 'args': {'code': 'elves = 3'}})
+        result, _said = self._driving('Je lance les lutins.', call, 'Les lutins sont là.')
+        self.assertIn('elves = 3', self.ran)
+        self.assertEqual('Les lutins sont là.', result['response'])
+
+    def test_a_question_keeps_its_answer_and_the_check_is_never_shown(self):
+        for second in (assistant_engine._NO_ACTION_ANSWER, None):
+            with self.subTest(second=second):
+                result, said = self._driving('Trois objets.', second, message='combien ?')
+                self.assertEqual(('Trois objets.', 'Trois objets.'), (result['response'], said))
+
+    def test_an_action_still_only_announced_is_said_not_done(self):
+        result, _said = self._driving('Je lance les lutins.', 'Je les lance maintenant.')
+        self.assertIn(assistant_engine._PROGRAM_IDLE_NOTICE, result['response'])
+        self.assertFalse(any('lutin' in str(code) for code in self.ran))
+
+    def test_counter_test_no_check_outside_a_program_or_after_a_tool(self):
+        self._turn('bonjour')
+        self.assertEqual(1, len(self.seen), 'a thread that drives no program')
+        self._turn('que contient la scène ?', ('get_objects_summary', {}))
+        self.assertEqual(2, len(self.seen), 'a tool was called : its answer stands')
+
     def test_the_competences_of_a_program_stay_unsaid_to_who_cannot_drive_it(self):
         self._turn('bonjour', user=self.dev)
         self.assertNotIn('blender', self.seen[0].lower())

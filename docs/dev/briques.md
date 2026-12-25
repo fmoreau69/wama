@@ -2674,10 +2674,11 @@ Posture et domaine de l'assistant (science, design, dev) + rappel du contexte de
 
 - **Domicile** : `wama/common/utils/assistant_skills.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.7](../construction/suivi/ROADMAP.md)
 - **Module** : Skills de RÔLE de l'assistant — qui il est, ce qu'il sait, comment il répond.
-- **API publique** (8) :
+- **API publique** (9) :
   - `class AssistantDomain` — Un domaine d'intervention de l'assistant.
   - `resolve_domain(key: str=None) -> AssistantDomain` — Domaine déclaré, ou le domaine par défaut si la clé est inconnue (fail-safe).
   - `program_competences(program: str) -> tuple` — Les compétences d'un programme externe (`AssistantDomain.program`), son socle en premier.
+  - `program_driven_by(tool: str)` — Le SOCLE du programme externe dont `tool` est un outil (`mcp_<programme>_…`), None sinon. Lu du nom
   - `program_announcement(program: str, label: str) -> str` — La ligne qui accompagne les outils d'un programme : ses compétences, et quand les charger — ''
   - `role_instructions(key: str=None) -> str` — Texte du skill de rôle pour ce domaine — '' si le fichier est absent.
   - `competences_announcement(sauf: str=None) -> str` — Ligne d'annonce injectée au prompt système : quelles compétences existent, et comment

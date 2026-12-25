@@ -6540,7 +6540,11 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   un serveur MCP officiel et expérimental à partir d'Unreal 5.8 ; des imports en série iraient mieux par un script fixe.
 - ⚠ Pour l'entraînement de modèles : des curseurs tirés au hasard ne sont pas une population réelle — les
   répartitions se choisissent, et chaque sortie garde « synthétique » avec ses réglages.
-- ⏳ À savoir de Fabien : l'API de la médiathèque 3D interne, la version d'Unreal.
+- **Réponse de Fabien, 2026-12-25** : la médiathèque 3D interne n'a pas encore d'API, elle est à construire
+  pour cette communication ; il part, lui, sur la dernière version d'Unreal, mais son labo emploie une version
+  antérieure pour les expérimentations (le serveur MCP officiel, à partir de la 5.8, n'y servira donc pas).
+  Ces communications viennent APRÈS : l'app se construit d'abord **AUTONOME**, chaînable avec d'autres
+  (l'Avatarizer par exemple). Il cherche de son côté de meilleurs modèles pour l'Avatarizer.
 
 **SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ?**
 Le retour 3D→2D se décompose en DEUX étapes que rien n'oblige à traiter pareil :

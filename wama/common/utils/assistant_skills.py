@@ -150,6 +150,14 @@ def program_competences(program: str) -> tuple:
     return tuple(d for d in DOMAINES if program and d.program == program)
 
 
+def program_driven_by(tool: str):
+    """Le SOCLE du programme externe dont `tool` est un outil (`mcp_<programme>_…`), None sinon. Lu du nom
+    et des compétences déclarées : aucun serveur n'est ouvert pour relire un fil."""
+    from wama.common.services.mcp_external import EXTERNAL_TOOL_PREFIX
+    return next((d for d in DOMAINES
+                 if d.program and str(tool or '').startswith(f'{EXTERNAL_TOOL_PREFIX}{d.program}_')), None)
+
+
 def program_announcement(program: str, label: str) -> str:
     """La ligne qui accompagne les outils d'un programme : ses compétences, et quand les charger — ''
     s'il n'en a pas."""

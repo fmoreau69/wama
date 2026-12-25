@@ -2745,6 +2745,18 @@ _MALFORMED_CALL_PROMPT = (
     "Ton appel d'outil n'est pas un JSON valide (accolade, guillemet ou virgule manquants) : rien "
     "n'a été exécuté. Renvoie l'appel seul, en JSON valide : {\"tool\": \"<nom>\", \"args\": {…}} "
     "— ou réponds à l'utilisateur.")
+#: Joint à une réponse qui n'a appelé AUCUN outil alors que le tour pilote un programme externe (Blender,
+#: 2026-12-25 : « Je lance la suite… », « Réponds oui pour lancer » — et rien n'était lancé ni en attente ;
+#: rejoué six fois sur gemma-4-31b, cinq annonces sans appel). Le modèle dit lui-même s'il fallait agir :
+#: WAMA ne juge pas le sens de son texte.
+_NO_ACTION_ANSWER = 'NO ACTION'
+_PROGRAM_IDLE_PROMPT = (
+    "[WAMA] You called no tool in this turn: nothing has been done in the program and nothing is waiting "
+    "for the user's agreement. WAMA asks for that agreement itself, once the tool is called; never ask "
+    "for it in your text. If the user asked for an action, call the tool now, for the first step only. "
+    f"If no action was needed, answer exactly: {_NO_ACTION_ANSWER}")
+#: Le modèle rappelé n'a ni appelé l'outil ni dit qu'il n'y avait rien à faire : le fait, par la trace.
+_PROGRAM_IDLE_NOTICE = "_Aucune action n'a été faite dans le programme pendant cette réponse._"
 #: Réponse finale VIDE, deux fois de suite : la trace de ce qui a été exécuté, jamais un vide.
 _EMPTY_ANSWER_NOTICE = (
     "⚠ Le modèle n'a rédigé aucune réponse pour ce tour.{done} Reposez la question, ou "
@@ -2873,6 +2885,17 @@ def _load_program_competence(tool_name: str, user, message: str, domain, tool_st
             and (step.get('args') or {}).get('domaine') == base.key for step in tool_steps):
         return
     _load_competence(base.key, user, message, tool_steps, messages, on_event)
+
+
+def _drives_idly(domain, tool_steps: list, external_tools: list) -> bool:
+    """Le tour pilote-t-il un programme externe OUVERT au compte sans en avoir appelé un seul outil — ni
+    aucun autre ? Piloter : la compétence du tour, ou celle qu'il vient de charger, est la sienne."""
+    from wama.common.utils.assistant_skills import resolve_domain
+    if any(step.get('tool') != 'charger_competence' for step in tool_steps):
+        return False
+    keys = [domain, *((step.get('args') or {}).get('domaine') for step in tool_steps)]
+    programs = {resolve_domain(key).program for key in keys if key} - {'', None}
+    return bool(programs & {tool.get('source') for tool in external_tools})
 
 
 def _load_competence(key: str, user, message: str, tool_steps: list, messages: list,
@@ -3544,6 +3567,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # Une réponse COUPÉE à la limite de longueur : sa première part, en attente de sa suite (une
     # seule demandée) ; un appel d'outil mal formé : un seul renvoi demandé.
     cut_text, cuts_left, malformed_retried = '', cut_continuations, False
+    # La réponse sans action d'un tour qui pilote un programme, gardée pendant le rappel (un seul).
+    idle_answer = None
     # Bascule sur panne : les MODÈLES essayés dans ce tour (2026-12-19 ; les sources jusque-là), et
     # les relais déjà faits (dits). Un modèle TIRÉ n'attend pas une limite de débit — il a un
     # relais ; l'option n'est passée que là, l'appel d'un modèle choisi garde sa forme d'avant —
@@ -3615,15 +3640,18 @@ def run_assistant_turn(user, message: str, provider: str = None,
         # FLUX (levier 5) : un portier par itération — il ne laisse passer ni la réflexion du
         # modèle ni un appel d'outil, qui arrivent par le même canal que la réponse.
         # Le portier vaut pour TOUT fournisseur qui diffuse (local et distant déclaré) : un
-        # chemin sans flux (abonnement) ne l'alimente simplement pas.
+        # chemin sans flux (abonnement) ne l'alimente simplement pas. La réponse au rappel d'un programme
+        # n'est pas pour l'écran.
         gate = None
-        if on_event is not None:
+        if on_event is not None and idle_answer is None:
             gate = _TokenGate(lambda fragment: on_event({'type': 'delta', 'text': fragment}))
         text, result = _llm_call(messages, llm_model, provider, user=user, think=think,
                                  on_delta=(gate.feed if gate else None), reply_tokens=reply_tokens,
                                  **sampling, **no_wait, **native_kwargs, **tool_free)
         if gate is not None:
             gate.close()
+        if text is None and idle_answer:
+            text, result = _NO_ACTION_ANSWER, {}      # le rappel a échoué : la réponse, elle, était là
         if text is None and result.get('malformed_call') and not malformed_retried:
             # APPEL MAL FORMÉ refusé par l'ANALYSEUR d'Ollama (2026-12-14, défaut relevé le 09/12
             # par une session sœur) : le tour mourait en erreur 500. C'est le cas du renvoi
@@ -3706,6 +3734,19 @@ def run_assistant_turn(user, message: str, provider: str = None,
             messages.append({"role": "assistant", "content": text})
             messages.append({"role": "user", "content": _MALFORMED_CALL_PROMPT})
             continue
+
+        if not tool_call and text.strip() and _drives_idly(domain, tool_steps, external_tools):
+            if idle_answer is None:
+                idle_answer = text
+                logger.warning("[ai_chat] %s n'a appelé aucun outil d'un programme piloté — rappel",
+                               etiquette)
+                messages.append({"role": "assistant", "content": text})
+                messages.append({"role": "user", "content": _PROGRAM_IDLE_PROMPT})
+                continue
+            if _NO_ACTION_ANSWER in text:
+                text = idle_answer
+            else:
+                text = f"{_strip_think_tags(text)}\n\n{_PROGRAM_IDLE_NOTICE}"
 
         if not tool_call:
             # No tool call → this is the final answer

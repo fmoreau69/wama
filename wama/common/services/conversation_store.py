@@ -308,6 +308,7 @@ def last_loaded_domain(conversation, limite: int = MAX_TOURS) -> str:
     """
     if conversation is None:
         return ''
+    from wama.common.utils.assistant_skills import program_driven_by
     from wama.tool_api import tool_role
 
     for turn in conversation.turns.filter(role='assistant').order_by('-created_at', '-pk')[:limite]:
@@ -315,6 +316,9 @@ def last_loaded_domain(conversation, limite: int = MAX_TOURS) -> str:
             tool = str((step or {}).get('tool') or '')
             if tool == 'charger_competence':
                 return str(((step or {}).get('args') or {}).get('domaine') or '')
+            # Un programme externe PILOTÉ dans le fil (2026-12-25) : son socle, chargé ou non ce jour-là.
+            if driven := program_driven_by(tool):
+                return driven.key
             if tool_role(tool) in ('add', 'start', 'status'):
                 return ''
     return ''
