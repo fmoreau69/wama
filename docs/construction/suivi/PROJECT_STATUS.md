@@ -35411,3 +35411,42 @@ doc des briques). En route, deux tests de `tests_claude_subscription` allégés 
 `tests_tool_effects`, `tests_tool_result_budget`, `tests_queue_delete_contract` verts ; les rouges nommés
 ci-dessus sont ceux d'autres chantiers ; après relance, `common.discussions_page` se rejoue sur le serveur
 en service.
+
+## §CLÔTURE — 2026-12-25 (soir), « NOTES, BANCS DE TRADUCTION, TIRAGE PAR PAIRE DE LANGUES » — ✅ livré, revérifié deux fois à neuf — 🔚 relancer gunicorn + workers, puis lire les vagues FLORES+ à leur fin
+
+**Livré** (domicile : `WAMA_QUALITE §10.13`, bloc FLORES+) :
+- `4cd7eabf4` — le traducteur se tire par COUPLE de langues (`select_model(item_group=)`, `measures.translation_group`) ;
+- `03887dd13` — une phrase en panne (503, limite de débit, délai) se refait par tours espacés avant la note ;
+- `362dd5785` — le traducteur d'une card reste « auto » au lancement (`options_auto="silent"`) : l'étape le tire avec la paire qu'elle lit ;
+- `ae44a60ae` — 1ʳᵉ relecture à neuf : le temps appris ne compte que la réponse retenue, une paire n'a qu'un nom (`bench.pair_group`), « par qui » se lit une fois (`internal_quality.group_carriers`) ;
+- `ab41782fe` — 2ᵉ relecture à neuf : la garde du nom de paire couvre ses quatre lieux (cinq contre-épreuves rouges), deux paires de même nom sont refusées, la fiche des langues ne lit plus que les notes de traduction.
+  ⚠ Ce dernier commit n'a pas été relu à neuf (fin de chaîne, `/reverif §0 bis`) : il ne contient que des cas de bord gardés par mutation.
+
+**Réponse à « appliqué par cards et segments ? compte d'évaluation ? »** — FLORES+ est un BANC, pas un lot :
+les notes vivent sur la ligne du MODÈLE (`ResultEvaluation`, une par modèle), se lisent sur la page des
+rapports de traduction et sur la fiche du modèle. Le compte `wama_evaluation` ne sert qu'aux lots du
+transcriber. Les modèles distants sont mesurés sous le compte qui porte leurs clés (`ACCOUNT_BOUND`).
+
+**Vagues de mesure FLORES+ en cours** (tâches de fond de cette session, sous WSL ; elles s'arrêtent si la session se ferme) :
+albert deepseek 28/28 · ilaas gemma-4-31b 28 (25 sans échec) · ilaas mistral-small 28 (26) · ilaas qwen-3.8 28 (25) ·
+translategemma 28 (27) · ilaas mistral-medium 20/28 en cours · albert gpt-oss 2 paires (en-fr en reprise depuis 12:45,
+Albert lent), les 26 autres sautées pour faire passer Ministral d'abord ; ensuite : Ministral, puis gpt-oss, puis
+deepseek (réordonnancement demandé par Fabien) ; puis reprise des paires ILaaS avec échecs. llama-3.1-8b : pas encore commencé.
+
+**Décisions ouvertes, à Fabien** (aucune n'est bloquante) :
+1. une clé `language_pair` pour une card qui porte SES deux langues (`translator_01`), ou `silent` seul ;
+2. (A) une phrase en panne à tous les tours entre encore dans la note, avec la durée de son dernier échec ;
+3. (B) la reprise par tours devient une brique commune (bancs OCR et code) ;
+4. (C) la boucle d'Ollama (HTTP 500) est refaite à chaque tour ;
+5. le repli du tirage par paire : essayer d'abord la même langue cible ?
+
+**Restes de cette session** : régénérer `imager_01` une fois le réglage « Style » d'une autre session commité
+(sa régénération l'aurait emporté) ; commiter `wama/templates/includes/wama_rapport_translation.html` à la fin des
+vagues ; la migration `model_manager 0039` n'existe que sur la base locale (migrations non versionnées).
+**Hérités, pas de cette session** : `describer_01.tests_pipeline` en `ImportError` (le module des workers manque à la
+jumelle) ; `doc_facts` : le bloc « roundtrip » est périmé par le travail en cours d'une autre session.
+
+**Contrôles mesurés à la clôture** : 289 tests OK (bancs, mesure interne, mesures, traducteur, activité vocale,
+langue des identifiants, modèles inutilisés, options de modèle) ; `check_docs` 0 cassée / 0 périmée sur 5408,
+0 cible distincte ; `check_redundancy` 190 trouvailles, aucune née de cette session ; `check_skills` 0 défaut,
+`implementation` promu (n=2), leçon « une garde, chacun de ses lieux » ajoutée à `/contre-epreuve §1`.

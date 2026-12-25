@@ -5,11 +5,15 @@ description: La discipline de TOUT travail de développement dans WAMA, du premi
 
 # /implementation — le cadre de tout développement WAMA
 
-> ⚠ CANDIDAT (n=1, 2026-12-18) — distillé de la demande de Fabien du 2026-12-18 (« ce que je
+> Né candidat le 2026-12-18 — distillé de la demande de Fabien du 2026-12-18 (« ce que je
 > t'indique là, je dois sans arrêt le répéter ») : les mêmes exigences revenaient à chaque
 > implémentation — rien réinventer, ne pas deviner, confronter la doc au code, suivre la route,
 > schéma-driven, ne rien casser ni perdre. Elles sont écrites ailleurs ; ce skill les ORDONNE dans
 > le temps du travail et renvoie à leur domicile, sans les recopier.
+> PROMU (n=2 : 2026-12-25, déroulé de bout en bout sur le banc de traduction et le tirage par paire
+> de langues — photos avant/après des tirages et des paires mesurées (§2), gardes étendues plutôt
+> qu'un fichier neuf (§3), puis deux relecteurs neufs, dont le second a encore trouvé une garde qui
+> ne tenait qu'un lieu sur quatre : leçon portée à `/contre-epreuve §1`).
 
 **Ce que ce skill n'est pas** : une seconde doctrine. La doctrine est `AGENTS.md` ; la passe de
 revérification est `/reverif`. Ici, seulement QUAND chaque exigence s'applique, et la preuve à

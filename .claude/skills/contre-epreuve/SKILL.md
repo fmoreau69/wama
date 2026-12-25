@@ -49,6 +49,16 @@ au moins — l'une que le motif attrape à coup sûr, l'autre sans aucun de ses 
 lit aussi le détecteur commun (`check_identifier_language.is_french`), dont la liste noire
 s'étend du mot trouvé.
 
+⚠ **Une garde qui tient UNE règle écrite en N LIEUX se contre-éprouve en chacun des N** (vécu le
+2026-12-25, banc de traduction, `ae44a60ae` → `ab41782fe`). Le nom d'une paire était construit en
+quatre endroits (échantillon, paires déclarées, contrôle d'inconnu du filtre, filtre) ; la garde
+n'en exerçait qu'un, et le message du commit annonçait « contre-épreuve rouge » sur ce seul lieu —
+un relecteur neuf a vu les trois autres. Étendue, la garde restait VERTE sur la mutation du filtre :
+le passage enregistré mesurait toutes les paires quoi qu'il arrive, seule une passe ÉCHANTILLONNÉE
+la rendait visible. ✅ Lister les lieux (`grep` de la règle), une mutation par lieu
+(`mutate_in_process.py`, une spécification chacune), et chacune ROUGE — un lieu resté vert dit quel
+chemin du code la garde n'emprunte pas.
+
 ## 2. La recette, sans toucher au dépôt
 
 ```python
