@@ -26,7 +26,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Optional
 
+from wama.common.catalog.data_types import DataType
+
 from . import SourceReader
+from ._window import StreamWindow, band_window, raw_window, session_bounds, wanted_columns
 
 
 def text(octets: bytes) -> str:
@@ -121,13 +124,18 @@ class SqliteSourceReader(SourceReader):
                 f'SELECT "{column}" FROM "{table}" ORDER BY "{order_by}"')]
 
     @staticmethod
+    def _table_columns(con, table: str) -> List[str]:
+        """Les colonnes d'une table, lues de son SCHÉMA."""
+        return [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+
+    @staticmethod
     def _table_facts(con, table: str, start: str, end: str) -> dict:
         """Effectif, bornes et colonnes d'une table de flux, comptés EN SQL — rien n'est rendu.
 
         Deux requêtes pour les bornes, pas une : SQLite lit un MIN ou un MAX SEUL au bout de l'index de
         temps ; les deux ensemble lui font parcourir la table. Une table sans sa colonne de temps
         (`start`) n'a pas de bornes."""
-        columns = [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+        columns = SqliteSourceReader._table_columns(con, table)
 
         def one(expression):
             return con.execute(f'SELECT {expression} FROM "{table}"').fetchone()[0]
@@ -201,6 +209,65 @@ class SqliteSourceReader(SourceReader):
                 naming = [c[0] for c in cur.description]
                 return [dict(zip(naming, r)) for r in cur.fetchall()]
         return rows
+
+    # ── Une fenêtre à tracer, sans charger les instants ───────────────────────────────────────
+    def _stream_place(self, path: Path, stream: str) -> dict:
+        """`{name, table, time, data_type, offset, units}` d'un flux — la seule chose que `window`
+        demande au schéma. `time` est la colonne d'instants (le DÉBUT d'un segment)."""
+        raise NotImplementedError
+
+    def window(self, path: Path, stream: str, t0: Optional[float] = None, t1: Optional[float] = None,
+               buckets: int = 1000, columns=None) -> StreamWindow:
+        """Toutes les colonnes en UNE requête, bornée par le TEMPS (donc par l'index).
+
+        Mesuré le 2026-12-25 sur deux millions d'échantillons et deux colonnes : 0,07 s pour 30 s de
+        signal, 1,3 s pour dix minutes, 3,4 s pour les 34 minutes. ⚠ Au-delà des deux tiers du flux,
+        l'index COÛTE (4,6 s) : chaque ligne s'y cherche à part ; on lui préfère le parcours."""
+        from ..containers import ident
+        place = self._stream_place(path, stream)
+        name, offset = place['name'], place['offset']
+        table, when = ident(place['table']), ident(place['time'])
+        if place['data_type'] and place['data_type'] != DataType.TIMESERIES:
+            raise ValueError(f"« {name} » porte des repères ({place['data_type']}), pas une mesure continue : "
+                             "il se montre en piste, pas en courbe")
+        window = StreamWindow(stream=name, units=dict(place['units']))
+        with self._open(path) as con:
+            def one(expression, *bound):
+                return con.execute(f'SELECT {expression}', bound).fetchone()[0]
+
+            present = [r[1] for r in con.execute(f'PRAGMA table_info({table})')]
+            # SQLite lit un nom cité INCONNU comme un texte : sans ce contrôle, aucune erreur, du faux.
+            if place['time'] not in present:
+                raise ValueError(f"« {name} » n'a pas de colonne de temps : il ne se trace pas")
+            names = wanted_columns(present, columns, name)
+            first, last = one(f'MIN({when}) FROM {table}'), one(f'MAX({when}) FROM {table}')
+            if first is None:
+                return window
+            window.span = (first + offset, last + offset)
+            low, high = session_bounds((first, last), t0, t1, offset)
+            inside = f'{when} >= ? AND {when} <= ?'
+            # Compter s'arrête au premier échantillon de trop : jamais les deux millions.
+            held = one(f'COUNT(*) FROM (SELECT 1 FROM {table} WHERE {inside} LIMIT ?)', low, high, buckets + 1)
+            if held <= buckets or high <= low:
+                # Un échantillon de plus de chaque côté : la courbe ne s'arrête pas avant les bords.
+                before = one(f'MAX({when}) FROM {table} WHERE {when} < ?', low)
+                after = one(f'MIN({when}) FROM {table} WHERE {when} > ?', high)
+                found = con.execute(
+                    f'SELECT {", ".join([when] + [ident(n) for n in names])} FROM {table} '
+                    f'WHERE {inside} ORDER BY {when} LIMIT ?',
+                    (low if before is None else before, high if after is None else after,
+                     buckets + 2)).fetchall()
+                return raw_window(window, names, [r[0] for r in found], [r[1:] for r in found], offset)
+            whole = 'NOT INDEXED' if high - low > (last - first) * 2 / 3 else ''
+            extremes = ''.join(f', MIN({ident(n)}), MAX({ident(n)})' for n in names)
+            groups, count = {}, 0
+            for row in con.execute(
+                    f'SELECT MIN(CAST(({when} - ?) / ? AS INTEGER), ?) AS b, COUNT(*){extremes} '
+                    f'FROM {table} {whole} WHERE {inside} GROUP BY b',
+                    (low, (high - low) / buckets, buckets - 1, low, high)):
+                count += row[1]
+                groups[row[0]] = {n: (row[2 + 2 * i], row[3 + 2 * i]) for i, n in enumerate(names)}
+        return band_window(window, names, low, high, buckets, groups, count, offset)
 
     @staticmethod
     def _frequence(value) -> Optional[float]:

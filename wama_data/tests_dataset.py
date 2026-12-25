@@ -190,8 +190,8 @@ class ChaineDeclarativeTest(unittest.TestCase):
         self.assertTrue(ecart.compliant, ecart.render())
 
         # ② ce qu'on regarde — une déclaration
-        view = View(name='exploration', pistes=(Track('vitesse'),),
-                  derivees=(DerivedColumn('calc_rolling', 'vitesse',
+        view = View(name='exploration', tracks=(Track('vitesse'),),
+                  derived=(DerivedColumn('calc_rolling', 'vitesse',
                                            {'window_s': 2.0, 'column': 'value'}),))
         resultat = apply(view, ref)
         self.assertIn('value_mean', resultat.tables['vitesse'].df.columns)
@@ -218,7 +218,7 @@ class ChaineDeclarativeTest(unittest.TestCase):
         from .view import Track, View, from_dict
 
         manifeste = _manifeste('vitesse.csv', ['vitesse'])
-        view = View(name='v', pistes=(Track('vitesse'),))
+        view = View(name='v', tracks=(Track('vitesse'),))
         decl = Declaration(name='d', columns=(Column('vitesse', 'time'),),
                            identity=Identity(()))
 
@@ -522,6 +522,26 @@ class ConnectedCorpusTest(unittest.TestCase):
                  'signals': [{'id': 'vitesse', 'data_type': 'geo_track'}]}
         self.assertTrue(verify(finer).compliant, verify(finer).render())
         self.assertFalse(verify({**finer, 'signals': [{'id': 'vitesse', 'data_type': 'events'}]}).compliant)
+
+    def test_a_nature_on_a_column_the_stream_does_not_have_is_named(self):
+        """The manifest says « the column `v` of `ecg` is cardiac » : a base whose `ecg` has no such column
+        does not hold a cardiac signal, and the gap names it (2026-12-25)."""
+        def body(column):
+            return {'signals': [{'id': 'ecg', 'data_type': 'timeseries', 'nature': {column: 'cardiac'}}]}
+        one = [lot for lot in self._lots() if lot.name == 'P01_ville']
+        self.assertTrue(verify_lots(body('v'), one).compliant)
+        wrong = verify_lots(body('heart'), one)
+        self.assertFalse(wrong.compliant)
+        self.assertEqual((('ecg', 'heart'),), wrong.bases[0][1].misplaced)
+        self.assertIn('« ecg » n\'a pas la colonne « heart »', wrong.render())
+        self.assertEqual({}, lots_with(body('heart'), one, 'cardiac'))
+        alone = verify({'source': {'ref': str(self.root / 'P01_ville.wdat')}, **body('heart')})
+        self.assertFalse(alone.compliant)
+        self.assertIn('« heart », absente du flux', alone.render())
+        # A reader that does not say its columns is never caught out by this.
+        one[0].columns = {}
+        self.assertTrue(verify_lots(body('heart'), one).compliant)
+        self.assertEqual({'P01_ville': [('ecg', 'heart')]}, lots_with(body('heart'), one, 'cardiac'))
 
     def test_the_command_proposes_and_confronts(self):
         import io

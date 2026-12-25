@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from ..core.temporal import Signal, SignalMeta, TemporalReferential
+from ._window import StreamWindow
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────
 # Horodatage — la seule couche autorisée à décider du temps d'un échantillon
@@ -144,6 +145,9 @@ class SourceInfo:
     #: `{flux: DataType}` — les seuls types que la source DIT sans être lue (catalogue du `.wdat`,
     #: famille d'une table `.trip`). Un flux absent d'ici n'est pas typé : jamais un type supposé.
     data_types: Dict[str, str] = field(default_factory=dict)
+    #: `{flux: [colonnes]}`, telles que le fichier les nomme — lues de son schéma, sans une donnée. Un flux
+    #: absent d'ici est un flux dont on ne sait pas les colonnes, jamais un flux sans colonne.
+    columns: Dict[str, List[str]] = field(default_factory=dict)
 
 
 class SourceReader:
@@ -175,6 +179,15 @@ class SourceReader:
         Capacité OPTIONNELLE (2026-12-24) : `{}` dit que ce format ne se compte pas sans être lu en
         entier (un `.rec` de 1,5 Go) — son inventaire reste alors tout ce qu'on en dit."""
         return {}
+
+    def window(self, path: Path, stream: str, t0: Optional[float] = None, t1: Optional[float] = None,
+               buckets: int = 1000, columns: Optional[Iterable[str]] = None) -> StreamWindow:
+        """La fenêtre `[t0, t1]` (temps de session) d'un flux, prête à tracer (`_window.py`).
+
+        Capacité OPTIONNELLE (2026-12-25) : un format qui ne se lit qu'en entier (un `.rec` de 1,5 Go)
+        la REFUSE plutôt que d'être relu à chaque zoom."""
+        raise ValueError(f"« {path.name} » : le format {self.format} se lit en entier, il ne se trace pas "
+                         "par fenêtre — l'exporter d'abord en .wdat")
 
     def read(self, path: Path, streams: Optional[Iterable[str]] = None,
              timestampers: Optional[Dict[str, Timestamper]] = None) -> List[StreamSpec]:
@@ -255,6 +268,19 @@ def load(path, streams=None, timestampers=None, name: str = '') -> TemporalRefer
     for spec in r.read(p, streams=streams, timestampers=timestampers):
         ref.add(spec.to_signal(), offset=spec.offset)
     return ref
+
+
+def read_window(path, stream: str, t0: Optional[float] = None, t1: Optional[float] = None,
+                buckets: int = 1000, columns: Optional[Iterable[str]] = None) -> StreamWindow:
+    """Une fenêtre d'un flux, quel que soit le format — le pendant de `load` pour un TRACÉ."""
+    if buckets <= 0:
+        raise ValueError("un tracé demande un nombre de tranches positif")
+    p = Path(path)
+    reader = reader_for(p)
+    if reader is None:
+        raise ValueError(f"aucune capacité d'import pour '{p.name}' "
+                         f"(extensions connues : {', '.join(supported_extensions()) or '—'})")
+    return reader.window(p, stream, t0=t0, t1=t1, buckets=buckets, columns=columns)
 
 
 def reader_modules() -> List[str]:

@@ -33,10 +33,9 @@ n'est pas rejouable : rouvrir « la même vue » sur un autre corpus doit montre
 il n'écrit pas. C'est la conséquence directe de §9quater.5 — une colonne matérialisée devient
 périmée vis-à-vis de sa source sans que rien ne le signale, et l'enregistrement réel fait 1,28 Go.
 
-⚠ VOCABULAIRE FRANÇAIS, comme tout le monde Data (`segmentation.py`, `calculation.py`,
-`conditions.py`, `export.py`, `frames.py`). La règle générale du dépôt veut l'anglais pour les
-identifiants importés ; l'appliquer ICI seulement créerait la juxtaposition de vocabulaires que
-WAMA s'interdit. Si la dette se solde, elle se soldera pour le monde entier, d'un geste.
+⭐ VOCABULAIRE PASSÉ À L'ANGLAIS le 2026-12-25 (`tracks`, `fields`, `window`, `derived`), clés sérialisées
+comprises : aucune vue n'était encore écrite nulle part, et la première route qui en lit une
+(`wama_data/views.py`) aurait figé l'ancien.
 """
 from __future__ import annotations
 
@@ -73,9 +72,9 @@ from wama.common.catalog.function_catalog import (       # noqa: F401 (ré-expor
 
 @dataclass(frozen=True)
 class Track:
-    """Un flux regardé, et les CHAMPS qu'on en montre. `champs` vide = tous."""
+    """Un flux regardé, et les CHAMPS qu'on en montre. `fields` vide = tous."""
     stream: str
-    champs: Tuple[str, ...] = ()
+    fields: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.stream:
@@ -101,7 +100,7 @@ class Window:
             raise ValueError(f"fenêtre inversée : t1={self.t1} < t0={self.t0}")
 
     @property
-    def bornee(self) -> bool:
+    def bounded(self) -> bool:
         return self.t0 is not None and self.t1 is not None
 
 
@@ -110,72 +109,70 @@ class DerivedColumn:
     """Un calcul DÉCLARÉ sur un flux — pas son résultat.
 
     C'est le cœur de « on persiste la déclaration, pas les valeurs » (§9quater.5) : cet objet est
-    ce qu'on garde, et les valeurs se recalculent. `nom` vide laisse la fonction nommer sa sortie
+    ce qu'on garde, et les valeurs se recalculent. `name` vide laisse la fonction nommer sa sortie
     par sa propre règle (`derived_name()`, `chain_name()`) — une saisie libre ferait perdre le lien
     entre le nom lu dans le tableau et le réglage qui l'a produit.
     """
-    fonction: str
+    function: str
     stream: str
     params: Mapping[str, Any] = field(default_factory=dict)
     name: str = ''
 
     def __post_init__(self) -> None:
-        if not self.fonction or not self.stream:
+        if not self.function or not self.stream:
             raise ValueError("une colonne dérivée doit nommer sa fonction ET son flux d'entrée")
 
     @property
-    def sort_de_la_table(self) -> bool:
-        return changes_time_key(self.fonction)
+    def leaves_table(self) -> bool:
+        return changes_time_key(self.function)
 
 
 @dataclass(frozen=True)
 class View:
     """CE QU'ON REGARDE — sérialisable, donc rejouable, diffable, et entrant dans un manifeste."""
     name: str
-    pistes: Tuple[Track, ...]
-    fenetre: Window = field(default_factory=Window)
-    derivees: Tuple[DerivedColumn, ...] = ()
+    tracks: Tuple[Track, ...]
+    window: Window = field(default_factory=Window)
+    derived: Tuple[DerivedColumn, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("une vue doit porter un nom")
-        if not self.pistes:
+        if not self.tracks:
             raise ValueError(f"« {self.name} » : aucune piste — il n'y a rien à regarder")
-        stream = [p.stream for p in self.pistes]
-        doublons = sorted({f for f in stream if stream.count(f) > 1})
-        if doublons:
-            raise ValueError(f"« {self.name} » : flux en double ({', '.join(doublons)}) — "
+        twice = sorted({s for s in self.streams if self.streams.count(s) > 1})
+        if twice:
+            raise ValueError(f"« {self.name} » : flux en double ({', '.join(twice)}) — "
                              "une piste par flux, les colonnes se déclarent dans la piste")
 
     @property
-    def stream(self) -> List[str]:
-        return [p.stream for p in self.pistes]
+    def streams(self) -> List[str]:
+        return [t.stream for t in self.tracks]
 
     # ── Sérialisation : c'est une DÉCLARATION, elle doit faire l'aller-retour ─────────────────
     def to_dict(self) -> Dict[str, Any]:
         return {
             'name': self.name,
-            'pistes': [{'stream': p.stream, 'champs': list(p.champs)} for p in self.pistes],
-            'fenetre': {'t0': self.fenetre.t0, 't1': self.fenetre.t1,
-                        'buckets': self.fenetre.buckets},
-            'derivees': [{'fonction': d.fonction, 'stream': d.stream,
-                          'params': dict(d.params), 'name': d.name} for d in self.derivees],
+            'tracks': [{'stream': t.stream, 'fields': list(t.fields)} for t in self.tracks],
+            'window': {'t0': self.window.t0, 't1': self.window.t1, 'buckets': self.window.buckets},
+            'derived': [{'function': d.function, 'stream': d.stream,
+                         'params': dict(d.params), 'name': d.name} for d in self.derived],
         }
 
 
-def from_dict(brut: Mapping[str, Any]) -> View:
+def from_dict(raw: Mapping[str, Any]) -> View:
     """Reconstruit une vue depuis sa forme sérialisée. Valide comme à la construction."""
-    if not isinstance(brut, Mapping):
-        raise ValueError(f"déclaration de vue attendue sous forme d'objet, reçu {type(brut).__name__}")
-    f = brut.get('fenetre') or {}
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"déclaration de vue attendue sous forme d'objet, reçu {type(raw).__name__}")
+    w = raw.get('window') or {}
     return View(
-        name=brut.get('name', ''),
-        pistes=tuple(Track(stream=p.get('stream', ''), champs=tuple(p.get('champs') or ()))
-                     for p in (brut.get('pistes') or ())),
-        fenetre=Window(t0=f.get('t0'), t1=f.get('t1'), buckets=int(f.get('buckets') or 0)),
-        derivees=tuple(DerivedColumn(fonction=d.get('fonction', ''), stream=d.get('stream', ''),
-                                      params=dict(d.get('params') or {}), name=d.get('name', ''))
-                       for d in (brut.get('derivees') or ())),
+        name=raw.get('name', ''),
+        tracks=tuple(Track(stream=t.get('stream', ''), fields=tuple(t.get('fields') or ()))
+                     for t in (raw.get('tracks') or ())),
+        window=Window(t0=w.get('t0'), t1=w.get('t1'), buckets=int(w.get('buckets') or 0)),
+        derived=tuple(DerivedColumn(function=d.get('function', ''), stream=d.get('stream', ''),
+                                    params=dict(d.get('params') or {}), name=d.get('name', ''))
+                      for d in (raw.get('derived') or ())),
     )
 
 
@@ -190,16 +187,16 @@ def validate(view: View, ref: TemporalReferential) -> None:
     l'arbre de conditions (§9ter.6 B2). Trouver « flux inconnu » après avoir décimé 5 M points
     serait la même faute de conception que le `uialert` unique de l'outil d'origine.
     """
-    connus = set(ref.names)
-    for p in view.pistes:
-        if p.stream not in connus:
-            raise ValueError(f"« {view.name} » : flux '{p.stream}' inconnu du référentiel "
-                             f"(présents : {', '.join(sorted(connus)) or '—'})")
-    for d in view.derivees:
-        if d.stream not in connus:
-            raise ValueError(f"« {view.name} » : la colonne dérivée '{d.fonction}' porte sur un flux "
+    known = set(ref.names)
+    for name in view.streams:
+        if name not in known:
+            raise ValueError(f"« {view.name} » : flux '{name}' inconnu du référentiel "
+                             f"(présents : {', '.join(sorted(known)) or '—'})")
+    for d in view.derived:
+        if d.stream not in known:
+            raise ValueError(f"« {view.name} » : la colonne dérivée '{d.function}' porte sur un flux "
                              f"inconnu '{d.stream}'")
-        d.sort_de_la_table          # lève si la fonction ou sa catégorie est inconnue
+        d.leaves_table          # lève si la fonction ou sa catégorie est inconnue
 
 
 @dataclass
@@ -223,46 +220,80 @@ def apply(view: View, ref: TemporalReferential) -> Result:
     """
     validate(view, ref)
     out = Result()
-    for p in view.pistes:
-        out.tables[p.stream] = frame_from_referential(
-            ref, p.stream, t0=view.fenetre.t0, t1=view.fenetre.t1,
-            champs=p.champs or None)
+    for t in view.tracks:
+        out.tables[t.stream] = frame_from_referential(
+            ref, t.stream, t0=view.window.t0, t1=view.window.t1, champs=t.fields or None)
 
-    for d in view.derivees:
-        spec = get(d.fonction)
-        entree = out.tables.get(d.stream)
-        if entree is None:
+    for d in view.derived:
+        spec = get(d.function)
+        source = out.tables.get(d.stream)
+        if source is None:
             # Le flux porte une dérivée sans être regardé : on le charge quand même, sinon la
             # déclaration serait à moitié honorée sans que rien ne le dise.
-            entree = frame_from_referential(ref, d.stream, t0=view.fenetre.t0, t1=view.fenetre.t1)
+            source = frame_from_referential(ref, d.stream, t0=view.window.t0, t1=view.window.t1)
         # Les réglages DÉCLARÉS passent par la porte de la fonction (types, bornes, refus nommés —
         # `FunctionSpec.call_params`, la même qu'au lancement d'un nœud du Studio) ; un réglage que
         # la fonction ne déclare pas reste tel quel, c'est sa signature qui le juge.
         params = dict(d.params)
         with compute_place(spec):
-            produit = spec.fn(entree, **{**params, **spec.call_params(params)})
-        if d.sort_de_la_table:
-            out.annexes[d.name or annex_name(d.stream, d.fonction)] = produit
+            result = spec.fn(source, **{**params, **spec.call_params(params)})
+        if d.leaves_table:
+            out.annexes[d.name or annex_name(d.stream, d.function)] = result
         else:
-            out.tables[d.stream] = produit      # la fonction a adjoint sa colonne à l'entrée
+            out.tables[d.stream] = result      # la fonction a adjoint sa colonne à l'entrée
     return out
 
 
-def series(view: View, ref: TemporalReferential, stream: str, field: str) -> List[dict]:
-    """La série DÉCIMÉE d'une colonne, pour un tracé — min/max RÉELS par tranche.
+#: Colonnes tracées d'un flux dont on n'a pas choisi les colonnes — la palette du graphe en a autant
+#: (`brick-timeseries-chart.js`) ; au-delà, deux courbes auraient la même couleur.
+DEFAULT_COLUMNS = 10
 
-    ⚠ N'utilise pas `apply()` : passer par un cadre pandas matérialiserait les 5 M points que
-    la décimation existe précisément pour éviter. On appelle donc `decimate_values` du référentiel,
-    qui agrège dans la source quand elle sait le faire (une base SQL le fait en SQL).
 
-    Exige une fenêtre bornée et `buckets > 0` : décimer « tout, en zéro tranche » n'a pas de sens,
-    et laisser un défaut implicite ferait tracer autre chose que ce que la vue déclare.
-    """
-    if not view.fenetre.bornee:
-        raise ValueError(f"« {view.name} » : un tracé demande une fenêtre bornée (t0 et t1)")
-    if view.fenetre.buckets <= 0:
+def plot(view: View, path) -> Dict[str, Any]:
+    """Ce que la vue montre d'un fichier, en COURBES : `{tracks: {flux: donnée}, span, window}`.
+
+    Une donnée est celle que toute brique de courbes lit (`TypedFrame.to_payload`), à la cadence de SON
+    flux : rien n'est rééchantillonné sur une grille commune. Trop dense pour la résolution, un flux
+    rend deux colonnes par mesure, son minimum et son maximum par tranche, et `meta.bands` les apparie
+    (`{colonne: [minimum, maximum]}`). `span` est l'étendue des flux regardés, ce qui borne un zoom.
+
+    ⚠ N'utilise ni `apply()` ni le référentiel : charger les instants d'un flux de deux millions
+    d'échantillons coûte 2,6 s (`sources/_window.py`). Exige `buckets > 0` — 0 veut dire « la table,
+    les échantillons réels » (`Window`), et un défaut implicite tracerait autre chose que la vue."""
+    from .sources import read_window
+
+    if view.window.buckets <= 0:
         raise ValueError(f"« {view.name} » : buckets doit être > 0 pour un tracé "
                          "(0 signifie « table, échantillons réels »)")
-    validate(view, ref)
-    return ref.decimate_values(stream, view.fenetre.t0, view.fenetre.t1,
-                               view.fenetre.buckets, field)
+    if view.derived:
+        raise ValueError(f"« {view.name} » : une colonne calculée ne se trace pas encore — elle se lit en table")
+    tracks, spans = {}, []
+    for track in view.tracks:
+        read = read_window(path, track.stream, view.window.t0, view.window.t1, view.window.buckets,
+                           track.fields or None)
+        tracks[track.stream] = _payload(read, chosen=bool(track.fields))
+        if read.span:
+            spans.append(read.span)
+    span = [min(s[0] for s in spans), max(s[1] for s in spans)] if spans else None
+    return {'tracks': tracks, 'span': span, 'window': {'t0': view.window.t0, 't1': view.window.t1}}
+
+
+def _payload(read, chosen: bool) -> Dict[str, Any]:
+    import pandas as pd
+
+    names = list(read.columns)
+    drawn = names if chosen else names[:DEFAULT_COLUMNS]
+    columns, bands, labels = {'time': read.times}, {}, {}
+    for name in drawn:
+        declared = {'label': name, **({'unit': read.units[name]} if read.units.get(name) else {})}
+        if read.raw:
+            columns[name], labels[name] = read.columns[name], declared
+            continue
+        # `:` ne se trouve pas dans un nom de colonne saisi : la paire ne recouvre aucune mesure.
+        bands[name] = [f'{name}:min', f'{name}:max']
+        labels[name] = declared
+        for key, values in zip(bands[name], read.columns[name]):
+            columns[key], labels[key] = values, declared
+    meta = {'columns': labels, 'bands': bands, 'cadence': read.cadence,
+            'not_drawn': read.not_drawn, 'not_shown': names[len(drawn):]}
+    return TypedFrame(pd.DataFrame(columns), DataType.TIMESERIES, meta=meta).to_payload()

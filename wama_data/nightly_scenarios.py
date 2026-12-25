@@ -1,0 +1,204 @@
+"""
+Les gestes nocturnes du monde Data (`nightly_tests.add_registrar`, inscrit par `apps.py:ready()`).
+
+Le premier (2026-12-25) : la FENÊTRE d'un enregistrement sur le graphe commun (`timeseries_chart`). Aucune
+page ne le porte encore — le Data Analyzer sera la première — : la brique est donc montée telle quelle, avec
+l'axe réel et la route réelle, sur une page de WAMA qui n'a aucun graphe à elle.
+"""
+from __future__ import annotations
+
+import json
+
+#: Le témoin, au dossier Temp du compte de test ; retiré en sortie, par ce chemin-là seul.
+WITNESS = 'wama_temoin_fenetre.wdat'
+RATE, SECONDS, SPIKE = 100, 200, 12345
+
+_MOUNT_JS = """async ([scripts, url, path, view]) => {
+    let brick = null;
+    const kept = window.WamaSurface;
+    window.WamaSurface = {registerBrick: (k, d) => { brick = d; }};
+    for (const src of scripts) await window.WamaApp.loadScript(src);
+    window.WamaSurface = kept;
+    const body = document.createElement('div');
+    body.id = 'smoke-chart';
+    body.style.cssText = 'position:fixed;left:40px;top:80px;width:1000px;height:420px;z-index:5000;background:#fff';
+    document.body.appendChild(body);
+    const axis = window.WamaAxis.create({duration: 300}), heard = {};
+    window.__axis = axis;
+    const mounted = brick.mount(body, {axis: () => axis, on: (k, fn) => { heard[k] = fn; },
+        context: () => ({series: {window_url: url, path: path, view: view}})}, {});
+    mounted.tools.style.cssText = 'position:fixed;left:40px;top:40px;z-index:5000';
+    document.body.appendChild(mounted.tools);
+}"""
+
+#: La légende (`{libellé: valeur}`) et le milieu du tracé, en coordonnées d'écran.
+_READ_JS = """() => { const root = document.querySelector('#smoke-chart .uplot'); if (!root) return null;
+    const legend = {}; root.querySelectorAll('.u-legend .u-series').forEach(r => {
+        legend[r.querySelector('.u-label').textContent] = r.querySelector('.u-value').textContent; });
+    const o = root.querySelector('.u-over').getBoundingClientRect();
+    return {legend, x: o.left, y: o.top + o.height / 2, w: o.width, time: window.__axis.time(),
+            axes: root.querySelectorAll('.u-axis').length,
+            busy: document.getElementById('smoke-chart').hasAttribute('aria-busy')}; }"""
+
+
+def write_witness(path) -> None:
+    """Deux flux de cadences et d'unités différentes, dont une pointe d'UN échantillon."""
+    from wama.common.catalog.data_types import DataType
+
+    from .containers import write
+    from .core.temporal import Signal, SignalMeta, TemporalReferential
+    speed = [{'timecode': i / RATE, 'value': 99.0 if i == SPIKE else float(i % 7)} for i in range(RATE * SECONDS)]
+    heart = [{'timecode': i / 2, 'ecg': 0.5} for i in range(2 * SECONDS)]
+    ref = TemporalReferential('temoin')
+    for name, unit, rows in (('speed', {'value': 'm/s'}, speed), ('heart', {'ecg': 'mV'}, heart)):
+        ref.add(Signal(SignalMeta(name=name, data_type=DataType.TIMESERIES, units=unit),
+                       [r['timecode'] for r in rows], rows=lambda a, b, rows=rows: rows[a:b]))
+    write(ref, path)
+
+
+def check_timeseries_window(page_hook=None):
+    """Zoomer, déplacer, placer la lecture sur la fenêtre d'un enregistrement — `(ok, détail)`."""
+    from pathlib import Path
+
+    from django.conf import settings
+    from django.templatetags.static import static
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.ui_smoke import (BASE_URL, IGNORED_CONSOLE, _drop_new_sessions, _session_keys,
+                                               _test_account_id, _test_session_key)
+    from wama.common.services.ui_smoke_matching import _cookie
+
+    token, uid = _test_session_key(), _test_account_id()
+    if not (token and uid):
+        raise SkipScenario('aucun compte de test disponible')
+    before = _session_keys()
+    rel = f'users/{uid}/temp/{WITNESS}'
+    witness = Path(settings.MEDIA_ROOT) / rel
+    witness.parent.mkdir(parents=True, exist_ok=True)
+    witness.unlink(missing_ok=True)
+    write_witness(witness)
+    scripts = [static(s) for s in ('vendors/uplot-1.6.32/uPlot.iife.min.js', 'common/js/wama-axis.js',
+                                   'common/js/surfaces/brick-timeseries-chart.js')]
+    view = {'name': 'temoin', 'tracks': [{'stream': 'speed'}, {'stream': 'heart'}]}
+    verdicts, asked, errors = [], [], []
+
+    def verdict(ok, text):
+        verdicts.append((bool(ok), text))
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1500, 'height': 900})
+                context.add_cookies(_cookie(token))
+                page = context.new_page()
+                page.set_default_timeout(10000)
+                page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+                page.on('console', lambda m: errors.append(f'console: {m.text}') if m.type == 'error' else None)
+                route = reverse('wama_data:window')
+
+                def heard(response):
+                    if route in response.url:
+                        got = response.json() if response.status == 200 else {'error': f'HTTP {response.status}'}
+                        asked.append(got)
+                page.on('response', heard)
+                if page_hook:
+                    page_hook(page)
+                page.goto(BASE_URL.rstrip('/') + '/common/journal/', wait_until='load', timeout=45000)
+                page.add_style_tag(url=static('vendors/uplot-1.6.32/uPlot.min.css'))
+                page.evaluate(_MOUNT_JS, [scripts, route, rel, view])
+
+                def settle():
+                    page.wait_for_timeout(500)
+                    page.wait_for_function(
+                        "() => !document.getElementById('smoke-chart').hasAttribute('aria-busy')")
+                    page.wait_for_timeout(150)
+                    return page.evaluate(_READ_JS), (asked[-1] if asked else {})
+
+                def width(got):
+                    w = got.get('window') or {}
+                    return (w['t1'] - w['t0']) if w.get('t0') is not None else None
+
+                state, got = settle()
+                if not state:
+                    return False, f"le graphe ne s'est pas dessiné — {json.dumps(got)[:200]} ; {errors[:2]}"
+                bands = got['tracks']['speed']['meta']['bands']
+                verdict(bands and not got['tracks']['heart']['meta']['bands'],
+                        'le flux dense arrive en bande, le lent en échantillons')
+                verdict(max(got['tracks']['speed']['columns']['value:max']) == 99.0, "la pointe d'un échantillon se voit")
+                verdict(state['axes'] == 3, f"une échelle par unité ({state['axes']} axes)")
+                verdict({'speed · value (m/s) max', 'heart · ecg (mV)'} <= set(state['legend']),
+                        'la légende nomme le flux, la mesure et son unité')
+
+                # Zoomer sur la pointe : l'instant sous le pointeur y reste, et la mesure devient brute.
+                spike_t = SPIKE / RATE
+                end = got['span'][1]
+                x = state['x'] + state['w'] * spike_t / end
+                page.mouse.move(x, state['y'])
+                for _ in range(20):
+                    page.mouse.wheel(0, -100)
+                state, got = settle()
+                seen = got['window']
+                off = abs(seen['t0'] + (x - state['x']) / state['w'] * (width(got) or 0) - spike_t)
+                pixel = end / state['w']                 # au départ, un pixel vaut 0,2 s : la visée ne fait pas mieux
+                verdict(width(got) < 5 and off <= pixel,
+                        f"la molette zoome sous le pointeur ({width(got):.2f} s, à {off:.2f} s près)")
+                verdict(not got['tracks']['speed']['meta']['bands'] and 99.0 in got['tracks']['speed']['columns']['value'],
+                        'de près, les échantillons réels')
+                verdict(state['time'] == 0, "zoomer ne déplace pas la lecture")
+
+                # Glisser : la fenêtre se déplace, la lecture ne bouge pas.
+                held = seen['t0']
+                page.mouse.down()
+                page.mouse.move(x - 200, state['y'], steps=6)
+                page.mouse.up()
+                state, got = settle()
+                verdict(got['window']['t0'] > held and abs(width(got) - (seen['t1'] - seen['t0'])) < 1e-6,
+                        'glisser déplace la fenêtre sans la retailler')
+                verdict(state['time'] == 0, "la fin d'un glisser n'est pas un clic")
+
+                # Un clic place la lecture ; hors du pointeur, la légende dit chaque flux à cet instant.
+                here = got['window']
+                page.mouse.click(state['x'] + state['w'] / 2, state['y'])
+                page.mouse.move(5, 5)
+                state, got = settle()
+                middle = (here['t0'] + here['t1']) / 2
+                verdict(abs(state['time'] - middle) < 0.05 * (here['t1'] - here['t0']),
+                        f"un clic y amène la lecture ({state['time']:.2f} s)")
+                empty = [k for k, v in state['legend'].items() if v in ('', '--')]
+                verdict(not empty, f"à l'instant joué, chaque flux dit son échantillon le plus proche ({empty})")
+
+                # La lecture sort de la fenêtre : la vue s'y recentre.
+                page.evaluate('() => window.__axis.seek(20)')
+                state, got = settle()
+                verdict(got['window']['t0'] < 20 < got['window']['t1'], 'la vue suit la tête de lecture')
+                empty = [k for k, v in state['legend'].items() if v in ('', '--')]
+                verdict(not empty, f'une fenêtre relue garde sa légende ({empty})')
+
+                page.click('[data-chart="all"]')
+                state, got = settle()
+                verdict(abs(width(got) - (got['span'][1] - got['span'][0])) < 1e-6, "« tout voir » rend l'étendue")
+            finally:
+                browser.close()
+    finally:
+        witness.unlink(missing_ok=True)
+        _drop_new_sessions(before)
+    kept = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
+    verdict(not kept, f'zéro erreur JS {kept[:2]}')
+    missed = [text for ok, text in verdicts if not ok]
+    return not missed, (f"{len(verdicts) - len(missed)}/{len(verdicts)} — " +
+                        (' ; '.join(missed) if missed else ' ; '.join(text for _ok, text in verdicts)))[:1500]
+
+
+def register_scenarios() -> None:
+    from wama.common.services.nightly_tests import register
+    register(
+        id='wama_data.timeseries_window', app='wama_data', stage='ui',
+        description=("Courbes d'un enregistrement (WAMA Data) : deux flux de cadences différentes sur un graphe, "
+                     "une échelle par unité ; la molette zoome sous le pointeur jusqu'aux échantillons réels, "
+                     "glisser déplace, un clic place la lecture, la vue suit la tête de lecture"),
+        run=lambda ctx: check_timeseries_window(),
+        timeout_s=120, vram_gb=0.0,
+    )

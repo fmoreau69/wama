@@ -164,3 +164,18 @@ class RafraichissementConteneursTest(unittest.TestCase):
         self.assertFalse(resultat.ok)
         self.assertEqual(containers.SCHEMAS, before,
                          "le registre n'a pas été restauré après un rechargement raté")
+
+
+class DeclaredBricksTest(unittest.TestCase):
+
+    def test_every_brick_a_module_names_is_a_file_on_disk(self):
+        """A renamed file left the Explorer and the Calculator « partial » in the generated table for a
+        week (2026-08-30) : a declared brick that is not on disk is a failure, not a step to come —
+        what is still to be written is said in `bloque_par`."""
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from .modules import MODULES
+        self.assertEqual([], [f'{m.key} : {b}' for m in MODULES for b in m.briques
+                              if not (Path(settings.BASE_DIR) / b).is_file()])

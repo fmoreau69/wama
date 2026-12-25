@@ -59,6 +59,7 @@ urlpatterns = [
     path('studio/', include(('wama.studio.urls', 'studio'), namespace='studio')),
     # WAMA Lab - Experimental/Research applications
     path('lab/', include(('wama_lab.urls', 'wama_lab'), namespace='wama_lab')),
+    path('data/', include(('wama_data.urls', 'wama_data'), namespace='wama_data')),
     path('favicon.ico', RedirectView.as_view(url=staticfiles_storage.url('images/favicon.ico'))),
     path('ping/', lambda request: HttpResponse("Django OK via Apache")),
     path('admin/', admin.site.urls),

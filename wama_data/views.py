@@ -1,0 +1,64 @@
+"""
+Les routes du monde Data — la première est la FENÊTRE d'un enregistrement (2026-12-25, marche ⑥ de
+`WAMA_APP_GENERATION_ROUTE §10.7`). À ne pas confondre avec `view.py`, la DÉCLARATION de ce qu'on regarde :
+c'est elle que cette route reçoit, et qu'elle applique.
+
+⚠ Les VALEURS sortent d'ici vers le navigateur de la personne qui a le droit de lire le fichier — la règle
+de toute désignation (`tool_api._resolve_user_path`), jamais plus large. Les outils de l'assistant, eux, ne
+rendent que la structure (`assistant_tools.py`) : ce qu'ils disent peut partir vers un modèle distant.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import sqlite3
+
+from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.http import JsonResponse
+from django.views.decorators.http import require_GET
+
+from .view import from_dict, plot
+
+logger = logging.getLogger(__name__)
+
+#: Tranches au plus : un écran très large ; au-delà, un tracé ne montre rien de plus.
+MAX_BUCKETS = 4000
+#: Flux au plus sur un graphe : chacun est une lecture de la base.
+MAX_TRACKS = 8
+#: Le temps qu'une fenêtre déjà lue se rend sans relire la base (revenir à la vue entière coûte 3,4 s sur
+#: un signal de deux millions d'échantillons). Court : des mesures n'ont pas à rester en mémoire commune.
+KEPT_S = 600
+
+
+@login_required
+@require_GET
+def window(request):
+    """`GET ?path=<fichier>&view=<déclaration JSON>` → `view.plot` : les courbes d'une fenêtre."""
+    try:
+        view = from_dict(json.loads(request.GET.get('view') or '{}'))
+    except (ValueError, TypeError, AttributeError) as exc:
+        return JsonResponse({'error': f"Vue illisible : {exc}"}, status=400)
+    if view.window.buckets > MAX_BUCKETS or len(view.tracks) > MAX_TRACKS:
+        return JsonResponse({'error': f"Trop à tracer : {MAX_TRACKS} flux et {MAX_BUCKETS} tranches au plus."},
+                            status=400)
+    from wama.tool_api import _resolve_user_path
+    path, refused = _resolve_user_path(request.user, request.GET.get('path') or '')
+    if refused:
+        return JsonResponse(refused, status=404)
+    try:
+        state = path.stat()
+        # Le fichier et son état entrent dans la clé : une base réécrite se relit.
+        key = 'wama_data:window:' + hashlib.sha256(json.dumps(
+            [str(path), state.st_mtime_ns, state.st_size, view.to_dict()], sort_keys=True).encode()).hexdigest()
+        shown = cache.get(key)
+        if shown is None:
+            shown = plot(view, path)
+            cache.set(key, shown, KEPT_S)
+    except ValueError as exc:                          # flux inconnu, colonne absente, format qui refuse
+        return JsonResponse({'error': str(exc)}, status=400)
+    except (OSError, sqlite3.Error) as exc:
+        logger.warning('[wama_data] fenêtre de %s illisible : %s', path, exc)
+        return JsonResponse({'error': f"« {path.name} » est illisible ({type(exc).__name__})."}, status=422)
+    return JsonResponse(shown)

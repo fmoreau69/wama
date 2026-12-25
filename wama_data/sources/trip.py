@@ -114,6 +114,8 @@ class TripReader(SqliteSourceReader):
             # Un nom porté par deux familles n'a pas UN type : il reste non typé.
             data_types = {name: _TYPE_DE_FAMILLE[_PREFIXES[tables[0].split('_', 1)[0] + '_']]
                           for name, tables in index.items() if len(tables) == 1}
+            columns = {name: self._table_columns(con, tables[0])
+                       for name, tables in index.items() if len(tables) == 1}
 
             # Les attributs du PARTICIPANT (âge, groupe…) vivent dans leur propre table ; `.wdat` a
             # réuni les deux (`WAMA_DATA_WORLD §13.5bis`). Lus d'abord : à clé égale, l'essai prime.
@@ -142,7 +144,7 @@ class TripReader(SqliteSourceReader):
 
         return SourceInfo(
             format=self.format, path=str(path), streams=stream,
-            attributes=attributs, media=medias, data_types=data_types,
+            attributes=attributs, media=medias, data_types=data_types, columns=columns,
             notes=(f"{len(stream)} flux ; {len(medias)} média(s) lié(s) ; "
                    f"{len(declares)} déclaration(s) MetaDatas"),
         )
@@ -219,6 +221,15 @@ class TripReader(SqliteSourceReader):
                 offset=offsets.get(name, 0.0),
             ))
         return out
+
+    def _stream_place(self, path: Path, stream: str) -> dict:
+        with self._open(path) as con:
+            table = self._table_pour(self._index_des_flux(con), stream)
+        family = next(f for prefix, f in _PREFIXES.items() if table.startswith(prefix))
+        name = table.split('_', 1)[1]
+        return {'name': name, 'table': table, 'data_type': _TYPE_DE_FAMILLE.get(family, ''),
+                'time': 'startTimecode' if family == 'situation' else 'timecode',
+                'offset': self._media_offsets(self.probe(path)).get(name, 0.0), 'units': {}}
 
     # ── Accès bas niveau ──────────────────────────────────────────────────────────────────────
     def _declarations(self, path: Path) -> Dict[str, dict]:

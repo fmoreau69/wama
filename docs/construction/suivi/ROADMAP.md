@@ -1088,8 +1088,9 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    mémoire peut être tenue par autre chose que des calculs. Garde `tests_vram_ledger.CpuPlacesTest`.
    Limites : deux calculs admis coup sur coup lisent la même mémoire libre (la réserve de 20 % l'absorbe) ;
    les tâches de `default` qui ne sont pas des fonctions du catalogue (conversions ffmpeg) ne la
-   regardent pas — les faire attendre est un choix : un grand modèle déchargé en mémoire vive pendant
-   des heures arrêterait toutes les conversions. ⏳ La place selon l'empreinte MESURÉE d'un calcul ;
+   regardent pas — **décision de Fabien, 2026-12-25 : elles gardent ce fonctionnement** (un grand modèle
+   déchargé en mémoire vive pendant des heures arrêterait toutes les conversions), à revoir si une
+   saturation vient d'elles. ⏳ La place selon l'empreinte MESURÉE d'un calcul ;
    relever la concurrence de la file `default` (`--autoscale=4,1`).
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de

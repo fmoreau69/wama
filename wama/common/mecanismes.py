@@ -4620,7 +4620,10 @@ MECHANISMS = (
               "Rend EXÉCUTABLE la règle « une nouvelle table SSI la clé temporelle change » en la "
               "DÉRIVANT de la `FunctionCategory` : ajouter une fonction au catalogue la range du "
               "bon côté sans toucher le view-model. La séparation tables/annexes rend la règle "
-              "visible à l'écran au lieu d'avoir à l'expliquer",
+              "visible à l'écran au lieu d'avoir à l'expliquer. `plot` la rend TRAÇABLE (2026-12-25) : "
+              "la fenêtre de chaque flux, échantillons réels s'ils tiennent, sinon minimum et "
+              "maximum réels par tranche — jamais une moyenne ; servie par `/data/window/`, dessinée "
+              "par la brique `timeseries_chart`",
               'wama_data/view.py', 'docs/construction/mondes/WAMA_DATA_WORLD.md §9quater.4, §9quater.7'),
     Mechanism('data_naming', 'Noms dérivés (WAMA Data)',
               "DOMICILE UNIQUE de la règle « le nom se DÉRIVE des paramètres, il ne se saisit "

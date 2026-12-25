@@ -61,8 +61,9 @@ class WdatReader(SqliteSourceReader):
     def probe(self, path: Path) -> SourceInfo:
         with self._open(path) as con:
             catalogue = con.execute(
-                'SELECT name, data_type FROM "WamaStreams" ORDER BY name').fetchall()
-            stream = [name for name, _ in catalogue]
+                'SELECT name, data_type, table_name FROM "WamaStreams" ORDER BY name').fetchall()
+            stream = [name for name, _, _ in catalogue]
+            columns = {name: self._table_columns(con, table) for name, _, table in catalogue}
             attributs = dict(con.execute('SELECT key, value FROM "WamaMeta"'))
             medias = [{'file': f, 'offset': o, 'description': d} for f, o, d in con.execute(
                 'SELECT file, offset, description FROM "WamaMedia"')]
@@ -72,7 +73,7 @@ class WdatReader(SqliteSourceReader):
         return SourceInfo(
             format=self.format, path=str(path), streams=stream,
             attributes=attributs, media=medias,
-            data_types={name: kind for name, kind in catalogue if kind},
+            data_types={name: kind for name, kind, _ in catalogue if kind}, columns=columns,
             notes=(f"{len(stream)} flux ; {len(medias)} média(s) lié(s) ; "
                    f"{len(protocoles)} protocole(s) embarqué(s)"
                    + (f" ({', '.join(protocoles[:3])})" if protocoles else '')
@@ -181,6 +182,15 @@ class WdatReader(SqliteSourceReader):
                 offset=float(d['offset'] or 0.0),
             ))
         return out
+
+    def _stream_place(self, path: Path, stream: str) -> dict:
+        stated = self._declarations(path).get(stream)
+        if stated is None:
+            raise ValueError(f"'{stream}' n'est pas un flux reconnu de cette source")
+        segment = DEBUT in self._columns(path, stated['table'])
+        return {'name': stream, 'table': stated['table'], 'data_type': stated['data_type'],
+                'time': DEBUT if segment else INSTANT, 'offset': float(stated['offset'] or 0.0),
+                'units': self._unites(path).get(stream, {})}
 
     # ── Catalogue ─────────────────────────────────────────────────────────────────────────────
     def _declarations(self, path: Path) -> Dict[str, dict]:

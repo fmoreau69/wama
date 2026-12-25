@@ -75,6 +75,13 @@ class WamaDataConfig(AppConfig):
         except Exception:
             log.warning('wama_data fusion de versions non déclarée', exc_info=True)
 
+        try:
+            # Les gestes nocturnes du monde (2026-12-25) : nommés ici, importés par le seul harnais.
+            from wama.common.services.nightly_tests import add_registrar
+            add_registrar('wama_data.nightly_scenarios:register_scenarios')
+        except Exception:
+            log.warning('wama_data scénarios nocturnes non déclarés', exc_info=True)
+
     # ──────────────────────────────────────────────────────────────────────────────────────────
     @staticmethod
     def _register_intake_probe():

@@ -7872,9 +7872,49 @@ class DataPluginBricksTest(SimpleTestCase):
 
     def test_the_chart_tells_the_nearest_sample_and_declares_its_cadence_to_the_axis(self):
         source = (self.SERVED / 'brick-timeseries-chart.js').read_text(encoding='utf-8')
-        self.assertIn('plot.setLegend({ idx: plot.valToIdx(now) })', source,
-                      "the nearest sample to the axis time, by uPlot's own search — never interpolated")
-        self.assertIn('axis.cadence(cadenceOf(time))', source)
+        # The nearest sample to the axis time, by uPlot's own search — never interpolated ; of EACH
+        # stream since 2026-12-25 (played in a browser by `wama_data.timeseries_window`).
+        for said in ('var idx = plot.valToIdx(now)', 'plot.cursor.dataIdx(plot, i, idx, now)',
+                     'axis.cadence(finest)'):
+            self.assertTrue(said in source, said)
+
+    def test_the_chart_puts_several_streams_and_their_bands_on_one_graph(self):
+        """A datum of several streams (2026-12-25) : a curve names its stream, a unit has ITS scale, a
+        dense measure comes as a band (its minimum and maximum) and counts for ONE curve."""
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval('var window = {WamaSurface: {registerBrick: function () {}}};'
+                    + (self.SERVED / 'brick-timeseries-chart.js').read_text(encoding='utf-8'))
+        dense = {'fields': ['time', 'ecg:min', 'ecg:max', 'eda'],
+                 'columns': {'time': [0, 1], 'ecg:min': [0, 0], 'ecg:max': [1, 1], 'eda': [2, 2]},
+                 'meta': {'bands': {'ecg': ['ecg:min', 'ecg:max']}, 'columns': {'ecg': {'label': 'ecg', 'unit': 'mV'}}}}
+        slow = {'fields': ['time', 'v'], 'columns': {'time': [0], 'v': [3]},
+                'meta': {'columns': {'v': {'label': 'v', 'unit': 'm/s'}}}}
+        gone = {'fields': ['time', 'v'], 'columns': {'time': [], 'v': []}, 'meta': {}}
+        datum = {'tracks': {'body': dense, 'car': slow, 'empty': gone}}
+        run = lambda expr: json.loads(engine.eval('var C = window.WamaTimeseriesChart, d = %s;JSON.stringify(%s)'
+                                                  % (json.dumps(datum), expr)))
+        self.assertEqual(['ecg', 'eda'], run('C.chartColumns(d.tracks.body)'))
+        self.assertEqual(['body', 'car'], run('C.tracksOf(d).map(function (t) { return t.name; })'),
+                         'a stream without a sample in the window draws nothing')
+        self.assertEqual([[{'keys': ['ecg:min', 'ecg:max'], 'label': 'body · ecg (mV)', 'scale': 'mV'},
+                           {'keys': ['eda'], 'label': 'body · eda', 'scale': 'body'}],
+                          [{'keys': ['v'], 'label': 'car · v (m/s)', 'scale': 'm/s'}]], run('C.curvesOf(C.tracksOf(d))'))
+        self.assertEqual([['ecg', 'y'], ['eda', 'y']],
+                         run('C.curvesOf(C.tracksOf(d.tracks.body))[0].map(function (c) '
+                             '{ return [c.label.slice(0, 3), c.scale]; })'), 'one stream alone keeps ONE scale')
+
+    def test_the_window_of_a_chart_stays_in_the_recording_and_under_the_pointer(self):
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval('var window = {WamaSurface: {registerBrick: function () {}}};'
+                    + (self.SERVED / 'brick-timeseries-chart.js').read_text(encoding='utf-8'))
+        run = lambda expr: json.loads(engine.eval('JSON.stringify(window.WamaTimeseriesChart.%s)' % expr))
+        self.assertEqual([10, 30], run('clampWindow([10, 100], -50, -30, 1)'), 'moved out : the same width, at the edge')
+        self.assertEqual([10, 100], run('clampWindow([10, 100], 0, 500, 1)'))
+        self.assertEqual([50, 55], run('clampWindow([10, 100], 50, 50.1, 5)'), 'never narrower than a few samples')
+        self.assertEqual([15, 25], run('zoomed([10, 30], 0.5, 20)'))
+        self.assertEqual([10, 20], run('zoomed([10, 30], 0.5, 10)'), 'the instant under the pointer does not move')
 
     def test_the_video_view_attaches_its_video_as_a_follower_and_drops_only_it(self):
         from py_mini_racer import MiniRacer

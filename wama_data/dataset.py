@@ -60,12 +60,14 @@ from .sources import READERS, load as load_source, probe, reader_for
 @dataclass(frozen=True)
 class Discrepancy:
     """Le compte-rendu de confrontation. `compliant` ne veut PAS dire « rien à signaler » —
-    il veut dire « aucun signal déclaré ne manque ni n'est d'un autre type ». Les autres constats restent lisibles."""
+    il veut dire « aucun signal déclaré ne manque, n'est d'un autre type ni ne nomme une colonne absente ». Les autres constats restent lisibles."""
 
     missing: Tuple[str, ...] = ()
     undeclared: Tuple[str, ...] = ()
     #: `(signal, type déclaré, type que la source dit)` quand les deux s'EXCLUENT.
     mistyped: Tuple[Tuple[str, str, str], ...] = ()
+    #: `(signal, colonne)` : une nature déclarée sur une colonne que ce flux n'a pas (2026-12-25).
+    misplaced: Tuple[Tuple[str, str], ...] = ()
     #: Format du lecteur qui a RÉELLEMENT ouvert la source — INFORMATIF, jamais un écart.
     #:
     #: ⚠ CORRECTION DE MA PROPRE VEILLE (2026-08-24). Ce champ comparait `source.type` au format
@@ -106,7 +108,7 @@ class Discrepancy:
         ce qu'on a choisi d'en décrire, et c'est légitime. Le manquant, lui, est une promesse non
         tenue — c'est la seule asymétrie qui compte.
         """
-        return not self.missing and not self.mistyped
+        return not (self.missing or self.mistyped or self.misplaced)
 
     def render(self) -> str:
         """Compte-rendu lisible — destiné à être MONTRÉ, pas seulement testé."""
@@ -116,6 +118,8 @@ class Discrepancy:
                          + ', '.join(self.missing))
         parts += [f"« {name} » déclaré {declared}, la source dit {found}"
                   for name, declared, found in self.mistyped]
+        parts += [f"« {name} » : nature déclarée sur la colonne « {column} », absente du flux"
+                  for name, column in self.misplaced]
         if self.undeclared:
             parts.append(f"{len(self.undeclared)} flux présent(s) non déclaré(s) : "
                          + ', '.join(self.undeclared))
@@ -172,8 +176,13 @@ def lots_with(body: Mapping[str, Any], lots: Sequence[Any],
     (question de Fabien du 2026-12-20 : « les bases contenant un signal cardiaque »). Le manifeste dit la
     nature, l'inventaire de chaque base dit si le flux y est : aucune donnée n'est lue."""
     wanted = [(stream, column) for stream, column, kind in declared_natures(body) if kind == nature]
-    found = {lot.name: [w for w in wanted if w[0] in lot.streams] for lot in lots}
+    found = {lot.name: [w for w in wanted if w[0] in lot.streams and not _lacks(lot.columns, *w)] for lot in lots}
     return {name: places for name, places in found.items() if places}
+
+
+def _lacks(columns: Mapping[str, Sequence[str]], stream: str, column: str) -> bool:
+    """Ce flux DIT ses colonnes et n'a pas celle-là. Un flux qui ne les dit pas n'est jamais pris en défaut."""
+    return bool(column) and stream in columns and column not in columns[stream]
 
 
 def declared_axes(body: Mapping[str, Any]) -> List[Mapping[str, Any]]:
@@ -255,11 +264,11 @@ def verify(body: Mapping[str, Any], root: Optional[Any] = None) -> Discrepancy:
                             f"(formats enregistrés : {', '.join(sorted(READERS)) or '—'})",))
 
     info = probe(p)
-    return _confront(body, info.streams, info.attributes or {}, reader.format, info.data_types)
+    return _confront(body, info.streams, info.attributes or {}, reader.format, info.data_types, info.columns)
 
 
 def _confront(body: Mapping[str, Any], streams: Sequence[str], attributes: Mapping[str, Any],
-              reader: str, types: Mapping[str, str]) -> Discrepancy:
+              reader: str, types: Mapping[str, str], columns: Mapping[str, Sequence[str]]) -> Discrepancy:
     """L'écart d'UNE base déjà inventoriée — la règle de `verify`, que `verify_lots` partage."""
     present = set(streams)
     declared = declared_signals(body)
@@ -274,6 +283,7 @@ def _confront(body: Mapping[str, Any], streams: Sequence[str], attributes: Mappi
 
     return Discrepancy(
         missing=missing, mistyped=mistyped,
+        misplaced=tuple((s, column) for s, column, _ in declared_natures(body) if _lacks(columns, s, column)),
         undeclared=tuple(sorted(present - set(declared))),
         coordinates=tuple(sorted(coords.items())),
         axes_without_coordinate=tuple(without),
@@ -393,6 +403,8 @@ class LotsDiscrepancy:
                   for name, gap in self.bases if gap.missing]
         parts += [f"« {name} » : « {signal} » déclaré {declared}, la base dit {found}"
                   for name, gap in self.bases for signal, declared, found in gap.mistyped]
+        parts += [f"« {name} » : « {signal} » n'a pas la colonne « {column} », dont le manifeste dit la nature"
+                  for name, gap in self.bases for signal, column in gap.misplaced]
         parts = parts or [f"{len(self.bases)} base(s) : aucun écart avec le manifeste"]
         parts += [f"mêmes coordonnées ({', '.join(f'{k}={v}' for k, v in coords)}) : {', '.join(names)}"
                   for coords, names in self.same_coordinates]
@@ -434,7 +446,8 @@ def _is_numeric(axis: Mapping[str, Any]) -> bool:
 def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy:
     """Confronte un manifeste EXISTANT à des bases connectées, sans lire leurs données."""
     axes = declared_axes(body)
-    bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format, lot.data_types))
+    bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format, lot.data_types,
+                                       lot.columns))
                   for lot in lots)
     numeric = {axis['key'] for axis in axes if _is_numeric(axis)}
     located = [(name, {k: _as_number(v) if k in numeric else v for k, v in gap.coordinates if v})

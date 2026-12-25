@@ -36,12 +36,12 @@
 
 | Module | Rôle | Flux | État | Briques | Testées | Conso. int/ext | Doc |
 |---|---|---|---|---|---|---|---|
-| **Importer** | Lit une source et rend un référentiel temporel interrogeable | fichiers + manifeste `dataset` → référentiel, écrit en `.wdat` | ✅ | 9/9 | 3 | 12/3 | §6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies |
+| **Importer** | Lit une source et rend un référentiel temporel interrogeable | fichiers + manifeste `dataset` → référentiel, écrit en `.wdat` | ✅ | 9/9 | 3 | 15/3 | §6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies |
 | **Référentiel temporel** | Aligne des flux à cadences incommensurables | référentiel → échantillons, `segments`, vue décimée, cadres typés | 🔶 | 2/2 | 2 | 5/0 | §2, §3, §9quater.7 |
 | **Connector** | Branche une base existante comme source | base SQLite (`.trip` externe, `.wdat` natif) → référentiel | 🔶 | 4/4 | 1 | 4/0 | §6.2, §9quater.2, §9terdecies |
-| **Explorer** | Explore un dataset en table et en graphe — c'est aussi l'INTERFACE du Calculator : la vue tableur est le lieu où l'on ajoute une colonne calculée et où l'on voit le résultat | référentiel → vues table/graphe + colonnes calculées | 🔶 | 2/2 | 2 | 4/0 | §7, §9quater.6, §9quater.7 |
-| **Segmenter** | Produit des segments : autour d'un événement, par jonction de deux flux, par CHAÎNE de conditions (ET/OU/XOR/NON) avec hystérésis, par plages constantes d'un catégoriel, ou par CODAGE (humain ou IA) — la chaîne sort en segments OU en événements, au choix du PORT | `events` ou signal + conditions → `segments` \| `events` | 🔶 | 6/6 | 5 | 18/0 | §9ter (spécification), §9ter.6 A-B (portage), §6.7 |
-| **Calculator** | Calcule des COLONNES DÉRIVÉES (moyenne glissante, dérivée, cumul) et des INDICATEURS PAR SEGMENT qu'il adjoint aux segments | signal → signal enrichi · `segments` + signal → colonnes d'indicateurs | 🔶 | 3/3 | 2 | 5/0 | §6.7 |
+| **Explorer** | Explore un dataset en table et en graphe — c'est aussi l'INTERFACE du Calculator : la vue tableur est le lieu où l'on ajoute une colonne calculée et où l'on voit le résultat | référentiel → vues table/graphe + colonnes calculées | 🔶 | 3/3 | 2 | 7/0 | §7, §9quater.6, §9quater.7 |
+| **Segmenter** | Produit des segments : autour d'un événement, par jonction de deux flux, par CHAÎNE de conditions (ET/OU/XOR/NON) avec hystérésis, par plages constantes d'un catégoriel, ou par CODAGE (humain ou IA) — la chaîne sort en segments OU en événements, au choix du PORT | `events` ou signal + conditions → `segments` \| `events` | 🔶 | 6/6 | 5 | 20/0 | §9ter (spécification), §9ter.6 A-B (portage), §6.7 |
+| **Calculator** | Calcule des COLONNES DÉRIVÉES (moyenne glissante, dérivée, cumul) et des INDICATEURS PAR SEGMENT qu'il adjoint aux segments | signal → signal enrichi · `segments` + signal → colonnes d'indicateurs | 🔶 | 3/3 | 2 | 8/0 | §6.7 |
 | **Visualizer** | Vues synchronisées sur l'axe partagé (plugins) | référentiel → plugins co-chargés | ⏳ | — | — | — | §4, §8.2 |
 | **Exporter** | Exporte TOUT le contenu d'un trip de façon configurable — données, méta-infos, événements, situations et leurs indicateurs : sélection ordonnée de colonnes, identité, contexte, regroupement | données/méta/`events`/`segments` + sélection → fichiers (concaténation, jamais pivot) | ✅ | 2/2 | 2 | 6/2 | §9ter.5, §9ter.6 C |
 | **Recorder** | Enregistre depuis une source temps réel | flux LSL/RTMaps/ROS → `dataset` | ⏳ | — | — | — | §7 |
@@ -52,7 +52,7 @@
 - **Importer** — alignement par TRIGGERS non conçu (D12) ; ⚠ le lecteur `.rec` EXISTE depuis le 2026-08-24 (`sources/rtmaps.py`, inventaire par le `.idy`, vérifié sur les DEUX grammaires RTMaps et contre l'export CSV de RTMaps lui-même) — reste la couche SÉMANTIQUE par famille de flux (le `data_parser/` de pynd : `clé=valeur` à virgule française, JSON, colonnes tabulées), la charge étant aujourd'hui rendue telle quelle ; `functions/io/rtmaps_rec.py` demeure un utilitaire du Lab, non migré à dessein. ⚠ « l'ÉCRITURE du conteneur natif `.wdat` reste à écrire — aucune ligne n'écrit encore de SQLite » a été RETIRÉ le 2026-08-24 : l'écrivain (`containers/`, un moteur et deux schémas) ET le lecteur (`sources/wdat.py`) sont livrés, l'aller-retour est éprouvé et la compatibilité BIND attestée par contre-épreuve (§9duodecies, §9terdecies). ⚠ « `DATASET_SOURCES` non réconcilié avec le registre des lecteurs (G1) » a été RETIRÉ de cette liste le 2026-08-24 : c'était une glose fausse à deux titres (§9decies). G1 dit « le moteur ne cite aucun format » — vrai défaut, corrigé, testé. Et `source.type` (PROVENANCE) n'a pas à coïncider avec un format de lecteur (CAPACITÉ) : le kind réclame un reader source-AGNOSTIQUE
 - **Référentiel temporel** — ⚠ Son blocage « AUCUN consommateur » est LEVÉ le 2026-08-23 : il n'en avait aucun parce que rien ne pouvait convertir sa sortie en `TypedFrame` — c'est désormais `frames.py`. Un flux chargé traverse une fonction du catalogue et revient au référentiel (34 tests). Reste : la fenêtre/résolution comme DÉCLARATION sérialisable (le view-model de l'Explorer)
 - **Connector** — Les DEUX bases se lisent depuis le 2026-08-24 (`.trip` externe et `.wdat` natif, socle SQLite partagé). Ce qui le sépare de l'Importer n'est PAS une capacité de lecture mais un GESTE, et il est DÉCIDÉ (Fabien, §7 et §11.5) : l'Importer rassemble des fichiers volants dans un nouveau `.wdat`, le Connector connecte une base déjà constituée (`.wdat`, `.trip`…) sans la copier. ~~« décision ouverte 5 »~~ corrigé le 2026-10-11 : une base connectée qui change relève de `STALE` ; reste à lui donner une EMPREINTE — la photo des entrées surveillées ne garde que leur chemin (`WAMA_APP_GENERATION_ROUTE §10.6` point 9, n°5). ✅ 2026-10-11 : le GESTE existe — entrée `data_connector` du kind `pipeline` (`functions/io/connector.py` : une base ou un dossier de bases, inventaire seul, flux lus à la demande), consommée par la sortie `data_export` ; reste le choix d'un flux pour une fonction (card du Data Analyzer)
-- **Explorer** — CŒUR LIVRÉ le 2026-08-23 — le PONT (`frames.py`, 34 tests) et le VIEW-MODEL (`view.py`, 31 tests) : une `View` déclare flux/fenêtre/résolution/colonnes dérivées, est sérialisable en JSON, et rend la règle de §9quater.4 EXÉCUTABLE en la dérivant de la `FunctionCategory`. Reste l'UI, et elle seule : `wama_data` n'a encore AUCUNE surface Django (ni views, ni urls, ni templates) et aucune bibliothèque de graphe n'est vendorée — deux décisions cadrées par §9quater.7 (« une lib qui DESSINE oui, une lib qui décide de la MISE EN PAGE non »)
+- **Explorer** — CŒUR LIVRÉ le 2026-08-23 — le PONT (`frames.py`) et le VIEW-MODEL (`view.py`) : une `View` déclare flux/fenêtre/résolution/colonnes dérivées, est sérialisable en JSON, et rend la règle de §9quater.4 EXÉCUTABLE en la dérivant de la `FunctionCategory`. Le GRAPHE est livré le 2026-12-25 : la fenêtre d'un ou plusieurs flux, servie par `/data/window/` et dessinée par la brique `timeseries_chart` (uPlot). Reste la PAGE qui les porte (le Data Analyzer) et la vue en table
 - **Segmenter** — MOTEUR complet — le portage schéma-driven de §9ter.6 A-B est LIVRÉ le 2026-08-23 (chaîne de conditions en ARBRE, 14 opérateurs filtrés par la SORTE de colonne LUE dans la donnée, offsets et « répéter » de la jonction, second port `masque → events`). Restent DEUX manques de §9ter.6 A, tous deux d'INTERFACE et non de moteur : le filtrage manuel occurrence par occurrence (= la file de cards + l'inspecteur, mécanisme existant, zéro code) et l'interface de codage, qui doit se GÉNÉRER du protocole — elle dépend du transport (Magneto + vue média) et de la vue déclarative, donc du Visualizer
 - **Calculator** — MOTEUR écrit et éprouvé (49 tests — 32 sur le cœur pur, 17 sur la frontière pandas) : reste son emploi sur un corpus RÉEL, qui dépend de l'Importer — sans flux aligné, il n'y a rien à calculer
 - **Visualizer** — vue déclarative = verrou §7ter point 3 ; écrire 2-3 plugins AVANT d'extraire
@@ -922,8 +922,8 @@ dit « brique d'interface », le kind `plugin` recevant les effets et instrument
 | la vue détachée | panneau dans une autre fenêtre, déplacé, l'axe gardé (§8.2 ⑤) | ✅ |
 | les réglages d'une vue (les 18 configurateurs de BIND) | `BrickSlot.options` est un DICT LIBRE, non typé : rien n'est généré | ⚠ |
 | le montage à chaud par l'utilisateur (le Visualizer) | une surface est DÉCLARÉE par l'app : on déplace, empile, détache une brique, on n'en AJOUTE pas | ⚠ |
-| ne lire qu'une fenêtre de temps (`TripStreamingPlugin`) | seule la ligne de temps lit une onde fenêtrée (pics fins) ; aucune route ne sert une fenêtre d'un flux du monde Data | ⚠ |
-| plusieurs sources sur un même axe | ✅ 2026-11-02 : l'axe est la seule horloge, N médias le suivent avec correction de dérive (un `offset` chacun), chaque vue déclare sa cadence ; ⏳ plusieurs flux d'un dataset sur UN graphe (les courbes lisent une donnée) | 🔄 |
+| ne lire qu'une fenêtre de temps (`TripStreamingPlugin`) | seule la ligne de temps lit une onde fenêtrée (pics fins) ; ✅ 2026-12-25 : `/data/window/` sert celle d'un flux du monde Data (point 2 ci-dessous) | ✅ |
+| plusieurs sources sur un même axe | ✅ 2026-11-02 : l'axe est la seule horloge, N médias le suivent avec correction de dérive (un `offset` chacun), chaque vue déclare sa cadence ; ✅ 2026-12-25 : plusieurs flux d'un dataset sur UN graphe | ✅ |
 
 **« Synchronisable » ne se déclare pas, il se LIT** : les cinq briques qui chargent `wama-axis.js`
 (`requires`) sont exactement celles qui suivent l'axe — transport (PILOTE), ligne de temps,
@@ -937,9 +937,26 @@ catalogue des briques ; un champ déclaré à la main pourrait diverger du code.
    sur UN graphe synchronisé (le référentiel temporel `at` / `range`, §3) ; et N médias sur un axe
    avec correction de dérive. C'est une extension de `wama-axis.js` (substrat commun) : la faire
    AVEC le contrat ci-dessus, pas à côté. ✅ **2026-11-02 : l'axe, seule horloge, et N médias qui
-   le suivent** (avec le « qui est maître » ci-dessus) ; ⏳ plusieurs flux sur UN graphe.
+   le suivent** (avec le « qui est maître » ci-dessus). ✅ **2026-12-25 : plusieurs flux sur UN graphe** —
+   la brique `timeseries_chart` prend `{tracks: {flux: donnée}}`, chaque flux à SA cadence (`uPlot.join`,
+   aucune valeur inventée entre deux échantillons), une échelle par unité, l'échantillon le plus proche de
+   CHACUN à l'instant joué. Aucune extension de `wama-axis.js` n'a été nécessaire.
 2. **La route qui sert une FENÊTRE d'un flux** à une brique (vue décimée, `wama_data/view.py`,
-   §9quater.7) — `wama_data` n'a encore aucune vue Django.
+   §9quater.7). ✅ **2026-12-25** — `GET /data/window/?path=&view=` (`wama_data/views.py`, première vue
+   Django du monde), un fichier que le compte peut lire et une `View` en JSON :
+   - la fenêtre se lit DANS la base (`SourceReader.window`, `sources/_window.py`, SQL pour `.trip` et
+     `.wdat`) : les échantillons réels et leur voisin de chaque côté s'ils tiennent dans la résolution
+     demandée, sinon le minimum et le maximum RÉELS de chaque tranche ; un trou reste un trou ;
+   - `view.plot()` remplace `view.series()` et rend la forme de `TypedFrame.to_payload()` (la bande dans
+     `meta.bands`) : la réconciliation demandée plus bas est faite, sans seconde brique ;
+   - mesuré sur la base réelle de 2019 (1,34 Go, 2 037 207 échantillons) : 30 s en 0,14 s, trois flux de
+     cadences différentes en 0,33 s, la vue entière en 5,8 s la première fois (gardée 10 minutes) ;
+   - refusés en le disant : un `.rec` (il se lit en entier, l'exporter en `.wdat`), des événements ou des
+     segments (ils se montrent en piste), une colonne calculée (⏳) ;
+   - la brique demande la fenêtre à la largeur de son dessin et la relit quand on zoome (molette, pincer,
+     boutons) ou qu'on glisse ; elle se recentre quand la tête de lecture en sort. Geste joué :
+     `wama_data.timeseries_window` (15/15, page réelle, route réelle).
+   ⏳ Aucune PAGE ne la porte encore : ce sera le Data Analyzer (Q9 non tranchée).
 3. **Les réglages typés d'une vue** (`ParamSpec` rendus par `WamaParams` au lieu des configurateurs
    de BIND) : à EXTRAIRE après 2-3 plugins réels (marche G), pas à spécifier dans l'abstrait.
 4. **Le montage à chaud d'une vue** par l'utilisateur (le Visualizer, ⑥).
@@ -959,7 +976,8 @@ ou deux avant d'extraire quoi que ce soit) :
   section `uplot` — le candidat de « Position sur les BIBLIOTHÈQUES ») ; abonnées à l'axe : un trait
   à l'instant joué, un clic y amène la lecture, la légende dit les valeurs sous le curseur. Couleurs
   = jetons du thème. L'emplacement choisit ses colonnes (`options.columns`) et sa source
-  (`options.source`, défaut `series`) : une surface pose N graphes sur la même donnée.
+  (`options.source`, défaut `series`) : une surface pose N graphes sur la même donnée. ✅ 2026-12-25 :
+  plusieurs flux et fenêtre d'un enregistrement (points 1 et 2 ci-dessus).
 - **`video_view`** (`brick-video-view.js`) — une vidéo, HORLOGE de l'axe (`axis.attach`) ; ses
   commandes sont le transport commun posé SANS son propre média (`media_transport`,
   `options.media: false`).
@@ -968,8 +986,7 @@ ou deux avant d'extraire quoi que ce soit) :
   trou dans la courbe), libellé et unité DÉCLARÉS dans `meta.columns[nom] = {label, unit}`. La
   surface la sert par son `context` ; ⚠ pour le point 2 : `view.apply()` rend déjà des
   `TypedFrame` (donc `to_payload()` tel quel), mais `view.series()` (décimée, min/max par tranche)
-  a une AUTRE forme — à réconcilier par le monde Data en écrivant la route (colonnes
-  `time`/`min`/`max`, ou une bande que la brique apprend), pas par une seconde brique.
+  avait une AUTRE forme. ✅ Réconcilié le 2026-12-25 : `view.plot()`, une bande que la brique a apprise.
 - **Le premier consommateur** : la surface `face_analyzer.analysis` (lecture seule,
   `Surface.edits=None` — nouveau : une surface qui MONTRE) ; ses mesures par image deviennent une
   `TypedFrame(timeseries)` par `wama_lab/face_analyzer/series.py` (colonnes DÉCLARÉES : chemin
@@ -1074,7 +1091,7 @@ ou deux avant d'extraire quoi que ce soit) :
 | **Recorder** | flux temps réel → `dataset` | ⏳ (LSL/RTMaps/ROS) | app — **D5, différable** |
 | **Importer** | fichiers + `dataset` → référentiel | ✅ `wama_data/sources/` (registre `READERS`, `sources/__init__.py:190` ; corrigé le 2026-10-31, ex-`wama/common/data/`) | app |
 | **Connector** | base existante → référentiel | ✅ lecteur `.trip` (cas particulier) | module |
-| **Explorer** | référentiel → vues table/graphe | ~~⏳~~ 🔶 cœur livré (`frames.py`, `view.py`), UI absente (corrigé le 2026-09-15) | app |
+| **Explorer** | référentiel → vues table/graphe | ~~⏳~~ 🔶 cœur livré (`frames.py`, `view.py`), graphe et sa route livrés le 2026-12-25, page absente | app |
 | **Segmenter** | signal/events → `segments`/`events` (5 modes) | 🔶 moteur, cf. §9ter.6 pour les manques | app |
 | **Calculator** | colonnes dérivées · indicateurs par segment | 🔶 écrit (49 tests) | app |
 | **Visualizer** | référentiel → plugins synchronisés | ⏳ | app |
@@ -3502,8 +3519,10 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    `electrodermal`, `gaze`, `vehicle`. Une valeur pour tout le flux, ou une par COLONNE
    (`{"ecg": "cardiac", "eda": "electrodermal"}`) : dans la base réelle, un seul flux porte les deux.
    Lue par `wama_data.dataset.lots_with` (quelles bases portent cette nature, et où), par la page des
-   jeux de données (facette « Signal », recherche) et par `list_datasets`. ⏳ Une colonne déclarée que
-   le flux n'a pas n'est pas confrontée : l'inventaire ne donne pas les colonnes, le relevé si.
+   jeux de données (facette « Signal », recherche) et par `list_datasets`. ✅ **Une nature déclarée
+   sur une colonne que le flux n'a pas est nommée** (2026-12-25, `Discrepancy.misplaced`) : l'inventaire
+   lit les colonnes au SCHÉMA de la base (`SourceInfo.columns`), et une telle base ne compte plus parmi
+   celles qui portent la nature. Un lecteur qui ne dit pas ses colonnes n'est jamais pris en défaut.
    Un fichier de dossier connecté qu'aucune card ne porte n'a pas de relevé (nulle part où le ranger).
 3. **Filtrer pour sélectionner** — par projet, expérimentation (gestionnaire de fichiers + file),
    par facteurs, attributs, contenus, et par la recherche. Les menus de filtre doivent être à
@@ -5610,14 +5629,14 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 |---|---|---|---|
 | 1 | taxonomie nature×rôle | **ALIGNÉ** | DEUX taxonomies parallèles d'intersection VIDE (`data_types.py` 11 types de donnée vs `MEDIA_CATEGORIES` 7 natures) ; `text` ABSENT de Data (0 hit taxonomique) → le retrait de `text` est un chantier 100 % `wama/` (la ligne contraire de `ROUTE §S2bis.6bis` pt 3 est RECTIFIÉE). ⚠ `.trip/.wdat` ne sont dans AUCUNE taxonomie de fichier : `category_of_path` les classe `document` ; seule la SONDE d'intake (`wama_data/apps.py:47-61`) sait dire « monde Data » *(levé par B, ci-dessous — marqué le 2026-10-31)* |
 | 2 | rôles/ports | **ÉCART structurel** | `PortSpec` (function_catalog) n'a AUCUN rôle (mais a champs requis + optionnalité, que Médias n'a pas — aucun n'est sous-ensemble de l'autre) ; `studio_node_ports` ne connaît aucun type Data ; ~~le validateur du kind `pipeline` REFUSE un nœud `function` ; studio↔Data = 0 référence croisée~~ (corrigé le 2026-09-15 : nœud `function` codé le 2026-09-09, marche D ci-dessous ; `PortSpec` a gagné `group` à la marche C) |
-| 3 | files (UI Data) | **TROU total** | Segmenter/Exporter/Explorer sont des MODULES-MOTEURS, pas des apps UI — `wama_data/` n'a AUCUNE surface Django (0 views/urls/templates, écrit dans `modules.py` même). Briques de file : Médias 10/10 · Lab 0 (6356 lignes d'UI propre) · Data 0 |
+| 3 | files (UI Data) | **TROU total** | Segmenter/Exporter/Explorer sont des MODULES-MOTEURS, pas des apps UI — `wama_data/` n'a aucune PAGE (depuis le 2026-12-25 : une vue, `/data/window/`, et ses urls ; 0 gabarit). Briques de file : Médias 10/10 · Lab 0 (6356 lignes d'UI propre) · Data 0 |
 | 4 | reproductibilité | **ALIGNÉ papier / TROU code** | UN seul formalisme voulu — D13 (close 24/08) l'avait décidé AVANT nous : « UNE représentation (pipeline étendu d'un nœud `function`), DEUX éditeurs » ; le `.wdat` embarque déjà son protocole estampillé. ~~Le nœud `function` n'est pas écrit.~~ (corrigé le 2026-09-15 : codé le 2026-09-09.) Process Médias = params plats, process Data = suite ordonnée → ~~le 1-nœud est bien le cas DÉGÉNÉRÉ, pas la forme cible~~ précisé le 2026-09-15 (`WAMA_APP_GENERATION_ROUTE.md §10.6`) : une card porte un pipeline de **0..N process** — un seul process est un cas NORMAL, et une card Data peut démarrer avec un pipeline **VIDE** (~~place `open`~~ — sans degré propre, corrigé le 2026-10-21, §11.8 ⑩) qu'on compose au fil de l'exploration |
 | 5 | entrées/médiathèque | **ÉCART** | la médiathèque est média-only PAR VALIDATEUR (un `.trip` uploadé lève ValidationError ; `TYPE_GROUPS` dérivé de `MEDIA_CATEGORIES`) ; datasets référencés PAR CHEMIN (1 seul manifeste dataset au corpus) ; 0 `ScopedVisibility` dans `wama_data/` → une file Data partagée est TOUJOURS une file-modèle sans entrées (cas nominal, pas dégradé) |
 | 6 | batch | **TROU sans divergence** | 0 usage du formalisme batch côté Data ; son entrée groupée = group-by sur AXES du plan d'expérience (spécifiée §9, non câblée). Aucun format concurrent à réconcilier |
 | 7 | apps Data au catalogue | **TROU délibéré** → ✅ **arbitrage TRANCHÉ le 2026-09-15 (Fabien) : voie (a)** — le Data Analyzer entre dans `APP_CATALOG` sous le monde `data` ; chaque app déclare son monde (`WAMA_APP_GENERATION_ROUTE.md §10.6` point 6.1). Constat d'origine : catégorie `data` VIDE dans `APP_CATALOG`, exclusion motivée (contrat d'app générique ≠ brique transversale) → la card v4 générée des ports ne couvre pas Data ; le substitut naturel est `FunctionSpec.to_dict()` (« card + ports + modale », la promesse est déjà écrite dans `WAMA_DATA_FUNCTION_CARDS`) |
 
 **Plan de convergence (ordonné par dépendance — détail dans le rapport de vérification du 30/08) :**
-- **A (fait le 30/08, coût nul)** : ① `modules.py` corrigé (`vue.py`→`view.py`, `valeurs.py`→`values.py` — les briques déclarées avaient dérivé au renommage D28, Explorer/Calculator s'affichaient partiels à tort ; bloc doc_facts régénéré) ; ② rectification `ROUTE §S2bis.6bis` pt 3. ⏳ Reste de A : une garde « brique déclarée introuvable = ÉCHEC » dans `measure()` (sinon récidive au prochain renommage) ;
+- **A (fait le 30/08, coût nul)** : ① `modules.py` corrigé (`vue.py`→`view.py`, `valeurs.py`→`values.py` — les briques déclarées avaient dérivé au renommage D28, Explorer/Calculator s'affichaient partiels à tort ; bloc doc_facts régénéré) ; ② rectification `ROUTE §S2bis.6bis` pt 3. ✅ Reste de A fait le 2026-12-25 : une brique déclarée introuvable est un ÉCHEC (`wama_data/tests_registres.py::DeclaredBricksTest`, un test plutôt qu'un refus dans `measure()`, qui sert la doc) ;
 - ✅ **FAIT le 2026-08-30** (`app_registry.py:78`, `wama_data/apps.py:65-75` `_register_media_nature()` ; marqué le 2026-10-31) — **B — le pivot** : une nature `dataset` dans `MEDIA_CATEGORIES` + `_CAT_OF` alimenté par la SONDE des lecteurs Data, **dans le même geste que le retrait de `text`** (le rayon taxonomie ne se paie qu'une fois) → `TYPE_GROUPS` médiathèque et l'intake suivent PAR DÉRIVATION ;
 - **C** ✅ **FAIT le 2026-09-09** (GO Fabien, avec la facette estimateur ⑤b du cam_analyzer — les deux modèlent `PortSpec`, décidées ensemble) : `group` (rôle) sur `PortSpec` — vocabulaire emprunté à `INPUT_TYPES`, jamais un 3ᵉ enum ; références de fait requalifiées (`track`/`road_map` du cam_analyzer, `road_map` du map-matching) ; accesseur `function_catalog.function_node_ports()` rendant la MÊME forme que `studio_node_ports` (test de forme dans `FunctionCatalogConformiteTest`) → la card v4 couvre Data sans une ligne par consommateur. Détail : `CAM_ANALYZER_CHANGELOG 2026-09-09`, `WAMA_DATA_FUNCTION_CARDS §2` ;
 - **D** ✅ **FAIT le 2026-09-09** (GO Fabien « C + D, Studio inclus ») : le nœud `function` du kind pipeline (D13) — `pipeline.node_kind()`/`function_key()` sont les deux seuls lecteurs de la convention de palette `function:<clé>` ; dispatch dans l'EXÉCUTEUR `studio/tasks.py::run_pipeline_task` (app = job de file async ; fonction `pure` = `spec.fn(TypedFrame, ports suivants par nom, **params)` SYNCHRONE dans le process, la facette estimateur du port posée sur `meta['estimate']` ; fonction `app`-bound = `impl` lancée avec les params du nœud puis POLLÉE, arguments requis par introspection), jamais dans le schéma ; palette `api_nodes` = fonctions par `function_node_ports` + `data_types` ; nœud-source `dataset_input` (CSV → `TypedFrame` du type DIT) ; la Sortie range un `TypedFrame` en CSV. **Et ③** : `cam_analyzer.pass_tracking.PASSES` s'exporte en manifeste `pipeline` à 13 nœuds `function` (`register_pipeline_source`, `manifests/pipelines/cam_analyzer.json`) — « une représentation, deux éditeurs ». 9 tests `studio/tests/tests_function_nodes` (chaîne pure exécutée en process, bout en bout, jusqu'à la médiathèque) + 3 `tests_pass_registry`. ⚠ Aucun nœud fonction n'a été exécuté depuis le NAVIGATEUR (smoke : palette servie, 0 erreur JS) ;

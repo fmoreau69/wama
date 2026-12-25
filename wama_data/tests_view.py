@@ -1,18 +1,21 @@
-"""Tests du VIEW-MODEL de l'Explorer (`wama_data/vue.py`).
+"""Tests du VIEW-MODEL de l'Explorer (`wama_data/view.py`).
 
 Le test qui porte ce fichier est `RegleTest` : il vérifie que la règle de §9quater.4 est **dérivée
 du catalogue** et non codée en dur — c'est-à-dire qu'une fonction ajoutée demain se range du bon
-côté sans qu'on touche `vue.py`. Le reste vérifie qu'une vue est bien une DÉCLARATION (elle fait
+côté sans qu'on touche `view.py`. Le reste vérifie qu'une vue est bien une DÉCLARATION (elle fait
 l'aller-retour, elle refuse ses fautes avant tout calcul) et qu'elle ne persiste rien.
 """
+import json
 import unittest
+
+from django.test import TestCase
 
 from wama.common.catalog.data_types import DataType
 from wama.common.catalog.function_catalog import FUNCTION_CATALOG, FunctionCategory, get
 
 from .core.temporal import SignalMeta, Signal, TemporalReferential
 from .view import (CATEGORIES_ADJOINTES, CATEGORIES_NOUVELLE_TABLE, DerivedColumn, Window,
-                  Track, View, apply, changes_time_key, from_dict, series, validate)
+                  Track, View, apply, changes_time_key, from_dict, plot, validate)
 
 
 def _referentiel():
@@ -98,15 +101,15 @@ class DeclarationTest(unittest.TestCase):
 
     def test_vue_sans_piste_refusee(self):
         with self.assertRaises(ValueError):
-            View(name='v', pistes=())
+            View(name='v', tracks=())
 
     def test_vue_sans_nom_refusee(self):
         with self.assertRaises(ValueError):
-            View(name='', pistes=(Track('a'),))
+            View(name='', tracks=(Track('a'),))
 
     def test_flux_en_double_refuse(self):
         with self.assertRaises(ValueError) as ctx:
-            View(name='v', pistes=(Track('a'), Track('a')))
+            View(name='v', tracks=(Track('a'), Track('a')))
         self.assertIn('double', str(ctx.exception))
 
     def test_fenetre_inversee_refusee(self):
@@ -119,7 +122,7 @@ class DeclarationTest(unittest.TestCase):
 
     def test_colonne_derivee_incomplete_refusee(self):
         with self.assertRaises(ValueError):
-            DerivedColumn(fonction='calc_rolling', stream='')
+            DerivedColumn(function='calc_rolling', stream='')
 
 
 class SerialisationTest(unittest.TestCase):
@@ -127,9 +130,9 @@ class SerialisationTest(unittest.TestCase):
 
     def _vue(self):
         return View(name='exploration',
-                   pistes=(Track('vitesse', ('value',)), Track('distance')),
-                   fenetre=Window(t0=0.0, t1=10.0, buckets=200),
-                   derivees=(DerivedColumn('calc_rolling', 'vitesse',
+                   tracks=(Track('vitesse', ('value',)), Track('distance')),
+                   window=Window(t0=0.0, t1=10.0, buckets=200),
+                   derived=(DerivedColumn('calc_rolling', 'vitesse',
                                             {'window_s': 2.0, 'column': 'value'}),))
 
     def test_aller_retour_fidele(self):
@@ -151,18 +154,18 @@ class ValidationTest(unittest.TestCase):
 
     def test_flux_inconnu_refuse_en_nommant_les_presents(self):
         with self.assertRaises(ValueError) as ctx:
-            validate(View(name='v', pistes=(Track('absent'),)), _referentiel())
+            validate(View(name='v', tracks=(Track('absent'),)), _referentiel())
         self.assertIn('vitesse', str(ctx.exception))
 
     def test_derivee_sur_flux_inconnu_refusee(self):
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn('calc_rolling', 'absent'),))
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn('calc_rolling', 'absent'),))
         with self.assertRaises(ValueError):
             validate(v, _referentiel())
 
     def test_derivee_sur_fonction_inconnue_refusee(self):
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn('inexistante', 'vitesse'),))
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn('inexistante', 'vitesse'),))
         with self.assertRaises(ValueError):
             validate(v, _referentiel())
 
@@ -170,26 +173,26 @@ class ValidationTest(unittest.TestCase):
 class ApplicationTest(unittest.TestCase):
 
     def test_les_pistes_deviennent_des_tables(self):
-        r = apply(View(name='v', pistes=(Track('vitesse'), Track('distance'))), _referentiel())
+        r = apply(View(name='v', tracks=(Track('vitesse'), Track('distance'))), _referentiel())
         self.assertEqual(sorted(r.tables), ['distance', 'vitesse'])
         self.assertEqual(r.annexes, {})
 
     def test_la_fenetre_restreint(self):
-        v = View(name='v', pistes=(Track('vitesse'),), fenetre=Window(t0=2.0, t1=5.0))
+        v = View(name='v', tracks=(Track('vitesse'),), window=Window(t0=2.0, t1=5.0))
         r = apply(v, _referentiel())
         self.assertEqual(list(r.tables['vitesse'].df['time']), [2.0, 3.0, 4.0, 5.0])
 
     def test_une_derivee_ENRICHER_reste_dans_la_table(self):
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn('calc_rolling', 'vitesse',
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn('calc_rolling', 'vitesse',
                                          {'window_s': 2.0, 'column': 'value'}),))
         r = apply(v, _referentiel())
         self.assertIn('value_mean', r.tables['vitesse'].df.columns)
         self.assertEqual(r.annexes, {}, "une ENRICHER ne doit produire aucune annexe")
 
     def test_une_derivee_DETECTOR_ouvre_une_annexe(self):
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn(
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn(
                     'event_condition_chain', 'vitesse',
                     {'conditions': [{'key': 'C1', 'field': 'value',
                                      'operator': '>=', 'value': 30.0}]},
@@ -204,8 +207,8 @@ class ApplicationTest(unittest.TestCase):
         # ⚠ Chemin non couvert avant l'audit A : tous les tests d'annexe passaient un `nom=`
         # explicite, donc la f-string écrite en dur n'était jamais exercée.
         from .core.naming import annex_name
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn(
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn(
                     'event_condition_chain', 'vitesse',
                     {'conditions': [{'key': 'C1', 'field': 'value',
                                      'operator': '>=', 'value': 30.0}]}),))
@@ -215,8 +218,8 @@ class ApplicationTest(unittest.TestCase):
 
     def test_les_derivees_s_enchainent_dans_l_ordre_declare(self):
         # Geste ordinaire d'un tableur : une colonne calculée sur une colonne calculée.
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn('calc_rolling', 'vitesse',
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn('calc_rolling', 'vitesse',
                                          {'window_s': 2.0, 'column': 'value'}),
                           DerivedColumn('calc_derivative', 'vitesse',
                                          {'column': 'value_mean'})))
@@ -224,8 +227,8 @@ class ApplicationTest(unittest.TestCase):
         self.assertIn('value_mean_derivative', r.tables['vitesse'].df.columns)
 
     def test_une_derivee_sur_un_flux_NON_regarde_est_quand_meme_honoree(self):
-        v = View(name='v', pistes=(Track('vitesse'),),
-                derivees=(DerivedColumn('calc_rolling', 'distance',
+        v = View(name='v', tracks=(Track('vitesse'),),
+                derived=(DerivedColumn('calc_rolling', 'distance',
                                          {'window_s': 2.0, 'column': 'value'}),))
         r = apply(v, _referentiel())
         self.assertIn('value_mean', r.tables['distance'].df.columns)
@@ -234,8 +237,8 @@ class ApplicationTest(unittest.TestCase):
         # §9quater.5 : le référentiel ne doit pas gagner de flux au passage.
         ref = _referentiel()
         before = set(ref.names)
-        apply(View(name='v', pistes=(Track('vitesse'),),
-                      derivees=(DerivedColumn('calc_rolling', 'vitesse',
+        apply(View(name='v', tracks=(Track('vitesse'),),
+                      derived=(DerivedColumn('calc_rolling', 'vitesse',
                                                {'window_s': 2.0, 'column': 'value'}),)), ref)
         self.assertEqual(set(ref.names), before)
 
@@ -255,41 +258,133 @@ class ComputingPlaceTest(unittest.TestCase):
             held.append('released')
 
         self.assertTrue(spec.cost.get('cpu_bound'))
-        view = View(name='v', pistes=(Track('vitesse'),),
-                    derivees=(DerivedColumn('calc_rolling', 'vitesse'),))
+        view = View(name='v', tracks=(Track('vitesse'),),
+                    derived=(DerivedColumn('calc_rolling', 'vitesse'),))
         with mock.patch('wama.common.services.resource_governor.cpu_place', place):
             apply(view, _referentiel())
         self.assertEqual(held, ['function:calc_rolling', 'released'])
 
 
-class SerieTest(unittest.TestCase):
-    """Le tracé — décimé, et sans matérialiser les points."""
+class PlotTest(TestCase):
+    """What a view shows of a FILE, as curves (2026-12-25) — it replaces `series()`, which loaded every
+    instant of the stream first and gave a shape no brick reads. One case per way of reading a window:
+    in SQL (`.trip`, `.wdat`) and in memory (a flat file); they must say the same thing."""
 
-    def test_serie_decimee(self):
-        v = View(name='v', pistes=(Track('vitesse'),), fenetre=Window(t0=0.0, t1=11.0, buckets=4))
-        s = series(v, _referentiel(), 'vitesse', 'value')
-        self.assertEqual(len(s), 4)
-        self.assertTrue(all('t_start' in b for b in s))
+    COUNT = 500
 
-    def test_la_decimation_preserve_les_EXTREMA(self):
-        # Premier+dernier de tranche perdrait la pointe : c'est la raison d'être de
-        # `decimate_values`, et la vue ne doit pas la contourner.
-        v = View(name='v', pistes=(Track('vitesse'),), fenetre=Window(t0=0.0, t1=11.0, buckets=2))
-        s = series(v, _referentiel(), 'vitesse', 'value')
-        self.assertEqual(max(b['max'] for b in s), 40.0)
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import tempfile
+        from pathlib import Path
 
-    def test_un_trace_sans_fenetre_bornee_est_refuse(self):
-        v = View(name='v', pistes=(Track('vitesse'),), fenetre=Window(buckets=100))
-        with self.assertRaises(ValueError) as ctx:
-            series(v, _referentiel(), 'vitesse', 'value')
-        self.assertIn('bornée', str(ctx.exception))
+        from .containers import write
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        folder = Path(cls.folder.name)
+        # 10 Hz, one spike lasting ONE sample, the last sample an extreme, a column of text.
+        rows = [{'timecode': i / 10, 'value': 99.0 if i == 237 else -7.0 if i == cls.COUNT - 1 else 1.0,
+                 'mode': 'auto'} for i in range(cls.COUNT)]
+        ref = TemporalReferential('essai')
+        ref.add(Signal(SignalMeta(name='speed', data_type=DataType.TIMESERIES, units={'value': 'm/s'}),
+                       [r['timecode'] for r in rows], rows=lambda a, b: rows[a:b]), offset=2.0)
+        ref.add(Signal(SignalMeta(name='marks', data_type=DataType.EVENTS), [1.0, 2.0],
+                       rows=lambda a, b: [{'timecode': 1.0, 'n': 1}, {'timecode': 2.0, 'n': 2}][a:b]))
+        cls.wdat = folder / 'essai.wdat'
+        write(ref, cls.wdat)
+        cls.flat = folder / 'speed.csv'
+        cls.flat.write_text('time,value,mode\n' + '\n'.join(
+            f"{r['timecode'] + 2.0},{r['value']},{r['mode']}" for r in rows), encoding='utf-8')
 
-    def test_un_trace_sans_buckets_est_refuse(self):
-        # 0 signifie « table, échantillons réels » — pas « choisis pour moi ».
-        v = View(name='v', pistes=(Track('vitesse'),), fenetre=Window(t0=0.0, t1=5.0))
-        with self.assertRaises(ValueError):
-            series(v, _referentiel(), 'vitesse', 'value')
+    def _speed(self, path, **window):
+        return plot(View(name='v', tracks=(Track('speed'),), window=Window(**window)), path)['tracks']['speed']
 
+    def test_a_dense_window_keeps_the_real_extremes_whatever_the_reader(self):
+        for path in (self.wdat, self.flat):
+            with self.subTest(path=path.suffix):
+                shown = self._speed(path, buckets=20)
+                low, high = shown['meta']['bands']['value']
+                self.assertEqual(['time', low, high], shown['fields'])
+                self.assertEqual(20, len(shown['columns']['time']))
+                self.assertEqual(99.0, max(shown['columns'][high]), 'a spike of one sample is still seen')
+                self.assertEqual(1, shown['columns'][high].count(99.0), 'and in its own slice only')
+                self.assertEqual(-7.0, shown['columns'][low][-1], 'the very last sample is counted')
+                self.assertAlmostEqual(10.0, shown['meta']['cadence'], delta=0.1)
+                self.assertEqual(['mode'], shown['meta']['not_drawn'], 'a text column is told, never drawn')
+
+    def test_a_window_that_fits_gives_its_real_samples_and_one_neighbour_each_side(self):
+        for path in (self.wdat, self.flat):
+            with self.subTest(path=path.suffix):
+                shown = self._speed(path, t0=25.55, t1=25.95, buckets=20)
+                self.assertEqual({}, shown['meta']['bands'])
+                self.assertEqual([25.5, 25.6, 25.7, 25.8, 25.9, 26.0],
+                                 [round(t, 6) for t in shown['columns']['time']], 'in the time of the SESSION')
+                self.assertEqual(99.0, shown['columns']['value'][2])
+
+    def test_a_window_between_two_samples_still_shows_the_curve_that_crosses_it(self):
+        self.assertEqual(2, len(self._speed(self.wdat, t0=10.02, t1=10.05, buckets=20)['columns']['time']))
+
+    def test_a_hole_in_the_recording_stays_a_hole(self):
+        import sqlite3
+        import shutil
+        path = self.wdat.with_name('holed.wdat')
+        shutil.copy(self.wdat, path)
+        table = sqlite3.connect(path)
+        name = table.execute('SELECT table_name FROM "WamaStreams" WHERE name = \'speed\'').fetchone()[0]
+        table.execute(f'DELETE FROM "{name}" WHERE "time" > 20 AND "time" < 30')
+        table.commit()
+        table.close()
+        shown = self._speed(path, buckets=20)
+        self.assertIn(None, shown['columns']['value:max'])
+        self.assertEqual(20, len(shown['columns']['time']), 'the empty slices are there, so the curve breaks')
+
+    def test_the_unit_and_the_whole_span_come_with_the_window(self):
+        shown = plot(View(name='v', tracks=(Track('speed', ('value',)),),
+                          window=Window(t0=10.0, t1=12.0, buckets=50)), self.wdat)
+        self.assertEqual('m/s', shown['tracks']['speed']['meta']['columns']['value']['unit'])
+        self.assertEqual([2.0, 51.9], [round(t, 6) for t in shown['span']], 'what bounds a zoom')
+        json.dumps(shown, allow_nan=False)
+
+    def test_what_cannot_be_drawn_is_refused_by_name(self):
+        def refusal(track, path=self.wdat, buckets=20, **more):
+            with self.assertRaises(ValueError) as caught:
+                plot(View(name='v', tracks=(track,), window=Window(buckets=buckets), **more), path)
+            return str(caught.exception)
+        self.assertIn('piste', refusal(Track('marks')), 'marks are a track, not a curve')
+        self.assertIn('gone', refusal(Track('gone')))
+        self.assertIn('absent', refusal(Track('speed', ('absent',))))
+        # 0 means "the table, the real samples" — not "choose for me".
+        self.assertIn('buckets', refusal(Track('speed'), buckets=0))
+        self.assertIn('calculée', refusal(Track('speed'), derived=(DerivedColumn('calc_rolling', 'speed'),)))
+
+    def test_the_route_gives_the_values_only_to_who_may_read_the_file(self):
+        import shutil
+        from pathlib import Path
+
+        from django.conf import settings
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        User = get_user_model()
+        owner, other = (User.objects.create_user(name, password='x') for name in ('window_owner', 'window_other'))
+        rel = f'users/{owner.pk}/temp/essai.wdat'
+        place = Path(settings.MEDIA_ROOT) / rel
+        place.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(self.wdat, place)
+        url = reverse('wama_data:window')
+        view = View(name='v', tracks=(Track('speed'),), window=Window(buckets=20)).to_dict()
+        ask = {'path': rel, 'view': json.dumps(view)}
+        self.assertEqual(302, self.client.get(url, ask).status_code, 'nobody signed in')
+        self.client.force_login(other)
+        refused = self.client.get(url, ask)
+        self.assertEqual(404, refused.status_code)
+        self.assertNotIn('tracks', refused.json())
+        self.client.force_login(owner)
+        shown = self.client.get(url, ask)
+        self.assertEqual(200, shown.status_code)
+        self.assertEqual(20, len(shown.json()['tracks']['speed']['columns']['time']))
+        self.assertEqual(400, self.client.get(url, {**ask, 'view': '{'}).status_code)
+        self.assertEqual(400, self.client.get(
+            url, {**ask, 'view': json.dumps({**view, 'window': {'buckets': 10 ** 6}})}).status_code)
 
 if __name__ == '__main__':
     unittest.main()

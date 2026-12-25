@@ -1779,7 +1779,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       temps restant, position gardée, vitesse continue — et la bande fine ; ③ l'aperçu : sons sur
       l'axe, bande fine à la place des contrôles natifs ; ④ la ligne de temps sans média, bandes
       de données, couleurs du thème ; ⑤ zones de détection sur vidéo, page vidéo de l'anonymizer ;
-      ⑥ première vue Django de `wama_data` : fenêtre décimée, plusieurs flux sur un graphe ;
+      ⑥ première vue Django de `wama_data` : fenêtre décimée, plusieurs flux sur un graphe — ✅ 2026-12-25
+      (`/data/window/`, brique `timeseries_chart`, geste `wama_data.timeseries_window` ; `WAMA_DATA_WORLD §8.4`) ;
       ⑦ Lab : anciennes pages du face_analyzer, puis le cam_analyzer (son décalage établi
       d'abord) ; ⑧ réglages typés d'une vue, ajout à chaud, onglets par module.
       ⚠ Non lus en entier : `wama-brick-layout.js`, `wama-gestures.js`, le reste de

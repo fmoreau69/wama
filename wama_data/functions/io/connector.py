@@ -42,6 +42,8 @@ class ConnectedLot:
     root: str = ''
     #: `{flux: DataType}`, pour les flux dont la base DIT le type (`SourceInfo.data_types`).
     data_types: Dict[str, str] = field(default_factory=dict)
+    #: `{flux: [colonnes]}`, pour les flux dont la base dit les colonnes (`SourceInfo.columns`).
+    columns: Dict[str, List[str]] = field(default_factory=dict)
 
     @property
     def home(self) -> Path:
@@ -84,7 +86,7 @@ def _lot(path: Path, root: Path) -> ConnectedLot:
     meta.setdefault('trip_id', path.stem)
     return ConnectedLot(name=path.stem, path=str(path), format=info.format,
                         streams=list(info.streams), meta=meta, root=str(root),
-                        data_types=dict(info.data_types))
+                        data_types=dict(info.data_types), columns=dict(info.columns))
 
 
 def bases_in(folder) -> List[Path]:

@@ -5983,20 +5983,20 @@ Extraction audio des vidéos + téléchargement YouTube/yt-dlp
 
 ### View-model d'exploration (WAMA Data)
 
-Une VUE déclare ce qu'on regarde — flux, fenêtre, résolution, colonnes dérivées — et rien de plus : sérialisable en JSON, donc rejouable et diffable, et on persiste ELLE plutôt que les valeurs (une colonne matérialisée se périme sans le dire). Rend EXÉCUTABLE la règle « une nouvelle table SSI la clé temporelle change » en la DÉRIVANT de la `FunctionCategory` : ajouter une fonction au catalogue la range du bon côté sans toucher le view-model. La séparation tables/annexes rend la règle visible à l'écran au lieu d'avoir à l'expliquer
+Une VUE déclare ce qu'on regarde — flux, fenêtre, résolution, colonnes dérivées — et rien de plus : sérialisable en JSON, donc rejouable et diffable, et on persiste ELLE plutôt que les valeurs (une colonne matérialisée se périme sans le dire). Rend EXÉCUTABLE la règle « une nouvelle table SSI la clé temporelle change » en la DÉRIVANT de la `FunctionCategory` : ajouter une fonction au catalogue la range du bon côté sans toucher le view-model. La séparation tables/annexes rend la règle visible à l'écran au lieu d'avoir à l'expliquer. `plot` la rend TRAÇABLE (2026-12-25) : la fenêtre de chaque flux, échantillons réels s'ils tiennent, sinon minimum et maximum réels par tranche — jamais une moyenne ; servie par `/data/window/`, dessinée par la brique `timeseries_chart`
 
 - **Domicile** : `wama_data/view.py` · **doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §9quater.4, §9quater.7](../construction/mondes/WAMA_DATA_WORLD.md)
 - **Module** : Le VIEW-MODEL de l'Explorer — une DÉCLARATION de ce qu'on regarde.
 - **API publique** (9) :
-  - `class Track` — Un flux regardé, et les CHAMPS qu'on en montre. `champs` vide = tous.
+  - `class Track` — Un flux regardé, et les CHAMPS qu'on en montre. `fields` vide = tous.
   - `class Window` — Ce qu'on regarde du temps, ET à quelle résolution.
   - `class DerivedColumn` — Un calcul DÉCLARÉ sur un flux — pas son résultat.
   - `class View` — CE QU'ON REGARDE — sérialisable, donc rejouable, diffable, et entrant dans un manifeste.
-  - `from_dict(brut: Mapping[str, Any]) -> View` — Reconstruit une vue depuis sa forme sérialisée. Valide comme à la construction.
+  - `from_dict(raw: Mapping[str, Any]) -> View` — Reconstruit une vue depuis sa forme sérialisée. Valide comme à la construction.
   - `validate(view: View, ref: TemporalReferential) -> None` — Refuse une vue qui ne s'appliquera pas, EN LE DISANT — avant tout calcul.
   - `class Result` — Ce qu'une vue produit : les tables regardées, et celles que les calculs ont fait naître.
   - `apply(view: View, ref: TemporalReferential) -> Result` — Calcule ce que la vue déclare. **Ne persiste RIEN** (§9quater.5).
-  - `series(view: View, ref: TemporalReferential, stream: str, field: str) -> List[dict]` — La série DÉCIMÉE d'une colonne, pour un tracé — min/max RÉELS par tranche.
+  - `plot(view: View, path) -> Dict[str, Any]` — Ce que la vue montre d'un fichier, en COURBES : `{tracks: {flux: donnée}, span, window}`.
 
 ### Visibilité et portée
 

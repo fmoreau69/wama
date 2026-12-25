@@ -35217,9 +35217,21 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
 - 🔚 Viennent avec leur porteur : les facettes de la file (nature, contenu, projet) avec le Data Analyzer, les passes `cpu_bound` du Lab
   avec leur portage au squelette.
 - 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; l'attente d'une
-  place de calcul vue sur une card ; `describe_databases` appelé par l'assistant lui-même (après relance).
-- ⏳ **Fabien** : que faire des lignes « à juger » du compte de test (42 le 25/12, après le retrait des 23 lots vides
-  du Reader) ; les conversions doivent-elles attendre quand la mémoire est haute ?
+  place de calcul vue sur une card.
+- ⚠ **`describe_databases` posé à l'assistant après la relance (compte de test développeur, `gemma4:12b`)** : il choisit
+  le bon outil, mais deux fois sur deux le modèle écrit des arguments qu'Ollama refuse (« invalid arguments in call to
+  tool »), et le tour finit en erreur 500 sans autre essai. Au même passage, à « quels fichiers y a-t-il dans … », il a
+  INVENTÉ trois fichiers sans appeler d'outil. L'outil, lui, est gardé par ses tests à travers la vraie porte. À reprendre
+  par la session de l'assistant : une erreur d'arguments d'Ollama devrait être rendue au modèle, pas à l'utilisateur.
+- ⚠ **Tests, hors périmètre** : `common/runners.balayer_runs_orphelins` retire tout dossier `run-*` VIDE, donc aussi celui
+  d'une campagne concurrente qui vient de démarrer (vécu : un test du Face Analyzer rouge à chaque passage pendant que
+  d'autres séries démarraient, vert seul). Le remède est un âge minimal, même pour un dossier vide.
+- ✅ **Fabien, le 2026-12-25 au soir** : les conversions ne regardent pas la mémoire (`ROADMAP §Gouvernance` point 3).
+  ⏳ Les 42 lignes « à juger » du compte de test : la liste détaillée lui est donnée, rien n'est supprimé sans son accord.
+- ✅ **La fenêtre d'un enregistrement sur le graphe commun** (marche ⑥ de la `ROUTE`, `WAMA_DATA_WORLD §8.4` points 1 et 2) :
+  `/data/window/`, première vue Django du monde Data ; `timeseries_chart` montre plusieurs flux, zoome et glisse
+  (geste `wama_data.timeseries_window`, 15/15 sur un serveur jetable). La route n'est servie qu'après une relance de
+  gunicorn ; aucune page ne l'emploie avant le Data Analyzer. Et une nature déclarée sur une colonne absente est nommée.
 - Rouge d'une autre session : `tests_identifier_language` (1304 > 1302), deux noms neufs de `tests_auto_model.py`.
 
 ## §PALIER — 2026-12-25 (nuit), « ORDONNANCEUR DE LOT : LA CARD ET L'APERÇU « PENDANT » REVÉRIFIÉS APRÈS LE RESTE DE LA MARCHE 6 ; MARCHE 7, VOIE (a) DÉCIDÉE » — 🔚 où la card source garde ses listes : décision de Fabien demandée

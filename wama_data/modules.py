@@ -121,16 +121,15 @@ MODULES: Tuple[ModuleData, ...] = (
                                 "ajoute une colonne calculée et où l'on voit le résultat",
         "référentiel → vues table/graphe + colonnes calculées",
         briques=('wama_data/frames.py',
-                 'wama_data/view.py'),
+                 'wama_data/view.py',
+                 'wama_data/sources/_window.py'),
         doc='§7, §9quater.6, §9quater.7',
-        bloque_par="CŒUR LIVRÉ le 2026-08-23 — le PONT (`frames.py`, 34 tests) et le VIEW-MODEL "
-                   "(`view.py`, 31 tests) : une `View` déclare flux/fenêtre/résolution/colonnes "
-                   "dérivées, est sérialisable en JSON, et rend la règle de §9quater.4 EXÉCUTABLE "
-                   "en la dérivant de la `FunctionCategory`. Reste l'UI, et elle seule : "
-                   "`wama_data` n'a encore AUCUNE surface Django (ni views, ni urls, ni "
-                   "templates) et aucune bibliothèque de graphe n'est vendorée — deux décisions "
-                   "cadrées par §9quater.7 (« une lib qui DESSINE oui, une lib qui décide de la "
-                   "MISE EN PAGE non »)",
+        bloque_par="CŒUR LIVRÉ le 2026-08-23 — le PONT (`frames.py`) et le VIEW-MODEL (`view.py`) : une "
+                   "`View` déclare flux/fenêtre/résolution/colonnes dérivées, est sérialisable en JSON, et rend la règle de §9quater.4 EXÉCUTABLE "
+                   "en la dérivant de la `FunctionCategory`. Le GRAPHE est livré le 2026-12-25 : la fenêtre "
+                   "d'un ou plusieurs flux, servie par `/data/window/` et dessinée par la brique "
+                   "`timeseries_chart` (uPlot). Reste la PAGE qui les porte (le Data Analyzer) et la "
+                   "vue en table",
     ),
     ModuleData(
         'segmenter', 'Segmenter', "Produit des segments : autour d'un événement, par jonction de "

@@ -2581,7 +2581,11 @@ register_brick(UIBrick(
                 "instant (jamais interpolé ; sous le pointeur, celui du pointeur) ; un clic dans le "
                 "graphe y amène la lecture ; la cadence de la donnée entre au pas de l'axe. "
                 "L'emplacement choisit ses colonnes ; libellés et unités sont ceux que la donnée "
-                "déclare. Dessinées par uPlot (vendorisé).",
+                "déclare. Plusieurs FLUX sur un graphe (`{tracks: {flux: donnée}}`), chacun à sa cadence, "
+                "une échelle par unité. Un enregistrement trop long pour être servi entier se donne par sa "
+                "FENÊTRE (`{window_url, path, view}`, `wama_data/view.py`) : lue à la résolution du dessin, "
+                "en bande minimum-maximum si elle est trop dense, relue quand on zoome (molette, pincer) ou "
+                "qu'on glisse ; elle suit la tête de lecture. Dessinées par uPlot (vendorisé).",
     script='common/js/surfaces/brick-timeseries-chart.js',
     requires=('vendors/uplot-1.6.32/uPlot.iife.min.js', 'vendors/uplot-1.6.32/uPlot.min.css',
               'common/js/wama-axis.js'),

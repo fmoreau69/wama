@@ -20,6 +20,7 @@ from wama.common.catalog.data_types import DataType
 from ..core.naming import TIME_COLUMNS
 from ..core.temporal import NEAREST, SignalMeta
 from . import SourceInfo, SourceReader, StreamSpec, register_reader
+from ._window import StreamWindow, signal_window
 
 
 def _numerise(entetes: List[str], rows: List[list]) -> List[list]:
@@ -143,6 +144,7 @@ class TabularReader(SourceReader):
         return SourceInfo(format=self.format, path=str(path),
                           streams=[path.stem] if idx is not None else [],
                           attributes={'columns': entetes, 'rows': len(rows)},
+                          columns={path.stem: list(entetes)} if idx is not None else {},
                           notes=note)
 
     def read(self, path: Path, streams: Optional[Iterable[str]] = None,
@@ -182,6 +184,14 @@ class TabularReader(SourceReader):
                           default_lookup=NEAREST,
                           comments=f"tabulaire · {len(entetes)} colonne(s)")
         return [StreamSpec(meta=meta, times=times, rows=rows)]
+
+    def window(self, path: Path, stream: str, t0=None, t1=None, buckets: int = 1000,
+               columns=None) -> StreamWindow:
+        """Un fichier plat se relit d'un bloc : sa fenêtre se prend dans le flux en mémoire."""
+        found = self.read(path, streams=[stream])
+        if not found:
+            raise ValueError(f"'{stream}' n'est pas un flux reconnu de cette source")
+        return signal_window(found[0].to_signal(), found[0].offset, t0, t1, buckets, columns)
 
 
 register_reader(TabularReader())
