@@ -1384,14 +1384,22 @@ aucune migration, aucun changement de contrat de surface.
 > (`mcp_client`, `mcp_server`, `backend_proposals`, `supervision_builtin`, `assistant-dev.md`) et les
 > deux fichiers de tests qui la tiennent. Rejoué : les 12 codes réels inchangés. ⚠ Restes, consignés :
 > un état HORS du `.blend` part seul sans copie possible (`bpy.types.VIEW3D_HT_header.draw = …`,
-> `.append(…)` sur une classe d'interface, `bpy.app.translations.unregister`) ; une image générée par
-> l'assistant et non enregistrée (`is_dirty`) fait refuser TOUTE copie, donc redemander chaque retrait
-> (à mesurer dans Blender) ; `run_task.py --apply` lancé au terminal ne prend pas le verrou de
+> `.append(…)` sur une classe d'interface, `bpy.app.translations.unregister`) ; `run_task.py --apply` lancé au terminal ne prend pas le verrou de
 > `decide_task_output` (deux applications simultanées possibles) ; `'//note'` demande l'accord (le `//`
 > relatif de Blender) ; `assistant_engine.py` et `tool_api.py` restent écrivables par une proposition
 > alors que toutes les actions de l'assistant y passent par la garde (un `approved=True` ajouté
 > supprimerait les accords) — **décision de Fabien attendue** : les garder ouverts au dev léger, ou les
 > fermer et perdre l'essentiel de ce qu'il peut corriger.
+> ✅ **Un accord ne se demande plus que pour un RISQUE (même jour)** — Fabien : *« il faut vraiment retirer
+> les demandes de confirmation […] uniquement en cas de geste risqué »*. Des 18 accords de son fil 79, 13
+> tombaient déjà avec la copie avant retrait (son serveur web n'avait pas été relancé) ; les 5 autres
+> n'avaient rien de risqué : une faute de syntaxe, un code de plus de 6 000 caractères, un `getattr`, deux
+> `__import__('math')`. `mcp_external._read_code` sépare désormais ce qui est RISQUÉ (l'accord) de ce qui ne
+> se LIT pas (rendu au modèle, qui récrit dans le même tour — rien d'exécuté, `REWRITE`) ; un code long se
+> lit comme un autre (60 000 caractères), sa longueur ne compte que s'il faut le montrer ; une image non
+> enregistrée ne fait plus refuser la copie : elle y est nommée, et seul un code qui touche aux images
+> attend. Rejoué sur les 44 codes réels du fil : 0 accord, 4 à récrire. « Toujours demander » reste le mode
+> manuel, inchangé.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,

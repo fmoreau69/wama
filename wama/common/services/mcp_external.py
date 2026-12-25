@@ -345,8 +345,10 @@ def tools_block(tools: list, down: list = ()) -> str:
                      "and why — code the program's declaration reads as harmless runs at once; code "
                      "that touches files, the network or the program's own settings waits, and so does "
                      "code that removes something, unless the program's work was first copied (the "
-                     "result then says `copy_made_before`): keep code short and plain (no aliases of "
-                     "the program's modules, no private names, no **kwargs), and look before you change."]
+                     "result then says `copy_made_before`). Code WAMA cannot read is not run: rewrite it "
+                     "at once, without asking the user. Keep code plain (no aliases of the program's "
+                     "modules, no private names, no getattr, no **kwargs), call the tool without announcing "
+                     "or asking first, and look before you change."]
         lines += [f"- {t['name']}({', '.join(t['args'])}){'' if t['read_only'] else ' [asks]'}: "
                   f"{t['description']}" for t in tools]
         announced = {t['source'] for t in tools}
@@ -399,6 +401,18 @@ _CODE_NODES = (
 #: les fonctions intégrées et les globales sans un seul nom privé (seconde relecture à neuf, 2026-12-25).
 _INTROSPECTION_PREFIXES = ('gi_', 'cr_', 'ag_', 'f_', 'tb_', 'co_', 'func_', 'im_')
 _BUILTIN_NAMES = frozenset(dir(builtins))
+#: Les intégrées qui AGISSENT hors du programme : les nommer est un risque, pas une écriture à reprendre.
+_ACTING_BUILTINS = frozenset({'open', 'input', 'breakpoint'})
+#: Des modules sans danger en eux-mêmes, mais qui en exposent d'autres (`json.codecs.open`, `typing.sys`) :
+#: leur import est rendu au modèle, qui s'en passe — l'utilisateur n'a rien à y juger.
+_NEEDLESS_MODULES = frozenset({'json', 're', 'collections', 'datetime', 'string', 'copy', 'operator', 'typing',
+                               'dataclasses', 'enum', 'statistics', 'numpy', 'textwrap', 'pprint', 'traceback'})
+#: Au-delà, un code ne se lit plus en un temps raisonnable : il est rendu au modèle, à découper.
+MAX_CODE_CHARS = 60_000
+#: Rendu au modèle quand son code n'a rien de risqué mais ne se lit pas (`_read_code`).
+REWRITE = ("Non exécuté : ce code ne se lit pas ({reasons}). Récris-le simplement et rappelle l'outil tout de "
+           "suite, sans rien demander à l'utilisateur : `import` en tête, un attribut par son nom (`x.y`, "
+           "jamais `getattr` ni `__import__`), des arguments nommés, une syntaxe juste.")
 #: Un CHEMIN écrit dans le code (`/home/…`, `C:\…`, `\\serveur`, `~/…`, le `//` relatif de Blender) :
 #: une API qui lit ou écrit un fichier le reçoit aussi EN POSITION (`sequences.new_movie('m', 'C:/x.mp4',
 #: …)`), où aucun nom risqué ne le voit (troisième relecture à neuf, 2026-12-25) — l'accord est demandé.
@@ -481,8 +495,18 @@ def _gate_refusal(path: str, gates: dict) -> str:
 
 
 def code_risks(source, code) -> list:
-    """Ce que le code Python `code`, envoyé au programme `source`, ferait de RISQUÉ — [] : rien, il peut
-    partir sans accord en mode auto. Une lecture de l'arbre du code (AST), sans l'exécuter, par LISTE
+    """Tout ce qui empêche `code` de partir seul vers `source` : ce qu'il ferait de risqué, et ce qui ne se
+    lit pas (`_read_code`) — [] : il part."""
+    risky, unclear = _read_code(source, code)
+    return [*risky, *unclear][:6]
+
+
+def _read_code(source, code) -> tuple:
+    """`(ce que le code ferait de RISQUÉ, ce qui ne se LIT pas)` — le premier attend l'accord de
+    l'utilisateur ; le second, seul, est rendu au modèle, qui récrit (`REWRITE`) : rien n'est exécuté, et
+    l'utilisateur n'a rien à trancher (Fabien, 2026-12-25 : « retirer les demandes de confirmation […]
+    uniquement en cas de geste risqué » — 5 des 18 accords de son fil étaient une faute de syntaxe, un code
+    long, un `getattr`, deux `__import__('math')`). Une lecture de l'arbre du code (AST), sans l'exécuter, par LISTE
     BLANCHE comme `manifests/codegen/source_safety.expression_error` (2026-12-25, relecture à neuf : la
     liste noire d'abord écrite laissait passer `__builtins__['__import__']('os')`, un import aliasé, un
     `**{…}`, un `_op_call`). Demandent l'accord : un nom libre que le code ne définit pas et qui n'est ni
@@ -499,19 +523,17 @@ def code_risks(source, code) -> list:
     d'un gabarit `.format` / `.format_map` se jugent comme des attributs (un gabarit qui n'est pas une
     chaîne écrite demande l'accord), et une méthode d'une chaîne écrite (`', '.join`) n'est jamais un nom
     risqué. Ce qui ne se lit pas (vide, trop long,
-    syntaxe fausse) demande l'accord."""
+    syntaxe fausse) ne part pas. Un code long se lit comme un autre ; qu'il soit trop long pour être MONTRÉ
+    (`pending_actions.WHOLE_CHARS`) ne compte que s'il attend un accord."""
 
     if not isinstance(code, str) or not code.strip():
-        return ["aucun code lisible dans l'appel"]
-    # La borne de ce qu'un accord peut MONTRER (`pending_actions.WHOLE_CHARS`) : un code trop long pour
-    # être relu ne part pas seul non plus — la garde le refuse alors, en le disant.
-    from wama.common.services.pending_actions import WHOLE_CHARS
-    if len(code) > WHOLE_CHARS:
-        return [f"code de plus de {WHOLE_CHARS} caractères"]
+        return [], ["aucun code lisible dans l'appel"]
+    if len(code) > MAX_CODE_CHARS:
+        return [], [f"code de plus de {MAX_CODE_CHARS} caractères : découpe-le"]
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError) as exc:
-        return [f"code illisible ({exc.__class__.__name__})"]
+        return [], [f"code illisible ({exc.__class__.__name__} : {str(exc)[:120]})"]
     from wama.common.manifests.codegen.source_safety import _chain
 
     modules, risky = set(source.mcp_code_modules), tuple(source.mcp_code_risky_names)
@@ -520,7 +542,7 @@ def code_risks(source, code) -> list:
     defined, aliases, forbidden = _bound_names(tree, modules)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     moves = dict(source.mcp_code_moves)
-    reasons = [f"lie le nom {name}" for name in sorted(forbidden)]
+    reasons, unclear = [], [f"lie le nom {name}" for name in sorted(forbidden)]
 
     def named(node) -> bool:
         """Une suite d'attributs sur un nom, sans appel ni indice — rien qui puisse lever en la lisant."""
@@ -571,14 +593,16 @@ def code_risks(source, code) -> list:
 
     for node in ast.walk(tree):
         if not isinstance(node, _CODE_NODES):
-            reasons.append(f"construit un {type(node).__name__}")
+            unclear.append(f"construit un {type(node).__name__}")
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             if isinstance(node, ast.ImportFrom) and (node.level or not node.module):
-                reasons.append("importe un module relatif")
+                unclear.append("importe un module relatif")
                 continue
             for a in node.names:
                 path = f'{node.module}.{a.name}' if isinstance(node, ast.ImportFrom) else a.name
-                if path.split('.')[0] not in modules or any(part.startswith('_') for part in path.split('.')):
+                if path.split('.')[0] in _NEEDLESS_MODULES - modules:
+                    unclear.append(f"importe {path}, à éviter ici")
+                elif path.split('.')[0] not in modules or any(part.startswith('_') for part in path.split('.')):
                     reasons.append(f"importe {path}")
                 elif any(_named_risky(part, risky) for part in path.split('.') + [a.asname or '']):
                     reasons.append(f"importe {path}")
@@ -591,21 +615,22 @@ def code_risks(source, code) -> list:
                 # Le module qui porte un espace gardé ne se manie qu'en accès direct (`bpy.x`) : passé ou
                 # rangé sous un autre nom, la suite de ses attributs ne se lirait plus.
                 if aliases[node.id].split('.')[0] in gate_roots and not isinstance(parents.get(node), ast.Attribute):
-                    reasons.append(f"manie {node.id} hors d'un accès direct")
+                    unclear.append(f"manie {node.id} hors d'un accès direct")
             elif node.id not in defined and node.id not in SAFE_BUILTINS:
-                reasons.append(f"nomme {node.id}, que le code ne définit pas")
+                (reasons if node.id in _ACTING_BUILTINS else unclear).append(
+                    f"nomme {node.id}, que le code ne définit pas")
         elif isinstance(node, ast.Attribute):
             literal = isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
             if node.attr.startswith(('_',) + _INTROSPECTION_PREFIXES):
-                reasons.append(f"atteint {node.attr}")
+                unclear.append(f"atteint {node.attr}")
             elif node.attr in _TEMPLATE_METHODS:
                 # Un gabarit se lit comme des attributs : constant, chacun de ses champs est jugé.
                 fields = _template_fields(node.value.value) if literal else None
                 if fields is None:
-                    reasons.append(f"met en forme par .{node.attr} un gabarit qui ne se lit pas")
+                    unclear.append(f"met en forme par .{node.attr} un gabarit qui ne se lit pas")
                 for field in fields or ():
                     if field.startswith(('_',) + _INTROSPECTION_PREFIXES) or _named_risky(field, risky):
-                        reasons.append(f"lit {field} par un gabarit")
+                        unclear.append(f"lit {field} par un gabarit")
             elif literal:
                 pass  # une méthode d'une chaîne écrite (`', '.join`) : un calcul sur du texte
             elif _named_risky(node.attr, risky) and not moved(node):
@@ -614,7 +639,7 @@ def code_risks(source, code) -> list:
                 # `bpy.ops` suivi de son membre : le membre se juge à son propre nœud. Seul (rangé, passé,
                 # indexé par une chaîne), l'espace ne se lirait plus.
                 if not isinstance(parents.get(node), ast.Attribute):
-                    reasons.append(f"manie {path} lui-même")
+                    unclear.append(f"manie {path} lui-même")
             elif path and path.rsplit('.', 1)[0] in gates:
                 if (refusal := _gate_refusal(path, gates)):
                     reasons.append(refusal)
@@ -622,10 +647,10 @@ def code_risks(source, code) -> list:
             reasons.append(f"écrit le chemin {node.value[:60]}")
         elif isinstance(node, ast.keyword):
             if node.arg is None:
-                reasons.append("passe des arguments par **")
+                unclear.append("passe des arguments par **")
             elif _named_risky(node.arg, risky):
                 reasons.append(f"passe {node.arg}=")
-    return list(dict.fromkeys(reasons))[:6]
+    return list(dict.fromkeys(reasons))[:6], list(dict.fromkeys(unclear))[:6]
 
 
 def approvals_mode(user) -> str:
@@ -641,14 +666,25 @@ def approvals_mode(user) -> str:
     return APPROVALS_AUTO if chosen == APPROVALS_AUTO else APPROVALS_ALWAYS
 
 
+def rewrite_reasons(name: str, arguments=None) -> list:
+    """Ce qui ne se lit pas dans le code de cet appel, [] sinon — `call_tool` le rend au modèle au lieu de
+    l'exécuter, quand l'appel n'attend pas d'accord (`approval_reasons`)."""
+    from wama.common import external_sources
+
+    tool = _find(name)
+    source = external_sources.get(tool['source'])
+    code_arg = dict(source.mcp_code_args).get(tool['remote_name'])
+    return _read_code(source, dict(arguments or {}).get(code_arg))[1] if code_arg else []
+
+
 def approval_reasons(user, name: str, arguments=None) -> list:
     """POURQUOI cet appel attend l'accord de l'utilisateur — [] : il part sans. LE MODE AUTO des accords
     (Fabien, 2026-12-25 : « à chaque nouvelle proposition, je dois valider […] un système de mode auto
     comme dans Claude, qui identifie certains risques pour les limiter »). Un outil qui lit part toujours ;
     en mode « toujours demander », tout autre attend ; en mode auto, attendent un outil que la source dit à
     demander (`mcp_ask_first`), un outil qui écrit sans que la source dise où lire son code, et un code
-    dont la lecture relève un risque (`code_risks`). Un outil inconnu n'attend rien : `call_tool` le
-    refuse tout de suite, en disant pourquoi."""
+    dont la lecture relève un risque (`_read_code`). Un outil inconnu, ou un code qui ne se lit pas sans rien
+    montrer de risqué, n'attend rien : `call_tool` le refuse tout de suite, en disant pourquoi."""
     from wama.common import external_sources
 
     tool = _find(name)
@@ -664,11 +700,13 @@ def approval_reasons(user, name: str, arguments=None) -> list:
     if not code_arg:
         return [f"{remote} agit dans le programme, sans lecture de risque déclarée"]
     code = dict(arguments or {}).get(code_arg)
-    reasons = code_risks(source, code)
+    reasons, unclear = _read_code(source, code)
     if reasons and source.mcp_backup and source.mcp_code_restorable:
         # Rien d'autre que des retraits qu'une copie rend réversibles ? La même lecture, sans leurs noms.
         lasting = tuple(n for n in source.mcp_code_risky_names if n not in source.mcp_code_restorable)
-        if not code_risks(dataclasses.replace(source, mcp_code_risky_names=lasting), code):
+        if not _read_code(dataclasses.replace(source, mcp_code_risky_names=lasting), code)[0]:
+            if unclear:
+                return []  # rien ne sera exécuté : ni accord, ni copie
             path, error = saved_before(source, removing=code)
             return [] if path else [*reasons, f"copie impossible : {error}"]
     return reasons
@@ -694,6 +732,10 @@ def saved_before(source, removing: str = '') -> tuple:
         said = _own_error(result_dict(_run(source.key, action, CALL_TIMEOUT_S)), read_only=True)
         inner = said.get('result')
         path = inner.get('saved') if isinstance(inner, dict) else ''
+        # Une image jamais enregistrée n'est pas dans la copie : cela ne compte que pour un code qui
+        # retire des images — un objet, lui, y est (la copie échouait pour tous, 2026-12-25).
+        if path and inner.get('images_not_saved') and re.search(r'\bimages\b', removing):
+            path, said = '', {'error': 'une image non enregistrée manquerait à la copie'}
         found = (path, '') if path else ('', str(said.get('error') or 'aucun chemin rendu')[-200:])
     except Exception as exc:
         found = ('', _reason(exc))
@@ -829,6 +871,8 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
     reasons = [] if approved else approval_reasons(user, name, arguments)
     if reasons:
         return {'error': f"{name} : cette action demande l'accord de l'utilisateur ({'; '.join(reasons)})."}
+    if not approved and not tool['read_only'] and (unclear := rewrite_reasons(name, arguments)):
+        return {'error': REWRITE.format(reasons='; '.join(unclear))}
     source, before = external_sources.get(tool['source']), {}
     if source.mcp_backup and not tool['read_only']:
         path, error = saved_before(source)

@@ -232,6 +232,7 @@ class ExternalProgramsTest(TestCase):
 
     def setUp(self):
         self.ran, self.held, self.copies, self.copy_works, self.order = [], [], 0, True, []
+        self.unsaved = []
         mcp_external._list_cache.clear()
         self.addCleanup(mcp_external._list_cache.clear)
         env = mock.patch.dict(os.environ, {'WAMA_BLENDER_MCP_COMMAND': 'blender-mcp'})
@@ -279,7 +280,8 @@ class ExternalProgramsTest(TestCase):
             self.order.append('copy' if code == external_sources.BLENDER_BACKUP else code)
             if code == external_sources.BLENDER_BACKUP:
                 self.copies += 1
-                return ({'status': 'ok', 'result': {'saved': 'copy.blend'}} if self.copy_works
+                return ({'status': 'ok', 'result': {'saved': 'copy.blend', 'images_not_saved': self.unsaved}}
+                        if self.copy_works
                         else {'status': 'error', 'message': 'disk full'})
             self.ran.append(code)
             if code == 'half':
@@ -363,10 +365,50 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual([], self.ran)
 
     def test_code_too_long_to_be_read_is_refused_not_cut(self):
-        step = self._turn('gros script', ('execute_blender_code', {'code': 'a = 1\n' * 3000}))['tool_steps'][0]
+        """Only what WAITS has to be shown: harmless code of the same length runs at once (2026-12-25)."""
+        long = 'a = 1\n' * 3000
+        step = self._turn('gros script', ('execute_blender_code', {'code': long + RISKY}))['tool_steps'][0]
         self.assertIn('trop long', step['result']['error'])
         self._turn('oui')
         self.assertEqual([], self.ran)
+        self._turn('gros script', ('execute_blender_code', {'code': long}))
+        self.assertEqual([long, 'VIEW_3D'], self.ran)
+
+    def test_code_that_does_not_read_goes_back_to_the_model_not_to_the_user(self):
+        """Fabien, 2026-12-25 : « retirer les demandes de confirmation […] uniquement en cas de geste
+        risqué ». Five of the eighteen agreements of his thread were a syntax error, a long code, a `getattr`
+        and two `__import__('math')`: nothing for him to judge. Not run, not asked: the model rewrites."""
+        unreadable = {'syntax': 'import bpy\nprint((1', 'getattr': "import bpy\nprint(getattr(bpy.data, 'x'))",
+                      'dunder': "m = __import__('math')", 'class': 'class A:\n    pass',
+                      'needless': 'import json\nprint(json.dumps({}))',
+                      'kwargs': "import bpy\nbpy.ops.mesh.primitive_cube_add(**{'size': 2})",
+                      'and_removes': f"{REMOVING}\nprint(getattr(bpy.data, 'x'))"}
+        for name, code in unreadable.items():
+            with self.subTest(name):
+                step = self._turn('fais', ('execute_blender_code', {'code': code}),
+                                  ('execute_blender_code', {'code': HARMLESS}))['tool_steps']
+                self.assertIn('Récris-le', step[0]['result']['error'])
+                self.assertNotIn('awaiting_user_approval', step[0]['result'])
+                self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran, 'the rewritten call runs in the same turn')
+                self.ran.clear()
+        # Counter-check: with a real risk in it, or under « always ask », the user is asked.
+        for risky in ("print(open('id_rsa').read())", f"{RISKY}\nprint(getattr(bpy.data, 'x'))", 'import os'):
+            self.assertTrue(mcp_external.approval_reasons(self.admin, 'mcp_blender_execute_blender_code',
+                                                          {'code': risky}), risky)
+        self._ask_always()
+        self.assertTrue(mcp_external.approval_reasons(self.admin, 'mcp_blender_execute_blender_code',
+                                                      {'code': unreadable['getattr']}))
+
+    def test_an_unsaved_image_holds_back_only_code_that_removes_images(self):
+        """A texture drawn by the assistant made every copy fail, hence an agreement for every removal."""
+        self.unsaved = ['bois']
+        self._turn('refais', ('execute_blender_code', {'code': REMOVING}))
+        self.assertEqual([REMOVING, 'VIEW_3D'], self.ran)
+        self.ran.clear()
+        asked = self._turn('retire', ('execute_blender_code', {
+            'code': "import bpy\nbpy.data.images.remove(bpy.data.images['bois'])"}))
+        self.assertEqual([], self.ran)
+        self.assertIn('image non enregistrée', asked['response'])
 
     def test_the_call_itself_blocks_a_write_nobody_agreed_to(self):
         out = mcp_external.call_tool(self.admin, 'mcp_blender_execute_blender_code', {'code': RISKY})

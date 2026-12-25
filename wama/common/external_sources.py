@@ -527,12 +527,11 @@ class ExternalSource:
 #: dernières sont gardées dans le dossier de données de Blender, et la PREMIÈRE du jour de chaque fichier
 #: (quatrième relecture à neuf, 2026-12-25 : une copie est prise avant chaque retrait qui suit une
 #: écriture — une longue demande en prenait plus de vingt, et la rotation effaçait le point de retour
-#: d'avant le premier retrait). Une image peinte et non enregistrée n'y serait pas : la copie est alors
-#: refusée. Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
+#: d'avant le premier retrait). Une image peinte et non enregistrée n'y est pas : la copie la NOMME, et seul
+#: un code qui touche aux images attend alors l'accord (jusqu'au 2026-12-25 au soir, une texture dessinée par
+#: l'assistant faisait refuser toute copie). Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
 BLENDER_BACKUP = '''\
 import bpy, datetime, pathlib
-if any(i.is_dirty for i in bpy.data.images):
-    raise RuntimeError('a painted image is not saved: the copy would miss it')
 folder = pathlib.Path(bpy.utils.user_resource('DATAFILES', path='wama_backups', create=True))
 stem = pathlib.Path(bpy.data.filepath).stem or 'untitled'
 path = folder / f'wama_{datetime.datetime.now():%Y%m%d_%H%M%S_%f}_{stem}.blend'
@@ -546,7 +545,7 @@ for copy in copies:
         first.setdefault(copy.name.split('_', 4)[-1], copy)
 for old in set(copies[:-20]) - set(first.values()):
     old.unlink()
-result = {'saved': path.name}
+result = {'saved': path.name, 'images_not_saved': [i.name for i in bpy.data.images if i.is_dirty]}
 '''
 
 SOURCES: tuple[ExternalSource, ...] = (
@@ -647,7 +646,9 @@ SOURCES: tuple[ExternalSource, ...] = (
         # « restaurable ») et les pistes de montage lues d'un chemin passé en position, construit ou non
         # (`new_movie`, `new_sound`, `new_image`).
         mcp_code_args=(('execute_blender_code', 'code'),),
-        mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys'),
+        # (Les modules purs admis n'exposent aucun autre module par un nom public ; `json`, si : `json.codecs`.)
+        mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys', 'itertools', 'functools',
+                          'time'),
         mcp_code_risky_names=(
             'wm', 'window_manager*', 'clipboard', 'file', 'filepath*', 'base_path', '*directory*',
             'filename', 'write_still', 'export*', 'import_*', 'load', 'save*', 'pack', '*unpack*',
