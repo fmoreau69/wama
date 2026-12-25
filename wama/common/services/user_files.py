@@ -97,9 +97,19 @@ def live_mount_path(path, user, remount=True):
     if not remount:
         return (target if mount_alive(mount, _mount_root(relative, target)) else None), mount
     if mount.remote_config and not mount_alive(mount, _mount_root(relative, target)):
+        # Un remontage qui échoue ne se retente pas avant `REMOUNT_PAUSE` : une page, un lot, une
+        # boucle de l'assistant résolvent le même dossier plusieurs fois (le délai de
+        # `light_inputs`, la même raison).
+        from django.core.cache import cache
+
+        from wama.common.services.light_inputs import REMOUNT_PAUSE
         from wama.filemanager.remote_mounts import ensure_mounted
-        if ensure_mounted(mount):
-            target, mount = resolve_mount_path(relative, user)
+        pause = f'user_files:remount:{mount.pk}'
+        if not cache.get(pause):
+            if ensure_mounted(mount):
+                target, mount = resolve_mount_path(relative, user)
+            else:
+                cache.set(pause, 1, REMOUNT_PAUSE)
     return target, mount
 
 

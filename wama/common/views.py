@@ -2093,13 +2093,21 @@ def rag_level(request):
 def rag_retirer(request):
     """Retire un document du RAG. Le pendant du geste d'ajout — condition posée dès l'objection :
     ce qui entre par un geste doit pouvoir sortir par un geste. Plusieurs `source_id` d'un coup : la
-    confirmation d'un retrait qui propose de les retirer aussi (2026-12-25)."""
+    confirmation d'un retrait qui propose de les retirer aussi (2026-12-25). `retires` : les
+    FRAGMENTS supprimés (`remove_from_rag`) ; `documents` : les documents du compte retirés — ce
+    que la page annonce."""
     from .memory.index import remove_from_rag
+    from .models import RagChunk, RagDocument
 
     sources = [s.strip() for s in request.POST.getlist('source_id') if s.strip()]
     if not sources:
         return JsonResponse({'erreur': 'source_id requis'}, status=400)
-    return JsonResponse({'retires': sum(remove_from_rag(request.user, s) for s in sources)})
+    owned = (set(RagDocument.objects.filter(user=request.user, source_id__in=sources)
+                 .values_list('source_id', flat=True))
+             | set(RagChunk.objects.filter(user=request.user, source_id__in=sources)
+                   .values_list('source_id', flat=True).distinct()))
+    return JsonResponse({'retires': sum(remove_from_rag(request.user, s) for s in sources),
+                         'documents': len(owned)})
 
 
 @login_required

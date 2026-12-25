@@ -240,8 +240,10 @@ class RemovalAsksAboutTheRagTest(TestCase):
                                   .values_list('source_id', flat=True)),
                          'a removal alone takes nothing out of the RAG')
         self.client.force_login(self.user)
-        done = self.client.post(reverse('common:rag_retirer'), {'source_id': sorted(ids)}).json()
-        self.assertGreaterEqual(done['retires'], 3)
+        done = self.client.post(reverse('common:rag_retirer'),
+                                {'source_id': sorted(ids) + ['file:0:never-there']}).json()
+        self.assertGreaterEqual(done['retires'], 3, 'fragments')
+        self.assertEqual(3, done['documents'], 'the DOCUMENTS removed, what the page says')
         self.assertFalse(RagDocument.objects.filter(user=self.user, source_id__in=ids).exists())
         self.assertTrue(RagDocument.objects.filter(user=self.user, source_ref='ailleurs').exists(),
                         'nothing else leaves')
@@ -348,9 +350,7 @@ class RemovalAsksAboutTheRagTest(TestCase):
         # monté (`remote_mounts.is_mounted`, la règle d'`ensure_mounted`).
         MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root),
                                                          remote_config={'type': 'sftp'})
-        not_a_mount = mock.Mock(returncode=1)
-        with mock.patch('sys.platform', 'linux'), \
-                mock.patch('wama.filemanager.remote_mounts.subprocess.run', return_value=not_a_mount):
+        with mock.patch('sys.platform', 'linux'):
             self.assertFalse(gone(), 'an empty mount point left by a fallen remote has lost nothing')
         MountedFolder.objects.filter(pk=mount.pk).update(remote_config={})
         self.assertTrue(gone(), 'the file left its connected folder')
@@ -411,7 +411,7 @@ class RemovalAsksAboutTheRagTest(TestCase):
 #: Le minimum de page pour exécuter `wama-app-base.js` dans V8 : `fetch` répond `status`, les
 #: confirmations et les toasts (`document.body.appendChild`) sont relevés.
 _PAGE_STUB = """
-var toasts = [], urls = [], confirms = [], status = 200, answer = {rag: [], retires: 0};
+var toasts = [], urls = [], confirms = [], status = 200, answer = {rag: [], documents: 0};
 function el() { return {style: {}, classList: {add: function(){}, remove: function(){}},
   addEventListener: function(){}, appendChild: function(){}, remove: function(){},
   setAttribute: function(){}, querySelector: function(){ return null; }}; }
@@ -477,13 +477,13 @@ class RemovalAsksAboutTheRagInThePageTest(SimpleTestCase):
         return self._json('toasts.map(function (e) { return e.textContent; })')[-1]
 
     def test_the_removal_says_what_the_route_removed(self):
-        self.v8.eval("answer = {retires: 1};")
+        self.v8.eval("answer = {retires: 7, documents: 1};")      # fragments, then documents
         self.assertIn('1 document(s) retiré(s)', self._remove())
 
     def test_a_refused_or_empty_removal_is_said_not_announced_as_done(self):
         self.v8.eval("status = 500;")
         self.assertIn('pas été retirés', self._remove())
-        self.v8.eval("status = 200; answer = {retires: 0};")
+        self.v8.eval("status = 200; answer = {retires: 0, documents: 0};")
         said = self._remove()
         self.assertIn('pas été retirés', said)
         self.assertNotIn('retiré(s)', said)

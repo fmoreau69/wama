@@ -82,7 +82,7 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
   - `rclone_target(config: dict) -> str` — Le chemin rclone du dossier : un stockage « à la volée » (`:smb:`), configuré par
   - `target_refusal(config: dict) -> str` — Pourquoi le serveur ne doit PAS contacter la cible de ce dossier — '' si elle est admise.
   - `check_access(config: dict, password: str)` — `(ok, erreur)` — les identifiants ouvrent-ils le dossier ? Liste un niveau, sans monter.
-  - `is_mounted(path) -> bool` — Le dossier DISTANT de ce chemin répond-il ? Lisible ET monté (`mountpoint -q`) : quand rclone
+  - `is_mounted(path) -> bool` — Le dossier DISTANT de ce chemin répond-il ? Un point de montage VIVANT : quand rclone tombe
   - `unmount(path) -> bool` — Démonte un montage FUSE (paresseusement s'il est occupé ou mort).
   - `mount(config: dict, password: str)` — `(ok, chemin, erreur)` — monte le dossier distant et rend son chemin local.
   - `ensure_mounted(mounted_folder) -> bool` — Remonte un dossier distant dont le montage est tombé (redémarrage de WSL). Vrai si le

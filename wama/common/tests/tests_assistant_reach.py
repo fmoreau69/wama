@@ -172,6 +172,22 @@ class FindUserFilesTest(TestCase):
         self.assertEqual(1, mounted.call_count, 'a live or local folder is never remounted')
         self.assertEqual(['compte rendu.txt'], [f['name'] for f in listing['files']])
 
+    def test_an_empty_mount_point_is_a_fallen_remote_and_a_failed_remount_waits(self):
+        """After a WSL restart the mount POINT stays, empty: it is not a live mount
+        (`remote_mounts.is_mounted`) and is remounted — once; a failed remount waits
+        `REMOUNT_PAUSE` before the next try, however often the folder is read."""
+        from wama.filemanager import remote_mounts
+        from wama.filemanager.models import MountedFolder
+        point = Path(tempfile.mkdtemp(prefix='wama_point_'))
+        self.addCleanup(shutil.rmtree, point, ignore_errors=True)
+        remote = MountedFolder.objects.create(user=self.user, name='Nuage', local_path=str(point),
+                                              remote_config={'type': 'webdav'})
+        with mock.patch('sys.platform', 'linux'), \
+                mock.patch.object(remote_mounts, 'ensure_mounted', return_value=False) as tried:
+            for _ in range(3):
+                tool_api.list_user_files(self.user, f'mounts/{remote.id}')
+        self.assertEqual(1, tried.call_count)
+
     def test_a_root_searched_only_in_part_is_said(self):
         from wama.common.services import user_files
         with mock.patch.object(user_files, 'MAX_ENTRIES_PER_ROOT', 0):

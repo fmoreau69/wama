@@ -556,8 +556,8 @@
                      { method: 'POST', body: fd, credentials: 'same-origin' })
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then(function (data) {
-        // Le nombre RETIRÉ, celui que rend la route — pas celui demandé.
-        const removed = (data && data.retires) || 0;
+        // Les DOCUMENTS retirés, que rend la route — pas le nombre demandé, ni ses fragments.
+        const removed = (data && data.documents) || 0;
         if (!removed) throw new Error('none');
         toast(removed + ' document(s) retiré(s) de votre RAG', 'success');
       })

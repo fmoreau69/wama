@@ -248,9 +248,10 @@ def expirations_for(user, start, end):
     Même règle que la purge (`date + rétention`, épinglés exemptés) — c'est ce qui les rend
     affichables au calendrier sans deuxième définition de l'expiration (2026-09-28). Pendant le
     préavis d'une durée imposée, c'est elle qui se montre : rien n'expire avant qu'elle ne s'applique.
-    Une card PARTAGÉE y figure : elle quitte la file de son propriétaire à cette date, cédée et non
-    supprimée (`_relinquished_instead`) — le PRÉAVIS, qui annonce une suppression, la laisse de côté
-    (`_announced`).
+    Une card PARTAGÉE y figure : à cette date, elle est cédée au lieu d'être supprimée — ou reste
+    chez son propriétaire quand elle ne peut changer de main (`_relinquished_instead`) ; le PRÉAVIS,
+    qui annonce une suppression, la laisse de côté (`_announced`). Au-delà d'`EXPIRATIONS_READ_MAX`
+    éléments d'un modèle dans la fenêtre, le compte du préavis est borné.
     """
     from wama.accounts.limits import MEDIA_DAYS, effective, starts
     days, begins = retention_days_for(user), None

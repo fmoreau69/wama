@@ -1451,7 +1451,7 @@ fragments), le retrait ordinaire un CHOIX du seul propriétaire.
 | C1 | retrait ordinaire (🗑 card, lot, « Tout effacer ») ; une card partagée dont on se dessaisit compte aussi | la confirmation NOMME les E1/E2/E3 du compte et propose « l'en retirer aussi », DÉCOCHÉE (`rag_documents_from`, `api_released_files_preview`), et dit avec qui un document est PARTAGÉ (`shared`) ; l'assistant pareil (`preview_freed_files`, `remove_from_rag`) | ✅ D4 + D5 + D6 |
 | C2 | « fichiers libérés » supprimés ensuite (`released_files.delete_released`) | rien, aucune mention | ✅ D4 (la question a déjà été posée en C1) |
 | C3 | effacement RGPD (`share_removal.erase`) | E1 et E2 partent D'OFFICE chez tout le monde, **E3 du propriétaire aussi** (`erase_items_from_rag(owner=…)`, lu sur ses fichiers avant qu'ils partent) | ✅ D2 + D3 + D6 (Q1) |
-| C4 | purge de la RÉTENTION (`retention.purge_element`) | la purge ne retire rien ; le PRÉAVIS (courriel J-N) nomme les documents tirés de ce qui va partir, cards et dossier temporaire (`retention.expiring_rag_documents`, `tasks._rag_notice`), une seule fois par compte ; ni une card PARTAGÉE, que la purge cède au lieu de la supprimer (`card_transfer.ceded_on_removal`), ni une épinglée (aucun modèle n'en déclare encore) — UNE lecture, `retention._announced`, pour la liste ET le compte du courriel ; le calendrier montre, lui, la card cédée : elle quitte la file à cette date | ✅ D6 (Q2) |
+| C4 | purge de la RÉTENTION (`retention.purge_element`) | la purge ne retire rien ; le PRÉAVIS (courriel J-N) nomme les documents tirés de ce qui va partir, cards et dossier temporaire (`retention.expiring_rag_documents`, `tasks._rag_notice`), une seule fois par compte ; ni une card PARTAGÉE, que la purge cède au lieu de la supprimer (`card_transfer.ceded_on_removal`), ni une épinglée (aucun modèle n'en déclare encore) — UNE lecture, `retention._announced`, pour la liste ET le compte du courriel ; le calendrier montre, lui, la card partagée à sa date (cédée, ou gardée quand elle ne peut changer de main) | ✅ D6 (Q2) |
 | C5 | suppression dans le gestionnaire de fichiers (fichier, dossier vidé) ou la médiathèque (asset) | la confirmation nomme les documents et propose « l'en retirer aussi », décochée — la même brique que C1 (`common:api_rag_from_files`, `WamaApp.confirmRemoval` / `ragRemovalExtras` / `removeFromRag`), derrière la garde du gestionnaire (`is_path_allowed`) ; la médiathèque ne nomme que ce dont la source PART (`media_library.services.freed_file` : un fichier rendu à sa card ou gardé pour un autre porteur ne part pas) ; l'assistant les rend (`manage_user_file`, `manage_media_asset` : `rag`) | ✅ D6 (Q2) |
 | C6 | suppression d'un compte | ses documents partent (clé en cascade, `RagDocument.user`) | — |
 | C7 | document dont la source a disparu | « Mon RAG » le marque « source disparue », « Retirer » à côté — jamais retiré d'office (`index.sources_gone`, `list_rag` → `source_gone`, `list_my_rag`) ; un fichier d'un dossier connecté se lit là où il est (`index.source_disk_path`), et un dossier qui ne répond pas ne marque rien ; un `adhoc:` ou un `url:` n'a pas de source vérifiable, jamais marqué | ✅ D6 (Q3) |
@@ -1499,6 +1499,19 @@ par card de la fenêtre (`ceded_on_removal`) ; `delete_asset` et `freed_file` d�
 aujourd'hui ; `resolve_mount_path` écrit un avertissement de journal par appel, donc par fichier
 d'un dossier connecté sur « Mon RAG ».
 
+**Relu à neuf une troisième fois le 2026-12-25** (sur `eef250850`) — corrigé : le toast annonçait des
+FRAGMENTS sous le mot « documents » (`remove_from_rag` rend des fragments ; la route rend désormais
+aussi `documents`) ; remonter un point vide se tentait à CHAQUE résolution d'un distant injoignable
+(une page, un lot, une boucle) — un échec attend `light_inputs.REMOUNT_PAUSE`, dans
+`live_mount_path` même ; `is_mounted` listait le nuage et lançait `mountpoint` à chaque appel —
+`os.path.ismount`, un `stat`. ⏳ Restes consignés : un remontage qui ÉCHOUE rend encore le point vide
+comme cible, l'arbre et l'assistant le lisent vide au lieu de « non accessible » (préexistant, la
+même chose qu'avant le 2026-12-25 — rendre `(None, montage)` change tous les appelants) ; un ancien
+partage CIFS enregistré en LOCAL garde « point vide = vivant » ; le compte du préavis est borné à
+`EXPIRATIONS_READ_MAX` par modèle dans la fenêtre (dit dans `expirations_for`) ; la lecture d'un
+FICHIER seul d'un dossier connecté précède une suppression que le gestionnaire n'offre pas (branche
+inerte).
+
 **Gardes de D6** (toutes contre-éprouvées, brique rendue inerte → rouge) :
 `tests_released_files.RemovalAsksAboutTheRagTest` (partage dit, lecture par fichier et par dossier,
 outil `manage_user_file`, marque « source disparue » de la page et de `list_my_rag`) ;
@@ -1510,7 +1523,8 @@ outil `manage_user_file`, marque « source disparue » de la page et de `list_my
 `…test_a_document_offered_to_a_person_says_so_before_it_is_removed`,
 `media_library…ProvenanceEtRetraitTest.test_the_rag_question_names_the_file_only_when_the_removal_takes_it`,
 et la moitié page dans V8, `tests_released_files.RemovalAsksAboutTheRagInThePageTest`
-(`WamaApp.confirmRemoval`, `ragFromFiles`, `removeFromRag` : le nombre retiré, un refus dit).
+(`WamaApp.confirmRemoval`, `ragFromFiles`, `removeFromRag` : les documents retirés, un refus dit),
+`tests_assistant_reach.FindUserFilesTest.test_an_empty_mount_point_is_a_fallen_remote_and_a_failed_remount_waits`.
 Geste navigateur `common.released_files` ⑦ (gestionnaire de fichiers) et ⑧ (« Mon RAG ») — 🔄 écrit,
 pas encore joué. La médiathèque (C5, asset) n'a pas de geste navigateur à elle : même brique JS.
 
