@@ -4735,6 +4735,7 @@ def _side_panel_gestures(page, verdict):
                 f"le volet {side} replié d'un clic puis rouvert à sa largeur ({now['width']} px)")
         page.focus(f'.wama-panel-edge[data-side="{side}"]')
         page.keyboard.press('ArrowRight' if side == 'left' else 'ArrowLeft')
+        _panels_at_rest(page)                        # sa frontière glisse encore : la suite la viserait à côté
         now = look()['panels'][side]
         verdict(now['width'] == was['width'] + 96, f"… et au clavier, d'un pas ({now['width']} px)")
     side, way = 'right', -1
