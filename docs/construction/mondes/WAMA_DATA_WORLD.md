@@ -3688,9 +3688,17 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    la rend sans attendre l'heure du TTL. ✅ (a) la seconde porte d'exécution, `wama_data/view.py`
    (`apply()`), prend sa place depuis le 2026-12-24 : la règle est écrite une fois
    (`function_process.compute_place`), et une garde lit tout appel de `spec.fn` du dépôt.
-   ⏳ Restent, confirmés au code : (b) les fonctions du Lab qui déclarent `cpu_bound` avec `binding=APP`
-   (`cam_analyzer/function_specs.py`) ne passent pas par la porte ; (c) un calcul qui attend une
-   place ne le dit qu'au journal, pas sur sa card.
+   ✅ (c) un calcul qui attend sa place le DIT, depuis le 2026-12-25 : la ligne de son étape passe en
+   « attend », la console de la card aussi, et le nœud au Studio (`process_runs.follow_wait`, par
+   `cpu_place(on_wait=…)`). La card, elle, reste « en cours » — la règle de l'attente d'un service —,
+   donc sans « Libérer la carte et lancer », qui ne libérerait rien ici. Deux défauts trouvés en
+   l'écrivant, corrigés : l'attente courait sur la durée max de l'étape (un calcul qui attend aurait
+   été arrêté comme bloqué) et entrait dans sa durée mesurée ; et une card arrêtée continuait
+   d'attendre sa place, puis calculait. La vue de l'Explorer (une requête, sans card) ne dit rien.
+   ⏳ Reste, confirmé au code : (b) les passes du Lab qui déclarent `cpu_bound` avec `binding=APP`
+   (`cam_analyzer/function_specs.py`) ne passent pas par la porte — ce sont des tâches Celery écrites
+   à la main, hors du squelette : la place se prendra quand elles y seront portées, pas par une prise
+   recopiée dans chacune.
 9. **But de validation** : quand le monde Data est prêt, rejouer le traitement COMPLET d'une
    passation déjà traitée par BIND (algorithmes du dépôt BIND, `wama-dev-ai/corpus.py:72-90`,
    `bind:`) et vérifier qu'on retombe sur les mêmes résultats.

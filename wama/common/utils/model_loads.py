@@ -117,6 +117,13 @@ def note(seconds, *, paused: bool = False) -> None:
         guard.extend(seconds)
 
 
+def waited(seconds) -> None:
+    """L'étape de CE fil a attendu `seconds` une place de calcul (`resource_governor.cpu_place`) : ce
+    n'est ni du travail ni un chargement — l'échéance recule d'autant, aucune fenêtre n'est créditée."""
+    for guard in _clocks(here=True):
+        guard.extend(float(seconds))
+
+
 @contextmanager
 def window(on_load=None):
     """Pendant le bloc, la fenêtre rendue compte le chargement vécu (`Window.seconds`)."""

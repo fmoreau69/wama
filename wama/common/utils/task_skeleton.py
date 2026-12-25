@@ -502,6 +502,26 @@ class TaskContext:
         if superseded:
             raise LaunchSuperseded()
 
+    def compute_wait(self):
+        """Le `on_wait` du process en cours, pour un calcul qui attend une place sur le processeur
+        (`resource_governor.cpu_place`) : sa ligne le dit (`process_runs.follow_wait`), la console
+        aussi, et un lancement arrêté ou remplacé cesse d'attendre (`check_current`)."""
+        from wama.common.services import process_runs
+
+        def said(waiting: bool) -> None:
+            self.console("Toutes les places de calcul sont prises : le traitement attend son tour."
+                         if waiting else "Une place de calcul s'est libérée : le traitement reprend.",
+                         level='info')
+
+        follow = process_runs.follow_wait(self.item, self.step or process_runs.MAIN_NODE,
+                                          task_id=self.launch, on_change=said)
+
+        def on_wait(waiting: bool) -> None:
+            self.check_current()
+            follow(waiting)
+
+        return on_wait
+
     def progress(self, pct: int, msg: str = None) -> None:
         self.check_current()
         self.last_pct = pct

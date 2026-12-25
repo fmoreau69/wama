@@ -249,7 +249,7 @@ class ComputingPlaceTest(unittest.TestCase):
         spec, held = get('calc_rolling'), []
 
         @contextmanager
-        def place(label):
+        def place(label, on_wait=None):
             held.append(label)
             yield
             held.append('released')

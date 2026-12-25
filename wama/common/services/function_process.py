@@ -58,26 +58,28 @@ def work_store():
     return _STORE
 
 
-def compute_place(spec):
+def compute_place(spec, on_wait=None):
     """Le contexte sous lequel une fonction du catalogue CALCULE : une place CPU du gouverneur quand elle
     déclare `cost={'cpu_bound': True}` (2026-12-20) — le nombre de calculs simultanés est borné pour tous
     les processus, un calcul attend sa place —, rien sinon. Toute porte qui appelle `spec.fn` la prend
-    (2026-12-24 : la vue de l'Explorer, `wama_data/view.py::apply`, calculait sans)."""
+    (2026-12-24 : la vue de l'Explorer, `wama_data/view.py::apply`, calculait sans). `on_wait` : qui dit
+    l'attente (`resource_governor.cpu_place`)."""
     from contextlib import nullcontext
     if not (getattr(spec, 'cost', None) or {}).get('cpu_bound'):
         return nullcontext()
     from wama.common.services.resource_governor import cpu_place
-    return cpu_place(f"function:{spec.key}")
+    return cpu_place(f"function:{spec.key}", on_wait=on_wait)
 
 
-def run_pure_function(spec, frames_by_port: dict, params: dict):
+def run_pure_function(spec, frames_by_port: dict, params: dict, on_wait=None):
     """`spec.fn(premier port, <autres ports par mot-clé>, **params)` — le contrat que
     `wama_data/view.py::apply` applique déjà (premier port positionnel) étendu aux fonctions
     à plusieurs entrées (`gps_map_match(track, road_map)` : ports suivants par NOM de port).
     Un port `many` reçoit la liste des frames amont.
 
     Écrite dans l'exécuteur du Studio (`studio/tasks.py`), remontée au moteur le 2026-11-11 : la
-    glu commune d'un process ajouté à une card joue la fonction par la MÊME porte."""
+    glu commune d'un process ajouté à une card joue la fonction par la MÊME porte. `on_wait` : ce
+    qui dit qu'elle attend sa place de calcul (`compute_place`)."""
     from wama.common.catalog.data_types import TypedFrame
     positional, keywords = None, {}
     for i, port in enumerate(spec.inputs):
@@ -99,7 +101,7 @@ def run_pure_function(spec, frames_by_port: dict, params: dict):
     # `Param`, puis `checked_values`) — types ET bornes, refus nommés. L'ancienne coercition locale
     # ne connaissait que les types : une borne déclarée n'était tenue nulle part au lancement.
     call = spec.call_params(params)
-    with compute_place(spec):
+    with compute_place(spec, on_wait):
         result = spec.fn(positional, **keywords, **call)
     if not isinstance(result, TypedFrame):
         raise ValueError(f"la fonction n'a pas rendu un TypedFrame ({type(result).__name__}) — "
@@ -241,7 +243,7 @@ def _member_inputs(function, incoming, produced) -> dict:
     return {**frames_by_port(function, loose, taken=named), **named}
 
 
-def _run_meta(pipeline, spec, frames, write) -> tuple:
+def _run_meta(pipeline, spec, frames, write, on_wait=None) -> tuple:
     """Les membres d'un méta-process, dans l'ordre de son sous-graphe : un membre sans amont
     interne reçoit les données de la card, les autres celles de leurs amonts internes. Chaque
     sortie est rangée (`write`) ; rend `(table de sortie, empreinte, résumé)` — la sortie du
@@ -258,7 +260,7 @@ def _run_meta(pipeline, spec, frames, write) -> tuple:
         function = fc.get(function_key(member))
         inputs = (_member_inputs(function, incoming, produced) if incoming
                   else frames_by_port(function, frames))
-        produced[mid] = run_pure_function(function, inputs, member.get('params') or {})
+        produced[mid] = run_pure_function(function, inputs, member.get('params') or {}, on_wait)
         written[mid] = write(mid, produced[mid], base_of(function, inputs))
     terminals = [m for m in produced if not any(l.get('from') == m for l in links)]
     outs = [f"{t} : {_summary(produced[t])}" for t in terminals]
@@ -280,14 +282,16 @@ def function_step(pipeline, key: str):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         frames = upstream_frames(pipeline, spec, item, store)
         ctx.progress(10)
+        on_wait = ctx.compute_wait()
         if spec.pipeline:
             table, fingerprint, label = _run_meta(
                 pipeline, spec, frames,
-                lambda name, frame, base: store.write(path, name, frame, base=base))
+                lambda name, frame, base: store.write(path, name, frame, base=base), on_wait)
         else:
             function = fc.get(pipeline.function_key(spec))
             inputs = frames_by_port(function, frames)
-            frame = run_pure_function(function, inputs, pipeline.added_params.get(key) or {})
+            frame = run_pure_function(function, inputs, pipeline.added_params.get(key) or {},
+                                      on_wait)
             done = store.write(path, key, frame, base=base_of(function, inputs))
             table, fingerprint, label = done['table'], done['fingerprint'], _summary(frame)
         return {'output_ref': rel, 'output_table': table, 'output_fingerprint': fingerprint,

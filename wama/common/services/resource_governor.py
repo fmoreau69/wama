@@ -657,30 +657,48 @@ def _cpu_holder_of(raw) -> str:
 
 
 @contextmanager
-def cpu_place(label: str):
+def cpu_place(label: str, on_wait=None):
     """Tient une place CPU le temps d'un bloc — attend qu'une se libère, la rend même si le bloc
     lève. Sans Redis, ou registre illisible, rien ne borne (comme le registre VRAM) : le calcul
-    tourne, et on le dit. Une erreur qui n'est PAS du registre (fin de durée d'une tâche) passe."""
+    tourne, et on le dit. Une erreur qui n'est PAS du registre (fin de durée d'une tâche) passe.
+
+    `on_wait(attend)` (2026-12-25) : appelé avec True à chaque tour d'attente, puis une fois avec
+    False quand l'attente finit — la card le dit (`process_runs.follow_wait`), et ce qu'il lève (un
+    lancement arrêté) met fin à l'attente. L'attente n'est pas du travail : elle recule la durée max
+    de l'étape (`model_loads.waited`), qui aurait arrêté comme « bloqué » un calcul qui attend."""
     import threading
     import time
     import uuid
 
     from redis.exceptions import RedisError
 
+    from wama.common.utils import model_loads
+
     client = _redis()
     if client is None:
         yield
         return
     holder = f"{label}:{os.getpid()}#{uuid.uuid4().hex[:8]}"
-    places, said, slot = cpu_places(), False, None
-    try:
-        while (slot := _cpu_try_take(client, holder, places)) is None:
-            if not said:
-                logger.info(f"[ResourceGovernor] {label} attend une place CPU ({places} tenues)")
-                said = True
-            time.sleep(CPU_WAIT_POLL_S)
-    except RedisError as exc:
-        logger.warning(f"[ResourceGovernor] place CPU de {label} non comptée : {exc}")
+    places, waited, slot, readable = cpu_places(), False, None, True
+    while True:
+        turn = time.monotonic()
+        try:
+            slot = _cpu_try_take(client, holder, places)
+        except RedisError as exc:
+            logger.warning(f"[ResourceGovernor] place CPU de {label} non comptée : {exc}")
+            readable = False
+        if slot is not None or not readable:
+            break
+        if not waited:
+            logger.info(f"[ResourceGovernor] {label} attend une place CPU ({places} tenues)")
+            waited = True
+        if on_wait is not None:
+            on_wait(True)
+        time.sleep(CPU_WAIT_POLL_S)
+        model_loads.waited(time.monotonic() - turn)
+    if not readable:
+        if waited and on_wait is not None:
+            on_wait(False)
         yield
         return
     admitted = _now()
@@ -698,6 +716,8 @@ def cpu_place(label: str):
     beat = threading.Thread(target=_beat, daemon=True, name=f"cpu-place:{holder}")
     beat.start()
     try:
+        if waited and on_wait is not None:
+            on_wait(False)
         yield
     finally:
         stop.set()

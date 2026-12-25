@@ -35207,7 +35207,8 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
 - `647a939da` nature d'un signal déclarée au manifeste, type déclaré confronté à la base (`WAMA_DATA_WORLD §11.8bis` point 2).
 - `b23c1bb99` recaler un flux (`pulse_retime`), joindre des segments (juxtaposer, concaténer, raccorder) (§11.8bis point 5, D12).
 - ✅ Le même jour, ensuite : la fin de campagne EFFACE les lignes prouvées témoins (accord de Fabien ; `remove_proven_witnesses`),
-  et `pulse_detection` tient la dérive de la ligne de base (Journal du 25/12).
+  et `pulse_detection` tient la dérive de la ligne de base (Journal du 25/12) ; un calcul qui attend sa
+  place sur le processeur le dit sur sa card et au canvas (`WAMA_DATA_WORLD §11.8bis` point 8).
 - 🔚 **Sans décision** : filtres à
   choix multiple de la file, qui liront relevés et natures ; RAM dans l'admission ; fonctions du Lab `cpu_bound` hors de la
   porte ; attente d'une place dite sur la card ; voie pour qu'un monde déclare un outil d'assistant.

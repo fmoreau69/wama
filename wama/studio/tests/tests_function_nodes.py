@@ -152,6 +152,30 @@ class LExecuteurDispatcheSurLeKindTest(TestCase):
             pass
         asset.delete()
 
+    def test_a_node_that_waits_for_its_cpu_place_says_it_on_the_canvas_and_on_its_line(self):
+        """2026-12-25 : the same wait as on a card (`process_runs.follow_wait`)."""
+        from wama.common.services import process_runs
+        from wama.common.services import resource_governor as gov
+        from wama.studio.models import StudioRun
+        takes, seen = iter([None, '0']), []
+
+        def look(seconds):
+            run = StudioRun.objects.latest('pk')
+            seen.append((run.node_states['n2']['status'], process_runs.line(run, 'n2').status))
+
+        with mock.patch.object(gov, '_redis', return_value=mock.Mock()), \
+                mock.patch.object(gov, '_cpu_try_take', side_effect=lambda *args: next(takes)), \
+                mock.patch.object(gov, '_cpu_give_back'), \
+                mock.patch('time.sleep', side_effect=look):
+            run = self._run({
+                'nodes': [{'id': 'n1', 'app': 'dataset_input',
+                           'params': {'asset_path': self.rel, 'data_type': 'geo_track'}},
+                          {'id': 'n2', 'app': 'function:ego_track_filter', 'params': {}}],
+                'links': [{'from': 'n1', 'to': 'n2', 'to_port': 'track'}]})
+        self.assertEqual('SUCCESS', run.status, run.error_message)
+        self.assertEqual([('AWAITING_RESOURCES', 'AWAITING_RESOURCES')], seen)
+        self.assertEqual('SUCCESS', process_runs.line(run, 'n2').status)
+
     def test_the_executor_passes_the_account_that_runs_whatever_the_graph_says(self):
         """Relecture à neuf du 2026-12-15 : `setdefault` laissait un `user_id` gardé dans un nœud (un
         graphe d'avant, un graphe bâti par l'assistant) choisir pour quel compte la tâche écrit. Le

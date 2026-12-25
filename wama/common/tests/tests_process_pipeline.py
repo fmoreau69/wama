@@ -4508,6 +4508,56 @@ class AnAddedProcessRunsByTheCommonGlueTest(TestCase):
                          'the store as its base — `WAMA_DATA_WORLD §11.8 ⑩.2` point 3 ; an aggregate, '
                          'which changes the key, none')
 
+    def _waits_for_a_place(self, while_waiting):
+        """Every calculation of the added process waits one turn for its CPU place ;
+        `while_waiting()` is called during that turn."""
+        from wama.common.catalog.function_catalog import FUNCTION_CATALOG
+        from wama.common.services import resource_governor as gov
+        takes = iter([None, '0'])
+        patches = [mock.patch.dict(FUNCTION_CATALOG['demo_card_glue.scaled'].cost, {'cpu_bound': True}),
+                   mock.patch.object(gov, '_redis', return_value=mock.Mock()),
+                   mock.patch.object(gov, '_cpu_try_take', side_effect=lambda *args: next(takes)),
+                   mock.patch.object(gov, '_cpu_give_back'),
+                   mock.patch('time.sleep', side_effect=lambda seconds: while_waiting())]
+        for patched in patches:
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_a_calculation_that_waits_for_its_place_says_it_on_its_line(self):
+        """2026-12-25 : the step's line waits, the card stays « en cours » — the rule of a service
+        that is not ready —, then the line resumes and its duration leaves the wait out."""
+        item, seen = self._card(('scaled', 'function:demo_card_glue.scaled', {}, 'load')), []
+
+        def look():
+            row = process_runs.line(item, 'scaled')
+            seen.append((row.status, self.model.objects.get(pk=item.pk).status, row.started_at))
+
+        self._waits_for_a_place(look)
+        with mock.patch('wama.common.utils.task_skeleton.TaskContext.console') as console:
+            self.assertEqual('SUCCESS', self._run(item).status)
+        self.assertEqual([('AWAITING_RESOURCES', 'RUNNING')], [found[:2] for found in seen])
+        row = process_runs.line(item, 'scaled')
+        self.assertEqual(JOB_SUCCESS, row.status)
+        self.assertGreater(row.started_at, seen[0][2], 'the wait is not in its duration')
+        told = ' '.join(str(call.args[0]) for call in console.call_args_list)
+        self.assertIn('attend son tour', told)
+        self.assertIn('reprend', told)
+
+    def test_a_card_stopped_while_it_waits_for_its_place_is_left_as_the_stop_put_it(self):
+        item = self._card(('scaled', 'function:demo_card_glue.scaled', {}, 'load'))
+        turns = []
+
+        def stop():
+            turns.append(self.model.objects.filter(pk=item.pk).update(status='PENDING'))
+            self.assertLess(len(turns), 5, 'the wait goes on after the stop')
+
+        self._waits_for_a_place(stop)
+        from wama.common.services import resource_governor as gov
+        with mock.patch('wama.common.utils.task_skeleton.CURRENT_CHECK_S', 0), \
+                mock.patch.object(gov, '_cpu_try_take', return_value=None):
+            self.assertEqual('PENDING', self._run(item).status)
+        self.assertNotIn('scaled', self.store.bases, 'the calculation never ran')
+
     def test_a_port_no_upstream_feeds_is_refused_by_name(self):
         """The added process downstream of nothing typed (a media process) : its required port is
         not fed, and the card fails SAYING which port."""

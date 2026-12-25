@@ -419,6 +419,14 @@ def _execute_run(run, task_id, notify=True):
         run.save(update_fields=['node_states'])
         _write_line(node_id, kw)
 
+    def _compute_wait(node_id):
+        """Le canvas et la ligne du nœud disent qu'un calcul attend sa place sur le processeur."""
+        def shown(waiting):
+            states[node_id]['status'] = JOB_AWAITING_RESOURCES if waiting else JOB_RUNNING
+            run.node_states = states
+            run.save(update_fields=['node_states'])
+        return process_runs.follow_wait(run, node_id, task_id=task_id, on_change=shown)
+
     try:
         from wama.common.catalog.data_types import known_types
         from wama.common.manifests.builtin.pipeline import (builtin_node, builtin_nodes,
@@ -515,7 +523,8 @@ def _execute_run(run, task_id, notify=True):
                     frames = {p: (v if len(v) > 1 else v[0]) for p, v in frames.items()}
                     try:
                         from wama.common.services.function_process import run_pure_function
-                        result = run_pure_function(spec, frames, node.get('params') or {})
+                        result = run_pure_function(spec, frames, node.get('params') or {},
+                                                   on_wait=_compute_wait(nid))
                     except ValueError as exc:
                         raise ValueError(f"Nœud fonction « {key} » : {exc}")
                     # La facette estimateur du port est posée par la porte commune

@@ -1215,6 +1215,42 @@ class CpuPlacesTest(_AvecRegistre):
                 with gov.cpu_place('probe'):
                     self.fail('the computation must not run')
 
+    def test_a_wait_is_told_turn_after_turn_then_its_end_and_never_counts_as_work(self):
+        """2026-12-25 : the wait was only in the log, and its time ran against the step's maximum
+        duration — a calculation that waits would have been stopped as « stuck »."""
+        from wama.common.utils import model_loads
+        guard, told, turns = mock.Mock(), [], []
+        other = gov._cpu_try_take(self.redis, 'other', 1)
+
+        def sleep(seconds):
+            turns.append(seconds)
+            if len(turns) == 2:
+                gov._cpu_give_back(self.redis, other, 'other')
+
+        with mock.patch.object(gov, 'cpu_places', return_value=1), \
+                mock.patch('time.sleep', side_effect=sleep), model_loads.clock(guard), \
+                model_loads.window() as lived:
+            with gov.cpu_place('probe', on_wait=told.append):
+                self.assertEqual([True, True, False], told, 'told before the computation starts')
+        self.assertEqual(2, guard.extend.call_count, 'each turn of the wait moves the deadline')
+        self.assertEqual(0.0, lived.seconds, 'a wait is not a model that loads')
+        with gov.cpu_place('probe', on_wait=told.append):
+            pass
+        self.assertEqual(3, len(told), 'a free place : nothing to tell')
+
+    def test_a_launch_that_stops_while_it_waits_takes_no_place(self):
+        class Stopped(BaseException):
+            pass
+
+        def on_wait(waiting):
+            raise Stopped()
+
+        self.assertIsNotNone(gov._cpu_try_take(self.redis, 'other', 1))
+        with mock.patch.object(gov, 'cpu_places', return_value=1), self.assertRaises(Stopped):
+            with gov.cpu_place('probe', on_wait=on_wait):
+                self.fail('the computation must not run')
+        self.assertEqual(['other'], list(gov.cpu_holders()))
+
     def test_the_place_is_held_during_the_block_and_given_back_even_when_it_raises(self):
         with gov.cpu_place('probe'):
             self.assertEqual(1, len(gov.cpu_holders()))

@@ -1080,7 +1080,8 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    déclare `cost={'cpu_bound': True}` prend une place partagée avant de tourner, et attend sans
    place libre (`resource_governor.cpu_place`, par `function_process.compute_place` — la porte
    `run_pure_function` et, depuis le 2026-12-24, la vue de l'Explorer `wama_data/view.py`) ; places =
-   `WAMA_CPU_PLACES`, sinon les cœurs moins 2. ⏳ La RAM dans l'admission ; relever la concurrence
+   `WAMA_CPU_PLACES`, sinon les cœurs moins 2. ✅ L'attente se dit sur la ligne de l'étape et au
+   canvas depuis le 2026-12-25 (`WAMA_DATA_WORLD §11.8bis` point 8). ⏳ La RAM dans l'admission ; relever la concurrence
    de la file `default` (`--autoscale=4,1`) quand la RAM y sera.
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de

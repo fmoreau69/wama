@@ -252,6 +252,44 @@ def await_resources(item, node_id: str = MAIN_NODE, *, process_key: str = '',
     return _write(item, node_id, instance_key, defaults)
 
 
+def resume(item, node_id: str = MAIN_NODE, *, instance_key: str = '', waited_s: float = 0.0):
+    """La ligne qui attendait (`await_resources`) REPREND dans la même exécution : `RUNNING`, son
+    départ reculé de l'attente — sa durée reste celle du travail, y compris ce qui a été fait avant
+    d'attendre (un méta-process dont le deuxième membre attend sa place). Une ligne qui n'attend plus
+    (arrêtée entre-temps) n'est pas touchée."""
+    from datetime import timedelta
+    existing = line(item, node_id, instance_key)
+    if existing is None or existing.status != JOB_AWAITING_RESOURCES:
+        return existing
+    defaults = {'status': JOB_RUNNING}
+    if existing.started_at:
+        defaults['started_at'] = existing.started_at + timedelta(seconds=max(0.0, float(waited_s)))
+    return _write(item, node_id, instance_key, defaults)
+
+
+def follow_wait(item, node_id: str = MAIN_NODE, *, task_id: str = '', on_change=None):
+    """Le `on_wait(attend)` d'un calcul qui attend sa place SANS rendre son worker
+    (`resource_governor.cpu_place`) : la ligne du process dit l'attente, puis reprend. La card, elle,
+    reste « en cours » — la règle de l'attente d'un service (`task_skeleton`, `ServiceNotReady`) —, et
+    ne propose donc pas de libérer la carte graphique. `on_change(attend)` : ce que l'appelant ajoute
+    aux deux bascules (la console d'une card, l'état d'un nœud du canvas)."""
+    import time
+    since = []
+
+    def told(waiting: bool) -> None:
+        if waiting == bool(since):
+            return
+        if waiting:
+            since.append(time.monotonic())
+            safely(await_resources, item, node_id, task_id=task_id)
+        else:
+            safely(resume, item, node_id, waited_s=time.monotonic() - since.pop())
+        if on_change is not None:
+            on_change(waiting)
+
+    return told
+
+
 def succeed(item, node_id: str = MAIN_NODE, *, instance_key: str = '', output_ref: str = '',
             output_summary: dict | None = None, model_key: str | None = None,
             process_key: str = '', settings_snapshot: dict | None = None):
