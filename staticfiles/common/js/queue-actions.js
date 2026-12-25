@@ -481,7 +481,7 @@
         // que le serveur en compte, ou la page est à refaire — la même règle, la même fois unique.
         const derivedOk = data.derived == null || data.derived === derivedShown(holder, data.id);
         const ownOk = ownCards(holder).length === batch.total;
-        if (ownOk && derivedOk) return;
+        if (ownOk && derivedOk) { settled(data.id); return; }
         const key = 'wama.queue.reshaped.' + data.id + '.' + batch.total
                   + (data.derived == null ? '' : '.' + data.derived);
         try {
@@ -509,6 +509,22 @@
         });
     });
 
+    // Suivi et page CONCORDENT pour la card `id` : une demande encore en vol pour elle est dépassée
+    // (elle dit une page d'avant), et ses marques « une fois » sont levées — le même compte, plus
+    // tard, sera un fait nouveau (N cards retirées puis N relancées ne restaient pas sans réponse
+    // avant cela ; une entrée que la page ne peut pas montrer en entier ne concorde jamais, et
+    // garde donc sa marque).
+    function settled(id) {
+        if (bornTurn[id]) bornTurn[id]++;
+        const prefix = 'wama.queue.reshaped.' + id + '.';
+        try {
+            for (let i = sessionStorage.length - 1; i >= 0; i--) {
+                const k = sessionStorage.key(i);
+                if (k && k.indexOf(prefix) === 0) sessionStorage.removeItem(k);
+            }
+        } catch (_) { /* sans stockage, rien n'a été retenu */ }
+    }
+
     // Les blocs des cards dérivées de la card `id` qui sont ceux de CETTE entrée (`.wama-derived`,
     // `_queue_entry.html`) — pas ceux d'une card homonyme d'un lot rangé plus bas.
     function derivedBlocks(holder, id) {
@@ -524,11 +540,11 @@
         return derivedBlocks(holder, id).reduce(function (n, block) { return n + ownCards(block).length; }, 0);
     }
 
-    // L'entrée de file d'une card : le lot qui la tient, ou son enrobage seul. ⚠ Le lot D'ABORD :
-    // une card SEULE rangée sous une fille de lot est lue dans le lot autour (écart connu, ROUTE
-    // §10.6 ; le retrait d'une card lit l'enveloppe la plus proche — `standardFollowUp`).
+    // L'entrée de file d'une card : l'enveloppe la plus PROCHE — le lot qui la tient, ou son
+    // enrobage seul (une card SEULE rangée sous une fille de lot est dans SON entrée, pas dans le
+    // lot autour : la règle du retrait, `standardFollowUp`, 2026-12-24).
     function holderOf(card) {
-        return card && (card.closest('.batch-group') || card.closest('.wama-queue-entry'));
+        return card && card.closest('.batch-group, .wama-queue-entry');
     }
 
     // La MÊME entrée dans un autre rendu de la page : même forme (lot ou card seule), même lot, même
@@ -589,8 +605,12 @@
     function showBornCards(id, expected, wanted) {
         const selector = '.wama-card[data-id="' + id + '"]';
         if (typeof DOMParser === 'undefined') return Promise.resolve(false);
+        const askedAt = Date.now();
         return askPage().then(function (page) {
             if (wanted && !wanted()) return null;
+            // Un retrait appliqué à la file PENDANT la lecture : cette page dit la file d'avant, la
+            // poser ferait reparaître la card retirée — la page se relit (la garde du suivi, plus haut).
+            if (lastRemovalAt >= askedAt) return showBornCards(id, expected, wanted);
             // La card a pu être re-rendue pendant la demande (le suivi la remplace) : relue ici.
             const card = document.querySelector(selector), holder = holderOf(card);
             if (!holder) return null;
@@ -617,6 +637,7 @@
             });
             // Un lot posé après le chargement retrouve son repli retenu, et l'accordéon.
             if (window.WamaQueue && WamaQueue.initPiles) WamaQueue.initPiles();
+            // Ce que le chargement faisait : l'arbre des fichiers relu, les fichiers libérés recomptés.
             notifyFileManager();
             return { exact: counted === expected };
         }).catch(function () { return false; });

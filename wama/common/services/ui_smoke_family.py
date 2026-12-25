@@ -51,7 +51,7 @@ _BORN_JS = """([source, derived]) => {
     window.__wamaSamePage = true;
     const scope = document.querySelector('.tab-pane[data-domain].active') || document;
     const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
-    const holder = card && (card.closest('.batch-group') || card.closest('.wama-queue-entry'));
+    const holder = card && card.closest('.batch-group, .wama-queue-entry');
     const lot = holder && (holder.dataset.batchId || holder.dataset.entryBatchId);
     if (!lot) return null;
     const total = window.WamaQueueActions.ownCards(holder).length;

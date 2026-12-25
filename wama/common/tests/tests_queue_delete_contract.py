@@ -1365,14 +1365,24 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         var reloads = 0, stored = {}, listeners = {}, fetched = [], waiting = [], piles = 0, refreshed = 0;
         var gone = false, toasts = [];
         var LOT = typeof KIND !== 'undefined' && KIND === 'lot', MARK = LOT ? '.batch-group' : '.wama-queue-entry';
+        // `nested` : the card alone is shown under a daughter of a lot — the lot AROUND is not its entry.
+        var NESTED = typeof KIND !== 'undefined' && KIND === 'nested';
+        var around = {dataset: {batchId: '77'}, matches: function (s) { return s === '.batch-group'; },
+                      querySelectorAll: function () { return []; }, contains: function () { return true; }};
         var location = {reload: function () { reloads++; }, href: 'http://t/composer/'};
         var sessionStorage = {getItem: function (k) { return stored[k] || null; },
                               setItem: function (k, v) { stored[k] = v; },
-                              removeItem: function (k) { delete stored[k]; }};
-        function makeBlock(home, ids) {
-            var b = {home: home, cards: [], entered: false, contains: function (n) { return n === b; },
-                     matches: function () { return false; },
-                     querySelector: function (s) { return b.entered && /wama-depth-root/.test(s) ? {} : null; },
+                              removeItem: function (k) { delete stored[k]; },
+                              key: function (i) { return Object.keys(stored)[i]; }};
+        Object.defineProperty(sessionStorage, 'length', {get: function () { return Object.keys(stored).length; }});
+        // A block of the lots derived from card `of` ; `entered` : one has entered a lot INSIDE it,
+        // `root` : the block itself is the entered level (`wama-queue-depth.js` marks the block).
+        function makeBlock(home, ids, of) {
+            var b = {home: home, cards: [], of: of || '5', entered: false, root: false,
+                     contains: function (n) { return n === b; },
+                     matches: function (s) { return b.root && /wama-depth-root/.test(s); },
+                     querySelector: function (s) {
+                         return /wama-depth-root/.test(s) ? (b.entered ? {} : null) : (b.cards[0] || null); },
                      querySelectorAll: function () { return b.cards.slice(); },
                      remove: function () { home.blocks.splice(home.blocks.indexOf(b), 1); },
                      insertAdjacentElement: function (where, node) {
@@ -1380,7 +1390,9 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                          home.blocks.splice(home.blocks.indexOf(b) + 1, 0, node); }};
             b.parentElement = {closest: function () { return home; }};
             ids.forEach(function (id) {
-                b.cards.push({dataset: {id: id}, closest: function (s) { return s === '.wama-derived' ? b : null; }});
+                var c = {dataset: {id: id}, closest: function (s) { return s === '.wama-derived' ? b : null; },
+                         remove: function () { b.cards.splice(b.cards.indexOf(c), 1); }};
+                b.cards.push(c);
             });
             return b;
         }
@@ -1390,12 +1402,14 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                      matches: function (s) { return s === MARK; },
                      contains: function (n) { return n === e || e.blocks.indexOf(n) !== -1; },
                      querySelectorAll: function (s) {
-                         if (/wama-derived/.test(s)) return e.blocks.slice();
+                         var of = /data-derived-of="(\\d+)"/.exec(s);
+                         if (of) return e.blocks.filter(function (b) { return b.of === of[1]; });
                          return [e.source].concat.apply([e.source], e.blocks.map(function (b) { return b.cards; }));
                      }};
             // A card answers the DOM calls of every follower of the brick (`passes`, 2026-12-04).
             e.source = {dataset: {id: '5'}, querySelector: function () { return null; },
-                        closest: function (s) { return s === MARK ? e : null; },
+                        closest: function (s) { return NESTED && s === '.batch-group' ? around
+                                                     : s.split(', ').indexOf(MARK) !== -1 ? e : null; },
                         insertAdjacentElement: function (where, node) {
                             if (where !== 'afterend') throw new Error(where);
                             e.blocks.unshift(node); }};
@@ -1423,9 +1437,10 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                 return s.indexOf(mark) !== -1 ? [twin] : []; }};
         }
         function shown() { return entry.blocks.map(function (b) { return b.cards.map(function (c) { return c.dataset.id; }); }); }
+        var sent = 10;      // when the answers of the follower left
         function answer(derived, total) {
             (listeners['wama:poll-data'] || []).forEach(function (f) {
-                f({detail: {id: 5, sentAt: 10, data: {id: 5, batch: {id: 1, total: total || 1}, derived: derived}}}); });
+                f({detail: {id: 5, sentAt: sent, data: {id: 5, batch: {id: 1, total: total || 1}, derived: derived}}}); });
         }
     """
 
@@ -1459,8 +1474,21 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         function DOMParser() {}
         DOMParser.prototype.parseFromString = function (html) { return pages[html]; };
         function fetch(url) {
+            if (url !== location.href) {            // the removal of a card, answered at once
+                return Promise.resolve({status: 200, ok: true, json: function () {
+                    return Promise.resolve({deleted: true}); }});
+            }
             fetched.push(url);
             return new Promise(function (resolve) { waiting.push(resolve); });
+        }
+        function FormData() {}
+        // 🗑 of a card shown under #5 — the click the queue brick listens to.
+        function removeShown(card) {
+            var btn = {dataset: {deleteUrl: '/composer/delete/' + card.dataset.id + '/', id: card.dataset.id,
+                                 confirm: 'false'}, querySelector: function () { return null; },
+                       closest: function (s) { return s === '.delete-btn[data-delete-url]' ? btn
+                                                    : s === '.wama-card' ? card : null; }};
+            (listeners['click'] || []).forEach(function (f) { f({target: btn, preventDefault: function () {}}); });
         }
         function reply(page, ok) {
             var name = 'page' + (serial++);
@@ -1487,14 +1515,18 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         js = Path(__file__).parent.parent / 'static/common/js'
         source = (js / 'queue-actions.js').read_text(encoding='utf-8')
         lots = lambda: [list(b) for b in v8.eval('shown()')]
-        for kind in ('entry', 'lot'):       # the two branches of `_queue_entry.html`
+        # The two branches of `_queue_entry.html`, and a card alone under a daughter of a lot : its
+        # entry is the NEAREST envelope, never the lot around (it was compared to it, and reloaded).
+        for kind in ('entry', 'lot', 'nested'):
             with self.subTest(holder=kind):
                 v8 = MiniRacer()
                 v8.eval(f"var KIND = '{kind}';" + self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
                 v8.eval(source)
+                v8.eval("entry.blocks.push(makeBlock(entry, ['20'], '4'));")   # under another daughter
                 v8.eval('answer(3);')
                 v8.eval("reply(served([['6', '7', '8'], ['9']]));")
-                self.assertEqual(([['6', '7', '8'], ['9']], 0), (lots(), v8.eval('reloads')))
+                self.assertEqual(([['6', '7', '8'], ['9'], ['20']], 0), (lots(), v8.eval('reloads')),
+                                 'the lots of THIS card, after it ; those of another card are left')
         v8 = MiniRacer()
         v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
         v8.eval(source)
@@ -1535,24 +1567,47 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         v8.eval('answer(4); answer(4);')
         self.assertEqual(([['6', '7']], asked + 3, 0, ['wama.queue.reshaped.5.1.4']),
                          (lots(), v8.eval('fetched.length'), v8.eval('reloads'), list(v8.eval('Object.keys(stored)'))))
+        # Follower and page AGREE again : the marks of the card are lifted — the same count, later,
+        # is a new fact (N cards removed then N born again got no answer before).
+        v8.eval('answer(2);')
+        self.assertEqual([], list(v8.eval('Object.keys(stored)')))
+        v8.eval("answer(4); reply(served([['6', '7']]));")
+        self.assertEqual(asked + 4, v8.eval('fetched.length'), 'asked again')
+        # … and a demand still flying when they agree is outdated : its page sets nothing.
+        v8.eval('answer(3); answer(2);')
+        v8.eval("reply(served([['1', '2', '3']]));")
+        self.assertEqual([['6', '7']], lots(), 'the page of before the agreement is not set')
         # The messages this render consumed are said : a reload showed them.
         v8.eval("""answer(3); reply(served([['6', '7', '8']], {said: [{className: 'error', textContent: ' Refusé '}]}));""")
         self.assertEqual(([['Refusé', 'danger']], [['6', '7', '8']]), ([list(t) for t in v8.eval('toasts')], lots()))
+        # A card REMOVED in the page while it was asked : that page says the queue of before — set,
+        # it would bring the removed card back. It is read again.
+        asked = v8.eval('fetched.length')
+        v8.eval("var now = 5000; Date.now = function () { return now; }; answer(4);")
+        v8.eval("now = 5100; removeShown(entry.blocks[0].cards[1]);")
+        self.assertEqual([['6', '8']], lots(), 'removed in place')
+        v8.eval("now = 5200; reply(served([['6', '7', '8', '9']]));")
+        self.assertEqual(([['6', '8']], asked + 2), (lots(), v8.eval('fetched.length')),
+                         'the page of before the removal is not set : asked again')
+        v8.eval("now = 5300; reply(served([['6', '8', '9']]));")
+        self.assertEqual(([['6', '8', '9']], 0), (lots(), v8.eval('reloads')))
+        v8.eval('sent = 6000;')             # the answers below left after that removal
         # The source card removed while the page was asked : nothing to do, and no reload.
         v8.eval("answer(9); gone = true; reply(served([['1', '2', '3', '4', '5', '6', '7', '8', '9']]));")
         v8.eval('gone = false;')
-        self.assertEqual(([['6', '7', '8']], 0), (lots(), v8.eval('reloads')))
+        self.assertEqual(([['6', '8', '9']], 0), (lots(), v8.eval('reloads')))
         # Fallbacks — rendered again ONCE each, nothing set.
         for count, page, why in (
                 (10, "served([['6', '7', '8', '9']], {lot: 2})", 'another lot'),
                 (11, "served([['1', '2', '3']], {url: '/composer/audio/card/0/'})", 'the same number in the other queue'),
                 (12, 'null, false', 'the page is refused'),
                 (13, "served([['6', '7', '8']], {open: true})", 'a born card is running'),
-                (14, "(entry.blocks[0].entered = true, served([['6', '7', '8']]))", 'one has entered a lot to replace')):
+                (14, "(entry.blocks[0].root = true, served([['6', '7', '8']]))", 'one has entered the lot to replace'),
+                (15, "(entry.blocks[0].entered = true, served([['6', '7', '8']]))", 'one has entered a lot inside it')):
             with self.subTest(why=why):
                 before = (v8.eval('reloads'), lots())
                 v8.eval(f'answer({count}); reply({page});')         # the answers are read once it returned
-                v8.eval(f'answer({count}); entry.blocks[0].entered = false;')
+                v8.eval(f'answer({count}); entry.blocks[0].entered = entry.blocks[0].root = false;')
                 self.assertEqual((before[0] + 1, before[1]), (v8.eval('reloads'), lots()),
                                  'rendered again once, nothing set')
         # The lot of the card ITSELF changed : the page is rendered again, nothing is asked.
@@ -1698,9 +1753,11 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         var group = {dataset: {batchId: '9'}, children: [],
                      querySelectorAll: function () { return group.children.slice(); },
                      querySelector: function () { return null; },
+                     matches: function (s) { return s === '.batch-group'; },
                      remove: function () {}, closest: function () { return null; }};
         function card(id) {
-            var c = {dataset: {id: id}, closest: function (s) { return s === '.batch-group' ? group : null; },
+            var c = {dataset: {id: id},
+                     closest: function (s) { return s.split(', ').indexOf('.batch-group') !== -1 ? group : null; },
                      querySelector: function () { return null; },     // the `passes` follower asks it
                      remove: function () { group.children = group.children.filter(function (x) { return x !== c; }); }};
             group.children.push(c);
