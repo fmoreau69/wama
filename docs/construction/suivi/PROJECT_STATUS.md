@@ -35282,3 +35282,47 @@ Suite du bloc « CARDS NÉES POSÉES EN PLACE, ANONYMIZER REJOUÉ » : son 🔴 
 - **Contre-épreuve navigateur** : la pose neutralisée dans la page seule (le script servi réécrit à la volée, rien sur disque) → scénario ROUGE sur « même page : False », marque retenue ; script réécrit servi six fois.
 - **Anonymizer** : les quatre verdicts de la pose verts, mais `anonymizer.family_gestures` ROUGE sur cinq 404 de l'image de son témoin (dossier d'entrée du compte de test). Antérieur à la pose : même rouge dans les rapports du 24/12 à 10 h 41. À qui tient ce témoin d'image (scénarios des surfaces) ; non corrigé ici.
 - **Statut** : `ROUTE §10.6` et le registre des mécanismes passent de 🔄 à ✅ pour la pose ; les restes y demeurent, le premier en tête — une card AJOUTÉE dans la page n'a pas d'entrée de file et le suivi ne dit rien sans lot : ajouter, lancer, séparer SANS recharger ne montre aucune piste. NON mesuré au navigateur (il faut une génération puis une séparation réelles sur la carte) : c'est le point d'entrée de la suite au Composer.
+
+## §CLÔTURE — 2026-12-25 (fin de matinée), « NOTES PAR TÂCHE, TIRAGE DE TRADUCTION, FLORES+ » — ✅ revérifié à neuf deux fois, commité ; vagues distantes en cours — 🔚 à la fin de la vague ILaaS, relancer le script des vagues pour les paires en échec, puis commiter le rapport de traduction
+
+**Livré** (local, non poussé) : `2379713d9` (relecture à neuf de `c74cb01d2` : famille d'une tâche
+déclarée une fois, `measures.TASK_FAMILIES`, demandée par `select_model` pour le select d'une app comme
+pour le service ; espace d'items DÉCLARÉ par la note, jeu et juge ; retrait des items communs qui garde
+le spécialiste ; égalité jugée sur les items du rang ; bootstrap filtré et verdict gardé, tirage de
+traduction 51 s → 0,4 s) et `0be361fdd` (seconde relecture à neuf : filtre à 30 items au moins, même
+population jugée sur les items du rang, spécialiste ancré au classement, note complétée sous un autre
+juge sans espace déclaré, juge dans la clé du verdict gardé). Détail et gardes : `WAMA_QUALITE §10.13`,
+bloc « revérification ». `0be361fdd` n'a PAS été relu à neuf (chaîne arrêtée, cas de bord gardés par
+mutation, `/reverif §0 bis`).
+
+**Décision de Fabien (25/12)** : « phrases communes à tout le lot » — l'intersection se prend sur tout
+le lot ; la comparaison par paire de modèles est écartée (classement non transitif). Consignée au
+même bloc de `§10.13`.
+
+**Preuves** : 190 tests du périmètre OK (après le dernier commit de code) ; contre-épreuves m25–m40,
+16/16 rouges ; photos des tirages : famille seule → 192 tirages changés sur 7 005, tous de traduction,
+vides inchangés (225 = 225) ; code de `0be361fdd` contre le précédent → 68 changés, tous de traduction,
+dérive des notes en cours de vague ; filtre du bootstrap contre bootstrap complet sur 26 lots réels
+figés : 0 différence. `check_docs` 0 cassée / 0 périmée sur 5 381 ; `check_redundancy` : aucune
+trouvaille dans les fichiers de la session (la seule de `bench.py` date du 2026-11-26).
+
+**Mesures FLORES+** : translategemma:12b (local) 28/28 paires, en-pl à 2 phrases en échec sur 1 012 après
+une reprise (3 au premier passage : ces phrases-là). À 11:12 : Albert deepseek-v4-flash 28/28 ;
+ILaaS gemma-4-31b et qwen-3.8-27b 25/28 (3 paires chacun à refaire) ; ILaaS mistral-small-4-119b
+25/27 en cours ; Albert gpt-oss-120b démarré ; restent ILaaS mistral-medium et llama-3.1-8b, Albert
+ministral-3-8b. Les vagues tournent dans la session qui clôt : elles s'arrêtent avec elle. Ne pas
+lancer deux passages ILaaS en même temps (refus 503 vécus).
+
+**Pendings système** : 🔴 relancer gunicorn + workers (le tirage sert `0be361fdd` seulement après) ;
+migration LOCALE `model_manager 0039` (familles des notes de traduction, non versionnée, idempotente
+avec le remplissage déjà fait) à jouer au `migrate` de la relance ; rapport
+`wama/templates/includes/wama_rapport_translation.html` réécrit par les vagues : à commiter à leur
+fin ; les copies JSON des notes réécrites (espaces d'items, familles) vivent dans le scratchpad de
+la session.
+
+**Laissé de côté (limites de la session)** : nombre d'items communs absent du rapport du tirage ;
+coût de `common_items` non mesuré ; espace d'items non migré (voulu) ; tencent/hy-mt2, traducteur
+spécialisé d'OpenRouter, non souverain, non mesuré ; 346 erreurs LiteLLM de deepseek en-fr (passage
+d'avant, cause non écrite au journal). **Hérités** : admission au niveau dev, F5, proposition
+d'identité, levier B, FreeLLM, règle du traducteur choisi à reposer à Fabien, #3199 ; le libellé
+« Mes connexions » fait rougir un test de jeton de téléchargement (à l'auteur de `8d42dbca6`).

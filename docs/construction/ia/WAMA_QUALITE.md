@@ -4776,11 +4776,13 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      ce qu'une migration ne doit pas faire. Une note restaurée sans lui retombe sur la règle des
      populations identiques — rien de faux, seulement moins comparé — et le prochain passage du
      banc le réécrit.
-     ⏳ **À trancher par Fabien** : l'intersection prise sur TOUT le lot réduit la comparaison aux
-     paires que tous ont mesurées — tant que translategemma n'a mesuré que fr↔en, les généralistes
-     se comparent sur fr↔en seul, quoi qu'ils aient mesuré d'autre. Une comparaison par paire de
-     modèles garderait plus d'items mais rendrait le classement non transitif. Remarques laissées :
-     le nombre d'items communs retenus n'apparaît pas au rapport du tirage.
+     ✅ **Tranché par Fabien le 2026-12-25** (« Oui, phrases communes à tout le lot ») : la
+     comparaison se fait sur l'intersection prise sur TOUT le lot. Elle réduit la comparaison aux
+     paires que tous ont mesurées (tant qu'un modèle n'a mesuré qu'une partie des paires, les
+     autres se comparent sur cette partie seule) ; la comparaison par paire de modèles, qui
+     garderait plus d'items, est ÉCARTÉE parce qu'elle rendrait le classement non transitif.
+     Remarques laissées : le nombre d'items communs retenus n'apparaît pas au rapport du tirage ;
+     le coût de `common_items` n'est pas mesuré.
      Gardes : `InternalStageInSelectionTest` (`…compare_on_their_common_items`,
      `…judged_differently_do_not_compare`, `…leaves_the_common_items_is_the_one_that_empties_them`,
      `…tie_is_judged_on_the_items_the_rank_was_computed_on`,
@@ -4793,9 +4795,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      Modèles à mesurer, distants souverains gratuits : ILaaS
      gemma-4-31b, qwen-3.8-27b, mistral-small-4-119b, mistral-medium, llama-3.1-8b ; Albert
      deepseek-v4-flash, gpt-oss-120b, ministral-3-8b (gemma-4-31b-it d'Albert est le même modèle que
-     celui d'ILaaS). OpenRouter gratuit écarté : non souverain. 🔄 translategemma:12b (local) lancé le
-     2026-12-25 à 03:15, la carte étant libre (Fabien : « terminer les mesures sur tous les modèles
-     de traduction, spécialisés et généralistes, distants et local ») ; Gemma 4 31B QAT local en
+     celui d'ILaaS). OpenRouter gratuit écarté : non souverain. ✅ translategemma:12b (local) mesuré sur les
+     28 paires le 2026-12-25 (03:15 → 08:47, la carte étant libre ; Fabien : « terminer les mesures
+     sur tous les modèles de traduction, spécialisés et généralistes, distants et local ») — zéro
+     phrase en échec sauf en-pl, 2 sur 1 012 après une reprise (3 au premier passage : ces phrases-là,
+     pas le hasard) ; chrF moyen par phrase de 35,9 (en-ko) à 71,3 (pt-en). 🔄 Vagues distantes en
+     cours à la clôture (ILaaS, Albert), relancées par le script qui reprend les paires non soldées ; Gemma 4 31B QAT local en
      `--limit 260` quand la carte est libre. Seul traducteur SPÉCIALISÉ au catalogue :
      translategemma ; tencent/hy-mt2 (OpenRouter) en est un autre, non souverain, non mesuré.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
