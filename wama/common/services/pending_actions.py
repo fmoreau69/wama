@@ -216,10 +216,14 @@ def gate(user, tool: str, args, run, *, turn: str | None, relay: str = 'registry
     ceux qui savent quand il leur en faut un (parfois selon leurs arguments)."""
     if relay == 'external':
         # Les arguments partent tels quels : `confirm` n'a pas de sens particulier chez un tiers.
-        # Le mode auto (2026-12-25) : l'accord se juge sur l'APPEL, arguments compris (`approval_reasons`).
+        # Le mode auto (2026-12-25) : l'accord se juge sur l'APPEL, arguments compris (`approval_reasons`),
+        # et l'action gardée dit POURQUOI elle attend (« touche .remove ») — un compte sans droit n'attend
+        # rien, `call_tool` le refuse en le disant.
         from wama.common.services import mcp_external
-        if mcp_external.needs_approval(user, tool, args):
-            return hold(user, tool, dict(args or {}), turn=turn, relay=relay)
+        reasons = mcp_external.approval_reasons(user, tool, args) if mcp_external.allowed(user) else []
+        if reasons:
+            return hold(user, tool, dict(args or {}), turn=turn, relay=relay,
+                        gesture=f"{tool} (accord demandé : {'; '.join(reasons)})")
         return run(dict(args or {}))
     args = _without_confirm(args)
     if relay == 'registry':

@@ -196,6 +196,26 @@ class DroitsEtSurfaceTest(TestCase):
         self.assertEqual('forbidden', res['error'])
         lancement.assert_not_called()
 
+    def test_a_visitor_or_a_call_without_account_launches_no_development_task(self):
+        """2026-12-25 (Fabien : « un utilisateur sans compte n'a aucune capacité de lancer une tâche
+        de dev. C'est normalement clairement bridé ») : a visitor, and a call that names no account,
+        see no development tool, launch no role and apply no proposal. Only a process of the system
+        (a role started at the terminal, the night's code bench) runs a role without an account."""
+        from django.contrib.auth.models import AnonymousUser
+        for who in (AnonymousUser(), None, self.ordinaire):
+            with self.subTest(who=who):
+                self.assertEqual([], dev_tools.tools_for(who))
+                with mock.patch.object(dev_tools, 'start_job') as launched:
+                    res = dev_tools.call(who, 'dev_run_role',
+                                         {'role': 'task', 'args': {'task': 'x', 'files': 'wama/a.py', 'write': True}})
+                self.assertEqual('forbidden', res['error'])
+                launched.assert_not_called()
+                with mock.patch.object(dev_tools.subprocess, 'run') as ran:
+                    refused = dev_tools.decide_task_output(who, 'task_x.json', True)
+                self.assertFalse(refused['done'])
+                self.assertIn('administrateur', refused['reason'])
+                ran.assert_not_called()
+
     def test_un_developpeur_voit_les_outils_de_dev(self):
         noms = sorted(t.name for t in dev_tools.tools_for(self.dev))
         self.assertEqual(sorted(set(dev_tools.DEV_TOOLS) - dev_tools.ADMIN_ONLY), noms)

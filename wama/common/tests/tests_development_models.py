@@ -56,6 +56,10 @@ class DevelopmentGradeTest(TestCase):
         ranked_low = _model('ollama:other:35b', vram=20.0)
         self.assertTrue(dm.is_development_grade(declared, rank=15.1, floor=74))
         self.assertFalse(dm.is_development_grade(ranked_low, rank=15.1, floor=74))
+        # The decision stands for want of a comparable measure, never against one (relecture à neuf) :
+        # a fresh coding score under the floor refuses the declared model too.
+        declared.benchmark_meta = {'family_scores': {'coding': dm.DEV_CODING_FLOOR - 10}}
+        self.assertFalse(dm.is_development_grade(declared, rank=99, floor=74))
 
     def test_without_an_account_the_development_draw_opens_the_shared_instance_keys(self):
         """2026-12-25 (Fabien : « aligne aussi les rôles de développement ») : a role launched without
@@ -75,6 +79,10 @@ class DevelopmentGradeTest(TestCase):
         self.assertEqual({remote.model_key}, dm.dev_cloud_keys(None))
         self.assertIn(remote.model_key, dm.development_candidates(None))
         self.assertEqual(set(), dm.dev_cloud_keys(AnonymousUser()))
+        # A role launched FOR an account that is no longer active : never the system's keys in its stead.
+        with mock.patch.dict('os.environ', {dm.ROLE_USER_ENV: '999999'}):
+            self.assertIsNone(dm.role_user())
+            self.assertEqual(set(), dm.dev_cloud_keys(dm.role_user()))
         InstanceApiKey.objects.filter(source='ilaas').update(shared=False)
         self.assertEqual(set(), dm.dev_cloud_keys(None), 'an unshared key opens nothing')
 
@@ -495,6 +503,8 @@ class AssistantRespondsWithoutWaitingTest(TestCase):
                          assistant_engine.resolve_turn_model(None, quality_intent=100, report=report))
         self.assertEqual(self.mid.model_key, report.get('kept'))
         self.assertIn(':system:', assistant_engine._kept_turn_key(None, '', 100))
+        from django.contrib.auth.models import AnonymousUser
+        self.assertNotIn(':system:', assistant_engine._kept_turn_key(AnonymousUser(), '', 100))
 
     def test_a_new_cursor_draws_again(self):
         """Moving the cursor asks for another model : the kept one is per cursor."""

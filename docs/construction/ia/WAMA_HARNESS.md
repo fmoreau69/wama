@@ -1279,18 +1279,35 @@ aucune migration, aucun changement de contrat de surface.
 > - en auto, un appel externe se LIT avant de partir (`mcp_external.approval_reasons`) : une lecture
 >   part ; un outil déclaré à demander (`mcp_ask_first`) ou qui écrit sans lecture déclarée attend ;
 >   un outil qui exécute du CODE (déclaré par la source : `mcp_code_args`) part si l'arbre du code
->   (`code_risks`, AST, jamais exécuté) ne relève ni module hors de ceux que la source déclare
->   (`mcp_code_modules`), ni `open`/`exec`/`eval`/`getattr`…, ni attribut privé, ni nom que la source
->   dit risqué (`mcp_code_risky_names` : fichiers, réseau, code chargé, retrait — `remove`, `delete`,
->   `clear`…). L'accord montre POURQUOI (« touche .remove ») ; `call_tool` refait le même jugement ;
+>   (`code_risks`, AST, jamais exécuté) n'y relève rien. ⚠ **Corrigé le jour même, relecture à neuf** :
+>   la première lecture était une LISTE NOIRE (`open`, `exec`, `getattr`… et les noms risqués de la
+>   source) — le relecteur a fait passer sans accord `__builtins__['__import__']('os').system(…)`, un
+>   `from bpy.ops import wm`, un `**{'filepath': …}`, `bpy.ops._op_call`, `bpy.ops.render.render(…)`
+>   et une vingtaine d'autres. Elle est devenue une **LISTE BLANCHE**, la nature de
+>   `manifests/codegen/source_safety.expression_error` : un nom libre doit être DÉFINI par le code, un
+>   module déclaré (`mcp_code_modules`, `bpy` fourni sans import) ou une fonction intégrée pure
+>   (`SAFE_BUILTINS`) ; tout attribut `_…` et tout `**` demandent ; les espaces d'appels se déclarent
+>   par membres admis (`mcp_code_gates` : `bpy.ops.mesh`, `object`, `transform`… — `render`, `image`,
+>   `text`, `sound`, `wm`, `ed`, `extensions` demandent), et le module qui les porte ne se manie qu'en
+>   accès direct ; restent les noms risqués de la source (`mcp_code_risky_names` : fichiers —
+>   `filepath*`, `base_path`, `save*` —, code programmé — `driver_add`, `expression`, `handlers` —,
+>   presse-papiers, retrait — `remove`, `*_remove`, `clear*`, `join`…), sauf le retrait d'un DÉPLACEMENT
+>   déclaré (`mcp_code_moves` : `unlink` puis `link` de la même valeur). L'accord montre POURQUOI
+>   (« accord demandé : touche .remove ») ; `call_tool` refait le même jugement ; un réglage illisible
+>   rend « toujours demander » ;
 > - une action partie seule est suivie de la VUE du programme dans son résultat
 >   (`mcp_external.view_after`), comme après un accord (`look_after`) ;
 > - les outils de WAMA gardent leur marque : le mode ne change rien à installer, retirer, partager,
->   écrire un manifeste ou le code de WAMA. Rejoué sur les 12 codes réels : 8 partent seuls, 4 attendent
->   (ils retirent des objets).
-> Gardes : `tests_mcp_client.ExternalProgramsTest` (lecture du code, mode auto et sa vue, « toujours
-> demander »). ⏳ Un modèle de la mesure du risque plutôt qu'une liste (classifieur appris) : non
-> décidé ; la liste se complète de chaque nom risqué trouvé.
+>   écrire un manifeste ou le code de WAMA. Rejoué sur les 12 codes réels : 8 partent seuls (dont 4 qui
+>   DÉPLACENT un objet neuf dans la collection de WAMA), 4 attendent (ils retirent des objets) ; et
+>   39 sondes (les contournements du relecteur compris) attendent toutes.
+> Gardes : `tests_mcp_client.ExternalProgramsTest` (lecture du code, contournements, déplacement, mode
+> auto et sa vue, « toujours demander », raison montrée), geste navigateur
+> `common.assistant_approvals.ui` (le réglage rendu, enregistré, relu, lu par la règle). ⏳ Un modèle de
+> la mesure du risque (classifieur appris) : non décidé. ⚠ Remarques de la relecture, non tranchées :
+> le réglage est montré à tous les comptes alors qu'il ne change rien hors administrateur (le schéma
+> n'a pas de réglage réservé par niveau) ; « Auto » est le défaut pour tous ; une action partie seule
+> coûte une vue, décrite par le modèle de vision local quand le modèle du tour ne voit pas les images.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,
@@ -1298,8 +1315,17 @@ aucune migration, aucun changement de contrat de surface.
 > administrateur seul, qui lance `run_task.py --apply`) ; l'assistant l'applique par `decide_pending`
 > (`role_proposal`) après le « oui », puis lance les tests ciblés (`dev_run_operation`, opération
 > `tests`). La boucle est écrite dans `prompt_skills/assistant-dev.md` ; le commit reste humain
-> (`AGENTS.md`, seconde levée). Garde : `tests_dev_ai_task_role` (décider = la commande du terminal,
-> administrateur seul), `tests_supervision`. ⏳ Mesurer la boucle sur des corrections réelles.
+> (`AGENTS.md`, seconde levée). Corrigé à la relecture à neuf : UNE décision à la fois par proposition
+> (verrou du cache — deux « Appliquer » rapprochés appliquaient deux fois une insertion), aucune pendant
+> qu'une tâche Claude Code écrit (`running_write_job`), un délai sous celui d'une requête web (90 s,
+> `gunicorn_conf.py` : 120), et une proposition n'écrit jamais ce qui garde la boucle (`run_task.py`,
+> `permissions.py`, `pending_actions`, `mcp_external`, `dev_tools`, `media_guard`, `.claude/`,
+> `scripts/git-hooks/` — `run_task.NEVER_WRITE`). Garde : `tests_dev_ai_task_role` (décider = la
+> commande du terminal, administrateur seul, une à la fois), `tests_supervision`,
+> `tests_mcp_dev_tools` (un visiteur ou un appel sans compte ne voit ni ne lance rien). ⚠ « Sans
+> compte » désigne le SYSTÈME (une tâche planifiée, un rôle lancé en ligne de commande, le banc de code
+> de nuit), jamais un utilisateur : un visiteur n'atteint aucun outil de développement. ⏳ Mesurer la
+> boucle sur des corrections réelles.
 
 > ✅ **L'APPROBATION est livrée le 2026-12-01** (décisions de Fabien : *« destructions + écritures
 > durables »* ; sur un canal sans bouton, *« répondre oui / non »*) — `common/services/pending_actions.py` :

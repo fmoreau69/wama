@@ -103,6 +103,19 @@ class TaskRoleChecksTest(SimpleTestCase):
         self.assertTrue(any('non montré' in c for c in concerns), concerns)
         self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
 
+    def test_what_guards_the_loop_is_never_written_by_a_proposal(self):
+        """2026-12-25 (relecture à neuf du dev léger depuis l'assistant) : une proposition acceptée sur
+        son résumé ne réécrit ni qui décide, ni qui accorde, ni ce qui protège les médias, ni les hooks."""
+        guards = ('wama-dev-ai/run_task.py', 'wama/accounts/permissions.py', '.claude/settings.json',
+                  'wama/common/services/pending_actions.py', 'wama/common/services/mcp_external.py',
+                  'wama/common/services/dev_tools.py', 'wama/common/utils/media_guard.py',
+                  'scripts/git-hooks/commit-msg')
+        for path in guards:
+            with self.subTest(path=path):
+                self.assertTrue(any(p.search(path) for p in self.task.NEVER_WRITE), path)
+        # Contre-épreuve : un module voisin s'écrit.
+        self.assertFalse(any(p.search('wama/common/services/tool_trace.py') for p in self.task.NEVER_WRITE))
+
     def test_secrets_and_paths_outside_the_repo_are_never_read(self):
         (self.root / '.env').write_text('SECRET=1\n', encoding='utf-8')
         for spec in ('.env', '../outside.py', 'pkg/missing.py'):
@@ -256,3 +269,42 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         self.assertIn('REFUS', refused['reason'])
         self.assertTrue(dev_tools.decide_task_output(admin, out.name, False)['done'])
         self.assertEqual(('REJECTED', 'adm'), tuple(json.loads(out.read_text())[k] for k in ('status', 'rejected_by')))
+
+    def test_one_decision_at_a_time_and_none_while_claude_code_writes(self):
+        """2026-12-25 (relecture à neuf) : two « Appliquer » close together (supervision + assistant)
+        launched two `--apply` — an insertion went in twice ; and a proposal applied while a Claude Code
+        task writes in the repository crosses its edits (`running_write_job`, the rule of
+        `dev_claude_code`). A command past its time says that files may be half written."""
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from django.core.cache import cache
+
+        from wama.common.services import dev_tools
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        out = folder / 'task_lock_2026-12-25_11-00.json'
+        out.write_text(json.dumps({'role': 'task', 'mode': 'write', 'status': 'PENDING_HUMAN_VALIDATION'}),
+                       encoding='utf-8')
+        admin = mock.Mock(username='adm', pk=1)
+        self.enterContext(mock.patch('wama.common.services.backend_proposals.outputs_dir', return_value=folder))
+        self.enterContext(mock.patch('wama.accounts.permissions.is_admin_tier', return_value=True))
+        run = self.enterContext(mock.patch.object(dev_tools.subprocess, 'run'))
+        lock = f'wama:task_decision:{out.name}'
+        self.addCleanup(cache.delete, lock)
+        cache.add(lock, 2, 60)
+        busy = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertEqual((False, 'une décision sur cette proposition est déjà en cours'), (busy['done'], busy['reason']))
+        cache.delete(lock)
+        with mock.patch.object(dev_tools, 'running_write_job', return_value={'id': 'job-7'}):
+            crossing = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertFalse(crossing['done'])
+        self.assertIn('job-7', crossing['reason'])
+        run.assert_not_called()
+        self.assertIsNone(cache.get(lock), 'the lock is given back after the decision')
+        run.side_effect = subprocess.TimeoutExpired('run_task.py', dev_tools.TASK_APPLY_TIMEOUT_S)
+        late = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertFalse(late['done'])
+        self.assertIn('git diff', late['reason'])
+        self.assertLess(dev_tools.TASK_APPLY_TIMEOUT_S, 120, 'under the web request timeout (gunicorn_conf.py)')

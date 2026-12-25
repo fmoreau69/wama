@@ -169,9 +169,109 @@ def check_mcp_server_added():
     return (not faults), ' · '.join(faults or steps)
 
 
+JS_APPROVALS = """(id) => { const s = document.getElementById(id);
+    return s ? {value: s.value, options: [...s.options].map(o => o.value)} : null; }"""
+
+
+def check_assistant_approvals_setting():
+    """(ok, détail) — le réglage « Accords » de l'assistant (2026-12-25, mode auto des accords) : rendu
+    au volet de l'accueil par la brique commune, choisi, enregistré, relu après rechargement et par la
+    modale ⚙, puis LU par la règle qui décide de l'accord (`mcp_external.approvals_mode`). La valeur
+    d'avant est remise en fin de scénario, quoi qu'il arrive."""
+    import time
+
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.assistant.params import APPROVALS_ALWAYS, APPROVALS_AUTO
+    from wama.common.services import mcp_external
+    from wama.common.services.assistant_engine import assistant_settings
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.utils.user_settings import clear_user_app_settings, posed_settings, save_user_app_settings
+
+    url = f"{BASE_URL.rstrip('/')}{reverse('home')}"
+    sessions_before = _session_keys()
+    granted = _admin_session()
+    if granted is None:
+        raise SkipScenario("compte de test absent")
+    user, previous_tier, session = granted
+    before = {name: value for app, name, value in posed_settings(user, name='approvals') if app == 'assistant'}
+    faults, steps, js_errors = [], [], []
+
+    def verdict(ok, step, fault):
+        (steps if ok else faults).append(step if ok else fault)
+
+    def server_reads(value, wait_s=15):
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            if assistant_settings(user).get('approvals') == value:
+                return True
+            time.sleep(0.5)
+        return False
+
+    try:
+        clear_user_app_settings(user, 'assistant', ['approvals'])
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                accept_dialogs(page)
+                resp = page.goto(url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, resp, url)
+                if wrong:
+                    return wrong
+                page.wait_for_selector('#ai-approvals', state='attached', timeout=20000)
+                shown = page.evaluate(JS_APPROVALS, 'ai-approvals')
+                verdict(shown == {'value': APPROVALS_AUTO, 'options': [APPROVALS_AUTO, APPROVALS_ALWAYS]},
+                        'volet : « Accords » rendu, « Auto » par défaut',
+                        f"volet : réglage rendu {shown}")
+                verdict(mcp_external.approvals_mode(user) == 'auto', 'la règle lit « auto »',
+                        f"la règle lit {mcp_external.approvals_mode(user)!r} sans réglage posé")
+
+                page.select_option('#ai-approvals', APPROVALS_ALWAYS)
+                verdict(server_reads(APPROVALS_ALWAYS) and mcp_external.approvals_mode(user) == APPROVALS_ALWAYS,
+                        '« Toujours demander » choisi au volet : enregistré, lu par la règle',
+                        f"après le choix, le serveur lit {assistant_settings(user).get('approvals')!r}")
+
+                page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                page.wait_for_selector('#ai-approvals', state='attached', timeout=20000)
+                kept = (page.evaluate(JS_APPROVALS, 'ai-approvals') or {}).get('value')
+                verdict(kept == APPROVALS_ALWAYS, 'gardé au rechargement', f"au rechargement : {kept!r}")
+
+                page.locator('#ai-settings-open').click()
+                page.wait_for_selector('#ai-approvals-modal', state='attached', timeout=20000)
+                modal = (page.evaluate(JS_APPROVALS, 'ai-approvals-modal') or {}).get('value')
+                verdict(modal == APPROVALS_ALWAYS, 'la modale ⚙ montre la même valeur', f"modale ⚙ : {modal!r}")
+            finally:
+                browser.close()
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        if 'approvals' in before:
+            save_user_app_settings(user, 'assistant', {'approvals': before['approvals']})
+        else:
+            clear_user_app_settings(user, 'assistant', ['approvals'])
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def register_mcp_scenarios():
-    """Enregistre `common.mcp_server_added.ui`."""
+    """Enregistre `common.mcp_server_added.ui` et `common.assistant_approvals.ui`."""
     from wama.common.services.nightly_tests import register
+    register(
+        id="common.assistant_approvals.ui", app="common", stage="ui",
+        description=("Réglage « Accords » de l'assistant (mode auto, 2026-12-25) : rendu au volet de "
+                     "l'accueil, « Toujours demander » choisi, enregistré, gardé au rechargement, montré "
+                     "par la modale ⚙ et lu par la règle de l'accord — valeur d'avant remise, zéro erreur JS"),
+        run=lambda ctx: check_assistant_approvals_setting(),
+        timeout_s=120, vram_gb=0.0,
+    )
     register(
         id="common.mcp_server_added.ui", app="common", stage="ui",
         description=("« Serveurs MCP » : un administrateur ajoute un serveur par son adresse, ses outils "

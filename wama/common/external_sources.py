@@ -435,8 +435,18 @@ class ExternalSource:
     mcp_code_modules: tuple = ()
     #: … les NOMS d'attribut ou d'argument nommé qui, dans ce programme, touchent aux fichiers, au réseau,
     #: au code chargé ou retirent ce que l'utilisateur a construit — un nom finissant par `*` est un préfixe.
-    #: Relevés en lisant l'API du programme ; un nom de trop fait demander l'accord, un nom manquant non.
+    #: Relevés en lisant l'API du programme ; un nom de trop fait demander l'accord. Un nom qui commence par
+    #: `*` est un suffixe.
     mcp_code_risky_names: tuple = ()
+    #: … les ESPACES D'APPELS dont seuls quelques membres partent sans accord — `((chemin, (membres, …)),
+    #: …)` : `('bpy.ops', ('mesh', …))` laisse partir `bpy.ops.mesh.…`, jamais `bpy.ops.render.…`. La LISTE
+    #: BLANCHE de ce qui agit (2026-12-25, relecture à neuf : une liste de noms risqués en laisse toujours
+    #: passer un) ; le module qui porte l'espace ne se manie qu'en accès direct (`bpy.x`), jamais en alias.
+    mcp_code_gates: tuple = ()
+    #: … les DÉPLACEMENTS : `((retrait, ajout), …)` — un appel `.<retrait>(x)` n'est pas un retrait quand
+    #: le même code appelle aussi `.<ajout>(x)` sur la même valeur (Blender : `unlink` puis `link`, l'objet
+    #: change de collection). Mesuré le 2026-12-25 : quatre des douze codes du fil de la veille.
+    mcp_code_moves: tuple = ()
     #: Serveur MCP AJOUTÉ par un administrateur (`added_mcp_servers`) : les outils qu'il a validés comme
     #: de simples lectures — `((nom, empreinte), …)`. Tout autre demande l'accord, quoi que le serveur
     #: annonce. None = serveur déclaré ici, lu dans sa source : son annonce vaut, sauf `mcp_ask_first`.
@@ -583,17 +593,28 @@ SOURCES: tuple[ExternalSource, ...] = (
         env='WAMA_BLENDER_MCP_URL', mcp_command_env='WAMA_BLENDER_MCP_COMMAND',
         address_required=True, mcp_ask_first=('render_viewport_to_path',),
         # Le MODE AUTO (2026-12-25, Fabien : « à chaque nouvelle proposition, je dois valider ») : les 12
-        # appels de son fil du 2026-12-24 n'importaient que `bpy` et `mathutils` et ajoutaient des
-        # primitives — ils partent sans accord. Les noms : l'API de Blender qui ouvre, enregistre,
-        # exporte ou importe un fichier (`bpy.ops.wm`, `export_*`, `filepath`…), charge ou enregistre du
-        # code (`as_module`, `run_script`, `handlers`, `utils`…), ou retire (`remove`, `delete`, `clear`…).
+        # appels de son fil du 2026-12-24 n'importaient que `bpy` et `mathutils`, n'appelaient que
+        # `bpy.ops.mesh` et `bpy.ops.view3d` et ajoutaient des primitives — ils partent sans accord. Les
+        # opérateurs : ceux qui construisent la scène (`mcp_code_gates`) ; `render` (écrit au chemin de
+        # sortie), `image`, `sound`, `text`, `wm`, `ed`, `extensions`, `script`… attendent l'accord. Les
+        # noms : l'API de Blender qui lit ou écrit un fichier (`filepath*`, `base_path`, `load`, `save*`,
+        # `export_*`…), charge ou programme du code (`as_module`, `handlers`, `driver_add`, `expression`,
+        # `utils`…), atteint le presse-papiers ou les préférences, ou retire (`remove`, `*_remove`,
+        # `delete`, `clear*`, `join`…).
         mcp_code_args=(('execute_blender_code', 'code'),),
         mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys'),
         mcp_code_risky_names=(
-            'wm', 'file', 'filepath', 'filepath_raw', 'directory', 'filename', 'write_still',
-            'export_*', 'import_*', 'load', 'save', 'save_render', 'save_as', 'pack', 'unpack',
-            'reload', 'libraries', 'handlers', 'timers', 'script', 'run_script', 'as_module', 'utils',
-            'preferences', 'addon_*', 'remove', 'delete', 'clear', 'unlink', 'orphans_purge'),
+            'wm', 'window_manager', 'clipboard', 'file', 'filepath*', 'base_path', 'directory',
+            'filename', 'write_still', 'export_*', 'import_*', 'load', 'save*', 'pack', 'unpack',
+            'reload', 'libraries', 'handlers', 'timers', 'msgbus', 'draw_handler_add', 'driver_add',
+            'driver_namespace', 'expression', 'script', 'run_script', 'as_module', 'utils',
+            'preferences', 'addon_*', 'remove', '*_remove', 'delete', '*_delete', 'clear', 'clear_*',
+            '*_clear', 'unlink', 'join', 'orphans_purge'),
+        mcp_code_gates=(('bpy.ops', (
+            'mesh', 'object', 'transform', 'material', 'curve', 'surface', 'mball', 'font', 'lattice',
+            'armature', 'pose', 'constraint', 'uv', 'node', 'texture', 'world', 'scene', 'collection',
+            'anim', 'view3d')),),
+        mcp_code_moves=(('unlink', 'link'),),
         mcp_view=('get_screenshot_of_area_as_image', (('area_ui_type', 'VIEW_3D'),)),
         mcp_note="its interface may be in French or any other language, and node names are translated "
                  "with it: find a shader node by its `type` ('BSDF_PRINCIPLED'), never by its name, and "

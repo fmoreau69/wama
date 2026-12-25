@@ -654,8 +654,10 @@ def task_output_plan(data: dict) -> dict:
                         + ' ; contrôles refaits sur le fichier du moment, rien n\'est commité')}
 
 
-#: Le temps laissé à `run_task.py --apply` (contrôles refaits, fichiers écrits) : il n'appelle aucun modèle.
-TASK_APPLY_TIMEOUT_S = 300
+#: Le temps laissé à `run_task.py --apply` (contrôles refaits, fichiers écrits) : il n'appelle aucun modèle,
+#: son coût est le démarrage de Django (~11 s mesurées). Sous le délai d'une requête web (`gunicorn_conf.py`,
+#: 120 s) : la supervision appelle ce geste dans une requête, qui serait tuée avant lui (relecture à neuf).
+TASK_APPLY_TIMEOUT_S = 90
 
 
 def decide_task_output(user, name: str, accept: bool) -> dict:
@@ -665,7 +667,14 @@ def decide_task_output(user, name: str, accept: bool) -> dict:
     `REJECTED`). `{done, reason?, written?, note?}`.
 
     Qui : un ADMINISTRATEUR seul — la proposition modifie le code de WAMA, pas une app du bac à sable
-    (la règle de `dev_read_code`). Rien n'est commité ; le diff se lit dans la proposition."""
+    (la règle de `dev_read_code`). Rien n'est commité ; le diff se lit dans la proposition.
+
+    UNE décision à la fois par proposition (verrou du cache, relecture à neuf du 2026-12-25 : deux
+    « Appliquer » rapprochés — supervision et assistant — lançaient deux `--apply`, et une insertion
+    passait deux fois), et aucune pendant qu'une tâche Claude Code écrit dans le dépôt (`running_write_job`,
+    la règle de `dev_claude_code`)."""
+    from django.core.cache import cache
+
     from wama.accounts.permissions import is_admin_tier
     from wama.common.services.backend_proposals import outputs_dir
     if not is_admin_tier(user):
@@ -673,6 +682,17 @@ def decide_task_output(user, name: str, accept: bool) -> dict:
     out_file = outputs_dir() / Path(str(name)).name          # jamais un chemin hors d'outputs/
     if not out_file.is_file():
         return {'done': False, 'reason': f'sortie introuvable : {name}'}
+    lock = f'wama:task_decision:{out_file.name}'
+    if not cache.add(lock, 1, TASK_APPLY_TIMEOUT_S + 30):
+        return {'done': False, 'reason': "une décision sur cette proposition est déjà en cours"}
+    try:
+        return _decide_task_output(user, out_file, accept)
+    finally:
+        cache.delete(lock)
+
+
+def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
+    """`decide_task_output`, son verrou pris."""
     data = json.loads(out_file.read_text(encoding='utf-8'))
     if data.get('role') != 'task' or data.get('mode') != 'write':
         return {'done': False, 'reason': f"{out_file.name} n'est pas une proposition d'écriture du rôle task"}
@@ -683,9 +703,17 @@ def decide_task_output(user, name: str, accept: bool) -> dict:
         data.update(status='REJECTED', rejected_by=who)
         out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
         return {'done': True}
-    run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
-                          '--apply', str(out_file)], cwd=str(base_dir()), capture_output=True,
-                         text=True, timeout=TASK_APPLY_TIMEOUT_S)
+    if running := running_write_job():
+        return {'done': False, 'reason': f"une tâche Claude Code écrit dans le dépôt ({running.get('id')}) : "
+                                         "deux écritures se croiseraient — appliquer après sa fin"}
+    try:
+        run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
+                              '--apply', str(out_file)], cwd=str(base_dir()), capture_output=True,
+                             text=True, timeout=TASK_APPLY_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return {'done': False, 'reason': (f"application interrompue après {TASK_APPLY_TIMEOUT_S} s : une "
+                                          "partie des fichiers a pu être écrite — relire leur `git diff` "
+                                          "avant toute nouvelle tentative")}
     said = '\n'.join(line for line in (run.stdout + '\n' + run.stderr).splitlines()
                      if line.startswith('[task]'))
     if run.returncode != 0:

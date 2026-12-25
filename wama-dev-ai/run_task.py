@@ -66,8 +66,15 @@ NEVER_READ = (re.compile(r'(^|/)\.env'), re.compile(r'(^|/)\.git/'), re.compile(
               re.compile(r'(^|/)(secrets?|credentials?)[^/]*$', re.I))
 #: Lisible, jamais ÉCRIT par une proposition : une migration se génère, `staticfiles/` est une
 #: COPIE servie (on corrige la source), les sorties des rôles ne s'éditent pas.
+#: Ni ce qui GARDE la boucle elle-même (2026-12-25, relecture à neuf du dev léger depuis l'assistant :
+#: une proposition acceptée sur son résumé ne réécrit pas qui décide, qui accorde, ce qui protège les
+#: médias, ni les hooks de l'agent et de git) — ceux-là se changent par une session de développement.
 NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
-               re.compile(r'^wama-dev-ai/outputs/'), re.compile(r'^patches/'))
+               re.compile(r'^wama-dev-ai/outputs/'), re.compile(r'^patches/'),
+               re.compile(r'^wama-dev-ai/run_task\.py$'), re.compile(r'^\.claude/'), re.compile(r'^\.git/'),
+               re.compile(r'^scripts/git-hooks/'), re.compile(r'^wama/accounts/permissions\.py$'),
+               re.compile(r'^wama/common/services/(pending_actions|mcp_external|dev_tools)\.py$'),
+               re.compile(r'^wama/common/utils/media_guard\.py$'))
 
 _RANGE = re.compile(r'^(?P<path>.+?):(?P<start>\d+)-(?P<end>\d+)$')
 

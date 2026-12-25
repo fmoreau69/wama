@@ -365,8 +365,8 @@ KEPT_TURN_MODEL_SECONDS = 24 * 3600
 def _kept_turn_key(user, family, intent) -> str:
     """La clé du modèle gardé : par compte, par famille de domaine (le code ne tire pas comme la
     conversation) et par curseur (le déplacer, c'est demander un autre modèle). Sans compte : le
-    SYSTÈME, sous sa propre clé (2026-12-25)."""
-    owner = getattr(user, 'pk', None) or 'system'
+    SYSTÈME, sous sa propre clé (2026-12-25) — un visiteur jamais sous la sienne."""
+    owner = 'system' if user is None else (getattr(user, 'pk', None) or 'visitor')
     return f'assistant:kept_turn_model:{owner}:{family or "general"}:{intent}'
 
 

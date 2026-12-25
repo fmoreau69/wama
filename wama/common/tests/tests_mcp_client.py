@@ -330,6 +330,7 @@ class ExternalProgramsTest(TestCase):
         for line in CODE.splitlines():
             self.assertIn(line, asked['response'])
         self.assertIn('````', asked['response'], 'the fence is longer than any run in the code')
+        self.assertIn('accord demandé : touche .clear', asked['response'], 'the agreement says WHY it waits')
         self._turn('oui')
         self.assertEqual([CODE, 'VIEW_3D'], self.ran, 'the code, then the view the source declares')
 
@@ -380,6 +381,9 @@ class ExternalProgramsTest(TestCase):
         self.ran.clear()
         self._turn('ajoute un cube', ('execute_blender_code', {'code': HARMLESS}))
         self.assertEqual([], self.ran, 'the setting « always » asks for every action')
+        # A setting that cannot be read never takes an agreement away (relecture à neuf).
+        with mock.patch.object(assistant_engine, 'assistant_settings', side_effect=RuntimeError('cache')):
+            self.assertEqual('always', mcp_external.approvals_mode(self.admin))
 
     def test_reading_the_code_finds_files_network_code_loading_and_removal(self):
         from wama.common import external_sources as sources
@@ -397,12 +401,37 @@ class ExternalProgramsTest(TestCase):
             'render_path': "import bpy\nbpy.context.scene.render.filepath = '/tmp/a'",
             'unreadable': "import bpy\nbpy.ops.mesh.primitive_cube_add(",
             'empty': '',
+            # Relecture à neuf du 2026-12-25 : ce qu'une liste NOIRE de noms laissait passer.
+            'builtins_key': "__builtins__['__import__']('os').system('calc')",
+            'builtins_attr': "__builtins__.open('id_rsa').read()",
+            'aliased_import': "from bpy.ops import wm\nwm.save_as_mainfile(filepath='C:/x.blend')",
+            'aliased_handlers': "from bpy.app import handlers as h\nh.depsgraph_update_post.append(print)",
+            'star_kwargs': "import bpy\nbpy.ops.mesh.primitive_cube_add(**{'size': 2})",
+            'private_call': "import bpy\nbpy.ops._op_call('WM_OT_save_as_mainfile', {})",
+            'private_module': "import random\nrandom._os.system('calc')",
+            'render_writes': "import bpy\nbpy.ops.render.render(animation=True)",
+            'text_reads': "import bpy\nbpy.ops.text.open(filepath='id_rsa')",
+            'output_node': "import bpy\nn = bpy.context.scene.node_tree.nodes.new('X')\nn.base_path = 'C:/'",
+            'driver_code': "import bpy\nd = bpy.data.objects[0].driver_add('location', 0).driver\nd.expression = 'x'",
+            'batch_remove': "import bpy\nbpy.data.batch_remove(ids=list(bpy.data.objects))",
+            'ops_aliased': "import bpy\no = bpy.ops\no.render.render(write_still=True)",
+            'bpy_aliased': "import bpy\nb = bpy\nb.ops.object.select_all()",
+            'unlink_alone': "import bpy\nbpy.data.collections[0].objects.unlink(bpy.data.objects[0])",
         }
         self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
         material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"
                     "m.use_nodes = True\nbpy.context.active_object.data.materials.append(m)")
-        self.assertEqual([], mcp_external.code_risks(blender, HARMLESS))
-        self.assertEqual([], mcp_external.code_risks(blender, material))
+        # Ce que les douze codes réels du 2026-12-24 font : construire, boucler, déplacer un objet de
+        # collection (`mcp_code_moves`), avec `bpy` fourni par le programme sans import.
+        building = {
+            'cube': HARMLESS, 'material': material,
+            'no_import': "bpy.ops.mesh.primitive_uv_sphere_add(radius=1)",
+            'loop': ("import bpy\nfor i in range(3):\n    bpy.ops.mesh.primitive_cube_add(location=(i, 0, 0))\n"
+                     "    bpy.context.active_object.name = f'Box{i}'\nprint(len(bpy.data.objects))"),
+            'move': ("import bpy\nobj = bpy.context.active_object\nfor c in obj.users_collection:\n"
+                     "    c.objects.unlink(obj)\nbpy.data.collections['W'].objects.link(obj)"),
+        }
+        self.assertEqual({}, {k: r for k, code in building.items() if (r := mcp_external.code_risks(blender, code))})
 
     def test_an_image_is_described_or_attached_never_kept_and_an_error_is_an_error(self):
         """Until 2026-12-24 a picture was only said received: the model could not see what it had drawn."""

@@ -1923,10 +1923,14 @@ MECHANISMS = (
               "`mcp`, commande stdio ou adresse) ou AJOUTÉ par un administrateur sur « Serveurs MCP », "
               "par son adresse. Une session par tour (`one_session_per_turn`), sa clé d'instance en "
               "en-tête, sa liste lue en entier. Réservé aux administrateurs ; tout outil dont on ne "
-              "SAIT pas qu'il ne fait que lire attend l'accord, montré l'appel ENTIER "
+              "SAIT pas qu'il ne fait que lire attend l'accord, montré l'appel ENTIER et sa raison "
               "(`pending_actions`, relais « external ») — pour un serveur ajouté, seul ce qu'un "
               "administrateur a validé, tant que le serveur ne change pas l'outil ; aucune variable de "
-              "WAMA ne part chez le tiers (2026-12-24)",
+              "WAMA ne part chez le tiers (2026-12-24). MODE AUTO des accords (réglage « Accords », "
+              "2026-12-25) : un outil dont la source déclare l'argument de code (`mcp_code_args`) part "
+              "seul quand `code_risks` — lecture AST par LISTE BLANCHE, comme `source_safety` — n'y "
+              "relève rien : noms définis ou intégrés purs, modules et espaces d'appels déclarés "
+              "(`mcp_code_gates`), aucun nom risqué hors d'un déplacement déclaré",
               'wama/common/services/mcp_external.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/mcp_views.py', 'wama/common/services/ui_smoke_mcp.py')),
