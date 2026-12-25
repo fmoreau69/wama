@@ -35450,3 +35450,48 @@ jumelle) ; `doc_facts` : le bloc « roundtrip » est périmé par le travail en 
 langue des identifiants, modèles inutilisés, options de modèle) ; `check_docs` 0 cassée / 0 périmée sur 5408,
 0 cible distincte ; `check_redundancy` 190 trouvailles, aucune née de cette session ; `check_skills` 0 défaut,
 `implementation` promu (n=2), leçon « une garde, chacun de ses lieux » ajoutée à `/contre-epreuve §1`.
+
+## §CLÔTURE — 2026-12-25 (nuit), « LE RAG QUAND LA SOURCE DISPARAÎT (D6) » — ✅ livré, relu trois fois à neuf, commité, non poussé — 🔚 relancer, puis jouer les gestes ⑦⑧ et trancher deux points RAG
+
+**Périmètre** : la règle `WAMA_MEMORY §7ter` « Quand la source disparaît » (carte C1–C7, avis du
+concile, décisions D0–D6). Fabien, le 2026-12-25 : « Oui pour les trois » — Q1 A (le texte gardé
+`adhoc:` part d'office à l'effacement RGPD), Q2 A (gestionnaire de fichiers et médiathèque DISENT et
+proposent « retirer aussi du RAG », case décochée ; le préavis de rétention liste les documents), Q3 A
+(« Mon RAG » marque « source disparue » avec « Retirer », jamais d'office), et la confirmation dit
+« partagé avec N ».
+
+**Commits (non poussés, dans l'ordre)** : `eb7065ee9` (carte + concile) · `94e14edc4` (D6) ·
+`8fbd26031` (1ʳᵉ relecture à neuf : dossier connecté jamais marqué disparu à tort, lecture sous
+`is_path_allowed` — un compte faisait parcourir le dossier d'un autre —, médiathèque ne propose que si
+le fichier PART, propositions de partage comptées, refus dit) · `eef250850` (2ᵉ : point de montage
+distant VIDE = tombé, compte du préavis sans les cards cédées, dossier connecté non parcouru, test
+périmé de `tests_assistant_reach` depuis `3c37ee72c`) · `6d3b0da1c` (3ᵉ : le retrait dit les
+DOCUMENTS — la route rendait des fragments —, pause de remontage dans `live_mount_path`,
+`is_mounted` = `os.path.ismount`). ⚠ `6d3b0da1c` n'a pas eu sa propre relecture à neuf (petit,
+chaque branche contre-éprouvée) : à relire si l'on y revient.
+
+**Contrôles mesurés (2026-12-25)** : périmètre 1 472 tests (26 modules) puis, après les deux
+dernières corrections, 264 tests OK (`tests_assistant_reach`, `tests_released_files`,
+`tests_retention`, `tests_light_inputs`, `accounts.tests_limits`, `accounts.tests_connections`,
+`wama.filemanager`). Rouges ÉTRANGERS, nommés : `tests_account_tier` (`draw_snapshot.py:265`,
+`4cd7eabf4`), `tests_tool_api_coverage` (`add_to_avatarizer`, port `work`), trois
+`media_library…LateBindingTest` (vtt), `tests_mecanismes_scan.OneFileOneOwnerTest` (fichiers
+d'autres sessions), `tests_volet` ×2 (`brick-segment-list.js`, aside), `tests_preview_entry`
+(`wama-queue-*.js`). Contre-épreuves : 5 + 6 + 4 mutations en processus, toutes rouges sur leur
+assertion. `check_docs` 0 cassée / 0 périmée sur 5 408 ; `check_redundancy` 190, aucune dans mes
+fichiers ; aucun identifiant français neuf.
+
+**Pendings** :
+- 🔴 relancer gunicorn + workers + beat + passerelle Discord + serveur MCP (route `rag_retirer`,
+  `api_rag_from_files`, outils `manage_user_file` / `manage_media_asset` / `list_my_rag`, préavis).
+- ⏳ gestes navigateur `common.released_files` ⑦ (gestionnaire) et ⑧ (« Mon RAG ») : 🔄 écrits,
+  PAS joués.
+- ⏳ décisions de Fabien (`WAMA_MEMORY §7ter`) : après une CESSION, le texte gardé du DÉPOSANT n'est
+  pas lu par l'effacement RGPD ; un même texte téléversé à part sur « Mon RAG » part aussi ;
+  « Retirer de la médiathèque » du menu « … » d'une card sans question RAG.
+- ⏳ restes de la 3ᵉ relecture (`§7ter`) : un remontage qui échoue rend encore le point vide
+  (préexistant) ; CIFS local ; compte du préavis borné à `EXPIRATIONS_READ_MAX`.
+- Pousser les cinq commits : décision de Fabien.
+
+🔚 **POINT D'ENTRÉE** : relancer les services, jouer `run_nightly_tests --id common.released_files`
+(gestes ⑦⑧) sur le compte de test, puis trancher les trois points RAG ci-dessus.
